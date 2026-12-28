@@ -148,6 +148,15 @@ export const readRecentSearches = (
     ? readList(scopedKey(RECENT_SEARCHES_KEY, scope), isRecentSearch, storage)
     : [];
 
+export const clearRecentSearches = (
+  scope: SearchRecentsScope,
+  storage: Storage | null = getStorage(),
+): void => {
+  if (isSearchRecentsScopeCurrent(scope)) {
+    writeList(scopedKey(RECENT_SEARCHES_KEY, scope), [], storage);
+  }
+};
+
 export const recordRecentSearch = (
   query: string,
   scope: SearchRecentsScope,

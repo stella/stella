@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { CheckIcon, ListFilterIcon } from "@stll/ui/icons";
+import { CheckIcon, ChevronDownIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { cn } from "@stll/ui/utils";
 
@@ -23,7 +23,7 @@ export type SearchScope = (typeof SEARCH_SCOPE)[keyof typeof SEARCH_SCOPE];
 const SCOPE_LABELS = {
   all: "common.all",
   matters: "common.matters",
-  "case-law": "common.caseLaw",
+  "case-law": "search.kinds.caseLaw",
   registries: "search.scopeRegistries",
 } as const satisfies Record<SearchScope, TranslationKey>;
 
@@ -62,17 +62,17 @@ export const SearchScopeFilter = ({
           <Button
             aria-label={t("search.scopeFilter")}
             title={t("search.scopeFilter")}
-            size="icon-sm"
+            size="sm"
             variant={scope === "all" ? "ghost" : "secondary"}
-            className="size-11 shrink-0"
+            className="shrink-0"
           />
         }
       >
-        <ListFilterIcon className="size-4" />
+        {t(SCOPE_LABELS[scope])} <ChevronDownIcon className="size-3.5" />
       </PopoverTrigger>
       <PopoverPopup
         layer="search-child"
-        align="end"
+        align="start"
         className="w-56"
         padding="xs"
       >

@@ -483,7 +483,9 @@ test("a citation still finds matters without querying a disabled case law servic
   expect(citationRequests).toEqual([]);
   expect(caseLawSectionRequestBodies).toEqual([]);
   expect(
-    testing.screen.queryByRole("button", { name: messages.common.caseLaw }),
+    testing.screen.queryByRole("button", {
+      name: messages.search.kinds.caseLaw,
+    }),
   ).toBeNull();
 });
 
@@ -509,7 +511,7 @@ test("a resolved citation is the first keyboard result above matter hits", async
   );
   expect(
     testing.screen
-      .getByRole("button", { name: messages.common.caseLaw })
+      .getByRole("button", { name: messages.search.kinds.caseLaw })
       .getAttribute("aria-expanded"),
   ).toBe("true");
   const options = testing.screen.getAllByRole("option");
@@ -548,7 +550,7 @@ test("citation expansion can be collapsed and ordinary keywords keep their searc
   await mount();
   await typeQuery("22 As 40/2025 - 49", "22 As 40/2025");
   const caseLaw = testing.screen.getByRole("button", {
-    name: messages.common.caseLaw,
+    name: messages.search.kinds.caseLaw,
   });
   expect(caseLaw.getAttribute("aria-expanded")).toBe("true");
   await testing.act(async () => {
@@ -614,7 +616,7 @@ test.each([
     );
     expect(
       testing.screen
-        .getByRole("button", { name: messages.common.caseLaw })
+        .getByRole("button", { name: messages.search.kinds.caseLaw })
         .getAttribute("aria-expanded"),
     ).toBe("true");
   },
@@ -663,7 +665,7 @@ const mountCaseLawScope = async () => {
   await testing.act(async () => {
     testing.fireEvent.click(
       await testing.screen.findByRole("button", {
-        name: messages.common.caseLaw,
+        name: messages.search.kinds.caseLaw,
       }),
     );
   });
@@ -787,7 +789,7 @@ test.each([
   { focusResult: false, label: "input" },
   { focusResult: true, label: "result" },
 ])(
-  "Esc clears results from the $label before closing the real search dialog",
+  "Esc closes the real search dialog from the $label with a query present",
   async ({ focusResult }) => {
     await mount();
     const input = await typeQuery();
@@ -802,14 +804,6 @@ test.each([
       testing.fireEvent.keyDown(target, { key: "Escape" });
     });
 
-    expect(input.value).toBe("");
-    expect(document.activeElement).toBe(input);
-    expect(testing.screen.getByTestId("dialog-state").textContent).toBe("open");
-    expect(testing.screen.queryByText(hit.title)).toBeNull();
-
-    await testing.act(async () => {
-      testing.fireEvent.keyDown(input, { key: "Escape" });
-    });
     await testing.waitFor(() =>
       expect(testing.screen.getByTestId("dialog-state").textContent).toBe(
         "closed",
@@ -928,7 +922,7 @@ test("highlighting a citation clears the selected supplemental case-law preview"
   const input = await typeQuery(hit.title, "22 As 40/2025 - 49");
   expect(
     testing.screen
-      .getByRole("button", { name: messages.common.caseLaw })
+      .getByRole("button", { name: messages.search.kinds.caseLaw })
       .getAttribute("aria-expanded"),
   ).toBe("true");
   const supplemental = await testing.screen.findByRole("button", {

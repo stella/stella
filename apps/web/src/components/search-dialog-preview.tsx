@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -229,6 +229,7 @@ const SearchPreviewContent = ({
 }: SearchPreviewContentProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const [controls, setControls] = useState<HTMLDivElement | null>(null);
   const location =
     hit.type === "contact" || hit.type === "case-law" || hit.type === "matter"
       ? null
@@ -249,10 +250,10 @@ const SearchPreviewContent = ({
 
   return (
     <>
-      <div className="shrink-0 border-b px-4 py-3">
-        <div className="flex items-start gap-3">
+      <div className="@container shrink-0 border-b px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
           <SearchHitIcon hit={hit} />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-[1_1_12rem]">
             <TruncatedText
               className="text-sm font-medium"
               lines={2}
@@ -283,6 +284,10 @@ const SearchPreviewContent = ({
               )}
             </TruncatedText>
           </div>
+          <div
+            className="flex flex-wrap items-center gap-2"
+            ref={setControls}
+          />
           <Button
             className="min-w-0 shrink-0"
             onClick={() => {
@@ -305,6 +310,7 @@ const SearchPreviewContent = ({
         </div>
       </div>
       <SearchPreviewBody
+        controls={controls}
         hit={hit}
         organizationId={organizationId}
         previewLocatorCandidates={previewLocatorCandidates}
@@ -315,7 +321,7 @@ const SearchPreviewContent = ({
   );
 };
 
-type SearchPreviewBodyProps = Pick<
+type SearchPreviewBodyProps = { controls: HTMLDivElement | null } & Pick<
   SearchPreviewContentProps,
   "hit" | "organizationId" | "previewLocatorCandidates" | "query" | "userId"
 >;
@@ -352,6 +358,7 @@ const SearchPreviewBody = (props: SearchPreviewBodyProps) => {
       <div className="min-h-0 flex-1 overflow-hidden">
         <Suspense fallback={<NativeDocumentPreviewSkeleton />}>
           <NativeDocumentPreview
+            controls={props.controls}
             fallback={<NativeDocumentPreviewSkeleton />}
             key={`${hit.id}:${searchTextQueryKey(searchText)}`}
             noMatchFallback={<SearchTextPreview {...props} />}

@@ -1,14 +1,19 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
+
+import { useTranslations } from "use-intl";
+
+import { useLatestCallback } from "@stll/ui/effects";
 
 import { MeasuredPdfProvider } from "@/components/inspector/measured-pdf-provider";
 import { usePdfTabZoom } from "@/components/inspector/use-pdf-tab-zoom";
-import { ViewerOverlayBar } from "@/components/inspector/viewer-overlay-bar";
 import {
   PeekPdfControls,
   PeekPdfViewer,
 } from "@/components/pdf/peek/peek-pdf-viewer";
 import { SearchMatchControls } from "@/components/search-match-controls";
+import { useFormatter } from "@/i18n/formatting-context";
 import {
   getAdjacentSearchMatchIndex,
   type SearchMatchSummary,
@@ -22,6 +27,7 @@ import { shouldShowNativeSearchFallback } from "@/lib/search.logic";
 import { useWorkspaceViewParams } from "@/lib/workspaces/use-workspace-view-params";
 
 type SearchDocumentPreviewProps = {
+  controls: HTMLDivElement | null;
   fallback: ReactNode;
   noMatchFallback: ReactNode;
   searchText: SearchTextQuery;
@@ -29,11 +35,14 @@ type SearchDocumentPreviewProps = {
 };
 
 export const SearchDocumentPreview = ({
+  controls,
   fallback,
   noMatchFallback,
   searchText,
   target,
 }: SearchDocumentPreviewProps) => {
+  const t = useTranslations();
+  const format = useFormatter();
   const [activeSearchMatchIndex, setActiveSearchMatchIndex] = useState(0);
   const [searchMatchSummary, setSearchMatchSummary] =
     useState<SearchMatchSummary>({ count: 0, truncated: false });
@@ -43,13 +52,15 @@ export const SearchDocumentPreview = ({
     usePdfTabZoom();
   const scaleOffset = scaleOffsets.get(target.fieldId) ?? 0;
   const { viewId } = useWorkspaceViewParams(target.workspaceId);
-  const handleSearchMatchSummaryChange = (summary: SearchMatchSummary) => {
-    setSearchMatchSummary(summary);
-    setNativeSearchStatus(summary.count > 0 ? "matched" : "unmatched");
-    setActiveSearchMatchIndex((current) =>
-      summary.count === 0 ? 0 : Math.min(current, summary.count - 1),
-    );
-  };
+  const handleSearchMatchSummaryChange = useLatestCallback(
+    (summary: SearchMatchSummary) => {
+      setSearchMatchSummary(summary);
+      setNativeSearchStatus(summary.count > 0 ? "matched" : "unmatched");
+      setActiveSearchMatchIndex((current) =>
+        summary.count === 0 ? 0 : Math.min(current, summary.count - 1),
+      );
+    },
+  );
   const navigateSearchMatches = (direction: "next" | "previous") => {
     setActiveSearchMatchIndex((current) =>
       getAdjacentSearchMatchIndex({
@@ -67,6 +78,7 @@ export const SearchDocumentPreview = ({
   const viewer = (
     <PeekPdfViewer
       pdfPageSource="portfolio"
+      underOverlayBar={false}
       activeSearchMatchIndex={activeSearchMatchIndex}
       activePropertyId=""
       docxFitMode="page"
@@ -80,7 +92,6 @@ export const SearchDocumentPreview = ({
       onWheelZoom={(deltaY) => handleWheelZoom(target.fieldId, deltaY)}
       scaleOffset={scaleOffset}
       searchText={searchText}
-      underOverlayBar
       viewId={viewId}
       workspaceId={target.workspaceId}
     />
@@ -113,24 +124,37 @@ export const SearchDocumentPreview = ({
           {noMatchFallback}
         </div>
       )}
-      {!showNoMatchFallback && (
-        <ViewerOverlayBar>
-          {searchMatchSummary.count > 0 && (
-            <SearchMatchControls
-              activeIndex={activeSearchMatchIndex}
-              matchCount={searchMatchSummary.count}
-              onNext={() => navigateSearchMatches("next")}
-              onPrevious={() => navigateSearchMatches("previous")}
-              truncated={searchMatchSummary.truncated}
-            />
-          )}
-          <PeekPdfControls
-            onReset={() => handleResetZoom(target.fieldId)}
-            onZoom={(direction) => handleZoom(target.fieldId, direction)}
-            scaleOffset={scaleOffset}
-          />
-        </ViewerOverlayBar>
-      )}
+      {!showNoMatchFallback &&
+        controls &&
+        createPortal(
+          <>
+            {searchMatchSummary.page && (
+              <span className="text-muted-foreground text-xs whitespace-nowrap tabular-nums">
+                {t("caseLaw.pagination.pageOfCount", {
+                  page: format.number(searchMatchSummary.page.number),
+                  pageCount: format.number(searchMatchSummary.page.count),
+                })}
+              </span>
+            )}
+            {searchMatchSummary.count > 0 && (
+              <SearchMatchControls
+                activeIndex={activeSearchMatchIndex}
+                matchCount={searchMatchSummary.count}
+                onNext={() => navigateSearchMatches("next")}
+                onPrevious={() => navigateSearchMatches("previous")}
+                truncated={searchMatchSummary.truncated}
+              />
+            )}
+            <div className="hidden items-center @2xl:flex">
+              <PeekPdfControls
+                onReset={() => handleResetZoom(target.fieldId)}
+                onZoom={(direction) => handleZoom(target.fieldId, direction)}
+                scaleOffset={scaleOffset}
+              />
+            </div>
+          </>,
+          controls,
+        )}
     </div>
   );
 };
