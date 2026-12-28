@@ -1429,11 +1429,13 @@
   },
   "tasks": {
     "add": "Lisa",
+    "addDate": "Lisa kuupäev",
     "addFailed": "Ülesannet ei õnnestunud lisada. Proovige uuesti.",
     "assign": "Määra",
     "assignFailed": "Ülesannet ei õnnestunud määrata. Proovige uuesti.",
     "assignedTo": "Määratud",
     "cancel": "Tühista",
+    "chooseMatter": "Vali toimik",
     "comments": {
       "add": "Lisa kommentaar…",
       "cannotBeUndone": "Seda toimingut ei saa tagasi võtta.",
@@ -1490,6 +1492,7 @@
     "nobody": "Määramata",
     "openMatter": "Ava toimik",
     "overdueOn": "Üle tähtaja alates {day}",
+    "people": "Isikud",
     "pickDescription": "Vali loendist ülesanne, et seda siin näha.",
     "pickTitle": "Vali ülesanne",
     "priority": {

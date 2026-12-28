@@ -1429,11 +1429,13 @@
   },
   "tasks": {
     "add": "Añadir",
+    "addDate": "Añadir una fecha",
     "addFailed": "No se pudo añadir la tarea. Inténtelo de nuevo.",
     "assign": "Asignar",
     "assignFailed": "No se pudo asignar la tarea. Inténtelo de nuevo.",
     "assignedTo": "Asignada a",
     "cancel": "Cancelar",
+    "chooseMatter": "Elegir un asunto",
     "comments": {
       "add": "Añadir comentario…",
       "cannotBeUndone": "Esta acción no se puede deshacer.",
@@ -1490,6 +1492,7 @@
     "nobody": "Sin asignar",
     "openMatter": "Abrir asunto",
     "overdueOn": "Vencida desde el {day}",
+    "people": "Personas",
     "pickDescription": "Elija una tarea de la lista para verla aquí.",
     "pickTitle": "Elija una tarea",
     "priority": {

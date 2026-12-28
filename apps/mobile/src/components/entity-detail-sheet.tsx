@@ -27,6 +27,8 @@ const LANDING_MARGIN = 96;
 export const EntityDetailSheet = ({
   commentId,
   entityId,
+  inline = false,
+  transition,
   onDeleted,
   source,
   workspaceId,
@@ -34,6 +36,8 @@ export const EntityDetailSheet = ({
   /** The comment to open a task at. */
   commentId?: string | undefined;
   entityId: string;
+  inline?: boolean;
+  transition: ReturnType<typeof React.useTransition>;
   onDeleted: () => void;
   source: AccessTokenSource;
   workspaceId: string;
@@ -86,6 +90,8 @@ export const EntityDetailSheet = ({
           commentId={commentId}
           load={load}
           onCommentShown={landOnComment}
+          inline={inline}
+          transition={transition}
           onDeleted={onDeleted}
           source={source}
           workspaceId={workspaceId}
@@ -99,6 +105,8 @@ const LoadedEntity = ({
   commentId,
   load,
   onCommentShown,
+  inline = false,
+  transition,
   onDeleted,
   source,
   workspaceId,
@@ -106,6 +114,8 @@ const LoadedEntity = ({
   commentId: string | undefined;
   load: Promise<Result<EntityDetail, ApiError>>;
   onCommentShown: (row: React.ComponentRef<typeof View>) => void;
+  inline?: boolean;
+  transition: ReturnType<typeof React.useTransition>;
   onDeleted: () => void;
   source: AccessTokenSource;
   workspaceId: string;
@@ -132,7 +142,9 @@ const LoadedEntity = ({
         commentId={commentId}
         matterId={workspaceId}
         onCommentShown={onCommentShown}
-        onDeleted={onDeleted}
+        inline={inline}
+        transition={transition}
+        onClose={onDeleted}
         source={source}
         taskId={entity.entityId}
       />

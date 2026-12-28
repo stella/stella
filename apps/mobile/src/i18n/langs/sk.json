@@ -1429,11 +1429,13 @@
   },
   "tasks": {
     "add": "Pridať",
+    "addDate": "Pridať dátum",
     "addFailed": "Úlohu sa nepodarilo pridať. Skúste to znova.",
     "assign": "Priradiť",
     "assignFailed": "Úlohu sa nepodarilo prideliť. Skúste to znova.",
     "assignedTo": "Riešiteľ",
     "cancel": "Zrušiť",
+    "chooseMatter": "Vybrať spis",
     "comments": {
       "add": "Pridať komentár…",
       "cannotBeUndone": "Túto akciu nie je možné vrátiť.",
@@ -1490,6 +1492,7 @@
     "nobody": "Nepriradené",
     "openMatter": "Otvoriť spis",
     "overdueOn": "Po termíne od {day}",
+    "people": "Osoby",
     "pickDescription": "Vyberte úlohu zo zoznamu a zobrazí sa tu.",
     "pickTitle": "Vyberte úlohu",
     "priority": {

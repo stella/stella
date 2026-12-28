@@ -1429,11 +1429,13 @@
   },
   "tasks": {
     "add": "Hinzufügen",
+    "addDate": "Datum hinzufügen",
     "addFailed": "Die Aufgabe konnte nicht hinzugefügt werden. Versuchen Sie es erneut.",
     "assign": "Zuweisen",
     "assignFailed": "Die Aufgabe konnte nicht zugewiesen werden. Versuchen Sie es erneut.",
     "assignedTo": "Zugewiesen an",
     "cancel": "Abbrechen",
+    "chooseMatter": "Akte auswählen",
     "comments": {
       "add": "Kommentar hinzufügen…",
       "cannotBeUndone": "Diese Aktion kann nicht rückgängig gemacht werden.",
@@ -1490,6 +1492,7 @@
     "nobody": "Nicht zugewiesen",
     "openMatter": "Akte öffnen",
     "overdueOn": "Überfällig seit {day}",
+    "people": "Personen",
     "pickDescription": "Wählen Sie eine Aufgabe aus der Liste, um sie hier zu sehen.",
     "pickTitle": "Aufgabe wählen",
     "priority": {

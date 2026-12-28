@@ -9,12 +9,12 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
-import { TaskFieldRow } from "@/components/task-field-row";
+import { DetailFieldRow } from "@/components/detail-field-row";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
-import { CheckIcon, UsersIcon } from "@/icons.gen";
+import { CheckIcon } from "@/icons.gen";
 import type { ApiError } from "@/state/api-request";
 import type { CommentPerson } from "@/state/comments";
 import { listTaskPeople } from "@/state/task-comments";
@@ -96,11 +96,11 @@ export const TaskAssignees = ({
 
   return (
     <View>
-      <TaskFieldRow
+      <DetailFieldRow
         disabled={disabled}
         expanded={people !== null && !disabled}
-        icon={UsersIcon}
-        label={t("assignedTo")}
+        add
+        label={t("people")}
         loading={saving}
         onPress={() => {
           if (people !== null) {

@@ -7,6 +7,7 @@ import {
   chosenDueDate,
   DUE_CHOICES,
   dueChoiceOf,
+  dueOf,
   taskDueCalendar,
 } from "@/state/tasks";
 import type { TaskChange } from "@/state/tasks";
@@ -150,4 +151,17 @@ export const settleTaskEdit = (
       ? { text: change.value, issue: null }
       : { text: submitted.text, issue: saved.error },
   };
+};
+
+/** Closed tasks keep their date without an urgency label. */
+export const taskDueEmphasis = (
+  date: string | null,
+  today: Temporal.PlainDate,
+  closed: boolean,
+) => {
+  if (closed) {
+    return undefined;
+  }
+  const due = dueOf(date, today);
+  return due === "overdue" || due === "today" ? due : undefined;
 };

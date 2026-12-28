@@ -15,6 +15,7 @@ import {
   settleTaskEdit,
   taskDraft,
   taskDueControl,
+  taskDueEmphasis,
   taskNameChange,
 } from "./task-edit";
 import {
@@ -450,4 +451,14 @@ describe("a task's due choice", () => {
     expect(dueChoiceOf("2026-11-05", TODAY)).toBe("pick");
     expect(dueChoiceOf("2026-10-01", TODAY)).toBe("pick");
   });
+});
+
+test("only open tasks call attention to today or an earlier date", () => {
+  const today = Temporal.PlainDate.from("2026-12-28");
+  expect(taskDueEmphasis("2026-12-27", today, false)).toBe("overdue");
+  expect(taskDueEmphasis("2026-12-28", today, false)).toBe("today");
+  expect(taskDueEmphasis("2026-12-29", today, false)).toBeUndefined();
+  expect(taskDueEmphasis(null, today, false)).toBeUndefined();
+  expect(taskDueEmphasis("2026-12-27", today, true)).toBeUndefined();
+  expect(taskDueEmphasis("2026-12-28", today, true)).toBeUndefined();
 });

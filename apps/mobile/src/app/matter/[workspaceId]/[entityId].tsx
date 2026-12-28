@@ -1,3 +1,5 @@
+import { useTransition } from "react";
+
 import { Stack, useLocalSearchParams } from "expo-router";
 
 import { EntityDetailSheet } from "@/components/entity-detail-sheet";
@@ -16,7 +18,9 @@ const EntityScreen = () => {
     entityId: string;
   }>();
   const { state } = useSession();
+  const transition = useTransition();
   const screen = useLinkedScreen({
+    busy: transition[0],
     fallback: "/tasks",
     presentation: "detail",
   });
@@ -25,6 +29,7 @@ const EntityScreen = () => {
     <>
       <Stack.Screen options={{ ...screen.options, title: "" }} />
       <EntityDetailSheet
+        transition={transition}
         commentId={commentId}
         entityId={entityId}
         onDeleted={screen.completed}

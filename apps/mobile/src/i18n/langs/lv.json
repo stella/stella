@@ -1429,11 +1429,13 @@
   },
   "tasks": {
     "add": "Pievienot",
+    "addDate": "Pievienot datumu",
     "addFailed": "Uzdevumu neizdevās pievienot. Mēģiniet vēlreiz.",
     "assign": "Piešķirt",
     "assignFailed": "Uzdevumu neizdevās piešķirt. Mēģiniet vēlreiz.",
     "assignedTo": "Piešķirts",
     "cancel": "Atcelt",
+    "chooseMatter": "Izvēlēties lietu",
     "comments": {
       "add": "Pievienot komentāru…",
       "cannotBeUndone": "Šo darbību nevar atsaukt.",
@@ -1490,6 +1492,7 @@
     "nobody": "Nav piešķirts",
     "openMatter": "Atvērt lietu",
     "overdueOn": "Kavējas kopš {day}",
+    "people": "Personas",
     "pickDescription": "Izvēlieties uzdevumu no saraksta, lai to redzētu šeit.",
     "pickTitle": "Izvēlieties uzdevumu",
     "priority": {
