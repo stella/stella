@@ -170,7 +170,7 @@ export const SignInHeading = ({
             lineState === "hidden-reserved") &&
             "min-h-10 max-sm:min-h-15",
           lineState === "account-reserved" &&
-            "min-h-15 max-sm:min-h-20 lg:min-h-10",
+            "min-h-15 max-sm:min-h-20 lg:[@media(height<48rem)]:min-h-10",
           lineState === "hidden-reserved" && "invisible",
         )}
       >

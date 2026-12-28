@@ -54,7 +54,7 @@ export const ConsentClientOriginShell = ({
   icon: ReactNode;
 }) => (
   <div
-    className="mb-1 flex min-h-10 gap-2 text-sm lg:mb-2"
+    className="mb-1 flex min-h-10 gap-2 text-sm lg:mb-2 lg:[@media(height>=48rem)]:mt-2"
     data-slot="consent-client"
   >
     <span
