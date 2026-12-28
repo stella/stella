@@ -682,7 +682,7 @@
       "integrationsOverLimit": "Too many services are connected. The AI uses the tools of only the first {max}; disconnect one you do not need to make room for another.",
       "integrationsTitle": "Connected services",
       "mcpAnonymizedLabel": "Anonymized endpoint",
-      "mcpAnonymizedShortNote": "The same tools, with personal data masked.",
+      "mcpAnonymizedShortNote": "The same tools, with personal data masked. Accuracy is not 100%.",
       "mcpFullNote": "Full access to your matters and documents.",
       "mcpLawLabel": "Legal corpus endpoint",
       "mcpLawShortNote": "Public case law and legislation only, no matter data.",

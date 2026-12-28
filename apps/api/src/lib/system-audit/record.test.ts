@@ -1,12 +1,24 @@
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { eq } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { systemAuditRuns } from "@/api/db/schema";
-import { toSafeId } from "@/api/lib/branded-types";
-import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import {
   SYSTEM_ACTOR_PATTERN,
@@ -15,74 +27,103 @@ import {
   TENANT_SYSTEM_ACTOR,
 } from "./actors";
 import { recordSystemAudit, systemAuditRow } from "./record";
+import type { SystemAuditConnection } from "./record";
 
-const RUN_ID = toSafeId<"schedulerJobRun">(
-  "0192f1d2-0000-7000-8000-000000000001",
-);
+let database: TestDatabase;
+let runId: SafeId<"schedulerJobRun">;
 
-const recordingDb = () => {
-  const inserts: { table: unknown; row: unknown }[] = [];
-  const db = asTestRaw<SchedulerDb>({
-    insert: (table: unknown) => ({
-      values: async (row: unknown) => {
-        inserts.push({ table, row });
-      },
-    }),
-  });
-  return { db, inserts };
-};
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
 
-test("a run that changed something records one row with its actor, run and counts", async () => {
-  const { db, inserts } = recordingDb();
-
-  expect(
-    await recordSystemAudit(db, "system:registration-retention", {
-      subject: RUN_ID,
-      counts: {
-        handoffs: 0,
-        verifications: 2,
-        assertions: 0,
-        replays: 0,
-        registrations: 1,
-        clients: 1,
-        budgets: 0,
-        securityEmails: 0,
-      },
-    }),
-  ).toBe(true);
-
-  expect(inserts).toEqual([
-    {
-      table: systemAuditRuns,
-      row: {
-        id: expect.any(String),
-        actor: "system:registration-retention",
-        subject: RUN_ID,
-        counts: {
-          handoffs: 0,
-          verifications: 2,
-          assertions: 0,
-          replays: 0,
-          registrations: 1,
-          clients: 1,
-          budgets: 0,
-          securityEmails: 0,
-        },
-      },
-    },
-  ]);
+beforeEach(() => {
+  runId = createSafeId<"schedulerJobRun">();
 });
 
-test("a run that changed nothing records nothing", async () => {
-  const { db, inserts } = recordingDb();
+afterAll(async () => {
+  await releaseTestDb();
+});
 
-  expect(
-    await recordSystemAudit(db, "system:file-comparison-sweep", {
-      subject: RUN_ID,
-      counts: { sweptUploads: 0 },
-    }),
-  ).toBe(false);
-  expect(inserts).toEqual([]);
+/** Every row the run left. */
+const recorded = async () =>
+  await database
+    .select({
+      actor: systemAuditRuns.actor,
+      changedIds: systemAuditRuns.changedIds,
+      counts: systemAuditRuns.counts,
+    })
+    .from(systemAuditRuns)
+    .where(eq(systemAuditRuns.subject, runId));
+
+/** A connection that only runs statements, and binds nothing but strings. */
+const statementsOnly = {
+  execute: async (query: SQL) => {
+    const { params } = new PgDialect().sqlToQuery(query);
+    expect(params.filter((param) => typeof param !== "string")).toEqual([]);
+    await database.execute(query);
+  },
+};
+
+describe.each<[string, () => SystemAuditConnection]>([
+  ["a database handle", () => database],
+  ["a connection that only runs statements", () => statementsOnly],
+])("on %s", (_label, connect) => {
+  test("a run that changed something records one row with its actor, run and counts", async () => {
+    const counts = {
+      handoffs: 0,
+      verifications: 2,
+      assertions: 0,
+      replays: 0,
+      registrations: 1,
+      clients: 1,
+      budgets: 0,
+      securityEmails: 0,
+    };
+
+    expect(
+      await recordSystemAudit(connect(), "system:registration-retention", {
+        subject: runId,
+        counts,
+      }),
+    ).toBe(true);
+
+    expect(await recorded()).toEqual([
+      { actor: "system:registration-retention", changedIds: null, counts },
+    ]);
+  });
+
+  test("a run whose actor names the records it changed keeps them, in order", async () => {
+    const changedIds = [
+      createSafeId<"legislationDocument">(),
+      createSafeId<"legislationDocument">(),
+    ].toReversed();
+
+    await recordSystemAudit(connect(), "system:legislation-window-close", {
+      subject: runId,
+      counts: { closedVersions: 2 },
+      changedIds,
+    });
+
+    expect(await recorded()).toEqual([
+      {
+        actor: "system:legislation-window-close",
+        changedIds,
+        counts: { closedVersions: 2 },
+      },
+    ]);
+  });
+
+  test("a run that changed nothing records nothing", async () => {
+    expect(
+      await recordSystemAudit(connect(), "system:file-comparison-sweep", {
+        subject: runId,
+        counts: { sweptUploads: 0 },
+      }),
+    ).toBe(false);
+
+    expect(await recorded()).toEqual([]);
+  });
 });
 
 test.each([
@@ -93,61 +134,29 @@ test.each([
 ])("%s is refused before anything is written", (_label, counts) => {
   expect(() =>
     systemAuditRow("system:file-comparison-sweep", {
-      subject: RUN_ID,
+      subject: runId,
       counts: asTestRaw<{ sweptUploads: number }>(counts),
     }),
   ).toThrow("system:file-comparison-sweep counts");
 });
 
-describe("a run whose actor names the records it changed", () => {
-  const changedIds = [
+test("a run names as many records as one row holds, and no more", async () => {
+  const ids = Array.from({ length: SYSTEM_AUDIT_CHANGED_IDS_MAX + 1 }, () =>
     toSafeId<"legislationDocument">("0192f1d2-0000-7000-8000-000000000002"),
-    toSafeId<"legislationDocument">("0192f1d2-0000-7000-8000-000000000003"),
-  ];
-  const event = { subject: RUN_ID, counts: { closedVersions: 2 }, changedIds };
+  );
+  const record = async (changedIds: typeof ids) =>
+    await recordSystemAudit(database, "system:legislation-window-close", {
+      subject: runId,
+      counts: { closedVersions: 1 },
+      changedIds,
+    });
 
-  test("records them on its one row", async () => {
-    const { db, inserts } = recordingDb();
-    await recordSystemAudit(db, "system:legislation-window-close", event);
-    expect(inserts.map(({ row }) => row)).toEqual([
-      {
-        id: expect.any(String),
-        actor: "system:legislation-window-close",
-        ...event,
-      },
-    ]);
-  });
+  expect(String(await rejectionOf(record(ids)))).toContain("changed records");
+  expect(await recorded()).toEqual([]);
 
-  test("binds them as one scalar on a statement-only connection", async () => {
-    const statements: SQL[] = [];
-    await recordSystemAudit(
-      {
-        execute: async (query: SQL) => {
-          statements.push(query);
-        },
-      },
-      "system:legislation-window-close",
-      event,
-    );
-    const { sql, params } = new PgDialect().sqlToQuery(
-      statements.at(0) ?? panic("No audit statement"),
-    );
-    expect(sql).toContain('"counts", "changed_ids")');
-    expect(params.at(-1)).toBe(JSON.stringify(changedIds));
-  });
-
-  test("is refused past the cap before anything is written", () => {
-    const [id = panic("expected an id")] = changedIds;
-    expect(() =>
-      systemAuditRow("system:legislation-window-close", {
-        ...event,
-        changedIds: Array.from(
-          { length: SYSTEM_AUDIT_CHANGED_IDS_MAX + 1 },
-          () => id,
-        ),
-      }),
-    ).toThrow("changed records");
-  });
+  await record(ids.slice(1));
+  const [row = panic("The full row was not recorded")] = await recorded();
+  expect(row.changedIds).toHaveLength(SYSTEM_AUDIT_CHANGED_IDS_MAX);
 });
 
 test("every system actor id has the shape the database accepts", () => {
@@ -163,34 +172,4 @@ test("every system actor id has the shape the database accepts", () => {
     expect(counts.length).toBeGreaterThan(0);
     expect(new Set(counts).size).toBe(counts.length);
   }
-});
-
-test("a statement-only connection records the same row in one scalar-bound statement", async () => {
-  const statements: SQL[] = [];
-
-  expect(
-    await recordSystemAudit(
-      {
-        execute: async (query: SQL) => {
-          statements.push(query);
-        },
-      },
-      "system:file-comparison-sweep",
-      { subject: RUN_ID, counts: { sweptUploads: 3 } },
-    ),
-  ).toBe(true);
-
-  expect(statements).toHaveLength(1);
-  const query = new PgDialect().sqlToQuery(
-    statements.at(0) ?? panic("No audit statement"),
-  );
-  expect(query.sql).toMatch(
-    /^INSERT INTO (?:"public"\.)?"system_audit_runs" \("id", "actor", "subject", "counts"\) VALUES \(\$1::uuid, \$2, \$3, \$4::text::jsonb\)$/u,
-  );
-  expect(query.params).toEqual([
-    expect.any(String),
-    "system:file-comparison-sweep",
-    RUN_ID,
-    JSON.stringify({ sweptUploads: 3 }),
-  ]);
 });
