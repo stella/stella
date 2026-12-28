@@ -1,6 +1,6 @@
 // The iOS cover can appear before React mounts. Bundle a template image for
 // each spelling and let UIKit tint it with the current label colour.
-import { writeFile } from "node:fs/promises";
+import { readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 
@@ -39,11 +39,23 @@ export const shieldWordmarks = () => {
 export const renderWordmark = async (artwork: string) =>
   sharp(Buffer.from(artwork)).png().toBuffer();
 
-if (import.meta.main) {
-  for (const [name, artwork] of shieldWordmarks()) {
-    await writeFile(
-      path.join(resourceDirectory, name),
-      await renderWordmark(artwork),
-    );
+// UIKit tries a locale-specific template first. An obsolete one would
+// continue to take precedence over the shared default.
+export const writeShieldWordmarks = async (directory: string) => {
+  const images = shieldWordmarks();
+  for (const [name, artwork] of images) {
+    await writeFile(path.join(directory, name), await renderWordmark(artwork));
   }
+  for (const name of await readdir(directory)) {
+    if (
+      /^wordmark-[a-z]{2}(?:-[A-Z]{2})?\.png$/u.test(name) &&
+      !images.has(name)
+    ) {
+      await unlink(path.join(directory, name));
+    }
+  }
+};
+
+if (import.meta.main) {
+  await writeShieldWordmarks(resourceDirectory);
 }
