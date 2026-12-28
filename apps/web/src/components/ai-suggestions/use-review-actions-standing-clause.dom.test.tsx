@@ -43,6 +43,7 @@ const { closeDocxDraft, openDocxDraft, readDraftSuggestions } =
 const { useDraftHistory } = await import("@/components/docx/use-draft-history");
 const { releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
+const { useActiveDocxStore } = await import("./active-docx-store");
 const { rejectPendingReview } = await import("./reject-pending-review");
 const { groupReviewChanges } = await import("./review-bar.logic");
 const { settleReviewSessionWrites } = await import("./review-session-writes");
@@ -62,6 +63,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
   releaseUserStorage();
   useReviewStore.setState({ sessions: {}, applyMode: {} });
+  useActiveDocxStore.setState({ toldOfDraft: new Set() });
 });
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -551,9 +553,15 @@ for (const [title, { propose, saved }] of Object.entries(ROUNDS)) {
   });
 }
 
-test("dismissing the whole review says that a clause stays", async () => {
-  const review = await openReview("direct");
-  await review.dismissAll();
-  expect(review.row().status).toBe("rejected");
-  expect(review.notices()).toEqual([STAYS]);
-});
+test.each(["open", "closed"])(
+  "dismissing the whole review with the draft %s says once that a clause stays",
+  async (draft) => {
+    const review = await openReview("direct");
+    if (draft === "closed") {
+      review.closeDraft();
+    }
+    await review.dismissAll();
+    expect(review.row().status).toBe("rejected");
+    expect(review.notices()).toEqual([STAYS]);
+  },
+);
