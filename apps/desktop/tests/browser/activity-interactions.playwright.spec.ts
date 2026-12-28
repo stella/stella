@@ -1565,7 +1565,7 @@ test("clearing the day also clears locally acknowledged closed narratives", asyn
   await expect(narrative).toBeVisible();
   await page.evaluate(
     (next) => {
-      const update: unknown = Reflect.get(
+      const update: ((snapshot: typeof next) => void) | undefined = Reflect.get(
         window,
         "__STELLA_TEST_SET_SNAPSHOT__",
       );
