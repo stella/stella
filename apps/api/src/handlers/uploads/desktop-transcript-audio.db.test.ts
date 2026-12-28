@@ -241,8 +241,9 @@ test("the desktop files the recording it uploaded as a document of the matter, o
     organizationId: ids.orgA,
     workspaceId: ids.wsA1,
   });
-  expect(store.objects.get(`${envBase.S3_BUCKET}/${key}`)?.bytes).toEqual(
-    makeM4aAudioBytes(),
+  const stored = store.objects.get(`${envBase.S3_BUCKET}/${key}`);
+  expect(stored && sha256Hex(stored.bytes)).toBe(
+    sha256Hex(makeM4aAudioBytes()),
   );
 });
 
