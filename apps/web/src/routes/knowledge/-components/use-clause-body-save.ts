@@ -326,14 +326,12 @@ const useClauseReconciliation = (
       return false;
     }
     update({ ...current, busy: true });
-    try {
-      return await save(current.head);
-    } finally {
+    return save(current.head).finally(() => {
       const pending = conflictRef.current;
       if (pending.status === "choice" && pending.busy) {
         update({ ...pending, busy: false });
       }
-    }
+    });
   };
   const take = (adopt: (head: ClauseRevision) => void) => {
     if (conflictRef.current.status !== "choice" || conflictRef.current.busy) {
