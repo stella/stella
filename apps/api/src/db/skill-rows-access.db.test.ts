@@ -92,6 +92,19 @@ const insertSkills = async (count: number) =>
     )
     .returning({ id: schema.agentSkills.id });
 
+const grantEdit = async (
+  skillId: typeof schema.agentSkills.$inferSelect.id,
+) => {
+  await db.insert(schema.agentSkillGrants).values({
+    organizationId,
+    skillId,
+    granteeType: "user",
+    granteeUserId: userId,
+    tier: "edit",
+    createdBy: ids.userAdmin,
+  });
+};
+
 /** One row of the skill in each table a person reads, as the owner. */
 const insertRows = async () => {
   const { id: skillId } =
@@ -179,6 +192,15 @@ const readableOf = async (
 test("whoever loses a skill reads no row of it in any table", async () => {
   const names = TABLES_OF_A_SKILL.map((table) => getTableConfig(table).name);
   const skillId = await insertRows();
+  // A reader sees the current publication, even when they wrote the test.
+  expect(await readableOf(skillId)).toEqual([
+    "agent_skill_citations",
+    "agent_skill_grants",
+    "agent_skill_resources",
+    "agent_skill_revisions",
+    "library_usage_items",
+  ]);
+  await grantEdit(skillId);
   // Every table is tried: a new one needs its row above, or a reason not to.
   expect(await readableOf(skillId)).toEqual(
     names.filter((name) => !Object.hasOwn(OWNER_ONLY, name)).toSorted(),
@@ -215,6 +237,7 @@ test("a table no application role reads has only its owner's policy", () => {
 
 test("a deleted skill's tests are read by nobody", async () => {
   const skillId = await insertRows();
+  await grantEdit(skillId);
   await db.delete(schema.agentSkills).where(eq(schema.agentSkills.id, skillId));
   const asAuthor = createScopedDb(db, [ids.wsA1], organizationId, userId);
   expect(
@@ -231,6 +254,7 @@ test("the author's list of a skill's tests asks for the skill once, however many
   const pagesFor = async (count: number) => {
     const { id: skillId } =
       (await insertSkills(1)).at(0) ?? panic("The skill was not stored");
+    await grantEdit(skillId);
     await db
       .insert(schema.skillBlindTests)
       .values(Array.from({ length: count }, () => newTest(skillId)));

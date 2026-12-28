@@ -48,6 +48,7 @@ import { createTestState } from "@stll/test-state";
 
 import { member, user as authUser } from "@/api/db/auth-schema";
 import {
+  agentSkillGrants,
   agentSkills,
   auditLogs,
   billingArrangements,
@@ -6055,6 +6056,15 @@ testState.beforeAll(async () => {
     description: "Org B isolation skill",
     contentHash: sha256Hex("isolation-skill-b"),
     body: "Skill B instructions",
+  });
+  // The same person tests this skill as an editor in B, never through A.
+  await testDb.insert(agentSkillGrants).values({
+    organizationId: ids.orgB,
+    skillId: agentSkillB,
+    granteeType: "user",
+    granteeUserId: ids.userA1,
+    tier: "edit",
+    createdBy: ids.userB1,
   });
   const blindTestPacket = await encryptContent(
     ids.orgB,

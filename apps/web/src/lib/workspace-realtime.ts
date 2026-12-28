@@ -469,6 +469,15 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateMemberBillingAccess: {
     resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER],
   },
+  shareSkill: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ] satisfies SkillAccessResources,
+  },
   manageSkillAccess: {
     resources: [
       RESOURCE_TYPE.AGENT_SKILL,

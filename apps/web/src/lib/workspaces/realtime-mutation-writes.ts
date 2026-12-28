@@ -617,8 +617,10 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/members/:memberId/billing",
     },
   ],
-  manageSkillAccess: [
+  shareSkill: [
     { type: "handler-route", method: "POST", route: "/skills/:skillId/share" },
+  ],
+  manageSkillAccess: [
     { type: "handler-route", method: "POST", route: "/skills/access/set" },
     { type: "handler-route", method: "POST", route: "/skills/access/remove" },
   ],

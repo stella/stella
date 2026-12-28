@@ -570,8 +570,9 @@ test("a public token write settles without touching any session query", async ()
 });
 
 test("a group write refreshes everything a grant on a skill refreshes, here and for everyone else", () => {
-  const { manageOrganizationGroups, manageSkillAccess } =
+  const { manageOrganizationGroups, manageSkillAccess, shareSkill } =
     RESOURCE_MUTATION_CONTRACTS;
+  expect(shareSkill.resources).toEqual(manageSkillAccess.resources);
   expect(manageOrganizationGroups.resources).toEqual([
     RESOURCE_TYPE.ORGANIZATION,
     ...manageSkillAccess.resources,

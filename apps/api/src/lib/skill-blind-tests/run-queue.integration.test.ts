@@ -1431,7 +1431,7 @@ describe("a skill its author may no longer open", () => {
         skillId,
         granteeType: "user",
         granteeUserId: ids.userA1,
-        tier: "view",
+        tier: "edit",
       })
       .onConflictDoNothing();
   const unshare = async () => {
@@ -1454,6 +1454,21 @@ describe("a skill its author may no longer open", () => {
       .update(agentSkills)
       .set({ scope: "private", userId: ids.userA1 })
       .where(eq(agentSkills.id, skillId));
+  });
+
+  test("a reader loses test access even when the publication stays visible", async () => {
+    const id = await startedId();
+    await testDb
+      .update(agentSkillGrants)
+      .set({ tier: "view" })
+      .where(eq(agentSkillGrants.skillId, skillId));
+    expect(handlerFailure(await open(id))?.code).toBe(404);
+    expect(await work(id)).toHaveLength(0);
+    expect((await rowOf(id)).status).toBe("stopped");
+    expect(await startTest()).toMatchObject({
+      type: "refused",
+      reason: "skill_unavailable",
+    });
   });
 
   test("its tests answer as ones that do not exist, until it is shared again", async () => {
@@ -1999,8 +2014,8 @@ describe("the copy of a skill a test uses", () => {
     expect(await tested("admin", "unpublished")).toEqual([DRAFT_BODY]);
   });
 
-  test("is the published one for its readers", async () => {
-    expect(await tested("member", "published")).toEqual([PUBLISHED_BODY]);
+  test("is unavailable to readers even when published", async () => {
+    expect(await tested("member", "published")).toBe("skill_unavailable");
     expect(await tested("member", "unpublished")).toBe("skill_unavailable");
   });
 });

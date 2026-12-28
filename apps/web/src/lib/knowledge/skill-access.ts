@@ -139,7 +139,7 @@ export const useSaveSkillAccess = (id: string) => {
   const queryClient = useQueryClient();
   const skill = api.skills({ skillId: toSafeId<"agentSkill">(id) });
   const save = resourceMutation({
-    mutation: "manageSkillAccess",
+    mutation: "shareSkill",
     queryClient,
     scope: { type: "organization" },
     mutationFn: async (body: Parameters<typeof skill.share.post>[0]) =>
