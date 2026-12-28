@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, RefObject } from "react";
 import { useId, useRef, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -890,7 +890,7 @@ const PlaybookTitle = ({
 }: {
   name: string;
   nameId: string;
-  nameInputRef: React.RefObject<HTMLInputElement | null>;
+  nameInputRef: RefObject<HTMLInputElement | null>;
   attemptedSave: boolean;
   onNameChange: (value: string) => void;
 }) => {
@@ -923,7 +923,7 @@ const PlaybookTitle = ({
         />
       </div>
       <Button
-        variant="plain"
+        variant="muted"
         size="icon-xs"
         aria-label={t("common.edit")}
         onClick={() => nameInputRef.current?.focus()}
@@ -954,9 +954,8 @@ const PlaybookDetailsToggle = ({
           t("common.unavailable"))}
       <span aria-hidden>·</span>
       <Button
-        variant="plain"
-        size="sm"
-        className="inline-flex items-center gap-1"
+        variant="muted"
+        size="inline"
         aria-expanded={detailsOpen}
         onClick={onToggle}
       >
@@ -2354,8 +2353,9 @@ const OutlinePosition = ({
         render={
           <Button
             onClick={() => onJump(position.sourceId)}
-            variant="plain"
-            className="flex min-w-0 flex-1"
+            variant="ghost"
+            size="sm"
+            className="min-w-0 flex-1"
           />
         }
       >

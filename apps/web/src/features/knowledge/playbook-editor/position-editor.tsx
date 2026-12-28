@@ -830,6 +830,8 @@ const TierSection = ({
 const WORDING_CLASS =
   "border-input rounded-lg border p-4 text-base leading-relaxed focus-within:ring-2";
 
+// Each caller keys this dialog by the wording being confirmed. A refreshed
+// row must not inherit consent to remove its previous contents.
 const RemoveWording = ({
   name,
   onRemove,
@@ -887,16 +889,17 @@ const RuleRow = ({
     <span className="text-muted-foreground text-2xs shrink-0 pt-5 tabular-nums">
       {label}
     </span>
-    <Textarea
-      rows={1}
-      aria-label={label}
-      inline
-      className={cn("min-w-0 flex-1", WORDING_CLASS)}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      value={value}
-    />
-    <RemoveWording name={label} onRemove={onRemove} />
+    <div className={cn("min-w-0 flex-1", WORDING_CLASS)}>
+      <Textarea
+        rows={1}
+        aria-label={label}
+        inline
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        value={value}
+      />
+    </div>
+    <RemoveWording key={value} name={label} onRemove={onRemove} />
   </div>
 );
 
@@ -928,7 +931,7 @@ const FallbackEntryRow = ({
         <ReorderHandle
           itemId={entry.id}
           rowRef={rowRef}
-          label={name}
+          label={`${name}, ${t("common.moveUp")} / ${t("common.moveDown")}`}
           positionLabel={t("common.dragAndDrop.movedToPosition", {
             itemName: name,
             position: format.number(index + 1),
@@ -940,15 +943,16 @@ const FallbackEntryRow = ({
         </span>
       </div>
       <div className="min-w-0 flex-1 space-y-1.5">
-        <Textarea
-          rows={1}
-          aria-label={t("knowledge.playbooks.entryPlaceholder")}
-          inline
-          className={WORDING_CLASS}
-          onChange={(e) => onChange({ ...entry, text: e.target.value })}
-          placeholder={t("knowledge.playbooks.entryPlaceholder")}
-          value={entry.text}
-        />
+        <div className={WORDING_CLASS}>
+          <Textarea
+            rows={1}
+            aria-label={t("knowledge.playbooks.entryPlaceholder")}
+            inline
+            onChange={(e) => onChange({ ...entry, text: e.target.value })}
+            placeholder={t("knowledge.playbooks.entryPlaceholder")}
+            value={entry.text}
+          />
+        </div>
         <Input
           aria-label={t("knowledge.playbooks.entryLabelPlaceholder")}
           inline
@@ -959,7 +963,11 @@ const FallbackEntryRow = ({
         />
       </div>
       <div className="pt-4">
-        <RemoveWording name={rank} onRemove={onRemove} />
+        <RemoveWording
+          key={JSON.stringify([entry.id, entry.label, entry.text, index])}
+          name={rank}
+          onRemove={onRemove}
+        />
       </div>
     </div>
   );
@@ -1014,19 +1022,23 @@ const IdealEditor = ({
           </SelectPopup>
         </Select>
         <RemoveWording
+          key={JSON.stringify(ideal)}
           name={t("knowledge.playbooks.idealLanguage")}
           onRemove={onRemove}
         />
       </div>
       {ideal.source === "inline" ? (
-        <Textarea
-          aria-label={t("knowledge.playbooks.idealInline")}
-          inline
-          className={WORDING_CLASS}
-          onChange={(e) => onChange({ source: "inline", text: e.target.value })}
-          placeholder={t("knowledge.playbooks.idealInlinePlaceholder")}
-          value={ideal.text}
-        />
+        <div className={WORDING_CLASS}>
+          <Textarea
+            aria-label={t("knowledge.playbooks.idealInline")}
+            inline
+            onChange={(e) =>
+              onChange({ source: "inline", text: e.target.value })
+            }
+            placeholder={t("knowledge.playbooks.idealInlinePlaceholder")}
+            value={ideal.text}
+          />
+        </div>
       ) : (
         <ClausePicker
           clauseId={ideal.clauseId}

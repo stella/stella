@@ -311,7 +311,11 @@ test("fallback wording follows its handle and removal waits for confirmation", a
     }
     fireEvent.change(field, { target: { value: text } });
   }
-  fireEvent.click(list.getByRole("button", { name: "First wording" }));
+  fireEvent.click(
+    list.getByRole("button", {
+      name: `First wording, ${messages.common.moveUp} / ${messages.common.moveDown}`,
+    }),
+  );
   fireEvent.click(
     await view.findByRole("menuitem", { name: messages.common.moveDown }),
   );
@@ -326,13 +330,37 @@ test("fallback wording follows its handle and removal waits for confirmation", a
     throw new Error("expected remove action");
   }
   fireEvent.click(remove);
+  await view.findByRole("alertdialog");
+  const current = fields()[0];
+  if (!current) {
+    throw new Error("expected fallback wording");
+  }
+  fireEvent.change(current, { target: { value: "Replacement wording" } });
+  await waitFor(() =>
+    expect(view.queryByRole("alertdialog") === null).toBe(true),
+  );
+  expect(fields().map((field) => field.value)).toEqual([
+    "Replacement wording",
+    "First wording",
+  ]);
+  const replacement = list.getAllByRole("button", {
+    name: messages.common.remove,
+  })[0];
+  if (!replacement) {
+    throw new Error("expected replacement action");
+  }
+  fireEvent.click(replacement);
   const dialog = within(await view.findByRole("alertdialog"));
   expect(fields()).toHaveLength(2);
   fireEvent.click(dialog.getByRole("button", { name: messages.common.remove }));
   await waitFor(() =>
     expect(fields().map((field) => field.value)).toEqual(["First wording"]),
   );
-  expect(list.queryByRole("button", { name: "First wording" })).toBeNull();
+  expect(
+    list.queryByRole("button", {
+      name: `First wording, ${messages.common.moveUp} / ${messages.common.moveDown}`,
+    }),
+  ).toBeNull();
 });
 
 test("moving an issue from the outline also reorders the editable positions", async () => {
@@ -341,7 +369,9 @@ test("moving an issue from the outline also reorders the editable positions", as
   const outline = () =>
     within(view.getByRole("navigation", { name: labels.outline }));
   const issues = () =>
-    view.getAllByLabelText<HTMLInputElement>(labels.issueLabel);
+    view
+      .getAllByLabelText(labels.issueLabel)
+      .filter((field) => field instanceof HTMLInputElement);
   for (const issue of ["Rent", "Renewal", "Deposit"]) {
     fireEvent.click(view.getByRole("button", { name: labels.addPosition }));
     fireEvent.click(await view.findByText(labels.addGradedPosition));
@@ -481,7 +511,7 @@ test("deleting an edited real draft before autosave closes the tab without parki
   expect(usePlaybookPaneLeave.getState()).toEqual({ type: "idle" });
   expect(readParkedPlaybookPane(tabId, PLAYBOOK_ID)).toBeNull();
   await waitFor(() => expect(hasUnsavedWork()).toBe(false));
-  expect(view.queryByRole("alertdialog")).toBeNull();
+  expect(view.queryByRole("alertdialog") === null).toBe(true);
 });
 
 test("saving a reopened approved editor clears parked and global unload guards", async () => {
