@@ -201,8 +201,8 @@ export const ViewSwitcher = ({
     // Capture visibility once, before the mutation records the request for retries.
     if (layout.type === "filesystem") {
       setPreparing(true);
-      const properties = await Result.tryPromise(() =>
-        queryClient.query(propertiesOptions(workspaceId)),
+      const properties = await Result.tryPromise(
+        async () => await queryClient.query(propertiesOptions(workspaceId)),
       );
       setPreparing(false);
       if (Result.isError(properties)) {
