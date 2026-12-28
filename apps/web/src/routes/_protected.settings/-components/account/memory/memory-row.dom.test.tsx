@@ -81,20 +81,31 @@ const mount = (
     </QueryClientProvider>,
   );
 
-test("read-only notes show their text without management controls", () => {
+test("read-only memories show their text without management controls", () => {
   const view = mount(false, () => expect.unreachable());
   expect(view.queryByRole("checkbox")).toBeNull();
   expect(view.getByText(memory.content)).toBeDefined();
   expect(view.queryAllByRole("button")).toHaveLength(0);
 });
 
-test("managers can select a note by its content for bulk actions", () => {
+test("managers can select a memory by its content for bulk actions", () => {
   const changes: boolean[] = [];
   const view = mount(true, (selected) => {
     changes.push(selected);
   });
   fireEvent.click(view.getByRole("checkbox", { name: memory.content }));
   expect(changes).toEqual([true]);
+});
+
+test("pressing a saved sentence opens its inline editor without changing it", async () => {
+  const view = mount(true);
+  fireEvent.click(view.getByRole("button", { name: memory.content }));
+  const editor = await view.findByRole("textbox", {
+    name: messages.common.edit,
+  });
+  expect(editor.getAttribute("maxlength")).toBe("4000");
+  fireEvent.keyDown(editor, { key: "Escape" });
+  expect(view.getByRole("button", { name: memory.content })).toBeDefined();
 });
 
 test("editing from the actions menu saves trimmed text and locks the editor until the request finishes", async () => {
@@ -135,7 +146,7 @@ test("editing from the actions menu saves trimmed text and locks the editor unti
   await waitFor(() => expect(editor.isConnected).toBe(false));
 });
 
-test("a note confined to a matter names it and applies everywhere only after its text is confirmed", async () => {
+test("a memory confined to a matter names it and applies everywhere only after its text is confirmed", async () => {
   const received = Promise.withResolvers<Request>();
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -184,7 +195,7 @@ test("a note confined to a matter names it and applies everywhere only after its
   );
 });
 
-test("a note that applies everywhere offers no such action", async () => {
+test("a memory that applies everywhere offers no such action", async () => {
   const view = mount(true);
   await act(async () => {
     fireEvent.click(

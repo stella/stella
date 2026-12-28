@@ -608,8 +608,16 @@ export const settingAt = ({
   pathname: string;
 }): SettingsLabelKey | undefined => {
   // Bookmarks made before Memory reused the shared scope labels.
-  if (pathname === "/settings/account/memory" && hash === "memory.tabs.mine") {
-    return "common.you";
+  if (pathname === "/settings/account/memory") {
+    if (hash === "memory.tabs.mine") {
+      return "common.you";
+    }
+    if (hash === "memory.tabs.matter") {
+      return "common.matter";
+    }
+    if (hash === "memory.tabs.firm") {
+      return "settings.menu.yourFirm";
+    }
   }
   return SETTINGS_FINDS.get(pathname)?.find(({ labelKey }) => labelKey === hash)
     ?.labelKey;

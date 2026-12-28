@@ -1318,6 +1318,12 @@
       "doneToast": "La información ya se aplica en todos tus asuntos",
       "title": "¿Usar esta información en todos tus asuntos?"
     },
+    "exampleDate": "Escribe las fechas como 28 de diciembre de 2026.",
+    "exampleEmail": "Empieza los correos a clientes con la respuesta.",
+    "examples": "Ejemplos",
+    "firmInstruction": "Las instrucciones del despacho se aplican incluso con la memoria desactivada.",
+    "fromChat": "Desde el chat",
+    "intro": "Qué recuerda stella de tu forma de trabajar",
     "kinds": {
       "decision": "Decisión",
       "instruction": "Instrucción",
@@ -1327,9 +1333,13 @@
     "matterPicker": {
       "empty": "Seleccione un asunto para ver su memoria."
     },
+    "off": "Solo se aplican las instrucciones del despacho. El chat no guardará nada en la memoria ni sugerirá qué guardar.",
     "pageTitle": "Memoria",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Solo en: {matters}",
+    "readOnly": "Solo lectura",
+    "remember": "Recordar",
+    "remove": "Quitar de la memoria",
     "restoredToast": "Recuerdo restaurado",
     "searchEmpty": "Nada en la memoria coincide con «{query}».",
     "searchPlaceholder": "Buscar en la memoria…",
@@ -1341,13 +1351,8 @@
     "suggestions": {
       "reviewing": "Registrando su decisión…"
     },
-    "suggestionsDescription": "El asistente propuso recordar esto. Acéptelo para conservarlo o recháicelo para descartarlo.",
-    "suggestionsTitle": "Sugerencias",
-    "tabs": {
-      "firm": "Biblioteca del equipo",
-      "matter": "Este asunto"
-    },
-    "useInAnswers": "Usar la memoria en las respuestas",
+    "suggestionsTitle": "¿Recordar esto?",
+    "useInAnswers": "Usar en las respuestas",
     "useInAnswersDescription": "El asistente se apoya en la memoria guardada y puede guardar o sugerir recuerdos nuevos. Desactivado, no hace ninguna de las dos cosas, pero sigue cumpliendo las instrucciones de tu despacho.",
     "views": {
       "archived": "Archivados"

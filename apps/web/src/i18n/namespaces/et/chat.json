@@ -1318,6 +1318,12 @@
       "doneToast": "Teave kehtib nüüd kõigis teie toimikutes",
       "title": "Kas kasutada seda teavet kõigis teie toimikutes?"
     },
+    "exampleDate": "Kirjuta kuupäevad kujul 28. detsember 2026.",
+    "exampleEmail": "Alusta klientidele saadetavaid kirju vastusega.",
+    "examples": "Näited",
+    "firmInstruction": "Büroo juhised kehtivad ka siis, kui mälu on välja lülitatud.",
+    "fromChat": "Vestlusest",
+    "intro": "Mida stella teie tööviisist mäletab",
     "kinds": {
       "decision": "Otsus",
       "instruction": "Juhis",
@@ -1327,9 +1333,13 @@
     "matterPicker": {
       "empty": "Valige toimik, et näha selle mälu."
     },
+    "off": "Kehtivad ainult büroo juhised. Vestlus ei salvesta midagi mällu ega soovita midagi salvestada.",
     "pageTitle": "Mälu",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Kehtib ainult siin: {matters}",
+    "readOnly": "Kirjutuskaitstud",
+    "remember": "Jäta meelde",
+    "remove": "Eemalda mälust",
     "restoredToast": "Mälu taastatud",
     "searchEmpty": "Mälus pole midagi, mis vastaks päringule „{query}“.",
     "searchPlaceholder": "Otsi mälust…",
@@ -1341,13 +1351,8 @@
     "suggestions": {
       "reviewing": "Teie otsuse salvestamine…"
     },
-    "suggestionsDescription": "Assistent tegi ettepaneku need meelde jätta. Nõustuge, et need alles hoida, või lükake tagasi, et need kõrvale jätta.",
-    "suggestionsTitle": "Soovitused",
-    "tabs": {
-      "firm": "Meeskonna teek",
-      "matter": "See toimik"
-    },
-    "useInAnswers": "Kasuta vastustes mälu",
+    "suggestionsTitle": "Kas jätta see meelde?",
+    "useInAnswers": "Kasuta vastustes",
     "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi, kuid järgib endiselt teie büroo juhiseid.",
     "views": {
       "archived": "Arhiveeritud"

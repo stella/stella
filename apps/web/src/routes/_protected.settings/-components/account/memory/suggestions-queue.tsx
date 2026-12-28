@@ -6,12 +6,14 @@ import {
 import { useRouteContext } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
 import { ItemRow, RowsSection } from "@stll/ui/rows";
 
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import type { MemoryScope } from "@/lib/memory-api";
 import { updateMemory } from "@/lib/memory-api";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
@@ -20,12 +22,33 @@ import {
   memoriesOptions,
 } from "@/routes/_protected.settings/-queries/memories";
 
-type SuggestionsQueueProps =
-  | { scope: "user"; workspaceId?: never }
-  | { scope: "workspace"; workspaceId: string };
+export const useMemorySuggestions = (
+  scope: MemoryScope,
+  workspaceId: string | undefined,
+  enabled: boolean,
+) => {
+  const activeOrganizationId = useRouteContext({
+    from: "/_protected",
+    select: (ctx) => ctx.user.activeOrganizationId,
+  });
+  const { id: userId } = useAuthenticatedUser();
+  return useInfiniteQuery({
+    ...memoriesOptions({
+      activeOrganizationId,
+      scope,
+      status: INITIAL_MEMORY_STATUSES.suggestions,
+      userId,
+      workspaceId,
+    }),
+    enabled,
+  });
+};
 
-export const SuggestionsQueue = (props: SuggestionsQueueProps) => {
-  const { scope } = props;
+export const SuggestionsQueue = ({
+  query,
+}: {
+  query: ReturnType<typeof useMemorySuggestions>;
+}) => {
   const t = useTranslations("memory");
   const commonT = useTranslations("common");
   const tErrors = useTranslations("errors");
@@ -35,11 +58,6 @@ export const SuggestionsQueue = (props: SuggestionsQueueProps) => {
     from: "/_protected",
     select: (ctx) => ctx.user.activeOrganizationId,
   });
-  const { id: userId } = useAuthenticatedUser();
-
-  const workspaceId =
-    props.scope === "workspace" ? props.workspaceId : undefined;
-
   const {
     data,
     fetchNextPage,
@@ -47,16 +65,7 @@ export const SuggestionsQueue = (props: SuggestionsQueueProps) => {
     isError,
     isFetchingNextPage,
     refetch,
-  } = useInfiniteQuery(
-    memoriesOptions({
-      activeOrganizationId,
-      scope,
-      status: INITIAL_MEMORY_STATUSES.suggestions,
-      userId,
-      ...(workspaceId !== undefined && { workspaceId }),
-    }),
-  );
-
+  } = query;
   const reviewSuggestion = useMutation({
     mutationFn: resourceMutation({
       mutation: "updateMemory",
@@ -108,52 +117,66 @@ export const SuggestionsQueue = (props: SuggestionsQueueProps) => {
   }
 
   return (
-    <RowsSection
-      action={
-        hasNextPage
-          ? {
-              kind: "button",
-              label: commonT("loadMore"),
-              onPress: () =>
-                detached(fetchNextPage(), "memory-suggestions.fetch-next-page"),
-              pending: isFetchingNextPage,
-            }
-          : undefined
-      }
-      title={t("suggestionsTitle")}
-      description={t("suggestionsDescription")}
-    >
+    <div className="flex flex-col gap-3">
       {suggestions.map((suggestion) => (
-        <ItemRow
+        <div
           key={suggestion.id}
-          title={suggestion.content}
-          state={
-            reviewSuggestion.isPending
-              ? { type: "pending", reason: t("suggestions.reviewing") }
-              : undefined
-          }
-          actions={[
-            {
-              kind: "button",
-              label: commonT("decline"),
-              onPress: () =>
+          className="bg-info/10 flex flex-wrap items-center justify-between gap-3 rounded-xl p-4"
+        >
+          <div className="min-w-0 flex-1 basis-64">
+            <div className="text-info-foreground text-sm font-medium">
+              {t("suggestionsTitle")}
+            </div>
+            <p dir="auto" className="wrap-anywhere whitespace-pre-wrap">
+              {suggestion.content}
+            </p>
+            <p className="text-muted-foreground text-sm">{t("fromChat")}</p>
+          </div>
+          <div className="ms-auto flex flex-wrap justify-end gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={reviewSuggestion.isPending}
+              disabledReason={t("suggestions.reviewing")}
+              onClick={() =>
                 reviewSuggestion.mutate({
                   memoryId: suggestion.id,
                   status: "archived",
-                }),
-            },
-            {
-              kind: "button",
-              label: commonT("accept"),
-              onPress: () =>
+                })
+              }
+            >
+              {commonT("dismiss")}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={reviewSuggestion.isPending}
+              disabledReason={t("suggestions.reviewing")}
+              onClick={() =>
                 reviewSuggestion.mutate({
                   memoryId: suggestion.id,
                   status: "active",
-                }),
-            },
-          ]}
-        />
+                })
+              }
+            >
+              {t("remember")}
+            </Button>
+          </div>
+        </div>
       ))}
-    </RowsSection>
+      {hasNextPage && (
+        <Button
+          className="self-start"
+          variant="ghost"
+          size="sm"
+          loading={isFetchingNextPage}
+          onClick={() =>
+            detached(fetchNextPage(), "memory-suggestions.fetch-next-page")
+          }
+        >
+          {commonT("loadMore")}
+        </Button>
+      )}
+    </div>
   );
 };
