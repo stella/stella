@@ -329,9 +329,10 @@ test("every backfill ships in the image or is named as left out", () => {
   const shipped = new Set(bundleBuilds(stage("builder")).flatMap(buildEntries));
   const leftOut = ["apps/api/scripts", "apps/api/src/scripts"]
     .flatMap((directory) =>
-      readdirSync(nodePath.join(root, directory), { recursive: true }).map(
-        (name) => nodePath.posix.join(directory, name),
-      ),
+      readdirSync(nodePath.join(root, directory), {
+        recursive: true,
+        encoding: "utf-8",
+      }).map((name) => nodePath.posix.join(directory, name)),
     )
     .filter(
       (file) =>
@@ -403,7 +404,10 @@ test("audited and replay operator commands ship in the API image or have a reaso
   const root = nodePath.resolve(import.meta.dirname, "..");
   const scripts = ["apps/api/scripts", "apps/api/src/scripts"].flatMap(
     (directory) =>
-      readdirSync(nodePath.join(root, directory), { recursive: true })
+      readdirSync(nodePath.join(root, directory), {
+        recursive: true,
+        encoding: "utf-8",
+      })
         .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
         .map((name) => nodePath.posix.join(directory, name)),
   );

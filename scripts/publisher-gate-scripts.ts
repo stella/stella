@@ -751,7 +751,10 @@ export const commandsReachingOwners = (
   const passOver = new Set<string>();
   const targets = owners.map(({ file }) => file);
   const names = new Set(
-    owners.map(({ file, owner }) => `${file}#${owner.split(".").at(0)}`),
+    owners.map(
+      ({ file, owner }) =>
+        `${file}#${owner.split(".").at(0) ?? panic("Missing owner")}`,
+    ),
   );
   const { worthWalking } = readImportGraph({
     files,
