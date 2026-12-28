@@ -709,6 +709,8 @@ export const CHAT_TRANSPORT_ERROR_KEYS = {
     "errors.apiCodes.localRunAnonymizedRefusal",
   [CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed]:
     "chat.sendErrorAnonymizationFailed",
+  [CHAT_TRANSPORT_ERROR_CODE.anonymizationLimitReached]:
+    "chat.sendErrorAnonymizationLimit",
 } as const satisfies Record<ChatTransportErrorCode, TranslationKey>;
 
 const CODE_ERROR_KEYS = {

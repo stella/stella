@@ -348,6 +348,7 @@ import {
   toolCallNameOf,
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
+import { storedOriginalOf } from "@/api/lib/chat/thread-placeholders";
 import { ToolCallIdLedger } from "@/api/lib/chat/unique-tool-call-ids";
 import type {
   LocalRunAttachment,
@@ -6590,7 +6591,9 @@ export const withLocalRunAnswerMetadata = (
     streamed,
   );
 
-const attachRestorationMetadata = ({
+/** The stored answer with the names it restores, each value as the thread
+ *  stores it. */
+export const attachRestorationMetadata = ({
   message,
   restorationPairs,
 }: {
@@ -6604,7 +6607,12 @@ const attachRestorationMetadata = ({
     ...message,
     metadata: {
       ...message.metadata,
-      anonRestorations: { pairs: [...restorationPairs] },
+      anonRestorations: {
+        pairs: restorationPairs.map(({ original, placeholder }) => ({
+          original: storedOriginalOf(original),
+          placeholder,
+        })),
+      },
     },
   };
 };
