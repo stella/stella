@@ -1,6 +1,11 @@
 import { useId, useRef, useState } from "react";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { ownEntry } from "@stll/api-contract/own-key";
@@ -255,7 +260,13 @@ const NativeToolRow = ({
   const id = `native-tool-${tool.slug}`;
   const ids = settingsRowIds(id);
   const queryClient = useQueryClient();
+  // Search moves a country out of the fold. A remounted row must still
+  // wait for its earlier write, even if the request has not returned yet.
+  const { activeOrganizationId } = useAuthenticatedUser();
+  const mutationKey = ["updateNativeTool", activeOrganizationId, tool.slug];
+  const pending = useIsMutating({ mutationKey }) > 0;
   const mutation = useMutation({
+    mutationKey,
     mutationFn: resourceMutation({
       mutation: "updateNativeTool",
       queryClient,
@@ -285,13 +296,17 @@ const NativeToolRow = ({
             .join(" ") || undefined
         }
         checked={tool.enabled}
-        disabled={!canEdit || mutation.isPending}
+        disabled={!canEdit || pending}
         disabledReason={
           canEdit
             ? t("common.saving")
             : t("settings.organization.desktopAIActions.adminOnly")
         }
-        onCheckedChange={(enabled) => mutation.mutate(enabled)}
+        onCheckedChange={(enabled) => {
+          if (canEdit && queryClient.isMutating({ mutationKey }) === 0) {
+            mutation.mutate(enabled);
+          }
+        }}
       />
     </SettingsRow>
   );

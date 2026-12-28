@@ -52,6 +52,7 @@ const mount = async (
   refuse = false,
   role = "owner",
   extras: McpConnectorsResponse["nativeTools"] = [],
+  held?: Promise<undefined>,
 ) => {
   let enabled = true;
   let reads = 0;
@@ -91,10 +92,14 @@ const mount = async (
       }
       if (
         request.method === "PATCH" &&
-        path.endsWith("/mcp/native-tools/ares")
+        (path.endsWith("/mcp/native-tools/ares") ||
+          path.endsWith("/mcp/native-tools/orsr"))
       ) {
         const body = await request.json();
         writes.push(body);
+        if (held) {
+          await held;
+        }
         if (refuse) {
           return Response.json(
             { code: "forbidden", message: "Permission denied" },
@@ -272,4 +277,31 @@ test("a member can read and search tools without changing firm settings", async 
   fireEvent.click(toggle);
   expect(server.writes).toEqual([]);
   expect(toggle.getAttribute("aria-checked")).toBe("true");
+});
+
+test("a country tool stays disabled if search moves it during a save", async () => {
+  const held = Promise.withResolvers<undefined>();
+  const server = await mount(
+    false,
+    "admin",
+    [extraTool("orsr", "ORSR", ["SK"])],
+    held.promise,
+  );
+  try {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "1 more in other countries" }),
+    );
+    fireEvent.click(await screen.findByRole("switch", { name: "ORSR" }));
+    await waitFor(() => expect(server.writes).toHaveLength(1));
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "Slovakia" },
+    });
+    const result = screen.getByRole("switch", { name: "ORSR" });
+    expect(Object.hasOwn(result.dataset, "disabled")).toBe(true);
+    fireEvent.click(result);
+  } finally {
+    held.resolve(undefined);
+  }
+  await waitFor(() => expect(server.reads()).toBe(2));
+  expect(server.writes).toEqual([{ enabled: true }]);
 });
