@@ -82,4 +82,13 @@ export const createHtmlSanitizer =
           el.setAttribute("href", href);
         },
       })
+      .onDocument({
+        text(chunk) {
+          // The parser supplies encoded text, possibly split inside an entity.
+          // Only a literal < can start a tag when adjacent text joins.
+          if (chunk.text.includes("<")) {
+            chunk.replace(chunk.text.replaceAll("<", "&lt;"), { html: true });
+          }
+        },
+      })
       .transform(html);
