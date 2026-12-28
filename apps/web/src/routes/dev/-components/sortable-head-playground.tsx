@@ -13,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@stll/ui/table";
-import { SortableHeadFace } from "@stll/ui/table-shell";
+import { SortableHeadFace, TableHeadLabel } from "@stll/ui/table-shell";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { CollectionToolbarShell } from "@/components/collection-toolbar.pending";
@@ -110,6 +110,13 @@ const TextLines = () => (
     data-playground-section="truncated-text"
   >
     <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead colSpan={2}>
+            <TableHeadLabel>{ink}</TableHeadLabel>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
       <TableBody>
         <TableRow>
           <TableCell>

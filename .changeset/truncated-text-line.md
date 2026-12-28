@@ -1,5 +1,5 @@
 ---
-"@stll/ui": patch
+"@stll/ui": minor
 ---
 
-Single-line truncated labels keep room for accents and descenders in tables, lists and toolbars.
+The single-line class in `TRUNCATED_TEXT_LINES_CLASS` now includes `leading-normal` to leave room for accents and descenders in tables, lists and toolbars.

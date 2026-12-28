@@ -38,7 +38,7 @@ test("single-line text keeps descenders, Arabic marks and accents inside the cli
         const baseline = marker.getBoundingClientRect().bottom;
         const box = line.getBoundingClientRect();
         return {
-          owner: line.closest("td,li,button")?.tagName,
+          owner: line.closest("th,td,li,button")?.tagName,
           above: baseline - ink.actualBoundingBoxAscent - box.top,
           below: box.bottom - baseline - ink.actualBoundingBoxDescent,
           overflow: style.overflowY,
@@ -46,6 +46,7 @@ test("single-line text keeps descenders, Arabic marks and accents inside the cli
       }),
     );
   expect(measurements.map(({ owner }) => owner)).toEqual([
+    "TH",
     "TD",
     "TD",
     "LI",
