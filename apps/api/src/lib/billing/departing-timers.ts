@@ -98,7 +98,7 @@ const workedDayOf = (startedAt: Date, storedZone: string | null) => {
         workedOn: formatTodayInTimeZone({
           timezoneId: FALLBACK_TIMEZONE,
           now: startedAt,
-        }).unwrap(),
+        }).unwrap("The fallback time zone names a day for every timer start"),
       };
 };
 
