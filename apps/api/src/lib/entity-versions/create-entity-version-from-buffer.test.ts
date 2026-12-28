@@ -277,10 +277,17 @@ test("a new version claims its file, stores it and becomes the current one", asy
   const put = fake.holdNext({ method: "PUT", keyIncludes: ids.wsA1 });
   const creating = createVersion();
   await put.reached;
-  // The clean-up removes what the claim names, so it names this upload.
+  // The clean-up removes what the claim names, so it names this upload: the
+  // file's id and the type its key ends with.
   expect([...(await claimsByFile())]).toEqual([
     [fileIdOf(uploadedKey()), "scanning"],
   ]);
+  expect(
+    await database
+      .select({ mimeType: pendingUploads.declaredMime })
+      .from(pendingUploads)
+      .where(eq(pendingUploads.workspaceId, ids.wsA1)),
+  ).toEqual([{ mimeType: DOCX_MIME_TYPE }]);
   expect(await currentVersionId()).toBe(ids.entityVersionA1);
   put.release();
 
@@ -435,9 +442,13 @@ test("a protected file is recorded as protected, for its previews too", async ()
   ).unwrap();
 
   expect(await fileOf(version.fieldId)).toMatchObject({ encrypted: true });
-  expect(started.filter(({ encrypted }) => encrypted === true)).toMatchObject([
-    { work: "pdf" },
-    { work: "thumbnail" },
+  expect(started).toMatchObject([
+    { work: "extraction" },
+    { work: "search" },
+    { encrypted: true, work: "pdf" },
+    { encrypted: true, work: "thumbnail" },
+    { work: "comparison" },
+    { work: "announce" },
   ]);
 });
 

@@ -178,10 +178,13 @@ const uploadedFileId = (): string =>
 
 const storedKeys = (): string[] => [...fake.objects.keys()];
 
-/** The files the matter's claims name: by id for a member, else by key. */
+/** The files the matter's claims name: by id and type, or by key. */
 const claimedFiles = async () => {
   const uploads = await database
-    .select({ purposeData: pendingUploads.purposeData })
+    .select({
+      mimeType: pendingUploads.declaredMime,
+      purposeData: pendingUploads.purposeData,
+    })
     .from(pendingUploads)
     .where(eq(pendingUploads.workspaceId, ids.wsA1));
   const objects = await database
@@ -245,7 +248,10 @@ describe.each(CREATORS)("a document created for the %s", (creator) => {
     // The clean-up removes what the claim names, so it names this upload.
     expect(await claimedFiles()).toMatchObject([
       creator === "member"
-        ? { purposeData: { reservedFileId: uploadedFileId() } }
+        ? {
+            mimeType: "text/plain",
+            purposeData: { reservedFileId: uploadedFileId() },
+          }
         : { objectKey: uploadedKey() },
     ]);
     put.release();
@@ -535,9 +541,12 @@ test("a protected file filed into a folder records where it came from", async ()
       userId: ids.userA1,
     },
   ]);
-  expect(started.filter(({ encrypted }) => encrypted === true)).toMatchObject([
-    { work: "pdf" },
-    { work: "thumbnail" },
+  expect(started).toMatchObject([
+    { work: "extraction" },
+    { work: "search" },
+    { encrypted: true, work: "pdf" },
+    { encrypted: true, work: "thumbnail" },
+    { work: "announce" },
   ]);
 });
 

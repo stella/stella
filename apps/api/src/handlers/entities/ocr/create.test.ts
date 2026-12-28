@@ -23,7 +23,10 @@ import { requestManualOcrHandler } from "@/api/handlers/entities/ocr/create";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { DOCUMENT_OCR_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
+import {
+  DOCUMENT_OCR_PROCESSOR_VERSION,
+  DOCUMENT_PROCESSING_MAX_ATTEMPTS,
+} from "@/api/lib/document-processing-contract";
 import { persistManualOcrRun } from "@/api/lib/document-processing-request";
 import { changedRows } from "@/api/tests/helpers/changed-rows";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -156,9 +159,11 @@ const readRuns = async () =>
   await database
     .select({
       attempts: documentProcessingRuns.attemptCount,
+      claimedAt: documentProcessingRuns.claimedAt,
       claimedBy: documentProcessingRuns.claimedBy,
       errorCode: documentProcessingRuns.errorCode,
       id: documentProcessingRuns.id,
+      nextAttemptAt: documentProcessingRuns.nextAttemptAt,
       requestedBy: documentProcessingRuns.requestedBy,
       source: documentProcessingRuns.requestSource,
       status: documentProcessingRuns.status,
@@ -184,9 +189,11 @@ test.each([DOCUMENT_OCR_AVAILABILITY.live, DOCUMENT_OCR_AVAILABILITY.batched])(
     expect(runs).toEqual([
       {
         attempts: 0,
+        claimedAt: null,
         claimedBy: null,
         errorCode: null,
         id: asked.runId,
+        nextAttemptAt: null,
         requestedBy: ids.userA1,
         source: "manual",
         status: "queued",
@@ -354,6 +361,8 @@ const ANEW = "anew";
 type EarlierRun = {
   source: NonNullable<Run["requestSource"]>;
   status: NonNullable<Run["status"]>;
+  /** How often it was tried; twice where it makes no difference. */
+  attempts?: number;
   /** Why it ended, if it ended badly. */
   errorCode?: string;
   text: StoredText;
@@ -384,13 +393,23 @@ const EARLIER_RUNS = (
       status: "succeeded",
       text: "another file",
     },
-    {
-      becomes: ANEW,
-      errorCode: "search_index_failed",
-      source: "manual",
-      status: "failed",
-      text: "none",
-    },
+    // A failed run starts over however often it was tried before.
+    ...(["manual", "upload", "repair"] as const).flatMap((source) =>
+      [
+        DOCUMENT_PROCESSING_MAX_ATTEMPTS - 1,
+        DOCUMENT_PROCESSING_MAX_ATTEMPTS + 1,
+      ].map(
+        (attempts) =>
+          ({
+            attempts,
+            becomes: ANEW,
+            errorCode: "search_index_failed",
+            source,
+            status: "failed",
+            text: "none",
+          }) as const,
+      ),
+    ),
     ...[
       "policy_disabled",
       "manual_selection_superseded",
@@ -409,6 +428,7 @@ const EARLIER_RUNS = (
   ] satisfies EarlierRun[]
 ).map((run: EarlierRun) => ({
   ...run,
+  attempts: run.attempts ?? 2,
   state:
     run.errorCode === undefined
       ? run.status
@@ -416,15 +436,16 @@ const EARLIER_RUNS = (
 }));
 
 test.each(EARLIER_RUNS)(
-  "asked again: a run from $source ($state), with text of $text, is $becomes",
-  async ({ becomes, errorCode, source, status, text }) => {
+  "asked again: a run from $source ($state, $attempts attempts), with text of $text, is $becomes",
+  async ({ attempts, becomes, errorCode, source, status, text }) => {
     const errorOf = errorCode ?? null;
     const claimedBy = status === "running" ? "worker_1" : null;
     const id = await storeRun({
-      attemptCount: 2,
+      attemptCount: attempts,
       claimedAt: claimedBy === null ? null : CLAIMED_AT,
       claimedBy,
       errorCode: errorOf,
+      requestedBy: source === "manual" ? ids.userAdmin : null,
       requestSource: source,
       status,
     });
@@ -440,14 +461,17 @@ test.each(EARLIER_RUNS)(
     expect(others).toEqual([]);
     expect(run).toMatchObject(
       becomes === KEPT
-        ? { attempts: 2, claimedBy, errorCode: errorOf, status }
+        ? { attempts, claimedBy, errorCode: errorOf, status }
         : { attempts: 0, claimedBy: null, errorCode: null, status: "queued" },
     );
+    expect(await requestsOnRecord()).toMatchObject([
+      { metadata: { runId: id }, userId: ids.userA1 },
+    ]);
     expect(run?.source).toBe("manual");
-    // A member's own earlier request stays theirs; work nobody asked for
-    // now belongs to the person asking.
+    // A colleague's open request stays theirs; everything else now belongs
+    // to the person asking.
     expect(run?.requestedBy).toBe(
-      source === "manual" && becomes === KEPT ? null : ids.userA1,
+      source === "manual" && becomes === KEPT ? ids.userAdmin : ids.userA1,
     );
   },
 );
@@ -464,7 +488,7 @@ test("a scan whose text is stored is not read again", async () => {
   expect(await readRuns()).toEqual(before);
 });
 
-test("asking for one file ends the person's other open requests for the version, and no other work", async () => {
+test("asking for one file ends the other open requests for the version, and no other work", async () => {
   const otherProperty = createSafeId<"property">();
   await database.insert(properties).values({
     content: { type: "file", version: 1 },
@@ -496,9 +520,22 @@ test("asking for one file ends the person's other open requests for the version,
     });
   const superseded = [
     await open({}),
-    await open({ claimedAt: null, claimedBy: null, status: "queued" }),
+    await open({
+      claimedAt: null,
+      claimedBy: null,
+      nextAttemptAt: CLAIMED_AT,
+      status: "queued",
+    }),
   ];
+  const earlierVersion = createSafeId<"entityVersion">();
+  await database.insert(entityVersions).values({
+    entityId: ids.entityA1,
+    id: earlierVersion,
+    versionNumber: 2,
+    workspaceId: ids.wsA1,
+  });
   const untouched = [
+    await open({ entityVersionId: earlierVersion }),
     await open({ requestSource: "upload" }),
     await open({ claimedAt: null, claimedBy: null, status: "succeeded" }),
     await open({ kind: "native-extraction" }),
@@ -516,8 +553,10 @@ test("asking for one file ends the person's other open requests for the version,
   const after = new Map((await readRuns()).map((run) => [run.id, run]));
   for (const id of superseded) {
     expect(after.get(id)).toMatchObject({
+      claimedAt: null,
       claimedBy: null,
       errorCode: "manual_selection_superseded",
+      nextAttemptAt: null,
       status: "cancelled",
     });
   }
