@@ -16,7 +16,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import {
   mintAuthProviderId,
@@ -341,6 +341,55 @@ const defineCalendarRangeSuite = ({ label, connect }: CalendarSuiteDatabase) =>
       } finally {
         await testDb.execute(sql`SET TIME ZONE 'UTC'`);
       }
+    });
+
+    test("answers a task with its own dates and only the date columns asked for", async () => {
+      const taskId =
+        spanIds.get("mixed-end") ?? expect.unreachable("missing span fixture");
+
+      const result = await list({
+        dateFrom: "2026-10-01T00:00:00Z",
+        dateTo: "2026-10-01T23:59:59Z",
+        datePropertyIds: [customStart],
+        sorts: [],
+      });
+
+      const tasks: unknown = "tasks" in result ? result.tasks : result;
+      // Its dates moved its change time a little; the answer follows the row.
+      const [stored] = await testDb
+        .select({ updatedAt: entities.updatedAt })
+        .from(entities)
+        .where(eq(entities.id, toSafeId<"entity">(taskId)));
+      expect(tasks).toContainEqual({
+        taskId,
+        name: "Custom to built-in span",
+        status: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: stored?.updatedAt?.toISOString(),
+        dueDate: "2026-10-04T00:00:00.000Z",
+        startAt: null,
+        endAt: null,
+        occurredAt: null,
+        fields: [
+          {
+            id: expect.any(String),
+            entityId: taskId,
+            propertyId: customStart,
+            content: {
+              type: "date",
+              version: 1,
+              value: "2026-10-01T00:00:00.000Z",
+            },
+          },
+        ],
+      });
+      // The same day holds a task whose end column was not asked for.
+      expect(tasks).toContainEqual(
+        expect.objectContaining({
+          taskId: spanIds.get("custom"),
+          fields: [expect.objectContaining({ propertyId: customStart })],
+        }),
+      );
     });
 
     test("includes spanning tasks through built-in and custom date bounds", async () => {

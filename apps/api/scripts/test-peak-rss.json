@@ -16161,14 +16161,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/uploads/desktop-transcript-audio.test.ts": {
-      "peakMb": 361,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/uploads/import-provenance.postgres.test.ts": {
       "peakMb": 360,
       "baselineMb": 231,
@@ -34111,14 +34103,6 @@
       "source": {
         "runId": "52044563463",
         "job": "measure-2"
-      }
-    },
-    "src/lib/work-obligations/create-work-obligation.test.ts": {
-      "peakMb": 233,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
       }
     },
     "src/lib/work-obligations/eligibility.test.ts": {
