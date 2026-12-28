@@ -210,10 +210,20 @@ describe("turn prompt from the portable transcript", () => {
     assertProperty(
       "history stays within budget, keeps the newest turn and the request",
       fc.property(
-        fc.array(fc.string({ minLength: 1, maxLength: 30_000 }), {
-          minLength: 1,
-          maxLength: 30,
-        }),
+        // A repeated passage: drawing each character of a long turn is slow.
+        fc.array(
+          fc
+            .tuple(
+              fc.string({ minLength: 1, maxLength: 60 }),
+              fc.integer({ min: 1, max: 30_000 }),
+            )
+            .map(([passage, length]) =>
+              passage
+                .repeat(Math.ceil(length / passage.length))
+                .slice(0, length),
+            ),
+          { minLength: 1, maxLength: 30 },
+        ),
         (texts) => {
           const history = texts.map((text, index): ModelMessage => ({
             role: index % 2 === 0 ? "user" : "assistant",
@@ -225,6 +235,15 @@ describe("turn prompt from the portable transcript", () => {
             64 * 1024 + 256,
           );
           expect(text).toEndWith(`Current request:\n${request}`);
+          // No turn holds a line break, so no block holds more than one turn.
+          const longest = Math.max(
+            ...text
+              .split("\n\n")
+              .map((block) => new TextEncoder().encode(block).byteLength),
+          );
+          expect(longest).toBeLessThanOrEqual(
+            16 * 1024 + " [truncated]".length,
+          );
           // A turn's text is trimmed; its first words show it was kept.
           const newest = `turn ${texts.length - 1}: ${texts.at(-1) ?? ""}`;
           expect(text).toContain(newest.slice(0, 64).trim());
