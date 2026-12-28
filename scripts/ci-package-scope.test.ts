@@ -561,7 +561,7 @@ test("the exact README change derives its genuine readers without package jobs",
     "bun",
     "scripts/check-railway-template-shape.ts",
   ]);
-  expect(checks).toContainEqual(["bun", "scripts/check-marketing-content.ts"]);
+  expect(checks).toContainEqual(["bun", "scripts/check-readme-images.ts"]);
   expect(checks).toContainEqual([
     "bun",
     "test",
@@ -579,6 +579,36 @@ test("the exact README change derives its genuine readers without package jobs",
     ".github/workflows/ci.yml:ci-checks-policy:Documentation source policy rule",
     ".github/workflows/ci.yml:ci-checks-policy:Instruction policy",
   ]);
+
+  const readmeOnly = ["README.md"];
+  expect(requiresPackageChecks({ changed: readmeOnly })).toBe(false);
+  const readmeChecks = markdownChecks({ changed: readmeOnly });
+  const script = "scripts/check-readme-images.ts";
+  const command = ["bun", script];
+  expect(readmeChecks).toContainEqual(command);
+  expect(readmeChecks).not.toContainEqual([
+    "bun",
+    "scripts/check-marketing-content.ts",
+  ]);
+
+  repository((root, write) => {
+    // Only the reader and its input are present. A transitive dependency on
+    // generated bundles would fail even on a worker with a warm checkout.
+    write(
+      script,
+      readFileSync(path.resolve(import.meta.dir, "..", script), "utf-8"),
+    );
+    write("README.md", "![tour](tour.png)");
+    const check = () => Bun.spawnSync(command, { cwd: root });
+    const missing = check();
+    expect(missing.exitCode).toBe(1);
+    expect(missing.stderr.toString()).toContain(
+      "README.md: missing image tour.png",
+    );
+    write("tour.png", "");
+    const present = check();
+    expect(present.exitCode, present.stderr.toString()).toBe(0);
+  });
 }, 25_000);
 
 test("an aliased filesystem reader with a typed path constant joins automatically", () => {

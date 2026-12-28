@@ -282,11 +282,14 @@
         "description": "Adiantamentos pagos emitidos a este cliente pelo mesmo vendedor em {currency}. Cada abatimento retira o imposto indicado no adiantamento.",
         "exportUnsupported": "Este formato não comporta abatimentos de adiantamentos. Exporte a fatura como ISDOC ou UBL ou baixe o PDF.",
         "none": "Não resta nenhum adiantamento pago para abater.",
+        "overTotal": "As deduções excedem o total da fatura em {amount}.",
+        "projected": "Valor a pagar se estas deduções forem aceitas: {amount}",
         "refused": "O abatimento do adiantamento foi recusado. Confira os valores e o vendedor e a moeda da fatura.",
         "save": "Salvar abatimentos",
         "skip": "Não abater",
         "title": "Abater adiantamentos pagos",
-        "tooMany": "Há mais adiantamentos pagos do que esta janela mostra."
+        "tooMany": "Há mais adiantamentos pagos do que esta janela mostra.",
+        "unlisted": "Ao salvar, as deduções existentes que não aparecem nesta lista serão removidas."
       },
       "deleteDraftTitle": "Excluir este rascunho de fatura?",
       "dueDate": "Data de vencimento",
@@ -324,6 +327,12 @@
       "noNumberYet": "Ainda sem número",
       "nothingOutstanding": "Nada em aberto",
       "overdue": "Vencida",
+      "overdueByAge": {
+        "over90": "Mais de 90 dias em atraso",
+        "through30": "De 1 a 30 dias em atraso",
+        "through60": "De 31 a 60 dias em atraso",
+        "through90": "De 61 a 90 dias em atraso"
+      },
       "overdueCount": "{count, plural, one {# fatura vencida} many {# de faturas vencidas} other {# faturas vencidas}}",
       "paidAt": "Pago em",
       "payments": {
@@ -349,6 +358,7 @@
         "title": "Pagamentos",
         "unconfirmed": "Este pagamento pode já ter sido registrado. Confira os pagamentos desta fatura antes de tentar novamente.",
         "void": "Cancelar pagamento",
+        "voidPreview": "Após o cancelamento deste pagamento · {balance}.",
         "voidTitle": "Cancelar o pagamento de {amount}?",
         "voided": "Cancelado"
       },
@@ -564,8 +574,9 @@
       "tableNamePlaceholder": "por exemplo Padrão 2025"
     },
     "refunds": {
-      "confirmVoid": "O valor voltará a ser devido.",
+      "confirmVoid": "O reembolso continuará registrado como cancelado. Nenhum valor será transferido.",
       "date": "Data do reembolso",
+      "historical": "Para uma data anterior, o limite de reembolso depende do saldo naquele dia e dos reembolsos registrados desde então.",
       "record": "Registrar reembolso",
       "remainingAfter": "Após este reembolso, seria possível reembolsar mais {amount} no máximo.",
       "summary": "Reembolsado {amount}",
@@ -574,6 +585,7 @@
       "unconfirmed": "Confira o histórico antes de tentar novamente. O reembolso já pode ter sido registrado.",
       "void": "Anular reembolso",
       "voidFirst": "Anule os registros de reembolso associados antes de anular este pagamento.",
+      "voidPreview": "Após o cancelamento, os reembolsos registrados nesta nota de crédito somarão {amount}.",
       "voidTitle": "Anular o reembolso de {amount}?"
     },
     "revertToDraft": "Reverter para rascunho",

@@ -107,6 +107,7 @@ const openDialog = (
     invoiceId: string,
     activeOrganizationId = "organization-1",
     open = true,
+    outstandingAmount = 5000,
   ) => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -126,11 +127,12 @@ const openDialog = (
             <OrganizationDay />
             <RecordPaymentDialog
               kind={kind}
+              invoiceDate="2026-01-03"
               {...props}
               open={open}
               invoiceId={invoiceId}
               currency={CURRENCY}
-              outstandingAmount={5000}
+              outstandingAmount={outstandingAmount}
             />
           </AuthenticatedUserProvider>
         </FormattingProvider>
@@ -140,6 +142,8 @@ const openDialog = (
   const view = render(surface(INVOICE));
   return {
     changes,
+    refreshLimit: (limit: number) =>
+      view.rerender(surface(INVOICE, "organization-1", true, limit)),
     replaceTenant: () => view.rerender(surface(INVOICE, "organization-2")),
     replaceInvoice: () => view.rerender(surface("invoice-2")),
     close: () => view.rerender(surface(INVOICE, "organization-1", false)),
@@ -446,7 +450,9 @@ const paymentAcrossMidnight = (
           document.querySelector(`button[data-date="${date}"]`) ??
           panic(`The calendar shows no ${date}`),
       );
+      const disabled = isDisabledControl(day);
       fireEvent.click(day);
+      return disabled ? "disabled" : "picked";
     },
   };
 };
@@ -478,6 +484,63 @@ test("an open payment follows the day until a date is picked", async () => {
   await save();
   await waitFor(() => expect(changes).toEqual([false]));
   expect(sent.map(({ paidOn }) => paidOn)).toEqual(["2026-01-06"]);
+});
+
+test("refund dates run from the credit note date through the organization’s day", async () => {
+  const { pick, sent, save, changes } = paymentAcrossMidnight(
+    undefined,
+    "refund",
+  );
+  wake(AFTER_MIDNIGHT);
+  expect(screen.getByTestId("day").textContent).toBe("2026-01-06");
+  expect(await pick("2026-01-03")).toBe("picked");
+  const messagesForRefund = messages.billing.refunds;
+  expect(screen.getByText(messagesForRefund.historical)).toBeTruthy();
+  expect(
+    screen.queryByText(
+      messagesForRefund.remainingAfter.replace("{amount}", () =>
+        formatCurrencyAmount(0, CURRENCY),
+      ),
+    ),
+  ).toBeNull();
+  expect(await pick("2026-01-06")).toBe("picked");
+  expect(screen.queryByText(messagesForRefund.historical)).toBeNull();
+  expect(await pick("2026-01-03")).toBe("picked");
+  await save();
+  await waitFor(() => expect(changes).toEqual([false]));
+  expect(sent.map(({ paidOn }) => paidOn)).toEqual(["2026-01-03"]);
+});
+
+test.each(["2026-01-02", "2026-01-06"])(
+  "a refund cannot pick an out-of-range day (%s)",
+  async (date) => {
+    const { pick, sent } = paymentAcrossMidnight(undefined, "refund");
+    expect(await pick(date)).toBe("disabled");
+    expect(sent).toHaveLength(0);
+  },
+);
+
+test("a chosen date is rechecked when the organization’s day changes", async () => {
+  const { pick, sent, save, changes } = paymentAcrossMidnight();
+  wake(AFTER_MIDNIGHT);
+  expect(await pick("2026-01-06")).toBe("picked");
+  wake(BEFORE_MIDNIGHT);
+  expect(screen.getByTestId("day").textContent).toBe("2026-01-05");
+  await save();
+  await screen.findByText(messages.billing.quickEntry.futureDate);
+  expect(sent).toHaveLength(0);
+  expect(await pick("2026-01-05")).toBe("picked");
+  await save();
+  await waitFor(() => expect(changes).toEqual([false]));
+  expect(sent.map(({ paidOn }) => paidOn)).toEqual(["2026-01-05"]);
+});
+
+test("an ordinary receipt can predate issue", async () => {
+  const { pick, sent, save, changes } = paymentAcrossMidnight();
+  expect(await pick("2026-01-02")).toBe("picked");
+  await save();
+  await waitFor(() => expect(changes).toEqual([false]));
+  expect(sent.map(({ paidOn }) => paidOn)).toEqual(["2026-01-02"]);
 });
 
 test("a picked payment date stays when the day changes", async () => {
@@ -572,6 +635,32 @@ describe.each([{ kind: "payment" }, { kind: "refund" }] as const)(
     afterEach(() => {
       mock.restore();
     });
+
+    test.each([{ picked: undefined }, { picked: "2026-01-03" }])(
+      "a reduced limit admits only the exact retry after reopening ($picked)",
+      async ({ picked }) => {
+        const { enter, changes, save, sent, pick, refreshLimit } =
+          await unconfirmedBeforeMidnight(picked ? { kind, picked } : { kind });
+        refreshLimit(500);
+        enter({ ...FIRST, reference: "A different entry" });
+        if (picked) {
+          await pick(picked);
+        }
+        await save();
+        const limit =
+          kind === "payment"
+            ? messages.billing.invoices.payments.amountTooHigh
+            : messages.billing.invoices.credit.amountTooHigh;
+        await screen.findByText(
+          limit.replace("{amount}", () => formatCurrencyAmount(500, CURRENCY)),
+        );
+        expect(sent).toHaveLength(1);
+        enter(FIRST);
+        await save();
+        await waitFor(() => expect(changes).toEqual([false]));
+        expect(sent.at(1)).toEqual(sent.at(0));
+      },
+    );
 
     test("has the current day when its entries differ", async () => {
       const { changes, enter, save, sent, shownDate } =
@@ -716,6 +805,9 @@ const settlement = {
 };
 const paid = {
   status: "paid",
+  totalAmount: cents(13_500),
+  creditNotes: { type: "complete", rows: [] },
+  settlement: { kind: "paid" },
   currency: "USD",
   paidAmount: cents(13_500),
   outstandingAmount: cents(0),
@@ -746,6 +838,113 @@ const renderReceipts = (invoice: Detail, canUpdate = true) => {
   );
 };
 
+const previewFor = async (invoice: Detail, reference: string) => {
+  renderReceipts(invoice);
+  const labels =
+    invoice.documentType === "credit_note"
+      ? messages.billing.refunds
+      : messages.billing.invoices.payments;
+  fireEvent.click(
+    within(paymentRow(reference)).getByRole("button", { name: labels.void }),
+  );
+  return await screen.findByRole("alertdialog");
+};
+
+test("a void smaller than the excess still leaves a refund due", async () => {
+  const dialog = await previewFor(
+    {
+      ...paid,
+      totalAmount: cents(9000),
+      settlement: { kind: "overpaid", refundAmount: cents(4500) },
+    },
+    "Deposit",
+  );
+  const labels = messages.billing.invoices.payments;
+  const balance = labels.refundAmount.replace("{amount}", () =>
+    formatCurrencyAmount(1000, paid.currency),
+  );
+  expect(dialog.textContent).toContain(
+    labels.voidPreview.replace("{balance}", () => balance),
+  );
+});
+
+test("voiding a payment larger than the excess reopens only the uncovered balance", async () => {
+  const dialog = await previewFor(
+    {
+      ...paid,
+      totalAmount: cents(9000),
+      settlement: { kind: "overpaid", refundAmount: cents(4500) },
+    },
+    "Settlement",
+  );
+  const labels = messages.billing.invoices.payments;
+  const balance = labels.outstandingAmount.replace("{amount}", () =>
+    formatCurrencyAmount(5500, paid.currency),
+  );
+  expect(dialog.textContent).toContain(
+    labels.voidPreview.replace("{balance}", () => balance),
+  );
+});
+
+test("the balance still reflects an issued credit after voiding a payment", async () => {
+  const dialog = await previewFor(
+    {
+      ...paid,
+      creditNotes: {
+        type: "complete",
+        rows: [
+          {
+            id: toSafeId<"invoice">("credit"),
+            invoiceNumber: "CN-2026-002",
+            status: "sent",
+            invoiceDate: "2026-01-08",
+            refundedAmount: cents(0),
+          },
+        ],
+      },
+      settlement: { kind: "overpaid", refundAmount: cents(3500) },
+    },
+    "Deposit",
+  );
+  const labels = messages.billing.invoices.payments;
+  const balance = labels.outstandingAmount.replace("{amount}", () =>
+    formatCurrencyAmount(0, paid.currency),
+  );
+  expect(dialog.textContent).toContain(
+    labels.voidPreview.replace("{balance}", () => balance),
+  );
+});
+
+const expectNoVoidPreview = (dialog: HTMLElement) => {
+  const labels = messages.billing.invoices.payments;
+  const prefixEnd = labels.voidPreview.indexOf("{balance}");
+  expect(prefixEnd).toBeGreaterThan(0);
+  expect(dialog.textContent).toContain(labels.confirmVoid);
+  expect(dialog.textContent).not.toContain(
+    labels.voidPreview.slice(0, prefixEnd),
+  );
+};
+
+test("excess inconsistent with the invoice and its credits is never quoted", async () => {
+  const dialog = await previewFor(
+    {
+      ...paid,
+      totalAmount: cents(9000),
+      settlement: { kind: "overpaid", refundAmount: cents(1500) },
+    },
+    "Settlement",
+  );
+  expectNoVoidPreview(dialog);
+});
+
+test("a payment list missing part of the balance offers no projection", async () => {
+  const dialog = await previewFor(
+    { ...paid, payments: [settlement] },
+    "Settlement",
+  );
+  expectNoVoidPreview(dialog);
+});
+
 test("a refund keeps the original receipts in place", () => {
   renderReceipts({ ...paid, refundedAmount: cents(1500) });
   expect(screen.queryAllByRole("button")).toHaveLength(0);
@@ -760,6 +959,71 @@ test("recorded credit note refunds retain their own reversal", () => {
     screen.getAllByRole("button", { name: messages.billing.refunds.void }),
   ).toHaveLength(2);
 });
+
+const refunded = {
+  ...paid,
+  documentType: "credit_note",
+  totalAmount: cents(-13_500),
+  refundLimit: cents(0),
+} satisfies Detail;
+
+const refundPreview = (amount: number) =>
+  messages.billing.refunds.voidPreview.replace("{amount}", () =>
+    formatCurrencyAmount(amount, paid.currency),
+  );
+
+test("voiding one refund on a paid credit note leaves the other refund recorded", async () => {
+  const dialog = await previewFor(refunded, "Settlement");
+  expect(dialog.textContent).toContain(refundPreview(3500));
+  expect(dialog.textContent).toContain(messages.billing.refunds.confirmVoid);
+});
+
+test("voiding the last active refund shows zero even with a smaller original refund limit", async () => {
+  const dialog = await previewFor(
+    {
+      ...refunded,
+      status: "sent",
+      settlement: { kind: "open" },
+      paidAmount: cents(3500),
+      outstandingAmount: cents(10_000),
+      refundLimit: cents(1000),
+      payments: [
+        deposit,
+        {
+          ...settlement,
+          voidedAt: "2026-01-07T09:00:00.000Z",
+          voidedBy: toSafeId<"user">("owner"),
+        },
+      ],
+    },
+    "Deposit",
+  );
+  expect(dialog.textContent).toContain(refundPreview(0));
+});
+
+for (const [scenario, changes] of [
+  ["missing refund", { payments: [deposit] }],
+  [
+    "different credit note",
+    {
+      payments: [
+        deposit,
+        { ...settlement, invoiceId: toSafeId<"invoice">("other") },
+      ],
+    },
+  ],
+  ["inconsistent total", { totalAmount: cents(-14_000) }],
+  ["positive total", { totalAmount: cents(13_500) }],
+] satisfies [string, Partial<Detail>][]) {
+  test(`refund reversal remains available without a projection for a ${scenario}`, async () => {
+    const dialog = await previewFor({ ...refunded, ...changes }, "Deposit");
+    const { voidPreview, confirmVoid } = messages.billing.refunds;
+    const prefix = voidPreview.slice(0, voidPreview.indexOf("{amount}"));
+    expect(prefix.length).toBeGreaterThan(0);
+    expect(dialog.textContent).not.toContain(prefix);
+    expect(dialog.textContent).toContain(confirmVoid);
+  });
+}
 
 test("read-only access offers no reversal or instructions", () => {
   renderReceipts({ ...paid, refundedAmount: cents(1500) }, false);
@@ -843,6 +1107,9 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
   };
   const reopened = {
     status: "sent",
+    creditNotes: paid.creditNotes,
+    totalAmount: paid.totalAmount,
+    settlement: { kind: "open" },
     currency: "USD",
     paidAmount: deposit.amount,
     outstandingAmount: settlement.amount,

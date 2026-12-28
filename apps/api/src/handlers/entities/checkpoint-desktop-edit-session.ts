@@ -7,6 +7,7 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -502,7 +503,7 @@ const storeCheckpoint = async ({
     .where(
       and(
         eq(desktopEditSessions.id, existingSession.id),
-        eq(desktopEditSessions.status, "open"),
+        lifecycleIs(desktopEditSessions.status, "open"),
         eq(
           desktopEditSessions.sessionTokenHash,
           existingSession.sessionTokenHash,

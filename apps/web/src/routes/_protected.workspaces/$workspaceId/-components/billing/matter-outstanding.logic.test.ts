@@ -20,22 +20,25 @@ const invoice = (changes: Partial<Invoice> = {}): Invoice => ({
 });
 
 test("issued invoices add up within a currency and never across two", () => {
+  const overdue = [
+    invoice({
+      id: "invoice-2",
+      dueDate: "2026-12-09",
+      status: "finalized",
+      outstandingAmount: 4000,
+    }),
+    invoice({
+      id: "invoice-3",
+      dueDate: "2026-12-08",
+      currency: "EUR",
+      outstandingAmount: 2500,
+    }),
+  ];
   expect(
     matterOutstanding(
       [
         invoice(),
-        invoice({
-          id: "invoice-2",
-          dueDate: "2026-12-09",
-          status: "finalized",
-          outstandingAmount: 4000,
-        }),
-        invoice({
-          id: "invoice-3",
-          dueDate: "2026-12-08",
-          currency: "EUR",
-          outstandingAmount: 2500,
-        }),
+        ...overdue,
         invoice({
           id: "invoice-4",
           dueDate: null,
@@ -52,6 +55,16 @@ test("issued invoices add up within a currency and never across two", () => {
       { currency: "EUR", amountCents: cents(2500) },
     ],
     overdueCount: 2,
+    bands: [
+      {
+        key: "through30",
+        items: overdue,
+        amounts: [
+          { currency: "CZK", amountCents: cents(4000) },
+          { currency: "EUR", amountCents: cents(2500) },
+        ],
+      },
+    ],
     overdueAmounts: [
       { currency: "CZK", amountCents: cents(4000) },
       { currency: "EUR", amountCents: cents(2500) },
@@ -79,6 +92,7 @@ test("drafts, void and settled invoices and credit notes are not owed", () => {
     amounts: [],
     overdueCount: 0,
     overdueAmounts: [],
+    bands: [],
   });
 });
 
@@ -103,6 +117,7 @@ test("an open invoice over several matters leaves the amount unknown", () => {
     amounts: [{ currency: "CZK", amountCents: cents(10_000) }],
     overdueCount: 0,
     overdueAmounts: [],
+    bands: [],
   });
 });
 
@@ -127,7 +142,7 @@ test("an invoice is overdue from the day after it was due, while it is owed", ()
   }
 });
 
-test("overlapping pages and unsafe balances cannot produce matter totals", () => {
+test("overlapping pages, invalid dates and unsafe balances cannot produce matter totals", () => {
   const high = invoice({
     id: "large",
     matterShare: Number.MAX_SAFE_INTEGER,
@@ -137,6 +152,7 @@ test("overlapping pages and unsafe balances cannot produce matter totals", () =>
   for (const invoices of [
     [invoice(), invoice()],
     [high, invoice()],
+    [invoice({ dueDate: "2026-02-29" })],
   ]) {
     expect(matterOutstanding(invoices, { complete: true, today })).toEqual({
       type: "unknown",

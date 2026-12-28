@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import { chatQueuedMessages, chatTurns } from "@/api/db/schema";
 import { stopChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import { stopLocalChatTurnRun } from "@/api/handlers/chat/chat-turn-run";
@@ -132,7 +133,7 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
                 .where(
                   and(
                     eq(chatTurns.threadId, threadId),
-                    inArray(chatTurns.status, [
+                    lifecycleIn(chatTurns.status, [
                       "running",
                       "awaiting-user",
                       "handed-over",

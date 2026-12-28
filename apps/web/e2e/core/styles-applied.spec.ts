@@ -99,7 +99,7 @@ test(
     // 1. Import a custom style set and upload a letterhead on /knowledge/styles.
     await page.goto("/knowledge/styles", { waitUntil: "commit" });
     await page
-      .getByRole("button", { name: "Add", exact: true })
+      .getByRole("button", { name: "Add style", exact: true })
       .first()
       .click(ready);
     await page

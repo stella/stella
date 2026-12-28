@@ -25,6 +25,7 @@ import {
   createStoredStyleSet,
   replaceStoredStyleSet,
 } from "@/api/handlers/style-sets/storage";
+import rename from "@/api/handlers/style-sets/update";
 import {
   deleteUnreferencedStyleSetPackage,
   STYLE_SET_PACKAGE_ABANDON_DELAY_MS,
@@ -32,9 +33,11 @@ import {
 import { withCommitFault } from "@/api/tests/helpers/commit-faults";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -216,6 +219,31 @@ describe("style set package and row", () => {
       s3Key: before.s3Key,
       styleSetId: created.id,
     });
+  });
+
+  test("saving the same name changes nothing on the style set", async () => {
+    const created = (await createStyleSet(null)).unwrap();
+    const stored = async () =>
+      await testDb.select().from(styleSets).where(eq(styleSets.id, created.id));
+    await testDb
+      .update(styleSets)
+      .set({ fileName: "Kancelářské styly_.docx" })
+      .where(eq(styleSets.id, created.id));
+    const before = await stored();
+    const renamed = await rename.handler(
+      createTestHandlerContext<Parameters<typeof rename.handler>[0]>({
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+        safeDb: toSafeDbMock(scopedDb),
+        scopedDb,
+        audit: async () => panic("Nothing changed, so nothing is recorded"),
+        params: { styleSetId: created.id },
+        body: { name: created.name },
+      }),
+    );
+
+    expect(renamed).toMatchObject({ fileName: "Kancelářské styly_.docx" });
+    expect(await stored()).toEqual(before);
   });
 
   test("a created style set keeps its package when the commit does not answer", async () => {

@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/lib/account-deletion-steps.ts",
-  "delta": 2,
-  "reason": "Row policies scope these tables to one organization at a time, so each organization the account leaves runs in its own scope, and the timer owner function closes one organization's timer."
-}

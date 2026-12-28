@@ -10,14 +10,14 @@ describe("resolveUploadMime", () => {
     expect(
       resolveUploadMime({
         declaredMime: "application/octet-stream",
-        fileName: "Re Contract.msg",
+        statedName: "Re Contract.msg",
       }),
     ).toBe("application/vnd.ms-outlook");
   });
 
   test("recovers .eml reported with an empty type", () => {
     expect(
-      resolveUploadMime({ declaredMime: "", fileName: "thread.EML" }),
+      resolveUploadMime({ declaredMime: "", statedName: "thread.EML" }),
     ).toBe("message/rfc822");
   });
 
@@ -25,7 +25,7 @@ describe("resolveUploadMime", () => {
     expect(
       resolveUploadMime({
         declaredMime: "application/octet-stream",
-        fileName: "notes.MD",
+        statedName: "notes.MD",
       }),
     ).toBe("text/markdown");
   });
@@ -39,7 +39,7 @@ describe("resolveUploadMime", () => {
       expect(
         resolveUploadMime({
           declaredMime: "application/octet-stream",
-          fileName,
+          statedName: fileName,
         }),
       ).toBe(mimeType);
     }
@@ -49,13 +49,13 @@ describe("resolveUploadMime", () => {
     expect(
       resolveUploadMime({
         declaredMime: "application/x-pdf",
-        fileName: "contract.pdf",
+        statedName: "contract.pdf",
       }),
     ).toBe("application/pdf");
     expect(
       resolveUploadMime({
         declaredMime: "image/jpg",
-        fileName: "photo.jpg",
+        statedName: "photo.jpg",
       }),
     ).toBe("image/jpeg");
   });
@@ -64,13 +64,13 @@ describe("resolveUploadMime", () => {
     expect(
       resolveUploadMime({
         declaredMime: "application/octet-stream",
-        fileName: "CONTRACT.PDF",
+        statedName: "CONTRACT.PDF",
       }),
     ).toBe("application/pdf");
     expect(
       resolveUploadMime({
         declaredMime: "application/octet-stream",
-        fileName: "contract.docx",
+        statedName: "contract.docx",
       }),
     ).toBe(
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -87,7 +87,9 @@ describe("resolveUploadMime", () => {
       ["vestnik.mht", "multipart/related"],
       ["vestnik.MHTML", "multipart/related"],
     ] as const) {
-      expect(resolveUploadMime({ declaredMime: "", fileName })).toBe(mimeType);
+      expect(
+        resolveUploadMime({ declaredMime: "", statedName: fileName }),
+      ).toBe(mimeType);
     }
   });
 
@@ -104,7 +106,9 @@ describe("resolveUploadMime", () => {
       ["application/zip", "archiv.zip", "application/zip"],
       ["application/pdf", "nabidka.pages", "application/pdf"],
     ] as const) {
-      expect(resolveUploadMime({ declaredMime, fileName })).toBe(mimeType);
+      expect(resolveUploadMime({ declaredMime, statedName: fileName })).toBe(
+        mimeType,
+      );
     }
   });
 
@@ -118,7 +122,7 @@ describe("resolveUploadMime", () => {
       expect(
         resolveUploadMime({
           declaredMime: "application/octet-stream",
-          fileName,
+          statedName: fileName,
         }),
       ).toBe(mimeType);
     }
@@ -128,7 +132,7 @@ describe("resolveUploadMime", () => {
     expect(
       resolveUploadMime({
         declaredMime: "application/pdf",
-        fileName: "weird-name.msg",
+        statedName: "weird-name.msg",
       }),
     ).toBe("application/pdf");
   });
@@ -137,7 +141,7 @@ describe("resolveUploadMime", () => {
     expect(
       resolveUploadMime({
         declaredMime: "application/octet-stream",
-        fileName: "archive.bin",
+        statedName: "archive.bin",
       }),
     ).toBe("application/octet-stream");
   });
@@ -146,7 +150,7 @@ describe("resolveUploadMime", () => {
     expect(
       resolveUploadMime({
         declaredMime: "application/octet-stream",
-        fileName: "msg",
+        statedName: "msg",
       }),
     ).toBe("application/octet-stream");
   });
@@ -155,13 +159,13 @@ describe("resolveUploadMime", () => {
     expect(
       resolveUploadMime({
         declaredMime: "application/octet-stream",
-        fileName: `${"a".repeat(10_000)}.PDF`,
+        statedName: `${"a".repeat(10_000)}.PDF`,
       }),
     ).toBe("application/pdf");
     expect(
       resolveUploadMime({
         declaredMime: "application/octet-stream",
-        fileName: `file.${"a".repeat(10_000)}`,
+        statedName: `file.${"a".repeat(10_000)}`,
       }),
     ).toBe("application/octet-stream");
   });
@@ -170,7 +174,7 @@ describe("resolveUploadMime", () => {
     expect(
       resolveUploadMime({
         declaredMime: "application/octet-stream",
-        fileName: "evidence.\0pdf",
+        statedName: "evidence.\0pdf",
       }),
     ).toBe("application/octet-stream");
   });

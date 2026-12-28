@@ -1260,20 +1260,6 @@
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
   },
   {
-    "file": "apps/web/src/components/workspaces/row-actions.tsx",
-    "function": "module/downloadEntityAsZip",
-    "kind": "numeric-timeout",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/web/src/components/workspaces/row-actions.tsx",
-    "function": "module/downloadEntityAsZip",
-    "kind": "total-timeout-body",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
     "file": "apps/web/src/features/case-law/queries/decision-analysis.ts",
     "function": "module/decisionAnalysisOptions",
     "kind": "numeric-timeout",
@@ -1360,6 +1346,20 @@
   {
     "file": "apps/web/src/routes/_protected.contacts/-procuracao-extraction.tsx",
     "function": "module/useProcuracaoExtraction/extractFile",
+    "kind": "total-timeout-body",
+    "count": 1,
+    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
+  },
+  {
+    "file": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
+    "function": "module/downloadEntityAsZip",
+    "kind": "numeric-timeout",
+    "count": 1,
+    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
+  },
+  {
+    "file": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
+    "function": "module/downloadEntityAsZip",
     "kind": "total-timeout-body",
     "count": 1,
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."

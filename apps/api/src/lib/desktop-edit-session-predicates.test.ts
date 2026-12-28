@@ -20,10 +20,10 @@ describe("liveDesktopEditSessionPredicates", () => {
     const compiled = new PgDialect().sqlToQuery(expression);
 
     expect(compiled.sql).toContain("desktop_edit_sessions");
-    expect(compiled.sql).toContain("status");
+    expect(compiled.sql).toContain(`"status" = 'open'`);
     expect(compiled.sql).toContain("token_expires_at");
     expect(compiled.sql).toContain(" > ");
-    expect(compiled.params).toEqual(["open", now.toISOString()]);
+    expect(compiled.params).toEqual([now.toISOString()]);
   });
 
   test("matches the current user's live target session", () => {
@@ -51,6 +51,7 @@ describe("liveDesktopEditSessionPredicates", () => {
     expect(compiled.sql).toContain("entity_id");
     expect(compiled.sql).toContain("property_id");
     expect(compiled.sql).toContain("workspace_id");
+    expect(compiled.sql).toContain(`"status" = 'open'`);
     expect(compiled.sql).toContain("token_expires_at");
     expect(compiled.sql).toContain(" > ");
     expect(compiled.params).toEqual([
@@ -58,7 +59,6 @@ describe("liveDesktopEditSessionPredicates", () => {
       "019e6000-0000-7000-8000-000000000001",
       "019e6000-0000-7000-8000-000000000002",
       "019e6000-0000-7000-8000-000000000004",
-      "open",
       now.toISOString(),
     ]);
   });
@@ -84,6 +84,7 @@ describe("liveDesktopEditSessionPredicates", () => {
 
     const compiled = new PgDialect().sqlToQuery(expression);
 
+    expect(compiled.sql).toContain(`"status" = 'open'`);
     expect(compiled.sql).toContain("token_expires_at");
     expect(compiled.sql).toContain(" < ");
     expect(compiled.params).toEqual([
@@ -91,7 +92,6 @@ describe("liveDesktopEditSessionPredicates", () => {
       "019e6000-0000-7000-8000-000000000001",
       "019e6000-0000-7000-8000-000000000002",
       "019e6000-0000-7000-8000-000000000004",
-      "open",
       now.toISOString(),
     ]);
   });

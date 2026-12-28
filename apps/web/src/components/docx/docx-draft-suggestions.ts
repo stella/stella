@@ -570,6 +570,7 @@ const releaseDraftRows = ({
         ...row,
         status: "accepted",
         draftApply: undefined,
+        publishedApply: undefined,
         resumedFromDraft: undefined,
       };
     }
@@ -587,7 +588,7 @@ const releaseDraftRows = ({
       draftApply?.suggestions.some(({ id }) => id === row.id) === true &&
       published.has(draftApply)
     ) {
-      return { ...row, draftApply: undefined };
+      return { ...row, draftApply: undefined, publishedApply: draftApply };
     }
     // A row the server never stored has nothing to be read again from.
     if (!isPersisted(row)) {

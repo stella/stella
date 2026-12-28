@@ -83,7 +83,9 @@ const rejectPublisherReads = () => {
 };
 
 describe("ÚOHS stored document replay", () => {
-  test.each([
+  // Reading a real decision checks every letter on its pages. Each step below
+  // reads the document once, so one test's limit covers one read.
+  describe.each([
     {
       docket: "R0143/2022/VZ",
       reference: "40576/2022/162",
@@ -103,66 +105,68 @@ describe("ÚOHS stored document replay", () => {
       legalForce: "2012-07-06",
     },
   ])(
-    "$docket supplies its issue date on ingest and replay of a row without one",
-    async ({
-      docket,
-      reference,
-      fixture,
-      link,
-      detail,
-      issued,
-      legalForce,
-    }) => {
-      const listed =
-        parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
-        panic("Missing test record");
-      const documentUrl = `https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/${link}`;
-      const bytes = await Bun.file(
-        new URL(`__fixtures__/${fixture}`, import.meta.url),
-      ).arrayBuffer();
-      testFetchState.set(
-        asFetchMock(async (input: string | URL | Request) => {
-          expect(input instanceof Request ? input.url : input.toString()).toBe(
-            documentUrl,
-          );
-          return new Response(bytes);
-        }),
-      );
-      const decision = await buildCzUohsDecision({
-        ...listed,
-        iri: `https://uohs.gov.cz/cs/${detail}`,
-        číslo_jednací: reference,
-        spisová_značka: docket,
-        datum_právní_moci: { typ: "Časový okamžik", datum: legalForce },
-        dokument: [{ typ: "Digitální objekt", url: documentUrl }],
-      });
-      expect(decision.decisionDate).toBe(issued);
-      expect(decision.metadata).toHaveProperty(
-        "decisionDateSource",
-        "document",
-      );
+    "$docket without an issue date in its row",
+    ({ docket, reference, fixture, link, detail, issued, legalForce }) => {
+      let ingested: IngestionResult | undefined;
+      const ingestedDecision = () =>
+        ingested ?? panic("The decision was not ingested");
 
-      rejectPublisherReads();
-      const input = replayInput(decision);
-      const previousAvailability = [
+      testFetchState.beforeAll(async () => {
+        const listed =
+          parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
+          panic("Missing test record");
+        const documentUrl = `https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/${link}`;
+        const bytes = await Bun.file(
+          new URL(`__fixtures__/${fixture}`, import.meta.url),
+        ).arrayBuffer();
+        testFetchState.set(
+          asFetchMock(async (input: string | URL | Request) => {
+            const requested =
+              input instanceof Request ? input.url : input.toString();
+            return requested === documentUrl
+              ? new Response(bytes)
+              : panic(`Ingest requested ${requested}`);
+          }),
+        );
+        ingested = await buildCzUohsDecision({
+          ...listed,
+          iri: `https://uohs.gov.cz/cs/${detail}`,
+          číslo_jednací: reference,
+          spisová_značka: docket,
+          datum_právní_moci: { typ: "Časový okamžik", datum: legalForce },
+          dokument: [{ typ: "Digitální objekt", url: documentUrl }],
+        });
+      });
+
+      test("ingest reads the date from the document", () => {
+        const decision = ingestedDecision();
+        expect(decision.decisionDate).toBe(issued);
+        expect(decision.metadata).toHaveProperty(
+          "decisionDateSource",
+          "document",
+        );
+      });
+
+      test.each([
         { status: "not-published-by-source" },
         {
           status: READER_MISS_STATUS,
           parserVersion: 22,
           headersRead: true,
         } satisfies ReaderMiss,
-      ] as const;
-      for (const decisionDateAvailability of previousAvailability) {
-        const replay = await reparse({
-          ...input,
-          decisionDate: null,
-          metadata: { decisionDateAvailability },
-        });
-        expect(replay, decisionDateAvailability.status).toEqual({
-          type: "parsed",
-          result: decision,
-        });
-      }
+      ])(
+        "replay of a row marked $status reproduces the ingest",
+        async (decisionDateAvailability) => {
+          const decision = ingestedDecision();
+          rejectPublisherReads();
+          const replay = await reparse({
+            ...replayInput(decision),
+            decisionDate: null,
+            metadata: { decisionDateAvailability },
+          });
+          expect(replay).toEqual({ type: "parsed", result: decision });
+        },
+      );
     },
   );
 

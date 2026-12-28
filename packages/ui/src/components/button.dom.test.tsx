@@ -3,6 +3,8 @@ import { afterAll, expect, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "../testing/disabled-control";
+
 GlobalRegistrator.register();
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const { Button } = await import("./button");
@@ -11,6 +13,23 @@ const { SplitButton } = await import("./split-button");
 afterAll(async () => {
   cleanup();
   await unregisterDomEnvironment();
+});
+
+test("a control reads as disabled with and without a reason", () => {
+  const view = render(<Button disabled>Record time</Button>);
+  const control = () => view.getByRole("button", { name: "Record time" });
+  expect(control().hasAttribute("disabled")).toBe(true);
+  expect(isDisabledControl(control())).toBe(true);
+  view.rerender(
+    <Button disabled disabledReason="Choose a matter">
+      Record time
+    </Button>,
+  );
+  expect(control().hasAttribute("disabled")).toBe(false);
+  expect(control().getAttribute("aria-disabled")).toBe("true");
+  expect(isDisabledControl(control())).toBe(true);
+  view.rerender(<Button>Record time</Button>);
+  expect(isDisabledControl(control())).toBe(false);
 });
 
 test("accessible-disabled styling preserves activation", () => {

@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Adicionar variante",
     "aiStructureChanged": "A reescrita com IA alterou a estrutura da cláusula e não pode ser exibida como alterações em linha. Ajuste sua instrução e tente novamente.",
+    "allCategories": "Todas as categorias",
     "allClauses": "Todas as cláusulas",
     "backToList": "Voltar às cláusulas",
     "body": "Corpo",
@@ -402,6 +403,7 @@
     "compose": {
       "addHint": "Envie um DOCX em retrato com uma seção. Apenas cabeçalhos, rodapés e configurações de página serão usados.",
       "addLetterhead": "Adicionar papel timbrado",
+      "addStyle": "Adicionar estilo",
       "agreement": "Contrato",
       "annex": "Anexo",
       "annexHeading": "Título do anexo",
@@ -427,6 +429,7 @@
       "none": "Sem papel timbrado",
       "organizationDefault": "Usar como padrão para novos documentos nesta organização",
       "outline": "Esboço numerado",
+      "paired": "Estilos com papel timbrado",
       "paragraph": "Digite o texto aqui.",
       "parties": "Partes do contrato",
       "removeDesign": "Remover este layout salvo? Os documentos existentes manterão sua formatação.",
@@ -435,6 +438,8 @@
       "saveHint": "Apenas a formatação e as seções escolhidas são compartilhadas.",
       "saved": "Layouts salvos",
       "signature": "Assinaturas",
+      "standardFormatting": "Formatação jurídica padrão",
+      "styleLabel": "Estilo · <value>{name}</value>",
       "subheading": "Subtítulo",
       "terms": "Cláusulas",
       "withoutDesign": "Começar sem layout"

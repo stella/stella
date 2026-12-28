@@ -236,7 +236,7 @@ import {
 } from "@/api/handlers/chat/tanstack-chat-lifecycle";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import {
-  boundaryRestorationOf,
+  boundaryRestorationReader,
   deanonymizeUnknownStringsFromBoundary,
   declaredPlacesOf,
   declaredSchemasOf,
@@ -5517,8 +5517,9 @@ const createOutgoingChunkTransformer = ({
   };
 
   if (boundary.type === "anonymized") {
+    const restorationOf = boundaryRestorationReader(boundary);
     for (const placeholder of initialRestorationPlaceholders) {
-      const pair = boundaryRestorationOf(boundary, placeholder);
+      const pair = restorationOf(placeholder);
       if (pair !== undefined) {
         restorationPairs.push(pair);
       }

@@ -7,7 +7,7 @@ import { foldSearchMatchText } from "@stll/text-normalize";
 import {
   filterFieldsByLabel,
   pickableFilterFields,
-} from "@/components/workspaces/view-toolbar-filters.logic";
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view-toolbar-filters.logic";
 
 const SEARCH_TEXT_MAX_CHARACTERS = 24;
 const GENERATED_FILTER_FIELDS_MAX_COUNT = 40;

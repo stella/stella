@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { BILLING_STATUS, timeEntries } from "@/api/db/schema";
 import { timeEntryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -187,7 +188,7 @@ export const deleteTimeEntryHandler = async function* ({
             and(
               eq(timeEntries.id, body.id),
               eq(timeEntries.workspaceId, workspaceId),
-              eq(timeEntries.status, BILLING_STATUS.DRAFT),
+              lifecycleIs(timeEntries.status, BILLING_STATUS.DRAFT),
               canApproveTimeEntries(actor.memberRole)
                 ? undefined
                 : eq(timeEntries.userId, actor.userId),

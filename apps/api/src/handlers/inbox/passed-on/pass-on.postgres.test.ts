@@ -18,6 +18,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { passInboxItemOn } from "@/api/handlers/inbox/passed-on/pass-on";
+import { readInboxRecipients } from "@/api/handlers/inbox/recipients";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   markInboxItemSeen,
@@ -77,6 +78,20 @@ const passOn = async (
   return PASSED_ON;
 };
 
+const recipients = async (
+  firm: InboxFirm,
+  by: FirmPerson,
+  item: InboxItemRef,
+) =>
+  (
+    await firm.write(
+      by,
+      async (tx) => await readInboxRecipients(tx, firm.reader(by, TODAY), item),
+    )
+  )
+    .unwrap()
+    .map((person) => person.userId);
+
 const idsOf = async (
   firm: InboxFirm,
   person: FirmPerson,
@@ -116,6 +131,39 @@ if (!databaseUrl || !runPostgres) {
   });
 } else {
   describe("passing an inbox item on (postgres)", () => {
+    test("the picker follows matter access, the role needed to finish and who still holds the item", async () => {
+      await withInboxFirm(databaseUrl, async (firm) => {
+        const matter = await lease(firm, ["alice", "bob", "iva"]);
+        const taskId = await firm.task({
+          matter,
+          people: ["alice"],
+          due: TODAY,
+        });
+        const signalId = await firm.signal({
+          matter,
+          evidence: requestEvidence("Please review"),
+          assignee: "alice",
+        });
+        const task = { type: INBOX_ITEM_TYPE.TASK, taskId } as const;
+        const request = { type: INBOX_ITEM_TYPE.SIGNAL, signalId } as const;
+        for (const item of [task, request]) {
+          const choices = await recipients(firm, "alice", item);
+          expect(choices).toContain(firm.people.bob);
+          expect(choices).not.toContain(firm.people.iva);
+          expect(choices).not.toContain(firm.people.alice);
+          expect(await recipients(firm, "bob", item)).toEqual([]);
+        }
+        expect(await passOn(firm, { by: "alice", to: "bob", item: task })).toBe(
+          PASSED_ON,
+        );
+        expect(await recipients(firm, "alice", task)).toEqual([]);
+        await firm.leaveMatter("bob", matter);
+        expect(await recipients(firm, "alice", request)).not.toContain(
+          firm.people.bob,
+        );
+      });
+    });
+
     test("a deadline goes to the colleague, who answers for it and is told once, and stays with others until done", async () => {
       await withInboxFirm(databaseUrl, async (firm) => {
         const { db } = firm;
@@ -246,6 +294,10 @@ if (!databaseUrl || !runPostgres) {
           type: INBOX_ITEM_TYPE.SIGNAL,
           signalId: request,
         } as const;
+        const choices = await recipients(firm, "petra", item);
+        expect(choices).toContain(firm.people.alice);
+        expect(choices).not.toContain(firm.people.iva);
+        expect(choices).not.toContain(firm.people.petra);
         expect(await passOn(firm, { by: "petra", to: "iva", item })).toBe(
           "inbox_person_without_access",
         );

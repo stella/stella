@@ -1,5 +1,0 @@
-{
-  "metric": "require-query-limit-suppressions",
-  "delta": 3,
-  "reason": "A move reads every recovery draft and locks every edit and shared room of the documents it names. The set is bounded by those documents, and a row left out by a cap could still store text that the move would drop."
-}

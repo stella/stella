@@ -1,12 +1,13 @@
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, isNotNull, isNull, sql } from "drizzle-orm";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { desktopEditSessions as drafts } from "@/api/db/schema";
 import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 
 /** Drafts kept for recovery after their author lost access to the matter. */
 export const retainedRecoveryDraft = () =>
   and(
-    eq(drafts.status, "revoked"),
+    lifecycleIs(drafts.status, "revoked"),
     isNull(drafts.finalizedVersionId),
     isNotNull(drafts.checkpointUpdatedAt),
     isNotNull(drafts.checkpointSha256Hex),

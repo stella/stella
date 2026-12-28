@@ -20,7 +20,11 @@ export const TABLE_RETENTION = {
   },
   time_timers: {
     boundedBy:
-      "Member timers are removed on confirmation or discard and cascade-deleted with the account or organization.",
+      "Member timers are removed on confirmation or discard, or when the member leaves, and cascade-deleted with the account or organization.",
+  },
+  time_timer_confirmations: {
+    boundedBy:
+      "One receipt per timer that became a time entry; cascade-deleted with the account or organization.",
   },
   time_entries: {
     boundedBy: "Matter-owned billing history, deleted with its matter.",
@@ -309,6 +313,9 @@ export const TABLE_RETENTION = {
   agent_skill_grants: {
     boundedBy:
       "One tier per organization, skill scope and grantee. Deleting the organization, skill, group or target membership removes its grants.",
+  },
+  organization_settings: {
+    boundedBy: "One row per organization, deleted with it.",
   },
   organization_groups: {
     boundedBy:

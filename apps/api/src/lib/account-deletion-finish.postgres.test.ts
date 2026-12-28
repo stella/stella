@@ -21,6 +21,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { releaseFolioCollabSeedClaims } from "@/api/lib/account-deletion-steps";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createAggregateSavepointDatabase } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -44,6 +45,7 @@ import {
   personsWriter,
 } from "@/api/tests/helpers/account-content-rows";
 import type { AccountContentRow } from "@/api/tests/helpers/account-content-rows";
+import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -265,6 +267,37 @@ const left = async (db: GatedTestDb, fixture: Fixture) => ({
     .from(accountDeletionRemainders)
     .where(eq(accountDeletionRemainders.userId, fixture.userId)),
 });
+
+/** A claimed document, and the write that moves its claim to another matter. */
+const claimToMove = async (db: GatedTestDb, fixture: Fixture) => {
+  const row = ACCOUNT_CONTENT_ROWS.folio_collab_rooms;
+  const from = await writeInOwnMatter(db, fixture, row);
+  const to = await writeInOwnMatter(db, fixture, row);
+  const inMatter = (workspaceId: SafeId<"workspace">) =>
+    eq(folioCollabRooms.workspaceId, workspaceId);
+  // Only its document is wanted: the room moves onto it.
+  const [target] = await db
+    .delete(folioCollabRooms)
+    .where(inMatter(to.workspaceId))
+    .returning({
+      workspaceId: folioCollabRooms.workspaceId,
+      entityId: folioCollabRooms.entityId,
+      propertyId: folioCollabRooms.propertyId,
+      baseVersionId: folioCollabRooms.baseVersionId,
+      sourceVersionId: folioCollabRooms.sourceVersionId,
+    });
+  return {
+    from,
+    move: async (
+      tx: Parameters<Parameters<GatedTestDb["transaction"]>[0]>[0],
+    ) => {
+      await tx
+        .update(folioCollabRooms)
+        .set(target ?? panic("The other document has a room"))
+        .where(inMatter(from.workspaceId));
+    },
+  };
+};
 
 type WhileHeldOptions<T> = {
   /** Takes its locks on the other connection, which keeps them. */
@@ -718,29 +751,9 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
 
     test("a claimed document moved to another matter while the run waits is released by the next run", async () => {
       await onFixture(async ({ fixture, sweep, whileHeld }) => {
-        const row = ACCOUNT_CONTENT_ROWS.folio_collab_rooms;
-        const from = await writeInOwnMatter(sweep, fixture, row);
-        const to = await writeInOwnMatter(sweep, fixture, row);
-        const inMatter = (workspaceId: SafeId<"workspace">) =>
-          eq(folioCollabRooms.workspaceId, workspaceId);
-        // Only its document is wanted: the room moves onto it.
-        const [target] = await sweep
-          .delete(folioCollabRooms)
-          .where(inMatter(to.workspaceId))
-          .returning({
-            workspaceId: folioCollabRooms.workspaceId,
-            entityId: folioCollabRooms.entityId,
-            propertyId: folioCollabRooms.propertyId,
-            baseVersionId: folioCollabRooms.baseVersionId,
-            sourceVersionId: folioCollabRooms.sourceVersionId,
-          });
+        const { from, move } = await claimToMove(sweep, fixture);
         await whileHeld({
-          hold: async (raw) => {
-            await raw
-              .update(folioCollabRooms)
-              .set(target ?? panic("The other document has a room"))
-              .where(inMatter(from.workspaceId));
-          },
+          hold: move,
           work: async () => await run(sweep),
         });
         expect(await from.kept()).toBe(true);
@@ -751,6 +764,42 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         await run(sweep);
         expect(await from.kept()).toBe(false);
         expect((await left(sweep, fixture)).entries).toEqual([]);
+      });
+    });
+
+    test("a claimed document moved to another matter while its owner's deletion waits is released by the next try", async () => {
+      await onFixture(async ({ fixture, sweep, whileHeld }) => {
+        const { from, move } = await claimToMove(sweep, fixture);
+        const release = async () =>
+          await Result.tryPromise(
+            async () =>
+              await sweep.transaction(async (raw) => {
+                const tx = testTransaction(raw);
+                await openAccountDeletion({
+                  tx,
+                  organizationIds: [fixture.organizationId],
+                  userId: fixture.userId,
+                });
+                return await releaseFolioCollabSeedClaims({
+                  tx,
+                  currentUserId: fixture.userId,
+                });
+              }),
+          );
+        const refused = await whileHeld({ hold: move, work: release });
+        expect(
+          Result.isError(refused) && HandlerError.is(refused.error.cause)
+            ? refused.error.cause
+            : refused,
+        ).toMatchObject({
+          status: 409,
+          code: MEMBER_REMOVAL_BUSY_CODE,
+          retryable: true,
+        });
+        expect(await from.kept()).toBe(true);
+
+        expect(await release()).toEqual(Result.ok(1));
+        expect(await from.kept()).toBe(false);
       });
     });
 

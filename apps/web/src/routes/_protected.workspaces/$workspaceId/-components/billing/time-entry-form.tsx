@@ -222,6 +222,7 @@ export const TimeEntryForm = ({
                 labelledBy={`${id}-date`}
                 onChange={(value) => field.handleChange(value ?? "")}
                 value={field.state.value}
+                yearlessDate="latest"
                 variant="field"
               />
             )}

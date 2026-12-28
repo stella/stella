@@ -1,430 +1,541 @@
-import { Result } from "better-result";
-import { expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { and, eq, sql } from "drizzle-orm";
 
+import { dbClock } from "@stll/test-kit/db";
 import { createTestState } from "@stll/test-state";
 
-import { timeEntries } from "@/api/db/schema";
+import {
+  entities,
+  organizationSettings,
+  rateEntries,
+  rateTables,
+  timeEntries,
+  workspaceMembers,
+  workspaces,
+} from "@/api/db/schema";
 import { env } from "@/api/env";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import type { RouteEntry } from "@/api/http/route";
-import { DEFAULT_TIME_POLICY } from "@/api/lib/billing-time";
-import { suggestionBillingLookupKey } from "@/api/lib/billing/suggestion-billing-default";
-import { toSafeId } from "@/api/lib/branded-types";
-import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { TASK_STATUS } from "@/api/lib/entity-constants";
+import { cents } from "@/api/lib/money";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
-import {
-  authorizedMemberRole,
-  sessionMemberRole,
-} from "@/api/lib/permission-authorization";
-import {
-  claimFixtureDeviceProof,
-  createDesktopDeviceSigner,
-} from "@/api/tests/helpers/desktop-device-proof";
+import { authorizedMemberRole } from "@/api/lib/permission-authorization";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
+import { desktopTimeAccount } from "@/api/tests/helpers/desktop-time-account";
+import type { DesktopTimeAccountOptions } from "@/api/tests/helpers/desktop-time-account";
 import { serveForTest } from "@/api/tests/helpers/test-server";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { createDesktopMatterCandidatesEndpoint } from "./candidates";
 import { createDesktopTimeEntryEndpoint } from "./create";
-import type { MatterBillingDefaults } from "./matter-candidate-projection";
 import { createDesktopMattersEndpoint } from "./matters";
 import { createDesktopMatterResolveEndpoint } from "./resolve";
 import { desktopTimeEntriesRoute } from "./routes";
 
 const testState = createTestState({ file: import.meta.path, config: env });
-const WORKSPACE_ID = "00000000-0000-4000-8000-000000000001";
+
+const WORKED_DATE = "2020-02-03";
 /** The day the desktop reviews, which decides each matter's billing default. */
 const REVIEWED_DATE = "2026-10-07";
-const ORGANIZATION_ID = "org_test";
-const USER_ID = "user_test";
-const serve = (table: readonly RouteEntry[]) =>
-  serveForTest(createHttpApp({ routes: table, middleware: [errorBoundary] }));
+const UNKNOWN_MATTER = "00000000-0000-4000-8000-0000000000ff";
 
-const BODY = {
-  dateWorked: new Date().toISOString().slice(0, 10),
+const ENTRY = {
+  dateWorked: WORKED_DATE,
   timezoneId: "UTC",
   durationMinutes: 30,
   narrative: "Confirmed work",
   billable: false,
 };
 
+let database: TestDatabase;
+let ids: TestIds;
+
+// timeout: migrates and seeds the shared test database on a first run.
+testState.beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
+
+beforeEach(async () => {
+  testState.setConfig("FEATURE_TIME_BILLING", true);
+  // Organizations and people of its own for every test.
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+  await database
+    .update(organizationSettings)
+    .set({ timeEditWindowDays: 100_000, timeMinimumUnitMinutes: 15 })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+});
+
+afterAll(releaseTestDb);
+
+const serve = (table: readonly RouteEntry[]) =>
+  serveForTest(createHttpApp({ routes: table, middleware: [errorBoundary] }));
+
+type Caller = Pick<
+  DesktopTimeAccountOptions,
+  "features" | "emailVerified" | "memberRole"
+>;
+
+type Call = { path: string; method?: "GET" | "PUT" | "POST"; body?: unknown };
+
+/** Sends one request as member A1 of organization A on a linked desktop. */
+const send = async (
+  { path, method = "GET", body }: Call,
+  caller: Caller = {},
+) => {
+  const authorize = desktopTimeAccount({
+    database,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    ...caller,
+  });
+  await using server = serve(
+    routes(
+      {
+        "/matter-candidates": {
+          GET: createDesktopMatterCandidatesEndpoint(authorize),
+        },
+        "/matter-candidates/resolve": {
+          POST: createDesktopMatterResolveEndpoint(authorize),
+        },
+        "/time-entries/:workspaceId": {
+          PUT: createDesktopTimeEntryEndpoint(authorize),
+        },
+        "/matters": { GET: createDesktopMattersEndpoint(authorize) },
+      },
+      { prefix: "/v1/desktop" },
+    ),
+  );
+  const response = await server.fetch(
+    new Request(
+      `http://localhost/v1/desktop/${path}`,
+      body === undefined
+        ? { method }
+        : {
+            method,
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          },
+    ),
+  );
+  const answer: unknown = await response.json();
+  return { status: response.status, body: answer };
+};
+
+const record = (matterId: string, extra: Record<string, unknown> = {}) => ({
+  path: `time-entries/${matterId}`,
+  method: "PUT" as const,
+  body: { ...ENTRY, ...extra },
+});
+
+const search = (query: string) => ({ path: `matters?query=${query}` });
+
+const shortlist = (date = REVIEWED_DATE) => ({
+  path: `matter-candidates?date=${date}`,
+});
+
+const resolve = (matterIds: readonly string[], date = REVIEWED_DATE) => ({
+  path: "matter-candidates/resolve",
+  method: "POST" as const,
+  body: { date, ids: matterIds },
+});
+
+/** Requests together, with every row they changed. */
+const sendAll = async (calls: readonly Call[], caller?: Caller) =>
+  await changedRows(database, {
+    act: async () => {
+      const statuses: number[] = [];
+      for (const call of calls) {
+        statuses.push((await send(call, caller)).status);
+      }
+      return statuses;
+    },
+  });
+
+/** Matters of the firm that member A1 cannot use. */
+const outOfReach = async () => {
+  const closed = createSafeId<"workspace">();
+  const colleagues = createSafeId<"workspace">();
+  await database.insert(workspaces).values([
+    {
+      id: closed,
+      organizationId: ids.orgA,
+      name: "WS closed",
+      reference: closed,
+      status: "archived",
+    },
+    {
+      id: colleagues,
+      organizationId: ids.orgA,
+      name: "WS of a colleague",
+      reference: colleagues,
+      status: "active",
+    },
+  ]);
+  await database.insert(workspaceMembers).values([
+    {
+      id: createSafeId<"workspaceMember">(),
+      workspaceId: closed,
+      userId: ids.userA1,
+    },
+    {
+      id: createSafeId<"workspaceMember">(),
+      workspaceId: colleagues,
+      userId: ids.userA2,
+    },
+  ]);
+  // A1 is on the other firm's matter too, but not as a member of this one.
+  return [closed, colleagues, ids.wsB1];
+};
+
 test("desktop time entry endpoints require desktop account credentials", async () => {
   await using server = serve(desktopTimeEntriesRoute);
-  for (const path of [
-    "matters",
-    "matter-candidates?date=2026-10-07",
-    "matter-candidates/resolve",
-    "calendar-events?date=2026-10-02&timeZone=Europe%2FPrague",
-    "day-entries?date=2026-10-07",
-    `time-entries/${WORKSPACE_ID}`,
-    "time-entries/batch",
-    "time-entries/batch/status",
-  ]) {
-    let body = JSON.stringify(BODY);
-    if (path === "time-entries/batch/status") {
-      body = JSON.stringify({ idempotencyKey: "test" });
-    } else if (path === "time-entries/batch") {
-      body = JSON.stringify({
+  const calls: Call[] = [
+    search("Matter"),
+    shortlist(),
+    resolve([UNKNOWN_MATTER]),
+    { path: "calendar-events?date=2026-10-02&timeZone=Europe%2FPrague" },
+    { path: "day-entries?date=2026-10-07" },
+    record(UNKNOWN_MATTER),
+    {
+      path: "time-entries/batch",
+      method: "PUT",
+      body: {
         idempotencyKey: "test",
-        entries: [{ matterId: WORKSPACE_ID, ...BODY }],
-      });
-    }
-    if (path === "matter-candidates/resolve") {
-      body = JSON.stringify({ date: "2026-10-07", ids: [WORKSPACE_ID] });
-    }
+        entries: [{ matterId: UNKNOWN_MATTER, ...ENTRY }],
+      },
+    },
+    {
+      path: "time-entries/batch/status",
+      method: "PUT",
+      body: { idempotencyKey: "test" },
+    },
+  ];
+  for (const { path, method = "GET", body } of calls) {
     const response = await server.fetch(
-      new Request(
-        `http://localhost/v1/desktop/${path}`,
-        path.startsWith("time-entries/") || path === "matter-candidates/resolve"
-          ? {
-              method: path.startsWith("time-entries/") ? "PUT" : "POST",
+      new Request(`http://localhost/v1/desktop/${path}`, {
+        method,
+        ...(body === undefined
+          ? {}
+          : {
               headers: { "content-type": "application/json" },
-              body,
-            }
-          : {},
-      ),
+              body: JSON.stringify(body),
+            }),
+      }),
     );
     expect(response.status).toBe(401);
   }
 });
 
-const exercise = async ({
-  hidden,
-  denied,
-  extra,
-  missingMatter,
-  picker,
-  candidates,
-  resolve,
-  emailVerified = true,
-  color = "--option-emerald",
-}: {
-  hidden?: "activity-timeline" | "time-billing";
-  /** Every member whose email is verified has the dictation decision. */
-  emailVerified?: boolean;
-  denied?: boolean;
-  extra?: Record<string, unknown>;
-  missingMatter?: boolean;
-  picker?: boolean;
-  candidates?: boolean;
-  /** Matter ids the desktop resolves; the database holds only `WORKSPACE_ID`. */
-  resolve?: readonly string[];
-  color?: string | null;
-}) => {
-  const inserted: unknown[] = [];
-  const enrolments = (["time-billing", "activity-timeline"] as const)
-    .filter((featureId) => featureId !== hidden)
-    .map((featureId) => ({
-      featureId,
-      organizationId: toSafeId<"organization">(ORGANIZATION_ID),
-      userId: USER_ID,
-    }));
-  const candidateRow = {
-    id: WORKSPACE_ID,
-    name: "Matter",
-    reference: "M-1",
-    color,
-    clientName: "Client",
-    lastWorkedAt: "2026-10-08",
-    newlyAssignedAt: null,
-    upcomingDeadline: "2026-10-12",
-  };
-  const { scopedDb } = createScopedDbMock(
-    {
-      query: {
-        workspaces: {
-          findFirst: async () =>
-            missingMatter ? undefined : { id: WORKSPACE_ID, leadUserId: null },
-          findMany: async () => [
-            {
-              id: WORKSPACE_ID,
-              name: "Matter",
-              reference: "M-1",
-              color,
-              clientId: null,
-            },
-          ],
-        },
-        organizationSettings: { findFirst: async () => DEFAULT_TIME_POLICY },
-        rateTables: { findMany: async () => [] },
-      },
-      select: () => ({
-        from: () => ({
-          leftJoin: () => ({
-            where: () => ({
-              orderBy: () => ({ limit: async () => [candidateRow] }),
-              limit: async () =>
-                resolve?.some((id) => id.toLowerCase() === WORKSPACE_ID)
-                  ? [candidateRow]
-                  : [],
-            }),
-          }),
-        }),
-      }),
-      execute: async () => {},
-      $count: async () => 0,
-      insert: (table: unknown) => ({
-        values: (row: unknown) => {
-          if (table === timeEntries) {
-            inserted.push(row);
-          }
-          return {
-            returning: async () => [
-              { id: "00000000-0000-4000-8000-000000000002" },
-            ],
-          };
-        },
-      }),
-    },
-    {
-      featureAccess: {
-        identity: { email: "desktop@example.test", emailVerified },
-        enrolments,
-      },
-    },
-  );
-  const device = await createDesktopDeviceSigner();
-  const authorizeAccount = async (request: Request) =>
-    Result.ok({
-      featureAccessSnapshot: buildFeatureAccessSnapshot({
-        organizationId: toSafeId<"organization">(ORGANIZATION_ID),
-        userId: USER_ID,
-        identity: { email: "desktop@example.test", emailVerified },
-        enrolments,
-      }),
-      consumedProof: await claimFixtureDeviceProof({
-        request: await device.signRequest({
-          request,
-          credential: "fixture-credential",
-        }),
-        deviceJkt: device.deviceJkt,
-        keyId: "desktop-key",
-        credential: "fixture-credential",
-      }),
-      scopedDb,
-      organizationId: toSafeId<"organization">(ORGANIZATION_ID),
-      userId: toSafeId<"user">(USER_ID),
-      keyId: "desktop-key",
-      memberRole: denied
-        ? authorizedMemberRole({
-            role: "member",
-            credential: {
-              type: "attenuated",
-              permissions: { workspace: ["read"] },
-            },
-          })
-        : sessionMemberRole("member"),
-    });
-  const create = createDesktopTimeEntryEndpoint(authorizeAccount);
-  const matters = createDesktopMattersEndpoint(authorizeAccount);
-  // The matter bills by default on the reviewed day; any other day it does
-  // not, so the test sees the date reach the reader.
-  const resolveDefaults: MatterBillingDefaults = async function* ({ lookups }) {
-    yield* Result.await(Promise.resolve(Result.ok(undefined)));
-    return new Map(
-      lookups.map((lookup) => [
-        suggestionBillingLookupKey(lookup),
-        { billable: lookup.dateWorked === REVIEWED_DATE, rate: null },
-      ]),
-    );
-  };
-  const candidateEndpoint = createDesktopMatterCandidatesEndpoint(
-    authorizeAccount,
-    resolveDefaults,
-  );
-  const resolveEndpoint = createDesktopMatterResolveEndpoint(
-    authorizeAccount,
-    resolveDefaults,
-  );
-  await using server = serve(
-    routes(
+test("a confirmed entry is stored as the member's own draft, with its audit entry", async () => {
+  const { changes, result } = await changedRows(database, {
+    act: async () => await send(record(ids.wsA1)),
+  });
+
+  expect(result.status).toBe(200);
+  const answer: unknown = result.body;
+  expect(answer).toEqual({ id: expect.any(String) });
+  const stored: unknown = changes;
+  expect(stored).toEqual({
+    time_entries: [
       {
-        "/matter-candidates": { GET: candidateEndpoint },
-        "/matter-candidates/resolve": { POST: resolveEndpoint },
-        "/time-entries/:workspaceId": { PUT: create },
-        "/matters": { GET: matters },
+        type: "inserted",
+        row: expect.objectContaining({
+          ...(typeof answer === "object" ? answer : {}),
+          organization_id: ids.orgA,
+          workspace_id: ids.wsA1,
+          user_id: ids.userA1,
+          date_worked: WORKED_DATE,
+          duration_minutes: 30,
+          billed_minutes: 30,
+          narrative: "Confirmed work",
+          billable: false,
+          source: "activity",
+          status: "draft",
+        }),
       },
-      { prefix: "/v1/desktop" },
-    ),
+    ],
+    audit_logs: [
+      {
+        type: "inserted",
+        row: expect.objectContaining({
+          action: "create",
+          organization_id: ids.orgA,
+          resource_type: "time_entry",
+          user_id: ids.userA1,
+          workspace_id: ids.wsA1,
+        }),
+      },
+    ],
+  });
+});
+
+test("no entry is stored on a closed matter, a colleague's or another firm's", async () => {
+  const matters = await outOfReach();
+
+  const { changes, result } = await sendAll(
+    matters.map((matterId) => record(matterId)),
   );
-  testState.setConfig("FEATURE_TIME_BILLING", true);
-  let url = `http://localhost/v1/desktop/time-entries/${WORKSPACE_ID}`;
-  if (picker) {
-    url = "http://localhost/v1/desktop/matters?query=Matter";
-  }
-  if (candidates) {
-    url = `http://localhost/v1/desktop/matter-candidates?date=${REVIEWED_DATE}`;
-  }
-  if (resolve) {
-    url = "http://localhost/v1/desktop/matter-candidates/resolve";
-  }
-  const response = await server.fetch(
-    new Request(
-      url,
-      picker || candidates
-        ? {}
-        : {
-            method: resolve ? "POST" : "PUT",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(
-              resolve
-                ? { date: REVIEWED_DATE, ids: resolve }
-                : { ...BODY, ...extra },
-            ),
-          },
-    ),
+
+  expect(result).toEqual([404, 404, 404]);
+  expect(changes).toEqual({});
+});
+
+test("an entry with a field the desktop may not send is refused whole", async () => {
+  const { changes, result } = await sendAll(
+    [
+      { appName: "private" },
+      { rawSegments: [] },
+      { summary: "private" },
+      { taskCode: "private" },
+    ].map((extra) => record(ids.wsA1, extra)),
   );
-  return { status: response.status, body: await response.json(), inserted };
+
+  expect(result).toEqual([422, 422, 422, 422]);
+  expect(changes).toEqual({});
+});
+
+test("a member who may only read finds matters but records no time", async () => {
+  const reader: Caller = {
+    memberRole: authorizedMemberRole({
+      role: "member",
+      credential: { type: "attenuated", permissions: { workspace: ["read"] } },
+    }),
+  };
+
+  const { changes, result } = await sendAll(
+    [search("WS"), record(ids.wsA1)],
+    reader,
+  );
+
+  expect(result).toEqual([200, 403]);
+  expect(changes).toEqual({});
+  expect((await send(search("REF-A1"), reader)).body).toMatchObject({
+    matters: [{ id: ids.wsA1 }],
+  });
+});
+
+test("dictation alone opens the matter search and nothing about time", async () => {
+  const everything = [
+    search("WS"),
+    shortlist(),
+    resolve([ids.wsA1]),
+    record(ids.wsA1),
+  ];
+
+  for (const features of [["time-billing"], ["activity-timeline"]] as const) {
+    const { changes, result } = await sendAll(everything, { features });
+    expect(result).toEqual([200, 403, 403, 403]);
+    expect(changes).toEqual({});
+    expect((await send(search("REF-A1"), { features })).body).toMatchObject({
+      matters: [{ id: ids.wsA1 }],
+    });
+  }
+  // Without a confirmed address there is not even dictation.
+  expect((await sendAll(everything, { emailVerified: false })).result).toEqual([
+    403, 403, 403, 403,
+  ]);
+});
+
+test("the matter search shows the member's own open matters as stored", async () => {
+  await outOfReach();
+  await database
+    .update(workspaces)
+    .set({ color: "#A1B2C3", lastActivityAt: dbClock.fromNow(-60_000) })
+    .where(eq(workspaces.id, ids.wsA1));
+  await database
+    .update(workspaces)
+    .set({ reference: "", lastActivityAt: dbClock.now() })
+    .where(eq(workspaces.id, ids.wsA2));
+  const first = {
+    id: ids.wsA1,
+    name: "WS A1",
+    reference: "REF-A1",
+    color: "#A1B2C3",
+  };
+  const second = {
+    id: ids.wsA2,
+    name: "WS A2",
+    reference: null,
+    color: null,
+  };
+
+  expect((await send(search("ws"))).body).toEqual({ matters: [second, first] });
+  expect((await send(search("ref-a1"))).body).toEqual({ matters: [first] });
+});
+
+/** Activity of a colleague on A1's first matter, and of A1 on the second. */
+const seedSignals = async () => {
+  const worked = async (
+    workspaceId: SafeId<"workspace">,
+    userId: SafeId<"user">,
+    daysAgo: number,
+  ) =>
+    (
+      await database
+        .insert(timeEntries)
+        .values({
+          organizationId: ids.orgA,
+          workspaceId,
+          userId,
+          dateWorked: sql`current_date - ${daysAgo}::int`,
+          timezoneId: "UTC",
+          durationMinutes: 30,
+          billedMinutes: 30,
+          rateAtEntry: cents(0),
+          currency: "EUR",
+          narrative: "Drafted the lease",
+        })
+        .returning({ dateWorked: timeEntries.dateWorked })
+    ).at(0)?.dateWorked;
+  const lastWorkedAt = await worked(ids.wsA2, ids.userA1, 3);
+  await worked(ids.wsA2, ids.userA1, 5);
+  await worked(ids.wsA1, ids.userA2, 1);
+
+  await database
+    .update(workspaceMembers)
+    .set({ createdAt: dbClock.fromNow(-8 * 86_400_000) })
+    .where(eq(workspaceMembers.userId, ids.userA1));
+  await database.insert(workspaceMembers).values({
+    id: createSafeId<"workspaceMember">(),
+    workspaceId: ids.wsA1,
+    userId: ids.userA2,
+  });
+
+  const due = async (status: string, days: number) =>
+    (
+      await database
+        .insert(entities)
+        .values({
+          id: createSafeId<"entity">(),
+          workspaceId: ids.wsA1,
+          kind: "task",
+          name: "File the answer",
+          status,
+          dueDate: sql`current_date + ${days}::int`,
+        })
+        .returning({ dueDate: sql<string>`${entities.dueDate}::text` })
+    ).at(0)?.dueDate;
+  await due(TASK_STATUS.DONE, 1);
+  const upcomingDeadline = await due(TASK_STATUS.OPEN, 3);
+
+  // The second matter has a rate for A1 from the reviewed day on.
+  const rateTableId = createSafeId<"rateTable">();
+  await database.insert(rateTables).values({
+    id: rateTableId,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA2,
+    name: "Default rates",
+    currency: "EUR",
+    isDefault: true,
+  });
+  await database.insert(rateEntries).values({
+    id: createSafeId<"rateEntry">(),
+    workspaceId: ids.wsA2,
+    rateTableId,
+    userId: ids.userA1,
+    hourlyRate: cents(20_000),
+    effectiveFrom: REVIEWED_DATE,
+  });
+
+  await database
+    .update(workspaces)
+    .set({ color: "--option-emerald" })
+    .where(eq(workspaces.id, ids.wsA1));
+
+  const quiet = {
+    id: ids.wsA1,
+    name: "WS A1",
+    reference: "REF-A1",
+    color: "--option-emerald",
+    clientName: "Contact A",
+    signals: { lastWorkedAt: null, newlyAssignedAt: null, upcomingDeadline },
+    billableByDefault: false,
+  };
+  const active = {
+    id: ids.wsA2,
+    name: "WS A2",
+    reference: "REF-A2",
+    color: null,
+    clientName: "Contact A2",
+    signals: { lastWorkedAt, newlyAssignedAt: null, upcomingDeadline: null },
+    billableByDefault: true,
+  };
+  return { quiet, active };
 };
 
-test("either hidden feature refuses creation", async () => {
-  for (const hidden of ["activity-timeline", "time-billing"] as const) {
-    const result = await exercise({ hidden });
-    expect(result.status).toBe(403);
-    expect(result.inserted).toEqual([]);
-  }
-});
+test("the shortlist ranks the member's open matters by their own work, never a colleague's", async () => {
+  await outOfReach();
+  const { active, quiet } = await seedSignals();
 
-test("create permission and accessible matter are required", async () => {
-  expect((await exercise({ denied: true })).status).toBe(403);
-  const readablePicker = await exercise({ denied: true, picker: true });
-  expect(readablePicker.status).toBe(200);
-  expect(readablePicker.body).toEqual({
+  expect(await send(shortlist())).toEqual({
+    status: 200,
+    body: { matters: [active, quiet], timeMinimumUnitMinutes: 15 },
+  });
+
+  // The rate starts on the reviewed day; the day before bills nothing.
+  expect((await send(shortlist("2026-10-06"))).body).toEqual({
+    matters: [{ ...active, billableByDefault: false }, quiet],
+    timeMinimumUnitMinutes: 15,
+  });
+
+  // A matter the member joined this week says so.
+  await database
+    .update(workspaceMembers)
+    .set({ createdAt: dbClock.now() })
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, ids.wsA1),
+        eq(workspaceMembers.userId, ids.userA1),
+      ),
+    );
+  const joined: unknown = (await send(resolve([ids.wsA1]))).body;
+  expect(joined).toEqual({
     matters: [
-      {
-        id: WORKSPACE_ID,
-        name: "Matter",
-        reference: "M-1",
-        color: "--option-emerald",
-      },
-    ],
-  });
-  expect(readablePicker.inserted).toEqual([]);
-  expect((await exercise({ missingMatter: true })).status).toBe(404);
-});
-
-test("confirmed entries use the insert owner with activity source and default draft status", async () => {
-  const result = await exercise({});
-  expect(result.status).toBe(200);
-  expect(result.body).toEqual({ id: "00000000-0000-4000-8000-000000000002" });
-  expect(result.inserted).toHaveLength(1);
-  expect(result.inserted.at(0)).toMatchObject({
-    source: "activity",
-    userId: USER_ID,
-    workspaceId: WORKSPACE_ID,
-    narrative: BODY.narrative,
-  });
-  expect(result.inserted.at(0)).not.toHaveProperty("status");
-  expect(timeEntries.status.default).toBe("draft");
-});
-
-test("unknown activity fields and other session-only fields are rejected", async () => {
-  for (const extra of [
-    { appName: "private" },
-    { rawSegments: [] },
-    { summary: "private" },
-    { taskCode: "private" },
-  ]) {
-    const result = await exercise({ extra });
-    expect(result.status).toBe(422);
-    expect(result.inserted).toEqual([]);
-  }
-});
-
-test("a member who dictates finds matters to file a recording under, without time entries", async () => {
-  const filing = await exercise({ hidden: "activity-timeline", picker: true });
-  expect(filing.status).toBe(200);
-  expect(filing.body).toEqual({
-    matters: [
-      {
-        id: WORKSPACE_ID,
-        name: "Matter",
-        reference: "M-1",
-        color: "--option-emerald",
-      },
-    ],
-  });
-  // Without a verified email the caller has neither decision.
-  expect((await exercise({ emailVerified: false, picker: true })).status).toBe(
-    403,
-  );
-  // Dictation opens the search only: time entries still need their feature.
-  expect((await exercise({ hidden: "activity-timeline" })).status).toBe(403);
-  expect(
-    (await exercise({ hidden: "activity-timeline", candidates: true })).status,
-  ).toBe(403);
-});
-
-test("picker preserves stored and fallback matter colors in its display projection", async () => {
-  for (const color of ["--option-emerald", "#A1B2C3", null]) {
-    expect((await exercise({ picker: true, color })).body).toEqual({
-      matters: [{ id: WORKSPACE_ID, name: "Matter", reference: "M-1", color }],
-    });
-  }
-});
-
-test("candidate endpoint preserves bounded caller-scoped matching signals and feature authorization", async () => {
-  const result = await exercise({ candidates: true });
-  expect(result.status).toBe(200);
-  expect(result.body).toEqual({
-    matters: [
-      {
-        id: WORKSPACE_ID,
-        name: "Matter",
-        reference: "M-1",
-        color: "--option-emerald",
-        clientName: "Client",
-        signals: {
-          lastWorkedAt: "2026-10-08",
-          newlyAssignedAt: null,
-          upcomingDeadline: "2026-10-12",
-        },
-        billableByDefault: true,
-      },
-    ],
-    timeMinimumUnitMinutes: DEFAULT_TIME_POLICY.timeMinimumUnitMinutes,
-  });
-  expect(result.inserted).toEqual([]);
-  for (const hidden of ["activity-timeline", "time-billing"] as const) {
-    expect((await exercise({ candidates: true, hidden })).status).toBe(403);
-  }
-});
-
-test("resolving names only matters the caller can open, each once, in the order asked", async () => {
-  const other = "00000000-0000-4000-8000-0000000000ff";
-  const result = await exercise({
-    resolve: [other, WORKSPACE_ID.toUpperCase()],
-  });
-  expect(result.status).toBe(200);
-  expect(result.body).toEqual({
-    matters: [
-      { type: "inaccessible", id: other },
       {
         type: "accessible",
         matter: {
-          id: WORKSPACE_ID,
-          name: "Matter",
-          reference: "M-1",
-          color: "--option-emerald",
-          clientName: "Client",
-          signals: {
-            lastWorkedAt: "2026-10-08",
-            newlyAssignedAt: null,
-            upcomingDeadline: "2026-10-12",
-          },
-          billableByDefault: true,
+          ...quiet,
+          signals: { ...quiet.signals, newlyAssignedAt: expect.any(String) },
         },
       },
     ],
   });
-  expect((await exercise({ resolve: [other] })).body).toEqual({
-    matters: [{ type: "inaccessible", id: other }],
+});
+
+test("resolving names only matters the member can open, each once, in the order asked", async () => {
+  const matters = await outOfReach();
+  const { active, quiet } = await seedSignals();
+  const inaccessible = [UNKNOWN_MATTER, ...matters].map((id) => ({
+    type: "inaccessible",
+    id,
+  }));
+
+  const { status, body } = await send(
+    resolve([ids.wsA1, UNKNOWN_MATTER, ...matters, ids.wsA2.toUpperCase()]),
+  );
+
+  expect(status).toBe(200);
+  expect(body).toEqual({
+    matters: [
+      { type: "accessible", matter: quiet },
+      ...inaccessible,
+      { type: "accessible", matter: active },
+    ],
   });
-  for (const hidden of ["activity-timeline", "time-billing"] as const) {
-    expect((await exercise({ resolve: [WORKSPACE_ID], hidden })).status).toBe(
-      403,
-    );
-  }
+  // Also when the member can open none of them.
+  expect((await send(resolve([UNKNOWN_MATTER, ...matters]))).body).toEqual({
+    matters: inaccessible,
+  });
 });
 
 test("resolving refuses ids that are not one bounded list of distinct matter ids", async () => {
@@ -433,12 +544,7 @@ test("resolving refuses ids that are not one bounded list of distinct matter ids
     (_, index) =>
       `00000000-0000-4000-8000-${index.toString().padStart(12, "0")}`,
   );
-  for (const resolve of [
-    [],
-    ["not-a-matter"],
-    [WORKSPACE_ID, WORKSPACE_ID],
-    many,
-  ]) {
-    expect((await exercise({ resolve })).status).toBe(422);
+  for (const asked of [[], ["not-a-matter"], [ids.wsA1, ids.wsA1], many]) {
+    expect((await send(resolve(asked))).status).toBe(422);
   }
 });

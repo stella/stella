@@ -887,10 +887,11 @@
     "starts_with": "algab"
   },
   "guidance": {
-    "notCaseLaw": "Järelevalveasutuse välja antud juhend. See ei ole kohtulahend.",
+    "notCaseLaw": "Reguleeriva asutuse juhised, mitte kohtulahend",
     "openAtPublisher": "Ava väljaandja juures",
     "source": "Allikas: {attribution}",
-    "textUnavailable": "Selle dokumendi tekst ei ole siin saadaval. Lugege seda väljaandja juures."
+    "textUnavailable": "Selle dokumendi tekst ei ole siin saadaval. Lugege seda väljaandja juures.",
+    "title": "Juhised"
   },
   "navigation": {
     "chat": "Vestlus",
@@ -1000,8 +1001,24 @@
     "registryCredentialUserAgentHint": "Sisestage organisatsiooni nimi ja kontaktmeil. Andmed salvestatakse turvaliselt kõigile teie organisatsioonis.",
     "registryDetails": {
       "actingClause": "Esindusõigus",
+      "companiesHouseStatus": {
+        "administration": "Halduri juhtimisel",
+        "closed": "Suletud",
+        "convertedClosed": "Ümber kujundatud või suletud",
+        "dissolved": "Lõpetatud",
+        "insolvencyProceedings": "Maksejõuetusmenetluses",
+        "liquidation": "Likvideerimisel",
+        "receivership": "Võlausaldaja esindaja juhtimisel",
+        "registered": "Registreeritud",
+        "removed": "Registrist kustutatud",
+        "unknown": "Staatus teadmata",
+        "voluntaryArrangement": "Vabatahtlik kokkulepe"
+      },
+      "companyDetails": "Ettevõtte andmed",
+      "copyWording": "Kopeeri tekst",
       "courtFile": "Toimiku number",
       "dissolved": "Lõpetatud",
+      "editFormat": "Muuda vormingut",
       "enrichmentUnavailable": "Äriregistri andmed pole ajutiselt saadaval",
       "entered": "Registrisse kantud",
       "established": "Asutatud",

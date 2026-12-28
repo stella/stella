@@ -14,6 +14,7 @@ type PersistGeneratedAnalysisOptions = {
   analysis: DecisionAnalysis;
   contentHash: string | null;
   decisionId: SafeId<"caseLawDecision">;
+  onHidden?: () => Promise<void>;
   onFailure: (error: unknown) => Promise<void>;
   persistence: AnalysisPersistence;
   sentinel: AnalysisGenerating;
@@ -24,6 +25,7 @@ export const persistGeneratedAnalysis = async ({
   contentHash,
   decisionId,
   onFailure,
+  onHidden,
   persistence,
   sentinel,
 }: PersistGeneratedAnalysisOptions) => {
@@ -33,6 +35,7 @@ export const persistGeneratedAnalysis = async ({
         analysis,
         contentHash,
         decisionId,
+        ...(onHidden && { onHidden }),
         ownership: { type: "generation", sentinel },
       }),
     catch: (error) => error,

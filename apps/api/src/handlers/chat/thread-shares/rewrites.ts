@@ -16,6 +16,7 @@ import {
   type ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import {
   CHAT_MESSAGE_REWRITE_FATE,
   CHAT_MESSAGE_REWRITE_KEPT_FOR,
@@ -139,7 +140,7 @@ export const sharedRewriteWaitsForOnTx = async ({
     .where(
       and(
         eq(chatTurns.threadId, threadId),
-        inArray(chatTurns.status, [...ACTIVE_CHAT_TURN_STATUSES]),
+        lifecycleIn(chatTurns.status, [...ACTIVE_CHAT_TURN_STATUSES]),
         ne(chatTurns.userId, userId),
       ),
     )

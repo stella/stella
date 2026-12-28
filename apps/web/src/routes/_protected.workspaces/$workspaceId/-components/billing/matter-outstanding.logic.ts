@@ -1,8 +1,6 @@
 import type { InvoiceStatus } from "@stll/api-contract";
-import {
-  invoicePastDue,
-  invoiceReceivableTotals,
-} from "@stll/invoicing/payment-amounts";
+import { invoicePastDue } from "@stll/invoicing/payment-amounts";
+import { invoiceReceivableAging } from "@stll/invoicing/receivable-aging";
 
 import type { InvoiceDocumentType } from "@/components/billing/invoice-document-type";
 
@@ -43,7 +41,7 @@ export const isOverdue = (
 
 type MatterOutstanding =
   | ({ type: "known" } & NonNullable<
-      ReturnType<typeof invoiceReceivableTotals>
+      ReturnType<typeof invoiceReceivableAging<InvoiceBalance>>
     >)
   | { type: "unknown" };
 
@@ -70,6 +68,6 @@ export const matterOutstanding = (
   if (owed.some((invoice) => invoice.matterShare !== invoice.totalAmount)) {
     return { type: "unknown" };
   }
-  const totals = invoiceReceivableTotals(owed, today);
+  const totals = invoiceReceivableAging(owed, today);
   return totals ? { type: "known", ...totals } : { type: "unknown" };
 };

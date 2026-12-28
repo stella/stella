@@ -11,6 +11,7 @@ import {
 import { runExclusiveCitationGraphTransactionAfter } from "@/api/lib/case-law/citation-graph-transaction";
 import { planDecisionAnchorMove } from "@/api/lib/case-law/decision-anchor-redirects";
 import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import { savedRows } from "@/api/lib/case-law/saved-decision-state";
 import {
@@ -115,7 +116,7 @@ export async function restoreDecision(
    select case
      when ${d.redactedAt} is not null then 'erased'
      when ${d.textWithdrawnAt} is not null then 'withdrawn'
-     when ${d.retiredAt} is not null then 'retired'
+     when not ${loadableDecisionSql(d)} then 'retired'
      when ${items.priorClearReason} is not null then ${items.priorClearReason}
      when ${items.priorExpiresAt}<=clock_timestamp() then 'expired'
      when ${items.priorSnapshot}->>'decisionState' is distinct from ${prior.decisionState} then 'newer_write'

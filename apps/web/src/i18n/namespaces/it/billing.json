@@ -282,11 +282,14 @@
         "description": "Acconti pagati emessi a questo cliente dallo stesso emittente in {currency}. Ogni detrazione sottrae l’IVA indicata nell’acconto.",
         "exportUnsupported": "Questo formato non supporta le detrazioni degli acconti. Esporta la fattura come ISDOC o UBL, oppure scarica il PDF.",
         "none": "Non resta alcun acconto pagato da detrarre.",
+        "overTotal": "Le detrazioni superano il totale della fattura di {amount}.",
+        "projected": "Da pagare se le detrazioni vengono accettate: {amount}",
         "refused": "La detrazione dell’acconto è stata rifiutata. Controlla gli importi, l’emittente e la valuta della fattura.",
         "save": "Salva detrazioni",
         "skip": "Non detrarre",
         "title": "Detrai acconti pagati",
-        "tooMany": "Esistono più acconti pagati di quelli elencati in questa finestra."
+        "tooMany": "Esistono più acconti pagati di quelli elencati in questa finestra.",
+        "unlisted": "Il salvataggio elimina le detrazioni esistenti che non figurano in questo elenco."
       },
       "deleteDraftTitle": "Eliminare questa bozza di fattura?",
       "dueDate": "Data di scadenza",
@@ -324,6 +327,12 @@
       "noNumberYet": "Ancora senza numero",
       "nothingOutstanding": "Nessun importo in sospeso",
       "overdue": "Scaduta",
+      "overdueByAge": {
+        "over90": "Oltre 90 giorni di ritardo",
+        "through30": "Da 1 a 30 giorni di ritardo",
+        "through60": "Da 31 a 60 giorni di ritardo",
+        "through90": "Da 61 a 90 giorni di ritardo"
+      },
       "overdueCount": "{count, plural, one {# fattura scaduta} many {# di fatture scadute} other {# fatture scadute}}",
       "paidAt": "Pagata il",
       "payments": {
@@ -349,6 +358,7 @@
         "title": "Pagamenti",
         "unconfirmed": "Il pagamento potrebbe essere già stato registrato. Controlla i pagamenti di questa fattura prima di riprovare.",
         "void": "Annulla pagamento",
+        "voidPreview": "Dopo l’annullamento del pagamento · {balance}.",
         "voidTitle": "Annullare il pagamento di {amount}?",
         "voided": "Annullato"
       },
@@ -564,8 +574,9 @@
       "tableNamePlaceholder": "es. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Il rimborso sarà nuovamente dovuto.",
+      "confirmVoid": "Il rimborso resterà registrato come annullato. Non verrà trasferito denaro.",
       "date": "Data del rimborso",
+      "historical": "Per una data precedente, il limite di rimborso dipende dal saldo di quel giorno e dai rimborsi registrati in seguito.",
       "record": "Registra rimborso",
       "remainingAfter": "Dopo questo rimborso si potrebbero ancora rimborsare fino a {amount}.",
       "summary": "Rimborsato {amount}",
@@ -574,6 +585,7 @@
       "unconfirmed": "Controlla la cronologia prima di riprovare. Il rimborso potrebbe essere già registrato.",
       "void": "Annulla rimborso",
       "voidFirst": "Annulla le registrazioni dei rimborsi collegati prima di annullare questo pagamento.",
+      "voidPreview": "Dopo l’annullamento, i rimborsi registrati su questa nota di credito ammonteranno a {amount}.",
       "voidTitle": "Annullare il rimborso di {amount}?"
     },
     "revertToDraft": "Riporta in bozza",
