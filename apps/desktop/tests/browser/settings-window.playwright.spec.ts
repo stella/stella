@@ -185,7 +185,14 @@ for (const platform of ["mac", "windows"] as const) {
       await expect(tabs).toHaveCount(5);
       const warning = language === "en" ? "Keeps your audio" : "يحتفظ بصوتك";
       const transcription = tabs.nth(1);
-      const warningLabel = `${await transcription.innerText()}, ${warning}`;
+      const visibleLabel = async (index: number) => {
+        const tab = tabs.nth(index);
+        const label = (await tab.textContent())?.trim() ?? "";
+        expect(label).not.toBe("");
+        await expect(tab).toHaveText(label, { useInnerText: true });
+        return label;
+      };
+      const warningLabel = `${await visibleLabel(1)}, ${warning}`;
       await expect(transcription).toHaveAccessibleName(warningLabel);
       await transcription.hover();
       await expect(page.locator("[data-slot=tooltip-popup]")).toContainText(
@@ -223,7 +230,7 @@ for (const platform of ["mac", "windows"] as const) {
           .toBe(true);
         const panel = page.getByRole("tabpanel");
         await expect(panel).toHaveAccessibleName(
-          index === 1 ? warningLabel : await tab.innerText(),
+          index === 1 ? warningLabel : await visibleLabel(index),
         );
         await expect(
           transcription.locator("span[aria-hidden=true]"),

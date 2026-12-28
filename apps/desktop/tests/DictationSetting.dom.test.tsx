@@ -100,8 +100,8 @@ const renderSetting = async (
   snapshot: unknown,
   onCommand: (command: string, payload: unknown) => unknown = () => undefined,
 ) => {
-  mockIPC((command, payload) => {
-    const answered = onCommand(command, payload);
+  mockIPC(async (command, payload) => {
+    const answered = await onCommand(command, payload);
     // A test may answer the snapshot read itself, to change it between reads.
     if (command === "dictation_get_snapshot") {
       return answered ?? snapshot;
@@ -1120,7 +1120,7 @@ test("restoring cloud access waits for a new model offer", async () => {
   });
   const pending = Promise.withResolvers<unknown>();
   let first = true;
-  const view = await renderTab("transcription", snapshot(), (command) => {
+  const view = await renderTab("transcription", snapshot(), async (command) => {
     if (command === "dictation_get_snapshot") {
       return snapshot();
     }
@@ -1129,7 +1129,7 @@ test("restoring cloud access waits for a new model offer", async () => {
         first = false;
         return CLOUD_MODELS;
       }
-      return pending.promise;
+      return await pending.promise;
     }
     return undefined;
   });
@@ -2400,9 +2400,9 @@ test("restoring saved instructions clears the refusal across tabs", async () => 
 
 test("turning off cleanup discards a late refusal with its draft", async () => {
   const write = Promise.withResolvers<unknown>();
-  const view = await renderTab("cleanup", ENABLED_SNAPSHOT, (command) => {
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT, async (command) => {
     if (command === "dictation_set_cleanup_instructions") {
-      return write.promise;
+      return await write.promise;
     }
     return command === "dictation_set_cleanup"
       ? { ...ENABLED_SNAPSHOT, cleanup: false }
@@ -2429,14 +2429,14 @@ test("a refused save remains visible outside the editor until retry", async () =
   const view = await renderTab(
     "cleanup",
     ENABLED_SNAPSHOT,
-    (command, payload) => {
+    async (command, payload) => {
       if (command !== "dictation_set_cleanup_instructions") {
         return undefined;
       }
       writes.push(payload);
       return writes.length === 2
         ? { ...ENABLED_SNAPSHOT, cleanupInstructions: "Keep fragments." }
-        : saved.promise;
+        : await saved.promise;
     },
   );
   const field = view.getByRole("textbox", { name: cleanupInstructions.title });
@@ -3018,18 +3018,21 @@ test("a microphone test waits for the selected device across tabs", async () => 
   };
   let chosen: string | null = null;
   const starts: unknown[] = [];
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
-    if (command === "dictation_get_microphones") {
-      return { ...devices, chosen };
-    }
-    if (command === "dictation_set_microphone") {
-      return write.promise;
-    }
-    if (command === "dictation_test_microphone_start") {
-      starts.push(payload);
-    }
-    return undefined;
-  });
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    async (command, payload) => {
+      if (command === "dictation_get_microphones") {
+        return { ...devices, chosen };
+      }
+      if (command === "dictation_set_microphone") {
+        return await write.promise;
+      }
+      if (command === "dictation_test_microphone_start") {
+        starts.push(payload);
+      }
+      return undefined;
+    },
+  );
   const mic = defaultMessages.dictation.microphone;
   const button = () => view.getByRole("button", { name: mic.test });
   await view.findByRole("combobox", { name: mic.title });
@@ -3079,7 +3082,7 @@ test("returning to Basics keeps the microphone if a refresh fails", async () => 
 test("returning to Basics waits for the previous microphone test to stop", async () => {
   const started = Promise.withResolvers<null>();
   const calls: string[] = [];
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command) => {
+  const view = await renderSetting(ENABLED_SNAPSHOT, async (command) => {
     if (command === "dictation_get_microphones") {
       return {
         chosen: null,
@@ -3090,7 +3093,7 @@ test("returning to Basics waits for the previous microphone test to stop", async
     }
     if (command === "dictation_test_microphone_start") {
       calls.push("start");
-      return started.promise;
+      return await started.promise;
     }
     if (command === "dictation_test_microphone_stop") {
       calls.push("stop");
