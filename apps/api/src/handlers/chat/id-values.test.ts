@@ -225,7 +225,8 @@ describe("a value inside a tool's input or output", () => {
     unread.reject(new TypeError("unread"));
     const prepared = await prepareUnknownForThirdParty({
       boundary: { ...requestOf([]), gazetteerEntries: unread.promise },
-      value: { id: RECORD_V4 },
+      // An id alone, which the detector would not read.
+      value: [RECORD_V4],
     });
 
     expect(Result.isError(prepared)).toBe(true);

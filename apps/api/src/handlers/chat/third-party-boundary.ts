@@ -1249,19 +1249,28 @@ const applyEarlierMappings = (
   };
 };
 
+/** A boundary serves one request, which reads its lists once. */
+const listedIdsByBoundary = new WeakMap<object, ReadonlySet<string>>();
+
 /** The ids the organization or the matter lists as always hidden, by key. */
 const listedIdsOf = async (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
 ): Promise<Result<ReadonlySet<string>, BoundaryRefusal>> =>
   await Result.tryPromise({
-    try: async () =>
-      new Set(
+    try: async () => {
+      const read = listedIdsByBoundary.get(boundary);
+      if (read !== undefined) {
+        return read;
+      }
+      const listedIds = new Set(
         (await boundary.gazetteerEntries)
           .flatMap(({ canonical, variants }) => [canonical, ...variants])
-          .map((term) => term.trim())
-          .filter((term) => isUuid(term))
-          .map((term) => valueKey(term)),
-      ),
+          .map((term) => valueKey(term.trim()))
+          .filter((key) => isUuid(key)),
+      );
+      listedIdsByBoundary.set(boundary, listedIds);
+      return listedIds;
+    },
     catch: (cause) => anonymizationFailure("pipeline_error", cause),
   });
 
