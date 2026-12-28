@@ -1317,6 +1317,11 @@
       "doneToast": "Die Information gilt jetzt in allen Ihren Akten",
       "title": "Diese Information in allen Ihren Akten nutzen?"
     },
+    "exampleDate": "Schreibe das Datum als 28. Dezember 2026.",
+    "exampleEmail": "Beginne E-Mails an Mandanten mit der Antwort.",
+    "examples": "Beispiele",
+    "firmInstruction": "Kanzleianweisungen gelten auch bei ausgeschaltetem Gedächtnis.",
+    "intro": "Was sich stella über Ihre Arbeitsweise merkt",
     "kinds": {
       "decision": "Entscheidung",
       "instruction": "Anweisung",
@@ -1326,9 +1331,13 @@
     "matterPicker": {
       "empty": "Wählen Sie eine Akte, um ihr Gedächtnis anzuzeigen."
     },
+    "off": "Nur Kanzleianweisungen gelten. Der Chat speichert nichts im Gedächtnis und schlägt nichts zum Speichern vor.",
     "pageTitle": "Gedächtnis",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Nur in: {matters}",
+    "readOnly": "Schreibgeschützt",
+    "remember": "Merken",
+    "remove": "Aus dem Gedächtnis entfernen",
     "restoredToast": "Erinnerung wiederhergestellt",
     "searchEmpty": "Nichts im Gedächtnis passt zu „{query}“.",
     "searchPlaceholder": "Gedächtnis durchsuchen…",
@@ -1340,13 +1349,8 @@
     "suggestions": {
       "reviewing": "Ihre Entscheidung wird gespeichert…"
     },
-    "suggestionsDescription": "Der Assistent hat vorgeschlagen, sich diese zu merken. Nehmen Sie sie an, um sie zu behalten, oder lehnen Sie sie ab, um sie zu verwerfen.",
-    "suggestionsTitle": "Vorschläge",
-    "tabs": {
-      "firm": "Team-Bibliothek",
-      "matter": "Diese Akte"
-    },
-    "useInAnswers": "Gedächtnis in Antworten nutzen",
+    "suggestionsTitle": "Das merken?",
+    "useInAnswers": "In Antworten nutzen",
     "useInAnswersDescription": "Der Assistent stützt sich auf das gespeicherte Gedächtnis und kann Neues speichern oder vorschlagen. Ausgeschaltet tut er beides nicht, befolgt aber weiterhin die Anweisungen Ihrer Kanzlei.",
     "views": {
       "archived": "Archiviert"

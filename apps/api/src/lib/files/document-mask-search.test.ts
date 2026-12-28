@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { inspect } from "node:util";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";

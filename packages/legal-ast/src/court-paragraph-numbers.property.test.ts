@@ -11,7 +11,7 @@
  */
 
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -112,8 +112,8 @@ const opensCourtMarker = (
   return /^[\d\p{Ll}]/u.test(text.slice(match[0].length)) ? null : match;
 };
 
-test("court paragraph numbers are faithful, structure-preserving and idempotent", () => {
-  assertProperty(
+test("court paragraph numbers are faithful, structure-preserving and idempotent", async () => {
+  await assertProperty(
     "court paragraph numbers are faithful, structure-preserving and idempotent",
     fc.property(decision, (blocks) => {
       const numbering = extractCourtParagraphNumbers(blocks);
@@ -216,8 +216,8 @@ const numberedWithLists = fc
     return { blocks, courts: layout.map(({ court }) => court), ambiguous };
   });
 
-test("lists in the court's own marker style never take the court's numbers", () => {
-  assertProperty(
+test("lists in the court's own marker style never take the court's numbers", async () => {
+  await assertProperty(
     "lists in the court's own marker style never take the court's numbers",
     fc.property(numberedWithLists, ({ blocks, courts, ambiguous }) => {
       const numbering = extractCourtParagraphNumbers(blocks);
@@ -279,8 +279,8 @@ const numberedWithConsecutiveLists = fc
     return { blocks, courts: layout.map(({ court }) => court) };
   });
 
-test("no layout of same-style lists is read into a wrong court number", () => {
-  assertProperty(
+test("no layout of same-style lists is read into a wrong court number", async () => {
+  await assertProperty(
     "no layout of same-style lists is read into a wrong court number",
     fc.property(numberedWithConsecutiveLists, ({ blocks, courts }) => {
       const numbering = extractCourtParagraphNumbers(blocks);
@@ -321,8 +321,8 @@ const localDefect = fc.record({
   gap,
 });
 
-test("one OCR-confusable marker changes at most its own paragraph label", () => {
-  assertProperty(
+test("one OCR-confusable marker changes at most its own paragraph label", async () => {
+  await assertProperty(
     "one OCR-confusable marker changes at most its own paragraph label",
     fc.property(localDefect, ({ length, position, confusable, gap: space }) => {
       const blocks = Array.from({ length }, (_, index) =>
@@ -357,8 +357,8 @@ test("one OCR-confusable marker changes at most its own paragraph label", () => 
   );
 });
 
-test("one duplicate printed marker preserves every other paragraph label", () => {
-  assertProperty(
+test("one duplicate printed marker preserves every other paragraph label", async () => {
+  await assertProperty(
     "one duplicate printed marker preserves every other paragraph label",
     fc.property(localDefect, ({ length, position, gap: space }) => {
       // A repeated 1 could instead start a nested list. Values above 1 have
@@ -392,8 +392,8 @@ test("one duplicate printed marker preserves every other paragraph label", () =>
   );
 });
 
-test("a gap in printed numbering preserves labels on both sides", () => {
-  assertProperty(
+test("a gap in printed numbering preserves labels on both sides", async () => {
+  await assertProperty(
     "a gap in printed numbering preserves labels on both sides",
     fc.property(
       fc.record({
@@ -581,8 +581,8 @@ test("a dissent beginning at 2 does not continue the majority's paragraph 10", (
   });
 });
 
-test("each separate opinion may start a fresh numbering after a longer majority", () => {
-  assertProperty(
+test("each separate opinion may start a fresh numbering after a longer majority", async () => {
+  await assertProperty(
     "each separate opinion may start a fresh numbering after a longer majority",
     fc.property(
       fc.record({
@@ -651,8 +651,8 @@ test("each separate opinion may start a fresh numbering after a longer majority"
   );
 });
 
-test("short separate opinions share evidence only when their printed run continues", () => {
-  assertProperty(
+test("short separate opinions share evidence only when their printed run continues", async () => {
+  await assertProperty(
     "short separate opinions share evidence only when their printed run continues",
     fc.property(
       fc.record({
@@ -832,8 +832,8 @@ test.each([
   },
 );
 
-test("recognized CS/SK opinion headings start independent numbering regardless of paragraph roles", () => {
-  assertProperty(
+test("recognized CS/SK opinion headings start independent numbering regardless of paragraph roles", async () => {
+  await assertProperty(
     "recognized CS/SK opinion headings start independent numbering regardless of paragraph roles",
     fc.property(
       fc.record({
@@ -1037,8 +1037,8 @@ const headAndRuling = (headLines: number): Layout =>
         { text: "I. Žalovaný je povinen zaplatit částku.", role: "holding" },
       ];
 
-test("a run counting up from 1 is numbered however much unnumbered text it carries", () => {
-  assertProperty(
+test("a run counting up from 1 is numbered however much unnumbered text it carries", async () => {
+  await assertProperty(
     "a run counting up from 1 is numbered however much unnumbered text it carries",
     fc.property(
       fc.record({
@@ -1079,10 +1079,10 @@ test("a run counting up from 1 is numbered however much unnumbered text it carri
   );
 });
 
-test("a short list that the reasoning runs on after is not numbering", () => {
+test("a short list that the reasoning runs on after is not numbering", async () => {
   // The items of a list, or a quoted statute's "1." and "2.", in an
   // unnumbered reasoning: the text that follows them is not theirs.
-  assertProperty(
+  await assertProperty(
     "a short list that the reasoning runs on after is not numbering",
     fc.property(
       fc
@@ -1116,8 +1116,8 @@ test("a short list that the reasoning runs on after is not numbering", () => {
   );
 });
 
-test("a statute quoted inside a numbered run keeps its items as text", () => {
-  assertProperty(
+test("a statute quoted inside a numbered run keeps its items as text", async () => {
+  await assertProperty(
     "a statute quoted inside a numbered run keeps its items as text",
     fc.property(
       fc.record({

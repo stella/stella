@@ -760,7 +760,6 @@
       },
       "failed": "A dokumentum ellenőrzése nem sikerült",
       "fixesWithheldNotice": "Ehhez az ellenőrzéshez nem készültek javasolt módosítások, mert olyan ügyből használt referenciadokumentumot, amely nem érhető el az ellenőrzést indító személy számára. A megállapításokat ez nem érinti.",
-      "fromChat": "Csevegésből",
       "fromThisMatter": "Ebből az ügyből",
       "history": {
         "backToLatest": "Vissza a legutóbbihoz",

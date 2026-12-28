@@ -760,7 +760,6 @@
       },
       "failed": "Dokumendi ülevaatamine ebaõnnestus",
       "fixesWithheldNotice": "Selle ülevaatuse jaoks kavandatavaid muudatusi ei loodud, sest see kasutas võrdlusdokumenti toimikust, mis ei ole selle käivitanud isikule kättesaadav. Leide see ei mõjuta.",
-      "fromChat": "Vestlusest",
       "fromThisMatter": "Sellest toimikust",
       "history": {
         "backToLatest": "Tagasi uusima juurde",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -508,9 +508,9 @@ describe("invoice summary settlement", () => {
     ]);
   });
 
-  test("receivables and overpayments reconcile to the issued total", () => {
+  test("receivables and overpayments reconcile to the issued total", async () => {
     const gross = DOMESTIC_INVOICE.totals.grossAmountMinor;
-    assertProperty(
+    await assertProperty(
       "receivables and overpayments reconcile to the issued total",
       fc.property(
         fc.integer({ min: 0, max: gross }),
@@ -608,8 +608,8 @@ describe("spreadsheets", () => {
 });
 
 describe("client invoice export attribution", () => {
-  test("every exported line retains its own matter and the complete invoice total", () => {
-    assertProperty(
+  test("every exported line retains its own matter and the complete invoice total", async () => {
+    await assertProperty(
       "every exported line retains its own matter and the complete invoice total",
       fc.property(
         fc.array(
@@ -858,8 +858,8 @@ describe("final invoices after paid advances", () => {
     },
   );
 
-  test("deducted amounts reconcile the summary to work lines across VAT bands", () => {
-    assertProperty(
+  test("deducted amounts reconcile the summary to work lines across VAT bands", async () => {
+    await assertProperty(
       "deducted amounts reconcile the summary to work lines across VAT bands",
       fc.property(
         fc.tuple(

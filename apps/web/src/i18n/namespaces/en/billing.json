@@ -371,6 +371,7 @@
         "correctTitle": "Correct invoice {number}?",
         "correctsInvoice": "Corrects invoice {number}",
         "creditNoteLinesMixed": "Put lines written by hand, and lines whose VAT you changed, on a credit note of their own. A credit note for whole lines can no longer be voided.",
+        "creditNoteSellerDiffers": "This credit note has a different seller than the original invoice. Delete this draft and create the credit note again.",
         "creditedWorkKept": "The client owes nothing more for some of the work on this invoice, but its time stays marked as billed here. If that work is still to be billed, enter it by hand on a new invoice.",
         "deleteInvoice": "Delete invoice",
         "deleteSentDescription": "Invoice {number} was already sent to the client. Deleting it does not take it back from them, so let the client know it is withdrawn.",

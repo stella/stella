@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { BILLING_STATUS, INVOICE_LINE_SOURCE } from "@stll/api-contract";
 import { compareCodeUnit } from "@stll/collation";

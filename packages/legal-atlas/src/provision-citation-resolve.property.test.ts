@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -85,8 +85,8 @@ const LISTED_SHORT_TITLES = TITLES.flatMap((entry) =>
 );
 
 describe("reading the act a citation names", () => {
-  test("hands back an unlisted short title in a form the corpus states", () => {
-    assertProperty(
+  test("hands back an unlisted short title in a form the corpus states", async () => {
+    await assertProperty(
       "hands back an unlisted short title in a form the corpus states",
       fc.property(
         provisionPath,
@@ -116,9 +116,9 @@ describe("reading the act a citation names", () => {
     );
   });
 
-  test("names a listed short title's act in every head form and enclosure", () => {
+  test("names a listed short title's act in every head form and enclosure", async () => {
     expect(LISTED_SHORT_TITLES.length).toBeGreaterThan(0);
-    assertProperty(
+    await assertProperty(
       "names a listed short title's act in every head form and enclosure",
       fc.property(
         provisionPath,

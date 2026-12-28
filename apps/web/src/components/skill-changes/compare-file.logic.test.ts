@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -40,7 +40,7 @@ describe("comparing two versions of a skill file", () => {
     expect(shown.at(0)?.change).toBe("rewritten");
   });
 
-  test("both versions can be read back from the comparison, whole", () => {
+  test("both versions can be read back from the comparison, whole", async () => {
     const line = fc.constantFrom(
       "",
       "1. ledna 2026",
@@ -52,7 +52,7 @@ describe("comparing two versions of a skill file", () => {
       "Write a long summary now.",
     );
     const text = fc.array(line, { maxLength: 24 }).map((all) => all.join("\n"));
-    assertProperty(
+    await assertProperty(
       "both versions can be read back from the comparison, whole",
       fc.property(text, text, (before, after) => {
         const runs = foldUnchangedLines(compareLines(before, after));

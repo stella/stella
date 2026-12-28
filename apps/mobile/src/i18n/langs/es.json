@@ -38,6 +38,11 @@
     "statedInFile": "Según consta en el archivo"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} informa de un problema de facturación. Revisa el saldo y los datos de pago en la cuenta del proveedor y vuelve a intentarlo.",
+      "key": "{provider} no acepta la clave de API. Cámbiala en los ajustes de IA.",
+      "openAICompatible": "Servidor compatible con OpenAI"
+    },
     "alreadyAnswered": "Esto ya se respondió.",
     "answerAwaitingInput": "Esta respuesta necesita tu intervención.",
     "answerFailed": "No se pudo completar la respuesta.",
@@ -654,6 +659,7 @@
       "read": "Solo lectura",
       "releaseRequest": "Otra persona quiere editar este documento. ¿Quieres terminar la edición para que pueda empezar?",
       "resumed": "Tienes una edición sin terminar de este documento, así que continúa desde ahí. Lo que acabas de escribir no se ha guardado.",
+      "resumedBehind": "Tienes una edición sin terminar de este documento, así que continúa desde ahí. Parte de la versión {baseVersion}; la versión actual es la {currentVersion}. Lo que acabas de escribir no se ha guardado.",
       "saved": "Guardado",
       "saving": "Guardando…",
       "start": "Editar directamente",

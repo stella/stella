@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -64,8 +64,8 @@ const unboundedError = (value: string) => ({
   arbitrary: value,
 });
 
-test("public error projection bounds serialized Unicode and issue collections", () => {
-  assertProperty(
+test("public error projection bounds serialized Unicode and issue collections", async () => {
+  await assertProperty(
     "public error projection bounds serialized Unicode and issue collections",
     fc.property(
       text,

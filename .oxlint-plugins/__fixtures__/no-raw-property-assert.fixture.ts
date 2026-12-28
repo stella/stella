@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -6,4 +6,4 @@ import { assertProperty } from "@stll/property-testing";
 fc.assert(fc.property(fc.string(), () => true));
 
 // expect-clean: no-raw-property-assert/no-raw-property-assert
-assertProperty("strings retain their type", fc.property(fc.string(), (value) => typeof value === "string"));
+await assertProperty("strings retain their type", fc.property(fc.string(), (value) => typeof value === "string"));

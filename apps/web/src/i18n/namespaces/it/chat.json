@@ -1317,6 +1317,11 @@
       "doneToast": "L’informazione ora vale in tutte le tue pratiche",
       "title": "Usare questa informazione in tutte le tue pratiche?"
     },
+    "exampleDate": "Scrivi le date come 28 dicembre 2026.",
+    "exampleEmail": "Inizia le email ai clienti con la risposta.",
+    "examples": "Esempi",
+    "firmInstruction": "Le istruzioni dello studio valgono anche a memoria disattivata.",
+    "intro": "Cosa ricorda stella del tuo modo di lavorare",
     "kinds": {
       "decision": "Decisione",
       "instruction": "Istruzione",
@@ -1326,9 +1331,13 @@
     "matterPicker": {
       "empty": "Seleziona una pratica per vederne la memoria."
     },
+    "off": "Valgono solo le istruzioni dello studio. La chat non salverà nulla in memoria né proporrà cosa salvare.",
     "pageTitle": "Memoria",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Solo in: {matters}",
+    "readOnly": "Sola lettura",
+    "remember": "Ricorda",
+    "remove": "Rimuovi dalla memoria",
     "restoredToast": "Memoria ripristinata",
     "searchEmpty": "Nessun elemento della memoria corrisponde a «{query}».",
     "searchPlaceholder": "Cerca nella memoria…",
@@ -1340,13 +1349,8 @@
     "suggestions": {
       "reviewing": "Registrazione della tua decisione…"
     },
-    "suggestionsDescription": "L’assistente ha proposto di ricordare questi elementi. Accetta per conservarli, rifiuta per scartarli.",
-    "suggestionsTitle": "Suggerimenti",
-    "tabs": {
-      "firm": "Libreria dello studio",
-      "matter": "Questa pratica"
-    },
-    "useInAnswers": "Usa la memoria nelle risposte",
+    "suggestionsTitle": "Vuoi che lo ricordi?",
+    "useInAnswers": "Usa nelle risposte",
     "useInAnswersDescription": "L’assistente si basa sulla memoria salvata e può salvare o suggerire nuovi elementi. Se disattivato, non fa né l’una né l’altra cosa, ma continua a seguire le istruzioni del tuo studio.",
     "views": {
       "archived": "Archiviate"

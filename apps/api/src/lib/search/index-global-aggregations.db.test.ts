@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ENTITY_KINDS, isEntityKind } from "@stll/api-contract";
 import { MATTER_VISIBILITIES } from "@stll/api-contract/matter-visibility";

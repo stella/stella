@@ -1,6 +1,6 @@
 import { SQL } from "bun";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -21,8 +21,8 @@ const configs = fc.record({
 });
 const sample = fc.double({ min: 0, max: 1, noNaN: true });
 
-test("lock retry plans preserve queue bounds and stop permanently", () => {
-  assertProperty(
+test("lock retry plans preserve queue bounds and stop permanently", async () => {
+  await assertProperty(
     "lock retry plans preserve queue bounds and stop permanently",
     fc.property(
       configs,

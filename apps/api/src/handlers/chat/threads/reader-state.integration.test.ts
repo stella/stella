@@ -11,7 +11,7 @@ import {
   test,
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { chatThreadsChangedRealtimeEvent } from "@stll/api-contract";
 import type { UserRealtimeEvent } from "@stll/api-contract";

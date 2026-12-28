@@ -1317,6 +1317,11 @@
       "doneToast": "Informacija dabar taikoma visose jūsų bylose",
       "title": "Naudoti šią informaciją visose jūsų bylose?"
     },
+    "exampleDate": "Datas rašyk taip: 2026 m. gruodžio 28 d.",
+    "exampleEmail": "Laiškus klientams pradėk nuo atsakymo.",
+    "examples": "Pavyzdžiai",
+    "firmInstruction": "Kontoros nurodymai galioja ir išjungus atmintį.",
+    "intro": "Ką stella prisimena apie jūsų darbo būdą",
     "kinds": {
       "decision": "Sprendimas",
       "instruction": "Nurodymas",
@@ -1326,9 +1331,13 @@
     "matterPicker": {
       "empty": "Pasirinkite bylą, kad matytumėte jos atmintį."
     },
+    "off": "Galioja tik kontoros nurodymai. Pokalbyje niekas nebus saugoma atmintyje ar siūloma išsaugoti.",
     "pageTitle": "Atmintis",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Galioja tik čia: {matters}",
+    "readOnly": "Tik skaityti",
+    "remember": "Įsiminti",
+    "remove": "Pašalinti iš atminties",
     "restoredToast": "Atmintis atkurta",
     "searchEmpty": "Atmintyje nėra nieko, kas atitiktų „{query}“.",
     "searchPlaceholder": "Ieškoti atmintyje…",
@@ -1340,13 +1349,8 @@
     "suggestions": {
       "reviewing": "Įrašomas jūsų sprendimas…"
     },
-    "suggestionsDescription": "Asistentas pasiūlė tai įsiminti. Priimkite, kad išsaugotumėte, arba atmeskite, kad atsisakytumėte.",
-    "suggestionsTitle": "Pasiūlymai",
-    "tabs": {
-      "firm": "Komandos biblioteka",
-      "matter": "Ši byla"
-    },
-    "useInAnswers": "Naudoti atmintį atsakymuose",
+    "suggestionsTitle": "Įsiminti tai?",
+    "useInAnswers": "Naudoti atsakymuose",
     "useInAnswersDescription": "Asistentas remiasi išsaugota atmintimi ir gali išsaugoti ar pasiūlyti naujų įrašų. Išjungus nedaro nė vieno iš jų, bet toliau laikosi jūsų kontoros nurodymų.",
     "views": {
       "archived": "Archyvuoti"

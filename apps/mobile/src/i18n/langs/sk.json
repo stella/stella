@@ -38,6 +38,11 @@
     "statedInFile": "Ako je uvedené v súbore"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} hlási problém s platbou. Skontrolujte u poskytovateľa kredit a platobné údaje a skúste to znova.",
+      "key": "{provider} neprijíma kľúč API. Vymeňte ho v nastaveniach AI.",
+      "openAICompatible": "Server kompatibilný s OpenAI"
+    },
     "alreadyAnswered": "Na toto už bolo odpovedané.",
     "answerAwaitingInput": "Táto odpoveď čaká na váš vstup.",
     "answerFailed": "Odpoveď sa nepodarilo dokončiť.",
@@ -654,6 +659,7 @@
       "read": "Iba na čítanie",
       "releaseRequest": "Tento dokument chce upraviť niekto iný. Chcete dokončiť úpravy, aby mohol začať?",
       "resumed": "Tento dokument máte rozpracovaný, úprava preto pokračuje odtiaľ. To, čo ste práve napísali, sa nezachovalo.",
+      "resumedBehind": "Tento dokument máte rozpracovaný, úprava preto pokračuje odtiaľ. Vychádza z verzie {baseVersion}; aktuálna je už verzia {currentVersion}. To, čo ste práve napísali, sa nezachovalo.",
       "saved": "Uložené",
       "saving": "Ukladá sa…",
       "start": "Priame úpravy",

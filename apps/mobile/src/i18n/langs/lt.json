@@ -38,6 +38,11 @@
     "statedInFile": "Kaip nurodyta faile"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} praneša apie atsiskaitymo problemą. Patikrinkite kreditų likutį ir mokėjimo duomenis teikėjo paskyroje ir bandykite dar kartą.",
+      "key": "{provider} nepriima API rakto. Pakeiskite jį DI nustatymuose.",
+      "openAICompatible": "Su OpenAI suderinamas serveris"
+    },
     "alreadyAnswered": "Į tai jau atsakyta.",
     "answerAwaitingInput": "Šiam atsakymui reikia jūsų įvesties.",
     "answerFailed": "Atsakymo užbaigti nepavyko.",
@@ -654,6 +659,7 @@
       "read": "Tik skaityti",
       "releaseRequest": "Kitas asmuo nori redaguoti šį dokumentą. Ar norite baigti redaguoti, kad jis galėtų pradėti?",
       "resumed": "Šio dokumento redagavimas nebaigtas, todėl tęsiamas nuo ten. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
+      "resumedBehind": "Šio dokumento redagavimas nebaigtas, todėl tęsiamas nuo ten. Jis pagrįstas versija {baseVersion}; dabartinė jau yra versija {currentVersion}. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
       "saved": "Išsaugota",
       "saving": "Saugoma…",
       "start": "Redaguoti tiesiogiai",

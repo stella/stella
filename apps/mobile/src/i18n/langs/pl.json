@@ -38,6 +38,11 @@
     "statedInFile": "Zgodnie z danymi w pliku"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} zgłasza problem z płatnością. Sprawdź u dostawcy saldo i dane płatności, a potem spróbuj ponownie.",
+      "key": "{provider} nie przyjmuje klucza API. Zmień go w ustawieniach AI.",
+      "openAICompatible": "Serwer zgodny z OpenAI"
+    },
     "alreadyAnswered": "Odpowiedź została już udzielona.",
     "answerAwaitingInput": "Ta odpowiedź wymaga Twojej decyzji.",
     "answerFailed": "Nie udało się dokończyć odpowiedzi.",
@@ -654,6 +659,7 @@
       "read": "Tylko do odczytu",
       "releaseRequest": "Ktoś inny chce edytować ten dokument. Czy chcesz zakończyć edycję, aby ta osoba mogła zacząć?",
       "resumed": "Masz niedokończoną edycję tego dokumentu, więc jest ona kontynuowana. To, co przed chwilą wpisano, nie zostało zachowane.",
+      "resumedBehind": "Masz niedokończoną edycję tego dokumentu, więc jest ona kontynuowana. Powstała na podstawie wersji {baseVersion}; aktualna jest już wersja {currentVersion}. To, co przed chwilą wpisano, nie zostało zachowane.",
       "saved": "Zapisano",
       "saving": "Zapisywanie…",
       "start": "Edytuj bezpośrednio",

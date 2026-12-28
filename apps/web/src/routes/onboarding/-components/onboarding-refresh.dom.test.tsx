@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
 import {
   drainReactScheduler,
   unregisterDomEnvironment,
@@ -58,7 +59,11 @@ type OpenWizardOptions = {
   /** How the API answers the save of the key as setup ends. */
   keySave?: "refused" | "saved";
   /** What the provider says about a key. */
-  validateKey?: () => Promise<{ error: string | null; valid: boolean }>;
+  validateKey?: () => Promise<{
+    code?: string;
+    error: string | null;
+    valid: boolean;
+  }>;
 };
 
 /** Opens the wizard for someone without an organization yet. */
@@ -269,6 +274,38 @@ test("the AI step has one way on: Skip until there is something to save, then Co
   expect(enrolments).toEqual([]);
   expect(writes.filter(({ path }) => path.endsWith("/ai-config"))).toEqual([]);
 });
+
+test.each([
+  { points: "at the key", code: undefined, describesKey: true },
+  {
+    points: "at another setting",
+    code: PROVIDER_SETUP_ERROR_CODE.anthropicWorkspaceRequired,
+    describesKey: false,
+  },
+])(
+  "a refusal that points $points describes the key field: $describesKey",
+  async ({ code, describesKey }) => {
+    const { ui } = await openWizard({
+      validateKey: async () =>
+        await Promise.resolve({
+          error: "Refused",
+          valid: false,
+          ...(code === undefined ? {} : { code }),
+        }),
+    });
+    await goToAI(ui);
+    chooseAI(ui, messages.organization.aiConfig.apiKey);
+    typeKey(ui, "refused-key");
+    goOn(ui, messages.onboarding.continue);
+    const refusal = await ui.findByRole("alert");
+    const key = ui.getByLabelText(messages.organization.aiConfig.apiKey);
+    expect(key.getAttribute("aria-describedby")).toBe(
+      describesKey ? refusal.id : null,
+    );
+    expect(key.getAttribute("aria-invalid")).toBe(String(describesKey));
+    expect(refusal.id).not.toBe("");
+  },
+);
 
 test("the countries step skips once no country is left", async () => {
   const { ui } = await openWizard();

@@ -38,6 +38,11 @@
     "statedInFile": "Nagu failis märgitud"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} teatab arveldusprobleemist. Kontrollige teenusepakkuja juures krediiti ja makseandmeid ning proovige uuesti.",
+      "key": "{provider} ei aktsepteeri API-võtit. Vahetage see AI seadetes välja.",
+      "openAICompatible": "OpenAI-ühilduv server"
+    },
     "alreadyAnswered": "Sellele on juba vastatud.",
     "answerAwaitingInput": "See vastus vajab teie sisendit.",
     "answerFailed": "Vastust ei õnnestunud lõpetada.",
@@ -654,6 +659,7 @@
       "read": "Kirjutuskaitstud",
       "releaseRequest": "Keegi teine soovib seda dokumenti redigeerida. Kas lõpetad redigeerimise, et ta saaks alustada?",
       "resumed": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. Äsja kirjutatut ei säilitatud.",
+      "resumedBehind": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. See põhineb versioonil {baseVersion}; praegune on juba versioon {currentVersion}. Äsja kirjutatut ei säilitatud.",
       "saved": "Salvestatud",
       "saving": "Salvestamine…",
       "start": "Muuda otse",

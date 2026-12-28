@@ -760,7 +760,6 @@
       },
       "failed": "A revisão do documento falhou",
       "fixesWithheldNotice": "Não foram criadas alterações propostas para esta revisão porque ela usou um documento de referência de um caso que não está disponível para a pessoa que a iniciou. As constatações não foram afetadas.",
-      "fromChat": "Do chat",
       "fromThisMatter": "Deste caso",
       "history": {
         "backToLatest": "Voltar à versão mais recente",

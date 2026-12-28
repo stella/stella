@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, jest, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createStore } from "zustand";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";

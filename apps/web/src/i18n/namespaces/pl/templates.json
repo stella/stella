@@ -354,6 +354,7 @@
     "rejectChange": "Odrzuć zmianę",
     "removeLink": "Usuń link",
     "renderErrorDescription": "Nie udało się wyświetlić tej części dokumentu. Odśwież stronę, a jeśli problem będzie się powtarzał, daj nam znać.",
+    "resumedOlderVersion": "Twoje zapisane zmiany powstały na podstawie wersji {baseVersion}; aktualna jest już wersja {currentVersion}.",
     "saveCheckpointFailedDescription": "Plik DOCX został utworzony lokalnie, ale stella nie mogła przesłać punktu kontrolnego. Pozostaw edytor otwarty i spróbuj zapisać ponownie.",
     "saveCheckpointFailedTitle": "Nie udało się przesłać zapisu",
     "saveEditorUnavailableDescription": "Edytor nie jest jeszcze gotowy. Poczekaj, aż dokument zakończy ładowanie, a następnie spróbuj zapisać ponownie.",

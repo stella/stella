@@ -34,11 +34,14 @@ import {
   authorizeDesktopEditSession,
   canSessionCreatorStillEdit,
   computeTokenExpiresAt,
+  DESKTOP_EDIT_SESSION_ENDED_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
   hashDesktopEditSessionToken,
   matchCheckpointToken,
+  missingDesktopEditSessionBody,
   nextDesktopEditSessionToken,
+  readLapsedDesktopEditSession,
 } from "@/api/lib/desktop-edit-sessions";
 import {
   DRAFT_SUGGESTIONS_MAX_LENGTH,
@@ -161,16 +164,14 @@ const inspectCheckpoint = async ({
 };
 
 const refuseCheckpoint = (
-  reason: Exclude<
-    Awaited<ReturnType<typeof authorizeDesktopEditSession>>["status"],
-    "authorized"
+  refusal: Exclude<
+    Awaited<ReturnType<typeof authorizeDesktopEditSession>>,
+    { status: "authorized" }
   >,
 ) => {
-  switch (reason) {
+  switch (refusal.status) {
     case "missing":
-      return status(404, {
-        message: "Desktop edit session not found.",
-      });
+      return status(404, missingDesktopEditSessionBody(refusal));
     case "token-mismatch":
       return status(409, {
         code: DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
@@ -189,7 +190,7 @@ const refuseCheckpoint = (
           "Desktop edit permission was revoked. Reopen the file from stella.",
       });
     default:
-      reason satisfies never;
+      refusal satisfies never;
       return panic("Unhandled checkpoint refusal");
   }
 };
@@ -213,7 +214,7 @@ const readCheckpoint = async ({
     currentAuthority.status !== "authorized" &&
     currentAuthority.status !== "token-mismatch"
   ) {
-    return refuseCheckpoint(currentAuthority.status);
+    return refuseCheckpoint(currentAuthority);
   }
   const buffer = await file.arrayBuffer();
   const sha256Hex = hashDesktopEditCheckpoint(buffer);
@@ -227,7 +228,7 @@ const readCheckpoint = async ({
         })
       : currentAuthority;
   if (authorizedSession.status !== "authorized") {
-    return refuseCheckpoint(authorizedSession.status);
+    return refuseCheckpoint(authorizedSession);
   }
 
   const canonicalMimeType = desktopEditMimeTypeForFileType(
@@ -305,14 +306,13 @@ const lockCheckpointSession = async (
     ]),
   );
 
+  // It may also have closed or lapsed while this request waited.
   if (!existingSession) {
-    return status(409, {
-      message: "Desktop edit session is already closed.",
-    });
+    return refuseCheckpoint(await readLapsedDesktopEditSession(tx, sessionId));
   }
   // Access may have ended while this request waited for the lock.
   if (!(await canSessionCreatorStillEdit(tx, sessionId))) {
-    return refuseCheckpoint("permission-revoked");
+    return refuseCheckpoint({ status: "permission-revoked" });
   }
 
   const presented = matchCheckpointToken(existingSession, {
@@ -333,6 +333,7 @@ const lockCheckpointSession = async (
 
   if (existingSession.fileType !== authorizedSession.value.fileType) {
     return status(409, {
+      code: DESKTOP_EDIT_SESSION_ENDED_CODE,
       message: "Desktop edit session file type changed while checkpointing.",
     });
   }
@@ -539,6 +540,7 @@ const storeCheckpoint = async ({
     }
 
     return status(409, {
+      code: DESKTOP_EDIT_SESSION_ENDED_CODE,
       message: "Desktop edit session is already closed.",
     });
   }

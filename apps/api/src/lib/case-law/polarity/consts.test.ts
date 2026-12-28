@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -30,8 +30,8 @@ const rankOf = (standing: CitationReviewStanding): number =>
   CITATION_REVIEW_ORIGINS.indexOf(standing.origin);
 
 describe("review origin precedence", () => {
-  test("a better origin replaces a worse one, never the reverse, whatever was produced when", () => {
-    assertProperty(
+  test("a better origin replaces a worse one, never the reverse, whatever was produced when", async () => {
+    await assertProperty(
       "a better origin replaces a worse one, never the reverse, whatever was produced when",
       fc.property(standingArb, standingArb, (stored, incoming) => {
         fc.pre(stored.origin !== incoming.origin);
@@ -45,8 +45,8 @@ describe("review origin precedence", () => {
     );
   });
 
-  test("at one model origin only a later label replaces, so an older run applied late is refused", () => {
-    assertProperty(
+  test("at one model origin only a later label replaces, so an older run applied late is refused", async () => {
+    await assertProperty(
       "at one model origin only a later label replaces, so an older run applied late is refused",
       fc.property(
         fc.constantFrom(...AI_CITATION_REVIEW_ORIGINS),
@@ -76,8 +76,8 @@ describe("review origin precedence", () => {
     );
   });
 
-  test("a human review replaces a human review, and no model label replaces one", () => {
-    assertProperty(
+  test("a human review replaces a human review, and no model label replaces one", async () => {
+    await assertProperty(
       "a human review replaces a human review, and no model label replaces one",
       fc.property(standingArb, (incoming) => {
         const human = { origin: CITATION_REVIEW_ORIGIN.HUMAN_REVIEW };
@@ -88,8 +88,8 @@ describe("review origin precedence", () => {
     );
   });
 
-  test("outranking is a strict order", () => {
-    assertProperty(
+  test("outranking is a strict order", async () => {
+    await assertProperty(
       "outranking is a strict order",
       fc.property(
         standingArb,

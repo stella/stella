@@ -760,7 +760,6 @@
       },
       "failed": "Kontrola dokumentu sa nepodarila",
       "fixesWithheldNotice": "Pre túto kontrolu neboli vytvorené navrhované zmeny, pretože použila referenčný dokument zo spisu, ktorý osoba, ktorá ju spustila, nemá k dispozícii. Zistenia tým nie sú dotknuté.",
-      "fromChat": "Z chatu",
       "fromThisMatter": "Z tohto spisu",
       "history": {
         "backToLatest": "Späť na najnovšiu",

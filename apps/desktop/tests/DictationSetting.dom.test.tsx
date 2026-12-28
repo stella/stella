@@ -2,6 +2,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { DESKTOP_DICTATION_TRANSLATION_LANGUAGES } from "@stll/api-contract/desktop-dictation-cleanup";
+import {
+  drainReactScheduler,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
 
@@ -12,7 +16,7 @@ const { emit } = await import("@tauri-apps/api/event");
 const { DesktopIntlProvider, defaultMessages } = await import("../src/i18n");
 const { DictationSetting } = await import("../src/mainview/DictationSetting");
 
-/** One macrotask, for the mocked IPC promises and React's scheduler. */
+/** Yield one turn for mocked IPC promises inside act(). */
 const nextMacrotask = async () =>
   await new Promise<void>((resolve) => {
     setImmediate(resolve);
@@ -21,14 +25,13 @@ const nextMacrotask = async () =>
 // A native answer that lands after a test's last assertion still renders,
 // and React schedules its effects; both settle before the DOM goes away.
 afterEach(async () => {
-  await act(nextMacrotask);
+  await act(drainReactScheduler);
   cleanup();
   clearMocks();
 });
 
 afterAll(async () => {
-  await nextMacrotask();
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 const ENABLED_SNAPSHOT = {
@@ -100,8 +103,8 @@ const renderSetting = async (
   snapshot: unknown,
   onCommand: (command: string, payload: unknown) => unknown = () => undefined,
 ) => {
-  mockIPC((command, payload) => {
-    const answered = onCommand(command, payload);
+  mockIPC(async (command, payload) => {
+    const answered = await onCommand(command, payload);
     // A test may answer the snapshot read itself, to change it between reads.
     if (command === "dictation_get_snapshot") {
       return answered ?? snapshot;
@@ -120,6 +123,24 @@ const renderSetting = async (
   await act(async () => {
     await Promise.resolve();
   });
+  return view;
+};
+
+const tabNames = {
+  cleanup: defaultMessages.dictation.groups.cleanup,
+  perApp: defaultMessages.dictation.perApp.group,
+  transcription: defaultMessages.dictation.groups.transcription,
+  words: defaultMessages.dictation.groups.wordsAndFixes,
+};
+
+const renderTab = async (
+  tab: keyof typeof tabNames,
+  ...args: Parameters<typeof renderSetting>
+) => {
+  const view = await renderSetting(...args);
+  fireEvent.click(
+    view.getByRole("tab", { name: (name) => name.startsWith(tabNames[tab]) }),
+  );
   return view;
 };
 
@@ -191,7 +212,10 @@ test("shows the page to an enrolled account, with the switch in its header", asy
 });
 
 test("the speech model's licence stays one press away", async () => {
-  const { getByRole, findByText } = await renderSetting(ENABLED_SNAPSHOT);
+  const { getByRole, findByText } = await renderTab(
+    "transcription",
+    ENABLED_SNAPSHOT,
+  );
 
   const title = getByRole("button", {
     name: defaultMessages.dictation.speechModel,
@@ -207,7 +231,7 @@ test("the speech model's licence stays one press away", async () => {
 });
 
 test("offers the model download until it is installed", async () => {
-  const { getByRole } = await renderSetting({
+  const { getByRole } = await renderTab("transcription", {
     ...ENABLED_SNAPSHOT,
     model: { status: "missing" },
   });
@@ -234,7 +258,7 @@ const cleanupDescription = `${defaultMessages.dictation.cleanup.description} ${d
 const cleanupInCloudDescription = `${cleanupDescription} ${defaultMessages.dictation.cleanupPlace.cloudDescription}`;
 
 test("offers AI cleanup, on by default, with a truthful description", async () => {
-  const { getByRole, getByText } = await renderSetting(ENABLED_SNAPSHOT);
+  const { getByRole, getByText } = await renderTab("cleanup", ENABLED_SNAPSHOT);
 
   const toggle = getByRole("switch", {
     name: defaultMessages.dictation.cleanup.title,
@@ -250,7 +274,7 @@ test("offers AI cleanup, on by default, with a truthful description", async () =
 });
 
 test("the transcription row says speech stays on this computer and leaves cleanup to its own row", async () => {
-  const { container } = await renderSetting(ENABLED_SNAPSHOT);
+  const { container } = await renderTab("transcription", ENABLED_SNAPSHOT);
 
   const description = container.querySelector(
     "#dictation-destination-description",
@@ -269,7 +293,8 @@ test("the transcription row says speech stays on this computer and leaves cleanu
 
 test("turning cleanup off asks the native side and shows its answer", async () => {
   const calls: unknown[] = [];
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "cleanup",
     ENABLED_SNAPSHOT,
     (command, payload) => {
       if (command !== "dictation_set_cleanup") {
@@ -293,7 +318,8 @@ test("turning cleanup off asks the native side and shows its answer", async () =
 
 test("citations are written in citation form until the speaker turns it off, cleanup on or off", async () => {
   const calls: unknown[] = [];
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "transcription",
     { ...ENABLED_SNAPSHOT, cleanup: false },
     (command, payload) => {
       if (command !== "dictation_set_citation_form") {
@@ -322,13 +348,17 @@ test("citations are written in citation form until the speaker turns it off, cle
 
 test("the speaker picks a cleanup style, and its description follows", async () => {
   const picked: unknown[] = [];
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
-    if (command !== "dictation_set_cleanup_style") {
-      return undefined;
-    }
-    picked.push(payload);
-    return { ...ENABLED_SNAPSHOT, cleanupStyle: "notes" };
-  });
+  const view = await renderTab(
+    "cleanup",
+    ENABLED_SNAPSHOT,
+    (command, payload) => {
+      if (command !== "dictation_set_cleanup_style") {
+        return undefined;
+      }
+      picked.push(payload);
+      return { ...ENABLED_SNAPSHOT, cleanupStyle: "notes" };
+    },
+  );
   const { cleanupStyle } = defaultMessages.dictation;
   expect(
     view.container.querySelector("#dictation-cleanup-style-description")
@@ -358,13 +388,17 @@ test("the speaker picks a cleanup style, and its description follows", async () 
 
 test("the speaker picks a language to write in, and turns it off again", async () => {
   const asked: unknown[] = [];
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
-    if (command !== "dictation_set_translate_to") {
-      return undefined;
-    }
-    asked.push(payload);
-    return { ...ENABLED_SNAPSHOT, translateTo: "en" };
-  });
+  const view = await renderTab(
+    "cleanup",
+    ENABLED_SNAPSHOT,
+    (command, payload) => {
+      if (command !== "dictation_set_translate_to") {
+        return undefined;
+      }
+      asked.push(payload);
+      return { ...ENABLED_SNAPSHOT, translateTo: "en" };
+    },
+  );
   const { translateTo } = defaultMessages.dictation;
 
   const listbox = await openSelect(view, translateTo.title);
@@ -393,7 +427,10 @@ test("the speaker picks a language to write in, and turns it off again", async (
 });
 
 test("the cleanup style and language are offered only while cleanup runs", async () => {
-  const view = await renderSetting({ ...ENABLED_SNAPSHOT, cleanup: false });
+  const view = await renderTab("cleanup", {
+    ...ENABLED_SNAPSHOT,
+    cleanup: false,
+  });
   const { cleanupStyle, translateTo } = defaultMessages.dictation;
 
   for (const name of [cleanupStyle.title, translateTo.title]) {
@@ -478,7 +515,7 @@ test("says dictations are kept in clipboard history only while it keeps them", a
 });
 
 test("offers the context switches under cleanup, off by default, with what they send", async () => {
-  const { getByRole, getByText } = await renderSetting(ENABLED_SNAPSHOT);
+  const { getByRole, getByText } = await renderTab("cleanup", ENABLED_SNAPSHOT);
   const { windowTitle, textBeforeCursor } = defaultMessages.dictation.context;
 
   for (const title of [windowTitle.title, textBeforeCursor.title]) {
@@ -497,7 +534,8 @@ test("offers the context switches under cleanup, off by default, with what they 
 
 test("the context switches stay under cleanup, disabled while it is off", async () => {
   const commands: string[] = [];
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "cleanup",
     { ...ENABLED_SNAPSHOT, cleanup: false },
     (command) => {
       commands.push(command);
@@ -529,7 +567,7 @@ test("the context switches stay under cleanup, disabled while it is off", async 
 });
 
 test("offers no text-before-cursor switch where this computer cannot read it", async () => {
-  const { queryByRole, getByRole } = await renderSetting({
+  const { queryByRole, getByRole } = await renderTab("cleanup", {
     ...ENABLED_SNAPSHOT,
     textBeforeCursorAvailable: false,
   });
@@ -550,7 +588,8 @@ test.each([
   "turning on %s asks the native side and shows its answer",
   async (command, copy, field) => {
     const calls: unknown[] = [];
-    const { getByRole } = await renderSetting(
+    const { getByRole } = await renderTab(
+      "cleanup",
       ENABLED_SNAPSHOT,
       (called, payload) => {
         if (called !== command) {
@@ -575,7 +614,8 @@ test.each([
 
 test("learning from edits starts off, says what it reads, and turns on through the native side", async () => {
   const calls: unknown[] = [];
-  const { getByRole, getByText } = await renderSetting(
+  const { getByRole, getByText } = await renderTab(
+    "words",
     ENABLED_SNAPSHOT,
     (called, payload) => {
       if (called !== "dictation_set_learn_from_edits") {
@@ -602,7 +642,8 @@ test("learning from edits starts off, says what it reads, and turns on through t
 
 test("learning from edits the organization turned off is shown off, disabled, with why", async () => {
   const commands: string[] = [];
-  const { getByRole, getByText } = await renderSetting(
+  const { getByRole, getByText } = await renderTab(
+    "words",
     { ...ENABLED_SNAPSHOT, learnFromEdits: "turnedOffByOrganization" },
     (command) => {
       commands.push(command);
@@ -619,7 +660,7 @@ test("learning from edits the organization turned off is shown off, disabled, wi
 });
 
 test("learning from edits is not offered where this computer cannot read the field", async () => {
-  const { queryByRole } = await renderSetting({
+  const { queryByRole } = await renderTab("words", {
     ...ENABLED_SNAPSHOT,
     learnFromEdits: "unsupported",
   });
@@ -722,7 +763,7 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
   };
   const calls: [string, unknown][] = [];
   const { findByLabelText, findByRole, getByText, queryByLabelText } =
-    await renderSetting(ENABLED_SNAPSHOT, (called, payload) => {
+    await renderTab("words", ENABLED_SNAPSHOT, (called, payload) => {
       if (called === "dictation_learned_get") {
         return learned;
       }
@@ -796,6 +837,7 @@ test("the question to delete the learned fixes stays until its answer and never 
     </DesktopIntlProvider>,
   );
   const label = defaultMessages.dictation.learned.delete;
+  fireEvent.click(await view.findByRole("tab", { name: tabNames.words }));
   await view.findByLabelText("najem → Nájem");
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: label }));
@@ -826,6 +868,7 @@ test("the question to delete the learned fixes stays until its answer and never 
   await act(async () => {
     await emit("dictation-learned-changed");
   });
+  fireEvent.click(await view.findByRole("tab", { name: tabNames.words }));
   await view.findByLabelText("najem → Nájem");
   expect(view.queryByRole("alertdialog") === null).toBe(true);
 });
@@ -855,6 +898,7 @@ test("deleting the learned fixes comes after the switches pressed before it", as
       <DictationSetting />
     </DesktopIntlProvider>,
   );
+  fireEvent.click(await view.findByRole("tab", { name: tabNames.words }));
   const toggle = await view.findByLabelText("najem → Nájem");
   // The second press waits for the first one's answer.
   for (const pressed of [toggle, toggle]) {
@@ -893,7 +937,8 @@ test("removing an app's own settings stores the rest", async () => {
     language: "cs",
     target: { identifier: "com.apple.mail", name: "Mail", type: "app" },
   };
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "perApp",
     { ...ENABLED_SNAPSHOT, appSettings: [code, mail] },
     (called, payload) => {
       if (called !== "dictation_set_app_settings") {
@@ -980,7 +1025,7 @@ test.each([
 ])(
   "the dictation language row shows only when it has an effect: %s",
   async (_case, overrides, shown) => {
-    const { container } = await renderSetting({
+    const { container } = await renderTab("transcription", {
       ...ENABLED_SNAPSHOT,
       ...overrides,
     });
@@ -990,7 +1035,7 @@ test.each([
 );
 
 test("automatic dictation language names the languages of this computer", async () => {
-  const { container } = await renderSetting(ENABLED_SNAPSHOT);
+  const { container } = await renderTab("transcription", ENABLED_SNAPSHOT);
 
   const input = container.querySelector<HTMLInputElement>(
     "#dictation-language",
@@ -999,7 +1044,7 @@ test("automatic dictation language names the languages of this computer", async 
 });
 
 test("a chosen dictation language is shown in its own name", async () => {
-  const { container } = await renderSetting({
+  const { container } = await renderTab("transcription", {
     ...ENABLED_SNAPSHOT,
     language: { ...ENABLED_SNAPSHOT.language, choice: "sk" },
   });
@@ -1043,7 +1088,8 @@ const openSelect = async (
 };
 
 test("stella AI transcription names the region's model and says audio leaves the computer", async () => {
-  const { getByText, queryByRole } = await renderSetting(
+  const { getByText, queryByRole } = await renderTab(
+    "transcription",
     {
       ...ENABLED_SNAPSHOT,
       cloudAccess: "available",
@@ -1068,8 +1114,45 @@ test("stella AI transcription names the region's model and says audio leaves the
   expect(queryByRole("button", { name: /Download/u })).toBeNull();
 });
 
+test("restoring cloud access waits for a new model offer", async () => {
+  let available = true;
+  const snapshot = () => ({
+    ...ENABLED_SNAPSHOT,
+    cloudAccess: available ? "available" : "unavailable",
+    destination: available ? "cloud" : "local",
+  });
+  const pending = Promise.withResolvers<unknown>();
+  let first = true;
+  const view = await renderTab("transcription", snapshot(), async (command) => {
+    if (command === "dictation_get_snapshot") {
+      return snapshot();
+    }
+    if (command === "dictation_get_cloud_models") {
+      if (first) {
+        first = false;
+        return CLOUD_MODELS;
+      }
+      return await pending.promise;
+    }
+    return undefined;
+  });
+  const model = "Voxtral Mini Transcribe";
+  await view.findByText(model);
+  for (const grant of [false, true]) {
+    available = grant;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await nextMacrotask();
+    });
+    expect(view.queryByText(model)).toBeNull();
+  }
+  pending.resolve(CLOUD_MODELS);
+  await view.findByText(model);
+});
+
 test("a region without a transcription model says so", async () => {
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "transcription",
     { ...ENABLED_SNAPSHOT, cloudAccess: "available" },
     (command) =>
       command === "dictation_get_cloud_models"
@@ -1084,7 +1167,8 @@ test("a region without a transcription model says so", async () => {
 });
 
 test("this computer keeps the local description and the model download", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "transcription",
     {
       ...ENABLED_SNAPSHOT,
       cloudAccess: "available",
@@ -1121,7 +1205,8 @@ test("this computer keeps the local description and the model download", async (
 
 test("choosing stella AI asks the native side to transcribe there", async () => {
   const calls: unknown[] = [];
-  const view = await renderSetting(
+  const view = await renderTab(
+    "transcription",
     {
       ...ENABLED_SNAPSHOT,
       cloudAccess: "available",
@@ -1163,7 +1248,8 @@ test("choosing stella AI asks the native side to transcribe there", async () => 
 
 test("with stella AI turned off by the organization, the destination row says so", async () => {
   const commands: string[] = [];
-  const { getByText, queryByText } = await renderSetting(
+  const { getByText, queryByText } = await renderTab(
+    "transcription",
     { ...ENABLED_SNAPSHOT, cloudAccess: "managed" },
     (command) => {
       commands.push(command);
@@ -1180,7 +1266,8 @@ test("with stella AI turned off by the organization, the destination row says so
 
 test("without the stella AI decision only this computer is named and no models are asked for", async () => {
   const commands: string[] = [];
-  const { getByText, queryByRole } = await renderSetting(
+  const { getByText, queryByRole } = await renderTab(
+    "transcription",
     { ...ENABLED_SNAPSHOT, model: { status: "missing" } },
     (command) => {
       commands.push(command);
@@ -1209,17 +1296,21 @@ test("a stored model no longer offered stays the choice until another is picked"
     cloudModel: "retired/transcribe",
     destination: "cloud",
   };
-  const view = await renderSetting(snapshot, (command, payload) => {
-    if (command === "dictation_get_cloud_models") {
-      return CLOUD_MODELS;
-    }
-    if (command === "dictation_set_cloud_model") {
-      stored.push(payload);
-      // The native side answers with the snapshot that now holds the pick.
-      return { ...snapshot, cloudModel: "mistralai/voxtral-mini-transcribe" };
-    }
-    return undefined;
-  });
+  const view = await renderTab(
+    "transcription",
+    snapshot,
+    (command, payload) => {
+      if (command === "dictation_get_cloud_models") {
+        return CLOUD_MODELS;
+      }
+      if (command === "dictation_set_cloud_model") {
+        stored.push(payload);
+        // The native side answers with the snapshot that now holds the pick.
+        return { ...snapshot, cloudModel: "mistralai/voxtral-mini-transcribe" };
+      }
+      return undefined;
+    },
+  );
   // Not shown as the default: the picker asks for a model and says why.
   await waitFor(() => {
     expect(
@@ -1264,20 +1355,24 @@ test("a stored model that cannot be read shows none chosen, never the default, u
     cloudModelUnreadable: true,
     destination: "cloud",
   };
-  const view = await renderSetting(snapshot, (command, payload) => {
-    if (command === "dictation_get_cloud_models") {
-      return CLOUD_MODELS;
-    }
-    if (command === "dictation_set_cloud_model") {
-      stored.push(payload);
-      return {
-        ...snapshot,
-        cloudModel: "mistralai/voxtral-mini-transcribe",
-        cloudModelUnreadable: false,
-      };
-    }
-    return undefined;
-  });
+  const view = await renderTab(
+    "transcription",
+    snapshot,
+    (command, payload) => {
+      if (command === "dictation_get_cloud_models") {
+        return CLOUD_MODELS;
+      }
+      if (command === "dictation_set_cloud_model") {
+        stored.push(payload);
+        return {
+          ...snapshot,
+          cloudModel: "mistralai/voxtral-mini-transcribe",
+          cloudModelUnreadable: false,
+        };
+      }
+      return undefined;
+    },
+  );
   // The region's default is offered but not shown as chosen.
   await waitFor(() => {
     expect(
@@ -1309,7 +1404,8 @@ test("a stored model that cannot be read shows none chosen, never the default, u
 });
 
 test("a model outside the organization's region is named with its provider and says so", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "transcription",
     {
       ...ENABLED_SNAPSHOT,
       cloudAccess: "available",
@@ -1352,7 +1448,8 @@ test("a model outside the organization's region is named with its provider and s
 });
 
 test("a model whose provider keeps the audio is labeled and warned about when chosen", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "transcription",
     {
       ...ENABLED_SNAPSHOT,
       cloudAccess: "available",
@@ -1396,7 +1493,8 @@ test("a model whose provider keeps the audio is labeled and warned about when ch
 });
 
 test("a model whose provider keeps the audio is never shown as the fallback", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "transcription",
     {
       ...ENABLED_SNAPSHOT,
       cloudAccess: "available",
@@ -1428,7 +1526,8 @@ test("a model whose provider keeps the audio is never shown as the fallback", as
 });
 
 test("a model in the region adds no note", async () => {
-  const { getByText, queryByRole, queryByText } = await renderSetting(
+  const { getByText, queryByRole, queryByText } = await renderTab(
+    "transcription",
     { ...ENABLED_SNAPSHOT, cloudAccess: "available", destination: "cloud" },
     (command) =>
       command === "dictation_get_cloud_models" ? CLOUD_MODELS : undefined,
@@ -1447,7 +1546,8 @@ test("a model in the region adds no note", async () => {
 
 test("a downloaded speech model can be removed, also while stella AI transcribes", async () => {
   const commands: string[] = [];
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "transcription",
     { ...ENABLED_SNAPSHOT, destination: "cloud" },
     (command) => {
       commands.push(command);
@@ -1480,7 +1580,7 @@ test("a downloaded speech model can be removed, also while stella AI transcribes
 });
 
 test("the model cannot be removed while a dictation runs", async () => {
-  const { getByRole } = await renderSetting({
+  const { getByRole } = await renderTab("transcription", {
     ...ENABLED_SNAPSHOT,
     phase: "recording",
   });
@@ -1512,7 +1612,7 @@ test("the retention warning shows only while the chosen model keeps the audio", 
     cloudModel: "elevenlabs-direct/scribe-v3",
     destination: "cloud",
   };
-  const view = await renderSetting(snapshot, (command) => {
+  const view = await renderTab("transcription", snapshot, (command) => {
     if (command === "dictation_get_cloud_models") {
       return models;
     }
@@ -1528,6 +1628,11 @@ test("the retention warning shows only while the chosen model keeps the audio", 
     );
   });
 
+  expect(view.queryByText(destination.cloudDescription)).toBeNull();
+  const tab = view.getByRole("tab", {
+    name: `${tabNames.transcription}, ${destination.retainsData}`,
+  });
+  expect(tab.getAttribute("aria-selected")).toBe("true");
   const listbox = await openSelect(view, destination.model);
   const other = within(listbox).getByRole("option", {
     name: "Voxtral Mini Transcribe",
@@ -1538,7 +1643,11 @@ test("the retention warning shows only while the chosen model keeps the audio", 
   });
 
   await waitFor(() => {
+    expect(
+      view.getByRole("tab", { name: tabNames.transcription }),
+    ).toBeTruthy();
     expect(view.queryByRole("alert")).toBeNull();
+    expect(view.getByText(destination.cloudDescription)).toBeTruthy();
   });
 });
 
@@ -1817,7 +1926,8 @@ const sentWords = (payload: unknown): SentWord[] =>
 
 test("custom words are added and removed through the native side, which answers with the stored list", async () => {
   const calls: unknown[] = [];
-  const { findByRole, getByRole } = await renderSetting(
+  const { findByRole, getByRole } = await renderTab(
+    "words",
     ENABLED_SNAPSHOT,
     (command, payload) => {
       if (command !== "dictation_set_custom_words") {
@@ -1852,7 +1962,8 @@ test("custom words are added and removed through the native side, which answers 
 
 test("a custom word already listed, whatever its case, is not sent again", async () => {
   const calls: unknown[] = [];
-  const { findByRole, getByRole } = await renderSetting(
+  const { findByRole, getByRole } = await renderTab(
+    "words",
     { ...ENABLED_SNAPSHOT, customWords: [{ word: "Libeňská", misheard: [] }] },
     (command, payload) => {
       if (command === "dictation_set_custom_words") {
@@ -1878,7 +1989,7 @@ test("a full list of custom words takes no more", async () => {
     word: `w${index}`,
     misheard: [],
   }));
-  const { getByRole } = await renderSetting({
+  const { getByRole } = await renderTab("words", {
     ...ENABLED_SNAPSHOT,
     customWords: full,
   });
@@ -1898,7 +2009,8 @@ const misheard = customWords.misheard;
 
 test("a custom word's misheard forms are added and removed in place, and one already listed is refused", async () => {
   const calls: unknown[] = [];
-  const { findByRole, getByRole, queryByRole } = await renderSetting(
+  const { findByRole, getByRole, queryByRole } = await renderTab(
+    "words",
     {
       ...ENABLED_SNAPSHOT,
       customWords: [
@@ -2000,7 +2112,8 @@ test("a custom word's misheard forms are added and removed in place, and one alr
 test("a second save of the custom words waits for the first to answer", async () => {
   const calls: unknown[] = [];
   const answers: ((value: unknown) => void)[] = [];
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "words",
     { ...ENABLED_SNAPSHOT, customWords: [{ word: "Věřitel", misheard: [] }] },
     // A native side that answers only when the test says.
     (command, payload): unknown => {
@@ -2038,7 +2151,8 @@ test("an import waits for a pending custom words save, and a form typed meanwhil
   const calls: unknown[] = [];
   const answers: ((value: unknown) => void)[] = [];
   const transfer = customWords.transfer;
-  const { findByText, getByRole } = await renderSetting(
+  const { findByText, getByRole } = await renderTab(
+    "words",
     { ...ENABLED_SNAPSHOT, customWords: [{ word: "Věřitel", misheard: [] }] },
     // A native side that answers a save only when the test says.
     (command, payload): unknown => {
@@ -2090,7 +2204,7 @@ test("an import waits for a pending custom words save, and a form typed meanwhil
 });
 
 test("a custom word with all its misheard forms takes no more", async () => {
-  const { getByRole } = await renderSetting({
+  const { getByRole } = await renderTab("words", {
     ...ENABLED_SNAPSHOT,
     customWords: [
       { word: "Věřitel", misheard: ["a1", "b1", "c1", "d1", "e1"] },
@@ -2115,7 +2229,7 @@ test("a custom word with all its misheard forms takes no more", async () => {
 });
 
 test("custom words are offered with the speech model on this computer and cleanup off, which spell with them", async () => {
-  const { queryByText } = await renderSetting({
+  const { queryByText } = await renderTab("words", {
     ...ENABLED_SNAPSHOT,
     cleanup: false,
     destination: "local",
@@ -2149,16 +2263,20 @@ const asked = (payload: unknown, field: string): unknown =>
 
 test("the speaker's instructions are saved when the field is left, and cleared when emptied", async () => {
   const saved: unknown[] = [];
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
-    if (command !== "dictation_set_cleanup_instructions") {
-      return undefined;
-    }
-    saved.push(payload);
-    return {
-      ...ENABLED_SNAPSHOT,
-      cleanupInstructions: asked(payload, "instructions"),
-    };
-  });
+  const view = await renderTab(
+    "cleanup",
+    ENABLED_SNAPSHOT,
+    (command, payload) => {
+      if (command !== "dictation_set_cleanup_instructions") {
+        return undefined;
+      }
+      saved.push(payload);
+      return {
+        ...ENABLED_SNAPSHOT,
+        cleanupInstructions: asked(payload, "instructions"),
+      };
+    },
+  );
   const field = view.getByRole("textbox", { name: cleanupInstructions.title });
   // The limit is counted in code points, as the contract counts it, so no
   // UTF-16 cap sits on the field.
@@ -2199,7 +2317,7 @@ test("the speaker's instructions are saved when the field is left, and cleared w
 });
 
 test("the instructions limit counts characters as code points", async () => {
-  const view = await renderSetting(ENABLED_SNAPSHOT, () => undefined);
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT, () => undefined);
   const field = view.getByRole("textbox", { name: cleanupInstructions.title });
   const value = () => (field instanceof HTMLTextAreaElement ? field.value : "");
   // 999 letters and one emoji: 1,000 code points, 1,001 UTF-16 units.
@@ -2216,7 +2334,8 @@ test("the instructions limit counts characters as code points", async () => {
 test("an edit made while a save is on its way is kept when the save returns", async () => {
   let answer: ((snapshot: unknown) => void) | undefined;
   // Answers a held promise for the save and nothing for any other command.
-  const view = await renderSetting(
+  const view = await renderTab(
+    "cleanup",
     ENABLED_SNAPSHOT,
     (command, payload): unknown => {
       if (command !== "dictation_set_cleanup_instructions") {
@@ -2248,8 +2367,113 @@ test("an edit made while a save is on its way is kept when the save returns", as
   expect(value()).toBe("Use British spelling. Keep fragments.");
 });
 
+test("a refused switch stays at its saved value and reports the failure", async () => {
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT, (command) => {
+    if (command === "dictation_set_cleanup") {
+      throw new TypeError("Refused");
+    }
+    return undefined;
+  });
+  const toggle = view.getByRole("switch", {
+    name: defaultMessages.dictation.cleanup.title,
+  });
+  fireEvent.click(toggle);
+  expect((await view.findByRole("alert")).textContent).toBe(
+    defaultMessages.clipboardSettings.errorSave,
+  );
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+});
+
+test("restoring saved instructions clears the refusal across tabs", async () => {
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT, (command) => {
+    if (command === "dictation_set_cleanup_instructions") {
+      throw new TypeError("Refused");
+    }
+    return undefined;
+  });
+  const field = view.getByRole("textbox", { name: cleanupInstructions.title });
+  fireEvent.change(field, { target: { value: "Keep fragments." } });
+  fireEvent.blur(field);
+  await view.findByRole("alert");
+  fireEvent.change(field, { target: { value: "" } });
+  fireEvent.blur(field);
+  fireEvent.click(view.getByRole("tab", { name: tabNames.words }));
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
+test("turning off cleanup discards a late refusal with its draft", async () => {
+  const write = Promise.withResolvers<unknown>();
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT, async (command) => {
+    if (command === "dictation_set_cleanup_instructions") {
+      return await write.promise;
+    }
+    return command === "dictation_set_cleanup"
+      ? { ...ENABLED_SNAPSHOT, cleanup: false }
+      : undefined;
+  });
+  const field = view.getByRole("textbox", { name: cleanupInstructions.title });
+  fireEvent.change(field, { target: { value: "Keep fragments." } });
+  fireEvent.blur(field);
+  fireEvent.click(
+    view.getByRole("switch", { name: defaultMessages.dictation.cleanup.title }),
+  );
+  await waitFor(() => expect(field.isConnected).toBe(false));
+  await act(async () => {
+    write.reject(new TypeError("Refused"));
+    await nextMacrotask();
+  });
+  fireEvent.click(view.getByRole("tab", { name: tabNames.words }));
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
+test("a refused save remains visible outside the editor until retry", async () => {
+  const saved = Promise.withResolvers<unknown>();
+  const writes: unknown[] = [];
+  const view = await renderTab(
+    "cleanup",
+    ENABLED_SNAPSHOT,
+    async (command, payload) => {
+      if (command !== "dictation_set_cleanup_instructions") {
+        return undefined;
+      }
+      writes.push(payload);
+      return writes.length === 2
+        ? { ...ENABLED_SNAPSHOT, cleanupInstructions: "Keep fragments." }
+        : await saved.promise;
+    },
+  );
+  const field = view.getByRole("textbox", { name: cleanupInstructions.title });
+  fireEvent.change(field, { target: { value: "Keep fragments." } });
+  fireEvent.blur(field);
+  fireEvent.click(view.getByRole("tab", { name: tabNames.words }));
+  saved.reject(new TypeError("Refused"));
+  expect((await view.findByRole("alert")).textContent).toBe(
+    defaultMessages.clipboardSettings.errorSave,
+  );
+  fireEvent.click(view.getByRole("tab", { name: tabNames.cleanup }));
+  expect(view.getByRole("alert").textContent).toBe(
+    cleanupInstructions.saveFailed,
+  );
+  fireEvent.click(view.getByRole("tab", { name: tabNames.words }));
+  // The outgoing panel stays mounted through its exit transition.
+  expect((await view.findByRole("alert")).textContent).toBe(
+    defaultMessages.clipboardSettings.errorSave,
+  );
+  fireEvent.click(view.getByRole("tab", { name: tabNames.cleanup }));
+  await act(async () => {
+    fireEvent.blur(field);
+    await nextMacrotask();
+  });
+  expect(writes).toEqual([
+    { instructions: "Keep fragments." },
+    { instructions: "Keep fragments." },
+  ]);
+  fireEvent.click(view.getByRole("tab", { name: tabNames.words }));
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
 test("instructions the native side refuses say so beside the field", async () => {
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command) => {
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT, (command) => {
     if (command === "dictation_set_cleanup_instructions") {
       throw new TypeError(
         "cleanup instructions are longer than stella AI accepts",
@@ -2271,16 +2495,20 @@ test("instructions the native side refuses say so beside the field", async () =>
 
 test("the speaker picks a cleanup model from the organization's list, or automatic", async () => {
   const picked: unknown[] = [];
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
-    if (command === "dictation_get_cleanup_models") {
-      return CLEANUP_MODELS;
-    }
-    if (command !== "dictation_set_cleanup_model") {
-      return undefined;
-    }
-    picked.push(payload);
-    return { ...ENABLED_SNAPSHOT, cleanupModel: asked(payload, "model") };
-  });
+  const view = await renderTab(
+    "cleanup",
+    ENABLED_SNAPSHOT,
+    (command, payload) => {
+      if (command === "dictation_get_cleanup_models") {
+        return CLEANUP_MODELS;
+      }
+      if (command !== "dictation_set_cleanup_model") {
+        return undefined;
+      }
+      picked.push(payload);
+      return { ...ENABLED_SNAPSHOT, cleanupModel: asked(payload, "model") };
+    },
+  );
   await view.findByRole("combobox", { name: cleanupModel.title });
   expect(
     view.container.querySelector("#dictation-cleanup-model-description")
@@ -2329,7 +2557,8 @@ test("the speaker picks a cleanup model from the organization's list, or automat
 });
 
 test("a chosen model the organization no longer offers reads as automatic, and the page says so", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "cleanup",
     { ...ENABLED_SNAPSHOT, cleanupModel: "openai::gpt-5" },
     (command) =>
       command === "dictation_get_cleanup_models" ? CLEANUP_MODELS : undefined,
@@ -2345,7 +2574,8 @@ test("a chosen model the organization no longer offers reads as automatic, and t
 });
 
 test("a stored model stays visible, as replaced by automatic, when the organization offers none", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "cleanup",
     { ...ENABLED_SNAPSHOT, cleanupModel: "openai::gpt-5" },
     (command) =>
       command === "dictation_get_cleanup_models" ? { models: [] } : undefined,
@@ -2361,7 +2591,8 @@ test("a stored model stays visible, as replaced by automatic, when the organizat
 });
 
 test("instructions and the model are offered only while cleanup runs", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "cleanup",
     { ...ENABLED_SNAPSHOT, cleanup: false },
     (command) =>
       command === "dictation_get_cleanup_models" ? CLEANUP_MODELS : undefined,
@@ -2536,7 +2767,7 @@ test("an edit made while stop phrases save stays in the field", async () => {
 test("instruction phrases are offered with cleanup off too, and saved on their own command", async () => {
   const saved: unknown[] = [];
   const snapshot = { ...ENABLED_SNAPSHOT, cleanup: false };
-  const view = await renderSetting(snapshot, (command, payload) => {
+  const view = await renderTab("cleanup", snapshot, (command, payload) => {
     if (command !== "dictation_set_instruction_phrases") {
       return undefined;
     }
@@ -2564,6 +2795,9 @@ test("instruction phrases are offered with cleanup off too, and saved on their o
       { choice: { mode: "own", phrases: ["uprav to takto"] } },
     ]);
   });
+  fireEvent.click(
+    view.getByRole("tab", { name: defaultMessages.dictation.groups.basics }),
+  );
   // Each list has its own row: the stop phrases' field is untouched.
   const stop = view.getByRole("textbox", { name: stopPhrases.phrases });
   expect(stop instanceof HTMLTextAreaElement && stop.value).toBe("");
@@ -2571,7 +2805,7 @@ test("instruction phrases are offered with cleanup off too, and saved on their o
 
 test("Windows says where the speech model runs, and why on the processor after a crash", async () => {
   const messages = defaultMessages.dictation.speechBackend;
-  const crashed = await renderSetting({
+  const crashed = await renderTab("transcription", {
     ...ENABLED_SNAPSHOT,
     speechBackend: "cpuAfterGpuCrash",
   });
@@ -2583,7 +2817,7 @@ test("Windows says where the speech model runs, and why on the processor after a
 
   // One failed start moves only this session, so the lockout line is not
   // shown for it.
-  const failedNow = await renderSetting({
+  const failedNow = await renderTab("transcription", {
     ...ENABLED_SNAPSHOT,
     speechBackend: "cpuForThisSession",
   });
@@ -2593,7 +2827,7 @@ test("Windows says where the speech model runs, and why on the processor after a
   expect(failedNow.queryByText(messages.cpuAfterGpuCrash)).toBeNull();
   failedNow.unmount();
 
-  const gpu = await renderSetting({
+  const gpu = await renderTab("transcription", {
     ...ENABLED_SNAPSHOT,
     speechBackend: "gpu",
   });
@@ -2603,7 +2837,7 @@ test("Windows says where the speech model runs, and why on the processor after a
   gpu.unmount();
 
   // A Mac has no choice to show.
-  const mac = await renderSetting(ENABLED_SNAPSHOT);
+  const mac = await renderTab("transcription", ENABLED_SNAPSHOT);
   await waitFor(() => {
     expect(mac.getByText(defaultMessages.dictation.speechModel)).toBeTruthy();
   });
@@ -2619,12 +2853,12 @@ const placeDescription = (view: { container: HTMLElement }) =>
   view.container.querySelector("#dictation-cleanup-place-description");
 
 test("where cleanup runs is not offered without local agents, unless this computer was chosen before", async () => {
-  const view = await renderSetting(ENABLED_SNAPSHOT);
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT);
   expect(view.queryByRole("combobox", { name: cleanupPlace.title })).toBeNull();
   expect(view.getByText(cleanupInCloudDescription)).toBeTruthy();
   cleanup();
 
-  const chosen = await renderSetting({
+  const chosen = await renderTab("cleanup", {
     ...ENABLED_SNAPSHOT,
     cleanupPlace: "computer",
   });
@@ -2638,11 +2872,14 @@ test("where cleanup runs is not offered without local agents, unless this comput
 
 test("a role without AI is told that no cleanup runs, not that the cloud does it", async () => {
   const withheld = { ...ENABLED_SNAPSHOT, cleanupComputerMiss: "notPermitted" };
-  const view = await renderSetting(withheld);
+  const view = await renderTab("cleanup", withheld);
   expect(view.queryByRole("combobox", { name: cleanupPlace.title })).toBeNull();
   cleanup();
 
-  const chosen = await renderSetting({ ...withheld, cleanupPlace: "computer" });
+  const chosen = await renderTab("cleanup", {
+    ...withheld,
+    cleanupPlace: "computer",
+  });
   expect(chosen.getByRole("note").textContent).toBe(
     cleanupPlace.reason.notPermitted,
   );
@@ -2650,13 +2887,17 @@ test("a role without AI is told that no cleanup runs, not that the cloud does it
 
 test("the speaker chooses where cleanup runs, and the line says where the text goes", async () => {
   const picked: unknown[] = [];
-  const view = await renderSetting(PLACED_SNAPSHOT, (command, payload) => {
-    if (command !== "dictation_set_cleanup_place") {
-      return undefined;
-    }
-    picked.push(payload);
-    return { ...PLACED_SNAPSHOT, cleanupPlace: asked(payload, "place") };
-  });
+  const view = await renderTab(
+    "cleanup",
+    PLACED_SNAPSHOT,
+    (command, payload) => {
+      if (command !== "dictation_set_cleanup_place") {
+        return undefined;
+      }
+      picked.push(payload);
+      return { ...PLACED_SNAPSHOT, cleanupPlace: asked(payload, "place") };
+    },
+  );
   // Automatic follows Claude Code here, so the text goes to its account.
   expect(placeDescription(view)?.textContent).toBe(
     cleanupPlace.computerDescription,
@@ -2692,7 +2933,7 @@ test.each([
   ["Claude Code is not connected", { cleanupComputerMiss: "notConnected" }],
   ["a cloud model is chosen", { cleanupModel: "anthropic::claude-sonnet-4-5" }],
 ])("automatic says the text goes to the cloud when %s", async (_case, over) => {
-  const view = await renderSetting({ ...PLACED_SNAPSHOT, ...over });
+  const view = await renderTab("cleanup", { ...PLACED_SNAPSHOT, ...over });
   expect(placeDescription(view)?.textContent).toBe(
     cleanupPlace.cloudDescription,
   );
@@ -2708,7 +2949,7 @@ test.each([
 ] as const)(
   "with this computer chosen, a last cleanup in the cloud says why: %s",
   async (reason, when) => {
-    const view = await renderSetting({
+    const view = await renderTab("cleanup", {
       ...PLACED_SNAPSHOT,
       cleanupFallback: reason,
       cleanupPlace: "computer",
@@ -2724,7 +2965,7 @@ test.each([
 );
 
 test("a reason that still stands is said before any cleanup ran, and one that is gone is not", async () => {
-  const standing = await renderSetting({
+  const standing = await renderTab("cleanup", {
     ...PLACED_SNAPSHOT,
     cleanupComputerMiss: "notConnected",
     cleanupFallback: "slower",
@@ -2735,10 +2976,149 @@ test("a reason that still stands is said before any cleanup ran, and one that is
   );
   cleanup();
 
-  const connected = await renderSetting({
+  const connected = await renderTab("cleanup", {
     ...PLACED_SNAPSHOT,
     cleanupFallback: "notConnected",
     cleanupPlace: "computer",
   });
   expect(connected.queryByRole("note")).toBeNull();
+});
+
+test("a microphone link still lets the speaker leave Basics if device discovery fails", async () => {
+  mockIPC((command) => {
+    if (command === "dictation_get_snapshot") {
+      return ENABLED_SNAPSHOT;
+    }
+    if (command === "dictation_learned_get") {
+      return { fixes: [] };
+    }
+    return undefined;
+  });
+  let acknowledged = false;
+  const content = () => (
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationSetting
+        focus={acknowledged ? null : "microphone"}
+        onFocusShown={() => {
+          acknowledged = true;
+        }}
+      />
+    </DesktopIntlProvider>
+  );
+  const view = render(content());
+  const tab = await view.findByRole("tab", { name: tabNames.cleanup });
+  fireEvent.click(tab);
+  view.rerender(content());
+  expect(tab.getAttribute("aria-selected")).toBe("true");
+});
+
+test("a microphone test waits for the selected device across tabs", async () => {
+  const write = Promise.withResolvers<unknown>();
+  const devices = {
+    chosenMissing: null,
+    defaultName: "Built in",
+    devices: [{ id: "usb", name: "USB", bluetooth: false }],
+  };
+  let chosen: string | null = null;
+  const starts: unknown[] = [];
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    async (command, payload) => {
+      if (command === "dictation_get_microphones") {
+        return { ...devices, chosen };
+      }
+      if (command === "dictation_set_microphone") {
+        return await write.promise;
+      }
+      if (command === "dictation_test_microphone_start") {
+        starts.push(payload);
+      }
+      return undefined;
+    },
+  );
+  const mic = defaultMessages.dictation.microphone;
+  const button = () => view.getByRole("button", { name: mic.test });
+  await view.findByRole("combobox", { name: mic.title });
+  const options = await openSelect(view, mic.title);
+  const usb = within(options).getByRole("option", { name: "USB" });
+  await act(async () => {
+    fireEvent.pointerDown(usb, { pointerType: "mouse" });
+    fireEvent.click(usb);
+  });
+  fireEvent.click(view.getByRole("tab", { name: tabNames.cleanup }));
+  fireEvent.click(
+    view.getByRole("tab", { name: defaultMessages.dictation.groups.basics }),
+  );
+  expect(button().getAttribute("aria-disabled")).toBe("true");
+  await act(async () => {
+    chosen = "usb";
+    write.resolve({ ...devices, chosen });
+    await nextMacrotask();
+  });
+  fireEvent.click(button());
+  await waitFor(() =>
+    expect(starts).toEqual([{ id: "usb", testId: expect.any(String) }]),
+  );
+});
+
+test("returning to Basics keeps the microphone if a refresh fails", async () => {
+  let reads = 0;
+  const view = await renderSetting(ENABLED_SNAPSHOT, (command) => {
+    if (command !== "dictation_get_microphones") {
+      return undefined;
+    }
+    reads += 1;
+    return reads === 1
+      ? { chosen: null, chosenMissing: null, defaultName: "USB", devices: [] }
+      : null;
+  });
+  const mic = { name: defaultMessages.dictation.microphone.test };
+  await view.findByRole("button", mic);
+  fireEvent.click(view.getByRole("tab", { name: tabNames.cleanup }));
+  fireEvent.click(
+    view.getByRole("tab", { name: defaultMessages.dictation.groups.basics }),
+  );
+  await waitFor(() => expect(reads).toBe(2));
+  expect(view.getByRole("button", mic)).toBeTruthy();
+});
+
+test("returning to Basics waits for the previous microphone test to stop", async () => {
+  const started = Promise.withResolvers<null>();
+  const calls: string[] = [];
+  const view = await renderSetting(ENABLED_SNAPSHOT, async (command) => {
+    if (command === "dictation_get_microphones") {
+      return {
+        chosen: null,
+        chosenMissing: null,
+        defaultName: "USB",
+        devices: [],
+      };
+    }
+    if (command === "dictation_test_microphone_start") {
+      calls.push("start");
+      return await started.promise;
+    }
+    if (command === "dictation_test_microphone_stop") {
+      calls.push("stop");
+      return null;
+    }
+    return undefined;
+  });
+  const start = async () =>
+    fireEvent.click(
+      await view.findByRole("button", {
+        name: defaultMessages.dictation.microphone.test,
+      }),
+    );
+  await start();
+  await waitFor(() => expect(calls).toEqual(["start"]));
+  fireEvent.click(view.getByRole("tab", { name: tabNames.cleanup }));
+  fireEvent.click(
+    view.getByRole("tab", { name: defaultMessages.dictation.groups.basics }),
+  );
+  await start();
+  await act(nextMacrotask);
+  expect(calls).toEqual(["start"]);
+  started.resolve(null);
+  await waitFor(() => expect(calls).toEqual(["start", "stop", "start"]));
 });

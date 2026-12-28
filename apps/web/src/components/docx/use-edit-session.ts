@@ -22,6 +22,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { refetchDocxSuggestionsList } from "@/components/ai-suggestions/docx-suggestion-cache";
 import { settleReviewSessionWrites } from "@/components/ai-suggestions/review-session-writes";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
+import { useFormatter } from "@/i18n/formatting-context";
 import { getTranslator } from "@/i18n/translator";
 import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -130,6 +131,28 @@ const recordedIn = ({
   suggestions?: RecordedSuggestions;
 }) => suggestions;
 
+/** Saved edits go on from the version they began with, which may be old by now. */
+const tellNewerVersion = (
+  {
+    baseVersionNumber,
+    // A server of the release before this field may answer during a rollout.
+    newerVersionNumber = null,
+  }: { baseVersionNumber: number; newerVersionNumber?: number | null },
+  format: ReturnType<typeof useFormatter>,
+) => {
+  if (newerVersionNumber === null) {
+    return;
+  }
+  stellaToast.add({
+    title: getTranslator()("folio.resumedOlderVersion", {
+      baseVersion: format.number(baseVersionNumber),
+      currentVersion: format.number(newerVersionNumber),
+    }),
+    type: "info",
+    timeout: 10_000,
+  });
+};
+
 // Always settle the exact session that was opened. A release by entity and
 // property could cancel a newer session that another tab has already resumed.
 const finishSession = async (
@@ -179,6 +202,7 @@ export const useEditSession = ({
   onFinalized,
 }: UseEditSessionOptions) => {
   const queryClient = useQueryClient();
+  const format = useFormatter();
   const [state, setState] = useState<EditSessionState>({ status: "idle" });
   const [isDirty, setIsDirty] = useState(false);
   const sessionRef = useRef<OpenSession | null>(null);
@@ -321,6 +345,7 @@ export const useEditSession = ({
       readSuggestionsAgain();
     }
     record.begin();
+    tellNewerVersion(response.data, format);
     setState({
       status: "editing",
       draft,

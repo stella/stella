@@ -113,6 +113,8 @@ export const accessArea = {
     [tags.ownAccount]: {
       screens: [
         "/settings/account/profile",
+        "/settings/account/activity",
+        "/settings/organization/activity",
         "/settings/account/desktop",
         "/settings/account/beta",
       ],

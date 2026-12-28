@@ -395,6 +395,7 @@
       "Test desktop browser interactions",
       "Test extension browser boundary",
       "Turbo remote cache",
+      "Upload UI playground failures",
       "Upload browser test timings",
       "Upload desktop browser failures"
     ],

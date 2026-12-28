@@ -1317,6 +1317,11 @@
       "doneToast": "Informace teď platí ve všech vašich spisech",
       "title": "Používat tuto informaci ve všech vašich spisech?"
     },
+    "exampleDate": "Datum piš ve tvaru 28. prosince 2026.",
+    "exampleEmail": "E-maily klientům začínej odpovědí.",
+    "examples": "Příklady",
+    "firmInstruction": "Pokyny kanceláře platí i při vypnuté paměti.",
+    "intro": "Co si stella pamatuje o vaší práci",
     "kinds": {
       "decision": "Rozhodnutí",
       "instruction": "Pokyn",
@@ -1326,9 +1331,13 @@
     "matterPicker": {
       "empty": "Vyberte spis, abyste zobrazili jeho paměť."
     },
+    "off": "Platí jen pokyny kanceláře. Chat nebude nic ukládat do paměti ani navrhovat k uložení.",
     "pageTitle": "Paměť",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Platí jen pro: {matters}",
+    "readOnly": "Jen pro čtení",
+    "remember": "Zapamatovat si",
+    "remove": "Odebrat z paměti",
     "restoredToast": "Paměť byla obnovena",
     "searchEmpty": "V paměti nic neodpovídá „{query}“.",
     "searchPlaceholder": "Hledat v paměti…",
@@ -1340,13 +1349,8 @@
     "suggestions": {
       "reviewing": "Ukládá se vaše rozhodnutí…"
     },
-    "suggestionsDescription": "Asistent navrhuje, co si zapamatovat. Přijaté návrhy se uloží do paměti, odmítnuté se zahodí.",
-    "suggestionsTitle": "Návrhy",
-    "tabs": {
-      "firm": "Knihovna týmu",
-      "matter": "Tento spis"
-    },
-    "useInAnswers": "Používat paměť v odpovědích",
+    "suggestionsTitle": "Zapamatovat si to?",
+    "useInAnswers": "Používat v odpovědích",
     "useInAnswersDescription": "Asistent vychází z uložené paměti a může ukládat nebo navrhovat nové položky. Po vypnutí nedělá ani jedno, pokyny vaší kanceláře ale dodržuje dál.",
     "views": {
       "archived": "Archivované"

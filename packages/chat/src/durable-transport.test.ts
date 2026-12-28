@@ -1,7 +1,7 @@
 import { ChatClient } from "@tanstack/ai-client";
 import type { UIMessage } from "@tanstack/ai-client";
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";

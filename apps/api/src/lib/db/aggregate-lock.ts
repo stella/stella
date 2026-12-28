@@ -2592,7 +2592,8 @@ const EGRESS_QUEUE_BEHIND_WRITERS_MS = 1000;
 export type ChatStoredContentEgressHold = {
   /**
    * Runs the provider call and stops it once a transaction, such as a member's
-   * removal, waits for the owner's fence. Another egress is no reason to stop.
+   * removal or the thread's deletion, waits for the owner's fence or the
+   * thread's. Another egress is no reason to stop.
    */
   giveWay: <V>(
     call: (stop: AbortSignal) => Promise<V>,
@@ -2601,44 +2602,47 @@ export type ChatStoredContentEgressHold = {
 
 const waitingRow = v.object({ waiting: v.boolean() });
 
+type ChatEgressFenceKeys = {
+  ownerKey: string;
+  threadId: SafeId<"chatThread">;
+};
+
 /**
- * Whether a transaction is queued in Postgres for the owner's fence. Another
- * egress can queue there too, but only from its place in the line, whose key
- * it holds.
+ * Whether a transaction is queued in Postgres for the owner's fence or the
+ * thread's. Another egress can queue there too, but only from its place in
+ * that fence's line, whose key it holds.
  */
-const chatOwnerEgressFenceWaitedFor = async (
+const chatEgressFenceWaitedFor = async (
   session: AdvisoryLineSession,
-  ownerKey: string,
+  { ownerKey, threadId }: ChatEgressFenceKeys,
 ): Promise<boolean> => {
   const values: string[] = [];
-  const lock = pairKeyIs(
-    "w",
-    [
-      { integer: CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE },
-      { hashOf: ownerKey },
-    ],
-    values,
-  );
-  const inLine = pairLockedBy(
-    "l",
-    [
-      { integer: CHAT_OWNER_STORED_CONTENT_EGRESS_LINE_NAMESPACE },
-      { hashOf: ownerKey },
-    ],
-    values,
+  const waiters = [
+    {
+      key: ownerKey,
+      line: CHAT_OWNER_STORED_CONTENT_EGRESS_LINE_NAMESPACE,
+      lock: CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE,
+    },
+    {
+      key: threadId,
+      line: CHAT_STORED_CONTENT_EGRESS_LINE_NAMESPACE,
+      lock: CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE,
+    },
+  ].map(
+    ({ key, line, lock }) => `
+         SELECT 1 FROM held w
+          WHERE ${pairKeyIs("w", [{ integer: lock }, { hashOf: key }], values)}
+            AND NOT w.granted
+            AND NOT EXISTS (
+              SELECT 1 FROM held l
+               WHERE ${pairLockedBy("l", [{ integer: line }, { hashOf: key }], values)}
+                 AND l.pid = w.pid)`,
   );
   const row = firstSessionRow(
     await session.unsafe(
       `WITH held AS MATERIALIZED (
            SELECT * FROM pg_catalog.pg_locks)
-       SELECT EXISTS (
-         SELECT 1 FROM held w
-          WHERE ${lock}
-            AND NOT w.granted
-            AND NOT EXISTS (
-              SELECT 1 FROM held l
-               WHERE ${inLine}
-                 AND l.pid = w.pid)) AS waiting`,
+       SELECT EXISTS (${waiters.join(" UNION ALL ")}) AS waiting`,
       values,
     ),
   );
@@ -2761,7 +2765,10 @@ export const withChatStoredContentEgressSessionLock = async <T>({
         giveWay: async (call) =>
           await callGivingWay({
             isWaitedFor: async () =>
-              await chatOwnerEgressFenceWaitedFor(connection, ownerKey),
+              await chatEgressFenceWaitedFor(connection, {
+                ownerKey,
+                threadId,
+              }),
             call,
             pause: async (milliseconds, ended) => {
               await sleepFor(milliseconds, { signal: ended });

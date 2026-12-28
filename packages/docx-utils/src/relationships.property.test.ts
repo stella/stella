@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as slimdom from "slimdom";
 
 import {
@@ -33,8 +33,8 @@ const xmlAttributeValue = fc
 
 test(
   "relationship updates preserve identifier invariants",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "relationship updates preserve identifier invariants",
       fc.property(
         fc.uniqueArray(existingRelationship, {

@@ -73,6 +73,7 @@ import {
   accountDeletionLeavesTasksUnassigned,
   validAccountDeletionReassignments,
 } from "./-components/account/deletion-reassignments.logic";
+import { ActivityLink } from "./-components/monthly-activity-link";
 
 /** The profile page: its shell (`ProfilePageShell`) with the live forms. */
 export function ProfilePage() {
@@ -349,6 +350,7 @@ function ProfilePageBody() {
 
   return (
     <ProfilePageShell
+      activity={<ActivityLink audience="self" />}
       betaFeatures={betaFeaturesAvailable() && <BetaFeaturesSection />}
       chatPreferences={<ChatTechnicalDetailsRow />}
       deleteAccount={

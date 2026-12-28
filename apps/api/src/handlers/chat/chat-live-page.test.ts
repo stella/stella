@@ -2,7 +2,7 @@ import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
 import type { AdapterYieldChunk, UIMessage } from "@tanstack/ai";
 import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { type HarnessEvent, harnessSessionId } from "@stll/agent-engine";

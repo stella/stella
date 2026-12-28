@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -153,7 +153,7 @@ describe("queue message envelope", () => {
     expect(reasonOf(body)).toBe(reason);
   });
 
-  test("only the configured topic's notifications are accepted", () => {
+  test("only the configured topic's notifications are accepted", async () => {
     const sns = fc.record({
       Type: fc.constantFrom("Notification", "SubscriptionConfirmation", "x"),
       TopicArn: fc.constantFrom(topicArn, `${topicArn}x`, ""),
@@ -165,7 +165,7 @@ describe("queue message envelope", () => {
           .map((notificationType) => JSON.stringify({ notificationType })),
       ),
     });
-    assertProperty(
+    await assertProperty(
       "only the configured topic's notifications are accepted",
       fc.property(
         fc.oneof(

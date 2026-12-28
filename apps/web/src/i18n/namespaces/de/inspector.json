@@ -760,7 +760,6 @@
       },
       "failed": "Dokumentenprüfung fehlgeschlagen",
       "fixesWithheldNotice": "Für diese Prüfung wurden keine vorgeschlagenen Änderungen erstellt, weil sie ein Referenzdokument aus einer Akte verwendet hat, die der Person, die sie gestartet hat, nicht zur Verfügung steht. Die Ergebnisse sind davon nicht betroffen.",
-      "fromChat": "Aus dem Chat",
       "fromThisMatter": "Aus dieser Akte",
       "history": {
         "backToLatest": "Zurück zur neuesten Version",

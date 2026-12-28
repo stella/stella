@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -105,8 +105,8 @@ const httpInput = fc.record(
 );
 
 describe("every valid search input has exactly one shape", () => {
-  test("every valid search_case_law input maps to one shape", () => {
-    assertProperty(
+  test("every valid search_case_law input maps to one shape", async () => {
+    await assertProperty(
       "every valid search_case_law input maps to one shape",
       fc.property(mcpInput, (input) => {
         const parsed = v.safeParse(searchCaseLawArgs, {
@@ -134,8 +134,8 @@ describe("every valid search input has exactly one shape", () => {
     );
   });
 
-  test("every valid HTTP search body maps to one shape", () => {
-    assertProperty(
+  test("every valid HTTP search body maps to one shape", async () => {
+    await assertProperty(
       "every valid HTTP search body maps to one shape",
       fc.property(httpInput, (input) => {
         const parsed = v.safeParse(searchDecisionsBodySchema, {

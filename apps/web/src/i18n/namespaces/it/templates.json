@@ -354,6 +354,7 @@
     "rejectChange": "Rifiuta modifica",
     "removeLink": "Rimuovi link",
     "renderErrorDescription": "Qualcosa è andato storto nel mostrare questa parte del documento. Ricarica la pagina; se il problema persiste, faccelo sapere.",
+    "resumedOlderVersion": "Le tue modifiche salvate partono dalla versione {baseVersion}; quella attuale è ora la versione {currentVersion}.",
     "saveCheckpointFailedDescription": "Il DOCX è stato creato in locale, ma stella non è riuscita a caricare il checkpoint. Tieni aperto l’editor e prova a salvare di nuovo.",
     "saveCheckpointFailedTitle": "Impossibile caricare il salvataggio",
     "saveEditorUnavailableDescription": "L’editor non è ancora pronto. Attendi che il documento termini il caricamento, poi prova a salvare di nuovo.",

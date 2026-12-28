@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -35,9 +35,9 @@ describe("clausesOf", () => {
     }
   });
 
-  test("loses nothing, and no clause holds the end of another", () => {
+  test("loses nothing, and no clause holds the end of another", async () => {
     const word = fc.stringMatching(/^[a-z،؛,:;0-9]{1,8}$/u);
-    assertProperty(
+    await assertProperty(
       "loses nothing, and no clause holds the end of another",
       fc.property(fc.array(word, { minLength: 1, maxLength: 12 }), (words) => {
         const text = words.join(" ");

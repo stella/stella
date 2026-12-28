@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -75,8 +75,8 @@ test("inconsistent dates and overflowing open balances cannot yield a partial br
   ]);
 });
 
-test("aging assigns each overdue amount exactly once within its currency", () => {
-  assertProperty(
+test("aging assigns each overdue amount exactly once within its currency", async () => {
+  await assertProperty(
     "aging assigns each overdue amount exactly once within its currency",
     fc.property(
       fc.array(

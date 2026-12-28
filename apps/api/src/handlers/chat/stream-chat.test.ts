@@ -21,7 +21,7 @@ import type {
 import { createOpenaiChat } from "@tanstack/ai-openai";
 import { panic, Result } from "better-result";
 import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { createPipelineContext } from "@stll/anonymize";
@@ -33,11 +33,17 @@ import type { ChatTransportErrorCode } from "@stll/anonymize-chat";
 import {
   AI_FAILURE_CODES,
   CHAT_DECISION_PASSAGE_HREF_PREFIX,
+  HARNESS_FAILURE_KINDS,
 } from "@stll/api-contract";
 import {
   ACTION_ADMISSION_CODES,
   ACTION_ADMISSION_REFUSALS,
 } from "@stll/api-contract/action-admission";
+import {
+  AI_ERROR_KINDS,
+  aiErrorKindFromMessage,
+  aiRunFailure,
+} from "@stll/api-contract/ai-errors";
 import {
   BROWSER_CONTROL_CONTENT_TRUST,
   BROWSER_CONTROL_PROTOCOL_VERSION,
@@ -131,7 +137,10 @@ import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-captur
 import { streamChatChunks } from "@/api/lib/chat/tanstack-chat-runtime";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { storedOriginalOf } from "@/api/lib/chat/thread-placeholders";
-import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
+import {
+  ModelOutputModeratedError,
+  ProviderCallError,
+} from "@/api/lib/errors/provider-call-error";
 import {
   ChatEmptyCompletionError,
   ChatLoopDetectedError,
@@ -4777,6 +4786,67 @@ describe("outgoing chat stream message ids", () => {
     });
     expect(outcomes).toEqual(["failed"]);
   });
+
+  // Clients read the failure from this event alone until the thread is read
+  // again, so both ways a run ends must send what the shared reader reads.
+  const RUN_FAILURES = [
+    ...AI_ERROR_KINDS.map((kind) => ({
+      ends: "throws",
+      kind,
+      async *source(): AsyncIterable<StreamChunk> {
+        yield await Promise.resolve({
+          type: EventType.RUN_STARTED,
+          runId: "run-1",
+          threadId: "thread-1",
+        } as const);
+        throw new ProviderCallError({
+          model: { provider: "google", keySource: "byok" },
+          status: 502,
+          kind,
+          facts: { status: 503 },
+        });
+      },
+    })),
+    ...HARNESS_FAILURE_KINDS.map((kind) => ({
+      ends: "reports",
+      kind,
+      source: () =>
+        streamChunks([
+          { type: EventType.RUN_STARTED, runId: "run-1", threadId: "thread-1" },
+          {
+            type: EventType.RUN_ERROR,
+            message: "The computer stopped the turn",
+            code: AI_FAILURE_CODES[kind],
+          },
+        ]),
+    })),
+  ];
+
+  test.each(RUN_FAILURES)(
+    "a run that $ends $kind names it to the client",
+    async ({ kind, source }) => {
+      const messageId = toSafeId<"chatMessage">(
+        "11111111-1111-4111-8111-111111111111",
+      );
+      const stream = processServerChatStream({
+        abortSignal: new AbortController().signal,
+        deadlineSignal: new AbortController().signal,
+        getResponseMessage: () => null,
+        initialMessages: [],
+        mapMessageId: createChatMessageIdMapper(() => messageId),
+        onFinish: () => undefined,
+        processor: new StreamProcessor(),
+        source: source(),
+      });
+
+      const failure = (await collectChunks(stream)).at(-1);
+      if (failure?.type !== EventType.RUN_ERROR) {
+        panic("A failed run must end with a run error");
+      }
+      expect(failure).toMatchObject(aiRunFailure(kind));
+      expect(aiErrorKindFromMessage(failure.message)).toBe(kind);
+    },
+  );
 
   test("leaves a plain-text run error unclassified", async () => {
     const messageId = toSafeId<"chatMessage">(

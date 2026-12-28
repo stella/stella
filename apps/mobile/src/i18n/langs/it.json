@@ -38,6 +38,11 @@
     "statedInFile": "Come dichiarato nel file"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} segnala un problema di fatturazione. Controlla il credito e i dati di pagamento presso il provider, poi riprova.",
+      "key": "{provider} non accetta la chiave API. Sostituiscila nelle impostazioni AI.",
+      "openAICompatible": "Server compatibile con OpenAI"
+    },
     "alreadyAnswered": "Questa domanda ha già una risposta.",
     "answerAwaitingInput": "Questa risposta richiede un tuo intervento.",
     "answerFailed": "Non è stato possibile completare la risposta.",
@@ -654,6 +659,7 @@
       "read": "Sola lettura",
       "releaseRequest": "Un’altra persona vuole modificare questo documento. Vuoi terminare le modifiche per consentirle di iniziare?",
       "resumed": "Hai una modifica di questo documento rimasta in sospeso, quindi si riprende da lì. Quanto hai appena digitato non è stato conservato.",
+      "resumedBehind": "Hai una modifica di questo documento rimasta in sospeso, quindi si riprende da lì. Parte dalla versione {baseVersion}; quella attuale è ora la versione {currentVersion}. Quanto hai appena digitato non è stato conservato.",
       "saved": "Salvato",
       "saving": "Salvataggio…",
       "start": "Modifica diretta",

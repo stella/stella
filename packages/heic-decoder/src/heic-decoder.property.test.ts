@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import { assertProperty } from "@stll/property-testing";
@@ -57,7 +57,7 @@ const FTYP_HEIC = new Uint8Array([
 describe("HEIC WASM decoder adversarial invariants", () => {
   const decoder = createHeicDecoder();
 
-  test("arbitrary and ftyp-forged bytes never throw across the WASM boundary", () => {
+  test("arbitrary and ftyp-forged bytes never throw across the WASM boundary", async () => {
     const hostileBytes = fc.oneof(
       fc.uint8Array({ maxLength: 1024 }),
       fc.uint8Array({ maxLength: 512 }).map((tail) => {
@@ -68,7 +68,7 @@ describe("HEIC WASM decoder adversarial invariants", () => {
       }),
     );
 
-    assertProperty(
+    await assertProperty(
       "arbitrary and ftyp-forged bytes never throw across the WASM boundary",
       fc.property(hostileBytes, (bytes) => {
         const result = decoder.decode(bytes, LIMITS);
@@ -78,8 +78,8 @@ describe("HEIC WASM decoder adversarial invariants", () => {
     );
   });
 
-  test("arbitrary truncations of real HEIC fixtures never throw and stay bounded", () => {
-    assertProperty(
+  test("arbitrary truncations of real HEIC fixtures never throw and stay bounded", async () => {
+    await assertProperty(
       "arbitrary truncations of real HEIC fixtures never throw and stay bounded",
       fc.property(
         fc.integer({ min: 0, max: FIXTURES.length - 1 }),
@@ -95,7 +95,7 @@ describe("HEIC WASM decoder adversarial invariants", () => {
     );
   });
 
-  test("mutated HEIC boxes and lengths stay bounded and never poison subsequent decodes", () => {
+  test("mutated HEIC boxes and lengths stay bounded and never poison subsequent decodes", async () => {
     const mutationArb = fc.array(
       fc.record({
         offset: fc.integer({ min: 0, max: 10_000 }),
@@ -110,7 +110,7 @@ describe("HEIC WASM decoder adversarial invariants", () => {
       { minLength: 1, maxLength: 6 },
     );
 
-    assertProperty(
+    await assertProperty(
       "mutated HEIC boxes and lengths stay bounded and never poison subsequent decodes",
       fc.property(
         fc.integer({ min: 0, max: FIXTURES.length - 1 }),

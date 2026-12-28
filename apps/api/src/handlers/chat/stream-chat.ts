@@ -32,6 +32,7 @@ import {
 } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
+import { aiRunFailure } from "@stll/api-contract/ai-errors";
 import {
   BROWSE_WEB_TOOL_NAME,
   BROWSER_CONTROL_TOOL_NAME,
@@ -3499,8 +3500,7 @@ const normalizeRunErrorChunk = (chunk: RunErrorChunk): RunErrorChunk => {
   return {
     type: EventType.RUN_ERROR,
     ...(chunk.timestamp === undefined ? {} : { timestamp: chunk.timestamp }),
-    message: kind,
-    code: kind,
+    ...aiRunFailure(kind),
     ...(usage === undefined ? {} : { usage }),
     ...(providerDiagnostic === undefined && limit === undefined
       ? {}
@@ -4949,7 +4949,7 @@ export const processServerChatStream = async function* ({
       outcome: { type: "failed", error: kind },
     });
     yield* clientAssistantOwner.announceBeforeFailure();
-    yield runErrorNow({ code: kind, message: kind });
+    yield runErrorNow(aiRunFailure(kind));
   } finally {
     // Stop, budgets, ownership loss or transport failure can return the
     // generator before natural completion. Preserve its accumulated message.

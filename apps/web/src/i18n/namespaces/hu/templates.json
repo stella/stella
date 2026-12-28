@@ -354,6 +354,7 @@
     "rejectChange": "Módosítás elutasítása",
     "removeLink": "Hivatkozás eltávolítása",
     "renderErrorDescription": "Nem sikerült megjeleníteni a dokumentum ezen részét. Töltse be újra az oldalt, és ha a hiba ismét előfordul, jelezze nekünk.",
+    "resumedOlderVersion": "Mentett szerkesztéseinek alapja a(z) {baseVersion}. verzió; a jelenlegi már a(z) {currentVersion}. verzió.",
     "saveCheckpointFailedDescription": "A DOCX helyben létrejött, de a stella nem tudta feltölteni a mentési pontot. Hagyja nyitva a szerkesztőt, és próbálja újra a mentést.",
     "saveCheckpointFailedTitle": "A mentés feltöltése sikertelen",
     "saveEditorUnavailableDescription": "A szerkesztő még nem áll készen. Várja meg, amíg a dokumentum betöltődik, majd próbálja újra a mentést.",

@@ -299,6 +299,7 @@ const installFixtureNetwork = () => {
     myCitationStyle: null,
     matterNumberPadding: 3,
     matterNumberingEnabled: true,
+    protectAiActivity: false,
     notificationDetailsHidden: false,
     practiceJurisdictions: [],
     promptCachingEnabled: true,

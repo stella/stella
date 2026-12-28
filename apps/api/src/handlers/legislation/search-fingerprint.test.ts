@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -32,8 +32,8 @@ const filterArbitraries = {
   >;
 };
 
-test("each search filter independently changes the actual cursor fingerprint", () => {
-  assertProperty(
+test("each search filter independently changes the actual cursor fingerprint", async () => {
+  await assertProperty(
     "each search filter independently changes the actual cursor fingerprint",
     fc.property(fc.record(filterArbitraries), (filters) => {
       const body = { query: "náhrada škody" };
@@ -54,8 +54,8 @@ test("each search filter independently changes the actual cursor fingerprint", (
   );
 });
 
-test("the query changes its cursor fingerprint while pagination fields do not", () => {
-  assertProperty(
+test("the query changes its cursor fingerprint while pagination fields do not", async () => {
+  await assertProperty(
     "the query changes its cursor fingerprint while pagination fields do not",
     fc.property(
       fc.string({ minLength: 1, maxLength: 200 }),

@@ -4837,6 +4837,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "opener",
+ "parking_lot 0.13.0",
  "plist",
  "regex",
  "reqwest",

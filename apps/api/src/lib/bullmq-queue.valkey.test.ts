@@ -8,7 +8,7 @@ import {
 import type { BackendFactory, RedisQueueBackend, WorkerListener } from "bullmq";
 import { RedisClient } from "bun";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { assertProperty } from "@stll/property-testing";

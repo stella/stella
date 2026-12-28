@@ -934,7 +934,7 @@ test("says that the agent decides what it remembers, under its own name for it",
 test("a memory's card names its text, kind, place and what it replaces", () => {
   const content = "Prefers short memos.\nWith a conclusion first.";
   const replaces = "00000000-0000-4000-8000-0000000000b1";
-  const { kinds, tabs } = messages.memory;
+  const { kinds } = messages.memory;
   const { noMatter, onlyYou } = messages.chat.approval.memory;
   const own = renderRunAsk({
     tool: { name: "remember", input: { content } },
@@ -955,18 +955,18 @@ test("a memory's card names its text, kind, place and what it replaces", () => {
   }).view;
   expect(matters.getByText(kinds.decision)).toBeTruthy();
   expect(matters.getByText("Lease review")).toBeTruthy();
-  expect(matters.queryByText(tabs.matter)).toBeNull();
+  expect(matters.queryByText(messages.common.matter)).toBeNull();
   expect(
     matters.getByText(messages.chat.approval.memory.replaces),
   ).toBeTruthy();
   expect(matters.getByText(replaces)).toBeTruthy();
   cleanup();
   const unread = renderRunAsk({ matter: { id, name: null }, tool }).view;
-  expect(unread.getByText(tabs.matter)).toBeTruthy();
+  expect(unread.getByText(messages.common.matter)).toBeTruthy();
   cleanup();
   const matterless = renderRunAsk({ tool }).view;
   expect(matterless.getByText(noMatter)).toBeTruthy();
-  expect(matterless.queryByText(tabs.matter)).toBeNull();
+  expect(matterless.queryByText(messages.common.matter)).toBeNull();
 });
 
 test("a memory's card offers no answer that outlasts the one call", () => {

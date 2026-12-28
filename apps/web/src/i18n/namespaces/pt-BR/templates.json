@@ -354,6 +354,7 @@
     "rejectChange": "Rejeitar alteração",
     "removeLink": "Remover link",
     "renderErrorDescription": "Não foi possível exibir esta parte do documento. Recarregue a página e, se isso continuar acontecendo, avise-nos.",
+    "resumedOlderVersion": "Suas edições salvas partem da versão {baseVersion}; a versão atual agora é a {currentVersion}.",
     "saveCheckpointFailedDescription": "O DOCX foi criado localmente, mas stella não conseguiu fazer upload do checkpoint. Mantenha o editor aberto e tente salvar novamente.",
     "saveCheckpointFailedTitle": "Não foi possível fazer upload do salvamento",
     "saveEditorUnavailableDescription": "O editor ainda não está pronto. Aguarde o documento terminar de carregar e tente salvar novamente.",

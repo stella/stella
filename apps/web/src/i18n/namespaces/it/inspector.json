@@ -760,7 +760,6 @@
       },
       "failed": "Revisione del documento non riuscita",
       "fixesWithheldNotice": "Per questa revisione non sono state create modifiche proposte perché ha usato un documento di riferimento di una pratica non disponibile alla persona che l’ha eseguita. I rilievi non sono interessati.",
-      "fromChat": "Dalla chat",
       "fromThisMatter": "Da questa pratica",
       "history": {
         "backToLatest": "Torna all’ultima",

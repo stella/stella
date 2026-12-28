@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -243,8 +243,8 @@ const LAST_EARLY_MINUTE = 119;
 describe("time policy form (properties)", () => {
   test(
     "offers a lock month once the organization's day has left it",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "offers a lock month once the organization's day has left it",
         fc.property(
           fc.constantFrom(...RUNTIME_ZONES),

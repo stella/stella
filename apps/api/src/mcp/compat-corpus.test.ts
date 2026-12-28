@@ -1,7 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic, Result } from "better-result";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { InferOutput } from "valibot";
 
 import { normalizeCountry } from "@stll/agent-input";
@@ -480,8 +480,8 @@ describe("practice jurisdictions rank the corpus countries", () => {
     return entries.length > 0 ? 1 : 2;
   };
 
-  test("the ranked list is exactly the admitted countries, each once", () => {
-    assertProperty(
+  test("the ranked list is exactly the admitted countries, each once", async () => {
+    await assertProperty(
       "the ranked list is exactly the admitted countries, each once",
       fc.property(
         admittedArbitrary,
@@ -496,8 +496,8 @@ describe("practice jurisdictions rank the corpus countries", () => {
     );
   });
 
-  test("primary leads, then practised, then the rest, each in admitted order", () => {
-    assertProperty(
+  test("primary leads, then practised, then the rest, each in admitted order", async () => {
+    await assertProperty(
       "primary leads, then practised, then the rest, each in admitted order",
       fc.property(
         admittedArbitrary,

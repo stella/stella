@@ -1317,6 +1317,11 @@
       "doneToast": "Informacja obowiązuje teraz we wszystkich Twoich sprawach",
       "title": "Używać tej informacji we wszystkich Twoich sprawach?"
     },
+    "exampleDate": "Zapisuj daty w formie 28 grudnia 2026 r.",
+    "exampleEmail": "Zaczynaj e-maile do klientów od odpowiedzi.",
+    "examples": "Przykłady",
+    "firmInstruction": "Instrukcje kancelarii obowiązują nawet przy wyłączonej pamięci.",
+    "intro": "Co stella pamięta o Twoim sposobie pracy",
     "kinds": {
       "decision": "Decyzja",
       "instruction": "Instrukcja",
@@ -1326,9 +1331,13 @@
     "matterPicker": {
       "empty": "Wybierz sprawę, aby zobaczyć jej pamięć."
     },
+    "off": "Obowiązują tylko instrukcje kancelarii. Czat nie będzie niczego zapisywać w pamięci ani proponować do zapisania.",
     "pageTitle": "Pamięć",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Dotyczy tylko: {matters}",
+    "readOnly": "Tylko do odczytu",
+    "remember": "Zapamiętaj",
+    "remove": "Usuń z pamięci",
     "restoredToast": "Pamięć przywrócona",
     "searchEmpty": "Nic w pamięci nie pasuje do „{query}”.",
     "searchPlaceholder": "Szukaj w pamięci…",
@@ -1340,13 +1349,8 @@
     "suggestions": {
       "reviewing": "Zapisywanie decyzji…"
     },
-    "suggestionsDescription": "Asystent zaproponował zapamiętanie tych informacji. Zaakceptuj, aby je zachować, lub odrzuć, aby je odrzucić.",
-    "suggestionsTitle": "Sugestie",
-    "tabs": {
-      "firm": "Biblioteka zespołu",
-      "matter": "Ta sprawa"
-    },
-    "useInAnswers": "Używaj pamięci w odpowiedziach",
+    "suggestionsTitle": "Zapamiętać to?",
+    "useInAnswers": "Używaj w odpowiedziach",
     "useInAnswersDescription": "Asystent korzysta z zapisanej pamięci i może zapisywać lub proponować nowe wpisy. Po wyłączeniu nie robi ani jednego, ani drugiego, ale nadal stosuje się do instrukcji kancelarii.",
     "views": {
       "archived": "Zarchiwizowane"

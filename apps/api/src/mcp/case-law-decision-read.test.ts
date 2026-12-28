@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT } from "@stll/api-contract";
 import {
@@ -47,8 +47,8 @@ test("decision text allowances give unused shares only to documents they complet
   expect(decisionTextAllowances([50, 1, 50], 90)).toEqual([50, 1, 30]);
 });
 
-test("decision text allowances keep a truncated document on the even share", () => {
-  assertProperty(
+test("decision text allowances keep a truncated document on the even share", async () => {
+  await assertProperty(
     "decision text allowances keep a truncated document on the even share",
     fc.property(
       fc.array(fc.integer({ min: 0, max: 100_000 }), {
@@ -621,8 +621,8 @@ describe("paragraphs matching a query", () => {
     ).toBeNull();
   });
 
-  test("case-law-decision-query.retry-call-finds-its-paragraph", () => {
-    assertProperty(
+  test("case-law-decision-query.retry-call-finds-its-paragraph", async () => {
+    await assertProperty(
       "case-law-decision-query.retry-call-finds-its-paragraph",
       fc.property(
         fc.array(
@@ -810,7 +810,7 @@ describe("paragraphs matching a query", () => {
     ).toEqual({ type: "foreign" });
   });
 
-  test("every query cursor this tool issues is admitted and continues its own query", () => {
+  test("every query cursor this tool issues is admitted and continues its own query", async () => {
     // Letters whose case round-trips, so an uppercased query is the same one.
     const wordArb = fc
       .array(
@@ -823,7 +823,7 @@ describe("paragraphs matching a query", () => {
         },
       )
       .map((letters) => letters.join(""));
-    assertProperty(
+    await assertProperty(
       "every query cursor this tool issues is admitted and continues its own query",
       fc.property(
         fc.nat({ max: 1_000_000 }),

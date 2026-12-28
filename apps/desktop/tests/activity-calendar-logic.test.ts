@@ -537,8 +537,8 @@ describe("an activity block's stated time", () => {
 
   test(
     "a matter block states only its matter's own time, the time its suggestion counts",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a matter block states only its matter's own time, the time its suggestion counts",
         fc.property(
           fc.array(generatedSegment, { maxLength: 40, minLength: 1 }),
@@ -637,8 +637,8 @@ describe("worked minutes", () => {
 
   test(
     "suggestions never claim more than was recorded, each is its own segments' time, and no instant is in two entries",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "suggestions never claim more than was recorded, each is its own segments' time, and no instant is in two entries",
         fc.property(
           fc.array(generatedSegment, { maxLength: 40, minLength: 1 }),
@@ -1311,7 +1311,7 @@ describe("suggestions", () => {
 
   test(
     "each entry keeps its minutes and each recorded minute is covered at most once",
-    () => {
+    async () => {
       const spans = fc.array(
         fc
           .tuple(
@@ -1327,7 +1327,7 @@ describe("suggestions", () => {
             Array.from({ length: to - from }, (_, i) => from + i),
           ),
         );
-      assertProperty(
+      await assertProperty(
         "each entry keeps its minutes and each recorded minute is covered at most once",
         fc.property(spans, spans, (recordings, lines) => {
           const recorded = minutes(recordings);
@@ -1464,12 +1464,12 @@ describe("a selected range's starting matter", () => {
 
   test(
     "a range starts on a matter exactly when that matter holds at least half its recorded time",
-    () => {
+    async () => {
       const stretch = fc.record({
         length: fc.integer({ min: 1, max: 20 }),
         matterId: fc.constantFrom("lease", "services", undefined),
       });
-      assertProperty(
+      await assertProperty(
         "a range starts on a matter exactly when that matter holds at least half its recorded time",
         fc.property(
           fc.array(stretch, { maxLength: 8 }),
@@ -1609,8 +1609,8 @@ describe("suggestion pieces", () => {
 
   test(
     "pieces round together: their minutes add up to the rounded total and each is within a minute of its time",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "pieces round together: their minutes add up to the rounded total and each is within a minute of its time",
         fc.property(
           // Seconds worked in each piece; pieces sit ten minutes apart, so
@@ -1880,8 +1880,8 @@ describe("an entry's billing", () => {
     fc.constantFrom<BillableState[]>(true, false, "unavailable", "failed"),
   );
 
-  test("the member's choice holds on every matter, a draft's on its own, and the matter's default otherwise", () => {
-    assertProperty(
+  test("the member's choice holds on every matter, a draft's on its own, and the matter's default otherwise", async () => {
+    await assertProperty(
       "the member's choice holds on every matter, a draft's on its own, and the matter's default otherwise",
       fc.property(
         choices,
@@ -1906,8 +1906,8 @@ describe("an entry's billing", () => {
     );
   });
 
-  test("a draft never replaces the member's choice, and proposing nothing keeps the choice", () => {
-    assertProperty(
+  test("a draft never replaces the member's choice, and proposing nothing keeps the choice", async () => {
+    await assertProperty(
       "a draft never replaces the member's choice, and proposing nothing keeps the choice",
       fc.property(
         choices,

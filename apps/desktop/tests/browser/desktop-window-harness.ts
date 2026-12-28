@@ -773,7 +773,7 @@ export const openSettingsWindow = async (
   }
   if (tab === "dictation") {
     const pane = page.locator("[data-slot=settings-page]");
-    await expect(pane.getByRole("alert")).toBeVisible();
+    await expect(pane.getByRole("tab")).toHaveCount(5);
     // Finishing by voice, sounds, only through speakers, typing the last
     // dictation again, fixing it, citations, cleanup, instructions by voice,
     // both of cleanup's context switches and learning from edits, all

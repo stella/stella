@@ -6,7 +6,7 @@ import {
 import type { FetchStatus } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -236,8 +236,8 @@ describe("query view states", () => {
     ).toEqual({ type: "items", items: [], retry: refetch });
   });
 
-  test("query view preserves data and failures across fetch states", () => {
-    assertProperty(
+  test("query view preserves data and failures across fetch states", async () => {
+    await assertProperty(
       "query view preserves data and failures across fetch states",
       fc.property(
         fc.array(fc.integer()),
@@ -316,8 +316,8 @@ describe("query view states", () => {
     );
   });
 
-  test("empty arrays require a successful response rather than a placeholder", () => {
-    assertProperty(
+  test("empty arrays require a successful response rather than a placeholder", async () => {
+    await assertProperty(
       "empty arrays require a successful response rather than a placeholder",
       fc.property(fc.array(fc.jsonValue()), (data) => {
         for (const fetchStatus of FETCH_STATUSES) {

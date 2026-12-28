@@ -354,6 +354,7 @@
     "rejectChange": "Lükka muudatus tagasi",
     "removeLink": "Eemalda link",
     "renderErrorDescription": "Selle dokumendi osa kuvamine ebaõnnestus. Laadige leht uuesti ja kui see kordub, andke meile teada.",
+    "resumedOlderVersion": "Teie salvestatud muudatused põhinevad versioonil {baseVersion}; praegune on juba versioon {currentVersion}.",
     "saveCheckpointFailedDescription": "DOCX loodi kohapeal, kuid stella ei saanud kontrollpunkti üles laadida. Hoia redaktor avatuna ja proovi uuesti salvestada.",
     "saveCheckpointFailedTitle": "Salvestust ei saanud üles laadida",
     "saveEditorUnavailableDescription": "Redaktor pole veel valmis. Oota, kuni dokument on laadinud, ja proovi siis uuesti salvestada.",

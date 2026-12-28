@@ -354,6 +354,7 @@
     "rejectChange": "Änderung ablehnen",
     "removeLink": "Link entfernen",
     "renderErrorDescription": "Dieser Teil des Dokuments konnte nicht angezeigt werden. Laden Sie die Seite neu und geben Sie uns Bescheid, falls das erneut passiert.",
+    "resumedOlderVersion": "Ihre gespeicherten Änderungen beruhen auf Version {baseVersion}; aktuell ist inzwischen Version {currentVersion}.",
     "saveCheckpointFailedDescription": "Die DOCX-Datei wurde lokal erstellt, aber stella konnte den Speicherpunkt nicht hochladen. Lassen Sie den Editor geöffnet und versuchen Sie erneut zu speichern.",
     "saveCheckpointFailedTitle": "Speicherstand konnte nicht hochgeladen werden",
     "saveEditorUnavailableDescription": "Der Editor ist noch nicht bereit. Warten Sie, bis das Dokument vollständig geladen ist, und versuchen Sie dann erneut zu speichern.",

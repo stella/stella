@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -117,7 +117,7 @@ describe("export archive paths", () => {
     expect(sanitizeArchiveSegment("console.log")).toBe("console.log");
   });
 
-  test("allocated paths are NFC, separator-free per segment and unique under case folding", () => {
+  test("allocated paths are NFC, separator-free per segment and unique under case folding", async () => {
     const name = fc.string({
       unit: fc.constantFrom(
         "a",
@@ -142,7 +142,7 @@ describe("export archive paths", () => {
       ),
       maxLength: 12,
     });
-    assertProperty(
+    await assertProperty(
       "allocated paths are NFC, separator-free per segment and unique under case folding",
       fc.property(fc.array(name, { maxLength: 30 }), (names) => {
         const allocator = new ArchivePathAllocator();
@@ -174,8 +174,8 @@ describe("export file-name length", () => {
   // UTF-16 units, so a character-count limit would let them through.
   const longCzech = `${"Žluťoučký kůň úpěl ďábelské ódy ".repeat(10)}.docx`;
 
-  test("deep allocation stays bounded, deterministic and collision-free", () => {
-    assertProperty(
+  test("deep allocation stays bounded, deterministic and collision-free", async () => {
+    await assertProperty(
       "deep allocation stays bounded, deterministic and collision-free",
       fc.property(
         fc.integer({ min: 20, max: 60 }),

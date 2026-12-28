@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -113,8 +113,8 @@ const documentOf = (text: string): DocumentAst => ({
 
 test(
   "Commission case numbers require a nearby official-language cue",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "Commission case numbers require a nearby official-language cue",
       fc.property(commissionCaseNumber, (caseNumber) => {
         expect(extractCitations([{ index: 0, text: caseNumber }])).toEqual([]);
@@ -136,8 +136,8 @@ test(
 
 test(
   "national docket prefixes cannot license Commission case numbers",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "national docket prefixes cannot license Commission case numbers",
       fc.property(
         fc.constantFrom("C", "N", "NN"),
@@ -165,8 +165,8 @@ test(
 
 test(
   "identifier normalization reaches a fixed point",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "identifier normalization reaches a fixed point",
       fc.property(identifier, (input) => {
         const value = normalizeDecisionIdentifier(input);
@@ -182,8 +182,8 @@ test(
 
 test(
   "embedded dockets preserve verbatim text and section ownership",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "embedded dockets preserve verbatim text and section ownership",
       fc.property(
         noise,
@@ -220,8 +220,8 @@ test(
 
 test(
   "reporter occurrences shift with their source text",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "reporter occurrences shift with their source text",
       fc.property(noise, noise, noise, (before, after, prefix) => {
         const citation = "410 U.S. 113";
@@ -269,8 +269,8 @@ test(
 
 test(
   "long separator runs retain an embedded citation",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "long separator runs retain an embedded citation",
       fc.property(
         fc.constantFrom(" ", "I ", "/", "9", "§", "\u00a0", "\u2003", " , / "),
