@@ -154,12 +154,13 @@ const command =
     token: string;
     origin: string;
   }) =>
-  async (...args: string[]) => {
+  async (action: string, ...args: string[]) => {
     const child = Bun.spawn({
       cmd: [
         process.execPath,
         path.join(import.meta.dir, "../../../web/scripts/migrations/main.ts"),
         directory,
+        action,
         ...args,
       ],
       cwd: directory,
@@ -177,9 +178,9 @@ const command =
       child.stdout.text(),
       child.stderr.text(),
     ]);
-    if (code !== 0 && (args[0] !== "work" || !output)) {
+    if (code !== 0 && (action !== "work" || !output)) {
       return panic(
-        `Migration command failed: ${args[0]} ${error.replaceAll(token, "[credential]").slice(-800)}`,
+        `Migration command failed: ${action} ${error.replaceAll(token, "[credential]").slice(-800)}`,
       );
     }
     const parsed: unknown = JSON.parse(output);
@@ -210,10 +211,10 @@ const checkRows = async (
       userId,
     }),
   });
-  return await scoped(async (db) => {
+  await scoped(async (db) => {
     const [matter, person, task, time, invoice, document] = receipts;
     if (!matter || !person || !task || !time || !invoice || !document) {
-      return panic("Expected six migration receipts");
+      panic("Expected six migration receipts");
     }
     const rows = await db
       .select({ id: workspaces.id, name: workspaces.name })
@@ -229,7 +230,7 @@ const checkRows = async (
     ]);
     const [created] = rows;
     if (!created) {
-      return panic("Expected a migrated matter");
+      panic("Expected a migrated matter");
     }
     const workspaceId = created.id;
     const parties = await db
