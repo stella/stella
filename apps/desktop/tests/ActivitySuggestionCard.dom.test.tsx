@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { isDisabledControl } from "@stll/ui/disabled-control";
 
 import type { DraftSends } from "../src/activity/billing-draft-logic";
@@ -37,8 +38,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await nextMacrotask();
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 const messages = defaultMessages.activity;
