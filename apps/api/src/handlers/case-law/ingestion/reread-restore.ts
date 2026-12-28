@@ -1,11 +1,10 @@
 import { and, eq, sql } from "drizzle-orm";
 
 import { replacedBlockAnchorsOf } from "@stll/legal-ast/anchor-redirects";
+import { isDecisionIdentifier } from "@stll/legal-ast/decision-identifier";
 import { CitationDocument } from "@stll/legal-ast/document-ast";
 
 import {
-  caseLawCitationDoctrineReviews,
-  caseLawCitationReviews,
   caseLawCitations,
   caseLawDecisionReviews,
   caseLawDecisions as d,
@@ -14,14 +13,12 @@ import {
   systemAuditRuns as audits,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
 import {
   type ExclusiveCitationGraphTransaction,
   runExclusiveCitationGraphTransactionAfter,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import { planDecisionAnchorMove } from "@/api/lib/case-law/decision-anchor-redirects";
 import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
-import { CITATION_REVIEW_ORIGIN } from "@/api/lib/case-law/polarity/consts";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import { rereadRefusal } from "@/api/lib/case-law/reread-store";
 import {
@@ -32,15 +29,22 @@ import {
   lockCaseLawDecisionRowsForRemoval,
   lockCaseLawSourceRows,
 } from "@/api/lib/db/aggregate-lock";
+import { abortTransaction, boxRefusal } from "@/api/lib/db/transaction-abort";
 import { lockCorpusAddressesTx } from "@/api/lib/legal-search/corpus-address-holds";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { recordSystemAudit } from "@/api/lib/system-audit/record";
+import {
+  primaryDecisionIdentifier,
+  primaryReferenceTypeFromStored,
+} from "@/api/lib/legal-search/decision-primary-reference";
 
 import { settleCaseLawCorpusMirrorTx } from "./pipeline/corpus-mirror";
 import { storedScopeState } from "./pipeline/decision-plan";
 import { hasPreparedUsableAst } from "./pipeline/decision-projection";
-import { rewriteStoredDecisionCitationsTx } from "./pipeline/decision-row-update";
+import {
+  planStoredDerivations,
+  writeStoredDerivationsTx,
+} from "./pipeline/decision-stored-derivations";
 import { PRIOR_ROW_COLUMNS } from "./pipeline/prior-decision-state";
 import { restoreSettledDecisions } from "./pipeline/settled-decision-restorer";
 import {
@@ -85,32 +89,104 @@ type RestoreOptions = RereadItem & {
   reason: Entry["priorClearReason"] | "alias";
   payload: CorpusPayload | null | undefined;
 };
-async function clearGraph(
+const NO_REVIEW_REFERENCES: [] = [];
+const graphCounts = {
+  links: sql<number>`(select count(*)::int from ${caseLawCitations} where ${caseLawCitations.citingDecisionId}=${d.id})`,
+  reviews: sql<number>`(select count(*)::int from ${caseLawDecisionReviews} where ${caseLawDecisionReviews.reviewingDecisionId}=${d.id})`,
+};
+type GraphState = Pick<
+  typeof d.$inferSelect,
+  "country" | "language" | "metadata"
+> & {
+  changedGraph: boolean;
+  links: number;
+  reviews: number;
+};
+async function planGraph(
   tx: ExclusiveCitationGraphTransaction<Transaction>,
-  { decisionId, runId }: RereadItem,
+  row: GraphState,
+  { decisionId, prior, payload }: RestoreOptions,
 ) {
-  await rewriteStoredDecisionCitationsTx(tx, {
+  if (!row.changedGraph && row.links > 0) {
+    return null;
+  }
+  if (
+    !prior ||
+    !payload?.sections ||
+    !prior.identifiers.every(isDecisionIdentifier)
+  ) {
+    return "unreadable";
+  }
+  const identity = {
+    caseNumber: prior.caseNumber,
+    caseNumberType: primaryReferenceTypeFromStored(prior.caseNumberType),
+    ecli: prior.ecli,
+  };
+  const planned = await planStoredDerivations({
     decisionId,
-    observedAt: new Date(),
-    citations: {
-      disposition: "legacy-graph",
-      citingDecisionId: decisionId,
-      references: [],
+    country: row.country,
+    scopedDb: async (work) => await work(tx),
+    identity: {
+      language: row.language,
+      identifiers: [primaryDecisionIdentifier(identity), ...prior.identifiers],
+    },
+    stored: {
+      identity,
+      metadata: row.metadata ?? {},
+      sections: payload.sections,
+      documentAst: payload.ast,
     },
   });
-  const removed = await tx
-    .delete(caseLawDecisionReviews)
-    .where(eq(caseLawDecisionReviews.reviewingDecisionId, decisionId))
-    .returning({ id: caseLawDecisionReviews.reviewingDecisionId });
-  await recordSystemAudit(tx, "system:case-law-review-reconcile", {
-    subject: runId,
-    counts: {
-      removedReviews: removed.length,
-      writtenReviews: 0,
-      resolvedReviews: 0,
-      extractionVersions: 0,
-    },
-  });
+  if (planned.isErr()) {
+    return planned.error.refusal;
+  }
+  const { citations, extracted, reviews } = planned.value;
+  if (
+    citations.disposition !== "legacy-graph" ||
+    (extracted > 0 && (!row.changedGraph || !citations.references.length))
+  ) {
+    return "incomplete_links";
+  }
+  if (!row.changedGraph) {
+    return null;
+  }
+  // A complete restore without review evidence replaces any prior set with an empty one.
+  const restoredReviews = reviews ?? NO_REVIEW_REFERENCES;
+  const outcome = {
+    reason: "restored_links_rebuilt",
+    removedLinks: row.links,
+    removedReviews: row.reviews,
+    writtenLinks: citations.references.length,
+    writtenReviews: restoredReviews.length,
+  };
+  const write = async () => {
+    // Replace both sets so the receipt counts physical rows. Human reviews live separately by key.
+    // audit: skip — recordRereadTx records both removals with their replacements.
+    await tx
+      .delete(caseLawCitations)
+      .where(eq(caseLawCitations.citingDecisionId, decisionId));
+    await tx
+      .delete(caseLawDecisionReviews)
+      .where(eq(caseLawDecisionReviews.reviewingDecisionId, decisionId));
+    await writeStoredDerivationsTx(
+      tx,
+      {
+        ...planned.value,
+        citations: { ...citations, resolution: "pending" },
+        reviews: restoredReviews,
+      },
+      { observedAt: new Date() },
+    );
+    const [actual] = await tx
+      .select(graphCounts)
+      .from(d)
+      .where(eq(d.id, decisionId));
+    return (
+      actual?.links === outcome.writtenLinks &&
+      actual.reviews === outcome.writtenReviews
+    );
+  };
+  return { outcome, write };
 }
 async function restoreSupplements(
   tx: Transaction,
@@ -145,50 +221,50 @@ async function restoreSupplements(
     tx.rollback();
   }
 }
-const humanReview = (
-  reviews:
-    typeof caseLawCitationReviews | typeof caseLawCitationDoctrineReviews,
-) =>
-  sql`exists(select from ${reviews} where ${reviews.citingDecisionId}=${d.id}
-    and ${reviews.origin}=${CITATION_REVIEW_ORIGIN.HUMAN_REVIEW}
-    and exists(select from ${caseLawCitations} where ${caseLawCitations.citingDecisionId}=${d.id}
-      and ${sameStoredCaseNumberKeySql(caseLawCitations.citationKey, reviews.citationKey)}))`;
 const savedState = sql`(${items.priorSnapshot}->>'decisionState')::jsonb`;
 const priorMetadata = sql`nullif(${savedState}->'row'->'metadata','null'::jsonb) - ${liveMetadataKeys}`;
 const liveMetadata = sql`(select jsonb_object_agg(key,value) from jsonb_each(${d.metadata})
   where key=any(${liveMetadataKeys}))`;
 
-export async function restoreDecision(
-  { sourceId, scopedDb, corpus }: RereadContext,
-  item: RestoreOptions,
+async function planMove(
+  { scopedDb, corpus }: RereadContext,
+  { decisionId, payload }: RestoreOptions,
 ) {
-  const { decisionId, runId, apply, prior, payload } = item;
-  if (!prior) {
-    return item.reason ?? "missing";
-  }
   const stored = await storedScopeState({ decisionId, scopedDb, corpus });
-  const move =
-    stored.type === "read" &&
+  return stored.type === "read" &&
     stored.row &&
     stored.ast &&
     hasPreparedUsableAst(stored.ast) &&
     payload &&
     hasPreparedUsableAst(payload.ast)
-      ? {
-          // Anchor planning depends on this AST alone. A clock bump while
-          // reading objects must not invalidate an unchanged document.
-          moved: stored.row.astS3Key
-            ? sql`${d.astS3Key} is distinct from ${stored.row.astS3Key}`
-            : sql`(${d.astS3Key} is not null or ${d.documentAst} is distinct from ${JSON.stringify(stored.row.documentAst)}::text::jsonb)`,
-          anchors: planDecisionAnchorMove({
-            decisionId,
-            replaced: replacedBlockAnchorsOf(new CitationDocument(stored.ast)),
-            current: new CitationDocument(payload.ast),
-          }),
-        }
-      : null;
+    ? {
+        // Anchor planning depends on this AST alone. A clock bump while
+        // reading objects must not invalidate an unchanged document.
+        moved: stored.row.astS3Key
+          ? sql`${d.astS3Key} is distinct from ${stored.row.astS3Key}`
+          : sql`(${d.astS3Key} is not null or ${d.documentAst} is distinct from ${JSON.stringify(stored.row.documentAst)}::text::jsonb)`,
+        anchors: planDecisionAnchorMove({
+          decisionId,
+          replaced: replacedBlockAnchorsOf(new CitationDocument(stored.ast)),
+          current: new CitationDocument(payload.ast),
+        }),
+      }
+    : null;
+}
+
+export async function restoreDecision(
+  ctx: RereadContext,
+  item: RestoreOptions,
+) {
+  const { sourceId, scopedDb, corpus } = ctx;
+  const { decisionId, runId, apply, prior, payload } = item;
+  if (!prior) {
+    return item.reason ?? "missing";
+  }
+  const move = await planMove(ctx, item);
   const decisionIds = [decisionId];
-  return await runExclusiveCitationGraphTransactionAfter(
+  const incomplete = boxRefusal("incomplete_links");
+  const attempt = runExclusiveCitationGraphTransactionAfter(
     scopedDb,
     async (tx) => {
       if (apply) {
@@ -227,12 +303,13 @@ export async function restoreDecision(
       const [row] = await tx
         .select({
           changedGraph,
-          links: sql<number>`(select count(*)::int from ${caseLawCitations} where ${caseLawCitations.citingDecisionId}=${d.id})`,
-          reviews: sql<number>`(select count(*)::int from ${caseLawDecisionReviews} where ${caseLawDecisionReviews.reviewingDecisionId}=${d.id})`,
+          country: sql<string>`${savedState}->'row'->>'country'`,
+          language: sql<string>`${savedState}->'row'->>'language'`,
+          metadata: sql<typeof d.$inferSelect.metadata>`${priorMetadata}`,
+          ...graphCounts,
           restoreState: sql<string>`jsonb_set(${savedState}, '{row}',
             (${savedState}->'row') || jsonb_build_object('metadata',
-              coalesce(coalesce(${priorMetadata},'{}'::jsonb) || ${liveMetadata}, ${priorMetadata})) || ${currentRowSql(liveColumns)} ||
-              case when ${changedGraph} then '{"citationExtractionVersion":null,"reviewExtractionVersion":null}'::jsonb else '{}'::jsonb end)::text`,
+              coalesce(coalesce(${priorMetadata},'{}'::jsonb) || ${liveMetadata}, ${priorMetadata})) || ${currentRowSql(liveColumns)})::text`,
           mirror: d.corpusMirrorStatus,
           persistedSourceHash: d.sourceHash,
           observationOrder: d.sourceObservationOrder,
@@ -245,7 +322,6 @@ export async function restoreDecision(
    ), successor as (select * from later order by position limit 1)
    select case
      when ${rereadRefusal} is not null then ${rereadRefusal}
-     when ${changedGraph} and (${humanReview(caseLawCitationReviews)} or ${humanReview(caseLawCitationDoctrineReviews)}) then 'human_review'
      when ${items.priorClearReason} is not null then ${items.priorClearReason}
      when ${items.priorExpiresAt}<=clock_timestamp() then 'expired'
      when ${items.priorSnapshot}->>'decisionState' is distinct from ${prior.decisionState} then 'newer_write'
@@ -274,16 +350,13 @@ export async function restoreDecision(
       if (!payload || !prior.contentHash || !move) {
         return "unreadable";
       }
-      const removed = row.changedGraph
-        ? {
-            removedLinks: row.links,
-            removedReviews: row.reviews,
-          }
-        : null;
+      const graph = await planGraph(tx, row, item);
+      if (typeof graph === "string") {
+        return graph;
+      }
+      const outcome = graph?.outcome ?? "restored";
       if (!apply) {
-        return removed
-          ? { reason: "eligible_links_pending", ...removed }
-          : "eligible";
+        return outcome;
       }
       const projectionLock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
         family: "case_law",
@@ -336,9 +409,6 @@ export async function restoreDecision(
         },
         { holderReopen: "keep-links" },
       );
-      if (row.changedGraph) {
-        await clearGraph(tx, item);
-      }
       await restoreSupplements(tx, sourceId, { runId, decisionId, prior });
       const result = await restoreSettledDecisions({
         tx,
@@ -356,10 +426,17 @@ export async function restoreDecision(
       if (result.type !== "restored") {
         return tx.rollback();
       }
-      await recordRereadTx(tx, item, removed ?? "restored");
-      return removed
-        ? { reason: "restored_links_pending", ...removed }
-        : "restored";
+      if (graph && !(await graph.write())) {
+        abortTransaction(incomplete);
+      }
+      await recordRereadTx(tx, item, outcome);
+      return outcome;
     },
   );
+  return await attempt.catch((error: unknown) => {
+    if (error === incomplete) {
+      return "incomplete_links";
+    }
+    throw error;
+  });
 }

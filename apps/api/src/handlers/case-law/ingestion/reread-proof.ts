@@ -71,7 +71,8 @@ export const receipt = (
 export async function recordRereadTx(
   tx: Transaction,
   { runId, decisionId }: RereadItem,
-  phase: Phase | { removedLinks: number; removedReviews: number },
+  phase:
+    Phase | Record<`${"removed" | "written"}${"Links" | "Reviews"}`, number>,
 ) {
   const row =
     systemAuditRow(AUDIT_ACTOR, {
@@ -80,9 +81,11 @@ export async function recordRereadTx(
       counts: {
         written: phase === "written" ? 1 : 0,
         restored: phase === "written" ? 0 : 1,
-        restoredLinksPending: typeof phase === "object" ? 1 : 0,
+        restoredLinksRebuilt: typeof phase === "object" ? 1 : 0,
         removedLinks: typeof phase === "object" ? phase.removedLinks : 0,
+        writtenLinks: typeof phase === "object" ? phase.writtenLinks : 0,
         removedReviews: typeof phase === "object" ? phase.removedReviews : 0,
+        writtenReviews: typeof phase === "object" ? phase.writtenReviews : 0,
       },
     }) ?? panic("A reread phase changes one decision");
   await tx.insert(systemAuditRuns).values({

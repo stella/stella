@@ -5,6 +5,7 @@ import {
   desc,
   eq,
   getColumns,
+  getTableName,
   inArray,
   isNotNull,
   lt,
@@ -67,6 +68,7 @@ import {
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createDbAnalysisStore } from "@/api/lib/case-law/analysis-store-core";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { resolveCitationBatch } from "@/api/lib/case-law/citation-resolution";
 import { REPLAY_ENROLMENT } from "@/api/lib/case-law/replay-policy";
 import { claimNext } from "@/api/lib/case-law/reread-ledger";
 import {
@@ -110,7 +112,6 @@ import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 import { czNsAdapter } from "../adapters/cz-ns";
-import { replayCaseLawSource } from "../replay";
 import { rereadPolicy } from "../reread-columns";
 import {
   createList,
@@ -123,6 +124,7 @@ import {
   stopList,
 } from "../reread-list";
 import { prepareReread, readPrior, type RereadContext } from "../reread-run";
+import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "../review-outcomes";
 import { markSupplementsMerged } from "../supplement-composition";
 import * as mirror from "./corpus-mirror";
 import { hasPreparedUsableAst } from "./decision-projection";
@@ -1296,9 +1298,11 @@ if (!databaseUrl || !runPostgresTests) {
           .where(eq(decisions.id, id));
       }
       if (order.includes("derivation")) {
-        await db
-          .insert(caseLawCitations)
-          .values({ citingDecisionId: id, citationText: "7 Cdo 100/2026" });
+        await db.insert(caseLawCitations).values({
+          citingDecisionId: id,
+          citationText: citedNumber,
+          citationKey: citationFixtureKeyOf(citedNumber),
+        });
       }
       if (order.includes("composition")) {
         // Corrected reasons now predate the judgment, so the checked text can stand alone.
@@ -1335,6 +1339,19 @@ if (!databaseUrl || !runPostgresTests) {
       expect(changed.contentHash).not.toBe(before.contentHash);
       return { ...fixture, id, plan, before, runId };
     };
+    const retainMetadata = () => {
+      // The gate requires every saved key to survive the reader.
+      const read = czNsAdapter.reparseStoredRaw ?? panic("Missing parser");
+      return spyOn(czNsAdapter, "reparseStoredRaw").mockImplementation(
+        async (input) => {
+          const parsed = await read(input);
+          if (parsed.type === "parsed") {
+            Object.assign(parsed.result.metadata, input.metadata);
+          }
+          return parsed;
+        },
+      );
+    };
     // Undo restores other metadata. The live mark wins in both presence and value.
     for (const fields of [null, {}, { revision: 2 }]) {
       for (const saved of [false, true]) {
@@ -1348,19 +1365,7 @@ if (!databaseUrl || !runPostgresTests) {
                 consecutiveCycles,
               },
             });
-            // The gate requires every saved key to survive the reader.
-            const read =
-              czNsAdapter.reparseStoredRaw ?? panic("Missing parser");
-            const reader = spyOn(
-              czNsAdapter,
-              "reparseStoredRaw",
-            ).mockImplementation(async (input) => {
-              const parsed = await read(input);
-              if (parsed.type === "parsed") {
-                Object.assign(parsed.result.metadata, input.metadata);
-              }
-              return parsed;
-            });
+            const reader = retainMetadata();
             try {
               const { id, ctx, runId } = await replacement(
                 [],
@@ -1863,7 +1868,10 @@ if (!databaseUrl || !runPostgresTests) {
           sourceObservedAt: current.sourceObservedAt,
           sourceRedistribution: current.sourceRedistribution,
           ...(graph
-            ? { citationExtractionVersion: null, reviewExtractionVersion: null }
+            ? {
+                citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
+                reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+              }
             : {}),
         };
         expect(after).toEqual({
@@ -1904,40 +1912,9 @@ if (!databaseUrl || !runPostgresTests) {
           ]);
         }
         if (graph) {
-          expect(await readOutgoing(id)).toHaveLength(0);
-          const sourceLease =
-            (await acquireCaseLawSourceIngestionLease({
-              sourceId,
-              scopedDb,
-            })) ?? panic("Missing lease");
-          try {
-            const visited: DecisionId[] = [];
-            const result = await replayCaseLawSource({
-              adapter: czNsAdapter,
-              sourceId,
-              scopedDb,
-              sourceLease,
-              scope: { type: "decision", decisionId: id },
-              fieldPreview: false,
-              pageSize: 1,
-              bound: { type: "all" },
-              corpus: ctx.corpus,
-              readStoredRaw: async () => await Promise.resolve(plan.original),
-              onRow: ({ row }) => {
-                visited.push(row.id);
-              },
-            });
-            expect(result.type).toBe("ran");
-            expect(visited).toEqual([id]);
-            expect(await readOutgoing(id)).toMatchObject([
-              { citationKey: citationFixtureKeyOf(citedNumber) },
-            ]);
-            expect((await decisionRow(id)).citationExtractionVersion).toBe(
-              CASE_LAW_CITATION_EXTRACTION_VERSION,
-            );
-          } finally {
-            await sourceLease.release();
-          }
+          expect(await readOutgoing(id)).toMatchObject([
+            { citationKey: citationFixtureKeyOf(citedNumber) },
+          ]);
         }
       } finally {
         if (order.includes("roster")) {
@@ -2144,16 +2121,121 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    for (const review of ["polarity", "doctrine", "generated"] as const) {
+    const captureRestore = ({ ctx, runId }: Replacement) => {
+      const lines: unknown[] = [];
+      const restore = async (apply: boolean) =>
+        await restoreList(ctx, runId, {
+          ...controls,
+          apply,
+          progress: (value) => {
+            lines.push(value);
+          },
+        });
+      return { lines, restore };
+    };
+    test("resolution alone changes the saved graph and restored links rejoin the walk", async () => {
+      const fixture = await replacement(["derivation"]);
+      const { id } = fixture;
+      const resolve = async () => {
+        const pending =
+          (await readOutgoing(id)).at(0) ?? panic("Missing pending citation");
+        expect(pending.resolutionStatus).toBe("pending");
+        await resolveCitationBatch(scopedDb, { after: null, limit: 500 });
+        const [settled] = await readOutgoing(id);
+        expect(settled).toEqual({
+          ...pending,
+          resolutionStatus: "unmatched",
+          resolutionAttemptedAt: expect.any(Date),
+        });
+      };
+      await resolve();
+      const { lines, restore } = captureRestore(fixture);
+      expect(await restore(true)).toBe(0);
+      expect(lines).toContainEqual({
+        id,
+        reason: "restored_links_rebuilt",
+        removedLinks: 1,
+        writtenLinks: 1,
+        removedReviews: 0,
+        writtenReviews: 0,
+      });
+      await resolve();
+    });
+
+    test("restored metadata supplies the reviewed decision", async () => {
+      const reader = retainMetadata();
+      try {
+        const reviewedCaseNumber = "25 A 3/2018-40";
+        const { id, ctx, runId } = await replacement(["derivation"], {
+          publisherReviews: [
+            {
+              reviewedCaseNumber,
+              reviewedCourt: "Krajský soud v Brně",
+              reviewedDecisionDate: "2018-11-20",
+              outcome: "upheld",
+            },
+          ],
+        });
+        await db
+          .delete(caseLawCitations)
+          .where(eq(caseLawCitations.citingDecisionId, id));
+        expect(
+          await restoreList(ctx, runId, { ...controls, apply: true }),
+        ).toBe(0);
+        expect(
+          await db
+            .select()
+            .from(caseLawDecisionReviews)
+            .where(eq(caseLawDecisionReviews.reviewingDecisionId, id)),
+        ).toMatchObject([{ reviewedCaseNumber, outcome: "upheld" }]);
+        expect(await reportList(scopedDb, runId, false)).toMatchObject({
+          writtenReviews: 1,
+        });
+      } finally {
+        reader.mockRestore();
+      }
+    });
+
+    // timeout: compare every table before and after the refused write.
+    test("an omitted citation rolls the whole restore back", async () => {
+      const fixture = await replacement(["derivation"]);
+      await writeDerivation(fixture);
+      const { id } = fixture;
+      const { lines, restore } = captureRestore(fixture);
+      await db.execute(
+        sql`CREATE FUNCTION omit_citation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$`,
+      );
+      await db.execute(
+        sql`CREATE TRIGGER omit_citation BEFORE INSERT ON case_law_citations FOR EACH ROW EXECUTE FUNCTION omit_citation()`,
+      );
+      try {
+        const before = await picture();
+        expect(await restore(true)).toBe(1);
+        expect(lines).toContainEqual({ id, reason: "incomplete_links" });
+        expect(await picture()).toEqual(before);
+      } finally {
+        await db.execute(sql`DROP TRIGGER omit_citation ON case_law_citations`);
+        await db.execute(sql`DROP FUNCTION omit_citation()`);
+      }
+      expect(await restore(true)).toBe(0);
+      expect(await readOutgoing(id)).toHaveLength(1);
+    });
+
+    for (const [review, verdict] of Object.entries({
+      polarity: { polarity: "neutral", polaritySource: "review" },
+      doctrine: { doctrinalTreatment: "distinguishes" },
+      generated: {},
+    })) {
+      // timeout: compare every table around the read-only preview.
       test(`changed graph accounts for ${review} reviews`, async () => {
-        const { id, ctx, runId } = await replacement();
+        const fixture = await replacement(["derivation"]);
+        const { id, ctx, runId } = fixture;
         const citationKey =
           citationFixtureKeyOf(citedNumber) ?? panic("Missing citation key");
-        await db.insert(caseLawCitations).values({
-          citingDecisionId: id,
-          citationText: citedNumber,
-          citationKey,
-        });
+        await db
+          .delete(caseLawCitations)
+          .where(eq(caseLawCitations.citingDecisionId, id));
+        expect(await readOutgoing(id)).toHaveLength(0);
         const fields = {
           citingDecisionId: id,
           citationKey,
@@ -2188,34 +2270,37 @@ if (!databaseUrl || !runPostgresTests) {
           });
         }
         const before = await picture();
-        const lines: unknown[] = [];
-        const code = await restoreList(ctx, runId, {
-          ...controls,
-          apply: true,
-          progress: (value) => {
-            lines.push(value);
-          },
-        });
-        if (review !== "generated") {
-          expect(lines).toContainEqual({ id, reason: "human_review" });
-          expect(code).toBe(1);
-          expect(await picture()).toEqual(before);
-          expect(await readOutgoing(id)).toHaveLength(1);
-          return;
+        const { lines, restore } = captureRestore(fixture);
+        const removed = {
+          removedLinks: 0,
+          removedReviews: Number(review === "generated"),
+          writtenLinks: 1,
+          writtenReviews: 0,
+        };
+        const expected = { id, reason: "restored_links_rebuilt", ...removed };
+        expect(await restore(false)).toBe(0);
+        expect(lines).toContainEqual(expected);
+        expect(await picture()).toEqual(before);
+        lines.length = 0;
+        expect(await restore(true)).toBe(0);
+        expect(await readOutgoing(id)).toMatchObject([
+          { citationKey, ...verdict },
+        ]);
+        const after = await picture();
+        for (const table of [
+          caseLawCitationReviews,
+          caseLawCitationDoctrineReviews,
+        ]) {
+          const name = getTableName(table);
+          expect(after.all.get(name)).toEqual(before.all.get(name));
         }
-        const removed = { removedLinks: 1, removedReviews: 1 };
-        expect(lines).toContainEqual({
-          id,
-          reason: "restored_links_pending",
-          ...removed,
-        });
-        expect(code).toBe(0);
+        expect(lines).toContainEqual(expected);
         expect(await reportList(scopedDb, runId, false)).toMatchObject({
-          restoredLinksPending: 1,
+          restoredLinksRebuilt: 1,
           ...removed,
         });
         expect(await Array.fromAsync(restoreCheck(ctx, runId))).toMatchObject([
-          { id, reason: "restored_links_pending", ...removed },
+          expected,
         ]);
       });
     }
@@ -2812,9 +2897,11 @@ if (!databaseUrl || !runPostgresTests) {
             counts: {
               written: Number(!undo),
               restored: Number(undo),
-              restoredLinksPending: 0,
+              restoredLinksRebuilt: 0,
               removedLinks: 0,
               removedReviews: 0,
+              writtenLinks: 0,
+              writtenReviews: 0,
             },
             changed_ids: [row.id],
           },
@@ -3234,7 +3321,7 @@ if (!databaseUrl || !runPostgresTests) {
             },
           });
         expect(await restore(false)).toBe(0);
-        expect(results).toContainEqual({ id: row.id, reason: "eligible" });
+        expect(results).toContainEqual({ id: row.id, reason: "restored" });
         if (reason === "legacy_alias") {
           await legacyAlias(row.id);
         } else if (reason === "alias") {

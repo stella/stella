@@ -277,9 +277,11 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
           select from ${decisions}
           where ${decisions.id}=${items.decisionId} and (${decisions.corpusMirrorStatus}<>'settled'
             or coalesce(${proof("restored")}, ${proof("written")})=${runId}::text || '/' || ${replacementProof.writtenDigest})))::int`,
-        restoredLinksPending: sql<number>`coalesce(sum((${audits.counts}->>'restoredLinksPending')::int),0)::int`,
+        restoredLinksRebuilt: sql<number>`coalesce(sum((${audits.counts}->>'restoredLinksRebuilt')::int),0)::int`,
         removedLinks: sql<number>`coalesce(sum((${audits.counts}->>'removedLinks')::int),0)::int`,
+        writtenLinks: sql<number>`coalesce(sum((${audits.counts}->>'writtenLinks')::int),0)::int`,
         removedReviews: sql<number>`coalesce(sum((${audits.counts}->>'removedReviews')::int),0)::int`,
+        writtenReviews: sql<number>`coalesce(sum((${audits.counts}->>'writtenReviews')::int),0)::int`,
         aliasMirrors: sql<number>`count(*) filter(where ${items.state}='done' and exists(select from ${decisions} where ${decisions.id}=${items.decisionId} and ${decisions.corpusMirrorStatus}<>'settled' and ${rereadRefusal}='alias'))::int`,
         mirrors: sql<number>`count(*) filter(where ${items.state}='done' and exists(select 1 from ${decisions} where ${decisions.id}=${items.decisionId} and ${decisions.corpusMirrorStatus}<>'settled'))::int`,
         ...(ids
@@ -339,9 +341,11 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
     stopReason: run.stopReason,
     attempts: rows.reduce((n, r) => n + r.attempts, 0),
     openLeases: rows.reduce((n, r) => n + r.leases, 0),
-    restoredLinksPending: rows.reduce((n, r) => n + r.restoredLinksPending, 0),
+    restoredLinksRebuilt: rows.reduce((n, r) => n + r.restoredLinksRebuilt, 0),
     removedLinks: rows.reduce((n, r) => n + r.removedLinks, 0),
+    writtenLinks: rows.reduce((n, r) => n + r.writtenLinks, 0),
     removedReviews: rows.reduce((n, r) => n + r.removedReviews, 0),
+    writtenReviews: rows.reduce((n, r) => n + r.writtenReviews, 0),
     aliasMirrors: rows.reduce((n, r) => n + r.aliasMirrors, 0),
     openMirrors: rows.reduce((n, r) => n + r.mirrors, 0),
     listed: rows.reduce((total, row) => total + row.n, 0),
@@ -366,14 +370,16 @@ export async function* restoreCheck(
 ) {
   for await (const row of savedItems(ctx, runId, signal)) {
     const { id, until, readable, counts } = row;
-    if (!row.reason && counts?.["restoredLinksPending"] === 1) {
+    if (!row.reason && counts?.["restoredLinksRebuilt"] === 1) {
       yield {
         id,
         until,
         readable,
-        reason: "restored_links_pending",
+        reason: "restored_links_rebuilt",
         removedLinks: counts["removedLinks"],
+        writtenLinks: counts["writtenLinks"],
         removedReviews: counts["removedReviews"],
+        writtenReviews: counts["writtenReviews"],
       };
       continue;
     }
@@ -546,10 +552,8 @@ export async function restoreList(
     progress?.({ id: row.id, ...outcome });
     processed++;
     const rejected = ![
-      "eligible",
-      "eligible_links_pending",
       "restored",
-      "restored_links_pending",
+      "restored_links_rebuilt",
       "already_restored",
     ].includes(reason);
     if (rejected) {

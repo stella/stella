@@ -100,7 +100,9 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-reread": [
     "written",
     "restored",
-    "restoredLinksPending",
+    "restoredLinksRebuilt",
+    "writtenLinks",
+    "writtenReviews",
     "removedLinks",
     "removedReviews",
   ],

@@ -5,6 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { validatedCitationScopes } from "@stll/case-law-parsers/citation-scopes";
+import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
@@ -88,7 +89,8 @@ type PlanStoredDerivationsOptions = {
    * The observation, read only for its identity: its language and the
    * identifiers a decision does not cite itself by. Never its document.
    */
-  identity: IngestionResult;
+  identity:
+    IngestionResult | { language: string; identifiers: DecisionIdentifiers };
   stored: StoredDerivationDocument;
   scopedDb: ScopedDb;
   polarityRules?: RuleCache | undefined;
@@ -160,10 +162,13 @@ export const planStoredDerivations = async ({
       }),
     );
   }
-  const { decisionIdentifiers } = plannedIdentifiers(
-    identity,
-    parsePrimaryReferenceType(identity.caseNumberType),
-  );
+  const decisionIdentifiers =
+    "caseNumber" in identity
+      ? plannedIdentifiers(
+          identity,
+          parsePrimaryReferenceType(identity.caseNumberType),
+        ).decisionIdentifiers
+      : [];
   const storedIdentifiers = decisionIdentifiersFromMetadata({
     caseNumber: stored.identity.caseNumber,
     caseNumberType: stored.identity.caseNumberType,
@@ -171,11 +176,12 @@ export const planStoredDerivations = async ({
     identifiers: identity.identifiers,
     jurisdiction: country,
   });
+  const citations = withoutSelfCitations(extraction.value.citations, [
+    ...storedIdentifiers,
+    ...decisionIdentifiers,
+  ]);
   const planned = await planDecisionDerivations({
-    citations: withoutSelfCitations(extraction.value.citations, [
-      ...decisionIdentifiers,
-      ...storedIdentifiers,
-    ]),
+    citations,
     citingDecisionId: decisionId,
     polarityRules,
     result: {
@@ -195,7 +201,12 @@ export const planStoredDerivations = async ({
       }),
     );
   }
-  return Result.ok({ decisionId, country, ...planned.value });
+  return Result.ok({
+    decisionId,
+    country,
+    extracted: citations.length,
+    ...planned.value,
+  });
 };
 
 /** The citation derivation version a written plan records, as a complete write of the document records it. */

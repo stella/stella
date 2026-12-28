@@ -64,6 +64,7 @@ export const withoutSelfCitations = <Citation extends { citationText: string }>(
 /** A decision's references as the writer publishes them. */
 type LegacyGraphCitationPlan = {
   disposition: "legacy-graph";
+  resolution?: "pending";
   citingDecisionId: SafeId<"caseLawDecision">;
   references: readonly ReadReference[];
 };
@@ -492,6 +493,11 @@ export const writeDecisionCitations = async (
     for (const row of await settleRuleVerdicts(tx, incoming, observedAt)) {
       written.push({ ...row, id: createSafeId<"caseLawCitation">() });
     }
+    // parser-output-unchanged: [case-law-citations] Restore defers only target resolution to the standing walk.
+    if (citations.resolution === "pending") {
+      await tx.insert(caseLawCitations).values(written);
+      return;
+    }
     const resolutions = await classifyCitationsBeforeWrite(tx, {
       citingDecisionId: decisionId,
       citations: written.map((row) => ({
@@ -515,14 +521,13 @@ export const writeDecisionCitations = async (
           : { ...row, ...resolution, resolutionAttemptedAt: sql`now()` },
       );
     }
-    // audit: skip — derived citation graph of public case law, not a user action
     await tx.insert(caseLawCitations).values(settled);
   }
 
   // A kept row can be pending: this decision's identity moved and its own
   // citations were reopened above, or an arrival elsewhere reopened them.
   // Settle those in the transaction too, as the walk would.
-  if (kept > 0) {
+  if (kept > 0 && citations.resolution !== "pending") {
     await resolveCitationsForDecision(tx, decisionId);
   }
 };
