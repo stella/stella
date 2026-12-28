@@ -69,18 +69,6 @@ const LABELS = {
     deductedNet: "Net deducted",
     deductedVat: "VAT deducted",
     deductedGross: "Total deducted",
-    seller: "Seller",
-    paymentDay: "Payment date",
-    paymentSource: "Payment evidence",
-    recorded: "Recorded",
-    legacy: "Legacy settlement",
-    method: "Payment method",
-    methods: {
-      bank_transfer: "Bank transfer",
-      card: "Card",
-      cash: "Cash",
-      other: "Other",
-    },
     settlement: "Current settlement",
     cash: "Payments (+) / refunds (−)",
     credited: "Credits applied",
@@ -139,18 +127,6 @@ const LABELS = {
     deductedNet: "Odečteno bez DPH",
     deductedVat: "Odečtená DPH",
     deductedGross: "Odečteno celkem",
-    seller: "Dodavatel",
-    paymentDay: "Datum úhrady",
-    paymentSource: "Doklad o úhradě",
-    recorded: "Evidovaná platba",
-    legacy: "Převzaté vypořádání",
-    method: "Způsob úhrady",
-    methods: {
-      bank_transfer: "Bankovní převod",
-      card: "Karta",
-      cash: "Hotovost",
-      other: "Jiné",
-    },
     settlement: "Aktuální vypořádání",
     cash: "Úhrady (+) / vratky (−)",
     credited: "Uplatněné dobropisy",
@@ -277,6 +253,37 @@ const settlementCells = ({ record, entry, lang }: SettlementCellsOptions) => {
   ];
 };
 
+const PAYMENT_LABELS = {
+  en: {
+    seller: "Seller",
+    paymentDay: "Payment date",
+    paymentSource: "Payment evidence",
+    recorded: "Recorded",
+    legacy: "Legacy settlement",
+    method: "Payment method",
+    methods: {
+      bank_transfer: "Bank transfer",
+      card: "Card",
+      cash: "Cash",
+      other: "Other",
+    },
+  },
+  cs: {
+    seller: "Dodavatel",
+    paymentDay: "Datum úhrady",
+    paymentSource: "Doklad o úhradě",
+    recorded: "Evidovaná platba",
+    legacy: "Převzaté vypořádání",
+    method: "Způsob úhrady",
+    methods: {
+      bank_transfer: "Bankovní převod",
+      card: "Karta",
+      cash: "Hotovost",
+      other: "Jiné",
+    },
+  },
+} as const;
+
 type ExportPayment = {
   amount: number;
   paidOn: string;
@@ -300,6 +307,7 @@ export const buildInvoicePaymentsTable = (
   lang: InvoiceTableLanguage,
 ): InvoiceTable => {
   const t = LABELS[lang];
+  const labels = PAYMENT_LABELS[lang];
   const rows: InvoiceTableCell[][] = [];
   for (const record of records) {
     if (record.status === "void") {
@@ -333,9 +341,9 @@ export const buildInvoicePaymentsTable = (
       const recorded = payment.origin === "recorded";
       rows.push([
         ...prefix,
-        textCell(recorded ? t.recorded : t.legacy),
+        textCell(recorded ? labels.recorded : labels.legacy),
         textCell(recorded ? payment.paidOn : ""),
-        textCell(recorded ? t.methods[payment.method] : ""),
+        textCell(recorded ? labels.methods[payment.method] : ""),
         amountCell(
           signedInvoicePayment(record.documentType, payment.amount),
           record.currency,
@@ -348,14 +356,14 @@ export const buildInvoicePaymentsTable = (
       t.number,
       t.documentType,
       t.issueDate,
-      t.seller,
+      labels.seller,
       t.buyer,
       t.variableSymbol,
       t.originalNumber,
       t.currency,
-      t.paymentSource,
-      t.paymentDay,
-      t.method,
+      labels.paymentSource,
+      labels.paymentDay,
+      labels.method,
       t.cash,
     ],
     rows,
