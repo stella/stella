@@ -1,8 +1,10 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
+import { organizationCreateOutputSchema } from "@stll/api-contract/organization-create";
 import { PROFESSIONAL_USE_STATEMENT_VERSION } from "@stll/api-contract/professional-use";
 
 import {
@@ -12,25 +14,35 @@ import {
   oauthConsent,
   session,
   ssoProvider,
+  user,
 } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { workspaceMembers, workspaces } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { chatRoute } from "@/api/handlers/chat/routes";
 import { meRoute } from "@/api/handlers/me/routes";
+import { organizationsRoute } from "@/api/handlers/organizations/routes";
 import { workspaceEventsRoute } from "@/api/handlers/workspaces/events";
 import { workspacesRoute } from "@/api/handlers/workspaces/routes";
 import { createHttpApp } from "@/api/http/app";
-import { getAuth, realtimeAuthorizers } from "@/api/lib/auth";
+import {
+  getAuth,
+  realtimeAuthorizers,
+  resolveMemberAuthorization,
+} from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { sessionScope } from "@/api/lib/auth/session-scope";
+import { readLiveSseSessions } from "@/api/lib/auth/sse-session-liveness";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   sessionScopeAllowsOrganization,
   sessionScopeColumns,
 } from "@/api/lib/db/sso-access";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
-import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedOrganizationId,
+  brandPersistedUserId,
+} from "@/api/lib/safe-id-boundaries";
 import { startSse, stopSse } from "@/api/lib/sse";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
@@ -169,6 +181,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             routes: [
               ...chatRoute,
               ...meRoute,
+              ...organizationsRoute,
               ...workspaceEventsRoute,
               ...workspacesRoute,
             ],
@@ -204,6 +217,13 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
               { headers },
             );
             const events = await server.fetch(`${url}/events`, { headers });
+            for (const response of [matter, chat, events]) {
+              if (response.status === 403) {
+                expect(await response.json()).toMatchObject({
+                  code: "organization_sign_in_required",
+                });
+              }
+            }
             await events.body?.cancel();
             return {
               chat: chat.status,
@@ -216,6 +236,30 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             matter: 200,
             stream: 200,
           });
+          const direct =
+            (await sessionOf(independent.cookieHeader())) ??
+            panic("Expected independent session");
+          const lookup = (target?: typeof workspaceId) =>
+            resolveMemberAuthorization(
+              {
+                userId: person,
+                organizationId: brandPersistedOrganizationId(second.id),
+                workspaceId: target,
+                authentication: {
+                  kind: "browser_session",
+                  sessionId: direct.session.id,
+                },
+              },
+              rootDb,
+            );
+          expect(await lookup()).not.toBeNull();
+          expect(await lookup(workspaceId)).not.toBeNull();
+          await rootDb
+            .update(session)
+            .set({ expiresAt: new Date(0) })
+            .where(eq(session.id, direct.session.id));
+          expect(await lookup()).toBeNull();
+          expect(await lookup(workspaceId)).toBeNull();
           const company = await read(
             returning
               .cookieHeader()
@@ -224,6 +268,36 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
               .join("; "),
           );
           await returning.setActiveOrganization(first.id);
+          const created = await server.fetch("http://localhost/organizations", {
+            method: "POST",
+            headers: {
+              cookie: returning.cookieHeader(),
+              "content-type": "application/json",
+              origin: "http://localhost:3000",
+              "Idempotency-Key": Bun.randomUUIDv7(),
+              [CAPABILITY_REQUEST_HEADER]: "organizations.create",
+            },
+            body: JSON.stringify({ name: "Maple" }),
+          });
+          expect(created.status, await created.clone().text()).toBe(200);
+          const maple = v.parse(
+            organizationCreateOutputSchema,
+            await created.json(),
+          );
+          ids.push(maple.organizationId);
+          expect(await choices(returning)).toEqual([first.id]);
+          expect(
+            await rootDb
+              .select({ active: session.activeOrganizationId })
+              .from(session)
+              .where(eq(session.id, current.session.id)),
+          ).toEqual([{ active: first.id }]);
+          const again = await signInHuman(email);
+          await again.setActiveOrganization(maple.organizationId);
+          expect(
+            (await sessionOf(again.cookieHeader()))?.session
+              .activeOrganizationId,
+          ).toBe(maple.organizationId);
           const client = await registerOAuthClient();
           const browser = signedInBrowser(returning);
           const { redirect, codeVerifier } = await authorizeOAuthClient(
@@ -405,12 +479,60 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           ...withoutLink,
           [company]: bound,
         });
+        const liveStreams = async () =>
+          await readLiveSseSessions(
+            rootDb,
+            [company, handoff].map((sessionId) => ({
+              sessionId,
+              userId: brandPersistedUserId(userId),
+            })),
+          );
+        expect(await liveStreams()).toEqual(new Set([company, handoff]));
+        // Give the planner selective lookups without changing any planner settings.
+        const seed = Bun.randomUUIDv7();
+        try {
+          await rootDb.execute(sql`
+            insert into ${user} (id, name, email, updated_at)
+            select ${seed} || n, 'Reader', ${seed} || n || '@example.test', now()
+            from generate_series(1, 2048) n
+          `);
+          await rootDb.execute(sql`
+            insert into ${ssoProvider} (id, provider_id, organization_id, issuer, domain, oidc_config)
+            select ${seed} || n, 'sso_' || ${seed} || n, ${second.id}, issuer, domain, oidc_config
+            from ${ssoProvider} cross join generate_series(1, 2048) n where id = ${provider.id}
+          `);
+          await rootDb.execute(sql`
+            insert into ${account} (id, account_id, provider_id, user_id, updated_at, sso_provider_id)
+            select ${seed} || n, ${seed} || n, 'sso_' || ${seed} || n, ${seed} || n, now(), ${seed} || n
+            from generate_series(1, 2048) n
+          `);
+          await rootDb.execute(sql`analyze ${account}, ${ssoProvider}`);
+          const query = rootDb
+            .select(sessionScopeColumns)
+            .from(session)
+            .where(eq(session.id, company));
+          const plan = await rootDb.execute<{ "QUERY PLAN": string }>(
+            sql`explain (analyze, buffers) ${query.getSQL()}`,
+          );
+          const lines = plan.map((row) => row["QUERY PLAN"]).join("\n");
+          expect(lines).toMatch(
+            /Index (?:Only )?Scan using \S+ on sso_provider .*loops=1/u,
+          );
+          expect(lines).toMatch(
+            /Index (?:Only )?Scan using \S+ on account .*loops=1/u,
+          );
+        } finally {
+          await rootDb.execute(sql`delete from ${user} where id in (
+            select ${seed} || n from generate_series(1, 2048) n
+          )`);
+        }
         await rootDb.delete(ssoProvider).where(eq(ssoProvider.id, provider.id));
         expect(await read(), "deleted generation").toEqual(withoutLink);
         await rootDb
           .insert(ssoProvider)
           .values({ ...provider, id: Bun.randomUUIDv7() });
         expect(await read(), "replacement generation").toEqual(withoutLink);
+        expect(await liveStreams()).toEqual(new Set([handoff]));
         const withoutConsent = { ...withoutLink, [handoff]: unavailable };
         await rootDb
           .update(oauthConsent)
@@ -419,6 +541,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         expect(await read(), "consent belongs to another member").toEqual(
           withoutConsent,
         );
+        expect(await liveStreams()).toEqual(new Set());
         await rootDb
           .update(oauthConsent)
           .set({ userId, referenceId: null })
