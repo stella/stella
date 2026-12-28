@@ -402,6 +402,7 @@
         "replacementNext": "Most állítsa ki a helyesbített számlát",
         "replacementNumber": "Helyesbített számla: {number}",
         "replacementReopened": "A helyesbített számla már ki volt állítva, és most ismét piszkozat. Állítsa ki újra, majd érvénytelenítse.",
+        "replacementVatFinal": "A már nem érvényteleníthető jóváírások áfája eltér az eredeti számláétól. Törölje a helyesbített számlát, és számlázza ki a munkát egy új számlán.",
         "replacementVoided": "A helyesbített számlát érvénytelenítették. A munka újbóli számlázásához állítson ki jóváírást teljes tételekről, majd egy új számlát.",
         "replacementVoidedCreditNote": "A helyesbített számlát érvénytelenítették, de a munka továbbra is ezen a számlán szerepel. Az újbóli számlázáshoz érvénytelenítse a jóváírást, és állítson ki újat teljes tételekről. Ha az ügyfélnél ott van az érvénytelenített jóváírás, tájékoztassa, hogy az új lép a helyébe.",
         "replacementVoidedCreditNoteNumber": "A helyesbített számlát érvénytelenítették, de a munka továbbra is ezen a számlán szerepel. Az újbóli számlázáshoz érvénytelenítse a(z) {number} jóváírást, és állítson ki újat teljes tételekről. Ha az ügyfélnél ott van az érvénytelenített jóváírás, tájékoztassa, hogy az új lép a helyébe.",

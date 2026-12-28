@@ -402,6 +402,7 @@
         "replacementNext": "Tagad izrakstiet laboto rēķinu",
         "replacementNumber": "Labotais rēķins {number}",
         "replacementReopened": "Labotais rēķins jau bija izrakstīts un atkal ir melnraksts. Izrakstiet to vēlreiz un pēc tam anulējiet.",
+        "replacementVatFinal": "Kredītrēķinos, kurus vairs nevar anulēt, PVN atšķiras no sākotnējā rēķina PVN. Dzēsiet laboto rēķinu un iekļaujiet darbu jaunā rēķinā.",
         "replacementVoided": "Labotais rēķins ir anulēts. Lai par darbu atkal izrakstītu rēķinu, izrakstiet kredītrēķinu par veselām rindām un pēc tam jaunu rēķinu.",
         "replacementVoidedCreditNote": "Labotais rēķins ir anulēts, bet darbs joprojām ir iekļauts šajā rēķinā. Lai par to atkal izrakstītu rēķinu, anulējiet kredītrēķinu un izrakstiet jaunu par veselām rindām. Ja klientam ir anulētais kredītrēķins, informējiet, ka to aizstāj jaunais.",
         "replacementVoidedCreditNoteNumber": "Labotais rēķins ir anulēts, bet darbs joprojām ir iekļauts šajā rēķinā. Lai par to atkal izrakstītu rēķinu, anulējiet kredītrēķinu {number} un izrakstiet jaunu par veselām rindām. Ja klientam ir anulētais kredītrēķins, informējiet, ka to aizstāj jaunais.",

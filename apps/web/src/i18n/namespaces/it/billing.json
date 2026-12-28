@@ -402,6 +402,7 @@
         "replacementNext": "Ora emetti la fattura corretta",
         "replacementNumber": "Fattura corretta {number}",
         "replacementReopened": "La fattura corretta era già stata emessa ed è di nuovo una bozza. Emettila di nuovo, poi annullala.",
+        "replacementVatFinal": "Alcune note di credito che non possono più essere annullate riportano un’IVA diversa da quella della fattura originale. Elimina la fattura corretta e fattura il lavoro in una nuova.",
         "replacementVoided": "La fattura corretta è stata annullata. Per fatturare di nuovo il lavoro, emetti una nota di credito per righe intere e poi una nuova fattura.",
         "replacementVoidedCreditNote": "La fattura corretta è stata annullata, ma il lavoro risulta ancora fatturato qui. Per fatturarlo di nuovo, annulla la nota di credito ed emettine una nuova per righe intere. Se il cliente ha la nota di credito annullata, comunicagli che la nuova la sostituisce.",
         "replacementVoidedCreditNoteNumber": "La fattura corretta è stata annullata, ma il lavoro risulta ancora fatturato qui. Per fatturarlo di nuovo, annulla la nota di credito {number} ed emettine una nuova per righe intere. Se il cliente ha la nota di credito annullata, comunicagli che la nuova la sostituisce.",

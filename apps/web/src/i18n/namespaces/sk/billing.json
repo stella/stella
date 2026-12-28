@@ -402,6 +402,7 @@
         "replacementNext": "Teraz vystavte opravenú faktúru",
         "replacementNumber": "Opravená faktúra {number}",
         "replacementReopened": "Opravená faktúra už bola vystavená a je späť v koncepte. Vystavte ju znova a potom ju zrušte.",
+        "replacementVatFinal": "Dobropisy, ktoré už nemožno zrušiť, majú inú DPH ako pôvodná faktúra. Odstráňte opravenú faktúru a prácu vyfakturujte na novej.",
         "replacementVoided": "Opravená faktúra bola zrušená. Ak chcete prácu znova vyfakturovať, vystavte dobropis na celé položky a potom novú faktúru.",
         "replacementVoidedCreditNote": "Opravená faktúra bola zrušená, práca je však stále vyfakturovaná tu. Ak ju chcete vyfakturovať znova, zrušte dobropis a vystavte nový na celé položky. Ak klient zrušený dobropis má, oznámte mu, že ho nahrádza nový.",
         "replacementVoidedCreditNoteNumber": "Opravená faktúra bola zrušená, práca je však stále vyfakturovaná tu. Ak ju chcete vyfakturovať znova, zrušte dobropis {number} a vystavte nový na celé položky. Ak klient zrušený dobropis má, oznámte mu, že ho nahrádza nový.",
