@@ -19,9 +19,13 @@ test("every mounted endpoint keeps its existing checks for independent sign-ins"
   );
   expect(new Set(Object.keys(AUTH_ENDPOINT_SCOPE))).toEqual(paths);
   for (const purpose of Object.values(AUTH_ENDPOINT_SCOPE)) {
-    expect(authEndpointDecision(independent, purpose, "available")).toBe(
-      "continue",
-    );
+    expect(
+      authEndpointDecision({
+        scope: independent,
+        purpose,
+        confirmation: "email-code",
+      }),
+    ).toBe("continue");
   }
 });
 
@@ -60,25 +64,27 @@ test("an installation with only company sign-in keeps account controls and still
   const settings = { emailCode: false, password: false, socialProviders: {} };
   const policy = accountConfirmationPolicy(settings);
   expect(
-    authEndpointDecision(
-      company,
-      AUTH_ENDPOINT_SCOPE["/list-sessions"],
-      policy,
-    ),
+    authEndpointDecision({
+      scope: company,
+      purpose: AUTH_ENDPOINT_SCOPE["/list-sessions"],
+      confirmation: policy,
+    }),
   ).toBe("continue");
   expect(
-    authEndpointDecision(
-      company,
-      AUTH_ENDPOINT_SCOPE["/organization/list"],
-      policy,
-    ),
+    authEndpointDecision({
+      scope: company,
+      purpose: AUTH_ENDPOINT_SCOPE["/organization/list"],
+      confirmation: policy,
+    }),
   ).toBe("organization");
-  for (const configured of [
-    { emailCode: true },
-    { password: true },
-    { socialProviders: { google: {} } },
-  ]) {
+  for (const [configured, method] of [
+    [{ emailCode: true }, "email-code"],
+    [{ password: true }, "password"],
+    [{ socialProviders: { google: {} } }, "social"],
+    [{ emailCode: true, password: true }, "email-code"],
+  ] as const) {
     const available = accountConfirmationPolicy({ ...settings, ...configured });
+    expect(available).toBe(method);
     for (const path of [
       "/list-sessions",
       "/update-user",
@@ -87,16 +93,20 @@ test("an installation with only company sign-in keeps account controls and still
       "/link-social",
     ] as const) {
       expect(
-        authEndpointDecision(company, AUTH_ENDPOINT_SCOPE[path], available),
+        authEndpointDecision({
+          scope: company,
+          purpose: AUTH_ENDPOINT_SCOPE[path],
+          confirmation: available,
+        }),
         path,
-      ).toBe("confirm");
+      ).toEqual({ kind: "confirm", method });
     }
     expect(
-      authEndpointDecision(
-        company,
-        AUTH_ENDPOINT_SCOPE["/sign-out"],
-        available,
-      ),
+      authEndpointDecision({
+        scope: company,
+        purpose: AUTH_ENDPOINT_SCOPE["/sign-out"],
+        confirmation: available,
+      }),
     ).toBe("continue");
   }
 });
@@ -108,13 +118,17 @@ test("organization, grant and challenge requests retain their own target checks"
     ["/api-key/create", "organization"],
     ["/oauth2/authorize", "grant"],
     ["/oauth2/continue", "grant"],
-    ["/oauth2/token", "grant"],
+    ["/oauth2/token", "continue"],
     ["/mcp-handoff/redeem", "grant"],
     ["/two-factor/verify-totp", "challenge"],
     ["/callback/:id", "challenge"],
   ] as const) {
     expect(
-      authEndpointDecision(company, AUTH_ENDPOINT_SCOPE[path], "available"),
+      authEndpointDecision({
+        scope: company,
+        purpose: AUTH_ENDPOINT_SCOPE[path],
+        confirmation: "email-code",
+      }),
       path,
     ).toBe(decision);
   }
@@ -125,20 +139,20 @@ test("recovery stays open without allowing account control from a handoff or a m
     { kind: "unavailable" },
     { kind: "handoff", organizationId: "birch" },
   ] as const) {
-    for (const policy of ["available", "company-only"] as const) {
+    for (const policy of ["email-code", "company-only"] as const) {
       expect(
-        authEndpointDecision(
+        authEndpointDecision({
           scope,
-          AUTH_ENDPOINT_SCOPE["/list-accounts"],
-          policy,
-        ),
-      ).toBe("refuse");
+          purpose: AUTH_ENDPOINT_SCOPE["/list-accounts"],
+          confirmation: policy,
+        }),
+      ).toBe(scope.kind === "handoff" ? "refuse" : "sign-in-again");
       expect(
-        authEndpointDecision(
+        authEndpointDecision({
           scope,
-          AUTH_ENDPOINT_SCOPE["/two-factor/verify-otp"],
-          policy,
-        ),
+          purpose: AUTH_ENDPOINT_SCOPE["/two-factor/verify-otp"],
+          confirmation: policy,
+        }),
       ).toBe("challenge");
       for (const path of [
         "/sign-in/email-otp",
@@ -147,10 +161,94 @@ test("recovery stays open without allowing account control from a handoff or a m
         "/sign-out",
       ] as const) {
         expect(
-          authEndpointDecision(scope, AUTH_ENDPOINT_SCOPE[path], policy),
+          authEndpointDecision({
+            scope,
+            purpose: AUTH_ENDPOINT_SCOPE[path],
+            confirmation: policy,
+          }),
           path,
         ).toBe("continue");
       }
     }
+  }
+});
+
+test("personal preferences stay editable and identity fields require confirmation even in a batch", () => {
+  const update = (body: unknown) =>
+    authEndpointDecision({
+      scope: company,
+      purpose: AUTH_ENDPOINT_SCOPE["/update-user"],
+      confirmation: "email-code",
+      body,
+    });
+  const preferences = {
+    locale: "de",
+    timezoneId: "Europe/Berlin",
+    readerAnswerLanguage: "de",
+    memoryInAnswers: false,
+    checkCitationsWhileWriting: true,
+    wordEditShortcut: "K",
+    userShortcuts: "{}",
+  };
+  expect(update(preferences)).toBe("continue");
+  for (const field of ["name", "image", "preferredName", "email", "newField"]) {
+    expect(update({ ...preferences, [field]: "changed" }), field).toEqual({
+      kind: "confirm",
+      method: "email-code",
+    });
+  }
+});
+
+test("ending access and client credentials are independent of any browser session", () => {
+  for (const path of [
+    "/oauth2/end-session",
+    "/oauth2/end-session/confirm",
+    "/oauth2/revoke",
+    "/oauth2/token",
+    "/oauth2/introspect",
+    "/oauth2/userinfo",
+  ] as const) {
+    for (const scope of [
+      company,
+      independent,
+      { kind: "unavailable" },
+      { kind: "handoff", organizationId: "birch" },
+    ] as const) {
+      expect(
+        authEndpointDecision({
+          scope,
+          purpose: AUTH_ENDPOINT_SCOPE[path],
+          confirmation: "email-code",
+        }),
+        path,
+      ).toBe("continue");
+    }
+  }
+});
+
+test("a stale browser can redeem a new handoff or start sign-in again", () => {
+  const stale = { kind: "unavailable" } as const;
+  expect(
+    authEndpointDecision({
+      scope: stale,
+      purpose: AUTH_ENDPOINT_SCOPE["/mcp-handoff/redeem"],
+      confirmation: "email-code",
+    }),
+  ).toBe("continue");
+  for (const path of [
+    "/oauth2/authorize",
+    "/token",
+    "/oauth2/consent",
+    "/organization/list",
+    "/list-sessions",
+  ] as const) {
+    expect(
+      authEndpointDecision({
+        scope: stale,
+        purpose: AUTH_ENDPOINT_SCOPE[path],
+        confirmation: "email-code",
+      }),
+      path,
+    ).toBe("sign-in-again");
   }
 });

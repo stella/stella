@@ -1,6 +1,9 @@
 import { panic } from "better-result";
 
+import type { getAuth } from "@/api/lib/auth";
 import type { MountedAuthEndpointPath } from "@/api/lib/auth/handoff-auth-endpoint-policy";
+import type { AUTH_USER_ADDITIONAL_FIELDS } from "@/api/lib/auth/user-additional-fields";
+import { isRecord } from "@/api/lib/type-guards";
 
 export type SessionScope =
   | { kind: "independent" }
@@ -40,18 +43,56 @@ type InstallationSignInMethods = {
   socialProviders: Readonly<Record<string, unknown>>;
 };
 
+type ConfirmationMethod = "email-code" | "password" | "social" | "company-only";
+
 export const accountConfirmationPolicy = ({
   emailCode,
   password,
   socialProviders,
-}: InstallationSignInMethods) =>
-  emailCode || password || Object.keys(socialProviders).length > 0
-    ? ("available" as const)
-    : ("company-only" as const);
+}: InstallationSignInMethods): ConfirmationMethod => {
+  if (emailCode) {
+    return "email-code";
+  }
+  if (password) {
+    return "password";
+  }
+  return Object.keys(socialProviders).length > 0 ? "social" : "company-only";
+};
+
+type UserUpdateField =
+  | keyof Parameters<ReturnType<typeof getAuth>["api"]["updateUser"]>[0]["body"]
+  | keyof typeof AUTH_USER_ADDITIONAL_FIELDS;
+
+const USER_UPDATE_FIELDS = {
+  name: "identity",
+  preferredName: "identity",
+  image: "identity",
+  locale: "preference",
+  timezoneId: "preference",
+  readerAnswerLanguage: "preference",
+  memoryInAnswers: "preference",
+  checkCitationsWhileWriting: "preference",
+  wordEditShortcut: "preference",
+  userShortcuts: "preference",
+  guideProgress: "preference",
+  detectedCountry: "server",
+} as const satisfies Record<
+  UserUpdateField,
+  "identity" | "preference" | "server"
+>;
+
+const preferenceFields = new Set(
+  Object.entries(USER_UPDATE_FIELDS)
+    .filter(([, kind]) => kind === "preference")
+    .map(([key]) => key),
+);
 
 // A challenge can finish a new sign-in or manage a factor on an existing session.
 // A grant must resolve the resource and scopes before choosing the check.
 type EndpointPurpose =
+  | "profile"
+  | "ending"
+  | "handoff"
   | "recovery"
   | "account"
   | "organization"
@@ -96,7 +137,9 @@ export const AUTH_ENDPOINT_SCOPE = {
   "/link-social": "account",
   "/list-accounts": "account",
   "/list-sessions": "account",
-  "/mcp-handoff/redeem": "grant",
+  // Reuse only an independent session or a company session for the consent's
+  // organization. Otherwise issue a new handoff and leave the old session intact.
+  "/mcp-handoff/redeem": "handoff",
   "/mcp-handoff/sessions": "account",
   "/oauth2/authorize": "grant",
   "/oauth2/client/rotate-keys": "account",
@@ -107,21 +150,21 @@ export const AUTH_ENDPOINT_SCOPE = {
   "/oauth2/create-client": "account",
   "/oauth2/delete-client": "account",
   "/oauth2/delete-consent": "account",
-  "/oauth2/end-session": "grant",
-  "/oauth2/end-session/confirm": "grant",
+  "/oauth2/end-session": "ending",
+  "/oauth2/end-session/confirm": "ending",
   "/oauth2/get-client": "account",
   "/oauth2/get-clients": "account",
   "/oauth2/get-consent": "account",
   "/oauth2/get-consents": "account",
-  "/oauth2/introspect": "grant",
+  "/oauth2/introspect": "separate-credential",
   "/oauth2/public-client": "grant",
   "/oauth2/public-client-prelogin": "recovery",
   "/oauth2/register": "account",
-  "/oauth2/revoke": "grant",
-  "/oauth2/token": "grant",
+  "/oauth2/revoke": "ending",
+  "/oauth2/token": "separate-credential",
   "/oauth2/update-client": "account",
   "/oauth2/update-consent": "account",
-  "/oauth2/userinfo": "grant",
+  "/oauth2/userinfo": "separate-credential",
   "/ok": "recovery",
   "/organization/accept-invitation": "organization",
   "/organization/cancel-invitation": "organization",
@@ -189,40 +232,58 @@ export const AUTH_ENDPOINT_SCOPE = {
   "/two-factor/verify-totp": "challenge",
   "/unlink-account": "account",
   "/update-session": "account",
-  "/update-user": "account",
+  "/update-user": "profile",
   "/verify-email": "recovery",
   "/verify-password": "account",
 } as const satisfies Record<MountedAuthEndpointPath, EndpointPurpose>;
 
+type AuthEndpointDecisionOptions = {
+  scope: SessionScope;
+  purpose: EndpointPurpose;
+  confirmation: ConfirmationMethod;
+  body?: unknown;
+};
+
 /** Additional scope check only. Existing endpoint and handoff policy still applies. */
-export const authEndpointDecision = (
-  scope: SessionScope,
-  purpose: EndpointPurpose,
-  confirmation: ReturnType<typeof accountConfirmationPolicy>,
-) => {
-  if (
-    scope.kind === "independent" ||
-    purpose === "recovery" ||
-    purpose === "separate-credential"
-  ) {
+export const authEndpointDecision = ({
+  scope,
+  purpose,
+  confirmation,
+  body,
+}: AuthEndpointDecisionOptions) => {
+  if (scope.kind === "independent") {
     return "continue";
   }
-  // A new sign-in must still be able to complete alongside a stale session.
-  if (purpose === "challenge") {
-    return purpose;
-  }
-  if (scope.kind === "unavailable") {
-    return "refuse";
-  }
   switch (purpose) {
+    case "ending":
+    case "recovery":
+    case "separate-credential":
+      return "continue";
+    case "challenge":
+      return "challenge";
+    case "handoff":
+      return scope.kind === "unavailable" ? "continue" : "grant";
+    case "organization":
+    case "grant":
+      return scope.kind === "unavailable" ? "sign-in-again" : purpose;
+    case "profile":
     case "account":
+      if (scope.kind === "unavailable") {
+        return "sign-in-again";
+      }
+      if (
+        purpose === "profile" &&
+        isRecord(body) &&
+        Object.keys(body).every((field) => preferenceFields.has(field))
+      ) {
+        return "continue";
+      }
       if (scope.kind === "handoff") {
         return "refuse";
       }
-      return confirmation === "company-only" ? "continue" : "confirm";
-    case "organization":
-    case "grant":
-      return purpose;
+      return confirmation === "company-only"
+        ? "continue"
+        : ({ kind: "confirm", method: confirmation } as const);
     default:
       purpose satisfies never;
       return panic("Unknown session purpose");
