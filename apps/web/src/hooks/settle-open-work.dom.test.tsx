@@ -27,7 +27,7 @@ const { OpenWorkQuestionHost } =
   await import("@/routes/-open-work-question-host");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { SAVE_ANSWER_WAIT_MS } = await import("./open-work");
-const { leaveOpenWork, settleBeforeSessionChange: settle } =
+const { leaveOpenWork, prepareSignIn, settleBeforeSessionChange: settle } =
   await import("./settle-open-work");
 // Starting the change mounts the question host. Its answer comes from a later click.
 const settleBeforeSessionChange = async <T,>(
@@ -570,6 +570,35 @@ test("an older reply cannot clear the latest refused text", async () => {
   });
   expect(sent).toEqual(["first", "second", "second"]);
   expect(isTypedTextHeld()).toBe(false);
+});
+
+test("another sign-in waits for a successful retry of a failed timed save", async () => {
+  let stored = "";
+  const sent: string[] = [];
+  await renderPage(
+    <Note
+      store={async (text) => {
+        sent.push(text);
+        if (sent.length === 1) {
+          return false;
+        }
+        stored = text;
+        return true;
+      }}
+    />,
+  );
+  const open = mock(() => undefined);
+  fireEvent.change(screen.getByRole("textbox", { name: "note" }), {
+    target: { value: "initial" },
+  });
+  expect(await prepareSignIn(open)).toBe("unsaved");
+  expect(open).not.toHaveBeenCalled();
+  expect(await prepareSignIn(open)).toBe("saved");
+  expect(sent).toEqual(["initial", "initial"]);
+  expect(stored).toBe("initial");
+  expect(open).not.toHaveBeenCalled();
+  expect(await prepareSignIn(open)).toBe("opened");
+  expect(open).toHaveBeenCalledTimes(1);
 });
 
 test("text typed a moment ago is stored before the session changes", async () => {
