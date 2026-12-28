@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Suggestions",
     "tabs": {
       "firm": "Firm library",
-      "matter": "This matter",
-      "mine": "You"
+      "matter": "This matter"
     },
     "useInAnswers": "Use memory in answers",
     "useInAnswersDescription": "The assistant draws on saved memory and may save or suggest new memories. When off, it does neither, but still follows your firm's instructions.",

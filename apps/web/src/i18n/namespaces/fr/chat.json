@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Suggestions",
     "tabs": {
       "firm": "Bibliothèque de l'équipe",
-      "matter": "Ce dossier",
-      "mine": "Vous"
+      "matter": "Ce dossier"
     },
     "useInAnswers": "Utiliser la mémoire dans les réponses",
     "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre, mais suit toujours les instructions de votre cabinet.",

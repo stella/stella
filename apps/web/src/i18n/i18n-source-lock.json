@@ -6007,7 +6007,6 @@
   "memory.suggestionsTitle": "Suggestions",
   "memory.tabs.firm": "Firm library",
   "memory.tabs.matter": "This matter",
-  "memory.tabs.mine": "You",
   "memory.useInAnswers": "Use memory in answers",
   "memory.useInAnswersDescription": "The assistant draws on saved memory and may save or suggest new memories. When off, it does neither, but still follows your firm's instructions.",
   "memory.views.archived": "Archived",

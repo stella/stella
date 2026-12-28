@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Pasiūlymai",
     "tabs": {
       "firm": "Komandos biblioteka",
-      "matter": "Ši byla",
-      "mine": "Jūs"
+      "matter": "Ši byla"
     },
     "useInAnswers": "Naudoti atmintį atsakymuose",
     "useInAnswersDescription": "Asistentas remiasi išsaugota atmintimi ir gali išsaugoti ar pasiūlyti naujų įrašų. Išjungus nedaro nė vieno iš jų, bet toliau laikosi jūsų kontoros nurodymų.",

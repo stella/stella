@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Soovitused",
     "tabs": {
       "firm": "Meeskonna teek",
-      "matter": "See toimik",
-      "mine": "Teie"
+      "matter": "See toimik"
     },
     "useInAnswers": "Kasuta vastustes mälu",
     "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi, kuid järgib endiselt teie büroo juhiseid.",

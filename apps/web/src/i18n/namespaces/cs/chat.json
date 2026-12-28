@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Návrhy",
     "tabs": {
       "firm": "Knihovna týmu",
-      "matter": "Tento spis",
-      "mine": "Vy"
+      "matter": "Tento spis"
     },
     "useInAnswers": "Používat paměť v odpovědích",
     "useInAnswersDescription": "Asistent vychází z uložené paměti a může ukládat nebo navrhovat nové položky. Po vypnutí nedělá ani jedno, pokyny vaší kanceláře ale dodržuje dál.",

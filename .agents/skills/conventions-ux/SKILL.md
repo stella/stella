@@ -96,12 +96,13 @@ should recognise it without reading the name.
   coloured dot, a second wave or a new glyph in its place is a second
   language. A preview of stella is built from the parts stella is built from,
   such as `SidebarPreviewFrame`. An entry carries the icon of what it opens:
-  Matters shows `MatterIcon`, not a document. [review]
-- **One thing, one word on every surface.** Different words must mean
+  Matters shows `MatterIcon`, not a document.
+  **One thing, one word on every surface.** Different words must mean
   different things. Before adding a noun, check the glossary and search
-  existing labels. Follow the page's own word. Memory remembers. It has
-  no notes. The list of sections is "Contents" in a decision, a statute
-  and a book. [review]
+  existing labels. The list of sections is "Contents" in a decision,
+  a statute and a book. [review]
+- **Use the page's own word.** Memory remembers. Its labels never call
+  what it remembers a note. [check: i18n:check]
 - **One glass on every surface.** `FlutedGlass` takes no artwork and no
   colour: a screen picks `calm` or `heavy`, and the dark theme shows the same
   blue rays. Where no component can draw it (a phone image, an

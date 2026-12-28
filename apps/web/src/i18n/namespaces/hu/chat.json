@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Javaslatok",
     "tabs": {
       "firm": "Csapat könyvtára",
-      "matter": "Ez az ügy",
-      "mine": "Ön"
+      "matter": "Ez az ügy"
     },
     "useInAnswers": "Memória használata a válaszokban",
     "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi, de az iroda utasításait továbbra is követi.",

@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Sugerencias",
     "tabs": {
       "firm": "Biblioteca del equipo",
-      "matter": "Este asunto",
-      "mine": "Tú"
+      "matter": "Este asunto"
     },
     "useInAnswers": "Usar la memoria en las respuestas",
     "useInAnswersDescription": "El asistente se apoya en la memoria guardada y puede guardar o sugerir recuerdos nuevos. Desactivado, no hace ninguna de las dos cosas, pero sigue cumpliendo las instrucciones de tu despacho.",

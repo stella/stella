@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Suggerimenti",
     "tabs": {
       "firm": "Libreria dello studio",
-      "matter": "Questa pratica",
-      "mine": "Tu"
+      "matter": "Questa pratica"
     },
     "useInAnswers": "Usa la memoria nelle risposte",
     "useInAnswersDescription": "L’assistente si basa sulla memoria salvata e può salvare o suggerire nuovi elementi. Se disattivato, non fa né l’una né l’altra cosa, ma continua a seguire le istruzioni del tuo studio.",

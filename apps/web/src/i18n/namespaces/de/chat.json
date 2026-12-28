@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Vorschläge",
     "tabs": {
       "firm": "Team-Bibliothek",
-      "matter": "Diese Akte",
-      "mine": "Sie"
+      "matter": "Diese Akte"
     },
     "useInAnswers": "Gedächtnis in Antworten nutzen",
     "useInAnswersDescription": "Der Assistent stützt sich auf das gespeicherte Gedächtnis und kann Neues speichern oder vorschlagen. Ausgeschaltet tut er beides nicht, befolgt aber weiterhin die Anweisungen Ihrer Kanzlei.",

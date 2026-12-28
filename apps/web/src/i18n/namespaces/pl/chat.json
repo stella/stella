@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Sugestie",
     "tabs": {
       "firm": "Biblioteka zespołu",
-      "matter": "Ta sprawa",
-      "mine": "Ty"
+      "matter": "Ta sprawa"
     },
     "useInAnswers": "Używaj pamięci w odpowiedziach",
     "useInAnswersDescription": "Asystent korzysta z zapisanej pamięci i może zapisywać lub proponować nowe wpisy. Po wyłączeniu nie robi ani jednego, ani drugiego, ale nadal stosuje się do instrukcji kancelarii.",

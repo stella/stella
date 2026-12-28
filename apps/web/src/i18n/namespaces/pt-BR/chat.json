@@ -1345,8 +1345,7 @@
     "suggestionsTitle": "Sugestões",
     "tabs": {
       "firm": "Biblioteca da equipe",
-      "matter": "Este caso",
-      "mine": "Você"
+      "matter": "Este caso"
     },
     "useInAnswers": "Usar a memória nas respostas",
     "useInAnswersDescription": "O assistente se apoia na memória salva e pode salvar ou sugerir novas memórias. Desativado, não faz nenhuma das duas coisas, mas continua seguindo as instruções do seu escritório.",
