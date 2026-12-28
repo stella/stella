@@ -897,7 +897,7 @@
   "matterInfo.name": "Name",
   "matterInfo.noLead": "No lead",
   "matterInfo.noParties": "No parties added to this matter.",
-  "matterInfo.number": "Matter number",
+  "matterInfo.number": "Number",
   "matterInfo.numberConvention": "Preferred format: {example}",
   "matterInfo.numberDeparts": "Doesn't match the preferred format.",
   "matterInfo.numberHint": "Its documents are numbered under it, as {example}.",

@@ -12,12 +12,12 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { ContactPicker } from "@/components/contact-picker";
-import { SectionTitle } from "@/components/matter-team";
+import { useDetailTextAlign } from "@/components/detail-field-row";
 import { useMatterWrite } from "@/components/use-matter-write";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
-import { XIcon } from "@/icons.gen";
+import { PlusIcon, XIcon } from "@/icons.gen";
 import { createPutIntent } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import type { ContactChoice } from "@/state/contacts";
@@ -81,8 +81,9 @@ const LoadedParties = ({
 }) => {
   const t = useTranslations("matterInfo");
   const ui = useUiColors();
+  const textAlign = useDetailTextAlign();
   const { end } = useSession();
-  const { failure, saving, write } = useMatterWrite(source);
+  const { failure, failureRow, saving, write } = useMatterWrite(source);
   const [adding, setAdding] = useState(false);
   // A party being added to the address book is not chosen yet.
   const [addingContact, setAddingContact] = useState(false);
@@ -146,6 +147,7 @@ const LoadedParties = ({
                   source,
                 }),
               onChanged,
+              party.id,
             );
           },
           style: "destructive",
@@ -157,45 +159,23 @@ const LoadedParties = ({
 
   return (
     <View className="gap-2">
-      <SectionTitle title={t("parties")} />
-      {listed.length === 0 ? (
-        <View className="px-1">
-          <Text variant="caption">{t("noParties")}</Text>
-        </View>
-      ) : (
-        <View className="border-border bg-card rounded-xl border px-3">
-          {listed.map((party, index) => (
-            <View
-              className={`min-h-11 flex-row items-center gap-3 py-2 ${
-                index === listed.length - 1 ? "" : "border-border border-b"
-              }`}
-              key={party.id}
-            >
-              <View className="min-w-0 flex-1 gap-0.5">
-                <Text numberOfLines={1} variant="rowTitle">
-                  {party.contact.displayName}
-                </Text>
-                <Text numberOfLines={1} variant="caption">
-                  {t(`role.${party.role}`)}
-                </Text>
-              </View>
-              {disabled ? null : (
-                <Button
-                  accessibilityLabel={t("removeParty")}
-                  disabled={busy}
-                  onPress={() => {
-                    remove(party);
-                  }}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <XIcon color={ui.mutedForeground} size={18} />
-                </Button>
-              )}
-            </View>
-          ))}
-        </View>
-      )}
+      <View className="flex-row items-center justify-between">
+        <Text variant="rowTitle">{t("parties")}</Text>
+        {adding || disabled ? null : (
+          <Button
+            variant="plain"
+            className="size-11 items-end justify-center"
+            accessibilityLabel={t("addParty")}
+            disabled={busy}
+            onPress={() => setAdding(true)}
+          >
+            <PlusIcon size={19} color={ui.mutedForeground} />
+          </Button>
+        )}
+      </View>
+      {failureRow === null ? (
+        <WriteFailureNotice failure={failure} message={t("saveFailed")} />
+      ) : null}
       {adding && !disabled ? (
         <View className="gap-3">
           <ContactPicker
@@ -241,18 +221,50 @@ const LoadedParties = ({
           </View>
         </View>
       ) : null}
-      {adding || disabled ? null : (
-        <Button
-          disabled={busy}
-          onPress={() => {
-            setAdding(true);
-          }}
-          variant="outline"
-        >
-          {t("addParty")}
-        </Button>
+      {listed.length === 0 ? (
+        <View className="px-1">
+          <Text variant="caption">{t("noParties")}</Text>
+        </View>
+      ) : (
+        <View>
+          {listed.map((party, index) => (
+            <View key={party.id}>
+              <View
+                className={`min-h-11 flex-row items-center gap-3 py-2 ${
+                  index === listed.length - 1 ? "" : "border-border border-b"
+                }`}
+              >
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text style={{ textAlign }} variant="rowTitle">
+                    {party.contact.displayName}
+                  </Text>
+                  <Text variant="caption">{t(`role.${party.role}`)}</Text>
+                </View>
+                {disabled ? null : (
+                  <Button
+                    accessibilityLabel={t("removeParty")}
+                    accessibilityValue={{ text: party.contact.displayName }}
+                    disabled={busy}
+                    onPress={() => {
+                      remove(party);
+                    }}
+                    className="size-11 items-end justify-center"
+                    variant="plain"
+                  >
+                    <XIcon color={ui.mutedForeground} size={18} />
+                  </Button>
+                )}
+              </View>
+              {failureRow === party.id ? (
+                <WriteFailureNotice
+                  failure={failure}
+                  message={t("saveFailed")}
+                />
+              ) : null}
+            </View>
+          ))}
+        </View>
       )}
-      <WriteFailureNotice failure={failure} message={t("saveFailed")} />
     </View>
   );
 };

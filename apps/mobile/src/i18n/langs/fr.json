@@ -1026,7 +1026,7 @@
     "name": "Nom",
     "noLead": "Aucun responsable",
     "noParties": "Aucune partie n’a été ajoutée à ce dossier.",
-    "number": "Numéro de dossier",
+    "number": "Numéro",
     "numberConvention": "Format préféré : {example}",
     "numberDeparts": "Ne correspond pas au format préféré.",
     "numberHint": "Ses documents sont numérotés sous ce numéro, par exemple {example}.",

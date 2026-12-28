@@ -1026,7 +1026,7 @@
     "name": "Pavadinimas",
     "noLead": "Nėra atsakingo asmens",
     "noParties": "Šiai bylai nepridėta jokių šalių.",
-    "number": "Bylos numeris",
+    "number": "Numeris",
     "numberConvention": "Pageidaujamas formatas: {example}",
     "numberDeparts": "Neatitinka pageidaujamo formato.",
     "numberHint": "Bylos dokumentai numeruojami pagal jį, pvz., {example}.",

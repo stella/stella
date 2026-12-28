@@ -1026,7 +1026,7 @@
     "name": "Nazwa",
     "noLead": "Brak prowadzącego",
     "noParties": "Do tej sprawy nie dodano żadnych stron.",
-    "number": "Sygnatura sprawy",
+    "number": "Numer",
     "numberConvention": "Preferowany format: {example}",
     "numberDeparts": "Nie pasuje do preferowanego formatu.",
     "numberHint": "Dokumenty sprawy są numerowane pod nią, np. {example}.",

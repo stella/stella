@@ -1,27 +1,48 @@
-import { startTransition, Suspense, use, useState } from "react";
+import { startTransition, Suspense, use, useRef, useState } from "react";
 
 import { panic, Result } from "better-result";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { Alert, ScrollView, View } from "react-native";
+import {
+  ActionSheetIOS,
+  Alert,
+  Platform,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useNow, useTimeZone, useTranslations } from "use-intl";
 
 import { resolveReferenceEdit } from "@stll/api-contract/matter-reference-edit";
 import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
+import {
+  Sheet,
+  SheetClose,
+  SheetHeader,
+  SheetPanel,
+  SheetPopup,
+  SheetTitle,
+} from "@stll/ui/sheet";
 import { Text } from "@stll/ui/text";
 
 import { ContactPicker } from "@/components/contact-picker";
+import {
+  DetailFieldRow,
+  useDetailTextAlign,
+} from "@/components/detail-field-row";
+import { DisclosureIcon } from "@/components/direction-icons";
 import { screenStyles } from "@/components/empty-state-screen";
 import { LoadFailedCard } from "@/components/load-failure";
 import { MatterParties } from "@/components/matter-parties";
-import { MatterTeam, SectionTitle } from "@/components/matter-team";
+import { MatterTeam } from "@/components/matter-team";
 import { RoleFailureNotice, useCan } from "@/components/role";
 import { useMatterFields } from "@/components/use-matter-fields";
 import { useMatterWrite } from "@/components/use-matter-write";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
+import { EllipsisIcon } from "@/icons.gen";
 import type { ApiError } from "@/state/api-request";
 import type { ContactChoice } from "@/state/contacts";
 import {
@@ -72,9 +93,11 @@ const MatterInfo = ({
 }) => {
   const load = async () => await readMatter({ fetch, matterId, source });
   const fields = useMatterFields(source, matterId);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [detail, setDetail] = useState<DetailLoad>(load);
   return (
     <ScrollView
+      ref={scroll}
       alwaysBounceVertical={false}
       className="bg-background flex-1"
       contentContainerStyle={screenStyles.content}
@@ -83,6 +106,7 @@ const MatterInfo = ({
     >
       <Suspense fallback={<Loader />}>
         <LoadedMatterInfo
+          revealActions={() => scroll.current?.scrollTo({ y: 0 })}
           detail={detail}
           fields={fields}
           matterId={matterId}
@@ -105,7 +129,9 @@ const LoadedMatterInfo = ({
   matterId,
   reload,
   source,
+  revealActions,
 }: {
+  revealActions: () => void;
   detail: DetailLoad;
   fields: ReturnType<typeof useMatterFields>;
   matterId: string;
@@ -122,12 +148,15 @@ const LoadedMatterInfo = ({
       return null;
     }
     return (
-      <LoadFailedCard
-        error={loaded.error}
-        onRetry={reload}
-        retryLabel={t("retry")}
-        title={t("loadFailed")}
-      />
+      <>
+        <Stack.Screen options={{ headerRight: () => null }} />
+        <LoadFailedCard
+          error={loaded.error}
+          onRetry={reload}
+          retryLabel={t("retry")}
+          title={t("loadFailed")}
+        />
+      </>
     );
   }
   const matter = loaded.value;
@@ -141,6 +170,12 @@ const LoadedMatterInfo = ({
           <Text variant="caption">{t("archivedNotice")}</Text>
         </View>
       ) : null}
+      <MatterActions
+        revealActions={revealActions}
+        matter={matter}
+        reload={reload}
+        source={source}
+      />
       <RoleFailureNotice />
       <MatterFields
         locked={locked}
@@ -149,28 +184,12 @@ const LoadedMatterInfo = ({
         reload={reload}
         source={source}
       />
-      <MatterClient
-        locked={locked}
-        matter={matter}
-        reload={reload}
-        source={source}
-      />
-      {/* Keyed by status, so archiving or restoring loads them afresh. */}
-      <MatterTeam
-        disabled={locked}
-        key={`team-${matter.status}`}
-        leadUserId={matter.leadUserId ?? null}
-        matterId={matterId}
-        onChanged={reload}
-        source={source}
-      />
       <MatterParties
         disabled={locked}
         key={`parties-${matter.status}`}
         matterId={matterId}
         source={source}
       />
-      <MatterActions matter={matter} reload={reload} source={source} />
     </>
   );
 };
@@ -288,10 +307,101 @@ const MatterFields = ({
     }
   };
 
+  const ui = useUiColors();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width / fontScale < 340;
+  const textAlign = useDetailTextAlign();
+  const [editing, setEditing] = useState(false);
+  const [showFormat, setShowFormat] = useState(false);
+  const numberField = (
+    <View className="border-border border-b">
+      {locked ? (
+        <DetailFieldRow
+          label={t("number")}
+          value={reference}
+          expanded={showFormat}
+          disabled={false}
+          onPress={() => setShowFormat((shown) => !shown)}
+        />
+      ) : (
+        <View className="min-h-13 flex-row items-center gap-x-2">
+          <View
+            className={
+              stacked
+                ? "flex-1 gap-1 py-1"
+                : "flex-1 flex-row items-center gap-x-2"
+            }
+          >
+            <Text variant="caption" className={stacked ? "" : "w-22"}>
+              {t("number")}
+            </Text>
+            <Input
+              unstyled
+              className={stacked ? "min-h-11" : "min-h-11 flex-1"}
+              style={{
+                textAlign,
+                ...(editing
+                  ? { borderBottomWidth: 1, borderBottomColor: ui.foreground }
+                  : {}),
+              }}
+              onFocus={() => setEditing(true)}
+              onBlur={() => setEditing(false)}
+              accessibilityLabel={t("number")}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              disabled={disabled}
+              onChangeText={(text) => typeText("reference", text)}
+              onEndEditing={({ nativeEvent }) =>
+                leaveReference(nativeEvent.text)
+              }
+              returnKeyType="done"
+              value={reference}
+            />
+          </View>
+          {disabled ? null : (
+            <View pointerEvents="none" aria-hidden>
+              <DisclosureIcon
+                open={editing}
+                size={16}
+                color={ui.mutedForeground}
+              />
+            </View>
+          )}
+        </View>
+      )}
+      {(locked ? showFormat : editing) ? (
+        <View className="gap-1 pb-3">
+          <NumberConvention source={source} typed={reference} />
+          <View>
+            <Text variant="caption">
+              {reference.trim() === ""
+                ? t("numberHintEmpty")
+                : t("numberHint", { example: `${reference.trim()}/001` })}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+      <FieldIssue
+        draft={drafts.reference}
+        disabled={disabled}
+        retry={leaveReference}
+      />
+    </View>
+  );
   return (
-    <View className="gap-2">
-      <SectionTitle title={t("name")} />
+    <View>
       <Input
+        unstyled
+        style={{
+          textAlign,
+          fontSize: 23,
+          lineHeight: 30,
+          fontWeight: "400",
+        }}
+        multiline
+        scrollEnabled={false}
+        submitBehavior="blurAndSubmit"
+        className="mb-3 min-h-12"
         accessibilityLabel={t("name")}
         disabled={disabled}
         onChangeText={(text) => typeText("name", text)}
@@ -300,29 +410,21 @@ const MatterFields = ({
         value={name}
       />
       <FieldIssue draft={drafts.name} disabled={disabled} retry={saveName} />
-      <SectionTitle title={t("number")} />
-      <Input
-        accessibilityLabel={t("number")}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        disabled={disabled}
-        onChangeText={(text) => typeText("reference", text)}
-        onEndEditing={({ nativeEvent }) => leaveReference(nativeEvent.text)}
-        returnKeyType="done"
-        value={reference}
+      <MatterClient
+        locked={locked}
+        matter={matter}
+        reload={reload}
+        source={source}
       />
-      <NumberConvention source={source} typed={reference} />
-      <View className="px-1">
-        <Text variant="caption">
-          {reference.trim() === ""
-            ? t("numberHintEmpty")
-            : t("numberHint", { example: `${reference.trim()}/001` })}
-        </Text>
-      </View>
-      <FieldIssue
-        draft={drafts.reference}
-        disabled={disabled}
-        retry={leaveReference}
+      {/* Keyed by status, so archiving or restoring loads them afresh. */}
+      <MatterTeam
+        disabled={locked}
+        key={`team-${matter.status}`}
+        numberField={numberField}
+        leadUserId={matter.leadUserId ?? null}
+        matterId={matter.id}
+        onChanged={reload}
+        source={source}
       />
     </View>
   );
@@ -400,23 +502,15 @@ const MatterClient = ({
 
   return (
     <View className="gap-2">
-      <SectionTitle title={t("client")} />
-      <View className="border-border bg-card min-h-11 flex-row items-center gap-3 rounded-xl border px-3 py-2">
-        <Text className="flex-1" numberOfLines={2} variant="rowTitle">
-          {current?.displayName ?? t("personal")}
-        </Text>
-        {locked ? null : (
-          <Button
-            disabled={saving || addingContact}
-            onPress={() => {
-              setChoosing((open) => !open);
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {choosing ? t("done") : clientAction}
-          </Button>
-        )}
+      <View className="border-border border-y">
+        <DetailFieldRow
+          label={t("client")}
+          value={current?.displayName ?? t("personal")}
+          disabled={locked || saving || addingContact}
+          expanded={choosing}
+          onPress={() => setChoosing((open) => !open)}
+          hint={choosing ? t("done") : clientAction}
+        />
       </View>
       {current === null ? (
         <View className="px-1">
@@ -478,7 +572,7 @@ const NumberConventionHint = ({
   }
   const hint = matterNumberHint(typed, read.value, { now, timeZone });
   return (
-    <View className="gap-0.5 px-1">
+    <View className="gap-0.5">
       <Text variant="caption">
         {t("numberConvention", { example: hint.example })}
       </Text>
@@ -501,7 +595,9 @@ const MatterActions = ({
   matter,
   reload,
   source,
+  revealActions,
 }: {
+  revealActions: () => void;
   matter: MatterDetail;
   reload: () => void;
   source: AccessTokenSource;
@@ -509,6 +605,10 @@ const MatterActions = ({
   const t = useTranslations("matterInfo");
   const router = useRouter();
   const { failure, saving, write } = useMatterWrite(source);
+  const [open, setOpen] = useState(false);
+  const tabs = useTranslations("tabs");
+  const ui = useUiColors();
+  const [deleteAttempted, setDeleteAttempted] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [typed, setTyped] = useState("");
   const canDuplicate = useCan({ workspace: ["create"] });
@@ -588,6 +688,7 @@ const MatterActions = ({
   };
 
   const remove = () => {
+    setDeleteAttempted(true);
     write(
       async () => await deleteMatter(request),
       () => {
@@ -596,88 +697,146 @@ const MatterActions = ({
     );
   };
 
-  if (!canDuplicate && !canArchive && !canDelete) {
-    return null;
+  const close = () => {
+    setOpen(false);
+    setDeleteAttempted(false);
+    setConfirmingDelete(false);
+    setTyped("");
+  };
+  const items: { title: string; run: () => void; destructive?: boolean }[] = [];
+  if (canDuplicate && !archived) {
+    items.push(
+      { title: t("duplicate"), run: () => duplicate(false) },
+      { title: t("duplicateWithContent"), run: () => duplicate(true) },
+    );
   }
-
+  if (canArchive) {
+    items.push({
+      title: archived ? t("unarchive") : t("archive"),
+      run: archived ? unarchive : archive,
+    });
+  }
+  if (canDelete) {
+    items.push({
+      title: t("delete"),
+      destructive: true,
+      run: () => {
+        setConfirmingDelete(true);
+        setOpen(true);
+      },
+    });
+  }
+  const choose = (index: number) => {
+    const item = items[index];
+    if (!item) {
+      return;
+    }
+    if (!item.destructive) {
+      close();
+      revealActions();
+    }
+    item.run();
+  };
+  const showActions = () => {
+    if (Platform.OS === "ios") {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: [...items.map((item) => item.title), t("cancel")],
+          cancelButtonIndex: items.length,
+          ...(canDelete ? { destructiveButtonIndex: items.length - 1 } : {}),
+        },
+        choose,
+      );
+      return;
+    }
+    setOpen(true);
+  };
+  if (!items.length) {
+    return <Stack.Screen options={{ headerRight: () => null }} />;
+  }
   return (
-    <View className="gap-2">
-      <SectionTitle title={t("actions")} />
-      {archived || !canDuplicate ? null : (
-        <>
-          <Button
-            disabled={saving}
-            onPress={() => {
-              duplicate(false);
-            }}
-            variant="outline"
-          >
-            {t("duplicate")}
-          </Button>
-          <Button
-            disabled={saving}
-            onPress={() => {
-              duplicate(true);
-            }}
-            variant="outline"
-          >
-            {t("duplicateWithContent")}
-          </Button>
-        </>
+    <>
+      <Stack.Screen
+        options={{
+          headerRight: () => (
+            <Button
+              variant="plain"
+              className="size-11 items-center justify-center"
+              accessibilityLabel={tabs("more")}
+              disabled={saving}
+              onPress={showActions}
+            >
+              <EllipsisIcon size={22} color={ui.foreground} />
+            </Button>
+          ),
+        }}
+      />
+      <Sheet
+        open={open}
+        onOpenChange={(visible) => {
+          if (!visible && !saving) {
+            close();
+          }
+        }}
+      >
+        <SheetPopup>
+          <SheetPanel>
+            <SheetHeader>
+              <SheetTitle>{t("actions")}</SheetTitle>
+              <SheetClose disabled={saving}>{tabs("close")}</SheetClose>
+            </SheetHeader>
+            {confirmingDelete && canDelete ? (
+              <MatterDelete
+                matterName={matter.name}
+                onCancel={close}
+                onConfirm={remove}
+                onType={setTyped}
+                saving={saving}
+                typed={typed}
+              />
+            ) : (
+              items.map((item, index) => (
+                <Button
+                  key={item.title}
+                  variant={item.destructive ? "destructive-ghost" : "ghost"}
+                  disabled={saving}
+                  onPress={() => choose(index)}
+                >
+                  {item.title}
+                </Button>
+              ))
+            )}
+            {confirmingDelete && deleteAttempted ? (
+              <WriteFailureNotice failure={failure} message={t("saveFailed")} />
+            ) : null}
+          </SheetPanel>
+        </SheetPopup>
+      </Sheet>
+      {open ? null : (
+        <WriteFailureNotice failure={failure} message={t("saveFailed")} />
       )}
-      {canArchive ? (
-        <Button
-          disabled={saving}
-          onPress={archived ? unarchive : archive}
-          variant="outline"
-        >
-          {archived ? t("unarchive") : t("archive")}
-        </Button>
-      ) : null}
-      {canDelete ? (
-        <MatterDelete
-          confirming={confirmingDelete}
-          matterName={matter.name}
-          onCancel={() => {
-            setConfirmingDelete(false);
-            setTyped("");
-          }}
-          onConfirm={remove}
-          onStart={() => {
-            setConfirmingDelete(true);
-          }}
-          onType={setTyped}
-          saving={saving}
-          typed={typed}
-        />
-      ) : null}
-      <WriteFailureNotice failure={failure} message={t("saveFailed")} />
-    </View>
+    </>
   );
 };
 
 /** Deleting the matter: a button, then its name typed to confirm. */
 const MatterDelete = ({
-  confirming,
   matterName,
   onCancel,
   onConfirm,
-  onStart,
   onType,
   saving,
   typed,
 }: {
-  confirming: boolean;
   matterName: string;
   onCancel: () => void;
   onConfirm: () => void;
-  onStart: () => void;
   onType: (typed: string) => void;
   saving: boolean;
   typed: string;
 }) => {
   const t = useTranslations("matterInfo");
-  return confirming ? (
+  return (
     <View className="gap-2">
       <View className="px-1">
         <Text variant="caption">{t("deleteMessage")}</Text>
@@ -712,10 +871,6 @@ const MatterDelete = ({
         </Button>
       </View>
     </View>
-  ) : (
-    <Button disabled={saving} onPress={onStart} variant="destructive-outline">
-      {t("delete")}
-    </Button>
   );
 };
 

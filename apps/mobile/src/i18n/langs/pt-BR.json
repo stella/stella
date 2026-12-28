@@ -1026,7 +1026,7 @@
     "name": "Nome",
     "noLead": "Sem responsável",
     "noParties": "Nenhuma parte adicionada a este caso.",
-    "number": "Número do caso",
+    "number": "Número",
     "numberConvention": "Formato preferido: {example}",
     "numberDeparts": "Não corresponde ao formato preferido.",
     "numberHint": "Os documentos dele são numerados sob esse número, como {example}.",

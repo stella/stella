@@ -1026,7 +1026,7 @@
     "name": "Nombre",
     "noLead": "Sin responsable",
     "noParties": "No hay partes añadidas a este asunto.",
-    "number": "Número de asunto",
+    "number": "Número",
     "numberConvention": "Formato preferido: {example}",
     "numberDeparts": "No coincide con el formato preferido.",
     "numberHint": "Sus documentos se numeran bajo él, como {example}.",

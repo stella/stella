@@ -1026,7 +1026,7 @@
     "name": "Názov",
     "noLead": "Bez zodpovednej osoby",
     "noParties": "K spisu nie sú pridaní žiadni účastníci.",
-    "number": "Spisová značka",
+    "number": "Číslo",
     "numberConvention": "Preferovaný formát: {example}",
     "numberDeparts": "Nezhoduje sa s preferovaným formátom.",
     "numberHint": "Dokumenty spisu sa číslujú pod ňou, napríklad {example}.",

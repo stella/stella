@@ -1026,7 +1026,7 @@
     "name": "Nimi",
     "noLead": "Vastutajat pole",
     "noParties": "Sellele toimikule pole osapooli lisatud.",
-    "number": "Toimiku number",
+    "number": "Nr",
     "numberConvention": "Eelistatud vorming: {example}",
     "numberDeparts": "Ei vasta eelistatud vormingule.",
     "numberHint": "Asja dokumendid nummerdatakse selle all, näiteks {example}.",

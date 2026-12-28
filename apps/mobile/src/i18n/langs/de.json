@@ -1026,7 +1026,7 @@
     "name": "Name",
     "noLead": "Niemand verantwortlich",
     "noParties": "Dieser Akte sind keine Beteiligten hinzugefügt.",
-    "number": "Aktenzeichen",
+    "number": "Nummer",
     "numberConvention": "Bevorzugtes Format: {example}",
     "numberDeparts": "Entspricht nicht dem bevorzugten Format.",
     "numberHint": "Ihre Dokumente werden darunter nummeriert, etwa {example}.",

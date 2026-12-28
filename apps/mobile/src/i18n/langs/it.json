@@ -1026,7 +1026,7 @@
     "name": "Nome",
     "noLead": "Nessun responsabile",
     "noParties": "Nessuna parte aggiunta a questa pratica.",
-    "number": "Numero pratica",
+    "number": "Numero",
     "numberConvention": "Formato preferito: {example}",
     "numberDeparts": "Non corrisponde al formato preferito.",
     "numberHint": "I documenti della pratica sono numerati con questo numero, ad esempio {example}.",

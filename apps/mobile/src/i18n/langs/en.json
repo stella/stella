@@ -1026,7 +1026,7 @@
     "name": "Name",
     "noLead": "No lead",
     "noParties": "No parties added to this matter.",
-    "number": "Matter number",
+    "number": "Number",
     "numberConvention": "Preferred format: {example}",
     "numberDeparts": "Doesn't match the preferred format.",
     "numberHint": "Its documents are numbered under it, as {example}.",

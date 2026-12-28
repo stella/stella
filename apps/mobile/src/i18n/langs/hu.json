@@ -1026,7 +1026,7 @@
     "name": "Név",
     "noLead": "Nincs felelős",
     "noParties": "Ehhez az ügyhöz nincs fél hozzáadva.",
-    "number": "Ügyszám",
+    "number": "Szám",
     "numberConvention": "Előnyben részesített formátum: {example}",
     "numberDeparts": "Nem egyezik az előnyben részesített formátummal.",
     "numberHint": "Az ügy dokumentumai ez alatt kapnak számot, például {example}.",
