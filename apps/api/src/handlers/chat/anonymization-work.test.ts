@@ -6,6 +6,7 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
   createChatThirdPartyBoundary,
   deanonymizeFromBoundary,
+  deanonymizeUnknownStringsFromBoundary,
   prepareUnknownForThirdParty,
 } from "@/api/handlers/chat/third-party-boundary";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -114,6 +115,27 @@ const WORK = {
     return {
       expected: numbered(count, (index) => `Dopis pro [PERSON_${index + 1}]`),
       received: prepared,
+    };
+  },
+  "fields that each write a placeholder their own way": async (
+    count: number,
+  ) => {
+    const boundary = createBoundary();
+    boundary.redactionMap.set("[PERSON_1]", "Member 1x");
+    const value = numbered(
+      count,
+      (index) => `Dopis ${"\\".repeat(index)}[PERSON_1]`,
+    );
+    const prepared = Result.unwrap(
+      await prepareUnknownForThirdParty({
+        boundary,
+        encodeClaimedPlaceholders: true,
+        value,
+      }),
+    );
+    return {
+      expected: value,
+      received: deanonymizeUnknownStringsFromBoundary(boundary, prepared),
     };
   },
   "fields that each hold a protected value": async (count: number) => {

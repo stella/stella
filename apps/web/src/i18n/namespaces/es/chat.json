@@ -24,6 +24,10 @@
     "title": "Usa stella en tu asistente de IA"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} informa de un problema de facturación. Revisa el saldo y los datos de pago en la cuenta del proveedor y vuelve a intentarlo.",
+      "key": "{provider} no acepta la clave de API. Cámbiala en los ajustes de IA."
+    },
     "chooseRewriteInstruction": "Opciones de reescritura",
     "editWithAI": "Editar con IA",
     "enterRewriteInstruction": "Introduzca las instrucciones para reformular el texto.",
@@ -198,7 +202,7 @@
       "externalMcpToolQuestion": "¿Puede stella ejecutar «{tool}» en {provider}?",
       "memory": {
         "noMatter": "No se guardará: este chat no tiene asunto",
-        "onlyYou": "Mis notas, solo visibles para ti",
+        "onlyYou": "Tu memoria, solo visible para ti",
         "replaces": "Sustituye a",
         "savedIn": "Se guarda en"
       },
@@ -1300,7 +1304,7 @@
     "workedFor": "Tiempo de procesamiento: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Añada una nota para que el asistente la recuerde…",
+    "addPlaceholder": "Añadir a la memoria",
     "alreadyExistsToast": "Este recuerdo ya está guardado",
     "archivedEmpty": "No hay recuerdos archivados.",
     "archivedToast": "Recuerdo archivado",
@@ -1313,11 +1317,11 @@
     "enterMemory": "Introduzca el texto que desea guardar en la memoria.",
     "everywhere": {
       "action": "Usar en todos mis asuntos",
-      "alreadySaved": "Ya tienes guardada la misma nota para todos tus asuntos. Elimina esta copia o restaura la otra si está archivada.",
-      "changed": "Esta nota ha cambiado entretanto. Revísala e inténtalo de nuevo.",
-      "description": "El asistente podrá usar esta nota en todos los asuntos en los que trabajes. Solo tú puedes verla. Comprueba que no contenga nada confidencial de un asunto concreto.",
-      "doneToast": "La nota ya se aplica en todos tus asuntos",
-      "title": "¿Usar esta nota en todos tus asuntos?"
+      "alreadySaved": "Ya tienes guardada la misma información para todos tus asuntos. Elimina esta copia o restaura la otra si está archivada.",
+      "changed": "Esta información ha cambiado entretanto. Revísala e inténtalo de nuevo.",
+      "description": "El asistente podrá usar esta información en todos los asuntos en los que trabajes. Solo tú puedes verla. Comprueba que no contenga nada confidencial de un asunto concreto.",
+      "doneToast": "La información ya se aplica en todos tus asuntos",
+      "title": "¿Usar esta información en todos tus asuntos?"
     },
     "kinds": {
       "decision": "Decisión",
@@ -1346,8 +1350,7 @@
     "suggestionsTitle": "Sugerencias",
     "tabs": {
       "firm": "Biblioteca del equipo",
-      "matter": "Este asunto",
-      "mine": "Mis notas"
+      "matter": "Este asunto"
     },
     "useInAnswers": "Usar la memoria en las respuestas",
     "useInAnswersDescription": "El asistente se apoya en la memoria guardada y puede guardar o sugerir recuerdos nuevos. Desactivado, no hace ninguna de las dos cosas, pero sigue cumpliendo las instrucciones de tu despacho.",

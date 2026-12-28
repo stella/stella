@@ -88,6 +88,7 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
           dueDate: dueDate.toString(),
           endDate: endDate.toString(),
           payments: paid,
+          expenses: [],
         },
         extraDays: Math.min(
           extraDays,

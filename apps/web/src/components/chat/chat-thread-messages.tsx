@@ -120,6 +120,7 @@ import {
   MessageResponse,
 } from "@/components/ai-elements/message";
 import { THREAD_QUESTION_CLASS } from "@/components/ai-elements/message.pending";
+import { AISettingsButton } from "@/components/ai-settings-button";
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { AnonymizedSpan } from "@/components/chat/anonymized-span";
 import {
@@ -285,6 +286,7 @@ import {
   mentionAttrsToHref,
   mentionTagAttrs,
 } from "@/components/references/reference.logic";
+import { useAISettingsStep } from "@/components/use-ai-settings-step";
 import { AssistantAnswerMetadata } from "@/features/chat/answer-edit/assistant-answer-metadata";
 import { localRunLimitResetsAtFromThrown } from "@/features/chat/chat-local-run-limit";
 import { chatMessageRowKey } from "@/features/chat/chat-message-row-keys";
@@ -329,7 +331,11 @@ import { openDesktopUrl } from "@/lib/desktop-bridge";
 import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { aiErrorKindFromMessage } from "@/lib/errors/ai-failure";
-import { chatRefusal, isDisplayableAPIError } from "@/lib/errors/api";
+import {
+  aiSettingsFailureKind,
+  chatRefusal,
+  isDisplayableAPIError,
+} from "@/lib/errors/api";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
 import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -2069,16 +2075,23 @@ export const ChatErrorMessage = ({
   const canSendWithoutAnonymization =
     onSendWithoutAnonymization !== undefined &&
     offersSendWithoutAnonymization(error);
+  const providerDiagnostic = providerDiagnosticFromThrown(error);
+  const settingsFailure = aiSettingsFailureKind(error);
+  const settingsStep = useAISettingsStep({
+    kind: settingsFailure,
+    provider: providerDiagnostic?.provider,
+  });
   const refusal = chatRefusal(error);
   const refusalKey = finalChatRefusalKey(error) ?? answerAgainRefusalKey(error);
   // A provider refusal shows its typed message and, for a known setup
   // problem, the fix; the provider's own wording is never shown.
-  const setupCode = providerDiagnosticFromThrown(error)?.code ?? null;
+  const setupCode = providerDiagnostic?.code ?? null;
   const rejectedInput =
     refusal !== null &&
     (refusal.status === 400 || refusal.status === 422) &&
     !isDisplayableAPIError(refusal);
-  let errorMessage = refusal?.message ?? t(chatErrorTranslationKey(error));
+  let errorMessage =
+    settingsStep ?? refusal?.message ?? t(chatErrorTranslationKey(error));
   if (isChatMessageEditRefusal(error)) {
     errorMessage = t("chat.editMessageRefused");
   } else if (refusalKey !== undefined) {
@@ -2195,6 +2208,9 @@ export const ChatErrorMessage = ({
             />
           )}
           <ScopeLockedWayOut error={error} threadRef={threadRef} />
+          {settingsFailure !== null && (
+            <AISettingsButton variant="destructive-outline" />
+          )}
           {onResend && canRetryChatRequest(error) && (
             <Button
               disabled={isGenerating}

@@ -24,6 +24,10 @@
     "title": "Use stella in your AI assistant"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} reports a billing problem. Check your credit and payment details with the provider, then try again.",
+      "key": "{provider} doesn't accept the API key. Replace it in AI settings."
+    },
     "chooseRewriteInstruction": "Rewrite options",
     "editWithAI": "Edit with AI",
     "enterRewriteInstruction": "Enter instructions for the rewrite.",
@@ -198,7 +202,7 @@
       "externalMcpToolQuestion": "Can stella run “{tool}” in {provider}?",
       "memory": {
         "noMatter": "Not saved: this chat has no matter",
-        "onlyYou": "My notes, visible only to you",
+        "onlyYou": "Your memory, visible only to you",
         "replaces": "Replaces",
         "savedIn": "Saved in"
       },
@@ -1300,7 +1304,7 @@
     "workedFor": "Processing time: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Add a note for the assistant to remember…",
+    "addPlaceholder": "Add to memory",
     "alreadyExistsToast": "This memory is already saved",
     "archivedEmpty": "No archived memory.",
     "archivedToast": "Memory archived",
@@ -1313,11 +1317,11 @@
     "enterMemory": "Enter the text you want to remember.",
     "everywhere": {
       "action": "Use in all my matters",
-      "alreadySaved": "The same note is already saved for all your matters. Delete this copy, or restore the other one if it is archived.",
-      "changed": "This note changed in the meantime. Check it and try again.",
-      "description": "The assistant will be able to use this note in every matter you work on. Only you can see it. Check that it contains nothing confidential to one matter.",
-      "doneToast": "The note now applies in all your matters",
-      "title": "Use this note in all your matters?"
+      "alreadySaved": "The same memory is already saved for all your matters. Delete this copy, or restore the other one if it is archived.",
+      "changed": "This memory changed in the meantime. Check it and try again.",
+      "description": "The assistant will be able to use this memory in every matter you work on. Only you can see it. Check that it contains nothing confidential to one matter.",
+      "doneToast": "This memory now applies in all your matters",
+      "title": "Use this memory in all your matters?"
     },
     "kinds": {
       "decision": "Decision",
@@ -1346,8 +1350,7 @@
     "suggestionsTitle": "Suggestions",
     "tabs": {
       "firm": "Firm library",
-      "matter": "This matter",
-      "mine": "My notes"
+      "matter": "This matter"
     },
     "useInAnswers": "Use memory in answers",
     "useInAnswersDescription": "The assistant draws on saved memory and may save or suggest new memories. When off, it does neither, but still follows your firm's instructions.",

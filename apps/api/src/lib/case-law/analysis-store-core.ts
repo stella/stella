@@ -223,11 +223,12 @@ const releaseRun = async (
       RETURNING "id"
     )
     INSERT INTO "case_law_analysis_failures"
-      ("decision_id", "key_tag", "input_fingerprint", "code", "key_source", "provider", "recorded_at", "retry_after", "provider_diagnostic")
+      ("decision_id", "key_tag", "input_fingerprint", "code", "key_source", "provider", "recorded_at", "retry_after", "provider_diagnostic", "settings_failure")
     SELECT "id", ${keyTag}, ${record.inputFingerprint}, ${record.code},
       ${record.keySource}, ${record.provider}, ${recordedAt}::timestamptz,
       ${record.retryAfter === undefined ? null : record.retryAfter.toISOString()}::timestamptz,
-      ${record.providerDiagnostic === undefined ? null : JSON.stringify(record.providerDiagnostic)}::text::jsonb
+      ${record.providerDiagnostic === undefined ? null : JSON.stringify(record.providerDiagnostic)}::text::jsonb,
+      ${record.settingsFailure ?? null}
     FROM released
     ON CONFLICT ("decision_id", "key_tag") DO UPDATE SET
       "input_fingerprint" = EXCLUDED."input_fingerprint",
@@ -236,7 +237,8 @@ const releaseRun = async (
       "provider" = EXCLUDED."provider",
       "recorded_at" = EXCLUDED."recorded_at",
       "retry_after" = EXCLUDED."retry_after",
-      "provider_diagnostic" = EXCLUDED."provider_diagnostic"
+      "provider_diagnostic" = EXCLUDED."provider_diagnostic",
+      "settings_failure" = EXCLUDED."settings_failure"
   `);
   const expiredBefore = new Date(
     record.recordedAt.getTime() - ANALYSIS_FAILURE_HOLD_MS,
@@ -474,6 +476,7 @@ export const createDbAnalysisStore = (
         recordedAt: caseLawAnalysisFailures.recordedAt,
         retryAfter: caseLawAnalysisFailures.retryAfter,
         providerDiagnostic: caseLawAnalysisFailures.providerDiagnostic,
+        settingsFailure: caseLawAnalysisFailures.settingsFailure,
       })
       .from(caseLawAnalysisFailures)
       .where(
@@ -486,10 +489,11 @@ export const createDbAnalysisStore = (
     if (row === undefined) {
       return null;
     }
-    const { providerDiagnostic, retryAfter, ...failure } = row;
+    const { providerDiagnostic, retryAfter, settingsFailure, ...failure } = row;
     return {
       ...failure,
       ...(retryAfter === null ? {} : { retryAfter }),
+      ...(settingsFailure === null ? {} : { settingsFailure }),
       ...(providerDiagnostic === null
         ? {}
         : {

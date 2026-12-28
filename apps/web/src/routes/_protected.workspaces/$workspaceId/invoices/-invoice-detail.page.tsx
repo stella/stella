@@ -63,7 +63,6 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
-import { useDayReading } from "@/lib/organization/day-reading";
 import { useCallerFeatureAdmission } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
@@ -112,6 +111,7 @@ import {
   InvoiceStatusText,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
 import { isOverdue } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/matter-outstanding.logic";
+import { useInvoiceDay } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/use-invoice-day";
 import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import {
@@ -397,6 +397,8 @@ const InvoiceDetail = ({
     },
   });
 
+  const { day, today } = useInvoiceDay();
+  const overdue = isOverdue(invoice, today);
   const invoiceStatus: InvoiceStatus = invoice.status;
   const step = nextInvoiceStep({
     invoice,
@@ -411,6 +413,7 @@ const InvoiceDetail = ({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <InvoiceLead
           invoice={invoice}
+          overdue={overdue}
           workspaceId={workspaceId}
           showPreview={
             detail.fetchStatus === "idle" &&
@@ -460,7 +463,8 @@ const InvoiceDetail = ({
         </div>
       )}
 
-      <InvoiceDates invoice={invoice} />
+      {today === null && <QueryViewFeedback view={day} />}
+      <InvoiceDates invoice={invoice} overdue={overdue} />
 
       {invoice.payments.length > 0 && (
         <InvoicePaymentsSection
@@ -566,15 +570,16 @@ type InvoiceData = Awaited<
 /** What the invoice comes to, how it stands and who it is for. */
 const InvoiceLead = ({
   invoice,
+  overdue,
   workspaceId,
   showPreview,
 }: {
   invoice: InvoiceData;
+  overdue: boolean;
   showPreview: boolean;
   workspaceId: string;
 }) => {
   const t = useTranslations();
-  const { today } = useDayReading(Temporal.Now.timeZoneId());
   const lead = leadingAmount(invoice);
   const money = (amount: number) =>
     formatCurrencyAmount(amount, invoice.currency);
@@ -589,7 +594,7 @@ const InvoiceLead = ({
         detail={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <InvoiceStatusText
-              overdue={isOverdue(invoice, today)}
+              overdue={overdue}
               partiallyPaid={isPartiallyPaid(invoice)}
               // The line above already says that a refund is due.
               {...(lead.type === "refund"
@@ -656,10 +661,15 @@ const LeadingAmountText = ({
   }
 };
 
-const InvoiceDates = ({ invoice }: { invoice: InvoiceData }) => {
+const InvoiceDates = ({
+  invoice,
+  overdue,
+}: {
+  invoice: InvoiceData;
+  overdue: boolean;
+}) => {
   const t = useTranslations();
   const format = useFormatter();
-  const { today } = useDayReading(Temporal.Now.timeZoneId());
   const day = (date: string) =>
     format.dateTime(plainDateEpoch(date), MEDIUM_DATE);
   return (
@@ -672,11 +682,7 @@ const InvoiceDates = ({ invoice }: { invoice: InvoiceData }) => {
         <InfoCell
           label={t("billing.invoices.dueDate")}
           value={
-            <span
-              className={cn(
-                isOverdue(invoice, today) && "text-destructive-foreground",
-              )}
-            >
+            <span className={cn(overdue && "text-destructive-foreground")}>
               {day(invoice.dueDate)}
             </span>
           }

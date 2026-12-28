@@ -42,9 +42,11 @@ export const isOverdue = (
     InvoiceBalance,
     "documentType" | "outstandingAmount" | "status" | "dueDate"
   >,
-  today: string,
+  today: string | null,
 ): boolean =>
-  isOwed(invoice) && invoicePastDue({ dueDate: invoice.dueDate, today });
+  today !== null &&
+  isOwed(invoice) &&
+  invoicePastDue({ dueDate: invoice.dueDate, today });
 
 type MatterOutstanding =
   | ({
