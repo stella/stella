@@ -11,13 +11,14 @@ import { encryptContent } from "@/api/lib/content-encryption";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
-  maskWebSearchKey,
   validateWebSearchKey,
   WEB_SEARCH_KEY_KINDS,
   webSearchKeyAuditField,
   webSearchKeyColumns,
 } from "@/api/lib/web-search/keys";
 import { WebSearchProviderError } from "@/api/lib/web-search/types";
+
+import { isServiceKeyMask, SAVED_SERVICE_KEY_MASK } from "./service-key-mask";
 
 const updateWebSearchKeyBody = v.object({
   kind: v.picklist(WEB_SEARCH_KEY_KINDS),
@@ -49,7 +50,7 @@ const updateWebSearchKey = createSafeRootHandler(
     const { kind } = body;
     const apiKey = body.apiKey.trim();
 
-    if (apiKey.length === 0) {
+    if (apiKey.length === 0 || isServiceKeyMask(apiKey)) {
       return Result.err(
         new HandlerError({ status: 400, message: "API key is required" }),
       );
@@ -138,7 +139,7 @@ const updateWebSearchKey = createSafeRootHandler(
       }),
     );
 
-    return Result.ok({ kind, apiKeyMasked: maskWebSearchKey(apiKey) });
+    return Result.ok({ kind, apiKeyMasked: SAVED_SERVICE_KEY_MASK });
   },
 );
 

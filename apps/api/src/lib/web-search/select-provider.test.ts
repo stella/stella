@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import { maskWebSearchKey } from "@/api/lib/web-search/keys";
 import type { WebSearchDeployConfig } from "@/api/lib/web-search/select-provider";
 import { resolveWebSearchProviders } from "@/api/lib/web-search/select-provider";
 
@@ -68,14 +67,5 @@ describe("resolveWebSearchProviders", () => {
         fetchApiKey: "org-jina",
       }).urlFetcher?.name,
     ).toBe("native");
-  });
-});
-
-describe("maskWebSearchKey", () => {
-  test("exposes only the first 8 chars and never the tail", () => {
-    const masked = maskWebSearchKey("tvly-abcdef0123456789");
-    expect(masked.startsWith("tvly-abc")).toBe(true);
-    expect(masked).not.toContain("def0123456789");
-    expect(masked).toContain("****************");
   });
 });

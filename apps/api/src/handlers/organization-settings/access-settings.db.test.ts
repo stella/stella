@@ -63,7 +63,6 @@ const ADMIN_NAME = "Tobias Reinholt";
 
 const ISSUERS = "https://identity.anthropic.com/issuers";
 
-/** Each key's first eight characters are all an answer may show of it. */
 const FIRM_KEYS = {
   deepl: "dl-linden-current-5520",
   search: "tv-linden-current-7731",
@@ -604,7 +603,7 @@ const CHANGES = {
       authorization: "DeepL-Auth-Key dl-linden-renewed-6613:fx",
     },
     answer: () => ({
-      apiKeyMasked: "dl-linde****************:fx",
+      apiKeyMasked: "****************",
       tier: "free",
     }),
     after: (before) => ({
@@ -631,7 +630,7 @@ const CHANGES = {
     },
     answer: () => ({
       kind: "search",
-      apiKeyMasked: "tv-linde****************",
+      apiKeyMasked: "****************",
     }),
     after: (before) => ({
       ...before,
@@ -661,7 +660,7 @@ const CHANGES = {
     },
     answer: () => ({
       kind: "fetch",
-      apiKeyMasked: "jn-linde****************",
+      apiKeyMasked: "****************",
     }),
     after: (before) => ({
       ...before,
@@ -1126,6 +1125,26 @@ describe("what a change means for the people it reaches", () => {
     });
   });
 
+  test.each([
+    "****************",
+    "previous****************",
+    "previous****************:fx",
+  ])("a displayed mask cannot replace a saved key (%s)", async (apiKey) => {
+    const start = await observe();
+    const checks = answerKeyChecks(200);
+    for (const [path, body] of [
+      ["/deepl", { apiKey }],
+      ["/web-search-key", { kind: "search", apiKey }],
+      ["/web-search-key", { kind: "fetch", apiKey }],
+    ] as const) {
+      expect((await send(admin, { method: "POST", path, body })).status).toBe(
+        400,
+      );
+    }
+    expect(checks).toHaveLength(0);
+    await start.expectNothingChanged();
+  });
+
   test("a first key, its replacement and its deletion each take effect at once", async () => {
     // An organization that never saved a setting has no settings row yet.
     await db
@@ -1167,9 +1186,9 @@ describe("what a change means for the people it reaches", () => {
     });
     expect(await shown()).toMatchObject({
       available: { configured: true },
-      deepl: { apiKeyMasked: "first-dl****************", tier: "pro" },
+      deepl: { apiKeyMasked: "****************", tier: "pro" },
       web: {
-        search: { configured: true, apiKeyMasked: "first-tv****************" },
+        search: { configured: true, apiKeyMasked: "****************" },
         fetch: NONE,
       },
     });
@@ -1178,7 +1197,7 @@ describe("what a change means for the people it reaches", () => {
     await save(CHANGES["delete the search key"].call());
     expect(await shown()).toMatchObject({
       available: { configured: true },
-      deepl: { apiKeyMasked: "dl-linde****************:fx", tier: "free" },
+      deepl: { apiKeyMasked: "****************", tier: "free" },
       web: { search: NONE, fetch: NONE },
     });
 
