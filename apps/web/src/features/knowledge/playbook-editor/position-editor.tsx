@@ -269,7 +269,7 @@ export const PositionEditor = ({
               className="shrink-0"
               onCheckedChange={(enabled) => onChange({ ...position, enabled })}
             />
-            <span className="text-xs">
+            <span className="sr-only">
               {position.enabled
                 ? t("knowledge.mcp.on")
                 : t("knowledge.mcp.off")}
