@@ -160,12 +160,14 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "postgres-service-suites": {
     class: "correctness",
     steps: {
+      ...checkoutAttempts,
       "Log in to the test service registry": { class: "advisory", owner: "ci" },
     },
   },
   "service-suites": {
     class: "correctness",
     steps: {
+      ...checkoutAttempts,
       "Log in to the test service registry": { class: "advisory", owner: "ci" },
       "Login to GHCR for corpus engine": { class: "advisory", owner: "ci" },
     },

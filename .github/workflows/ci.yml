@@ -4297,7 +4297,7 @@ jobs:
       && (needs.ci-plan.outputs.trusted == 'true'
           || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
-    timeout-minutes: 28
+    timeout-minutes: 31
     strategy:
       fail-fast: false
       matrix:
@@ -4309,13 +4309,8 @@ jobs:
       packages: read
       actions: write
     steps:
-      - &checkout_input_sha
-        name: Checkout
-        id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - name: Download planned Postgres test durations
         if: needs.ci-plan.outputs.postgres_test_durations_hash != 'missing'
@@ -4456,10 +4451,13 @@ jobs:
         # Keep cluster defaults for the fresh-database maintenance assertions.
         run: bun scripts/postgres-test-maintenance.ts
 
-      - *configure_flaky_quarantine
+      - &configure_quarantine_after_retry
+        name: Configure flaky-test quarantine
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}
+        uses: ./.github/actions/flaky-test-quarantine
 
       - name: Verify shared worker Postgres history and cleanup
-        if: ${{ success() && steps.checkout.outcome == 'success' && matrix.shard == 1 }}
+        if: ${{ success() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && matrix.shard == 1 }}
         timeout-minutes: 5
         env:
           STELLA_RUN_SHARED_POSTGRES_TESTS: "true"
@@ -4467,7 +4465,7 @@ jobs:
 
       - name: Run Postgres-gated API suites
         id: postgres-tests
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.postgres_suites_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.postgres_suites_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}
         working-directory: apps/api
         env:
           CI_POSTGRES_TEST_SHARD: ${{ matrix.shard }}
@@ -4530,13 +4528,14 @@ jobs:
       )
     # The corpus engine image is arm64 only (QUICKWIT_V093_RUNTIME).
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 22
     permissions:
       contents: read
       packages: read
       actions: write
     steps:
-      - *checkout_input_sha
+      - *timed_checkout
+      - *timed_checkout_retry
 
       - *setup_bun_package_json
 
@@ -4641,17 +4640,17 @@ jobs:
 
       # Independent of the Postgres verdict: a failure there should not hide
       # this runner's result.
-      - *configure_flaky_quarantine
+      - *configure_quarantine_after_retry
 
       - name: Run Valkey-gated API suites
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.valkey_suites_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.valkey_suites_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}
         working-directory: apps/api
         env:
           REDIS_URL: redis://127.0.0.1:6379
         run: bun run test:valkey
 
       - name: Run cross-replica collaboration suite
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}
         env:
           STELLA_COLLAB_TEST_REDIS_CONTAINER_ID: ${{ steps.test-services.outputs.redis }}
           STELLA_COLLAB_TEST_REDIS_URL: redis://127.0.0.1:6380
@@ -5931,10 +5930,7 @@ jobs:
         with:
           browsers: firefox webkit
 
-      - &configure_quarantine_after_retry
-        name: Configure flaky-test quarantine
-        if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}
-        uses: ./.github/actions/flaky-test-quarantine
+      - *configure_quarantine_after_retry
 
       - name: Test browser stack redaction
         if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}

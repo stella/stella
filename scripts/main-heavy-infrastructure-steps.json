@@ -497,6 +497,7 @@
       "Log out of the test service registry",
       "Prepare the dev seed database",
       "Replay the local dev seed",
+      "Retry checkout",
       "Run Postgres-gated API suites",
       "Setup Bun",
       "Start pinned test services",
@@ -510,7 +511,9 @@
       "Checkout workflow tooling",
       "Post Checkout",
       "Post Checkout workflow tooling",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -529,6 +532,7 @@
       "Log out of GitHub Container Registry",
       "Log out of the test service registry",
       "Login to GHCR for corpus engine",
+      "Retry checkout",
       "Run Valkey-gated API suites",
       "Run corpus engine suites",
       "Run cross-replica collaboration suite",
@@ -544,7 +548,9 @@
       "Post Checkout",
       "Post Checkout workflow tooling",
       "Post Install dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
