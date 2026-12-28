@@ -146,6 +146,7 @@ export const NativeToolsList = () => {
   const t = useTranslations();
   const [search, setSearch] = useState("");
   const noticeId = useId();
+  const format = useFormatter();
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const query = toSearchQuery(search);
   const { activeOrganizationId } = useAuthenticatedUser();
@@ -210,7 +211,9 @@ export const NativeToolsList = () => {
                 <SettingsPanel inset="flush">
                   <Collapsible>
                     <SettingsFoldTrigger
-                      label={t("admin.toolHints.more", { count })}
+                      label={t("admin.toolHints.more", {
+                        count: format.number(count),
+                      })}
                     />
                     <CollapsiblePanel hiddenUntilFound>
                       {other.map((group) => (
