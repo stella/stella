@@ -942,8 +942,8 @@ test("a single save checks all outgoing administrators and installs their succes
     { ...person, previous: "admin", tier: "edit" },
     { ...committee, previous: "admin", tier: null },
   ];
-  const submit = (changes: unknown[]) =>
-    share(reviewer, skillId, { reviewId, acknowledged: [], changes });
+  const submit = async (changes: unknown[]) =>
+    await share(reviewer, skillId, { reviewId, acknowledged: [], changes });
   const before = await list(owner, { skillId });
   recorded.events.length = 0;
   expect(handlerFailure(await submit(reductions))).toMatchObject(
