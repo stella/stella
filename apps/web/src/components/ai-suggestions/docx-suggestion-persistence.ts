@@ -130,16 +130,29 @@ const sendWithReceipt = async <T>(
 type CreateDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
   chatThreadId: ChatThreadId | undefined;
   suggestions: readonly ReviewSuggestion[];
-  /** Whether the same request was sent before and its answer lost. The rows may
-   *  have been decided on since, so the pending list is read again. */
+  /** Whether an earlier round of the same request may have stored them. The
+   *  rows may have been decided on since, so the pending list is read again. */
   mayBeStored?: boolean;
   /** Whether a save whose response was lost may be sent again; always, unless
    *  given. */
   mayReplay?: (() => boolean) | undefined;
 };
 
+const HTTP_BAD_REQUEST = 400;
+const HTTP_REQUEST_TIMEOUT = 408;
+const HTTP_SERVER_ERROR_MIN = 500;
+
+/** Whether the server turned the request down itself. After any other failure,
+ *  one a gateway reports included, it may have done what was asked. */
+const isAnsweredNo = (error: unknown): boolean =>
+  APIError.is(error) &&
+  error.status >= HTTP_BAD_REQUEST &&
+  error.status < HTTP_SERVER_ERROR_MIN &&
+  error.status !== HTTP_REQUEST_TIMEOUT;
+
 export const CREATE_DOCX_SUGGESTIONS_ERROR = {
   pendingLimit: "pending-limit",
+  /** Possibly stored. */
   uncertain: "uncertain",
   /** Not stored; the same request may pass later. */
   failed: "failed",
@@ -258,16 +271,19 @@ export const createDocxSuggestionsRequest = async ({
         cause: result.error,
       });
     }
-    // Only an answer refuses, and one that asks to sign in again does not.
-    const refused =
-      APIError.is(result.error) &&
-      result.error.status !== 0 &&
-      !isUnauthorizedError(result.error) &&
-      uploadFailureDisposition(result.error) === "permanent";
+    if (!isAnsweredNo(result.error)) {
+      return Result.err({
+        type: CREATE_DOCX_SUGGESTIONS_ERROR.uncertain,
+        cause: result.error,
+      });
+    }
+    const mayPassLater =
+      isUnauthorizedError(result.error) ||
+      uploadFailureDisposition(result.error) === "retryable";
     return Result.err({
-      type: refused
-        ? CREATE_DOCX_SUGGESTIONS_ERROR.refused
-        : CREATE_DOCX_SUGGESTIONS_ERROR.failed,
+      type: mayPassLater
+        ? CREATE_DOCX_SUGGESTIONS_ERROR.failed
+        : CREATE_DOCX_SUGGESTIONS_ERROR.refused,
       cause: result.error,
     });
   }

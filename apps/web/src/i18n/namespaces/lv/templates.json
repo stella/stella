@@ -183,8 +183,8 @@
     "standingClauseKept": "Šis noteikums jau ir dokumentā, tāpēc tas netika ievietots vēlreiz.",
     "standingClauseStays": "Šī ieteikuma teksts joprojām ir dokumentā. Ja to nevēlaties, izdzēsiet to tur.",
     "suggestionOutOfDate": "Teksts ir mainījies kopš šī ieteikuma izveides.",
+    "suggestionsKeepOpen": "Neaizveriet šo logu, kamēr ieteikumi nav saglabāti.",
     "suggestionsNotSavable": "Šos ieteikumus nevar saglabāt. Tas, ko pieņēmāt, ir dokumentā; pārējie ir tikai šajā logā.",
-    "suggestionsNotSavedYet": "Kamēr ieteikumi nav saglabāti, tie ir tikai šajā logā.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Pievienot komentāru rindkopai} other {Pievienot komentāru rindkopai {label}}}",
       "commentOnSelection": "Pievienot komentāru atlasītajam tekstam",
