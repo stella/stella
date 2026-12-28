@@ -59,6 +59,7 @@ const mountClause = async (
 ) => {
   const revisions: string[] = [];
   let stamp = STAMP;
+  let variantStamp = STAMP;
   let refuses: Refusal = () => false;
   let loses: Refusal = () => false;
   let misses: Refusal = () => false;
@@ -147,8 +148,17 @@ const mountClause = async (
             ...entry,
             sortOrder,
           }));
-        } else {
-          Object.assign(variant ?? stored, body);
+          variantStamp = "2026-01-01T00:00:02.000Z";
+          return Response.json({
+            id: variant.id,
+            label: variant.label,
+            sortOrder: body.sortOrder,
+            updatedAt: variantStamp,
+          });
+        }
+        Object.assign(variant ?? stored, body);
+        if (!variant && "body" in body) {
+          return Response.json({ updatedAt: stamp, currentVersion: 1 });
         }
       }
       if (request.method === "DELETE" && path.endsWith(CLAUSE)) {
@@ -175,7 +185,7 @@ const mountClause = async (
           .toSorted((a, b) => a.sortOrder - b.sortOrder)
           .map((entry) => ({
             ...entry,
-            updatedAt: STAMP,
+            updatedAt: variantStamp,
             body: [{ text: entry.label }],
             createdAt: STAMP,
           })),
@@ -616,6 +626,57 @@ test("a saved variant announces its refreshed rank only, even after a read durin
     release();
   }
   await waitFor(() => expect(live()).toEqual(["", "Short: position 2 of 2"]));
+});
+
+test("a body save resumes the interrupted variant refresh before announcing a move", async () => {
+  const clause = await mountClause();
+  const element = document.querySelector(".tiptap");
+  if (
+    !element ||
+    !("editor" in element) ||
+    !(element.editor instanceof Editor)
+  ) {
+    throw new Error("Missing clause editor");
+  }
+  const editor = element.editor;
+  const finishBody = clause.holdFirstWrite();
+  const releaseRead = clause.holdRefresh();
+  try {
+    await act(async () => {
+      editor.commands.setContent(clauseBodyToTipTap([{ text: "Two years." }]));
+      fireEvent.blur(editor.view.dom);
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(clause.requests).toContain(`POST /v1/clauses/${CLAUSE}`),
+    );
+    fireEvent.click(
+      screen.getByRole("tab", { name: messages.clauses.variants }),
+    );
+    await moveDown("Short");
+    const reads = () =>
+      clause.requests.filter((call) => call === `GET /v1/clauses/${CLAUSE}`)
+        .length;
+    await waitFor(() => expect(reads()).toBeGreaterThan(0));
+    const before = reads();
+    finishBody();
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    expect(variantLabels()).toEqual(["Short", "Long"]);
+    const handle = screen.getByRole("button", {
+      name: `Short, ${messages.common.moveUp} / ${messages.common.moveDown}`,
+    });
+    expect(handle.matches(":disabled, [aria-disabled=true]")).toBe(true);
+  } finally {
+    finishBody();
+    releaseRead();
+  }
+  await waitFor(() => expect(variantLabels()).toEqual(["Long", "Short"]));
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole("listitem")[1]?.querySelector("[aria-live=polite]")
+        ?.textContent,
+    ).toBe("Short: position 2 of 2"),
+  );
 });
 
 test("a refused move keeps the stored order and says why", async () => {

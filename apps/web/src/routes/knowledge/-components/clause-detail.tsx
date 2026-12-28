@@ -283,7 +283,6 @@ export const ClauseDetailView = ({
           categories={categories}
           clauseId={clauseId}
           detail={detail}
-          detailRevision={detailQuery.dataUpdatedAt}
           refreshFailed={detailQuery.isError}
           organizationId={organizationId}
           key={clauseId}
@@ -352,7 +351,6 @@ export type ClauseDetailTransport = {
 };
 
 export const DetailContent = ({
-  detailRevision = 0,
   refreshFailed = false,
   detail,
   organizationId,
@@ -364,7 +362,6 @@ export const DetailContent = ({
   onBack,
   onDeleted,
 }: {
-  detailRevision?: number;
   refreshFailed?: boolean;
   detail: ClauseDetail;
   organizationId: string;
@@ -387,13 +384,23 @@ export const DetailContent = ({
   );
   const cacheHead = async (head: ClauseHead) => {
     setDirectiveRefusal(false);
-    await queryClient.cancelQueries({
-      queryKey: options.queryKey,
-      exact: true,
-    });
+    const detailFilter = { queryKey: options.queryKey, exact: true };
+    const interrupted = queryClient.isFetching(detailFilter) > 0;
+    await queryClient.cancelQueries(detailFilter);
     queryClient.setQueryData(options.queryKey, (previous) =>
       previous ? { ...previous, ...head } : previous,
     );
+    // A concurrent variant save may still be waiting for this read. The body
+    // reply contains no variant revisions, so resume an interrupted refresh.
+    if (interrupted) {
+      detached(
+        queryClient.refetchQueries(
+          { ...detailFilter, type: "active" },
+          { cancelRefetch: false },
+        ),
+        "clause-detail.resume-refresh",
+      );
+    }
   };
   // Each write puts the answered head in place before its readers refresh, so
   // the editor never sees the text from before the save again.
@@ -615,8 +622,6 @@ export const DetailContent = ({
 
         <TabsPanel value="variants">
           <VariantsTab
-            organizationId={organizationId}
-            detailRevision={detailRevision}
             refreshFailed={refreshFailed}
             canEdit={canEdit}
             canDelete={canDelete}
@@ -1360,8 +1365,6 @@ const ClauseUsageNotesField = ({
 // ── Variants Tab ─────────────────────────────────────
 
 const VariantsTab = ({
-  organizationId,
-  detailRevision,
   refreshFailed,
   canEdit,
   canDelete,
@@ -1370,8 +1373,6 @@ const VariantsTab = ({
   onPromote,
 }: {
   clauseId: string;
-  organizationId: string;
-  detailRevision: number;
   refreshFailed: boolean;
   variants: VariantItem[];
   canEdit: boolean;
@@ -1382,8 +1383,6 @@ const VariantsTab = ({
   const queryClient = useQueryClient();
   const canCreate = usePermissions({ clause: ["create"] });
   const [addOpen, setAddOpen] = useState(false);
-  const options = clauseDetailOptions(organizationId, clauseId);
-  const snapshot = () => queryClient.getQueryState(options.queryKey);
   const storeMove = resourceMutation({
     mutation: "moveClauseVariant",
     queryClient,
@@ -1395,7 +1394,7 @@ const VariantsTab = ({
       variant: VariantItem;
       place: number;
     }) => {
-      unwrapApiResponse(
+      const saved = unwrapApiResponse(
         await invokeCapability("clauses.variants.update", async (request) =>
           api
             .clauses({ clauseId })
@@ -1406,14 +1405,11 @@ const VariantsTab = ({
             ),
         ),
       );
-      // A background read can finish while the POST is in flight. Snapshot
-      // the detail only after the save, before invalidating it.
-      const current = snapshot();
       return {
         itemId: variant.id,
         place,
-        revision: current?.dataUpdatedAt ?? detailRevision,
-        reads: current?.dataUpdateCount ?? 0,
+        previous: variant.updatedAt,
+        updatedAt: saved.updatedAt,
       };
     },
   });
@@ -1429,19 +1425,16 @@ const VariantsTab = ({
   // The write resolves before the detail refresh. Only announce the rank
   // once it is on screen, and discard a superseded move.
   const savedMove = moveVariant.data;
-  const readsSinceSave = savedMove
-    ? (snapshot()?.dataUpdateCount ?? 0) - savedMove.reads
-    : 0;
+  const moved =
+    savedMove && variants.find((item) => item.id === savedMove.itemId);
   const confirmedMove =
     savedMove &&
-    readsSinceSave <= 1 &&
+    moved?.updatedAt === savedMove.updatedAt &&
     variants[savedMove.place]?.id === savedMove.itemId
       ? savedMove
       : null;
   const awaitingRefresh =
-    savedMove?.revision === detailRevision &&
-    !confirmedMove &&
-    readsSinceSave === 0;
+    savedMove && moved?.updatedAt === savedMove.previous && !confirmedMove;
   const moveDisabled =
     moveVariant.isPending || awaitingRefresh || refreshFailed;
 
