@@ -35,6 +35,7 @@ import {
   changedEditor,
   createTypingEditor,
 } from "./editor-snapshot.test-fixtures";
+import { isStorageFull } from "./use-edit-session.logic";
 
 registerDomEnvironment({
   url: "http://localhost:3000/workspaces/matter-fixture",
@@ -901,22 +902,31 @@ test("bytes with a lost reply are sent again before newer ones", async () => {
   expect(session().state).toMatchObject({ sessionToken: "newer" });
 });
 
-for (const { status, next } of [
-  { status: 422, next: ["session-token", 17] },
-  { status: 429, next: ["session-token", 3] },
+for (const { refusal, status, code, judged } of [
+  { refusal: "its content is refused", status: 422, judged: true },
+  { refusal: "it is too large", status: 413, judged: true },
+  { refusal: "too many are sent", status: 429, judged: false },
+  {
+    // The first attempt may be what took the last of the storage.
+    refusal: "the storage is full",
+    status: 413,
+    code: "FILE_USAGE_CAPACITY_EXCEEDED",
+    judged: false,
+  },
 ]) {
-  test(`an unanswered upload ${status === 422 ? "gives way once its bytes are refused" : "stays first until the server judges it"}`, async () => {
+  test(`an unanswered upload ${judged ? "gives way" : "stays first"} when ${refusal}`, async () => {
+    const next = ["session-token", judged ? 17 : 3];
     const server = mount();
     const session = await server.opened();
     server.checkpointAnswers.push(
       lostReply(),
       lostReply(),
-      Response.json({ message: "Refused." }, { status }),
+      Response.json({ message: "Refused.", code }, { status }),
     );
     await act(async () => {
       await session().saveCheckpoint(new ArrayBuffer(3), []);
       await session().saveCheckpoint(new ArrayBuffer(17), []);
-      if (status === 429) {
+      if (!judged) {
         await session().saveCheckpoint(new ArrayBuffer(17), []);
       }
     });
@@ -925,6 +935,40 @@ for (const { status, next } of [
     expect(sent.at(-1)?.at(1)).toBe(17);
   });
 }
+
+test("while the storage stays full each save is asked once, and none is lost when there is room", async () => {
+  const server = mount();
+  const session = await server.opened();
+  const full = () =>
+    Response.json(
+      { message: "Full.", code: "FILE_USAGE_CAPACITY_EXCEEDED" },
+      { status: 413 },
+    );
+  server.checkpointAnswers.push(lostReply(), lostReply(), full(), full());
+  await act(async () => {
+    await session().saveCheckpoint(new ArrayBuffer(3), []);
+    for (const typed of [17, 23]) {
+      // db-await-in-loop: each save follows the answer to the one before
+      const outcome = await session().saveCheckpoint(
+        new ArrayBuffer(typed),
+        [],
+      );
+      expect(isStorageFull(outcome)).toBe(true);
+    }
+  });
+  expect(server.checkpoints).toHaveLength(4);
+  expect(session().state.status).toBe("editing");
+
+  server.checkpointAnswers.push(confirmed("first"), confirmed("newest"));
+  await act(async () => {
+    expect(await session().saveCheckpoint(new ArrayBuffer(29), [])).toEqual({
+      type: "saved",
+    });
+  });
+  const sent = await sentCheckpoints(server);
+  expect(sent.map((save) => save[1])).toEqual([3, 3, 3, 3, 3, 29]);
+  expect(session().state).toMatchObject({ sessionToken: "newest" });
+});
 
 test("a take-over during a lost reply keeps the newest text", async () => {
   const server = mount();

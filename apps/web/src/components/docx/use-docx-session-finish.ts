@@ -34,7 +34,11 @@ import type { SnapshotEditor, UnwrittenText } from "./editor-snapshot";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useEditSession } from "./use-edit-session";
 import type { EditSession } from "./use-edit-session";
-import { activeDraft, checkpointLeaveAction } from "./use-edit-session.logic";
+import {
+  activeDraft,
+  checkpointLeaveAction,
+  isStorageFull,
+} from "./use-edit-session.logic";
 
 /** Closing never waits longer than this for a decision being saved. */
 const PENDING_DECISIONS_WAIT_MS = 5000;
@@ -302,6 +306,13 @@ export const useDocxSessionFinish = ({
         setAutosaveStatus("failed");
         return false;
       case "report":
+        if (isStorageFull(snapshot.checkpoint)) {
+          setAutosaveStatus("storageFull");
+          notifyUserError(leave.error, t("folio.notSavedStorageFull"), {
+            description: t("folio.storageFullDescription"),
+          });
+          return false;
+        }
         setAutosaveStatus("failed");
         if (editSession.explainBlockedSave()) {
           return false;

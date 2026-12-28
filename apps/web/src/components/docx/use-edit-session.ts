@@ -704,16 +704,16 @@ export const useEditSession = ({
     const response = sent.value;
     if (response.error) {
       const { status } = response.error;
+      const error = toAPIError(response.error);
       const resent = unanswered.current === upload;
       unanswered.current = (
-        resent ? !checkpointNeverStored(status) : mayHaveReachedServer(status)
+        resent ? !checkpointNeverStored(error) : mayHaveReachedServer(status)
       )
         ? upload
         : null;
       if (unanswered.current === null) {
         dropDraftCopy(draft, upload.suggestions);
       }
-      const error = toAPIError(response.error);
       const failure = resolveCheckpointFailure(error, response.headers);
       if (failure.type === "refused" && status === 401) {
         notifySessionExpired(error);

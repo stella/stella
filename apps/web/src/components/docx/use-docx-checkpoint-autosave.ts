@@ -35,9 +35,11 @@ import { holdsUnwrittenChanges } from "./editor-snapshot";
 import type {
   SnapshotEditor,
   SnapshotRecord,
+  SnapshotResult,
   UnwrittenText,
 } from "./editor-snapshot";
 import type { EditSession } from "./use-edit-session";
+import { isStorageFull } from "./use-edit-session.logic";
 
 const CHANGE_CHECKPOINT_DELAY = 2000;
 const MAX_CHECKPOINT_WAIT_MS = 10_000;
@@ -111,6 +113,17 @@ type UseSessionLeaveOptions = {
 type SessionLeaveOptions = FinishOwnedOptions & {
   decisions: Parameters<FinishAfterCheckpoints>[1];
 };
+
+const answeredSaveStatus = ({
+  buffer,
+  checkpoint,
+}: Extract<SnapshotResult, { type: "answered" }>): AutosaveStatus =>
+  isStorageFull(checkpoint)
+    ? "storageFull"
+    : resolveCheckpointAutosaveStatus({
+        buffer,
+        checkpointSaved: checkpoint.type === "saved",
+      });
 
 /** Whether another session has taken the place of the one `owner` belongs to.
  *  A session has no connection while its document loads or is finalized, so
@@ -253,10 +266,7 @@ const useCheckpointQueue = ({
       return;
     }
     setAutosaveStatus(
-      resolveCheckpointAutosaveStatus({
-        buffer: result.type === "answered" ? result.buffer : null,
-        checkpointSaved: saved,
-      }),
+      result.type === "answered" ? answeredSaveStatus(result) : "failed",
     );
   });
 

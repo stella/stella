@@ -2,7 +2,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
+import { STORAGE_FULL_CODE } from "@stll/api-contract/request-delivery";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import { APIError } from "@/lib/errors/api";
 
 import type { DocxDraft, DraftApply } from "./docx-draft-suggestions";
 import type { SnapshotEditor, UnwrittenText } from "./editor-snapshot";
@@ -522,6 +525,52 @@ test("a replacement session cannot inherit a pending reconnect or late failure",
   });
   expect(save).toHaveBeenCalledTimes(1);
   expect(setAutosaveStatus).not.toHaveBeenCalledWith("failed");
+});
+
+test("full storage is named as the reason, and only a new change is saved again", async () => {
+  let isFull = true;
+  const setAutosaveStatus = mock(() => {});
+  const saveCheckpoint = mock(async (): Promise<CheckpointOutcome> =>
+    isFull
+      ? {
+          type: "refused",
+          error: new APIError({
+            status: 413,
+            code: STORAGE_FULL_CODE,
+            message: "Full.",
+          }),
+        }
+      : { type: "saved" },
+  );
+  const { result } = renderHook(() =>
+    useDocxCheckpointAutosave({
+      editorRef: {
+        current: editorOf(mock(async () => new ArrayBuffer(4))),
+      },
+      hasSessionChangesRef: { current: false },
+      isCollaborativeEditing: false,
+      isUnlocked: true,
+      keepUnwritten: neverUnwritten,
+      draft: DRAFT,
+      record: UNWATCHED,
+      saveCheckpoint,
+      setAutosaveStatus,
+      timingSurface: "full-view",
+    }),
+  );
+  act(() => result.current.handleChange());
+  await act(async () => await result.current.flushPendingChanges());
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("storageFull");
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(saveCheckpoint).toHaveBeenCalledTimes(1);
+
+  isFull = false;
+  act(() => result.current.handleChange());
+  await act(async () => await result.current.flushPendingChanges());
+  expect(saveCheckpoint).toHaveBeenCalledTimes(2);
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("synced");
 });
 
 test("reconnecting retries a lost checkpoint once without waiting for another edit", async () => {
