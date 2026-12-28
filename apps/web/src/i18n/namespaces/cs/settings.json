@@ -244,7 +244,7 @@
       "editProviders": "Upravit poskytovatele",
       "endpoint": "Endpoint",
       "endpointDescription": "Použijte Azure OpenAI nebo Azure Foundry endpoint /openai/v1. stella uloží normalizovaný endpoint.",
-      "fromStella": "Modely od stella",
+      "fromStella": "Modely od aplikace stella",
       "googleApiNotEnabled": "V projektu Google Cloud, kterému tento klíč patří, povolte Generative Language API a zkuste to znovu.",
       "googleKeyRestricted": "V Google Cloud zkontrolujte omezení klíče podle API, IP adres a odkazujících webů. Povolte potřebné API a požadavky svého serveru a zkuste to znovu.",
       "keyFormatHint": "Tento klíč má pro {provider} neobvyklý formát. Uložením jej ověříte u poskytovatele.",
@@ -752,7 +752,7 @@
         "services": "Další služby",
         "translateDocuments": "Překlad dokumentů",
         "unsavedSections": "Neuložené změny: {sections}",
-        "viaStella": "Přes stella"
+        "viaStella": "Přes aplikaci stella"
       },
       "anonymization": {
         "addPlaceholder": "Jméno nebo slovo",
