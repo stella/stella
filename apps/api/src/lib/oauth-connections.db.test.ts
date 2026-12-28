@@ -691,6 +691,10 @@ describe("disconnecting a connected app", () => {
       })),
     );
 
+    const separate = await signInHuman(
+      `connections-separate-${unique()}@stella.dev`,
+    );
+    expect(await listConnections(separate)).toEqual([]);
     const connections = await listConnections(browser);
     expect(connections).toHaveLength(5);
     for (const [client, brand, verification, returnTargets] of [
