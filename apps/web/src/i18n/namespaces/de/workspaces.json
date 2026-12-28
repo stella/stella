@@ -1262,7 +1262,6 @@
         },
         "runCount": "{count, plural, one {# Aktivität} other {# Aktivitäten}}",
         "sources": {
-          "chat": "Chat-Unterhaltung",
           "mcp": "Verbundenes Werkzeug"
         },
         "targetDeleted": "gelöscht",

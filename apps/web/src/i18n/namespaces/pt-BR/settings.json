@@ -91,7 +91,7 @@
       "chatShared": "<bdi>{actorName}</bdi> compartilhou um chat com você",
       "comment": "<bdi>{actorName}</bdi> comentou em uma tarefa",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> repassou um item a você",
-      "localRunLimitReset": "O agente de programação do seu computador pode continuar sua conversa",
+      "localRunLimitReset": "O agente de programação do seu computador pode continuar seu chat",
       "mention": "<bdi>{actorName}</bdi> mencionou você em um comentário",
       "reportExportFailed": "Falha ao exportar seu relatório",
       "reportExportSucceeded": "Seu relatório está pronto",
@@ -234,7 +234,7 @@
       "defaultModelOption": "Padrão",
       "defaultRationale": {
         "browse": "Para trabalhar em sites no navegador.",
-        "chat": "Para conversas e perguntas do dia a dia.",
+        "chat": "Para chats e perguntas do dia a dia.",
         "fast": "Para tarefas curtas e rotineiras.",
         "pdf": "Para ler e analisar documentos PDF.",
         "reasoning": "Para tarefas complexas que exigem raciocínio cuidadoso."
@@ -333,9 +333,9 @@
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} caracteres",
-      "description": "Estas instruções se aplicam a todas as conversas com IA na sua organização e têm prioridade sobre as preferências pessoais. As alterações valem a partir da próxima mensagem. Use-as para regras de conformidade, tratamento de dados e padrões de formatação.",
+      "description": "Estas instruções se aplicam a todos os chats com IA na sua organização e têm prioridade sobre as preferências pessoais. As alterações valem a partir da próxima mensagem. Use-as para regras de conformidade, tratamento de dados e padrões de formatação.",
       "placeholder": "Por exemplo: Sempre cite o dispositivo exato. Nunca inclua nomes de clientes nas minutas.",
-      "summary": "Aplicam-se a todas as conversas com IA e têm prioridade sobre as preferências pessoais.",
+      "summary": "Aplicam-se a todos os chats com IA e têm prioridade sobre as preferências pessoais.",
       "title": "Instruções da organização",
       "tooLong": "As instruções devem ter no máximo {maxLength} caracteres."
     },
@@ -835,12 +835,12 @@
         "case_law_research_column": "coluna de pesquisa jurisprudencial",
         "chat_browser_site_grant": "aprovação de site do chat",
         "chat_browser_site_note": "nota do chat sobre um site",
-        "chat_file": "arquivo da conversa",
+        "chat_file": "arquivo do chat",
         "chat_local_folder_approval": "aprovação de pasta local",
-        "chat_message": "mensagem da conversa",
-        "chat_thread": "conversa",
-        "chat_tool_execution": "execução de ferramenta da conversa",
-        "chat_tool_grant": "permissão de ferramenta da conversa",
+        "chat_message": "mensagem do chat",
+        "chat_thread": "chat com IA",
+        "chat_tool_execution": "execução de ferramenta do chat",
+        "chat_tool_grant": "permissão de ferramenta do chat",
         "clause": "cláusula",
         "clause_category": "categoria de cláusulas",
         "clause_template_link": "vínculo entre cláusula e modelo",
@@ -919,9 +919,9 @@
         "agentSkillUpdate": "Habilidade alterada",
         "auditLogAccess": "Registro de atividades aberto",
         "auditLogDownload": "Registro de atividades baixado",
-        "chatThreadCreate": "Conversa criada",
-        "chatThreadDelete": "Conversa excluída",
-        "chatThreadUpdate": "Conversa alterada",
+        "chatThreadCreate": "Chat criado",
+        "chatThreadDelete": "Chat excluído",
+        "chatThreadUpdate": "Chat alterado",
         "clauseCreate": "Cláusula criada",
         "clauseCreateNamed": "Cláusula <item>{name}</item> criada",
         "clauseDelete": "Cláusula excluída",
@@ -1118,7 +1118,7 @@
       "logoInvalid": "Escolha uma imagem PNG, JPEG ou WebP de até 5 MB.",
       "matterNumbering": "Numeração de casos",
       "memoryExtraction": {
-        "description": "Quando ativado, o stella revisa em segundo plano as conversas resumidas e propõe memórias que uma pessoa precisa confirmar antes que influenciem o assistente. Isso funciona com a própria chave do provedor de IA da sua equipe, então deixe desativado, a menos que queira que esse uso de IA em segundo plano seja cobrado na sua chave.",
+        "description": "Quando ativado, o stella revisa em segundo plano os resumos dos chats e propõe memórias que uma pessoa precisa confirmar antes que influenciem o assistente. Isso funciona com a própria chave do provedor de IA da sua equipe, então deixe desativado, a menos que queira que esse uso de IA em segundo plano seja cobrado na sua chave.",
         "summary": "Sugere memórias a partir de chats anteriores para uma pessoa confirmar. O uso é cobrado na sua própria chave do provedor.",
         "title": "Extração de memória"
       },
@@ -1132,7 +1132,7 @@
       "practiceJurisdictions": "Jurisdições",
       "practiceJurisdictionsDescription": "O principal aparece primeiro.",
       "promptCaching": {
-        "description": "O termo técnico é cache de prompts. Quando ativado, a stella adiciona marcadores de cache para que solicitações de IA repetidas sobre o mesmo documento ou thread custem ~10× menos e terminem mais rápido. Os prompts em cache permanecem com o provedor de IA por até 5 minutos, restritos à sua organização. Ao desativar, a stella para de enviar marcadores de cache, mas os provedores ainda podem cachear oportunisticamente; apenas um contrato Zero Data Retention com o provedor desativa totalmente o cache do lado do servidor.",
+        "description": "O termo técnico é cache de prompts. Quando ativado, a stella adiciona marcadores de cache para que solicitações de IA repetidas sobre o mesmo documento ou chat custem ~10× menos e terminem mais rápido. Os prompts em cache permanecem com o provedor de IA por até 5 minutos, restritos à sua organização. Ao desativar, a stella para de enviar marcadores de cache, mas os provedores ainda podem cachear oportunisticamente; apenas um contrato Zero Data Retention com o provedor desativa totalmente o cache do lado do servidor.",
         "summary": "Perguntas repetidas sobre um mesmo documento custam menos e terminam antes. Seu provedor de IA mantém o contexto por até 5 minutos.",
         "title": "Reutilizar o contexto recente"
       },

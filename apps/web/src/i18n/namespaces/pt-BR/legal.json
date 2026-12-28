@@ -578,7 +578,7 @@
             "when": "Ligue quando o texto trouxer dados pessoais e a pergunta não depender de quem são as partes. Deixe desligado quando a identidade for justamente o ponto, como em uma checagem de conflito: os marcadores tiram exatamente aquilo que você está perguntando."
           },
           "attach": {
-            "body": "Envia um arquivo deste dispositivo para a conversa. Ele é lido apenas nesta conversa e não fica arquivado em um caso.",
+            "body": "Envia um arquivo deste dispositivo para o chat. O arquivo é lido apenas para este chat e não é salvo em um caso.",
             "title": "Anexar um arquivo",
             "when": "Ideal para um documento pontual que você não precisa guardar: uma minuta que acabou de chegar por e-mail, uma digitalização, uma planilha da qual você só quer um resumo."
           },
@@ -613,7 +613,7 @@
             "when": "Ligue um quando a resposta precisar de dados atualizados de fora do espaço de trabalho. Deixe o resto desligado: quanto menos ferramentas em jogo, mais estreita e previsível é a resposta."
           },
           "models": {
-            "body": "Troca o modelo apenas nesta conversa. As demais conversas mantêm o modelo padrão do seu espaço de trabalho.",
+            "body": "Troca o modelo apenas neste chat. Os demais chats mantêm o modelo padrão do seu espaço de trabalho.",
             "title": "Qual modelo"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "A opção Enviar abre o seletor de arquivos; você também pode arrastar arquivos para o caso. Cada arquivo se torna um documento deste caso, onde sua equipe pode encontrá-lo e a stella pode usá-lo na revisão.",
             "title": "Adicionar um documento ao caso",
-            "when": "Envie o arquivo aqui quando ele pertencer ao caso e precisar continuar disponível. Anexe-o diretamente no chat somente quando ele servir de contexto temporário para uma única conversa."
+            "when": "Envie o arquivo aqui quando ele pertencer ao caso e precisar continuar disponível. Anexe-o diretamente no chat somente quando ele servir de contexto temporário para um único chat."
           }
         },
         "title": "Trabalhe com documentos"
@@ -1661,7 +1661,7 @@
       "optionsLabel": "Opções",
       "outline": "Esquema",
       "pendingPane": {
-        "description": "Responda às perguntas no chat. Depois que você aprovar o primeiro salvamento, o playbook abre aqui e você pode editá-lo ao lado da conversa.",
+        "description": "Responda às perguntas no chat. Depois que você aprovar o primeiro salvamento, o playbook abre aqui e você pode editá-lo ao lado do chat.",
         "title": "Seu playbook aparecerá aqui"
       },
       "positionOfTotal": "Posição {index} de {total}",

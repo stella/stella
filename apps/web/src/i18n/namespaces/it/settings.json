@@ -234,7 +234,7 @@
       "defaultModelOption": "Predefinito",
       "defaultRationale": {
         "browse": "Per lavorare sui siti web nel browser.",
-        "chat": "Per conversazioni e domande di tutti i giorni.",
+        "chat": "Per chat e domande di tutti i giorni.",
         "fast": "Per attività brevi e di routine.",
         "pdf": "Per leggere e analizzare documenti PDF.",
         "reasoning": "Per attività complesse che richiedono un ragionamento accurato."
@@ -333,9 +333,9 @@
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} caratteri",
-      "description": "Queste istruzioni si applicano a ogni conversazione AI della tua organizzazione e hanno la precedenza sulle preferenze personali. Le modifiche valgono dal messaggio successivo. Usale per regole di compliance, trattamento dei dati e standard di formattazione.",
+      "description": "Queste istruzioni si applicano a ogni chat AI della tua organizzazione e hanno la precedenza sulle preferenze personali. Le modifiche valgono dal messaggio successivo. Usale per regole di compliance, trattamento dei dati e standard di formattazione.",
       "placeholder": "Ad esempio: Cita sempre la disposizione esatta. Non inserire i nomi dei clienti nelle bozze.",
-      "summary": "Si applicano a tutte le conversazioni con l'AI e hanno la priorità sulle preferenze personali.",
+      "summary": "Si applicano a tutte le chat con l'AI e hanno la priorità sulle preferenze personali.",
       "title": "Istruzioni dell’organizzazione",
       "tooLong": "Le istruzioni possono contenere al massimo {maxLength} caratteri."
     },
@@ -838,7 +838,7 @@
         "chat_file": "file della chat",
         "chat_local_folder_approval": "approvazione di una cartella locale",
         "chat_message": "messaggio della chat",
-        "chat_thread": "conversazione della chat",
+        "chat_thread": "chat con AI",
         "chat_tool_execution": "esecuzione di uno strumento della chat",
         "chat_tool_grant": "autorizzazione di uno strumento della chat",
         "clause": "clausola",
@@ -919,9 +919,9 @@
         "agentSkillUpdate": "Modificata una skill",
         "auditLogAccess": "Aperti i registri attività",
         "auditLogDownload": "Scaricati i registri attività",
-        "chatThreadCreate": "Creata una conversazione",
-        "chatThreadDelete": "Eliminata una conversazione",
-        "chatThreadUpdate": "Modificata una conversazione",
+        "chatThreadCreate": "Creata una chat",
+        "chatThreadDelete": "Eliminata una chat",
+        "chatThreadUpdate": "Modificata una chat",
         "clauseCreate": "Creata una clausola",
         "clauseCreateNamed": "Creata la clausola <item>{name}</item>",
         "clauseDelete": "Eliminata una clausola",
@@ -1118,7 +1118,7 @@
       "logoInvalid": "Scegli un’immagine PNG, JPEG o WebP fino a 5 MB.",
       "matterNumbering": "Numerazione pratiche",
       "memoryExtraction": {
-        "description": "Quando è attivo, stella esamina in background le conversazioni riassunte e propone memorie che una persona deve confermare prima che influenzino l’assistente. Usa la chiave del provider AI della tua organizzazione, quindi lascialo disattivato se non vuoi che questo utilizzo AI in background venga addebitato sulla tua chiave.",
+        "description": "Quando è attivo, stella esamina in background le chat riassunte e propone memorie che una persona deve confermare prima che influenzino l’assistente. Usa la chiave del provider AI della tua organizzazione, quindi lascialo disattivato se non vuoi che questo utilizzo AI in background venga addebitato sulla tua chiave.",
         "summary": "Propone memorie dalle chat passate, che una persona conferma. L'uso è addebitato sulla tua chiave del provider.",
         "title": "Estrazione delle memorie"
       },
@@ -1132,7 +1132,7 @@
       "practiceJurisdictions": "Giurisdizioni di esercizio",
       "practiceJurisdictionsDescription": "Il principale compare per primo.",
       "promptCaching": {
-        "description": "Il termine tecnico è cache dei prompt. Quando è attiva, stella aggiunge marcatori di cache così le richieste AI ripetute sullo stesso documento o thread costano circa 10 volte meno e finiscono più velocemente. I prompt in cache restano presso il provider AI per un massimo di 5 minuti, limitati alla tua organizzazione. Disattivandola, stella smette di inviare marcatori di cache, ma i provider potrebbero comunque usare la cache in modo opportunistico; solo un contratto di Zero Data Retention con il provider disabilita completamente la cache lato server.",
+        "description": "Il termine tecnico è cache dei prompt. Quando è attiva, stella aggiunge marcatori di cache così le richieste AI ripetute sullo stesso documento o sulla stessa chat costano circa 10 volte meno e finiscono più velocemente. I prompt in cache restano presso il provider AI per un massimo di 5 minuti, limitati alla tua organizzazione. Disattivandola, stella smette di inviare marcatori di cache, ma i provider potrebbero comunque usare la cache in modo opportunistico; solo un contratto di Zero Data Retention con il provider disabilita completamente la cache lato server.",
         "summary": "Le domande ripetute sullo stesso documento costano meno e finiscono prima. Il provider AI conserva il contesto fino a 5 minuti.",
         "title": "Riutilizza il contesto recente"
       },

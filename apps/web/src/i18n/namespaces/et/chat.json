@@ -67,10 +67,6 @@
   },
   "chat": {
     "acceptAllCount": "Nõustu kõigiga ({count})",
-    "actionExpand": {
-      "toastDescription": "Täisleheküljel vestlus koos salvestatud lõimedega on tulekul.",
-      "toastTitle": "Täisvaade ei ole veel saadaval"
-    },
     "activity": {
       "newerVersion": "Seda sisu kuvatakse uuemas versioonis.",
       "review": "Ülevaatuse värskendus"
@@ -356,7 +352,7 @@
       "autoCompact": "100% juures teeb stella vanematest sõnumitest automaatselt kokkuvõtte, et ruumi vabastada.",
       "cache": "Kiired jätkud kasutavad vahemällu salvestatud senist vestlust. Püsiv osa (süsteemi juhised, tööriistad) on alati vahemälus.",
       "cached": "vahemälus",
-      "conversation": "Vestlus",
+      "conversation": "Vestluse sõnumid",
       "full": "{percent}% täis",
       "instructions": "Süsteemi juhised",
       "percent": "{percent}%",
@@ -746,7 +742,6 @@
     "noThreads": "Vestlusi pole veel",
     "officeCitationUnavailable": "See viide pole enam saadaval.",
     "openCitation": "Ava viide {label}",
-    "openThread": "Ava vestlus",
     "openingChat": "Vestlust avatakse…",
     "overlayLoadFailed": "Dokumendi vestlust ei õnnestunud laadida.",
     "overlayUpdated": "stella on uuendatud. Dokumendi vestluse kasutamiseks laadige leht uuesti.",

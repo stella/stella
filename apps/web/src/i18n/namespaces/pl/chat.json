@@ -67,16 +67,12 @@
   },
   "chat": {
     "acceptAllCount": "Zaakceptuj wszystkie ({count})",
-    "actionExpand": {
-      "toastDescription": "Pełnoekranowy czat zostanie udostępniony wraz z zapisanymi wątkami.",
-      "toastTitle": "Pełny widok niedostępny"
-    },
     "activity": {
       "newerVersion": "Ta treść jest wyświetlana w nowszej wersji.",
       "review": "Aktualizacja przeglądu"
     },
     "aiPrompt": "Pole wiadomości AI",
-    "aiThread": "Konwersacja AI",
+    "aiThread": "Czat AI",
     "alreadyInNewChat": "Jesteś już w nowym czacie.",
     "analyzingSources": "Analizowanie źródeł",
     "anonymizationPreview": {
@@ -159,7 +155,7 @@
       "tracked": "Tak, ze śledzeniem zmian"
     },
     "approval": {
-      "allowInConversation": "Zezwól w tej rozmowie",
+      "allowInConversation": "Zezwól na tym czacie",
       "allowOnce": "Zezwól raz",
       "allowed": "Zezwolono",
       "alwaysAllow": "Zawsze zezwalaj",
@@ -211,7 +207,7 @@
       "answerRequired": "Odpowiedz na wymagane pytania.",
       "custom": "Napisz własną",
       "edit": "Edytuj odpowiedzi",
-      "editWarning": "Ponowne uruchomienie odrzuci kolejne odpowiedzi w tej rozmowie.",
+      "editWarning": "Ponowne uruchomienie odrzuci kolejne odpowiedzi na tym czacie.",
       "noAnswer": "Brak odpowiedzi",
       "noOptionsSelected": "Nie wybrano żadnych opcji do wyczyszczenia.",
       "placeholder": "Twoja odpowiedź",
@@ -318,7 +314,7 @@
     "connectConnector": {
       "checkAction": "Sprawdź połączenie",
       "continuing": "Wznawianie czatu…",
-      "description": "Asystent prosi o połączenie łącznika {connector}, aby korzystać z jego narzędzi w tej rozmowie.",
+      "description": "Asystent prosi o połączenie łącznika {connector}, aby korzystać z jego narzędzi na tym czacie.",
       "error": "Nie udało się rozpocząć łączenia. Spróbuj ponownie.",
       "notConnected": "Jeszcze nie połączono. Dokończ logowanie i sprawdź połączenie ponownie.",
       "openTools": "Otwórz narzędzia",
@@ -354,9 +350,9 @@
     "contextMeter": {
       "attachments": "Załączone dokumenty",
       "autoCompact": "Przy 100% stella automatycznie podsumowuje starsze wiadomości, aby zwolnić miejsce.",
-      "cache": "Szybkie kontynuacje wykorzystują dotychczasową rozmowę z pamięci podręcznej. Stała część (instrukcje systemowe, narzędzia) jest w pamięci podręcznej zawsze.",
+      "cache": "Szybkie kontynuacje wykorzystują dotychczasowy czat z pamięci podręcznej. Stała część (instrukcje systemowe, narzędzia) jest w pamięci podręcznej zawsze.",
       "cached": "w pamięci podręcznej",
-      "conversation": "Rozmowa",
+      "conversation": "Wiadomości na czacie",
       "full": "{percent}% zapełnienia",
       "instructions": "Instrukcje systemowe",
       "percent": "{percent}%",
@@ -364,10 +360,10 @@
       "reportedTokens": "{used} / {total} tokenów",
       "summary": "Podsumowanie starszych wiadomości",
       "summaryWithCount": "Podsumowanie {count, plural, one {# starszej wiadomości} few {# starszych wiadomości} many {# starszych wiadomości} other {# starszej wiadomości}}",
-      "title": "Kontekst rozmowy",
+      "title": "Kontekst czatu",
       "tokens": "~{used} / {total} tokenów",
       "tools": "Narzędzia",
-      "triggerLabel": "Kontekst rozmowy: {percent}% zapełnienia"
+      "triggerLabel": "Kontekst czatu: {percent}% zapełnienia"
     },
     "contextPlaceholder": "Czat o {context}, / dla umiejętności, @ aby dodać kontekst",
     "createDocument": {
@@ -393,9 +389,9 @@
     "credentialPasteRequest": "Poproś o te dane dostępowe za pomocą prywatnej karty.",
     "credentialPasteTitle": "Wstrzymano wklejanie danych dostępowych",
     "credentialSendAction": "Mimo to wyślij",
-    "credentialSendDescription": "Wyślij ją tylko wtedy, gdy chcesz udostępnić tę wartość w rozmowie.",
+    "credentialSendDescription": "Wyślij ją tylko wtedy, gdy chcesz udostępnić tę wartość na czacie.",
     "credentialSendTitle": "Ta wiadomość może zawierać dane dostępowe",
-    "deleteThread": "Usuń rozmowę",
+    "deleteThread": "Usuń czat",
     "describeWork": "Opisz zadanie",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop na Twoim komputerze pyta na każdej stronie, także na tych, na które zawsze zezwalasz, dopóki go nie zaktualizujesz."
@@ -432,7 +428,7 @@
     "editableFilePlaceholderAction": "Czat lub edycja",
     "editorLoading": "Wczytywanie edytora…",
     "emptyThreadDescription": "Zapytaj o tę sprawę, przygotuj tekst albo poproś o krótką notatkę z researchu.",
-    "emptyThreadTitle": "Rozpocznij rozmowę",
+    "emptyThreadTitle": "Rozpocznij czat",
     "enterAuthorName": "Wprowadź nazwę autora śledzonych zmian.",
     "extractingContent": "Wyodrębnianie treści…",
     "fileThreadRebound": "Czat dotyczący tego pliku został już rozpoczęty w innej sesji. Twoja wiadomość została zachowana; wyślij ją ponownie.",
@@ -471,7 +467,7 @@
     "generatedViewDrill": "Wyszukaj orzeczenia z filtrem sądu {court} i rokiem {year}.",
     "greeting": "Nad czym chcesz pracować?",
     "greetingSubtitle": "Zacznij od sprawy, dokumentu albo prostego pytania.",
-    "hideThread": "Ukryj konwersację",
+    "hideThread": "Ukryj czat",
     "history": {
       "matterUnavailable": "Ta sprawa jest niedostępna",
       "older": "Starsze",
@@ -482,7 +478,7 @@
       "overflow": "+{count, number}",
       "unnamed": "{count, plural, one {# więcej} few {# więcej} many {# więcej} other {# więcej}}"
     },
-    "historyTrimmed": "Nie udało się podsumować wcześniejszych wiadomości, dlatego ta odpowiedź uwzględnia tylko najnowszą część rozmowy.",
+    "historyTrimmed": "Nie udało się podsumować wcześniejszych wiadomości, dlatego ta odpowiedź uwzględnia tylko najnowszą część czatu.",
     "improvePrompt": "Ulepsz prompt",
     "improvePromptDraftChanged": "Wersja robocza się zmieniła, więc ulepszenie nie zostało zastosowane.",
     "improvePromptEmpty": "Wpisz prompt, aby go ulepszyć.",
@@ -537,7 +533,7 @@
     "localRun": {
       "approvalAgentRemembers": "O tym, co zapamięta z tej odpowiedzi, decyduje agent na Twoim komputerze.",
       "approvalAlsoAllows": "Zezwolenie obejmuje także:",
-      "approvalAlsoAllowsInConversation": "Zezwolenie w tej rozmowie obejmuje także, bez ponownego pytania:",
+      "approvalAlsoAllowsInConversation": "Zezwolenie na tym czacie obejmuje także, bez ponownego pytania:",
       "approvalChangeAdd": "Utwórz plik",
       "approvalChangeMove": "Przenieś plik",
       "approvalChangeUpdate": "Edytuj plik",
@@ -623,7 +619,7 @@
       "refusalPermissionAboveLimit": "Twoja organizacja nie pozwala na te uprawnienia. Wybierz inną opcję w menu Uprawnienia.",
       "refusalPermissionUnavailable": "Agent programistyczny na Twoim komputerze nie może działać z tymi uprawnieniami. Wybierz inną opcję w menu Uprawnienia.",
       "refusalReasoningEffortUnavailable": "Agent programistyczny na Twoim komputerze nie oferuje tego poziomu rozumowania dla modelu. Wybierz inny w menu Poziom rozumowania.",
-      "refusalTooLarge": "Ta rozmowa jest zbyt długa, by przekazać ją do Twojego komputera. Rozpocznij nowy czat, aby uruchomić go tam.",
+      "refusalTooLarge": "Ten czat jest zbyt długi, by przekazać go do Twojego komputera. Rozpocznij nowy czat, aby uruchomić go tam.",
       "refusalUnavailable": "Uruchamianie czatów na Twoim komputerze nie jest dostępne dla Twojego konta.",
       "request": {
         "cancelled": "Bez odpowiedzi: ta odpowiedź została zatrzymana.",
@@ -653,11 +649,11 @@
       "secretPlaceholder": "Twoja odpowiedź pozostanie ukryta"
     },
     "makeSkill": {
-      "command": "Utwórz umiejętność z tej rozmowy",
+      "command": "Utwórz umiejętność z tego czatu",
       "drafted": "Szkic umiejętności jest gotowy. Przejrzyj go, a potem go opublikuj.",
-      "drafting": "Przygotowuję szkic umiejętności z tej rozmowy…",
-      "emptyThread": "Najpierw wyślij wiadomość, potem będzie można utworzyć umiejętność z rozmowy.",
-      "failed": "Nie udało się utworzyć umiejętności z tej rozmowy",
+      "drafting": "Przygotowuję szkic umiejętności z tego czatu…",
+      "emptyThread": "Najpierw wyślij wiadomość, potem będzie można utworzyć umiejętność z czatu.",
+      "failed": "Nie udało się utworzyć umiejętności z tego czatu",
       "review": {
         "description": "Szkic umiejętności zawiera te nazwiska i nazwy. Może je zobaczyć każdy, kto ma dostęp do tej umiejętności.",
         "replaceHint": "Odznacz pozycję, aby zastąpić ją ogólnym symbolem zastępczym.",
@@ -743,10 +739,9 @@
     "newChatRequiresMessage": "Najpierw wyślij wiadomość w tym czacie.",
     "nextSteps": "Kolejne kroki",
     "noPromptPresetOnly": "Brak wiadomości, tylko ustawienie wstępne",
-    "noThreads": "Brak rozmów",
+    "noThreads": "Brak czatów",
     "officeCitationUnavailable": "To cytowanie nie jest już dostępne.",
     "openCitation": "Otwórz cytowanie {label}",
-    "openThread": "Otwórz konwersację",
     "openingChat": "Otwieranie czatu…",
     "overlayLoadFailed": "Nie udało się wczytać czatu dokumentu.",
     "overlayUpdated": "stella została zaktualizowana. Odśwież stronę, aby korzystać z czatu dokumentu.",
@@ -820,12 +815,12 @@
     "ranOnModel": "Wykonano na modelu {model}",
     "reasoning": "Rozumowanie",
     "reasoningTokens": "{count, plural, one {# token rozumowania} few {# tokeny rozumowania} many {# tokenów rozumowania} other {# tokenu rozumowania}}",
-    "recapLoading": "Podsumowywanie rozmowy…",
+    "recapLoading": "Podsumowywanie czatu…",
     "removeSuggestion": "(usuń)",
-    "renameThread": "Zmień nazwę rozmowy",
-    "renameUnavailableEmptyThread": "Najpierw wyślij wiadomość, potem będzie można zmienić nazwę rozmowy.",
+    "renameThread": "Zmień nazwę czatu",
+    "renameUnavailableEmptyThread": "Najpierw wyślij wiadomość, potem będzie można zmienić nazwę czatu.",
     "replyKept": {
-      "answerUnconfirmed": "Twoja odpowiedź mogła dotrzeć. Sprawdź rozmowę, zanim wyślesz ją ponownie.",
+      "answerUnconfirmed": "Twoja odpowiedź mogła dotrzeć. Sprawdź czat, zanim wyślesz ją ponownie.",
       "messageRefused": "Wybrane opcje zostały wysłane, ale wiadomość nie",
       "messageUnconfirmed": "Agent mógł nie otrzymać twojej wiadomości. Sprawdź jego odpowiedź, zanim wyślesz ją ponownie.",
       "notSent": "Odpowiedź nie została wysłana. Spróbuj ponownie.",
@@ -862,7 +857,7 @@
       "valueLabel": "Dane dostępowe"
     },
     "resend": "Wyślij ponownie",
-    "resizeThread": "Zmień rozmiar konwersacji",
+    "resizeThread": "Zmień rozmiar czatu",
     "richContentLoading": "Wczytywanie interaktywnej treści…",
     "richContentTitle": "Treść interaktywna",
     "richContentUnavailable": "Nie można bezpiecznie wyświetlić tej treści.",
@@ -928,7 +923,7 @@
     "sendErrorLoopDetected": "Odpowiedź AI powtórzyła się zbyt wiele razy. Spróbuj ponownie z węższą prośbą.",
     "sendErrorMessageEmpty": "Ta wiadomość nie zawiera tekstu do wysłania. Wpisz pytanie lub dołącz plik, a następnie ją wyślij.",
     "sendErrorModelUnavailable": "Skonfigurowany model AI nie jest już dostępny. Poproś administratora obszaru roboczego o zaktualizowanie modelu w ustawieniach organizacji.",
-    "sendErrorNotStarted": "Rozmowa jest nadal zajęta. Poczekaj chwilę i spróbuj ponownie.",
+    "sendErrorNotStarted": "Czat jest nadal zajęty. Poczekaj chwilę i spróbuj ponownie.",
     "sendErrorPdfHiddenText": "Plik PDF zawiera tekst, którego nie widać, a stella nie mogła go pominąć. Poproś o czystą kopię lub wyślij wiadomość bez pliku.",
     "sendErrorPreparationFailed": "Nie udało się przygotować wiadomości. Otwórz ponownie czat i spróbuj jeszcze raz.",
     "sendErrorProviderBilling": "Dostawca AI zgłosił problem z płatnością. Skontaktuj się z administratorem obszaru roboczego.",
@@ -1063,7 +1058,7 @@
       }
     },
     "suggestTitle": "Zaproponuj tytuł",
-    "suggestTitleUnavailableAnonymized": "Propozycje tytułu są niedostępne dla rozmów zanonimizowanych.",
+    "suggestTitleUnavailableAnonymized": "Propozycje tytułu są niedostępne dla czatów zanonimizowanych.",
     "suggestingTitle": "Proponowanie tytułu…",
     "suggestionSeverity": {
       "style": "Styl",
@@ -1233,7 +1228,7 @@
       "interrupted": "Przerwano przed ukończeniem",
       "localOutput": {
         "arriving": "Wciąż napływa z komputera, na którym uruchomiono ten krok",
-        "conversation": "Rozmowa subagenta",
+        "conversation": "Czat subagenta",
         "conversationPrompt": "Zadanie",
         "conversationReport": "Raport",
         "cut": "Wyświetlono pierwsze {kept} z {total}",
@@ -1292,7 +1287,7 @@
       "answerDisclaimer": "Opracowano na podstawie publicznych wyników wyszukiwania poniżej. Zweryfikuj w powiązanych źródłach.",
       "fetchedFrom": "z {source}",
       "sources": "Źródła",
-      "toggleDescription": "Pozwól modelowi wyszukiwać w publicznej sieci i czytać strony w tej rozmowie.",
+      "toggleDescription": "Pozwól modelowi wyszukiwać w publicznej sieci i czytać strony na tym czacie.",
       "toggleOff": "Wyłącz wyszukiwanie w sieci",
       "toggleOn": "Włącz wyszukiwanie w sieci"
     },

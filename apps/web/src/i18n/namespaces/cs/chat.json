@@ -67,16 +67,12 @@
   },
   "chat": {
     "acceptAllCount": "Přijmout vše ({count})",
-    "actionExpand": {
-      "toastDescription": "Celostránkový chat bude k dispozici s perzistentními vlákny.",
-      "toastTitle": "Celé zobrazení zatím není dostupné"
-    },
     "activity": {
       "newerVersion": "Tento obsah se zobrazí v novější verzi.",
       "review": "Informace o revizi"
     },
     "aiPrompt": "Pole pro zprávu AI",
-    "aiThread": "Konverzace s AI",
+    "aiThread": "Chat s AI",
     "alreadyInNewChat": "Již jste v novém chatu.",
     "analyzingSources": "Analýza zdrojů",
     "anonymizationPreview": {
@@ -159,7 +155,7 @@
       "tracked": "Ano, se sledováním"
     },
     "approval": {
-      "allowInConversation": "Povolit v této konverzaci",
+      "allowInConversation": "Povolit v tomto chatu",
       "allowOnce": "Povolit jednou",
       "allowed": "Povoleno",
       "alwaysAllow": "Vždy povolit",
@@ -211,7 +207,7 @@
       "answerRequired": "Vyplňte požadované odpovědi.",
       "custom": "Napsat vlastní",
       "edit": "Upravit odpovědi",
-      "editWarning": "Opětovné spuštění zahodí navazující odpovědi v této konverzaci.",
+      "editWarning": "Opětovné spuštění zahodí navazující odpovědi v tomto chatu.",
       "noAnswer": "Bez odpovědi",
       "noOptionsSelected": "Nejsou vybrané žádné možnosti, které lze zrušit.",
       "placeholder": "Vaše odpověď",
@@ -318,7 +314,7 @@
     "connectConnector": {
       "checkAction": "Ověřit připojení",
       "continuing": "Pokračuje se v chatu…",
-      "description": "Asistent žádá o připojení konektoru {connector}, aby v této konverzaci mohl používat jeho nástroje.",
+      "description": "Asistent žádá o připojení konektoru {connector}, aby v tomto chatu mohl používat jeho nástroje.",
       "error": "Připojení se nepodařilo zahájit. Zkuste to znovu.",
       "notConnected": "Zatím nepřipojeno. Dokončete přihlášení a pak připojení ověřte znovu.",
       "openTools": "Otevřít nástroje",
@@ -354,9 +350,9 @@
     "contextMeter": {
       "attachments": "Připojené dokumenty",
       "autoCompact": "Při 100 % stella automaticky shrne starší zprávy, aby uvolnila místo.",
-      "cache": "Rychlé navázání využívá dosavadní konverzaci z mezipaměti. Pevná část (systémové pokyny, nástroje) je v mezipaměti vždy.",
+      "cache": "Rychlé navázání využívá dosavadní chat z mezipaměti. Pevná část (systémové pokyny, nástroje) je v mezipaměti vždy.",
       "cached": "v mezipaměti",
-      "conversation": "Konverzace",
+      "conversation": "Zprávy v chatu",
       "full": "{percent} % zaplněno",
       "instructions": "Systémové pokyny",
       "percent": "{percent} %",
@@ -364,10 +360,10 @@
       "reportedTokens": "{used} / {total} tokenů",
       "summary": "Shrnutí starších zpráv",
       "summaryWithCount": "Shrnutí {count, plural, one {# starší zprávy} few {# starších zpráv} many {# starších zpráv} other {# starších zpráv}}",
-      "title": "Kontext konverzace",
+      "title": "Kontext chatu",
       "tokens": "~{used} / {total} tokenů",
       "tools": "Nástroje",
-      "triggerLabel": "Kontext konverzace: {percent} % zaplněno"
+      "triggerLabel": "Kontext chatu: {percent} % zaplněno"
     },
     "contextPlaceholder": "Chat o {context}, / pro dovednosti, @ pro přidání kontextu",
     "createDocument": {
@@ -393,9 +389,9 @@
     "credentialPasteRequest": "Požádejte o tento přístupový údaj pomocí soukromé karty.",
     "credentialPasteTitle": "Vložení přístupového údaje pozastaveno",
     "credentialSendAction": "Přesto odeslat",
-    "credentialSendDescription": "Odešlete ji pouze tehdy, pokud chcete tuto hodnotu sdílet v konverzaci.",
+    "credentialSendDescription": "Odešlete ji pouze tehdy, pokud chcete tuto hodnotu sdílet v chatu.",
     "credentialSendTitle": "Tato zpráva může obsahovat přístupový údaj",
-    "deleteThread": "Smazat konverzaci",
+    "deleteThread": "Smazat chat",
     "describeWork": "Popište práci",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop ve vašem počítači se ptá na každém webu, i na těch, které máte vždy povolené. Po aktualizaci se ptát přestane."
@@ -432,7 +428,7 @@
     "editableFilePlaceholderAction": "Chatovat nebo upravit",
     "editorLoading": "Načítá se editor…",
     "emptyThreadDescription": "Zeptejte se na tento spis, navrhněte text nebo požádejte o krátkou rešerši.",
-    "emptyThreadTitle": "Začít konverzaci",
+    "emptyThreadTitle": "Začít chat",
     "enterAuthorName": "Zadejte jméno pro sledované změny.",
     "extractingContent": "Extrahování obsahu…",
     "fileThreadRebound": "Chat k tomuto souboru už byl zahájen v jiné relaci. Vaše zpráva zůstala zachována; odešlete ji znovu.",
@@ -471,7 +467,7 @@
     "generatedViewDrill": "Vyhledej rozhodnutí s filtrem soudu {court} a rokem {year}.",
     "greeting": "Na čem chcete pracovat?",
     "greetingSubtitle": "Začněte spisem, dokumentem nebo obyčejnou otázkou.",
-    "hideThread": "Skrýt konverzaci",
+    "hideThread": "Skrýt chat",
     "history": {
       "matterUnavailable": "Tento spis není dostupný",
       "older": "Starší",
@@ -482,7 +478,7 @@
       "overflow": "+{count, number}",
       "unnamed": "{count, plural, one {# další} few {# další} other {# dalších} many {# dalšího}}"
     },
-    "historyTrimmed": "Starší zprávy se nepodařilo shrnout, a tak tato odpověď vychází jen z poslední části konverzace.",
+    "historyTrimmed": "Starší zprávy se nepodařilo shrnout, a tak tato odpověď vychází jen z poslední části chatu.",
     "improvePrompt": "Vylepšit zadání",
     "improvePromptDraftChanged": "Zadání se změnilo, takže vylepšení nebylo použito.",
     "improvePromptEmpty": "Napište zadání, které chcete vylepšit.",
@@ -537,7 +533,7 @@
     "localRun": {
       "approvalAgentRemembers": "Co si z této odpovědi zapamatuje, určuje agent ve vašem počítači.",
       "approvalAlsoAllows": "Povolením zároveň povolíte:",
-      "approvalAlsoAllowsInConversation": "Povolením v této konverzaci zároveň bez dalšího dotazu povolíte:",
+      "approvalAlsoAllowsInConversation": "Povolením v tomto chatu zároveň bez dalšího dotazu povolíte:",
       "approvalChangeAdd": "Vytvořit soubor",
       "approvalChangeMove": "Přesunout soubor",
       "approvalChangeUpdate": "Upravit soubor",
@@ -623,7 +619,7 @@
       "refusalPermissionAboveLimit": "Vaše organizace tato oprávnění nepovoluje. Vyberte jinou možnost v nabídce Oprávnění.",
       "refusalPermissionUnavailable": "Programovací agent ve vašem počítači s těmito oprávněními běžet nemůže. Vyberte jinou možnost v nabídce Oprávnění.",
       "refusalReasoningEffortUnavailable": "Programovací agent ve vašem počítači tuto úroveň uvažování pro daný model nenabízí. Vyberte jinou v nabídce Úroveň uvažování.",
-      "refusalTooLarge": "Tato konverzace je příliš dlouhá na předání do vašeho počítače. Pro spuštění tam začněte nový chat.",
+      "refusalTooLarge": "Tento chat je příliš dlouhý na předání do vašeho počítače. Pro spuštění tam začněte nový chat.",
       "refusalUnavailable": "Spouštění chatů ve vašem počítači není pro váš účet dostupné.",
       "request": {
         "cancelled": "Bez odpovědi: tato odpověď byla zastavena.",
@@ -653,11 +649,11 @@
       "secretPlaceholder": "Vaše odpověď zůstane skrytá"
     },
     "makeSkill": {
-      "command": "Vytvořit dovednost z této konverzace",
+      "command": "Vytvořit dovednost z tohoto chatu",
       "drafted": "Návrh dovednosti je připraven. Zkontrolujte ho a pak ho zveřejněte.",
-      "drafting": "Připravuje se návrh dovednosti z této konverzace…",
-      "emptyThread": "Nejprve odešlete zprávu, poté bude možné z konverzace vytvořit dovednost.",
-      "failed": "Z této konverzace se nepodařilo vytvořit dovednost",
+      "drafting": "Připravuje se návrh dovednosti z tohoto chatu…",
+      "emptyThread": "Nejprve odešlete zprávu, poté bude možné z chatu vytvořit dovednost.",
+      "failed": "Z tohoto chatu se nepodařilo vytvořit dovednost",
       "review": {
         "description": "Návrh dovednosti obsahuje tato jména. Může je vidět kdokoli, kdo má k této dovednosti přístup.",
         "replaceHint": "Zrušte zaškrtnutí jména a nahradí se obecným zástupným textem.",
@@ -743,10 +739,9 @@
     "newChatRequiresMessage": "Nejprve v tomto chatu odešlete zprávu.",
     "nextSteps": "Další kroky",
     "noPromptPresetOnly": "Bez zprávy, pouze předvolba",
-    "noThreads": "Zatím žádné konverzace",
+    "noThreads": "Zatím žádné chaty",
     "officeCitationUnavailable": "Tato citace už není dostupná.",
     "openCitation": "Otevřít citaci {label}",
-    "openThread": "Otevřít konverzaci",
     "openingChat": "Otevírá se chat…",
     "overlayLoadFailed": "Chat k dokumentu se nepodařilo načíst.",
     "overlayUpdated": "stella byla aktualizována. Chcete-li používat chat k dokumentu, načtěte stránku znovu.",
@@ -820,12 +815,12 @@
     "ranOnModel": "Běželo na modelu {model}",
     "reasoning": "Uvažování",
     "reasoningTokens": "{count, plural, one {# token uvažování} few {# tokeny uvažování} other {# tokenů uvažování} many {# tokenu uvažování}}",
-    "recapLoading": "Shrnutí konverzace…",
+    "recapLoading": "Shrnutí chatu…",
     "removeSuggestion": "(odebrat)",
-    "renameThread": "Přejmenovat konverzaci",
-    "renameUnavailableEmptyThread": "Nejprve odešlete zprávu, poté bude možné konverzaci přejmenovat.",
+    "renameThread": "Přejmenovat chat",
+    "renameUnavailableEmptyThread": "Nejprve odešlete zprávu, poté bude možné chat přejmenovat.",
     "replyKept": {
-      "answerUnconfirmed": "Odpověď možná dorazila. Než ji pošlete znovu, podívejte se do konverzace.",
+      "answerUnconfirmed": "Odpověď možná dorazila. Než ji pošlete znovu, podívejte se do chatu.",
       "messageRefused": "Vaše volby se odeslaly, zpráva ale ne",
       "messageUnconfirmed": "Agent možná vaši zprávu nedostal. Než ji pošlete znovu, podívejte se na jeho odpověď.",
       "notSent": "Odpověď se neodeslala. Zkuste to znovu.",
@@ -862,7 +857,7 @@
       "valueLabel": "Přístupový údaj"
     },
     "resend": "Odeslat znovu",
-    "resizeThread": "Změnit velikost konverzace",
+    "resizeThread": "Změnit velikost chatu",
     "richContentLoading": "Načítání interaktivního obsahu…",
     "richContentTitle": "Interaktivní obsah",
     "richContentUnavailable": "Tento obsah nelze bezpečně zobrazit.",
@@ -928,7 +923,7 @@
     "sendErrorLoopDetected": "Odpověď AI se příliš opakovala. Zkuste to znovu s užším požadavkem.",
     "sendErrorMessageEmpty": "Zpráva neobsahuje žádný text k odeslání. Napište dotaz nebo přiložte soubor a pak ji odešlete.",
     "sendErrorModelUnavailable": "Nastavený AI model už není dostupný. Požádejte správce pracovního prostoru, aby model aktualizoval v nastavení organizace.",
-    "sendErrorNotStarted": "Konverzace je stále zaneprázdněná. Chvíli počkejte a zkuste to znovu.",
+    "sendErrorNotStarted": "Chat ještě zpracovává zprávu. Chvíli počkejte a zkuste to znovu.",
     "sendErrorPdfHiddenText": "PDF obsahuje text, který není vidět, a stella ho nedokázala vynechat. Vyžádejte si čistou kopii, nebo zprávu odešlete bez souboru.",
     "sendErrorPreparationFailed": "Zprávu se nepodařilo připravit. Znovu otevřete chat a zkuste to znovu.",
     "sendErrorProviderBilling": "Poskytovatel AI nahlásil problém s fakturací. Obraťte se na správce pracovního prostoru.",
@@ -1063,7 +1058,7 @@
       }
     },
     "suggestTitle": "Navrhnout název",
-    "suggestTitleUnavailableAnonymized": "Návrhy názvu nejsou dostupné pro anonymizované konverzace.",
+    "suggestTitleUnavailableAnonymized": "Pro anonymizované chaty nelze navrhovat názvy.",
     "suggestingTitle": "Navrhuji název…",
     "suggestionSeverity": {
       "style": "Styl",
@@ -1233,7 +1228,7 @@
       "interrupted": "Přerušeno před dokončením",
       "localOutput": {
         "arriving": "Stále se přenáší z počítače, na kterém krok běžel",
-        "conversation": "Konverzace dílčího agenta",
+        "conversation": "Chat dílčího agenta",
         "conversationPrompt": "Zadání",
         "conversationReport": "Zpráva",
         "cut": "Zobrazeno prvních {kept} z {total}",
@@ -1292,7 +1287,7 @@
       "answerDisclaimer": "Sestaveno z výsledků veřejného webu níže. Ověřte si je proti uvedeným zdrojům.",
       "fetchedFrom": "z {source}",
       "sources": "Zdroje",
-      "toggleDescription": "Umožnit modelu v této konverzaci vyhledávat na veřejném webu a číst stránky.",
+      "toggleDescription": "Umožnit modelu v tomto chatu vyhledávat na veřejném webu a číst stránky.",
       "toggleOff": "Vypnout vyhledávání na webu",
       "toggleOn": "Zapnout vyhledávání na webu"
     },

@@ -234,7 +234,7 @@
       "defaultModelOption": "Predvolené",
       "defaultRationale": {
         "browse": "Na prácu s webovými stránkami v prehliadači.",
-        "chat": "Na konverzáciu a bežné otázky.",
+        "chat": "Na chat a bežné otázky.",
         "fast": "Na krátke, rutinné úlohy.",
         "pdf": "Na čítanie a analýzu dokumentov PDF.",
         "reasoning": "Na zložité úlohy vyžadujúce dôkladné uvažovanie."
@@ -333,9 +333,9 @@
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} znakov",
-      "description": "Tieto pokyny platia pre všetky konverzácie s AI vo vašej organizácii a majú prednosť pred osobnými preferenciami. Zmeny sa prejavia od ďalšej správy. Použite ich pre pravidlá dodržiavania predpisov, nakladania s údajmi a formátovania.",
+      "description": "Tieto pokyny platia pre všetky chaty s AI vo vašej organizácii a majú prednosť pred osobnými preferenciami. Zmeny sa prejavia od ďalšej správy. Použite ich pre pravidlá dodržiavania predpisov, nakladania s údajmi a formátovania.",
       "placeholder": "Napríklad: Vždy cituj presné ustanovenie. V návrhoch neuvádzaj mená klientov.",
-      "summary": "Platia pre všetky konverzácie s AI a majú prednosť pred osobnými preferenciami.",
+      "summary": "Platia pre všetky chaty s AI a majú prednosť pred osobnými preferenciami.",
       "title": "Pokyny organizácie",
       "tooLong": "Pokyny môžu obsahovať najviac {maxLength} znakov."
     },
@@ -835,12 +835,12 @@
         "case_law_research_column": "stĺpec rešerše judikatúry",
         "chat_browser_site_grant": "schválenie webu v chate",
         "chat_browser_site_note": "výskumná poznámka k webu v chate",
-        "chat_file": "súbor v konverzácii",
+        "chat_file": "súbor v chate",
         "chat_local_folder_approval": "schválenie miestneho priečinka",
-        "chat_message": "správa v konverzácii",
-        "chat_thread": "konverzácia",
-        "chat_tool_execution": "spustenie nástroja v konverzácii",
-        "chat_tool_grant": "oprávnenie nástroja v konverzácii",
+        "chat_message": "správa v chate",
+        "chat_thread": "chat s AI",
+        "chat_tool_execution": "spustenie nástroja v chate",
+        "chat_tool_grant": "oprávnenie nástroja v chate",
         "clause": "ustanovenie",
         "clause_category": "kategória ustanovení",
         "clause_template_link": "prepojenie ustanovenia so vzorom",
@@ -919,9 +919,9 @@
         "agentSkillUpdate": "Zmenená zručnosť",
         "auditLogAccess": "Otvorený záznam všetkých aktivít",
         "auditLogDownload": "Stiahnutý záznam všetkých aktivít",
-        "chatThreadCreate": "Vytvorená konverzácia",
-        "chatThreadDelete": "Odstránená konverzácia",
-        "chatThreadUpdate": "Zmenená konverzácia",
+        "chatThreadCreate": "Vytvorený chat",
+        "chatThreadDelete": "Odstránený chat",
+        "chatThreadUpdate": "Zmenený chat",
         "clauseCreate": "Vytvorené ustanovenie",
         "clauseCreateNamed": "Vytvorené ustanovenie <item>{name}</item>",
         "clauseDelete": "Odstránené ustanovenie",
@@ -1118,7 +1118,7 @@
       "logoInvalid": "Vyberte obrázok PNG, JPEG alebo WebP s veľkosťou do 5 MB.",
       "matterNumbering": "Číslovanie spisov",
       "memoryExtraction": {
-        "description": "Keď je zapnuté, stella na pozadí prechádza zhrnuté vlákna chatov a navrhuje záznamy do pamäte, ktoré musí človek potvrdiť, než ovplyvnia asistenta. Beží to na vlastnom kľúči poskytovateľa AI vášho tímu, takže to nechajte vypnuté, pokiaľ nechcete, aby sa toto využitie AI na pozadí účtovalo na váš kľúč.",
+        "description": "Keď je zapnuté, stella na pozadí prechádza zhrnuté chaty a navrhuje záznamy do pamäte, ktoré musí človek potvrdiť, než ovplyvnia asistenta. Beží to na vlastnom kľúči poskytovateľa AI vášho tímu, takže to nechajte vypnuté, pokiaľ nechcete, aby sa toto využitie AI na pozadí účtovalo na váš kľúč.",
         "summary": "Z predchádzajúcich chatov navrhuje záznamy do pamäte, ktoré potvrdzuje človek. Účtuje sa na váš vlastný kľúč poskytovateľa.",
         "title": "Extrakcia pamäte"
       },
@@ -1132,7 +1132,7 @@
       "practiceJurisdictions": "Jurisdikcie",
       "practiceJurisdictionsDescription": "Hlavná je uvedená ako prvá.",
       "promptCaching": {
-        "description": "Technicky sa tomu hovorí cachovanie promptov. Po zapnutí stella pridáva cache značky tak, aby opakované AI dotazy nad rovnakým dokumentom alebo vláknom stáli ~10× menej a boli rýchlejšie. Cachované prompty zostávajú u poskytovateľa AI až 5 minút a sú obmedzené na vašu organizáciu. Vypnutie zastaví zasielanie cache značiek, ale poskytovatelia môžu prompty stále cachovať oportunisticky; iba zmluva Zero Data Retention s poskytovateľom úplne vypne cachovanie na strane servera.",
+        "description": "Technicky sa tomu hovorí cachovanie promptov. Po zapnutí stella pridáva cache značky tak, aby opakované AI dotazy nad rovnakým dokumentom alebo chatom stáli ~10× menej a boli rýchlejšie. Cachované prompty zostávajú u poskytovateľa AI až 5 minút a sú obmedzené na vašu organizáciu. Vypnutie zastaví zasielanie cache značiek, ale poskytovatelia môžu prompty stále cachovať oportunisticky; iba zmluva Zero Data Retention s poskytovateľom úplne vypne cachovanie na strane servera.",
         "summary": "Opakované otázky k jednému dokumentu stoja menej a sú rýchlejšie. Poskytovateľ AI uchováva kontext najviac 5 minút.",
         "title": "Znovu používať nedávny kontext"
       },

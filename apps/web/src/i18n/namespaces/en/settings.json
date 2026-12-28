@@ -234,7 +234,7 @@
       "defaultModelOption": "Default",
       "defaultRationale": {
         "browse": "For working on websites in the browser.",
-        "chat": "For conversation and everyday questions.",
+        "chat": "For chat and everyday questions.",
         "fast": "For short, routine tasks.",
         "pdf": "For reading and analysing PDF documents.",
         "reasoning": "For complex tasks that need careful reasoning."
@@ -333,9 +333,9 @@
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} characters",
-      "description": "These instructions apply to every AI conversation in your organization and take priority over personal preferences. Changes apply from the next message. Use them for compliance rules, data handling, and formatting standards.",
+      "description": "These instructions apply to every AI chat in your organization and take priority over personal preferences. Changes apply from the next message. Use them for compliance rules, data handling, and formatting standards.",
       "placeholder": "For example: Always cite the exact provision. Never put client names in drafts.",
-      "summary": "Apply to every AI conversation and take priority over personal preferences.",
+      "summary": "Apply to every AI chat and take priority over personal preferences.",
       "title": "Organization instructions",
       "tooLong": "Instructions must be at most {maxLength} characters."
     },
@@ -838,7 +838,7 @@
         "chat_file": "chat file",
         "chat_local_folder_approval": "local folder approval",
         "chat_message": "chat message",
-        "chat_thread": "chat thread",
+        "chat_thread": "AI chat",
         "chat_tool_execution": "chat tool execution",
         "chat_tool_grant": "chat tool grant",
         "clause": "clause",
@@ -919,9 +919,9 @@
         "agentSkillUpdate": "Changed a skill",
         "auditLogAccess": "Opened the activity logs",
         "auditLogDownload": "Downloaded the activity logs",
-        "chatThreadCreate": "Created a conversation",
-        "chatThreadDelete": "Deleted a conversation",
-        "chatThreadUpdate": "Changed a conversation",
+        "chatThreadCreate": "Created a chat",
+        "chatThreadDelete": "Deleted a chat",
+        "chatThreadUpdate": "Changed a chat",
         "clauseCreate": "Created a clause",
         "clauseCreateNamed": "Created the clause <item>{name}</item>",
         "clauseDelete": "Deleted a clause",
@@ -1118,7 +1118,7 @@
       "logoInvalid": "Choose a PNG, JPEG or WebP image up to 5 MB.",
       "matterNumbering": "Matter numbering",
       "memoryExtraction": {
-        "description": "When on, stella reviews summarized chat threads in the background and proposes memories for a human to confirm before they influence the assistant. This runs on your organization's own AI provider key, so leave it off unless you want that background AI usage billed to your key.",
+        "description": "When on, stella reviews summarized chats in the background and proposes memories for a human to confirm before they influence the assistant. This runs on your organization's own AI provider key, so leave it off unless you want that background AI usage billed to your key.",
         "summary": "Suggests memories from past chats for a person to confirm. Billed to your own provider key.",
         "title": "Memory extraction"
       },
@@ -1132,7 +1132,7 @@
       "practiceJurisdictions": "Jurisdictions",
       "practiceJurisdictionsDescription": "The primary one comes first.",
       "promptCaching": {
-        "description": "This is known as prompt caching. When on, stella adds cache markers so repeated AI requests over the same document or thread cost ~10x less and finish faster. Cached prompts live with the AI provider for up to 5 minutes, scoped to your organization. Turning off stops stella from sending cache markers, but providers may still cache opportunistically; only a Zero Data Retention contract with the provider fully disables server-side caching.",
+        "description": "This is known as prompt caching. When on, stella adds cache markers so repeated AI requests over the same document or chat cost ~10x less and finish faster. Cached prompts live with the AI provider for up to 5 minutes, scoped to your organization. Turning off stops stella from sending cache markers, but providers may still cache opportunistically; only a Zero Data Retention contract with the provider fully disables server-side caching.",
         "summary": "Repeat questions about one document cost less and finish sooner. Your AI provider keeps the context for up to 5 minutes.",
         "title": "Reuse recent context"
       },

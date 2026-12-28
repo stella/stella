@@ -67,16 +67,12 @@
   },
   "chat": {
     "acceptAllCount": "Összes elfogadása ({count})",
-    "actionExpand": {
-      "toastDescription": "A teljes oldalas csevegés a csevegések mentésével együtt érkezik.",
-      "toastTitle": "A teljes nézet még nem érhető el"
-    },
     "activity": {
       "newerVersion": "Ez a tartalom egy újabb verzióban jelenik meg.",
       "review": "Frissítés az áttekintésről"
     },
     "aiPrompt": "AI-üzenetmező",
-    "aiThread": "AI-beszélgetés",
+    "aiThread": "AI-csevegés",
     "alreadyInNewChat": "Már új csevegésben van.",
     "analyzingSources": "Források elemzése",
     "anonymizationPreview": {
@@ -159,7 +155,7 @@
       "tracked": "Igen, követett változásként"
     },
     "approval": {
-      "allowInConversation": "Engedélyezés ebben a beszélgetésben",
+      "allowInConversation": "Engedélyezés ebben a csevegésben",
       "allowOnce": "Engedélyezés egyszer",
       "allowed": "Engedélyezve",
       "alwaysAllow": "Mindig engedélyezés",
@@ -211,7 +207,7 @@
       "answerRequired": "Válaszoljon a kötelező kérdésekre.",
       "custom": "Saját válasz",
       "edit": "Válaszok szerkesztése",
-      "editWarning": "Az újrafuttatás elveti a beszélgetés következő válaszait.",
+      "editWarning": "Az újrafuttatás elveti a csevegés következő válaszait.",
       "noAnswer": "Nincs válasz",
       "noOptionsSelected": "Nincs kiválasztott lehetőség, amelyet törölni lehetne.",
       "placeholder": "Az Ön válasza",
@@ -318,7 +314,7 @@
     "connectConnector": {
       "checkAction": "Kapcsolat ellenőrzése",
       "continuing": "Csevegés folytatása…",
-      "description": "Az asszisztens a(z) {connector} csatlakoztatását kéri, hogy ebben a beszélgetésben használhassa az eszközeit.",
+      "description": "Az asszisztens a(z) {connector} csatlakoztatását kéri, hogy ebben a csevegésben használhassa az eszközeit.",
       "error": "Nem sikerült elindítani a csatlakoztatást. Próbáld újra.",
       "notConnected": "Még nincs csatlakoztatva. Fejezd be a bejelentkezést, majd ellenőrizd újra.",
       "openTools": "Eszközök megnyitása",
@@ -354,9 +350,9 @@
     "contextMeter": {
       "attachments": "Csatolt dokumentumok",
       "autoCompact": "100%-nál a stella automatikusan összefoglalja a korábbi üzeneteket, hogy helyet szabadítson fel.",
-      "cache": "A gyors folytatások a gyorsítótárazott eddigi beszélgetést használják újra. A rögzített rész (rendszerutasítások, eszközök) mindig gyorsítótárban van.",
+      "cache": "A gyors folytatások a gyorsítótárazott eddigi csevegést használják újra. A rögzített rész (rendszerutasítások, eszközök) mindig gyorsítótárban van.",
       "cached": "gyorsítótárban",
-      "conversation": "Beszélgetés",
+      "conversation": "A csevegés üzenetei",
       "full": "{percent}% megtelt",
       "instructions": "Rendszerutasítások",
       "percent": "{percent}%",
@@ -364,10 +360,10 @@
       "reportedTokens": "{used} / {total} token",
       "summary": "Korábbi üzenetek összefoglalója",
       "summaryWithCount": "{count, plural, one {# korábbi üzenet} other {# korábbi üzenet}} összefoglalója",
-      "title": "Beszélgetés kontextusa",
+      "title": "Csevegés kontextusa",
       "tokens": "~{used} / {total} token",
       "tools": "Eszközök",
-      "triggerLabel": "Beszélgetés kontextusa: {percent}% megtelt"
+      "triggerLabel": "Csevegés kontextusa: {percent}% megtelt"
     },
     "contextPlaceholder": "Csevegés erről: {context}, / a készségekhez, @ kontextus hozzáadásához",
     "createDocument": {
@@ -393,9 +389,9 @@
     "credentialPasteRequest": "Kérd ezt a hitelesítő adatot privát kártyán keresztül.",
     "credentialPasteTitle": "Hitelesítő adat beillesztése felfüggesztve",
     "credentialSendAction": "Küldés mindenképpen",
-    "credentialSendDescription": "Csak akkor küldd el, ha meg szeretnéd osztani ezt az értéket a beszélgetésben.",
+    "credentialSendDescription": "Csak akkor küldd el, ha meg szeretnéd osztani ezt az értéket a csevegésben.",
     "credentialSendTitle": "Ez az üzenet hitelesítő adatot tartalmazhat",
-    "deleteThread": "Beszélgetés törlése",
+    "deleteThread": "Csevegés törlése",
     "describeWork": "Írja le a munkát",
     "desktopUpdate": {
       "browserSiteApprovals": "A számítógépén lévő stella desktop minden webhelyen rákérdez, azokon is, amelyeket mindig engedélyez, amíg nem frissíti."
@@ -432,7 +428,7 @@
     "editableFilePlaceholderAction": "Csevegés vagy szerkesztés",
     "editorLoading": "Szerkesztő betöltése…",
     "emptyThreadDescription": "Kérdezzen erről az ügyről, fogalmazzon szöveget, vagy kérjen rövid kutatási jegyzetet.",
-    "emptyThreadTitle": "Beszélgetés indítása",
+    "emptyThreadTitle": "Csevegés indítása",
     "enterAuthorName": "Adja meg a követett módosításokhoz használandó nevet.",
     "extractingContent": "Tartalom kinyerése…",
     "fileThreadRebound": "A fájlhoz tartozó csevegés már elindult egy másik munkamenetben. Az üzenete megmaradt; küldje el újra, hogy ott folytassa.",
@@ -471,7 +467,7 @@
     "generatedViewDrill": "Keress határozatokat a(z) {court} bíróságszűrővel és a(z) {year} évre.",
     "greeting": "Min szeretne dolgozni?",
     "greetingSubtitle": "Kezdje egy üggyel, dokumentummal vagy egyszerű kérdéssel.",
-    "hideThread": "Beszélgetés elrejtése",
+    "hideThread": "Csevegés elrejtése",
     "history": {
       "matterUnavailable": "Ez az ügy nem érhető el",
       "older": "Régebbi",
@@ -482,7 +478,7 @@
       "overflow": "+{count, number}",
       "unnamed": "{count, plural, one {még #} other {még #}}"
     },
-    "historyTrimmed": "A korábbi üzeneteket nem sikerült összefoglalni, ezért ez a válasz csak a beszélgetés legutóbbi részét veszi figyelembe.",
+    "historyTrimmed": "A korábbi üzeneteket nem sikerült összefoglalni, ezért ez a válasz csak a csevegés legutóbbi részét veszi figyelembe.",
     "improvePrompt": "Prompt javítása",
     "improvePromptDraftChanged": "A piszkozat megváltozott, ezért a javítás nem lett alkalmazva.",
     "improvePromptEmpty": "Írjon egy promptot a javításhoz.",
@@ -537,7 +533,7 @@
     "localRun": {
       "approvalAgentRemembers": "A számítógépén futó ügynök dönti el, mit jegyez meg ebből a válaszból.",
       "approvalAlsoAllows": "Az engedélyezéssel ezt is engedélyezi:",
-      "approvalAlsoAllowsInConversation": "A beszélgetésre szóló engedélyezéssel további kérdés nélkül ezt is engedélyezi:",
+      "approvalAlsoAllowsInConversation": "A csevegésre szóló engedélyezéssel további kérdés nélkül ezt is engedélyezi:",
       "approvalChangeAdd": "Fájl létrehozása",
       "approvalChangeMove": "Fájl áthelyezése",
       "approvalChangeUpdate": "Fájl szerkesztése",
@@ -623,7 +619,7 @@
       "refusalPermissionAboveLimit": "A szervezete nem engedélyezi ezeket az engedélyeket. Válasszon másik lehetőséget az Engedélyek menüben.",
       "refusalPermissionUnavailable": "A számítógépén futó kódoló ügynök nem futhat ezekkel az engedélyekkel. Válasszon másik lehetőséget az Engedélyek menüben.",
       "refusalReasoningEffortUnavailable": "A számítógépén futó kódoló ügynök nem kínálja ezt a gondolkodási szintet a modellhez. Válasszon másikat a Gondolkodási szint menüben.",
-      "refusalTooLarge": "Ez a beszélgetés túl hosszú ahhoz, hogy átadja a számítógépének. Kezdjen új csevegést, hogy ott futtassa.",
+      "refusalTooLarge": "Ez a csevegés túl hosszú ahhoz, hogy átadja a számítógépének. Kezdjen új csevegést, hogy ott futtassa.",
       "refusalUnavailable": "A csevegések futtatása a számítógépén nem érhető el a fiókjában.",
       "request": {
         "cancelled": "Nincs válasz: ez a válasz le lett állítva.",
@@ -653,11 +649,11 @@
       "secretPlaceholder": "Az Ön válasza rejtve marad"
     },
     "makeSkill": {
-      "command": "Készség létrehozása ebből a beszélgetésből",
+      "command": "Készség létrehozása ebből a csevegésből",
       "drafted": "A készség vázlata elkészült. Nézze át, majd tegye közzé.",
-      "drafting": "Készségvázlat készül ebből a beszélgetésből…",
-      "emptyThread": "Először küldjön egy üzenetet, utána a beszélgetésből készség hozható létre.",
-      "failed": "Ebből a beszélgetésből nem sikerült készséget létrehozni",
+      "drafting": "Készségvázlat készül ebből a csevegésből…",
+      "emptyThread": "Először küldjön egy üzenetet, utána a csevegésből készség hozható létre.",
+      "failed": "Ebből a csevegésből nem sikerült készséget létrehozni",
       "review": {
         "description": "A készség vázlata tartalmazza ezeket a neveket. Bárki láthatja őket, aki hozzáfér ehhez a készséghez.",
         "replaceHint": "Vegye ki a pipát egy név elől, hogy általános helyőrzőre cserélje.",
@@ -740,13 +736,12 @@
     },
     "newChat": "Új csevegés",
     "newChatInSidePanel": "Az új csevegés elérhető az oldalsó panelen",
-    "newChatRequiresMessage": "Először küldjön üzenetet ebben a beszélgetésben.",
+    "newChatRequiresMessage": "Először küldjön üzenetet ebben a csevegésben.",
     "nextSteps": "Következő lépések",
     "noPromptPresetOnly": "Nincs üzenet, csak előbeállítás",
-    "noThreads": "Még nincsenek beszélgetések",
+    "noThreads": "Még nincsenek csevegések",
     "officeCitationUnavailable": "Ez a hivatkozás már nem érhető el.",
     "openCitation": "Hivatkozás megnyitása: {label}",
-    "openThread": "Beszélgetés megnyitása",
     "openingChat": "Csevegés megnyitása…",
     "overlayLoadFailed": "A dokumentum csevegését nem sikerült betölteni.",
     "overlayUpdated": "A stella frissült. Töltse be újra az oldalt a dokumentum csevegésének használatához.",
@@ -820,12 +815,12 @@
     "ranOnModel": "Ezen a modellen futott: {model}",
     "reasoning": "Érvelés",
     "reasoningTokens": "{count, plural, one {# érvelési token} other {# érvelési token}}",
-    "recapLoading": "A beszélgetés összefoglalása…",
+    "recapLoading": "A csevegés összefoglalása…",
     "removeSuggestion": "(eltávolítás)",
-    "renameThread": "Beszélgetés átnevezése",
-    "renameUnavailableEmptyThread": "Először küldjön egy üzenetet, utána a beszélgetés átnevezhető.",
+    "renameThread": "Csevegés átnevezése",
+    "renameUnavailableEmptyThread": "Először küldjön egy üzenetet, utána a csevegés átnevezhető.",
     "replyKept": {
-      "answerUnconfirmed": "Lehet, hogy a válasza megérkezett. Mielőtt újra elküldi, nézze meg a beszélgetést.",
+      "answerUnconfirmed": "Lehet, hogy a válasza megérkezett. Mielőtt újra elküldi, nézze meg a csevegést.",
       "messageRefused": "A választásait elküldtük, az üzenetét viszont nem",
       "messageUnconfirmed": "Lehet, hogy az ügynök nem kapta meg az üzenetét. Mielőtt újra elküldi, nézze meg a válaszát.",
       "notSent": "A válasza nem lett elküldve. Próbálja újra.",
@@ -862,7 +857,7 @@
       "valueLabel": "Hitelesítő adat"
     },
     "resend": "Újraküldés",
-    "resizeThread": "Beszélgetés méretezése",
+    "resizeThread": "Csevegés méretezése",
     "richContentLoading": "Interaktív tartalom betöltése…",
     "richContentTitle": "Interaktív tartalom",
     "richContentUnavailable": "Ez a tartalom nem jeleníthető meg biztonságosan.",
@@ -928,7 +923,7 @@
     "sendErrorLoopDetected": "Az AI-válasz túl sokszor ismétlődött. Próbálja újra szűkebb kéréssel.",
     "sendErrorMessageEmpty": "Az üzenet nem tartalmaz elküldhető szöveget. Írja be a kérdését, vagy csatoljon egy fájlt, majd küldje el.",
     "sendErrorModelUnavailable": "A beállított AI-modell már nem érhető el. Kérje meg a munkaterület adminisztrátorát, hogy frissítse a modellt a szervezet beállításaiban.",
-    "sendErrorNotStarted": "A beszélgetés még foglalt. Várjon egy kicsit, és próbálja újra.",
+    "sendErrorNotStarted": "A csevegés még foglalt. Várjon egy kicsit, és próbálja újra.",
     "sendErrorPdfHiddenText": "Az egyik PDF nem látható szöveget tartalmaz, és a stella nem tudta kihagyni. Kérjen tiszta másolatot, vagy küldje el az üzenetet a fájl nélkül.",
     "sendErrorPreparationFailed": "Nem sikerült előkészíteni az üzenetet. Nyissa meg újra a csevegést, és próbálja újra.",
     "sendErrorProviderBilling": "Az AI-szolgáltató számlázási problémát jelzett. Forduljon a munkaterület adminisztrátorához.",
@@ -1063,7 +1058,7 @@
       }
     },
     "suggestTitle": "Cím javaslata",
-    "suggestTitleUnavailableAnonymized": "Anonimizált beszélgetésekhez nem érhető el címjavaslat.",
+    "suggestTitleUnavailableAnonymized": "Anonimizált csevegésekhez nem érhető el címjavaslat.",
     "suggestingTitle": "Cím javaslása…",
     "suggestionSeverity": {
       "style": "Stílus",
@@ -1233,7 +1228,7 @@
       "interrupted": "Befejezés előtt megszakadt",
       "localOutput": {
         "arriving": "Még érkezik arról a számítógépről, amelyen a lépés futott",
-        "conversation": "Az alügynök beszélgetése",
+        "conversation": "Az alügynök csevegése",
         "conversationPrompt": "Feladat",
         "conversationReport": "Jelentés",
         "cut": "Az első {kept} látható, összesen {total}",
@@ -1292,7 +1287,7 @@
       "answerDisclaimer": "Az alábbi nyilvános webes találatokból összeállítva. Ellenőrizze a hivatkozott források alapján.",
       "fetchedFrom": "{source} forrásból",
       "sources": "Források",
-      "toggleDescription": "Engedélyezi a modellnek, hogy ebben a beszélgetésben a nyilvános weben keressen és oldalakat olvasson.",
+      "toggleDescription": "Engedélyezi a modellnek, hogy ebben a csevegésben a nyilvános weben keressen és oldalakat olvasson.",
       "toggleOff": "Webes keresés kikapcsolása",
       "toggleOn": "Webes keresés bekapcsolása"
     },

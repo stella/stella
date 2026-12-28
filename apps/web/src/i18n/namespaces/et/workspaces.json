@@ -1262,7 +1262,6 @@
         },
         "runCount": "{count, plural, one {# tegevus} other {# tegevust}}",
         "sources": {
-          "chat": "Vestlus",
           "mcp": "Ühendatud tööriist"
         },
         "targetDeleted": "kustutatud",

@@ -1262,7 +1262,6 @@
         },
         "runCount": "{count, plural, one {# activity} other {# activities}}",
         "sources": {
-          "chat": "Chat conversation",
           "mcp": "Connected tool"
         },
         "targetDeleted": "deleted",

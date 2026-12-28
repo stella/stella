@@ -578,7 +578,7 @@
             "when": "Lülita sisse, kui tekst sisaldab isikuandmeid ja küsimus ei sõltu sellest, kes on osapooled. Jäta välja, kui just isik ongi küsimuse tuum, näiteks huvide konflikti kontrollimisel: kohatäited eemaldavad täpselt selle, mille kohta küsid."
           },
           "attach": {
-            "body": "Laadib faili sellest seadmest vestlusesse. Seda loetakse ainult selle lõime jaoks ja toimikusse seda ei salvestata.",
+            "body": "Laadib faili sellest seadmest vestlusesse. Seda loetakse ainult selle vestluse jaoks ja toimikusse seda ei salvestata.",
             "title": "Lisa fail",
             "when": "Sobib ühekordsele dokumendile, mida pole vaja alles hoida: äsja e-postiga saabunud kavand, skann või tabel, millest soovid vaid kokkuvõtet."
           },
@@ -613,7 +613,7 @@
             "when": "Lülita sisse, kui vastus vajab värskeid andmeid väljastpoolt tööruumi. Ülejäänud jäta välja: mida vähem tööriistu mängus, seda kitsam ja etteaimatavam on vastus."
           },
           "models": {
-            "body": "Vahetab mudelit ainult selles vestluses. Kõik teised lõimed jäävad teie tööruumi vaikemudeli juurde.",
+            "body": "Vahetab mudelit ainult selles vestluses. Kõik teised vestlused jäävad teie tööruumi vaikemudeli juurde.",
             "title": "Milline mudel"
           },
           "plusMenu": {

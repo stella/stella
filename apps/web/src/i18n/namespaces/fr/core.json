@@ -649,7 +649,7 @@
       "chatQueueSenderFull": "Vous avez déjà autant de messages en attente dans cette conversation qu'une personne peut en avoir. Attendez que certains soient envoyés.",
       "chatShareAlreadyParticipant": "Cette conversation est déjà partagée avec cette personne.",
       "chatShareCoworkUnavailableForLocalRun": "Cette conversation s'exécute sur un ordinateur : elle ne peut être partagée qu'en lecture. Exécutez-la dans le cloud pour y travailler ensemble.",
-      "chatShareInviteeIsOwner": "Cette conversation vous appartient déjà. Choisissez une personne avec qui la partager.",
+      "chatShareInviteeIsOwner": "Cette conversation vous appartient déjà. Choisissez une autre personne avec qui la partager.",
       "chatShareInviteeLacksMatterAccess": "Cette personne ne peut pas ouvrir un dossier sur lequel s’appuie cette conversation. Donnez-lui d’abord accès à ce dossier, puis partagez la conversation.",
       "chatShareInviteeNotMember": "Cette personne n’est pas membre de votre organisation, la conversation ne peut donc pas être partagée avec elle.",
       "chatShareLimitReached": "Cette conversation est déjà partagée avec le nombre maximal de personnes. Retirez quelqu’un avant d’en ajouter une autre.",

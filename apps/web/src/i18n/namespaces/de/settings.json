@@ -234,7 +234,7 @@
       "defaultModelOption": "Standard",
       "defaultRationale": {
         "browse": "Für die Arbeit auf Websites im Browser.",
-        "chat": "Für Gespräche und alltägliche Fragen.",
+        "chat": "Für Chats und alltägliche Fragen.",
         "fast": "Für kurze Routineaufgaben.",
         "pdf": "Zum Lesen und Analysieren von PDF-Dokumenten.",
         "reasoning": "Für komplexe Aufgaben, die sorgfältiges Schlussfolgern erfordern."
@@ -333,9 +333,9 @@
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} Zeichen",
-      "description": "Diese Anweisungen gelten für alle KI-Unterhaltungen in Ihrer Organisation und haben Vorrang vor persönlichen Präferenzen. Änderungen gelten ab der nächsten Nachricht. Nutzen Sie sie für Compliance-Regeln, Datenverarbeitung und Formatierungsstandards.",
+      "description": "Diese Anweisungen gelten für alle KI-Chats in Ihrer Organisation und haben Vorrang vor persönlichen Präferenzen. Änderungen gelten ab der nächsten Nachricht. Nutzen Sie sie für Compliance-Regeln, Datenverarbeitung und Formatierungsstandards.",
       "placeholder": "Zum Beispiel: Immer die genaue Vorschrift zitieren. In Entwürfen keine Mandantennamen nennen.",
-      "summary": "Gelten für alle KI-Unterhaltungen und haben Vorrang vor persönlichen Präferenzen.",
+      "summary": "Gelten für alle KI-Chats und haben Vorrang vor persönlichen Präferenzen.",
       "title": "Organisationsanweisungen",
       "tooLong": "Die Anweisungen dürfen höchstens {maxLength} Zeichen enthalten."
     },
@@ -838,7 +838,7 @@
         "chat_file": "Chatdatei",
         "chat_local_folder_approval": "Freigabe eines lokalen Ordners",
         "chat_message": "Chatnachricht",
-        "chat_thread": "Chatverlauf",
+        "chat_thread": "KI-Chat",
         "chat_tool_execution": "Chatwerkzeugausführung",
         "chat_tool_grant": "Chatwerkzeugfreigabe",
         "clause": "Klausel",
@@ -919,9 +919,9 @@
         "agentSkillUpdate": "Agenten-Skill geändert",
         "auditLogAccess": "Aktivitätsprotokoll geöffnet",
         "auditLogDownload": "Aktivitätsprotokoll heruntergeladen",
-        "chatThreadCreate": "Chatverlauf erstellt",
-        "chatThreadDelete": "Chatverlauf gelöscht",
-        "chatThreadUpdate": "Chatverlauf geändert",
+        "chatThreadCreate": "Chat erstellt",
+        "chatThreadDelete": "Chat gelöscht",
+        "chatThreadUpdate": "Chat geändert",
         "clauseCreate": "Klausel erstellt",
         "clauseCreateNamed": "Klausel <item>{name}</item> erstellt",
         "clauseDelete": "Klausel gelöscht",
@@ -1118,7 +1118,7 @@
       "logoInvalid": "Wählen Sie ein PNG-, JPEG- oder WebP-Bild mit höchstens 5 MB.",
       "matterNumbering": "Aktennummerierung",
       "memoryExtraction": {
-        "description": "Wenn aktiviert, prüft stella zusammengefasste Chatverläufe im Hintergrund und schlägt Erinnerungen vor, die eine Person bestätigen muss, bevor sie den Assistenten beeinflussen. Dies läuft über den eigenen KI-Anbieterschlüssel Ihres Teams, lassen Sie es daher deaktiviert, sofern Sie diese Hintergrund-KI-Nutzung nicht über Ihren Schlüssel abrechnen möchten.",
+        "description": "Wenn aktiviert, prüft stella zusammengefasste Chats im Hintergrund und schlägt Erinnerungen vor, die eine Person bestätigen muss, bevor sie den Assistenten beeinflussen. Dies läuft über den eigenen KI-Anbieterschlüssel Ihres Teams, lassen Sie es daher deaktiviert, sofern Sie diese Hintergrund-KI-Nutzung nicht über Ihren Schlüssel abrechnen möchten.",
         "summary": "Schlägt aus früheren Chats Erinnerungen vor, die eine Person bestätigt. Wird über Ihren eigenen Anbieterschlüssel abgerechnet.",
         "title": "Gedächtnis-Extraktion"
       },
@@ -1132,7 +1132,7 @@
       "practiceJurisdictions": "Jurisdiktionen",
       "practiceJurisdictionsDescription": "Das primäre steht an erster Stelle.",
       "promptCaching": {
-        "description": "Der Fachbegriff dafür ist Prompt-Caching. Wenn aktiviert, fügt stella Cache-Markierungen hinzu, sodass wiederholte KI-Anfragen über dasselbe Dokument oder denselben Thread ca. 10× weniger kosten und schneller abschließen. Zwischengespeicherte Prompts verbleiben bis zu 5 Minuten beim KI-Anbieter und sind auf Ihre Organisation beschränkt. Beim Deaktivieren sendet stella keine Cache-Markierungen mehr, Anbieter können jedoch weiterhin opportunistisch zwischenspeichern; nur ein Zero-Data-Retention-Vertrag mit dem Anbieter deaktiviert das serverseitige Caching vollständig.",
+        "description": "Der Fachbegriff dafür ist Prompt-Caching. Wenn aktiviert, fügt stella Cache-Markierungen hinzu, sodass wiederholte KI-Anfragen über dasselbe Dokument oder denselben Chat ca. 10× weniger kosten und schneller abschließen. Zwischengespeicherte Prompts verbleiben bis zu 5 Minuten beim KI-Anbieter und sind auf Ihre Organisation beschränkt. Beim Deaktivieren sendet stella keine Cache-Markierungen mehr, Anbieter können jedoch weiterhin opportunistisch zwischenspeichern; nur ein Zero-Data-Retention-Vertrag mit dem Anbieter deaktiviert das serverseitige Caching vollständig.",
         "summary": "Wiederholte Fragen zu einem Dokument kosten weniger und sind schneller beantwortet. Ihr KI-Anbieter behält den Kontext bis zu 5 Minuten.",
         "title": "Kürzlichen Kontext wiederverwenden"
       },

@@ -167,7 +167,7 @@
         "anonymization": "anonimizzazione",
         "assistant": "attività dell’assistente",
         "background": "attività in background",
-        "chat": "conversazione",
+        "chat": "chat",
         "count": "{kind} {count, plural, one {# volta} many {# volte} other {# volte}}",
         "privateLine": "Solo tu vedi questi dati: {details} ({month})",
         "research": "ricerca",

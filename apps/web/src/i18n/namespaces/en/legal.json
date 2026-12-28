@@ -578,7 +578,7 @@
             "when": "Turn it on when the text carries personal data and the question does not turn on who the parties are. Leave it off when identity is the point, such as a conflict check, because placeholders take away exactly what you are asking about."
           },
           "attach": {
-            "body": "Uploads a file from this device into the conversation. It is read for this thread only and is not filed into a matter.",
+            "body": "Uploads a file from this device to the chat. The file is read only for this chat and is not saved to a matter.",
             "title": "Attach a file",
             "when": "Best for a one-off document you do not need to keep: a draft that just arrived by email, a scan, a spreadsheet you only want summarized."
           },
@@ -613,7 +613,7 @@
             "when": "Turn one on when the answer needs live data from outside the workspace. Leave the rest off: the fewer tools in play, the narrower and more predictable the answer."
           },
           "models": {
-            "body": "Switches the model for this conversation only. Every other thread keeps the default set for your workspace.",
+            "body": "Switches the model for this chat only. Every other chat keeps the default set for your workspace.",
             "title": "Which model"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "Upload opens the file picker; you can also drag files onto the matter. Each file becomes a document in this matter, where your team can find it and stella can use it in review.",
             "title": "File a document in the matter",
-            "when": "Upload here when the file belongs to the matter and should remain available. Attach it directly in chat only when it is temporary context for one conversation."
+            "when": "Upload here when the file belongs to the matter and should remain available. Attach it directly in chat only when it is temporary context for one chat."
           }
         },
         "title": "Work with documents"
@@ -1661,7 +1661,7 @@
       "optionsLabel": "Options",
       "outline": "Outline",
       "pendingPane": {
-        "description": "Answer the questions in the chat. After you approve the first save, the playbook opens here and you can edit it next to the conversation.",
+        "description": "Answer the questions in the chat. After you approve the first save, the playbook opens here and you can edit it next to the chat.",
         "title": "Your playbook will appear here"
       },
       "positionOfTotal": "Position {index} of {total}",

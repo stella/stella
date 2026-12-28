@@ -1262,7 +1262,6 @@
         },
         "runCount": "{count, plural, one {# aktivita} few {# aktivity} other {# aktivit} many {# aktivity}}",
         "sources": {
-          "chat": "Konverzace v chatu",
           "mcp": "Připojený nástroj"
         },
         "targetDeleted": "odstraněno",

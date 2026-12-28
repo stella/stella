@@ -649,7 +649,7 @@
       "chatQueueSenderFull": "Šiame pokalbyje jau laukia tiek jūsų žinučių, kiek gali turėti vienas asmuo. Palaukite, kol kai kurios bus išsiųstos.",
       "chatShareAlreadyParticipant": "Šis pokalbis jau bendrinamas su šiuo asmeniu.",
       "chatShareCoworkUnavailableForLocalRun": "Šis pokalbis veikia kompiuteryje, todėl jį galima bendrinti tik skaityti. Kad galėtumėte jame dirbti kartu, paleiskite jį debesyje.",
-      "chatShareInviteeIsOwner": "Šis pokalbis jau priklauso jums. Pasirinkite kolegą, su kuriuo norite jį bendrinti.",
+      "chatShareInviteeIsOwner": "Šis pokalbis jau priklauso jums. Pasirinkite kitą asmenį, su kuriuo norite jį bendrinti.",
       "chatShareInviteeLacksMatterAccess": "Šis asmuo negali atidaryti bylos, kuria remiasi šis pokalbis. Pirmiausia suteikite jam prieigą prie bylos, tada bendrinkite pokalbį.",
       "chatShareInviteeNotMember": "Šis asmuo nėra jūsų organizacijos narys, todėl su juo pokalbio bendrinti negalima.",
       "chatShareLimitReached": "Šis pokalbis jau bendrinamas su didžiausiu galimu asmenų skaičiumi. Prieš pridėdami naują asmenį, ką nors pašalinkite.",
