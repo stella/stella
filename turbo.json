@@ -2647,7 +2647,8 @@
         "$TURBO_ROOT$/apps/web/src/i18n/namespaces/**",
         // And gives each failed turn the reason the web's map names.
         "$TURBO_ROOT$/apps/web/src/lib/errors/ai-failure.ts",
-        "$TURBO_ROOT$/packages/ui/src/**"
+        "$TURBO_ROOT$/packages/ui/src/**",
+        "$TURBO_ROOT$/scripts/retry.sh"
       ]
     },
     "@stll/web#test": {

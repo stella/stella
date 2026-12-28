@@ -81,6 +81,7 @@ done
           [variable]: sdk,
         },
         encoding: "utf-8",
+        maxBuffer: 2 ** 30,
       });
       expect(result.status, result.stderr).toBe(recovers ? 0 : 2);
       expect(readFileSync(path.join(mobile, "android/attempts"), "utf-8")).toBe(
