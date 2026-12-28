@@ -2311,7 +2311,10 @@ export const createApprovalHarness = ({
           );
           if (Result.isError(ended)) {
             panic(
-              `Chat runs did not end; still open in threads: ${processChatTurnOwnership.runThreadIds().join(", ")}`,
+              `Chat runs did not end; still open in threads: ${processChatTurnOwnership
+                .openRuns()
+                .map(({ threadId }) => threadId)
+                .join(", ")}`,
               ended.error,
             );
           }

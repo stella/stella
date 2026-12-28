@@ -12,7 +12,7 @@ import {
   instrumentQueryOrigins,
   queryCountLogger,
 } from "@/api/lib/db-query-counter";
-import { assertNoOpenChatRuns } from "@/api/tests/helpers/open-chat-runs";
+import { createOpenChatRunWatch } from "@/api/tests/helpers/open-chat-runs";
 import { testQueryLogger } from "@/api/tests/helpers/test-query-logger";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -73,6 +73,7 @@ const DEFAULT_TEST_USER_ID = toSafeId<"user">("user_test");
 let dbPromise: Promise<TestDatabase> | null = null;
 let dbClosePromise = Promise.resolve();
 let dbRefCount = 0;
+const chatRuns = createOpenChatRunWatch();
 
 /**
  * Acquire the shared test database. The PGlite instance
@@ -81,7 +82,10 @@ let dbRefCount = 0;
  */
 export const getTestDb = async (): Promise<TestDatabase> => {
   dbRefCount += 1;
-  dbPromise ??= dbClosePromise.then(createTestDb);
+  dbPromise ??= dbClosePromise.then(async () => {
+    await chatRuns.start();
+    return await createTestDb();
+  });
 
   return await dbPromise;
 };
@@ -91,7 +95,7 @@ export const getTestDb = async (): Promise<TestDatabase> => {
  * asynchronous close starts; a later acquisition then waits for that close
  * before creating a replacement instead of receiving a closing client.
  */
-const closeTestDbAfterLastUse = async (): Promise<void> => {
+export const releaseTestDb = async (): Promise<void> => {
   dbRefCount -= 1;
   if (dbRefCount > 0 || !dbPromise) {
     return;
@@ -102,6 +106,8 @@ const closeTestDbAfterLastUse = async (): Promise<void> => {
   dbRefCount = 0;
   const closePromise = dbClosePromise.then(async () => {
     const testDb = await closingDbPromise;
+    // While the database is still open: a run may be storing its outcome.
+    await chatRuns.end();
     await testDb.$client.close();
     return undefined;
   });
@@ -110,15 +116,6 @@ const closeTestDbAfterLastUse = async (): Promise<void> => {
   // swallow-ok: recovers the shared close chain; this release still awaits the original close failure below
   dbClosePromise = closePromise.catch(() => undefined);
   await closePromise;
-};
-
-/** Release the shared test database at the end of a file that acquired it. */
-export const releaseTestDb = async (): Promise<void> => {
-  try {
-    await assertNoOpenChatRuns();
-  } finally {
-    await closeTestDbAfterLastUse();
-  }
 };
 
 export const createScopedQuery = (testDb: TestDatabase) => {
