@@ -85,6 +85,8 @@ const { acceptedDirectly } =
 const { useDocxEditOpening } = await import("./use-docx-edit-opening");
 const { useDocxEditSession, useDocxSessionFinish } =
   await import("./use-docx-session-finish");
+const { useDocxUnlockTransition } =
+  await import("./use-docx-unlock-transition");
 const { activeDraft } = await import("./use-edit-session.logic");
 const { createCopiedEditor } = await import("./unsaved-copy.test-fixtures");
 const { useEndedSession } = await import("./use-ended-session");
@@ -192,6 +194,11 @@ const Editor = ({
       originalMimeType: DOCX_MIME_TYPE,
       buffer: new ArrayBuffer(4),
     },
+  });
+  useDocxUnlockTransition({
+    editorRef: useRef(null),
+    isUnlocked,
+    setAutosaveStatus,
   });
   const hasSessionChangesRef = useRef(false);
   const { finishAfterCheckpoints, flushPendingChanges, handleChange } =
@@ -2124,6 +2131,33 @@ test("a leave with no room for the version stays and says why, each time it is a
   });
   expect(server.onClose).toHaveBeenCalledTimes(1);
   expect(await sentTexts()).toEqual([EARLIER, `${EARLIER}${LATE}`]);
+});
+
+test("a leave refused as too large, without a word about storage, names no full storage", async () => {
+  const { server, session, type } = await openLateEditor();
+  type(EARLIER);
+  const addToast = jest.spyOn(stellaToast, "add");
+  try {
+    server.finalizeFailures.push(
+      Response.json({ message: "Too large." }, { status: 413 }),
+    );
+    const refused = await startLeave(session);
+    await act(async () => {
+      expect(await refused.finished).toBe(false);
+    });
+    expect(server.finalizedRequests).toHaveLength(1);
+    expect(server.onClose).not.toHaveBeenCalled();
+    expect(session().state.status).toBe("editing");
+    expect(server.autosaveStatuses).not.toContain("storageFull");
+    expect(addToast.mock.calls.map(([toast]) => toast)).toEqual([
+      expect.objectContaining({
+        title: messages.folio.editSaveFailedTitle,
+        type: "error",
+      }),
+    ]);
+  } finally {
+    addToast.mockRestore();
+  }
 });
 
 test("each save of a leave names the acceptances whose text it holds", async () => {
