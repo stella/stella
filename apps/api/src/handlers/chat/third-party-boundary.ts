@@ -1160,7 +1160,6 @@ const writeAndKeep = async (
     if (Result.isError(written) || keeping.unstored.size === 0) {
       return written;
     }
-    // db-await-in-loop: NAMING_ATTEMPTS_MAX bounds the tries of one write.
     const kept = await storeThreadPlaceholders({
       addsValues: keeping.unstored
         .values()
