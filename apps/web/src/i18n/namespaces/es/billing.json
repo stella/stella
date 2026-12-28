@@ -570,6 +570,7 @@
     "refunds": {
       "confirmVoid": "El reembolso quedará registrado como anulado. No se transferirá dinero.",
       "date": "Fecha del reembolso",
+      "historical": "Si elige una fecha anterior, el límite de reembolso depende del saldo de ese día y de los reembolsos registrados desde entonces.",
       "record": "Registrar reembolso",
       "remainingAfter": "Tras este reembolso, aún se podrían devolver hasta {amount}.",
       "summary": "Reembolsado {amount}",

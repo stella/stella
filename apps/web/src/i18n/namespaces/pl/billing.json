@@ -570,6 +570,7 @@
     "refunds": {
       "confirmVoid": "Zwrot pozostanie w ewidencji jako anulowany. Środki nie zostaną przelane.",
       "date": "Data zwrotu",
+      "historical": "Dla wcześniejszej daty limit zwrotu zależy od salda z tego dnia i wszystkich późniejszych zwrotów.",
       "record": "Zarejestruj zwrot",
       "remainingAfter": "Po tym zwrocie można by jeszcze zwrócić maksymalnie {amount}.",
       "summary": "Zwrócono {amount}",

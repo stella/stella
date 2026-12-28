@@ -570,6 +570,7 @@
     "refunds": {
       "confirmVoid": "Ce remboursement restera enregistré comme annulé. Aucun transfert d’argent ne sera effectué.",
       "date": "Date du remboursement",
+      "historical": "Pour une date antérieure, le plafond de remboursement dépend du solde à cette date et des remboursements enregistrés depuis.",
       "record": "Enregistrer un remboursement",
       "remainingAfter": "Après ce remboursement, il serait encore possible de rembourser jusqu’à {amount}.",
       "summary": "Montant remboursé : {amount}",

@@ -570,6 +570,7 @@
     "refunds": {
       "confirmVoid": "Vratka zostane v evidencii ako stornovaná. Peniaze sa neprevedú.",
       "date": "Dátum vrátenia",
+      "historical": "Pri skoršom dátume závisí limit vratky od vtedajšieho zostatku a všetkých neskôr zaznamenaných vratiek.",
       "record": "Zaznamenať vratku",
       "remainingAfter": "Po tejto vratke by bolo možné vrátiť ešte najviac {amount}.",
       "summary": "Vrátené {amount}",

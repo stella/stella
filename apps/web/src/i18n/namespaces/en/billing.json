@@ -570,6 +570,7 @@
     "refunds": {
       "confirmVoid": "This refund will stay on record as voided. No money will move.",
       "date": "Refund date",
+      "historical": "For an earlier date, the refund limit depends on the balance that day and any refunds recorded since then.",
       "record": "Record refund",
       "remainingAfter": "After this refund, up to {amount} could still be refunded.",
       "summary": "Refunded {amount}",
