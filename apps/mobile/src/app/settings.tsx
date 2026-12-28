@@ -360,18 +360,17 @@ const NotificationsSheet = ({
       <SheetPopup>
         <SheetHeader>
           <SheetTitle>{t("notifications.title")}</SheetTitle>
-          <SheetClose>{t("signIn.done")}</SheetClose>
+          <SheetClose
+            variant="plain"
+            className="min-h-11 min-w-11 items-end justify-center"
+          >
+            {t("signIn.done")}
+          </SheetClose>
         </SheetHeader>
-        <ScrollView
-          alwaysBounceVertical={false}
-          contentContainerStyle={{ paddingBottom: 24 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <NotificationPreferencesSetting
-            phonePush={getPhonePush()}
-            store={store}
-          />
-        </ScrollView>
+        <NotificationPreferencesSetting
+          phonePush={getPhonePush()}
+          store={store}
+        />
       </SheetPopup>
     </Sheet>
   );

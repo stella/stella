@@ -1191,7 +1191,8 @@
         }
       },
       "loadFailed": "No se pudieron cargar sus ajustes de notificaciones.",
-      "pushNotAllowed": "Las notificaciones push no están activadas para stella en este teléfono. Permite las notificaciones en Ajustes y vuelve aquí.",
+      "pushAllPhones": "Las notificaciones push están desactivadas en este teléfono. Estos ajustes se aplican a todos tus teléfonos.",
+      "pushNotAllowed": "Las notificaciones push están desactivadas en este teléfono.",
       "pushUnsupported": "Esta versión de la app no puede recibir notificaciones push.",
       "saveFailed": "No se pudo guardar este ajuste. Inténtelo de nuevo.",
       "saveUnconfirmed": "Su servidor no respondió, así que es posible que este ajuste no se haya guardado. Vuelva a cargar para ver lo que se guardó."

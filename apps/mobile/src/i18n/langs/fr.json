@@ -1191,7 +1191,8 @@
         }
       },
       "loadFailed": "Vos réglages de notifications n’ont pas pu être chargés.",
-      "pushNotAllowed": "Le push n’est pas activé pour stella sur ce téléphone. Autorisez les notifications dans Réglages, puis revenez ici.",
+      "pushAllPhones": "Les notifications push sont désactivées sur ce téléphone. Ces réglages s’appliquent à tous vos téléphones.",
+      "pushNotAllowed": "Les notifications push sont désactivées sur ce téléphone.",
       "pushUnsupported": "Cette version de l’app ne peut pas recevoir de notifications push.",
       "saveFailed": "Ce réglage n’a pas pu être enregistré. Réessayez.",
       "saveUnconfirmed": "Votre serveur n’a pas répondu : ce réglage n’est peut-être pas enregistré. Rechargez pour voir ce qui a été enregistré."

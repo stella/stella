@@ -1191,7 +1191,8 @@
         }
       },
       "loadFailed": "Non è stato possibile caricare le tue impostazioni delle notifiche.",
-      "pushNotAllowed": "Le notifiche push non sono attive per stella su questo telefono. Consenti le notifiche in Impostazioni, poi torna qui.",
+      "pushAllPhones": "Le notifiche push sono disattivate su questo telefono. Queste impostazioni si applicano a tutti i tuoi telefoni.",
+      "pushNotAllowed": "Le notifiche push sono disattivate su questo telefono.",
       "pushUnsupported": "Questa versione dell’app non può ricevere notifiche push.",
       "saveFailed": "Non è stato possibile salvare questa impostazione. Riprova.",
       "saveUnconfirmed": "Il server non ha risposto, quindi questa impostazione potrebbe non essere stata salvata. Ricarica per vedere cosa è stato salvato."

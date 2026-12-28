@@ -1191,7 +1191,8 @@
         }
       },
       "loadFailed": "Nie udało się wczytać Twoich ustawień powiadomień.",
-      "pushNotAllowed": "Powiadomienia push dla aplikacji stella nie są włączone na tym telefonie. Zezwól na powiadomienia w Ustawieniach, a potem wróć tutaj.",
+      "pushAllPhones": "Powiadomienia push są wyłączone na tym telefonie. Te ustawienia dotyczą wszystkich Twoich telefonów.",
+      "pushNotAllowed": "Powiadomienia push są wyłączone na tym telefonie.",
       "pushUnsupported": "Ta wersja aplikacji nie może odbierać powiadomień push.",
       "saveFailed": "Nie udało się zapisać tego ustawienia. Spróbuj ponownie.",
       "saveUnconfirmed": "Serwer nie odpowiedział, więc to ustawienie mogło nie zostać zapisane. Wczytaj ponownie, aby zobaczyć, co zostało zapisane."

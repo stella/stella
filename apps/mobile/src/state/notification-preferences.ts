@@ -144,7 +144,11 @@ export const notificationCell = (
 /** What the settings say below the switches. */
 export type NotificationNotice =
   /** The server refused the last change; its switch went back. */
-  | { readonly kind: "refused"; readonly error: ApiError }
+  | {
+      readonly kind: "refused";
+      readonly cell: NotificationCell;
+      readonly error: ApiError;
+    }
   /** Some switch is unconfirmed; reloading settles it. */
   | { readonly kind: "unconfirmed" };
 
@@ -212,10 +216,12 @@ const cellOf = (
   ).channels[channel];
 
 const noticesOf = (
-  refusal: ApiError | null,
+  refusal: { readonly error: ApiError; readonly cell: NotificationCell } | null,
   unconfirmed: ReadonlySet<NotificationCell>,
 ): readonly NotificationNotice[] => [
-  ...(refusal === null ? [] : [{ kind: "refused", error: refusal } as const]),
+  ...(refusal === null
+    ? []
+    : [{ kind: "refused", cell: refusal.cell, error: refusal.error } as const]),
   ...(unconfirmed.size === 0 ? [] : [{ kind: "unconfirmed" } as const]),
 ];
 
@@ -243,7 +249,11 @@ export const createNotificationPreferencesStore = ({
   const saving = new Set<NotificationCell>();
   const unconfirmed = new Set<NotificationCell>();
   /** The last refusal, and when it came, against `clock`. */
-  let refused: { readonly error: ApiError; readonly at: number } | null = null;
+  let refused: {
+    readonly cell: NotificationCell;
+    readonly error: ApiError;
+    readonly at: number;
+  } | null = null;
   /** When each switch last changed, against `clock`. */
   const changedAt = new Map<
     NotificationCell,
@@ -272,7 +282,7 @@ export const createNotificationPreferencesStore = ({
     pushDeviceRegistered,
     saving: new Set(saving),
     unconfirmed: new Set(unconfirmed),
-    notices: noticesOf(refused?.error ?? null, unconfirmed),
+    notices: noticesOf(refused, unconfirmed),
   });
 
   const read = async () => {
@@ -333,7 +343,7 @@ export const createNotificationPreferencesStore = ({
       unconfirmed.delete(cell);
     }
     if (outcome.refusal !== null) {
-      refused = { error: outcome.refusal, at };
+      refused = { cell, error: outcome.refusal, at };
     }
     if (view.status !== "ready") {
       return;

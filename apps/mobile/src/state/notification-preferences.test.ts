@@ -498,6 +498,11 @@ describe("the phone's notification switches", () => {
     await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", true);
 
     const view = phone.preferences.read();
+    expect(
+      view.status === "ready"
+        ? view.notices.find((notice) => notice.kind === "refused")?.cell
+        : undefined,
+    ).toBe("mention:email");
     expect(mentionEmail(view)).toBe(true);
     expect(notices(view)).toEqual({
       refused: 403,
