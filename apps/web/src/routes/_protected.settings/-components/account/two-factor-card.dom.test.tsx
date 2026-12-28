@@ -70,7 +70,7 @@ const mount = (emailAvailable: boolean) => {
         },
         user: {
           createdAt: signedAt,
-          email: "member@example.test",
+          email: "session@example.test",
           emailVerified: true,
           id: "user",
           locale: "en",
