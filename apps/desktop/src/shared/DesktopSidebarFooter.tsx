@@ -25,9 +25,11 @@ export type SidebarAccount = {
  * opens the account page when the connection needs attention. */
 export const DesktopSidebarFooter = ({
   account,
+  className,
   onOpenAccount,
 }: {
   account: SidebarAccount;
+  className?: string;
   onOpenAccount: () => void;
 }) => {
   const t = useTranslations("settings");
@@ -48,6 +50,7 @@ export const DesktopSidebarFooter = ({
       className={cn(
         DESKTOP_FOOTER_HEIGHT,
         "flex shrink-0 flex-col justify-center border-t px-2.5",
+        className,
       )}
       data-slot="sidebar-footer"
     >
@@ -57,7 +60,13 @@ export const DesktopSidebarFooter = ({
         onClick={onOpenAccount}
         variant="ghost"
       >
-        <AccountAvatar avatar={account.avatar} name={account.name} size="sm" />
+        {account.name === null ? null : (
+          <AccountAvatar
+            avatar={account.avatar}
+            name={account.name}
+            size="sm"
+          />
+        )}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <TruncatedText className="block text-xs font-semibold">
             {name}

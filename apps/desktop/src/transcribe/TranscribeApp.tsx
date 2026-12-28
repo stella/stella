@@ -1823,7 +1823,7 @@ const RecordingName = ({
 );
 const PANE_HEADER = cn(
   PANE_HEADER_HEIGHT,
-  "flex shrink-0 items-center gap-1 border-b px-2 lg:gap-2 lg:ps-7 lg:pe-4",
+  "flex shrink-0 items-center gap-1 border-b ps-7 pe-2 lg:gap-2 lg:pe-4",
 );
 /** One transcript: the text beside its cleaned-up version, each with
  *  Copy and Save as, Save to matter, and the status row. */
@@ -2088,11 +2088,7 @@ const TranscriptView = ({
           <ScrollArea className="min-h-0 flex-1">
             <div className="px-7 pt-5 pb-6">
               {hasText && cleanup.started ? (
-                <CleanedText
-                  cleanup={cleanup}
-                  editing={editing}
-                  transcribing={running}
-                />
+                <CleanedText cleanup={cleanup} editing={editing} />
               ) : null}
               {hasText && !cleanup.started ? offer : null}
             </div>
@@ -2313,10 +2309,13 @@ const StatusRow = ({
       data-recording-footer=""
       className={cn(
         DESKTOP_FOOTER_HEIGHT,
-        "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t px-7 py-2 text-xs wrap-anywhere",
+        "grid shrink-0 items-center gap-x-3 gap-y-2 border-t px-7 py-2 text-xs wrap-anywhere",
+        historyProblem === null
+          ? "grid-cols-[minmax(0,1fr)_auto]"
+          : "grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]",
       )}
     >
-      <div className="min-w-0 flex-[1_1_12rem]" role="status">
+      <div className="min-w-0" role="status">
         <OutcomeLine
           actionFailed={actionFailed}
           doneMs={doneMs}
@@ -2326,7 +2325,7 @@ const StatusRow = ({
         />
       </div>
       {historyProblem === null ? null : (
-        <div className="flex min-w-0 flex-[1_1_13rem] items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2 max-lg:col-span-2 max-lg:row-start-2">
           <p className="text-destructive flex gap-1.5" role="alert">
             <TriangleAlertIcon
               aria-hidden="true"
@@ -2344,7 +2343,12 @@ const StatusRow = ({
         </div>
       )}
       {onAnother === undefined ? null : (
-        <Button onClick={onAnother} size="xs" variant="ghost">
+        <Button
+          className="justify-self-start"
+          onClick={onAnother}
+          size="xs"
+          variant="ghost"
+        >
           {t("progress.another")}
         </Button>
       )}

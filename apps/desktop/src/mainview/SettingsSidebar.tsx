@@ -72,6 +72,7 @@ export const SettingsSidebar = ({
         </nav>
       </ScrollArea>
       <DesktopSidebarFooter
+        className="p-4"
         account={{
           avatar: display.avatar,
           name: display.name,

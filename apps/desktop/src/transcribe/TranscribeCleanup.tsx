@@ -587,7 +587,11 @@ const CleanedBlocks = ({ blocks }: { blocks: readonly CleanedBlock[] }) =>
   });
 
 const Pending = () => (
-  <div aria-hidden="true" className="flex flex-col gap-2 pt-1">
+  <div
+    aria-hidden="true"
+    data-cleanup-pending=""
+    className="flex flex-col gap-2 pt-1"
+  >
     <Skeleton className="h-2.5 w-11/12 rounded-full" />
     <Skeleton className="h-2.5 w-4/5 rounded-full" />
     <Skeleton className="h-2.5 w-1/2 rounded-full" />
@@ -832,11 +836,9 @@ const FixSuggestionBar = ({
 export const CleanedText = ({
   cleanup,
   editing,
-  transcribing,
 }: {
   cleanup: RecordingCleanup;
   editing: CleanedEditing;
-  transcribing: boolean;
 }) => {
   const t = useTranslations("transcribe.cleaned");
   const { parts, instructions } = cleanup;
@@ -915,9 +917,6 @@ export const CleanedText = ({
           );
         })
       )}
-      {transcribing && !parts.some((part) => part.status === "running") ? (
-        <Pending />
-      ) : null}
     </div>
   );
 };

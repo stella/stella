@@ -995,12 +995,24 @@ test("the cleaned-up text opens for editing once cleanup is done, and every copy
 
 test("the cleaned-up text stays read-only while a part is being cleaned up", async ({
   page,
-}) => {
+}, info) => {
   await open(page, "light", { cleanupHeld: true });
   const t = en.transcribe;
+  await chooseMatter(page);
   await transcribeAll(page);
   const status = cleanedPane(page).locator("[data-cleanup-status]");
   await expect(status).toHaveText(t.cleaned.running);
+  await expect(page.locator("[data-cleanup-pending]")).toBeVisible();
+  await expect(
+    page.locator("[data-recording-header]").filter({ hasText: MATTER.name }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: t.result.saveRecordingToMatter }),
+  ).toBeInViewport({ ratio: 1 });
+  await info.attach("matter", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
   await expect(cleanedEditor(page)).toHaveCount(0);
   await releaseHeld(page);
   await expect(cleanedEditor(page)).toBeVisible();
@@ -1912,6 +1924,7 @@ for (const windows of [true, false]) {
       await expect(page.locator("[data-cleanup-status]")).toHaveText(
         messages.transcribe.cleaned.waiting,
       );
+      await expect(page.locator("[data-cleanup-pending]")).toHaveCount(0);
       const dims = await page.evaluate(async () => {
         await document.fonts.ready;
         const measure = (selector: string) =>
@@ -1946,6 +1959,13 @@ for (const windows of [true, false]) {
         contentType: "image/png",
       });
       await page.setViewportSize({ width: 760, height: 520 });
+      const insets = await page
+        .locator("section [data-pane-header], [data-cleanup-status]")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => getComputedStyle(node).paddingInlineStart),
+        );
+      expect(insets).toHaveLength(3);
+      expect(new Set(insets).size).toBe(1);
       await emitTauriEvent(page, "transcribe-finished", {
         job: 1,
         outcome: "failed",
