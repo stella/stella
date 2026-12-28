@@ -362,7 +362,8 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
               0;
             expect(copies).toBeGreaterThan(0);
             for (const [relation, key] of Object.entries({
-              case_law_decisions: /^\(id = /u,
+              // The index on source and id is a key lookup too.
+              case_law_decisions: /(?:^|AND )\(+id = /u,
               case_law_removed_decisions: /^\(decision_id = /u,
               case_law_decision_aliases: /^\(retired_decision_id = /u,
             })) {
