@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
 import type { TimerActivityTimer } from "@stll/api-contract/timer-activity";
 
@@ -18,6 +18,24 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+
+const queued: unknown[] = [];
+let workspaceQueued = Promise.withResolvers<undefined>();
+
+class RecordingQueue {
+  async addBulk(jobs: readonly { data: unknown }[]) {
+    queued.push(...jobs.map(({ data }) => data));
+  }
+
+  async add(_name: string, data: unknown) {
+    queued.push(data);
+    workspaceQueued.resolve(undefined);
+  }
+}
+
+// The queue is built on its first job, so the recording one is in place by then.
+const realBullmq = await import("bullmq");
+void mock.module("bullmq", () => ({ ...realBullmq, Queue: RecordingQueue }));
 
 const NOW = Date.parse("2026-11-04T10:00:00Z");
 const JOB = { organizationId: "org-1", userId: "user-1" };
@@ -323,24 +341,28 @@ describe("updating a person's Lock Screens", () => {
 });
 
 describe("scheduling", () => {
-  test("queues nothing while push is off", () => {
-    expect(() => {
+  test("queues nothing while push is off", async () => {
+    const organizationId = brandPersistedOrganizationId(JOB.organizationId);
+    workspaceQueued = Promise.withResolvers<undefined>();
+    // Off first: a job it queued would stand before the ones awaited below.
+    for (const push of ["off", "on"]) {
+      const configured = () => push === "on";
       scheduleTimerActivityUpdates(
-        [
-          {
-            organizationId: brandPersistedOrganizationId(JOB.organizationId),
-            userId: brandPersistedUserId(JOB.userId),
-          },
-        ],
-        { configured: () => false },
+        [{ organizationId, userId: brandPersistedUserId(`user-${push}`) }],
+        { configured },
       );
       scheduleWorkspaceTimerActivityUpdates(
         {
-          organizationId: brandPersistedOrganizationId(JOB.organizationId),
-          workspaceId: brandPersistedWorkspaceId("ws-1"),
+          organizationId,
+          workspaceId: brandPersistedWorkspaceId(`ws-${push}`),
         },
-        { configured: () => false },
+        { configured },
       );
-    }).not.toThrow();
+    }
+    await workspaceQueued.promise;
+    expect(queued.splice(0)).toEqual([
+      { organizationId, userId: "user-on" },
+      { organizationId, workspaceId: "ws-on" },
+    ]);
   });
 });

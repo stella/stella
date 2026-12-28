@@ -56,7 +56,20 @@ const textReadingModules = async (): Promise<string[]> => {
     if (!isCensusSource(file)) {
       continue;
     }
-    if (readsDecisionText(await readFile(path.join(apiSrc, file), "utf-8"))) {
+    const source = await readFile(path.join(apiSrc, file), "utf-8");
+    if (readsDecisionText(source)) {
+      if (
+        (DECISION_HYDRATION_PATTERN.test(source) ||
+          DECISION_VIEW_PATTERN.test(source)) &&
+        surfaces.some(
+          (surface) =>
+            surface.state === "fenced" && surface.modules.includes(file),
+        )
+      ) {
+        expect(source, file).toMatch(
+          /\b(?:decisionTextShownSql|whileDecisionTextShownSql|decisionTextAvailabilitySelection|extractedSentencesShownSql)\(/u,
+        );
+      }
       found.push(file);
     }
   }

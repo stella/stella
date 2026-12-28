@@ -16,6 +16,7 @@ import { createSha256, sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
+import { declaredTypeConflict } from "@/api/lib/file-scan/declared-type";
 import {
   type ParsedEmail,
   renderEmailBodyHtml,
@@ -25,10 +26,12 @@ import {
   type OutlookMsgRecipient,
   parseOutlookMsg,
 } from "@/api/lib/files/outlook-msg";
+import { resolveUploadMime } from "@/api/lib/files/upload-mime";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
   type SanitizedFileName,
   sanitizeFilename,
+  trimEndDotsAndSpaces,
 } from "@/api/lib/sanitize-filename";
 
 import { findInboundHeaderEnd, INBOUND_MAIL_LIMITS } from "./limits";
@@ -38,6 +41,12 @@ export type InboundAttachment = {
   mimeType: string;
   bytes: Uint8Array;
 };
+
+/**
+ * `statedMimeType` is the sender's own statement. Content identity and the
+ * attachment order read it, so they do not depend on how a type is resolved.
+ */
+type MessageAttachment = InboundAttachment & { statedMimeType: string };
 
 /** The fields an email format states, before shared normalization. */
 type MessageFields = {
@@ -64,7 +73,7 @@ export type NormalizedInboundMessage = {
   messageId: string | null;
   inReplyTo: string | null;
   references: string[];
-  attachments: InboundAttachment[];
+  attachments: MessageAttachment[];
   contentHash: string;
 };
 
@@ -153,6 +162,7 @@ const UNSAFE_ATTACHMENT_EXTENSIONS = new Set([
   "vbs",
   "wasm",
   "wsf",
+  "xht",
   "xhtml",
 ]);
 const UNSAFE_ATTACHMENT_MIME_TYPES = new Set([
@@ -162,6 +172,7 @@ const UNSAFE_ATTACHMENT_MIME_TYPES = new Set([
   "application/x-msdos-program",
   "application/x-msi",
   "application/x-sh",
+  "application/xhtml+xml",
   "image/svg+xml",
   "text/html",
   "text/javascript",
@@ -432,6 +443,15 @@ const isExecutableContent = (bytes: Uint8Array) =>
   (bytes[0] === 0x4d && bytes[1] === 0x5a) ||
   (bytes[0] === 0x23 && bytes[1] === 0x21);
 
+/** Reads the extension as a file system would, past invisible characters. */
+const hasUnsafeExtension = (name: string) =>
+  UNSAFE_ATTACHMENT_EXTENSIONS.has(
+    trimEndDotsAndSpaces(name.replaceAll(/\p{C}/gu, ""))
+      .split(".")
+      .at(-1)
+      ?.toLowerCase() ?? "",
+  );
+
 /**
  * What filing does with a message's attachments. `store_each` stores every
  * attachment as its own matter file, so an executable type rejects the whole
@@ -452,22 +472,23 @@ const ATTACHMENT_POLICY_BY_SOURCE = {
 const checkedAttachments = (
   stated: MessageFields["attachments"],
   policy: AttachmentPolicy,
-): Result<InboundAttachment[], InboundMessageError> => {
+): Result<MessageAttachment[], InboundMessageError> => {
   const storeEach = policy === "store_each";
   if (storeEach && stated.length > INBOUND_MAIL_LIMITS.attachmentCount) {
     return fail("tooManyAttachments");
   }
   let remainingBytes = FILE_SIZE_LIMIT_BYTES.document;
-  const attachments: InboundAttachment[] = [];
+  const attachments: MessageAttachment[] = [];
   for (const attachment of stated) {
-    const mimeType =
+    const statedMimeType =
       attachment.mimeType.toLowerCase().split(";").at(0)?.trim() ?? "";
-    const fileName = sanitizeFilename(attachment.filename ?? "attachment");
-    const extension = fileName.split(".").at(-1)?.toLowerCase() ?? "";
+    const statedName = attachment.filename ?? "attachment";
+    const fileName = sanitizeFilename(statedName);
     if (
       storeEach &&
-      (UNSAFE_ATTACHMENT_EXTENSIONS.has(extension) ||
-        UNSAFE_ATTACHMENT_MIME_TYPES.has(mimeType))
+      (hasUnsafeExtension(statedName) ||
+        hasUnsafeExtension(fileName) ||
+        UNSAFE_ATTACHMENT_MIME_TYPES.has(statedMimeType))
     ) {
       return fail("unsafeAttachment");
     }
@@ -487,7 +508,20 @@ const checkedAttachments = (
     if (storeEach && isExecutableContent(bytes)) {
       return fail("unsafeAttachment");
     }
-    attachments.push({ fileName, mimeType, bytes });
+    // A refused attachment refuses the whole message, so a type read from the
+    // name never causes one: the statement stands where the resolved type is
+    // unsafe or the bytes contradict it. The type is read from the stored
+    // name, which is the one the scan reads.
+    const resolvedMimeType = resolveUploadMime({
+      declaredMime: statedMimeType,
+      statedName: fileName,
+    });
+    const mimeType =
+      UNSAFE_ATTACHMENT_MIME_TYPES.has(resolvedMimeType) ||
+      declaredTypeConflict(resolvedMimeType, bytes) !== null
+        ? statedMimeType
+        : resolvedMimeType;
+    attachments.push({ fileName, mimeType, statedMimeType, bytes });
   }
   // Content dedup ignores MIME part order, so ordinal attachment links must
   // use the same canonical order when different deliveries resume a filing.
@@ -496,7 +530,7 @@ const checkedAttachments = (
       .map((attachment) => ({
         attachment,
         key: JSON.stringify([
-          attachment.mimeType,
+          attachment.statedMimeType,
           hashSha256Hex(attachment.bytes),
         ]),
       }))
@@ -521,7 +555,7 @@ const contentHash = (
     }),
   );
   const attachmentFingerprints = message.attachments.map(
-    ({ mimeType, bytes }) => [mimeType, hashSha256Hex(bytes)],
+    ({ statedMimeType, bytes }) => [statedMimeType, hashSha256Hex(bytes)],
   );
   for (const fingerprint of attachmentFingerprints
     .map((parts) => JSON.stringify(parts))

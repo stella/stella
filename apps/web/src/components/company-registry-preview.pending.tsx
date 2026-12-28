@@ -22,7 +22,7 @@ export const CompanyRecordName = ({
   placement: CompanyRecordPlacement;
 }) =>
   placement === "page" ? (
-    <Heading level={1} variant="title" dir="auto">
+    <Heading level={1} variant="display" dir="auto">
       {children}
     </Heading>
   ) : (
@@ -46,15 +46,24 @@ export const CompanyRegistryPreviewFrame = ({
 export const CompanySpecificationCard = ({
   children,
   controls,
+  action,
 }: {
+  action?: ReactNode;
   children: ReactNode;
   controls: ReactNode;
-}) => (
-  <div className="bg-background ring-border rounded-xl p-5 shadow-xs/5 ring-1">
-    {children}
-    <div className="mt-5 flex flex-wrap items-center gap-2">{controls}</div>
-  </div>
-);
+}) =>
+  action !== undefined ? (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-1">{controls}</div>
+      <div className="border-s-2 ps-5">{children}</div>
+      <div className="flex justify-end">{action}</div>
+    </div>
+  ) : (
+    <div className="bg-background ring-border rounded-xl p-5 shadow-xs/5 ring-1">
+      {children}
+      <div className="mt-5 flex flex-wrap items-center gap-2">{controls}</div>
+    </div>
+  );
 
 /** One line of the list of facts: its label and its value. */
 const CompanyFactPending = ({ valueClassName }: { valueClassName: string }) => (
@@ -75,7 +84,9 @@ export const CompanyRegistryPreviewPending = ({
 }: {
   placement?: CompanyRecordPlacement | undefined;
 }) => (
-  <CompanyRegistryPreviewFrame>
+  <CompanyRegistryPreviewFrame
+    className={cn(placement === "page" && "px-4 py-6 sm:p-10")}
+  >
     <div aria-hidden="true">
       <CompanyRecordName placement={placement}>
         <FaceLabelPending className="w-2/3" />
@@ -83,10 +94,15 @@ export const CompanyRegistryPreviewPending = ({
     </div>
     <div aria-hidden="true">
       <CompanySpecificationCard
+        action={
+          placement === "page" ? <Skeleton className="h-9 w-36" /> : undefined
+        }
         controls={
           <>
             <Skeleton className="h-4 w-24" />
-            <Skeleton className="ms-auto h-9 w-20 rounded-lg sm:h-8" />
+            {placement !== "page" && (
+              <Skeleton className="ms-auto h-9 w-20 rounded-lg sm:h-8" />
+            )}
           </>
         }
       >

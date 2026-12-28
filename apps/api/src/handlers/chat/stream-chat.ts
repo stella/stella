@@ -236,7 +236,7 @@ import {
 } from "@/api/handlers/chat/tanstack-chat-lifecycle";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import {
-  boundaryRestorationOf,
+  boundaryRestorationReader,
   deanonymizeUnknownStringsFromBoundary,
   declaredPlacesOf,
   declaredSchemasOf,
@@ -348,6 +348,7 @@ import {
   toolCallNameOf,
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
+import { storedOriginalOf } from "@/api/lib/chat/thread-placeholders";
 import { ToolCallIdLedger } from "@/api/lib/chat/unique-tool-call-ids";
 import type {
   LocalRunAttachment,
@@ -5517,8 +5518,9 @@ const createOutgoingChunkTransformer = ({
   };
 
   if (boundary.type === "anonymized") {
+    const restorationOf = boundaryRestorationReader(boundary);
     for (const placeholder of initialRestorationPlaceholders) {
-      const pair = boundaryRestorationOf(boundary, placeholder);
+      const pair = restorationOf(placeholder);
       if (pair !== undefined) {
         restorationPairs.push(pair);
       }
@@ -6589,7 +6591,9 @@ export const withLocalRunAnswerMetadata = (
     streamed,
   );
 
-const attachRestorationMetadata = ({
+/** The stored answer with the names it restores, each value as the thread
+ *  stores it. */
+export const attachRestorationMetadata = ({
   message,
   restorationPairs,
 }: {
@@ -6603,7 +6607,12 @@ const attachRestorationMetadata = ({
     ...message,
     metadata: {
       ...message.metadata,
-      anonRestorations: { pairs: [...restorationPairs] },
+      anonRestorations: {
+        pairs: restorationPairs.map(({ original, placeholder }) => ({
+          original: storedOriginalOf(original),
+          placeholder,
+        })),
+      },
     },
   };
 };

@@ -55,8 +55,9 @@ const complete = (): TanStackStructuredOutputEvent<AnalysisOutput> => ({
   raw: "",
 });
 
-const setup = async () => {
+const setup = async (canSave = async () => true) => {
   const store = createMemoryAnalysisStore(
+    canSave,
     () => new Date("2026-10-18T12:00:00.000Z"),
   );
   const sentinel = await store.claim({
@@ -125,6 +126,24 @@ const recordingStore = (
 });
 
 describe("streamed case-law analysis generation", () => {
+  test("a refused partial releases its run even if visibility returns", async () => {
+    let visible = true;
+    const { sentinel, store } = await setup(async () => visible);
+    await run(store, sentinel, {
+      nowMs: () => (visible ? 0 : 1000),
+      async *streamAnalysis() {
+        yield partial([first, draft]);
+        visible = false;
+        yield partial([first, second, draft]);
+        visible = true;
+        yield complete();
+      },
+    });
+    expect(store.peek(decisionId)).toBeNull();
+    const failure = await store.readFailure({ decisionId, keyTag: "platform" });
+    expect(failure?.code).toBe("failed");
+  });
+
   test("publishes valid sections in order while skipping an invalid heading", async () => {
     const { sentinel, store } = await setup();
     const writes: string[][] = [];

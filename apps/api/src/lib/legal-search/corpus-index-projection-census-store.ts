@@ -3,6 +3,7 @@ import { and, asc, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
 
 import { isUuid } from "@stll/uuid-codec";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import {
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
@@ -29,10 +30,7 @@ import {
   corpusProjectionAppendIsPublished,
   corpusProjectionRetiredRevisionRunnableAt,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
-import {
-  corpusIndexProjectionIsBlocked,
-  lifecycleIs,
-} from "@/api/lib/legal-search/corpus-index-projection-sql";
+import { corpusIndexProjectionIsBlocked } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { revokeCorpusIndexRouteProofTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { logger } from "@/api/lib/observability/logger";
 import { brandValidatedCorpusIndexProjectionIntentId } from "@/api/lib/safe-id-boundaries";

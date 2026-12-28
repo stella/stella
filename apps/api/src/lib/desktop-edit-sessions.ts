@@ -6,6 +6,7 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { member, user } from "@/api/db/auth-schema";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
@@ -597,7 +598,7 @@ export const canSessionCreatorStillEdit = async (
     .where(
       and(
         eq(desktopEditSessions.id, sessionId),
-        eq(desktopEditSessions.status, "open"),
+        lifecycleIs(desktopEditSessions.status, "open"),
       ),
     )
     .limit(1);

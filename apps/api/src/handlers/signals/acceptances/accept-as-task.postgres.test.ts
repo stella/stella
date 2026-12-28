@@ -1,8 +1,8 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
-import { INBOX_LIST } from "@stll/api-contract/inbox";
+import { INBOX_GROUP, INBOX_LIST } from "@stll/api-contract/inbox";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import { SIGNAL_STATUS, SUGGESTION_KIND } from "@stll/api-contract/signals";
 import type { SignalSuggestion } from "@stll/api-contract/signals";
@@ -23,6 +23,7 @@ import {
   AGENDA_ITEM_SOURCE,
 } from "@/api/lib/entity-constants";
 import { emitInfoSoudHearingSignals } from "@/api/lib/scouts/infosoud-hearings";
+import { updateTaskHandler } from "@/api/lib/tasks/update-task";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   hearingEvidence,
@@ -185,6 +186,73 @@ if (!databaseUrl || !runPostgres) {
           ).toEqual([
             { to: firm.people.iva, kind: NOTIFICATION_KIND.REQUEST_ACCEPTED },
           ]);
+        });
+      },
+    );
+
+    test.each([{ governedWorkflow: true }, { governedWorkflow: false }])(
+      "accepting without a date stays on the reader's list through Done and Undo ($governedWorkflow)",
+      async ({ governedWorkflow }) => {
+        await withRequest(null, async ({ firm, matter, signalId }) => {
+          await accept(firm, {
+            by: "alice",
+            signalId,
+            suggestionKind: SUGGESTION_KIND.CREATE_TASK,
+            governedWorkflow,
+          });
+          const [created] = await tasksOf(firm, matter);
+          const taskId = created?.id ?? panic("No task was created");
+          expect(created?.due).toBeNull();
+          await firm.task({
+            matter,
+            people: ["alice"],
+            title: "Sort the archive",
+          });
+          const dated = await firm.task({
+            matter,
+            people: ["alice"],
+            due: NEXT_WEEK,
+          });
+          const page = async () =>
+            await firm.inbox("alice", INBOX_LIST.NEEDS_YOU, TODAY);
+          const checkOpen = async () => {
+            expect(await page()).toMatchObject([
+              { id: dated, group: INBOX_GROUP.NEXT_DAYS },
+              { id: taskId, group: INBOX_GROUP.NO_DATE, day: null },
+            ]);
+            expect((await firm.counts("alice", TODAY)).needsYou).toBe(2);
+            expect(await listed(firm, "bob", INBOX_LIST.NEEDS_YOU)).toEqual([]);
+            expect(await listed(firm, "iva", INBOX_LIST.WITH_OTHERS)).toEqual([
+              taskId,
+            ]);
+          };
+          const change = async (status: "done" | "open") => {
+            const { safeDb, audit } = firm.request("alice", {
+              method: "PATCH",
+              route: "/v1/tasks/:workspaceId",
+            });
+            const answer = await Result.gen(() =>
+              updateTaskHandler({
+                safeDb,
+                workspaceId: matter,
+                userId: firm.people.alice,
+                recordAuditEvent: audit,
+                body: { taskId, status },
+                features: { governedWorkflow, legalLists: false },
+              }),
+            );
+            answer.unwrap();
+          };
+          await checkOpen();
+          await change("done");
+          expect(await page()).toMatchObject([{ id: dated }]);
+          expect((await firm.counts("alice", TODAY)).needsYou).toBe(1);
+          expect(
+            await firm.inbox("alice", INBOX_LIST.DONE, TODAY),
+          ).toMatchObject([{ id: taskId, outcome: "done" }]);
+          await change("open");
+          await checkOpen();
+          expect(await firm.inbox("alice", INBOX_LIST.DONE, TODAY)).toEqual([]);
         });
       },
     );

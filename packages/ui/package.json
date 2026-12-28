@@ -32,6 +32,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./browser-clock": "./src/testing/browser-clock.ts",
+    "./disabled-control": "./src/testing/disabled-control.ts",
     "./setup-arrival": {
       "react-native": "./src/components/setup-arrival.native.tsx",
       "default": "./src/components/setup-arrival.tsx"
@@ -139,6 +140,7 @@
     },
     "./inline-overflow": "./src/lib/inline-overflow.ts",
     "./inline-rename": "./src/components/inline-rename.tsx",
+    "./reorder-handle": "./src/components/reorder-handle.tsx",
     "./inline-reorder": "./src/lib/inline-reorder.ts",
     "./inline-drop-indicator": "./src/components/inline-drop-indicator.tsx",
     "./input-group": "./src/components/input-group.tsx",

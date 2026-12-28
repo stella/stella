@@ -927,6 +927,11 @@ type ListWorkflowRunsOptions = Pick<
 // GitHub stops returning runs after this many results for a filtered listing.
 const RUN_LISTING_CAP = 1000;
 const SECOND_MS = 1000;
+/**
+ * The listing ends this long before the scan: a run created while its pages are
+ * read shifts them, so the count and the returned runs would disagree.
+ */
+const RUN_LISTING_SETTLE_MS = 60 * SECOND_MS;
 
 const isoSecond = (ms: number): string =>
   `${new Date(ms).toISOString().slice(0, 19)}Z`;
@@ -1003,24 +1008,20 @@ const listWorkflowRuns = async ({
     start.getUTCMonth(),
     start.getUTCDate(),
   );
-  const lastDay = Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate(),
-  );
+  const end = now.getTime() - RUN_LISTING_SETTLE_MS;
   for (const workflow of [
     CI_WORKFLOW,
     ...FULL_DEPTH_WORKFLOWS,
     RANDOM_ORDER_WORKFLOW,
   ]) {
-    for (let day = firstDay; day <= lastDay; day += DAY_MS) {
+    for (let day = firstDay; day <= end; day += DAY_MS) {
       const runs = await listCreatedRuns({
         gh,
         repository,
         workflow,
         date: isoDay(day),
         from: day,
-        to: day + DAY_MS - SECOND_MS,
+        to: Math.min(day + DAY_MS - SECOND_MS, end),
       });
       if (runs.isErr()) {
         return runs;

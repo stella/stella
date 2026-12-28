@@ -1,4 +1,11 @@
-import { escapeRegExp, normalizeUnicode } from "@stll/text-normalize";
+import { normalizeUnicode } from "@stll/text-normalize";
+import { isUuid } from "@stll/uuid-codec";
+
+import {
+  exactValueAt,
+  type ExactValues,
+  exactValuesOf,
+} from "@/api/lib/chat/exact-values";
 
 /** A stretch of a text, from `start` up to `end`. */
 export type TextRange = { start: number; end: number };
@@ -273,27 +280,32 @@ const startsSmall = (text: string): boolean => {
   return letter !== undefined && letter !== letter.toUpperCase();
 };
 
-const WORD_CHARACTERS = String.raw`\p{L}\p{N}_`;
+/** What words are written with, as one text writes them. */
+type WordCharacters = {
+  /** Each word, and each character that is in none and follows none. */
+  starts: RegExp;
+  one: RegExp;
+};
 
-/** `values` as alternatives, the longest first, that are no part of a longer
- *  word. */
-const wholeWords = (values: Iterable<string>, wordCharacters: string): RegExp =>
-  new RegExp(
-    `(?<![${wordCharacters}])(?:${[...values]
-      .toSorted((left, right) => right.length - left.length)
-      .map(escapeRegExp)
-      .join("|")})(?![${wordCharacters}])`,
+const wordCharactersOf = (characters: string): WordCharacters => ({
+  one: new RegExp(`[${characters}]`, "uy"),
+  starts: new RegExp(
+    `(?<![${characters}])(?:[${characters}]+|[^${characters}])`,
     "gu",
-  );
+  ),
+});
+
+const WRITTEN_WORDS = wordCharactersOf(String.raw`\p{L}\p{N}_`);
+const READ_WORDS = wordCharactersOf(String.raw`\p{L}\p{N}_\p{M}`);
 
 /** Values ready to be found in any spelling. */
 export type ValueSpellings = {
-  written: RegExp;
-  read: RegExp;
+  written: ExactValues;
+  read: ExactValues;
   /** The values that are also found starting with a small letter: those
-   *  written so, or without a letter, and e-mail addresses. Any other is a word
-   *  of the language there. */
-  readSmall: RegExp | undefined;
+   *  written so, or without a letter, e-mail addresses and uuids. Any other is
+   *  a word of the language there. */
+  readSmall: ExactValues;
 };
 
 export const valueSpellingsOf = (
@@ -310,6 +322,7 @@ export const valueSpellingsOf = (
     if (
       startsSmall(value) ||
       value.includes("@") ||
+      isUuid(key) ||
       !FIRST_LETTER.test(value)
     ) {
       smallKeys.add(key);
@@ -318,30 +331,36 @@ export const valueSpellingsOf = (
   if (keys.size === 0) {
     return undefined;
   }
-  const readCharacters = `${WORD_CHARACTERS}\\p{M}`;
   return {
-    read: wholeWords(keys, readCharacters),
-    readSmall:
-      smallKeys.size === 0 ? undefined : wholeWords(smallKeys, readCharacters),
-    written: wholeWords(values, WORD_CHARACTERS),
+    read: exactValuesOf(keys),
+    readSmall: exactValuesOf(smallKeys),
+    written: exactValuesOf(values),
   };
 };
 
-/** Every place where `pattern` matches, also inside or across another: two
- *  values may share a word. Of those that begin at one place it is the
- *  longest, which covers the others. */
-const matchesOf = (text: string, pattern: RegExp): TextRange[] => {
-  const search = new RegExp(pattern, "gu");
-  const matches: TextRange[] = [];
-  let match = search.exec(text);
-  while (match !== null) {
-    const { 0: found, index } = match;
-    matches.push({ end: index + found.length, start: index });
-    search.lastIndex =
-      index + ((text.codePointAt(index) ?? 0) > 0xff_ff ? 2 : 1);
-    match = search.exec(text);
+/** Every place where one of the values stands and is no part of a longer word,
+ *  also inside or across another: two values may share a word. Of those that
+ *  begin at one place it is the longest, which covers the others. */
+const wholeWordsIn = (
+  text: string,
+  exact: ExactValues,
+  { one, starts }: WordCharacters,
+): TextRange[] => {
+  if (exact.values.size === 0) {
+    return [];
   }
-  return matches;
+  const fits = (_value: string, _start: number, end: number): boolean => {
+    one.lastIndex = end;
+    return !one.test(text);
+  };
+  const ranges: TextRange[] = [];
+  for (const { index: start } of text.matchAll(starts)) {
+    const value = exactValueAt(text, { exact, fits, start });
+    if (value !== undefined) {
+      ranges.push({ end: start + value.length, start });
+    }
+  }
+  return ranges;
 };
 
 const readRangesIn = (
@@ -350,13 +369,13 @@ const readRangesIn = (
   { read, readSmall }: ValueSpellings,
 ): TextRange[] => {
   const readText = inSmallLetters(text.text);
-  const rangesOf = (pattern: RegExp) =>
-    writtenRangesOf(text, matchesOf(readText, pattern));
+  const rangesOf = (exact: ExactValues) =>
+    writtenRangesOf(text, wholeWordsIn(readText, exact, READ_WORDS));
   return [
     ...rangesOf(read).filter(
       ({ end, start }) => !startsSmall(written.slice(start, end)),
     ),
-    ...(readSmall === undefined ? [] : rangesOf(readSmall)),
+    ...rangesOf(readSmall),
   ];
 };
 
@@ -408,6 +427,6 @@ export const spelledRangesIn = (
   spellings: ValueSpellings,
 ): TextRange[] =>
   joinOverlaps([
-    ...matchesOf(written, spellings.written),
+    ...wholeWordsIn(written, spellings.written, WRITTEN_WORDS),
     ...readings.flatMap((text) => readRangesIn(text, written, spellings)),
   ]);

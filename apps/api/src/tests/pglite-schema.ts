@@ -44,6 +44,11 @@ const MATTER_VISIBILITY_MIGRATION_PATH = nodePath.join(
   "20261124200000_matter_visibility",
   "migration.sql",
 );
+const MATTER_ACCESS_FROM_ASSIGNMENTS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261227213000_matter_access_from_assignments",
+  "migration.sql",
+);
 const CHAT_THREAD_TURN_WORKSPACE_CASCADE_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20260803120000_chat_thread_turn_workspace_cascade",
@@ -524,6 +529,10 @@ export const installPgliteWorkspaceAccessObjects = async (
       await db.execute(sql.raw(statement));
     }
   }
+  await installPgliteMigration({
+    db,
+    migrationPath: MATTER_ACCESS_FROM_ASSIGNMENTS_MIGRATION_PATH,
+  });
 };
 
 // Drizzle's schema (and therefore pushSchema) has no construct for trigger

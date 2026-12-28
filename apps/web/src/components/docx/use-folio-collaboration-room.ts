@@ -1059,6 +1059,10 @@ export const useFolioCollaborationRoom = ({
                 return;
               case "localEditRefused":
               case "leaseRefused":
+                // The text the edit typed stands in the document again.
+                if (event.type === "localEditRefused" && event.textReturned) {
+                  return;
+                }
                 // The editor took the edit back out of the document.
                 notifyUserProblem(
                   "docx-collaboration",

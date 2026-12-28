@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Tērzēšanā netiek piedāvāta. Nepieciešams rīks, kas tur nav pieejams: {tools}",
     "toolDescriptions": {
-      "anonymize": "Pirms kaut kas tiek nosūtīts AI pakalpojumu sniedzējam, paslēpj klientu vārdus, kontu numurus un adreses, bet jums tos atjauno.",
+      "anonymize": "Pirms kaut kas tiek nosūtīts AI pakalpojumu sniedzējam, aizstāj vārdus, kontu numurus un adreses, bet atbildē tos atjauno. Pirms sūtīšanas pārbaudiet tekstu: precizitāte nav simtprocentīga.",
       "ares": "Atrodiet Čehijas uzņēmumu valsts reģistrā pēc nosaukuma vai numura (IČO).",
       "boe": "Atrodiet spēkā esošos Spānijas likumus, valsts oficiālā izdevuma ikdienas numurus un tajā publicētos uzņēmumu paziņojumus.",
       "brreg": "Atrodiet Norvēģijas uzņēmumu valsts reģistrā pēc nosaukuma vai numura (organisasjonsnummer).",
@@ -573,7 +573,7 @@
         "examplePrompt": "Apkopojiet šī līguma galvenās saistības",
         "steps": {
           "anonymize": {
-            "body": "Pirms nosūtīšanas paslēpj personas datus un pēc tam tos atjauno atbildē.",
+            "body": "Pirms nosūtīšanas aizstāj personas datus un pēc tam tos atjauno atbildē. Vispirms pārbaudiet tekstu: precizitāte nav simtprocentīga.",
             "title": "Sūtīt anonimizēti",
             "when": "Ieslēdziet, kad tekstā ir personas dati un atbilde nav atkarīga no tā, kas ir puses. Atstājiet izslēgtu, kad svarīga ir tieši identitāte, piemēram, interešu konflikta pārbaudē: vietturi aizvāc tieši to, par ko jautājat."
           },
@@ -703,6 +703,8 @@
     "bookTab": "Grāmata",
     "bookUnreadable": "Šo failu nevar nolasīt. Noņemiet to vai izlabojiet un atveriet vēlreiz.",
     "caseLawHeading": "Tiesu prakse",
+    "chapterProgress": "{current}. nodaļa no {total}",
+    "chapters": "Nodaļas",
     "checkOriginalText": "Dažas rakstzīmes šajā sadaļā var būt nesalasāmas. Pirms citēšanas pārbaudiet oriģinālu.",
     "chooseFiles": "Izvēlēties failus",
     "citationMissing": "Grāmatas datos trūkst: {details}",
@@ -782,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtrēt kolekcijas…",
     "filterPrivate": "Privātās",
     "filterShared": "Kopīgotās",
-    "findAction": "Meklēt",
+    "findInBook": "Meklēt grāmatā",
     "footnotesHeading": "Vēres",
     "frontMatterBlockUnread": "{line}. rinda: faila sākumā esošos laukus nevar nolasīt, tāpēc tie paliek grāmatā kā teksts. Izlabojiet tos failā.",
     "frontMatterCommentsOnUnread": "{line}. rinda: “comments-on” nav tiesību akta adrese. Virsraksti netiks saistīti ne ar vienu tiesību aktu, līdz izlabosiet failu.",
@@ -853,9 +855,7 @@
     "searchBooksPlaceholder": "Meklēt grāmatas, autorus, tiesību aktus…",
     "searchEmptyHint": "Ievadiet tekstu, lai meklētu visās šī izdevuma nodaļās.",
     "searchInBookPlaceholder": "Meklēt šajā grāmatā…",
-    "searchTab": "Meklēt",
     "searching": "Meklē…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Izdošanas gads",
     "sourceFileLabel": "Avota fails",
     "sourceFilesHeading": "Avota faili",

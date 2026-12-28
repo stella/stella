@@ -168,7 +168,6 @@ const readExportPages = async (
       currentPages.set(glyphs.pageNumber, {
         ...unpackPageGlyphs(glyphs),
         sha256: pdfPageTextSha256(glyphs.text),
-        lineOrder: null,
         pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
       });
     }

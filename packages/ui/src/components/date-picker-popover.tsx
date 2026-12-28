@@ -20,6 +20,7 @@ import { cn } from "../lib/utils";
 import { getLocaleWeekInfo, getWeekendDays } from "../lib/week";
 import { Button, buttonVariants } from "./button";
 import { DateField } from "./date-field";
+import type { YearlessDate } from "./date-field.logic";
 import {
   type CalendarMonth,
   DATE_PICKER_MODE,
@@ -516,6 +517,9 @@ type DatePickerPopoverProps = {
   dateInputLabel?: string;
   /** Enables typing in a form field. Bordered range filters keep their button. */
   editable?: boolean;
+  /** How to read a month and day typed without a year. Defaults to the
+   * nearest occurrence. A range end can instead follow its ISO start day. */
+  yearlessDate?: YearlessDate;
   fieldLabels?: {
     language: string;
     hint: string;

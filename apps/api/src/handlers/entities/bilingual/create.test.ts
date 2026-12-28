@@ -1,60 +1,93 @@
-import { type InferOk, Result } from "better-result";
+/**
+ * The bilingual copy of a stored document. A plain copy, its two columns and
+ * the refusal of one language twice are in
+ * `tests/workflows/entities.bilingual.create.postgres.test.ts`.
+ */
+
+import { panic, Result } from "better-result";
 import {
+  afterAll,
   afterEach,
   beforeEach,
   describe,
   expect,
-  mock,
   spyOn,
   test,
 } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { REQUEST_OUT_OF_TIME_CODE } from "@stll/api-contract/refusal-constants";
 import type { Paragraph } from "@stll/docx-core/model";
+import { readDocxZip } from "@stll/docx-core/zip";
 import {
   createDocx,
   createEmptyDocument,
   createStellaStyleDocumentPreset,
 } from "@stll/folio-core";
 import { readBilingualDocx } from "@stll/folio-core/server";
+import { sha256Hex } from "@stll/sha256/node";
+import { createTestState } from "@stll/test-state";
 
-import { entities, fields } from "@/api/db/schema";
-import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { fields } from "@/api/db/schema";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { envBase } from "@/api/env-base";
+import { createAuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
-import type {
-  createEntityFromBuffer,
-  CreateEntityFromBufferResult,
-} from "@/api/lib/entities/create-from-buffer";
+import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
+import { loadEntityVersionDocxBuffer } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
+import { scanFile } from "@/api/lib/file-scan/scan";
+import { getScanWarnings } from "@/api/lib/file-scan/warnings";
+import { createFileKey } from "@/api/lib/files/utils";
 import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
-import { testScannedFile } from "@/api/tests/helpers/scanned-file";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  applicationRoleDatabase,
+  driverScopedDb,
+} from "@/api/tests/helpers/test-transaction";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-beforeEach(() => {
-  createEntityFromBufferMock.mockClear();
-  loadEntityVersionDocxBufferMock.mockClear();
-  scanFileMock.mockClear();
+import { createBilingualEntityHandler } from "./create";
+
+const testState = createTestState({ file: import.meta.path, config: envBase });
+
+let database: TestDatabase;
+let ids: TestIds;
+let store: FakeS3;
+let analytics: RecordingAnalytics;
+
+type Dependencies = NonNullable<
+  Parameters<typeof createBilingualEntityHandler>[0]
+>;
+
+const REAL: Dependencies = {
+  createEntityFromBuffer,
+  getScanWarnings,
+  loadEntityVersionDocxBuffer,
+  scanFile,
+};
+
+// timeout: migrates and seeds the shared test database on a first run.
+testState.beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
+
+afterAll(async () => {
+  await releaseTestDb();
 });
-
-const organizationId = toSafeId<"organization">(
-  "00000000-0000-0000-0000-000000000001",
-);
-const workspaceId = toSafeId<"workspace">(
-  "00000000-0000-0000-0000-000000000002",
-);
-const entityId = toSafeId<"entity">("00000000-0000-0000-0000-000000000003");
-const fieldId = toSafeId<"field">("00000000-0000-0000-0000-000000000004");
-const userId = toSafeId<"user">("00000000-0000-0000-0000-000000000005");
-const entityVersionId = toSafeId<"entityVersion">(
-  "00000000-0000-0000-0000-000000000006",
-);
-const propertyId = toSafeId<"property">("00000000-0000-0000-0000-000000000007");
 
 const clause = (text: string, styleId: string): Paragraph => ({
   type: "paragraph",
@@ -62,7 +95,8 @@ const clause = (text: string, styleId: string): Paragraph => ({
   content: [{ type: "run", formatting: {}, content: [{ type: "text", text }] }],
 });
 
-const buildSourceDocx = async (): Promise<ArrayBuffer> => {
+/** Three clauses and a table. */
+const contractDocx = async (): Promise<Uint8Array> => {
   const doc = createEmptyDocument({
     preset: createStellaStyleDocumentPreset(),
   });
@@ -80,190 +114,214 @@ const buildSourceDocx = async (): Promise<ArrayBuffer> => {
       ],
     },
   ];
-  return createDocx(doc);
+  return new Uint8Array(await createDocx(doc));
 };
 
-const sourceDocx = await buildSourceDocx();
+beforeEach(async () => {
+  testState.setConfig("FEATURE_FILE_USAGE_LIMITS", false);
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+  store = startFakeS3();
+  analytics = installRecordingAnalytics();
 
-const loadSource = async () =>
-  Result.ok({
-    entityId,
-    workspaceId,
-    entityVersionId,
-    fileId: toSafeId<"userFile">("00000000-0000-0000-0000-000000000008"),
-    buffer: sourceDocx,
-    scanned: testScannedFile({ bytes: sourceDocx, mimeType: DOCX_MIME_TYPE }),
-    fileName: "Smlouva.docx",
-    mimeType: DOCX_MIME_TYPE,
-    sizeBytes: sourceDocx.byteLength,
-    filePropertyId: propertyId,
-  });
-const loadEntityVersionDocxBufferMock = mock(loadSource);
-
-type ScanFileInput = {
-  buffer: Uint8Array;
-  declaredMimeType: string;
-  fileName: string;
-};
-type ScanVerdict = "accept" | "reject";
-let scanVerdict: ScanVerdict = "accept";
-const scanFileMock = mock(async (_input: ScanFileInput) =>
-  Result.ok(
-    scanVerdict === "accept"
-      ? { verdict: "accept" as const, findings: [] }
-      : {
-          verdict: "reject" as const,
-          findings: [
-            {
-              rule: "mime-magic-mismatch",
-              severity: "reject" as const,
-              message: "content does not match",
-            },
-          ],
-        },
-  ),
-);
-
-type CreateEntityFromBufferInput = Parameters<typeof createEntityFromBuffer>[0];
-const createEntityFromBufferMock = mock(
-  async ({ fileName }: CreateEntityFromBufferInput) =>
-    Result.ok({
-      entityId: toSafeId<"entity">("00000000-0000-0000-0000-000000000099"),
-      entityVersionId: toSafeId<"entityVersion">(
-        "00000000-0000-0000-0000-000000000097",
-      ),
-      fieldId: toSafeId<"field">("00000000-0000-0000-0000-000000000098"),
-      fileName,
-      renamed: false,
-    } satisfies InferOk<CreateEntityFromBufferResult>),
-);
-
-const { createBilingualEntityHandler } = await import("./create");
-const createBilingualEntity = createBilingualEntityHandler({
-  createEntityFromBuffer: createEntityFromBufferMock,
-  getScanWarnings: () => null,
-  loadEntityVersionDocxBuffer: loadEntityVersionDocxBufferMock,
-  scanFile: asTestRaw(scanFileMock),
+  const bytes = await contractDocx();
+  await database
+    .update(fields)
+    .set({
+      content: {
+        encrypted: false,
+        fileName: "Smlouva.docx",
+        id: ids.fileObjectA1,
+        mimeType: DOCX_MIME_TYPE,
+        pdfFileId: null,
+        sha256Hex: sha256Hex(bytes),
+        sizeBytes: bytes.byteLength,
+        type: "file",
+        version: 1,
+      },
+    })
+    .where(eq(fields.id, ids.fileFieldA1));
+  store.put(
+    envBase.S3_BUCKET,
+    createFileKey({
+      fileId: ids.fileObjectA1,
+      mimeType: DOCX_MIME_TYPE,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+    }),
+    bytes,
+    DOCX_MIME_TYPE,
+  );
 });
 
-type Ctx = Parameters<typeof createBilingualEntity.handler>[0];
+afterEach(() => {
+  analytics.restore();
+  store.stop();
+});
 
-const createContext = (): Ctx =>
-  asTestRaw<Ctx>({
-    body: { entityId, fieldId, sourceLang: "cs", targetLang: "en" },
-    ...createScopedDbMock({
-      select: () => ({
-        from: (table: unknown) => ({
-          where: () => ({
-            limit: async () => {
-              if (table === entities) {
-                return [{ id: entityId }];
-              }
-              if (table === fields) {
-                return [{ id: fieldId }];
-              }
-              return [];
-            },
+/** Copies the contract as member A1, with the keys of the files that stored. */
+const copyContract = async (dependencies: Partial<Dependencies> = {}) => {
+  const bilingual = createBilingualEntityHandler({ ...REAL, ...dependencies });
+  const request = new Request("https://example.test/entities/bilingual");
+  const memberDatabase = applicationRoleDatabase(database);
+  const before = new Set(store.objects.keys());
+  // Reading and search of the copy would follow the commit; they are left out.
+  const answer = await withLostCommitEffects(
+    async () =>
+      await bilingual.handler(
+        createTestHandlerContext<Parameters<typeof bilingual.handler>[0]>({
+          audit: createAuditRecorder({
+            organizationId: ids.orgA,
+            request,
+            server: null,
+            userId: ids.userA1,
+            workspaceId: ids.wsA1,
           }),
+          body: {
+            entityId: ids.entityA1,
+            fieldId: ids.fileFieldA1,
+            sourceLang: "cs",
+            targetLang: "en",
+          },
+          request,
+          safeDb: createSafeDb(
+            memberDatabase,
+            [ids.wsA1],
+            ids.orgA,
+            ids.userA1,
+          ),
+          scopedDb: driverScopedDb(
+            createScopedDb(memberDatabase, [ids.wsA1], ids.orgA, ids.userA1),
+          ),
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userA1 },
+          workspaceId: ids.wsA1,
         }),
-      }),
-    }),
-    session: { activeOrganizationId: organizationId },
-    workspaceId,
-    user: { id: userId },
-    recordAuditEvent: async () => {},
-    memberRole: sessionMemberRole("owner"),
-    getActiveWorkspaceIds: async () => [workspaceId],
-    getAccessibleWorkspaces: async () => [],
-    getWorkspaceAccess: async () => null,
-    getOrgAISettings: createTestOrgAISettingsGetter({
-      promptCachingEnabled: true,
-    }),
-    request: new Request("http://localhost/entities/test/bilingual"),
-    route: "/v1/entities/:workspaceId/bilingual" satisfies ApiRoutePath,
+      ),
+  );
+  return {
+    answer,
+    storedKeys: [...store.objects.keys()].filter((key) => !before.has(key)),
+  };
+};
+
+test("a table of the source stands above its copy in a valid, stored Word file", async () => {
+  const scanned: Omit<Parameters<typeof scanFile>[0], "buffer">[] = [];
+  const { answer, storedKeys } = await copyContract({
+    scanFile: async (file) => {
+      const { buffer: _, ...described } = file;
+      scanned.push(described);
+      return await scanFile(file);
+    },
   });
 
-describe("createBilingualEntity", () => {
-  let analytics: RecordingAnalytics;
-
-  beforeEach(() => {
-    analytics = installRecordingAnalytics();
-    scanVerdict = "accept";
-    loadEntityVersionDocxBufferMock.mockClear();
-    scanFileMock.mockClear();
-    createEntityFromBufferMock.mockClear();
+  if (!("entityId" in answer)) {
+    panic("The contract was not copied", answer);
+  }
+  expect(answer).toMatchObject({
+    fileName: "Smlouva (CS-EN).docx",
+    rowCount: 4,
+    warnings: [],
   });
-
-  afterEach(() => {
-    analytics.restore();
+  const field = await database.query.fields.findFirst({
+    columns: { content: true },
+    where: { id: { eq: toSafeId<"field">(answer.fieldId) } },
   });
-
-  test("saves a valid two-column DOCX named after both languages", async () => {
-    const result = await createBilingualEntity.handler(createContext());
-
-    expect(result).toMatchObject({
-      fileName: "Smlouva (CS-EN).docx",
-      rowCount: 4,
-      warnings: [],
-    });
-    expect(createEntityFromBufferMock).toHaveBeenCalledTimes(1);
-    const written = createEntityFromBufferMock.mock.calls.at(0)?.[0];
-    if (!written) {
-      throw new Error("createEntityFromBuffer was not called");
-    }
-    expect(written.mimeType).toBe(DOCX_MIME_TYPE);
-    expect(written.fileName).toBe("Smlouva (CS-EN).docx");
-    expect(await validateDocxBuffer(written.buffer)).toEqual({ valid: true });
-    const tableRow = (await readBilingualDocx(written.buffer)).find(
-      (row) => row.kind === "table",
-    );
-    expect(tableRow).toMatchObject({ kind: "table", layout: "stacked" });
-    expect(scanFileMock.mock.calls.at(0)?.[0]).toMatchObject({
-      declaredMimeType: DOCX_MIME_TYPE,
-      fileName: "Smlouva (CS-EN).docx",
-    });
-    // Layout, DOCX validation, and the scan all succeeded, so nothing was
-    // reported: this pins that the happy path is silent.
-    expect(analytics.exceptions()).toEqual([]);
+  if (field?.content.type !== "file") {
+    panic("The copy has no file");
+  }
+  // The one new file is the one the document names.
+  const key = `${envBase.S3_BUCKET}/${createFileKey({
+    fileId: field.content.id,
+    mimeType: DOCX_MIME_TYPE,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+  })}`;
+  expect(storedKeys).toEqual([key]);
+  const bytes = store.objects.get(key)?.bytes ?? panic("The copy is stored");
+  expect(field.content).toMatchObject({
+    fileName: "Smlouva (CS-EN).docx",
+    mimeType: DOCX_MIME_TYPE,
+    sha256Hex: sha256Hex(bytes),
   });
+  expect(scanned).toEqual([
+    { declaredMimeType: DOCX_MIME_TYPE, fileName: "Smlouva (CS-EN).docx" },
+  ]);
 
-  test("stores nothing once the source took all of the time", async () => {
+  const stored = new Uint8Array(bytes).buffer;
+  expect(await validateDocxBuffer(stored)).toEqual({ valid: true });
+  expect(
+    (await readBilingualDocx(stored)).find((row) => row.kind === "table"),
+  ).toMatchObject({ kind: "table", layout: "stacked" });
+  const zip = await readDocxZip(stored);
+  const xml = await zip.entry("word/document.xml")?.text();
+  // The cell's text stands in the source table and in its copy.
+  expect(xml?.split("Name:")).toHaveLength(3);
+  expect(analytics.exceptions()).toEqual([]);
+});
+
+describe("nothing is stored", () => {
+  test("once reading the source took all of the time", async () => {
     const startedAt = 1000;
     const clock = spyOn(performance, "now").mockReturnValue(startedAt);
-    const slowSource = createBilingualEntityHandler({
-      createEntityFromBuffer: createEntityFromBufferMock,
-      getScanWarnings: () => null,
-      loadEntityVersionDocxBuffer: async () => {
-        clock.mockReturnValue(startedAt + REQUEST_WORK_LIMIT_MS);
-        return await loadSource();
-      },
-      scanFile: asTestRaw(scanFileMock),
-    });
+    let scans = 0;
     try {
-      expect(await slowSource.handler(createContext())).toMatchObject({
-        code: 503,
-        response: { code: REQUEST_OUT_OF_TIME_CODE },
+      const { changes, result } = await changedRows(database, {
+        act: async () =>
+          await copyContract({
+            loadEntityVersionDocxBuffer: async (options) => {
+              const loaded = await loadEntityVersionDocxBuffer(options);
+              clock.mockReturnValue(startedAt + REQUEST_WORK_LIMIT_MS);
+              return loaded;
+            },
+            scanFile: async (file) => {
+              scans += 1;
+              return await scanFile(file);
+            },
+          }),
       });
+
+      expect(result).toMatchObject({
+        answer: { code: 503, response: { code: REQUEST_OUT_OF_TIME_CODE } },
+        storedKeys: [],
+      });
+      expect(scans).toBe(0);
+      expect(changes).toEqual({});
     } finally {
       clock.mockRestore();
     }
-    expect(scanFileMock).not.toHaveBeenCalled();
-    expect(createEntityFromBufferMock).not.toHaveBeenCalled();
   });
 
-  test("does not persist a document the security scan rejects", async () => {
-    scanVerdict = "reject";
-    const result = await createBilingualEntity.handler(createContext());
-
-    expect(result).toEqual({
-      code: 422,
-      response: {
-        message: "Bilingual document rejected: content does not match",
-      },
+  test("of a copy the scan rejects, and that is no failure of the server", async () => {
+    const { changes, result } = await changedRows(database, {
+      act: async () =>
+        await copyContract({
+          scanFile: async () =>
+            await Promise.resolve(
+              Result.ok({
+                findings: [
+                  {
+                    message: "content does not match",
+                    rule: "mime-magic-mismatch",
+                    severity: "reject",
+                  },
+                ],
+                verdict: "reject",
+              }),
+            ),
+        }),
     });
-    expect(createEntityFromBufferMock).not.toHaveBeenCalled();
-    // A scan verdict is an expected outcome the caller is told about; only a
-    // scanner that fails to run is reported.
+
+    expect(result).toMatchObject({
+      answer: {
+        code: 422,
+        response: {
+          message: "Bilingual document rejected: content does not match",
+        },
+      },
+      storedKeys: [],
+    });
+    expect(changes).toEqual({});
     expect(analytics.exceptions()).toEqual([]);
   });
 });

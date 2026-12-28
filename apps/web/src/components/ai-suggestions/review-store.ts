@@ -218,6 +218,9 @@ export type ReviewSuggestion = {
   createdAt?: Date | undefined;
   /** The accept in the open edit session's undo history, until that session ends. */
   draftApply?: DraftApply | undefined;
+  /** That accept once a version has its text but did not record it, because the
+   *  suggestion had no row yet. The request that records it may still fail. */
+  publishedApply?: DraftApply | undefined;
   /** Accepted because this person's unfinished draft already holds the text. */
   resumedFromDraft?: true | undefined;
 };

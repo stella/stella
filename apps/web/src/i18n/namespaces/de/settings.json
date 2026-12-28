@@ -682,7 +682,7 @@
       "integrationsOverLimit": "Es sind zu viele Dienste verbunden. Die KI nutzt nur die Werkzeuge der ersten {max}; trennen Sie einen Dienst, den Sie nicht benötigen, um Platz für einen anderen zu schaffen.",
       "integrationsTitle": "Verbundene Dienste",
       "mcpAnonymizedLabel": "Anonymisierter Endpunkt",
-      "mcpAnonymizedShortNote": "Dieselben Tools, personenbezogene Daten maskiert.",
+      "mcpAnonymizedShortNote": "Dieselben Tools, personenbezogene Daten maskiert. Die Genauigkeit liegt nicht bei 100 %.",
       "mcpFullNote": "Voller Zugriff auf Ihre Akten und Dokumente.",
       "mcpLawLabel": "Endpunkt für Rechtsquellen",
       "mcpLawShortNote": "Nur öffentliche Rechtsprechung und Gesetze, keine Aktendaten.",
@@ -1092,6 +1092,8 @@
         "description": "stella ordnet Dokumente diesen Arten zu; Playbooks gelten für sie.",
         "empty": "Noch keine Dokumenttypen",
         "labelAria": "Name der Dokumentart",
+        "orderChanged": "Die Liste wurde geändert. Die Verschiebung wurde nicht gespeichert.",
+        "orderFailed": "Die Verschiebung wurde nicht gespeichert.",
         "reorder": "Dokumentart neu anordnen",
         "title": "Dokumentarten"
       },

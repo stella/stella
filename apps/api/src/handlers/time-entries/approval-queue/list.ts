@@ -16,6 +16,7 @@ import {
   countApprovalQueue,
 } from "@/api/lib/billing/approval-queue";
 import { timeEntryPageMoneyResponse } from "@/api/lib/billing/response-schemas";
+import { isTimekeeper } from "@/api/lib/billing/timekeeper-filter";
 import {
   selectTimekeeperNames,
   timekeeperIdsOf,
@@ -46,7 +47,6 @@ import {
   brandPersistedTimeEntryId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
-import { validateOrgUserId } from "@/api/lib/validated-org-user-id";
 
 const queueColumns = {
   id: timeEntries.id,
@@ -235,25 +235,24 @@ const listApprovalQueue = createSafeRootHandler(
         ? { dateWorked: cursorDate, id: brandPersistedTimeEntryId(cursorId) }
         : null;
     const memberId = query.member ? brandPersistedUserId(query.member) : null;
-    const validatedMember = memberId
+    const known = memberId
       ? yield* Result.await(
           safeDb(
             async (tx) =>
-              await validateOrgUserId(
-                tx,
-                memberId,
-                session.activeOrganizationId,
-              ),
+              await isTimekeeper(tx, {
+                organizationId: session.activeOrganizationId,
+                userId: memberId,
+              }),
           ),
         )
-      : null;
-    if (memberId && !validatedMember) {
+      : true;
+    if (!known) {
       return Result.err(
         new HandlerError({
           status: 404,
           code: "not_found",
           message: "Member not found",
-          hint: "Use a member of the active organization.",
+          hint: "Use a member of the active organization, or a former one with time in it.",
         }),
       );
     }
@@ -270,7 +269,7 @@ const listApprovalQueue = createSafeRootHandler(
               memberRole,
               from: query.from,
               to: query.to,
-              member: validatedMember,
+              member: memberId,
               matter: query.matter,
             }),
             organizationId: session.activeOrganizationId,

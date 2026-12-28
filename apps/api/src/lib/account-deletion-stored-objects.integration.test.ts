@@ -115,14 +115,17 @@ const pendingUpload = (
   ...values,
 });
 
-const versionUpload = (status: "scanning" | "failed" | "finalized") =>
+const versionUpload = (
+  status: "scanning" | "failed" | "finalized",
+  reservedFileId: string = Bun.randomUUIDv7(),
+) =>
   pendingUpload({
     declaredMime: "application/pdf",
     purpose: "entity_version",
     purposeData: {
       type: "entity_version",
       entityId: ids.entityA1,
-      reservedFileId: Bun.randomUUIDv7(),
+      reservedFileId,
     },
     status,
   });
@@ -182,14 +185,18 @@ describe("account deletion queues the objects of every row it deletes", () => {
   });
 
   test("unfinished uploads, whose writers' objects stay recoverable, and no finalized one's", async () => {
-    const scanning = versionUpload("scanning");
+    const scanningFileId = Bun.randomUUIDv7();
+    const lateFileId = Bun.randomUUIDv7();
+    const scanning = versionUpload("scanning", scanningFileId);
     const finalized = versionUpload("finalized");
     const presigned = pendingUpload({
       declaredMime: "application/zip",
       purpose: "agent_skill",
       purposeData: { type: "agent_skill", scope: "private" },
     });
-    const late = versionUpload("scanning");
+    const late = versionUpload("scanning", lateFileId);
+    const reservedKey = (fileId: string) =>
+      `${ids.orgA}/${ids.wsA1}/${fileId}.pdf`;
     const s3KeysToDelete: string[] = [];
     const landed = {
       table: pendingUploads,
@@ -217,18 +224,22 @@ describe("account deletion queues the objects of every row it deletes", () => {
         })
         .from(bufferObjectCleanupIntents)
         .where(eq(bufferObjectCleanupIntents.workspaceId, ids.wsA1));
-      const recoverable: unknown[] = [scanning, late].map((row) => ({
-        id: row.id,
-        objectKey: pendingUploadS3KeysForDeletion(row).at(-1),
-      }));
+      // The presigned upload reserved no file, so nothing is named for it.
+      const recoverable: unknown[] = [
+        { id: scanning.id, objectKey: reservedKey(scanningFileId) },
+        { id: late.id, objectKey: reservedKey(lateFileId) },
+      ];
       expect(intents).toHaveLength(recoverable.length);
       expect(intents).toEqual(expect.arrayContaining(recoverable));
     });
     expect(s3KeysToDelete).toEqual(
-      expect.arrayContaining(
-        [scanning, presigned, late].flatMap(pendingUploadS3KeysForDeletion),
-      ),
+      expect.arrayContaining([
+        reservedKey(scanningFileId),
+        reservedKey(lateFileId),
+        ...[scanning, presigned, late].flatMap(pendingUploadS3KeysForDeletion),
+      ]),
     );
+    expect(s3KeysToDelete.filter((key) => key.endsWith(".zip"))).toEqual([]);
     for (const key of pendingUploadS3KeysForDeletion(finalized)) {
       expect(s3KeysToDelete).not.toContain(key);
     }

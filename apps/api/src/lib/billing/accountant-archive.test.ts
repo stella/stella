@@ -114,6 +114,37 @@ test("the archive preserves the report groups, even with no documents or collidi
   expect(zip.paths().some((path) => path.endsWith(".xml"))).toBe(false);
 });
 
+test("long invoice numbers cut to the same text stay separate PDF files", async () => {
+  // The cut at 48 characters falls right after the dot, or inside the emoji.
+  const name = "2026-".padEnd(47, "0");
+  const start = `${name}.`;
+  const seller = "a".repeat(47);
+  const file = (
+    await buildAccountantArchive({
+      ...options,
+      report: {
+        ...report,
+        groups: [
+          {
+            ...group,
+            sellerName: `${seller}😀`,
+            documents: [
+              { ...document, number: `${start}1` },
+              { ...document, id: "invoice-2", number: `${start}2` },
+              { ...document, id: "invoice-3", number: `${name}😀` },
+            ],
+          },
+        ],
+      },
+    })
+  ).unwrap();
+  const zip = await ZipArchive.read(file.body);
+  const folder = `1-${seller}-CZK`;
+  expect(await zip.entry(`${folder}/1-${name}.pdf`)?.text()).toBe("invoice-1");
+  expect(await zip.entry(`${folder}/2-${name}.pdf`)?.text()).toBe("invoice-2");
+  expect(await zip.entry(`${folder}/3-${name}.pdf`)?.text()).toBe("invoice-3");
+});
+
 test("a later PDF failure refuses the whole handoff", async () => {
   const failure = new HandlerError({
     status: 409,

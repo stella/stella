@@ -78,6 +78,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import presignUpload from "./create";
 import abortUpload from "./delete";
+import reserveTree from "./entity-create-tree";
 import finalizeUpload from "./update";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -85,6 +86,7 @@ const testState = createTestState({ file: import.meta.path, config: env });
 setDefaultTimeout(120_000);
 
 type PresignCtx = Parameters<typeof presignUpload.handler>[0];
+type ReserveTreeCtx = Parameters<typeof reserveTree.handler>[0];
 type AbortCtx = Parameters<typeof abortUpload.handler>[0];
 type FinalizeCtx = Parameters<typeof finalizeUpload.handler>[0];
 
@@ -313,6 +315,97 @@ describe("presigned upload mutation flow", () => {
       await harness.close();
     }
   });
+
+  test.each([
+    { route: "one file", stated: "Alfa s.r.o..docx", stored: "Alfa s.r.o" },
+    { route: "a folder", stated: "Beta s.r.o..docx", stored: "Beta s.r.o" },
+  ])(
+    "a document named after a company, sent as $route without a type, is stored as Word",
+    async ({ route, stated, stored }) => {
+      const bytes = await docxWithMarkers(["Lease"]);
+      const caller = {
+        workspaceId: ids.wsA1,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+      };
+      const file = {
+        name: stated,
+        mimeType: "application/octet-stream",
+        size: bytes.byteLength,
+        sha256Hex: hashSha256Hex(bytes),
+      };
+      const presign = async (): Promise<unknown> => {
+        if (route === "one file") {
+          return await presignUpload.handler(
+            asTestRaw<PresignCtx>(
+              createContext({
+                ...caller,
+                body: {
+                  purpose: "entity_create",
+                  propertyId: ids.filePropertyA1,
+                  ...file,
+                },
+              }),
+            ),
+          );
+        }
+        const tree = await reserveTree.handler(
+          asTestRaw<ReserveTreeCtx>(
+            createContext({
+              ...caller,
+              body: {
+                propertyId: ids.filePropertyA1,
+                directories: [],
+                files: [{ key: "0", ...file }],
+              },
+            }),
+          ),
+        );
+        return "files" in tree ? tree.files.at(0) : tree;
+      };
+      const reserved = await presign();
+      const uploadId = getUploadId(reserved);
+      seededUploadIds.push(uploadId);
+      const grant = readPresignedUpload(reserved);
+      const put = await fetch(grant.url, {
+        method: "PUT",
+        body: bytes,
+        headers: grant.headers,
+      });
+      expect(put.status).toBe(200);
+
+      const finalized = await finalizeUpload.handler(
+        asTestRaw<FinalizeCtx>(
+          createContext({
+            ...caller,
+            params: { workspaceId: ids.wsA1, uploadId },
+          }),
+        ),
+      );
+      if (
+        !("finalizedResult" in finalized) ||
+        finalized.finalizedResult.type !== "entity_create"
+      ) {
+        throw new Error(
+          `Upload did not finalize: ${JSON.stringify(finalized)}`,
+        );
+      }
+      const contents = await testDb
+        .select({ content: fields.content })
+        .from(fields)
+        .innerJoin(
+          entityVersions,
+          eq(fields.entityVersionId, entityVersions.id),
+        )
+        .where(eq(entityVersions.entityId, finalized.finalizedResult.entityId));
+      expect(contents.map(({ content }) => content)).toEqual([
+        expect.objectContaining({
+          fileName: `${stored}.docx`,
+          mimeType: DOCX_MIME_TYPE,
+        }),
+      ]);
+    },
+  );
 
   test("presigns an agent skill for an authorized owner", async () => {
     const presignResult = await presignUpload.handler(

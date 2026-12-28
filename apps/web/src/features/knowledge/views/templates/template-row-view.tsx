@@ -216,7 +216,7 @@ export const TemplateRowView = ({
                 </TruncatedText>
                 {categoryName !== null && (
                   <TruncatedText
-                    className="text-muted-foreground shrink-0 text-xs"
+                    className="text-muted-foreground max-w-1/2 shrink-0 text-xs"
                     dir="auto"
                   >
                     {categoryName}
@@ -368,9 +368,9 @@ const RowDescription = ({
   return (
     <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
       {categoryName !== null && (
-        <span className="text-foreground shrink-0 font-medium">
+        <TruncatedText className="text-foreground font-medium" dir="auto">
           {categoryName}
-        </span>
+        </TruncatedText>
       )}
       {categoryName !== null && detail !== null && <span aria-hidden>·</span>}
       {detail}

@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Prieš sukurdami adresą nustatykite gaunamą korespondenciją.",
     "addressTitle": "Bylos el. pašto adresas",
+    "allMessages": "Visi pranešimai",
     "attachmentCountMismatch": "Priedai pradiniame pranešime: {expected, number}. Čia išsaugota: {linked, number}. Patikrinkite pradinį pranešimą.",
     "authResults": {
       "fail": "Nepavyko",
@@ -300,7 +301,29 @@
       "model": "DI",
       "source": "Išorinis šaltinis"
     },
-    "proposalView": "Pasiūlymai: {view}",
+    "personal": {
+      "asks": "Prašo {name}",
+      "bringBack": "Grąžinti",
+      "empty": "Šiuo metu nieko nereikia atlikti.",
+      "finished": "Per pastarąsias 30 dienų niekas nebaigta.",
+      "later": "Vėliau",
+      "markSeen": "Žymėti kaip peržiūrėtą",
+      "needsYou": "Jūsų eilė",
+      "newHearing": "Naujas pranešimas apie posėdį",
+      "nextDays": "Artimiausios 7 dienos",
+      "noDate": "Be datos",
+      "openTask": "Atverti užduotį",
+      "optionalDate": "Terminas (nebūtina)",
+      "passOn": "Perduoti",
+      "passedBy": "Perdavė {name}",
+      "taskChanged": "Nuo paskutinės peržiūros užduotis pasikeitė.",
+      "updateFailed": "Nepavyko atnaujinti gautųjų įrašo. Bandykite dar kartą.",
+      "waiting": "Nieko nelaukiate iš kitų.",
+      "withOthers": "Pas kitus",
+      "yesterday": "Vakar",
+      "yourDeadline": "Jūsų terminas",
+      "yourTask": "Jūsų užduotis"
+    },
     "scout": {
       "documentDeadlines": "Dokumento terminai",
       "documentReview": "Peržiūra pagal playbook",
@@ -325,9 +348,7 @@
       "safe": "Saugu"
     },
     "view": {
-      "new": "Nauji",
-      "resolved": "Išspręsti",
-      "snoozed": "Atidėti"
+      "new": "Nauji"
     }
   },
   "lists": {
@@ -851,8 +872,10 @@
       },
       "emptyFile": "Failas tuščias.",
       "fileTooLarge": "Failas didesnis nei {limit, number} MB.",
+      "firstRow": "Pirma eilutė",
       "includeReferenceNumber": "Įtraukti nuorodos numerį",
       "itemLimitReached": "Šioje byloje pasiektas elementų limitas.",
+      "lastRow": "Paskutinė eilutė",
       "ocrAlreadyProcessed": "Teksto atpažinimas jau baigtas",
       "ocrBatchHelp": "Eilėje esantys dokumentai apdorojami kitame OCR pakete.",
       "ocrQueueFailed": "Nepavyko įtraukti teksto atpažinimo į eilę",
@@ -925,7 +948,10 @@
       "removeMetadata": "Pašalinti dokumento metaduomenis",
       "renamedToAvoidConflicts": "{count, plural, one {# failas pervadintas siekiant išvengti konfliktų} few {# failai pervadinti siekiant išvengti konfliktų} many {# failų pervadinta siekiant išvengti konfliktų} other {# failų pervadinta siekiant išvengti konfliktų}}",
       "retryFailed": "Kartoti {count, plural, one {# failą} few {# failus} other {# failų} many {# failų}}",
+      "rowDetails": "Eilutės duomenys",
+      "rowNumber": "{number} eilutė",
       "scrubFailed": "Nepavyko pašalinti šio failo metaduomenų, todėl nieko neatsisiųsta",
+      "sheet": "Lapas",
       "unscannedContent": {
         "encrypted": "Kai kurie viduje esantys failai apsaugoti slaptažodžiu, todėl jie nebuvo patikrinti dėl grėsmių.",
         "unsupportedCompression": "Kai kurie viduje esantys failai suglaudinti formatu, kurio stella negali perskaityti, todėl jie nebuvo patikrinti dėl grėsmių."
@@ -1659,7 +1685,6 @@
         "table": "Lentelė",
         "timeline": "Laiko juosta"
       },
-      "newView": "{layoutType, select, overview {Nauja {layout}} table {Nauja {layout}} timeline {Nauja {layout}} other {Naujas {layout}}}",
       "noFilterResults": "Nė vienas elementas neatitinka šių filtrų",
       "noFilterResultsHint": "Pašalinus kai kuriuos filtrus, jie būtų rodomi čia.",
       "noFindResultsHint": "Pabandykite trumpesnę frazę arba ieškokite daugiau stulpelių.",
@@ -1682,6 +1707,7 @@
           "exportAgain": "Eksportuokite ją iš bylos dar kartą.",
           "failed": "Ataskaitos sukurti nepavyko",
           "gone": "Ši ataskaita nebepasiekiama",
+          "matterReport": "Bylos ataskaita",
           "preparing": "Ruošiama jūsų ataskaita",
           "preparingDetail": "Galite palikti šį puslapį. Ataskaita kuriama fone.",
           "title": "Ataskaitos eksportas"

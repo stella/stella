@@ -126,6 +126,24 @@ describe("fitting documents to a request budget", () => {
     );
   });
 
+  test.each([
+    ["one-byte", "x"],
+    ["two-byte", "ع"],
+    ["three-byte", "契"],
+    ["four-byte", "😀"],
+  ])("%s letters fill the budget to its last byte", (_, letter) => {
+    const files = [docx(0, [letter.repeat(3000)])];
+    const budgetBytes = promptBytes(files);
+    const full = fitFilesToRequestBudget({ files, budgetBytes });
+    const over = fitFilesToRequestBudget({
+      files,
+      budgetBytes: budgetBytes - 1,
+    });
+
+    expect(Result.isOk(full) && full.value.type).toBe("whole");
+    expect(Result.isOk(over) && over.value.type).toBe("cut");
+  });
+
   test("every block id survives", () => {
     assertProperty(
       "every block id survives",
@@ -192,12 +210,16 @@ describe("fitting documents to a request budget", () => {
             kept: fit.value.files[fileIndex]?.blocks[blockIndex]?.text ?? "",
           })),
         );
-        const size = (text: string) =>
-          Buffer.byteLength(JSON.stringify(text)) - 2;
         const cut = pairs.filter(({ original, kept }) => original !== kept);
         const whole = pairs.filter(({ original, kept }) => original === kept);
 
         expect(cut.length).toBeGreaterThan(0);
+        // JSON writes these in two bytes; the budget allows every control
+        // character the six of the longest escape.
+        const size = (text: string) =>
+          Buffer.byteLength(JSON.stringify(text)) -
+          2 +
+          4 * (text.match(/[\b\t\n\f\r]/gu)?.length ?? 0);
         const shortestCutOriginal = Math.min(
           ...cut.map(({ original }) => size(original)),
         );

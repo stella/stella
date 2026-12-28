@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/lib/scheduler/tasks/account-deletion-finish.ts",
-  "delta": 2,
-  "reason": "The sweep takes at most 20 accounts, each in a transaction of its own, so an account that fails undoes and marks only its own work, as the sweep for deleted matters does."
-}

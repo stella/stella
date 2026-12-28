@@ -6,6 +6,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { parsePlainDate } from "@stll/time";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
   BILLING_STATUS,
@@ -472,7 +473,7 @@ const applyEntryAdjustments = async (
           timeEntries.id,
           adjustments.map((entry) => entry.timeEntryId),
         ),
-        eq(timeEntries.status, BILLING_STATUS.APPROVED),
+        lifecycleIs(timeEntries.status, BILLING_STATUS.APPROVED),
         isNull(timeEntries.invoiceId),
       ),
     );

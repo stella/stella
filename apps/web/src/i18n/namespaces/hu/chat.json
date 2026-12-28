@@ -82,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Kovács Éva</person1> késedelmi kamattal együtt követelheti <person2>Szabó Gábortól</person2> a tartozást.",
       "off": "Az anonimizált AI mód ki van kapcsolva: az AI úgy kapja meg a szöveget, ahogy megírta, a személyes adatokkal együtt.",
-      "on": "Az anonimizált AI mód be van kapcsolva: a személyes adatok küldés előtt helyőrzőkre cserélődnek, a válaszban pedig visszaállnak.",
+      "on": "Az anonimizált AI mód be van kapcsolva: a személyes adatok küldés előtt helyőrzőkre cserélődnek, a válaszban pedig visszaállnak. A pontosság nem 100%-os.",
       "prompt": "Írj választ <person1>Kovács Évának</person1> (személyi azonosító <nationalId>2-851212-4219</nationalId>, <address>Fő utca 14., Debrecen</address>) a <person2>Szabó Gábortól</person2> követelt tartozásról.",
       "steps": {
         "answered": "Az AI válaszol",
@@ -913,6 +913,7 @@
     "sendErrorAgentRunsDisabled": "Az ügynökfuttatások itt nem érhetők el. Forduljon a munkaterület adminisztrátorához.",
     "sendErrorAnonymizationBlocked": "A stella nem tudta anonimizálni az egyik mellékletet, ezért semmi sem lett elküldve. Távolítsa el a fájlt, vagy küldje el az üzenetet anonimizálás nélkül.",
     "sendErrorAnonymizationFailed": "A stella nem tudta anonimizálni ezt az üzenetet, ezért semmi sem lett elküldve. Próbálja újra kis idő múlva.",
+    "sendErrorAnonymizationLimit": "Ez a csevegés már nem tud több nevet és adatot anonimizálni. Kérjük, folytassa egy új csevegésben.",
     "sendErrorAnonymizedToolMedia": "Ez a csevegés egy eszközből származó képet vagy fájlt tartalmaz, amelyet a stella nem tud anonimizálni, ezért semmi sem lett elküldve. Kezdjen új csevegést, vagy küldje el az üzenetet anonimizálás nélkül.",
     "sendErrorAttachmentNoText": "Az egyik csatolt fájl nem tartalmaz olyan szöveget, amelyet a stella el tud olvasni. Távolítsa el, vagy csatoljon másik fájlt.",
     "sendErrorAttachmentUnreadable": "Az egyik mellékletet nem sikerült beolvasni. Lehet, hogy a fájlt a csatolás után áthelyezték vagy módosították. Távolítsa el a fájlt, csatolja újra, majd küldje el az üzenetet.",

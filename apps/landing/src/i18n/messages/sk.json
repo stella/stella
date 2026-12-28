@@ -256,11 +256,11 @@
           "title": "Funguje v chate aj v revízii"
         },
         "2": {
-          "body": "Pridajte vlastné výrazy a zoznamy mien svojej organizácie, aby sa vždy zachytili mená, na ktorých vám záleží.",
+          "body": "Pridajte mená a slová, ktoré má stella vždy hľadať.",
           "title": "S vašimi vlastnými výrazmi"
         },
         "3": {
-          "body": "Ukáže anonymizovaný dokument v kontexte, takže si potvrdíte, čo zo spisu odchádza.",
+          "body": "Anonymizovaný dokument si pred odoslaním prezriete. Presnosť nie je stopercentná.",
           "title": "Výsledok na kontrolu"
         }
       },

@@ -1,10 +1,13 @@
 import { useState } from "react";
 import type { RefObject } from "react";
 
+import { Result } from "better-result";
+
 import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-anchors";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
 import { saveCommentEdit } from "@/components/legal-reader/annotations/comment-edit";
+import { inverseOfRemove } from "@/components/legal-reader/annotations/reader-annotation-history.logic";
 import { placeReaderAnnotations } from "@/components/legal-reader/annotations/reader-annotation-placement.logic";
 import type { OrphanedReaderAnnotation } from "@/components/legal-reader/annotations/reader-annotation-placement.logic";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
@@ -20,6 +23,7 @@ import type {
 import { annotationsForMarksFilter } from "@/features/case-law/components/case-viewer/decision-annotation-surface.logic";
 import type { ReaderMarksFilter } from "@/features/case-law/components/case-viewer/decision-annotation-surface.logic";
 import { detached } from "@/lib/detached";
+import { ClientOperationError } from "@/lib/errors/client";
 
 type DecisionAnnotationSurfaceOptions = {
   /** Which stored marks this surface draws. */
@@ -111,6 +115,22 @@ export const useDecisionAnnotationSurface = ({
             "legal-reader.annotation-remove",
           );
         },
+      },
+      onSavePrivate: async (body) => {
+        const original = inverseOfRemove(annotations.annotations, item.id);
+        if (original?.op !== "restore" || original.input.kind !== "comment") {
+          return Result.err(
+            new ClientOperationError({
+              action: "copy-reader-comment",
+              message: "Missing comment passage",
+            }),
+          );
+        }
+        return annotations.controller.create({
+          ...original.input,
+          body,
+          visibility: "private",
+        });
       },
       onEdit: async (edit) =>
         saveCommentEdit({

@@ -95,7 +95,7 @@ export const PublicTemplatesCatalogue = () => {
                 },
               ],
             }}
-            categoryName={null}
+            categoryName={entry.legalArea}
             density={row.density}
             key={template.id}
             template={template}

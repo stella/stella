@@ -66,18 +66,56 @@ const stripLeadingAndTrailingDots = (name: string): string => {
   return `${leadingReplacement}${name.slice(start, end)}${trailingReplacement}`;
 };
 
+export const trimEndDotsAndSpaces = (text: string): string => {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === "." || text[end - 1]?.trim() === "")) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+};
+
+/**
+ * A file name's extension is a last dot followed by 1 to 32 letters or
+ * digits, at least one of them a letter: "2" in "Dodatek 1.2" is none.
+ */
+const FILE_EXTENSION_RE = /\.(?=\p{N}*\p{L})[\p{L}\p{N}]{1,32}$/u;
+
+const replaceUnsafeText = (text: string): string =>
+  stripLeadingAndTrailingDots(
+    text.replace(UNSAFE_CHARS_RE, "_").replace(PATH_TRAVERSAL_RE, "__"),
+  );
+
+/**
+ * The name a file is stored or downloaded under. Its extension stays whole:
+ * only what precedes it is shortened to the limit, and dots and spaces right
+ * before it go ("Alfa s.r.o..docx" is "Alfa s.r.o.docx").
+ */
 export const sanitizeFilename = (name: string): SanitizedFileName => {
   // Format characters go first: one hidden between two dots would otherwise
   // survive the traversal check and leave `..` behind.
-  const sanitized = stripInvisibleFormatting(name.toWellFormed())
-    .replace(UNSAFE_CHARS_RE, "_")
-    .replace(PATH_TRAVERSAL_RE, "__");
-  const sanitizedWithoutEdgeDots = stripLeadingAndTrailingDots(sanitized);
+  const visible = stripInvisibleFormatting(name.toWellFormed());
+  const extension = FILE_EXTENSION_RE.exec(visible)?.[0] ?? "";
+  if (extension !== "") {
+    const stem = visible.slice(0, -extension.length);
+    const base = trimEndDotsAndSpaces(
+      replaceUnsafeText(trimEndDotsAndSpaces(stem) || stem),
+    );
+    if (base !== "") {
+      const shortened = trimEndDotsAndSpaces(
+        truncateUnicode(base, MAX_FILENAME_LENGTH - extension.length),
+      );
+      return v.parse(
+        sanitizedFileNameSchema,
+        `${shortened || "file"}${extension}`,
+      );
+    }
+  }
 
-  return v.parse(
-    sanitizedFileNameSchema,
-    truncateUnicode(sanitizedWithoutEdgeDots, MAX_FILENAME_LENGTH) || "file",
-  );
+  const sanitized = replaceUnsafeText(visible);
+  // A cut can end the name in a dot, or in what now reads as an extension.
+  return sanitized.length > MAX_FILENAME_LENGTH
+    ? sanitizeFilename(truncateUnicode(sanitized, MAX_FILENAME_LENGTH))
+    : v.parse(sanitizedFileNameSchema, sanitized || "file");
 };
 
 /**
@@ -89,22 +127,67 @@ export const sanitizeFilenamePreservingExtension = (
 ): SanitizedFileName => {
   const wellFormedName = stripInvisibleFormatting(name.toWellFormed());
   const lastDot = wellFormedName.lastIndexOf(".");
-  if (lastDot === -1) {
+  if (
+    lastDot === -1 ||
+    (lastDot > 0 && FILE_EXTENSION_RE.test(wellFormedName))
+  ) {
     return sanitizeFilename(wellFormedName);
   }
 
   const extension = wellFormedName.slice(lastDot);
-  const sanitizedBase = sanitizeFilename(wellFormedName.slice(0, lastDot));
+  // The base is no file name: ".b" in "A .b.1" is not an extension.
+  const sanitizedBase =
+    replaceUnsafeText(wellFormedName.slice(0, lastDot)) || "file";
   const maxBaseLength = MAX_FILENAME_LENGTH - extension.length;
 
   if (maxBaseLength <= 0) {
     return sanitizeFilename(wellFormedName);
   }
 
+  // A cut right after a dot would leave two, which read as path traversal.
   return sanitizeFilename(
-    truncateUnicode(sanitizedBase, maxBaseLength) + extension,
+    truncateUnicode(sanitizedBase, maxBaseLength).replace(/\.$/u, "") +
+      extension,
   );
+};
+
+type FileNameWithExtensionOptions = {
+  /** What the file is called, as a person wrote it: "Alfa s.r.o.". */
+  name: string;
+  /** The format's own ending, never one read from a file name. */
+  extension: `.${string}`;
+};
+
+/**
+ * The name of a file made here: a name and its format's extension. Dots and
+ * spaces that end the name go, only the name is shortened to the limit, and
+ * the extension always stays whole.
+ */
+export const fileNameWithExtension = ({
+  name,
+  extension,
+}: FileNameWithExtensionOptions): SanitizedFileName => {
+  // The name is no file name: ".b" in "A .b" is not an extension.
+  const base =
+    replaceUnsafeText(
+      trimEndDotsAndSpaces(
+        stripInvisibleFormatting(name.toWellFormed()),
+      ).trimStart(),
+    ) || "file";
+  const shortened = truncateUnicode(
+    base,
+    MAX_FILENAME_LENGTH - extension.length,
+  );
+  return sanitizeFilename(`${trimEndDotsAndSpaces(shortened)}${extension}`);
 };
 
 /** Matches a trailing `.docx` extension (case-insensitive). */
 export const DOCX_EXT_RE = /\.docx$/iu;
+
+/** The file name of a Word document made here, with or without its extension. */
+export const docxFileName = (name: string): SanitizedFileName => {
+  const visible = stripInvisibleFormatting(name).trim();
+  return DOCX_EXT_RE.test(visible)
+    ? sanitizeFilenamePreservingExtension(visible)
+    : fileNameWithExtension({ name: visible, extension: ".docx" });
+};

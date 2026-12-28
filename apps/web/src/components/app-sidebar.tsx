@@ -328,7 +328,8 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   });
   const inboxView = queryView(inboxQuery);
   // This badge decorates an always-available inbox link; hide it when the count cannot be read.
-  const openInboxCount = inboxView.type === "items" ? inboxView.items.count : 0;
+  const openInboxCount =
+    inboxView.type === "items" ? inboxView.items.needsYou : 0;
   const mounted = useHasMounted();
   const groupedThreadsQuery = useInfiniteQuery({
     ...groupedChatThreadsOptions({
@@ -375,6 +376,10 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     return { status: "ready" };
   })();
 
+  const guidanceMatch = useMatch({
+    from: "/_protected/guidance/$guidanceId",
+    shouldThrow: false,
+  });
   const workspaceMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId",
     shouldThrow: false,
@@ -740,7 +745,20 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                   }
                   return (
                     <SidebarMenuButton asChild tooltip={label}>
-                      <Link activeProps={{ "data-active": true }} to={item.to}>
+                      <Link
+                        data-active={
+                          item.id === "caseLaw" && guidanceMatch !== undefined
+                            ? true
+                            : undefined
+                        }
+                        activeOptions={
+                          item.id === "matters"
+                            ? { exact: false, includeSearch: false }
+                            : {}
+                        }
+                        activeProps={{ "data-active": true }}
+                        to={item.to}
+                      >
                         <Icon />
                         <span>{label}</span>
                       </Link>

@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Richten Sie den Posteingang ein, bevor Sie eine Adresse erstellen.",
     "addressTitle": "E-Mail-Adresse der Akte",
+    "allMessages": "Alle Nachrichten",
     "attachmentCountMismatch": "Anhänge in der Originalnachricht: {expected, number}. Hier abgelegt: {linked, number}. Prüfen Sie die Originalnachricht.",
     "authResults": {
       "fail": "Fehlgeschlagen",
@@ -300,7 +301,29 @@
       "model": "KI",
       "source": "Externe Quelle"
     },
-    "proposalView": "Vorschläge: {view}",
+    "personal": {
+      "asks": "{name} bittet Sie darum",
+      "bringBack": "Zurückholen",
+      "empty": "Im Moment steht für Sie nichts an.",
+      "finished": "In den letzten 30 Tagen wurde nichts erledigt.",
+      "later": "Später",
+      "markSeen": "Als gesehen markieren",
+      "needsYou": "Bei Ihnen",
+      "newHearing": "Neue Terminsmitteilung",
+      "nextDays": "Nächste 7 Tage",
+      "noDate": "Ohne Datum",
+      "openTask": "Aufgabe öffnen",
+      "optionalDate": "Fällig am (optional)",
+      "passOn": "Weitergeben",
+      "passedBy": "Von {name} weitergegeben",
+      "taskChanged": "Die Aufgabe hat sich seit dem letzten Aufruf geändert.",
+      "updateFailed": "Der Eintrag im Posteingang konnte nicht aktualisiert werden. Versuchen Sie es erneut.",
+      "waiting": "Sie warten auf niemanden.",
+      "withOthers": "Bei anderen",
+      "yesterday": "Gestern",
+      "yourDeadline": "Ihre Frist",
+      "yourTask": "Ihre Aufgabe"
+    },
     "scout": {
       "documentDeadlines": "Fristen aus Dokument",
       "documentReview": "Playbook-Prüfung",
@@ -325,9 +348,7 @@
       "safe": "Unbedenklich"
     },
     "view": {
-      "new": "Neu",
-      "resolved": "Erledigt",
-      "snoozed": "Zurückgestellt"
+      "new": "Neu"
     }
   },
   "lists": {
@@ -851,8 +872,10 @@
       },
       "emptyFile": "Die Datei ist leer.",
       "fileTooLarge": "Die Datei ist größer als {limit, number} MB.",
+      "firstRow": "Erste Zeile",
       "includeReferenceNumber": "Aktenzeichen einfügen",
       "itemLimitReached": "Diese Akte hat das Limit für Einträge erreicht.",
+      "lastRow": "Letzte Zeile",
       "ocrAlreadyProcessed": "Texterkennung wurde bereits abgeschlossen",
       "ocrBatchHelp": "Eingereihte Dokumente werden im nächsten OCR-Lauf verarbeitet.",
       "ocrQueueFailed": "Texterkennung konnte nicht in die Warteschlange gestellt werden",
@@ -925,7 +948,10 @@
       "removeMetadata": "Dokumentmetadaten entfernen",
       "renamedToAvoidConflicts": "{count, plural, one {# Datei umbenannt, um Konflikte zu vermeiden} other {# Dateien umbenannt, um Konflikte zu vermeiden}}",
       "retryFailed": "{count, plural, one {# Datei} other {# Dateien}} erneut versuchen",
+      "rowDetails": "Zeilendetails",
+      "rowNumber": "Zeile {number}",
       "scrubFailed": "Die Metadaten dieser Datei konnten nicht entfernt werden, daher wurde nichts heruntergeladen",
+      "sheet": "Blatt",
       "unscannedContent": {
         "encrypted": "Einige enthaltene Dateien sind passwortgeschützt und wurden daher nicht auf Bedrohungen geprüft.",
         "unsupportedCompression": "Einige enthaltene Dateien sind in einem Format komprimiert, das stella nicht lesen kann, und wurden daher nicht auf Bedrohungen geprüft."
@@ -1659,7 +1685,6 @@
         "table": "Tabelle",
         "timeline": "Zeitleiste"
       },
-      "newView": "{layoutType, select, calendar {Neuer {layout}} other {Neue {layout}}}",
       "noFilterResults": "Keine Elemente entsprechen diesen Filtern",
       "noFilterResultsHint": "Hier würden Ergebnisse angezeigt, wenn Sie einige Filter entfernen.",
       "noFindResultsHint": "Versuchen Sie einen kürzeren Begriff oder durchsuchen Sie mehr Spalten.",
@@ -1682,6 +1707,7 @@
           "exportAgain": "Exportieren Sie ihn erneut aus der Akte.",
           "failed": "Der Bericht konnte nicht erstellt werden",
           "gone": "Dieser Bericht ist nicht mehr verfügbar",
+          "matterReport": "Bericht zur Akte",
           "preparing": "Ihr Bericht wird vorbereitet",
           "preparingDetail": "Sie können diese Seite verlassen. Der Bericht wird im Hintergrund erstellt.",
           "title": "Berichtsexport"

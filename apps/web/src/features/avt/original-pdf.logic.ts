@@ -4,7 +4,6 @@ import {
   findWordsOnPage,
   mergePdfTextBoxes,
 } from "@stll/api-contract/pdf-mark-placement";
-import type { PdfPageAnchorText } from "@stll/api-contract/pdf-mark-placement";
 import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 import { findSearchMatchRanges } from "@stll/text-normalize";
 
@@ -135,7 +134,7 @@ export const selectionVisitKey = ({ id, serial }: SelectionVisit): string =>
 
 type ResolvePdfClaimLocationsArgs = Omit<LocateClaimsOnPagesArgs, "pages"> & {
   /** The page texts once read; undefined while reading or skipped. */
-  pages: ReadonlyMap<number, PdfPageAnchorText> | undefined;
+  pages: ReadonlyMap<number, PageSearchText> | undefined;
   /** The file or its page texts could not be read. */
   failed: boolean;
 };
@@ -175,7 +174,7 @@ export const resolvePdfClaimLocations = ({
 
 type LocateClaimsOnPagesArgs = {
   /** The viewer's text of each page, by 1-based page number. */
-  pages: ReadonlyMap<number, PdfPageAnchorText>;
+  pages: ReadonlyMap<number, PageSearchText>;
   blocks: readonly VerificationBlock[];
   claims: readonly Pick<VerificationClaim, "id" | "position" | "anchor">[];
 };

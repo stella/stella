@@ -887,10 +887,11 @@
     "starts_with": "inizia con"
   },
   "guidance": {
-    "notCaseLaw": "Linee guida emesse da un’autorità di regolazione. Non è una decisione giudiziaria.",
+    "notCaseLaw": "Orientamenti dell’autorità di vigilanza, non una decisione giudiziaria",
     "openAtPublisher": "Apri presso l’editore",
     "source": "Fonte: {attribution}",
-    "textUnavailable": "Il testo di questo documento non è disponibile qui. Leggilo presso l’editore."
+    "textUnavailable": "Il testo di questo documento non è disponibile qui. Leggilo presso l’editore.",
+    "title": "Orientamenti"
   },
   "navigation": {
     "chat": "Chat",
@@ -1000,8 +1001,24 @@
     "registryCredentialUserAgentHint": "Inserisci il nome di un’organizzazione e un’email di contatto. I dati vengono salvati in modo sicuro per tutti nella tua organizzazione.",
     "registryDetails": {
       "actingClause": "Poteri di rappresentanza",
+      "companiesHouseStatus": {
+        "administration": "In amministrazione giudiziaria",
+        "closed": "Chiusa",
+        "convertedClosed": "Trasformata o chiusa",
+        "dissolved": "Sciolta",
+        "insolvencyProceedings": "In procedura di insolvenza",
+        "liquidation": "In liquidazione",
+        "receivership": "Sotto amministrazione di un curatore",
+        "registered": "Registrata",
+        "removed": "Cancellata dal registro",
+        "unknown": "Stato sconosciuto",
+        "voluntaryArrangement": "Accordo volontario"
+      },
+      "companyDetails": "Dati della società",
+      "copyWording": "Copia testo",
       "courtFile": "Numero di fascicolo",
       "dissolved": "Scioglimento",
+      "editFormat": "Modifica formato",
       "enrichmentUnavailable": "I dati del registro delle imprese non sono momentaneamente disponibili",
       "entered": "Iscrizione",
       "established": "Costituzione",

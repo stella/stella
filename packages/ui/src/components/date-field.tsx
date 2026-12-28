@@ -29,6 +29,7 @@ type Draft = { text: string; editing: boolean };
 export const DateField = ({
   date,
   today,
+  yearlessDate,
   locale,
   children,
   fieldLabels,
@@ -63,7 +64,7 @@ export const DateField = ({
     [locale, language],
   );
   const text = active?.text ?? (date ? reader.format(date) : "");
-  const reading = active ? reader.read(active.text, today) : null;
+  const reading = active ? reader.read(active.text, today, yearlessDate) : null;
   const problem = () => {
     if (!reading) {
       return null;
@@ -115,7 +116,7 @@ export const DateField = ({
     if (!text) {
       return fieldLabels?.hint ?? "For example 3/4 or tomorrow";
     }
-    if (reading?.type === "date" && !error) {
+    if (reading?.type === "date") {
       return reader.format(reading.value);
     }
     return isOverdue ? overdueLabel : null;

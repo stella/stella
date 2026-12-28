@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Wird im Chat nicht angeboten. Benötigt ein Tool, das dort nicht verfügbar ist: {tools}",
     "toolDescriptions": {
-      "anonymize": "Verbirgt Mandantennamen, Kontonummern und Adressen, bevor etwas an einen KI-Anbieter geht, und setzt sie für Sie wieder ein.",
+      "anonymize": "Ersetzt Namen, Kontonummern und Adressen, bevor etwas an einen KI-Anbieter geht, und setzt sie in der Antwort wieder ein. Prüfen Sie Ihren Text vor dem Senden: Die Genauigkeit liegt nicht bei 100 %.",
       "ares": "Sucht tschechische Unternehmen nach Name oder Nummer (IČO) im amtlichen Register.",
       "boe": "Findet geltende Gesetze, die tägliche Ausgabe und Unternehmensbekanntmachungen im spanischen Staatsanzeiger.",
       "brreg": "Sucht norwegische Unternehmen nach Name oder Nummer (organisasjonsnummer) im amtlichen Register.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Fassen Sie die wichtigsten Pflichten in diesem Vertrag zusammen",
         "steps": {
           "anonymize": {
-            "body": "Verbirgt persönliche Daten vor dem Senden und zeigt sie in der Antwort wieder an.",
+            "body": "Ersetzt personenbezogene Daten vor dem Senden und setzt sie in der Antwort wieder ein. Prüfen Sie Ihren Text vorher: Die Genauigkeit liegt nicht bei 100 %.",
             "title": "Anonymisiert senden",
             "when": "Schalten Sie es an, wenn der Text personenbezogene Daten enthält und die Frage nicht davon abhängt, wer die Parteien sind. Lassen Sie es aus, wenn es gerade um die Identität geht, etwa bei einer Interessenkollisionsprüfung: Platzhalter nehmen genau das weg, wonach Sie fragen."
           },
@@ -703,6 +703,8 @@
     "bookTab": "Buch",
     "bookUnreadable": "Diese Datei ist nicht lesbar. Entfernen Sie sie oder korrigieren Sie sie und öffnen Sie sie erneut.",
     "caseLawHeading": "Rechtsprechung",
+    "chapterProgress": "Kapitel {current} von {total}",
+    "chapters": "Kapitel",
     "checkOriginalText": "Einige Zeichen in diesem Abschnitt sind möglicherweise unleserlich. Prüfen Sie vor dem Zitieren das Original.",
     "chooseFiles": "Dateien auswählen",
     "citationMissing": "In den Buchdaten fehlt: {details}",
@@ -782,7 +784,7 @@
     "filterCollectionsPlaceholder": "Sammlungen filtern…",
     "filterPrivate": "Privat",
     "filterShared": "Geteilt",
-    "findAction": "Suchen",
+    "findInBook": "Im Buch suchen",
     "footnotesHeading": "Fußnoten",
     "frontMatterBlockUnread": "Zeile {line}: Die Angaben am Anfang der Datei sind nicht lesbar und bleiben deshalb als Text im Buch. Korrigieren Sie sie in der Datei.",
     "frontMatterCommentsOnUnread": "Zeile {line}: „comments-on“ ist nicht die Adresse eines Gesetzes. Die Überschriften werden mit keinem Gesetz verknüpft, bis Sie die Datei korrigieren.",
@@ -853,9 +855,7 @@
     "searchBooksPlaceholder": "Bücher, Autoren, Rechtsvorschriften suchen…",
     "searchEmptyHint": "Geben Sie Text ein, um alle Kapitel dieser Auflage zu durchsuchen.",
     "searchInBookPlaceholder": "In diesem Buch suchen…",
-    "searchTab": "Suchen",
     "searching": "Suche läuft…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Erscheinungsjahr",
     "sourceFileLabel": "Quelldatei",
     "sourceFilesHeading": "Quelldateien",

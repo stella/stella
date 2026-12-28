@@ -873,6 +873,53 @@ test("runFastPreflightSteps runs with bounded concurrency and reports failures c
   expect(stderr).toEqual([]);
 });
 
+test("the last stdout line lists complete failed step IDs in plan order", async () => {
+  const summary = async (stepIds: string[]) => {
+    const logs: string[] = [];
+    await runFastPreflightSteps({
+      steps: stepIds.map((id) => ({ id, name: "check", command: ["bun"] })),
+      unchecked: ["other"],
+      concurrency: 2,
+      run: async (step) => {
+        if (step.id === stepIds[0]) {
+          await setImmediate();
+        }
+        return {
+          step,
+          exitCode: step.id === "ok" ? 0 : 1,
+          elapsedMs: 1,
+          stdout: "",
+          stderr: "",
+        };
+      },
+      io: {
+        log: (line) => {
+          logs.push(line);
+        },
+        error: () => undefined,
+        writeStdout: () => undefined,
+        writeStderr: () => undefined,
+      },
+    });
+    const lines = logs.filter((line) =>
+      line.startsWith("verify --fast: failed-steps="),
+    );
+    if (lines.length > 0) {
+      expect(lines).toEqual(logs.slice(-1));
+    }
+    return lines;
+  };
+  expect(
+    await summary(["mcp-surface-compat", "bad/id", "ok", "lint-ws"]),
+  ).toEqual(["verify --fast: failed-steps=mcp-surface-compat,lint-ws"]);
+  const long = "a".repeat(198);
+  expect(await summary([long, "b", "c"])).toEqual([
+    `verify --fast: failed-steps=${long},b`,
+  ]);
+  expect(await summary(["ok"])).toEqual([]);
+  expect(await summary(["x".repeat(201)])).toEqual([]);
+});
+
 test("a family counts as checked only when a planned step runs its check", () => {
   const families = GENERATORS.filter(({ id }) =>
     ["module-ownership", "online-migration-entries"].includes(id),
@@ -891,7 +938,7 @@ test("a family counts as checked only when a planned step runs its check", () =>
   ).toEqual(["module-ownership", "online-migration-entries"]);
 });
 
-test("the last line names the affected generated families a fast run did not check", async () => {
+test("unchecked families close a fast run before any failed-step summary", async () => {
   const unchecked = ["cli-registry", "online-migration-entries"];
   const notice =
     "verify --fast: not checked here: cli-registry, online-migration-entries: run bun run verify";
@@ -921,7 +968,14 @@ test("the last line names the affected generated families a fast run did not che
         },
       });
       expect(status).toBe(exitCode);
-      expect(lines.at(-1)).toBe(notice);
+      if (exitCode === 0) {
+        expect(lines.at(-1)).toBe(notice);
+      } else {
+        expect(lines.slice(-2)).toEqual([
+          notice,
+          `verify --fast: failed-steps=${steps.map((step) => step.id).join(",")}`,
+        ]);
+      }
       expect(lines.join("\n")).not.toContain("no checks needed");
     }
     expect(formatFastPreflightPlan(steps, unchecked).at(-1)).toBe(notice);

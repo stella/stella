@@ -406,6 +406,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/work-obligations/:workspaceId/:entityId",
     },
   ],
+  acknowledgeWorkObligation: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/work-obligations/:workspaceId/:entityId/acknowledge",
+    },
+  ],
   advanceWorkObligation: [
     {
       type: "handler-route",

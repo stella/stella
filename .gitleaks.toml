@@ -10,6 +10,38 @@ regex = '''stl_syn_[A-Za-z0-9_-]{43}'''
 secretGroup = 0
 keywords = ["stl_syn_"]
 
+[[rules]]
+id = "stella-service-uri-password"
+description = "Password in a database, cache or queue connection URL"
+regex = '''(?i)\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?)(?:\+[a-z0-9]+)?://[^:/@\s'"`]*:([^/@\s'"`]+)@(?:\[[0-9a-f:.]+\]|[a-z0-9][a-z0-9._-]*)'''
+secretGroup = 1
+keywords = ["postgres", "mysql", "mariadb", "mongodb", "redis", "amqp"]
+
+# Interpolated values and documentation placeholders are not literals.
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = [
+  '''\$\{[^}]+\}''',
+  '''^\$(?:[A-Z][A-Z0-9_]*|[a-z][a-z_]*)$''',
+  '''^<[^<>]+>$''',
+  '''^\{\{?[^{}]+\}\}?$''',
+  '''^(?i:p|pw|pass|password|secret|user|changeme|redacted|your[_-]password|x+|\*+|\.+)$''',
+]
+
+# Default passwords of services that exist only on the machine running them.
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = [
+  '''://[^:/@]*:(?:stella|postgres|fixture|smoke|smoke-only|test|dev|admin|parser|unused)@(?:localhost|127\.0\.0\.1|\[::1\]|db|postgres|redis|valkey|smoke-[a-z-]+(?:\.railway\.internal)?)$''',
+]
+
+# Reserved names (RFC 2606, RFC 6761) never resolve to a real service.
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = [
+  '''(?i)@(?:[a-z0-9-]+\.)*(?:test|example|invalid|example\.(?:com|org|net|internal))\.?$''',
+]
+
 [allowlist]
 description = "Generated CycloneDX SBOM import metadata for Astro APIRoute symbols."
 condition = "AND"

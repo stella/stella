@@ -35,21 +35,6 @@ import {
   SettledQueryViewFeedback,
 } from "@/components/query-view-feedback";
 import { getInternalPropertyId } from "@/components/workspaces/entity-utils";
-import { kanbanNullBucketLabelKey } from "@/components/workspaces/kanban/kanban-null-bucket.logic";
-import { useKanbanSelectionOwner } from "@/components/workspaces/kanban/kanban-selection";
-import type { KanbanDraggedCard } from "@/components/workspaces/kanban/kanban-selection.logic";
-import {
-  buildKanbanAssigneeMatrix,
-  canMoveCardToSubgroupLane,
-  isKanbanSubgroupProperty,
-  resolveAssigneeLaneDropIntent,
-  resolveWorkspaceKanbanDynamicSubgroup,
-  resolveWorkspaceKanbanGrouping,
-  resolveWorkspaceKanbanGroupValue,
-  resolveWorkspaceKanbanSubgroup,
-  windowIncludesAssignees,
-} from "@/components/workspaces/kanban/kanban-view.logic";
-import { useWorkspaceKanbanSchema } from "@/components/workspaces/kanban/use-kanban-schema";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -108,12 +93,27 @@ import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { moveKanbanCards } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card-moves.logic";
 import { KanbanColumn } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column";
 import type { KanbanCalculations } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column";
+import { kanbanNullBucketLabelKey } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-null-bucket.logic";
+import { useKanbanSelectionOwner } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection";
 import { KanbanSelectionSurface } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection-surface";
+import type { KanbanDraggedCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 import { KanbanSubgroupBoard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-subgroup-board";
+import {
+  buildKanbanAssigneeMatrix,
+  canMoveCardToSubgroupLane,
+  isKanbanSubgroupProperty,
+  resolveAssigneeLaneDropIntent,
+  resolveWorkspaceKanbanDynamicSubgroup,
+  resolveWorkspaceKanbanGrouping,
+  resolveWorkspaceKanbanGroupValue,
+  resolveWorkspaceKanbanSubgroup,
+  windowIncludesAssignees,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.logic";
 import {
   canRenderKanbanBoard,
   KANBAN_BOARD_CLASS,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.pending";
+import { useWorkspaceKanbanSchema } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/use-kanban-schema";
 import { ViewSetupPrompt } from "@/routes/_protected.workspaces/$workspaceId/-components/view-setup-prompt";
 import { viewEntityKinds } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 
