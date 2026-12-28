@@ -1,7 +1,7 @@
 import type { AISettingsFailureKind } from "@stll/api-contract/ai-errors";
 
-import { isProviderValue } from "@/components/ai-config-role-models.logic";
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
+import { isProviderValue } from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import type { TranslationKey } from "@/i18n/types";
 
 /** What someone who may change the AI settings is told to do there. */

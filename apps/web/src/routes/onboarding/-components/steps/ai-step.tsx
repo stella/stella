@@ -10,18 +10,14 @@ import { SetupHeading } from "@stll/ui/setup-frame";
 import { SetupFooter } from "@stll/ui/setup-screen";
 import { cn } from "@stll/ui/utils";
 
-import {
-  isProviderRoleSupported,
-  KEY_ROW_PROVIDER_KEYS,
-} from "@/components/ai-config-role-models.logic";
-import type {
-  ProviderCredentialDraft,
-  ProviderValue,
-} from "@/components/ai-config-role-models.logic";
+import { isProviderRoleSupported } from "@/components/ai-config-role-models.logic";
+import type { ProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
 import { AIProviderIcon } from "@/components/ai-provider-icons";
 import { AIProviderKeyFields } from "@/components/ai-provider-key-fields";
 import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
 import { AIProviderRefusal } from "@/components/ai-provider-refusal";
+import { KEY_ROW_PROVIDER_KEYS } from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { providerSetupErrorCode } from "@/lib/errors/provider-setup-guidance";

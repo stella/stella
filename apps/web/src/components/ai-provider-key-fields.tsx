@@ -14,14 +14,12 @@ import {
   asksForKey,
   canKeepSavedKey,
   createProviderCredentialDraft,
-  isProviderValue,
   needsKeyRetyped,
   withSavedKey,
 } from "@/components/ai-config-role-models.logic";
-import type {
-  ProviderCredentialDraft,
-  ProviderValue,
-} from "@/components/ai-config-role-models.logic";
+import type { ProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
+import { isProviderValue } from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { SecretInput } from "@/components/secret-input";
 import { useProviderLabel } from "@/components/use-provider-label";
 

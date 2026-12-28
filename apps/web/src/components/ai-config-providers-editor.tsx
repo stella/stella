@@ -10,15 +10,13 @@ import {
   createProviderCredentialDraft,
   getAvailableProviderKeys,
   getNextAvailableProvider,
-  KEY_ROW_PROVIDER_KEYS,
 } from "@/components/ai-config-role-models.logic";
-import type {
-  ProviderCredentialDraft,
-  ProviderValue,
-} from "@/components/ai-config-role-models.logic";
+import type { ProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
 import { AzureEndpointField } from "@/components/ai-provider-azure-endpoint-field";
 import { AIProviderKeyFields } from "@/components/ai-provider-key-fields";
 import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
+import { KEY_ROW_PROVIDER_KEYS } from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 
 type AIConfigProvidersEditorProps = {
   disabled?: boolean;

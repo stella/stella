@@ -2,8 +2,8 @@ import { useTranslations } from "use-intl";
 
 import { Text } from "@stll/ui/text";
 
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import type { ProviderRefusal } from "@/components/ai-provider-refusal.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
 import { useProviderLabel } from "@/components/use-provider-label";
 

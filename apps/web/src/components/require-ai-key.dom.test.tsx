@@ -32,7 +32,7 @@ import {
   REFUSED_GOOGLE_KEY,
   refusedGoogleKeyText,
 } from "@/__fixtures__/provider-refusal";
-import { isProviderValue } from "@/components/ai-config-role-models.logic";
+import { isProviderValue } from "@/components/ai-providers.logic";
 import type { ChatSendPlace } from "@/components/chat/chat-send-gate";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 

@@ -17,13 +17,13 @@ import {
 import type {
   DecisionModelState,
   ProviderCredentialDraft,
-  ProviderValue,
   RoleModelOverrides,
   RoleModelSelections,
   RoleValue,
   StoredDecisionModel,
 } from "@/components/ai-config-role-models.logic";
 import type { ProviderRefusal } from "@/components/ai-provider-refusal.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
 import type {

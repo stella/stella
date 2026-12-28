@@ -32,21 +32,23 @@ import {
   getAvailableProviderKeys,
   getNextAvailableProvider,
   hasProviderCredentialChanges,
-  isProviderValue,
   isStoredProviderDraft,
   needsKeyRetyped,
-  ORGANIZATION_PROVIDER_KEYS,
   withSavedKey,
 } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
-  ProviderValue,
   RoleModelSelections,
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
 import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
 import { keyRefusalId } from "@/components/ai-provider-refusal.logic";
 import type { ProviderRefusal } from "@/components/ai-provider-refusal.logic";
+import {
+  isProviderValue,
+  ORGANIZATION_PROVIDER_KEYS,
+} from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { SecretInput } from "@/components/secret-input";
 import { useProviderLabel } from "@/components/use-provider-label";
 import { useFormatter } from "@/i18n/formatting-context";

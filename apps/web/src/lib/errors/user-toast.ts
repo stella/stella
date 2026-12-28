@@ -6,7 +6,7 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { createDetached, type DetachedOperand } from "@stll/errors";
 import { stellaToast } from "@stll/ui/toast";
 
-import { providerLabel } from "@/components/ai-config-role-models.logic";
+import { providerLabel } from "@/components/ai-providers.logic";
 import { aiSettingsFailureMessage } from "@/components/ai-settings-failure.logic";
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
 import { getCoreTranslator, getTranslator } from "@/i18n/translator";

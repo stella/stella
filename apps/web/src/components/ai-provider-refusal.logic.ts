@@ -6,8 +6,8 @@ import {
 } from "@stll/api-contract/provider-setup";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 
-import { ORGANIZATION_PROVIDER_KEYS } from "@/components/ai-config-role-models.logic";
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
+import { ORGANIZATION_PROVIDER_KEYS } from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { APIError } from "@/lib/errors/api";
 
 /** Why a provider turned down the settings it was asked about. */
