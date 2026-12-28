@@ -274,6 +274,7 @@
         "advanceMeta": "Wystawiona {date} · zapłacono {paid} · rozliczono gdzie indziej {deducted}",
         "amountDue": "Do zapłaty po rozliczeniu zaliczek: {amount}",
         "amountTooHigh": "Można rozliczyć najwyżej {amount}",
+        "checkOnVoid": "W tym widoku nie można wyświetlić wszystkich odliczeń. Serwer sprawdzi je przed anulowaniem płatności.",
         "deduct": "Rozlicz",
         "deductAdvance": "Rozlicz zaliczkę",
         "deductedAdvances": "Rozliczone zaliczki",

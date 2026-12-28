@@ -274,6 +274,7 @@
         "advanceMeta": "Emitido em {date} · pago {paid} · abatido em outras faturas {deducted}",
         "amountDue": "A pagar após os adiantamentos: {amount}",
         "amountTooHigh": "É possível abater no máximo {amount}",
+        "checkOnVoid": "Esta tela não mostra todas as deduções. O servidor vai verificá-las antes de cancelar o pagamento.",
         "deduct": "Abater",
         "deductAdvance": "Abater adiantamento",
         "deductedAdvances": "Adiantamentos abatidos",

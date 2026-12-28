@@ -115,6 +115,20 @@ test(
     await expect(currentThreadLink).toContainText(committedTitle, {
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const row = page
+      .getByRole("listitem")
+      .filter({ has: page.locator(`a[href="${threadPath}"]`) });
+    await expect(
+      row.getByRole("button", { name: "Suggest a title" }),
+    ).toHaveCount(0);
+    const menu = row.getByRole("button", { name: "Actions" });
+    await menu.press("Enter");
+    await expect(
+      page.getByRole("menuitem", { name: "Suggest a title" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeFocused();
     await expect
       .poll(async () => {
         const saved = await apiGet<

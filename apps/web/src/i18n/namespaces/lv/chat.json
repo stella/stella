@@ -280,7 +280,7 @@
       "cannotOpenYet": "{names}: vēl nav piekļuves šai tērzēšanai.",
       "earlierVersion": "Komentāri par agrāku atbildes versiju",
       "notSharedYet": "Vēl nav kopīgots",
-      "onlyPeople": "To redz tikai cilvēki.",
+      "onlyPeople": "Jūsu komentāru var izlasīt ikviens, kam ir piekļuve šai tērzēšanai. Komentārs netiek nosūtīts AI.",
       "shareAndComment": "Kopīgot skatīšanai un komentēt",
       "shareExplained": "Kopīgojot būs redzama visa tērzēšana, arī vēlākie ziņojumi. AI šeit vairs neizmantos jūsu personīgo atmiņu un savienotājus."
     },
@@ -1095,6 +1095,8 @@
     "threadFiles": {
       "title": "Šīs tērzēšanas faili"
     },
+    "threadGreeting": "Ko vēlaties jautāt?",
+    "threadPlaceholder": "Ierakstiet jautājumu",
     "tool": {
       "add_comment": "Komentāra pievienošana",
       "add_matter_member": "Pievienot lietas dalībnieku",

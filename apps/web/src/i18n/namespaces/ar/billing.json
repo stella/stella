@@ -274,6 +274,7 @@
         "advanceMeta": "صدرت في {date} · المدفوع {paid} · المخصوم في فواتير أخرى {deducted}",
         "amountDue": "المستحق بعد الدفعات المقدمة: {amount}",
         "amountTooHigh": "يمكن خصم {amount} كحد أقصى",
+        "checkOnVoid": "يتعذر عرض جميع الخصومات هنا. سيتحقق منها الخادم قبل إلغاء الدفعة.",
         "deduct": "خصم",
         "deductAdvance": "خصم دفعة مقدمة",
         "deductedAdvances": "الدفعات المقدمة المخصومة",

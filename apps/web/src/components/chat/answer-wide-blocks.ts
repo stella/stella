@@ -74,7 +74,7 @@ export const WIDE_ANSWER_BLOCKS_CLASS_NAME = cn(
   "[&_[data-answer-wide-block]>*]:max-w-[var(--chat-wide-block-measure,100%)]",
   // A table shown as its chart: the chart scales to any width and would hug
   // its caption instead, so it reads at the text's width.
-  "[&_[data-answer-wide-block]>[data-slot=answer-table]:has(>[hidden])]:w-full",
+  "[&_[data-answer-wide-block]>[data-slot=answer-table][data-alternate-view]]:w-full",
   // A code block skips rendering while off screen, and then measures as a
   // placeholder: it would hug that, and widen only once scrolled into view.
   "[&_[data-answer-wide-block]>[data-streamdown=code-block]]:[content-visibility:visible]",

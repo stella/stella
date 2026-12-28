@@ -95,6 +95,8 @@ type InvoicePaymentsSectionProps = {
     InvoiceDetail,
     | "currency"
     | "payments"
+    | "refundedAmount"
+    | "deductedBy"
     | "paidAmount"
     | "outstandingAmount"
     | "status"
@@ -104,6 +106,27 @@ type InvoicePaymentsSectionProps = {
   canUpdate: boolean;
   /** Null while the page's main button already records one. */
   onRecord: (() => void) | null;
+};
+
+// Preview the same live advance uses as voidInvoicePayment. A reverted
+// invoice still holds its deduction, only a void one releases it.
+const advanceInUse = ({
+  documentType,
+  deductedBy,
+}: InvoicePaymentsSectionProps["invoice"]) => {
+  if (documentType !== "advance") {
+    return 0;
+  }
+  if (deductedBy.type === "overflow") {
+    return null;
+  }
+  let used = 0;
+  for (const row of deductedBy.rows) {
+    if (row.status !== "void") {
+      used += row.amount;
+    }
+  }
+  return Number.isSafeInteger(used) ? used : null;
 };
 
 /** The invoice's payments, newest last, with void and record actions. */
@@ -118,6 +141,22 @@ export const InvoicePaymentsSection = ({
   const format = useFormatter();
   const invalidate = useInvalidateInvoices();
   const refund = invoice.documentType === "credit_note";
+  const used = advanceInUse(invoice);
+  const review = (amount: number) => {
+    if (invoice.refundedAmount > 0) {
+      return t("billing.refunds.voidFirst");
+    }
+    if (invoice.documentType === "advance" && used !== null) {
+      const after = invoicePaymentRemainder({
+        available: invoice.paidAmount,
+        amount,
+      });
+      if (after !== null && after < used) {
+        return t("billing.invoices.deduction.advanceDeducted");
+      }
+    }
+    return null;
+  };
   const voidMutation = useMutation({
     mutationFn: async (paymentId: string) =>
       unwrapApiResponse(
@@ -176,9 +215,14 @@ export const InvoicePaymentsSection = ({
       )}
     >
       <ul className="divide-y">
-        {invoice.payments.map((payment) => {
+        {invoice.payments.map((payment, index) => {
           const voided = payment.voidedAt !== null;
           const paid = formatCurrencyAmount(payment.amount, invoice.currency);
+          const reason = canUpdate && !voided ? review(payment.amount) : null;
+          const details = [
+            format.dateTime(plainDateEpoch(payment.paidOn), MEDIUM_DATE),
+            t(`billing.invoices.payments.methods.${payment.method}`),
+          ].join(" · ");
           return (
             <li
               className={cn(
@@ -189,16 +233,9 @@ export const InvoicePaymentsSection = ({
             >
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="tabular-nums">
-                  {[
-                    format.dateTime(
-                      plainDateEpoch(payment.paidOn),
-                      MEDIUM_DATE,
-                    ),
-                    t(`billing.invoices.payments.methods.${payment.method}`),
-                    voided ? t("billing.invoices.payments.voided") : null,
-                  ]
-                    .filter((fact) => fact !== null)
-                    .join(" · ")}
+                  {canUpdate && <bdi>#{index + 1} · </bdi>}
+                  {details}
+                  {voided && <> · {t("billing.invoices.payments.voided")}</>}
                 </span>
                 {payment.reference !== null && (
                   <TruncatedText
@@ -208,11 +245,16 @@ export const InvoicePaymentsSection = ({
                     {payment.reference}
                   </TruncatedText>
                 )}
+                {reason !== null && (
+                  <span className="text-muted-foreground text-xs">
+                    {reason}
+                  </span>
+                )}
               </div>
               <span className="shrink-0 font-medium tabular-nums">
                 {voided ? <s>{paid}</s> : paid}
               </span>
-              {canUpdate && !voided && (
+              {canUpdate && !voided && reason === null && (
                 <InvoiceConfirm
                   cancelLabel={t("common.cancel")}
                   confirmLabel={t(
@@ -220,11 +262,28 @@ export const InvoicePaymentsSection = ({
                       ? "billing.refunds.void"
                       : "billing.invoices.payments.void",
                   )}
-                  description={t(
-                    refund
-                      ? "billing.refunds.confirmVoid"
-                      : "billing.invoices.payments.confirmVoid",
-                  )}
+                  description={
+                    <>
+                      <span className="block">
+                        <bdi>#{index + 1}</bdi> · {details}
+                      </span>
+                      {payment.reference !== null && (
+                        <bdi className="block wrap-anywhere">
+                          {payment.reference}
+                        </bdi>
+                      )}
+                      {used === null && (
+                        <span className="block">
+                          {t("billing.invoices.deduction.checkOnVoid")}
+                        </span>
+                      )}
+                      {t(
+                        refund
+                          ? "billing.refunds.confirmVoid"
+                          : "billing.invoices.payments.confirmVoid",
+                      )}
+                    </>
+                  }
                   describeFailure={(error) =>
                     describeUserError(error, t("common.somethingWentWrong"))
                   }
@@ -237,10 +296,7 @@ export const InvoicePaymentsSection = ({
                       ? "billing.refunds.voidTitle"
                       : "billing.invoices.payments.voidTitle",
                     {
-                      amount: formatCurrencyAmount(
-                        payment.amount,
-                        invoice.currency,
-                      ),
+                      amount: paid,
                     },
                   )}
                   trigger={

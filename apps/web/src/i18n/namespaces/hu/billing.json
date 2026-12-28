@@ -274,6 +274,7 @@
         "advanceMeta": "Kiállítva: {date} · kifizetve: {paid} · máshol levonva: {deducted}",
         "amountDue": "Fizetendő az előlegek után: {amount}",
         "amountTooHigh": "Legfeljebb {amount} vonható le",
+        "checkOnVoid": "Ebben a nézetben nem jeleníthető meg az összes levonás. A kiszolgáló a fizetés érvénytelenítése előtt ellenőrzi őket.",
         "deduct": "Levonás",
         "deductAdvance": "Előleg levonása",
         "deductedAdvances": "Levont előlegek",
