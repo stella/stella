@@ -16,6 +16,7 @@ import {
 import { rootDb } from "@/api/db/root";
 import { workspaceMembers, workspaces } from "@/api/db/schema";
 import { env } from "@/api/env";
+import { chatRoute } from "@/api/handlers/chat/routes";
 import { meRoute } from "@/api/handlers/me/routes";
 import { workspaceEventsRoute } from "@/api/handlers/workspaces/events";
 import { workspacesRoute } from "@/api/handlers/workspaces/routes";
@@ -165,7 +166,12 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         startSse(realtimeAuthorizers);
         const server = serveForTest(
           createHttpApp({
-            routes: [...meRoute, ...workspaceEventsRoute, ...workspacesRoute],
+            routes: [
+              ...chatRoute,
+              ...meRoute,
+              ...workspaceEventsRoute,
+              ...workspacesRoute,
+            ],
             middleware: [errorBoundary],
           }),
         );
@@ -193,11 +199,20 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             if (cookie === independent.cookieHeader()) {
               expect(matter.status, await matter.clone().text()).toBe(200);
             }
+            const chat = await server.fetch(
+              `http://localhost/chat/threads?workspaceId=${workspaceId}`,
+              { headers },
+            );
             const events = await server.fetch(`${url}/events`, { headers });
             await events.body?.cancel();
-            return { matter: matter.status, stream: events.status };
+            return {
+              chat: chat.status,
+              matter: matter.status,
+              stream: events.status,
+            };
           };
           expect(await read(independent.cookieHeader())).toEqual({
+            chat: 200,
             matter: 200,
             stream: 200,
           });
@@ -243,7 +258,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             listed: [first.id],
             switchStatus: 403,
             stored: [{ active: first.id }],
-            company: { matter: 403, stream: 403 },
+            company: { chat: 403, matter: 403, stream: 403 },
             grant: 400,
           });
         } finally {
