@@ -89,10 +89,7 @@ const offerWaysOn = (
     }
     // Whoever went on to another page meanwhile has nothing to go back for.
     if (isPageHeld()) {
-      if (
-        isOrganizationSignInRequired(failure.error) &&
-        organizationName !== null
-      ) {
+      if (isOrganizationSignInRequired(failure.error)) {
         showPageHeldNotice({
           reason: "company-sign-in",
           organizationName,

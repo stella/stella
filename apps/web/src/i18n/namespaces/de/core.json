@@ -1102,7 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "In der Organisation {organization} fortfahren",
-      "signInToSave": "Ihr Text gehört zu {organization}. Melden Sie sich über {organization} an, um ihn zu speichern.",
+      "signInToSave": "Ihr Text gehört zu {organization}. Melden Sie sich an, um {organization} zu öffnen. Kehren Sie dann zu diesem Tab zurück und speichern Sie erneut.",
+      "signInToSaveUnnamed": "Ihr Text gehört zu einer anderen Organisation. Melden Sie sich an, um sie zu öffnen. Kehren Sie dann zu diesem Tab zurück und speichern Sie erneut.",
       "stillShown": "Diese Seite gehört weiterhin zur Organisation {organization}. Ihre Eingaben bleiben hier erhalten. Um darin weiterzuarbeiten, wechseln Sie zurück.",
       "switchBack": "Zurückwechseln",
       "switchBackFailed": "Das Zurückwechseln ist fehlgeschlagen",
@@ -1129,7 +1130,7 @@
       "openCreated": "Um {organization} zu öffnen, melden Sie sich {method} an.",
       "passwordMethod": "mit Ihrem Passwort",
       "providerMethod": "über {provider}",
-      "signInRequiredDescription": "Diese Organisation erfordert die Anmeldung über ihren Identitätsanbieter. Ihre Sitzungen in anderen Organisationen bleiben aktiv.",
+      "signInRequiredDescription": "Melden Sie sich über diese Organisation an. Kehren Sie dann zu diesem Tab zurück und versuchen Sie es erneut.",
       "signInRequiredTitle": "SSO-Anmeldung erforderlich",
       "throughAnother": "Um eine andere Organisation zu öffnen, melden Sie sich über diese an."
     },

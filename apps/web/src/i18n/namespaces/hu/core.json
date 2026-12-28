@@ -1102,7 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Folytatás itt: {organization}",
-      "signInToSave": "A szöveg a(z) {organization} szervezethez tartozik. A mentéshez jelentkezzen be a(z) {organization} szervezeten keresztül.",
+      "signInToSave": "A szöveg a(z) {organization} szervezethez tartozik. Jelentkezzen be, nyissa meg a(z) {organization} szervezetet, majd térjen vissza erre a lapra, és mentse újra a szöveget.",
+      "signInToSaveUnnamed": "A szöveg egy másik szervezethez tartozik. Jelentkezzen be, nyissa meg a szervezetet, majd térjen vissza erre a lapra, és mentse újra a szöveget.",
       "stillShown": "Ez az oldal továbbra is a(z) {organization} szervezethez tartozik. A beírt tartalom itt marad. Ha ebben szeretne tovább dolgozni, váltson vissza.",
       "switchBack": "Visszaváltás",
       "switchBackFailed": "Nem sikerült visszaváltani",
@@ -1129,7 +1130,7 @@
       "openCreated": "A(z) {organization} megnyitásához jelentkezzen be {method}.",
       "passwordMethod": "a jelszavával",
       "providerMethod": "a(z) {provider}-fiókjával",
-      "signInRequiredDescription": "Ez a szervezet megköveteli a saját identitásszolgáltatóján keresztüli bejelentkezést. Más szervezetekben lévő munkamenetei aktívak maradnak.",
+      "signInRequiredDescription": "Jelentkezzen be ezen a szervezeten keresztül, majd térjen vissza erre a lapra, és próbálja újra.",
       "signInRequiredTitle": "SSO bejelentkezés szükséges",
       "throughAnother": "Másik szervezet megnyitásához jelentkezzen be az adott szervezeten keresztül."
     },

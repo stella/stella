@@ -1102,7 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Jätka organisatsioonis {organization}",
-      "signInToSave": "Teie tekst kuulub organisatsioonile {organization}. Salvestamiseks logige sisse organisatsiooni {organization} kaudu.",
+      "signInToSave": "Teie tekst kuulub organisatsioonile {organization}. Logige sisse, avage organisatsioon {organization}, naaske sellele vahelehele ja salvestage uuesti.",
+      "signInToSaveUnnamed": "Teie tekst kuulub teisele organisatsioonile. Logige sisse, avage see, naaske sellele vahelehele ja salvestage uuesti.",
       "stillShown": "See leht kuulub endiselt organisatsioonile {organization}. Sisestatud tekst jääb siia alles. Selles töö jätkamiseks vahetage tagasi.",
       "switchBack": "Vaheta tagasi",
       "switchBackFailed": "Tagasi vahetamine ebaõnnestus",
@@ -1129,7 +1130,7 @@
       "openCreated": "Organisatsiooni {organization} avamiseks logige sisse {method}.",
       "passwordMethod": "oma parooliga",
       "providerMethod": "teenuse {provider} kontoga",
-      "signInRequiredDescription": "See organisatsioon nõuab sisselogimist oma identiteedipakkuja kaudu. Teie seansid teistes organisatsioonides jäävad aktiivseks.",
+      "signInRequiredDescription": "Logige sisse selle organisatsiooni kaudu, naaske sellele vahelehele ja proovige uuesti.",
       "signInRequiredTitle": "Nõutav on SSO sisselogimine",
       "throughAnother": "Teise organisatsiooni avamiseks logige sisse selle organisatsiooni kaudu."
     },

@@ -6806,6 +6806,7 @@
   "session.noOrganization.title": "You can no longer save on this page",
   "session.otherOrganization.continueIn": "Continue in {organization}",
   "session.otherOrganization.signInToSave": "Your text belongs to {organization}. Sign in through {organization} to save it.",
+  "session.otherOrganization.signInToSaveUnnamed": "Your text belongs to another organization. Sign in to open it, then return to this tab and save again.",
   "session.otherOrganization.stillShown": "This page still shows {organization}. What you typed stays here. To go on working in it, switch back.",
   "session.otherOrganization.switchBack": "Switch back",
   "session.otherOrganization.switchBackFailed": "Could not switch back",

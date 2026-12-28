@@ -1102,7 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Pokračovat v organizaci {organization}",
-      "signInToSave": "Váš text patří organizaci {organization}. Pokud ho chcete uložit, přihlaste se přes organizaci {organization}.",
+      "signInToSave": "Váš text patří organizaci {organization}. Přihlaste se, otevřete organizaci {organization} a pak se vraťte na tuto kartu a text znovu uložte.",
+      "signInToSaveUnnamed": "Váš text patří jiné organizaci. Přihlaste se, otevřete ji a pak se vraťte na tuto kartu a text znovu uložte.",
       "stillShown": "Tato stránka stále patří organizaci {organization}. Co jste napsali, tu zůstává. Pokud v ní chcete pokračovat, přepněte zpět.",
       "switchBack": "Přepnout zpět",
       "switchBackFailed": "Přepnutí zpět se nepodařilo",
@@ -1129,7 +1130,7 @@
       "openCreated": "Pokud chcete otevřít organizaci {organization}, přihlaste se {method}.",
       "passwordMethod": "heslem",
       "providerMethod": "přes účet {provider}",
-      "signInRequiredDescription": "Tato organizace vyžaduje přihlášení přes svého poskytovatele identity. Vaše relace v ostatních organizacích zůstávají aktivní.",
+      "signInRequiredDescription": "Přihlaste se přes tuto organizaci. Pak se vraťte na tuto kartu a zkuste to znovu.",
       "signInRequiredTitle": "Vyžadováno přihlášení přes SSO",
       "throughAnother": "Pokud chcete otevřít jinou organizaci, přihlaste se přes ni."
     },

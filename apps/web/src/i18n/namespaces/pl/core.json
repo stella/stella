@@ -1102,7 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Kontynuuj w organizacji {organization}",
-      "signInToSave": "Twój tekst należy do organizacji {organization}. Aby go zapisać, zaloguj się przez organizację {organization}.",
+      "signInToSave": "Twój tekst należy do organizacji {organization}. Zaloguj się, otwórz organizację {organization}, wróć na tę kartę i zapisz tekst ponownie.",
+      "signInToSaveUnnamed": "Twój tekst należy do innej organizacji. Zaloguj się, otwórz ją, wróć na tę kartę i zapisz tekst ponownie.",
       "stillShown": "Ta strona nadal należy do organizacji {organization}. Wpisana treść pozostaje tutaj. Aby dalej w niej pracować, przełącz się z powrotem.",
       "switchBack": "Przełącz z powrotem",
       "switchBackFailed": "Nie udało się przełączyć z powrotem",
@@ -1129,7 +1130,7 @@
       "openCreated": "Aby otworzyć organizację {organization}, zaloguj się {method}.",
       "passwordMethod": "za pomocą hasła",
       "providerMethod": "przez konto {provider}",
-      "signInRequiredDescription": "Ta organizacja wymaga logowania przez własnego dostawcę tożsamości. Sesje w innych organizacjach pozostają aktywne.",
+      "signInRequiredDescription": "Zaloguj się przez tę organizację, wróć na tę kartę i spróbuj ponownie.",
       "signInRequiredTitle": "Wymagane logowanie SSO",
       "throughAnother": "Aby otworzyć inną organizację, zaloguj się za jej pośrednictwem."
     },

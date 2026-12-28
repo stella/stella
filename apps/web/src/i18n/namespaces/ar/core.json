@@ -1102,7 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "المتابعة في {organization}",
-      "signInToSave": "ينتمي نصك إلى {organization}. سجّل الدخول عبر {organization} لحفظه.",
+      "signInToSave": "ينتمي نصك إلى {organization}. سجّل الدخول لفتح {organization} ثم عُد إلى علامة التبويب هذه واحفظ النص مجددًا.",
+      "signInToSaveUnnamed": "ينتمي نصك إلى مؤسسة أخرى. سجّل الدخول لفتحها ثم عُد إلى علامة التبويب هذه واحفظ النص مجددًا.",
       "stillShown": "لا تزال هذه الصفحة تعرض المؤسسة {organization}. يبقى ما كتبته هنا. لمتابعة العمل فيها، ارجع إليها.",
       "switchBack": "الرجوع إلى المؤسسة",
       "switchBackFailed": "تعذّر الرجوع إلى المؤسسة",
@@ -1129,7 +1130,7 @@
       "openCreated": "لفتح {organization}، سجّل الدخول {method}.",
       "passwordMethod": "بكلمة المرور",
       "providerMethod": "بحساب {provider}",
-      "signInRequiredDescription": "تتطلب هذه المؤسسة تسجيل الدخول عبر موفر الهوية الخاص بها. تبقى جلساتك في المؤسسات الأخرى نشطة.",
+      "signInRequiredDescription": "سجّل الدخول عبر هذه المؤسسة ثم عُد إلى علامة التبويب هذه وحاول مجددًا.",
       "signInRequiredTitle": "مطلوب تسجيل الدخول عبر SSO",
       "throughAnother": "لفتح مؤسسة أخرى، سجّل الدخول عبرها."
     },

@@ -1102,7 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Tęsti organizacijoje {organization}",
-      "signInToSave": "Jūsų tekstas priklauso organizacijai „{organization}“. Norėdami jį išsaugoti, prisijunkite per organizaciją „{organization}“.",
+      "signInToSave": "Jūsų tekstas priklauso organizacijai „{organization}“. Prisijunkite, atverkite organizaciją „{organization}“, grįžkite į šį skirtuką ir išsaugokite dar kartą.",
+      "signInToSaveUnnamed": "Jūsų tekstas priklauso kitai organizacijai. Prisijunkite, atverkite ją, grįžkite į šį skirtuką ir išsaugokite dar kartą.",
       "stillShown": "Šis puslapis vis dar priklauso organizacijai {organization}. Tai, ką įvedėte, lieka čia. Norėdami toliau joje dirbti, persijunkite atgal.",
       "switchBack": "Persijungti atgal",
       "switchBackFailed": "Nepavyko persijungti atgal",
@@ -1129,7 +1130,7 @@
       "openCreated": "Norėdami atidaryti {organization}, prisijunkite {method}.",
       "passwordMethod": "naudodami slaptažodį",
       "providerMethod": "naudodami „{provider}“ paskyrą",
-      "signInRequiredDescription": "Ši organizacija reikalauja prisijungti per savo tapatybės teikėją. Jūsų sesijos kitose organizacijose išlieka aktyvios.",
+      "signInRequiredDescription": "Prisijunkite per šią organizaciją, grįžkite į šį skirtuką ir bandykite dar kartą.",
       "signInRequiredTitle": "Reikalingas prisijungimas per SSO",
       "throughAnother": "Norėdami atverti kitą organizaciją, prisijunkite per ją."
     },

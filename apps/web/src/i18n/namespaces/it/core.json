@@ -1102,7 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Continua in {organization}",
-      "signInToSave": "Il testo appartiene a {organization}. Accedi tramite {organization} per salvarlo.",
+      "signInToSave": "Il testo appartiene a {organization}. Accedi per aprire {organization}, poi torna a questa scheda e salva di nuovo.",
+      "signInToSaveUnnamed": "Il testo appartiene a un’altra organizzazione. Accedi per aprirla, poi torna a questa scheda e salva di nuovo.",
       "stillShown": "Questa pagina mostra ancora l’organizzazione {organization}. Ciò che hai digitato resta qui. Per continuare a lavorarci, torna a quell’organizzazione.",
       "switchBack": "Torna all’organizzazione",
       "switchBackFailed": "Impossibile tornare all’organizzazione",
@@ -1129,7 +1130,7 @@
       "openCreated": "Per aprire {organization}, accedi {method}.",
       "passwordMethod": "con la tua password",
       "providerMethod": "con {provider}",
-      "signInRequiredDescription": "Questa organizzazione richiede l’accesso tramite il suo provider di identità. Le tue sessioni nelle altre organizzazioni restano attive.",
+      "signInRequiredDescription": "Accedi tramite questa organizzazione, poi torna a questa scheda e riprova.",
       "signInRequiredTitle": "Accesso SSO obbligatorio",
       "throughAnother": "Per aprire un’altra organizzazione, accedi tramite quell’organizzazione."
     },

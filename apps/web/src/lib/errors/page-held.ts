@@ -24,7 +24,7 @@ type PageHeldNotice =
   | OtherOrganizationNotice
   | {
       readonly reason: "company-sign-in";
-      readonly organizationName: string;
+      readonly organizationName: string | null;
       readonly signIn: () => void;
     }
   /** Nothing can be saved here any more; the text stays to be copied. */
@@ -65,9 +65,12 @@ const raise = (shown: PageHeldNotice) => {
     stellaToast.add({
       id: PAGE_HELD_TOAST_ID,
       title: t("session.otherOrganization.title"),
-      description: t("session.otherOrganization.signInToSave", {
-        organization: shown.organizationName,
-      }),
+      description:
+        shown.organizationName === null
+          ? t("session.otherOrganization.signInToSaveUnnamed")
+          : t("session.otherOrganization.signInToSave", {
+              organization: shown.organizationName,
+            }),
       type: "warning",
       timeout: 0,
       action: {
@@ -131,6 +134,15 @@ const raise = (shown: PageHeldNotice) => {
 
 /** Shows the notice of a held page and keeps it for its next refused save. */
 export const showPageHeldNotice = (next: PageHeldNotice): void => {
+  // The list can finish refreshing after the server refused a switch. It
+  // can name the organizations, but cannot make switching available again.
+  if (
+    notice?.reason === "company-sign-in" &&
+    (next.reason === "elsewhere" || next.reason === "save-refused")
+  ) {
+    raise(notice);
+    return;
+  }
   notice = next;
   raise(next);
 };

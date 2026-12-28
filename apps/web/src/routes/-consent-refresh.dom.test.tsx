@@ -47,7 +47,13 @@ afterAll(async () => {
 /** The connect page of a member of two organizations, at the given address. */
 const openConsent = async (
   entry: string,
-  { organizations = "known" }: { organizations?: "known" | "asked" } = {},
+  {
+    organizations = "known",
+    activeOrganizationId = MEMBER_SESSION.session.activeOrganizationId,
+  }: {
+    organizations?: "known" | "asked";
+    activeOrganizationId?: string | null;
+  } = {},
 ) => {
   const client = new QueryClient({
     // As long as the app itself takes an answer for current.
@@ -56,7 +62,8 @@ const openConsent = async (
     },
   });
   clients.push(client);
-  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  const session = { ...MEMBER_SESSION.session, activeOrganizationId };
+  client.setQueryData(sessionOptions.queryKey, { ...MEMBER_SESSION, session });
   if (organizations === "known") {
     client.setQueryData(
       organizationListOptions(MEMBER_SESSION.user.id).queryKey,
@@ -86,7 +93,7 @@ const openConsent = async (
     getParentRoute: () => root,
     path: "/consent",
     beforeLoad: () => ({
-      session: MEMBER_SESSION.session,
+      session,
       user: MEMBER_SESSION.user,
       userId: MEMBER_SESSION.user.id,
     }),
@@ -293,7 +300,10 @@ test.each(["openid", "openid stella:organization_create"])(
           ),
       });
       const address = consentAddress(requested);
-      const { ui } = await openConsent(address, { organizations: "asked" });
+      const { ui } = await openConsent(address, {
+        organizations: "asked",
+        activeOrganizationId: requested === "openid" ? null : "org_1",
+      });
       const again = await ui.findByRole("button", {
         name: messages.auth.sso.signInAnotherWay,
       });

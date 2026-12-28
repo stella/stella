@@ -215,12 +215,16 @@ export function ConsentPage() {
 }
 
 const permissionsForSignIn = (
-  active: { name: string; signIn?: "company" | undefined } | undefined,
+  organizations:
+    readonly { name: string; signIn?: "company" | undefined }[] | undefined,
   scope: string | undefined,
 ) => {
   const requested = scope ? scope.split(" ").filter(Boolean) : [];
   const decision = companyConsent(requested);
-  if (active?.signIn !== "company" || decision.type === "unchanged") {
+  const company = organizations?.find(
+    (organization) => organization.signIn === "company",
+  );
+  if (!company || decision.type === "unchanged") {
     return { scopes: requested, notice: null, needsAnotherSignIn: false };
   }
   if (decision.type === "another-sign-in") {
@@ -236,7 +240,7 @@ const permissionsForSignIn = (
             ? "connect"
             : "limited"
         }
-        organization={active.name}
+        organization={company.name}
       />
     ),
   };
@@ -309,7 +313,7 @@ const ConsentRequest = ({
     (organization) => organization.id === activeOrganizationId,
   );
   const { scopes, notice, needsAnotherSignIn } = permissionsForSignIn(
-    active,
+    organizations,
     scope,
   );
   const { keptScopes, nothingOn, switches } = useConsentSwitches({
@@ -443,7 +447,10 @@ const ConsentRequest = ({
         <ConsentDecision
           allowBlocked={consentAllowBlocked({
             organizationKnown:
-              activeOrganizationId === null || organizationName !== null,
+              activeOrganizationId === null
+                ? organizationsView.type === "items" ||
+                  organizationsView.type === "empty"
+                : organizationName !== null,
             clientInfoFailed: clientQuery.isError,
             clientInfoLoaded:
               clientQuery.data !== undefined && clientQuery.data !== null,

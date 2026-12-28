@@ -1102,7 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Continue in {organization}",
-      "signInToSave": "Your text belongs to {organization}. Sign in through {organization} to save it.",
+      "signInToSave": "Your text belongs to {organization}. Sign in to open {organization}, then return to this tab and save again.",
+      "signInToSaveUnnamed": "Your text belongs to another organization. Sign in to open it, then return to this tab and save again.",
       "stillShown": "This page still shows {organization}. What you typed stays here. To go on working in it, switch back.",
       "switchBack": "Switch back",
       "switchBackFailed": "Could not switch back",
@@ -1129,7 +1130,7 @@
       "openCreated": "To open {organization}, sign in {method}.",
       "passwordMethod": "with your password",
       "providerMethod": "with {provider}",
-      "signInRequiredDescription": "This organization requires signing in through its identity provider. Your sessions in other organizations stay active.",
+      "signInRequiredDescription": "Sign in through this organization, then return to this tab and try again.",
       "signInRequiredTitle": "SSO sign-in required",
       "throughAnother": "To open another organization, sign in through that organization."
     },

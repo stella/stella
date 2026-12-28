@@ -2,7 +2,7 @@ import { Suspense, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import {
   PAGE_MEMBER_CHANGED_CODE,
@@ -45,10 +45,13 @@ type SwitchAnswer =
   "opened" | "company" | "not-a-member" | "session-ended" | "lost";
 
 /** The browser's one session and what the server was asked to do in it. */
+let listResponse: Promise<Response> | null = null;
 const server = {
   /** Null once the person has no organization open. */
   open: SHOWN.id as string | null,
   needsCompany: false,
+  sessionId: MEMBER_SESSION.session.id,
+  contacts: new Map<string | null, unknown>(),
   switchAnswer: "opened" satisfies SwitchAnswer as SwitchAnswer,
   saved: [] as (string | null)[],
   switches: [] as unknown[],
@@ -111,14 +114,7 @@ globalThis.fetch = Object.assign(
         });
       }
       case "/api/auth/get-session":
-        return Response.json(
-          sessionIn(
-            server.open,
-            server.switchAnswer === "company" && server.open !== null
-              ? `fresh-${server.open}`
-              : undefined,
-          ),
-        );
+        return Response.json(sessionIn(server.open, server.sessionId));
       case "/api/auth/organization/set-active":
         return await answerSwitch(request);
       case "/api/auth/organization/list":
@@ -147,6 +143,7 @@ globalThis.fetch = Object.assign(
             { status: 403 },
           );
         }
+        server.contacts.set(server.open, await request.json());
         server.saved.push(server.open);
         return Response.json({ id: "contact-1" });
       default:
@@ -234,6 +231,9 @@ afterEach(async () => {
   server.open = SHOWN.id;
   listResponse = null;
   server.needsCompany = false;
+  server.sessionId = MEMBER_SESSION.session.id;
+  server.contacts.clear();
+  listResponse = null;
   server.switchAnswer = "opened";
   server.saved = [];
   threadReads.length = 0;
@@ -267,11 +267,12 @@ const openForm = ({
       })),
     );
   }
+  const reload = mock(() => undefined);
   uninstall = [
     installSessionCacheGuard(queryClient, {
       isAuthFlowPage: () => false,
-      reloadDocument: () => undefined,
-      reloadDocumentAt: () => undefined,
+      reloadDocument: reload,
+      reloadDocumentAt: reload,
     }),
     installSessionExpiredNotice(queryClient),
     installPageDocument(
@@ -305,7 +306,12 @@ const openForm = ({
       async () => await queryClient.query({ ...sessionOptions, staleTime: 0 }),
     );
   };
-  return { queryClient, readSession, save };
+  const expectStored = () => {
+    expect(server.contacts.get(SHOWN.id)).toMatchObject({ displayName: TYPED });
+    expect(server.contacts.has(OTHER.id)).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+  };
+  return { queryClient, readSession, save, expectStored };
 };
 
 // The notice appears before its actions and organization names load.
@@ -385,7 +391,7 @@ test.each(["button", "other tab"])(
 );
 
 test("switching back saves nothing by itself, and the next save takes the same text", async () => {
-  const { save } = openForm();
+  const { save, expectStored } = openForm();
   server.open = OTHER.id;
   await save();
 
@@ -397,13 +403,15 @@ test("switching back saves nothing by itself, and the next save takes the same t
   expectTypedText();
   await save();
   expect(server.saved).toEqual([SHOWN.id]);
+  expectStored();
   expect(screen.queryByText(texts.title)).toBeNull();
 });
 
 test("the original page keeps its text while the member signs back in through its organization", async () => {
   const open = spyOn(window, "open").mockReturnValue(null);
   try {
-    const { save, readSession } = openForm();
+    const { save, readSession, expectStored } = openForm();
+    server.sessionId = "independent";
     server.open = OTHER.id;
     await readSession();
     await save();
@@ -423,10 +431,12 @@ test("the original page keeps its text while the member signs back in through it
     expectTypedText();
     expect(server.saved).toEqual([]);
     server.needsCompany = false;
+    server.sessionId = "back-through-A";
     await readSession();
     expectTypedText();
     await save();
     expect(server.saved).toEqual([SHOWN.id]);
+    expectStored();
   } finally {
     open.mockRestore();
   }
@@ -435,7 +445,10 @@ test("the original page keeps its text while the member signs back in through it
 test("the other company's session cannot switch back, so the page names its original organization for sign-in", async () => {
   const open = spyOn(window, "open").mockReturnValue(null);
   try {
-    const { save, readSession } = openForm({ organizations: [SHOWN] });
+    const { save, readSession, expectStored } = openForm({
+      organizations: [SHOWN],
+    });
+    server.sessionId = "company-B";
     server.open = OTHER.id;
     server.switchAnswer = "company";
     await readSession();
@@ -443,7 +456,7 @@ test("the other company's session cannot switch back, so the page names its orig
     await screen.findByText(CONTINUE);
     switchBack();
     await screen.findByText(
-      "Your text belongs to Novak Legal. Sign in through Novak Legal to save it.",
+      texts.signInToSave.replaceAll("{organization}", () => SHOWN.name),
     );
     fireEvent.click(screen.getByText(messages.session.signIn));
     expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
@@ -453,13 +466,33 @@ test("the other company's session cannot switch back, so the page names its orig
     expectTypedText();
     expect(server.saved).toEqual([]);
     server.open = SHOWN.id;
+    server.sessionId = "company-A";
     await readSession();
     expectTypedText();
     await save();
     expect(server.saved).toEqual([SHOWN.id]);
+    expectStored();
   } finally {
     open.mockRestore();
   }
+});
+
+test("a late list cannot remove sign-in when the original name is missing", async () => {
+  const list = Promise.withResolvers<Response>();
+  listResponse = list.promise;
+  const { save } = openForm({ organizations: [] });
+  server.open = OTHER.id;
+  server.switchAnswer = "company";
+  await save();
+  fireEvent.click(await screen.findByText(texts.switchBack));
+  await screen.findByText(texts.signInToSaveUnnamed);
+  await act(async () => {
+    list.resolve(Response.json([OTHER]));
+    await list.promise;
+  });
+  expect(screen.queryByText(texts.switchBack)).toBeNull();
+  expect(screen.getByText(messages.session.signIn)).toBeTruthy();
+  expectTypedText();
 });
 
 test("a notice the person closed comes back with the next refused save", async () => {

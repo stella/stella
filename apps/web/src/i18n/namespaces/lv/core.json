@@ -1102,7 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Turpināt organizācijā {organization}",
-      "signInToSave": "Jūsu teksts pieder organizācijai {organization}. Lai to saglabātu, pierakstieties ar organizācijas {organization} starpniecību.",
+      "signInToSave": "Jūsu teksts pieder organizācijai {organization}. Pierakstieties, atveriet organizāciju {organization}, atgriezieties šajā cilnē un saglabājiet vēlreiz.",
+      "signInToSaveUnnamed": "Jūsu teksts pieder citai organizācijai. Pierakstieties, atveriet to, atgriezieties šajā cilnē un saglabājiet vēlreiz.",
       "stillShown": "Šī lapa joprojām pieder organizācijai {organization}. Ievadītais paliek šeit. Lai turpinātu tajā strādāt, pārslēdzieties atpakaļ.",
       "switchBack": "Pārslēgties atpakaļ",
       "switchBackFailed": "Neizdevās pārslēgties atpakaļ",
@@ -1129,7 +1130,7 @@
       "openCreated": "Lai atvērtu {organization}, pierakstieties {method}.",
       "passwordMethod": "ar paroli",
       "providerMethod": "ar {provider} kontu",
-      "signInRequiredDescription": "Šī organizācija pieprasa pieteikšanos ar tās identitātes nodrošinātāju. Jūsu sesijas citās organizācijās paliek aktīvas.",
+      "signInRequiredDescription": "Pierakstieties ar šīs organizācijas starpniecību, atgriezieties šajā cilnē un mēģiniet vēlreiz.",
       "signInRequiredTitle": "Nepieciešama SSO pieteikšanās",
       "throughAnother": "Lai atvērtu citu organizāciju, piesakieties ar tās starpniecību."
     },
