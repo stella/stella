@@ -274,6 +274,25 @@ export const invoiceCreditPreview = ({
   };
 };
 
+/**
+ * What a new entry would leave of the available amount, in minor units.
+ * A refund uses the refundable limit on the original, which can be lower
+ * than the credit note's outstanding amount. A replay is not a new entry.
+ */
+export const invoicePaymentRemainder = ({
+  available,
+  amount,
+}: {
+  available: number;
+  amount: number;
+}): CentsAmount | null =>
+  Number.isSafeInteger(available) &&
+  Number.isSafeInteger(amount) &&
+  amount > 0 &&
+  amount <= available
+    ? cents(available - amount)
+    : null;
+
 type SignedPayment = {
   id: string;
   method: InvoicePaymentMethod;

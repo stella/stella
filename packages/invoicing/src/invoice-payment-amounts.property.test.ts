@@ -14,6 +14,7 @@ import {
   invoiceCreditPreview,
   invoicePaymentAmounts,
   invoicePaymentBreakdown,
+  invoicePaymentRemainder,
   invoicePaymentState,
   invoiceReceivableTotals,
   invoiceSettlement,
@@ -362,4 +363,47 @@ test("signed payments reconcile independently by method regardless of row order"
       },
     ),
   );
+});
+
+test("an entry and its remaining allowance conserve the exact available amount", () => {
+  assertProperty(
+    "an entry and its remaining allowance conserve the exact available amount",
+    fc.property(
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      (a, b) => {
+        const available = Math.max(a, b);
+        const amount = Math.min(a, b);
+        const after = invoicePaymentRemainder({ available, amount });
+        expect(after).toBe(cents(available - amount));
+        expect(invoicePaymentRemainder({ available, amount: available })).toBe(
+          cents(0),
+        );
+        expect(
+          invoicePaymentRemainder({ available: amount - 1, amount }),
+        ).toBeNull();
+      },
+    ),
+  );
+});
+
+test("a preview requires positive whole minor units within a safe allowance", () => {
+  for (const invalid of [
+    -1,
+    0,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.MAX_SAFE_INTEGER + 1,
+  ]) {
+    expect(
+      invoicePaymentRemainder({ available: invalid, amount: 1 }),
+    ).toBeNull();
+    expect(
+      invoicePaymentRemainder({
+        available: Number.MAX_SAFE_INTEGER,
+        amount: invalid,
+      }),
+    ).toBeNull();
+  }
 });

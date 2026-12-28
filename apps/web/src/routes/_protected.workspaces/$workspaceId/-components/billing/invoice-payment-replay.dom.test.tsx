@@ -152,6 +152,33 @@ const openDialog = (
 };
 
 test.each([
+  { kind: "payment", label: messages.billing.invoices.payments.remainingAfter },
+  { kind: "refund", label: messages.billing.refunds.remainingAfter },
+] as const)(
+  "a $kind previews the exact remainder without posting",
+  async ({ kind, label }) => {
+    const { changes } = openDialog(kind);
+    const input = await screen.findByRole("textbox", {
+      name: `${messages.billing.amount} (${CURRENCY})`,
+    });
+    const remainder = (amount: number) =>
+      label.replace("{amount}", () => formatCurrencyAmount(amount, CURRENCY));
+    const enter = (value: string) =>
+      fireEvent.change(input, { target: { value } });
+    expect(screen.getByText(remainder(0))).toBeTruthy();
+    enter("1200");
+    expect(screen.getByText(remainder(3800))).toBeTruthy();
+    for (const invalid of ["0", "1200.5", "5001", ""]) {
+      enter(invalid);
+      expect(screen.queryByText(remainder(3800))).toBeNull();
+      expect(screen.queryByText(remainder(0))).toBeNull();
+      enter("1200");
+    }
+    expect(changes).toEqual([]);
+  },
+);
+
+test.each([
   { scenario: "same" },
   { scenario: "refund" },
   { scenario: "reopen" },
@@ -193,6 +220,9 @@ test.each([
         scenario === "refund"
           ? messages.billing.refunds
           : messages.billing.invoices.payments;
+      const remaining = labels.remainingAfter.replace("{amount}", () =>
+        formatCurrencyAmount(3800, CURRENCY),
+      );
       const reference = () =>
         screen.getByRole("textbox", { name: messages.common.reference });
       const submit = () => {
@@ -202,6 +232,9 @@ test.each([
           }),
           { target: { value: "1200" } },
         );
+        if (calls.length > 0 && scenario === "reopen") {
+          expect(screen.queryByText(remaining)).toBeNull();
+        }
         fireEvent.click(
           screen.getByRole("button", {
             name: labels.record,
@@ -230,6 +263,7 @@ test.each([
       expect(changes).toEqual([]);
       expect(calls).toHaveLength(1);
       expect(firstField).toHaveProperty("value", "Receipt 1");
+      expect(screen.queryByText(remaining)).toBeNull();
       if (scenario === "invoice") {
         replaceInvoice();
       }
