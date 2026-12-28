@@ -19,11 +19,18 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
-import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import {
+  openGatedTestDatabase,
+  withGatedTestClients,
+} from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  explainRoot,
+  scanOccurrences,
+} from "@/api/tests/query-plans/plan-walker";
 
 import { readMatterLinkDecisions } from "./matter-link-decisions";
 import {
@@ -247,6 +254,46 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
     ).at(0);
     expect(stored?.quote).toBe("Judgment quotation");
     expect(stored?.body).toBe("My own note");
+  });
+
+  test("the status lookup reads decisions by key", async () => {
+    const statements: { query: string; params: unknown[] }[] = [];
+    await withGatedTestClients(url, async ({ openClient }) => {
+      const { db: planDb, sql: client } = openClient({
+        max: 1,
+        logger: {
+          logQuery: (query, params) => {
+            statements.push({ query, params });
+          },
+        },
+      });
+      const tx = asTestRaw<CaseLawPublicReadTransaction>(planDb);
+      (
+        await readWithdrawnCopies({
+          values: null,
+          decisionIds: ids,
+          caseLawDb: asTestRaw<CaseLawPublicReadDb>(
+            async <T>(
+              read: (reader: CaseLawPublicReadTransaction) => Promise<T>,
+            ) => await read(tx),
+          ),
+        })
+      ).unwrap();
+      expect(statements).toHaveLength(1);
+      const { query, params } =
+        statements.at(0) ?? panic("Status lookup was not captured");
+      // The fixture tables are small enough for a sequential scan to win.
+      await client.unsafe("SET enable_seqscan = off");
+      const root = explainRoot(
+        await client.unsafe(`EXPLAIN (FORMAT JSON) ${query}`, params),
+      );
+      // The view reads the table again as `decision`, per removed copy found.
+      const scans = scanOccurrences(root).filter(
+        ({ alias }) => alias === "case_law_decisions",
+      );
+      expect(scans).toHaveLength(1);
+      expect(scans.at(0)?.indexCond).toMatch(/^\(id = /u);
+    });
   });
 
   test("a failed status read is a failure rather than an unknown verdict", async () => {

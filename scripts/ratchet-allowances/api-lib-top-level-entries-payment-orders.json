@@ -1,0 +1,5 @@
+{
+  "metric": "api-lib-top-level-entries",
+  "delta": 1,
+  "reason": "Dedicated payment-orders slice (court record layouts, claim catalogue, file encoder); no existing module owns court filing formats."
+}

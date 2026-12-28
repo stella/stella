@@ -202,7 +202,7 @@
       "externalMcpToolQuestion": "stella può eseguire «{tool}» in {provider}?",
       "memory": {
         "noMatter": "Non verrà salvato: questa chat non ha una pratica",
-        "onlyYou": "Le mie note, visibili solo a te",
+        "onlyYou": "La tua memoria, visibile solo a te",
         "replaces": "Sostituisce",
         "savedIn": "Salvato in"
       },
@@ -1304,7 +1304,7 @@
     "workedFor": "Tempo di elaborazione: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Aggiungi una nota che l’assistente deve ricordare…",
+    "addPlaceholder": "Aggiungi alla memoria",
     "alreadyExistsToast": "Questa memoria è già salvata",
     "archivedEmpty": "Nessuna memoria archiviata.",
     "archivedToast": "Memoria archiviata",
@@ -1317,11 +1317,11 @@
     "enterMemory": "Inserisci il testo che vuoi ricordare.",
     "everywhere": {
       "action": "Usa in tutte le mie pratiche",
-      "alreadySaved": "La stessa nota è già salvata per tutte le tue pratiche. Elimina questa copia o ripristina l’altra se è archiviata.",
-      "changed": "Questa nota è cambiata nel frattempo. Controllala e riprova.",
-      "description": "L’assistente potrà usare questa nota in tutte le pratiche su cui lavori. Solo tu puoi vederla. Controlla che non contenga nulla di riservato relativo a una singola pratica.",
-      "doneToast": "La nota ora vale in tutte le tue pratiche",
-      "title": "Usare questa nota in tutte le tue pratiche?"
+      "alreadySaved": "La stessa informazione è già salvata per tutte le tue pratiche. Elimina questa copia o ripristina l’altra se è archiviata.",
+      "changed": "Questa informazione è cambiata nel frattempo. Controllala e riprova.",
+      "description": "L’assistente potrà usare questa informazione in tutte le pratiche su cui lavori. Solo tu puoi vederla. Controlla che non contenga nulla di riservato relativo a una singola pratica.",
+      "doneToast": "L’informazione ora vale in tutte le tue pratiche",
+      "title": "Usare questa informazione in tutte le tue pratiche?"
     },
     "kinds": {
       "decision": "Decisione",
@@ -1350,8 +1350,7 @@
     "suggestionsTitle": "Suggerimenti",
     "tabs": {
       "firm": "Libreria dello studio",
-      "matter": "Questa pratica",
-      "mine": "Le mie note"
+      "matter": "Questa pratica"
     },
     "useInAnswers": "Usa la memoria nelle risposte",
     "useInAnswersDescription": "L’assistente si basa sulla memoria salvata e può salvare o suggerire nuovi elementi. Se disattivato, non fa né l’una né l’altra cosa, ma continua a seguire le istruzioni del tuo studio.",
