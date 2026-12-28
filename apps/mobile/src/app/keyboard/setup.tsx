@@ -62,74 +62,65 @@ const KeyboardSetupScreen = () => {
       contentInsetAdjustmentBehavior="automatic"
     >
       <LinkedScreenHeader presentation="modal" title={t("title")} />
-      <View className="gap-2">
-        <View className="px-1">
-          <Text accessibilityRole="header" variant="section">
-            {t("setupTitle")}
+      {isAndroid ? null : (
+        <View className="border-border gap-3 border-b pb-5">
+          <Text accessibilityRole="header" variant="label">
+            {t("fullAccessTitle")}
           </Text>
+          <Text>{t("fullAccessBody")}</Text>
+          <Text>{t("fullAccessAudio")}</Text>
+          <Text variant="caption">{t("fullAccessMicOff")}</Text>
         </View>
-        <View className="border-border bg-card gap-3 rounded-xl border p-4">
-          {setupSteps.map((step, index) => (
-            <View className="flex-row gap-3" key={step}>
-              <Text variant="rowTitle">{index + 1}.</Text>
-              <Text className="flex-1">{step}</Text>
-            </View>
-          ))}
-          {isAndroid ? (
-            <View className="gap-2">
-              <Button
-                onPress={() => {
-                  if (!openKeyboardInputMethodSettings()) {
-                    void Linking.openSettings();
-                  }
-                }}
-                variant="outline"
-              >
-                {t("openKeyboardSettings")}
-              </Button>
-              <Button
-                onPress={() => {
-                  void requestRecordingPermissionsAsync();
-                  showKeyboardInputMethodPicker();
-                }}
-                variant="outline"
-              >
-                {t("switchKeyboard")}
-              </Button>
-            </View>
-          ) : (
+      )}
+      <View className="gap-3">
+        <Text accessibilityRole="header" variant="label">
+          {t("setupTitle")}
+        </Text>
+        {setupSteps.map((step, index) => (
+          <View className="flex-row gap-3" key={step}>
+            <Text variant="rowTitle">{index + 1}.</Text>
+            <Text className="flex-1">{step}</Text>
+          </View>
+        ))}
+        {isAndroid ? null : (
+          <Text variant="caption">
+            {status === null || status.keyboardSeenAt === null
+              ? t("fullAccessNotSeen")
+              : t("fullAccessOn")}
+          </Text>
+        )}
+        {isAndroid ? (
+          <View className="gap-2">
             <Button
               onPress={() => {
-                void Linking.openSettings();
+                if (!openKeyboardInputMethodSettings()) {
+                  void Linking.openSettings();
+                }
               }}
               variant="outline"
             >
-              {t("openSettings")}
+              {t("openKeyboardSettings")}
             </Button>
-          )}
-        </View>
-        {isAndroid ? null : (
-          <View className="px-1">
-            <Text variant="caption">
-              {status === null || status.keyboardSeenAt === null
-                ? t("fullAccessNotSeen")
-                : t("fullAccessOn")}
-            </Text>
+            <Button
+              onPress={() => {
+                void requestRecordingPermissionsAsync();
+                showKeyboardInputMethodPicker();
+              }}
+              variant="outline"
+            >
+              {t("switchKeyboard")}
+            </Button>
           </View>
+        ) : (
+          <Button
+            onPress={() => {
+              void Linking.openSettings();
+            }}
+          >
+            {t("openSettings")}
+          </Button>
         )}
       </View>
-      {isAndroid ? null : (
-        <View className="gap-2">
-          <View className="px-1">
-            <Text accessibilityRole="header" variant="section">
-              {t("fullAccessTitle")}
-            </Text>
-          </View>
-          <View className="border-border bg-card rounded-xl border p-4">
-            <Text>{t("fullAccessBody")}</Text>
-          </View>
-        </View>
-      )}
       {status === null ? null : (
         <HapticsSetting haptics={status.haptics} onChange={refresh} />
       )}
