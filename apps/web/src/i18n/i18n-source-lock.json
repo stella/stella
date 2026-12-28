@@ -3720,7 +3720,7 @@
   "correspondence.drops.reasons.revokedAddress": "Email address revoked",
   "correspondence.drops.reasons.unauthorizedSender": "Sender not authorized",
   "correspondence.drops.reasons.unknownRecipient": "Unknown recipient",
-  "correspondence.drops.title": "Rejected deliveries",
+  "correspondence.drops.title": "Emails not filed",
   "correspondence.emptyDescription": "Emails sent to this matter are kept here with their attachments, so nobody has to search a mailbox.",
   "correspondence.filers": "Filers",
   "correspondence.forwardedBy": "Forwarded by <address>{sender}</address>",

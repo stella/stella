@@ -137,6 +137,46 @@ const fileNotice = async ({
   return [];
 };
 
+type WithdrawFromOptions = Pick<
+  WithdrawInboundNoticeOptions<Transaction>,
+  "tx" | "organizationId" | "noticeKey" | "remainingDropId"
+> & { userId: SafeId<"user"> };
+
+/** Corrects the notice in one person's scope; false if it was not theirs. */
+const withdrawFrom = async ({
+  tx,
+  organizationId,
+  noticeKey,
+  remainingDropId,
+  userId,
+}: WithdrawFromOptions) => {
+  const isNotice = and(
+    eq(notifications.userId, userId),
+    eq(notifications.organizationId, organizationId),
+    eq(notifications.idempotencyKey, noticeKey),
+  );
+  await tx.execute(sql`select set_config(${SETTING_USER_ID}, ${userId}, true)`);
+  // audit: skip - Corrects the recipient's own notification; no member action.
+  const changed =
+    remainingDropId === null
+      ? await tx
+          .delete(notifications)
+          .where(isNotice)
+          .returning({ id: notifications.id })
+      : await tx
+          .update(notifications)
+          .set({ entityId: remainingDropId })
+          .where(isNotice)
+          .returning({ id: notifications.id });
+  if (changed.length === 0) {
+    return false;
+  }
+  afterCommit(() => {
+    broadcastToUser(userId, organizationId, newNotificationRealtimeEvent());
+  });
+  return true;
+};
+
 export const inboundRefusalNotices: InboundRefusalNotices<Transaction> = {
   /**
    * Tells one person in stella that an email was not filed, and whose it was:
@@ -154,45 +194,9 @@ export const inboundRefusalNotices: InboundRefusalNotices<Transaction> = {
    * into, so only the recipient changes: they need no access any more to lose
    * a notice that is wrong.
    */
-  withdraw: async ({
-    tx,
-    organizationId,
-    noticeKey,
-    remainingDropId,
-    ...people
-  }: WithdrawInboundNoticeOptions<Transaction>) => {
-    for (const userId of noticeCandidates(people)) {
-      const isNotice = and(
-        eq(notifications.userId, userId),
-        eq(notifications.organizationId, organizationId),
-        eq(notifications.idempotencyKey, noticeKey),
-      );
-      // db-await-in-loop: at most three people, each in their own scope
-      await tx.execute(
-        sql`select set_config(${SETTING_USER_ID}, ${userId}, true)`,
-      );
-      // audit: skip - Corrects the recipient's own notification; no member action.
-      const changed =
-        remainingDropId === null
-          ? // db-await-in-loop: at most three people, each in their own scope
-            await tx
-              .delete(notifications)
-              .where(isNotice)
-              .returning({ id: notifications.id })
-          : // db-await-in-loop: at most three people, each in their own scope
-            await tx
-              .update(notifications)
-              .set({ entityId: remainingDropId })
-              .where(isNotice)
-              .returning({ id: notifications.id });
-      if (changed.length > 0) {
-        afterCommit(() => {
-          broadcastToUser(
-            userId,
-            organizationId,
-            newNotificationRealtimeEvent(),
-          );
-        });
+  withdraw: async (options) => {
+    for (const userId of noticeCandidates(options)) {
+      if (await withdrawFrom({ ...options, userId })) {
         return;
       }
     }
