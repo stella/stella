@@ -219,7 +219,7 @@ const requireDatabaseUrl = () =>
 describe.skipIf(!enabled)("the matter access function", () => {
   // timeout: every generated firm is its own PostgreSQL transaction.
   test(
-    "returns what the rule returns for every person and firm",
+    "the matter access function returns what the rule returns for every person and firm",
     async () => {
       await withGatedTestClients(
         requireDatabaseUrl(),
@@ -227,7 +227,7 @@ describe.skipIf(!enabled)("the matter access function", () => {
           const { db } = openClient({ max: 1 });
           const told = new Set<RuleBranch>();
           await assertProperty(
-            "matter access function: returns what the rule returns for every person and firm",
+            "the matter access function returns what the rule returns for every person and firm",
             fc.asyncProperty(
               seatsArbitrary,
               fc.array(matterArbitrary, { minLength: 1, maxLength: 10 }),
