@@ -1,3 +1,4 @@
+import { runWithTransaction } from "@better-auth/core/context";
 import { isAPIError } from "@better-auth/core/utils/is-api-error";
 import type { SCIMManagedCredential } from "@better-auth/scim";
 import { Result, TaggedError } from "better-result";
@@ -11,14 +12,27 @@ import { declareFingerprintFields } from "@stll/errors";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { getAuth } from "@/api/lib/auth";
+import { requireAuthAdapterTransaction } from "@/api/lib/auth/auth-adapter-transaction";
 import { SCIM_ALL_SCOPES } from "@/api/lib/auth/scim-provisioning";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+} from "@/api/lib/db/audit-recording";
+import type { AuditRecorder } from "@/api/lib/db/audit-recording";
 
 const DEFAULT_TOKEN_LIFETIME_DAYS = 365;
 
 export class ScimManagementError extends TaggedError("ScimManagementError")<{
-  reason: "not_found" | "token_limit_reached" | "operation_failed";
+  reason:
+    | "not_found"
+    | "token_limit_reached"
+    | "token_not_active"
+    | "changed_concurrently"
+    | "operation_failed";
   message: string;
+  cause?: unknown;
 }> {
   static {
     declareFingerprintFields(this, ["reason"]);
@@ -38,25 +52,54 @@ const toSummary = (
   revokedAt: credential.revokedAt ? credential.revokedAt.toISOString() : null,
 });
 
-const mapPluginError = (error: unknown): ScimManagementError => {
-  if (isAPIError(error)) {
-    if (error.statusCode === 404) {
-      return new ScimManagementError({
-        reason: "not_found",
-        message: "SCIM token not found.",
-      });
-    }
-    if (error.statusCode === 409) {
+/** The conflicts a person can act on; the plugin gives them no code, only text. */
+const PLUGIN_CONFLICT = {
+  tokenLimit:
+    "Managed SCIM connection has the maximum number of active credentials",
+  tokenNotActive: "Managed SCIM credential is not active",
+} as const;
+
+const mapPluginConflict = (message: string): ScimManagementError => {
+  switch (message) {
+    case PLUGIN_CONFLICT.tokenLimit:
       return new ScimManagementError({
         reason: "token_limit_reached",
         message:
           "Maximum number of active SCIM tokens reached. Revoke an unused token first.",
       });
+    case PLUGIN_CONFLICT.tokenNotActive:
+      return new ScimManagementError({
+        reason: "token_not_active",
+        message: "This SCIM token is no longer active.",
+      });
+    default:
+      return new ScimManagementError({
+        reason: "changed_concurrently",
+        message:
+          "The SCIM connection changed while this request ran. Try again.",
+      });
+  }
+};
+
+const tokenNotFound = () =>
+  new ScimManagementError({
+    reason: "not_found",
+    message: "SCIM token not found.",
+  });
+
+const mapPluginError = (error: unknown): ScimManagementError => {
+  if (isAPIError(error)) {
+    if (error.statusCode === 404) {
+      return tokenNotFound();
+    }
+    if (error.statusCode === 409) {
+      return mapPluginConflict(error.message);
     }
   }
   return new ScimManagementError({
     reason: "operation_failed",
     message: "Failed to manage SCIM credential.",
+    cause: error,
   });
 };
 
@@ -92,165 +135,143 @@ export const listOrganizationScimTokens = async (
     catch: mapPluginError,
   });
 
+type ChangeScimCredentialOptions<T> = {
+  organizationId: SafeId<"organization">;
+  /** The change and its audit entry; both commit, or neither does. */
+  change: (context: {
+    auth: ReturnType<typeof getAuth>;
+    /** The organization's active connection, if a token was ever created. */
+    connectionId: string | undefined;
+    tx: ReturnType<typeof requireAuthAdapterTransaction>;
+  }) => Promise<T>;
+};
+
+/**
+ * Runs a credential change in one Better Auth transaction, which the plugin's
+ * endpoints join. The organization's lock serialises its changes, so two first
+ * tokens never create two connections.
+ */
+const changeScimCredential = async <T>({
+  organizationId,
+  change,
+}: ChangeScimCredentialOptions<T>): Promise<Result<T, ScimManagementError>> =>
+  await Result.tryPromise({
+    try: async () => {
+      const auth = getAuth();
+      const { adapter } = await auth.$context;
+      return await runWithTransaction(adapter, async () => {
+        const tx = requireAuthAdapterTransaction();
+        await withAggregateLock({
+          tx,
+          aggregate: "organization",
+          id: organizationId,
+          mode: "update",
+        });
+        const { connections } = await auth.api.listSCIMManagedConnections({
+          body: { provisioningDomainId: organizationId },
+        });
+        const active = connections.find(
+          (connection) => connection.status === "active",
+        );
+        return await change({ auth, connectionId: active?.connectionId, tx });
+      });
+    },
+    catch: mapPluginError,
+  });
+
 export type CreateOrganizationScimTokenArgs = {
   organizationId: SafeId<"organization">;
   actorId: SafeId<"user">;
   expiresInDays?: number | undefined;
+  recordAuditEvent: AuditRecorder;
 };
 
 export const createOrganizationScimToken = async ({
   organizationId,
   actorId,
   expiresInDays,
+  recordAuditEvent,
 }: CreateOrganizationScimTokenArgs): Promise<
   Result<CreateOrganizationScimTokenResponse, ScimManagementError>
 > => {
-  const auth = getAuth();
   const lifetimeDays = expiresInDays ?? DEFAULT_TOKEN_LIFETIME_DAYS;
   const expiresAt = new Date(
     Temporal.Now.instant().epochMilliseconds + lifetimeDays * DAY_IN_MS,
   );
+  const credentialRequest = {
+    provisioningDomainId: organizationId,
+    actorId,
+    scopes: [...SCIM_ALL_SCOPES],
+    expiresAt,
+  };
 
-  const listed = await Result.tryPromise({
-    try: async () =>
-      await auth.api.listSCIMManagedConnections({
-        body: { provisioningDomainId: organizationId },
-      }),
-    catch: mapPluginError,
-  });
-  if (listed.isErr()) {
-    return Result.err(listed.error);
-  }
-  const activeConnection = listed.value.connections.find(
-    (c) => c.status === "active",
-  );
-
-  if (!activeConnection) {
-    const created = await Result.tryPromise({
-      try: async () =>
-        await auth.api.createSCIMManagedConnection({
-          body: {
-            provisioningDomainId: organizationId,
-            actorId,
-            creationRequestId: `scim_req_${randomBytes(16).toString("hex")}`,
-            scopes: [...SCIM_ALL_SCOPES],
-            expiresAt,
-          },
-        }),
-      catch: mapPluginError,
-    });
-    if (created.isOk()) {
-      return Result.ok({
-        token: toSummary(created.value.credential),
-        bearerToken: created.value.token,
-      });
-    }
-    // A concurrent first-token request may have won the partial unique index
-    // on (provisioning_domain_id) WHERE status = 'active'; re-read and rotate
-    // on the winning connection instead of failing.
-    const retryList = await Result.tryPromise({
-      try: async () =>
-        await auth.api.listSCIMManagedConnections({
-          body: { provisioningDomainId: organizationId },
-        }),
-      catch: mapPluginError,
-    });
-    if (retryList.isErr()) {
-      return Result.err(created.error);
-    }
-    const winner = retryList.value.connections.find(
-      (c) => c.status === "active",
-    );
-    if (!winner) {
-      return Result.err(created.error);
-    }
-    return await Result.tryPromise({
-      try: async () => {
-        const rotated = await auth.api.rotateSCIMManagedCredential({
-          body: {
-            connectionId: winner.connectionId,
-            provisioningDomainId: organizationId,
-            actorId,
-            scopes: [...SCIM_ALL_SCOPES],
-            expiresAt,
-          },
-        });
-        return {
-          token: toSummary(rotated.credential),
-          bearerToken: rotated.token,
-        };
-      },
-      catch: mapPluginError,
-    });
-  }
-
-  return await Result.tryPromise({
-    try: async () => {
-      const rotated = await auth.api.rotateSCIMManagedCredential({
-        body: {
-          connectionId: activeConnection.connectionId,
-          provisioningDomainId: organizationId,
-          actorId,
-          scopes: [...SCIM_ALL_SCOPES],
-          expiresAt,
+  return await changeScimCredential({
+    organizationId,
+    change: async ({ auth, connectionId, tx }) => {
+      const issued =
+        connectionId === undefined
+          ? await auth.api.createSCIMManagedConnection({
+              body: {
+                ...credentialRequest,
+                creationRequestId: `scim_req_${randomBytes(16).toString("hex")}`,
+              },
+            })
+          : await auth.api.rotateSCIMManagedCredential({
+              body: { ...credentialRequest, connectionId },
+            });
+      const token = toSummary(issued.credential);
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.CREATE,
+        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+        resourceId: token.id,
+        metadata: {
+          setting: "scim_token",
+          credentialId: token.id,
+          expiresAt: token.expiresAt,
         },
       });
-      return {
-        token: toSummary(rotated.credential),
-        bearerToken: rotated.token,
-      };
+      return { token, bearerToken: issued.token };
     },
-    catch: mapPluginError,
   });
 };
+
 export type RevokeOrganizationScimTokenArgs = {
   organizationId: SafeId<"organization">;
   credentialId: string;
   actorId: SafeId<"user">;
+  recordAuditEvent: AuditRecorder;
 };
 
 export const revokeOrganizationScimToken = async ({
   organizationId,
   credentialId,
   actorId,
+  recordAuditEvent,
 }: RevokeOrganizationScimTokenArgs): Promise<
   Result<{ revoked: true }, ScimManagementError>
 > => {
-  const listed = await Result.tryPromise({
-    try: async () => {
-      const auth = getAuth();
-      const { connections } = await auth.api.listSCIMManagedConnections({
-        body: { provisioningDomainId: organizationId },
-      });
-      return connections.find((c) => c.status === "active") ?? null;
-    },
-    catch: mapPluginError,
-  });
-  if (listed.isErr()) {
-    return Result.err(listed.error);
-  }
-  if (!listed.value) {
-    return Result.err(
-      new ScimManagementError({
-        reason: "not_found",
-        message: "SCIM token not found.",
-      }),
-    );
-  }
-  const activeConnection = listed.value;
-  return await Result.tryPromise({
-    try: async () => {
-      const auth = getAuth();
+  const changed = await changeScimCredential({
+    organizationId,
+    change: async ({ auth, connectionId, tx }) => {
+      if (connectionId === undefined) {
+        return Result.err(tokenNotFound());
+      }
       await auth.api.revokeSCIMManagedCredential({
         body: {
-          connectionId: activeConnection.connectionId,
+          connectionId,
           provisioningDomainId: organizationId,
           credentialId,
           actorId,
         },
       });
-      return { revoked: true as const };
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.DELETE,
+        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+        resourceId: credentialId,
+        metadata: { setting: "scim_token", credentialId },
+      });
+      return Result.ok({ revoked: true as const });
     },
-    catch: mapPluginError,
   });
+  return Result.flatten(changed);
 };

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+import { PARSER_VERSION_HOOK_GLOBS } from "./check-parser-versions";
 import { CLASSIFICATION_INPUT_GLOBS } from "./ci-job-classification/inputs";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -28,6 +29,11 @@ const assertLightweightPush = (config: unknown) => {
         files: pushFiles,
         glob: "{apps/api/drizzle/**,apps/api/src/lib/db/migration-alias-inventory.json,apps/api/src/lib/db/migration-ledger.ts,scripts/check-migration-order.ts}",
         run: "bun scripts/check-migration-order.ts origin/main",
+      },
+      "parser-versions": {
+        files: pushFiles,
+        glob: `{${PARSER_VERSION_HOOK_GLOBS.join(",")}}`,
+        run: "bun scripts/check-parser-versions.ts",
       },
       secrets: { use_stdin: true, run: "bun run secrets:check:pushed" },
       // Reads one commit header per published commit; no compiler work.

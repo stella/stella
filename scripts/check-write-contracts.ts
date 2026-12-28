@@ -13,7 +13,9 @@ import { compareCodeUnit } from "@stll/collation";
 // safe factory built, through `RAW_WRITE_CONTRACTS` keyed by method and path.
 // A replacement names its precondition, and one checked against a stored
 // timestamp or revision must reach the owner's enforcement in the source of
-// the handler export the route mounts. Deferred replacements sit in the
+// the handler export the route mounts. Where the comparison sits too deep in
+// the write path to trace, a stale-write test of that export proves it
+// instead. Deferred replacements sit in the
 // reasoned, shrink-only baseline and the owner's debt id list, which move
 // together.
 import { pushEach } from "@stll/collections";
@@ -33,6 +35,12 @@ import {
   walk,
 } from "../packages/scripts/src/syntax-tree.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
+import {
+  hasStaleWriteTest,
+  moduleExportName,
+  type SourceLoader,
+  stringText,
+} from "./stale-write-tests";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const OWNER = "apps/api/src/lib/write-contract/write-contract.ts";
@@ -48,7 +56,6 @@ const writeContractBaselineSchema = v.array(
 export type WriteContractBaseline = v.InferOutput<
   typeof writeContractBaselineSchema
 >;
-type SourceLoader = (file: string) => string | undefined;
 /**
  * Loaders that lock an aggregate row and answer a value read under that lock.
  * `revisions` are the members of the answer that name its stored revision; the
@@ -59,6 +66,11 @@ const LOCKED_LOADERS = [
     module: "apps/api/src/lib/agent-skills/edit-skill.ts",
     imported: "lockSkillFolder",
     revisions: ["copyVersion"],
+  },
+  {
+    module: "apps/api/src/handlers/organization-settings/ai-config-revision.ts",
+    imported: "lockAIConfig",
+    revisions: ["revision"],
   },
 ] as const;
 type LockedProjection = "all" | ReadonlySet<string>;
@@ -140,24 +152,6 @@ const isConstDeclaration = (node: Node): node is VariableDeclaration =>
 
 const isNullLiteral = (node: Node) =>
   node.type === "Literal" && node.value === null && !("regex" in node);
-
-const stringText = (node: Node): string | undefined => {
-  if (node.type === "Literal") {
-    return typeof node.value === "string" ? node.value : undefined;
-  }
-  return node.type === "TemplateLiteral" && node.expressions.length === 0
-    ? (node.quasis.at(0)?.value.cooked ?? "")
-    : undefined;
-};
-
-const moduleExportName = (name: Node): string | undefined => {
-  if (name.type === "Identifier") {
-    return name.name;
-  }
-  return name.type === "Literal" && typeof name.value === "string"
-    ? name.value
-    : undefined;
-};
 
 // The statement an `export` (named or default) declares, or the statement.
 const declaredStatement = (statement: Node): Node => {
@@ -2562,8 +2556,11 @@ export const enumerateWriteContracts = ({
         const handler = `${route.endpoint}.handler`;
         resolver.config(handler);
         const enforced = resolver.enforcementFields(handler, type);
-        for (const field of required) {
-          if (field !== undefined && !enforced.has(field)) {
+        const missing = required
+          .filter((field) => field !== undefined)
+          .filter((field) => !enforced.has(field));
+        if (missing.length > 0 && !hasStaleWriteTest(load, route.endpoint)) {
+          for (const field of missing) {
             violations.push(
               `Replacement must reach owner enforcement for ${field}`,
             );
@@ -2808,6 +2805,14 @@ const servedWriteRoutes = async (): Promise<WriteRoute[]> => {
   const endpointByDefinition = new Map<object, string>(
     discovery.endpoints.map((endpoint) => [endpoint.definition, endpoint.id]),
   );
+  // Raw endpoints do not go through safe-handler discovery. Bind their
+  // proofs by mounted definition identity, just as for safe handlers.
+  const { default: checkpoint } =
+    await import("../apps/api/src/handlers/entities/checkpoint-session");
+  endpointByDefinition.set(
+    checkpoint,
+    "apps/api/src/handlers/entities/checkpoint-session.ts",
+  );
   const { apiRoutes } = await import("../apps/api/src/api-routes");
   const { getWriteContract } =
     await import("../apps/api/src/lib/write-contract/write-contract");
@@ -2832,7 +2837,11 @@ const comparisonCommit = () => {
   const reference = spawnSync(
     "git",
     ["rev-parse", "--verify", `${requested}^{commit}`],
-    { maxBuffer: 2 ** 30, cwd: ROOT, encoding: "utf-8" },
+    {
+      maxBuffer: 2 ** 30,
+      cwd: ROOT,
+      encoding: "utf-8",
+    },
   );
   if (reference.status !== 0) {
     panic(`Write contract comparison ref unavailable: ${requested}`);
@@ -2901,7 +2910,7 @@ if (import.meta.main) {
         summary: `${errors.length} write contract violation(s) found`,
         details: errors,
         remediation:
-          "Declare `patch` or `replace` write contracts (with matching preconditions and handler enforcement) for every mutation route, and keep the shrink-only baseline and owner debt IDs in sync.",
+          "Declare `patch` or `replace` write contracts (with matching preconditions, and handler enforcement or a test under apps/api/src/tests/stale-writes) for every mutation route, and keep the shrink-only baseline and owner debt IDs in sync.",
         rerunCommand: "bun run check:write-contracts",
       });
     }

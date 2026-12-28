@@ -1,5 +1,10 @@
 import { Result } from "better-result";
 
+import { aiConfigRevision } from "@/api/handlers/organization-settings/ai-config-revision";
+import {
+  type LawSuggestionWriter,
+  readWriterWithoutKey,
+} from "@/api/lib/agent-skills/law-suggestion-status";
 import { lawSuggestionsUsedToday } from "@/api/lib/agent-skills/law-suggestions";
 import type { DataRegion, OrgAIConfig } from "@/api/lib/ai-config";
 import { decryptAIConfig } from "@/api/lib/ai-config-crypto";
@@ -12,6 +17,7 @@ import {
   providerResponseRegion,
   storedAIConfigUnreadableError,
 } from "@/api/lib/ai-config-response";
+import { desktopAIActionPolicyOf } from "@/api/lib/ai-execution/desktop-ai-actions";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { hasTanStackInstanceProvider } from "@/api/lib/tanstack-ai-models";
@@ -23,6 +29,8 @@ import {
 import { resolveAIConfigDefaults } from "./ai-config-defaults";
 
 type AIConfigResult = {
+  /** Names the configuration this read answers with; a save hands it back. */
+  revision: string;
   /**
    * Whether the backend has any platform-provisioned AI keys
    * (env-configured fallback). When false and `configured` is
@@ -45,12 +53,16 @@ type AIConfigResult = {
   verificationDecisionModel: { enabled: boolean; available: boolean };
   /**
    * Whether skills get suggested wording when a cited provision changes
-   * (`enabled`), and whether they can: only with the organization's own AI
-   * key (`available`). `usedUpToday` is the day's limit once it is reached.
+   * (`enabled`), and whether that can be turned on: with the organization's
+   * own AI key, or while it lets AI actions run on members' computers
+   * (`available`). `writer` is what writes them now, null while they are off:
+   * without a key and an agreed member, nothing does. `usedUpToday` is the
+   * day's limit once it is reached.
    */
   lawSuggestions: {
     enabled: boolean;
     available: boolean;
+    writer: LawSuggestionWriter | null;
     usedUpToday: number | null;
   };
 } & ReturnType<typeof resolveAIConfigDefaults> &
@@ -61,6 +73,7 @@ type AIConfigResult = {
         providers: {
           provider: OrgAIConfig["providers"][number]["provider"];
           apiKeyMasked?: string | undefined;
+          apiKeyId?: string | undefined;
           anthropicWorkspaceId?: string | undefined;
           endpoint?: string | undefined;
           deployments?: AzureFoundryDeploymentsResponse | undefined;
@@ -100,6 +113,7 @@ const readAIConfig = createSafeRootHandler(
             aiConfigIv: true,
             verificationDecisionModelEnabled: true,
             lawSuggestionsEnabledAt: true,
+            desktopAIActions: true,
           },
         });
         return {
@@ -116,14 +130,30 @@ const readAIConfig = createSafeRootHandler(
 
     const ciphertext = row?.aiConfigEncrypted;
     const iv = row?.aiConfigIv;
+    const revision = aiConfigRevision(iv);
     const instanceProvisioned = hasTanStackInstanceProvider();
     const decisionInstanceProvisioned = hasInstanceDecisionModel("customer");
     const verificationEnabled = row?.verificationDecisionModelEnabled ?? false;
     const lawSuggestionsEnabled =
       row !== undefined && row.lawSuggestionsEnabledAt !== null;
 
+    const computersAllowed = desktopAIActionPolicyOf(row) !== "off";
+    let writer: LawSuggestionWriter | null = null;
+    if (lawSuggestionsEnabled) {
+      if (ciphertext) {
+        writer = "own_key";
+      } else if (computersAllowed) {
+        writer = yield* Result.await(
+          readWriterWithoutKey(session.activeOrganizationId, new Date()),
+        );
+      } else {
+        writer = "nothing";
+      }
+    }
+
     let result: AIConfigResult = {
       ...resolveAIConfigDefaults([]),
+      revision,
       configured: false,
       instanceProvisioned,
       decisionInstanceProvisioned,
@@ -133,7 +163,8 @@ const readAIConfig = createSafeRootHandler(
       },
       lawSuggestions: {
         enabled: lawSuggestionsEnabled,
-        available: false,
+        available: computersAllowed,
+        writer,
         usedUpToday,
       },
     };
@@ -156,6 +187,7 @@ const readAIConfig = createSafeRootHandler(
         ...resolveAIConfigDefaults(
           aiConfig.providers.map(({ provider }) => provider),
         ),
+        revision,
         configured: true,
         providers: aiConfig.providers.map((providerConfig) => ({
           provider: providerConfig.provider,
@@ -174,6 +206,7 @@ const readAIConfig = createSafeRootHandler(
         lawSuggestions: {
           enabled: lawSuggestionsEnabled,
           available: true,
+          writer,
           usedUpToday,
         },
       };

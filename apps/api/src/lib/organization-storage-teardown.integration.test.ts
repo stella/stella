@@ -26,6 +26,7 @@ import {
   styleSets,
   templates,
   templateVersions,
+  unsavedDocumentCopies,
   userFiles,
   workspaces,
 } from "@/api/db/schema";
@@ -88,6 +89,7 @@ type Fixture = {
   chatAttachmentKey: string;
   chatThumbnailKey: string;
   checkpointKey: string;
+  copyKeys: string[];
   collabDocxKey: string;
   collabSnapshotKey: string;
   foreignOrganizationWriterErrorTag: string | null;
@@ -399,6 +401,33 @@ beforeAll(async () => {
     thumbnailFileId: null,
     workspaceId: secondWorkspaceId,
   });
+  // A kept copy outlives its session. Only the first matter still has one.
+  const copyKeys: string[] = [];
+  for (const document of [
+    { workspaceId: firstWorkspaceId, entityId, propertyId },
+    {
+      workspaceId: secondWorkspaceId,
+      entityId: secondDocument.entityId,
+      propertyId: secondDocument.propertyId,
+    },
+  ]) {
+    const copyFileId = toSafeId<"userFile">(uuid());
+    await testDb.insert(unsavedDocumentCopies).values({
+      ...document,
+      id: toSafeId<"unsavedDocumentCopy">(uuid()),
+      sessionId: toSafeId<"desktopEditSession">(uuid()),
+      createdBy: userId,
+      fileName: "letter.docx",
+      revision: 1,
+      format: "docx",
+      fileId: copyFileId,
+      sizeBytes: 12,
+      sha256Hex: "a".repeat(64),
+    });
+    copyKeys.push(
+      `${organizationId}/${document.workspaceId}/${copyFileId}.docx`,
+    );
+  }
   // A column computed from the file. Its dependency refuses the file column's
   // own deletion, and the organization's deletion clears both.
   const dependentPropertyId = toSafeId<"property">(uuid());
@@ -601,6 +630,7 @@ beforeAll(async () => {
         organizationId,
         uploaderUserId: userId,
       }) ?? panic("The chat attachment key must have an accepted owner"),
+    copyKeys,
     checkpointKey: `${organizationId}/${firstWorkspaceId}/${checkpointFileId}.docx`,
     collabDocxKey: `${organizationId}/${secondWorkspaceId}/${collabDocxFileId}.docx`,
     collabSnapshotKey: `${organizationId}/${secondWorkspaceId}/${collabSnapshotFileId}.bin`,
@@ -740,6 +770,7 @@ describe("organization deletion storage teardown", () => {
         fixture.chatAttachmentKey,
         fixture.chatThumbnailKey,
         fixture.checkpointKey,
+        ...fixture.copyKeys,
         fixture.collabDocxKey,
         fixture.collabSnapshotKey,
         ...fixture.fileComparisonKeys,

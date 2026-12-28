@@ -4,6 +4,7 @@ import type { PropsWithChildren } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
@@ -19,6 +20,8 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
+import type { EntityAction } from "@stll/ui/entity-actions";
 import { FileInput } from "@stll/ui/file-input";
 import { openFilePicker } from "@stll/ui/file-picker";
 import {
@@ -34,6 +37,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { StyleSetRow } from "@/components/letterhead/style-set-list.pending";
 import { StyleSetEditorDialog } from "@/features/style-sets/style-set-editor-dialog";
 import type { StyleSetEditorTarget } from "@/features/style-sets/style-set-editor-types";
 import { styleSetsOptions } from "@/features/style-sets/style-set-queries";
@@ -62,7 +66,6 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
 import { DocumentDesignLibrary } from "@/routes/knowledge/-member/document-design-library";
 import {
-  StyleSetRow,
   StyleSetsPending,
   StyleSetsShell,
 } from "@/routes/knowledge/-member/styles.pending";
@@ -77,7 +80,11 @@ type StyleSetListData = Exclude<
   Response
 >;
 type StyleSetItem = StyleSetListData["items"][number];
-type SourceReplacement = { styleSetId: string; file: File };
+type SourceReplacement = {
+  styleSetId: string;
+  expectedUpdatedAt: string;
+  file: File;
+};
 type StyleSetRename = { styleSetId: string; name: string };
 
 const MemberStyleSetsPage = () => {
@@ -106,12 +113,16 @@ const MemberStyleSetsPage = () => {
     mutation: "replaceStyleSetSource",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async ({ styleSetId, file }: SourceReplacement) =>
+    mutationFn: async ({
+      styleSetId,
+      expectedUpdatedAt,
+      file,
+    }: SourceReplacement) =>
       unwrapApiResponse(
         await invokeCapability("style-sets.replace", async (capability) =>
           api["style-sets"]({
             styleSetId: toSafeId<"styleSet">(styleSetId),
-          }).source.post({ styleSource: file }, capability),
+          }).source.post({ expectedUpdatedAt, styleSource: file }, capability),
         ),
       ),
   });
@@ -137,7 +148,11 @@ const MemberStyleSetsPage = () => {
       return;
     }
     setPendingAction("uploading");
-    await replaceSource({ styleSetId: target.id, file });
+    await replaceSource({
+      styleSetId: target.id,
+      expectedUpdatedAt: target.updatedAt,
+      file,
+    });
     setPendingAction(null);
     stellaToast.add({ type: "success", title: t("styleSets.replaced") });
   };
@@ -168,8 +183,17 @@ const MemberStyleSetsPage = () => {
   };
 
   const handleReplace = (target: StyleSetItem, file: File) => {
-    replace(target, file).catch((error: unknown) => {
+    replace(target, file).catch(async (error: unknown) => {
       setPendingAction(null);
+      if (
+        APIError.is(error) &&
+        error.code === API_VERSION_CONFLICT_ERROR_CODE
+      ) {
+        // The next attempt starts from the style set as it is now.
+        await queryClient.invalidateQueries({
+          queryKey: styleSetsOptions(organizationId).queryKey,
+        });
+      }
       showThrownError(
         t("styleSets.replaceFailed"),
         error,
@@ -188,6 +212,50 @@ const MemberStyleSetsPage = () => {
     return "done";
   };
 
+  const styleSetActions = (styleSet: StyleSetItem): EntityAction[] => [
+    ...(canUpdate
+      ? [
+          {
+            icon: <CogIcon />,
+            label: t("common.edit"),
+            onClick: () =>
+              setEditorTarget({ type: "saved", styleSetId: styleSet.id }),
+          },
+          {
+            icon: <PencilIcon />,
+            label: t("common.rename"),
+            onClick: () => setRenameTarget(styleSet),
+          },
+          {
+            disabled: busy,
+            icon: <RefreshCwIcon />,
+            label: t("styleSets.replace"),
+            onClick: () =>
+              openFilePicker({
+                accept: ".docx",
+                onPick: ([file]) => handleReplace(styleSet, file),
+              }),
+          },
+        ]
+      : []),
+    {
+      icon: <DownloadIcon />,
+      label: t("common.download"),
+      onClick: downloadHandler(styleSet),
+    },
+    ...(canDelete
+      ? [
+          {
+            icon: <Trash2Icon />,
+            label: t("common.delete"),
+            onClick: () => setDeleteTarget(styleSet),
+            separatorBefore: true,
+            variant: "destructive" as const,
+          },
+        ]
+      : []),
+  ];
+
   if (isError) {
     return <PageMessage>{t("styleSets.loadFailed")}</PageMessage>;
   }
@@ -196,10 +264,7 @@ const MemberStyleSetsPage = () => {
   }
 
   return (
-    <StyleSetsShell
-      description={t("styleSets.compose.description")}
-      title={t("styleSets.compose.library")}
-    >
+    <StyleSetsShell>
       <ScrollArea axis="vertical" className="min-h-0 flex-1">
         <DocumentDesignLibrary
           key={organizationId}
@@ -214,83 +279,43 @@ const MemberStyleSetsPage = () => {
           }
         >
           {data.items.map((styleSet) => (
-            <StyleSetRow
-              description={
-                <RowDescription
-                  text={format.dateTime(new Date(styleSet.updatedAt), {
-                    dateStyle: "medium",
-                  })}
-                />
-              }
+            <EntityActions
+              actions={styleSetActions(styleSet)}
               key={styleSet.id}
-              name={<RowName text={styleSet.name} />}
-              trailing={
-                <div className="flex items-center gap-1">
-                  <Button
-                    aria-label={t("common.download")}
-                    onClick={downloadHandler(styleSet)}
-                    size="icon-xs"
-                    variant="ghost"
-                  >
-                    <DownloadIcon />
-                  </Button>
-                  {canUpdate && (
-                    <>
+              label={t("common.actions")}
+            >
+              <StyleSetRow
+                description={
+                  <RowDescription
+                    text={t("templates.updatedAgo", {
+                      time: format.dateTime(new Date(styleSet.updatedAt), {
+                        dateStyle: "long",
+                      }),
+                    })}
+                  />
+                }
+                name={<RowName text={styleSet.name} />}
+                trailing={
+                  <div className="flex items-center gap-1">
+                    {canUpdate && (
                       <Button
-                        aria-label={t("common.edit")}
+                        variant="outline"
+                        size="xs"
                         onClick={() =>
                           setEditorTarget({
                             type: "saved",
                             styleSetId: styleSet.id,
                           })
                         }
-                        size="icon-xs"
-                        variant="ghost"
                       >
-                        <CogIcon />
+                        {t("common.edit")}
                       </Button>
-                      <Button
-                        aria-label={t("common.rename")}
-                        onClick={() => setRenameTarget(styleSet)}
-                        size="icon-xs"
-                        variant="ghost"
-                      >
-                        <PencilIcon />
-                      </Button>
-                      <Button
-                        aria-label={t("styleSets.replace")}
-                        disabled={busy}
-                        disabledReason={t(
-                          pendingAction === "deleting"
-                            ? "common.deleting"
-                            : "common.uploading",
-                        )}
-                        onClick={() =>
-                          openFilePicker({
-                            accept: ".docx",
-                            onPick: ([file]) => handleReplace(styleSet, file),
-                          })
-                        }
-                        size="icon-xs"
-                        variant="ghost"
-                      >
-                        <RefreshCwIcon />
-                      </Button>
-                    </>
-                  )}
-                  {canDelete && (
-                    <Button
-                      aria-label={t("common.delete")}
-                      onClick={() => setDeleteTarget(styleSet)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <Trash2Icon />
-                    </Button>
-                  )}
-                </div>
-              }
-            />
+                    )}
+                    <EntityActionsButton size="sm" />
+                  </div>
+                }
+              />
+            </EntityActions>
           ))}
         </DocumentDesignLibrary>
       </ScrollArea>

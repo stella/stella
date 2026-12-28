@@ -213,9 +213,7 @@ export const resolveAutoConnectMember = async (
   const outcome = await provisionSsoMemberOnSignIn(db, {
     organizationId,
     userId,
-    email,
-    name: null,
-    ssoProviderId: null,
+    route: { type: "auto_connect" },
     recordOutcome,
   });
   switch (outcome.status) {
@@ -226,6 +224,8 @@ export const resolveAutoConnectMember = async (
       return refused(AUTO_CONNECT_MEMBER_REFUSAL.inviteOnly);
     case "pending":
       return refused(AUTO_CONNECT_MEMBER_REFUSAL.membershipPending);
+    case "provider_removed":
+      return panic("Auto-connect signs in through no provider");
     default:
       outcome satisfies never;
       return panic("Unhandled SSO provisioning outcome");

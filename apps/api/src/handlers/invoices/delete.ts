@@ -48,7 +48,9 @@ const deleteInvoice = createSafeHandler(
     description:
       "Delete an invoice as its removal (read with invoices.get) allows, " +
       "returning every time entry and expense on it to approved, unbilled " +
-      "status. A never-issued draft is deleted outright. An issued invoice " +
+      "status. For an invoice that replaces a corrected one, workOnRemoval " +
+      "(invoices.get) says what happens to the work billed on the original. " +
+      "A never-issued draft is deleted outright. An issued invoice " +
       "needs reason and confirm set to its removal.type: deletable-unsent " +
       "(no delivery recorded in stella) or deletable-sent-non-vat (the " +
       "client has it; it was issued as a non-VAT payer's invoice, and its " +

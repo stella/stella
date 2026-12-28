@@ -16,6 +16,7 @@ import {
   libraryEditions,
   organizationSettings,
   searchProjectionRepairQueue,
+  workspaces,
 } from "@/api/db/schema";
 import { withSnapshotRunner } from "@/api/db/scoped";
 import type { SnapshotSafeDb } from "@/api/db/scoped";
@@ -126,6 +127,8 @@ type ScopedDbMockOptions = {
     entityVersion?: readonly string[];
     field?: readonly string[];
   };
+  /** Matters a write still finds active once it holds their locks. */
+  activeMatters?: readonly string[];
 };
 
 class FixtureQuery<TRow> extends QueryPromise<TRow[]> {
@@ -160,7 +163,7 @@ export const createSelectQueryMock = <TRow>(rows: TRow[]) => {
       limit,
       offset,
       for: async () => await Promise.resolve(rows),
-      orderBy: () => ({ limit, offset }),
+      orderBy: () => Object.assign(new FixtureQuery(rows), { limit, offset }),
     });
   type JoinedQuery = FixtureQuery<TRow> & {
     where: typeof where;
@@ -175,6 +178,18 @@ export const createSelectQueryMock = <TRow>(rows: TRow[]) => {
     });
   return { from };
 };
+
+/** The rows of a read of matters' status, or null when it reads another. */
+const matterStatusRows = (
+  columns: readonly unknown[],
+  activeMatters: ScopedDbMockOptions["activeMatters"],
+) =>
+  activeMatters !== undefined &&
+  columns.length === 2 &&
+  columns.includes(workspaces.id) &&
+  columns.includes(workspaces.status)
+    ? activeMatters.map((id) => ({ id, status: "active" }))
+    : null;
 
 const fixtureSelect =
   (tx: unknown, options?: ScopedDbMockOptions) => (selection: unknown) => {
@@ -274,6 +289,10 @@ const fixtureSelect =
         }
       }
     }
+    const matters = matterStatusRows(columns, options?.activeMatters);
+    if (matters !== null) {
+      return createSelectQueryMock(matters);
+    }
     if (
       options?.siblingRows !== undefined &&
       typeof selection === "object" &&
@@ -353,6 +372,11 @@ const LEGAL_HOLD_ORGANIZATION_FENCE =
 // so it answers that the message is admitted.
 const MEMBER_MESSAGE_ADMISSION = /^\s*WITH awaiting AS \(/u;
 
+// A chat's row is locked in one statement that takes the hold fence first
+// (`lockChatThreadWithLegalHoldFence`); the double finds the row.
+const CHAT_THREAD_WITH_LEGAL_HOLD_FENCE =
+  /^\s*WITH fence AS MATERIALIZED \(SELECT pg_advisory_xact_lock_shared\(/u;
+
 const executeWithLegalHoldFence = async (
   tx: unknown,
   statement: SQLWrapper | string,
@@ -360,6 +384,9 @@ const executeWithLegalHoldFence = async (
   const text = statementText(statement);
   if (LEGAL_HOLD_ORGANIZATION_FENCE.test(text)) {
     return [];
+  }
+  if (CHAT_THREAD_WITH_LEGAL_HOLD_FENCE.test(text)) {
+    return [{ id: "locked-chat-thread" }];
   }
   if (MEMBER_MESSAGE_ADMISSION.test(text)) {
     return [

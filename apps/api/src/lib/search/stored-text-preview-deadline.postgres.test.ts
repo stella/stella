@@ -54,6 +54,8 @@ const readPreview = async (
     scopedDb,
     {
       provider: "corpus-index",
+      readDecision: async (statement) =>
+        await scopedDb(async (tx) => await tx.execute(statement, "objects")),
       readCaseLawText: async () =>
         await Promise.resolve(
           Result.ok({

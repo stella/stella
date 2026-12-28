@@ -1,13 +1,22 @@
 import { expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { DOCUMENT_WINDOW_KIND } from "@stll/legal-ast/document-window";
+
 import {
   encodeFullOutputReference,
   FULL_OUTPUT_REFERENCE_FILE,
   type FullOutputReferencePhase,
   readFullOutputReference,
+  recordedInCurrentForm,
   rerecordFullOutputFrames,
 } from "./body-resolution-full-reference";
+import {
+  encodeReviewReference,
+  readBodyResolutionReviewReference,
+  rerecordReviewFrames,
+  REVIEW_REFERENCE_FILE,
+} from "./body-resolution-review-reference";
 
 const IDENTITY = "00000000-0000-7000-8000-0000000003e8";
 
@@ -70,6 +79,8 @@ const identityOf = (cell: number) =>
   `00000000-0000-7000-8000-${(1000 + cell).toString(16).padStart(12, "0")}`;
 
 const outputSchema = v.looseObject({
+  rawResponse: v.optional(v.looseObject({ fulltext: v.nullish(v.string()) })),
+  wireResponse: v.optional(v.looseObject({})),
   web: v.optional(
     v.array(
       v.looseObject({
@@ -83,24 +94,24 @@ const outputSchema = v.looseObject({
 type Output = v.InferOutput<typeof outputSchema>;
 const asOutput = (value: unknown): Output => v.parse(outputSchema, value);
 
-/** A recorded output as a re-render with new styling returns it: every
- *  `class` value differs, which the oracle does not compare. */
+/** A recorded output as the current reader returns it with new styling: the
+ *  response fields in their current form, the window of a whole read, and
+ *  every `class` value different. The oracle reads all of it as equal. */
 const restyled = (value: unknown): Output => {
-  const output = asOutput(structuredClone(value));
+  const output = asOutput(structuredClone(recordedInCurrentForm(value)));
+  if (output.wireResponse !== undefined) {
+    output.wireResponse["documentWindow"] = {
+      kind: DOCUMENT_WINDOW_KIND.whole,
+    };
+  }
   for (const view of output.web ?? []) {
     view.html = view.html.replaceAll(' class="', ' class="restyled ');
   }
   return output;
 };
 
-test("re-recording an unchanged rendering rewrites no byte and never reads a supplemented frame", async () => {
+test("re-recording an unchanged rendering rewrites no byte and reads a supplemented frame only where it showed text", async () => {
   const reference = await readFullOutputReference();
-  const scopes = new Map(
-    reference.entries.map(({ cell, phase, scope }) => [
-      `${cell}:${phase}`,
-      scope,
-    ]),
-  );
   const read: string[] = [];
   const frames = rerecordFullOutputFrames(reference, {
     identityOf,
@@ -109,7 +120,17 @@ test("re-recording an unchanged rendering rewrites no byte and never reads a sup
       return restyled(reference.require(cell, phase, identityOf(cell)).value);
     },
   });
-  expect(read.filter((key) => scopes.get(key) !== "preserve")).toEqual([]);
+  const supplementedRead = reference.entries.filter(
+    ({ cell, phase, scope }) =>
+      scope === "supplemented" && read.includes(`${cell}:${phase}`),
+  );
+  expect(supplementedRead.length).toBeGreaterThan(0);
+  for (const { cell, phase } of supplementedRead) {
+    expect(
+      asOutput(reference.require(cell, phase, identityOf(cell)).value)
+        .rawResponse?.fulltext ?? "",
+    ).not.toBe("");
+  }
   expect(read.length).toBeGreaterThan(0);
   expect(encodeFullOutputReference(frames, reference.hydrations)).toBe(
     await Bun.file(FULL_OUTPUT_REFERENCE_FILE).text(),
@@ -165,4 +186,47 @@ test("a compared change rewrites only its own web view", async () => {
       web: [],
     });
   }
+});
+
+test("a re-record takes nothing but web views from a supplemented or a review frame", async () => {
+  // A current output that differs in every field: only `web` may be taken.
+  const elsewhere = {
+    documentState: "changed",
+    mcp: "changed",
+    mobile: "changed",
+    rawResponse: "changed",
+    web: [{ annotated: false, html: "<p>changed</p>", hydrated: false }],
+    wireResponse: "changed",
+  };
+  const reference = await readFullOutputReference();
+  const supplemented = rerecordFullOutputFrames(reference, {
+    identityOf,
+    currentOutputOf: () => elsewhere,
+  }).filter(({ scope }) => scope === "supplemented");
+  const taken = supplemented.filter(({ cell, identity, phase, value }) => {
+    const recorded = asOutput(reference.require(cell, phase, identity).value);
+    const after = asOutput(value);
+    expect({ ...after, web: [] }).toEqual({ ...recorded, web: [] });
+    return after.web?.at(0)?.html === "<p>changed</p>";
+  });
+  expect(taken.length).toBeGreaterThan(0);
+  expect(taken.length).toBeLessThan(supplemented.length);
+
+  const review = await readBodyResolutionReviewReference();
+  expect(encodeReviewReference(review.frames)).toBe(
+    await Bun.file(REVIEW_REFERENCE_FILE).text(),
+  );
+  const rerecorded = rerecordReviewFrames(review.frames, () => elsewhere);
+  const withoutWebViews = (frames: typeof review.frames): unknown[] =>
+    frames.map((frame) => ({
+      ...frame,
+      output:
+        typeof frame.output === "object" && frame.output !== null
+          ? { ...frame.output, web: [] }
+          : frame.output,
+    }));
+  const textParity = (frames: typeof review.frames): unknown[] =>
+    frames.filter(({ scope }) => scope === "text-parity");
+  expect(withoutWebViews(rerecorded)).toEqual(withoutWebViews(review.frames));
+  expect(textParity(rerecorded)).toEqual(textParity(review.frames));
 });

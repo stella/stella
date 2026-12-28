@@ -256,12 +256,14 @@ test("a narrow real editor starts with a collapsed outline, fits the page, and o
     });
 
     // The layout can settle while the lazy outline still shows its fallback.
-    const expand = await mounted.findByTestId(
-      row.dataset["folioOutline"] === "rail"
-        ? "folio-outline-expand"
-        : "toolbar-outline-toggle",
-    );
-    fireEvent.click(expand);
+    if (row.dataset["folioOutline"] === "rail") {
+      fireEvent.click(await mounted.findByTestId("folio-outline-expand"));
+    } else {
+      fireEvent.click(
+        await mounted.findByRole("button", { name: "More formatting" }),
+      );
+      fireEvent.click(await mounted.findByRole("button", { name: "Contents" }));
+    }
     await waitFor(() => expect(row.dataset["folioOutline"]).toBe("expanded"));
     await resize();
     await waitFor(() =>

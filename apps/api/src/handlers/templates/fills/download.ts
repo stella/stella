@@ -7,6 +7,11 @@ import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import { jsonObjectSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { fileDeliveryRestTextQuery } from "@/api/lib/file-delivery/delivery";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { fillByIdLogic } from "@/api/lib/templates/fill-by-id-logic";
 import { deliverTemplateFill } from "@/api/lib/templates/fill-delivery";
@@ -44,6 +49,7 @@ const config = {
     "producing a file.",
   permissions: { template: ["use"] },
   access: "read",
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: { type: "covered", by: "fill_template", readClass: "tenant" },
   params: fillByIdParamsSchema,
   body: fillByIdBodySchema,
@@ -63,6 +69,10 @@ const fillTemplateById = createSafeRootHandler(
     recordAuditEvent,
     request,
   }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     const filled = yield* yield* fillByIdLogic({
       safeDb,
       scopedDb,
@@ -72,19 +82,24 @@ const fillTemplateById = createSafeRootHandler(
       body,
       query,
       recordAuditEvent,
+      budget,
     });
+    // Its time was checked before the delivery was recorded.
     const delivered = yield* Result.await(
-      deliverTemplateFill({
-        filled,
-        organizationId: session.activeOrganizationId,
-        readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-        scopedDb,
-        signal: request.signal,
-        source: callerDownloadSource(session),
-        userId: user.id,
-        includeText: query.includeText,
-        textCursor: query.textCursor,
-      }),
+      budget.finish(
+        async () =>
+          await deliverTemplateFill({
+            filled,
+            organizationId: session.activeOrganizationId,
+            readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+            scopedDb,
+            signal: budget.signal,
+            source: callerDownloadSource(session),
+            userId: user.id,
+            includeText: query.includeText,
+            textCursor: query.textCursor,
+          }),
+      ),
     );
     return Result.ok(delivered);
   },

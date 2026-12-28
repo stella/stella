@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Uzyskany dostęp",
-    "accessReadSearch": "Dostęp do odczytu i wyszukiwania",
     "approve": "Zatwierdź",
     "codeLabel": "Wprowadź kod wyświetlony przez Twojego agenta",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Odczyt i wyszukiwanie",
     "connectedDescription": "Wróć do swojego agenta, aby kontynuować.",
     "connectedTitle": "Twój agent jest połączony",
-    "description": "Agent AI prosi o dostęp do Twojego obszaru roboczego stella w Twoim imieniu. Zatwierdź tylko wtedy, gdy sam to rozpocząłeś.",
+    "description": "stella nie zna nazwy tej aplikacji. Zatwierdź tylko kod wygenerowany na Twoje żądanie.",
     "error": "Coś poszło nie tak. Spróbuj ponownie.",
     "errorExpired": "To żądanie wygasło. Rozpocznij połączenie ponownie ze swojego agenta.",
     "errorInvalid": "Ten kod wygląda na nieprawidłowy. Sprawdź go i spróbuj ponownie.",
@@ -53,7 +51,8 @@
     "rewriting": "Przeredagowywanie tekstu…"
   },
   "aiDisclosure": {
-    "caseLaw": "Podsumowania, notatki i analizy orzeczeń sądowych przygotowane przez AI generuje stella; nie są one zatwierdzone przez sądy i nie odzwierciedlają własnego rozumowania sądów. Stanowią pomoc dla prawników, a rozstrzygającym źródłem pozostaje tekst orzeczenia."
+    "caseLaw": "Podsumowania, notatki i analizy orzeczeń sądowych przygotowane przez AI generuje stella; nie są one zatwierdzone przez sądy i nie odzwierciedlają własnego rozumowania sądów. Stanowią pomoc dla prawników, a rozstrzygającym źródłem pozostaje tekst orzeczenia.",
+    "title": "Tekst napisany przez AI"
   },
   "capabilityActions": {
     "aiMissing": "AI nie jest skonfigurowana.",
@@ -83,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Małgorzata Wójcik</person1> może żądać od <person2>Łukasza Nowaka</person2> spłaty długu wraz z odsetkami za opóźnienie.",
       "off": "Zanonimizowany tryb AI jest wyłączony: AI otrzymuje tekst w takiej postaci, w jakiej go napisano, razem z danymi osobowymi.",
-      "on": "Zanonimizowany tryb AI jest włączony: dane osobowe są zastępowane symbolami zastępczymi przed wysłaniem do AI i przywracane w odpowiedzi.",
+      "on": "Zanonimizowany tryb AI jest włączony: dane osobowe są zastępowane symbolami zastępczymi przed wysłaniem do AI i przywracane w odpowiedzi. Dokładność nie wynosi 100%.",
       "prompt": "Przygotuj odpowiedź dla <person1>Małgorzaty Wójcik</person1> (PESEL <nationalId>85121214219</nationalId>, <address>ul. Lipowa 14, Kraków</address>) w sprawie długu <person2>Łukasza Nowaka</person2>.",
       "steps": {
         "answered": "AI odpowiada",
@@ -277,6 +276,14 @@
     "chatAbout": "Omów na czacie",
     "choosePromptImprovementStrategy": "Opcje ulepszania promptu",
     "commandsSection": "Polecenia",
+    "comments": {
+      "cannotOpenYet": "{names}: jeszcze bez dostępu do tego czatu.",
+      "earlierVersion": "Komentarze do wcześniejszej wersji odpowiedzi",
+      "notSharedYet": "Jeszcze nie udostępniono",
+      "onlyPeople": "Każdy, kto ma dostęp do tego czatu, może przeczytać Twój komentarz. Nie wysyłamy go do AI.",
+      "shareAndComment": "Udostępnij do odczytu i skomentuj",
+      "shareExplained": "Udostępnienie pokazuje cały czat, także późniejsze wiadomości. AI przestaje wtedy używać tutaj Twojej pamięci osobistej i konektorów."
+    },
     "composer": {
       "waitForChat": "Poczekaj, aż w czacie będzie można wysłać wiadomość."
     },
@@ -398,6 +405,8 @@
     "dictationDenied": "Dyktowanie wymaga mikrofonu. Zezwól na nie dla tej witryny w przeglądarce.",
     "dictationFailed": "Nie udało się przepisać nagrania. Spróbuj ponownie.",
     "dictationFinish": "Zakończ dyktowanie",
+    "dictationMicrophoneEnded": "Mikrofon przestał działać. Dotychczasowe nagranie jest przepisywane.",
+    "dictationMicrophoneMuted": "Mikrofon jest wyciszony. Włącz go, aby dalej dyktować.",
     "dictationNoMicrophone": "Nie znaleziono mikrofonu. Podłącz mikrofon i spróbuj ponownie.",
     "dictationSilent": "Nie usłyszano mowy.",
     "dictationTranscribing": "Transkrypcja…",
@@ -543,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {i jeszcze # plik} few {i jeszcze # pliki} many {i jeszcze # plików} other {i jeszcze # pliku}}",
       "approvalPaths": "Pliki i foldery",
       "approvalScopeUnknown": "Nie wiadomo, których plików to dotyczy ani na co jeszcze zezwala.",
+      "backgroundStopFailed": "{count, plural, one {Nie udało się zatrzymać # zadania w tle} few {Nie udało się zatrzymać # zadań w tle} many {Nie udało się zatrzymać # zadań w tle} other {Nie udało się zatrzymać # zadania w tle}}",
+      "backgroundStopUndelivered": "Twój komputer rozłączył się, zanim potwierdził zatrzymanie. {count, plural, one {Być może w tle nadal działa tam # zadanie.} few {Być może w tle nadal działają tam # zadania.} many {Być może w tle nadal działa tam # zadań.} other {Być może w tle nadal działa tam # zadania.}}",
+      "backgroundStopping": "{count, plural, one {Zatrzymywanie # zadania w tle…} few {Zatrzymywanie # zadań w tle…} many {Zatrzymywanie # zadań w tle…} other {Zatrzymywanie # zadania w tle…}}",
       "backgroundTasks": "{count, plural, one {# zadanie działa w tle} few {# zadania działają w tle} many {# zadań działa w tle} other {# zadania działa w tle}}",
       "desktopSettingsSteps": "W stella desktop na swoim komputerze otwórz Ustawienia › Ogólne › Subskrypcje AI.",
+      "errorAccessEnded": "Twój dostęp do sprawy w tym czacie lub do agentów na Twoim komputerze wygasł, więc agent się zatrzymał. Jeśli nadal go potrzebujesz, zwróć się do administratora.",
       "errorActionsUnchecked": "Agent programistyczny na Twoim komputerze nie mógł sprawdzić niektórych swoich działań, więc nie zostały wykonane. Wybierz inną opcję w menu Uprawnienia, aby pytał Cię o nie, i wyślij to ponownie.",
       "errorFailed": "Agent na Twoim komputerze zakończył tę odpowiedź bez podania przyczyny. Spróbuj ponownie.",
       "errorFolderUnavailable": "Folder powiązany z tym czatem jest niedostępny na Twoim komputerze. Sprawdź go w stella desktop, a potem wyślij to ponownie.",
@@ -585,6 +598,7 @@
         "retrying": "Model nie odpowiada. Agent programistyczny na Twoim komputerze próbuje ponownie.",
         "retryingAttempt": "Model nie odpowiada. Agent programistyczny na Twoim komputerze próbuje ponownie (próba {attempt, number} z {maxAttempts, number}).",
         "signInEnding": "Agent programistyczny na Twoim komputerze będzie wymagał ponownego zalogowania między {from} a {until}. Zaloguj się w stella desktop przed tym terminem.",
+        "silent": "Agent programistyczny na Twoim komputerze od jakiegoś czasu nic nie przesłał. Możliwe, że nadal pracuje.",
         "skillsUnavailable": "Nie udało się wczytać Twoich umiejętności dla tej wiadomości, więc agent pracował bez nich."
       },
       "permissionAboveLimit": "Twoja organizacja na to nie pozwala",
@@ -786,12 +800,14 @@
       "editNeedsComposer": "Otwórz ten czat, aby edytować wiadomość w kolejce.",
       "heldByMember": "Kolejka wstrzymana.",
       "heldComputerAway": "Oczekiwanie na Twój komputer: wiadomości z kolejki zostaną wysłane, gdy się połączy.",
+      "heldComputerAwayExpired": "Nie wysłano: Twój komputer nie połączył się w ciągu 3 dni. Wznów kolejkę, aby spróbować ponownie.",
       "heldSendRefused": "Kolejka wstrzymana: nie udało się wysłać pierwszej wiadomości. Edytuj ją lub usuń, a potem wznów.",
       "heldTurnFailed": "Kolejka wstrzymana: ostatnia odpowiedź nie powiodła się. Wznów, aby wysłać następną wiadomość.",
       "heldTurnInterrupted": "Kolejka wstrzymana: ostatnia odpowiedź została przerwana. Wznów, aby wysłać następną wiadomość.",
       "heldUsageLimit": "Kolejka wstrzymana: osiągnięto limit użycia. Wznów, gdy zostanie odnowiony.",
       "noLongerQueued": "Tej wiadomości nie ma już w kolejce.",
       "notSent": "Nie udało się wysłać",
+      "notSentComputerAway": "Nie wysłano: Twój komputer nie połączył się w ciągu 3 dni. Wybierz „Wyślij teraz”, aby spróbować ponownie.",
       "pause": "Wstrzymaj kolejkę",
       "replaceDescription": "Ten czat czeka na Twoją odpowiedź. Wysłanie tej wiadomości teraz anuluje pytanie lub zatwierdzenie, na które czeka.",
       "replaceTitle": "Wysłać tę wiadomość teraz?",
@@ -1079,6 +1095,8 @@
     "threadFiles": {
       "title": "Pliki w tym czacie"
     },
+    "threadGreeting": "O co chcesz zapytać?",
+    "threadPlaceholder": "Wpisz pytanie",
     "tool": {
       "add_comment": "Dodawanie komentarza",
       "add_matter_member": "Dodaj członka sprawy",
@@ -1099,6 +1117,7 @@
       "compare_versions": "Porównywanie wersji",
       "configure_template_fields": "Skonfiguruj pola szablonu",
       "connect_connector": "Prośba o połączenie łącznika",
+      "copy_documents_to_folder": "Kopiowanie oryginalnych plików",
       "counterparty_check": "Weryfikacja kontrahenta",
       "create-document": "Przygotowywanie dokumentu",
       "create_matter_document": "Tworzenie dokumentu",
@@ -1389,15 +1408,15 @@
     "takeOverDraftChanged": "Wersja robocza zawiera inne zmiany",
     "takeOverDraftChangedDescription": "Najpierw je opublikuj lub odrzuć. Propozycja by je nadpisała.",
     "takenOver": "Przeniesiono do wersji roboczej",
-    "updateToCurrent": "Zaktualizuj do bieżącej wersji"
+    "updateToCurrent": "Zaktualizuj do bieżącej wersji",
+    "writtenInCloudInstead": "Napisano w chmurze, ponieważ nie wykonał tego komputer żadnego członka",
+    "writtenOnMemberComputer": "Napisano na komputerze członka · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Użyj własnych kluczy API wyszukiwania w internecie, aby czat mógł przeszukiwać sieć i czytać strony przez Twoje konto u dostawcy. Bez nich czat korzysta ze współdzielonych kluczy platformy, jeśli są dostępne. Czytanie stron działa bez klucza; dodaj klucz, aby zwiększyć limity zapytań.",
-      "fetchTitle": "Klucz czytnika stron (Jina)",
-      "platformFallback": "Używany jest współdzielony klucz platformy. Dodaj własny klucz, aby korzystać ze swojego konta i limitu u dostawcy.",
-      "searchTitle": "Klucz dostawcy wyszukiwania (Tavily)",
-      "title": "Klucze wyszukiwania w internecie"
+      "fetchDescription": "Czyta strony internetowe na potrzeby czatu. Działa bez klucza; własny klucz zwiększa limity.",
+      "searchDescription": "Wyszukuje w internecie na potrzeby czatu."
     }
   }
 }

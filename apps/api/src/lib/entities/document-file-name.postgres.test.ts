@@ -168,6 +168,7 @@ const prepare = async (workflow: EntityWorkflow) => {
           sha256Hex: "b".repeat(64),
           source: null,
           writePolicy: policy(currentVersionId),
+          savedRooms: [],
         }),
     );
     if (written.status !== "ok") {

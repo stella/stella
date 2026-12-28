@@ -148,6 +148,7 @@ describe("signal acceptance", () => {
       {
         code: 409,
         response: {
+          code: "signal_already_decided",
           message: "Signal is no longer in a state that allows this action",
         },
       },

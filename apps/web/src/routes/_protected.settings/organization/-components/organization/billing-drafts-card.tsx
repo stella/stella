@@ -12,10 +12,10 @@ import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import { Field, FieldLabel } from "@stll/ui/field";
-import { List, ListItem, ListItemContent, ListItemTitle } from "@stll/ui/list";
+import { ListItem, ListItemContent, ListItemTitle } from "@stll/ui/list";
 import { ListItemSkeleton } from "@stll/ui/list-shell";
 import { SearchField } from "@stll/ui/search-field";
+import { SettingsPanel, SettingsRow, settingsRowIds } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
 import { BlockingFields } from "@/components/blocking-form";
@@ -26,7 +26,6 @@ import { ContactPicker } from "@/components/contact-picker";
 import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
 import { useSkillText } from "@/components/inspector/skill-history/use-skill-text";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { hasOpenSkillTabs } from "@/components/skill-publishing/sync-skill-tabs";
 import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -39,15 +38,18 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation, useResourceQuery } from "@/lib/workspace-realtime";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
+import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 
 import {
+  BILLING_DRAFTS_ROW_ID,
   BillingDraftsCardFrame,
   BillingDraftsControlsPending,
+  BillingDraftsSwitchFrame,
 } from "./billing-drafts-card.pending";
 import { BillingSkillPublishOffer } from "./billing-skill-publish-offer";
 import {
@@ -57,6 +59,9 @@ import {
 
 /** Placeholder knowledge files while the list loads. */
 const KNOWLEDGE_FILE_ROWS_PENDING = [0, 1, 2] as const;
+
+/** Names the electronic billing row (`settingsRowIds`). */
+const BILLING_LEDES_ROW_ID = "ai-billing-drafts-ledes";
 
 const billingDraftKeys = {
   all: () => ["billing-draft-configuration"] as const,
@@ -207,34 +212,45 @@ type DraftOwnerChoiceProps = {
   onChange: (client: DraftClient | null) => void;
 };
 
-/** The firm's own drafts, or those of one client. */
+/** The firm's own guideline files, or those of one client. */
 const DraftOwnerChoice = ({ client, onChange }: DraftOwnerChoiceProps) => {
   const t = useTranslations();
+  const firm = t("settings.organization.billingDrafts.firm");
   return (
-    <div className="flex items-center gap-2">
-      <Button
-        aria-pressed={client === null}
-        type="button"
-        variant={client === null ? "secondary" : "outline"}
-        onClick={() => onChange(null)}
-      >
-        {t("settings.organization.billingDrafts.firm")}
-      </Button>
-      <ContactPicker
-        aria-label={t("workspaces.parties.searchContacts")}
-        onSelect={(contact) =>
-          onChange({
-            id: toSafeId<"contact">(contact.id),
-            displayName: contact.displayName,
-          })
-        }
-      />
-      {client && (
-        <span className="text-sm">
-          <BidiText>{client.displayName}</BidiText>
-        </span>
-      )}
-    </div>
+    <SettingsRow
+      control="fill"
+      title={t("settings.organization.billingDrafts.files")}
+    >
+      <div className="w-56 max-w-full">
+        <ContactPicker
+          aria-label={t("settings.organization.billingDrafts.files")}
+          choice={{
+            chosen: client?.displayName ?? firm,
+            standing: { label: firm, onSelect: () => onChange(null) },
+          }}
+          onSelect={(contact) =>
+            onChange({
+              id: toSafeId<"contact">(contact.id),
+              displayName: contact.displayName,
+            })
+          }
+        />
+      </div>
+    </SettingsRow>
+  );
+};
+
+/** The way to the skills whose published files are the guideline files. */
+const OpenSkillsLink = () => {
+  const t = useTranslations("settings.organization.billingDrafts");
+  return (
+    <Button
+      render={<Link search={{ kind: "skill" }} to="/knowledge/tools" />}
+      size="sm"
+      variant="ghost"
+    >
+      {t("openSkills")}
+    </Button>
   );
 };
 
@@ -297,8 +313,15 @@ export const BillingDraftsCard = () => {
     saveOrder: SETTINGS_SAVE_ORDER.billingDrafts,
     errorToast: { title: t("errors.actionFailed") },
   });
+  // The search stays while it narrows the list, so it can be cleared.
+  const hasFilesToSearch =
+    (files.data?.items.length ?? 0) > 0 ||
+    search.length > 0 ||
+    cursor !== undefined;
   const card = (controls: ReactNode) => (
-    <BillingDraftsCardFrame>
+    <BillingDraftsCardFrame
+      action={hasFilesToSearch ? <OpenSkillsLink /> : undefined}
+    >
       {controls}
       {editing && editor.data && (
         <BillingKnowledgeEditor
@@ -333,7 +356,7 @@ export const BillingDraftsCard = () => {
     </BillingDraftsCardFrame>
   );
   if (config.isError) {
-    return card(<QueryViewFeedback view={queryView(config)} />);
+    return card(<SettingsFeedbackRow view={queryView(config)} />);
   }
   if (!config.data) {
     return card(<BillingDraftsControlsPending />);
@@ -363,6 +386,8 @@ export const BillingDraftsCard = () => {
   };
 
   const nextCursor = files.data?.nextCursor;
+  const switchIds = settingsRowIds(BILLING_DRAFTS_ROW_ID);
+  const ledesIds = settingsRowIds(BILLING_LEDES_ROW_ID);
   const disabledReason = canEdit
     ? t("common.saving")
     : t("errors.api.forbidden");
@@ -371,27 +396,32 @@ export const BillingDraftsCard = () => {
     <>
       {(files.isError || editor.isError) &&
         (files.isError ? (
-          <QueryViewFeedback view={queryView(files)} />
+          <SettingsFeedbackRow view={queryView(files)} />
         ) : (
-          <QueryViewFeedback view={queryView(editor)} />
+          <SettingsFeedbackRow view={queryView(editor)} />
         ))}
-      <Field layout="inline">
+      <BillingDraftsSwitchFrame>
         <Switch
+          aria-describedby={switchIds.description}
+          aria-labelledby={switchIds.label}
           checked={config.data.mode === "enabled"}
           disabled={!canEdit || updating}
           disabledReason={disabledReason}
+          id={switchIds.control}
           onCheckedChange={(enabled) =>
             mutation.mutate({ mode: enabled ? "enabled" : "disabled" })
           }
         />
-        <FieldLabel>
-          {t("settings.organization.billingDrafts.title")}
-        </FieldLabel>
-      </Field>
+      </BillingDraftsSwitchFrame>
       <DraftOwnerChoice client={client} onChange={setClient} />
       {client && (
-        <Field layout="inline">
+        <SettingsRow
+          id={BILLING_LEDES_ROW_ID}
+          interaction="label"
+          title={t("settings.organization.billingDrafts.ledes")}
+        >
           <Switch
+            aria-labelledby={ledesIds.label}
             checked={config.data.timeBillingFormat === "ledes"}
             onCheckedChange={(enabled) =>
               mutation.mutate({
@@ -401,39 +431,30 @@ export const BillingDraftsCard = () => {
             }
             disabled={!canEdit || updating}
             disabledReason={disabledReason}
+            id={ledesIds.control}
           />
-          <FieldLabel>
-            {t("settings.organization.billingDrafts.ledes")}
-          </FieldLabel>
-        </Field>
+        </SettingsRow>
       )}
-      <Link to="/knowledge/tools" className="text-sm underline">
-        {t("navigation.knowledge")}
-      </Link>
-      {waitingFiles.length > 0 && (
-        <List>
-          {waitingFiles.map((waiting) => {
-            const file = {
-              id: waiting.fileId,
-              path: waiting.fileName,
-              skillId: waiting.skillId,
-              skillName: waiting.skillName,
-            };
-            return (
-              <BillingKnowledgeFileRow
-                key={file.id}
-                attached
-                canEdit={canEdit}
-                file={file}
-                mutationPending={updating}
-                editingPath={editor.data && editing?.path}
-                onEdit={() => editFile(file)}
-                onToggle={(attach) => toggleFile(file.id, attach)}
-              />
-            );
-          })}
-        </List>
-      )}
+      {waitingFiles.map((waiting) => {
+        const file = {
+          id: waiting.fileId,
+          path: waiting.fileName,
+          skillId: waiting.skillId,
+          skillName: waiting.skillName,
+        };
+        return (
+          <BillingKnowledgeFileRow
+            key={file.id}
+            attached
+            canEdit={canEdit}
+            file={file}
+            mutationPending={updating}
+            editingPath={editor.data && editing?.path}
+            onEdit={() => editFile(file)}
+            onToggle={(attach) => toggleFile(file.id, attach)}
+          />
+        );
+      })}
       {[...new Set(waitingFiles.map(({ skillId }) => skillId))].map(
         (skillId) => (
           <BillingSkillPublishOffer
@@ -446,73 +467,82 @@ export const BillingDraftsCard = () => {
           />
         ),
       )}
-      <SearchField
-        aria-label={t("common.search")}
-        ref={searchFieldRef}
-        value={search}
-        onValueChange={(value) => {
-          setSearch(value);
-          setCursor(undefined);
-        }}
-        clearLabel={t("common.reset")}
-        placeholder={t("common.search")}
-      />
-      <List>
-        {files.isPending &&
-          KNOWLEDGE_FILE_ROWS_PENDING.map((index) => (
-            <ListItemSkeleton index={index} key={index} />
-          ))}
-        {files.data?.items.map((file) => (
-          <BillingKnowledgeFileRow
-            key={file.id}
-            attached={attachedIds.includes(file.id)}
-            canEdit={canEdit}
-            file={file}
-            mutationPending={updating}
-            editingPath={editor.data && editing?.path}
-            onEdit={() => editFile(file)}
-            onToggle={(attach) => toggleFile(file.id, attach)}
+      {hasFilesToSearch && (
+        <SettingsPanel>
+          <SearchField
+            aria-label={t("common.search")}
+            ref={searchFieldRef}
+            value={search}
+            onValueChange={(value) => {
+              setSearch(value);
+              setCursor(undefined);
+            }}
+            clearLabel={t("common.reset")}
+            placeholder={t("common.search")}
           />
+        </SettingsPanel>
+      )}
+      {files.isPending &&
+        KNOWLEDGE_FILE_ROWS_PENDING.map((index) => (
+          <ListItemSkeleton index={index} key={index} />
         ))}
-        {!files.isPending &&
-          !files.isError &&
-          files.data.items.length === 0 && (
-            <CollectionEmpty
-              filters={null}
-              layout="list"
-              noRecords={t("workspaces.filesystem.noFilesYet")}
-              search={{
-                query,
-                onClear: () => {
-                  setSearch("");
-                  setCursor(undefined);
-                },
-                field: searchFieldRef,
-              }}
-            />
-          )}
-      </List>
+      {files.data?.items.map((file) => (
+        <BillingKnowledgeFileRow
+          key={file.id}
+          attached={attachedIds.includes(file.id)}
+          canEdit={canEdit}
+          file={file}
+          mutationPending={updating}
+          editingPath={editor.data && editing?.path}
+          onEdit={() => editFile(file)}
+          onToggle={(attach) => toggleFile(file.id, attach)}
+        />
+      ))}
+      {!files.isPending && !files.isError && files.data.items.length === 0 && (
+        <CollectionEmpty
+          filters={null}
+          layout="list"
+          noRecords={
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <span>{t("settings.organization.billingDrafts.filesEmpty")}</span>
+              <span className="ms-auto">
+                <OpenSkillsLink />
+              </span>
+            </div>
+          }
+          search={{
+            query,
+            onClear: () => {
+              setSearch("");
+              setCursor(undefined);
+            },
+            field: searchFieldRef,
+          }}
+        />
+      )}
       {(cursor !== undefined || nextCursor) && (
-        <div className="flex items-center gap-2">
-          {cursor !== undefined && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setCursor(undefined)}
-            >
-              {t("common.reset")}
-            </Button>
-          )}
-          {nextCursor && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setCursor(nextCursor)}
-            >
-              {t("common.next")}
-            </Button>
-          )}
-        </div>
+        <SettingsPanel>
+          <div className="flex items-center gap-2">
+            {cursor !== undefined && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCursor(undefined)}
+              >
+                {t("common.reset")}
+              </Button>
+            )}
+            {nextCursor && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCursor(nextCursor)}
+              >
+                {t("common.next")}
+              </Button>
+            )}
+          </div>
+        </SettingsPanel>
       )}
     </>,
   );
@@ -649,9 +679,15 @@ const BillingKnowledgeEditor = ({
     onSuccess: onSaved,
     onError: () => setEditorRevision((revision) => revision + 1),
   });
-  const close = () => {
-    if (!flight.isPending()) {
+  const [leaving, setLeaving] = useState<"no" | "asked">("no");
+  const cancel = () => {
+    if (flight.isPending()) {
+      return;
+    }
+    if (content === snapshot.content) {
       onClose();
+    } else {
+      setLeaving("asked");
     }
   };
   const submit = () => {
@@ -676,57 +712,64 @@ const BillingKnowledgeEditor = ({
     );
   };
   return (
-    <BlockingFields pending={flight.pending}>
-      <UnsavedWorkDialog blocker={blocker} />
-      <div className="flex flex-col gap-3 rounded-md border p-3">
-        <div className="flex items-center justify-between gap-2">
+    <SettingsPanel>
+      <BlockingFields pending={flight.pending}>
+        <UnsavedWorkDialog
+          blocker={
+            leaving === "asked"
+              ? {
+                  status: "blocked",
+                  proceed: onClose,
+                  reset: () => setLeaving("no"),
+                }
+              : blocker
+          }
+        />
+        <div className="flex flex-col gap-3">
           <span className="text-sm font-medium">
             <BidiText>{snapshot.path}</BidiText>
           </span>
-          <Button type="button" variant="ghost" size="sm" onClick={close}>
-            {t("common.close")}
-          </Button>
+          <p className="text-muted-foreground text-xs">
+            {t("knowledge.agentSkills.publishing.billingSaveNote")}{" "}
+            <Link
+              className="underline"
+              params={{ skillId: file.skillId }}
+              to="/knowledge/tools/skills/$skillId"
+            >
+              {t("inbox.lawChange.openSkill")}
+            </Link>
+          </p>
+          <MarkdownHybridEditor
+            ref={editorHandle}
+            key={editorRevision}
+            markdown={content}
+            onMarkdownChange={(next) => {
+              setContent(next);
+              onUnsaved(next !== snapshot.content);
+            }}
+            changeEmission="immediate"
+            readOnly={!canEdit || flight.pending}
+            allowsImageSource={isSafeMarkdownPreviewImageSrc}
+            label={t("markdownEditor.rawLabel")}
+            onOpenLink={openIsolatedWindow}
+          />
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={cancel}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              disabled={!canEdit || flight.pending}
+              disabledReason={
+                canEdit ? t("common.saving") : t("errors.api.forbidden")
+              }
+              onClick={submit}
+            >
+              {t("common.save")}
+            </Button>
+          </div>
         </div>
-        <p className="text-muted-foreground text-xs">
-          {t("knowledge.agentSkills.publishing.billingSaveNote")}{" "}
-          <Link
-            className="underline"
-            params={{ skillId: file.skillId }}
-            to="/knowledge/tools/skills/$skillId"
-          >
-            {t("inbox.lawChange.openSkill")}
-          </Link>
-        </p>
-        <MarkdownHybridEditor
-          ref={editorHandle}
-          key={editorRevision}
-          markdown={content}
-          onMarkdownChange={(next) => {
-            setContent(next);
-            onUnsaved(next !== snapshot.content);
-          }}
-          changeEmission="immediate"
-          readOnly={!canEdit || flight.pending}
-          allowsImageSource={isSafeMarkdownPreviewImageSrc}
-          label={t("markdownEditor.rawLabel")}
-          onOpenLink={openIsolatedWindow}
-        />
-        <div className="flex items-center justify-end gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={close}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            type="button"
-            disabled={!canEdit || flight.pending}
-            disabledReason={
-              canEdit ? t("common.saving") : t("errors.api.forbidden")
-            }
-            onClick={submit}
-          >
-            {t("common.save")}
-          </Button>
-        </div>
-      </div>
-    </BlockingFields>
+      </BlockingFields>
+    </SettingsPanel>
   );
 };

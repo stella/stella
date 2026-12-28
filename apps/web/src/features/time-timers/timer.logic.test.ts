@@ -127,6 +127,11 @@ describe("timer refusal messages", () => {
       ],
       ["timer_not_running", "billing.globalTimer.timerUnavailable"],
       ["timer_completion_changed", "billing.globalTimer.timerUnavailable"],
+      ["time_timer_not_found", "billing.globalTimer.timerUnavailable"],
+      [
+        "timer_original_entry_changed",
+        "billing.globalTimer.originalEntryChanged",
+      ],
     ] as const) {
       expect(
         timerErrorKey(new APIError({ code, status: 409, message: "Refused" })),

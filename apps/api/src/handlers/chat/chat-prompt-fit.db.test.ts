@@ -20,6 +20,7 @@ import {
   LIBRARY_WORK_AUTHOR_MAX_LENGTH,
   LIBRARY_WORK_AUTHORS_MAX_COUNT,
 } from "@stll/api-contract/library";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { nextMacrotask } from "@stll/concurrency/event-loop";
 import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/node";
@@ -39,6 +40,7 @@ import {
   librarySections,
   libraryWorks,
   properties,
+  userFiles,
   workspaces,
 } from "@/api/db/schema";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
@@ -98,6 +100,7 @@ import {
   AI_MEMORY_FEATURE_ID,
   FEATURE_REGISTRY,
 } from "@/api/lib/feature-access/registry";
+import { createUserFileKey } from "@/api/lib/file-key";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import type { LegislationReadTransaction } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
@@ -193,12 +196,24 @@ const STELLA_TOOLS = [
   "save_site_notes",
   "search_across_matters",
   "search_library",
+  "save_document",
 ] as const;
 const READ_TOOL = "read_content_across_matters";
 
 type Place =
   | { reader: "local_run"; file: RunFile; tools: "none" | "read" | "all" }
   | { reader: "consult_answer" };
+
+/** More files than a run is told of, each under the longest name. */
+const DELIVERED_FILE_PARTS = Array.from({ length: 25 }, () => ({
+  type: "document" as const,
+  source: {
+    type: "url" as const,
+    value: `stella://file::${Bun.randomUUIDv7()}`,
+    mimeType: PDF_MIME_TYPE,
+  },
+  metadata: { filename: "Lease ".repeat(40) },
+}));
 
 const SERVED = {
   none: [],
@@ -436,8 +451,29 @@ beforeAll(async () => {
     userId: ids.userA1,
     workspaceId: ids.wsA1,
     role: "assistant",
-    content: textContent("The lease ends in month 0."),
+    content: toPersistedChatMessageContentV3({
+      data: [
+        { type: "text", content: "The lease ends in month 0." },
+        ...DELIVERED_FILE_PARTS,
+      ],
+    }),
     revision: EDITS,
+  });
+  // One stored file is enough for the chat's answers to be searched.
+  const storedFileId = createSafeId<"userFile">();
+  await testDb.insert(userFiles).values({
+    id: storedFileId,
+    threadId: ids.chatThreadWorkspaceA1,
+    userId: ids.userA1,
+    fileName: "Lease.pdf",
+    mimeType: PDF_MIME_TYPE,
+    sizeBytes: 1,
+    sha256Hex: sha256Hex(storedFileId),
+    s3Key: createUserFileKey({
+      fileId: storedFileId,
+      mimeType: PDF_MIME_TYPE,
+      organizationId: ids.orgA,
+    }),
   });
   await testDb.insert(chatMessageRevisions).values(
     Array.from({ length: EDITS }, (_, index) => ({
@@ -884,6 +920,43 @@ const sizes: fc.Arbitrary<Sizes> = fc.record({
   skillCount: upTo(LARGEST.skillCount),
 });
 
+/** One open document of any size, for any reader and with any stored content. */
+const instructionsFit = (open: OpenDocument) =>
+  fc.asyncProperty(
+    place,
+    sizes,
+    fc.nat({ max: REQUESTED_SKILLS_PRELOAD_MAX }),
+    fc.oneof(fc.constant([...STORED]), fc.subarray([...STORED])),
+    async (where, amounts, requested, stored) => {
+      const system = await systemPrompt({
+        open: [open],
+        place: where,
+        requested,
+        sizes: amounts,
+        stored,
+      });
+      expectTakenByTheReader(where, system);
+      expect(system.length).toBeLessThanOrEqual(roomOf(where));
+      expect(system.isWellFormed()).toBe(true);
+
+      const [listed = []] = listedParagraphs(system);
+      // The first paragraphs, whole and in order.
+      expect(listed).toEqual(listed.map((_, index) => index));
+      if (listed.length < amounts.blocks) {
+        expect(system).toContain(
+          cutSentence(where, open, {
+            listed: listed.length,
+            total: amounts.blocks,
+          }),
+        );
+      } else {
+        expect(system).not.toMatch(
+          /the list holds its first|only the first \d+ blocks|none of them fits/u,
+        );
+      }
+    },
+  );
+
 describe("the instructions of a run on the member's computer", () => {
   test.each(PLACES)(
     "every section is no longer than its stated least when it has no room: %o",
@@ -923,45 +996,27 @@ describe("the instructions of a run on the member's computer", () => {
     },
   );
 
-  test("a run's instructions fit and count the paragraphs they list", async () => {
+  test("a run's instructions fit and count the paragraphs they list of an open file", async () => {
     await assertProperty(
-      "a run's instructions fit and count the paragraphs they list",
-      fc.asyncProperty(
-        place,
-        fc.constantFrom<OpenDocument>("file", "draft", "template"),
-        sizes,
-        fc.nat({ max: REQUESTED_SKILLS_PRELOAD_MAX }),
-        fc.oneof(fc.constant([...STORED]), fc.subarray([...STORED])),
-        async (where, open, amounts, requested, stored) => {
-          const system = await systemPrompt({
-            open: [open],
-            place: where,
-            requested,
-            sizes: amounts,
-            stored,
-          });
-          expectTakenByTheReader(where, system);
-          expect(system.length).toBeLessThanOrEqual(roomOf(where));
-          expect(system.isWellFormed()).toBe(true);
+      "a run's instructions fit and count the paragraphs they list of an open file",
+      instructionsFit("file"),
+      { numRuns: 20 },
+    );
+  });
 
-          const [listed = []] = listedParagraphs(system);
-          // The first paragraphs, whole and in order.
-          expect(listed).toEqual(listed.map((_, index) => index));
-          if (listed.length < amounts.blocks) {
-            expect(system).toContain(
-              cutSentence(where, open, {
-                listed: listed.length,
-                total: amounts.blocks,
-              }),
-            );
-          } else {
-            expect(system).not.toMatch(
-              /the list holds its first|only the first \d+ blocks|none of them fits/u,
-            );
-          }
-        },
-      ),
-      { numRuns: 60 },
+  test("a run's instructions fit and count the paragraphs they list of an open draft", async () => {
+    await assertProperty(
+      "a run's instructions fit and count the paragraphs they list of an open draft",
+      instructionsFit("draft"),
+      { numRuns: 20 },
+    );
+  });
+
+  test("a run's instructions fit and count the paragraphs they list of an open template", async () => {
+    await assertProperty(
+      "a run's instructions fit and count the paragraphs they list of an open template",
+      instructionsFit("template"),
+      { numRuns: 20 },
     );
   });
 

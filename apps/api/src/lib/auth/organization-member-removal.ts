@@ -10,6 +10,7 @@ import {
 } from "@/api/db/root";
 import type { SafeId } from "@/api/lib/branded-types";
 import { databaseConstraintRefusal } from "@/api/lib/db/constraint-refusals";
+import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/access-ended";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import {
@@ -51,6 +52,7 @@ export const completeMembershipEnd = async ({
   // The notification stream is authorized once at connect time, so it would
   // outlive the membership. It closes before the announcement below.
   await revokeUserSseAccess(userId, organizationId);
+  endRunsWithoutAccessSoon({ organizationId, userId });
   // The removal cleared the member's attorney assignments on contacts.
   announceContactSetChanged(organizationId);
 };

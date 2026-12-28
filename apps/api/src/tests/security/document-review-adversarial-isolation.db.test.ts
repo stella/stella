@@ -1,7 +1,7 @@
 /**
  * Adversarial runtime isolation suite for Document Review (lists/grids/sources,
  * claim verifications/reviews/comments, document review runs/findings), Matter
- * Documents & Versions, and Workflow/Template runs against a real PGlite DB.
+ * Documents & Versions, stored flow rows, and Templates against a real PGlite DB.
  *
  * Drives the real production handler + membership-scoped RLS pipeline
  * (`resolveMemberAuthorization`, `admitsWorkspaceStatus`,
@@ -10,7 +10,7 @@
  *
  * 1. Cross-tenant (Org A owner -> Org B review lists, items, sources,
  *    verifications, claims, comments, document review runs/findings, matter
- *    documents/versions, workflows/flow runs, and templates/versions)
+ *    documents/versions, stored flow rows, and templates/versions)
  * 2. Intra-org ethical wall (Org A member assigned to Matter 1 -> unassigned
  *    Matter 2 across all surfaces, plus cross-matter ID confusion for both
  *    member and owner)
@@ -67,19 +67,10 @@ import readVersionById from "@/api/handlers/entities/versions/get";
 import updateVersionLabel from "@/api/handlers/entities/versions/label/update";
 import readVersions from "@/api/handlers/entities/versions/list";
 import restoreVersion from "@/api/handlers/entities/versions/restore";
-import deleteFlowDefinition from "@/api/handlers/flows/delete";
-import getFlowDefinition from "@/api/handlers/flows/get";
-import cancelFlowRun from "@/api/handlers/flows/runs/cancel";
-import getFlowRun from "@/api/handlers/flows/runs/get";
-import listFlowRuns from "@/api/handlers/flows/runs/list";
-import reviewFlowRun from "@/api/handlers/flows/runs/review";
-import startFlowRunHandler from "@/api/handlers/flows/runs/start";
-import updateFlowDefinition from "@/api/handlers/flows/update";
 import createColumn from "@/api/handlers/lists/columns/create";
 import readListById from "@/api/handlers/lists/get";
 import listGraphNodes from "@/api/handlers/lists/graph/nodes/list";
 import readItemActivity from "@/api/handlers/lists/items/activity/list";
-import createItemComment from "@/api/handlers/lists/items/comments/create";
 import readListItems from "@/api/handlers/lists/items/list";
 import reviewItem from "@/api/handlers/lists/items/reviews/update";
 import createItemSource from "@/api/handlers/lists/items/sources/create";
@@ -125,7 +116,6 @@ import {
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
-import { buildFlowRunRows } from "@/api/lib/flows/start-flow-run";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import {
@@ -176,7 +166,6 @@ type MatterBundle = {
   reviewRunId: SafeId<"documentReviewRun">;
   findingId: SafeId<"documentReviewFinding">;
   flowRunId: SafeId<"flowRun">;
-  flowReviewRunId: SafeId<"flowRun">;
 };
 
 type Fixture = {
@@ -767,65 +756,37 @@ const seedMatterBundle = async ({
     createdAt: FIXED_CREATED_AT,
   });
 
-  // Workflow runs (one running for cancel, one awaiting_review for review gate)
-  const flowDefSnapshot = {
-    name: `${label} Flow`,
-    steps: [
-      {
-        kind: "review-gate" as const,
-        name: "Approve",
-        instructions: `Review ${label}`,
-      },
-    ],
-  };
-
+  // A stored flow run: no route reads it, its access policies still apply.
   const flowRunId = createSafeId<"flowRun">();
-  const runningRows = buildFlowRunRows({
-    runId: flowRunId,
+  await testDb.insert(flowRuns).values({
+    id: flowRunId,
     workspaceId,
     definitionId: flowDefinitionId,
-    definition: flowDefSnapshot,
+    definitionSnapshot: {
+      name: `${label} Flow`,
+      steps: [
+        {
+          kind: "review-gate",
+          name: "Approve",
+          instructions: `Review ${label}`,
+        },
+      ],
+    },
     triggerSource: { type: "manual", userId: owner.userId },
     inputEntityIds: [docId],
-  });
-  await testDb.insert(flowRuns).values({
-    ...runningRows.run,
     status: "running",
     startedAt: FIXED_CREATED_AT,
     createdAt: FIXED_CREATED_AT,
   });
-  await testDb.insert(flowRunSteps).values(
-    runningRows.steps.map((step) => ({
-      ...step,
-      status: "running" as const,
-      startedAt: FIXED_CREATED_AT,
-      createdAt: FIXED_CREATED_AT,
-    })),
-  );
-
-  const flowReviewRunId = createSafeId<"flowRun">();
-  const reviewRows = buildFlowRunRows({
-    runId: flowReviewRunId,
+  await testDb.insert(flowRunSteps).values({
+    id: createSafeId<"flowRunStep">(),
     workspaceId,
-    definitionId: flowDefinitionId,
-    definition: flowDefSnapshot,
-    triggerSource: { type: "manual", userId: owner.userId },
-    inputEntityIds: [docId],
-  });
-  await testDb.insert(flowRuns).values({
-    ...reviewRows.run,
-    status: "awaiting_review",
+    runId: flowRunId,
+    index: 0,
+    kind: "review-gate",
+    status: "running",
     startedAt: FIXED_CREATED_AT,
-    createdAt: FIXED_CREATED_AT,
   });
-  await testDb.insert(flowRunSteps).values(
-    reviewRows.steps.map((step) => ({
-      ...step,
-      status: "awaiting_review" as const,
-      startedAt: FIXED_CREATED_AT,
-      createdAt: FIXED_CREATED_AT,
-    })),
-  );
 
   return {
     workspaceId,
@@ -845,7 +806,6 @@ const seedMatterBundle = async ({
     reviewRunId,
     findingId,
     flowRunId,
-    flowReviewRunId,
   };
 };
 
@@ -1041,9 +1001,40 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
-describe("document review, matter documents & workflow adversarial runtime isolation", () => {
+describe("document review & matter documents adversarial runtime isolation", () => {
   describe("1. Cross-tenant isolation (Org A owner -> Org B resources)", () => {
-    test("Org A owner is denied all Org B list, verification, review, document, and flow endpoints at route gate", async () => {
+    test("stored flow rows are visible to their own organization and matter only", async () => {
+      const visible = async (actor: Actor) => {
+        const { scopedDb } = buildActorDbs(actor);
+        return await scopedDb(async (tx) => ({
+          definitions: (
+            await tx.select({ id: flowDefinitions.id }).from(flowDefinitions)
+          ).map(({ id }) => id),
+          runs: (await tx.select({ id: flowRuns.id }).from(flowRuns))
+            .map(({ id }) => id)
+            .toSorted(),
+          steps: (
+            await tx.select({ runId: flowRunSteps.runId }).from(flowRunSteps)
+          )
+            .map(({ runId }) => runId)
+            .toSorted(),
+        }));
+      };
+      const b = [fx.matterB.flowRunId];
+      expect(await visible(fx.ownerB)).toEqual({
+        definitions: [fx.flowDefB],
+        runs: b,
+        steps: b,
+      });
+      const seen = await visible(fx.memberA);
+      expect(seen.definitions).toEqual([fx.flowDefA]);
+      expect(seen.runs).toContain(fx.matterA_accessible.flowRunId);
+      expect(seen.runs).not.toContain(fx.matterA_restricted.flowRunId);
+      expect(seen.runs).not.toContain(fx.matterB.flowRunId);
+      expect(seen.steps).toEqual(seen.runs);
+    });
+
+    test("Org A owner is denied all Org B list, verification, review, and document endpoints at route gate", async () => {
       const b = fx.matterB;
 
       // Positive authorized controls: Org B owner genuinely receives Org B data
@@ -1085,21 +1076,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
       expectOk(ownerBDoc, "authorized control: ownerB readEntityById");
       expect(JSON.stringify(ownerBDoc)).toContain("Beta-Secret");
 
-      const ownerBFlowRuns = await invokeWorkspaceHandler(
-        fx.ownerB,
-        listFlowRuns,
-        b.workspaceId,
-        {},
-      );
-      expectOk(ownerBFlowRuns, "authorized control: ownerB listFlowRuns");
-      expect(JSON.stringify(ownerBFlowRuns)).toContain(b.flowRunId);
-
-      expectOk(
-        await invokeOrgHandler(fx.ownerB, getFlowDefinition, {
-          params: { flowId: fx.flowDefB },
-        }),
-        "authorized control: ownerB getFlowDefinition",
-      );
       // The template answer states the stored file's size and digest, so its
       // object is in storage for the authorized read.
       const templateStore = startFakeS3();
@@ -1253,35 +1229,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
               },
             ),
         ],
-        [
-          "listFlowRuns",
-          async () =>
-            await invokeWorkspaceHandler(
-              fx.ownerA,
-              listFlowRuns,
-              b.workspaceId,
-              {},
-            ),
-        ],
-        [
-          "getFlowRun",
-          async () =>
-            await invokeWorkspaceHandler(fx.ownerA, getFlowRun, b.workspaceId, {
-              params: { runId: b.flowRunId },
-            }),
-        ],
-        [
-          "cancelFlowRun",
-          async () =>
-            await invokeWorkspaceHandler(
-              fx.ownerA,
-              cancelFlowRun,
-              b.workspaceId,
-              {
-                params: { runId: b.flowRunId },
-              },
-            ),
-        ],
       ];
 
       for (const [label, run] of cases) {
@@ -1313,16 +1260,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
       );
       expectOk(graphRes, "direct RLS listGraphNodes returns empty");
       expect(JSON.stringify(graphRes)).not.toContain("Beta-Secret");
-
-      const flowRunsRes = await invokeWorkspaceHandler(
-        fx.ownerA,
-        listFlowRuns,
-        b.workspaceId,
-        {},
-        bypass,
-      );
-      expectOk(flowRunsRes, "direct RLS listFlowRuns returns empty");
-      expect(JSON.stringify(flowRunsRes)).not.toContain(b.flowRunId);
 
       // Single-resource reads and writes fail with 404/400/403
       const directDenied: readonly [string, () => Promise<unknown>][] = [
@@ -1371,23 +1308,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
                   listId: b.listId,
                   itemEntityId: b.itemEntityId,
                   description: "Tampered",
-                },
-              },
-              bypass,
-            ),
-        ],
-        [
-          "createItemComment",
-          async () =>
-            await invokeWorkspaceHandler(
-              fx.ownerA,
-              createItemComment,
-              b.workspaceId,
-              {
-                body: {
-                  listId: b.listId,
-                  itemEntityId: b.itemEntityId,
-                  body: "Cross-tenant comment",
                 },
               },
               bypass,
@@ -1581,42 +1501,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
               bypass,
             ),
         ],
-        [
-          "getFlowRun",
-          async () =>
-            await invokeWorkspaceHandler(
-              fx.ownerA,
-              getFlowRun,
-              b.workspaceId,
-              { params: { runId: b.flowRunId } },
-              bypass,
-            ),
-        ],
-        [
-          "cancelFlowRun",
-          async () =>
-            await invokeWorkspaceHandler(
-              fx.ownerA,
-              cancelFlowRun,
-              b.workspaceId,
-              { params: { runId: b.flowRunId } },
-              bypass,
-            ),
-        ],
-        [
-          "reviewFlowRun",
-          async () =>
-            await invokeWorkspaceHandler(
-              fx.ownerA,
-              reviewFlowRun,
-              b.workspaceId,
-              {
-                params: { runId: b.flowReviewRunId },
-                body: { stepIndex: 0, decision: "approved" },
-              },
-              bypass,
-            ),
-        ],
       ];
 
       for (const [label, run] of directDenied) {
@@ -1627,42 +1511,7 @@ describe("document review, matter documents & workflow adversarial runtime isola
         );
       }
 
-      // Org-scoped workflow definitions and templates are strictly org-isolated
-      expectDenied(
-        await invokeOrgHandler(fx.ownerA, getFlowDefinition, {
-          params: { flowId: fx.flowDefB },
-        }),
-        [404],
-        "cross-tenant getFlowDefinition",
-      );
-      expectDenied(
-        await invokeOrgHandler(fx.ownerA, updateFlowDefinition, {
-          params: { flowId: fx.flowDefB },
-          body: {
-            name: "Hijacked Flow",
-            description: null,
-            steps: [
-              {
-                kind: "review-gate",
-                name: "Approve",
-                instructions: "Hijacked",
-              },
-            ],
-            trigger: { type: "manual" },
-            enabled: true,
-            expectedUpdatedAt: FIXED_CREATED_AT.toISOString(),
-          },
-        }),
-        [404],
-        "cross-tenant updateFlowDefinition",
-      );
-      expectDenied(
-        await invokeOrgHandler(fx.ownerA, deleteFlowDefinition, {
-          params: { flowId: fx.flowDefB },
-        }),
-        [404],
-        "cross-tenant deleteFlowDefinition",
-      );
+      // Org-scoped templates are strictly org-isolated
       expectDenied(
         await invokeOrgHandler(fx.ownerA, getTemplate, {
           params: { templateId: fx.templateB },
@@ -1698,12 +1547,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
         .from(documentReviewFindings)
         .where(eq(documentReviewFindings.id, b.findingId));
       expect(bFinding?.decision).toBe(DOCUMENT_REVIEW_DECISION.OPEN);
-
-      const [bFlowRun] = await testDb
-        .select({ status: flowRuns.status })
-        .from(flowRuns)
-        .where(eq(flowRuns.id, b.flowRunId));
-      expect(bFlowRun?.status).toBe("running");
     });
   });
 
@@ -1787,12 +1630,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
         ),
         "memberA readEntityById on assigned matter",
       );
-      expectOk(
-        await invokeWorkspaceHandler(fx.memberA, getFlowRun, open.workspaceId, {
-          params: { runId: open.flowRunId },
-        }),
-        "memberA getFlowRun on assigned matter",
-      );
 
       // Route-gate AND direct-RLS denial on unassigned restricted matter
       for (const bypassRouteGate of [false, true]) {
@@ -1854,17 +1691,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
           ),
           [404],
           `ethical wall ${mode}: readEntityById`,
-        );
-        expectDenied(
-          await invokeWorkspaceHandler(
-            fx.memberA,
-            getFlowRun,
-            secret.workspaceId,
-            { params: { runId: secret.flowRunId } },
-            { bypassRouteGate },
-          ),
-          [404],
-          `ethical wall ${mode}: getFlowRun`,
         );
       }
 
@@ -2144,53 +1970,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
                 },
               ),
           ],
-          [
-            "(m1, flowRunFromM2) getFlowRun",
-            async () =>
-              await invokeWorkspaceHandler(actor, getFlowRun, m1.workspaceId, {
-                params: { runId: m2.flowRunId },
-              }),
-          ],
-          [
-            "(m1, flowRunFromM2) cancelFlowRun",
-            async () =>
-              await invokeWorkspaceHandler(
-                actor,
-                cancelFlowRun,
-                m1.workspaceId,
-                {
-                  params: { runId: m2.flowRunId },
-                },
-              ),
-          ],
-          [
-            "(m1, flowReviewRunFromM2) reviewFlowRun",
-            async () =>
-              await invokeWorkspaceHandler(
-                actor,
-                reviewFlowRun,
-                m1.workspaceId,
-                {
-                  params: { runId: m2.flowReviewRunId },
-                  body: { stepIndex: 0, decision: "approved" },
-                },
-              ),
-          ],
-          [
-            "(m1, inputDocFromM2) startFlowRun",
-            async () =>
-              await invokeWorkspaceHandler(
-                actor,
-                startFlowRunHandler,
-                m1.workspaceId,
-                {
-                  body: {
-                    definitionId: fx.flowDefA,
-                    inputEntityIds: [m2.docId],
-                  },
-                },
-              ),
-          ],
         ];
 
         for (const [label, run] of cases) {
@@ -2291,22 +2070,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
                     listId: arch.listId,
                     itemEntityId: arch.itemEntityId,
                     description: "Archived edit",
-                  },
-                },
-              ),
-          ],
-          [
-            "createItemComment",
-            async () =>
-              await invokeWorkspaceHandler(
-                actor,
-                createItemComment,
-                arch.workspaceId,
-                {
-                  body: {
-                    listId: arch.listId,
-                    itemEntityId: arch.itemEntityId,
-                    body: "Archived comment",
                   },
                 },
               ),
@@ -2420,31 +2183,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
                 },
               ),
           ],
-          [
-            "cancelFlowRun",
-            async () =>
-              await invokeWorkspaceHandler(
-                actor,
-                cancelFlowRun,
-                arch.workspaceId,
-                {
-                  params: { runId: arch.flowRunId },
-                },
-              ),
-          ],
-          [
-            "reviewFlowRun",
-            async () =>
-              await invokeWorkspaceHandler(
-                actor,
-                reviewFlowRun,
-                arch.workspaceId,
-                {
-                  params: { runId: arch.flowReviewRunId },
-                  body: { stepIndex: 0, decision: "approved" },
-                },
-              ),
-          ],
         ];
 
         for (const [label, run] of writes) {
@@ -2522,12 +2260,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
         ),
         "collabA readVersions",
       );
-      expectOk(
-        await invokeWorkspaceHandler(fx.collabA, getFlowRun, open.workspaceId, {
-          params: { runId: open.flowRunId },
-        }),
-        "collabA getFlowRun",
-      );
 
       // Every write handler on assigned matter is denied with 403
       const writes: readonly [string, () => Promise<unknown>][] = [
@@ -2585,22 +2317,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
                   sourceEntityId: open.docId,
                   sourceEntityVersionId: open.docVersionId,
                   locator: { type: "document" },
-                },
-              },
-            ),
-        ],
-        [
-          "createItemComment",
-          async () =>
-            await invokeWorkspaceHandler(
-              fx.collabA,
-              createItemComment,
-              open.workspaceId,
-              {
-                body: {
-                  listId: open.listId,
-                  itemEntityId: open.itemEntityId,
-                  body: "External comment",
                 },
               },
             ),
@@ -2744,46 +2460,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
             ),
         ],
         [
-          "cancelFlowRun",
-          async () =>
-            await invokeWorkspaceHandler(
-              fx.collabA,
-              cancelFlowRun,
-              open.workspaceId,
-              {
-                params: { runId: open.flowRunId },
-              },
-            ),
-        ],
-        [
-          "reviewFlowRun",
-          async () =>
-            await invokeWorkspaceHandler(
-              fx.collabA,
-              reviewFlowRun,
-              open.workspaceId,
-              {
-                params: { runId: open.flowReviewRunId },
-                body: { stepIndex: 0, decision: "approved" },
-              },
-            ),
-        ],
-        [
-          "updateFlowDefinition",
-          async () =>
-            await invokeOrgHandler(fx.collabA, updateFlowDefinition, {
-              params: { flowId: fx.flowDefA },
-              body: { name: "External flow edit" },
-            }),
-        ],
-        [
-          "deleteFlowDefinition",
-          async () =>
-            await invokeOrgHandler(fx.collabA, deleteFlowDefinition, {
-              params: { flowId: fx.flowDefA },
-            }),
-        ],
-        [
           "updateTemplate",
           async () =>
             await invokeOrgHandler(fx.collabA, updateTemplate, {
@@ -2893,17 +2569,6 @@ describe("document review, matter documents & workflow adversarial runtime isola
             ),
             [404],
             `post-revocation ${mode}: readEntityById`,
-          );
-          expectDenied(
-            await invokeWorkspaceHandler(
-              fx.memberA,
-              getFlowRun,
-              open.workspaceId,
-              { params: { runId: open.flowRunId } },
-              { bypassRouteGate },
-            ),
-            [404],
-            `post-revocation ${mode}: getFlowRun`,
           );
           expectDenied(
             await invokeWorkspaceHandler(

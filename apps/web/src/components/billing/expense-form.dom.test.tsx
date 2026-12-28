@@ -52,7 +52,12 @@ afterAll(async () => {
 });
 
 const mount = (
-  { locale = "en", localeMessages = messages, timezoneId = "UTC" } = {},
+  {
+    locale = "en",
+    language = "en",
+    localeMessages = messages,
+    timezoneId = "UTC",
+  } = {},
   completion = Promise.resolve(),
 ) => {
   const submitted: unknown[] = [];
@@ -64,13 +69,12 @@ const mount = (
   ]);
   render(
     <QueryClientProvider client={client}>
-      <IntlProvider locale={locale} messages={localeMessages} timeZone="UTC">
+      <IntlProvider locale={language} messages={localeMessages} timeZone="UTC">
         <FormattingProvider locale={locale} timeZone="UTC">
           <ExpenseForm
             defaultValues={{
               matterId: "matter-1",
-              currency: "EUR",
-              amount: 1000,
+              money: { amount: 1000, currency: "EUR" },
             }}
             onSubmit={async (values) => {
               submitted.push(values);
@@ -119,7 +123,9 @@ describe("ExpenseForm currency", () => {
     await submit();
 
     await waitFor(() => expect(submitted).toHaveLength(1));
-    expect(submitted.at(0)).toMatchObject({ currency: "EUR", amount: 1000 });
+    expect(submitted.at(0)).toMatchObject({
+      money: { amount: 1000, currency: "EUR" },
+    });
     expect(
       screen.queryByText(messages.billing.sellerProfiles.invalidCurrency),
     ).toBeNull();
@@ -131,13 +137,14 @@ describe("ExpenseForm locale amount", () => {
   test("accepts Slovak decimals and reports ambiguous input", async () => {
     const { client, submitted } = mount({
       locale: "sk-SK",
+      language: "sk",
       localeMessages: slovakMessages,
     });
     const amount = screen.getByLabelText(slovakMessages.billing.amount);
     fireEvent.change(amount, { target: { value: "1234,56" } });
     await submit();
     await waitFor(() => expect(submitted).toHaveLength(1));
-    expect(submitted.at(0)).toMatchObject({ amount: 123_456 });
+    expect(submitted.at(0)).toMatchObject({ money: { amount: 123_456 } });
 
     fireEvent.change(amount, { target: { value: "1.234" } });
     await submit();
@@ -153,6 +160,7 @@ test("every expense field answers to its visible label", () => {
   const { client } = mount();
   for (const [role, name] of [
     ["button", messages.billing.expenses.dateIncurred],
+    ["textbox", messages.billing.expenses.dateIncurred],
     ["combobox", messages.common.category],
     ["textbox", messages.common.description],
     ["checkbox", messages.billing.billable],
@@ -179,7 +187,7 @@ test("an expense blocks repeat submission while pending and permits correction a
     fireEvent.submit(form);
     await submit();
     expect(submitted).toHaveLength(1);
-    expect(submitted.at(0)).toMatchObject({ amount: 4120 });
+    expect(submitted.at(0)).toMatchObject({ money: { amount: 4120 } });
   } finally {
     await act(async () => request.resolve(undefined));
   }
@@ -188,7 +196,7 @@ test("an expense blocks repeat submission while pending and permits correction a
   fireEvent.change(amount, { target: { value: "42.30" } });
   await submit();
   await waitFor(() => expect(submitted).toHaveLength(2));
-  expect(submitted.at(1)).toMatchObject({ amount: 4230 });
+  expect(submitted.at(1)).toMatchObject({ money: { amount: 4230 } });
   client.clear();
 });
 
@@ -243,9 +251,8 @@ test("creating an expense refreshes an observed filtered list without a live eve
             create.mutate({
               workspaceId: WORKSPACE_ID,
               matterId,
-              amount: 4120,
+              money: { amount: 4120, currency: "EUR" },
               description: "Courier",
-              currency: "EUR",
               category: "other",
               dateIncurred: "2026-03-04",
               timezoneId: "UTC",
@@ -302,9 +309,8 @@ test("a refused expense says why once", async () => {
           create.mutate({
             workspaceId: WORKSPACE_ID,
             matterId: "0199a3c4-5b6d-7e8f-9a0b-000000009099",
-            amount: 4120,
+            money: { amount: 4120, currency: "EUR" },
             description: "Courier",
-            currency: "EUR",
             category: "other",
             dateIncurred: "2026-03-04",
             timezoneId: "UTC",
@@ -359,3 +365,71 @@ test.each([
     client.clear();
   },
 );
+
+test("a work item this person cannot open is said before their own choice replaces it", async () => {
+  const submitted: unknown[] = [];
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(entitySummariesOptions(WORKSPACE_ID).queryKey, [
+    { id: "matter-1", name: "Matter one" },
+  ]);
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <ExpenseForm
+            contextState="unavailable"
+            defaultValues={{
+              matterId: "",
+              money: { amount: 1000, currency: "EUR" },
+            }}
+            editedValues={{ matterId: "matter-1" }}
+            onSubmit={async (values) => {
+              submitted.push(values);
+            }}
+            storedValues={{ matterId: "" }}
+            submitLabel={SUBMIT_LABEL}
+            timezoneId="UTC"
+            workspaceId={WORKSPACE_ID}
+          />
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  const useStored = await screen.findByRole("button", {
+    name: messages.billing.quickEntry.useStored,
+    description: "Changed meanwhile to: an item you cannot open",
+  });
+  expect(screen.getByDisplayValue("Matter one")).toBeTruthy();
+  await act(async () => {
+    fireEvent.click(useStored);
+  });
+  await submit();
+  await waitFor(() => expect(submitted).toHaveLength(1));
+  // Empty is what the form opened with, so an edit does not send it.
+  expect(submitted.at(0)).toMatchObject({ matterId: "" });
+  client.clear();
+});
+
+test("an invalid expense date keeps the text and blocks the old date until corrected", async () => {
+  const { client, submitted } = mount();
+  const field = screen.getByRole("textbox", {
+    name: messages.billing.expenses.dateIncurred,
+  });
+  fireEvent.change(field, { target: { value: "2/31/2026" } });
+  fireEvent.blur(field);
+  expect(field).toHaveProperty("value", "2/31/2026");
+  expect(screen.getByRole("alert").textContent).toBe(
+    "February has 28 days in 2026.",
+  );
+  await submit();
+  expect(submitted).toEqual([]);
+  fireEvent.change(field, { target: { value: "2/28/2026" } });
+  fireEvent.blur(field);
+  expect(field).toHaveProperty("value", "February 28, 2026");
+  await submit();
+  await waitFor(() => expect(submitted).toHaveLength(1));
+  expect(submitted[0]).toMatchObject({ dateIncurred: "2026-02-28" });
+  client.clear();
+});

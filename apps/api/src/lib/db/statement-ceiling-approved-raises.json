@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "kind": "scheduler",
+    "key": "reviewOrganization.reset",
+    "from": 951,
+    "to": 960,
+    "date": "2026-12-27",
+    "reason": "Deleting a matter reads its chats, locks them and then reads the legal holds: three statements for each of the three sample matters. A matter with chats takes two more, whatever their number."
+  }
+]

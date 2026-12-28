@@ -10,7 +10,6 @@
     "contacts.fields.registrationNumber",
     "contacts.type.organization",
     "contacts.type.person",
-    "flows.runs.review.approve",
     "flows.status.failed",
     "flows.status.running",
     "folio.comments.cancel",
@@ -25,7 +24,6 @@
     "folio.somethingWentWrong",
     "folio.undo",
     "internalLibrary.filterAll",
-    "internalLibrary.findAction",
     "internalLibrary.footnotesHeading",
     "internalLibrary.notesTab",
     "internalLibrary.organizationVisibility",
@@ -34,7 +32,6 @@
     "knowledge.playbooks.approval.approve",
     "knowledge.playbooks.optionsLabel",
     "onboarding.stepTeam",
-    "organization.invitations.emailAddressLabel",
     "publicTools.contribute.form.slugLabel",
     "publicTools.documentation",
     "search.kinds.matter",
@@ -54,6 +51,7 @@
     "templates.studio.filledByPerson",
     "workspaces.properties.optionsLabel",
     "workspaces.properties.person",
+    "workspaces.reference",
     "workspaces.views.filter"
   ],
   "duplicateValues": [
@@ -65,7 +63,6 @@
     "avt.mode.review",
     "avt.review.status.reviewed",
     "avt.verification.documentView.original",
-    "billing.approval.title",
     "billing.codes.activity",
     "billing.codes.codeLabelField",
     "billing.codes.task",
@@ -136,29 +133,18 @@
     "filters.contains",
     "filters.eq",
     "filters.neq",
-    "flows.fileUpload.allWorkspaces",
-    "flows.runs.review.approved",
-    "flows.runs.review.reject",
-    "flows.runs.review.rejected",
     "flows.status.cancelled",
     "flows.status.completed",
-    "flows.status.pending",
-    "flows.status.skipped",
-    "flows.steps.createDocument",
     "flows.trigger.manual",
     "folio.comments.unknownAuthor",
     "folio.comments.visibility",
     "folio.deleted",
     "folio.loadingEditor",
     "folio.markupView.original",
-    "guides.status.skipped",
     "inbox.view.new",
     "inspector.anonymization.deleteAction",
-    "inspector.anonymization.labelPickerAriaLabel",
-    "inspector.anonymization.labelPickerEmpty",
     "inspector.anonymization.labelPickerPlaceholder",
     "inspector.facet.anonymization",
-    "inspector.matterPicker.allMatters",
     "inspector.metadata.documentProperties.keys.createdAt",
     "inspector.metadata.documentProperties.keys.description",
     "inspector.metadata.documentProperties.keys.template",
@@ -178,7 +164,6 @@
     "internalLibrary.importing",
     "internalLibrary.jurisdictionLabel",
     "internalLibrary.optionalPlaceholder",
-    "internalLibrary.searchTab",
     "internalLibrary.statutesHeading",
     "internalLibrary.titleLabel",
     "internalLibrary.workTitleLabel",
@@ -213,9 +198,7 @@
     "knowledge.sections.tools.title",
     "memory.kinds.decision",
     "navigation.chat",
-    "navigation.search",
     "navigation.templates",
-    "notifications.preferences.kinds.flowRunAwaitingApproval.title",
     "onboarding.catalogueDetailCost",
     "onboarding.catalogueDetailJurisdictions",
     "onboarding.catalogueDetailLicense",
@@ -228,7 +211,6 @@
     "organization.aiConfig.roles.chat",
     "organization.aiConfig.roles.reasoning",
     "organization.invitations.statuses.accepted",
-    "organization.invitations.statuses.pending",
     "organization.invitations.statuses.rejected",
     "organization.members.noMembersFound",
     "publicTools.contribute.form.costLabel",
@@ -249,9 +231,6 @@
     "settings.account.title",
     "settings.connections.cliLoginLabel",
     "settings.organization.anonymization.deleteAction",
-    "settings.organization.anonymization.labelPickerAriaLabel",
-    "settings.organization.anonymization.labelPickerEmpty",
-    "settings.organization.anonymization.labelPickerPlaceholder",
     "settings.organization.anonymization.title",
     "settings.organization.auditLogsPerformerPeople",
     "settings.organization.auditResourceKinds.property",
@@ -290,7 +269,6 @@
     "templates.studio.namePlaceholder",
     "templates.studio.slashEmpty",
     "templates.tags",
-    "translate.settings.apiKeyLabel",
     "translate.settings.tierFree",
     "workspaces.deleteWorkspace",
     "workspaces.filters.date.last30d",
@@ -387,9 +365,6 @@
       "pl",
       "pt-BR",
       "sk"
-    ],
-    "billing.decimalHours": [
-      "it"
     ],
     "billing.total": [
       "es",
@@ -552,6 +527,9 @@
     "common.name": [
       "de"
     ],
+    "common.note": [
+      "fr"
+    ],
     "common.notes": [
       "fr"
     ],
@@ -591,9 +569,6 @@
     "common.versionLabel": [
       "de",
       "fr"
-    ],
-    "common.workflows": [
-      "de"
     ],
     "contacts.communication.emailPlaceholder": [
       "ar",
@@ -659,13 +634,6 @@
       "hu",
       "pl",
       "pt-BR"
-    ],
-    "flows.steps.prompt": [
-      "cs",
-      "de",
-      "it",
-      "pl",
-      "sk"
     ],
     "flows.trigger.manual": [
       "es",
@@ -957,9 +925,6 @@
       "pt-BR",
       "sk"
     ],
-    "organization.invitations.emailAddressPlaceholder": [
-      "ar"
-    ],
     "publicTools.contribute.form.directoryPlaceholder": [
       "ar",
       "cs",
@@ -1030,6 +995,10 @@
       "es",
       "pt-BR"
     ],
+    "search.registryDetails.register": [
+      "de",
+      "et"
+    ],
     "settings.account.desktop": [
       "de",
       "it"
@@ -1068,6 +1037,15 @@
     ],
     "settings.organization.dictation.exportFileName": [
       "it"
+    ],
+    "settings.organization.logo": [
+      "cs",
+      "de",
+      "et",
+      "fr",
+      "it",
+      "pl",
+      "sk"
     ],
     "settings.organization.sso.active.providerDomains": [
       "de"
@@ -1356,9 +1334,6 @@
       "de",
       "fr",
       "pl"
-    ],
-    "common.note": [
-      "fr"
     ]
   },
   "unusedKeys": []

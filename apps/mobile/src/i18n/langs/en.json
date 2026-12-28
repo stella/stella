@@ -54,6 +54,23 @@
     "attachment": "Attachment",
     "attachmentReading": "Preparing…",
     "attachmentUploading": "Uploading…",
+    "background": {
+      "running": "{count, plural, one {# background task running} other {# background tasks running}}",
+      "stopFailed": "{count, plural, one {Couldn't stop # background task} other {Couldn't stop # background tasks}}",
+      "stopping": "{count, plural, one {Stopping # background task…} other {Stopping # background tasks…}}",
+      "undelivered": "Your computer went offline before it confirmed the stop. {count, plural, one {# background task may still be running there.} other {# background tasks may still be running there.}}"
+    },
+    "comments": {
+      "cannotOpenYet": "{names} can’t open this chat yet.",
+      "earlierVersion": "Comments on an earlier version of the answer",
+      "mentionNotReader": "Only people who can already open this chat can be named. Remove the name and try again.",
+      "messageGone": "This message is no longer in the chat.",
+      "notSharedYet": "Not shared yet",
+      "onlyPeople": "Only people see this.",
+      "reply": "Reply",
+      "shareAndComment": "Share to view and comment",
+      "shareExplained": "Sharing shows all of it, later messages too. The AI then stops using your personal memory and connectors here."
+    },
     "composerMenu": "Open attachments and tools menu",
     "composerPlaceholder": "Ask stella",
     "dictate": "Dictate",
@@ -127,13 +144,14 @@
     "elsewhereReview": "Review the proposed changes in the document editor. Then return here and refresh the chat.",
     "elsewhereSecret": "This step needs a key. For safety, keys are added in stella on your computer, not in the app.",
     "elsewhereUnreadable": "The app couldn’t load the next step. Refresh the chat or open it on the web to continue.",
-    "emptyTitle": "No conversations yet",
+    "emptyDescription": "Ask about your matters and documents, and come back to each answer later.",
     "failure": {
       "aiDeadlineExceeded": "The AI did not answer in time. Try again in a moment.",
       "aiOutputInvalid": "The AI answer had an unexpected format. Try again.",
       "aiOutputModerated": "The AI provider moderated the output. Rephrase the request or choose another model.",
       "aiPromptBlocked": "The AI provider blocked this request. Rephrase it or choose another model.",
       "aiUnknown": "The AI request failed. Try again.",
+      "errorAccessEnded": "Your access to a matter in this chat or to agents on your computer ended, so the agent stopped. Ask an administrator if you still need it.",
       "errorActionsUnchecked": "The coding agent on your computer could not check some of its actions, so they did not run. Choose another option under Permissions so it asks you about them, then send this again.",
       "errorFailed": "The agent on your computer ended this turn without saying why. Try again.",
       "errorFolderUnavailable": "The folder linked to this chat is not available on your computer. Check it in stella desktop, then send this again.",
@@ -218,6 +236,7 @@
         "retrying": "The model is not responding. The coding agent on your computer is trying again.",
         "retryingAttempt": "The model is not responding. The coding agent on your computer is trying again (attempt {attempt, number} of {maxAttempts, number}).",
         "signInEnding": "The coding agent on your computer will need you to sign in again between {from} and {until}. Sign in through stella desktop before then.",
+        "silent": "The coding agent on your computer has not sent anything for a while. It may still be working.",
         "skillsUnavailable": "Your skills could not be loaded for this message, so the agent worked without them."
       },
       "output": {
@@ -246,6 +265,13 @@
         "withdrawn": "No longer needed: the agent went on without this step."
       },
       "sessionNotResumed": "The coding agent on your computer could not pick up where it left off, so it continued from the messages in this chat.",
+      "stateLimitUntil": "Limit reached until {time}",
+      "stateNeedsLogin": "Sign-in needed",
+      "stateNotInstalled": "Not installed",
+      "stateOffline": "Computer offline",
+      "stateOrganizationOff": "Turned off by your organization",
+      "stateUnavailable": "Not available right now",
+      "stateUnsupported": "This version is not supported",
       "status": {
         "failed": "Failed",
         "interrupted": "Stopped",
@@ -309,6 +335,7 @@
       "edit": "Edit",
       "held": {
         "computer-away": "Waiting for your computer: queued messages are sent once it connects.",
+        "computer_away_expired": "Not sent: your computer did not connect within 3 days. Resume to try again.",
         "member": "Queue paused.",
         "send-refused": "Queue paused: the first message could not be sent. Edit or remove it, then resume.",
         "turn-failed": "Queue paused: the last response failed. Resume to send the next message.",
@@ -319,6 +346,7 @@
       "moveUp": "Move up",
       "noLongerQueued": "That message is no longer queued.",
       "notSent": "Could not be sent",
+      "notSentComputerAway": "Not sent: your computer did not connect within 3 days. Choose Send now to try again.",
       "notice": "Queued: sends when the current response finishes",
       "pause": "Pause queue",
       "prompt": "Send when the agent finishes",
@@ -345,6 +373,14 @@
       "finished": "Finished",
       "needsYou": "Waiting for you",
       "openHint": "Opens the conversation"
+    },
+    "runOn": {
+      "checkFailed": "Couldn't check your computer",
+      "chipLabel": "Runs on: {place}",
+      "cloud": "Cloud",
+      "localPlace": "Your computer, {harness}",
+      "startedInCloud": "This new chat started in the cloud because {harness} on your computer is unavailable ({state})",
+      "startedInCloudCheckFailed": "This new chat started in the cloud because your computer could not be checked"
     },
     "runsLoadFailed": "Could not check which conversations are waiting for you.",
     "scanDocument": "Scan a document",
@@ -377,7 +413,6 @@
       "coworkPlaceholder": "Type your message here",
       "description": "Choose what each person can do: view the chat, or co-work in it and send messages as themselves. Only you can change its settings or share it further.",
       "everyoneInMatter": "Everyone in this matter",
-      "formerMember": "Former member",
       "leave": "Leave chat",
       "leaveDescription": "You will no longer see this chat unless it is shared with you again.",
       "leaveFailed": "You could not leave the chat. Try again.",
@@ -468,6 +503,7 @@
       "compare_versions": "Comparing versions",
       "configure_template_fields": "Configure template fields",
       "connect_connector": "Asking to connect a connector",
+      "copy_documents_to_folder": "Copying original files",
       "counterparty_check": "Checking counterparty",
       "create-document": "Preparing document",
       "create_matter_document": "Creating document",
@@ -574,10 +610,13 @@
     "unread": "Unread",
     "unsupportedFileType": "Unsupported file type",
     "untitled": "Untitled conversation",
-    "uploadFailed": "Failed to process file"
+    "uploadFailed": "Failed to process file",
+    "waitingForYou": "{count, plural, one {# chat is waiting for you} other {# chats are waiting for you}}"
   },
   "common": {
-    "previewTruncated": "The full text is unavailable in this preview."
+    "formerMember": "Former member",
+    "previewTruncated": "The full text is unavailable in this preview.",
+    "save": "Save"
   },
   "devicePrivacy": {
     "appLock": "Lock with biometrics or passcode",
@@ -595,6 +634,10 @@
       "dark": "Appearance: dark",
       "light": "Appearance: light",
       "system": "Appearance: automatic"
+    },
+    "comments": {
+      "gone": "This comment is no longer in the document.",
+      "notTold": "The people you mentioned in the comment could not be told."
     },
     "details": "Details",
     "edit": {
@@ -748,6 +791,14 @@
     },
     "unnamed": "Unnamed file"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "What does the new judgment change?",
+      "notice": "How long is the notice period in the lease?",
+      "reply": "Draft a reply to the other side's lawyer"
+    },
+    "example": "Example"
+  },
   "header": {
     "search": "Search"
   },
@@ -838,7 +889,16 @@
     "warmTitle": "Keep microphone warm"
   },
   "law": {
+    "country": {
+      "CZ": "Czechia",
+      "EU": "European Union",
+      "HU": "Hungary",
+      "PL": "Poland",
+      "SK": "Slovakia"
+    },
+    "countryTitle": "Country",
     "courtSentencesReadFailed": "The court’s legal sentences could not be loaded",
+    "emptyTitle": "No decisions yet",
     "headnote": "Headnote",
     "loadFailed": "Case law could not be loaded.",
     "newest": "Newest decisions",
@@ -846,6 +906,7 @@
     "noResultsHint": "Try fewer or different words: the terms a judgment would use, not the sentence a question is asked in.",
     "openSource": "Open original source",
     "retry": "Try again",
+    "searchPlaceholder": "Case number, ECLI or words, e.g. 22 Cdo 2653/2012",
     "searchStopped": "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
     "share": "Share",
     "textLeftCorpus": "This decision is no longer available here",
@@ -853,7 +914,13 @@
     "textReadFailed": "The decision text could not be loaded",
     "textUnavailable": "No text is available for this decision",
     "textWithheld": "The source’s terms do not allow this text to be shown here",
-    "title": "Case Law"
+    "title": "Legal database"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "When a law cited in a skill you can edit changes, Claude Code or Codex on your computer writes the suggestion, using your own subscription. It receives the old and new provision and the affected lines of the skill.",
+    "running": "Writing a law change suggestion on your computer",
+    "stopped": "Stopped until tomorrow",
+    "title": "Write law change suggestions on your computer"
   },
   "link": {
     "cancel": "Cancel",
@@ -906,14 +973,18 @@
       "folder": "Folder",
       "task": "Task"
     },
+    "lastActive": "Last active {time}",
     "loadFailed": "This matter could not be loaded.",
     "loadMore": "Load more",
     "loadMoreFailed": "More items could not be loaded.",
     "newTask": "New task",
+    "noDocuments": "No documents yet",
     "pauseTimer": "Pause timer",
+    "recentDocuments": "Recent documents",
     "resumeTimer": "Resume timer",
     "retry": "Try again",
     "scanDocument": "Scan a document",
+    "showAll": "Show all",
     "startTimer": "Start timer",
     "status": {
       "cancelled": "Cancelled",
@@ -1000,16 +1071,15 @@
     "addPerson": "Add “{name}” as a person",
     "archivedEmpty": "No archived matters.",
     "archivedMatters": "Archived matters",
+    "byClient": "By client",
     "client": "Client",
     "contactsFailed": "Contacts could not be loaded.",
     "create": "Create",
     "createFailed": "The matter could not be created. Try again.",
     "duplicatesFailed": "Matters with a similar name could not be checked.",
-    "emptyDescription": "Your recent matters will appear here.",
-    "emptyTitle": "No matters yet",
+    "emptyDescription": "Everything about one client's case in one place: documents, deadlines, time and invoices.",
     "findClient": "Find or add a contact",
     "groupBy": "Group by",
-    "groupClient": "Client",
     "loadFailed": "Your matters could not be loaded.",
     "name": "Matter name",
     "newMatter": "New matter",
@@ -1028,12 +1098,38 @@
     "you": "You"
   },
   "more": {
-    "timers": "Timers"
+    "timers": "Time"
   },
   "network": {
     "offline": "Offline · changes will sync when back online"
   },
   "notifications": {
+    "cannotOpen": "You can no longer open this",
+    "empty": "No notifications yet",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> commented in a chat",
+      "chatShared": "<bdi>{actorName}</bdi> shared a chat with you",
+      "comment": "<bdi>{actorName}</bdi> commented on a task",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> passed an item on to you",
+      "localRunLimitReset": "The coding agent on your computer can continue your chat",
+      "mention": "<bdi>{actorName}</bdi> mentioned you in a comment",
+      "reportExportFailed": "Your report export failed",
+      "reportExportSucceeded": "Your report is ready",
+      "requestAccepted": "<bdi>{actorName}</bdi> accepted your request",
+      "requestDeclined": "<bdi>{actorName}</bdi> declined your request",
+      "requestReopened": "<bdi>{actorName}</bdi> reopened your request",
+      "taskAssigned": "<bdi>{actorName}</bdi> assigned you a task"
+    },
+    "loadFailed": "Your notifications could not be loaded.",
+    "markAllRead": "Mark all as read",
+    "mute": {
+      "failed": "The change was not saved. Try again.",
+      "mute": "Mute this task. You will still be told when someone mentions you.",
+      "muted": "Muted",
+      "unmute": "Muted. Unmute this task"
+    },
+    "newCount": "{count, plural, one {# new} other {# new}}",
     "preferences": {
       "channel": {
         "email": "Email",
@@ -1045,17 +1141,21 @@
           "description": "When your organization posts an announcement.",
           "title": "Announcements"
         },
-        "flowRunAwaitingApproval": {
-          "description": "When a workflow is waiting for your approval.",
-          "title": "Approvals"
+        "chatComment": {
+          "description": "When someone comments in your chat, or after your comment in a shared one.",
+          "title": "Chat comments"
         },
-        "flowRunCompleted": {
-          "description": "When a workflow you started finishes.",
-          "title": "Finished workflows"
+        "chatShared": {
+          "description": "When someone shares a chat with you by name.",
+          "title": "Chats shared with you"
         },
-        "flowRunFailed": {
-          "description": "When a workflow you started fails.",
-          "title": "Failed workflows"
+        "comment": {
+          "description": "When someone comments on your task or on one you commented on.",
+          "title": "Task comments"
+        },
+        "inboxItemPassedOn": {
+          "description": "When someone passes an item on to you.",
+          "title": "Items passed on to you"
         },
         "localRunLimitReset": {
           "description": "When the coding agent on your computer can continue a chat you asked about.",
@@ -1073,6 +1173,18 @@
           "description": "When a report export you started is ready.",
           "title": "Report exports ready"
         },
+        "requestAccepted": {
+          "description": "When someone accepts a request you made.",
+          "title": "Accepted requests"
+        },
+        "requestDeclined": {
+          "description": "When someone declines a request you made.",
+          "title": "Declined requests"
+        },
+        "requestReopened": {
+          "description": "When someone reopens a request you made.",
+          "title": "Reopened requests"
+        },
         "taskAssigned": {
           "description": "When someone assigns a task to you.",
           "title": "Assigned tasks"
@@ -1084,7 +1196,8 @@
       "saveFailed": "This setting could not be saved. Try again.",
       "saveUnconfirmed": "Your server did not answer, so this setting may not be saved. Reload to see what was saved."
     },
-    "title": "Notifications"
+    "title": "Notifications",
+    "unreadLabel": "{count, plural, one {# unread notification} other {# unread notifications}}"
   },
   "palette": {
     "noResults": "Nothing matches “{query}”",
@@ -1154,7 +1267,6 @@
     "pdfFailed": "The PDF could not be made. Try again.",
     "removePage": "Remove page {number}",
     "rotatePage": "Rotate page {number}",
-    "save": "Save",
     "saveTitle": "Save to a matter",
     "share": "Share",
     "shareFailed": "The PDF could not be shared. Try again.",
@@ -1187,6 +1299,8 @@
   },
   "settings": {
     "accountTitle": "Account",
+    "betaLocalAgents": "Agents on your computer",
+    "betaRequiresFeatures": "Turn on {features} first",
     "deleteAccount": "Delete account",
     "deleteAccountHint": "Opens your account on the web, where you can delete it and everything in it that is yours.",
     "dictationBuiltInMicrophone": "Always use iPhone microphone",
@@ -1227,6 +1341,7 @@
     "dictationTranslateHint": "The cleaned-up text is written in this language, whatever language you dictate in.",
     "dictationTranslateOff": "Don’t translate",
     "lockScreenTitle": "Lock Screen",
+    "manageProfile": "Manage profile on the web",
     "server": "Server",
     "signOut": "Sign out",
     "signOutFailed": "Sign-out could not be completed. Try again.",
@@ -1306,7 +1421,7 @@
   "tabs": {
     "chat": "Chat",
     "close": "Close",
-    "law": "Case Law",
+    "law": "Legal database",
     "matters": "Matters",
     "more": "More",
     "settings": "Settings",
@@ -1319,6 +1434,21 @@
     "assignFailed": "The task could not be assigned. Try again.",
     "assignedTo": "Assigned to",
     "cancel": "Cancel",
+    "comments": {
+      "add": "Add a comment…",
+      "cannotBeUndone": "This cannot be undone.",
+      "comment": "Comment",
+      "delete": "Delete comment",
+      "deleteFailed": "The comment was not deleted. Try again.",
+      "deleteTitle": "Delete this comment?",
+      "edit": "Edit comment",
+      "edited": "Edited",
+      "loadFailed": "Comments didn't load.",
+      "noPerson": "No one by that name",
+      "peopleFailed": "The list of people didn't load.",
+      "saveFailed": "The comment was not saved. Your text is still here. Try again.",
+      "title": "Comments"
+    },
     "delete": "Delete task",
     "deleteMessage": "Are you sure you want to delete “{name}”? This action cannot be undone.",
     "deleteTitle": "Delete task?",
@@ -1341,11 +1471,9 @@
     },
     "dueOn": "due {day}",
     "dueTitle": "Due",
-    "emptyDescription": "Open tasks assigned to you will appear here.",
     "emptyFilteredDescription": "Tasks that match this filter will appear here.",
     "emptyFilteredTitle": "No tasks",
     "emptyTitle": "No open tasks",
-    "filter": "Filter",
     "findMatter": "Find a matter",
     "linked": "Linked items",
     "loadFailed": "Your tasks could not be loaded.",
@@ -1356,11 +1484,12 @@
     "markedDone": "Task completed",
     "matterTitle": "Matter",
     "mattersFailed": "Your matters could not be loaded.",
-    "membersFailed": "The matter's members could not be loaded.",
     "name": "Task name",
     "newTask": "New task",
+    "noAccess": "No access",
     "nobody": "Unassigned",
     "openMatter": "Open matter",
+    "overdueOn": "Overdue since {day}",
     "pickDescription": "Choose a task from the list to see it here.",
     "pickTitle": "Pick a task",
     "priority": {
@@ -1406,11 +1535,10 @@
     "matterTitle": "Matter",
     "newTimer": "New timer",
     "retry": "Try again",
-    "save": "Save",
     "start": "Start",
     "startFailed": "The timer could not be started. Try again.",
     "startTimer": "Start a timer",
-    "title": "Timers",
+    "title": "Time",
     "unavailable": "Time tracking is not turned on for your organization."
   },
   "updates": {

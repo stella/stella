@@ -15,7 +15,7 @@ import {
 } from "@/components/header-search";
 import { KeptDictationsProvider } from "@/components/kept-dictations";
 import { KeyboardDictationHost } from "@/components/keyboard-dictation-host";
-import { MattersViewProvider, useMattersView } from "@/components/matters-view";
+import { MattersViewProvider } from "@/components/matters-view";
 import { useNewChat } from "@/components/new-chat";
 import { OfflinePill } from "@/components/offline-pill";
 import { PushRegistration } from "@/components/push-registration";
@@ -23,11 +23,7 @@ import { QuickDictationSync } from "@/components/quick-dictation-sync";
 import { RoleProvider, useCan, useCurrentUser } from "@/components/role";
 import { RunBanners } from "@/components/run-banner";
 import { SelectionProvider, useSelection } from "@/components/selection";
-import {
-  TasksViewProvider,
-  useTasksFilterMenu,
-  useTasksView,
-} from "@/components/tasks-view";
+import { TasksViewProvider } from "@/components/tasks-view";
 import { TimerActivitySync } from "@/components/timer-activity-sync";
 import { barGlyph } from "@/components/ui/bar-glyph";
 import { UndoToastProvider } from "@/components/undo-toast";
@@ -81,8 +77,8 @@ export const ProtectedScreens = () => {
  * person's button leading, to the settings; no title, as the tab bar already
  * says where one is; the tab's own action and search trailing, together. The
  * action is the tab's "+": a new conversation over the chats, a new task over
- * the tasks and a new matter over the matters, which also offer how to group
- * them. Search is the system's field, which the list under it filters by;
+ * the tasks and a new matter over the matters. What a list shows is chosen in
+ * the list itself, beside its first heading. Search is the system's field, which the list under it filters by;
  * More, which has no list to filter, searches all of stella instead, on its
  * own screen. Every button draws a lucide glyph from the asset catalog
  * (`barGlyph`), which the bar has as it is built.
@@ -94,13 +90,10 @@ const Screens = () => {
   const tabs = useTranslations("tabs");
   const header = useTranslations("header");
   const search = useTranslations("search");
-  const matters = useTranslations("matters");
   const signedIn = state.status === "signed-in";
   const router = useRouter();
   const currentUser = useCurrentUser();
   const { searchBar, setQuery, setSearching, tab } = useHeaderSearch();
-  const { groupBy, setGroupBy } = useMattersView();
-  const tasksFilterMenu = useTasksFilterMenu(useTasksView());
   const tabAction = useTabAction(tab);
 
   // A screen opened from a tab has GitHub's bar: the bare back chevron and a
@@ -114,6 +107,12 @@ const Screens = () => {
     headerTintColor: colors.text,
     headerTitleStyle: { color: colors.text },
   } as const;
+  const sheetScreen = {
+    ...pushedScreen,
+    presentation: "formSheet" as const,
+    sheetAllowedDetents: [0.75, 1],
+    sheetGrabberVisible: true,
+  };
 
   const shortcuts = useShortcuts(tab, tabAction);
 
@@ -141,7 +140,10 @@ const Screens = () => {
                 headerShadowVisible: false,
                 headerShown: true,
                 headerTintColor: colors.text,
-                headerTransparent: true,
+                // Only iOS moves a list clear of a see-through bar.
+                ...(Platform.OS === "ios"
+                  ? { headerTransparent: true }
+                  : { headerStyle: pushedScreen.headerStyle }),
                 // The system's own search button, which opens straight into the
                 // field, as t3code's search does; the bar's trailing edge holds it.
                 ...(tab === "more"
@@ -150,7 +152,10 @@ const Screens = () => {
                       headerSearchBarOptions: {
                         allowToolbarIntegration: false,
                         autoCapitalize: "none",
+                        // Android keeps the first theme's colours otherwise.
+                        headerIconColor: colors.text,
                         hideWhenScrolling: false,
+                        hintTextColor: colors.muted,
                         onClose: () => {
                           setSearching(false);
                         },
@@ -163,6 +168,8 @@ const Screens = () => {
                         placeholder: header("search"),
                         placement: "integratedButton",
                         ref: searchBar,
+                        shouldShowHintSearchIcon: false,
+                        textColor: colors.text,
                       },
                     }),
                 title: "",
@@ -191,38 +198,6 @@ const Screens = () => {
                     <Stack.Toolbar.Label>{tabAction.label}</Stack.Toolbar.Label>
                   </Stack.Toolbar.Button>
                 )}
-                {tab === "tasks" ? tasksFilterMenu : null}
-                {tab === "matters" ? (
-                  <Stack.Toolbar.Menu
-                    key="matters-group"
-                    title={matters("groupBy")}
-                  >
-                    {barGlyph("sliders-horizontal")}
-                    <Stack.Toolbar.MenuAction
-                      isOn={groupBy === "client"}
-                      onPress={() => {
-                        setGroupBy("client");
-                      }}
-                    >
-                      {matters("groupClient")}
-                    </Stack.Toolbar.MenuAction>
-                    <Stack.Toolbar.MenuAction
-                      isOn={groupBy === "none"}
-                      onPress={() => {
-                        setGroupBy("none");
-                      }}
-                    >
-                      {matters("noGrouping")}
-                    </Stack.Toolbar.MenuAction>
-                    <Stack.Toolbar.MenuAction
-                      onPress={() => {
-                        router.push("/archived-matters");
-                      }}
-                    >
-                      {matters("archivedMatters")}
-                    </Stack.Toolbar.MenuAction>
-                  </Stack.Toolbar.Menu>
-                ) : null}
               </Stack.Toolbar>
             </Stack.Screen>
             <Stack.Screen
@@ -234,14 +209,17 @@ const Screens = () => {
               }}
             >
               <Stack.Toolbar placement="right">
-                <Stack.Toolbar.Button
-                  onPress={() => {
-                    router.back();
-                  }}
-                >
-                  {barGlyph("x")}
-                  <Stack.Toolbar.Label>{tabs("close")}</Stack.Toolbar.Label>
-                </Stack.Toolbar.Button>
+                {/* Android's bar leads with its own way back. */}
+                {Platform.OS === "ios" ? (
+                  <Stack.Toolbar.Button
+                    onPress={() => {
+                      router.back();
+                    }}
+                  >
+                    {barGlyph("x")}
+                    <Stack.Toolbar.Label>{tabs("close")}</Stack.Toolbar.Label>
+                  </Stack.Toolbar.Button>
+                ) : null}
               </Stack.Toolbar>
             </Stack.Screen>
             <Stack.Screen name="thread/[threadId]" />
@@ -261,15 +239,7 @@ const Screens = () => {
                 sheetGrabberVisible: true,
               }}
             />
-            <Stack.Screen
-              name="matter/new"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
-            />
+            <Stack.Screen name="matter/new" options={sheetScreen} />
             <Stack.Screen
               name="scan/index"
               options={{
@@ -278,24 +248,9 @@ const Screens = () => {
                 presentation: "fullScreenModal",
               }}
             />
-            <Stack.Screen
-              name="scan/save"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
-            />
-            <Stack.Screen
-              name="part/save"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
-            />
+            <Stack.Screen name="scan/save" options={sheetScreen} />
+            <Stack.Screen name="part/save" options={sheetScreen} />
+            <Stack.Screen name="chat-file/save" options={sheetScreen} />
             <Stack.Screen
               name="share/[shareId]"
               options={{ ...pushedScreen, presentation: "modal" }}
@@ -312,35 +267,12 @@ const Screens = () => {
               name="dictation"
               options={{ ...pushedScreen, presentation: "modal" }}
             />
+            <Stack.Screen name="notifications" options={pushedScreen} />
             <Stack.Screen name="pins" options={pushedScreen} />
             <Stack.Screen name="timers/index" options={pushedScreen} />
-            <Stack.Screen
-              name="timers/new"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
-            />
-            <Stack.Screen
-              name="chat-share/[threadId]"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
-            />
-            <Stack.Screen
-              name="task/new"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
-            />
+            <Stack.Screen name="timers/new" options={sheetScreen} />
+            <Stack.Screen name="chat-share/[threadId]" options={sheetScreen} />
+            <Stack.Screen name="task/new" options={sheetScreen} />
             <Stack.Screen
               name="law/index"
               options={{
@@ -354,13 +286,12 @@ const Screens = () => {
               options={pushedScreen}
             />
             <Stack.Screen
+              name="matter/[workspaceId]/files"
+              options={pushedScreen}
+            />
+            <Stack.Screen
               name="matter/[workspaceId]/info"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
+              options={sheetScreen}
             />
             <Stack.Screen
               name="matter/[workspaceId]/tasks"

@@ -70,7 +70,10 @@ export const ChatComposerDockPending = ({
         data-status="pending"
       >
         {leadingContext}
-        <DockToggleFace icon={<GlobeIcon className="size-3.5" />} />
+        {/* Room for it only: a chat on the computer has no such switch. */}
+        <span className="invisible inline-flex">
+          <DockToggleFace icon={<GlobeIcon className="size-3.5" />} />
+        </span>
         <span className="inline-flex">
           <DockToggleFace icon={<EyeIcon className="size-3.5" />} />
         </span>

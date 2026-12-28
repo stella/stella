@@ -1,12 +1,10 @@
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 
-import { OutcomeScreen } from "@stll/ui/outcome-screen";
-
 import { detached } from "@/lib/detached";
 import type { McpOAuthOutcome } from "@/lib/mcp-oauth-channel";
 import { broadcastMcpOAuthOutcome } from "@/lib/mcp-oauth-channel";
 
-import { MCP_TOOLS_PATH, useMcpOAuthOutcomeScreen } from "./-mcp-oauth-outcome";
+import { MCP_TOOLS_PATH, McpOAuthOutcomeScreen } from "./-mcp-oauth-outcome";
 import { McpOAuthCallbackShell } from "./-mcp.oauth-callback.pending";
 
 const routeApi = getRouteApi("/mcp/oauth-callback");
@@ -28,21 +26,23 @@ export function McpOAuthCallbackPage() {
     ? { status: "connected" }
     : { status: "error", reason: reason ?? "unexpected" };
 
-  const screen = useMcpOAuthOutcomeScreen({
-    outcome,
-    slug,
-    closeTab: {
-      onBeforeClose: () => broadcastMcpOAuthOutcome(outcome),
-      onStillOpen: () => {
-        if (connected) {
-          detached(
-            navigate({ to: MCP_TOOLS_PATH }),
-            "mcp-oauth-callback.navigate",
-          );
-        }
-      },
-    },
-  });
-
-  return <McpOAuthCallbackShell Screen={OutcomeScreen} screen={screen} />;
+  return (
+    <McpOAuthCallbackShell status={outcome.status}>
+      <McpOAuthOutcomeScreen
+        closeTab={{
+          onBeforeClose: () => broadcastMcpOAuthOutcome(outcome),
+          onStillOpen: () => {
+            if (connected) {
+              detached(
+                navigate({ to: MCP_TOOLS_PATH }),
+                "mcp-oauth-callback.navigate",
+              );
+            }
+          },
+        }}
+        outcome={outcome}
+        slug={slug}
+      />
+    </McpOAuthCallbackShell>
+  );
 }

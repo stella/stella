@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Accessi che otterrà",
-    "accessReadSearch": "Accesso in lettura e ricerca",
     "approve": "Approva",
     "codeLabel": "Inserisci il codice mostrato dal tuo agente",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lettura e ricerca",
     "connectedDescription": "Torna al tuo agente per continuare.",
     "connectedTitle": "Il tuo agente è connesso",
-    "description": "Un agente AI sta richiedendo l’accesso al tuo spazio di lavoro stella per tuo conto. Approva solo se sei stato tu ad avviare la richiesta.",
+    "description": "stella non conosce il nome di questa app. Approva solo un codice che hai richiesto tu.",
     "error": "Si è verificato un problema. Riprova.",
     "errorExpired": "Questa richiesta è scaduta. Avvia di nuovo la connessione dal tuo agente.",
     "errorInvalid": "Il codice non sembra corretto. Controllalo e riprova.",
@@ -53,7 +51,8 @@
     "rewriting": "Riscrittura del testo in corso…"
   },
   "aiDisclosure": {
-    "caseLaw": "Le sintesi, le note e le analisi AI delle decisioni giudiziarie sono generate da stella, non sono avallate dalle autorità giudiziarie e non rappresentano il ragionamento delle autorità stesse; sono strumenti di supporto per i professionisti legali, e il testo della decisione resta la fonte di riferimento."
+    "caseLaw": "Le sintesi, le note e le analisi AI delle decisioni giudiziarie sono generate da stella, non sono avallate dalle autorità giudiziarie e non rappresentano il ragionamento delle autorità stesse; sono strumenti di supporto per i professionisti legali, e il testo della decisione resta la fonte di riferimento.",
+    "title": "Scritto dall’AI"
   },
   "capabilityActions": {
     "aiMissing": "L’AI non è configurata.",
@@ -83,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Zoë Hartley</person1> può richiedere a <person2>Renée Okafor</person2> l’affitto non pagato, con gli interessi dalla data di scadenza.",
       "off": "La modalità AI anonimizzata è disattivata: l’AI vede il tuo testo così come l’hai scritto, dati personali inclusi.",
-      "on": "La modalità AI anonimizzata è attiva: i dati personali vengono sostituiti da segnaposto prima che l’AI li veda e ripristinati nella risposta.",
+      "on": "La modalità AI anonimizzata è attiva: i dati personali vengono sostituiti da segnaposto prima che l’AI li veda e ripristinati nella risposta. La precisione non è del 100%.",
       "prompt": "Redigi una risposta a <person1>Zoë Hartley</person1> (numero di previdenza sociale <nationalId>QQ 12 34 56 C</nationalId>, <address>14 Elm Row, Leeds</address>) sull’affitto che <person2>Renée Okafor</person2> le deve.",
       "steps": {
         "answered": "L’AI risponde",
@@ -277,6 +276,14 @@
     "chatAbout": "Parlane in chat",
     "choosePromptImprovementStrategy": "Opzioni di miglioramento del prompt",
     "commandsSection": "Comandi",
+    "comments": {
+      "cannotOpenYet": "{names}: ancora nessun accesso a questa chat.",
+      "earlierVersion": "Commenti su una versione precedente della risposta",
+      "notSharedYet": "Non ancora condivisa",
+      "onlyPeople": "Chiunque abbia accesso a questa chat può leggere il tuo commento. Il commento non viene inviato all’AI.",
+      "shareAndComment": "Condividi in lettura e commenta",
+      "shareExplained": "La condivisione mostra tutta la chat, anche i messaggi successivi. L’AI smette quindi di usare qui la tua memoria personale e i tuoi connettori."
+    },
     "composer": {
       "waitForChat": "Attendi che la chat sia pronta per l’invio."
     },
@@ -398,6 +405,8 @@
     "dictationDenied": "La dettatura richiede il microfono. Consentilo per questo sito nel browser.",
     "dictationFailed": "Non è stato possibile trascrivere la registrazione. Riprova.",
     "dictationFinish": "Dettatura terminata",
+    "dictationMicrophoneEnded": "Il microfono ha smesso di funzionare. La registrazione fatta finora è in fase di trascrizione.",
+    "dictationMicrophoneMuted": "Il microfono è disattivato. Riattivalo per continuare a dettare.",
     "dictationNoMicrophone": "Nessun microfono trovato. Collega un microfono e riprova.",
     "dictationSilent": "Non è stato rilevato alcun parlato.",
     "dictationTranscribing": "Trascrizione in corso…",
@@ -543,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {e # altro file} many {e altri # file} other {e altri # file}}",
       "approvalPaths": "File e cartelle",
       "approvalScopeUnknown": "Non si sa quali file siano interessati né cos’altro venga consentito.",
+      "backgroundStopFailed": "{count, plural, one {Non è stato possibile interrompere # attività in background} many {Non è stato possibile interrompere # attività in background} other {Non è stato possibile interrompere # attività in background}}",
+      "backgroundStopUndelivered": "Il tuo computer si è disconnesso prima di confermare l'interruzione. {count, plural, one {# attività in background potrebbe essere ancora in esecuzione lì.} many {# attività in background potrebbero essere ancora in esecuzione lì.} other {# attività in background potrebbero essere ancora in esecuzione lì.}}",
+      "backgroundStopping": "{count, plural, one {Interruzione di # attività in background…} many {Interruzione di # attività in background…} other {Interruzione di # attività in background…}}",
       "backgroundTasks": "{count, plural, one {# attività in background in esecuzione} many {# attività in background in esecuzione} other {# attività in background in esecuzione}}",
       "desktopSettingsSteps": "In stella desktop sul tuo computer, apri Impostazioni › Generale › Abbonamenti AI.",
+      "errorAccessEnded": "Il tuo accesso a una pratica di questa chat o agli agenti sul tuo computer è terminato, quindi l’agente si è fermato. Rivolgiti a un amministratore se ti serve ancora.",
       "errorActionsUnchecked": "L’agente di programmazione sul tuo computer non è riuscito a verificare alcune delle sue azioni, che quindi non sono state eseguite. Scegli un’altra opzione in Permessi in modo che ti chieda conferma, poi invia di nuovo.",
       "errorFailed": "L’agente sul tuo computer ha terminato questo turno senza indicarne il motivo. Riprova.",
       "errorFolderUnavailable": "La cartella collegata a questa chat non è disponibile sul tuo computer. Controllala in stella desktop, poi invia di nuovo.",
@@ -585,6 +598,7 @@
         "retrying": "Il modello non risponde. L’agente di programmazione sul tuo computer sta riprovando.",
         "retryingAttempt": "Il modello non risponde. L’agente di programmazione sul tuo computer sta riprovando (tentativo {attempt, number} di {maxAttempts, number}).",
         "signInEnding": "L’agente di programmazione sul tuo computer ti chiederà di accedere di nuovo tra il {from} e il {until}. Prima di allora, accedi tramite stella desktop.",
+        "silent": "L’agente di programmazione sul tuo computer non invia nulla da un po’. Potrebbe essere ancora al lavoro.",
         "skillsUnavailable": "Non è stato possibile caricare le tue skill per questo messaggio, quindi l’agente ha lavorato senza."
       },
       "permissionAboveLimit": "Non consentito dalla tua organizzazione",
@@ -786,12 +800,14 @@
       "editNeedsComposer": "Apri questa chat per modificare un messaggio in coda.",
       "heldByMember": "Coda in pausa.",
       "heldComputerAway": "In attesa del tuo computer: i messaggi in coda vengono inviati appena si connette.",
+      "heldComputerAwayExpired": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Riprendi la coda per riprovare.",
       "heldSendRefused": "Coda in pausa: non è stato possibile inviare il primo messaggio. Modificalo o rimuovilo, poi riprendi.",
       "heldTurnFailed": "Coda in pausa: l’ultima risposta non è riuscita. Riprendi per inviare il messaggio successivo.",
       "heldTurnInterrupted": "Coda in pausa: l’ultima risposta è stata interrotta. Riprendi per inviare il messaggio successivo.",
       "heldUsageLimit": "Coda in pausa: hai raggiunto il limite di utilizzo. Riprendi dopo il ripristino.",
       "noLongerQueued": "Quel messaggio non è più in coda.",
       "notSent": "Non è stato possibile inviarlo",
+      "notSentComputerAway": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Scegli «Invia ora» per riprovare.",
       "pause": "Metti in pausa la coda",
       "replaceDescription": "Questa chat è in attesa di una tua risposta. Inviare ora questo messaggio annulla la domanda o l’approvazione in attesa.",
       "replaceTitle": "Inviare ora questo messaggio?",
@@ -1079,6 +1095,8 @@
     "threadFiles": {
       "title": "File in questa chat"
     },
+    "threadGreeting": "Che cosa vuoi chiedere?",
+    "threadPlaceholder": "Scrivi la tua domanda",
     "tool": {
       "add_comment": "Aggiunta del commento",
       "add_matter_member": "Aggiungi membro alla pratica",
@@ -1099,6 +1117,7 @@
       "compare_versions": "Confronto delle versioni",
       "configure_template_fields": "Configura i campi del modello",
       "connect_connector": "Richiesta di connessione di un connettore",
+      "copy_documents_to_folder": "Copia dei file originali",
       "counterparty_check": "Verifica della controparte",
       "create-document": "Preparazione del documento",
       "create_matter_document": "Creazione del documento",
@@ -1389,15 +1408,15 @@
     "takeOverDraftChanged": "La bozza contiene altre modifiche",
     "takeOverDraftChangedDescription": "Le pubblichi o le scarti prima. La proposta le sovrascriverebbe.",
     "takenOver": "Riportata nella bozza",
-    "updateToCurrent": "Aggiorna alla versione corrente"
+    "updateToCurrent": "Aggiorna alla versione corrente",
+    "writtenInCloudInstead": "Scritto nel cloud, perché nessun computer di un membro se ne è occupato",
+    "writtenOnMemberComputer": "Scritto sul computer di un membro · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Usa le tue chiavi API di ricerca web perché la chat possa cercare sul web e leggere le pagine con il tuo account provider. Senza di esse, la chat usa le chiavi condivise della piattaforma, se disponibili. La lettura delle pagine funziona anche senza chiave; aggiungerne una alza i limiti di richieste.",
-      "fetchTitle": "Chiave per la lettura delle pagine (Jina)",
-      "platformFallback": "È in uso la chiave condivisa della piattaforma. Aggiungi la tua per usare il tuo account provider e la tua quota.",
-      "searchTitle": "Chiave del provider di ricerca (Tavily)",
-      "title": "Chiavi per la ricerca web"
+      "fetchDescription": "Legge pagine web per la chat. Funziona senza chiave; la tua aumenta i limiti.",
+      "searchDescription": "Cerca sul web per la chat."
     }
   }
 }

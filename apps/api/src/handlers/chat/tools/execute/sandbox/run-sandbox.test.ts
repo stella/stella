@@ -5,21 +5,25 @@ import * as v from "valibot";
 import { sleep as ownerSleep } from "@stll/concurrency/sleep";
 
 import { createToolFunction } from "@/api/handlers/chat/tools/execute/execute-tool-function";
-import type {
-  RunSandboxInput,
-  SandboxFunctionRegistry,
-} from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox";
+import type { RunSandboxInput } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox";
 import {
   awaitSandboxAdmissionIdle,
-  MAX_SANDBOX_LOG_ENTRIES,
-  MAX_SANDBOX_LOG_ENTRY_LENGTH,
   runSandbox as runSandboxInternal,
-  SANDBOX_LOG_OVERFLOW_MARKER,
   SandboxAdmissionNotIdleError,
   strandSandboxHostWorkForTest,
   whenSandboxAdmissionQueued,
 } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox";
+import {
+  MAX_SANDBOX_LOG_ENTRIES,
+  MAX_SANDBOX_LOG_ENTRY_LENGTH,
+} from "@/api/handlers/chat/tools/execute/sandbox/sandbox-protocol";
 import { registerSandboxTestHygiene } from "@/api/handlers/chat/tools/execute/sandbox/sandbox-test-hygiene";
+import {
+  SANDBOX_LOG_OVERFLOW_MARKER,
+  type SandboxFunctionRegistry,
+} from "@/api/handlers/chat/tools/execute/sandbox/script-process";
+import { LIMITS } from "@/api/lib/limits";
+import { readWorkPoolMetrics } from "@/api/lib/load/work-admission";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 registerSandboxTestHygiene();
@@ -381,8 +385,8 @@ describe("runSandbox", () => {
 
   it("charges the script's own work against maxDurationMs", async () => {
     // A 1500ms busy loop against a 1000ms script budget. No host call is
-    // involved, so nothing suspends the budget: the interrupt fires and the
-    // message names the limit that did it.
+    // involved, so nothing suspends the budget: the run ends once it is spent,
+    // and the message names the limit that did it.
     const result = await runSandbox({
       source: `
         const until = Date.now() + 1500;
@@ -478,6 +482,76 @@ describe("runSandbox", () => {
     if (Result.isError(result)) {
       expect(result.error.reason).toBe("runtime");
       expect(result.error.message.toLowerCase()).toContain("stack");
+    }
+  });
+
+  it("reports every kind of deep nesting at the default limits", async () => {
+    const gate = createHoldGate(["beside"]);
+    const beside = runSandbox({
+      source: `
+        const kept = Array.from({ length: 2000 }, (_, i) => "v" + i);
+        await read.hold({ label: "beside" });
+        return kept.every((value, i) => value === "v" + i);
+      `,
+      registry: gate.registry,
+    });
+    await gate.whenStarted("beside");
+
+    for (const source of [
+      `const f = () => 1 + f(); return f();`,
+      `const f = () => Reflect.apply(f, null, []); return f();`,
+      `return JSON.parse("[".repeat(200000) + "]".repeat(200000)).length;`,
+      `let a = []; for (let i = 0; i < 200000; i++) a = [a]; return JSON.stringify(a).length;`,
+      `let a = []; for (let i = 0; i < 200000; i++) a = [a]; return a;`,
+      `return (0, eval)("[".repeat(100000) + "]".repeat(100000)).length;`,
+    ]) {
+      const overflow = await runSandbox({ source, registry: baseRegistry });
+      expect([source, overflow.isOk() ? "ok" : overflow.error.reason]).toEqual([
+        source,
+        expect.stringMatching(/^(?:runtime|non-serialisable-return)$/u),
+      ]);
+    }
+
+    const later = await runSandbox({
+      source: `const f = (n) => n === 0 ? 0 : 1 + f(n - 1); return f(1000);`,
+      registry: baseRegistry,
+    });
+    gate.release("beside");
+
+    expect(later.map(({ value }) => value).unwrapOr("failed")).toBe(1000);
+    expect((await beside).map(({ value }) => value).unwrapOr("failed")).toBe(
+      true,
+    );
+  });
+
+  it("gives each overlapping host call its own result, whatever order they settle in", async () => {
+    const gate = createHoldGate(["a", "b", "c"]);
+    const run = runSandbox({
+      source: `
+        const settled = [];
+        const held = await Promise.all(["a", "b", "c"].map(async (label) => {
+          const result = await read.hold({ label });
+          settled.push(result.label);
+          return result.label;
+        }));
+        return { held, settled };
+      `,
+      registry: gate.registry,
+    });
+    await Promise.all(["a", "b", "c"].map(gate.whenStarted));
+
+    for (const label of ["c", "a", "b"]) {
+      gate.release(label);
+    }
+
+    const result = await run;
+    expect(Result.isOk(result)).toBe(true);
+    if (Result.isOk(result)) {
+      expect(result.value.value).toEqual({
+        held: ["a", "b", "c"],
+        settled: ["c", "a", "b"],
+      });
+      expect(result.value.hostCalls).toBe(3);
     }
   });
 
@@ -836,7 +910,7 @@ describe("runSandbox", () => {
 
   it("allows different concurrency keys to run concurrently up to the global cap", async () => {
     const concurrencyKeyPrefix = nextSandboxConcurrencyKey();
-    const labels = ["a", "b", "c", "d"];
+    const labels = ["a", "b"];
     const gate = createHoldGate(labels);
 
     const promises = labels.map(
@@ -848,8 +922,8 @@ describe("runSandbox", () => {
         }),
     );
 
-    // All four host calls start while every release gate is still closed, so
-    // the four runs are provably in flight at the same time.
+    // Both host calls start while every release gate is still closed, so the
+    // two runs are provably in flight at the same time.
     await Promise.all(labels.map(async (label) => gate.whenStarted(label)));
     expect(new Set(gate.startedLabels)).toEqual(new Set(labels));
 
@@ -861,13 +935,13 @@ describe("runSandbox", () => {
     expect(results.every(Result.isOk)).toBe(true);
   });
 
-  it("queues a fifth distinct key until a global slot opens", async () => {
+  it("queues a third distinct key until a global slot opens", async () => {
     const concurrencyKeyPrefix = nextSandboxConcurrencyKey();
-    const labels = ["a", "b", "c", "d", "e"];
+    const labels = ["a", "b", "c"];
     const gate = createHoldGate(labels);
 
-    // Admission waiters are pushed synchronously in call order, so with the
-    // global cap at 4 exactly a-d are admitted and e is queued.
+    // Runs ask for a slot in call order, so with the global cap at 2 exactly
+    // a and b are admitted and c is queued.
     const promises = labels.map(
       async (label) =>
         await runSandbox({
@@ -877,25 +951,387 @@ describe("runSandbox", () => {
         }),
     );
 
-    const admitted = ["a", "b", "c", "d"];
+    const admitted = ["a", "b"];
     await Promise.all(admitted.map(async (label) => gate.whenStarted(label)));
-    // e being visibly parked in the queue proves it was denied a slot while
-    // all four admitted runs are still holding theirs.
-    await whenSandboxAdmissionQueued(`${concurrencyKeyPrefix}-e`);
+    // c being visibly parked in the queue proves it was denied a slot while
+    // both admitted runs are still holding theirs, waiting for a host call.
+    await whenSandboxAdmissionQueued(`${concurrencyKeyPrefix}-c`);
     expect(new Set(gate.startedLabels)).toEqual(new Set(admitted));
-    expect(gate.startedLabels).not.toContain("e");
+    expect(gate.startedLabels).not.toContain("c");
 
     gate.release("a");
-    await gate.whenStarted("e");
-    expect(gate.startedLabels).toContain("e");
+    await gate.whenStarted("c");
+    expect(gate.startedLabels).toContain("c");
 
-    for (const label of ["b", "c", "d", "e"]) {
+    for (const label of ["b", "c"]) {
       gate.release(label);
     }
 
     const results = await Promise.all(promises);
     expect(results.every(Result.isOk)).toBe(true);
   });
+
+  it("answers busy when a user's queue is full, and runs what waited", async () => {
+    const concurrencyKey = nextSandboxConcurrencyKey();
+    const gate = createHoldGate(["first"]);
+    const first = runSandbox({
+      source: `return await read.hold({ label: "first" });`,
+      registry: gate.registry,
+      concurrencyKey,
+    });
+    await gate.whenStarted("first");
+
+    const ran: unknown[] = [];
+    const waiting = Array.from(
+      { length: LIMITS.chatScriptMaxWaitersPerUser },
+      async (_, index) =>
+        await runSandbox({
+          source: `await read.mark({ index: ${index} }); return ${index};`,
+          registry: {
+            mark: {
+              execute: async ({ input }) => {
+                ran.push(input);
+                await Promise.resolve();
+              },
+            },
+          },
+          concurrencyKey,
+        }),
+    );
+    const refused = await runSandbox({
+      source: `return "never runs";`,
+      registry: baseRegistry,
+      concurrencyKey,
+    });
+    expect(refused.isErr() && refused.error.reason).toBe("busy");
+    expect(refused.isErr() && refused.error.message).toContain("again");
+
+    gate.release("first");
+    expect((await first).isOk()).toBe(true);
+    const values = (await Promise.all(waiting)).map((result) =>
+      result.map(({ value }) => value).unwrapOr("failed"),
+    );
+    expect(values).toEqual(waiting.map((_, index) => index));
+    expect(ran).toEqual(waiting.map((_, index) => ({ index })));
+  });
+
+  it("stops a running script and frees its slot when its caller aborts", async () => {
+    const concurrencyKey = nextSandboxConcurrencyKey();
+    const gate = createHoldGate(["looping"]);
+    const caller = new AbortController();
+    const stopped = runSandbox({
+      source: `read.hold({ label: "looping" }); while (true) {}`,
+      registry: gate.registry,
+      concurrencyKey,
+      signal: caller.signal,
+      limits: { maxDurationMs: 60_000 },
+    });
+    await gate.whenStarted("looping");
+    const next = runSandbox({
+      source: `return "next";`,
+      registry: baseRegistry,
+      concurrencyKey,
+    });
+    await whenSandboxAdmissionQueued(concurrencyKey);
+
+    caller.abort();
+    const result = await stopped;
+    expect(result.isErr() && result.error.reason).toBe("cancelled");
+    expect((await next).map(({ value }) => value).unwrapOr("failed")).toBe(
+      "next",
+    );
+    gate.release("looping");
+  });
+
+  it("gives up a queued script when its caller aborts", async () => {
+    const concurrencyKey = nextSandboxConcurrencyKey();
+    const gate = createHoldGate(["first"]);
+    const caller = new AbortController();
+    const first = runSandbox({
+      source: `return await read.hold({ label: "first" });`,
+      registry: gate.registry,
+      concurrencyKey,
+    });
+    await gate.whenStarted("first");
+    const queued = runSandbox({
+      source: `return "never runs";`,
+      registry: baseRegistry,
+      concurrencyKey,
+      signal: caller.signal,
+    });
+    await whenSandboxAdmissionQueued(concurrencyKey);
+
+    caller.abort();
+    const result = await queued;
+    expect(result.isErr() && result.error.reason).toBe("cancelled");
+    gate.release("first");
+    expect((await first).isOk()).toBe(true);
+  });
+
+  it("counts the wait for the user's slot and for the process's as one", async () => {
+    const gate = createHoldGate(["mine", "other", "third"]);
+    const hold = async (label: string, concurrencyKey: string) =>
+      await runSandbox({
+        concurrencyKey,
+        source: `return (await read.hold({ label: "${label}" })) !== null;`,
+        registry: gate.registry,
+      });
+    const mine = hold("mine", "waits-twice");
+    const other = hold("other", "other");
+    await gate.whenStarted("mine");
+    await gate.whenStarted("other");
+    const third = hold("third", "third");
+    await whenSandboxAdmissionQueued("third");
+
+    const refused: string[] = [];
+    const wait = async (concurrencyKey: string, maxQueueWaitMs: number) => {
+      const result = await runSandbox({
+        concurrencyKey,
+        source: "return 1;",
+        registry: baseRegistry,
+        limits: { maxQueueWaitMs },
+      });
+      refused.push(concurrencyKey);
+      return result.isErr() && result.error.reason;
+    };
+    const waitsTwice = wait("waits-twice", 3500);
+    // Its user's slot stays taken, so its refusal says that 1500 ms are over.
+    const waitsForUser = await wait("other", 1500);
+    const refusedBefore = readWorkPoolMetrics()["chat-script"].refusedBusy;
+    // The third user takes the slot this frees, so the first wait goes on in
+    // the process's queue with 2000 ms left. The late one has 2750 ms: it ends
+    // last, unless the first got its 3500 ms again.
+    gate.release("mine");
+    const waitsLate = wait("waits-late", 2750);
+    const reasons = await Promise.all([waitsTwice, waitsLate]);
+    const refusedInPool =
+      readWorkPoolMetrics()["chat-script"].refusedBusy - refusedBefore;
+    // Released before the assertions, so a failure leaves no slot held.
+    await gate.whenStarted("third");
+    gate.release("other");
+    gate.release("third");
+    expect([waitsForUser, ...reasons]).toEqual(["busy", "busy", "busy"]);
+    expect(refused).toEqual(["other", "waits-twice", "waits-late"]);
+    // Operators see both as a lack of capacity, not as cancelled scripts.
+    expect(refusedInPool).toBe(2);
+    for (const held of [mine, other, third]) {
+      expect((await held).isOk()).toBe(true);
+    }
+  });
+
+  it("serves another user while a script is busy", async () => {
+    const gate = createHoldGate(["busy"]);
+    const caller = new AbortController();
+    const busy = runSandbox({
+      // The call is on its way before the loop starts, and nothing waits for
+      // its answer: once it arrives, the loop is what runs.
+      source: `read.hold({ label: "busy" }); while (true) {}`,
+      registry: gate.registry,
+      signal: caller.signal,
+      limits: { maxDurationMs: 60_000 },
+    });
+    await gate.whenStarted("busy");
+
+    const other = await runSandbox({
+      source: `const until = Date.now() + 200; while (Date.now() < until) {} return 21;`,
+      registry: baseRegistry,
+    });
+    gate.release("busy");
+    expect(other.map(({ value }) => value).unwrapOr("failed")).toBe(21);
+
+    // Still busy: the abort is what ends it.
+    caller.abort();
+    const result = await busy;
+    expect(result.isErr() && result.error.reason).toBe("cancelled");
+  });
+
+  it("charges a host call that blocks the caller to the total, not to the script", async () => {
+    const registry: SandboxFunctionRegistry = {
+      block: {
+        execute: async () => {
+          // Holds the whole thread, as a long synchronous step would.
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+          return await Promise.resolve("done");
+        },
+      },
+    };
+    const waited = await runSandbox({
+      source: `return await read.block({});`,
+      registry,
+      limits: { maxDurationMs: 300 },
+    });
+    expect(waited.map(({ value }) => value).unwrapOr("failed")).toBe("done");
+
+    // Its end is there first, but only read once the total is over.
+    for (const end of [`return "too late";`, `throw new Error("too late");`]) {
+      const late = await runSandbox({
+        source: `read.block({}); ${end}`,
+        registry,
+        limits: { maxTotalDurationMs: 500 },
+      });
+      expect(late.isErr() && late.error.message).toContain(
+        "maxTotalDurationMs",
+      );
+    }
+  });
+
+  it("calls no function whose name only begins like the one asked for", async () => {
+    const name = "a".repeat(256);
+    const result = await runSandbox({
+      source: `try { return await read["a".repeat(257)]({}); } catch (error) { return error.name; }`,
+      registry: {
+        [name]: { execute: async () => await Promise.resolve("wrong") },
+      },
+    });
+    expect(result.map(({ value }) => value).unwrapOr("failed")).toBe(
+      "SandboxUnknownFunction",
+    );
+  });
+
+  it("carries any text between the script and the host unchanged", async () => {
+    // Pipes hand over chunks of any size. The text spans many of them, and the
+    // three paddings put every boundary at each place in a 3-byte character.
+    for (const padding of ["", "a", "aa"]) {
+      const heard: unknown[] = [];
+      const result = await runSandbox({
+        source: String.raw`
+          const sent = {
+            emoji: "😀",
+            lone: "\ud800",
+            text: "${padding}" + "€".repeat(300_000),
+          };
+          const back = await read.echo(sent);
+          console.log("😀 žluťoučký kůň");
+          console.log("lone \ud800 end");
+          console.log("😀".repeat(1_500));
+          return {
+            same: JSON.stringify(back) === JSON.stringify(sent),
+            emoji: back.emoji,
+            lone: back.lone,
+            text: back.text.slice(0, 20_000),
+          };
+        `,
+        registry: {
+          echo: {
+            execute: async ({ input }) => {
+              heard.push(input);
+              return await Promise.resolve(input);
+            },
+          },
+        },
+      });
+      const text = `${padding}${"€".repeat(300_000)}`;
+      expect(result.isErr() ? result.error.message : "ran").toBe("ran");
+      expect(
+        Bun.deepEquals(heard, [{ emoji: "😀", lone: "\ud800", text }]),
+      ).toBe(true);
+      expect(result.map(({ value }) => value).unwrapOr("failed")).toEqual({
+        same: true,
+        emoji: "😀",
+        lone: "\ud800",
+        text: text.slice(0, 20_000),
+      });
+      const logs = result.map((run) => run.logs).unwrapOr([]);
+      expect(logs).toHaveLength(3);
+      expect(logs.at(0)).toBe("😀 žluťoučký kůň");
+      // The engine hands a lone surrogate to the console as replacements.
+      expect(logs.at(1)).toMatch(/^lone \uFFFD+ end$/u);
+      expect(logs.at(2)).toBe(`${"😀".repeat(1000)}… [truncated]`);
+    }
+  });
+
+  it("answers a host call that throws a value without a text", async () => {
+    const thrown = AbortSignal.abort(Object.create(null));
+    const result = await runSandbox({
+      source: `try { await read.fail({}); return "no error"; } catch (error) { return error.message; }`,
+      registry: {
+        fail: {
+          execute: async () => {
+            thrown.throwIfAborted();
+            return await Promise.resolve("no error");
+          },
+        },
+      },
+    });
+    expect(result.map(({ value }) => value).unwrapOr("failed")).toBe(
+      "The call failed.",
+    );
+  });
+
+  it("keeps no answer the script has let go", async () => {
+    const result = await runSandbox({
+      source: `
+        let length = 0;
+        for (let i = 0; i < 40; i += 1) length += (await read.large({})).length;
+        return length;
+      `,
+      registry: {
+        large: {
+          execute: async () => await Promise.resolve("x".repeat(1_000_000)),
+        },
+      },
+      limits: { maxMemoryBytes: 16 * 1024 * 1024 },
+    });
+    expect(result.map(({ value }) => value).unwrapOr("failed")).toBe(
+      40_000_000,
+    );
+  });
+
+  it("counts a call whose input is too long", async () => {
+    const source = `
+      const seen = [];
+      for (let i = 0; i < 3; i += 1) {
+        try { await read.echo({ value: "x".repeat(2_000_000) }); }
+        catch (error) { seen.push(error.message); }
+      }
+      return seen;
+    `;
+    const answered = await runSandbox({ source, registry: baseRegistry });
+    expect(answered.map(({ hostCalls }) => hostCalls).unwrapOr(-1)).toBe(3);
+    const seen = v.parse(
+      v.array(v.string()),
+      answered.map(({ value }) => value).unwrapOr("failed"),
+    );
+    expect(seen).toHaveLength(3);
+    for (const message of seen) {
+      expect(message).toContain("longer than");
+    }
+    const limited = await runSandbox({
+      source,
+      registry: baseRegistry,
+      limits: { maxHostCalls: 2 },
+    });
+    expect(limited.isErr() && limited.error.reason).toBe("host-call-limit");
+  });
+
+  it("starts nothing for a caller that is already gone", async () => {
+    // The idle check after each test also finds a user left behind.
+    const result = await runSandbox({
+      source: `return 1;`,
+      registry: baseRegistry,
+      signal: AbortSignal.abort(),
+    });
+    expect(result.isErr() && result.error.reason).toBe("cancelled");
+  });
+
+  // timeout: fills the whole memory limit three times over.
+  it("holds the default memory limit", async () => {
+    for (const source of [
+      `const kept = []; for (;;) kept.push(new ArrayBuffer(65536));`,
+      `const kept = []; for (;;) kept.push(new Map([[1, { a: 1 }]]));`,
+      `const kept = []; for (;;) kept.push("x".repeat(1000) + kept.length);`,
+    ]) {
+      const result = await runSandbox({
+        source,
+        registry: baseRegistry,
+        limits: { maxDurationMs: 60_000 },
+      });
+      expect([source, result.isErr() && result.error.reason]).toEqual([
+        source,
+        "memory",
+      ]);
+    }
+  }, 60_000);
 
   it("does not count queue wait time against maxDurationMs", async () => {
     const concurrencyKey = nextSandboxConcurrencyKey();
@@ -921,12 +1357,14 @@ describe("runSandbox", () => {
     });
     await whenSandboxAdmissionQueued(concurrencyKey);
 
-    // Keep the second run queued for strictly longer than its entire execution
-    // budget. The property is inherently about wall-clock, but the wait only
-    // needs a MINIMUM (Bun.sleep guarantees at-least semantics), so runner
-    // load can only lengthen the queued interval — it exercises the property
-    // harder, it can never fake a pass or force a failure.
-    await Bun.sleep(secondBudgetMs + 250);
+    // Another user's run spends the same budget to its end, so the second has
+    // been queued for longer than its own by then.
+    const spent = await runSandbox({
+      source: `while (true) {}`,
+      registry: baseRegistry,
+      limits: { maxDurationMs: secondBudgetMs },
+    });
+    expect(spent.isErr() && spent.error.reason).toBe("timeout");
     gate.release("first");
 
     const [first, second] = await Promise.all([firstPromise, secondPromise]);

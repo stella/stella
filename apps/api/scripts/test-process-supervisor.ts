@@ -2,6 +2,10 @@ import { panic, Result, TaggedError } from "better-result";
 import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import {
+  type ScheduleTimeout,
+  scheduleTimeout,
+} from "@stll/concurrency/schedule-timeout";
 import { printError } from "@stll/errors";
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 import {
@@ -108,6 +112,8 @@ type SupervisorOptions = {
   memorySampleIntervalMs?: number;
   maxLogBytes?: number;
   tailBytes?: number;
+  /** Times the budget of each process and the grace after a stop. */
+  schedule?: ScheduleTimeout;
 };
 
 type RunProcessOptions = {
@@ -132,13 +138,14 @@ export class TestProcessSupervisor {
   private readonly memoryLimitBytes: number;
   private readonly active = new Map<number, ActiveProcess>();
   private readonly deadline: ReturnType<typeof setTimeout>;
-  private escalation: ReturnType<typeof setTimeout> | undefined;
+  private cancelEscalation: (() => void) | undefined;
   private failure: string | null = null;
   private sequence = 0;
   private readonly childTimeoutMs: number;
   private readonly stopGraceMs: number;
   private readonly maxLogBytes: number;
   private readonly tailBytes: number;
+  private readonly schedule: ScheduleTimeout;
   private readonly options: SupervisorOptions;
 
   constructor(options: SupervisorOptions) {
@@ -149,6 +156,7 @@ export class TestProcessSupervisor {
     this.stopGraceMs = options.stopGraceMs ?? CHILD_STOP_GRACE_MS;
     this.maxLogBytes = options.maxLogBytes ?? MAX_LOG_BYTES;
     this.tailBytes = options.tailBytes ?? TAIL_BYTES;
+    this.schedule = options.schedule ?? scheduleTimeout;
     for (const limit of [
       this.memoryLimitBytes,
       this.childTimeoutMs,
@@ -262,7 +270,7 @@ export class TestProcessSupervisor {
     for (const entry of this.active.values()) {
       this.signalProcess(entry, "SIGTERM");
     }
-    this.escalation = setTimeout(() => {
+    this.cancelEscalation = this.schedule(() => {
       this.kill();
     }, this.stopGraceMs);
   }
@@ -280,7 +288,7 @@ export class TestProcessSupervisor {
   dispose(): void {
     this.kill();
     clearTimeout(this.deadline);
-    clearTimeout(this.escalation);
+    this.cancelEscalation?.();
   }
 
   async run({ command, cwd, env, identity, mode }: RunProcessOptions) {
@@ -410,7 +418,7 @@ export class TestProcessSupervisor {
         forward(remaining);
       }
     };
-    const watchdog = setTimeout(() => {
+    const cancelWatchdog = this.schedule(() => {
       this.stop(
         `${identity.kind} ${identity.label} exceeded ${this.childTimeoutMs}ms wall-clock budget`,
       );
@@ -455,7 +463,7 @@ export class TestProcessSupervisor {
       await Promise.allSettled([child.exited, ...streams]);
       throw error;
     } finally {
-      clearTimeout(watchdog);
+      cancelWatchdog();
       await memoryWatchdog?.stop();
       // A stopped leader may exit before its descendants, which still need escalation.
       if (!this.stopped()) {
@@ -474,7 +482,7 @@ export class TestProcessSupervisor {
         );
       }
       if (this.active.size === 0) {
-        clearTimeout(this.escalation);
+        this.cancelEscalation?.();
       }
     }
   }

@@ -1,477 +1,256 @@
-import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { and, eq } from "drizzle-orm";
 
-import { member } from "@/api/db/auth-schema";
 import {
+  auditLogs,
   entities,
   owedWork,
   taskAssignees,
   workspaceMembers,
-  workspaces,
 } from "@/api/db/schema";
-import type { AuditEvent } from "@/api/lib/audit-log";
-import { createSafeId } from "@/api/lib/branded-types";
-import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { createSafeDb } from "@/api/db/scoped";
+import moveAssignee from "@/api/handlers/tasks/assignees/move";
+import { createAuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
+import { ASSIGNEE_WITHOUT_ACCESS_MESSAGE } from "@/api/lib/tasks/assignment-membership";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-import { moveAssigneeHandler } from "./move";
+const ids = createTestIds();
+const MATTER = ids.wsA1;
+const ACTOR = ids.userA1;
+const COLLEAGUE = ids.userAdmin;
+/** Works in the same organization, but not on this matter. */
+const NOT_ON_MATTER = ids.userA2;
 
-const workspaceId = createSafeId<"workspace">();
-const taskId = createSafeId<"entity">();
-const fromUserId = mintAuthProviderId<"user">();
-const toUserId = mintAuthProviderId<"user">();
-const actorUserId = mintAuthProviderId<"user">();
-const organizationId = mintAuthProviderId<"organization">();
-const assignmentId = createSafeId<"taskAssignee">();
+let database: TestDatabase;
 
-type MockDbOptions = {
-  // `null` models the locked task-row read finding nothing (assignees-add
-  // and assignees-remove's own "not found" case); omitted defaults to a
-  // writable task so tests only opt into the not-found case explicitly.
-  task?: { id: string; readOnly: boolean } | null;
-  isMember?: boolean;
-  // Whether the upsert changed the row; a repeat of an existing assignment
-  // returns nothing, exactly as the conditional upsert does.
-  assignmentChanged?: boolean;
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+  await setupRlsTestData(database, ids);
+  await database
+    .insert(workspaceMembers)
+    .values({ workspaceId: MATTER, userId: COLLEAGUE });
+}, 30_000);
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+type NewTaskOptions = {
+  assignees?: readonly SafeId<"user">[];
+  readOnly?: boolean;
+  workspaceId?: SafeId<"workspace">;
 };
 
-const createMock = ({
-  task = { id: taskId, readOnly: false },
-  isMember = true,
-  assignmentChanged = true,
-}: MockDbOptions = {}) => {
-  const deletedWhere: unknown[] = [];
-  const insertedValues: Record<string, unknown>[] = [];
-  const auditEvents: AuditEvent[] = [];
-  const lockedTables: unknown[] = [];
-  const owed: unknown[] = [];
-
-  const { safeDb, getCallCount } = createScopedDbMock({
-    select: () => ({
-      from: (table: unknown) => {
-        let rows: unknown[] = [];
-        if (table === entities) {
-          rows = task ? [task] : [];
-        } else if (table === workspaces) {
-          rows = [{ organizationId: mintAuthProviderId<"organization">() }];
-        } else if (
-          (table === workspaceMembers || table === member) &&
-          isMember
-        ) {
-          rows = [{ userId: toUserId }];
-        }
-        return {
-          // Only the lookup of the matter's organization joins.
-          innerJoin: () => ({
-            where: () => ({ limit: async () => [{ organizationId }] }),
-          }),
-          where: (): unknown =>
-            table === member
-              ? Promise.resolve(rows)
-              : {
-                  orderBy: () => ({
-                    limit: () => ({
-                      for: async (lock: string) => {
-                        lockedTables.push(table);
-                        expect(lock).toBe("key share");
-                        return rows;
-                      },
-                    }),
-                  }),
-                  for: async (lock: string) => {
-                    lockedTables.push(table);
-                    expect(lock).toBe(
-                      table === entities ? "update" : "key share",
-                    );
-                    return rows;
-                  },
-                },
-        };
-      },
-    }),
-    query: {
-      workspaceMembers: {
-        findFirst: async () => (isMember ? { id: "member-1" } : undefined),
-      },
-    },
-    delete: (table: unknown) => ({
-      where: async (condition: unknown) => {
-        if (table === taskAssignees) {
-          deletedWhere.push(condition);
-        }
-      },
-    }),
-    insert: (table: unknown) => ({
-      values: (values: Record<string, unknown>[]) => {
-        if (table === owedWork) {
-          owed.push(...values);
-        }
-        return {
-          onConflictDoUpdate: () => ({
-            returning: async () => {
-              if (table !== taskAssignees) {
-                return [];
-              }
-              insertedValues.push(...values);
-              return assignmentChanged
-                ? values.map((value) => ({ ...value, id: assignmentId }))
-                : [];
-            },
-          }),
-        };
-      },
-    }),
+const newTask = async ({
+  assignees = [],
+  readOnly = false,
+  workspaceId = MATTER,
+}: NewTaskOptions = {}) => {
+  const taskId = createSafeId<"entity">();
+  await database.insert(entities).values({
+    id: taskId,
+    workspaceId,
+    kind: "task",
+    name: "File the lease",
+    status: "open",
+    readOnly,
   });
-
-  const recordAuditEvent = async (
-    _tx: unknown,
-    event: AuditEvent | AuditEvent[],
-  ) => {
-    auditEvents.push(...(Array.isArray(event) ? event : [event]));
-  };
-
-  return {
-    safeDb,
-    recordAuditEvent,
-    owed,
-    deletedWhere,
-    insertedValues,
-    auditEvents,
-    getCallCount,
-    lockedTables,
-  };
-};
-
-describe("moveAssigneeHandler", () => {
-  test("rejects when both fromUserId and toUserId are null", async () => {
-    const { safeDb, recordAuditEvent, getCallCount } = createMock();
-
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          moveAssigneeHandler({
-            safeDb,
-            workspaceId,
-            actorUserId,
-            recordAuditEvent,
-            body: { taskId, fromUserId: null, toUserId: null },
-          }),
-        ),
-    );
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error).toMatchObject({ status: 400 });
-    }
-    // Rejected before any transaction opens: neither guard input is usable.
-    expect(getCallCount()).toBe(0);
-  });
-
-  test("returns 404 when the task does not exist", async () => {
-    const { safeDb, recordAuditEvent, getCallCount } = createMock({
-      task: null,
-    });
-
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          moveAssigneeHandler({
-            safeDb,
-            workspaceId,
-            actorUserId,
-            recordAuditEvent,
-            body: { taskId, fromUserId, toUserId },
-          }),
-        ),
-    );
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error).toMatchObject({ status: 404 });
-    }
-    expect(getCallCount()).toBe(1);
-  });
-
-  test("returns 409 when the task is read-only", async () => {
-    const { safeDb, recordAuditEvent, getCallCount } = createMock({
-      task: { id: taskId, readOnly: true },
-    });
-
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          moveAssigneeHandler({
-            safeDb,
-            workspaceId,
-            actorUserId,
-            recordAuditEvent,
-            body: { taskId, fromUserId, toUserId },
-          }),
-        ),
-    );
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error).toMatchObject({ status: 409 });
-    }
-    expect(getCallCount()).toBe(1);
-  });
-
-  test("returns 400 when toUserId is not a workspace member", async () => {
-    const { safeDb, recordAuditEvent, getCallCount } = createMock({
-      isMember: false,
-    });
-
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          moveAssigneeHandler({
-            safeDb,
-            workspaceId,
-            actorUserId,
-            recordAuditEvent,
-            body: { taskId, fromUserId, toUserId },
-          }),
-        ),
-    );
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error).toMatchObject({
-        status: 400,
-        message: "User is not a member of this workspace",
-      });
-    }
-    expect(getCallCount()).toBe(1);
-  });
-
-  test("skips the membership check when toUserId is null (pure removal)", async () => {
-    const {
-      safeDb,
-      recordAuditEvent,
-      owed,
-      deletedWhere,
-      insertedValues,
-      getCallCount,
-    } = createMock({ isMember: false });
-
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          moveAssigneeHandler({
-            safeDb,
-            workspaceId,
-            actorUserId,
-            recordAuditEvent,
-            body: { taskId, fromUserId, toUserId: null },
-          }),
-        ),
-    );
-
-    expect(Result.isOk(result)).toBe(true);
-    expect(deletedWhere).toHaveLength(1);
-    expect(insertedValues).toEqual([]);
-    expect(owed).toEqual([]);
-    expect(getCallCount()).toBe(1);
-  });
-
-  test("moves the assignee: removes fromUserId and adds toUserId in one locked transaction", async () => {
-    const {
-      safeDb,
-      recordAuditEvent,
-      deletedWhere,
-      insertedValues,
-      auditEvents,
-      getCallCount,
-      lockedTables,
-    } = createMock();
-
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          moveAssigneeHandler({
-            safeDb,
-            workspaceId,
-            actorUserId,
-            recordAuditEvent,
-            body: { taskId, fromUserId, toUserId },
-          }),
-        ),
-    );
-
-    expect(Result.isOk(result)).toBe(true);
-    // Guard reads (the row lock, the membership check) and the writes all
-    // run inside ONE transaction — the fix for the two-transaction TOCTOU
-    // gap between validating and writing.
-    expect(getCallCount()).toBe(1);
-    expect(lockedTables).toEqual([
-      workspaces,
-      workspaceMembers,
-      entities,
-      workspaces,
-      workspaceMembers,
-    ]);
-    expect(deletedWhere).toHaveLength(1);
-    expect(insertedValues).toEqual([
-      expect.objectContaining({
-        entityId: taskId,
+  if (assignees.length > 0) {
+    await database.insert(taskAssignees).values(
+      assignees.map((userId) => ({
         workspaceId,
-        userId: toUserId,
-        role: "assignee",
-      }),
-    ]);
-    expect(auditEvents).toEqual([
-      expect.objectContaining({
-        metadata: expect.objectContaining({
-          change: "assignee-removed",
-          assigneeUserId: fromUserId,
+        entityId: taskId,
+        userId,
+        role: TASK_ASSIGNEE_ROLE.ASSIGNEE,
+      })),
+    );
+  }
+  return taskId;
+};
+
+/** Who has the task, what its history says, and whom news of it is owed to. */
+const stateOf = async (taskId: SafeId<"entity">) => {
+  const assigned = await database
+    .select({ id: taskAssignees.id, userId: taskAssignees.userId })
+    .from(taskAssignees)
+    .where(eq(taskAssignees.entityId, taskId));
+  const history = await database
+    .select({ metadata: auditLogs.metadata })
+    .from(auditLogs)
+    .where(eq(auditLogs.resourceId, taskId));
+  const owed = await database
+    .select({ payload: owedWork.payload })
+    .from(owedWork)
+    .where(
+      and(
+        eq(owedWork.organizationId, ids.orgA),
+        eq(owedWork.kind, "task_assigned"),
+      ),
+    );
+  return {
+    assignees: assigned.map(({ userId }) => userId).toSorted(),
+    history: history
+      .map(
+        ({ metadata }) =>
+          `${String(metadata?.["change"])} ${String(metadata?.["assigneeUserId"])}`,
+      )
+      .toSorted(),
+    news: owed.flatMap(({ payload: { writeId: _writeId, ...news } }) => {
+      const owedIds = [news["assignmentIds"]].flat();
+      // An assignment of another task stays in the list under its own id.
+      const told = owedIds.map(
+        (owedId) => assigned.find(({ id }) => id === owedId)?.userId ?? owedId,
+      );
+      return assigned.some(({ id }) => owedIds.includes(id))
+        ? [{ ...news, assignmentIds: told }]
+        : [];
+    }),
+    newsInAll: owed.length,
+  };
+};
+
+/** One piece of news, to the colleague alone, about `ACTOR`'s move. */
+const NEWS_TO_COLLEAGUE = [
+  { actorUserId: ACTOR, workspaceId: MATTER, assignmentIds: [COLLEAGUE] },
+];
+
+type Move = {
+  taskId: SafeId<"entity">;
+  fromUserId: SafeId<"user"> | null;
+  toUserId: SafeId<"user"> | null;
+};
+
+const move = async (body: Move) =>
+  await withLostCommitEffects(
+    async () =>
+      await moveAssignee.handler(
+        createTestHandlerContext<Parameters<typeof moveAssignee.handler>[0]>({
+          workspaceId: MATTER,
+          scopedDb: NO_DB,
+          safeDb: createSafeDb(database, [MATTER], ids.orgA, ACTOR),
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ACTOR },
+          body,
+          audit: createAuditRecorder({
+            organizationId: ids.orgA,
+            workspaceId: MATTER,
+            userId: ACTOR,
+            request: new Request("https://example.test/assignees/move"),
+            server: null,
+          }),
         }),
-      }),
-      expect.objectContaining({
-        metadata: expect.objectContaining({
-          change: "assignee-added",
-          assigneeUserId: toUserId,
-        }),
-      }),
-    ]);
+      ),
+  );
+
+/** The move is refused with `expected` and changes nothing. */
+const refused = async (body: Move, expected: object) => {
+  const before = await stateOf(body.taskId);
+  expect(await move(body)).toMatchObject(expected);
+  expect(await stateOf(body.taskId)).toEqual(before);
+};
+
+describe("moving a task to someone else", () => {
+  test("hands it over, records both halves and owes the new assignee the news", async () => {
+    const taskId = await newTask({ assignees: [ACTOR] });
+    const { newsInAll } = await stateOf(taskId);
+    expect(
+      await move({ taskId, fromUserId: ACTOR, toUserId: COLLEAGUE }),
+    ).toEqual({ success: true });
+    expect(await stateOf(taskId)).toEqual({
+      assignees: [COLLEAGUE],
+      history: [`assignee-added ${COLLEAGUE}`, `assignee-removed ${ACTOR}`],
+      news: NEWS_TO_COLLEAGUE,
+      newsInAll: newsInAll + 1,
+    });
   });
 
-  test("adding only (fromUserId null) issues no delete", async () => {
-    const { safeDb, recordAuditEvent, deletedWhere, insertedValues } =
-      createMock();
-
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          moveAssigneeHandler({
-            safeDb,
-            workspaceId,
-            actorUserId,
-            recordAuditEvent,
-            body: { taskId, fromUserId: null, toUserId },
-          }),
-        ),
-    );
-
-    expect(Result.isOk(result)).toBe(true);
-    expect(deletedWhere).toEqual([]);
-    expect(insertedValues).toHaveLength(1);
-  });
-
-  test("is idempotent: removing an absent assignee and adding an already-present one both succeed", async () => {
-    // The mock's delete/insert always "succeed" regardless of prior state,
-    // mirroring the real onConflictDoUpdate/no-op-delete semantics assignees-add
-    // and assignees-remove already rely on.
-    const { safeDb, recordAuditEvent } = createMock();
-
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          moveAssigneeHandler({
-            safeDb,
-            workspaceId,
-            actorUserId,
-            recordAuditEvent,
-            body: { taskId, fromUserId, toUserId },
-          }),
-        ),
-    );
-
-    expect(Result.isOk(result)).toBe(true);
-  });
-
-  test("owes the new assignee the news with the assignment", async () => {
-    const { safeDb, recordAuditEvent, owed } = createMock();
-
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          moveAssigneeHandler({
-            safeDb,
-            workspaceId,
-            actorUserId,
-            recordAuditEvent,
-            body: { taskId, fromUserId, toUserId },
-          }),
-        ),
-    );
-
-    expect(Result.isOk(result)).toBe(true);
-    expect(owed).toEqual([
-      expect.objectContaining({
-        kind: "task_assigned",
-        organizationId,
-        payload: expect.objectContaining({
-          actorUserId,
-          workspaceId,
-          assignmentIds: [assignmentId],
-        }),
-      }),
-    ]);
-  });
-
-  test("owes nothing when the actor assigns the task to themselves", async () => {
-    const { safeDb, recordAuditEvent, owed } = createMock();
-
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          moveAssigneeHandler({
-            safeDb,
-            workspaceId,
-            actorUserId: toUserId,
-            recordAuditEvent,
-            body: { taskId, fromUserId, toUserId },
-          }),
-        ),
-    );
-
-    expect(Result.isOk(result)).toBe(true);
-    expect(owed).toEqual([]);
-  });
-
-  test("owes nothing when the person was already the assignee", async () => {
-    const { safeDb, recordAuditEvent, owed } = createMock({
-      assignmentChanged: false,
+  test("owes no news to the person who takes it themselves, or who already had it", async () => {
+    const taken = await newTask({ assignees: [COLLEAGUE] });
+    const { newsInAll } = await stateOf(taken);
+    await move({ taskId: taken, fromUserId: COLLEAGUE, toUserId: ACTOR });
+    expect(await stateOf(taken)).toEqual({
+      assignees: [ACTOR],
+      history: [`assignee-added ${ACTOR}`, `assignee-removed ${COLLEAGUE}`],
+      news: [],
+      newsInAll,
     });
 
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          moveAssigneeHandler({
-            safeDb,
-            workspaceId,
-            actorUserId,
-            recordAuditEvent,
-            body: { taskId, fromUserId: null, toUserId },
-          }),
-        ),
-    );
-
-    expect(Result.isOk(result)).toBe(true);
-    expect(owed).toEqual([]);
+    const kept = await newTask({ assignees: [COLLEAGUE] });
+    expect(
+      await move({ taskId: kept, fromUserId: null, toUserId: COLLEAGUE }),
+    ).toEqual({ success: true });
+    expect(await stateOf(kept)).toEqual({
+      assignees: [COLLEAGUE],
+      history: [`assignee-added ${COLLEAGUE}`],
+      news: [],
+      newsInAll,
+    });
   });
 
-  test("owes nothing when the move is refused", async () => {
-    const { safeDb, recordAuditEvent, owed } = createMock({
-      task: { id: taskId, readOnly: true },
-    });
-
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          moveAssigneeHandler({
-            safeDb,
-            workspaceId,
-            actorUserId,
-            recordAuditEvent,
-            body: { taskId, fromUserId, toUserId },
-          }),
-        ),
+  test("may only add or only remove, and records no removal of someone not assigned", async () => {
+    const taskId = await newTask({ assignees: [ACTOR] });
+    await move({ taskId, fromUserId: null, toUserId: COLLEAGUE });
+    expect((await stateOf(taskId)).assignees).toEqual(
+      [ACTOR, COLLEAGUE].toSorted(),
     );
 
-    expect(Result.isError(result)).toBe(true);
-    expect(owed).toEqual([]);
+    await move({ taskId, fromUserId: ACTOR, toUserId: null });
+    const removed = await stateOf(taskId);
+    expect(removed).toMatchObject({
+      assignees: [COLLEAGUE],
+      history: [`assignee-added ${COLLEAGUE}`, `assignee-removed ${ACTOR}`],
+      news: NEWS_TO_COLLEAGUE,
+    });
+
+    expect(await move({ taskId, fromUserId: ACTOR, toUserId: null })).toEqual({
+      success: true,
+    });
+    expect(await stateOf(taskId)).toEqual(removed);
+  });
+
+  test("takes the task from someone who can no longer open the matter", async () => {
+    const taskId = await newTask({ assignees: [NOT_ON_MATTER] });
+    await move({ taskId, fromUserId: NOT_ON_MATTER, toUserId: null });
+    expect(await stateOf(taskId)).toMatchObject({
+      assignees: [],
+      history: [`assignee-removed ${NOT_ON_MATTER}`],
+    });
+  });
+
+  test("is refused for someone who cannot open the matter, and keeps the assignee", async () => {
+    await refused(
+      {
+        taskId: await newTask({ assignees: [ACTOR] }),
+        fromUserId: ACTOR,
+        toUserId: NOT_ON_MATTER,
+      },
+      { code: 400, response: { message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE } },
+    );
+  });
+
+  test("is refused for a read-only task, another matter's task, a document and an empty move", async () => {
+    const people = { fromUserId: ACTOR, toUserId: COLLEAGUE };
+    const locked = await newTask({ assignees: [ACTOR], readOnly: true });
+    await refused({ taskId: locked, ...people }, { code: 409 });
+
+    const elsewhere = await newTask({ workspaceId: ids.wsA2 });
+    await refused({ taskId: elsewhere, ...people }, { code: 404 });
+    await refused({ taskId: ids.entityA1, ...people }, { code: 404 });
+
+    const taskId = await newTask({ assignees: [ACTOR] });
+    await refused({ taskId, fromUserId: null, toUserId: null }, { code: 400 });
   });
 });

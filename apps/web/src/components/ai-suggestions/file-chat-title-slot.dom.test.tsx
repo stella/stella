@@ -54,6 +54,8 @@ const threadRead = (threadExists: boolean): ChatThreadFetched => ({
   context: null,
   model: null,
   reasoningEffort: null,
+  runTarget: { kind: "cloud", approvals: "ask" },
+  runTargetSource: "chat",
 });
 
 afterEach(() => {
@@ -79,7 +81,7 @@ const openSlot = (threadExists: boolean) => {
         <AuthenticatedUserProvider user={signedIn}>
           <FileChatTitleSlot
             activeOrganizationId={signedIn.activeOrganizationId}
-            hasMessages
+            hasSentMessages
             persistedThread={persistedThread}
             threadRef={{ scope: "global", threadId: THREAD_ID }}
             usedAnonymization={false}

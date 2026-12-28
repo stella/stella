@@ -18,6 +18,7 @@ import { scheduleIdle } from "@/lib/platform/schedule-idle";
 
 import {
   type CheckpointConnection,
+  type FinishAfterCheckpoints,
   type FinishAfterDrain,
   prepareSnapshot,
 } from "./checkpoint-protocol";
@@ -29,7 +30,11 @@ import {
 } from "./docx-edit-mode.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { holdsUnwrittenChanges } from "./editor-snapshot";
-import type { SnapshotEditor, SnapshotRecord } from "./editor-snapshot";
+import type {
+  SnapshotEditor,
+  SnapshotRecord,
+  UnwrittenText,
+} from "./editor-snapshot";
 import type { EditSession } from "./use-edit-session";
 
 const CHANGE_CHECKPOINT_DELAY = 2000;
@@ -48,6 +53,8 @@ type UseDocxCheckpointAutosaveOptions = {
   hasSessionChangesRef: RefObject<boolean>;
   isCollaborativeEditing: boolean;
   isUnlocked: boolean;
+  /** Keeps the text beside a document that cannot be written. */
+  keepUnwritten: () => Promise<UnwrittenText>;
   record: SnapshotRecord;
   saveCheckpoint: EditSession["saveCheckpoint"];
   setAutosaveStatus: (status: AutosaveStatus) => void;
@@ -85,12 +92,91 @@ const useCheckpointConnection = (
   return { onReconnect, needsRetry };
 };
 
+type FinishOwnedOptions = {
+  clearQueuedChangeCheckpoint: () => void;
+  finish: FinishAfterDrain;
+};
+
+type UseSessionLeaveOptions = {
+  connection: RefObject<CheckpointConnection | null>;
+  finishOwned: (
+    owner: CheckpointConnection | null,
+    options: FinishOwnedOptions,
+  ) => Promise<boolean>;
+  record: Pick<SnapshotRecord, "holdsUnsavedWork">;
+  triggerCheckpointSave: () => Promise<void>;
+};
+
+type SessionLeaveOptions = FinishOwnedOptions & {
+  decisions: Parameters<FinishAfterCheckpoints>[1];
+};
+
+/** Whether another session has taken the place of the one `owner` belongs to.
+ *  A session has no connection while its document loads or is finalized, so
+ *  only two connections tell two sessions apart. */
+const isReplaced = (
+  owner: CheckpointConnection | null,
+  current: CheckpointConnection | null,
+) => owner !== null && current !== null && current !== owner;
+
+/** A leave belongs to the session it was asked for, whatever it waits for. */
+const useSessionLeave = ({
+  connection,
+  finishOwned,
+  record,
+  triggerCheckpointSave,
+}: UseSessionLeaveOptions) => {
+  const leaving = useRef<{
+    owner: CheckpointConnection | null;
+    result: Promise<boolean>;
+  } | null>(null);
+
+  const leaveSession = async (
+    owner: CheckpointConnection | null,
+    { decisions, ...options }: SessionLeaveOptions,
+  ) => {
+    if (decisions !== undefined) {
+      // The page can go during the wait, and unsaved text with it.
+      if (record.holdsUnsavedWork()) {
+        options.clearQueuedChangeCheckpoint();
+        detached(
+          triggerCheckpointSave(),
+          "docx-browser-editor.save-before-decisions",
+        );
+      }
+      await decisions;
+      if (owner !== null && owner !== connection.current) {
+        return false;
+      }
+    }
+    return await finishOwned(connection.current, options);
+  };
+
+  return async (options: SessionLeaveOptions) => {
+    const owner = connection.current;
+    if (leaving.current && !isReplaced(leaving.current.owner, owner)) {
+      return await leaving.current.result;
+    }
+    const leave = {
+      owner,
+      result: leaveSession(owner, options).finally(() => {
+        if (leaving.current === leave) {
+          leaving.current = null;
+        }
+      }),
+    };
+    leaving.current = leave;
+    return await leave.result;
+  };
+};
+
 const useCheckpointWriter = ({
   draft,
   editorRef,
   hasSessionChangesRef,
   isCollaborativeEditing,
   isUnlocked,
+  keepUnwritten,
   record,
   saveCheckpoint,
   setAutosaveStatus,
@@ -130,6 +216,7 @@ const useCheckpointWriter = ({
       record: { ...record, markUnsaved },
       captureContent: () =>
         draft === null ? EMPTY_CAPTURE : captureDraft(draft),
+      keepUnwritten,
       saveCheckpoint,
       setAutosaveStatus,
     });
@@ -176,6 +263,10 @@ const useCheckpointWriter = ({
     ) {
       return;
     }
+    if (result.type === "unwritten" && result.text.type === "kept") {
+      setAutosaveStatus("kept");
+      return;
+    }
     setAutosaveStatus(
       resolveCheckpointAutosaveStatus({
         buffer: result.type === "answered" ? result.buffer : null,
@@ -204,11 +295,15 @@ const useCheckpointWriter = ({
   );
   const lastCheckpoint = useRef<Promise<void> | null>(null);
   const closing = useRef<{
+    owner: CheckpointConnection | null;
     result: Promise<boolean>;
     waitingForCheckpoint: boolean;
   } | null>(null);
   const triggerCheckpointSave = useLatestCallback(async () => {
-    if (closing.current) {
+    if (
+      closing.current &&
+      !isReplaced(closing.current.owner, connection.current)
+    ) {
       closing.current.waitingForCheckpoint = true;
       if (await closing.current.result) {
         return;
@@ -239,14 +334,10 @@ const useCheckpointWriter = ({
   // The session queue sees a checkpoint only after the editor has serialized
   // it. Wait for the latest trigger (including a coalesced trailing save)
   // before taking the final snapshot or releasing the session token.
-  const finishAfterCheckpoints = async (
-    finish: FinishAfterDrain,
-    clearQueuedChangeCheckpoint: () => void,
+  const finishOwned = async (
+    owner: CheckpointConnection | null,
+    { clearQueuedChangeCheckpoint, finish }: FinishOwnedOptions,
   ) => {
-    if (closing.current) {
-      return await closing.current.result;
-    }
-    const owner = connection.current;
     clearQueuedChangeCheckpoint();
     const pending = lastCheckpoint.current ?? Promise.resolve();
     const result = pending
@@ -262,16 +353,19 @@ const useCheckpointWriter = ({
             ? beginCheckpoint(owner, "final")
             : null,
         );
-        if (finished) {
+        if (finished && !isReplaced(owner, connection.current)) {
           clearQueuedChangeCheckpoint();
         }
         return finished;
       })
       .finally(() => {
-        closing.current = null;
-        setIsClosing(false);
+        // The session that replaced this one may be closing by now.
+        if (closing.current === close) {
+          closing.current = null;
+          setIsClosing(false);
+        }
       });
-    const close = { result, waitingForCheckpoint: false };
+    const close = { owner, result, waitingForCheckpoint: false };
     closing.current = close;
     const finished = await result;
     if (
@@ -291,6 +385,12 @@ const useCheckpointWriter = ({
     }
     return finished;
   };
+  const finishAfterCheckpoints = useSessionLeave({
+    connection,
+    finishOwned,
+    record,
+    triggerCheckpointSave,
+  });
 
   const markChanged = () => {
     changeRevision.current += 1;
@@ -460,8 +560,14 @@ export const useDocxCheckpointAutosave = (
   }, [draftRevision, saveNames]);
 
   return {
-    finishAfterCheckpoints: async (finish: FinishAfterDrain) =>
-      await finishAfterCheckpoints(finish, clearQueuedChangeCheckpoint),
+    finishAfterCheckpoints: async (
+      ...[finish, decisions]: Parameters<FinishAfterCheckpoints>
+    ) =>
+      await finishAfterCheckpoints({
+        clearQueuedChangeCheckpoint,
+        decisions,
+        finish,
+      }),
     flushPendingChanges,
     handleChange,
     isClosing,

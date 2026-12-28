@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { chunk } from "@stll/concurrency/chunk";
 import { waitFor } from "@stll/test-kit";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
@@ -52,7 +53,6 @@ import {
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
 import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
-import { lifecycleIs } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {
   corpusEngineMutationBase,

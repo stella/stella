@@ -6,6 +6,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { deepStrictEqual } from "node:assert";
 
 import type { ResourceType } from "@stll/api-contract";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import {
@@ -49,14 +50,21 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { CHAT_THREAD_PARTICIPANT_ROLES, CHAT_THREAD_SHARE_REFUSAL_CODE } =
   await import("@stll/api-contract/chat-thread-shares");
-const { CHAT_SEND_QUEUES_INSTEAD_CODE } =
-  await import("@stll/api-contract/chat-queue");
+const {
+  CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_SEND_REFUSAL,
+  CHAT_SEND_QUEUES_INSTEAD_CODE,
+} = await import("@stll/api-contract/chat-queue");
 const { CHAT_TOOL_EXECUTOR_METADATA_KEY } =
   await import("@stll/api-contract/chat");
 const { CHAT_CONTINUATION_REJECTED_ERROR_CODE } =
   await import("@stll/api-contract");
 const { detached } = await import("@/lib/detached");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { localAgentsSettings } =
+  await import("@/__fixtures__/local-agents-settings");
+const { organizationSettingsOptions } =
+  await import("@/queries/organization-settings");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AnalyticsContext, getAnalytics } =
@@ -78,6 +86,7 @@ const { propertiesOptions } =
 const { chatThreadOptions } = await import("@/features/chat/queries");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
+const { browserStorage } = await import("@/lib/account/browser-storage");
 const { setThreadActiveSkill, useThreadActiveSkillStore } =
   await import("@/features/chat/thread-active-skill-store");
 const { toSafeId } = await import("@/lib/safe-id");
@@ -123,6 +132,7 @@ const savedThread = {
   activeSkill: builder,
   activeTurnId: null,
   activeTurnSteering: "not_steerable",
+  activeTurnApprovals: null,
   attachedFiles: { fileCount: 0, files: [] },
   context: EMPTY_CHAT_CONTEXT,
   contextMatterIds: [],
@@ -133,6 +143,7 @@ const savedThread = {
   olderCursor: null,
   reasoningEffort: null,
   runTarget: { kind: "cloud", approvals: "ask" },
+  runTargetSource: "chat",
   threadExists: true,
   threadRevision: "2026-10-10T12:00:00.000Z",
   usedAnonymization: false,
@@ -156,6 +167,8 @@ afterEach(() => {
   forks.length = 0;
   openedRouter = null;
   unexpected.length = 0;
+  // Where the page remembers that a chat was shared with the reader.
+  browserStorage("session")?.clear();
 });
 afterAll(async () => {
   // Drain scheduled React work before removing the DOM.
@@ -194,6 +207,7 @@ const installedSkill = {
   copyVersion: "copy-1",
   publication: "published",
   enabled: true,
+  icon: "cap",
   invocation: "auto",
   boundClientId: null,
   boundWorkspaceId: null,
@@ -210,6 +224,9 @@ const installedSkill = {
   updatedAt: "2026-01-01T00:00:00.000Z",
 } as const satisfies SkillsResponse["installed"][number];
 
+type QueueResponse =
+  WebApiRoutes["chat"]["threads"][":threadId"]["queue"]["get"]["response"][200];
+
 type ServeOptions = {
   aiAvailable?: boolean;
   thread?: ThreadResponse;
@@ -222,6 +239,10 @@ type ServeOptions = {
   threadGone?: () => boolean;
   /** Who queued each message waiting in the chat, in queue order. */
   queuedBy?: readonly string[];
+  /** What holds the chat's queue as each read of it asks; nothing unless set. */
+  queueHold?: () => QueueResponse["hold"];
+  /** Whether a send waits for the member's computer instead of starting. */
+  holdSend?: () => void;
   /** The refusal every send answers with, as the API sends it. */
   refuseSend?: Record<string, unknown> & { status: number };
   /** What the read of the page before the newest answers. */
@@ -247,6 +268,8 @@ const serveSavedBuilder = ({
   skillsHeld,
   threadGone = () => false,
   queuedBy = [],
+  queueHold = () => null,
+  holdSend,
   refuseSend,
   older,
   rewrite,
@@ -317,6 +340,10 @@ const serveSavedBuilder = ({
       if (pathname.endsWith("/chat") && request.method === "POST") {
         const body: unknown = await request.json();
         sends.push(body);
+        if (holdSend !== undefined) {
+          holdSend();
+          return Response.json({ queued: true }, { status: 202 });
+        }
         if (refuseSend !== undefined) {
           const { status, ...refusal } = refuseSend;
           return Response.json(refusal, { status });
@@ -427,7 +454,15 @@ const serveSavedBuilder = ({
       ) {
         return Response.json({
           count: 0,
+          stop: "unavailable",
         } satisfies WebApiRoutes["chat"]["threads"][":threadId"]["background-tasks"]["get"]["response"][200]);
+      }
+      // Nobody has commented on the chat.
+      if (
+        pathname.endsWith(`/chat/threads/${threadRef.threadId}/comments`) &&
+        request.method === "GET"
+      ) {
+        return Response.json({ items: [], nextCursor: null });
       }
       // The open chat keeps itself read.
       if (
@@ -461,13 +496,14 @@ const serveSavedBuilder = ({
         request.method === "GET"
       ) {
         return Response.json({
-          hold: null,
+          hold: queueHold(),
           items: queuedBy.map((senderUserId, index) => ({
             attachmentCount: 0,
             createdAt: "2026-10-10T12:00:02.000Z",
             id: `00000000-0000-7000-8000-0000000000e${index}`,
             position: index + 1,
             preview: `Queued by ${senderUserId}`,
+            refusalCode: null,
             revision: 0,
             runTarget: null,
             senderUserId,
@@ -491,6 +527,14 @@ const createClient = () => {
   });
   clients.push(client);
   client.setQueryData(roleOptions.queryKey, "member");
+  // The signed-in layout reads these before any page draws.
+  client.setQueryData(
+    organizationSettingsOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    localAgentsSettings("enabled"),
+  );
   client.setQueryData(
     workspacesNavigationOptions({
       organizationId: user.activeOrganizationId,
@@ -602,10 +646,10 @@ const send = async (ui: ReturnType<typeof testing.render>, count: number) => {
     testing.fireEvent.click(
       ui.getByRole("button", { name: messages.chat.sendPrompt }),
     );
-    await testing.waitFor(() => {
-      expect(unexpected).toEqual([]);
-      expect(sends).toHaveLength(count);
-    });
+  });
+  await testing.waitFor(() => {
+    expect(unexpected).toEqual([]);
+    expect(sends).toHaveLength(count);
   });
 };
 
@@ -773,6 +817,12 @@ test("an empty chat without a skill keeps the general prompts", async () => {
 
   expect(await ui.findByText(installedSkill.name)).toBeDefined();
   expect(ui.queryByRole("heading", { name: builderCopy.name })).toBeNull();
+  expect(
+    ui.getByRole("heading", { name: messages.chat.threadGreeting }),
+  ).toBeDefined();
+  expect(
+    ui.getByRole("textbox", { name: messages.chat.placeholder }),
+  ).toBeDefined();
   for (const prompt of openingPrompts) {
     expect(ui.queryByText(prompt.name)).toBeNull();
   }
@@ -819,6 +869,47 @@ test("a chat with messages offers New chat once, in the page header, and not aga
   expect(
     ui.queryAllByRole("button", { name: messages.chat.newChat }).length,
   ).toBe(0);
+  expect(unexpected).toEqual([]);
+});
+
+test("a chat whose comments and people cannot be read stays readable and answers", async () => {
+  serveSavedBuilder({ thread: { ...savedThread, activeSkill: null } });
+  const served = globalThis.fetch;
+  const refused: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const read = /\/chat\/threads\/[^/]+\/(comments|people)$/u.exec(
+        new URL(request.url).pathname,
+      );
+      if (read?.[1] === undefined) {
+        return await served(request);
+      }
+      refused.push(read[1]);
+      // A refusal the reads do not try again.
+      return Response.json({ message: "Refused" }, { status: 409 });
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+  const ui = await openThreadPage(createClient());
+  draftPrompt("Which clauses does the lease cover?");
+  await send(ui, 1);
+  await ui.findByText(ANSWER);
+  await ui.findByText(messages.tasks.commentsLoadFailed);
+
+  // Opening the box asks whom it can name; that read fails too.
+  const [comment] = await ui.findAllByRole("button", {
+    name: messages.folio.comment,
+  });
+  if (comment === undefined) {
+    throw new Error("Expected a comment button");
+  }
+  await testing.act(async () => {
+    testing.fireEvent.click(comment);
+  });
+  await testing.waitFor(() => expect(refused).toContain("people"));
+  ui.getByText(ANSWER);
+  ui.getByText(messages.chat.comments.onlyPeople);
   expect(unexpected).toEqual([]);
 });
 
@@ -1045,6 +1136,83 @@ test("a reader of a shared chat reads it with no control that would change it", 
   expect(unexpected).toEqual([]);
 });
 
+const computerAwayHold = {
+  reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+  refusalCode: null,
+  queuedMessageId: null,
+  turnId: null,
+} satisfies QueueResponse["hold"];
+
+const expiredHold = {
+  reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
+  refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+  queuedMessageId: toSafeId<"chatMessage">(
+    "00000000-0000-7000-8000-0000000000e0",
+  ),
+  turnId: null,
+} satisfies QueueResponse["hold"];
+
+/** The chat's first message waits in its queue: no message is stored yet. */
+const waitingFirstMessage = { ...savedThread, activeSkill: null };
+
+for (const { hold, notice, name } of [
+  {
+    name: "waits for the computer",
+    hold: computerAwayHold,
+    notice: messages.chat.queue.heldComputerAway,
+  },
+  {
+    name: "waited 3 days in vain",
+    hold: expiredHold,
+    notice: messages.chat.queue.heldComputerAwayExpired,
+  },
+]) {
+  test(`a chat opened while its first message ${name} shows that message, not the new-chat screen`, async () => {
+    serveSavedBuilder({
+      installed: [installedSkill],
+      thread: waitingFirstMessage,
+      queuedBy: [user.id],
+      queueHold: () => hold,
+    });
+    const ui = await openThreadPage(createClient());
+
+    expect(await ui.findByText(`Queued by ${user.id}`)).toBeTruthy();
+    expect(ui.getByText(notice)).toBeTruthy();
+    expect(
+      ui.getByRole("button", { name: messages.chat.queue.resume }),
+    ).toBeTruthy();
+    // What an empty chat offers (see "keeps the general prompts").
+    expect(ui.queryByText(installedSkill.name)).toBeNull();
+    expect(unexpected).toEqual([]);
+  });
+}
+
+test("a first message the server holds shows as waiting without a reload", async () => {
+  const queuedBy: string[] = [];
+  let hold: QueueResponse["hold"] = null;
+  const stored = { ...waitingFirstMessage, threadExists: false };
+  const thread: ThreadResponse = stored;
+  serveSavedBuilder({
+    thread,
+    queuedBy,
+    queueHold: () => hold,
+    holdSend: () => {
+      queuedBy.push(user.id);
+      hold = computerAwayHold;
+      thread.threadExists = true;
+    },
+  });
+  draftPrompt("Run later");
+  const ui = await openThreadPage(createClient());
+  expect(ui.queryByText(`Queued by ${user.id}`)).toBeNull();
+
+  await send(ui, 1);
+
+  expect(await ui.findByText(`Queued by ${user.id}`)).toBeTruthy();
+  expect(ui.getByText(messages.chat.queue.heldComputerAway)).toBeTruthy();
+  expect(unexpected).toEqual([]);
+});
+
 /** The same chat for someone it was shared with to co-work in. */
 const coworkThread = () =>
   ({
@@ -1237,6 +1405,7 @@ test.each([
               id: "00000000-0000-7000-8000-0000000000e9",
               position: 1,
               preview: words,
+              refusalCode: null,
               revision: 0,
               runTarget: null,
               senderUserId: user.id,
@@ -1686,7 +1855,7 @@ test("a chat no longer shared draws on personal context again and still names wh
       testing.fireEvent.click(loadEarlier);
     });
   }
-  await ui.findByText(OLDER_QUESTION);
+  await ui.findByText(OLDER_QUESTION, { selector: "[data-chat-turn-id] *" });
 
   expect(
     [...ui.container.querySelectorAll("[data-chat-message-sender]")].map(
@@ -1904,7 +2073,7 @@ const NEXT_ASK_ID = toSafeId<"chatMessage">(
  *  member's approval, as the server stores it: the call asks, and the
  *  answer's resume snapshot holds it. */
 const askingAnswer = (id: typeof FIRST_ASK_ID, toolCallId: string) => {
-  const approvalId = `approval_${toolCallId}`;
+  const approvalId = engineApprovalId(toolCallId);
   return {
     createdAt: "2026-10-10T12:00:01.000Z",
     edited: false,
@@ -1919,7 +2088,7 @@ const askingAnswer = (id: typeof FIRST_ASK_ID, toolCallId: string) => {
         arguments: "{}",
         state: "approval-requested" as const,
         input: {},
-        approval: { id: approvalId, needsApproval: true },
+        approval: { id: engineApprovalId(toolCallId), needsApproval: true },
         metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" as const },
       },
     ],
@@ -1978,6 +2147,7 @@ const waitingOnFirstSearch = {
   // The paused turn is the thread's active one, and takes a message mid-turn.
   activeTurnId: toSafeId<"chatTurn">("00000000-0000-7000-8000-0000000000f1"),
   activeTurnSteering: "steerable",
+  activeTurnApprovals: null,
   lastActivityAt: "2026-10-10T12:00:01.000Z",
   threadRevision: "2026-10-10T12:00:01.000Z",
   messages: [askedQuestion, askingAnswer(FIRST_ASK_ID, "search-first")],
@@ -2003,7 +2173,7 @@ const waitingOnNextSearch = {
           state: "approval-responded" as const,
           input: {},
           approval: {
-            id: "approval_search-first",
+            id: engineApprovalId("search-first"),
             needsApproval: true,
             approved: true,
           },
@@ -2122,6 +2292,7 @@ test("a steer a thread refresh overtakes declines the approval the page shows", 
           id: "00000000-0000-7000-8000-0000000000e9",
           position: 1,
           preview: "Only rulings from this year",
+          refusalCode: null,
           revision: 0,
           runTarget: null,
           senderUserId: user.id,
@@ -3078,7 +3249,7 @@ test("a chat read again keeps the text being typed, the older page and the place
       testing.fireEvent.click(loadEarlier);
     });
   }
-  await ui.findByText(OLDER_QUESTION);
+  await ui.findByText(OLDER_QUESTION, { selector: "[data-chat-turn-id] *" });
   const textbox = ui.getByRole("textbox");
   const viewport = ui
     .getByRole("log")
@@ -3092,7 +3263,7 @@ test("a chat read again keeps the text being typed, the older page and the place
 
   expect(ui.getByRole("textbox")).toBe(textbox);
   expect(textbox.textContent).toBe(prompt);
-  ui.getByText(OLDER_QUESTION);
+  ui.getByText(OLDER_QUESTION, { selector: "[data-chat-turn-id] *" });
   ui.getByText(ANSWER);
   expect(viewport.isConnected).toBe(true);
   expect(viewport.scrollTop).toBe(40);

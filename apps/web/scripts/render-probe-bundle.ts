@@ -12,6 +12,7 @@ class RenderProbeBundleError extends TaggedError("RenderProbeBundleError")<{
 const ENTRIES = {
   "render-probe": "../e2e/helpers/render-probe-browser.ts",
   "storm-watch": "../e2e/helpers/storm-watch-browser.ts",
+  "storm-watch-frame-loop": "../e2e/helpers/storm-watch-browser.ts",
 } as const;
 const isEntry = (name: string): name is keyof typeof ENTRIES =>
   Object.hasOwn(ENTRIES, name);
@@ -23,6 +24,11 @@ const entry = ENTRIES[requested];
 
 const result = await build({
   entrypoints: [fileURLToPath(new URL(entry, import.meta.url))],
+  define: {
+    STORM_WATCH_FRAME_LOOP: JSON.stringify(
+      requested === "storm-watch-frame-loop",
+    ),
+  },
   target: "browser",
   format: "iife",
   minify: false,

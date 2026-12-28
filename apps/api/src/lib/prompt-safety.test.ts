@@ -9,8 +9,11 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   containsModelRoleControlTokens,
+  documentPrompt,
   neutralizePromptText,
+  promptDirective,
   promptJson,
+  promptJsonLists,
   quotedPromptName,
   sanitizeForPrompt,
   sanitizePromptJsonText,
@@ -352,6 +355,32 @@ describe("line breaks other than a newline", () => {
   );
 });
 
+describe("a list's first items", () => {
+  test("are written as the list of only those items is", () => {
+    assertProperty(
+      "are written as the list of only those items is",
+      fc.property(
+        fc.array(
+          fc.record({
+            blockId: fc.string(),
+            text: fc.oneof(
+              fc.string({ unit: "binary" }),
+              fc.constantFrom("\u0085", "\u2028", "\u2029", "\ud800", '"\\'),
+            ),
+          }),
+          { maxLength: 6 },
+        ),
+        (items) => {
+          const listOf = promptJsonLists(items);
+          for (let shown = 0; shown <= items.length; shown += 1) {
+            expect(listOf(shown)).toBe(promptJson(items.slice(0, shown)));
+          }
+        },
+      ),
+    );
+  });
+});
+
 describe("a quoted name", () => {
   test("shows other quotation marks as they are and escapes its own", () => {
     expect(quotedPromptName({ maxLength: 200, text: "„Alfa“ a. s." })).toBe(
@@ -392,4 +421,15 @@ describe("a quoted name", () => {
       ),
     );
   });
+});
+
+test("document prompts preserve task instructions and delimit each source once", () => {
+  const request = documentPrompt`${promptDirective("Translate into Czech.")}
+Name: ${"Draft.docx"}
+Text: ${"First line\nSecond line"}`;
+  const [task, name, body] = request.split(UNTRUSTED_CONTENT_OPEN);
+  expect(task).toContain("Translate into Czech.");
+  expect(name).toBe(`\nDraft.docx\n${UNTRUSTED_CONTENT_CLOSE}\nText: `);
+  expect(body).toBe(`\nFirst line\nSecond line\n${UNTRUSTED_CONTENT_CLOSE}`);
+  expect(request.split(UNTRUSTED_CONTENT_CLOSE)).toHaveLength(3);
 });

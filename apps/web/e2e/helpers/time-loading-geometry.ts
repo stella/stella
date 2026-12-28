@@ -8,7 +8,7 @@ import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDelete, apiPost, apiPut, E2E_API_ORIGIN } from "./api";
 import { BILLING_TIME_ZONE } from "./billing";
 import { setPresentationPrefs } from "./presentation-prefs";
-import { captureLandmarks } from "./stable-geometry";
+import { captureLandmarks, waitForStableGeometry } from "./stable-geometry";
 import { createBrowserErrorCollector } from "./test";
 import { createTestWorkspace, deleteTestWorkspace } from "./workspace";
 
@@ -38,6 +38,8 @@ type LoadingSurface = CommonSurface &
     | {
         type: "filter";
         apiPath: string;
+        /** The closed fold the filter waits in. */
+        fold: (messages: typeof en | typeof cs) => string;
         filter: (messages: typeof en | typeof cs) => string;
       }
   );
@@ -92,16 +94,18 @@ const SURFACES = [
     type: "filter",
     path: "/settings/organization/audit-logs",
     apiPath: "/v1/audit-logs",
-    busy: "tbody[aria-busy=true]",
+    busy: "[data-slot=audit-log-entries][aria-busy=true]",
     // An entry, which opens; the row for no entries does not.
-    loaded: "tbody:not([aria-busy=true]) button[aria-expanded]",
+    loaded:
+      "[data-slot=audit-log-entries]:not([aria-busy=true]) button[aria-expanded]",
+    fold: (messages) => messages.settings.organization.auditLogsMoreFilters,
     filter: (messages) =>
       messages.settings.organization.auditLogsResourceTypePlaceholder,
     landmarks: {
       heading: "h1",
-      filters: "[data-slot=settings-panel] .grid.items-end",
-      table: "table",
-      firstRow: "tbody tr",
+      filters: "[data-slot=audit-log-filters]",
+      entries: "[data-slot=audit-log-entries]",
+      firstRow: "[data-slot=audit-log-entries] ul > li",
     },
   },
 ] as const satisfies readonly LoadingSurface[];
@@ -130,40 +134,39 @@ const contactSurfaces = (contactId: string): readonly LoadingSurface[] => [
     path: `/contacts/${contactId}`,
     busy: ":is(h1, section) [data-slot=face-label-skeleton]",
     // A field to edit: the loading view may know the name, never a field.
-    loaded: `div:has(> div h1:has-text("${CONTACT_NAME}")) > div > section button`,
+    loaded: `main:has(h1:has-text("${CONTACT_NAME}")) section button`,
     landmarks: {
       heading: "h1",
       firstSection: "section",
-      secondSection: "section ~ section",
+      // The record beside the work: how many matters stand above the notes
+      // only the read says, so the section under them has no fixed place.
+      secondSection: "div:has(> section) + div > section",
     },
   },
   {
     type: "steady",
     path: "/inbox",
-    // A table keeps its header over the rows it loads; a board does not.
-    busy: "[data-slot=entity-view-kanban-pending], [data-slot=entity-view-table-pending], [role=grid][aria-busy=true]",
-    loaded:
-      ":is([data-kanban-column-header], [data-slot=workspace-grid-head]):not([data-slot=entity-view-kanban-pending] *, [data-slot=entity-view-table-pending] *, [aria-busy=true] *)",
+    busy: "[data-slot=inbox-rows][aria-busy=true]",
+    loaded: "[data-slot=inbox-rows]:not([aria-busy=true])",
     landmarks: {
-      heading: "fieldset",
-      body: "[data-kanban-column-header], [data-slot=workspace-grid-head]",
+      heading: "[data-slot=inbox-tabs]",
+      body: "[data-slot=inbox-rows]",
     },
   },
 ];
 
 /**
  * An organization skill's page, recorded as evidence beside the others: the
- * editor's instructions and its files, on a skill the measurement creates.
+ * overview heading on a skill the measurement creates.
  */
 const skillSurfaces = (skillId: string): readonly LoadingSurface[] => [
   {
     type: "steady",
     path: `/knowledge/tools/skills/${skillId}`,
-    busy: "[data-slot=file-tree-row-pending]",
-    loaded:
-      "[data-slot=skill-editor-instructions]:not(:has([data-slot=skill-body-pending])) > div",
+    busy: "[data-slot=skill-overview-pending]",
+    loaded: "[data-slot=skill-overview] [data-slot=skill-title]",
     landmarks: {
-      heading: "[data-slot=skill-editor-instructions]",
+      heading: "[data-slot=skill-title]",
     },
   },
 ];
@@ -194,7 +197,7 @@ const KNOWLEDGE_SURFACES = [
       "[data-slot=clause-list-body] > ul:not([data-slot=knowledge-rows-pending]) > li",
     landmarks: {
       heading: "[data-slot=clause-list-toolbar]",
-      sidebar: "[data-slot=category-sidebar]",
+      filter: "[data-slot=clause-list-filter]",
       body: "[data-slot=clause-list-body]",
     },
   },
@@ -434,7 +437,24 @@ export const measureLoadingGeometry = async ({
                       exact: true,
                     })
                   : page.getByPlaceholder(surface.filter(messages));
+              if (surface.type === "filter") {
+                await page
+                  .getByRole("button", {
+                    name: surface.fold(messages),
+                    exact: true,
+                  })
+                  .click();
+              }
               await expect(next).toBeEnabled();
+              if (surface.type === "filter") {
+                await waitForStableGeometry(
+                  page,
+                  page.locator(Object.values(surface.landmarks).join(", ")),
+                );
+              }
+              // The open fold stands over the entries, so the page that
+              // reloads is measured against itself as it stands now.
+              const ready = await captureLandmarks(page, surface.landmarks);
               const isDataRequest = (url: URL) =>
                 url.pathname === surface.apiPath;
               const gate = Promise.withResolvers<undefined>();
@@ -461,6 +481,7 @@ export const measureLoadingGeometry = async ({
                   serverDocumentLanguage,
                   server,
                   loaded,
+                  ready,
                   pending,
                   stepped,
                 });

@@ -2,14 +2,12 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { panic } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
-import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { ASCII_FOLD_TABLE } from "@stll/text-normalize";
 
 import { WORKSPACE_ACCESS_VIEW_NAME } from "@/api/db/rls";
-import { chatMessages, chatThreads, fileChatThreads } from "@/api/db/schema";
 import { FLOW_TRANSITION_SPECS_V1 } from "@/api/lib/db/flow-run-transition-spec";
 import { transitionTriggerSql } from "@/api/lib/db/transition-sql";
 
@@ -46,6 +44,11 @@ const MATTER_VISIBILITY_MIGRATION_PATH = nodePath.join(
   "20261124200000_matter_visibility",
   "migration.sql",
 );
+const MATTER_ACCESS_FROM_ASSIGNMENTS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261227213000_matter_access_from_assignments",
+  "migration.sql",
+);
 const CHAT_THREAD_TURN_WORKSPACE_CASCADE_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20260803120000_chat_thread_turn_workspace_cascade",
@@ -64,16 +67,6 @@ const SCHEDULER_OPERATOR_PAUSES_MIGRATION_PATH = nodePath.join(
 const SCHEDULER_PAUSE_BOUND_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261022120000_scheduler_pause_bound",
-  "migration.sql",
-);
-const DOCX_SUGGESTION_SOURCE_MATTERS_MIGRATION_PATH = nodePath.join(
-  DRIZZLE_DIR,
-  "20260827120000_docx_suggestion_source_matters",
-  "migration.sql",
-);
-const LIST_GENERATION_FACT_DETAILS_MIGRATION_PATH = nodePath.join(
-  DRIZZLE_DIR,
-  "20261109180000_list_generation_fact_details",
   "migration.sql",
 );
 const SKILL_WRITE_TIMESTAMPS_MIGRATION_PATH = nodePath.join(
@@ -536,83 +529,10 @@ export const installPgliteWorkspaceAccessObjects = async (
       await db.execute(sql.raw(statement));
     }
   }
-  // The replay above rewrites every `workspace_*` policy to the plain matter
-  // check, so a table whose policies carry a further predicate in the schema
-  // needs its own ALTER POLICY statements replayed afterwards. The column
-  // itself already exists from the push, so only the policy statements run.
-  const policyStatements = [
-    DOCX_SUGGESTION_SOURCE_MATTERS_MIGRATION_PATH,
-    LIST_GENERATION_FACT_DETAILS_MIGRATION_PATH,
-  ]
-    .flatMap(readMigrationStatements)
-    .filter((statement) => executableSql(statement).startsWith("ALTER POLICY"));
-  for (const statement of policyStatements) {
-    await db.execute(sql.raw(statement));
-  }
-  await restoreSchemaPolicies(db, POLICIES_REWRITTEN_BY_AUTHORIZATION_REPLAY);
-};
-
-/**
- * Tables whose every policy the replayed authorization migration recreates
- * in its shape at that release. Their policies are restated from the schema
- * afterwards, so a later change to them reaches the test database the way
- * the push meant it to instead of being silently rolled back by the replay.
- */
-const POLICIES_REWRITTEN_BY_AUTHORIZATION_REPLAY = [
-  chatThreads,
-  chatMessages,
-  fileChatThreads,
-] as const;
-
-const policyRoleName = (role: unknown): string => {
-  if (typeof role === "string") {
-    return role === "public" ? role : `"${role}"`;
-  }
-  if (typeof role === "object" && role !== null && "name" in role) {
-    return `"${String(role.name)}"`;
-  }
-  return panic("A schema policy names a role this restore cannot render");
-};
-
-/** Recreate each policy of `tables` exactly as the schema declares it. */
-const restoreSchemaPolicies = async (
-  db: PgliteSchemaDb,
-  tables: readonly PgTable[],
-): Promise<void> => {
-  const dialect = new PgDialect();
-  const render = (clause: SQL | undefined): string | null => {
-    if (clause === undefined) {
-      return null;
-    }
-    const query = dialect.sqlToQuery(clause);
-    return query.params.length === 0
-      ? query.sql
-      : panic("A schema policy carries bound parameters");
-  };
-  for (const table of tables) {
-    const { name: tableName, policies } = getTableConfig(table);
-    for (const policy of policies) {
-      const using = render(policy.using);
-      const withCheck = render(policy.withCheck);
-      const roles = [policy.to ?? "public"].flat().map(policyRoleName);
-      await db.execute(
-        sql.raw(`DROP POLICY IF EXISTS "${policy.name}" ON "${tableName}"`),
-      );
-      await db.execute(
-        sql.raw(
-          [
-            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the schema's own policies, which role-policy-schema.test.ts holds equal to the migrated census
-            `CREATE POLICY "${policy.name}" ON "${tableName}"`,
-            `AS ${(policy.as ?? "permissive").toUpperCase()}`,
-            `FOR ${(policy.for ?? "all").toUpperCase()}`,
-            `TO ${roles.join(", ")}`,
-            using === null ? "" : `USING (${using})`,
-            withCheck === null ? "" : `WITH CHECK (${withCheck})`,
-          ].join(" "),
-        ),
-      );
-    }
-  }
+  await installPgliteMigration({
+    db,
+    migrationPath: MATTER_ACCESS_FROM_ASSIGNMENTS_MIGRATION_PATH,
+  });
 };
 
 // Drizzle's schema (and therefore pushSchema) has no construct for trigger
@@ -2653,6 +2573,24 @@ export const installPgliteEditorRevisions = async (db: PgliteSchemaDb) => {
       "migration.sql",
     ),
   });
+  // Schema push already created properties.updated_at. Install the same
+  // function, permissions and triggers as a migrated database.
+  const directories = readdirSync(DRIZZLE_DIR).filter((name) =>
+    name.endsWith("_editor_write_versions"),
+  );
+  const directory =
+    (directories.length === 1 ? directories.at(0) : undefined) ??
+    panic("Expected one editor write versions migration");
+  const migration = nodePath.join(DRIZZLE_DIR, directory, "migration.sql");
+  for (const statement of readMigrationStatements(migration)) {
+    if (
+      /^(?:CREATE FUNCTION|REVOKE|CREATE TRIGGER)\b/iu.test(
+        executableSql(statement),
+      )
+    ) {
+      await db.execute(sql.raw(statement));
+    }
+  }
 };
 
 export const installPgliteDocumentProcessingPreference = async (
@@ -3349,6 +3287,69 @@ export const installPgliteCorpusProjectionIntentRetention = async (
     );
   }
   for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
+const CASE_LAW_REREAD_RUNS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261226150816_case_law_reread_runs",
+  "migration.sql",
+);
+
+const CASE_LAW_REREAD_PRIOR_KEYS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261226223220_case_law_reread_prior_keys",
+  "migration.sql",
+);
+
+/**
+ * Install the seal, prior-state mark, and decision-mark clearing triggers for
+ * `case_law_reread_runs` and `case_law_reread_items` in the PGlite test
+ * database so tests enforce the same trigger invariants as Postgres migrations.
+ */
+export const installPgliteCaseLawRereadTriggers = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const initial = readMigrationStatements(
+    CASE_LAW_REREAD_RUNS_MIGRATION_PATH,
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION ") ||
+      source.startsWith("REVOKE ALL ON FUNCTION ") ||
+      source.startsWith("CREATE TRIGGER ")
+    );
+  });
+  if (initial.length !== 14) {
+    panic(
+      `Case-law reread migration trigger statements changed: ${initial.length}`,
+    );
+  }
+  const updates = readMigrationStatements(
+    CASE_LAW_REREAD_PRIOR_KEYS_MIGRATION_PATH,
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE OR REPLACE FUNCTION ") ||
+      source.startsWith("DROP TRIGGER ") ||
+      source.startsWith("REVOKE ALL ON FUNCTION ") ||
+      source.startsWith("CREATE TRIGGER ")
+    );
+  });
+  if (updates.length !== 9) {
+    panic(
+      `Case-law reread prior-keys migration trigger statements changed: ${updates.length}`,
+    );
+  }
+  const ledger = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261227030606_case_law_reread_ledger",
+      "migration.sql",
+    ),
+  ).filter((statement) => /^(CREATE|REVOKE) /u.test(executableSql(statement)));
+  for (const statement of [...initial, ...updates, ...ledger]) {
     await db.execute(sql.raw(statement));
   }
 };

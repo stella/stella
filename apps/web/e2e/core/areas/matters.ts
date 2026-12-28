@@ -11,6 +11,7 @@ const tags = {
   searchTask: "@core-search-task",
   matterLifecycle: "@core-matter-lifecycle",
   taskInbox: "@core-task-inbox",
+  taskComments: "@core-task-comments",
   deadline: "@core-deadline",
   matterReport: "@core-matter-report",
   firmSetup: "@core-firm-setup",
@@ -89,6 +90,21 @@ export const mattersArea = {
       "update-task",
       "navigation",
       "task",
+    ],
+    [tags.taskComments]: [
+      "create-comment",
+      "comments",
+      "update-comment",
+      "navigation",
+      "comments",
+      "delete-comment",
+      "comments",
+      "mute-task",
+      "mute-state",
+      "navigation",
+      "mute-state",
+      "mute-task",
+      "mute-state",
     ],
     [tags.deadline]: [
       "assign-task",
@@ -422,6 +438,26 @@ export const mattersArea = {
       domain: "tasks",
       body: v.object({ taskId: identifier }),
     },
+    "create-comment": {
+      pattern:
+        /^POST \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/comments$/u,
+      domain: "tasks",
+    },
+    "update-comment": {
+      pattern:
+        /^PATCH \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/comments\/[^/]+$/u,
+      domain: "tasks",
+    },
+    "delete-comment": {
+      pattern:
+        /^DELETE \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/comments\/[^/]+$/u,
+      domain: "tasks",
+    },
+    "mute-task": {
+      pattern:
+        /^PATCH \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/mute-state$/u,
+      domain: "tasks",
+    },
     "create-view": {
       pattern: /^PUT \/v1\/views\/(?<workspaceId>[^/]+)$/u,
       domain: "views",
@@ -498,6 +534,14 @@ export const mattersArea = {
     matter: { pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u },
     task: {
       pattern: /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)$/u,
+    },
+    comments: {
+      pattern:
+        /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/comments$/u,
+    },
+    "mute-state": {
+      pattern:
+        /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/mute-state$/u,
     },
     // A filtered agenda can hide a duplicate task. Require the whole matter,
     // including completed tasks and other assignees.

@@ -1,19 +1,29 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { SKILL_FILE_NAME } from "@stll/skills/format";
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
+import { List, ListItem, ListItemContent, ListItemTitle } from "@stll/ui/list";
+import { ReviewDiffText } from "@stll/ui/review-diff-text";
 import {
   ReviewOutOfDateNotice,
   type ReviewOutOfDateReason,
 } from "@stll/ui/review-out-of-date-notice";
+import { ScrollArea } from "@stll/ui/scroll-area";
 
+import { ChangedToArrow } from "@/components/changed-to-arrow";
 import { useSkillText } from "@/components/inspector/skill-history/use-skill-text";
+import { fitsInlineComparison } from "@/components/skill-changes/compare-file-client";
+import { compareLines } from "@/components/skill-changes/compare-file.logic";
 import { SkillChangesReview } from "@/components/skill-changes/skill-changes-review";
+import { isLargeFile } from "@/components/skill-changes/skill-changes.logic";
+import { SkillFileChangeBadge } from "@/components/skill-publishing/skill-change-row";
 import {
   SKILL_FIELD_LABEL,
   skillFieldChanges,
@@ -94,6 +104,28 @@ export const SkillDraftReview = ({
 
   const skill = api.skills({ skillId: toSafeId<"agentSkill">(skillId) });
   const canPublish = review.editAccess === "content";
+  const takePublished =
+    canPublish && changes.instructions !== null
+      ? () =>
+          detached(
+            run({
+              type: "take-published-instructions",
+              body: changes.instructions?.before ?? "",
+            }),
+            "skill-review.take-published",
+          )
+      : undefined;
+  const [requestedByLine, setByLine] = useState(false);
+  // Long rewrites go straight to the virtualized comparison, which already
+  // handles background work and asks before opening very large files.
+  const byLine =
+    requestedByLine ||
+    files.some(
+      (file) =>
+        file.key === SKILL_FILE_NAME &&
+        file.content.type === "text" &&
+        (!fitsInlineComparison(file.content.chars) || isLargeFile(file)),
+    );
   return (
     <>
       <SkillReviewHeader name={review.name} origin={origin} skillId={skillId}>
@@ -117,78 +149,171 @@ export const SkillDraftReview = ({
           />
         </div>
       )}
-      <SkillChangesReview
-        columns={columns}
-        files={files}
-        onColumns={onColumns}
-        onOpenSide={({ key, path }, side) => {
-          const resourceId = changes.files.find(({ id }) => id === key)?.[side]
-            ?.resourceId;
-          if (resourceId !== undefined) {
-            detached(
-              openSkillFile({
-                failure: t("knowledge.agentSkills.resourceDownloadFailed"),
-                path,
-                resourceId,
-                skillId,
-                state: side === "before" ? "published" : "draft",
-              }),
-              "skill-review.open-file",
-            );
-          }
-        }}
-        source={{
-          load: async ({ key }, signal) => {
-            if (key === SKILL_FILE_NAME && changes.instructions !== null) {
-              return changes.instructions;
-            }
-            return unwrapApiResponse(
-              await skill.draft
-                .files({ fileId: toSafeId<"agentSkillResource">(key) })
-                .get({ fetch: { signal } }),
-            );
-          },
-          onOutdated: async () =>
-            await queryClient.invalidateQueries({
-              queryKey: reviewOptions.queryKey,
-            }),
-          comparisonKey: (file) =>
-            knowledgeKeys.skills.reviewedFile(
-              organizationId,
-              user.id,
-              skillId,
-              file,
-            ),
-        }}
-        viewedFiles={viewedFiles}
-      >
-        <div className="flex flex-col gap-3 px-4 py-4">
-          {review.scope === "team" && (
-            <p className="text-muted-foreground text-sm">
-              {t("knowledge.agentSkills.publishing.teamGetsChanges")}
-            </p>
-          )}
+      {!byLine && (
+        <PlainChanges
+          changes={changes}
+          onByLine={() => setByLine(true)}
+          team={review.scope === "team"}
+        >
           <SkillReviewWarnings
             changes={changes}
-            onTakePublished={
-              canPublish && changes.instructions !== null
-                ? () =>
-                    detached(
-                      run({
-                        type: "take-published-instructions",
-                        body: changes.instructions?.before ?? "",
-                      }),
-                      "skill-review.take-published",
-                    )
-                : undefined
-            }
+            onTakePublished={takePublished}
             pending={pending}
           />
           <SkillReviewDetails changes={changes} />
-        </div>
-      </SkillChangesReview>
+        </PlainChanges>
+      )}
+      {byLine && (
+        <SkillChangesReview
+          columns={columns}
+          files={files}
+          onColumns={onColumns}
+          onOpenSide={({ key, path }, side) => {
+            const resourceId = changes.files.find(({ id }) => id === key)?.[
+              side
+            ]?.resourceId;
+            if (resourceId !== undefined) {
+              detached(
+                openSkillFile({
+                  failure: t("knowledge.agentSkills.resourceDownloadFailed"),
+                  path,
+                  resourceId,
+                  skillId,
+                  state: side === "before" ? "published" : "draft",
+                }),
+                "skill-review.open-file",
+              );
+            }
+          }}
+          source={{
+            load: async ({ key }, signal) => {
+              if (key === SKILL_FILE_NAME && changes.instructions !== null) {
+                return changes.instructions;
+              }
+              return unwrapApiResponse(
+                await skill.draft
+                  .files({ fileId: toSafeId<"agentSkillResource">(key) })
+                  .get({ fetch: { signal } }),
+              );
+            },
+            onOutdated: async () =>
+              await queryClient.invalidateQueries({
+                queryKey: reviewOptions.queryKey,
+              }),
+            comparisonKey: (file) =>
+              knowledgeKeys.skills.reviewedFile(
+                organizationId,
+                user.id,
+                skillId,
+                file,
+              ),
+          }}
+          viewedFiles={viewedFiles}
+        >
+          <div className="flex flex-col gap-3 px-4 py-4">
+            {review.scope === "team" && (
+              <Heading level={2} variant="title">
+                {t("knowledge.agentSkills.publishing.teamGetsChanges")}
+              </Heading>
+            )}
+            <SkillReviewWarnings
+              changes={changes}
+              onTakePublished={takePublished}
+              pending={pending}
+            />
+            <SkillReviewDetails changes={changes} />
+          </div>
+        </SkillChangesReview>
+      )}
     </>
   );
+};
+
+type PlainChangesProps = {
+  changes: SkillReviewChanges;
+  children: ReactNode;
+  onByLine: () => void;
+  team: boolean;
+};
+
+/** The sentences that change, without files or line numbers around them. */
+const PlainChanges = ({
+  changes,
+  children,
+  onByLine,
+  team,
+}: PlainChangesProps) => {
+  const t = useTranslations();
+  const { instructions } = changes;
+  const lines =
+    instructions === null
+      ? []
+      : compareLines(instructions.before, instructions.after).filter(
+          ({ change }) => change !== "none",
+        );
+  const { files } = changes;
+  return (
+    <ScrollArea axis="vertical" className="min-h-0 flex-1">
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 px-6 py-10">
+        <Heading level={1} variant="title">
+          {t(
+            team
+              ? "knowledge.agentSkills.publishing.teamGetsChanges"
+              : "knowledge.agentSkills.review.title",
+          )}
+        </Heading>
+        {children}
+        {(lines.length > 0 || files.length > 0) && (
+          <List>
+            {lines.map(({ id, segments }) => (
+              <ListItem key={id}>
+                <p className="min-w-0 flex-1 text-sm wrap-anywhere" dir="auto">
+                  <ReviewDiffText segments={segments} />
+                </p>
+              </ListItem>
+            ))}
+            {files.map((file) => (
+              <ListItem key={file.id}>
+                <ListItemContent>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <ListItemTitle>
+                      <BidiText>{readableName(file.path)}</BidiText>
+                    </ListItemTitle>
+                    <SkillFileChangeBadge change={file.change} />
+                  </div>
+                  <p className="text-muted-foreground text-sm wrap-anywhere">
+                    {file.publishedPath !== null && (
+                      <>
+                        <BidiText>{file.publishedPath}</BidiText>
+                        <ChangedToArrow />
+                      </>
+                    )}
+                    <BidiText>{file.path}</BidiText>
+                  </p>
+                </ListItemContent>
+              </ListItem>
+            ))}
+          </List>
+        )}
+        <Button
+          className="self-start"
+          onClick={onByLine}
+          size="sm"
+          variant="outline"
+        >
+          {t("knowledge.agentSkills.overview.byLine")}
+        </Button>
+      </div>
+    </ScrollArea>
+  );
+};
+
+/** "references/our-positions.md" as a person would name it. */
+const readableName = (path: string) => {
+  const name = (path.split("/").at(-1) ?? path)
+    .replace(/\.[^.]+$/u, "")
+    .replaceAll(/[-_]+/gu, " ");
+  return name.charAt(0).toLocaleUpperCase() + name.slice(1);
 };
 
 type OpenSkillFileOptions = {

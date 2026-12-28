@@ -33,6 +33,16 @@ export type ClientSignalAcceptanceResult = {
   workspaceId: string;
 };
 
+const reopenSignal = async (
+  { signalId }: SignalMutationArgs,
+  request: IdempotentRequest,
+) =>
+  Result.tryPromise(async () => {
+    unwrapApiResponse(
+      await signalClient(signalId).reopenings.post(undefined, request),
+    );
+  });
+
 const snoozeSignal = async (
   { signalId, until }: SignalMutationArgs & { until: Date },
   request: IdempotentRequest,
@@ -79,9 +89,11 @@ const acceptSignal = async (
   {
     signalId,
     suggestionKind,
+    dueDate,
     result,
   }: SignalMutationArgs & {
     suggestionKind: SuggestionKind;
+    dueDate?: string;
     result?: ClientSignalAcceptanceResult;
   },
   request: IdempotentRequest,
@@ -91,6 +103,7 @@ const acceptSignal = async (
       await signalClient(signalId).acceptances.post(
         {
           suggestionKind,
+          ...(dueDate ? { dueDate } : {}),
           ...(result
             ? {
                 result: {
@@ -137,6 +150,12 @@ const assignAndAcceptSignal = async (
 export const useIdempotentSignalActions = (decisionKey: QueryKey) => {
   const submit = useIdempotentSubmit(decisionKey);
   return {
+    reopenSignal: async (body: SignalMutationArgs) =>
+      await submit.run({
+        operation: `signal-reopen:${body.signalId}`,
+        body,
+        send: reopenSignal,
+      }),
     snoozeSignal: async (body: Parameters<typeof snoozeSignal>[0]) =>
       await submit.run({
         operation: `signal-snooze:${body.signalId}`,

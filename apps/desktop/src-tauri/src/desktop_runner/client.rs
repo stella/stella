@@ -37,10 +37,11 @@ use super::state::{Backoff, RunnerState};
 use crate::device_proof::DeviceKey;
 use crate::http_client::{DesktopHttpClient, UpgradeError};
 use crate::runner_protocol::{
-  ActiveRun, CloseCode, DESKTOP_ID_HEADER, DesktopMessage, HELLO_TIMEOUT,
-  HarnessReport, HarnessStatus, Hello, LinkedFolderReport, LinkedFoldersStatus,
-  MAX_FRAME_BYTES, PATH, PING_INTERVAL, POLICY_VIOLATION_CODE, PROTOCOL, RunRef,
-  RunRejected, RunStartCommand, ServerMessage, SiteGrantsRevision, Welcome,
+  ActiveRun, CloseCode, DESKTOP_ID_HEADER, DesktopCapability, DesktopMessage,
+  HELLO_TIMEOUT, HarnessReport, HarnessStatus, Hello, LinkedFolderReport,
+  LinkedFoldersStatus, MAX_FRAME_BYTES, PATH, PING_INTERVAL, POLICY_VIOLATION_CODE,
+  PROTOCOL, RunRef, RunRejected, RunStartCommand, ServerMessage, SiteGrantsRevision,
+  UNACCEPTED_RUN, Welcome,
 };
 
 /// How long a connection waits for the first probes before its hello.
@@ -90,19 +91,33 @@ pub(crate) struct RunnerTiming {
   /// No frame, ping included, for this long: the socket is gone.
   pub(crate) silence_timeout: Duration,
   pub(crate) backoff_base: Duration,
+  /// The longest wait between attempts to reach the API.
   pub(crate) backoff_cap: Duration,
+  /// The longest wait after the API refused this account agents.
+  pub(crate) refused_backoff_cap: Duration,
   /// Between checks for a linked account while there is none.
   pub(crate) signed_out_retry: Duration,
 }
 
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const RECONNECT_CAP: Duration = Duration::from_secs(60);
+
+// Once the API answers again, a computer that waited out the longest backoff
+// is back before a run started meanwhile is given up as not reached.
+const _: () = assert!(
+  RECONNECT_CAP.as_millis() + CONNECT_TIMEOUT.as_millis() + HELLO_TIMEOUT.as_millis()
+    < UNACCEPTED_RUN.as_millis()
+);
+
 impl Default for RunnerTiming {
   fn default() -> Self {
     Self {
-      connect_timeout: Duration::from_secs(15),
+      connect_timeout: CONNECT_TIMEOUT,
       welcome_timeout: HELLO_TIMEOUT,
       silence_timeout: PING_INTERVAL * 3,
       backoff_base: Duration::from_secs(1),
-      backoff_cap: Duration::from_secs(5 * 60),
+      backoff_cap: RECONNECT_CAP,
+      refused_backoff_cap: Duration::from_secs(5 * 60),
       signed_out_retry: Duration::from_secs(60),
     }
   }
@@ -253,7 +268,10 @@ impl Runner {
         }
         Ended::Refused => {
           self.auth.refused();
-          self.next_delay()
+          self.backoff.next_delay_within(
+            self.config.timing.refused_backoff_cap,
+            (self.config.random)(),
+          )
         }
         Ended::Woke => Duration::ZERO,
         Ended::GoingAway { after } => after.unwrap_or_else(|| self.next_delay()),
@@ -577,6 +595,7 @@ impl Runner {
       harnesses: self.reports.reports(),
       active_runs,
       linked_folders: self.reports.linked_folders(),
+      capabilities: DesktopCapability::ALL.to_vec(),
     }
   }
 
@@ -1039,6 +1058,18 @@ impl Runner {
         let answer =
           FolderDiffAnswer::new(diff.request_id.clone(), self.account_reports());
         self.host.diff_folder(diff, answer);
+        Ok(())
+      }
+      ServerMessage::RunBackgroundStop(RunRef { run_id }) => {
+        if self.journal.has_background(&run_id) {
+          // Answered by the count the holder reports once the work is gone.
+          // One the host does not take stays unanswered: the API tells the
+          // member that it failed.
+          let _taken = self.host.stop_background(&run_id);
+        } else {
+          // Nothing of the run is left here, so its count is 0.
+          self.account_reports().background(run_id, 0);
+        }
         Ok(())
       }
       // Answered by the caller; a second `welcome` never comes.

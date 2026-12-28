@@ -176,15 +176,16 @@ does and sets the size, and `level` sets its place in the outline. The
 `heading-owner` lint rejects a heading styled by hand. Documents, legal
 readers and email show their own headings.
 
-| Variant   | Use                                                  | Look        |
-| --------- | ---------------------------------------------------- | ----------- |
-| `display` | The one line of a screen that opens or closes a flow | 30px light  |
-| `title`   | The one line any other screen is about               | 24px light  |
-| `section` | A group of content                                   | 16px medium |
-| `label`   | A card, a row group, a page's name in its top bar    | 14px medium |
-| `note`    | A group in a menu or a dense panel                   | 12px medium |
+| Variant   | Use                                                  | Look                                           |
+| --------- | ---------------------------------------------------- | ---------------------------------------------- |
+| `display` | The one line of a screen that opens or closes a flow | 30px light                                     |
+| `reader`  | The document title in a legal reader                 | 30px regular on phones, 36px on larger screens |
+| `title`   | The one line any other screen is about               | 24px light                                     |
+| `section` | A group of content                                   | 16px medium                                    |
+| `label`   | A card, a row group, a page's name in its top bar    | 14px medium                                    |
+| `note`    | A group in a menu or a dense panel                   | 12px medium                                    |
 
-At most one `display` or `title` leads a screen. Hierarchy comes from size
+At most one `display`, `reader` or `title` leads a screen. Hierarchy comes from size
 and space: no heading is bold, uppercase or coloured.
 
 Two tokens extend the scale downwards for badges, counts, and
@@ -333,13 +334,17 @@ When a screen needs a look the components lack, add it once here and in
 | Box-less click target (card, cell, image)                          | `Button variant="plain"` (+ `shape`, `focusRing`)                                                                                                                                                                                  |
 | Action inside running text                                         | `Button size="inline"` (`variant="link"` underlined by default)                                                                                                                                                                    |
 | Long reference that wraps with running text                        | `ButtonTextRun`                                                                                                                                                                                                                    |
+| Reordering rows by drag or press                                   | `ReorderList` with a six-dot `ReorderHandle` at the start of each row                                                                                                                                                              |
 | Current choice in a set                                            | `Button selected`, or a `ToggleGroup` for exclusive options                                                                                                                                                                        |
-| Filter tabs, view modes, density                                   | `ToggleGroup` + `ToggleGroupItem` (a segmented tray)                                                                                                                                                                               |
-| Filter, sort and select chips in view toolbars                     | `ViewToolbarChip` with `ViewToolbarChipButton` for split actions, `ViewFilterChip` for filters, `ViewToolbarSelectTrigger` for selects and `ViewToolbarChipFace` while loading                                                     |
+| Filter tabs, view modes, density                                   | `ToggleGroup` + `ToggleGroupItem` (a segmented tray; `appearance="strip"` for a filter row over a list)                                                                                                                            |
+| Filter, sort and select chips in view toolbars                     | `ViewToolbarChip` with `ViewToolbarChipButton` for split actions, `ViewFilterChip` for filters, `ViewToolbarSelectTrigger` for selects, `ViewToolbarChipFace` while loading and `ViewToolbarChips` for the strip of active ones    |
 | Full-width inspector action row                                    | `Button size="inspector-row" variant="ghost"`                                                                                                                                                                                      |
 | Quiet caption that opens a menu or popover                         | `MenuTrigger` / `PopoverTrigger` `appearance="caption"`                                                                                                                                                                            |
+| Form field that opens a popover                                    | `PopoverTrigger appearance="field"`                                                                                                                                                                                                |
 | A button that stays pressed                                        | `Toggle`                                                                                                                                                                                                                           |
-| Settings page: sections of option rows                             | `SettingsSection` + `SettingsRow` (`interaction="label"` for a switch), `SettingsPanel` for a form                                                                                                                                 |
+| DOM test for a disabled button                                     | `isDisabledControl` from `@stll/ui/disabled-control` checks both native and focusable disabled buttons                                                                                                                             |
+| Settings page: sections of option rows                             | `SettingsSection` + `SettingsRow` (`interaction="label"` for a switch, `control="fill"` for a field), `SettingsPanel` for a form                                                                                                   |
+| The day over its rows in a list that runs by day                   | `ListDayHeading`, in a list whose days are parted by `divide-y`                                                                                                                                                                    |
 | Switch row inside a menu or popover                                | `SwitchField` (`label`, `description`); `Switch size="sm"`                                                                                                                                                                         |
 | Keyboard shortcut                                                  | `Kbd keys={["mod", "K"]}` (platform spelling); `MenuShortcut`, `TooltipPopup shortcut`                                                                                                                                             |
 | Menu row that navigates                                            | `MenuLinkItem` (an `<a>`)                                                                                                                                                                                                          |
@@ -364,13 +369,16 @@ When a screen needs a look the components lack, add it once here and in
 | Setup screen: title with its reason, picture, closing row          | `SetupHeading`, `SetupStage` with one `SetupScene`, `SetupFooter`; `SetupCover` on a phone's or a pane's first screen; held by `@stll/ui/setup-screen-checks`                                                                      |
 | Question whose few answers each say what they mean                 | `ChoiceGroup` with `ChoiceCard` (`details` only for the chosen answer)                                                                                                                                                             |
 | First rows of a long list beside other content                     | `CappedItems` (`limit`, `placement`), with one row that shows the rest                                                                                                                                                             |
+| Words with more behind them (dotted underline, small card)         | `DottedDetail` (`title`, `detail`); a link keeps a solid underline                                                                                                                                                                 |
 | Row for a feature, an app or a permission in a card                | `IconRow` (`media`, `actions`)                                                                                                                                                                                                     |
+| Icon of one particular skill                                       | `SkillMark` from `@stll/ui/skill-mark` with `SKILL_ICONS` from `@stll/ui/skill-icon`; skills as a kind stay `SkillIcon`                                                                                                            |
 | Wide content (a table) on a phone held upright                     | `OrientationGate` (`fit`, `onReveal`), with `OrientationGateFace` while loading                                                                                                                                                    |
 | Effect, latest value, mount state, state reset on a key            | `@stll/ui/effects`: `useMountEffect`, `useExternalSyncEffect`, `useLayoutSyncEffect`, `useKeyedState`; DOM-observed state: `@stll/ui/effects-dom` (`useLayoutMeasurement`, `useObservedPixels`, `useIntersecting`, `useObjectUrl`) |
 | Time on screen                                                     | `@stll/ui/effects`: `useNow` for a running time, `useClockReading` for what the clock says and rarely changes, such as the day                                                                                                     |
 | Several refs on one element                                        | `@stll/ui/effects-refs`: `useComposedRefs` (stable while its refs are; never `composeRefs` during render)                                                                                                                          |
 | A small control renders small type itself; do not add `text-xs` to |
 | a `sm` button, select, or input.                                   |
+| Name of a section a model may have written                         | `AttributedName` (the words only together with their author), `nameWithAuthor` where a name is plain text                                                                                                                          |
 
 `DialogPopup` includes the portal, backdrop and viewport. Use
 `DialogPopupSurface` only when the host already supplies those layers and
@@ -391,6 +399,7 @@ check the concepts above and the names below for one that already says
 it, and add it here in the same change that adds it to `packages/ui`.
 
 - `AccordionContent`, `AccordionPanel`, `AccordionTrigger` `size`: `compact`, `default`, `sm`
+- `AccordionTrigger` `align`: `center`, `start`
 - `AccordionTrigger` `variant`: `default`, `muted`
 - `ActionRow` `density`: `compact`, `default`
 - `ActionRowButton` `variant`: `muted`, `outline`
@@ -441,7 +450,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DropdownMenuItem`, `MenuItem` `variant`: `default`, `destructive`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `appearance`: `row`, `segment`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `indicator`: `check`, `none`
-- `DropdownMenuTrigger`, `MenuTrigger`, `PopoverTrigger` `appearance`: `caption`, `default`
+- `DropdownMenuTrigger`, `MenuTrigger` `appearance`: `caption`, `default`
 - `Field`, `FieldFace` `density`: `default`, `snug`
 - `Field`, `FieldFace` `layout`: `inline`, `stack`
 - `Form`, `FormFace` `density`: `compact`, `default`, `snug`
@@ -450,12 +459,13 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `FormFace` `role`: `search`
 - `FrameTitle`, `ListGroupTitle`, `SettingsSection` `tone`: `default`, `destructive`
 - `Heading` `tone`: `default`, `muted`
-- `Heading` `variant`: `display`, `label`, `note`, `section`, `title`
+- `Heading` `variant`: `display`, `label`, `note`, `reader`, `section`, `title`
 - `HighlightedTextarea` `dir`: `ltr`, `rtl`
 - `InlineDropIndicator` `position`: `after`, `before`
 - `InputGroupAddon` `align`: `block-end`, `block-start`, `inline-end`, `inline-start`
 - `InputGroupTextarea`, `Textarea` `appearance`: `composer`, `default`
 - `InputGroupTextarea`, `Textarea` `fieldSizing`: `content`, `fixed`
+- `InputOTPGroup` `size`: `default`, `field`
 - `InspectorDock` `mount`: `content`, `shell-end`
 - `InspectorEntityTab` `inactiveIcon`: `dim`, `legible`
 - `KanbanCardShell` `actionsVisibility`: `always`, `hover`
@@ -468,7 +478,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `LandingLayout` `scrolls`: `columns`, `page`
 - `LandingRowIcon` `tone`: `matter`, `muted`
 - `ListItem` `layout`: `inline`, `wrap`
-- `ListItem` `surface`: `chosen`, `current`, `plain`, `pressable`
+- `ListItem` `surface`: `chosen`, `current`, `plain`, `pressable`, `unavailable`
 - `ListItemDescription` `variant`: `code`, `paragraph`, `text`
 - `ListItemMedia` `variant`: `icon`, `initial`
 - `ListItemSkeleton` `trailing`: `text`
@@ -487,6 +497,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `OutlineRail` `presentation`: `panel`, `popover`, `rail`
 - `PanelTrigger`, `Sidebar` `side`: `left`, `right`
 - `PopoverContent`, `PopoverPopup` `padding`: `default`, `md`, `none`, `sm`, `xs`
+- `PopoverTrigger` `appearance`: `caption`, `default`, `field`
 - `PreviewPane` `overflow`: `clip`, `scroll`
 - `PreviewPane` `size`: `default`, `thumbnail`
 - `Prose` `size`: `default`, `lede`, `sm`
@@ -498,7 +509,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ReviewSeverityDot` `level`: `critical`, `high`, `low`, `medium`, `none`
 - `ReviewStatusBadge`, `ReviewStatusDot` `tone`: `destructive`, `highlight`, `neutral`, `success`, `warning`
 - `ReviewStatusBadge` `variant`: `outline`, `solid`, `strong`
-- `RowsSkeleton` `control`: `button`, `select`, `toggle`
+- `RowsSkeleton` `control`: `button`, `link`, `select`, `toggle`, `value`
 - `RunStateMark` `size`: `badge`, `row`
 - `RunStateMark` `state`: `needs-you`, `working`
 - `ScrollArea` `axis`: `both`, `vertical`
@@ -507,6 +518,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SelectTrigger` `align`: `center`, `start`
 - `SelectTrigger` `variant`: `field`, `text`
 - `SettingsPanel` `inset`: `flush`, `padded`
+- `SettingsRow` `control`: `end`, `fill`
 - `SettingsRow` `depth`: `nested`, `top`
 - `SettingsRow` `interaction`: `label`, `none`
 - `SetupActionButton` `kind`: `back`, `primary`, `secondary`
@@ -526,8 +538,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SplitButton` `surface`: `hosted`, `menu`, `popover`
 - `SplitButton` `variant`: `ghost`, `outline`
 - `StatusMark` `status`: `done`, `failed`, `pending`, `running`
-- `Step` `status`: `completed`, `current`, `upcoming`
-- `Steps` `variant`: `compact`, `default`, `progress`
+- `Steps` `variant`: `compact`, `default`
 - `Switch`, `SwitchFace`, `SwitchField` `size`: `default`, `sm`
 - `Table` `cellText`: `single-line`, `wrap`
 - `Table` `density`: `compact`, `default`, `prose`
@@ -545,6 +556,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `TextMark` `weight`: `inherit`, `medium`
 - `ToastProvider` `position`: `bottom-center`, `bottom-left`, `bottom-right`, `top-center`, `top-left`, `top-right`
 - `Toggle`, `ToggleGroupItem` `variant`: `ghost`, `muted`, `outline`
+- `ToggleGroup` `appearance`: `strip`, `tray`
 - `ToolbarIconAction` `density`: `header`, `toolbar`
 
 ### Table First Lines

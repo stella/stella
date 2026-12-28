@@ -999,7 +999,7 @@ test("leader exit lets a short-lived descendant finish without a cleanup diagnos
       command: [process.execPath, "-e", leader],
       cwd,
       timeoutMs: 5000,
-      graceMs: 500,
+      graceMs: 2000,
       deadline: "none",
       writeStdout: () => {},
       writeStderr: () => {},

@@ -113,6 +113,7 @@ describe("decision model request policy", () => {
 
   test("keeps unavailable decisions typed when generation fails", async () => {
     const result = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.request-policy",
       orgAIConfig: null,
@@ -254,6 +255,7 @@ describe("OpenAI decision credentials", () => {
       } as const satisfies OrgAIConfig;
       expect(resolveDecisionModel(config, dataClass)).toBeNull();
       const result = await decideMany({
+        usageMetering: "no_organization",
         generator: failingDecisionGenerator,
         id: "test.missing-decision-key",
         orgAIConfig: config,

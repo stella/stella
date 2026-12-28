@@ -38,7 +38,7 @@ const localRunDocumentSchema = v.object({
   /** What the scan could not read; a file without any may leave it out. */
   scanWarnings: v.optional(v.array(v.string()), []),
 });
-type LocalRunDocument = v.InferOutput<typeof localRunDocumentSchema>;
+export type LocalRunDocument = v.InferOutput<typeof localRunDocumentSchema>;
 
 /** Percent-encoded JSON: a header holds no other than ASCII. */
 export const encodeLocalRunDocument = (

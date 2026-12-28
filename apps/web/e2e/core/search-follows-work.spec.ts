@@ -3,7 +3,7 @@ import { panic } from "better-result";
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiWrite } from "../helpers/api";
-import { editContactRow } from "../helpers/contact-page";
+import { editContactRow, openDeleteContact } from "../helpers/contact-page";
 import {
   globalSearchOptions,
   openGlobalSearch,
@@ -254,9 +254,7 @@ test(
         .toEqual([]);
 
       await page.goto(`/contacts/${contactId}`, { waitUntil: "commit" });
-      await page
-        .getByRole("button", { name: "Delete contact", exact: true })
-        .click(ready);
+      await openDeleteContact(page);
       const deleteContact = page.getByRole("alertdialog", {
         name: "Delete contact",
       });

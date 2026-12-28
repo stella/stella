@@ -40,8 +40,8 @@ import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
-  chatLocalRunNoticesOf,
   endedChatLocalRunNotices,
+  readChatLocalRunNotices,
 } from "@stll/api-contract/chat-local-run-notice";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
@@ -125,6 +125,7 @@ import type {
 import {
   CHAT_RUN_MODE,
   type ChatRunMode,
+  interruptAnswerSchemaOf,
 } from "@/api/handlers/chat/chat-schema";
 import { createChatToolCallMetrics } from "@/api/handlers/chat/chat-tool-call-metrics";
 import {
@@ -152,6 +153,7 @@ import {
 import {
   CUT_SHORT_OUTCOME,
   findHandedOutInteraction,
+  isFailedCall,
   isStoppedOutcome,
 } from "@/api/handlers/chat/chat-turn-settlement";
 import type { CutShortOutcome } from "@/api/handlers/chat/chat-turn-settlement";
@@ -234,12 +236,14 @@ import {
 } from "@/api/handlers/chat/tanstack-chat-lifecycle";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import {
-  deanonymizeFromBoundary,
+  boundaryRestorationReader,
   deanonymizeUnknownStringsFromBoundary,
+  declaredPlacesOf,
+  declaredSchemasOf,
   prepareMcpToolSourceForThirdParty,
   prepareTextForThirdParty,
   prepareToolsForThirdParty,
-  prepareUnknownForThirdParty,
+  prepareValuesForThirdParty,
   reserveThirdPartyBoundarySourcePlaceholders,
 } from "@/api/handlers/chat/third-party-boundary";
 import { sortToolJsonKeys } from "@/api/handlers/chat/tool-json-key-order";
@@ -295,6 +299,7 @@ import {
 } from "@/api/lib/chat/chat-request";
 import {
   type ChatTool,
+  type ChatToolMap,
   chatToolMapToArray,
 } from "@/api/lib/chat/chat-tool-types";
 import { compactionBudgetForRun } from "@/api/lib/chat/compaction-budget";
@@ -399,7 +404,9 @@ import {
   safeTokenUsageFromTerminalChunk,
   tokenUsageFromTerminalChunk,
 } from "@/api/lib/tanstack-ai-usage";
+import { recordDesktopUsage } from "@/api/lib/usage/desktop-usage";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import { projectVisualPreviewStream } from "@/api/lib/visual-preview-stream";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -593,10 +600,15 @@ export class ChatTurnFailureResponse extends Response {
 
 export const prepareResumeForThirdParty = async ({
   boundary,
+  messages,
   resume,
+  tools,
 }: {
   boundary: ChatThirdPartyBoundary;
+  /** The history that holds the calls `resume` answers. */
+  messages: readonly ChatMessage[];
   resume: RunAgentResumeItem[] | undefined;
+  tools: ChatToolMap;
 }): Promise<
   Result<RunAgentResumeItem[] | undefined, AnonymizationRefusalError>
 > => {
@@ -604,29 +616,30 @@ export const prepareResumeForThirdParty = async ({
     return Result.ok(resume);
   }
 
-  const resumePayloads: unknown[] = resume.map((item) => {
-    const payload: unknown = item.payload;
-    return payload;
-  });
-  const payloads = await prepareUnknownForThirdParty({
+  const calls = messages.flatMap(({ parts }) => answerableToolCalls(parts));
+  const payloads = await prepareValuesForThirdParty({
     boundary,
-    value: resumePayloads,
-  });
-  if (Result.isError(payloads)) {
-    return Result.err(payloads.error);
-  }
-  const preparedPayloads: unknown = payloads.value;
-  if (!Array.isArray(preparedPayloads)) {
-    return panic("Resume payload preparation changed the batch shape");
-  }
-  return Result.ok(
-    resume.map((item, index) => {
-      if (item.payload === undefined) {
-        return item;
-      }
-      const payload: unknown = preparedPayloads.at(index);
-      return { ...item, payload };
+    values: resume.map((item) => {
+      const value: unknown = item.payload;
+      return {
+        places: declaredPlacesOf(
+          interruptAnswerSchemaOf({
+            calls,
+            item,
+            outputSchemaOf: (name) =>
+              declaredSchemasOf(tools[name]).outputSchema,
+          }),
+        ),
+        value,
+      };
     }),
+  });
+  return payloads.map((prepared) =>
+    resume.map((item, index) =>
+      item.payload === undefined
+        ? item
+        : { ...item, payload: prepared.at(index) },
+    ),
   );
 };
 
@@ -1057,14 +1070,13 @@ export const streamChat = async ({
   const systemSafeText = chatSafePromptText(systemSafe);
   reserveThirdPartyBoundarySourcePlaceholders({
     boundary: thirdPartyBoundary,
-    value: [
-      systemSafeText,
-      systemUntrusted,
-      messages,
-      resume,
+    messages,
+    resume,
+    texts: [systemSafeText, systemUntrusted],
+    tools: [
       offer.tools,
       offer.connectors?.tools,
-      browserTool,
+      { [BROWSER_CONTROL_TOOL_NAME]: browserTool },
     ],
   });
   const preparedUntrusted = await prepareTextForThirdParty({
@@ -1100,6 +1112,7 @@ export const streamChat = async ({
     boundary: thirdPartyBoundary,
     continuedMessageId: owningAssistantMessageId,
     messages,
+    tools: { ...offer.tools, [BROWSER_CONTROL_TOOL_NAME]: browserTool },
     withheldMatterIds,
   });
   if (Result.isError(turnHistory)) {
@@ -1111,7 +1124,9 @@ export const streamChat = async ({
   const preparedMessageList = turnHistory.value.forProvider;
   const preparedResumeResult = await prepareResumeForThirdParty({
     boundary: thirdPartyBoundary,
+    messages,
     resume,
+    tools: { ...offer.tools, [BROWSER_CONTROL_TOOL_NAME]: browserTool },
   });
   if (Result.isError(preparedResumeResult)) {
     return {
@@ -2238,7 +2253,7 @@ const createChatAttemptAnalytics = ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId,
+      workspaceId: workspaceId ?? noMatter("unscoped_chat"),
     },
     feature,
     modelTask,
@@ -2346,6 +2361,7 @@ const prepareBrowseTurn = async ({
   }
   const history = await prepareSuspendedBrowseRuns({
     boundary,
+    browserTool,
     messages,
     workspaceIds,
   });
@@ -2433,6 +2449,14 @@ const runConsultChatAttempt = async function* ({
     consultPlan.synthesizer.kind === "local";
   const localDeps = usesLocal
     ? createDefaultLocalConsultDeps({
+        metering: {
+          organizationId,
+          safeDb,
+          userId,
+          workspaceId: workspaceId ?? noMatter("unscoped_chat"),
+          serviceTier: "standard",
+          actionType: "chat",
+        },
         owner: { organizationId, userId },
         ...(participants.attachments === undefined
           ? {}
@@ -2465,7 +2489,7 @@ const runConsultChatAttempt = async function* ({
             userId,
             workspaceId,
             sessionId: threadId,
-            traceId: runId,
+            traceId: Bun.randomUUIDv7(),
           }),
     localDeps,
     baseSystemChars: surfaces.system.length,
@@ -2581,6 +2605,10 @@ const runChatAttempts = ({
  * @yields The run's chunks, a refusal of the computer's included.
  */
 const runComputerAttempt = async function* ({
+  organizationId,
+  safeDb,
+  userId,
+  workspaceId,
   abortController,
   chatTurnId,
   handOverSignal,
@@ -2592,6 +2620,26 @@ const runComputerAttempt = async function* ({
   surfaces,
 }: RunSourceAttemptsProps<"computer">): AsyncIterable<PublicStreamChunk> {
   for await (const chunk of source.run.stream({
+    onAnswer: (runnerRunId, terminal) => {
+      const reported = terminal && localRunModelFromChunk(terminal);
+      const model = source.run.requestedModel ?? reported?.requested;
+      recordDesktopUsage({
+        metering: {
+          organizationId,
+          safeDb,
+          userId,
+          workspaceId: workspaceId ?? noMatter("unscoped_chat"),
+          serviceTier: "standard",
+          actionType: "chat",
+        },
+        modelTask: "chat",
+        model: model ?? "",
+        runId: runnerRunId,
+        traceId: runnerRunId,
+        usage: terminal && tokenUsageFromTerminalChunk(terminal),
+        ...(reported ? { answeredModelId: reported.ran } : {}),
+      });
+    },
     chatRunId: runId,
     chatTurnId,
     messages: convertMessagesToModelMessages([...surfaces.messages]),
@@ -3544,7 +3592,9 @@ const restoreInterruptedToolCallInputs = (
         return part;
       }
       const argumentsText = rawArgumentsByToolCallId.get(part.id);
-      if (argumentsText === undefined) {
+      // The output limit fails a call cut off inside its arguments while the
+      // run goes on; that call was closed before the stop.
+      if (argumentsText === undefined || isFailedCall(part)) {
         return part;
       }
       const metadata = "metadata" in part ? part.metadata : undefined;
@@ -5447,64 +5497,54 @@ const createOutgoingChunkTransformer = ({
   const buffers = new Map<string, { chunk: HeldContentChunk; text: string }>();
   const emittedPlaceholders = new Set(initialRestorationPlaceholders);
   const toolNamesByCallId = new Map<string, string>();
-  const lenientCollector =
-    boundary.type === "anonymized"
-      ? buildLenientPlaceholderCollector(boundary)
-      : null;
+  const unsentPairs: ChatAnonRestoration[] = [];
+  // The only restoration this stream has: it records each pair as it writes
+  // the pair's text, so no restored text is stored without it.
+  const restore: BoundaryRestorer = (value, mode) =>
+    deanonymizeUnknownStringsFromBoundary(boundary, value, mode, (pair) => {
+      if (emittedPlaceholders.has(pair.placeholder)) {
+        return;
+      }
+      emittedPlaceholders.add(pair.placeholder);
+      restorationPairs.push(pair);
+      unsentPairs.push(pair);
+    });
+  const restoreText = (text: string, mode: "lenient" | "strict"): string => {
+    const restored = restore(text, mode);
+    return typeof restored === "string"
+      ? restored
+      : panic("Restoring a text changed its type");
+  };
 
   if (boundary.type === "anonymized") {
+    const restorationOf = boundaryRestorationReader(boundary);
     for (const placeholder of initialRestorationPlaceholders) {
-      const original = boundary.redactionMap.get(placeholder);
-      if (original !== undefined) {
-        restorationPairs.push({ placeholder, original });
+      const pair = restorationOf(placeholder);
+      if (pair !== undefined) {
+        restorationPairs.push(pair);
       }
     }
   }
 
-  const emitRestorationDelta = (
-    placeholders: ReadonlySet<string>,
-  ): StreamChunk[] => {
-    if (boundary.type !== "anonymized" || placeholders.size === 0) {
-      return [];
-    }
-
-    const newPairs: ChatAnonRestoration[] = [];
-    for (const placeholder of placeholders) {
-      if (emittedPlaceholders.has(placeholder)) {
-        continue;
-      }
-      const original = boundary.redactionMap.get(placeholder);
-      if (original === undefined) {
-        continue;
-      }
-      emittedPlaceholders.add(placeholder);
-      const pair = { placeholder, original };
-      restorationPairs.push(pair);
-      newPairs.push(pair);
-    }
-
-    if (newPairs.length === 0) {
-      return [];
-    }
-
-    return [
-      {
-        type: EventType.CUSTOM,
-        name: STELLA_ANON_RESTORATIONS_EVENT,
-        value: { pairs: newPairs },
-        timestamp: Temporal.Now.instant().epochMilliseconds,
-      },
-    ];
-  };
+  /** `chunks`, after the pairs their restoration added. */
+  const withRestorations = (chunks: StreamChunk[]): StreamChunk[] =>
+    unsentPairs.length === 0
+      ? chunks
+      : [
+          {
+            type: EventType.CUSTOM,
+            name: STELLA_ANON_RESTORATIONS_EVENT,
+            value: { pairs: unsentPairs.splice(0) },
+            timestamp: Temporal.Now.instant().epochMilliseconds,
+          },
+          ...chunks,
+        ];
 
   const transformText = (text: string): string => {
     const resolved = resolveAssistantTextRefs
       ? resolveAssistantTextRefs(text)
       : text;
-    if (boundary.type !== "anonymized") {
-      return resolved;
-    }
-    return deanonymizeFromBoundary({ boundary, text: resolved });
+    return restoreText(resolved, "strict");
   };
 
   /** `text` released as `chunk`'s delta, restored for the reader. */
@@ -5523,23 +5563,16 @@ const createOutgoingChunkTransformer = ({
     switch (chunk.type) {
       case EventType.TOOL_CALL_ARGS:
         return [
-          ...emitRestorationDelta(
-            collectPlaceholdersFromText(text, lenientCollector),
-          ),
           {
             type: EventType.TOOL_CALL_ARGS,
             toolCallId: chunk.toolCallId,
-            delta:
-              boundary.type === "anonymized"
-                ? deanonymizeToolInputText(boundary, text)
-                : text,
+            delta: restoreText(text, "lenient"),
             timestamp,
             ...routing,
           },
         ];
       case EventType.TEXT_MESSAGE_CONTENT:
         return [
-          ...emitRestorationDelta(collectTextPlaceholders(text)),
           {
             type: EventType.TEXT_MESSAGE_CONTENT,
             messageId: chunk.messageId,
@@ -5550,7 +5583,6 @@ const createOutgoingChunkTransformer = ({
         ];
       case EventType.REASONING_MESSAGE_CONTENT:
         return [
-          ...emitRestorationDelta(collectTextPlaceholders(text)),
           {
             type: EventType.REASONING_MESSAGE_CONTENT,
             messageId: chunk.messageId,
@@ -5630,14 +5662,10 @@ const createOutgoingChunkTransformer = ({
 
     if (chunk.type === EventType.MESSAGES_SNAPSHOT) {
       return [
-        ...emitRestorationDelta(
-          collectUnknownStringPlaceholders(chunk.messages, lenientCollector),
-        ),
         {
           ...chunk,
           messages: restoreSnapshotMessages(chunk.messages, {
-            boundary,
-            lenientCollector,
+            restore,
             continuedAnswer,
             resolveAssistantToolInputRefs,
             resolveAssistantToolOutputRefs,
@@ -5653,18 +5681,12 @@ const createOutgoingChunkTransformer = ({
       chunk.outcome?.type === "interrupt"
     ) {
       return [
-        ...emitRestorationDelta(
-          collectUnknownStringPlaceholders(
-            chunk.outcome.interrupts,
-            lenientCollector,
-          ),
-        ),
         {
           ...chunk,
           outcome: {
             ...chunk.outcome,
             interrupts: restoreInterrupts(chunk.outcome.interrupts, {
-              boundary,
+              restore,
               resolveAssistantToolInputRefs,
               resolveAssistantValueRefs,
             }),
@@ -5722,7 +5744,7 @@ const createOutgoingChunkTransformer = ({
       let input: unknown;
       if (rawInput !== undefined) {
         input = transformToolCallInput({
-          boundary,
+          restore,
           input: rawInput,
           resolveAssistantToolInputRefs,
           resolveAssistantValueRefs,
@@ -5733,7 +5755,7 @@ const createOutgoingChunkTransformer = ({
       let output: unknown;
       if (rawOutput !== undefined) {
         output = transformToolCallOutput({
-          boundary,
+          restore,
           output: rawOutput,
           resolveAssistantToolOutputRefs,
           resolveAssistantValueRefs,
@@ -5757,20 +5779,16 @@ const createOutgoingChunkTransformer = ({
         return panic("The engine emits a tool result's content as a string");
       }
       const toolName = toolNamesByCallId.get(chunk.toolCallId);
-      const result = transformToolResultContent({
-        boundary,
+      const content = transformToolResultContent({
+        restore,
         content: chunk.content,
         metadata: chunk.metadata,
-        lenientCollector,
         resolveAssistantToolOutputRefs,
         resolveAssistantValueRefs,
         toolName,
       });
       toolNamesByCallId.delete(chunk.toolCallId);
-      return [
-        ...emitRestorationDelta(result.placeholders),
-        { ...chunk, content: result.content },
-      ];
+      return [{ ...chunk, content }];
     }
 
     if (
@@ -5782,29 +5800,26 @@ const createOutgoingChunkTransformer = ({
       const toolName =
         typeof value["toolName"] === "string" ? value["toolName"] : undefined;
       const input = transformToolCallInput({
-        boundary,
+        restore,
         input: rawInput,
         resolveAssistantToolInputRefs,
         resolveAssistantValueRefs,
         toolName,
       });
-      return [
-        ...emitRestorationDelta(
-          collectUnknownStringPlaceholders(rawInput, lenientCollector),
-        ),
-        { ...chunk, value: { ...value, input } },
-      ];
+      return [{ ...chunk, value: { ...value, input } }];
     }
 
     return [chunk];
   };
 
   const transform = (chunk: PublicStreamChunk): StreamChunk[] =>
-    holdStellaHrefs &&
-    (chunk.type === EventType.TEXT_MESSAGE_CHUNK ||
-      chunk.type === EventType.REASONING_MESSAGE_CHUNK)
-      ? holdChunkText(chunk)
-      : [...closeChunkMessage(), ...transformChunk(chunk)];
+    withRestorations(
+      holdStellaHrefs &&
+        (chunk.type === EventType.TEXT_MESSAGE_CHUNK ||
+          chunk.type === EventType.REASONING_MESSAGE_CHUNK)
+        ? holdChunkText(chunk)
+        : [...closeChunkMessage(), ...transformChunk(chunk)],
+    );
 
   transform.flush = (): StreamChunk[] => {
     const chunks: StreamChunk[] = [
@@ -5812,7 +5827,7 @@ const createOutgoingChunkTransformer = ({
       ...[...buffers.values()].flatMap((held) => releaseHeld(held)),
     ];
     buffers.clear();
-    return chunks;
+    return withRestorations(chunks);
   };
 
   return transform;
@@ -5820,8 +5835,6 @@ const createOutgoingChunkTransformer = ({
 
 const PARTIAL_PLACEHOLDER_TAIL = /\[[A-Z][A-Z0-9_]*$|\[$/u;
 const PLACEHOLDER_TOKEN = /\[[A-Z][A-Z0-9_]*\]/gu;
-const PLACEHOLDER_INNER_TOKEN = /^[A-Z][A-Z0-9_]*$/u;
-const REGEX_SPECIALS = /[\\^$.*+?()[\]{}|]/gu;
 
 const getDeanonymisablePrefixLength = (text: string): number => {
   const match = PARTIAL_PLACEHOLDER_TAIL.exec(text);
@@ -5865,92 +5878,11 @@ const collectTextPlaceholders = (text: string): Set<string> => {
   return placeholders;
 };
 
-type LenientPlaceholderCollector = {
-  pattern: RegExp;
-  placeholderByToken: ReadonlyMap<string, string>;
-};
-
-const escapeRegex = (value: string): string =>
-  value.replaceAll(REGEX_SPECIALS, "\\$&");
-
-const buildLenientPlaceholderCollector = (
-  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
-): LenientPlaceholderCollector | null => {
-  const placeholderByToken = new Map<string, string>();
-  const bracketed: string[] = [];
-  const bracketless: string[] = [];
-
-  for (const placeholder of boundary.redactionMap.keys()) {
-    if (!placeholderByToken.has(placeholder)) {
-      placeholderByToken.set(placeholder, placeholder);
-      bracketed.push(escapeRegex(placeholder));
-    }
-
-    if (!placeholder.startsWith("[") || !placeholder.endsWith("]")) {
-      continue;
-    }
-
-    const inner = placeholder.slice(1, -1);
-    if (PLACEHOLDER_INNER_TOKEN.test(inner) && !placeholderByToken.has(inner)) {
-      placeholderByToken.set(inner, placeholder);
-      bracketless.push(escapeRegex(inner));
-    }
-  }
-
-  if (bracketed.length === 0 && bracketless.length === 0) {
-    return null;
-  }
-
-  bracketed.sort((a, b) => b.length - a.length);
-  bracketless.sort((a, b) => b.length - a.length);
-
-  const patterns: string[] = [];
-  if (bracketed.length > 0) {
-    patterns.push(bracketed.join("|"));
-  }
-  if (bracketless.length > 0) {
-    patterns.push(`\\b(?:${bracketless.join("|")})\\b`);
-  }
-
-  return {
-    pattern: new RegExp(patterns.join("|"), "gu"),
-    placeholderByToken,
-  };
-};
-
-const collectPlaceholdersFromText = (
-  text: string,
-  lenientCollector: LenientPlaceholderCollector | null,
-): Set<string> => {
-  if (lenientCollector === null) {
-    return collectTextPlaceholders(text);
-  }
-
-  const placeholders = new Set<string>();
-  lenientCollector.pattern.lastIndex = 0;
-
-  let match: RegExpExecArray | null;
-  while ((match = lenientCollector.pattern.exec(text)) !== null) {
-    const placeholder = lenientCollector.placeholderByToken.get(match[0]);
-    if (placeholder !== undefined) {
-      placeholders.add(placeholder);
-    }
-  }
-
-  return placeholders;
-};
-
-const collectUnknownStringPlaceholders = (
-  value: unknown,
-  lenientCollector: LenientPlaceholderCollector | null = null,
-): Set<string> => {
+const collectUnknownStringPlaceholders = (value: unknown): Set<string> => {
   const placeholders = new Set<string>();
   const walk = (next: unknown): void => {
     if (typeof next === "string") {
-      for (const placeholder of collectPlaceholdersFromText(
-        next,
-        lenientCollector,
-      )) {
+      for (const placeholder of collectTextPlaceholders(next)) {
         placeholders.add(placeholder);
       }
       return;
@@ -5972,8 +5904,12 @@ const collectUnknownStringPlaceholders = (
   return placeholders;
 };
 
+/** Puts originals back into every string of a value (`restore` of
+ *  `createOutgoingChunkTransformer`). */
+type BoundaryRestorer = (value: unknown, mode: "lenient" | "strict") => unknown;
+
 type TransformToolCallInputOptions = {
-  boundary: ChatThirdPartyBoundary;
+  restore: BoundaryRestorer;
   input: unknown;
   resolveAssistantToolInputRefs?: AssistantToolInputRefResolver | undefined;
   resolveAssistantValueRefs?: AssistantValueRefResolver | undefined;
@@ -5994,16 +5930,13 @@ type TransformToolCallInputOptions = {
  * both sides and is not touched.
  */
 const transformToolCallInput = ({
-  boundary,
+  restore,
   input,
   resolveAssistantToolInputRefs,
   resolveAssistantValueRefs,
   toolName,
 }: TransformToolCallInputOptions): unknown => {
-  const visibleInput =
-    boundary.type === "anonymized"
-      ? deanonymizeUnknownStringsFromBoundary(boundary, input, "lenient")
-      : input;
+  const visibleInput = restore(input, "lenient");
   const declaredInput =
     toolName !== undefined && resolveAssistantToolInputRefs !== undefined
       ? resolveAssistantToolInputRefs({ input: visibleInput, toolName })
@@ -6014,7 +5947,7 @@ const transformToolCallInput = ({
 };
 
 type TransformToolCallOutputOptions = {
-  boundary: ChatThirdPartyBoundary;
+  restore: BoundaryRestorer;
   output: unknown;
   resolveAssistantToolOutputRefs?: AssistantToolOutputRefResolver | undefined;
   resolveAssistantValueRefs?: AssistantValueRefResolver | undefined;
@@ -6022,16 +5955,15 @@ type TransformToolCallOutputOptions = {
 };
 
 const transformToolCallOutput = ({
-  boundary,
+  restore,
   output,
   resolveAssistantToolOutputRefs,
   resolveAssistantValueRefs,
   toolName,
 }: TransformToolCallOutputOptions): unknown => {
-  const visibleOutput =
-    boundary.type === "anonymized"
-      ? deanonymizeUnknownStringsFromBoundary(boundary, output, "lenient")
-      : output;
+  // A tool's output names every original in brackets, as its result content
+  // does; a bare spelling in it is the tool's own text.
+  const visibleOutput = restore(output, "strict");
   const declaredOutput =
     toolName !== undefined && resolveAssistantToolOutputRefs !== undefined
       ? resolveAssistantToolOutputRefs({ output: visibleOutput, toolName })
@@ -6042,19 +5974,16 @@ const transformToolCallOutput = ({
 };
 
 type RestoreVisibleStringOptions = {
-  boundary: ChatThirdPartyBoundary;
+  restore: BoundaryRestorer;
   resolveAssistantToolInputRefs?: AssistantToolInputRefResolver | undefined;
   resolveAssistantToolOutputRefs?: AssistantToolOutputRefResolver | undefined;
   resolveAssistantValueRefs?: AssistantValueRefResolver | undefined;
 };
 
 const createVisibleValueRestorer =
-  ({ boundary, resolveAssistantValueRefs }: RestoreVisibleStringOptions) =>
+  ({ resolveAssistantValueRefs, restore }: RestoreVisibleStringOptions) =>
   (value: unknown): unknown => {
-    const visible =
-      boundary.type === "anonymized"
-        ? deanonymizeUnknownStringsFromBoundary(boundary, value, "lenient")
-        : value;
+    const visible = restore(value, "lenient");
     return resolveAssistantValueRefs?.(visible) ?? visible;
   };
 
@@ -6129,7 +6058,7 @@ const restoreSnapshotToolArguments = ({
     return restoreString(argumentsText);
   }
   const resolved = transformToolCallInput({
-    boundary: options.boundary,
+    restore: options.restore,
     input: parsed.value,
     resolveAssistantToolInputRefs: options.resolveAssistantToolInputRefs,
     resolveAssistantValueRefs: options.resolveAssistantValueRefs,
@@ -6149,7 +6078,6 @@ const restoreSnapshotToolArguments = ({
  * `type`.
  */
 type RestoreSnapshotMessagesOptions = RestoreVisibleStringOptions & {
-  lenientCollector: LenientPlaceholderCollector | null;
   continuedAnswer?: ChatMessage | undefined;
   toolNamesByCallId: Map<string, string>;
 };
@@ -6198,14 +6126,13 @@ const restoreSnapshotMessages = <T extends object>(
       typeof message["toolCallId"] === "string"
     ) {
       message["content"] = transformToolResultContent({
-        boundary: options.boundary,
+        restore: options.restore,
         content,
         metadata: message["metadata"],
-        lenientCollector: options.lenientCollector,
         resolveAssistantToolOutputRefs: options.resolveAssistantToolOutputRefs,
         resolveAssistantValueRefs: options.resolveAssistantValueRefs,
         toolName: options.toolNamesByCallId.get(message["toolCallId"]),
-      }).content;
+      });
     } else if (typeof content === "string") {
       message["content"] = restoreString(content);
     }
@@ -6356,7 +6283,7 @@ const SNAPSHOT_PART_RESTORERS = {
     }
     if (part["input"] !== undefined) {
       part["input"] = transformToolCallInput({
-        boundary: options.boundary,
+        restore: options.restore,
         input: part["input"],
         resolveAssistantToolInputRefs: options.resolveAssistantToolInputRefs,
         resolveAssistantValueRefs: options.resolveAssistantValueRefs,
@@ -6374,7 +6301,7 @@ const SNAPSHOT_PART_RESTORERS = {
     }
     if (part["output"] !== undefined) {
       part["output"] = transformToolCallOutput({
-        boundary: options.boundary,
+        restore: options.restore,
         output: part["output"],
         resolveAssistantToolOutputRefs: options.resolveAssistantToolOutputRefs,
         resolveAssistantValueRefs: options.resolveAssistantValueRefs,
@@ -6387,14 +6314,13 @@ const SNAPSHOT_PART_RESTORERS = {
     const toolCallId = part["toolCallId"];
     if (typeof content === "string" && typeof toolCallId === "string") {
       part["content"] = transformToolResultContent({
-        boundary: options.boundary,
+        restore: options.restore,
         content,
         metadata: part["metadata"],
-        lenientCollector: options.lenientCollector,
         resolveAssistantToolOutputRefs: options.resolveAssistantToolOutputRefs,
         resolveAssistantValueRefs: options.resolveAssistantValueRefs,
         toolName: options.toolNamesByCallId.get(toolCallId),
-      }).content;
+      });
     } else {
       restoreRecordProperty(part, "content", restoreValue);
     }
@@ -6483,39 +6409,25 @@ type ParsedToolResultContent =
   { type: "json"; value: unknown } | { type: "text"; value: string };
 
 type TransformToolResultContentOptions = {
-  boundary: ChatThirdPartyBoundary;
+  restore: BoundaryRestorer;
   content: string;
   /** The tool result's metadata, where TanStack marks a string result. */
   metadata: unknown;
-  lenientCollector: LenientPlaceholderCollector | null;
   resolveAssistantToolOutputRefs?: AssistantToolOutputRefResolver | undefined;
   resolveAssistantValueRefs?: AssistantValueRefResolver | undefined;
   toolName: string | undefined;
 };
 
-type TransformToolResultContentResult = {
-  content: string;
-  placeholders: ReadonlySet<string>;
-};
-
 const transformToolResultContent = ({
-  boundary,
+  restore,
   content,
   metadata,
-  lenientCollector,
   resolveAssistantToolOutputRefs,
   resolveAssistantValueRefs,
   toolName,
-}: TransformToolResultContentOptions): TransformToolResultContentResult => {
+}: TransformToolResultContentOptions): string => {
   const parsed = parseToolResultContent({ content, metadata });
-  const placeholders =
-    boundary.type === "anonymized"
-      ? collectToolResultPlaceholders({ lenientCollector, parsed })
-      : new Set<string>();
-  const visibleValue =
-    boundary.type === "anonymized"
-      ? deanonymizeUnknownStringsFromBoundary(boundary, parsed.value)
-      : parsed.value;
+  const visibleValue = restore(parsed.value, "strict");
   const declaredValue =
     toolName !== undefined && resolveAssistantToolOutputRefs !== undefined
       ? resolveAssistantToolOutputRefs({ output: visibleValue, toolName })
@@ -6524,26 +6436,12 @@ const transformToolResultContent = ({
     ? resolveAssistantValueRefs(declaredValue)
     : declaredValue;
 
-  if (parsed.type === "json") {
-    return {
-      content: safeStringifyToolResultContent({
+  return parsed.type === "text" && typeof resolvedValue === "string"
+    ? resolvedValue
+    : safeStringifyToolResultContent({
         fallback: content,
         value: resolvedValue,
-      }),
-      placeholders,
-    };
-  }
-
-  return {
-    content:
-      typeof resolvedValue === "string"
-        ? resolvedValue
-        : safeStringifyToolResultContent({
-            fallback: content,
-            value: resolvedValue,
-          }),
-    placeholders,
-  };
+      });
 };
 
 type ToolResultContentOptions = {
@@ -6576,17 +6474,6 @@ const parseToolResultContent = ({
   }
 };
 
-const collectToolResultPlaceholders = ({
-  lenientCollector,
-  parsed,
-}: {
-  lenientCollector: LenientPlaceholderCollector | null;
-  parsed: ParsedToolResultContent;
-}): Set<string> =>
-  parsed.type === "json"
-    ? collectUnknownStringPlaceholders(parsed.value, lenientCollector)
-    : collectPlaceholdersFromText(parsed.value, lenientCollector);
-
 const safeStringifyToolResultContent = ({
   fallback,
   value,
@@ -6600,19 +6487,6 @@ const safeStringifyToolResultContent = ({
   } catch {
     return fallback;
   }
-};
-
-const deanonymizeToolInputText = (
-  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
-  text: string,
-): string => {
-  const deanonymized = deanonymizeUnknownStringsFromBoundary(
-    boundary,
-    text,
-    "lenient",
-  );
-
-  return typeof deanonymized === "string" ? deanonymized : text;
 };
 
 /**
@@ -6679,7 +6553,14 @@ const attachLocalRunNotices = (
   message: ChatMessage,
   streamed: UIMessage,
 ): ChatMessage => {
-  const streamedNotices = chatLocalRunNoticesOf(streamed.metadata);
+  const { notices: streamedNotices, unread } = readChatLocalRunNotices(
+    streamed.metadata,
+  );
+  if (unread > 0) {
+    logger.warn("Skipped local run notices that do not read", {
+      "chat.local_run.unread_notices": unread,
+    });
+  }
   const notices = endedChatLocalRunNotices(streamedNotices) ?? streamedNotices;
   return notices.length === 0
     ? message

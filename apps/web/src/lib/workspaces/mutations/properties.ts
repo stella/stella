@@ -169,6 +169,7 @@ export const useCreatePropertiesBatch = ({
 };
 
 type UpdatePropertyVars = {
+  expectedUpdatedAt: string;
   workspaceId: string;
   propertyId: string;
   name: string;
@@ -192,11 +193,13 @@ export const useUpdateProperty = () => {
       name,
       content,
       tool,
+      expectedUpdatedAt,
     }: UpdatePropertyVars) => {
       const response = await api
         .properties({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .property({ propertyId: toSafeId<"property">(propertyId) })
         .post({
+          expectedUpdatedAt,
           name,
           content,
           tool:

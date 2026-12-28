@@ -38,6 +38,7 @@ afterEach(() => {
 afterAll(async () => await unregisterDomEnvironment());
 
 const mountGuidance = async () => {
+  const version = { current: "2026-03-16T00:00:00.000Z" };
   const stored: Record<string, string | null> = {
     whenToUse: "Leases",
     whenNotToUse: null,
@@ -55,13 +56,18 @@ const mountGuidance = async () => {
       }
       if (request.method === "POST") {
         const patch = v.parse(patchSchema, await request.json());
-        saves.push(patch);
+        const { expectedUpdatedAt, ...fields } = patch;
+        expect(expectedUpdatedAt).toBe(version.current);
+        saves.push(fields);
         const refused = await answer();
         if (refused) {
           return refused;
         }
-        Object.assign(stored, patch);
-        return Response.json({ id: TEMPLATE });
+        Object.assign(stored, fields);
+        return Response.json({
+          id: TEMPLATE,
+          updatedAt: new Date(saves.length).toISOString(),
+        });
       }
       reads.push(path);
       return Response.json(
@@ -82,6 +88,7 @@ const mountGuidance = async () => {
     useQuery(templateRecipesOptions(ORG));
     return tab === "guidance" && data && "whenToUse" in data ? (
       <GuidanceFields
+        version={version}
         templateId={TEMPLATE}
         whenNotToUse={data.whenNotToUse}
         whenToUse={data.whenToUse}

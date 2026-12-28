@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 
-import { OTPPanel } from "@/components/auth/otp-panel";
+import { OTPPanelBody } from "@/components/auth/otp-panel";
 import { SignInPanel } from "@/components/auth/sign-in-panel";
 import { detached } from "@/lib/detached";
 import { fetchDevOtp } from "@/lib/dev-otp";
@@ -93,7 +93,7 @@ export const SignInDialog = ({
               }}
             />
           ) : (
-            <OTPPanel
+            <OTPPanelBody
               key={step.devOtp ?? "empty"}
               signInAttempt={step.signInAttempt}
               onSignInAttemptChange={(signInAttempt) => {
@@ -111,7 +111,7 @@ export const SignInDialog = ({
               email={step.email}
               initialOtp={step.devOtp ?? undefined}
               redirectTo={redirectTo}
-              surface="bare"
+              surface="dialog"
               onUseDifferentEmail={() => {
                 setStep({ status: "sign-in" });
               }}

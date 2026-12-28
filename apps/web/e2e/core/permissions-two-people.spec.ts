@@ -30,7 +30,7 @@ const OFFER = "Kestrel purchase offer.docx";
 const RENT_REVIEW = "Kestrel rent review.docx";
 const OFFER_TEXT = "Stella E2E test document.";
 const RENT_REVIEW_TEXT = "E2E page fit document.";
-const NOT_FOUND = "We could not find what you requested.";
+const NOT_FOUND = "This page is not available";
 // Search reads its own copy of names, which a job rebuilds every minute when
 // the write itself did not.
 const SEARCHABLE_TIMEOUT_MS = 90_000;

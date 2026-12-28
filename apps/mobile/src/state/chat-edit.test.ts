@@ -283,6 +283,10 @@ describe("the edit's request", () => {
     expect(editNoticeOf(refused("chat_edit_history_changed"), false)).toBe(
       "history-changed",
     );
+    // The chat runs elsewhere than the form was shown.
+    expect(editNoticeOf(refused("chat_history_changed"), false)).toBe(
+      "history-changed",
+    );
     expect(editNoticeOf(refused("chat_edit_target_missing"), false)).toBe(
       "target-missing",
     );

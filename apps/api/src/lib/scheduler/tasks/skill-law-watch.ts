@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   and,
   asc,
@@ -30,7 +30,7 @@ import {
   provisionKey,
 } from "@/api/lib/agent-skills/law-change-key";
 import { readSkillLawChanges } from "@/api/lib/agent-skills/law-history";
-import { runSkillLawProposal } from "@/api/lib/agent-skills/law-proposals";
+import { runDueSkillLawPublication } from "@/api/lib/agent-skills/law-proposals";
 import { lawSuggestionsRun } from "@/api/lib/agent-skills/law-suggestions";
 import {
   lockSkillCitation,
@@ -46,6 +46,7 @@ import {
   type LegislationReadDb,
 } from "@/api/lib/legislation-public-read-db";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
+import { ringWaitingLawDrafts } from "@/api/lib/scheduler/tasks/skill-law-draft-rings";
 import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
 import { emitSignals, type NewSignal } from "@/api/lib/signals/emit";
 
@@ -70,7 +71,7 @@ const watchedCitation = (db: Pick<SchedulerDb, "select">) =>
       .where(
         and(
           eq(organizationSettings.organizationId, citations.organizationId),
-          lawSuggestionsRun(),
+          lawSuggestionsRun(db),
         ),
       ),
   );
@@ -220,7 +221,7 @@ export const processSkillLawChange = async (
         .where(
           and(
             inArray(organizationSettings.organizationId, organizationIds),
-            lawSuggestionsRun(),
+            lawSuggestionsRun(tx),
           ),
         ),
       CITATION_PAGE,
@@ -352,7 +353,9 @@ export const processSkillLawChange = async (
 export const runSkillLawWatch: SchedulerTask = async ({
   dueAt,
   db,
+  job,
   logger,
+  runId,
   signal,
 }) => {
   const config = schedulerBackfillConfig();
@@ -366,17 +369,16 @@ export const runSkillLawWatch: SchedulerTask = async ({
   })();
   if (decideStart(verdict, "backfill_batch", config).decision === "wait") {
     logger.info("scheduler.skill_law_watch_held", { verdict: verdict.kind });
-    return;
+    return Result.ok();
   }
   signal.throwIfAborted();
   const result = await watchSkillLawChanges(db);
   // audit: skip — queue observations are recorded by the signal event owner
   logger.info("scheduler.skill_law_watch", result);
   signal.throwIfAborted();
-  const outcome = await runSkillLawProposal({
-    db,
-    signal,
-    now: dueAt.claimedAtDate(),
-  });
-  logger.info("scheduler.skill_law_proposal", { outcome });
+  const now = dueAt.claimedAtDate();
+  const outcome = await runDueSkillLawPublication({ db, now });
+  logger.info("scheduler.skill_law_publication", { outcome });
+  signal.throwIfAborted();
+  return await ringWaitingLawDrafts({ db, job, logger, now, runId });
 };

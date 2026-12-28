@@ -1,4 +1,3 @@
-import { type BackendFactory, RedisQueueBackend } from "bullmq";
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
 import { BullMqWorker } from "@/api/lib/bullmq-queue";
@@ -7,15 +6,17 @@ import {
   REDIS_REPLY_BACKOFF_INITIAL_MS,
   REDIS_REPLY_BACKOFF_MAX_MS,
 } from "@/api/lib/redis-error-classification";
+import {
+  advance,
+  type FakeBackend,
+  fakeBackend,
+  NOPERM,
+  reply,
+  settle,
+} from "@/api/tests/helpers/fake-queue-backend";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 const START_MS = Date.UTC(2026, 0, 1);
-
-/** What Bun's Valkey client raises for an error reply. */
-const reply = (message: string): Error =>
-  Object.assign(new Error(message), { code: "ERR_REDIS_SERVER_ERROR" });
-
-const NOPERM = "NOPERM No permissions to access a key";
 
 /** The waits between refused fetches, written out: doubling up to the cap. */
 const LADDER = [
@@ -28,109 +29,6 @@ const LADDER = [
   REDIS_REPLY_BACKOFF_MAX_MS,
   REDIS_REPLY_BACKOFF_MAX_MS,
 ] as const;
-
-// A worker that refetches without waiting never yields to the timers, so it
-// would hang the test rather than fail it. Past this many calls the fake
-// stops answering, which ends the loop and lets the assertions report it.
-const HOT_LOOP_LIMIT = 100;
-const STALLED = new Promise<never>(() => {});
-
-type Answer = "refuse" | "empty";
-
-type FakeBackend = {
-  /** Calls the worker sent to fetch a job. */
-  fetches: number;
-  /** Calls the worker sent to block on the queue's marker key. */
-  markerWaits: number;
-  fetch: Answer;
-  markerWait: Answer;
-  /** Ends the marker wait in flight, as a new job's marker would. */
-  releaseMarkerWait: () => void;
-  readonly factory: BackendFactory<RedisQueueBackend>;
-};
-
-/**
- * A queue backend that answers the worker's fetch and marker wait as the test
- * says and every other call with nothing. The worker under test is the real
- * BullMQ fetch loop with the real `BullMqWorker` on top; only Valkey is fake.
- */
-const fakeBackend = (): FakeBackend => {
-  let marker = Promise.withResolvers<undefined>();
-  const state: FakeBackend = {
-    fetches: 0,
-    markerWaits: 0,
-    fetch: "refuse",
-    markerWait: "empty",
-    releaseMarkerWait: () => {
-      marker.resolve(undefined);
-      marker = Promise.withResolvers<undefined>();
-    },
-    factory: () => backend,
-  };
-  const handlers: Record<string, unknown> = {
-    minimumBlockTimeout: 0.001,
-    maximumBlockTimeout: 10,
-    closing: undefined,
-    moveToActive: async () => {
-      state.fetches += 1;
-      if (state.fetches > HOT_LOOP_LIMIT) {
-        return await STALLED;
-      }
-      if (state.fetch === "refuse") {
-        throw reply(NOPERM);
-      }
-      return [];
-    },
-    waitForJob: async () => {
-      state.markerWaits += 1;
-      if (state.markerWaits > HOT_LOOP_LIMIT) {
-        return await STALLED;
-      }
-      if (state.markerWait === "refuse") {
-        throw reply(NOPERM);
-      }
-      // An empty queue holds the blocking wait until a marker arrives.
-      await marker.promise;
-      return undefined;
-    },
-  };
-  // The traps own all state and never connect to Valkey.
-  const backend = new Proxy(RedisQueueBackend.prototype, {
-    get: (_target, key) => {
-      if (typeof key !== "string" || key === "then") {
-        return undefined;
-      }
-      if (Object.hasOwn(handlers, key)) {
-        return handlers[key];
-      }
-      if (key === "on" || key === "once" || key === "removeListener") {
-        return () => backend;
-      }
-      return async () => undefined;
-    },
-    // The worker wraps the marker wait to see its failures.
-    set: (_target, key, value) => {
-      if (typeof key !== "string") {
-        return false;
-      }
-      handlers[key] = value;
-      return true;
-    },
-  });
-  return state;
-};
-
-/** Let the worker run every continuation that is ready, without the clock. */
-const settle = async (): Promise<void> => {
-  for (let turn = 0; turn < 200; turn += 1) {
-    await Promise.resolve();
-  }
-};
-
-const advance = async (milliseconds: number): Promise<void> => {
-  jest.advanceTimersByTime(milliseconds);
-  await settle();
-};
 
 const DEFAULT_ERROR_LOG: BullMqWorkerErrorLog = {
   event: "reply_backoff.worker_error",

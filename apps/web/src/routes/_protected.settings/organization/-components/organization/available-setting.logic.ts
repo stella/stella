@@ -1,5 +1,7 @@
+type AvailableSetting = { enabled: boolean; available: boolean };
+
 type AvailableSettingSwitchInput = {
-  setting: { enabled: boolean; available: boolean };
+  setting: AvailableSetting;
   canEdit: boolean;
   pending: boolean;
 };
@@ -34,3 +36,12 @@ export const availableSettingSwitch = (input: AvailableSettingSwitchInput) => ({
   disabledBy: disabledBy(input),
   unavailable: !input.setting.available,
 });
+
+/**
+ * Whether the setting has anything to offer: it can be turned on, or it was
+ * left on and can still be turned off.
+ */
+export const offersAvailableSetting = ({
+  available,
+  enabled,
+}: AvailableSetting) => available || enabled;

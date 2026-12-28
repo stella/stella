@@ -1,9 +1,8 @@
 import { panic } from "better-result";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
-import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
 import {
   CHAT_THREAD_PARTICIPANT_ROLE,
   CHAT_THREAD_PARTICIPANT_ROLES,
@@ -12,6 +11,7 @@ import {
   type ChatThreadParticipantRole,
 } from "@stll/api-contract/chat-thread-shares";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import { abortTransaction } from "@/api/db/safe-db";
 import {
   chatQueuedMessages,
@@ -29,6 +29,7 @@ import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement"
 import type { ChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import {
   chatThreadAccessColumns,
+  chatThreadNotFoundError,
   ownerOnlyChatThreadError,
   readableChatThreadPredicate,
 } from "@/api/lib/chat/thread-access";
@@ -38,6 +39,7 @@ import {
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import { releaseRefusalOfPassedMessageOnTx } from "@/api/lib/db/chat-queue-gate";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 
@@ -64,7 +66,7 @@ export const CHAT_THREAD_SHARE_EVENT = {
 type ChatThreadShareEvent =
   (typeof CHAT_THREAD_SHARE_EVENT)[keyof typeof CHAT_THREAD_SHARE_EVENT];
 
-type OwnedThread = {
+export type OwnedThread = {
   workspaceId: SafeId<"workspace"> | null;
   dataWorkspaceIds: SafeId<"workspace">[];
   /** Matters the owner pinned; a reader through a share must reach them. */
@@ -79,13 +81,6 @@ type ThreadOwnerScope = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
 };
-
-const chatThreadNotFoundError = () =>
-  new HandlerError({
-    status: 404,
-    code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
-    message: "Chat thread not found",
-  });
 
 /**
  * The caller's own thread. A thread the caller only reads through a share
@@ -292,13 +287,13 @@ export const endInFlightCoworkOnTx = async ({
       .where(
         and(
           eq(chatTurns.threadId, threadId),
-          inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
+          lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
           ends(chatTurns.userId),
         ),
       )
       .limit(1)
   ).at(0);
-  // The queue keeps positions 1..n.
+  // The queue keeps positions 1..n, and no hold that names a removed message.
   if (removed.length > 0) {
     await tx.execute(sql`
       UPDATE ${chatQueuedMessages} q
@@ -310,6 +305,7 @@ export const endInFlightCoworkOnTx = async ({
       ) ordered
       WHERE q.id = ordered.id AND q.position <> ordered.position
     `);
+    await releaseRefusalOfPassedMessageOnTx({ threadId, tx });
   }
   const queuedMessageIds = removed.map(({ id }) => id);
   if (turn === undefined) {
@@ -397,7 +393,7 @@ export const refuseFirstShareWhileTurnRunsOnTx = async ({
       running: sql<boolean>`EXISTS (
         SELECT 1 FROM ${chatTurns}
         WHERE ${chatTurns.threadId} = ${threadId}
-          AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)}
+          AND ${lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)}
       ) AND NOT EXISTS (
         SELECT 1 FROM ${chatThreadShares}
         WHERE ${chatThreadShares.threadId} = ${threadId}

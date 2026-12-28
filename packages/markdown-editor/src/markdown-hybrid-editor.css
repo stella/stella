@@ -89,6 +89,18 @@
   padding-inline: var(--markdown-inset-inline);
 }
 
+.markdown-editor-placeholder {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(0.75rem + var(--markdown-inset-block-start, 0px));
+  inset-inline: var(--markdown-inset-inline, 1rem);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: start;
+  pointer-events: none;
+}
+
 .dark .md-editor.md-theme-stella {
   --vscode-editor-findMatchBackground: color-mix(
     in oklab,

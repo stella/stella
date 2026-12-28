@@ -23,7 +23,6 @@ import type { RlsDatabase } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { captureError } from "@/api/lib/analytics/capture";
-import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { resolveEffectiveChatModelId } from "@/api/lib/chat-model-selection";
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
 import {
@@ -430,26 +429,7 @@ const compactThread = async ({
           await runChatThreadCompaction({
             abortSignal: AbortSignal.any([deadline, signal, leaseSignal]),
             admission,
-            analytics: createTanStackAIAnalyticsCallbacks({
-              dataClass: "customer",
-              feature: "chat.thread_compaction",
-              modelTask: "chat",
-              orgAIConfig,
-              modelTier: admission.modelTier,
-              properties: { organization_id: thread.organizationId },
-              sessionId: thread.threadId,
-              traceId: Bun.randomUUIDv7(),
-              usageMetering: {
-                actionType: "background",
-                organizationId: thread.organizationId,
-                // Usage already incurred is recorded even if the owner has just
-                // left; reads and the checkpoint write hold the owner's access.
-                safeDb: memberDb,
-                serviceTier: "batch",
-                userId: thread.userId,
-                workspaceId: null,
-              },
-            }),
+            usageDb: memberDb,
             beforeDispatchAuthorization,
             modelId: chatModel,
             orgAIConfig,

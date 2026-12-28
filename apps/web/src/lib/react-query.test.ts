@@ -19,6 +19,7 @@ import {
   fetchRouteQuery,
   prefetchNonCriticalInfiniteQuery,
   prefetchNonCriticalQuery,
+  prefetchRouteInfiniteQuery,
   ROUTE_QUERY_STALE_TIME_MS,
   routeQueryOptions,
   subscribeQueryCacheKey,
@@ -292,6 +293,29 @@ describe("prefetchNonCriticalInfiniteQuery", () => {
     expect(onError).toHaveBeenCalledWith(firstError);
     expect(onError).toHaveBeenCalledWith(secondError);
   });
+});
+
+test("prefetchRouteInfiniteQuery keeps a list read within the route freshness window", async () => {
+  const queryClient = new QueryClient();
+  const queryFn = mock(async () => await Promise.resolve(["message"]));
+  const onError = mock((_error: unknown): void => {});
+  const prefetch = async () =>
+    await prefetchRouteInfiniteQuery(
+      queryClient,
+      {
+        getNextPageParam: () => undefined,
+        initialPageParam: 0,
+        queryKey: ["route-infinite-prefetch"],
+        queryFn,
+      },
+      onError,
+    );
+
+  await prefetch();
+  await prefetch();
+
+  expect(queryFn).toHaveBeenCalledTimes(1);
+  expect(onError).not.toHaveBeenCalled();
 });
 
 for (const [name, load] of Object.entries({

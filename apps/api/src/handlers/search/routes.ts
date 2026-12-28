@@ -1,9 +1,3 @@
-import { Result } from "better-result";
-
-import {
-  createSearchSummaryChatThread,
-  searchSummaryChatBodySchema,
-} from "@/api/handlers/search/ai";
 import searchCaseLawSection from "@/api/handlers/search/case-law";
 import searchFacets from "@/api/handlers/search/facets/list";
 import searchPreviewEndpoint from "@/api/handlers/search/preview";
@@ -12,52 +6,8 @@ import searchAggregations from "@/api/handlers/search/results/aggregations";
 import searchHits from "@/api/handlers/search/results/hits";
 import searchResults from "@/api/handlers/search/results/list";
 import summarizeSearchEndpoint from "@/api/handlers/search/summarize";
+import searchSummaryChatEndpoint from "@/api/handlers/search/summary-chat";
 import { mount, routes } from "@/api/http/route";
-import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
-import type { HandlerConfig } from "@/api/lib/api-handlers";
-
-const searchSummaryChatEndpoint = createSafeRootHandler(
-  {
-    effect: "write",
-    contract: "patch",
-    permissions: { chat: ["create"] },
-    accountAccess: ACCOUNT_ACCESS.sandbox,
-    mcp: { type: "internal", reason: "search_ui" },
-    body: searchSummaryChatBodySchema,
-  } satisfies HandlerConfig,
-  async function* ({
-    body,
-    featureAccessSnapshot,
-    getActiveWorkspaceIds,
-    safeDb,
-    scopedDb,
-    session,
-    user,
-    recordAuditEvent,
-  }) {
-    const activeWorkspaceIds = yield* Result.await(
-      Result.tryPromise(async () => await getActiveWorkspaceIds()),
-    );
-    const response = yield* Result.await(
-      Result.tryPromise(
-        async () =>
-          await createSearchSummaryChatThread({
-            organizationId: session.activeOrganizationId,
-            accessibleWorkspaceIds: activeWorkspaceIds,
-            grantedScopes: session.grantedScopes,
-            body,
-            featureAccessSnapshot,
-            safeDb,
-            scopedDb,
-            userId: user.id,
-            recordAuditEvent,
-          }),
-      ),
-    );
-
-    return Result.ok(response);
-  },
-);
 
 export const searchRoute = mount(
   [

@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 
-import { RowsPage, RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
+import { RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
 
 import { useRowsLabel } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { MemoryPanelPending } from "@/routes/_protected.settings/-components/account/memory/memory-panel.pending";
+import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 
 export const MemoryPageShell = ({
@@ -16,7 +17,8 @@ export const MemoryPageShell = ({
 }) => {
   const label = useRowsLabel();
   return (
-    <RowsPage title={label("memory.pageTitle")}>
+    <>
+      <SettingsPageHeaderPending page="/settings/account/memory" />
       <RowsSection>
         {preference ?? (
           <RowsSkeleton
@@ -27,7 +29,7 @@ export const MemoryPageShell = ({
         )}
       </RowsSection>
       {children}
-    </RowsPage>
+    </>
   );
 };
 

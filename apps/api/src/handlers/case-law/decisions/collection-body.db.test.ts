@@ -65,6 +65,8 @@ const {
   readCollectionBody,
   readCollectionPublications,
 } = await import("./collection-body");
+const { resolveAnnotationTarget } =
+  await import("@/api/handlers/legal-reader/annotations/document-blocks");
 const { readDecisionHandler } = await import("./get");
 const { projectDecisionReader, readDecisionSuccessResponseSchema } =
   await import("./read-response");
@@ -131,6 +133,17 @@ const blocks = async (id = decisionId) =>
       },
     }),
   });
+
+/** The text an agent's listing places saved marks in. */
+const annotationText = async (id = decisionId) => {
+  const target = await resolveAnnotationTarget(
+    { targetId: id, targetType: "decision" },
+    { caseLawDb },
+  );
+  return target.status === "available"
+    ? await target.readTextPieces()
+    : panic("Expected a decision open to an agent");
+};
 
 // timeout: constructing the embedded database and its role policies is bounded setup, not a request wait.
 testState.beforeAll(async () => {
@@ -262,6 +275,8 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
   const selected = JSON.stringify(await blocks());
   expect(selected).toContain(collectionText);
   expect(selected).toContain('"textSource":"collection"');
+  // The listing does not read the collection, so it claims nothing about it.
+  expect(await annotationText()).toEqual({ type: "unreadable" });
   await fixture.db
     .update(caseLawDecisions)
     .set({ fulltext: hostText })
@@ -271,6 +286,7 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
   const replaced = JSON.stringify(await blocks());
   expect(replaced).toContain(hostText);
   expect(replaced).not.toContain(collectionText);
+  expect(JSON.stringify(await annotationText())).toContain(hostText);
   expect(store.requests.length).toBe(before);
   // An unreadable stored object is not an empty publisher response.
   await fixture.db
@@ -1045,6 +1061,8 @@ test("already preferred collection keeps every paragraph, anchor and citation of
       textSource: "collection",
       extent: "complete",
     });
+    // The reader shows the collection even where the host has a judgment.
+    expect(await annotationText(id)).toEqual({ type: "unreadable" });
     const expectedPieces = decisionReaderTextPieces({
       ...actual,
       documentAst: baseline.documentAst,

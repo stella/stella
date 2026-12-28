@@ -5,10 +5,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
 import { pendingLocalRunQuestionOf } from "@stll/api-contract/chat-local-run-request";
-import {
-  CHAT_CLOUD_RUN_TARGET,
-  CHAT_LOCAL_RUN_REFUSAL,
-} from "@stll/api-contract/chat-run-target";
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { isOwnKey } from "@stll/api-contract/own-key";
 import { maxOf } from "@stll/collections";
 
@@ -54,6 +51,7 @@ import {
   resetChatRequestStateForTests,
 } from "./chat-runtime";
 import type {
+  ApprovalCeilingSource,
   ChatContextUse,
   ChatRouteHandoff,
   ChatRuntime,
@@ -606,19 +604,27 @@ export const showLocalChatMessages = (
 /**
  * What became of a new chat's first message, which the page sent before it
  * moved to the chat (`startRouteHandoffMessage`): `sent` once the server took
- * its turn, or stored the message before the request failed; `refused` when
+ * its turn or queued the message, or stored it before the request failed;
+ * `refused` when
  * the server refused it before storing anything. The chat then shows as the
  * server stores it, without the message, which goes back to the composer.
  */
 export const settleRouteHandoff = async (
   held: HeldChatRuntime,
   { accepted, message }: ChatRouteHandoff,
+  { readQueue }: { readQueue: () => Promise<void> },
 ): Promise<{ type: "sent" } | ({ type: "refused" } & ChatSendFailure)> => {
   // The runtime the send was handed to, never a later one (see
   // `HeldChatRuntime`).
   const { runtime } = builtRuntimeOf(held);
   const acceptance = await accepted;
   if (acceptance.status === "accepted") {
+    return { type: "sent" };
+  }
+  if (acceptance.status === "queued") {
+    // The queue first: the message is on screen throughout.
+    await readQueue();
+    await showStoredChatThread(runtime, []);
     return { type: "sent" };
   }
   await showStoredChatThread(runtime, []);
@@ -908,6 +914,23 @@ export type AcquireChatRuntimeArgs = {
   queryClient: QueryClient;
 };
 
+/** The organization's ceiling, as the page last read it. */
+const approvalCeilingOf = (
+  queryClient: QueryClient,
+  activeOrganizationId: string,
+): ApprovalCeilingSource => {
+  const localRunners = localRunnersOptions(activeOrganizationId);
+  const { queryKey: localRunnersKey } = localRunners;
+  return {
+    read: () => {
+      const state = queryClient.getQueryState(localRunnersKey);
+      return state?.status === "success" ? state.data?.maxApprovals : undefined;
+    },
+    subscribe: (onChange) =>
+      new QueryObserver(queryClient, localRunners).subscribe(onChange),
+  };
+};
+
 /**
  * Resolve the live `ChatRuntime` for a thread, building and registering
  * one from `context`'s live getters on a registry miss. See
@@ -1086,8 +1109,8 @@ export const acquireChatRuntime = ({
       "chat-queries.invalidate-chat-thread",
     );
   };
-  const localRunners = localRunnersOptions(activeOrganizationId);
-  const { queryKey: localRunnersKey } = localRunners;
+  const { queryKey: localRunnersKey } =
+    localRunnersOptions(activeOrganizationId);
   const latestRead = () => {
     const cached = queryClient.getQueryData(threadQueryKey);
     return cached !== undefined && cached.readAt >= data.readAt ? cached : data;
@@ -1101,6 +1124,7 @@ export const acquireChatRuntime = ({
   const runtime = createChatRuntime({
     activeTurnId: data.activeTurnId,
     activeTurnSteering: data.activeTurnSteering,
+    activeTurnApprovals: data.activeTurnApprovals,
     context: (use) => readSurface(surface, use),
     initialMessages: data.messages,
     key,
@@ -1144,16 +1168,7 @@ export const acquireChatRuntime = ({
       showedAt(runtime, nextChatThreadTick());
     },
     reloadThread: refreshPersistedThread,
-    approvalCeiling: {
-      read: () => {
-        const state = queryClient.getQueryState(localRunnersKey);
-        return state?.status === "success"
-          ? state.data?.maxApprovals
-          : undefined;
-      },
-      subscribe: (onChange) =>
-        new QueryObserver(queryClient, localRunners).subscribe(onChange),
-    },
+    approvalCeiling: approvalCeilingOf(queryClient, activeOrganizationId),
     isCoworked: () =>
       isCoworkedChat({
         access: latestRead().access,
@@ -1162,7 +1177,7 @@ export const acquireChatRuntime = ({
     // The cached read holds it: a pick writes it there once it is stored
     // (`applyChatModelChange`), without a read that would rebuild the runtime.
     threadRunTarget: {
-      read: () => latestRead().runTarget ?? CHAT_CLOUD_RUN_TARGET,
+      read: () => latestRead().runTarget,
       keep: (runTarget) => {
         queryClient.setQueryData(
           threadQueryKey,
@@ -1288,6 +1303,7 @@ export const endSharedChatThreadOnDevice = ({
   ]);
   for (const draftKey of draftKeys) {
     draftStore.dropDraftMatters(draftKey);
+    draftStore.dropDraftPlace(draftKey);
     const draft = draftStore.getDraft(draftKey);
     if (draft === null) {
       continue;

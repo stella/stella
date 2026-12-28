@@ -19,6 +19,7 @@ import {
 } from "../../../../../scripts/ledger-membership.ts";
 import { accountExportDownloadScalingScenario } from "./account-exports";
 import apiLedger from "./api-scaling-ledger.json";
+import { approvalQueueCountScalingScenario } from "./approval-queue-count";
 import { asicPreviewScalingScenario } from "./asic-preview";
 import { businessRegistryFilingsScalingScenario } from "./business-registry-filings";
 import { cadesPreviewScalingScenario } from "./cades-preview";
@@ -73,6 +74,7 @@ import {
 } from "./document-annotations";
 import { eInvoicePreviewScalingScenario } from "./e-invoice";
 import { emailReadingScalingScenario } from "./email-reading";
+import { emailSkillsScalingScenario } from "./email-skills";
 import { fileContentScalingScenario } from "./file-content";
 import { fileDeliveryScalingScenario } from "./file-delivery";
 import { filePartListScalingScenario } from "./file-part-list";
@@ -82,6 +84,7 @@ import {
 } from "./global-search-split";
 import { graphToolsScalingScenarios } from "./graph-tools";
 import { hiddenTextScalingScenario } from "./hidden-text";
+import { inboxScalingScenarios } from "./inbox";
 import { internalLibraryScalingScenarios } from "./internal-library";
 import { invoicePaymentScalingScenarios } from "./invoice-payments";
 import { invoiceSendScalingScenarios } from "./invoice-sends";
@@ -99,7 +102,9 @@ import { memberRoleScalingScenario } from "./member-role";
 import { memoryGetScalingScenario } from "./memory-get";
 import { mobileClientMetadataScalingScenario } from "./mobile-client-metadata";
 import { mobileUpdateScalingScenario } from "./mobile-updates";
+import { myLawSuggestionsScalingScenario } from "./my-law-suggestions";
 import { myOpenTasksScalingScenario } from "./my-open-tasks";
+import { notificationsScalingScenario } from "./notifications";
 import { organizationAuditExportScalingScenario } from "./organization-audit-export";
 import { organizationCreateScalingScenario } from "./organization-create";
 import { organizationGroupScalingScenarios } from "./organization-groups";
@@ -128,6 +133,7 @@ import { sharepointBrowseScalingScenarios } from "./sharepoint-browse";
 import { sharepointCapabilitiesScalingScenario } from "./sharepoint-capabilities";
 import { sharepointConflictScalingScenario } from "./sharepoint-conflicts";
 import { sharepointLinkScalingScenario } from "./sharepoint-links";
+import { sharepointWriteRunScalingScenario } from "./sharepoint-write-runs";
 import { signaturePreviewScalingScenario } from "./signature-preview";
 import { signedDossierPreviewScalingScenario } from "./signed-dossier";
 import { similarDocumentsScalingScenarios } from "./similar-documents";
@@ -138,6 +144,8 @@ import {
 import {
   skillBuildReadScalingScenario,
   skillCitationCheckScalingScenario,
+  skillCitationDecisionScalingScenario,
+  skillCitationReviewScalingScenario,
 } from "./skill-builds";
 import { skillExportScalingScenarios } from "./skill-export";
 import { skillMonitorScalingScenarios } from "./skill-monitor";
@@ -158,8 +166,19 @@ import {
   scalingCoverageViolations,
   withNewWriteRoutes,
 } from "./surface";
+import {
+  taskCommentsScalingScenario,
+  taskMuteStateScalingScenario,
+  taskPeopleScalingScenario,
+} from "./task-comments";
 import { timeEntryReportScalingScenario } from "./time-entry-report";
 import { suggestionRangeScalingScenario } from "./time-suggestion-range";
+import {
+  unsavedCopyDeleteScalingScenario,
+  unsavedCopyDownloadScalingScenario,
+  unsavedCopyKeepScalingScenario,
+  unsavedCopyListScalingScenario,
+} from "./unsaved-copies";
 import {
   verificationChronologyScalingScenarios,
   verificationGraphScalingScenarios,
@@ -177,6 +196,8 @@ const measuredApiScenarios = [
   skillBlindTestListScalingScenario,
   skillBuildReadScalingScenario,
   skillCitationCheckScalingScenario,
+  skillCitationReviewScalingScenario,
+  skillCitationDecisionScalingScenario,
   ...dataExportReadScalingScenarios,
   ...skillExportScalingScenarios,
   ...skillMonitorScalingScenarios,
@@ -239,6 +260,7 @@ const measuredApiScenarios = [
   ...dictationVocabularyScalingScenarios,
   suggestionRangeScalingScenario,
   timeEntryReportScalingScenario,
+  approvalQueueCountScalingScenario,
   mobileClientMetadataScalingScenario,
   memberRoleScalingScenario,
   outlookClientMetadataScalingScenario,
@@ -246,10 +268,19 @@ const measuredApiScenarios = [
   ...recordingTranscriptionsScalingScenarios,
   recoveryDraftListScalingScenario,
   recoveryDraftDownloadScalingScenario,
+  unsavedCopyListScalingScenario,
+  unsavedCopyDownloadScalingScenario,
+  unsavedCopyKeepScalingScenario,
+  unsavedCopyDeleteScalingScenario,
   ...similarDocumentsScalingScenarios,
   markedPdfDownloadScalingScenario,
   myOpenTasksScalingScenario,
+  ...inboxScalingScenarios,
   memberCandidatesScalingScenario,
+  taskCommentsScalingScenario,
+  taskMuteStateScalingScenario,
+  taskPeopleScalingScenario,
+  notificationsScalingScenario,
   hiddenTextScalingScenario,
   mobileUpdateScalingScenario,
   pinSyncScalingScenario,
@@ -272,12 +303,15 @@ const measuredApiScenarios = [
   ...sharepointBrowseScalingScenarios,
   sharepointLinkScalingScenario,
   sharepointConflictScalingScenario,
+  sharepointWriteRunScalingScenario,
   sharepointMatterReadersScalingScenario,
   sharepointAccessPolicyScalingScenario,
   desktopDayEntriesScalingScenario,
   memoryGetScalingScenario,
   ...rateCardScalingScenarios,
   ...internalLibraryScalingScenarios,
+  myLawSuggestionsScalingScenario,
+  emailSkillsScalingScenario,
 ];
 const measuredApiReads = [
   ...apiApp.routes

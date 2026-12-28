@@ -61,7 +61,7 @@ test("not found renders a message and a route back without redirecting", () => {
   const ui = within(container);
 
   expect(ui.getByRole("heading").textContent).toBe(
-    "We could not find what you requested.",
+    "This page is not available",
   );
   expect(
     ui
@@ -141,8 +141,13 @@ for (const { locale, messages } of [
       // safe-html: markup comes from React renderToStaticMarkup above, which escapes text.
       container.innerHTML = markup;
       const ui = within(container);
-      const message = ui.queryByRole("heading") ?? ui.getByRole("status");
+      const message =
+        ui.queryByRole("heading", { level: 1 }) ?? ui.getByRole("status");
       expect(message.textContent.trim().length).toBeGreaterThan(0);
+      // Every failure takes the one shape; a refused action has its own.
+      expect(
+        container.querySelectorAll('[data-slot="message-page"]'),
+      ).toHaveLength(kind.startsWith("admission") ? 0 : 1);
       const actions = [
         ...ui.queryAllByRole("button"),
         ...ui.queryAllByRole("link"),

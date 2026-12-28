@@ -37,6 +37,7 @@ import {
   type HarnessFailure,
   type HarnessQuestion,
   harnessSessionId,
+  type HarnessSessionLoss,
   type HarnessToolCall,
   type HarnessUsage,
 } from "../events";
@@ -61,6 +62,7 @@ import {
   isCapacityFailure,
   isPlanUsageLimit,
   mergeRateLimits,
+  sessionLossOf,
 } from "./errors";
 import {
   codexItemHandling,
@@ -96,6 +98,7 @@ import {
   isCodexNotificationMethod,
   isCodexServerRequestMethod,
   METHOD_NOT_FOUND,
+  summaryAnswer,
   TurnStartResponseSchema,
   TurnSteerResponseSchema,
 } from "./protocol";
@@ -469,6 +472,8 @@ export class CodexTurnSession {
    * whatever else ends the turn meanwhile reports this failure.
    */
   private failing: HarnessFailure | null = null;
+  /** Why no later turn can resume the thread, once the turn's failure said so. */
+  private lost: HarnessSessionLoss | null = null;
   private readonly early: EarlyMessage[] = [];
   private readonly toolCalls = new Map<string, HarnessToolCall>();
   /**
@@ -618,13 +623,16 @@ export class CodexTurnSession {
   }
 
   turn(): HarnessTurn {
-    return this.lifecycle.turn({
-      respond: (response) => this.respond(response),
-      steer: (input) => {
-        this.steer(input);
-      },
-      interrupt: async () => this.interrupt(),
-    });
+    return {
+      ...this.lifecycle.turn({
+        respond: (response) => this.respond(response),
+        steer: (input) => {
+          this.steer(input);
+        },
+        interrupt: async () => this.interrupt(),
+      }),
+      sessionLost: () => this.lost,
+    };
   }
 
   /**
@@ -829,12 +837,25 @@ export class CodexTurnSession {
       (typeof CODEX_NOTIFICATIONS)["turn/completed"]
     > | null,
   ) {
-    if (parsed === null || parsed.turn.id !== this.turnId) {
+    if (
+      parsed === null ||
+      parsed.threadId !== this.threadId ||
+      parsed.turn.id !== this.turnId
+    ) {
       return;
     }
     const { turn } = parsed;
     switch (turn.status) {
-      case "completed":
+      case "completed": {
+        const answer = summaryAnswer(turn.items ?? []);
+        if (answer !== undefined) {
+          this.emit({
+            type: "text.completed",
+            messageId: answer.id,
+            text: answer.text,
+          });
+        }
+        this.refusePending();
         // The thread holds every earlier continuation of this turn before
         // this one, so the turn's end is this native turn's id.
         this.emit({
@@ -843,6 +864,7 @@ export class CodexTurnSession {
           boundary: harnessBoundary(turn.id),
         });
         return;
+      }
       case "interrupted":
         this.emit({ type: "turn.interrupted" });
         return;
@@ -863,12 +885,32 @@ export class CodexTurnSession {
     }
   }
 
+  /**
+   * A subagent may go on after the turn, and nobody answers for it then: what
+   * it still asks for is refused, so it does not wait on an answer for ever.
+   * The turn's end closes each request in the chat.
+   */
+  private refusePending() {
+    for (const { jsonRpcId } of this.pending.values()) {
+      this.refuse(jsonRpcId);
+    }
+  }
+
+  private refuse(id: CodexRequestId) {
+    this.client?.respondError(
+      id,
+      METHOD_NOT_FOUND,
+      "The turn ended before this was answered.",
+    );
+  }
+
   private failWith(error: CodexTurnError | null) {
     const failure = classifyTurnFailure({
       error,
       rateLimits: this.rateLimits,
       now: Temporal.Now.instant(),
     });
+    this.lost = sessionLossOf(failure);
     const client = this.client;
     // Each turn starts a new process, so a limit the turn hits before Codex
     // sends its rate limits has no reset time yet: read them.
@@ -1475,6 +1517,11 @@ export class CodexTurnSession {
     method: CodexServerRequestMethod,
     params: unknown,
   ) {
+    if (this.lifecycle.ended) {
+      // Read in one go with the turn's end, before the process moved on.
+      this.refuse(id);
+      return;
+    }
     switch (method) {
       case "item/commandExecution/requestApproval":
       case "item/fileChange/requestApproval":

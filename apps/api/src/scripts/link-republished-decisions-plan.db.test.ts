@@ -477,6 +477,18 @@ test(
     };
     expect(await answers()).toEqual(linked);
 
+    await isolatedDb
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: new Date("2026-05-08") })
+      .where(eq(caseLawDecisions.id, canonical));
+    expect(await unlink()).toEqual([
+      { type: "refused_withdrawn", retiredId: copy },
+    ]);
+    expect(await answers()).toEqual(linked);
+    await isolatedDb
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: null })
+      .where(eq(caseLawDecisions.id, canonical));
     expect(await unlink()).toEqual([{ type: "reversed", retiredId: copy }]);
     expect(await answers()).toEqual(apart);
 
@@ -1005,6 +1017,10 @@ const PAIR_CHANGES = [
   {
     change: "its docket key was rebuilt",
     set: { docketFamilyKey: "changed:docket" },
+  },
+  {
+    change: "its text was withdrawn",
+    set: { textWithdrawnAt: new Date("2026-06-07") },
   },
   { change: "its date was withdrawn", set: { decisionDate: null } },
   { change: "a third publication arrived", set: null },

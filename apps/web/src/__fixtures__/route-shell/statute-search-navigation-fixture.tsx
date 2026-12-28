@@ -3,7 +3,6 @@ import { panic, TaggedError } from "better-result";
 
 import type { api } from "@/lib/api";
 import type { PublicLawData } from "@/lib/public-law-api";
-import type { StatuteListItem } from "@/features/statutes/queries/statutes";
 import { APIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -36,7 +35,7 @@ const statute = {
   validity: "in-force",
   versionValidFrom: "2026-01-01",
   versionValidTo: null,
-} satisfies StatuteListItem;
+} satisfies StatutesResponse["items"][number];
 
 const statutesResponse = {
   items: [statute],

@@ -21,13 +21,18 @@
       "approveAll": "{count, plural, one {Approuver # entrée} other {Approuver les # entrées} many {Approuver les # entrées}}",
       "approveSelected": "Approuver {count, plural, one {# saisie sélectionnée} other {# saisies sélectionnées} many {# saisies sélectionnées}}",
       "billedTotal": "{duration} facturé",
-      "empty": "Rien n’attend d’approbation dans ce dossier.",
+      "changedFrom": "{field}, avant : <bdi>{value}</bdi>",
+      "changedTo": "avant <bdi>{before}</bdi>, maintenant <bdi>{now}</bdi>",
+      "choiceLeft": "Les saisies sélectionnées ne figurent plus dans cette liste.",
+      "empty": "Rien n’attend d’approbation dans ce dossier",
       "emptyWeek": "Rien n’attend d’approbation cette semaine. Le temps soumis apparaît ici.",
+      "entryChanged": "Cette saisie a changé",
       "everyone": "Tout le monde",
-      "failed": "La modification n’a pas été enregistrée. Réessayez.",
+      "loggedDuration": "{duration} saisis",
       "myTime": "Mon temps",
       "pending": "{count, plural, one {# entrée à approuver} other {# entrées à approuver} many {# entrées à approuver}}",
       "refusals": {
+        "changed": "Cette saisie a changé. Vérifiez-la et approuvez-la à nouveau.",
         "invalidEntry": "Ajoutez une description et vérifiez la date de travail, puis approuvez la saisie.",
         "notApprover": "Seul l’approbateur désigné ou un administrateur peut approuver cette saisie.",
         "notFound": "Cette saisie n’existe plus. Actualisez la liste.",
@@ -36,9 +41,11 @@
         "unpriced": "Cette saisie n’a pas de tarif. Définissez un tarif pour ce dossier, puis approuvez-la.",
         "wrongStatus": "Cette saisie n’est plus un brouillon. Actualisez la liste."
       },
+      "return": "Renvoyer",
       "returnComment": "Motif du renvoi",
       "returnCommentRequired": "Indiquez le motif du renvoi de la saisie de temps.",
       "returnRefusals": {
+        "changed": "Cette saisie a changé. Vérifiez-la et renvoyez-la à nouveau.",
         "invalidEntry": "Vérifiez la date de travail de la saisie, puis renvoyez-la.",
         "notApprover": "Seul l’approbateur désigné ou un administrateur peut renvoyer cette saisie.",
         "notFound": "Cette saisie n’existe plus et ne peut donc pas être renvoyée. Actualisez la liste.",
@@ -48,6 +55,7 @@
         "wrongStatus": "Le temps facturé ou passé en pertes ne peut pas être renvoyé à son auteur."
       },
       "returnSelected": "Renvoyer {count, plural, one {# saisie sélectionnée} other {# saisies sélectionnées} many {# saisies sélectionnées}}",
+      "roundedUpFrom": "Arrondi à partir de {duration}",
       "selectEntry": "Sélectionner la saisie",
       "timeEntries": "Saisies de temps",
       "title": "Approbations"
@@ -95,14 +103,21 @@
       "teamCodes": "Codes de facturation de l’équipe",
       "teamCodesDescription": "Proposés dans chaque dossier à côté de ses propres codes."
     },
-    "decimalHours": "({hours} h)",
     "deleteSelected": "Supprimer la sélection",
     "duration": "Durée",
+    "durationField": {
+      "hint": "Par exemple 1:30, 1,5 ou 90 min",
+      "notWhole": "Cela ne donne pas un nombre entier de minutes.",
+      "pick": "Choisir les heures et les minutes",
+      "tooLong": "Une saisie peut compter 24 heures au maximum.",
+      "unclear": "Saisissez une durée comme 1:30, 1,5 ou 90 min."
+    },
     "editEntry": "Modifier l'entrée",
     "elapsed": "Temps écoulé",
     "enterNarrative": "Saisissez d’abord une description.",
     "enterNarrativeName": "Saisissez un nom pour cette description.",
     "expenses": {
+      "addExpense": "Ajouter une dépense",
       "categories": {
         "courier": "Coursier",
         "expert_witness": "Expert judiciaire",
@@ -115,9 +130,9 @@
       "deleteConsequence": "La dépense de {amount} sera supprimée. Cette action est irréversible.",
       "deleteExpense": "Supprimer la dépense",
       "descriptionPlaceholder": "Décrivez la dépense…",
+      "editExpense": "Modifier la dépense",
       "invoiceDescription": "Description sur la facture",
-      "markup": "Majoration (%)",
-      "noExpenses": "Aucune dépense pour cette période"
+      "markup": "Majoration (%)"
     },
     "exportLEDES": "Exporter en LEDES",
     "exportPDF": "Exporter en PDF",
@@ -135,6 +150,7 @@
       "durationSummary": "Travaillé {elapsed} · {billedMinutes} min facturées",
       "matterInaccessible": "Choisissez un dossier auquel vous avez accès.",
       "narrativeRequired": "Ajoutez une description avant de confirmer le temps.",
+      "originalEntryChanged": "La saisie de temps liée à ce chronomètre a changé. Vérifiez cette saisie, puis abandonnez le chronomètre.",
       "pause": "Mettre en pause",
       "periodLocked": "Ce mois est verrouillé. Demandez à un administrateur de le déverrouiller.",
       "resume": "Reprendre",
@@ -147,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Ajoutez au moins une ligne à la facture.",
       "addSellerProfile": "Ajoutez un profil vendeur dans les paramètres de facturation",
+      "aiNote": {
+        "anonymization": "anonymisation",
+        "assistant": "tâches de l’assistant",
+        "background": "tâches en arrière-plan",
+        "chat": "conversation",
+        "count": "{kind} {count, plural, one {# fois} many {# fois} other {# fois}}",
+        "privateLine": "Vous seul voyez ces chiffres : {details} en {month}",
+        "research": "recherche",
+        "subtotal": "Sous-total hors taxes",
+        "title": "Note sur l’IA",
+        "transcription": "transcription audio"
+      },
       "billedHours": "Heures facturées",
       "buyer": "Client (acheteur)",
       "continueToDetails": "Continuer vers les informations",
@@ -164,11 +192,9 @@
       "issuedTitle": "Facture {number} émise",
       "issuedWithoutNumberTitle": "Facture émise",
       "lines": "Lignes de facture",
-      "loggedHours": "{hours} h saisies",
+      "loggedHours": "{hours} saisies",
       "noCharge": "Non facturé",
       "noClient": "Ce dossier n’a pas de client, la facture n’a donc pas encore d’acheteur.",
-      "noExpenses": "Aucun débours approuvé et non facturé dans ce dossier.",
-      "noTime": "Aucun temps approuvé et non facturé dans ce dossier.",
       "noVat": "Sans TVA",
       "notReadyDescription": "Vous pouvez enregistrer un brouillon maintenant et l’émettre une fois ce réglage effectué.",
       "notReadyTitle": "Pas encore prête à émettre",
@@ -176,7 +202,7 @@
       "openInvoice": "Ouvrir la facture",
       "otherCurrency": "{count, plural, one {# élément est saisi} other {# éléments sont saisis} many {# éléments sont saisis}} dans une autre devise que {currency} et restent à facturer séparément.",
       "outsideScope": "Hors du champ d'application de la TVA, 0 %",
-      "pendingApprovals": "{count, plural, one {# élément attend} other {# éléments attendent} many {# éléments attendent}} une approbation. Vérifier les approbations.",
+      "pendingApprovals": "Vérifier {count, plural, one {# élément en attente} other {# éléments en attente} many {# éléments en attente}}",
       "rate": "Taux",
       "readyDescription": "L’émission attribue le numéro suivant de votre série et verrouille la facture. Un brouillon reste modifiable.",
       "readyTitle": "Prête à émettre",
@@ -197,9 +223,8 @@
       "tax": "Taxe et devise",
       "taxableSupplyDate": "Date de la prestation",
       "timeEntries": "Saisies de temps",
-      "timeSummary": "{count, plural, one {# saisie} other {# saisies} many {# saisies}} · {hours} h",
+      "timeSummary": "{count, plural, one {# saisie} other {# saisies} many {# saisies}} · {hours}",
       "title": "Nouvelle facture",
-      "totalsSummary": "HT {net} · TVA {vat} · Total {total}",
       "vat": "Régime de TVA",
       "vatRate": "TVA {rate} %",
       "vatReasons": {
@@ -211,7 +236,8 @@
         "outsideScope": "Le numéro de TVA du client est enregistré hors de l'UE, le lieu de prestation est donc à l'étranger",
         "reverseCharge": "Le numéro de TVA du client est enregistré dans un autre pays",
         "sellerNotVatPayer": "Le vendeur n’est pas assujetti à la TVA"
-      }
+      },
+      "vatSummary": "HT {net} · TVA {vat}"
     },
     "invoiceNarrative": "Description de la facture",
     "invoiceNarrativePlaceholder": "Description destinée au client (facultatif)",
@@ -223,8 +249,10 @@
         "fillIn": "Saisissez une description et un montant"
       },
       "allDocuments": "Tous les types de document",
-      "confirmDelete": "Cette action supprimera définitivement ce brouillon de facture et dissociera toutes les entrées. Elle est irréversible.",
-      "confirmVoid": "L'annulation de cette facture dissociera toutes les entrées de temps et dépenses, qui retrouveront leur statut antérieur.",
+      "amountInclVat": "Montant TTC",
+      "changedMeanwhile": "Cette facture a changé. Vérifiez-la et réessayez.",
+      "confirmDelete": "Cette action supprimera définitivement ce brouillon de facture. Elle est irréversible.",
+      "confirmVoid": "Une facture annulée ne peut pas être rétablie.",
       "createInvoice": "Créer une facture",
       "credit": {
         "amount": "Montant partiel",
@@ -235,14 +263,18 @@
         "full": "En totalité",
         "none": "Non crédité"
       },
+      "creditExcess": "Trop-perçu de {amount}",
       "creditFor": "Avoir sur {invoiceNumber}",
       "creditNotes": "Avoirs",
+      "creditPreview": "Facture d’origine actuellement · {current}. Après émission de l’avoir · {projected}.",
+      "creditPreviewUnavailable": "Impossible de calculer l’effet de ce brouillon sur la facture d’origine.",
       "creditedInFull": "Entièrement crédité",
       "deduction": {
         "advanceDeducted": "Une facture déduit cet acompte. Annulez d’abord cette facture ou retirez la déduction de son brouillon.",
         "advanceMeta": "Émis le {date} · payé {paid} · déduit ailleurs {deducted}",
         "amountDue": "Reste dû après acomptes : {amount}",
         "amountTooHigh": "Au plus {amount} peut être déduit",
+        "checkOnVoid": "Cette vue ne peut pas afficher toutes les déductions. Le serveur les vérifiera avant d’annuler le paiement.",
         "deduct": "Déduire",
         "deductAdvance": "Déduire un acompte",
         "deductedAdvances": "Acomptes déduits",
@@ -250,11 +282,14 @@
         "description": "Acomptes payés, émis pour ce client par le même vendeur en {currency}. Chaque déduction retire la TVA indiquée sur l’acompte.",
         "exportUnsupported": "Ce format ne peut pas indiquer les déductions d’acomptes. Exportez la facture en ISDOC ou UBL, ou téléchargez le PDF.",
         "none": "Aucun acompte payé ne reste à déduire.",
+        "overTotal": "Les déductions dépassent le total de la facture de {amount}.",
+        "projected": "Montant dû si ces déductions sont acceptées : {amount}",
         "refused": "La déduction de l’acompte a été refusée. Vérifiez les montants ainsi que le vendeur et la devise de la facture.",
         "save": "Enregistrer les déductions",
         "skip": "Ne pas déduire",
         "title": "Déduire les acomptes payés",
-        "tooMany": "Il existe plus d’acomptes payés que cette fenêtre n’en affiche."
+        "tooMany": "Il existe plus d’acomptes payés que cette fenêtre n’en affiche.",
+        "unlisted": "L’enregistrement supprime les déductions existantes qui ne figurent pas dans cette liste."
       },
       "deleteDraftTitle": "Supprimer ce brouillon de facture ?",
       "dueDate": "Date d'échéance",
@@ -273,8 +308,8 @@
         "xlsxLines": "Lignes de facture (XLSX)"
       },
       "finalize": "Finaliser",
+      "finalizedHere": "La facture {number} est finalisée. Si vous la repassez en brouillon, elle garde ce numéro.",
       "invoiceDate": "Date de la facture",
-      "invoiceDetail": "Détail de la facture",
       "invoiceNumber": "Numéro de facture",
       "issueCreditNote": "Émettre un avoir",
       "lineOverrides": {
@@ -285,14 +320,25 @@
       "linkedExpenses": "Dépenses liées",
       "linkedTimeEntries": "Entrées de temps liées",
       "markSent": "Marquer comme envoyée",
+      "markSentConsequence": "stella n’envoie rien. Ensuite, la facture ne pourra plus repasser en brouillon.",
+      "markSentTitle": "Marquer cette facture comme envoyée ?",
       "newAdvance": "Nouvelle facture d'acompte",
       "noEntries": "Aucune entrée liée à cette facture",
+      "noNumberYet": "Pas encore de numéro",
+      "nothingOutstanding": "Aucun montant dû",
+      "overdue": "En retard",
+      "overdueByAge": {
+        "over90": "Plus de 90 jours de retard",
+        "through30": "1 à 30 jours de retard",
+        "through60": "31 à 60 jours de retard",
+        "through90": "61 à 90 jours de retard"
+      },
+      "overdueCount": "{count, plural, one {# facture en retard} many {# de factures en retard} other {# factures en retard}}",
       "paidAt": "Payée le",
       "payments": {
         "amountTooHigh": "Le montant dépasse le reste dû de {amount}.",
         "confirmVoid": "Le paiement reste enregistré comme annulé et n'est plus imputé sur cette facture.",
         "credited": "Avoir émis",
-        "empty": "Aucun paiement enregistré pour l'instant",
         "method": "Mode de paiement",
         "methods": {
           "bank_transfer": "Virement bancaire",
@@ -301,15 +347,18 @@
           "other": "Autre mode"
         },
         "outstandingAmount": "Reste dû {amount}",
+        "outstandingOf": "Reste dû {amount} sur {total}",
+        "paidAmount": "Payé {amount}",
         "paidOn": "Date du paiement",
         "partiallyPaid": "Payée partiellement",
         "record": "Enregistrer un paiement",
         "refundAmount": "Remboursement dû {amount}",
         "refundDue": "Remboursement dû",
-        "summary": "Payé {paid}, reste dû {outstanding}",
+        "remainingAfter": "Après ce paiement, il resterait {amount} à régler.",
         "title": "Paiements",
         "unconfirmed": "Ce paiement a peut-être déjà été enregistré. Vérifiez les paiements de cette facture avant de réessayer.",
         "void": "Annuler le paiement",
+        "voidPreview": "Après annulation de ce paiement · {balance}.",
         "voidTitle": "Annuler le paiement de {amount} ?",
         "voided": "Annulé"
       },
@@ -321,9 +370,9 @@
         "correctTitle": "Corriger la facture {number} ?",
         "correctsInvoice": "Corrige la facture {number}",
         "deleteInvoice": "Supprimer la facture",
-        "deleteSentDescription": "La facture {number} a déjà été envoyée au client. La supprimer ne la lui reprend pas : informez-le qu'elle est retirée. Ses saisies de temps et frais redeviennent non facturés.",
+        "deleteSentDescription": "La facture {number} a déjà été envoyée au client. La supprimer ne la lui reprend pas : informez-le qu'elle est retirée.",
         "deleteSentTitle": "Supprimer une facture que le client a déjà reçue ?",
-        "deleteUnsentDescription": "Aucun envoi de cette facture n'est enregistré dans stella ; si vous l'avez envoyée autrement, le client l'a toujours. Elle est supprimée avec ses lignes, et ses saisies de temps et frais redeviennent non facturés.",
+        "deleteUnsentDescription": "Aucun envoi de cette facture n'est enregistré dans stella ; si vous l'avez envoyée autrement, le client l'a toujours. Elle est supprimée avec ses lignes.",
         "deleteUnsentTitle": "Supprimer la facture {number} ?",
         "numberGap": "Le numéro {number} ne sera pas réattribué : la série garde donc un trou.",
         "numberManual": "Le numéro {number} a été saisi manuellement : aucun numéro de la série n'est libéré.",
@@ -331,7 +380,13 @@
         "reasonHint": "Conservé dans le journal d'activité.",
         "reasonPlaceholder": "Pourquoi cette facture est-elle retirée ?",
         "reasonRequired": "Indiquez un motif",
-        "sentAcknowledge": "Je comprends que le client a déjà reçu cette facture"
+        "replacementLive": "Une autre facture remplace celle-ci. Supprimez ou annulez d'abord cette autre facture.",
+        "sentAcknowledge": "Je comprends que le client a déjà reçu cette facture",
+        "workFreed": "Les saisies de temps et frais de cette facture redeviennent non facturés.",
+        "workFreedWhenCredited": "Les saisies de temps et frais restent facturés sur la facture {number}. Ils redeviendront non facturés dès l'émission de son avoir.",
+        "workFreedWhenReissued": "L'avoir de la facture {number} est redevenu un brouillon. Émettez-le avant de retirer cette facture : les saisies de temps et frais qu'il couvre en totalité redeviendront non facturés. Pour qu'ils restent facturés sur la facture {number}, émettez l'avoir puis annulez-le.",
+        "workPartlyFreed": "Une partie des saisies de temps et frais reste facturée sur la facture {number}. Le reste redevient non facturé dès qu'un avoir en couvre la totalité.",
+        "workStaysBilled": "Les saisies de temps et frais restent facturés sur la facture {number}."
       },
       "removeEntries": "Retirer les entrées",
       "removeEntryConsequence": "Le temps ou la dépense enregistrés sont conservés et peuvent être refacturés.",
@@ -342,7 +397,6 @@
       "sendByEmail": "Envoyer par e-mail",
       "sending": {
         "failed": "La facture n'a pas pu être envoyée",
-        "historyEmpty": "Cette facture n'a pas encore été envoyée par e-mail.",
         "historyTitle": "Envoyée par e-mail",
         "linkInfo": "Les destinataires reçoivent un lien sécurisé pour consulter et télécharger la facture. Rien n'est joint à l'e-mail.",
         "linkStatus": {
@@ -370,7 +424,6 @@
         "revokeConfirm": "Les destinataires ne pourront plus ouvrir la facture avec ce lien. Renvoyez la facture pour leur donner un nouveau lien.",
         "revokeTitle": "Révoquer ce lien ?",
         "revoked": "Le lien a été révoqué",
-        "sendAgain": "Renvoyer",
         "sent": "Facture envoyée",
         "sentBy": "{date}, envoyée par {name}",
         "sentPartial": "Facture envoyée, mais ces adresses n'ont pas pu être atteintes : {addresses}",
@@ -397,11 +450,25 @@
     "markNonBillableSelected": "Marquer non facturable",
     "matterRequired": "Veuillez sélectionner un dossier",
     "minutes": "min",
+    "month": {
+      "addExpenseOn": "Ajouter une dépense : {date}",
+      "closed": "Mois clôturé",
+      "expensesDescription": "Notez ce que vous payez pour ce dossier, comme les frais de justice ou de déplacement, et refacturez-le au client",
+      "lastExpense": "Dernière dépense le {date}",
+      "lastLogged": "Dernière saisie le {date}",
+      "logTimeOn": "Saisir du temps : {date}",
+      "loggedByYou": "Saisi par vous",
+      "noExpenses": "Aucune dépense ce mois-ci",
+      "noTime": "Aucun temps saisi ce mois-ci",
+      "notBillable": "{amount} non facturable",
+      "timeDescription": "Saisissez le temps passé sur ce dossier pour que rien ne manque à la facture",
+      "tooOld": "Trop ancien pour être modifié"
+    },
     "moveEntryHint": "L’enregistrement déplace la saisie vers ce dossier et la valorise selon ses taux.",
     "narrative": "Description",
     "narrativePlaceholder": "Décrivez le travail effectué…",
     "noActiveTimer": "Aucun chronomètre actif",
-    "noEntries": "Aucune entrée de temps pour cette période",
+    "noEntries": "Aucun temps saisi ce jour-là",
     "nonBillable": "Non facturable",
     "numberSeries": {
       "add": "Ajouter une série de numérotation",
@@ -431,15 +498,19 @@
       "title": "Séries de numérotation"
     },
     "quickEntry": {
+      "changed": "Cette saisie a changé. Vérifiez-la et réessayez.",
       "editWindowLimit": "Le temps peut être saisi jusqu’à {days, plural, one {# jour} many {# jours} other {# jours}} en arrière, à partir du {date}. Pour une date antérieure, adressez-vous à un administrateur.",
       "entrySaved": "Entrée de temps enregistrée",
       "expenseSaved": "Dépense enregistrée",
       "expenseTitle": "Ajouter une dépense",
       "futureDate": "Choisissez aujourd’hui ou une date antérieure.",
+      "gone": "Cette saisie a été supprimée ou déplacée. Ce que vous avez saisi reste ici pour être copié.",
       "invalidDate": "Choisissez une date de travail valide.",
       "lockedThroughLimit": "Le temps est verrouillé jusqu’au {date} inclus. Choisissez une date ultérieure.",
       "minimumUnit": "Le temps est arrondi au supérieur selon l’unité minimale de facturation.",
       "narrativeRequired": "Ajoutez une description avant d’enregistrer le temps.",
+      "noLongerDraft": "Cette saisie ne peut plus être modifiée. Ce que vous avez saisi reste ici pour être copié.",
+      "notReadAgain": "La saisie modifiée n’a pas pu être lue. Ce que vous avez saisi reste ici. Enregistrez à nouveau.",
       "outsideEditWindow": "Cette date est hors du délai de modification. Demandez à un administrateur de faire la modification.",
       "periodLocked": "Ce mois est verrouillé.",
       "positiveDurationRequired": "Saisissez une durée supérieure à zéro.",
@@ -448,6 +519,9 @@
       "recordedOutsideWindow": "Cette saisie date de plus de {days, plural, one {# jour} many {# jours} other {# jours}} : vous ne pouvez ni la modifier ni la déplacer à un autre jour. Demandez à un administrateur de le faire.",
       "saveAndAddExpense": "Enregistrer et ajouter une dépense",
       "saveAndNew": "Enregistrer et ajouter une entrée",
+      "storedNow": "Modifié entre-temps : <bdi>{value}</bdi>",
+      "unopenedItem": "un élément que vous ne pouvez pas ouvrir",
+      "useStored": "Utiliser cette valeur",
       "viewDay": "Voir la journée"
     },
     "rates": {
@@ -500,16 +574,18 @@
       "tableNamePlaceholder": "p. ex. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Le montant sera de nouveau dû.",
+      "confirmVoid": "Ce remboursement restera enregistré comme annulé. Aucun transfert d’argent ne sera effectué.",
       "date": "Date du remboursement",
-      "empty": "Aucun remboursement enregistré",
+      "historical": "Pour une date antérieure, le plafond de remboursement dépend du solde à cette date et des remboursements enregistrés depuis.",
       "record": "Enregistrer un remboursement",
+      "remainingAfter": "Après ce remboursement, il serait encore possible de rembourser jusqu’à {amount}.",
       "summary": "Montant remboursé : {amount}",
       "title": "Remboursements",
       "unavailable": "Vérifiez que la date du remboursement ne précède pas celle de l’émission de l’avoir et que le montant ne dépasse pas le solde remboursable.",
       "unconfirmed": "Vérifiez l’historique avant de réessayer. Ce remboursement est peut-être déjà enregistré.",
       "void": "Annuler le remboursement",
       "voidFirst": "Annulez les écritures de remboursement liées avant d’annuler ce paiement.",
+      "voidPreview": "Après l’annulation, les remboursements enregistrés sur cet avoir s’élèveront à {amount}.",
       "voidTitle": "Annuler le remboursement de {amount} ?"
     },
     "revertToDraft": "Repasser en brouillon",
@@ -585,13 +661,19 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# action} many {# actions} other {# actions}}",
       "activeVsLogged": "Activité : {active} · Saisi : {logged}",
+      "activityTitle": "Suggestions issues de <detail>votre activité</detail>",
       "alreadyCovered": "Déjà couvert par le temps enregistré",
       "engagedTime": "{duration} d’activité",
+      "engagedTimeRounded": "{duration} d’activité, durée arrondie à {rounded} par excès",
       "keyboardHint": "Entrée accepte, E modifie avant d’accepter, Suppr écarte",
+      "noneThisDay": "Aucune suggestion pour ce jour.",
+      "nothingRecorded": "Rien n’est enregistré tant que vous n’avez pas accepté.",
+      "onlyYou": "Vous seul voyez ces suggestions",
       "privacyNote": "Vous seul voyez ces suggestions. Rien n’est enregistré tant que vous n’avez pas accepté.",
       "title": "Suggestions issues de votre activité",
       "unnamedRecord": "Élément du dossier"
     },
+    "timeAndExpenses": "Temps et débours",
     "timeEntry": {
       "checkRate": "Vérifiez le tarif horaire et la devise."
     },
@@ -661,6 +743,8 @@
     "writeOff": "Abandon de créance"
   },
   "contacts": {
+    "addDetails": "Ajouter des informations",
+    "addNote": "Ajouter une note",
     "alsoPartyIn": "Apparaît également comme partie dans {count, plural, one {# autre dossier} many {# autres dossiers} other {# autres dossiers}}",
     "attorneys": {
       "none": "Non attribué",
@@ -671,10 +755,12 @@
     "billing": {
       "addBankAccount": "Ajouter un compte bancaire",
       "noBillingData": "Aucune donnée de facturation.",
+      "ratePerHour": "{amount} par heure",
       "removeBankAccount": "Supprimer le compte bancaire",
       "selectCurrencyForRate": "Sélectionnez une devise pour définir un taux horaire.",
       "title": "Données de facturation"
     },
+    "changedMeanwhile": "Cette information a changé pendant votre modification ; votre version n’a donc pas été enregistrée. Vérifiez ce que la page affiche maintenant et réessayez.",
     "columns": {
       "phone": "Téléphone"
     },
@@ -686,13 +772,10 @@
       "addresses": "Adresses",
       "alreadyExists": "Ce moyen de contact existe déjà.",
       "dataBoxPlaceholder": "ID de boîte de données",
-      "dataBoxes": "Boîtes de données",
       "emailPlaceholder": "nom@example.com",
-      "emails": "E-mails",
       "invalidDataBox": "L'ID de boîte de données doit contenir 7 lettres ou chiffres.",
       "invalidEmail": "Saisissez une adresse e-mail valide.",
       "phonePlaceholder": "+33…",
-      "phones": "Téléphones",
       "title": "Communication"
     },
     "create": {
@@ -712,7 +795,6 @@
     "createPerson": "Créer \"{name}\" comme personne",
     "customFields": {
       "addField": "Ajouter un champ",
-      "empty": "Aucun champ personnalisé pour le moment.",
       "label": "Nom du champ",
       "labelPlaceholder": "Nom du champ",
       "labelRequired": "Le nom du champ est obligatoire.",
@@ -802,7 +884,6 @@
         "semicolon": "Séparé par des points-virgules",
         "tab": "Séparé par des tabulations"
       },
-      "description": "Associez les colonnes aux champs stella, vérifiez chaque ligne, puis importez tous les contacts valides.",
       "dropFile": "Déposez votre fichier de contacts ici",
       "fields": {
         "address_line_1": "Ligne d’adresse 1",
@@ -874,10 +955,9 @@
     },
     "invalidDateOfBirth": "Saisissez une date de naissance valide.",
     "invalidNationalityCodes": "Saisissez des codes de nationalité valides.",
-    "mattersAsClient": "Dossiers en tant que client",
     "newContact": "Nouveau client",
+    "noActiveMatters": "Aucun dossier actif",
     "noContactsFound": "Aucun client trouvé",
-    "noMattersAsClient": "Ce contact n'est client d'aucun dossier.",
     "personalDetails": "Informations personnelles",
     "phoneTypes": {
       "fax": "Fax",
@@ -902,7 +982,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Cette facture a fait l'objet d'un avoir total ; aucun montant n'est dû.",
+    "credited": "Cette facture a fait l'objet d'un avoir total",
+    "creditedDescription": "Aucun montant n'est dû.",
     "downloadEInvoice": {
       "isdoc": "Télécharger l'ISDOC",
       "peppol_sk": "Télécharger la facture électronique (Peppol)",
@@ -923,8 +1004,9 @@
         "title": "Ce lien n'est plus disponible"
       }
     },
-    "overpaid": "Vous avez payé {amount} de plus que le montant dû ; l'expéditeur vous doit ce montant.",
-    "paid": "Cette facture est payée.",
+    "overpaid": "Vous avez payé {amount} de plus que le montant dû",
+    "overpaidDescription": "L'expéditeur vous doit ce montant.",
+    "paid": "Cette facture est payée",
     "paymentQr": "QR code de paiement",
     "validUntil": "Ce lien est valable jusqu'au {date}."
   }

@@ -263,8 +263,15 @@ test("malformed runtime contract declarations report readable registration failu
       rule: "A replacement requires a declared precondition",
     },
     {
+      config: {
+        contract: "replace",
+        precondition: { type: "deferred", baselineId: "old" },
+      },
+      rule: "Every replacement requires a precondition",
+    },
+    {
       config: { contract: "replace", precondition: { type: "unknown" } },
-      rule: "A replacement precondition must be updatedAt, revision, or deferred",
+      rule: "A replacement precondition must be updatedAt or revision",
     },
   ];
   for (const { config, rule } of declarations) {

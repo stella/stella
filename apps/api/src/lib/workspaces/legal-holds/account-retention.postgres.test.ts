@@ -22,10 +22,11 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
-import { heldMatterIdsForAccount } from "./holds";
+import { retainedMatterIdsForAccount } from "./holds";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const clock = createTestClock();
@@ -151,31 +152,24 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           ]);
           const s3KeysToDelete: string[] = [];
           await db.transaction(async (tx) => {
-            const retainedWorkspaceIds = await heldMatterIdsForAccount({
-              tx,
-              organizationIds: [],
-              userId,
+            const account = { tx, organizationIds: [], userId };
+            await openAccountDeletion(account);
+            const erased = { tx, currentUserId: userId };
+            await deleteUserFiles({ ...erased, s3KeysToDelete });
+            await deleteChatThreadsAndFileLinks(erased);
+            await deletePersonalAiMemories({ tx, currentUserId: userId });
+            const retained = await retainedMatterIdsForAccount(account);
+            expect(retained).toEqual({
+              type: "read",
+              workspaceIds: [workspaceId],
             });
-            expect(retainedWorkspaceIds).toEqual([workspaceId]);
-            await deleteUserFiles({
-              tx,
-              currentUserId: userId,
-              retainedWorkspaceIds,
-              s3KeysToDelete,
-            });
-            await deleteChatThreadsAndFileLinks({
-              tx,
-              currentUserId: userId,
-              retainedWorkspaceIds,
-            });
-            await deletePersonalAiMemories(tx, userId);
             await recordAccountDeletionRequest({
               tx,
               deletionRequestId,
               currentUserId: userId,
               organizationIds: [],
               workspaceIds: [],
-              retainedWorkspaceIds,
+              retainedWorkspaceIds: [workspaceId],
               s3KeysToDelete,
               taskReassignmentCount: 0,
             });

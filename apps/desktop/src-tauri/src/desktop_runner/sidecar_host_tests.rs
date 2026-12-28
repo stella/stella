@@ -37,8 +37,9 @@ use crate::harness_sidecar::{
 };
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
-  ApprovalDecision, Harness, HarnessReport, LinkedFolderReport, RejectReason,
-  RunAnswer, RunApproval, RunInput, RunSiteGrants, RunStart, RunTokenRefresh,
+  ApprovalDecision, Harness, HarnessReport, LinkedFolderReport, MissingHarness,
+  RejectReason, RunAnswer, RunApproval, RunInput, RunSiteGrants, RunStart,
+  RunTokenRefresh,
 };
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -85,6 +86,16 @@ struct ClaudeRelease {
   held: Arc<tokio::sync::watch::Sender<usize>>,
   /// Runs whenever the host looks for it.
   looked_for: Arc<dyn Fn() + Send + Sync>,
+  /// Runs whenever the host lets go of it.
+  let_go: Arc<dyn Fn() + Send + Sync>,
+}
+
+struct LetGo(Arc<dyn Fn() + Send + Sync>);
+
+impl Drop for LetGo {
+  fn drop(&mut self) {
+    (self.0)();
+  }
 }
 
 impl LocalHarnesses for FakeHarnesses {
@@ -98,7 +109,7 @@ impl LocalHarnesses for FakeHarnesses {
         executable: self.root.join("harness/claude"),
         config_dir: self.root.join("harness-home/claude"),
         tool_path: Vec::new(),
-        lease: Box::new(Held(release.held)),
+        lease: Box::new((Held(release.held), LetGo(release.let_go))),
       });
     }
     (harness == Harness::Codex).then(|| InstalledHarness {
@@ -514,6 +525,17 @@ async fn host_shows(
   })
   .await;
   assert!(shown.is_ok(), "timed out: {what}");
+}
+
+/// Wait until Claude Code is reported and the holder has read every end sent
+/// for that report: what it reads of a dictation from then on, the test sent.
+async fn claude_code_settled(host: &SidecarHarnessHost) {
+  host_shows(host, "Claude Code is reported", || {
+    host.claude_code_report().is_some()
+  })
+  .await;
+  // Answered after everything sent before it was read.
+  host.cool_dictation_and_wait(WAIT).await;
 }
 
 /// Wait for a condition the stand-in holder process makes true: it signals
@@ -1093,10 +1115,7 @@ fn ending_the_waiting_claude_code_reaches_the_holder_without_a_held_release() {
     let gateway = Gateway::bind().await;
     let runner = setup.start(&gateway);
     let _connection = connect(&gateway, &[], "ready").await;
-    host_shows(&host, "Claude Code is reported", || {
-      host.claude_code_report().is_some()
-    })
-    .await;
+    claude_code_settled(&host).await;
     for _end in 0..2 {
       let before = place.received("dictation.cool").len();
       host.cool_dictation();
@@ -1133,10 +1152,7 @@ fn a_claude_code_ended_while_one_starts_does_not_wait() {
     let gateway = Gateway::bind().await;
     let runner = setup.start(&gateway);
     let _connection = connect(&gateway, &[], "ready").await;
-    host_shows(&host, "Claude Code is reported", || {
-      host.claude_code_report().is_some()
-    })
-    .await;
+    claude_code_settled(&host).await;
 
     for ended in [
       Ended::Before,
@@ -1153,6 +1169,7 @@ fn a_claude_code_ended_while_one_starts_does_not_wait() {
             ending.cool_dictation();
           }
         }),
+        let_go: Arc::new(|| {}),
       });
       let sent = || {
         place
@@ -1208,6 +1225,7 @@ fn a_claude_code_that_could_not_be_told_to_end_keeps_its_release() {
     *place.claude_code.lock().unwrap() = Some(ClaudeRelease {
       held: Arc::clone(&held),
       looked_for: Arc::new(|| {}),
+      let_go: Arc::new(|| {}),
     });
     let (sidecar, supervisor) = HarnessSidecar::stalled(1);
     host.connect_to(sidecar);
@@ -1223,6 +1241,41 @@ fn a_claude_code_that_could_not_be_told_to_end_keeps_its_release() {
   });
 }
 
+/// Whoever reads that Claude Code can be used starts one for it, so the end an
+/// earlier report asks for must be on its way before that report can be read.
+#[test]
+fn a_report_that_ends_the_waiting_claude_code_is_shown_only_after_the_end_was_sent() {
+  let place = Place::new();
+  run(async {
+    let host = place.host(None, Duration::from_secs(3600));
+    let held = Arc::new(tokio::sync::watch::channel(0).0);
+    let readable_at_the_end = Arc::new(Mutex::new(Vec::new()));
+    let (ending, noted) = (host.clone(), Arc::clone(&readable_at_the_end));
+    *place.claude_code.lock().unwrap() = Some(ClaudeRelease {
+      held: Arc::clone(&held),
+      looked_for: Arc::new(|| {}),
+      let_go: Arc::new(move || {
+        noted.lock().unwrap().push(ending.reports_can_be_read());
+      }),
+    });
+    // Room for the start and the end.
+    let (sidecar, _supervisor) = HarnessSidecar::stalled(2);
+    host.connect_to(sidecar);
+    host.warm_dictation(Duration::from_secs(300), || Some("account-a".to_owned()));
+    assert_eq!(*held.borrow(), 1);
+
+    host.store_report(
+      Harness::ClaudeCode,
+      HarnessReport::NotInstalled(MissingHarness {
+        id: Harness::ClaudeCode,
+      }),
+    );
+    assert_eq!(*held.borrow(), 0, "the process was told to end");
+    assert_eq!(*readable_at_the_end.lock().unwrap(), [false]);
+    assert!(host.claude_code_report().is_some());
+  });
+}
+
 /// A removal goes on without an answer, and not before it was given time.
 #[test]
 fn the_exit_of_the_waiting_claude_code_is_waited_for_only_so_long() {
@@ -1233,6 +1286,8 @@ fn the_exit_of_the_waiting_claude_code_is_waited_for_only_so_long() {
     let gateway = Gateway::bind().await;
     let runner = setup.start(&gateway);
     let _connection = connect(&gateway, &[], "ready").await;
+    claude_code_settled(&host).await;
+    let before = place.received("dictation.cool").len();
     std::fs::write(place.fixture.root.join(NEVER_COOLED), "").unwrap();
     tokio::select! {
       biased;
@@ -1240,7 +1295,7 @@ fn the_exit_of_the_waiting_claude_code_is_waited_for_only_so_long() {
         panic!("the wait ended without an answer");
       }
       () = until("the holder is told to end it", || {
-        !place.received("dictation.cool").is_empty()
+        place.received("dictation.cool").len() > before
       }) => {}
     }
     let waited = host.cool_dictation_and_wait(Duration::from_millis(50));
@@ -2199,4 +2254,54 @@ fn an_ending_during_the_resume_still_tells_the_api_how_each_run_ended() {
   for ended_by in [EndedBy::AnotherAccount, EndedBy::TurnedOff, EndedBy::Quit] {
     the_api_hears_the_end(HeldBack::Resume, ended_by);
   }
+}
+
+#[tokio::test(start_paused = true)]
+async fn background_work_holds_sleep_once_per_run_until_zero_expiry_or_disconnect() {
+  use super::journal::{AccountReports, Journal, JournalBacking};
+  use super::lifecycle_tests::go_by;
+  use super::sidecar_host::{BACKGROUND_HOLD_LIMIT, relay_background};
+  use crate::harness_sidecar::{BackgroundTasks, KeptReport};
+  use crate::keep_awake::{KeepAwake, NoSystemInTests};
+  use tokio::sync::mpsc;
+
+  let awake = KeepAwake::new(Box::new(NoSystemInTests), Default::default());
+  let journal = Arc::new(SharedJournal::default());
+  journal.replace(ACCOUNT.to_owned(), Journal::open(JournalBacking::Memory, 0));
+  let (live, mut sent) = mpsc::unbounded_channel();
+  journal.set_live(live);
+  let account = AccountReports::new(ACCOUNT.to_owned(), journal);
+  let (holder, reports) = mpsc::unbounded_channel();
+  let relay = tokio::spawn(relay_background(account, reports, Arc::clone(&awake)));
+  let report = |run_id: &str, count| {
+    holder
+      .send(KeptReport::Background(BackgroundTasks {
+        run_id: run_id.to_owned(),
+        count,
+      }))
+      .unwrap();
+  };
+  for (id, count, holds) in [
+    ("first", 2, 1),
+    ("first", 1, 1),
+    ("second", 1, 2),
+    ("second", 0, 1),
+    ("second", 0, 1),
+  ] {
+    report(id, count);
+    sent.recv().await.unwrap();
+    assert_eq!(awake.holds(), holds);
+  }
+  go_by(BACKGROUND_HOLD_LIMIT / 2).await;
+  report("first", 1);
+  report("third", 1);
+  sent.recv().await.unwrap();
+  sent.recv().await.unwrap();
+  assert_eq!(awake.holds(), 2);
+  // Replaying the first count did not prolong it. The third is still live.
+  go_by(BACKGROUND_HOLD_LIMIT / 2 + Duration::from_secs(1)).await;
+  assert_eq!(awake.holds(), 1);
+  drop(holder);
+  relay.await.unwrap();
+  assert_eq!(awake.holds(), 0);
 }

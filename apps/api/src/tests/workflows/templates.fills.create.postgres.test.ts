@@ -5,7 +5,7 @@ import { entities, fields } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import create from "@/api/handlers/templates/fills/create";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/file-key";
 import { verifyCreatedDocument } from "@/api/tests/helpers/created-document";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -15,6 +15,7 @@ import {
   notice,
   readNotice,
   refusal,
+  type StoredFill,
   values,
   withPostgresTemplateFill,
 } from "@/api/tests/helpers/template-fill-workflow";
@@ -110,13 +111,15 @@ testPostgresWriteWorkflow(
           replay: "stored-response",
           createdResponse: {
             idKey: "entityId",
-            expected: (entityId) => ({
-              entityId,
-              fileName: "notice.docx",
-              completionStatus: "complete",
-              ...cleanFill,
-              undecidedConditions: [],
-            }),
+            expected: (entityId) =>
+              ({
+                entityId: toSafeId<"entity">(entityId),
+                fileName: "notice.docx",
+                completionStatus: "complete",
+                ...cleanFill,
+                undecidedConditions: [],
+                ranOn: null,
+              }) satisfies Omit<StoredFill, "fieldId">,
             readStoredFieldId: async (entityId) => {
               const row = (await documents()).find(
                 (doc) => doc.entityId === entityId,

@@ -7,6 +7,7 @@ import {
   BULLMQ_QUEUE_HOSTS,
   type BullMqQueueName,
   type BullMqWorkerHost,
+  RETIRED_BULLMQ_QUEUES,
 } from "./bullmq-queue-hosts";
 
 /**
@@ -42,7 +43,6 @@ const OTHER_PRODUCERS = {
   "document-translation-runs": [],
   "entity-deletion-cleanup": [],
   "file-derivatives": [],
-  "flow-run": [],
   "legal-list-generation-runs": [],
   "legal-list-verification-runs": [],
   "notification-emails": [],
@@ -50,7 +50,9 @@ const OTHER_PRODUCERS = {
   "push-notifications": [],
   "recording-transcriptions": [],
   "report-exports": [],
+  "sharepoint-write-runs": [],
   "skill-blind-tests": [],
+  "skill-law-suggestions": [],
   "style-set-package-cleanup": [],
   "timer-activity-updates": [],
   // Native extraction hands every stored mail file to correspondence filing.
@@ -62,19 +64,25 @@ const OTHER_PRODUCERS = {
 const isQueueName = (name: string): name is BullMqQueueName =>
   Object.hasOwn(BULLMQ_QUEUE_HOSTS, name);
 
+const queueAclGrant = (
+  queue: string,
+  identities: readonly ValkeyIdentity[],
+): ValkeyAclGrant => ({
+  entry: `queue:${queue}`,
+  pattern: `${BULLMQ_KEY_PREFIX}:${queue}:*`,
+  identities: [...new Set(identities)],
+});
+
 /** The ACL key glob of every queue and the identities that use it. */
-export const bullMqQueueAclGrants = (): ValkeyAclGrant[] =>
-  Object.keys(BULLMQ_QUEUE_HOSTS)
+export const bullMqQueueAclGrants = (): ValkeyAclGrant[] => [
+  ...Object.keys(BULLMQ_QUEUE_HOSTS)
     .filter(isQueueName)
-    .map((queue) => {
-      const identities: readonly ValkeyIdentity[] = [
+    .map((queue) =>
+      queueAclGrant(queue, [
         "api",
         WORKER_HOST_IDENTITY[BULLMQ_QUEUE_HOSTS[queue]],
         ...OTHER_PRODUCERS[queue],
-      ];
-      return {
-        entry: `queue:${queue}`,
-        pattern: `${BULLMQ_KEY_PREFIX}:${queue}:*`,
-        identities: [...new Set(identities)],
-      };
-    });
+      ]),
+    ),
+  ...RETIRED_BULLMQ_QUEUES.map((queue) => queueAclGrant(queue, ["api"])),
+];

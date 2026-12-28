@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { mcpConnectorsOptions } from "@/lib/knowledge/queries";
-import { pageTitle } from "@/lib/page-title";
 import { ensureRouteQueryData } from "@/lib/react-query";
-import { routePresentation } from "@/routes/-route-presentation";
+import {
+  settingsPageTitle,
+  settingsPresentation,
+} from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 
 import { OrganizationToolsPage } from "./-organization.tools.page";
 import { ToolsPending } from "./-organization.tools.pending";
@@ -11,11 +13,7 @@ import { ToolsPending } from "./-organization.tools.pending";
 export const Route = createFileRoute("/_protected/settings/organization/tools")(
   {
     staticData: {
-      presentation: routePresentation({
-        type: "label",
-        labelKey: "knowledge.sections.tools.title",
-        to: "/settings/organization/tools",
-      }),
+      presentation: settingsPresentation("/settings/organization/tools"),
     },
     loader: async ({ context }) => {
       await ensureRouteQueryData(
@@ -24,7 +22,7 @@ export const Route = createFileRoute("/_protected/settings/organization/tools")(
       );
     },
     head: () => ({
-      meta: [{ title: pageTitle("knowledge.sections.tools.title") }],
+      meta: [{ title: settingsPageTitle("/settings/organization/tools") }],
     }),
     component: OrganizationToolsPage,
     pendingComponent: ToolsPending,

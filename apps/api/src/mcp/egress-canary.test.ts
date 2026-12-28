@@ -25,10 +25,13 @@ import {
 } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { cellsOfEveryType } from "@/api/tests/helpers/document-cells";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
+  storedInvoiceVersion,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -129,9 +132,7 @@ const readWorkspaceContactsHandlerMock = mock();
 const readWorkspaceMembersHandlerMock = mock();
 const describeStoredTemplateMock = mock();
 const templateDecideConditionsLogicMock = mock();
-const loadOrgAIConfigMock = mock(
-  async () => await Promise.resolve(Result.ok(null)),
-);
+const loadOrgSettingsMock = mock(createTestOrgAISettingsGetter());
 
 const { finalizeToolEgress } = await import("@/api/mcp/egress");
 const { serializeToolResult, wordToolResponse } =
@@ -334,8 +335,8 @@ const buildContext = ({
       readWorkspaceMembersHandler: readWorkspaceMembersHandlerMock,
       describeStoredTemplate: describeStoredTemplateMock,
       templateDecideConditionsLogic: templateDecideConditionsLogicMock,
-      loadOrgAIConfig: loadOrgAIConfigMock,
-      loadManagedAIResidency: async () => "eu",
+      loadOrgSettingsForAuth: loadOrgSettingsMock,
+      completionDeps: cloudOnlyCompletionDeps,
       // The corpus gate has its own tests; here the document is reachable.
       resolveAnnotationTarget: async () =>
         await Promise.resolve({
@@ -416,7 +417,7 @@ const expectSeedsQueuedForAnonymization = (seeds: readonly string[]): void => {
 
 beforeEach(() => {
   anonymizeTextFieldsMock.mockClear();
-  loadOrgAIConfigMock.mockClear();
+  loadOrgSettingsMock.mockClear();
   anonymizeTextFieldsMock.mockClear();
   searchProviderSearchMock.mockReset();
   searchProviderSearchMock.mockResolvedValue({
@@ -430,7 +431,7 @@ beforeEach(() => {
   readWorkspaceMembersHandlerMock.mockReset();
   describeStoredTemplateMock.mockReset();
   templateDecideConditionsLogicMock.mockReset();
-  loadOrgAIConfigMock.mockClear();
+  loadOrgSettingsMock.mockClear();
 });
 
 afterAll(() => {
@@ -978,6 +979,7 @@ describe("MCP anonymization canary corpus", () => {
           findFirst: async () => ({
             id: "00000000-0000-4000-8000-0000000c0001",
             type: "person",
+            updatedAt: new Date("2026-01-01T00:00:00.000Z"),
             displayName: displayNameSeed,
             dateOfBirthYear: 1984,
             dateOfBirthMonth: 3,
@@ -1353,6 +1355,7 @@ describe("MCP anonymization canary corpus", () => {
             {
               createdAt: "2026-01-01T00:00:00.000000",
               id: "prop_1",
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
               name: nameSeed,
               content: { type: "text" },
               status: "active",
@@ -1447,6 +1450,7 @@ describe("MCP anonymization canary corpus", () => {
               id: "00000000-0000-4000-8000-0000000b0001",
               workspaceId: "00000000-0000-4000-8000-0000000a0001",
               kind: "task",
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
               name: nameSeed,
               status: "open",
               priority: "high",
@@ -1534,6 +1538,7 @@ describe("MCP anonymization canary corpus", () => {
               id: "00000000-0000-4000-8000-0000000d0001",
               name: nameSeed,
               fieldCount: 2,
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
               tags: [],
               whenToUse: whenToUseSeed,
               whenNotToUse: whenNotToUseSeed,
@@ -1615,6 +1620,7 @@ describe("MCP anonymization canary corpus", () => {
                 id: "00000000-0000-4000-8000-0000000d0001",
                 name: nameSeed,
                 fieldCount: 1,
+                updatedAt: new Date("2026-01-02T00:00:00.000Z"),
                 tags: [],
                 whenToUse: null,
                 whenNotToUse: null,
@@ -1912,7 +1918,7 @@ describe("MCP anonymization canary corpus", () => {
               ...buyerSeeds,
               paidAt: null,
               createdAt: new Date("2026-01-01"),
-              updatedAt: new Date("2026-01-01"),
+              updatedAt: storedInvoiceVersion("2026-01-01"),
               payments: [],
               timeEntries: [
                 {

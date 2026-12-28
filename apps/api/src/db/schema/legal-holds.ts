@@ -12,6 +12,7 @@ import {
   sql,
   stella,
   timestamptz,
+  user,
 } from "./common";
 import { workspaces } from "./contacts";
 import { entities } from "./entities";
@@ -65,6 +66,11 @@ export const legalHolds = p.pgTable(
       .index("legal_holds_active_org_idx")
       .on(table.organizationId, table.workspaceId, table.entityId)
       .where(sql`${table.releasedAt} IS NULL`),
+    // The sweeps ask whether an organization released a hold only lately.
+    p
+      .index("legal_holds_released_org_idx")
+      .on(table.organizationId, table.releasedAt)
+      .where(sql`${table.releasedAt} IS NOT NULL`),
     // The app role places, reads and releases holds but never deletes one:
     // the migration withholds DELETE, and no delete policy admits it.
     p.pgPolicy("organization_select", {
@@ -117,5 +123,44 @@ export const matterDeletionRemainders = p.pgTable.withRLS(
     p
       .index("matter_deletion_remainders_checked_at_idx")
       .on(table.checkedAt, table.workspaceId),
+  ],
+);
+
+/**
+ * A deleted account with content (`organizationsWithAccountContent`) a legal
+ * hold in the organization still retains. The account's deletion records it
+ * and `legalHolds.finishAccountDeletions` deletes that content once no hold
+ * retains it, then this row. The user row outlives the account, anonymised.
+ * Owner connection only: no policy admits the request role.
+ */
+export const accountDeletionRemainders = p.pgTable.withRLS(
+  "account_deletion_remainders",
+  {
+    userId: p
+      .text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    deletedAt: timestamptz("deleted_at").notNull().defaultNow(),
+    /** When the sweep last looked; it takes the least recent first. */
+    checkedAt: timestamptz("checked_at").notNull().defaultNow(),
+    /** Why the last look failed, reported once; null when it did not. */
+    failureReason: p.text("failure_reason"),
+  },
+  (table) => [
+    p.primaryKey({ columns: [table.userId, table.organizationId] }),
+    p
+      .index("account_deletion_remainders_organization_idx")
+      .on(table.organizationId),
+    p
+      .index("account_deletion_remainders_checked_at_idx")
+      .on(table.checkedAt, table.userId, table.organizationId),
+    // Every run counts the accounts that fail; there are few beside the rest.
+    p
+      .index("account_deletion_remainders_failing_idx")
+      .on(table.organizationId, table.userId)
+      .where(sql`${table.failureReason} IS NOT NULL`),
   ],
 );

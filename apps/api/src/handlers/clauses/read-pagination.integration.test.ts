@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   describe,
   expect,
@@ -52,10 +53,15 @@ beforeAll(async () => {
   });
 });
 
-afterAll(async () => {
+// Both searches and paginated reads use the category, in either test order.
+afterEach(async () => {
   if (seededClauseIds.length > 0) {
     await testDb.delete(clauses).where(inArray(clauses.id, seededClauseIds));
+    seededClauseIds.length = 0;
   }
+});
+
+afterAll(async () => {
   await testDb
     .delete(clauseCategories)
     .where(inArray(clauseCategories.id, [categoryId]));
@@ -71,13 +77,14 @@ const seedClausesWithinOneMillisecond = async (count: number) => {
   seededClauseIds.push(...rows.map(({ id }) => id));
 
   await Promise.all(
-    rows.map(async ({ id, timestamp, title }) => {
+    rows.map(async ({ id, timestamp, title }, index) => {
       await testDb.execute(sql`
         insert into clauses (
           id,
           organization_id,
           category_id,
           title,
+          description,
           body,
           created_by,
           created_at,
@@ -87,7 +94,8 @@ const seedClausesWithinOneMillisecond = async (count: number) => {
           ${ids.orgA},
           ${categoryId},
           ${title},
-          ${JSON.stringify([])}::text::jsonb,
+          ${index === 0 ? "Short description" : null},
+          ${JSON.stringify([{ text: index === 1 ? "First line\nSecond line" : "x".repeat(4096) }])}::text::jsonb,
           ${ids.userA1},
           ${timestamp}::timestamptz,
           ${timestamp}::timestamptz
@@ -124,6 +132,16 @@ describe("clause cursor ordering", () => {
         throw result.error;
       }
 
+      for (const item of result.value.items) {
+        expect(item).not.toHaveProperty("body");
+        if (item.id === rows[0]?.id) {
+          expect(item.preview).toBe("Short description");
+        } else if (item.id === rows[1]?.id) {
+          expect(item.preview).toBe("First line");
+        } else {
+          expect(item.preview).toBe("x".repeat(160));
+        }
+      }
       collectedIds.push(...result.value.items.map(({ id }) => id));
       cursor = result.value.nextCursor ?? undefined;
       if (cursor === undefined) {

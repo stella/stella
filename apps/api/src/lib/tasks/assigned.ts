@@ -1,10 +1,11 @@
 import { panic } from "better-result";
-import { and, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { TASK_CLOSED_STATUSES } from "@stll/api-contract/entity-options";
 
 import { entities, taskAssignees } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { entityQueryScopeCondition } from "@/api/lib/entities/query-scope";
 import { workTask } from "@/api/lib/tasks/work-task";
@@ -45,6 +46,24 @@ export const taskAssigneeCondition = ({
     }
   }
 };
+
+/** Everyone on one task, whatever their role, as a query to select from. */
+export const peopleOnTask = (
+  tx: Pick<Transaction, "select">,
+  {
+    taskId,
+    workspaceId,
+  }: { taskId: SafeId<"entity">; workspaceId: SafeId<"workspace"> },
+) =>
+  tx
+    .select({ userId: taskAssignees.userId })
+    .from(taskAssignees)
+    .where(
+      and(
+        eq(taskAssignees.entityId, taskId),
+        eq(taskAssignees.workspaceId, workspaceId),
+      ),
+    );
 
 type DueAssignedTaskConditionOptions = {
   organizationId: SafeId<"organization">;

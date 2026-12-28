@@ -10,6 +10,7 @@ import {
   agentSkillLawJobs,
   agentSkillProposals,
   agentSkills,
+  aiExecutionRecords,
   auditLogs,
   desktopRunnerRuns,
   featureEnrolments,
@@ -43,7 +44,9 @@ import {
 } from "@/api/tests/helpers/completion-computer";
 import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { lawMembersOf } from "@/api/tests/helpers/law-member-computers";
 import {
+  answeredInCloud,
   LAW_REVISION,
   seedCitingSkill,
   takeLawSuggestions,
@@ -51,7 +54,7 @@ import {
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-import { runSkillLawProposal } from "./law-proposals";
+import { runDueSkillLawPublication, runSkillLawDraft } from "./law-proposals";
 import {
   lawSuggestionsUsedToday,
   MAX_LAW_SUGGESTION_CALLS_PER_DAY,
@@ -101,18 +104,18 @@ const worker = (fixture: Fixture, failing = false) => {
   return {
     calls,
     run: async (db: GatedTestDb, signalId: SafeId<"signal">, at: string) =>
-      await runSkillLawProposal({
+      await runSkillLawDraft({
         db,
         legislationDb: fixture.legislationDb,
         signalId,
-        now: new Date(at),
+        now: () => new Date(at),
         generate: async ({ beforeEachDispatch }) => {
           await runDispatchCheck(beforeEachDispatch);
           calls.push(signalId);
           if (failing) {
             throw new TypeError("Completion unavailable");
           }
-          return await Promise.resolve(LAW_REVISION);
+          return await Promise.resolve(answeredInCloud(LAW_REVISION));
         },
       }),
   };
@@ -235,7 +238,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       },
     );
 
-    test("a draft goes to the provider with the organization's own key, never to a member's computer", async () => {
+    test("a draft goes to the provider with the organization's own key, never to the computer of a member who did not agree", async () => {
       await withCitingSkill(async ({ db, fixture }) => {
         const { organizationId } = fixture;
         await takeLawSuggestions(db, organizationId);
@@ -274,15 +277,15 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           expect(
             await actionComputerSide(customerCompletionDeps(fixture.safeDb), {
               ...member,
-              actionKind: "skills.suggest-improvements",
+              actionKind: "skills.suggest-law-change",
             }),
           ).toMatchObject({ type: "computer" });
           expect(
-            await runSkillLawProposal({
+            await runSkillLawDraft({
               db,
               legislationDb: fixture.legislationDb,
               signalId,
-              now: new Date(FIRST_DAY),
+              now: () => new Date(FIRST_DAY),
             }),
           ).toBe("drafted");
           expect(computer.received).toEqual([]);
@@ -292,6 +295,34 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               .from(desktopRunnerRuns)
               .where(eq(desktopRunnerRuns.organizationId, organizationId)),
           ).toEqual([]);
+          // The proposal says where it was written, and why there.
+          expect(
+            await db
+              .select({
+                target: aiExecutionRecords.target,
+                actionKind: aiExecutionRecords.actionKind,
+                fallbackReason: aiExecutionRecords.fallbackReason,
+                proposalId: aiExecutionRecords.agentSkillProposalId,
+                signalId: agentSkillProposals.lawSignalId,
+              })
+              .from(aiExecutionRecords)
+              .innerJoin(
+                agentSkillProposals,
+                eq(
+                  agentSkillProposals.id,
+                  aiExecutionRecords.agentSkillProposalId,
+                ),
+              )
+              .where(eq(aiExecutionRecords.organizationId, organizationId)),
+          ).toEqual([
+            {
+              target: "cloud",
+              actionKind: "skills.suggest-law-change",
+              fallbackReason: "no_acting_member",
+              proposalId: expect.any(String),
+              signalId,
+            },
+          ]);
           expect(sent).toHaveLength(1);
           const [request = panic("Missing request")] = sent;
           expect(request.userId).toBeNull();
@@ -315,6 +346,83 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           for (const spy of [admitters, metering, cloud]) {
             spy.mockRestore();
           }
+          await computer.stop();
+        }
+      });
+    });
+
+    test("without a key, the computer of a member who agreed writes the draft, and no provider is asked", async () => {
+      await withCitingSkill(async ({ db, fixture }) => {
+        const { organizationId, userId } = fixture;
+        const member = { organizationId, userId };
+        const now = new Date(FIRST_DAY);
+        await takeLawSuggestions(db, organizationId, { key: false });
+        await lawMembersOf(db, organizationId).agree(userId, now);
+        await fixture.history.publish();
+        await fixture.watch();
+        const [signalId = panic("Missing signal")] = await fixture.signalIds();
+        const computer = await connectMemberComputer(db, member);
+        const createAdmitter = admission.createModelActionAdmitter;
+        const admitters = spyOn(
+          admission,
+          "createModelActionAdmitter",
+        ).mockImplementation((options) =>
+          createAdmitter({
+            ...options,
+            admit: async (action) =>
+              await withActionAdmission({ ...action, enabled: false }),
+          }),
+        );
+        const cloud = spyOn(provider, "generateTanStackObjectForTask");
+        try {
+          expect(
+            await runSkillLawDraft({
+              db,
+              legislationDb: fixture.legislationDb,
+              signalId,
+              now: () => now,
+            }),
+          ).toBe("drafted");
+          expect(cloud).not.toHaveBeenCalled();
+          expect(computer.received).toHaveLength(1);
+          const runs = await db
+            .select({
+              runId: desktopRunnerRuns.runId,
+              userId: desktopRunnerRuns.userId,
+            })
+            .from(desktopRunnerRuns)
+            .where(eq(desktopRunnerRuns.organizationId, organizationId));
+          expect(runs).toEqual([{ runId: expect.any(String), userId }]);
+          expect(
+            await db
+              .select({
+                target: aiExecutionRecords.target,
+                runId: aiExecutionRecords.runId,
+                signalId: agentSkillProposals.lawSignalId,
+              })
+              .from(aiExecutionRecords)
+              .innerJoin(
+                agentSkillProposals,
+                eq(
+                  agentSkillProposals.id,
+                  aiExecutionRecords.agentSkillProposalId,
+                ),
+              )
+              .where(eq(aiExecutionRecords.organizationId, organizationId)),
+          ).toEqual([
+            {
+              target: "desktop",
+              runId: runs.at(0)?.runId ?? null,
+              signalId,
+            },
+          ]);
+          // The computer is free again.
+          expect(
+            await lawMembersOf(db, organizationId).storedAnswers(),
+          ).toMatchObject([{ runningRunId: null, runningUntil: null }]);
+        } finally {
+          admitters.mockRestore();
+          cloud.mockRestore();
           await computer.stop();
         }
       });
@@ -536,10 +644,15 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           key: false,
           since: null,
         });
-        expect(await run(db, signalId, NEXT_DAY)).toBe("idle");
-        expect(await run(db, signalId, "2098-12-31T23:00:00Z")).toBe(
-          "published",
-        );
+        const publish = async (at: string) =>
+          await runDueSkillLawPublication({
+            db,
+            legislationDb: fixture.legislationDb,
+            signalId,
+            now: new Date(at),
+          });
+        expect(await publish(NEXT_DAY)).toBe("idle");
+        expect(await publish("2098-12-31T23:00:00Z")).toBe("published");
         const [skill] = await db
           .select({ body: agentSkills.body })
           .from(agentSkills)
@@ -548,12 +661,65 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       });
     });
 
+    test("without a key, the switch turns on while AI actions may run on members' computers", async () => {
+      await withCitingSkill(async ({ db, fixture }) => {
+        const { organizationId } = fixture;
+        await takeLawSuggestions(db, organizationId, {
+          key: false,
+          since: null,
+        });
+        expect(await flip(fixture, true)).toEqual({ enabled: true });
+        const [settings] = await db
+          .select({ since: organizationSettings.lawSuggestionsEnabledAt })
+          .from(organizationSettings)
+          .where(eq(organizationSettings.organizationId, organizationId));
+        expect(settings).toEqual({ since: expect.any(Date) });
+      });
+    });
+
+    test.each([
+      { computers: "preferred", outcome: "drafted" },
+      { computers: "off", outcome: "idle" },
+    ] as const)(
+      "a key removed while suggestions are on, with members' computers $computers: $outcome with an agreed member",
+      async ({ computers, outcome }) => {
+        await withCitingSkill(async ({ db, fixture }) => {
+          const { organizationId, userId } = fixture;
+          const now = new Date(FIRST_DAY);
+          const members = lawMembersOf(db, organizationId);
+          await takeLawSuggestions(db, organizationId);
+          await members.agree(userId, now);
+          await members.connect(userId, now);
+          await fixture.history.publish();
+          await fixture.watch();
+          const [signalId = panic("Missing signal")] =
+            await fixture.signalIds();
+          await takeLawSuggestions(db, organizationId, {
+            key: false,
+            computers,
+          });
+          expect(
+            await runSkillLawDraft({
+              db,
+              legislationDb: fixture.legislationDb,
+              signalId,
+              now: () => now,
+              ...members.computers(),
+              generate: () => panic("There is no key for a cloud model"),
+            }),
+          ).toBe(outcome);
+          expect(members.asked).toEqual(outcome === "drafted" ? [userId] : []);
+        });
+      },
+    );
+
     test("the switch stays usable for turning off once the key is gone", async () => {
       await withCitingSkill(async ({ db, fixture }) => {
         const { organizationId } = fixture;
         await takeLawSuggestions(db, organizationId, {
           key: false,
           since: "yesterday",
+          computers: "off",
         });
         expect(await flip(fixture, false)).toEqual({ enabled: false });
         expect(await flip(fixture, true)).toMatchObject({

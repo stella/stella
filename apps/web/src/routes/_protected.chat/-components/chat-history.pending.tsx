@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
-import { InputFace, SearchFieldFace } from "@stll/ui/control-face";
+import { ButtonFace, InputFace, SearchFieldFace } from "@stll/ui/control-face";
+import { NewChatIcon } from "@stll/ui/icons";
 import {
   List,
   ListGroup,
@@ -13,6 +14,12 @@ import { MatterIcon } from "@stll/ui/matter-icon";
 import { CollectionToolbarShell } from "@/components/collection-toolbar.pending";
 import { PendingText } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
+
+export const ChatHistoryGroup = ({ children }: { children: ReactNode }) => (
+  <ListGroup className="md:grid md:grid-cols-[9rem_minmax(0,1fr)] md:items-start">
+    {children}
+  </ListGroup>
+);
 
 /** The matter filter's share of the toolbar row. */
 export const CHAT_HISTORY_MATTER_FIELD_CLASS = "w-36 min-w-0 sm:w-56";
@@ -34,8 +41,8 @@ const CHAT_HISTORY_ROWS_PENDING = [
  */
 export const ChatHistoryRowsPending = () => (
   <div aria-hidden="true" className="flex flex-col gap-6">
-    <ListGroup>
-      <ListGroupHeader>
+    <ChatHistoryGroup>
+      <ListGroupHeader className="md:mt-3">
         <ListGroupTitlePending />
       </ListGroupHeader>
       <List>
@@ -43,7 +50,7 @@ export const ChatHistoryRowsPending = () => (
           <ListItemSkeleton index={index} key={row.key} trailing="text" />
         ))}
       </List>
-    </ListGroup>
+    </ChatHistoryGroup>
   </div>
 );
 
@@ -63,7 +70,7 @@ export const ChatHistoryShell = ({
   toolbar,
 }: ChatHistoryShellProps) => (
   <div className="flex min-h-0 w-full flex-1 flex-col">
-    {toolbar}
+    <div className="mx-auto w-full max-w-4xl px-2 pt-3">{toolbar}</div>
     {children}
   </div>
 );
@@ -83,13 +90,17 @@ const ChatHistoryPendingView = () => (
   <ChatHistoryShell
     toolbar={
       <CollectionToolbarShell
-        create={null}
+        edge="space"
+        create={
+          <ButtonFace size="sm" variant="default">
+            <NewChatIcon />
+            <span className="hidden sm:inline">
+              <PendingText barClassName="w-16" id="chat.newChat" />
+            </span>
+          </ButtonFace>
+        }
         search={
-          <SearchFieldFace
-            // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
-            className="min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none"
-            size="sm"
-          >
+          <SearchFieldFace className="min-w-0 flex-1" size="sm">
             <PendingText barClassName="w-16" id="chat.history.search" />
           </SearchFieldFace>
         }

@@ -1,14 +1,14 @@
 {
   "codex": {
-    "version": "0.179.0",
+    "version": "0.180.0",
     "assets": {
       "linux-x64": {
-        "url": "https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-x86_64-unknown-linux-musl.zst",
-        "sha256": "41ab5ebc88aabcbb53c854431142fbff32feb89a575f8a4a69699ed516a6fb6e"
+        "url": "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-x86_64-unknown-linux-musl.zst",
+        "sha256": "f23628aea0d7a2f5c42e74dcd844cb3694fc950871a4eefcae456fb91889892d"
       },
       "linux-arm64": {
-        "url": "https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-aarch64-unknown-linux-musl.zst",
-        "sha256": "6ee653e0839d62a12f6ac2697b85a12b588be8df727f18bf3735db428806ae19"
+        "url": "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-aarch64-unknown-linux-musl.zst",
+        "sha256": "86a0ec0e3dbf19e3e8c202006d9d373f901bea4b4448725e0bdbb0f617fb9f76"
       }
     }
   },

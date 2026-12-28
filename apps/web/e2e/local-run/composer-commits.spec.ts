@@ -96,6 +96,10 @@ const STEP_ACTIONS = {
     },
   },
   cloudWhereMenu: {
+    // A new chat starts on the ready computer.
+    before: async (page) => {
+      await chooseRunOn(page, { place: "cloud" });
+    },
     act: async (page) => {
       await openAndClose(page, "Runs on: Cloud");
     },

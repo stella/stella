@@ -1,11 +1,15 @@
 import * as p from "drizzle-orm/pg-core";
 
+import { SKILL_ICONS } from "@stll/ui/skill-icon";
+
 import {
   agentSkillCitationPolicies,
   denyStellaAccessPolicies,
   organizationCheck,
   stella,
+  userOrganizationPolicies,
 } from "@/api/db/rls";
+import type { CitationReview } from "@/api/lib/agent-skills/citation-review";
 
 import {
   agentSkillChildPolicies,
@@ -13,6 +17,7 @@ import {
   agentSkillResourcePolicies,
   agentSkillRevisionPolicies,
   jsonb,
+  member,
   organization,
   pUuid,
   safeOrganizationId,
@@ -76,6 +81,8 @@ export const agentSkills = p.pgTable(
       .text("invocation", { enum: AGENT_SKILL_INVOCATIONS })
       .notNull()
       .default("auto"),
+    // Null until someone picks one; `skillIconOf` says what is shown.
+    icon: p.text("icon", { enum: SKILL_ICONS }),
     // A skill bound to one matter, or to one client (every matter whose
     // `client_id` it is), is readable and usable only there; at most one is
     // set. `agentSkillPolicies` enforces the reach, and
@@ -97,6 +104,14 @@ export const agentSkills = p.pgTable(
     // Writes to the text and files so far, counted by the database. With the
     // draft's count it names the copy a client read (`copy-version.ts`).
     copyWrites: p.integer("copy_writes").notNull().default(1),
+    // A check follows one copy, independently of edits to settings.
+    // Human checks are separate from the build's own result.
+    citationReview: jsonb("citation_review").$type<CitationReview>(),
+    citationsCheckedBuildId: safeUuid<"skillBuild">(
+      "citations_checked_build_id",
+    ),
+    citationsCheckedAt: timestamptz("citations_checked_at"),
+    citationsCheckedHash: p.varchar("citations_checked_hash", { length: 64 }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     // The database advances this on every update, including file changes.
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
@@ -120,6 +135,10 @@ export const agentSkills = p.pgTable(
     p.check(
       "agent_skills_publication_check",
       sql`${table.publication} IN (${sqlValueList(AGENT_SKILL_PUBLICATIONS)})`,
+    ),
+    p.check(
+      "agent_skills_icon_check",
+      sql`${table.icon} IN (${sqlValueList(SKILL_ICONS)})`,
     ),
     p.check(
       "agent_skills_unpublished_off_check",
@@ -364,6 +383,19 @@ export const agentSkillProposals = p.pgTable(
       .index("agent_skill_proposals_org_skill_idx")
       .on(table.organizationId, table.skillId),
     p.index("agent_skill_proposals_base_revision_idx").on(table.baseRevisionId),
+    // A signal leads to one proposal. The index starts at an instant,
+    // 2027-01-04T00:00:00Z, so that building it depends on no proposal stored
+    // before the rule; those keep their rows as they are, and the draft step
+    // looks for them itself. The instant can go once no signal has two
+    // proposals from before it: then an index without it replaces this one.
+    // Counted in epoch seconds, which Postgres prints the same in every
+    // session's time zone. Built by the online phase.
+    p
+      .uniqueIndex("agent_skill_proposals_law_signal_uidx")
+      .on(table.organizationId, table.lawSignalId)
+      .where(
+        sql`law_signal_id IS NOT NULL AND created_at >= to_timestamp(1799020800)`,
+      ),
     // Named explicitly: Drizzle's generated names exceed Postgres' 63-byte
     // identifier limit and would be truncated.
     p
@@ -640,6 +672,17 @@ export const agentSkillLawJobs = p.pgTable(
     ),
     runAt: timestamptz("run_at").defaultNow().notNull(),
     attempts: p.integer().default(0).notNull(),
+    /**
+     * Until when a draft may wait for a member's computer; null for one that
+     * needs none. It stands from the first try that needs one, whatever becomes
+     * of the tries, and the draft is dropped then.
+     */
+    waitsUntil: timestamptz("waits_until"),
+    /**
+     * When the model call of the draft's last try left; null while none did.
+     * Until the try's lease ends, nothing else may take or drop the draft.
+     */
+    callStartedAt: timestamptz("call_started_at"),
   },
   (t) => [
     p
@@ -659,11 +702,89 @@ export const agentSkillLawJobs = p.pgTable(
     p.index("agent_skill_law_jobs_due_idx").on(t.runAt, t.signalId),
     p.index("agent_skill_law_jobs_skill_idx").on(t.skillId, t.organizationId),
     p.index("agent_skill_law_jobs_proposal_idx").on(t.proposalId),
+    p
+      .index("agent_skill_law_jobs_waiting_idx")
+      .on(t.organizationId, t.waitsUntil)
+      .where(sql`${t.waitsUntil} IS NOT NULL`),
     p.pgPolicy("agent_skill_law_jobs_owner", {
       for: "all",
       to: "public",
       using: skillLawJobOwner,
       withCheck: skillLawJobOwner,
+    }),
+  ],
+);
+
+/** What a member answered to writing law suggestions on their own computer. */
+export const LAW_SUGGESTION_COMPUTER_ANSWERS = ["agreed", "declined"] as const;
+export type LawSuggestionComputerAnswer =
+  (typeof LAW_SUGGESTION_COMPUTER_ANSWERS)[number];
+
+const skillLawMemberSettingsOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_law_member_settings'::regclass)`;
+
+/**
+ * Whether a member's computer may write an organization's law suggestions.
+ * No row: the member was never asked.
+ */
+export const agentSkillLawMemberSettings = p.pgTable(
+  "agent_skill_law_member_settings",
+  {
+    organizationId: safeOrganizationId("organization_id").notNull(),
+    userId: p
+      .text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    answer: p
+      .text("answer", { enum: LAW_SUGGESTION_COMPUTER_ANSWERS })
+      .notNull(),
+    answeredAt: timestamptz("answered_at").notNull(),
+    /** Their computer takes none before then; set when the member stops one. */
+    pausedUntil: timestamptz("paused_until"),
+    /** When their computer last began one, for taking turns. */
+    lastRunAt: timestamptz("last_run_at"),
+    /**
+     * The run writing one now. Only its own answer is stored, so a member who
+     * takes the agreement back, or stops, clears it.
+     */
+    runningRunId: p.uuid("running_run_id"),
+    /** After this the run is over, whatever became of the process that ran it. */
+    runningUntil: timestamptz("running_until"),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    p.primaryKey({ columns: [t.organizationId, t.userId] }),
+    p
+      .foreignKey({
+        name: "agent_skill_law_member_settings_organization_fk",
+        columns: [t.organizationId],
+        foreignColumns: [organization.id],
+      })
+      .onDelete("cascade"),
+    // The agreement ends with the membership, whichever way that ends.
+    p
+      .foreignKey({
+        name: "agent_skill_law_member_settings_member_fk",
+        columns: [t.organizationId, t.userId],
+        foreignColumns: [member.organizationId, member.userId],
+      })
+      .onDelete("cascade"),
+    // Account deletion finds a member's rows across organizations.
+    p.index("agent_skill_law_member_settings_user_idx").on(t.userId),
+    p.check(
+      "agent_skill_law_member_settings_answer_check",
+      sql`${t.answer} IN (${sqlValueList(LAW_SUGGESTION_COMPUTER_ANSWERS)})`,
+    ),
+    p.check(
+      "agent_skill_law_member_settings_running_check",
+      sql`(${t.runningRunId} IS NULL) = (${t.runningUntil} IS NULL) AND (${t.runningRunId} IS NULL OR ${t.answer} = 'agreed')`,
+    ),
+    ...userOrganizationPolicies(),
+    // The worker reads who agreed and marks the run; account deletion erases.
+    p.pgPolicy("agent_skill_law_member_settings_owner", {
+      for: "all",
+      to: "public",
+      using: skillLawMemberSettingsOwner,
+      withCheck: skillLawMemberSettingsOwner,
     }),
   ],
 );

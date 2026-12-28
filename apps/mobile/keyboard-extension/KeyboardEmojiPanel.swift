@@ -1,6 +1,6 @@
 import UIKit
 
-/// The app bundles Unicode CLDR data (scripts/keyboard-emoji.py) so queries
+/// The app bundles Unicode CLDR data (scripts/keyboard-emoji.ts) so queries
 /// stay inside the extension. Joined sequences inherit their component names.
 private struct EmojiIndex {
   private let entries: [(emoji: String, keywords: String)]

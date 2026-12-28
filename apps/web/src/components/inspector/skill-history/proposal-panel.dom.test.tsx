@@ -32,6 +32,7 @@ const ordinary = {
   publishAt: null,
   lawSignalId: null,
   takeOver: null,
+  writtenOn: null,
 } satisfies Proposal;
 
 const lawChange = {
@@ -115,6 +116,36 @@ test("a reviewer may reject a superseded law change but cannot overwrite newer e
   const { ui, decisions } = showReview({ ...lawChange, baseIsCurrent: false });
   expect(decisions).toEqual(["Reject"]);
   expect(ui.getByText(messages.common.outOfDate)).toBeDefined();
+});
+
+const { writtenInCloudInstead } = messages.skillHistory;
+
+test.each<{
+  name: string;
+  writtenOn: Proposal["writtenOn"];
+  line: string | null;
+}>([
+  {
+    name: "a member's computer",
+    writtenOn: { target: "desktop", harness: "codex" },
+    line: "Written on a member's computer · Codex",
+  },
+  {
+    name: "the cloud, as no computer handled it",
+    writtenOn: { target: "cloud", reason: "no_computer_answered" },
+    line: writtenInCloudInstead,
+  },
+  {
+    name: "the cloud, as nobody agreed",
+    writtenOn: { target: "cloud", reason: "no_member_agreed" },
+    line: null,
+  },
+  { name: "an unknown place", writtenOn: null, line: null },
+])("a law change written on $name says so only where it helps", (written) => {
+  const { ui } = showReview({ ...lawChange, writtenOn: written.writtenOn });
+  expect(
+    ui.queryAllByText(/^Written /u).map((line) => line.textContent),
+  ).toEqual(written.line === null ? [] : [written.line]);
 });
 
 test("viewing the proposal alone gives no publication rights", () => {

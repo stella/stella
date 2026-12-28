@@ -12,9 +12,11 @@ import type {
 } from "@/components/chat-mention-extension";
 import { buildWorkspaceMentionOptions } from "@/components/chat-mention-helpers";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { SkillReferenceIconContext } from "@/components/references/reference-chip";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { useSkillIconOf } from "@/lib/knowledge/built-in-skills";
 import { queryView } from "@/lib/query-view.logic";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
@@ -78,6 +80,7 @@ export const ChatMentionProviders = ({
   children: React.ReactNode;
 }) => {
   const queryClient = useQueryClient();
+  const skillIconOf = useSkillIconOf();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const workspacesQuery = useChromeQuery(
     workspacesNavigationOptions({
@@ -122,7 +125,9 @@ export const ChatMentionProviders = ({
           workspacesView.refetchError !== undefined)) && (
         <QueryViewFeedback view={workspacesView} />
       )}
-      {children}
+      <SkillReferenceIconContext value={skillIconOf}>
+        {children}
+      </SkillReferenceIconContext>
     </MentionProvidersContext>
   );
 };

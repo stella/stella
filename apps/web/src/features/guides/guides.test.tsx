@@ -267,9 +267,7 @@ describe("guide tours", () => {
       canCreateProperty: false,
       documentsAvailable: false,
       tabularReviewAvailable: false,
-      workflowsAvailable: false,
       canCreatePlaybook: false,
-      canCreateWorkflow: false,
     };
     expect(isGuideTourAvailable(GUIDE_TOUR_IDS.chat, unavailable)).toBe(false);
     expect(isGuideTourAvailable(GUIDE_TOUR_IDS.documents, unavailable)).toBe(
@@ -314,22 +312,9 @@ describe("guide tours", () => {
       false,
     );
     expect(
-      isGuideTourAvailable(GUIDE_TOUR_IDS.workflows, {
-        ...unavailable,
-        workflowsAvailable: true,
-      }),
-    ).toBe(false);
-    expect(
       isGuideTourAvailable(GUIDE_TOUR_IDS.playbooks, {
         ...unavailable,
         canCreatePlaybook: true,
-      }),
-    ).toBe(true);
-    expect(
-      isGuideTourAvailable(GUIDE_TOUR_IDS.workflows, {
-        ...unavailable,
-        workflowsAvailable: true,
-        canCreateWorkflow: true,
       }),
     ).toBe(true);
   });

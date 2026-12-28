@@ -1128,7 +1128,24 @@ describe("a walk that names itself as its successor", () => {
     const parked = await selfRestartingFetch(null)("recent:9", {});
 
     expect(restarted.unwrap().nextCursor).toBe("recent:0");
+    expect(restarted.unwrap().restartedWalk).toBe("recent");
     expect(parked.unwrap().nextCursor).toBe("recent:10");
+    expect(parked.unwrap().restartedWalk).toBeUndefined();
+  });
+
+  test("reports no restart while the walk has pages left", async () => {
+    await saveFixture(
+      FIXTURE_NAME,
+      makeFixture([{ id: 1 }, { id: 2 }, { id: 3 }], 9),
+    );
+    restore = await mockFetchWithFixtures([
+      { pattern: "/test-api", fixture: FIXTURE_NAME },
+    ]);
+
+    const page = (await selfRestartingFetch("recent")("recent:0", {})).unwrap();
+
+    expect(page.nextCursor).toBe("recent:3");
+    expect(page.restartedWalk).toBeUndefined();
   });
 });
 

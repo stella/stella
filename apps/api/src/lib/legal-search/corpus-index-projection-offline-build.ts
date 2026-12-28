@@ -21,6 +21,7 @@ import { sleep } from "@stll/concurrency/sleep";
 import { Temporal } from "@stll/time";
 
 import { CORPUS_SCHEMA_LANE_SHARED_PG_LOCK_SQL } from "@/api/db/corpus-schema-lane";
+import { lifecycleIn, lifecycleIs } from "@/api/db/literal-comparison";
 import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
@@ -101,15 +102,12 @@ import {
   type LegislationCutCounts,
   loadCorpusProjectionPayload,
   loadCorpusProjectionRevisionBlock,
+  projectionReadWindows,
   settleCorpusProjectionReservations,
   settleRejectedCorpusProjectionMaterials,
   validateCorpusProjectionPayloadPolicy,
 } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
-import {
-  corpusIndexProjectionAppendRequestIsFull,
-  lifecycleIn,
-  lifecycleIs,
-} from "@/api/lib/legal-search/corpus-index-projection-sql";
+import { corpusIndexProjectionAppendRequestIsFull } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import {
   CORPUS_PROJECTION_APPEND_RETRY_BASE_MS,
   CORPUS_PROJECTION_APPEND_RETRY_CAP_MS,
@@ -2015,14 +2013,18 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     const failures: CorpusProjectionReservationFailureOfLease[] = [];
     let pageBytes = 0;
     for await (const { material, built } of streamWithConcurrency({
-      items: readyMaterials,
+      items: projectionReadWindows(
+        readyMaterials,
+        this.#plan.payloadReadConcurrency,
+      ),
       limit: this.#plan.payloadReadConcurrency,
       lookAhead: this.#plan.payloadReadConcurrency,
-      operation: async (ready) => ({
+      operation: async ({ material: ready, readTombstones }) => ({
         material: ready,
         built: await loadCorpusProjectionRevisionBlock({
           runInTransaction,
           material: ready,
+          readTombstones,
           nowMs: this.#monotonicMs,
           recordBuildMs: (elapsedMs) => timer.move("build", elapsedMs),
           payloadReader,

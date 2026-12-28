@@ -38,6 +38,7 @@ import { useInspectorSeedOwner } from "@/components/inspector/use-inspector-tab-
 import { useInspectorView } from "@/components/inspector/use-inspector-view";
 import type { DocumentRest } from "@/components/legal-reader/document-rest-status";
 import { OpenOriginalButton } from "@/components/legal-reader/open-original-button";
+import { ReaderTextMenu } from "@/components/legal-reader/reader-text-menu";
 import { DECISION_AI_MODE } from "@/features/case-law/components/case-viewer/decision-ai-mode";
 import { DecisionAppealReviewsHeaderButton } from "@/features/case-law/components/case-viewer/decision-appeal-reviews";
 import { buildDecisionFacts } from "@/features/case-law/components/case-viewer/decision-facts.logic";
@@ -68,11 +69,13 @@ import {
 } from "@/routes/law/-case-detail.logic";
 import { PublicDecisionFileNote } from "@/routes/law/-components/public-decision-file-note";
 import { PublicDecisionTextNotice } from "@/routes/law/-components/public-decision-text-notice";
+import { ReaderContentsSlot } from "@/routes/law/-components/reader-contents-slot";
 
 import {
   DecisionReaderColumn,
   DecisionReaderContent,
   DecisionReaderFrame,
+  WIDE_HEADER_ACTION_CLASS,
 } from "./-case-detail.pending";
 
 const AuthenticatedDecisionTools = lazy(async () => {
@@ -363,12 +366,18 @@ export function PublicDecisionViewer({
           country={decision.country}
           reviews={decision.appealReviews}
         />
+        {!noDocument && (
+          <>
+            <ReaderContentsSlot />
+            <ReaderTextMenu />
+          </>
+        )}
         <OpenOriginalButton
-          className="hidden md:inline-flex"
+          className={WIDE_HEADER_ACTION_CLASS}
           href={originalUrl}
         />
         <MoveToSideButton
-          className="hidden md:inline-flex"
+          className={WIDE_HEADER_ACTION_CLASS}
           onClick={moveToSide}
           swaps={willSwap}
         />

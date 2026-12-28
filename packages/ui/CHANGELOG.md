@@ -1,5 +1,99 @@
 # @stll/ui
 
+## 0.136.0
+
+### Minor Changes
+
+- [#12906](https://github.com/stella/stella/pull/12906) [`e136c17`](https://github.com/stella/stella/commit/e136c1759a628e70deeeea9f6a9de5e9179358d7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `notificationSnapshot` takes the key of an item and lists an item once when a later page repeats it.
+
+- [#12935](https://github.com/stella/stella/pull/12935) [`869d3d5`](https://github.com/stella/stella/commit/869d3d5606e3c151623963d5787ebc41540d58b4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `./list` renders on React Native: `ListSurface`, `ListGroupHeader`, `ListGroupAction`, `ListItem`, `ListItemMedia`, `ListItemContent` and `ListLead` draw every list on the phone in the web's bordered row, and `listPlace` says which part of the surface a row draws. On the phone, the `section` text is the size of a list's heading and the `title` text is large and light.
+
+- [#12907](https://github.com/stella/stella/pull/12907) [`28c7fcf`](https://github.com/stella/stella/commit/28c7fcfc2f26c645f32031a650ea6c02b0df42db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `BellOffIcon`.
+
+- [#12940](https://github.com/stella/stella/pull/12940) [`90b20b1`](https://github.com/stella/stella/commit/90b20b1422f53533e8019b639d2a2e67d17a717a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SetupFooter` draws the arrow of its way back itself, so `back` takes no `icon`.
+
+- [#12862](https://github.com/stella/stella/pull/12862) [`ff707f3`](https://github.com/stella/stella/commit/ff707f36f4626c7fa74782f918fe11b53639bfe6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `ListSurface`, the list's surface for a leading line over rows or a table.
+
+- [#12908](https://github.com/stella/stella/pull/12908) [`a72da97`](https://github.com/stella/stella/commit/a72da977c346bcf6c3cc5b36a45f711d579908eb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/ui/icons` exports `ZoomInIcon`.
+
+- [#12880](https://github.com/stella/stella/pull/12880) [`31ff8d4`](https://github.com/stella/stella/commit/31ff8d423d19ff9c848f1c47e3ee8e05c58537a8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `InputOTPGroup` takes `size="field"`: its boxes fill the column at the height of a large field. `useScreenHeight` returns what a phone's keyboard leaves of the screen.
+
+- [#12862](https://github.com/stella/stella/pull/12862) [`ff707f3`](https://github.com/stella/stella/commit/ff707f36f4626c7fa74782f918fe11b53639bfe6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `disabledReason` moves from `EntityActionsButton` to `EntityActions`, so while an object is busy its "…" button, right-click and the context-menu key all stay closed, and a list that is already open closes. Pass the reason to `EntityActions` instead of the button.
+
+- [#12910](https://github.com/stella/stella/pull/12910) [`28775a3`](https://github.com/stella/stella/commit/28775a33940fd86ef1442aff48432d244ae67390) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `StepProgress` steps can be opened with `onOpen`, and `StepProgressFace` draws them for a loading view; `Steps` loses its `progress` variant and `Step` its `status`.
+
+- [#12879](https://github.com/stella/stella/pull/12879) [`c0d3b29`](https://github.com/stella/stella/commit/c0d3b29d3f491a1bdedae8cf4396df3e496112af) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The theme no longer defines `--error-gradient-end`; no page uses it. `AccordionTrigger` takes `align="center"` for a lone disclosure under centred content.
+
+### Patch Changes
+
+- [#12724](https://github.com/stella/stella/pull/12724) [`a2780c9`](https://github.com/stella/stella/commit/a2780c9d523995366a3485e84cdfde01a93babca) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A `Sheet` that opens from the inline end fills the screen on a phone.
+
+- [#12906](https://github.com/stella/stella/pull/12906) [`e136c17`](https://github.com/stella/stella/commit/e136c1759a628e70deeeea9f6a9de5e9179358d7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The notification panel fits a phone's width.
+
+- [#12921](https://github.com/stella/stella/pull/12921) [`9a8ba52`](https://github.com/stella/stella/commit/9a8ba520cf26c2d93edef978a9cd32e6a4482b67) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A `PopoverPanel` or `PopoverPopup` placed inside a popover's own popup adds its content to that popup.
+
+## 0.135.0
+
+### Minor Changes
+
+- [#12740](https://github.com/stella/stella/pull/12740) [`6565a7b`](https://github.com/stella/stella/commit/6565a7bd9cde402415cf9ff0978e85ccbbe938b9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `PopoverTrigger` takes `appearance="field"`: the box of a form field that opens the popover.
+
+- [#12770](https://github.com/stella/stella/pull/12770) [`de9cdd1`](https://github.com/stella/stella/commit/de9cdd1bb9148275b760cf1655a8ef7049ffce20) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The theme no longer defines the `category-tile` utility.
+
+- [#12740](https://github.com/stella/stella/pull/12740) [`6565a7b`](https://github.com/stella/stella/commit/6565a7bd9cde402415cf9ff0978e85ccbbe938b9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SettingsRow` takes `control`: `fill` gives a field, or a value with its action, its own full line in a narrow window; a title without a description leaves a short action on its line.
+
+- [#12827](https://github.com/stella/stella/pull/12827) [`8033a4b`](https://github.com/stella/stella/commit/8033a4b23a8760840ef449e129faab0233c3fb94) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The outline rail shows a panel for a single heading, and marks an entry a model wrote through its `ai` label and the host's `renderAiMark`. A host can open the same panel from a control of its own through `Trigger`, and the arrow keys, Home and End move along the panel's entries. Opened that way, the panel hangs under the control's bar; either way it is as tall as its entries. `AttributedName` and `nameWithAuthor` hand out a heading's words only together with who wrote them, and the rail names every control of such an entry with its author. Entry ids must be unique: they key the rows, so focus stays on an entry while others arrive around it.
+
+- [#12815](https://github.com/stella/stella/pull/12815) [`b44abc2`](https://github.com/stella/stella/commit/b44abc20fc56b989658de32845944524c4fe4a9d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `RowsSection` names its section at the size `SettingsSection` does. `RowsPage` is removed from `@stll/ui/rows` and `@stll/ui/rows-shell`: a page draws its own heading above its sections. In a narrow window a field or a picker in a settings row takes the row's whole width, and `SelectRow` draws its menu as wide and as tall as a text field. `LinkRow` can be the app's own link (`link`) and wraps a long value, and `RowsSkeleton` draws one at rest. `@stll/ui/icons` no longer lists `FlaskConicalIcon`.
+
+- [#12743](https://github.com/stella/stella/pull/12743) [`c363a9b`](https://github.com/stella/stella/commit/c363a9b3807c0362b9bd74d7a5863744136d34a1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `LandingLayout` takes `scrolls="page"` for columns whose lists grow with the page, and an opened `CappedItems` always offers the way back.
+
+- [#12770](https://github.com/stella/stella/pull/12770) [`de9cdd1`](https://github.com/stella/stella/commit/de9cdd1bb9148275b760cf1655a8ef7049ffce20) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The `sm` tab strip is as tall as the `sm` search field at every width. `ToggleGroup` takes an `appearance`: `strip` draws a filter over a list like that tab strip.
+
+- [#12743](https://github.com/stella/stella/pull/12743) [`c363a9b`](https://github.com/stella/stella/commit/c363a9b3807c0362b9bd74d7a5863744136d34a1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `CappedItems`, which shows a list's first rows and one row for the rest. Small headings, sheet labels and tabs no longer draw their text in capitals.
+
+- [#12740](https://github.com/stella/stella/pull/12740) [`6565a7b`](https://github.com/stella/stella/commit/6565a7bd9cde402415cf9ff0978e85ccbbe938b9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `ListDayHeading`, the strip that names the day in a list that runs by day, and draw the captions of `DateRangeFilter` as `Label variant="muted"` does.
+
+- [#12761](https://github.com/stella/stella/pull/12761) [`2d03fec`](https://github.com/stella/stella/commit/2d03fec98d4631ae7bef6a71a45c44c4ff42270b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Added `DottedDetail`: words with a light dotted underline that open a small card on a resting pointer, a tap, Enter or Space. `AiLabel` uses it, takes a `title` and an optional `explanation` shown before the disclosure; `TooltipFactTrigger` is gone from `@stll/ui`, `@stll/ui/tooltip` and `@stll/ui/components/tooltip`, use `DottedDetail` instead.
+
+- [#12739](https://github.com/stella/stella/pull/12739) [`cac6433`](https://github.com/stella/stella/commit/cac643342ec16ba0c0c1eaf21eee8ebce510561e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ReviewCommentCard` takes `onEdit` and `editLabel`, a button to change the comment beside the one that deletes it.
+
+- [#12734](https://github.com/stella/stella/pull/12734) [`d9bb7fc`](https://github.com/stella/stella/commit/d9bb7fceb289638c5b0648dee2cc4c5c4413775c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `primaryLoading` to `SplitButton`: the primary action shows the button's own loader while it runs.
+
+- [#12805](https://github.com/stella/stella/pull/12805) [`82b5ab3`](https://github.com/stella/stella/commit/82b5ab36ce5de7e9da343ba14120080e59f6033a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `MenuRadioGroup` passes `onValueChange` the type of its `value`.
+
+### Patch Changes
+
+- [#12674](https://github.com/stella/stella/pull/12674) [`f776206`](https://github.com/stella/stella/commit/f7762063c8019bdf9c0492f9813448ed1026fd36) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Notices stand at the top while a dialog, alert dialog or sheet is open, and the surface keeps room for them.
+
+- [#12740](https://github.com/stella/stella/pull/12740) [`6565a7b`](https://github.com/stella/stella/commit/6565a7bd9cde402415cf9ff0978e85ccbbe938b9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `LabelFace` draws the `muted` caption as well, so a filter bar keeps its captions while it loads.
+
+- [#12740](https://github.com/stella/stella/pull/12740) [`6565a7b`](https://github.com/stella/stella/commit/6565a7bd9cde402415cf9ff0978e85ccbbe938b9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep room above and below a field trigger's value when it wraps to more than one line.
+
+- [#12827](https://github.com/stella/stella/pull/12827) [`8033a4b`](https://github.com/stella/stella/commit/8033a4b23a8760840ef449e129faab0233c3fb94) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `OutlineRail` places its ticks again when the content inside its scroll container changes size.
+
+- [#12740](https://github.com/stella/stella/pull/12740) [`6565a7b`](https://github.com/stella/stella/commit/6565a7bd9cde402415cf9ff0978e85ccbbe938b9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A settings row keeps its title and line at the row's start edge in every reading direction.
+
+## 0.134.0
+
+### Minor Changes
+
+- [#12703](https://github.com/stella/stella/pull/12703) [`0065988`](https://github.com/stella/stella/commit/0065988b33a4384cf912b53e2333dcdb38a82649) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Button` takes `enterSends`: while Enter in the field beside it would send what is written, the button ends in the Enter arrow (an icon button shows it as its icon) and announces the shortcut. `Kbd` draws Enter as `↵`, which has no emoji form.
+
+- [#12630](https://github.com/stella/stella/pull/12630) [`b5b7f12`](https://github.com/stella/stella/commit/b5b7f122ecb5c543a8dfc2083df941d74d81a6e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A toast's `action` takes an `alternative`: a second button beside the first, for a message with two ways to go on. Using either one uses up both.
+
+- [#12710](https://github.com/stella/stella/pull/12710) [`2ea9c7c`](https://github.com/stella/stella/commit/2ea9c7cdaefc5efd4e938ff4ab8f5dd994404c63) Thanks [@jan-kubica](https://github.com/jan-kubica)! - One palette, the sky palette, replaces the Nord and Flexoki themes: eight colours in light and dark, each with a tint, soft, main and text step. `ColorPicker` offers those and gray, without a free colour field; `HexColorPicker` is gone. The options of a list can also be red, amber or green, which are the status colours (`OPTION_PRESETS`, `optionColors`). `paletteColorOf` says which palette colour an older name paints.
+
+  Removed from `@stll/ui`: the entrypoints `./hex-color-picker` and `./components/hex-color-picker` with `HexColorPicker`, `HexColorPickerLabels` and `HexColorPickerProps`; the exports `./color-picker#ColorPickerLabels`, `./components/color-picker#ColorPickerLabels`, `./color-picker#DefaultColorName` and `./components/color-picker#DefaultColorName` (use `PresetColorName`).
+
+- [#12622](https://github.com/stella/stella/pull/12622) [`8c98d78`](https://github.com/stella/stella/commit/8c98d782ec2aeb6aae0a532ecfe7a17ceba90eae) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `Heading`, which owns the size and weight of every heading. The inspector's tab row draws the same strip as `Tabs`, and the selected tab moves faster.
+
+### Patch Changes
+
+- [#12692](https://github.com/stella/stella/pull/12692) [`93a6811`](https://github.com/stella/stella/commit/93a6811e9de25b5563ac3bd5aabc66b5cac4d45d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A toast raised while the first page mounts is shown once the provider listens.
+
+- [#12720](https://github.com/stella/stella/pull/12720) [`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh icon, chat link parsing and fuzzy matching dependencies.
+
 ## 0.133.0
 
 ### Minor Changes

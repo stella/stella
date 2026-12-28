@@ -93,8 +93,8 @@ export type { DecisionModelProvider };
 type StoredKeyIdentity = {
   /**
    * Names this entry of the key, so two reads can tell whether the key was
-   * entered anew between them. Read and kept, never created here; absent on a
-   * key stored without one.
+   * entered anew between them. Random, set whenever a key is stored; absent on
+   * a key stored before keys had one.
    */
   apiKeyId?: string | undefined;
 };

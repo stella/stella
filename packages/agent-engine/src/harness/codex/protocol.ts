@@ -90,6 +90,7 @@ export const CODEX_TURN_STATUSES = [
 ] as const;
 
 const TurnStatusSchema = v.picklist(CODEX_TURN_STATUSES);
+export type CodexTurnStatus = v.InferOutput<typeof TurnStatusSchema>;
 
 const TurnErrorSchema = v.object({
   message: v.string(),
@@ -173,6 +174,45 @@ const FileChangeSchema = v.object({
   diff: v.nullish(v.string()),
 });
 
+const AgentMessageSchema = v.object({
+  type: v.literal("agentMessage"),
+  id: v.string(),
+  text: v.string(),
+  phase: v.nullish(v.string()),
+  delivery: v.nullish(v.literal("async")),
+  questions: v.nullish(
+    v.array(
+      v.object({
+        title: v.string(),
+        options: v.nullable(v.array(v.string())),
+      }),
+    ),
+  ),
+});
+
+/** A summary can repeat a streamed item. The turn lifecycle deduplicates by id. */
+export const summaryAnswer = (items: readonly unknown[]) => {
+  let unphased: v.InferOutput<typeof AgentMessageSchema> | undefined;
+  for (const raw of items.toReversed()) {
+    const parsed = v.safeParse(AgentMessageSchema, raw);
+    if (
+      !parsed.success ||
+      parsed.output.delivery === "async" ||
+      parsed.output.text.trim() === ""
+    ) {
+      continue;
+    }
+    const message = parsed.output;
+    if (message.phase === "final_answer") {
+      return message;
+    }
+    if (message.phase === null || message.phase === undefined) {
+      unphased ??= message;
+    }
+  }
+  return unphased;
+};
+
 export const CodexItemSchema = v.variant("type", [
   v.object({
     type: v.literal("userMessage"),
@@ -180,20 +220,7 @@ export const CodexItemSchema = v.variant("type", [
     /** The `clientUserMessageId` the message was sent with, if any. */
     clientId: v.nullish(v.string()),
   }),
-  v.object({
-    type: v.literal("agentMessage"),
-    id: v.string(),
-    text: v.string(),
-    delivery: v.nullish(v.literal("async")),
-    questions: v.nullish(
-      v.array(
-        v.object({
-          title: v.string(),
-          options: v.nullable(v.array(v.string())),
-        }),
-      ),
-    ),
-  }),
+  AgentMessageSchema,
   v.object({
     type: v.literal("reasoning"),
     id: v.string(),
@@ -275,6 +302,9 @@ export type CodexItem = v.InferOutput<typeof CodexItemSchema>;
 /** The subagent tool that starts an agent on a thread of its own. */
 export const CODEX_SPAWN_AGENT_TOOL = "spawnAgent";
 
+/** The kind of activity that says an agent was started. */
+export const CODEX_SPAWNED_ACTIVITY = "started";
+
 export type CodexAgentOutcome = "succeeded" | "failed" | "cancelled";
 
 /**
@@ -349,7 +379,13 @@ export const GetAccountRateLimitsResponseSchema = v.object({
 /** Notifications this adapter consumes; every other method is ignored. */
 export const CODEX_NOTIFICATIONS = {
   "turn/started": v.object({ threadId: v.string(), turn: TurnSchema }),
-  "turn/completed": v.object({ threadId: v.string(), turn: TurnSchema }),
+  "turn/completed": v.object({
+    threadId: v.string(),
+    turn: v.object({
+      ...TurnSchema.entries,
+      items: v.optional(v.array(v.unknown())),
+    }),
+  }),
   "item/started": ItemEnvelopeSchema,
   "item/completed": ItemEnvelopeSchema,
   /** A file change's files as they now are, which may differ from its start. */
@@ -678,15 +714,12 @@ export const BackgroundTerminalsListResponseSchema = v.object({
   nextCursor: v.nullable(v.string()),
 });
 
-/** The item a completed item notification names. */
-export const ItemCompletedSchema = v.object({
-  item: v.object({ id: v.optional(v.string()) }),
-});
-
-/** The item a started item notification names, with its kind. */
-export const ItemStartedSchema = v.object({
-  item: v.object({ type: v.string(), id: v.optional(v.string()) }),
-});
+/**
+ * The `turnId` with which `turn/interrupt` ends whatever turn a thread runs,
+ * and is answered at once. A named turn is refused until the thread has
+ * registered it.
+ */
+export const CODEX_CURRENT_TURN = "";
 
 /** The notifications Stella sends the server. */
 export type CodexClientNotificationMethod = "initialized";

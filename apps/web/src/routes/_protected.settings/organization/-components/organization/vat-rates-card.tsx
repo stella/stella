@@ -40,6 +40,8 @@ import type { TranslationKey } from "@/i18n/types";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useOrganizationToday } from "@/lib/organization/organization-today";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import {
   sendVatRateCommand,
   vatRatesOptions,
@@ -62,8 +64,6 @@ import {
 import { VatRateForm } from "@/routes/_protected.settings/organization/-components/organization/vat-rate-form";
 import { vatRatePatch } from "@/routes/_protected.settings/organization/-components/organization/vat-rate-form.logic";
 import { presetResultWhenCommandStarts } from "@/routes/_protected.settings/organization/-components/organization/vat-rates-card.logic";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 type VatRatePresetCountry = Extract<
   VatRateCommand,
@@ -265,17 +265,16 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
             actions={[
               {
                 label: t("common.edit"),
-                disabled: mutation.isPending,
                 onClick: () => open({ type: "edit", rate }),
               },
               {
                 label: t("common.archive"),
-                disabled: mutation.isPending,
                 onClick: () => open({ type: "archive", rate }),
                 separatorBefore: true,
                 variant: "destructive",
               },
             ]}
+            disabledReason={mutation.isPending ? t("common.saving") : undefined}
             key={rate.id}
             label={t("common.actions")}
             render={<ListItem className="relative" surface="pressable" />}
@@ -302,11 +301,7 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
               <span className="text-sm font-medium">
                 <VatRatePercentage rateBps={rate.rateBps} />
               </span>
-              <EntityActionsButton
-                disabledReason={
-                  mutation.isPending ? t("common.saving") : undefined
-                }
-              />
+              <EntityActionsButton />
             </ListItemActions>
           </EntityActions>
         ))}

@@ -10,6 +10,7 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
+  holdReleasedWithinGrace,
   MATTER_DERIVED_RECORDS,
   matterDerivedRecordDrawsOn,
   matterDerivedRecordHeld,
@@ -31,14 +32,15 @@ const deletedName = (index: number): SQL =>
 /**
  * One statement's `WITH` terms: the matter's derived records no hold retains,
  * deleted, and `kept`, whether a hold retains any. Every term reads the same
- * snapshot, so each record is in exactly one of the two.
+ * snapshot, so each record is in exactly one of the two. `may` is a further
+ * condition on every deletion.
  */
-const deletionTerms = (matter: DeletedMatter): SQL =>
+const deletionTerms = (matter: DeletedMatter, may: SQL = sql`true`): SQL =>
   sql.join(
     [
       ...DERIVED_RECORDS.map(
         (record, index) =>
-          sql`${deletedName(index)} AS (DELETE FROM ${record.table} WHERE ${matterDerivedRecordDrawsOn(record, matter)} AND NOT ${matterDerivedRecordHeld(record)} RETURNING 1)`,
+          sql`${deletedName(index)} AS (DELETE FROM ${record.table} WHERE ${matterDerivedRecordDrawsOn(record, matter)} AND NOT ${matterDerivedRecordHeld(record)} AND ${may} RETURNING 1)`,
       ),
       sql`kept AS MATERIALIZED (SELECT EXISTS (${sql.join(
         DERIVED_RECORDS.map(
@@ -72,7 +74,9 @@ export const threadsCompactedFrom = (matter: DeletedMatter): SQL =>
 /**
  * Finish the deletion of one matter whose derived records a hold retained:
  * delete those no hold retains any more, and forget the matter once none is
- * left, or note that it was checked.
+ * left, or note that it was checked. While a hold of the organization was
+ * released only lately, nothing goes. The caller has the organization's hold
+ * fence.
  */
 export const matterDeletionFinish = (matter: DeletedMatter): SQL => {
   const ofMatter = sql`${matterDeletionRemainders.workspaceId} = ${matter.workspaceId}`;
@@ -82,9 +86,11 @@ export const matterDeletionFinish = (matter: DeletedMatter): SQL => {
     ),
     sql` + `,
   );
-  return sql`WITH ${deletionTerms(matter)},
-    finished AS (DELETE FROM ${matterDeletionRemainders} USING kept WHERE ${ofMatter} AND NOT kept.records RETURNING 1),
-    checked AS (UPDATE ${matterDeletionRemainders} SET checked_at = now() FROM kept WHERE ${ofMatter} AND kept.records RETURNING 1)
+  const settled = sql`(SELECT NOT lately FROM grace)`;
+  return sql`WITH grace AS MATERIALIZED (SELECT ${holdReleasedWithinGrace(matter.organizationId)} AS lately),
+    ${deletionTerms(matter, settled)},
+    finished AS (DELETE FROM ${matterDeletionRemainders} USING kept WHERE ${ofMatter} AND NOT kept.records AND ${settled} RETURNING 1),
+    checked AS (UPDATE ${matterDeletionRemainders} SET checked_at = now() FROM kept WHERE ${ofMatter} AND (kept.records OR NOT ${settled}) RETURNING 1)
     SELECT (${deleted})::int AS deleted, EXISTS (SELECT 1 FROM finished) AS finished`;
 };
 

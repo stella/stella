@@ -56,9 +56,6 @@ const POSITION_SEVERITY_LEVEL = {
   low: "low",
 } as const satisfies Record<PositionSeverity, ReviewSeverityLevel>;
 
-const isSeverity = (value: string): value is PositionSeverity =>
-  POSITION_SEVERITIES.some((severity) => severity === value);
-
 export const SeverityChip = ({
   severity,
   onChange,
@@ -83,14 +80,7 @@ export const SeverityChip = ({
         </span>
       </MenuTrigger>
       <MenuPopup>
-        <MenuRadioGroup
-          onValueChange={(value) => {
-            if (typeof value === "string" && isSeverity(value)) {
-              onChange(value);
-            }
-          }}
-          value={severity}
-        >
+        <MenuRadioGroup onValueChange={onChange} value={severity}>
           {POSITION_SEVERITIES.map((option) => (
             <MenuRadioItem key={option} value={option}>
               {t(SEVERITY_LABEL_KEYS[option])}

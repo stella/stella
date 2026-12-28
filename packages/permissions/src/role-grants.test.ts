@@ -81,13 +81,6 @@ const LOWEST_ROLE_WITH = {
     apply: "member",
     approve: "admin",
   },
-  flow: {
-    create: "member",
-    update: "member",
-    delete: "member",
-    run: "member",
-    review: "member",
-  },
   signal: { create: "external", resolve: "member", triage: "member" },
   billingCode: { create: "member", update: "member", delete: "member" },
   rate: { read: "admin", create: "admin", update: "admin", delete: "admin" },
@@ -120,6 +113,8 @@ const LOWEST_ROLE_WITH = {
   },
   savedSearch: { create: "intern", update: "intern", delete: "intern" },
   integration: { create: "intern", update: "intern", delete: "intern" },
+  // Everyone who can open a task may answer on it.
+  comment: { create: "external", update: "external", delete: "external" },
   // Private traces of the caller's own reading and speech: no role is refused.
   searchHistory: { read: "external", create: "external", delete: "external" },
   dictationLearnedFix: {

@@ -186,6 +186,69 @@ export const patchEditsOnlyDeclarations = (patch: string): boolean => {
 };
 export const PARSER_REPLAY_DECLARATIONS_PATH =
   "apps/api/src/handlers/case-law/ingestion/replay-declarations.json";
+const PARSER_FINGERPRINT_DIRECTORY =
+  "apps/api/src/handlers/case-law/ingestion/adapters/replay-parser-fingerprints";
+const FINGERPRINT_HEX = /^[a-f0-9]{64}$/u;
+
+/**
+ * Every path where a parser version or its companion declaration/fingerprint
+ * lives. Used by `lefthook.yml` and pinned in `scripts/pre-push-policy.test.ts`.
+ */
+export const PARSER_VERSION_HOOK_GLOBS = [
+  `${PARSER_ENTRY_DIRECTORY}*.json`,
+  PARSER_REGISTRY_OUTPUT,
+  PARSER_REPLAY_DECLARATIONS_PATH,
+  `${PARSER_FINGERPRINT_DIRECTORY}/*.json`,
+  `${ADAPTER_DIRECTORY}import-parser-versions.ts`,
+  `${ADAPTER_DIRECTORY}courtlistener/map.ts`,
+  `${ADAPTER_DIRECTORY}sk-nss-index.ts`,
+  `${ADAPTER_DIRECTORY}sk-nss-sentences.ts`,
+  `${ADAPTER_DIRECTORY}sk-collections.ts`,
+] as const;
+
+const checkParserFingerprintCompanion = ({
+  key,
+  version,
+  base,
+  head,
+}: {
+  key: string;
+  version: number;
+  base: SourceTree;
+  head: SourceTree;
+}): string | null => {
+  const fingerprintPath = `${PARSER_FINGERPRINT_DIRECTORY}/${key}.json`;
+  if (!base.has(fingerprintPath) && !head.has(fingerprintPath)) {
+    return null;
+  }
+  const raw = head.get(fingerprintPath);
+  if (raw === undefined) {
+    return `${key}: parser version ${version} requires a replay parser fingerprint in ${fingerprintPath}; run bun apps/api/scripts/update-parser-goldens.ts --source ${key}`;
+  }
+  // The guard imports no packages; it reads the fingerprint with the JSON built-in.
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return `${key}: ${fingerprintPath} must be valid JSON with integer "version" and 64-hex "fingerprint"; run bun apps/api/scripts/update-parser-goldens.ts --source ${key}`;
+  }
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("version" in parsed) ||
+    typeof parsed.version !== "number" ||
+    !Number.isSafeInteger(parsed.version) ||
+    !("fingerprint" in parsed) ||
+    typeof parsed.fingerprint !== "string" ||
+    !FINGERPRINT_HEX.test(parsed.fingerprint)
+  ) {
+    return `${key}: ${fingerprintPath} must be valid JSON with integer "version" and 64-hex "fingerprint"; run bun apps/api/scripts/update-parser-goldens.ts --source ${key}`;
+  }
+  if (parsed.version !== version) {
+    return `${key}: parser version ${version} does not match ${fingerprintPath} (version ${parsed.version}); run bun apps/api/scripts/update-parser-goldens.ts --source ${key}`;
+  }
+  return null;
+};
 export const NO_STORED_ROW_EFFECT_REASONS = [
   "unchanged-derived-output",
   "newly-captured-raw-only",
@@ -2035,8 +2098,17 @@ export const readParserVersionCheck = ({
   };
 
   for (const [key, current] of after.owners) {
+    const fingerprintError = checkParserFingerprintCompanion({
+      key,
+      version: current.version,
+      base,
+      head,
+    });
     const previous = before.owners.get(key);
     if (previous === undefined) {
+      if (fingerprintError !== null) {
+        errors.push(fingerprintError);
+      }
       continue;
     }
     // Stored decisions carry a source's parser version; record version
@@ -2050,8 +2122,11 @@ export const readParserVersionCheck = ({
       )
     ) {
       errors.push(
-        `${key}: parser version ${current.version} requires a replay declaration (pending-enrolment-wave or typed no-stored-row-effect)`,
+        `${key}: parser version ${current.version} requires a replay declaration in ${PARSER_REPLAY_DECLARATIONS_PATH} (add {"source":"${key}","parserVersion":${current.version},"type":"pending-enrolment-wave","wave":"<wave>"} or {"source":"${key}","parserVersion":${current.version},"type":"no-stored-row-effect","reason":"<reason>","explanation":"..."})`,
       );
+    }
+    if (fingerprintError !== null) {
+      errors.push(fingerprintError);
     }
     compare({ key, label: key, previous, current, scope: "source" });
   }
@@ -2193,6 +2268,8 @@ export const readGitTree = (
       (file.startsWith(`${PATCH_DIRECTORY}/`) && file.endsWith(".patch")) ||
       file === ROOT_MANIFEST ||
       file === PARSER_REPLAY_DECLARATIONS_PATH ||
+      (file.startsWith(`${PARSER_FINGERPRINT_DIRECTORY}/`) &&
+        file.endsWith(".json")) ||
       file === IDENTIFIER_RETYPES_PATH ||
       file === SHARED_TEXT_RULE_VERSIONS_PATH
     ) {

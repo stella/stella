@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 
 import type {
+  CorrespondenceAuthCheck,
+  CorrespondenceAuthentication,
   CorrespondenceDeliveryProvenance,
   CorrespondenceProvenance,
 } from "@stll/api-contract/correspondence";
@@ -34,18 +36,9 @@ const ORIGINAL_SENDER_LABEL_KEYS = {
   TranslationKey
 >;
 
-const ASSERTED_HEADERS_LABEL_KEYS = {
-  direct: null,
-  forwarded_inline: "correspondence.assertedOriginal",
-  forwarded_attachment: "correspondence.assertedOriginal",
-} as const satisfies Record<
-  CorrespondenceDeliveryProvenance["intake"],
-  TranslationKey | null
->;
-
 /**
- * `origin` names who brought the message in; `assertedHeadersLabel` heads
- * headers the record cannot verify, when there are any.
+ * `origin` names who brought the message in; `originalSenderLabel` says
+ * whether the sender it names is only stated.
  */
 export const correspondenceProvenancePresentation = (
   provenance: CorrespondenceProvenance,
@@ -66,7 +59,6 @@ export const correspondenceProvenancePresentation = (
           sender: provenance.authenticatedSender.address,
         },
         originalSenderLabel: ORIGINAL_SENDER_LABEL_KEYS[provenance.intake],
-        assertedHeadersLabel: ASSERTED_HEADERS_LABEL_KEYS[provenance.intake],
         signatureDomain,
       } as const;
     case "upload":
@@ -75,11 +67,36 @@ export const correspondenceProvenancePresentation = (
       return {
         origin: { type: "upload", sourceEntityId: provenance.sourceEntityId },
         originalSenderLabel: "correspondence.originalSenderUnverified",
-        assertedHeadersLabel: "correspondence.statedInFile",
         signatureDomain,
       } as const;
     default:
       provenance satisfies never;
       return panic("Unhandled correspondence source");
+  }
+};
+
+/**
+ * Whether the reader must be warned that the sender may not be who the
+ * message says. DMARC answers for the address the reader sees, so its answer
+ * stands: a forwarded message fails SPF and still passes DMARC. Without one,
+ * a failed SPF or DKIM is the only sign there is. A check that could not run
+ * is no failure.
+ */
+export const senderUnconfirmed = ({
+  dkim,
+  dmarc,
+  spf,
+}: Pick<CorrespondenceAuthentication, CorrespondenceAuthCheck>): boolean => {
+  switch (dmarc) {
+    case "pass":
+      return false;
+    case "fail":
+      return true;
+    case "none":
+    case "unknown":
+      return spf === "fail" || dkim === "fail";
+    default:
+      dmarc satisfies never;
+      return panic("Unknown DMARC result");
   }
 };

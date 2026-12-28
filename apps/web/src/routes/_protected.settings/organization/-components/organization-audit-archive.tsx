@@ -38,7 +38,6 @@ export const OrganizationAuditArchive = ({
       disabledReason={t("common.preparing")}
       loading={requestPending}
       onClick={onRequest}
-      size="sm"
       variant="outline"
     >
       {label}
@@ -57,14 +56,18 @@ export const OrganizationAuditArchive = ({
       : t("admin.auditArchiveDownloadFirst");
   };
 
-  const state = (() => {
-    if (status === null) {
-      return requestButton(t("admin.auditArchiveRequest"));
-    }
-    switch (status.status) {
-      case "requested":
-      case "processing":
-        return (
+  if (status === null) {
+    return (
+      <OrganizationAuditArchiveFrame
+        action={requestButton(t("admin.auditArchiveRequest"))}
+      />
+    );
+  }
+  switch (status.status) {
+    case "requested":
+    case "processing":
+      return (
+        <OrganizationAuditArchiveFrame>
           <div
             role="status"
             className="text-muted-foreground flex items-center gap-2 text-sm"
@@ -72,26 +75,15 @@ export const OrganizationAuditArchive = ({
             <Loader size="sm" variant="decorative" />
             {t("admin.auditArchiveWorking")}
           </div>
-        );
-      case "ready":
-        return (
-          <div className="flex flex-col items-start gap-3">
-            <div className="space-y-1">
-              <p role="status" className="text-sm">
-                {readyMessage(status)}
-              </p>
-              <p className="text-muted-foreground text-sm">
-                {t("settings.account.personalDataExportExpiresAt", {
-                  expiresAt: format.dateTime(
-                    new Date(
-                      Temporal.Instant.from(status.expiresAt).epochMilliseconds,
-                    ),
-                    MEDIUM_DATE_SHORT_TIME_FORMAT,
-                  ),
-                })}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
+        </OrganizationAuditArchiveFrame>
+      );
+    case "ready":
+      return (
+        <OrganizationAuditArchiveFrame
+          action={
+            <>
+              {!status.coversCurrentTrail &&
+                requestButton(t("admin.auditArchiveRequestNew"))}
               <Button
                 render={
                   <a
@@ -103,41 +95,53 @@ export const OrganizationAuditArchive = ({
                     )}
                   />
                 }
-                size="sm"
                 variant="outline"
               >
                 <DownloadIcon className="size-3.5" />
                 {t("common.download")}
               </Button>
-              {!status.coversCurrentTrail &&
-                requestButton(t("admin.auditArchiveRequestNew"))}
-            </div>
-          </div>
-        );
-      case "failed":
-        return (
+            </>
+          }
+        >
+          <p role="status" className="text-sm">
+            {readyMessage(status)}
+          </p>
+          <p className="text-muted-foreground text-sm">
+            {t("settings.account.personalDataExportExpiresAt", {
+              expiresAt: format.dateTime(
+                new Date(
+                  Temporal.Instant.from(status.expiresAt).epochMilliseconds,
+                ),
+                MEDIUM_DATE_SHORT_TIME_FORMAT,
+              ),
+            })}
+          </p>
+        </OrganizationAuditArchiveFrame>
+      );
+    case "failed":
+      return (
+        <OrganizationAuditArchiveFrame>
           <RecoverableErrorStatus
             className="flex flex-col items-start gap-3"
             messageClassName="text-destructive text-sm"
             message={t("admin.auditArchiveFailed")}
             actions={requestButton(t("admin.auditArchiveRequestNew"))}
           />
-        );
-      case "expired":
-        return (
-          <div className="flex flex-col items-start gap-3">
-            <p className="text-muted-foreground text-sm">
-              {t("settings.account.personalDataExportExpired")}
-            </p>
-            {requestButton(t("admin.auditArchiveRequestNew"))}
-          </div>
-        );
-      default: {
-        status satisfies never;
-        return panic("Unhandled audit log archive status");
-      }
+        </OrganizationAuditArchiveFrame>
+      );
+    case "expired":
+      return (
+        <OrganizationAuditArchiveFrame
+          action={requestButton(t("admin.auditArchiveRequestNew"))}
+        >
+          <p className="text-muted-foreground text-sm">
+            {t("settings.account.personalDataExportExpired")}
+          </p>
+        </OrganizationAuditArchiveFrame>
+      );
+    default: {
+      status satisfies never;
+      return panic("Unhandled audit log archive status");
     }
-  })();
-
-  return <OrganizationAuditArchiveFrame>{state}</OrganizationAuditArchiveFrame>;
+  }
 };

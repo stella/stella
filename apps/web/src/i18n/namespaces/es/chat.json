@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Acceso que obtendrá",
-    "accessReadSearch": "Acceso de lectura y búsqueda",
     "approve": "Aprobar",
     "codeLabel": "Introduce el código mostrado por tu agente",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lectura y búsqueda",
     "connectedDescription": "Vuelve a tu agente para continuar.",
     "connectedTitle": "Tu agente está conectado",
-    "description": "Un agente de IA está solicitando acceso a tu espacio de trabajo de stella en tu nombre. Apruébalo solo si lo iniciaste tú.",
+    "description": "stella no conoce el nombre de esta aplicación. Aprueba solo un código que hayas solicitado tú.",
     "error": "Algo salió mal. Inténtalo de nuevo.",
     "errorExpired": "Esta solicitud ha caducado. Inicia la conexión de nuevo desde tu agente.",
     "errorInvalid": "Ese código no parece correcto. Compruébalo e inténtalo de nuevo.",
@@ -53,7 +51,8 @@
     "rewriting": "Reformulando el texto…"
   },
   "aiDisclosure": {
-    "caseLaw": "Los resúmenes, notas y análisis de resoluciones judiciales elaborados con IA los genera stella; no están avalados por los tribunales ni reflejan su propio razonamiento. Son herramientas de apoyo para profesionales del derecho, y solo el texto de la resolución tiene valor fehaciente."
+    "caseLaw": "Los resúmenes, notas y análisis de resoluciones judiciales elaborados con IA los genera stella; no están avalados por los tribunales ni reflejan su propio razonamiento. Son herramientas de apoyo para profesionales del derecho, y solo el texto de la resolución tiene valor fehaciente.",
+    "title": "Redactado por IA"
   },
   "capabilityActions": {
     "aiMissing": "La IA no está configurada.",
@@ -83,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>María José Núñez</person1> puede reclamar a <person2>Íñigo Ibáñez</person2> la deuda más los intereses de demora.",
       "off": "El modo de IA anonimizado está desactivado: la IA recibe el texto tal como lo escribiste, con los datos personales.",
-      "on": "El modo de IA anonimizado está activado: los datos personales se sustituyen por marcadores antes de que la IA los vea y se restauran en la respuesta.",
+      "on": "El modo de IA anonimizado está activado: los datos personales se sustituyen por marcadores antes de que la IA los vea y se restauran en la respuesta. La precisión no es del 100 %.",
       "prompt": "Redacta una respuesta a <person1>María José Núñez</person1> (DNI <nationalId>48291736Q</nationalId>, <address>Calle Mayor 14, Sevilla</address>) sobre la deuda de <person2>Íñigo Ibáñez</person2>.",
       "steps": {
         "answered": "La IA responde",
@@ -277,6 +276,14 @@
     "chatAbout": "Insertar en chat de IA",
     "choosePromptImprovementStrategy": "Opciones para mejorar el prompt",
     "commandsSection": "Comandos",
+    "comments": {
+      "cannotOpenYet": "{names}: aún sin acceso a este chat.",
+      "earlierVersion": "Comentarios sobre una versión anterior de la respuesta",
+      "notSharedYet": "Aún sin compartir",
+      "onlyPeople": "Cualquier persona con acceso a este chat puede leer su comentario. No se envía a la IA.",
+      "shareAndComment": "Compartir para ver y comentar",
+      "shareExplained": "Al compartirlo se ve todo el chat, también los mensajes posteriores. La IA deja entonces de usar aquí tu memoria personal y tus conectores."
+    },
     "composer": {
       "waitForChat": "Espere a que el chat esté listo para enviar mensajes."
     },
@@ -398,6 +405,8 @@
     "dictationDenied": "El dictado necesita el micrófono. Permítelo para este sitio en tu navegador.",
     "dictationFailed": "No se pudo transcribir la grabación. Inténtalo de nuevo.",
     "dictationFinish": "Terminar dictado",
+    "dictationMicrophoneEnded": "El micrófono dejó de funcionar. Se está transcribiendo lo grabado hasta ahora.",
+    "dictationMicrophoneMuted": "El micrófono está silenciado. Actívalo para seguir dictando.",
     "dictationNoMicrophone": "No se encontró ningún micrófono. Conecta un micrófono e inténtalo de nuevo.",
     "dictationSilent": "No se oyó ninguna voz.",
     "dictationTranscribing": "Transcribiendo…",
@@ -543,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {y # archivo más} many {y # archivos más} other {y # archivos más}}",
       "approvalPaths": "Archivos y carpetas",
       "approvalScopeUnknown": "No se sabe a qué archivos afecta ni qué más permite.",
+      "backgroundStopFailed": "{count, plural, one {No se pudo detener # tarea en segundo plano} other {No se pudieron detener # tareas en segundo plano} many {No se pudieron detener # tareas en segundo plano}}",
+      "backgroundStopUndelivered": "Tu ordenador se desconectó antes de confirmar la detención. {count, plural, one {Es posible que # tarea en segundo plano siga en curso allí.} other {Es posible que # tareas en segundo plano sigan en curso allí.} many {Es posible que # tareas en segundo plano sigan en curso allí.}}",
+      "backgroundStopping": "{count, plural, one {Deteniendo # tarea en segundo plano…} other {Deteniendo # tareas en segundo plano…} many {Deteniendo # tareas en segundo plano…}}",
       "backgroundTasks": "{count, plural, one {# tarea en segundo plano en curso} other {# tareas en segundo plano en curso} many {# tareas en segundo plano en curso}}",
       "desktopSettingsSteps": "En stella desktop, en tu ordenador, abre Configuración › General › Suscripciones de IA.",
+      "errorAccessEnded": "Tu acceso a un asunto de este chat o a los agentes en tu ordenador ha terminado, así que el agente se detuvo. Consulta a un administrador si todavía lo necesitas.",
       "errorActionsUnchecked": "El agente de programación de tu ordenador no pudo comprobar algunas de sus acciones, así que no se ejecutaron. Elige otra opción en Permisos para que te pregunte por ellas y vuelve a enviarlo.",
       "errorFailed": "El agente de tu ordenador terminó esta respuesta sin indicar el motivo. Vuelve a intentarlo.",
       "errorFolderUnavailable": "La carpeta vinculada a este chat no está disponible en tu ordenador. Revísala en stella desktop y vuelve a enviarlo.",
@@ -585,6 +598,7 @@
         "retrying": "El modelo no responde. El agente de programación de tu ordenador lo está intentando de nuevo.",
         "retryingAttempt": "El modelo no responde. El agente de programación de tu ordenador lo está intentando de nuevo (intento {attempt, number} de {maxAttempts, number}).",
         "signInEnding": "El agente de programación de tu ordenador necesitará que vuelvas a iniciar sesión entre el {from} y el {until}. Inicia sesión desde stella desktop antes de esa fecha.",
+        "silent": "El agente de programación de tu ordenador lleva un rato sin enviar nada. Puede que siga trabajando.",
         "skillsUnavailable": "No se pudieron cargar tus habilidades para este mensaje, así que el agente trabajó sin ellas."
       },
       "permissionAboveLimit": "Tu organización no lo permite",
@@ -786,12 +800,14 @@
       "editNeedsComposer": "Abre este chat para editar un mensaje en cola.",
       "heldByMember": "Cola en pausa.",
       "heldComputerAway": "Esperando a tu ordenador: los mensajes en cola se envían en cuanto se conecte.",
+      "heldComputerAwayExpired": "No enviado: tu ordenador no se conectó en 3 días. Reanuda la cola para intentarlo de nuevo.",
       "heldSendRefused": "Cola en pausa: no se pudo enviar el primer mensaje. Edítalo o quítalo y luego reanuda.",
       "heldTurnFailed": "Cola en pausa: la última respuesta falló. Reanúdala para enviar el siguiente mensaje.",
       "heldTurnInterrupted": "Cola en pausa: la última respuesta se interrumpió. Reanúdala para enviar el siguiente mensaje.",
       "heldUsageLimit": "Cola en pausa: has alcanzado tu límite de uso. Reanúdala cuando se restablezca.",
       "noLongerQueued": "Ese mensaje ya no está en la cola.",
       "notSent": "No se pudo enviar",
+      "notSentComputerAway": "No enviado: tu ordenador no se conectó en 3 días. Elige «Enviar ahora» para intentarlo de nuevo.",
       "pause": "Pausar la cola",
       "replaceDescription": "Este chat espera tu respuesta. Si envías este mensaje ahora, se cancela la pregunta o aprobación que espera.",
       "replaceTitle": "¿Enviar este mensaje ahora?",
@@ -1079,6 +1095,8 @@
     "threadFiles": {
       "title": "Archivos de este chat"
     },
+    "threadGreeting": "¿Qué desea preguntar?",
+    "threadPlaceholder": "Escriba su pregunta",
     "tool": {
       "add_comment": "Añadiendo comentario",
       "add_matter_member": "Añadir un miembro al expediente",
@@ -1099,6 +1117,7 @@
       "compare_versions": "Comparando versiones",
       "configure_template_fields": "Configurar campos de la plantilla",
       "connect_connector": "Solicitando conectar un conector",
+      "copy_documents_to_folder": "Copiando archivos originales",
       "counterparty_check": "Verificando la contraparte",
       "create-document": "Preparando documento",
       "create_matter_document": "Creando documento",
@@ -1389,15 +1408,15 @@
     "takeOverDraftChanged": "El borrador contiene otros cambios",
     "takeOverDraftChangedDescription": "Publíquelos o descártelos primero. La propuesta los sobrescribiría.",
     "takenOver": "Pasada al borrador",
-    "updateToCurrent": "Actualizar a la versión actual"
+    "updateToCurrent": "Actualizar a la versión actual",
+    "writtenInCloudInstead": "Redactada en la nube, porque ningún ordenador de un miembro se encargó de ella",
+    "writtenOnMemberComputer": "Redactada en el ordenador de un miembro · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Usa tus propias claves de API de búsqueda web para que el chat pueda buscar en la web y leer páginas con tu propia cuenta del proveedor. Sin ellas, el chat usa las claves compartidas de la plataforma cuando están disponibles. La lectura de páginas funciona sin clave; añade una para aumentar los límites de uso.",
-      "fetchTitle": "Clave del lector de páginas (Jina)",
-      "platformFallback": "Se está usando la clave compartida de la plataforma. Añade la tuya para usar tu propia cuenta y cuota del proveedor.",
-      "searchTitle": "Clave del proveedor de búsqueda (Tavily)",
-      "title": "Claves de búsqueda web"
+      "fetchDescription": "Lee páginas web para el chat. Funciona sin clave; la tuya aumenta los límites.",
+      "searchDescription": "Busca en la web para el chat."
     }
   }
 }

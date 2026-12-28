@@ -219,15 +219,22 @@ export const DictationVocabularyCard = () => {
       </ListGroupHeader>
       <AddWordForm canEdit={canEdit} full={max !== undefined && total >= max} />
       <div className="flex flex-wrap items-center gap-2">
-        <SearchField
-          ref={searchFieldRef}
-          aria-label={t("settings.organization.dictation.searchPlaceholder")}
-          clearLabel={t("common.clearSearch")}
-          groupClassName="min-w-0 flex-1"
-          onValueChange={changeSearch}
-          placeholder={t("settings.organization.dictation.searchPlaceholder")}
-          value={search}
-        />
+        {/* Only a list known to hold no word has nothing to search. While a
+            read is under way the field stays, and keeps the keyboard. */}
+        {(firstPage === undefined ||
+          total > 0 ||
+          search !== "" ||
+          serverSearch.length > 0) && (
+          <SearchField
+            ref={searchFieldRef}
+            aria-label={t("settings.organization.dictation.searchPlaceholder")}
+            clearLabel={t("common.clearSearch")}
+            groupClassName="min-w-0 flex-1"
+            onValueChange={changeSearch}
+            placeholder={t("settings.organization.dictation.searchPlaceholder")}
+            value={search}
+          />
+        )}
         {selected.size > 0 && (
           <Button
             disabled={!canEdit}
@@ -403,8 +410,7 @@ const AddWordForm = ({
     },
   });
   const problem = wordProblem(reading.type);
-  const addDisabled =
-    !canEdit || draft.trim().length === 0 || problem !== null || full;
+  const addDisabled = !canEdit || problem !== null || full;
   const resolveAddDisabledReason = () => {
     if (!canEdit) {
       return t("errors.api.forbidden");
@@ -412,10 +418,7 @@ const AddWordForm = ({
     if (full) {
       return t("settings.organization.dictation.full");
     }
-    if (problem !== null) {
-      return t(problem);
-    }
-    return t("common.enterTerm");
+    return problem === null ? undefined : t(problem);
   };
 
   return (
@@ -455,15 +458,16 @@ const AddWordForm = ({
             </p>
           )}
         </div>
-        <Button
-          disabled={addDisabled}
-          disabledReason={resolveAddDisabledReason()}
-          loading={add.isPending}
-          size="sm"
-          type="submit"
-        >
-          {t("common.add")}
-        </Button>
+        {(draft.trim() !== "" || add.isPending) && (
+          <Button
+            disabled={addDisabled}
+            disabledReason={resolveAddDisabledReason()}
+            loading={add.isPending}
+            type="submit"
+          >
+            {t("common.add")}
+          </Button>
+        )}
       </div>
     </Form>
   );

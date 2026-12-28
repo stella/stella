@@ -14,7 +14,7 @@ import type { PushNotificationPointer } from "@/api/lib/push/push-payload";
 
 /**
  * What a notification's metadata holds for each kind: names of people,
- * workflows and announcements. None of it may reach an alert.
+ * matters and announcements. None of it may reach an alert.
  */
 const PRIVILEGED_TEXT = [
   "Novák v. Dvořák",
@@ -30,6 +30,15 @@ const pointer = (kind: NotificationKind): PushNotificationPointer => ({
   workspaceId: kind === "announcement" ? null : "ws-1",
   entityType: kind === "announcement" ? null : "entity",
   entityId: kind === "announcement" ? null : "entity-1",
+  commentId: null,
+  documentComment:
+    kind === "mention"
+      ? {
+          date: "2026-12-01T09:00:00Z",
+          paraId: "5A3B1C2D",
+          propertyId: "property-1",
+        }
+      : null,
   details: null,
 });
 
@@ -77,6 +86,9 @@ describe("mobile push payload", () => {
         workspaceId: "ws-1",
         entityType: "entity",
         entityId: "entity-1",
+        commentId: null,
+        documentCommentId: "5A3B1C2D@2026-12-01T09:00:00Z",
+        documentPropertyId: "property-1",
       },
     });
     const serialized = JSON.stringify(payload);
@@ -92,16 +104,16 @@ describe("mobile push payload", () => {
   test("the device's language picks the text, falling back to English", () => {
     const body = (locale: string) =>
       buildMobilePushPayload({
-        notification: pointer("flow_run_awaiting_approval"),
+        notification: pointer("task_assigned"),
         locale,
         unreadCount: null,
       }).aps.alert.body;
 
-    expect(body("cs")).toBe("Pracovní postup čeká na vaše schválení");
+    expect(body("cs")).toBe("Byl vám přidělen úkol");
     expect(body("cs-CZ")).toBe(body("cs"));
     expect(body("de_AT")).toBe(body("de"));
     expect(body("pt-PT")).toBe(body("pt-BR"));
-    expect(body("ja-JP")).toBe("A workflow is waiting for your approval");
+    expect(body("ja-JP")).toBe("A task was assigned to you");
   });
 
   test("the badge is omitted when unknown and bounded when large", () => {
@@ -130,6 +142,7 @@ describe("mobile push payload", () => {
       workspaceId: null,
       entityType: null,
       entityId: null,
+      commentId: null,
     });
   });
 

@@ -2,7 +2,6 @@ import { panic } from "better-result";
 import type { Logger } from "drizzle-orm";
 
 import { contextStore } from "@/api/lib/async-context/context-stores";
-import { queryCountLogger } from "@/api/lib/db-query-counter";
 
 const CHAT_HARNESS_PHASES = [
   "fixture",
@@ -76,9 +75,8 @@ export const createChatHarnessProfile = (
     }
     return span;
   };
-  const logger = {
-    logQuery: (query, params) => {
-      queryCountLogger.logQuery(query, params);
+  const logger: Logger = {
+    logQuery: (query) => {
       const span = closestActiveSpan();
       const total = phaseTotals(span?.phase ?? "unattributed");
       const keyword =
@@ -97,7 +95,7 @@ export const createChatHarnessProfile = (
           total.kinds.other += 1;
       }
     },
-  } satisfies Logger;
+  };
   const measure = async <T>(
     phase: ChatHarnessPhase,
     operation: () => Promise<T>,

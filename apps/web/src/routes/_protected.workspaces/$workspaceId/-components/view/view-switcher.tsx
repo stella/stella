@@ -180,7 +180,10 @@ export const ViewSwitcher = ({
     .filter((view) => !views.includes(view))
     .map((view) => view.id);
   const handleReorder = (reordered: string[]) => {
-    reorderViews.mutate({ viewIds: [...reordered, ...hiddenViewIds] });
+    reorderViews.mutate({
+      expectedOrder: allViews.map((view) => view.id).join(","),
+      viewIds: [...reordered, ...hiddenViewIds],
+    });
   };
 
   const addControl = canCreateView ? (

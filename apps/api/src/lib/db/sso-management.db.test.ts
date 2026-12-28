@@ -151,6 +151,7 @@ describe("sso-management", () => {
       {
         organizationId: orgId,
         requirement: "required",
+        recordAuditEvent: auditTrail().recordAuditEvent,
       },
     );
     expect(requireBeforeProvider.isErr()).toBe(true);
@@ -168,6 +169,7 @@ describe("sso-management", () => {
       clientSecret: "super-secret-value",
       domains: ["northwind.example.com"],
       urls,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(rejectedUnverified.isErr()).toBe(true);
 
@@ -176,6 +178,7 @@ describe("sso-management", () => {
       organizationId: orgId,
       createdBy: adminId,
       domain: "northwind.example.com",
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(claim.isOk()).toBe(true);
     if (claim.isOk()) {
@@ -187,6 +190,7 @@ describe("sso-management", () => {
         domainId: claim.value.id,
         verified: true,
         checkedAt: new Date(clock.now()),
+        recordAuditEvent: auditTrail().recordAuditEvent,
       });
       expect(checked.isOk()).toBe(true);
     }
@@ -201,6 +205,7 @@ describe("sso-management", () => {
       clientSecret: "super-secret-value",
       domains: ["northwind.example.com"],
       urls,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(created.isOk()).toBe(true);
     if (!created.isOk()) {
@@ -227,6 +232,7 @@ describe("sso-management", () => {
     const blockedUnbound = await updateOrganizationSsoRequirement(testDb, {
       organizationId: orgId,
       requirement: "required",
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(blockedUnbound.isErr()).toBe(true);
     if (blockedUnbound.isErr()) {
@@ -253,6 +259,7 @@ describe("sso-management", () => {
     const required = await updateOrganizationSsoRequirement(testDb, {
       organizationId: orgId,
       requirement: "required",
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(required.isOk()).toBe(true);
 
@@ -260,6 +267,7 @@ describe("sso-management", () => {
     const deleteWhileRequired = await deleteOrganizationSsoProvider(testDb, {
       organizationId: orgId,
       providerId: created.value.providerId,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(deleteWhileRequired.isErr()).toBe(true);
     if (deleteWhileRequired.isErr()) {
@@ -298,10 +306,12 @@ describe("sso-management", () => {
     await updateOrganizationSsoRequirement(testDb, {
       organizationId: orgId,
       requirement: "optional",
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     const deleted = await deleteOrganizationSsoProvider(testDb, {
       organizationId: orgId,
       providerId: created.value.providerId,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(deleted.isOk()).toBe(true);
   });
@@ -318,6 +328,7 @@ describe("sso-management", () => {
       organizationId: orgA,
       createdBy: adminA,
       domain,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(claimA.isOk()).toBe(true);
     if (!claimA.isOk()) {
@@ -333,6 +344,7 @@ describe("sso-management", () => {
       domainId: claimA.value.id,
       verified: true,
       checkedAt: new Date(clock.now()),
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(verifiedA.isOk()).toBe(true);
 
@@ -350,6 +362,7 @@ describe("sso-management", () => {
       clientSecret: "entra-secret-a",
       domains: [domain],
       urls,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(provA.isOk()).toBe(true);
     if (!provA.isOk()) {
@@ -375,6 +388,7 @@ describe("sso-management", () => {
       organizationId: orgB,
       createdBy: adminB,
       domain,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(claimB.isOk()).toBe(true);
     if (claimB.isOk()) {
@@ -383,6 +397,7 @@ describe("sso-management", () => {
         domainId: claimB.value.id,
         verified: true,
         checkedAt: new Date(clock.now()),
+        recordAuditEvent: auditTrail().recordAuditEvent,
       });
       expect(hijack.isErr()).toBe(true);
       if (hijack.isErr()) {
@@ -394,6 +409,7 @@ describe("sso-management", () => {
     const removed = await deleteOrganizationSsoDomain(testDb, {
       organizationId: orgA,
       domainId: claimA.value.id,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(removed.isOk()).toBe(true);
     expect(await discoverVerifiedSsoProvidersByDomain(testDb, domain)).toEqual(
@@ -426,6 +442,7 @@ describe("sso-management", () => {
       organizationId: orgId,
       createdBy: adminId,
       domain,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(claim.isOk()).toBe(true);
     if (claim.isOk()) {
@@ -434,6 +451,7 @@ describe("sso-management", () => {
         domainId: claim.value.id,
         verified: true,
         checkedAt: new Date(clock.now()),
+        recordAuditEvent: auditTrail().recordAuditEvent,
       });
     }
 
@@ -480,6 +498,7 @@ describe("sso-management", () => {
           organizationId,
           createdBy: userId,
           domain,
+          recordAuditEvent: auditTrail().recordAuditEvent,
         })
       ).unwrap();
       (
@@ -488,6 +507,7 @@ describe("sso-management", () => {
           domainId: claim.id,
           verified: true,
           checkedAt: new Date(clock.now()),
+          recordAuditEvent: auditTrail().recordAuditEvent,
         })
       ).unwrap();
     }
@@ -601,6 +621,7 @@ describe("sso-management", () => {
       organizationId: orgId,
       createdBy: adminId,
       domain,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     if (!claim.isOk()) {
       throw claim.error;
@@ -610,6 +631,7 @@ describe("sso-management", () => {
       domainId: claim.value.id,
       verified: true,
       checkedAt: new Date(clock.now()),
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(verified.isOk()).toBe(true);
     const provider = await createOrganizationOidcProvider(testDb, {
@@ -623,6 +645,7 @@ describe("sso-management", () => {
       clientSecret: "brand-secret",
       domains: [domain],
       urls,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     if (!provider.isOk()) {
       throw provider.error;
@@ -662,6 +685,7 @@ describe("sso-management", () => {
     const removed = await deleteOrganizationSsoDomain(testDb, {
       organizationId: orgId,
       domainId: claim.value.id,
+      recordAuditEvent: auditTrail().recordAuditEvent,
     });
     expect(removed.isOk()).toBe(true);
     expect(

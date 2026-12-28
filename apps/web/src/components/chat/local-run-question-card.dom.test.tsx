@@ -15,7 +15,9 @@ import {
 } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_STEER_EVENT,
+  CHAT_RUN_TARGET_SOURCE,
   type ChatLocalRunQuestion,
 } from "@stll/api-contract/chat-run-target";
 import type { ChatMemberSendAction } from "@stll/api-contract/chat-send-intent";
@@ -834,6 +836,8 @@ const serveThread = ({
         access: { type: "owner", sharing: "private" },
         threadExists: page.messages.length > 0,
         usedAnonymization: false,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
+        runTargetSource: CHAT_RUN_TARGET_SOURCE.chat,
         webSearchAvailable: false,
         webSearchEnabled: false,
       });
@@ -1175,6 +1179,7 @@ describe("a local run's question beside its running turn", () => {
             id: "00000000-0000-7000-8000-0000000000c9",
             position: 1,
             preview: "Use the short form",
+            refusalCode: null,
             revision: 0,
             runTarget: null,
             senderUserId: "00000000-0000-7000-8000-00000000aaaa",
@@ -1301,6 +1306,7 @@ describe("a local run's question beside its running turn", () => {
             id: "00000000-0000-7000-8000-0000000000c9",
             position: 1,
             preview: "A message",
+            refusalCode: null,
             revision: 0,
             runTarget: null,
             senderUserId: "00000000-0000-7000-8000-00000000aaaa",

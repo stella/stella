@@ -4,9 +4,10 @@ import { describe, expect, test } from "bun:test";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import type { ScopedDb } from "@/api/db/safe-db";
-import { chatMessages, chatTurns } from "@/api/db/schema";
+import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
 import type { AdmittedActionIdentity } from "@/api/lib/rate-limit/action-kinds";
@@ -132,7 +133,10 @@ describe("send lifecycle checkpoint indexing", () => {
             id: "approval-1",
             name: "web_search",
             arguments: "{}",
-            approval: { id: "approval-1", needsApproval: true },
+            approval: {
+              id: engineApprovalId("approval-1"),
+              needsApproval: true,
+            },
             state: "approval-requested",
           },
         ],
@@ -141,7 +145,13 @@ describe("send lifecycle checkpoint indexing", () => {
       const writtenMessages: Record<string, unknown>[] = [];
       const writtenTurns: Record<string, unknown>[] = [];
       const db = createScopedDbMock({
-        select: () => createSelectQueryMock([]),
+        // The settlement locks the thread it writes under.
+        select: () => ({
+          from: (table: unknown) =>
+            createSelectQueryMock(
+              table === chatThreads ? [{ id: "thread_lifecycle" }] : [],
+            ).from(),
+        }),
         query: {
           chatThreadCompactions: {
             findFirst: async () => await Promise.resolve(null),

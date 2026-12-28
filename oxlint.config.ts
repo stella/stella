@@ -155,6 +155,12 @@ const colourExemptions = [
     files: ["apps/desktop/src/clipboard/clip-markup.ts"],
   },
   {
+    reason:
+      "A drawable's mask: Android's bar tints the glyph, so the black in the " +
+      "file is never seen.",
+    files: ["scripts/generate-mobile-icons.ts"],
+  },
+  {
     reason: "Third-party brand artwork, drawn in its owner's colours.",
     files: [...THIRD_PARTY_ARTWORK_FILES],
   },
@@ -1046,6 +1052,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-suspended-shared-write.fixture.ts", [
     "no-suspended-shared-write/no-suspended-shared-write",
   ]),
+  fixtureRuleOverride("require-finally-flag-reset.fixture.ts", [
+    "require-finally-flag-reset/require-finally-flag-reset",
+  ]),
   fixtureRuleOverride("no-identity-wrapper.fixture.ts", [
     "no-identity-wrapper/no-identity-wrapper",
   ]),
@@ -1577,7 +1586,6 @@ const customCssClassNames = [
   "document-preview-surface",
   "draft-line",
   "entity-span",
-  "error-gradient",
   "folio-ai-bar-editor",
   "folio-ai-bar-editor--custom-placeholder",
   "folio-ai-host",
@@ -2073,6 +2081,7 @@ const config = {
     "no-direct-entity-insert/no-direct-entity-insert": "error",
     "no-direct-field-write/no-direct-field-write": "error",
     "no-independent-fallback-state/no-independent-fallback-state": "error",
+    "no-direct-ai-config-write/no-direct-ai-config-write": "error",
     "no-direct-folio-snapshot-retirement/no-direct-folio-snapshot-retirement":
       "error",
     "no-direct-legislation-revision-write/no-direct-legislation-revision-write":
@@ -2506,6 +2515,7 @@ const config = {
     "./.oxlint-plugins/require-query-limit.ts",
     "./.oxlint-plugins/require-search-scope.ts",
     "./.oxlint-plugins/no-direct-ingestion-checkpoint-write.ts",
+    "./.oxlint-plugins/document-prompt-input.ts",
     "./.oxlint-plugins/citation-evidence-text-fence.ts",
     "./.oxlint-plugins/citation-holder-read-owner.ts",
     "./.oxlint-plugins/no-source-raw-projection.ts",
@@ -2574,6 +2584,7 @@ const config = {
     "./.oxlint-plugins/no-chat-table-write.ts",
     "./.oxlint-plugins/fill-diagnostics.ts",
     "./.oxlint-plugins/no-independent-fallback-state.ts",
+    "./.oxlint-plugins/no-direct-ai-config-write.ts",
     "./.oxlint-plugins/no-direct-folio-snapshot-retirement.ts",
     "./.oxlint-plugins/no-direct-legislation-revision-write.ts",
     "./.oxlint-plugins/no-direct-decision-identifier-column-write.ts",
@@ -2614,6 +2625,7 @@ const config = {
     "./.oxlint-plugins/no-computed-key-record-assignment.ts",
     "./.oxlint-plugins/exhaustive-union-map.ts",
     "./.oxlint-plugins/no-suspended-shared-write.ts",
+    "./.oxlint-plugins/require-finally-flag-reset.ts",
     "./.oxlint-plugins/no-identity-wrapper.ts",
     "./.oxlint-plugins/require-readonly-exported-collection.ts",
     "./.oxlint-plugins/no-dynamic-key-in-operator.ts",
@@ -2644,6 +2656,7 @@ const config = {
     "./.oxlint-plugins/responsive-grid-base-columns.ts",
     "./.oxlint-plugins/heading-owner.ts",
     "./.oxlint-plugins/no-css-capitals.ts",
+    "./.oxlint-plugins/dotted-detail-owner.ts",
     "./.oxlint-plugins/inspector-header-title.ts",
     "./.oxlint-plugins/no-raw-overflow-scroll.ts",
     "./.oxlint-plugins/no-control-beside-textbox.ts",
@@ -2846,8 +2859,6 @@ const config = {
         "apps/landing/src/components/ProductPage.astro",
         "apps/landing/src/pages/security.astro",
         "apps/landing/src/pages/support.astro",
-        "apps/web/src/routes/tools/-index.page.tsx",
-        "apps/web/src/routes/tools/-index.pending.tsx",
         ".oxlint-plugins/__fixtures__/narrative-prose-component.fixture.tsx",
       ],
       rules: {
@@ -2891,6 +2902,26 @@ const config = {
       rules: {
         "confine-online-ddl/confine-online-ddl": "error",
       },
+    },
+    {
+      files: [
+        "apps/api/src/handlers/ai-autocomplete/stream.ts",
+        "apps/api/src/handlers/clauses/rewrite.ts",
+        "apps/api/src/handlers/contacts/extract-procuracao.ts",
+        "apps/api/src/handlers/entities/placements/suggest.ts",
+        "apps/api/src/handlers/legal-reader/answers/stream.ts",
+        "apps/api/src/handlers/templates/prefill.ts",
+        "apps/api/src/lib/ai-change-summary.ts",
+        "apps/api/src/lib/bbox/ai-generate-b-boxes.ts",
+        "apps/api/src/lib/bilingual/ai.ts",
+        "apps/api/src/lib/document-translation/ai.ts",
+        "apps/api/src/lib/scouts/document-deadlines.ts",
+        "apps/api/src/lib/skill-blind-tests/model.ts",
+        "apps/api/src/lib/templates/suggest-template-fields.ts",
+        "apps/api/src/lib/uploads/document-naming/document-naming.ts",
+        ".oxlint-plugins/__fixtures__/document-prompt-input.fixture.ts",
+      ],
+      rules: { "document-prompt-input/document-prompt-input": "error" },
     },
     {
       files: [
@@ -2979,9 +3010,12 @@ const config = {
       },
     },
     {
-      // The API and the packages it runs in-process; test sources as
-      // `isTestFile` names them are out of scope.
-      files: ["apps/api/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      // The API, the web, phone and desktop apps, and the packages; test
+      // sources as `isTestFile` names them are out of scope.
+      files: [
+        "apps/{api,desktop,mobile,web}/src/**/*.{ts,tsx}",
+        "packages/*/src/**/*.{ts,tsx}",
+      ],
       excludeFiles: [
         "**/*.{test,spec}.{ts,tsx}",
         "**/*.type-test.ts",
@@ -3445,7 +3479,7 @@ const config = {
         "apps/web/src/components/inspector/inspector-panel.tsx",
         "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.tsx",
-        "apps/web/src/components/workspaces/cell-metadata-flags.tsx",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags.tsx",
       ],
       rules: {
         "react/exhaustive-effect-dependencies": "off",
@@ -3852,6 +3886,7 @@ const config = {
       ],
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
+        "query-invalidation-scope/no-self-refresh": "error",
         "query-invalidation-scope/query-invalidation-scope": "error",
       },
     },
@@ -4107,13 +4142,16 @@ const config = {
       },
     },
     {
-      // Hermes, the mobile app's JavaScript engine, has no `Array#toSorted`,
-      // `Array#toReversed` or `Array#toSpliced`; app code sorts or reverses a
-      // fresh array instead (apps/mobile/src/architecture.test.ts and
-      // packages/transcript/src/portability.test.ts).
+      // Packages that also run where `Array#toSorted` and `Array#toReversed`
+      // are missing sort or reverse a fresh array
+      // (packages/transcript/src/portability.test.ts). The phone app gets the
+      // one its engine lacks from engine-gaps.ts, which sorts its own copy.
       files: [
-        "apps/mobile/src/**/*.{ts,tsx}",
+        "apps/mobile/src/engine-gaps.ts",
+        "packages/api-contract/src/comments.ts",
+        "packages/api-contract/src/notifications.ts",
         "packages/transcript/src/**/*.ts",
+        "packages/auth-model/src/contract.ts",
       ],
       rules: {
         "unicorn/no-array-sort": "off",
@@ -4903,9 +4941,9 @@ const config = {
       },
     },
     {
-      // The projection tables' lifecycle columns key partial indexes, which a
-      // generic plan matches only from literals: compare them through the
-      // owner's literal helpers, never a binding Drizzle comparison.
+      // These lifecycle columns key partial indexes, which a generic plan
+      // matches only from literals: compare them through the owner's literal
+      // helpers, never a binding Drizzle comparison or relational filter.
       files: [
         "apps/api/src/**/*.ts",
         ".oxlint-plugins/__fixtures__/partial-index-literal.fixture.ts",
@@ -4916,8 +4954,12 @@ const config = {
           "error",
           {
             owner:
-              "the literal comparisons in apps/api/src/lib/legal-search/corpus-index-projection-sql.ts",
+              "the literal comparisons in apps/api/src/db/literal-comparison.ts",
             columns: {
+              chatTurns: ["status"],
+              desktopEditSessions: ["status"],
+              timeEntries: ["status"],
+              timeTimers: ["state"],
               corpusIndexProjectionIntents: [
                 "status",
                 "appendDelivery",
@@ -5084,6 +5126,23 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
       rules: {
         "no-css-capitals/no-css-capitals": "error",
+      },
+    },
+    {
+      // A dotted underline means "more here": DottedDetail draws it, and
+      // TextMark for a mark on a document's text.
+      files: [
+        "apps/**/*.{ts,tsx}",
+        "packages/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/dotted-detail-owner.fixture.tsx",
+      ],
+      excludeFiles: [
+        "**/*.{test,spec}.{ts,tsx}",
+        "packages/ui/src/components/dotted-detail.tsx",
+        "packages/ui/src/review/text-mark.tsx",
+      ],
+      rules: {
+        "dotted-detail-owner/dotted-detail-owner": "error",
       },
     },
     {
@@ -6227,11 +6286,6 @@ const config = {
                 reason:
                   "Form refs bridge synchronous onChange/onBlur ordering before React commits, so validation reads the latest field values and touched state inside ordinary event handlers.",
               },
-              {
-                path: "apps/web/src/components/workspaces/hooks/use-create-b-boxes.ts",
-                reason:
-                  "Returned callback identity must stay stable for downstream effect deps while reading latest pending mutation count; callers invoke it directly, not from an effect-installed callback.",
-              },
             ],
           },
         ],
@@ -6962,7 +7016,6 @@ const config = {
         "apps/web/src/components/public-workspace-shell.tsx",
         "apps/web/src/components/sidebar.tsx",
         "apps/web/src/routes/__root.tsx",
-        "apps/web/src/routes/tools/**/*.{ts,tsx}",
         "apps/web/src/routes/knowledge/-public/**/*.{ts,tsx}",
         "apps/web/src/features/knowledge/public/tools/**/*.{ts,tsx}",
         "apps/web/src/routes/knowledge/tools_.*.{ts,tsx}",
@@ -6975,6 +7028,14 @@ const config = {
       files: ["apps/web/src/routes/law/**/*.{ts,tsx}"],
       rules: {
         "no-raw-public-law-seo/no-raw-public-law-seo": "error",
+      },
+    },
+    {
+      files: [
+        "apps/web/src/routes/law/**/*.{ts,tsx}",
+        "apps/web/src/features/case-law/components/case-viewer/decision-workspace.tsx",
+      ],
+      rules: {
         "no-restricted-imports": [
           "error",
           {
@@ -6991,6 +7052,15 @@ const config = {
               webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
+              ...[
+                "@/lib/auth",
+                "@/lib/auth-queries",
+                "@/routes/-auth-context",
+              ].map((name) => ({
+                name,
+                message:
+                  "Keep session reads in member components so the public reader can render without an account.",
+              })),
               {
                 name: "@/lib/api",
                 importNames: ["api"],
@@ -7201,7 +7271,7 @@ const config = {
       files: [
         "apps/web/src/components/inspector/entity-metadata-panel.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/table-column.tsx",
-        "apps/web/src/components/workspaces/kanban/kanban-card.tsx",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.tsx",
       ],
       rules: {
         "no-workspace-field-value-drift/no-workspace-field-value-drift":
@@ -7833,9 +7903,14 @@ const config = {
                   "single-account reads and writes keyed by the caller's own user id, or by the email a sign-in or OTP request names before any organization exists",
               },
               {
+                file: "apps/api/src/lib/workspaces/author-identities.ts",
+                reason:
+                  "author ids come only from rows already scoped to the authorized matter, and the row policy of `user` decides whose identity the scoped connection reads",
+              },
+              {
                 file: "apps/api/src/handlers/workspaces/read-overview-activity-actors.query.ts",
                 reason:
-                  "actor ids come only from audit rows already scoped to the authorized organization and workspace; a membership join would erase retained attribution after membership ends",
+                  "actor ids come only from audit rows already scoped to the authorized organization and workspace, and the row policy of `user` decides whose identity the scoped connection reads",
               },
             ],
           },
@@ -8314,6 +8389,23 @@ const config = {
         "scripts/**/*.{ts,tsx,js,jsx}",
       ],
       rules: { "no-suspended-shared-write/no-suspended-shared-write": "error" },
+    },
+    {
+      // A flag raised around work that throws stays raised. Tests switch their
+      // fakes on and off with the same shape, so they are out of scope.
+      files: [
+        "apps/**/*.{ts,tsx}",
+        "packages/**/*.{ts,tsx}",
+        "scripts/**/*.ts",
+      ],
+      excludeFiles: [
+        "**/*.{test,spec,tear}.{ts,tsx}",
+        "**/tests/**",
+        "**/__tests__/**",
+      ],
+      rules: {
+        "require-finally-flag-reset/require-finally-flag-reset": "error",
+      },
     },
     {
       // Pass-through identity wrappers and exported mutable Map/Set singletons

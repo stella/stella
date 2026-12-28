@@ -84,6 +84,7 @@ const DETAIL = {
       body: HISTORY,
       sortOrder: 0,
       createdAt: VERSION.createdAt,
+      updatedAt: VERSION.createdAt,
     },
   ],
   versions: [VERSION],
@@ -174,7 +175,7 @@ const mountDetail = (locale: "en" | "ar" = "en") => {
   };
   const transport = {
     save: async (write) => request({ type: "save", write }),
-    read: async () => head.body,
+    read: async () => head,
     restore: async (versionId, expectedBody) =>
       request({ type: "restore", versionId, expectedBody }),
     promote: async (body, expectedBody) =>
@@ -295,10 +296,12 @@ const mountDetail = (locale: "en" | "ar" = "en") => {
   };
   const saveButton = () =>
     view.getByRole("button", { name: messages.clauses.saveAsVersion });
-  const rerenderBody = async (body: ClauseParagraph[]) =>
-    act(() => view.rerender(content({ ...DETAIL, body })));
-  const setRemote = (body: ClauseParagraph[]) => {
-    head = { ...head, body };
+  const rerenderBody = async (
+    body: ClauseParagraph[],
+    updatedAt = DETAIL.updatedAt,
+  ) => act(() => view.rerender(content({ ...DETAIL, body, updatedAt })));
+  const setRemote = (body: ClauseParagraph[], updatedAt = DETAIL.updatedAt) => {
+    head = { ...head, body, updatedAt };
   };
   const reopen = () => {
     const cached = queryClient.getQueryData(
@@ -760,7 +763,96 @@ describe("clause detail with the real editor", () => {
     expect(save.departures()).toBe(1);
   });
 
-  test.each(["keepMyText", "takeTheirText"])(
+  test("the choice shows the changed paragraphs without the identical opening", async () => {
+    const save = mountDetail();
+    const second = "2026-01-01T00:01:00Z";
+    await save.edit([...A, ...B]);
+    save.setRemote([...A, ...REMOTE], second);
+    await save.rerenderBody([...A, ...REMOTE], second);
+    const alert = save.view.getByRole("alert");
+    expect(alert.textContent).toContain("Another writer");
+    expect(alert.textContent).not.toContain("Initial clause");
+  });
+
+  test("taking a clause asks again before replacing local work with a later revision", async () => {
+    const save = mountDetail();
+    const second = "2026-01-01T00:01:00Z";
+    const third = "2026-01-01T00:02:00Z";
+    await save.edit(B);
+    await save.rerenderBody(REMOTE, second);
+    await save.rerenderBody(C, third);
+    const take = async () =>
+      await save.click(
+        save.view.getByRole("button", {
+          name: englishMessages.clauses.takeTheirs,
+        }),
+      );
+    expect(save.view.getByRole("alert").textContent).toContain(
+      "Another writer",
+    );
+    await take();
+    expect(save.editor().getText()).toBe("Edited clause");
+    expect(save.view.getByRole("alert").textContent).toContain("Later edit");
+    await take();
+    expect(save.editor().getText()).toBe("Later edit");
+    await save.tick();
+    expect(save.requests).toHaveLength(0);
+  });
+
+  test("a blank replacement is distinct from an identical clause", async () => {
+    const save = mountDetail();
+    await save.edit(B);
+    await save.rerenderBody([{ text: "" }], "2026-01-01T00:01:00Z");
+    expect(save.view.getByRole("alert").textContent).toContain(
+      englishMessages.common.empty,
+    );
+  });
+  test("Keep my text uses the revision that raised the alert and asks again after a third edit", async () => {
+    const save = mountDetail();
+    const second = "2026-01-01T00:01:00Z";
+    const third = "2026-01-01T00:02:00Z";
+    await save.edit(B);
+    save.setRemote(REMOTE, second);
+    await save.rerenderBody(REMOTE, second);
+    const keep = async () =>
+      await save.click(
+        save.view.getByRole("button", {
+          name: englishMessages.clauses.keepMyText,
+        }),
+      );
+    save.setRemote(C, third);
+    await save.rerenderBody(C, third);
+    await keep();
+    expect(await save.started(0)).toMatchObject({
+      type: "save",
+      write: { body: B, expectedBody: REMOTE, expectedUpdatedAt: second },
+    });
+    await save.settle(
+      0,
+      C,
+      toAPIError({
+        status: 409,
+        value: { code: "version_conflict", message: "Another edit" },
+      }),
+    );
+    expect(save.editor().getText()).toBe("Edited clause");
+    expect(
+      save.view.getByText(englishMessages.clauses.saveConflictTitle),
+    ).toBeDefined();
+    await save.tick();
+    expect(save.requests).toHaveLength(1);
+    await keep();
+    expect(await save.started(1)).toMatchObject({
+      type: "save",
+      write: { body: B, expectedBody: C, expectedUpdatedAt: third },
+    });
+    await save.settle(1, B);
+    expect(
+      save.view.queryByText(englishMessages.clauses.saveConflictTitle),
+    ).toBeNull();
+  });
+
+  test.each(["keepMyText", "takeTheirs"])(
     "an external delivery preserves local text until %s",
     async (choice) => {
       const save = mountDetail();
@@ -776,7 +868,7 @@ describe("clause detail with the real editor", () => {
           name: englishMessages.clauses[choice],
         }),
       );
-      if (choice === "takeTheirText") {
+      if (choice === "takeTheirs") {
         expect(save.editor().getText()).toBe("Another writer");
         expect(save.saveButton().getAttribute("aria-disabled")).toBe("true");
         await save.tick();

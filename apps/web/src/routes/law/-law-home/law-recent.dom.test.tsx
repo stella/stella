@@ -174,6 +174,7 @@ const mount = async (
       >
         <FormattingProvider locale={locale} timeZone="UTC">
           <LawHomeShell
+            browse={null}
             entry={null}
             recent={<Fixture />}
             signals={null}

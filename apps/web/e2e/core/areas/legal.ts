@@ -1,4 +1,12 @@
-import type { WorkflowArea } from "./area";
+import * as v from "valibot";
+
+import { identifier, type WorkflowArea } from "./area";
+
+/** The run a started write answers with. */
+const startedRunId = v.pipe(
+  v.object({ run: v.object({ id: identifier }) }),
+  v.transform(({ run }) => run.id),
+);
 
 const tags = {
   statuteInTime: "@core-statute-in-time",
@@ -6,6 +14,7 @@ const tags = {
   caseLawSearch: "@core-case-law-search",
   agentConnect: "@core-agent-connect",
   researchToMatter: "@core-research-to-matter",
+  sharepoint: "@core-sharepoint",
   documentCode: "@core-document-code",
   guidanceReader: "@core-guidance-reader",
 } as const;
@@ -32,6 +41,14 @@ export const legalArea = {
     [tags.researchToMatter]: {
       screens: ["/law/cases", "/law/$country/cases/$court/$slug"],
     },
+    [tags.sharepoint]: {
+      screens: [
+        "/settings/account/connections",
+        "/settings/organization/connections",
+        "/sharepoint/oauth-callback",
+      ],
+      queues: ["sharepoint-write-runs"],
+    },
     [tags.documentCode]: { screens: ["/verify/$code"] },
     [tags.guidanceReader]: { screens: ["/guidance/$guidanceId"] },
   },
@@ -55,6 +72,18 @@ export const legalArea = {
       "research-answers",
       "matter-links",
     ],
+    [tags.sharepoint]: [
+      "enable-sharepoint",
+      "import-sharepoint",
+      "versions",
+      "download",
+      "push-sharepoint",
+      "sharepoint-write-run",
+      "navigation",
+      "sharepoint-link",
+      "versions",
+      "download",
+    ],
     // The reader opens the code in a browser of their own.
     [tags.documentCode]: ["reference-copy", "sign-in-by-code", "document-code"],
     [tags.guidanceReader]: [
@@ -66,6 +95,20 @@ export const legalArea = {
     ],
   },
   writes: {
+    "enable-sharepoint": {
+      pattern: /^PUT \/v1\/sharepoint\/enablement$/u,
+      domain: "sharepoint",
+    },
+    "import-sharepoint": {
+      pattern: /^POST \/v1\/sharepoint\/imports\/(?<workspaceId>[^/]+)$/u,
+      domain: "sharepoint",
+    },
+    "push-sharepoint": {
+      pattern:
+        /^POST \/v1\/sharepoint\/links\/(?<workspaceId>[^/]+)\/(?<entityId>[^/]+)\/push$/u,
+      domain: "sharepoint",
+      creates: { target: "runId", id: startedRunId },
+    },
     "approve-oauth-consent": {
       pattern: /^POST \/api\/auth\/oauth2\/consent$/u,
       domain: null,
@@ -104,6 +147,14 @@ export const legalArea = {
     },
   },
   reads: {
+    "sharepoint-link": {
+      pattern:
+        /^GET \/v1\/sharepoint\/links\/(?<workspaceId>[^/]+)\/(?<entityId>[^/]+)$/u,
+    },
+    "sharepoint-write-run": {
+      pattern:
+        /^GET \/v1\/sharepoint\/write-runs\/(?<workspaceId>[^/]+)\/(?<runId>[^/]+)$/u,
+    },
     statute: {
       pattern: /^GET \/v1\/law\/statutes\/by-slug\/(?<statuteSlug>[^/]+)$/u,
     },

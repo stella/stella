@@ -61,6 +61,7 @@ import {
   closeActionAdmissionRedis,
   startActionAdmissionRedis,
 } from "@/api/lib/rate-limit/action-admission";
+import { getPublicReadLines } from "@/api/lib/rate-limit/mcp-public-read-lines";
 import {
   closeMcpReadFenceRedis,
   startMcpReadFenceRedis,
@@ -332,6 +333,7 @@ const startServer = async (): Promise<void> => {
       return;
     }
     shuttingDown = true;
+    getPublicReadLines().drain.abort();
     logger.info("api.shutdown_started", { signal });
     const outcome = await shutdownApiServices({
       closeBackgroundWorkers: async () => {

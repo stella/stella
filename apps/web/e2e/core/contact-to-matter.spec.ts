@@ -9,9 +9,10 @@ import {
   BILLING_TIME_ZONE,
   createSeller,
   HOURLY_RATE,
+  pressNext,
   setUpBilling,
 } from "../helpers/billing";
-import { editContactRow } from "../helpers/contact-page";
+import { editContactRow, openDeleteContact } from "../helpers/contact-page";
 import { e2eEnv } from "../helpers/env";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -146,6 +147,13 @@ test(
         value: UPDATED_VAT_ID,
         contactId,
       });
+      // The colleague's page read the contact before both changes.
+      browserErrors.expectCaptured(
+        new RegExp(
+          `status of 409 \\(Conflict\\).*/v1/contacts/${contactId}`,
+          "u",
+        ),
+      );
       await editContactRow({
         page: colleague,
         label: "Registration number",
@@ -224,7 +232,10 @@ test(
     await expect(
       page.getByRole("main").getByText(UPDATED_DISPLAY_NAME).first(),
     ).toBeVisible(ready);
-    await page.getByRole("button", { name: "Continue to issue" }).click(ready);
+    await pressNext(
+      page.getByRole("button", { name: "Continue to issue" }),
+      ready,
+    );
     const [createdInvoiceResponse] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -233,9 +244,10 @@ test(
             `/v1/invoices/${matterId}`,
         ready,
       ),
-      page
-        .getByRole("button", { name: "Save as draft", exact: true })
-        .click(ready),
+      pressNext(
+        page.getByRole("button", { name: "Save as draft", exact: true }),
+        ready,
+      ),
     ]);
     expect(createdInvoiceResponse.ok()).toBe(true);
 
@@ -258,9 +270,7 @@ test(
 
     // Deletion is refused while the contact is still a client on the matter.
     await page.goto(`/contacts/${contactId}`, { waitUntil: "commit" });
-    await page
-      .getByRole("button", { name: "Delete contact", exact: true })
-      .click(ready);
+    await openDeleteContact(page);
     await expect(
       page.getByText(
         "This contact is still assigned as a client on matters. Reassign or delete those matters before deleting the contact.",

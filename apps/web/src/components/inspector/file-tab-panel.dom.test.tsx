@@ -12,6 +12,7 @@ import type { EInvoicePreview } from "@stll/api-contract/e-invoice";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { reactCompilerBunPlugin } from "@stll/scripts/src/react-compiler-bun-plugin";
 
+import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
 import type { DocxBrowserEditorActions } from "@/components/docx/use-docx-browser-editor-actions";
 import type { FileTab } from "@/components/inspector/file-tab";
 import arabicMessages from "@/i18n/langs/ar.json";
@@ -1912,6 +1913,7 @@ function renderFileTab(
       currentVersionId: ENTITY_VERSION_ID,
       currentVersionCreatedAt: "2026-10-17T00:00:00.000Z",
       extractionFileFieldId: null,
+      hasUnsavedCopies: false,
       emailFilingRefusal: null,
       currentVersionReference: null,
       fields: [
@@ -1961,8 +1963,8 @@ function renderFileTab(
     );
     const [, setParentRender] = React.useState(0);
     const [, setDocxCompatibilityByTab] = React.useState(new Map());
-    const [docxScrollTopByTab, setDocxScrollTopByTab] = React.useState(
-      new Map<string, number>([[tab.id, 120]]),
+    const [docxPositionByTab, setDocxPositionByTab] = React.useState(
+      new Map<string, DocxReadingPosition>([[tab.id, 120]]),
     );
     const [editingDocxTabId, setEditingDocxTabId] = React.useState<
       string | null
@@ -2006,7 +2008,7 @@ function renderFileTab(
               </button>
               <button
                 data-testid="report-scroll-top"
-                onClick={() => setDocxScrollTopByTab((current) => current)}
+                onClick={() => setDocxPositionByTab((current) => current)}
                 type="button"
               >
                 {englishMessages.common.retry}
@@ -2034,7 +2036,7 @@ function renderFileTab(
                   closeAll={noop}
                   commitRename={noop}
                   docxActionsRef={docxActionsRef}
-                  docxScrollTopByTab={docxScrollTopByTab}
+                  docxPositionByTab={docxPositionByTab}
                   editingDocxTabId={editingDocxTabId}
                   editingTabId={editingTabId}
                   editValue={editValue}
@@ -2053,7 +2055,7 @@ function renderFileTab(
                   ribbonLabelContextMenuOpenAt={noop}
                   scaleOffsets={scaleOffsets}
                   setDocxCompatibilityByTab={setDocxCompatibilityByTab}
-                  setDocxScrollTopByTab={setDocxScrollTopByTab}
+                  setDocxPositionByTab={setDocxPositionByTab}
                   setEditingTabId={setEditingTabId}
                   setEditingDocxTabId={setEditingDocxTabId}
                   setEditValue={setEditValue}

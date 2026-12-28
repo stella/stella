@@ -26,6 +26,10 @@ test("every minted state is the state a callback accepts", () => {
   expect(v.is(oauthStateSchema, `${state.slice(1)}=`)).toBe(false);
 });
 
+test("two minted states differ", () => {
+  expect(createOAuthState()).not.toBe(createOAuthState());
+});
+
 test("the longest code a callback accepts fits the edge beside the other fields", () => {
   const others = "&iss=".length + 120;
   const budget = authorizationCodeBudget(others);

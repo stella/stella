@@ -55,6 +55,10 @@ import {
 import { currentTestSnapshot } from "@/api/tests/pglite-current-snapshot";
 import { openTestDatabase } from "@/api/tests/pglite-direct-snapshot";
 import {
+  readCatalogPolicies,
+  restoreCatalogPolicies,
+} from "@/api/tests/pglite-policies";
+import {
   createSchemaPglite,
   installPgliteAccountAuditRls,
   installPgliteAgentSkillRevisionTrigger,
@@ -69,6 +73,7 @@ import {
   installPgliteCaseLawParsedSourceInvalidation,
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
+  installPgliteCaseLawRereadTriggers,
   installPgliteCaseLawRetiredDecisions,
   installPgliteCaseLawSitemapChanges,
   installPgliteCaseLawSourceAttempts,
@@ -516,9 +521,12 @@ export const ROLE_GRANT_STATEMENTS = [
   `GRANT INSERT ON TABLE "case_law_removed_decisions" TO stella_ingestion`,
   `GRANT SELECT, UPDATE, DELETE ON TABLE "case_law_dropped_copies" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_saved_states" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_reread_runs" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_reread_items" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_isir_attachment_raw" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_isir_attachment_raw_scans" TO stella_ingestion`,
   `GRANT UPDATE (${schema.INVOICE_SEND_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "invoice_sends" TO stella`,
+  `GRANT UPDATE (${schema.COMMENT_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "comments" TO stella`,
   `GRANT INSERT ("organization_id", "item_kind", "item_id", "skill_id", "template_id", "playbook_id", "style_set_id", "refresh_due_at") ON TABLE "library_usage_items" TO stella`,
   `GRANT UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella`,
   `GRANT SELECT (generation_provenance), UPDATE (generation_provenance), INSERT (generation_provenance) ON chat_threads TO stella`,
@@ -1123,6 +1131,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   for (const statement of sqlStatements) {
     await db.execute(sql.raw(statement));
   }
+  const schemaPolicies = await readCatalogPolicies(client);
   await db.insert(schema.caseLawVisibilityRevision).values({
     id: schema.CASE_LAW_VISIBILITY_REVISION_ID,
     revision: 0n,
@@ -1164,6 +1173,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawCoverageSummary(db);
   await installPgliteCaseLawObservationFence(db);
   await installPgliteCaseLawParsedSourceInvalidation(db);
+  await installPgliteCaseLawRereadTriggers(db);
   await installPgliteCaseLawDroppedCopies(db);
   await installPgliteCaseLawContentChangedAt(db);
   await installPgliteCaseLawVisibilityRevisionFence(db);
@@ -1217,6 +1227,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteLegalHoldDeleteBackstop(db);
   await installPgliteLegalHoldReads(db);
   await installPgliteClientContactsRead(db);
+  await restoreCatalogPolicies(client, schemaPolicies);
   // On by default: every suite that commits a canonical row is checked.
   await installCorpusProjectionSeedingGuard(client);
 

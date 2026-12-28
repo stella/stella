@@ -84,6 +84,7 @@ export const createTestOrgAISettingsGetter = ({
   promptCachingEnabled,
   managedAIResidency,
   desktopAIActions,
+  lawSuggestions,
 }: TestOrgAISettingsOverrides = {}) =>
   createOrgAISettingsGetter(async () =>
     orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable
@@ -93,6 +94,7 @@ export const createTestOrgAISettingsGetter = ({
           promptCachingEnabled: null,
           managedAIResidency: null,
           desktopAIActions: null,
+          lawSuggestions: null,
         }
       : {
           orgAIConfig: orgAIConfig ?? null,
@@ -101,6 +103,7 @@ export const createTestOrgAISettingsGetter = ({
           managedAIResidency: managedAIResidency ?? "eu",
           desktopAIActions:
             desktopAIActions ?? DEFAULT_DESKTOP_AI_ACTION_POLICY,
+          lawSuggestions: lawSuggestions ?? "off",
         },
   );
 
@@ -212,6 +215,7 @@ export const createTestHandlerContext = <TContext = BaseTestHandlerContext>(
     promptCachingEnabled,
     managedAIResidency,
     desktopAIActions,
+    lawSuggestions,
     ...fields
   } = overrides;
   const getOrgAISettings =
@@ -222,6 +226,7 @@ export const createTestHandlerContext = <TContext = BaseTestHandlerContext>(
       promptCachingEnabled,
       managedAIResidency,
       desktopAIActions,
+      lawSuggestions,
     });
   const recordAuditEvent =
     typeof audit === "function" ? audit : unconfiguredAuditRecorder;

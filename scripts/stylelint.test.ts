@@ -66,6 +66,15 @@ describe("CSS correctness guard", () => {
       "declaration-property-value-disallowed-list",
       ".sample { text-transform: UPPERCASE; }",
     ],
+    // `DottedDetail` owns the dotted underline.
+    [
+      "declaration-property-value-disallowed-list",
+      ".sample { text-decoration: underline dotted; }",
+    ],
+    [
+      "declaration-property-value-disallowed-list",
+      ".sample { text-decoration-style: DOTTED; }",
+    ],
     ["value-no-invalid", ".sample { top: calc(1px + 2); }"],
     [
       "declaration-property-value-no-unknown",
@@ -157,6 +166,16 @@ describe("CSS correctness guard", () => {
       }
     `);
     expect(result.errored).toBe(false);
+    expect(result.results.flatMap((file) => file.warnings)).toEqual([]);
+  });
+
+  test("accepts dotted borders and underlines of another style", async () => {
+    const result = await lintCss(`
+      .sample {
+        border-bottom: 1px dotted currentcolor;
+        text-decoration: underline wavy;
+      }
+    `);
     expect(result.results.flatMap((file) => file.warnings)).toEqual([]);
   });
 

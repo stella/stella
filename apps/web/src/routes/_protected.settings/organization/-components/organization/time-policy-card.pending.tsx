@@ -1,7 +1,6 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import {
-  ButtonFace,
   FaceLabelPending,
   FieldTriggerFace,
   FormFace,
@@ -15,20 +14,24 @@ import type { PendingTextKey } from "@/components/pending-text";
 
 /*
  * The time policy while the organization's settings load: the rows the form
- * draws, with their captions, and the save button.
+ * draws, with their captions.
  */
 
 const TimePolicyRowPending = ({
   children,
+  control,
   help,
   label,
 }: {
   label: PendingTextKey;
   help: PendingTextKey;
+  /** The live row's, where it is not the default. */
+  control?: ComponentProps<typeof SettingsRow>["control"];
   /** The control's face. */
   children: ReactNode;
 }) => (
   <SettingsRow
+    control={control}
     description={<PendingText barClassName="w-72 max-w-full" id={help} />}
     title={<PendingText barClassName="w-32" id={label} />}
   >
@@ -48,6 +51,7 @@ export const TimePolicyCardPending = () => (
       }
     >
       <TimePolicyRowPending
+        control="fill"
         help="settings.organization.timePolicy.minimumUnitHelp"
         label="settings.organization.timePolicy.minimumUnit"
       >
@@ -56,25 +60,29 @@ export const TimePolicyCardPending = () => (
         </FieldTriggerFace>
       </TimePolicyRowPending>
       <TimePolicyRowPending
+        control="fill"
         help="settings.organization.timePolicy.editWindowHelp"
         label="settings.organization.timePolicy.editWindow"
       >
         <InputFace className="w-36" />
       </TimePolicyRowPending>
       <TimePolicyRowPending
+        control="fill"
         help="settings.organization.timePolicy.lockedThroughHelp"
         label="settings.organization.timePolicy.lockedThrough"
       >
         {/* The month picker beside the year field (`MonthLockPicker`). */}
-        <FieldTriggerFace className="w-36">
-          <span className="text-muted-foreground">
-            <PendingText
-              barClassName="w-16"
-              id="workspaces.views.calendar.month"
-            />
-          </span>
-        </FieldTriggerFace>
-        <InputFace className="w-28" />
+        <div className="flex items-center gap-2">
+          <FieldTriggerFace className="w-36 max-sm:min-w-0 max-sm:flex-1">
+            <span className="text-muted-foreground">
+              <PendingText
+                barClassName="w-16"
+                id="workspaces.views.calendar.month"
+              />
+            </span>
+          </FieldTriggerFace>
+          <InputFace className="w-28 max-sm:w-24" />
+        </div>
       </TimePolicyRowPending>
       <TimePolicyRowPending
         help="settings.organization.timePolicy.narrativeRequiredHelp"
@@ -83,8 +91,5 @@ export const TimePolicyCardPending = () => (
         <SwitchFace />
       </TimePolicyRowPending>
     </SettingsSection>
-    <ButtonFace className="self-start" size="default" variant="default">
-      <PendingText barClassName="w-24" id="common.saveChanges" />
-    </ButtonFace>
   </FormFace>
 );

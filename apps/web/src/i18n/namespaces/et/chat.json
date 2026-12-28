@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Saadav juurdepääs",
-    "accessReadSearch": "Lugemis- ja otsingujuurdepääs",
     "approve": "Kinnita",
     "codeLabel": "Sisestage oma agendi kuvatud kood",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lugemine ja otsing",
     "connectedDescription": "Jätkamiseks naaske oma agendi juurde.",
     "connectedTitle": "Teie agent on ühendatud",
-    "description": "Tehisintellekti agent taotleb teie nimel juurdepääsu teie stella tööruumile. Kinnitage ainult juhul, kui alustasite seda ise.",
+    "description": "stella ei tea selle rakenduse nime. Kinnitage ainult kood, mille küsisite ise.",
     "error": "Midagi läks valesti. Palun proovige uuesti.",
     "errorExpired": "See päring on aegunud. Alustage ühendust oma agendist uuesti.",
     "errorInvalid": "See kood ei tundu õige. Kontrollige seda ja proovige uuesti.",
@@ -53,7 +51,8 @@
     "rewriting": "Teksti sõnastatakse ümber…"
   },
   "aiDisclosure": {
-    "caseLaw": "Kohtulahendite AI-kokkuvõtted, -märkmed ja -analüüsid koostab stella; kohtud ei ole neid heaks kiitnud ja need ei kajasta kohtute endi arutluskäiku. Need on abivahendid õigusala spetsialistidele ning määravaks allikaks jääb lahendi tekst."
+    "caseLaw": "Kohtulahendite AI-kokkuvõtted, -märkmed ja -analüüsid koostab stella; kohtud ei ole neid heaks kiitnud ja need ei kajasta kohtute endi arutluskäiku. Need on abivahendid õigusala spetsialistidele ning määravaks allikaks jääb lahendi tekst.",
+    "title": "AI kirjutatud"
   },
   "capabilityActions": {
     "aiMissing": "Tehisintellekt pole seadistatud.",
@@ -83,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Mari Tamm</person1> võib nõuda <person2>Jüri Saarelt</person2> võla tasumist koos viivisega.",
       "off": "Anonüümitud AI režiim on väljas: AI saab teksti nii, nagu te selle kirjutasite, koos isikuandmetega.",
-      "on": "Anonüümitud AI režiim on sees: isikuandmed asendatakse enne saatmist kohatäidetega ja taastatakse vastuses.",
+      "on": "Anonüümitud AI režiim on sees: isikuandmed asendatakse enne saatmist kohatäidetega ja taastatakse vastuses. Täpsus ei ole sajaprotsendiline.",
       "prompt": "Koosta vastus <person1>Mari Tammele</person1> (isikukood <nationalId>48512124219</nationalId>, <address>Pärnu mnt 14, Tartu</address>) <person2>Jüri Saarelt</person2> sissenõutava võla kohta.",
       "steps": {
         "answered": "AI vastab",
@@ -277,6 +276,14 @@
     "chatAbout": "Lisa AI vestlusesse",
     "choosePromptImprovementStrategy": "Viiba täiustamise valikud",
     "commandsSection": "Käsud",
+    "comments": {
+      "cannotOpenYet": "{names}: sellele vestlusele veel ligipääsu pole.",
+      "earlierVersion": "Kommentaarid vastuse varasema versiooni kohta",
+      "notSharedYet": "Pole veel jagatud",
+      "onlyPeople": "Teie kommentaari saavad lugeda kõik, kellel on sellele vestlusele juurdepääs. Kommentaari ei saadeta AI-le.",
+      "shareAndComment": "Jaga vaatamiseks ja kommenteeri",
+      "shareExplained": "Jagamisel on näha kogu vestlus, ka hilisemad sõnumid. Tehisaru ei kasuta siin siis enam teie isiklikku mälu ega konnektoreid."
+    },
     "composer": {
       "waitForChat": "Oodake, kuni vestluses saab sõnumi saata."
     },
@@ -398,6 +405,8 @@
     "dictationDenied": "Dikteerimiseks on vaja mikrofoni. Luba see sellele saidile oma brauseris.",
     "dictationFailed": "Salvestist ei õnnestunud transkribeerida. Proovi uuesti.",
     "dictationFinish": "Lõpeta dikteerimine",
+    "dictationMicrophoneEnded": "Mikrofon lakkas töötamast. Seni salvestatut transkribeeritakse.",
+    "dictationMicrophoneMuted": "Mikrofon on vaigistatud. Dikteerimise jätkamiseks lülita see sisse.",
     "dictationNoMicrophone": "Mikrofoni ei leitud. Ühenda mikrofon ja proovi uuesti.",
     "dictationSilent": "Kõnet ei kuuldud.",
     "dictationTranscribing": "Transkribeerin…",
@@ -543,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {ja veel # fail} other {ja veel # faili}}",
       "approvalPaths": "Failid ja kaustad",
       "approvalScopeUnknown": "Pole teada, milliseid faile see puudutab ja mida veel lubab.",
+      "backgroundStopFailed": "{count, plural, one {# taustaülesannet ei õnnestunud peatada} other {# taustaülesannet ei õnnestunud peatada}}",
+      "backgroundStopUndelivered": "Teie arvuti ühendus katkes enne, kui see peatamise kinnitas. {count, plural, one {Seal võib taustal endiselt käia # ülesanne.} other {Seal võib taustal endiselt käia # ülesannet.}}",
+      "backgroundStopping": "{count, plural, one {# taustaülesande peatamine…} other {# taustaülesande peatamine…}}",
       "backgroundTasks": "{count, plural, one {Taustal käib # ülesanne} other {Taustal käib # ülesannet}}",
       "desktopSettingsSteps": "Ava oma arvutis stella desktopis Seaded › Üldine › AI-tellimused.",
+      "errorAccessEnded": "Teie juurdepääs selle vestluse toimikule või teie arvutis töötavatele agentidele lõppes, seega agent peatus. Kui vajate seda endiselt, pöörduge administraatori poole.",
       "errorActionsUnchecked": "Teie arvutis töötav programmeerimisagent ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et agent küsiks nende kohta teie luba, ning saatke see uuesti.",
       "errorFailed": "Teie arvutis töötav agent lõpetas selle vastuse põhjust nimetamata. Proovige uuesti.",
       "errorFolderUnavailable": "Selle vestlusega seotud kaust pole teie arvutis saadaval. Kontrollige seda stella desktopis ja saatke see siis uuesti.",
@@ -585,6 +598,7 @@
         "retrying": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti.",
         "retryingAttempt": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti ({attempt, number}. katse {maxAttempts, number}-st).",
         "signInEnding": "Teie arvutis töötav programmeerimisagent vajab ajavahemikus {from} kuni {until} uuesti sisselogimist. Logige enne seda stella desktopi kaudu sisse.",
+        "silent": "Teie arvutis töötav programmeerimisagent pole mõnda aega midagi saatnud. Võimalik, et see töötab endiselt.",
         "skillsUnavailable": "Selle sõnumi jaoks ei õnnestunud teie oskusi laadida, seega töötas agent ilma nendeta."
       },
       "permissionAboveLimit": "Teie organisatsioon seda ei luba",
@@ -786,12 +800,14 @@
       "editNeedsComposer": "Järjekorras oleva sõnumi muutmiseks avage see vestlus.",
       "heldByMember": "Järjekord on peatatud.",
       "heldComputerAway": "Ootame teie arvutit: järjekorras olevad sõnumid saadetakse, kui see ühendub.",
+      "heldComputerAwayExpired": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Uuesti proovimiseks jätkake järjekorda.",
       "heldSendRefused": "Järjekord on peatatud: esimest sõnumit ei õnnestunud saata. Muutke või eemaldage see ja seejärel jätkake.",
       "heldTurnFailed": "Järjekord on peatatud: viimane vastus ebaõnnestus. Järgmise sõnumi saatmiseks jätkake.",
       "heldTurnInterrupted": "Järjekord on peatatud: viimane vastus katkes. Järgmise sõnumi saatmiseks jätkake.",
       "heldUsageLimit": "Järjekord on peatatud: kasutuslimiit on täis. Jätkake, kui see lähtestub.",
       "noLongerQueued": "Seda sõnumit pole enam järjekorras.",
       "notSent": "Saatmine ebaõnnestus",
+      "notSentComputerAway": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Uuesti proovimiseks valige „Saada kohe“.",
       "pause": "Peata järjekord",
       "replaceDescription": "See vestlus ootab teie vastust. Kui saadate selle sõnumi kohe, tühistatakse küsimus või kinnitus, mida see ootab.",
       "replaceTitle": "Kas saata see sõnum kohe?",
@@ -1079,6 +1095,8 @@
     "threadFiles": {
       "title": "Selle vestluse failid"
     },
+    "threadGreeting": "Mida soovite küsida?",
+    "threadPlaceholder": "Kirjutage oma küsimus",
     "tool": {
       "add_comment": "Kommentaari lisamine",
       "add_matter_member": "Lisa toimiku liige",
@@ -1099,6 +1117,7 @@
       "compare_versions": "Versioonide võrdlemine",
       "configure_template_fields": "Seadista malli väljad",
       "connect_connector": "Konnektori ühendamise palve",
+      "copy_documents_to_folder": "Originaalfailide kopeerimine",
       "counterparty_check": "Vastaspoole kontrollimine",
       "create-document": "Dokumendi ettevalmistamine",
       "create_matter_document": "Dokumendi loomine",
@@ -1389,15 +1408,15 @@
     "takeOverDraftChanged": "Mustandis on muid muudatusi",
     "takeOverDraftChangedDescription": "Avaldage need või loobuge neist enne. Ettepanek kirjutaks need üle.",
     "takenOver": "Mustandisse võetud",
-    "updateToCurrent": "Uuenda praegusele versioonile"
+    "updateToCurrent": "Uuenda praegusele versioonile",
+    "writtenInCloudInstead": "Kirjutatud pilves, sest ühegi liikme arvuti ei saanud sellega hakkama",
+    "writtenOnMemberComputer": "Kirjutatud liikme arvutis · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Kasutage oma veebiotsingu API-võtmeid, et vestlus saaks teie teenusepakkuja kontoga veebist otsida ja lehti lugeda. Ilma nendeta kasutab vestlus võimaluse korral platvormi jagatud võtmeid. Lehtede lugemine töötab ka ilma võtmeta; päringupiirangute tõstmiseks lisage võti.",
-      "fetchTitle": "Lehelugeja võti (Jina)",
-      "platformFallback": "Kasutusel on platvormi jagatud võti. Oma teenusepakkuja konto ja kvoodi kasutamiseks lisage isiklik võti.",
-      "searchTitle": "Otsingupakkuja võti (Tavily)",
-      "title": "Veebiotsingu võtmed"
+      "fetchDescription": "Loeb vestluse jaoks veebilehti. Töötab ka võtmeta; oma võti tõstab piirmäärasid.",
+      "searchDescription": "Otsib vestluse jaoks veebist."
     }
   }
 }

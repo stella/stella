@@ -41,10 +41,9 @@ test("measurement selects existing individual programs and refuses unknown or du
       writeFileSync(path.join(root, "packages/leaf", file), "{}");
     }
     const select = (targets: string) =>
-      Bun.spawnSync(
-        ["python3", "scripts/type-cost-projects.py", "--root", root],
-        { env: { ...process.env, TYPE_COST_PROJECTS: targets } },
-      );
+      Bun.spawnSync(["bun", "scripts/type-cost-projects.ts", "--root", root], {
+        env: { ...process.env, TYPE_COST_PROJECTS: targets },
+      });
     const result = select("");
     expect(result.exitCode).toBe(0);
     const matrix = v.parse(

@@ -44,10 +44,11 @@ const SEND_KEEP_FILES = "Send, keep files";
 /** The edit form's submit-time choice to revert the changed files first. */
 const SEND_AND_REVERT = "Send and revert files";
 
-/** The chat's read of its thread. */
-const THREAD_MESSAGES = /\/v1\/chat\/threads\/[^/]+\/messages(?:\?|$)/u;
 /** Why a turn failed while none of the member's computers was connected. */
 const NO_COMPUTER = "None of your computers is connected.";
+/** Why a message sent meanwhile waits in the chat (chat.queue.heldComputerAway). */
+const WAITS_FOR_COMPUTER =
+  "Waiting for your computer: queued messages are sent once it connects.";
 /** The failed turn's button that opens stella desktop and sends again. */
 const OPEN_DESKTOP = "Open stella desktop";
 /** What a turn, and that button, say while stella desktop opens. */
@@ -298,8 +299,27 @@ test(
   },
 );
 
+/** The chat shows `text` as a message that waits for the computer. */
+const expectWaiting = async (page: Page, text: string) => {
+  await expect(
+    transcript(page)
+      .getByRole("status")
+      .filter({ hasText: WAITS_FOR_COMPUTER }),
+  ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+  await expect(transcript(page)).toContainText(text);
+  await expect(transcript(page).getByText(NO_COMPUTER)).toHaveCount(0);
+};
+
+/** The waiting message went out by itself: `count` answers, nothing waits. */
+const expectSentByItself = async (page: Page, count: number) => {
+  await expect(answers(page, TEXT_ANSWER)).toHaveCount(count, {
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
+  await expect(transcript(page).getByText(WAITS_FOR_COMPUTER)).toHaveCount(0);
+};
+
 test(
-  "the first send of a new chat while no computer is connected says why and keeps the message",
+  "the first send of a new chat while no computer is connected waits in the chat, also after a reload, and goes out once one is",
   {
     tag: localRunTags({
       group: "computer",
@@ -316,32 +336,24 @@ test(
     });
     await setComputerOnline(request, false);
 
-    const threadRead = page.waitForResponse(
-      (response) => THREAD_MESSAGES.test(response.url()),
-      { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
-    );
     await send(page, "Are you there?");
 
-    await expect(transcript(page).getByText(NO_COMPUTER)).toBeVisible({
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-    });
-    // After the new chat has read its thread, so a message shown only until
-    // then does not count as kept.
-    await threadRead;
-    // And after the page has drawn what it read.
-    await page.evaluate(
-      async () =>
-        await new Promise<null>((resolve) => {
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              resolve(null);
-            });
-          });
-        }),
+    await expectWaiting(page, "Are you there?");
+    await expect(page).toHaveURL(THREAD_URL);
+    await page.reload({ waitUntil: "commit" });
+    await expectWaiting(page, "Are you there?");
+    // The chat history lists the chat before its first message is sent.
+    const { pathname } = new URL(page.url());
+    const { global } = await apiGet<ApiOk<"v1/chat/threads", "get">>(
+      request,
+      "/chat/threads?limit=50",
     );
-    // Read once: the page must not have lost it even for a moment.
-    const drawnText = await transcript(page).textContent();
-    expect(drawnText).toContain("Are you there?");
+    expect(global.map(({ id }) => `/chat/${id}`)).toContain(pathname);
+
+    await setComputerOnline(request, true);
+
+    await expectSentByItself(page, 1);
+    await expect(transcript(page)).toContainText("Are you there?");
   },
 );
 
@@ -357,22 +369,8 @@ const answeredChat = async (page: Page) => {
   await expectTurnsFinished(page, 1);
 };
 
-/**
- * A chat whose latest turn just failed: the page had last read the computer
- * as connected, so the send went out, the API stored it, and its run found
- * no computer to start on.
- */
-const failedSend = async (page: Page, request: APIRequestContext) => {
-  await answeredChat(page);
-  await setComputerOnline(request, false);
-  await send(page, "Second question");
-  await expect(transcript(page).getByText(NO_COMPUTER)).toBeVisible({
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-  });
-};
-
 test(
-  "a send while no computer is connected is stored and fails with the reason, also after a reload, and offers to open stella desktop",
+  "a send while no computer is connected waits in the chat, also after a reload, and goes out once one is",
   {
     tag: localRunTags({
       group: "computer",
@@ -381,30 +379,26 @@ test(
     }),
   },
   async ({ page, request }) => {
-    await failedSend(page, request);
+    await answeredChat(page);
+    // The page had last read the computer as connected.
+    await setComputerOnline(request, false);
 
-    await expect(transcript(page)).toContainText("Second question");
-    await expect(
-      transcript(page).getByRole("button", { name: OPEN_DESKTOP }),
-    ).toBeEnabled();
-    await expect(
-      transcript(page).getByRole("button", { name: "Resend" }),
-    ).toBeEnabled();
+    await send(page, "Second question");
+
+    await expectWaiting(page, "Second question");
     await expect(answers(page, TEXT_ANSWER)).toHaveCount(1);
-
-    // The server holds the message and why its turn failed: a reload shows
-    // both, read from the stored thread.
     await page.reload({ waitUntil: "commit" });
-    await expect(transcript(page)).toContainText("Second question", {
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-    });
-    await expect(transcript(page).getByText(NO_COMPUTER)).toBeVisible();
+    await expectWaiting(page, "Second question");
     await expect(answers(page, TEXT_ANSWER)).toHaveCount(1);
+
+    await setComputerOnline(request, true);
+
+    await expectSentByItself(page, 2);
   },
 );
 
 test(
-  "Open stella desktop on a turn that failed with no computer sends it again once a computer is back",
+  "Open stella desktop on an edited message whose turn failed with no computer sends it again once a computer is back",
   {
     tag: localRunTags({
       group: "computer",
@@ -413,7 +407,14 @@ test(
     }),
   },
   async ({ page, request }) => {
-    await failedSend(page, request);
+    await answeredChat(page);
+    await setComputerOnline(request, false);
+    // An edit starts its turn at once and never waits in the queue.
+    const form = await openMessageEdit(page, "First question");
+    await sendEdit(form, "Edited question");
+    await expect(transcript(page).getByText(NO_COMPUTER)).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
 
     await transcript(page).getByRole("button", { name: OPEN_DESKTOP }).click();
     // The launch waits for a computer, and says so in the button's place.
@@ -424,7 +425,7 @@ test(
     await setComputerOnline(request, true);
 
     // Sent again without another click.
-    await expect(answers(page, TEXT_ANSWER)).toHaveCount(2, {
+    await expect(answers(page, TEXT_ANSWER)).toHaveCount(1, {
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
     await expect(transcript(page).getByText(NO_COMPUTER)).toHaveCount(0);

@@ -116,7 +116,6 @@ import { findExtractionFileFieldRow } from "@/api/lib/search/types";
 import type { ViewLayout } from "@/api/lib/views-schema";
 import { parseStoredViewLayout } from "@/api/lib/views-schema";
 import { portableLayout, remapLayoutPropertyIds } from "@/api/lib/views/utils";
-import { createWorkspaceInTransaction } from "@/api/lib/workspaces/create-workspace-row";
 import { effectiveMatterVisibility } from "@/api/lib/workspaces/matter-visibility";
 
 const config = {
@@ -877,6 +876,17 @@ export const createDuplicateWorkspace = (
             settings?.matterNumberPadding ?? DEFAULT_MATTER_NUMBER_PADDING;
           const now = new Date();
           const referenceResult = await allocateMatterReference({
+            workspace: {
+              id: targetWorkspaceId,
+              clientId: snapshot.workspace.clientId,
+              billingReference: snapshot.workspace.billingReference,
+              color: snapshot.workspace.color,
+              leadUserId: snapshot.workspace.leadUserId,
+              name: newName,
+
+              // The copy is visible to the same people as the original.
+              visibility: effectiveMatterVisibility(snapshot.workspace),
+            },
             tx,
             organizationId,
             pattern,
@@ -889,17 +899,6 @@ export const createDuplicateWorkspace = (
           }
           const reference = referenceResult.value;
 
-          await createWorkspaceInTransaction(tx, {
-            id: targetWorkspaceId,
-            clientId: snapshot.workspace.clientId,
-            billingReference: snapshot.workspace.billingReference,
-            color: snapshot.workspace.color,
-            leadUserId: snapshot.workspace.leadUserId,
-            name: newName,
-            reference,
-            // The copy is visible to the same people as the original.
-            visibility: effectiveMatterVisibility(snapshot.workspace),
-          });
           await tx
             .update(workspaces)
             .set({

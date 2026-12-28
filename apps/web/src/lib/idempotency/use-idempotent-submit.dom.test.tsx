@@ -11,7 +11,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { Temporal } from "@stll/time";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { cleanup, renderHook } = await import("@testing-library/react");
+const { act, cleanup, renderHook } = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { releaseClientKeyedState } =
@@ -35,9 +35,12 @@ const fromLeftView = async (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
   });
-  const attempt = start(view.result.current);
+  const attempts: Reply[] = [];
+  act(() => {
+    attempts.push(start(view.result.current));
+  });
   view.unmount();
-  return await attempt;
+  return await (attempts.at(0) ?? panic("The submission did not start"));
 };
 
 const pay = (

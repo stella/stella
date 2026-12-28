@@ -25,6 +25,7 @@ export const ANONYMIZATION_LABEL_TRANSLATION_KEY = {
   "social security number": "common.anonymizationLabels.socialSecurityNumber",
   "registration number": "common.anonymizationLabels.registrationNumber",
   "case number": "caseLaw.columns.caseNumber",
+  "reference number": "common.anonymizationLabels.referenceNumber",
   "credit card number": "common.anonymizationLabels.creditCardNumber",
   "passport number": "common.anonymizationLabels.passportNumber",
   crypto: "common.anonymizationLabels.crypto",

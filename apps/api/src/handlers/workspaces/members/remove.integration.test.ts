@@ -55,12 +55,14 @@ beforeEach(() => {
   broadcastMock.mockClear();
   broadcastSessionEventMock.mockClear();
   closeSessionConnectionsMock.mockClear();
+  endRunsWithoutAccessSoonMock.mockClear();
   revokeWorkspaceSseAccessMock.mockClear();
 });
 
 const broadcastSessionEventMock = mock(() => undefined);
 const closeSessionConnectionsMock = mock(() => undefined);
 const broadcastMock = mock(() => undefined);
+const endRunsWithoutAccessSoonMock = mock(() => undefined);
 const revokeWorkspaceSseAccessMock = mock(async () => undefined);
 const dependencies = {
   broadcastSessionEvent: broadcastSessionEventMock,
@@ -69,6 +71,7 @@ const dependencies = {
       broadcastEvent: broadcastMock,
     }),
   closeSessionConnections: closeSessionConnectionsMock,
+  endRunsWithoutAccessSoon: endRunsWithoutAccessSoonMock,
   revokeWorkspaceSseAccess: revokeWorkspaceSseAccessMock,
 } satisfies NonNullable<
   Parameters<typeof removeWorkspaceMemberHandler>[0]["dependencies"]
@@ -249,6 +252,10 @@ describe("removeWorkspaceMemberHandler RLS integration", () => {
         expect(broadcastSessionEventMock).not.toHaveBeenCalled();
         expect(closeSessionConnectionsMock).not.toHaveBeenCalled();
         expect(broadcastMock).not.toHaveBeenCalled();
+        expect(endRunsWithoutAccessSoonMock).toHaveBeenCalledWith({
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+        });
         expect(revokeWorkspaceSseAccessMock).toHaveBeenCalledWith(
           ids.wsA2,
           ids.userA1,

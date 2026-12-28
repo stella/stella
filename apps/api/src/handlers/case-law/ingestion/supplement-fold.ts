@@ -20,7 +20,7 @@
  */
 
 import { panic, Result } from "better-result";
-import { and, asc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull } from "drizzle-orm";
 
 import type {
   SourceAdapter,
@@ -34,15 +34,13 @@ import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipel
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
 import type {
+  ProcessSupplementResult,
   SupplementDisposition,
   SupplementStoredRawReader,
 } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
-import {
-  decisionTextAvailabilitySelection,
-  decisionTextShownSql,
-} from "@/api/lib/case-law/decision-text-availability";
+import { decisionTextAvailabilitySelection } from "@/api/lib/case-law/decision-text-availability";
 import {
   bindAdmittedCaseLawEnvelopeObjects,
   caseLawPayloadOwnerFromRow,
@@ -50,6 +48,8 @@ import {
 } from "@/api/lib/case-law/payload-read-admission";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+
+import { replayRawAvailable } from "./replay-input";
 
 /** What folding one stored row came to. */
 export const SUPPLEMENT_FOLD_OUTCOME = {
@@ -206,8 +206,7 @@ const selectFoldPage = async ({
         and(
           eq(caseLawDecisions.sourceId, sourceId),
           inArray(caseLawDecisions.decisionType, [...decisionTypes]),
-          isNotNull(caseLawDecisions.sourceRawS3Key),
-          decisionTextShownSql(caseLawDecisions),
+          replayRawAvailable(),
           isNull(decisionAbsorptionSql(caseLawDecisions.metadata)),
           after === null ? undefined : gt(caseLawDecisions.id, after),
         ),
@@ -217,6 +216,32 @@ const selectFoldPage = async ({
   );
 
 type FoldRow = Awaited<ReturnType<typeof selectFoldPage>>[number];
+
+const foldPlacementOutcome = (
+  placed: ProcessSupplementResult,
+  rowId: SafeId<"caseLawDecision">,
+): { outcome: SupplementFoldOutcome; detail?: string | undefined } => {
+  switch (placed.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      return foldOutcomeOf(placed.disposition);
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return {
+        outcome: SUPPLEMENT_FOLD_OUTCOME.RETRYABLE,
+        detail: placed.reason,
+      };
+    case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
+      return {
+        outcome: SUPPLEMENT_FOLD_OUTCOME.REJECTED,
+        detail:
+          placed.retired === true
+            ? `decision ${placed.sourceDocumentId || rowId} is retired into an alias`
+            : `identity conflict on ${placed.sourceDocumentId}`,
+      };
+    default:
+      placed satisfies never;
+      return panic("Unhandled supplement placement status");
+  }
+};
 
 export const foldStoredSupplements = async ({
   scopedDb,
@@ -354,15 +379,10 @@ export const foldStoredSupplements = async ({
     if (placement.isErr()) {
       return placement;
     }
-    const placed = placement.value;
-    if (placed.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-      return Result.ok({
-        ...base,
-        outcome: SUPPLEMENT_FOLD_OUTCOME.RETRYABLE,
-        detail: placed.reason,
-      });
-    }
-    return Result.ok({ ...base, ...foldOutcomeOf(placed.disposition) });
+    return Result.ok({
+      ...base,
+      ...foldPlacementOutcome(placement.value, row.id),
+    });
   };
 
   let cursor = after;

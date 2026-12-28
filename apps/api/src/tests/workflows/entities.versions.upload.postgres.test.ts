@@ -112,6 +112,7 @@ testPostgresWriteWorkflow(
           const data = new FormData();
           data.set("file", file);
           data.set("entityId", entityId);
+          data.set("expectedFieldId", originalField);
           const request = new Request(
             `https://example.test/v1/entities/${workspaceId}/upload-version`,
             { method: "POST", body: data },

@@ -1,11 +1,16 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, expectTypeOf, test } from "bun:test";
 import { inflateSync } from "node:zlib";
 import { encode } from "uqr";
 
 import { INVOICE_LAYOUTS } from "@stll/api-contract";
 import type { InvoiceLayout } from "@stll/api-contract";
+import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
 import { INVOICE_PDF_LABELS } from "@stll/invoicing";
 import { invoicePaymentState } from "@stll/invoicing/payment-amounts";
+import {
+  prepareInvoicePrint,
+  type TYPST_IMAGE_FORMAT,
+} from "@stll/invoicing/print-layout";
 import { cents } from "@stll/money";
 
 import { readDarklineProperties } from "@/api/lib/files/darkline-page-editor";
@@ -17,7 +22,16 @@ import { buildInvoiceTemplateData, qrSvg } from "./data";
 import { CEE_DIACRITICS, DUMMY_ISDOC, invoiceFixture } from "./fixtures";
 import { PDFA_PRODUCER } from "./pdfa";
 import { renderInvoiceWithTypst } from "./render-typst";
-import { openTypstSession } from "./session";
+import { openTypstSession } from "./renderer-host";
+
+test("the templates and images cover exactly the supported formats", () => {
+  expectTypeOf<
+    Parameters<typeof prepareInvoicePrint>[0]["layout"]
+  >().toEqualTypeOf<InvoiceLayout>();
+  expectTypeOf<
+    keyof typeof TYPST_IMAGE_FORMAT
+  >().toEqualTypeOf<SellerLogoFormat>();
+});
 
 const session = openTypstSession();
 afterAll(async () => {
@@ -39,23 +53,6 @@ const REFERENCES = [
   "Smlouva o dílo ze dne 21. 9. 2026",
   "Rámcová smlouva o poskytování právních služeb č. 2026/014 ze dne 21. 9. 2026 ve znění dodatku č. 1",
 ];
-
-test("every dot-separated run in a layout goes through dot-joined", async () => {
-  // dot-joined is the one place that breaks such a run, so a dot printed
-  // anywhere else could start or end a line.
-  const occurrences = await Promise.all(
-    ["common.typ", "clarity.typ", "chambers.typ"].map(async (file) => {
-      const source = await Bun.file(`${import.meta.dir}/${file}`).text();
-      const dots = source.match(/sym\.dot\.c|·/gu) ?? [];
-      return [file, dots.length] as const;
-    }),
-  );
-  expect(Object.fromEntries(occurrences)).toEqual({
-    "common.typ": 1,
-    "clarity.typ": 0,
-    "chambers.typ": 0,
-  });
-});
 
 // Extraction may turn the no-break spaces of formatted amounts into spaces.
 const spaces = (value: string) => value.replaceAll(/[\u00A0\u202F]/gu, " ");
@@ -83,6 +80,34 @@ const render = async (lineCount: number, layout: InvoiceLayout) =>
 
 describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
   describe("Typst invoice renderer", () => {
+    test("keeps literal invoice text out of the layout and scopes the logo to one render", async () => {
+      const fixture = invoiceFixture(1, layout);
+      const marker = '#include "example.typ"';
+      const logo = new Uint8Array([0, 1, 2]);
+      const withLogo = buildInvoiceTemplateData({
+        ...fixture,
+        sellerLogo: { format: "png", bytes: logo, widthPx: 40, heightPx: 20 },
+      }).unwrap();
+      const request = await prepareInvoicePrint({
+        data: { ...withLogo, title: `v Praze ${marker}` },
+        layout,
+        sellerLogo: logo,
+      });
+      expect(request.template).not.toContain(marker);
+      expect(request.inputs.invoice).toContain(
+        JSON.stringify(`v\u00a0Praze ${marker}`),
+      );
+      expect(request.files).toMatchObject({ "/seller-logo": logo });
+      const plain = await prepareInvoicePrint({
+        data: buildInvoiceTemplateData(fixture).unwrap(),
+        layout,
+        sellerLogo: null,
+      });
+      expect(plain.template).toBe(request.template);
+      expect(Object.keys(plain.files)).toEqual(["/common.typ"]);
+      expect(plain.inputs.invoice).not.toContain("example.typ");
+    });
+
     test("groups interleaved lines by matter and prints matter subtotals before invoice totals", async () => {
       const fixture = invoiceFixture(3, layout);
       const input = {

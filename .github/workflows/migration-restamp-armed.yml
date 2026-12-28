@@ -55,7 +55,7 @@ jobs:
       # Main's selection code, never the pull request's; it reads pull
       # request commits as trees only.
       - name: Checkout selection
-        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -66,7 +66,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup selection tooling
-        uses: stella/.github/actions/setup-bun-cached@47e71d31b98ea7d10389970b77dabc7ed754ca0c
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: package.json

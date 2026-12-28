@@ -90,6 +90,7 @@ const source: ReferenceSource = {
         text: WORDED_BLOCK,
       },
     ],
+    paragraphHashes: new Map(),
     simplifiedName: SOURCE_KEY,
   },
 };

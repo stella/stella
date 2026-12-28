@@ -1,0 +1,14 @@
+{
+  "dataRoomImport": {
+    "archiveLimit": "A ZIP mérete kicsomagolás előtt és után is legfeljebb {size} MB lehet, legfeljebb {entries} bejegyzéssel. Csomagolja ki az archívumot, majd válassza ki a mappát.",
+    "description": "Válasszon egy ZIP-archívumot vagy mappát. A mappaszerkezet megmarad. Feltöltés előtt összevetheti a fájlok elérési útját egy jegyzékkel.",
+    "failed": "A kijelölt tartalom nem olvasható. Válasszon másik fájlt vagy mappát.",
+    "index": "Jegyzék ellenőrzése (CSV, XLSX)",
+    "indexLimit": "Válasszon legfeljebb {size} MB méretű, legfeljebb 10 000 adatsort tartalmazó jegyzéket.",
+    "matches": "Pontosan egy fájlhoz rendelt sorok a jegyzékben: {matched} / {total}",
+    "repeated": "Ismételt hivatkozások ugyanarra a fájlra",
+    "title": "Adatszoba importálása",
+    "unlisted": "A jegyzékből hiányzó fájlok",
+    "unmatched": "Egyértelmű egyezés nélküli sorok"
+  }
+}

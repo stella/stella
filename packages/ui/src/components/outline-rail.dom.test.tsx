@@ -1,4 +1,5 @@
 import { act } from "react";
+import { createPortal } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -7,7 +8,11 @@ import { afterAll, beforeAll, expect, jest, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
-import { type OutlineItem, OutlineRail } from "./outline-rail";
+import {
+  type OutlineItem,
+  OutlineRail,
+  type OutlineRailTrigger,
+} from "./outline-rail";
 
 const OUTLINE_LABELS = {
   expand: (entry: string) => `Expand ${entry}`,
@@ -381,15 +386,101 @@ const opinionTick = (container: HTMLElement) =>
     '[data-outline-ticks] button[aria-label="Soudce zpravodaj Dissenting opinion"]',
   );
 
-test("a lone entry with people keeps the rail a lone tick would not", async () => {
+test("a lone heading is offered in the panel, a lone entry with people by its tick", async () => {
   const lone = await renderItems([OPINION]);
   const tick = await renderItems([{ id: "only", label: "Only", level: 0 }]);
   try {
     expect(opinionTick(lone.container)).not.toBeNull();
-    expect(tick.container.querySelector("[data-outline-ticks]")).toBeNull();
+    expect(lone.container.querySelector("nav")).toBeNull();
+    expect(
+      tick.container.querySelector('[data-outline-ticks] [aria-label="Only"]'),
+    ).not.toBeNull();
+    expect(tick.container.querySelector("nav")?.textContent).toContain("Only");
   } finally {
     await cleanup(lone.root, lone.container, lone.scrollContainer);
     await cleanup(tick.root, tick.container, tick.scrollContainer);
+  }
+});
+
+test("an entry a model wrote is marked in the panel and named so on its tick", async () => {
+  const { container, root, scrollContainer } = await renderItems([
+    { id: "printed", label: "Reasons", level: 0 },
+    {
+      ai: { label: "AI" },
+      id: "written",
+      label: "Costs",
+      level: 1,
+    },
+  ]);
+  try {
+    const marks = [
+      ...container.querySelectorAll('nav [data-slot="heading-ai-mark"]'),
+    ];
+    expect(marks.map((mark) => mark.textContent)).toEqual(["AI"]);
+    // Beside the entry's own control, never inside it.
+    expect(marks[0]?.parentElement?.closest("button")).toBeNull();
+    expect(
+      [...container.querySelectorAll("[data-outline-ticks] button")].map(
+        (tick) => tick.getAttribute("aria-label"),
+      ),
+    ).toEqual(["Reasons", "Costs (AI)"]);
+  } finally {
+    await cleanup(root, container, scrollContainer);
+  }
+});
+
+test("every control of an entry a model wrote says so in its name", async () => {
+  const { container, root, scrollContainer } = await renderItems([
+    { ai: { label: "AI" }, id: "written", label: "Facts", level: 0 },
+    { id: "printed", label: "The contract", level: 1 },
+  ]);
+  try {
+    const names = [...container.querySelectorAll("button")]
+      .map(
+        (control) => control.getAttribute("aria-label") ?? control.textContent,
+      )
+      .filter((name) => name.includes("Facts"));
+    // The tick, the branch control and the entry itself.
+    expect(names.toSorted()).toEqual([
+      "Collapse Facts (AI)",
+      "Facts (AI)",
+      "Facts (AI)",
+    ]);
+  } finally {
+    await cleanup(root, container, scrollContainer);
+  }
+});
+
+test("focus stays on its entry while sections arrive around it", async () => {
+  const court = { id: "court", label: "Reasons", level: 0 };
+  const { container, render, root, scrollContainer } = await renderItems([
+    court,
+  ]);
+  const focused = () =>
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement.dataset["outlineEntry"]
+      : undefined;
+  try {
+    for (const selector of [
+      "[data-outline-ticks] button",
+      '[data-outline-entry="court"]',
+    ]) {
+      await act(async () =>
+        container.querySelector<HTMLElement>(selector)?.focus(),
+      );
+    }
+    expect(focused()).toBe("court");
+    const facts = { ai: { label: "AI" }, id: "facts", label: "Facts" };
+    await render([{ ...facts, level: 0 }, court]);
+    expect(focused()).toBe("court");
+    // Now the arriving section is the entry's parent.
+    await render([
+      { ...facts, level: 0 },
+      { ...court, level: 1 },
+    ]);
+    expect(focused()).toBe("court");
+  } finally {
+    await cleanup(root, container, scrollContainer);
   }
 });
 
@@ -489,5 +580,183 @@ test("a tick shows once the resolver places its heading, and goes when it no lon
     expect(ticks()).toEqual(["Introduction"]);
   } finally {
     await cleanup(root, container, scrollContainer);
+  }
+});
+
+test("the ticks are placed again when the text grows inside the same scroll box", async () => {
+  const observed = new Map<Element, () => void>();
+  const stub = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class ResizeObserver {
+    readonly notify: () => void;
+    constructor(callback: ResizeObserverCallback) {
+      this.notify = () => callback([], this);
+    }
+    observe(target: Element) {
+      observed.set(target, this.notify);
+    }
+    unobserve() {}
+    disconnect() {}
+  };
+  const container = document.createElement("div");
+  const scrollContainer = document.createElement("div");
+  const text = document.createElement("article");
+  scrollContainer.append(text);
+  document.body.append(container, scrollContainer);
+  const root = createRoot(container);
+  // The later heading has no place until the rest of the text is laid out.
+  let laidOut = false;
+  try {
+    await act(async () => {
+      root.render(
+        <OutlineRail
+          labels={OUTLINE_LABELS}
+          items={items}
+          onJump={() => undefined}
+          presentation="rail"
+          resolvePct={(id) => {
+            if (id === "introduction") {
+              return 10;
+            }
+            return laidOut ? 80 : null;
+          }}
+          scrollContainerRef={{ current: scrollContainer }}
+        />,
+      );
+    });
+    const analysis = () => container.querySelector('[aria-label="Analysis"]');
+    expect(analysis()).toBeNull();
+
+    laidOut = true;
+    await act(async () => observed.get(text)?.());
+    expect(analysis()).not.toBeNull();
+  } finally {
+    globalThis.ResizeObserver = stub;
+    await cleanup(root, container, scrollContainer);
+  }
+});
+
+const renderTriggeredOutline = async (
+  outline: OutlineItem[] = items,
+  onJump: (id: string) => void = () => undefined,
+) => {
+  const container = document.createElement("div");
+  const scrollContainer = document.createElement("div");
+  const topBar = document.createElement("div");
+  document.body.append(topBar, container, scrollContainer);
+  const Trigger = (trigger: OutlineRailTrigger) =>
+    createPortal(
+      <button type="button" {...trigger}>
+        Contents
+      </button>,
+      topBar,
+    );
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <OutlineRail
+        activeId="analysis"
+        ariaLabel="Document outline"
+        items={outline}
+        labels={OUTLINE_LABELS}
+        onJump={onJump}
+        Trigger={Trigger}
+        resolvePct={() => 10}
+        scrollContainerRef={{ current: scrollContainer }}
+      />,
+    );
+  });
+  const press = async (key: string) => {
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key }),
+      );
+    });
+  };
+  return {
+    container,
+    press,
+    trigger: topBar.querySelector("button"),
+    cleanup: async () => {
+      await cleanup(root, container, scrollContainer);
+      topBar.remove();
+    },
+  };
+};
+
+test("a host's own control opens the one panel at the active entry", async () => {
+  const { container, press, trigger, ...rendered } =
+    await renderTriggeredOutline();
+  try {
+    const panel = container.querySelector("nav");
+    expect(trigger?.getAttribute("aria-controls")).toBe(panel?.id ?? null);
+    expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => trigger?.click());
+    expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+    expect(panel?.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.textContent).toBe("Analysis");
+    await press("ArrowDown");
+    expect(document.activeElement?.textContent).toBe("Analysis");
+    await press("ArrowUp");
+    expect(document.activeElement?.textContent).toBe("Introduction");
+    await press("End");
+    expect(document.activeElement?.textContent).toBe("Analysis");
+    await press("Escape");
+    expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
+  } finally {
+    await rendered.cleanup();
+  }
+});
+
+test("pressing the host's control again closes the panel", async () => {
+  const { trigger, ...rendered } = await renderTriggeredOutline();
+  try {
+    const press = async () => {
+      await act(async () => {
+        trigger?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        trigger?.focus();
+      });
+      await act(async () => {
+        trigger?.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, detail: 1 }),
+        );
+      });
+    };
+    await press();
+    expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+    await press();
+    expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    await rendered.cleanup();
+  }
+});
+
+test("choosing an entry closes a panel the host's control opened", async () => {
+  const jumps: string[] = [];
+  const { container, trigger, ...rendered } = await renderTriggeredOutline(
+    items,
+    (id) => {
+      jumps.push(id);
+    },
+  );
+  try {
+    await act(async () => trigger?.click());
+    await act(async () =>
+      container.querySelector<HTMLElement>("nav [data-outline-entry]")?.click(),
+    );
+    expect(jumps).toEqual(["introduction"]);
+    expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
+  } finally {
+    await rendered.cleanup();
+  }
+});
+
+test("a document without entries offers no control to open them", async () => {
+  const { trigger, ...rendered } = await renderTriggeredOutline([]);
+  try {
+    expect(trigger).toBeNull();
+  } finally {
+    await rendered.cleanup();
   }
 });

@@ -70,7 +70,7 @@
   {
     "id": "apps/api/src/lib/account-deletion-steps.ts::deletePersonalAiMemories",
     "writes": {
-      "delete:aiMemories": 2,
+      "delete:aiMemories": 1,
       "update:aiMemories": 1
     },
     "reason": "Deletion or retention pipeline step; the deletion request and its effect store own the audit trail."
@@ -881,68 +881,6 @@
     "reason": "Authentication or credential bookkeeping; the auth lifecycle owns its own security events."
   },
   {
-    "id": "apps/api/src/lib/flows/automated-run-cap.ts::insertAutomatedFlowRunWithinCap",
-    "writes": {
-      "insert:flowRunSteps": 1,
-      "insert:flowRuns": 1
-    },
-    "reason": "Write outside handlers that predates the audit scope; triage whether it needs its own audit event."
-  },
-  {
-    "id": "apps/api/src/lib/flows/flow-executor.ts::cancelFlowRun",
-    "writes": {
-      "update:flowRunSteps": 1
-    },
-    "reason": "Background work state transition; the request that started the work records the audit event."
-  },
-  {
-    "id": "apps/api/src/lib/flows/flow-executor.ts::completeStepInTransaction",
-    "writes": {
-      "update:flowRunSteps": 1,
-      "update:flowRuns": 2
-    },
-    "reason": "Background work state transition; the request that started the work records the audit event."
-  },
-  {
-    "id": "apps/api/src/lib/flows/flow-executor.ts::executeFlowStep",
-    "writes": {
-      "update:flowRunSteps": 1,
-      "update:flowRuns": 1
-    },
-    "reason": "Background work state transition; the request that started the work records the audit event."
-  },
-  {
-    "id": "apps/api/src/lib/flows/flow-executor.ts::failFlowRunFromWorker.writeFailure",
-    "writes": {
-      "update:flowRunSteps": 1,
-      "update:flowRuns": 1
-    },
-    "reason": "Background work state transition; the request that started the work records the audit event."
-  },
-  {
-    "id": "apps/api/src/lib/flows/flow-executor.ts::pauseAtReviewGate",
-    "writes": {
-      "update:flowRunSteps": 1,
-      "update:flowRuns": 1
-    },
-    "reason": "Background work state transition; the request that started the work records the audit event."
-  },
-  {
-    "id": "apps/api/src/lib/flows/flow-executor.ts::settleReviewTask",
-    "writes": {
-      "update:entities": 1
-    },
-    "reason": "Background work state transition; the request that started the work records the audit event."
-  },
-  {
-    "id": "apps/api/src/lib/flows/start-flow-run.ts::startFlowRun.createAndEnqueue",
-    "writes": {
-      "insert:flowRunSteps": 1,
-      "insert:flowRuns": 1
-    },
-    "reason": "Write outside handlers that predates the audit scope; triage whether it needs its own audit event."
-  },
-  {
     "id": "apps/api/src/lib/folio-collab-rooms.ts::cleanupExpiredFolioCollabRoomTokens",
     "writes": {
       "delete:?": 1
@@ -1441,14 +1379,6 @@
     "id": "apps/api/src/lib/search/index-chat.ts::upsertChatMessageSearchDocuments",
     "writes": {
       "insert:chat_message_search_documents": 1
-    },
-    "reason": "Search projection derived from a write that is audited at its source."
-  },
-  {
-    "id": "apps/api/src/lib/search/index-chat.ts::upsertChatThreadSearchDocument",
-    "writes": {
-      "insert:chat_thread_search_documents": 1,
-      "update:chat_thread_search_documents": 1
     },
     "reason": "Search projection derived from a write that is audited at its source."
   },

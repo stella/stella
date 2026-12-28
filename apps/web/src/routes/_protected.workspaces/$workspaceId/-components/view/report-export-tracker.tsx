@@ -8,7 +8,7 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useAnalytics } from "@/lib/analytics/provider";
-import { APIError } from "@/lib/errors/api";
+import { apiCodeMessage, APIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import {
@@ -108,12 +108,16 @@ export const ReportExportTracker = ({
     }
 
     if (settledDetail.status === "failed") {
+      const { error, errorCode } = settledDetail;
       notifyUserProblem(
         "report-export",
         t("workspaces.views.reportExport.failed"),
         {
           toastId,
-          description: settledDetail.error ?? t("common.unexpectedError"),
+          description:
+            (errorCode === null ? undefined : apiCodeMessage(errorCode)) ??
+            error ??
+            t("common.unexpectedError"),
         },
       );
       return;

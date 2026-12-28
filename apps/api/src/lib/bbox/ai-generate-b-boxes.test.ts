@@ -34,6 +34,7 @@ const generateObjectForTest =
 
 const generate = async () =>
   await generateBBoxData({
+    usageMetering: "no_member",
     pdfData: modelPdf,
     prompt: "Which court decided this?",
     fieldContent: "Nejvyšší soud",

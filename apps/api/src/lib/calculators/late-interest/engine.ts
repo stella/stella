@@ -2,6 +2,12 @@ import { panic, Result } from "better-result";
 
 import { Temporal } from "@stll/time";
 
+import {
+  divideHalfUp,
+  formatMinorUnits,
+  parseMinorUnits,
+  plainDate,
+} from "@/api/lib/calculators/amounts";
 import type {
   CalculatorIssue,
   CalculatorProvision,
@@ -16,6 +22,10 @@ import type {
   ProvisionSpec,
 } from "@/api/lib/calculators/late-interest/rules";
 import { LATE_INTEREST_REGIMES } from "@/api/lib/calculators/late-interest/rules";
+import {
+  halfYearEnd,
+  halfYearStart,
+} from "@/api/lib/reference-rates/half-year";
 import { trimTrailingZeros } from "@/api/lib/reference-rates/parse";
 import {
   REFERENCE_RATE_SERIES,
@@ -32,7 +42,7 @@ import type { ReferenceRateHistory } from "@/api/lib/reference-rates/store";
  *
  * Interest accrues on the unpaid principal for every calendar day from the
  * day after the due date through the end date, at the annual rate divided by
- * 365. A partial payment on a day counts after that day's interest and is
+ * 365, or in Germany by the days of the calendar year. A partial payment on a day counts after that day's interest and is
  * applied in the order the governing provision sets.
  */
 
@@ -56,8 +66,12 @@ const LATE_INTEREST_ASSUMPTION_CODES = [
   "obligation-arose-on-or-after",
   "due-date-as-given",
   "day-count-actual-365",
+  "day-count-calendar-year",
   "payments-not-designated",
   "not-minor-child-maintenance",
+  "payment-for-goods-or-services",
+  "not-consumer-loan",
+  "no-costs-owed",
 ] as const;
 
 type LateInterestAssumption =
@@ -156,26 +170,6 @@ const LATE_INTEREST_LIMITS = {
 } as const;
 
 const PERCENT_SCALE = 10_000n;
-const DAYS_PER_YEAR = 365n;
-
-const MONEY = /^(?<whole>\d{1,15})(?:\.(?<fraction>\d{1,2}))?$/u;
-
-/** Minor units of a plain decimal amount with at most two decimals. */
-export const parseMinorUnits = (text: string): bigint | null => {
-  const groups = MONEY.exec(text.trim())?.groups;
-  if (groups === undefined) {
-    return null;
-  }
-  const fraction = (groups["fraction"] ?? "").padEnd(2, "0");
-  return BigInt(groups["whole"] ?? "0") * 100n + BigInt(fraction);
-};
-
-export const formatMinorUnits = (value: bigint): string => {
-  const sign = value < 0n ? "-" : "";
-  const magnitude = value < 0n ? -value : value;
-  const fraction = String(magnitude % 100n).padStart(2, "0");
-  return `${sign}${String(magnitude / 100n)}.${fraction}`;
-};
 
 /** A canonical percentage as integer ten-thousandths of a percent. */
 const percentScaled = (text: string): bigint => {
@@ -200,12 +194,17 @@ const formatPercent = (scaled: bigint): string => {
   return `${sign}${fraction === "" ? whole : `${whole}.${fraction}`}`;
 };
 
-/** Rounds a non-negative quotient half up. */
-const divideHalfUp = (numerator: bigint, denominator: bigint): bigint =>
-  (numerator * 2n + denominator) / (denominator * 2n);
+/** Every period's exact interest shares this denominator, leap year or not. */
+const INTEREST_DENOMINATOR = 100n * PERCENT_SCALE * 365n * 366n;
 
-/** Every period's exact interest shares this denominator. */
-const INTEREST_DENOMINATOR = 100n * PERCENT_SCALE * DAYS_PER_YEAR;
+/**
+ * The days a year's rate is spread over, on `day`. Where the calendar year
+ * counts, a new rate each half-year keeps every period within one year.
+ */
+const daysInRateYear = (
+  basis: LateInterestRegime["yearBasis"],
+  day: Temporal.PlainDate,
+): 365 | 366 => (basis === "calendar-year" && day.inLeapYear ? 366 : 365);
 
 /**
  * Exact interest on `principal` minor units for `days` days at `rate`
@@ -214,37 +213,17 @@ const INTEREST_DENOMINATOR = 100n * PERCENT_SCALE * DAYS_PER_YEAR;
 const exactInterest = (
   principal: bigint,
   rate: bigint,
-  days: number,
+  { days, yearDays }: { days: number; yearDays: 365 | 366 },
 ): bigint => {
   if (rate < 0n) {
     return panic("Statutory late-payment rates are never negative");
   }
-  return principal * rate * BigInt(days);
+  return principal * rate * BigInt(days) * (yearDays === 366 ? 365n : 366n);
 };
 
 /** Interest rounded half up to the minor unit. */
 export const roundedInterest = (exact: bigint): bigint =>
   divideHalfUp(exact, INTEREST_DENOMINATOR);
-
-const plainDate = (text: string): Temporal.PlainDate | null => {
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(text)) {
-    return null;
-  }
-  const parsed = Result.try(() => Temporal.PlainDate.from(text));
-  return Result.isError(parsed) ? null : parsed.value;
-};
-
-const halfYearStart = (date: Temporal.PlainDate): Temporal.PlainDate =>
-  Temporal.PlainDate.from({
-    year: date.year,
-    month: date.month <= 6 ? 1 : 7,
-    day: 1,
-  });
-
-const halfYearEnd = (date: Temporal.PlainDate): Temporal.PlainDate =>
-  date.month <= 6
-    ? Temporal.PlainDate.from({ year: date.year, month: 6, day: 30 })
-    : Temporal.PlainDate.from({ year: date.year, month: 12, day: 31 });
 
 const daysBetween = (
   start: Temporal.PlainDate,
@@ -530,7 +509,10 @@ const calculateOption = (
         return looked;
       }
       const rate = looked.value.referenceRate + margin;
-      exactAccrued += exactInterest(principal, rate, days);
+      exactAccrued += exactInterest(principal, rate, {
+        days,
+        yearDays: daysInRateYear(regime.yearBasis, start),
+      });
       const roundedTotal = roundedInterest(exactAccrued);
       const interest = roundedTotal - accrued;
       accrued = roundedTotal;
@@ -621,6 +603,23 @@ const lateInterestSeries = (
   ),
 ];
 
+const germanAssumptions = ({
+  relationship,
+  payments,
+}: LateInterestRequest): readonly LateInterestAssumption[] => [
+  // § 288 Abs. 2 BGB: nine points only on an Entgeltforderung.
+  ...(relationship === "commercial"
+    ? [{ code: "payment-for-goods-or-services" } as const]
+    : []),
+  // § 497 BGB: a consumer loan has its own payment order, and one secured on
+  // land its own rate.
+  ...(relationship === "consumer"
+    ? [{ code: "not-consumer-loan" } as const]
+    : []),
+  // § 367 Abs. 1 BGB: a payment settles costs before interest.
+  ...(payments.length > 0 ? [{ code: "no-costs-owed" } as const] : []),
+];
+
 const assumptionsFor = (
   request: LateInterestRequest,
   regime: LateInterestRegime,
@@ -629,13 +628,19 @@ const assumptionsFor = (
   { code: "creditor-performed" },
   { code: "obligation-arose-on-or-after", date: regime.obligationFrom },
   { code: "due-date-as-given" },
-  { code: "day-count-actual-365" },
+  {
+    code:
+      regime.yearBasis === "calendar-year"
+        ? "day-count-calendar-year"
+        : "day-count-actual-365",
+  },
   ...(request.payments.length > 0
     ? [{ code: "payments-not-designated" } as const]
     : []),
   ...(request.jurisdiction === "CZ"
     ? [{ code: "not-minor-child-maintenance" } as const]
     : []),
+  ...(request.jurisdiction === "DE" ? germanAssumptions(request) : []),
 ];
 
 export const calculateLateInterest = (

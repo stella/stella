@@ -5,7 +5,7 @@
 // module's writes without a per-function recorder or a skip directive.
 //
 // Only modules that no member request reaches belong here. Work a member
-// started (flow runs, member-dispatched queues) records through that member's
+// started (member-dispatched queues) records through that member's
 // own actor instead, and MEMBER_RUN_MODULES keeps it out at compile time and
 // in the lint rule.
 //
@@ -111,11 +111,10 @@ export const SYSTEM_AUDIT_MODULES = {
 export type SystemAuditModule = keyof typeof SYSTEM_AUDIT_MODULES;
 
 /**
- * Modules whose writes run on behalf of a member (a flow run, a
- * member-dispatched queue). They can never be registered as system modules.
+ * Modules whose writes run on behalf of a member (a member-dispatched queue).
+ * They can never be registered as system modules.
  */
 export const MEMBER_RUN_MODULES = [
-  "apps/api/src/lib/flows/flow-executor.ts",
   "apps/api/src/lib/workflow-queue.ts",
 ] as const;
 

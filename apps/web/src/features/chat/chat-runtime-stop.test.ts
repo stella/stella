@@ -4,7 +4,10 @@ import { setImmediate } from "node:timers/promises";
 
 import { CHAT_TURN_NOT_OWNED_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
-import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatLocalRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_INTENT,
   type ChatTurnIntent,
@@ -18,7 +21,10 @@ import {
 } from "@stll/test-kit";
 
 import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
-import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import {
+  openMemberWaitKeys,
+  type PersistedChatMessage,
+} from "@/components/chat/chat-ui-tools";
 import { isChatTurnGenerating } from "@/components/chat/chat-user-actions";
 import {
   createChatRuntime,
@@ -54,6 +60,8 @@ const CANCEL_PATH =
 type OpenChatRequest = {
   aborted: () => boolean;
   end: () => void;
+  /** The server reports the run failed and closes the stream. */
+  fail: () => void;
 };
 
 type Server = {
@@ -72,9 +80,9 @@ type Server = {
 
 const encoder = new TextEncoder();
 
-/** How a served turn answers: text still streaming, or a client call the
- *  page runs once the run has finished. */
-type Answer = "client-call" | "streaming";
+/** How a served turn answers: text still streaming, a question whose run is
+ *  still open, or a client call the page runs once the run has finished. */
+type Answer = "client-call" | "question" | "streaming";
 
 const CLIENT_CALL_ID = "call-draft";
 const DRAFT_INPUT = { name: "NDA", source: "@title NDA" };
@@ -93,6 +101,29 @@ const answerEvents = (answer: Answer, turnId: string) => {
       return [
         ...start,
         { delta: STREAMED_TEXT, messageId, type: "TEXT_MESSAGE_CONTENT" },
+      ];
+    case "question":
+      return [
+        ...start,
+        {
+          parentMessageId: messageId,
+          toolCallId: ASK_CALL_ID,
+          toolCallName: "ask-user",
+          toolName: "ask-user",
+          type: "TOOL_CALL_START",
+        },
+        {
+          delta: JSON.stringify(ASK_INPUT),
+          toolCallId: ASK_CALL_ID,
+          type: "TOOL_CALL_ARGS",
+        },
+        {
+          input: ASK_INPUT,
+          toolCallId: ASK_CALL_ID,
+          toolCallName: "ask-user",
+          toolName: "ask-user",
+          type: "TOOL_CALL_END",
+        },
       ];
     case "client-call":
       return [
@@ -142,6 +173,7 @@ const openChatResponse = ({
 }): { request: OpenChatRequest; response: Response } => {
   let aborted = false;
   let end = () => {};
+  let fail = () => {};
   const body = new ReadableStream<Uint8Array>({
     start: (controller) => {
       for (const event of answerEvents(answer, turnId)) {
@@ -161,12 +193,21 @@ const openChatResponse = ({
         );
         controller.close();
       };
+      fail = () => {
+        controller.enqueue(
+          encoder.encode(
+            `data: ${JSON.stringify({ message: "Run failed", runId: `run-${turnId}`, threadId: THREAD_ID, type: "RUN_ERROR" })}\n\n`,
+          ),
+        );
+        controller.close();
+      };
       signal?.addEventListener(
         "abort",
         () => {
           aborted = true;
           // An aborted stream is already settled; ending it again would throw.
           end = () => {};
+          fail = () => {};
           log.push(`abort ${turnId}`);
           controller.error(new DOMException("The page aborted", "AbortError"));
         },
@@ -175,7 +216,7 @@ const openChatResponse = ({
     },
   });
   return {
-    request: { aborted: () => aborted, end: () => end() },
+    request: { aborted: () => aborted, end: () => end(), fail: () => fail() },
     response: new Response(body, {
       headers: {
         [CHAT_RESPONSE_HEADER.turnId]: turnId,
@@ -279,7 +320,13 @@ const waitForChats = async (server: Server, count: number) => {
   expect(server.chats).toHaveLength(count);
 };
 
-type Page = { errors: Error[]; reloads: number; runtime: ChatRuntime };
+type Page = {
+  errors: Error[];
+  /** How often a turn ended with a card open for the member. */
+  memberWaits: number;
+  reloads: number;
+  runtime: ChatRuntime;
+};
 
 const waitForStopReload = async (page: Page) => {
   await waitFor(
@@ -291,21 +338,30 @@ const waitForStopReload = async (page: Page) => {
   );
 };
 
-const openPage = (initialMessages: PersistedChatMessage[] = []): Page => {
+const openPage = (
+  initialMessages: PersistedChatMessage[] = [],
+  context: Parameters<
+    typeof createChatRuntime
+  >[0]["context"] = CLOUD_CHAT_SURFACE,
+): Page => {
   const errors: Error[] = [];
   const page: Page = {
     errors,
+    memberWaits: 0,
     reloads: 0,
     runtime: createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: CLOUD_CHAT_SURFACE,
+      context,
       initialMessages,
       key: { scope: "global", threadId: THREAD_ID },
       onError: (error) => {
         errors.push(error);
       },
       onFinish: () => {},
+      onMemberWait: () => {
+        page.memberWaits += 1;
+      },
       reloadThread: () => {
         page.reloads += 1;
       },
@@ -372,6 +428,7 @@ const REWRITE = {
     await answerAskUserAgain({
       chat: runtime,
       output: answerOf("The seller"),
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       toolCallId: ASK_CALL_ID,
     });
@@ -385,6 +442,7 @@ const REWRITE = {
           { content: "Draft the lease", id: QUESTION_ID },
           options,
         ),
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       target: { messageId: QUESTION_ID, type: "user-message" },
     });
@@ -429,6 +487,79 @@ describe("the composer's Stop", () => {
     expect(page.reloads).toBe(1);
     expect(page.runtime.getSnapshot().stop).toEqual({ status: "idle" });
     expect(await sent).toEqual(Result.ok(undefined));
+  });
+
+  for (const streamFailsFirst of [true, false]) {
+    test(`a stopped turn keeps its question when the ${streamFailsFirst ? "stream" : "stop"} settles first`, async () => {
+      const server = installServer([TURN_A], "question");
+      const page = openPage();
+      const sent = send(page, "018f0000-0000-7000-8000-000000000001");
+      await waitFor(
+        () =>
+          openMemberWaitKeys(page.runtime.getSnapshot()).includes(
+            `part:${ASK_CALL_ID}`,
+          )
+            ? true
+            : undefined,
+        { description: "the question to reach the member" },
+      );
+      page.runtime.stop();
+      await server.cancelsReceived(1);
+      expect(page.memberWaits).toBe(0);
+      expect(server.chats[0]?.aborted()).toBe(false);
+      if (streamFailsFirst) {
+        server.chats[0]?.fail();
+        await sent;
+        expect(page.runtime.getSnapshot().stop.status).toBe("pending");
+        expect(page.reloads).toBe(0);
+        expect(page.memberWaits).toBe(1);
+      }
+      server.cancels[0]?.answer.resolve(settled(TURN_A, "cancelled"));
+      await waitForStopReload(page);
+      await sent;
+      if (!streamFailsFirst) {
+        expect(server.chats[0]?.aborted()).toBe(true);
+      }
+      expect(page.runtime.getSnapshot().isLoading).toBe(false);
+      expect(page.reloads).toBe(1);
+      expect(page.memberWaits).toBe(1);
+    });
+  }
+
+  test("a failed turn's question does not wait", async () => {
+    const server = installServer([TURN_A], "question");
+    const page = openPage();
+    const sent = send(page, "018f0000-0000-7000-8000-000000000001");
+    await tick();
+    server.chats[0]?.fail();
+    await sent;
+    expect(page.errors).toHaveLength(1);
+    expect(page.memberWaits).toBe(0);
+  });
+
+  test("a request refused before it is sent does not inherit the last run's failure", async () => {
+    const server = installServer([TURN_A], "question");
+    let prepare = () => {};
+    const page = openPage([], () => {
+      prepare();
+      return CLOUD_CHAT_SURFACE;
+    });
+    const failed = send(page, "018f0000-0000-7000-8000-000000000001");
+    await tick();
+    server.chats[0]?.fail();
+    await failed;
+    expect(page.memberWaits).toBe(0);
+
+    // The read the failure began shows the question again while the next
+    // message is prepared, which then fails.
+    const asked = page.runtime.getSnapshot().messages;
+    prepare = () => {
+      showReadChatMessages(page.runtime, asked, nextChatThreadTick());
+      throw new TypeError("The page cannot prepare the request");
+    };
+    await send(page, "018f0000-0000-7000-8000-000000000002");
+    expect(server.chats).toHaveLength(1);
+    expect(page.memberWaits).toBe(1);
   });
 
   test("Stop before response headers cancels the accepted turn once it is named", async () => {
@@ -527,6 +658,7 @@ describe("the composer's Stop", () => {
     const answered = answerAskUserAgain({
       chat: page.runtime,
       output: { answers: [{ answer: "Seller", question: "Which side?" }] },
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       toolCallId: callId,
     });
@@ -707,6 +839,7 @@ describe("the composer's Stop", () => {
     const answered = answerAskUserAgain({
       chat: page.runtime,
       output: answerOf("The seller"),
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       toolCallId: ASK_CALL_ID,
     });
@@ -964,6 +1097,7 @@ describe("the composer's Stop", () => {
     });
     const page: Page = {
       errors: [],
+      memberWaits: 0,
       reloads: 0,
       runtime: createChatRuntime({
         approvalCeiling: UNREAD_APPROVAL_CEILING,
@@ -1013,6 +1147,7 @@ describe("the composer's Stop", () => {
     };
     const page: Page = {
       errors: [],
+      memberWaits: 0,
       reloads: 0,
       runtime: createChatRuntime({
         approvalCeiling: UNREAD_APPROVAL_CEILING,

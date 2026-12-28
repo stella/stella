@@ -750,7 +750,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
-    path: "apps/web/src/components/workspaces/row-actions.tsx",
+    path: "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
     class: "operator-configured-infrastructure",
     reason:
       "Downloads entity archives and OCR exports from the configured API.",
@@ -953,6 +953,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     reason:
       "Connects to the holder's private Unix socket by path to relay Chrome's native messages; it reaches no other host.",
     transports: ["module:node:net"],
+  },
+  {
+    path: "packages/agent-engine/src/sidecar/document-copies.ts",
+    class: "operator-configured-infrastructure",
+    reason:
+      "Fetches a matter document's file for a local run from the configured stella API origin with the run's token, without following redirects.",
+    transports: ["module:@stll/fetch"],
   },
   {
     path: "packages/agent-engine/src/sidecar/holder-server.ts",

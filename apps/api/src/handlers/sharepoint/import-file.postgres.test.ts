@@ -1097,6 +1097,7 @@ describe.skipIf(!runPostgresTests)(
                       writer: target,
                       recognise: recognisePushConservatively,
                       now,
+                      signal: null,
                     })
                   ).unwrap();
                   expect(pushed.type).toBe("pushed");

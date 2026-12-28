@@ -69,7 +69,7 @@ export const MonthLockPicker = ({
       >
         <SelectTrigger
           id={id}
-          className="w-36"
+          className="w-36 max-sm:min-w-0 max-sm:flex-1"
           aria-describedby={describedBy}
           aria-label={t("workspaces.views.calendar.month")}
         >
@@ -105,7 +105,7 @@ export const MonthLockPicker = ({
       </Select>
       <NumberInput
         aria-label={t("workspaces.views.calendar.year")}
-        className="w-28"
+        className="w-28 max-sm:w-24"
         disabled={disabled}
         // A year reads without a thousands separator.
         format={{ useGrouping: false }}

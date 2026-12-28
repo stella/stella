@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { Transaction } from "@/api/db/root";
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -33,6 +34,7 @@ import {
 } from "@/api/lib/custom-schema";
 import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
+import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/access-ended";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -42,6 +44,10 @@ import {
 import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { broadcastSessionEvent, revokeWorkspaceSseAccess } from "@/api/lib/sse";
+import {
+  ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
+  lockAssignablePeople,
+} from "@/api/lib/tasks/assignment-membership";
 
 const config = {
   effect: "write",
@@ -74,6 +80,7 @@ export type RemoveWorkspaceMemberDependencies = {
   broadcastSessionEvent: typeof broadcastSessionEvent;
   broadcastWorkspaceResourceSetUpdated: typeof broadcastWorkspaceResourceSetUpdated;
   closeSessionConnections: typeof closeSessionConnections;
+  endRunsWithoutAccessSoon: typeof endRunsWithoutAccessSoon;
   revokeWorkspaceSseAccess: typeof revokeWorkspaceSseAccess;
 };
 
@@ -81,6 +88,7 @@ const defaultRemoveWorkspaceMemberDependencies = {
   broadcastSessionEvent,
   broadcastWorkspaceResourceSetUpdated,
   closeSessionConnections,
+  endRunsWithoutAccessSoon,
   revokeWorkspaceSseAccess,
 } satisfies RemoveWorkspaceMemberDependencies;
 
@@ -299,6 +307,18 @@ export const removeWorkspaceMemberHandler = async function* ({
         return memberNotFound;
       }
 
+      // Before the matter's own memberships, as every assignment write does.
+      const canTakeOver =
+        reassignTo === undefined ||
+        (reassignTo !== userId &&
+          (
+            await lockAssignablePeople({
+              tx,
+              workspaceId,
+              userIds: [reassignTo],
+            })
+          ).has(reassignTo));
+
       const lockedRows = await tx
         .select({
           id: workspaceMembers.id,
@@ -323,15 +343,11 @@ export const removeWorkspaceMemberHandler = async function* ({
         );
       }
 
-      if (
-        reassignTo &&
-        (reassignTo === userId ||
-          !lockedRows.some((row) => row.userId === reassignTo))
-      ) {
+      if (!canTakeOver) {
         return Result.err(
           new HandlerError({
             status: 400,
-            message: "User is not a member of this workspace",
+            message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
           }),
         );
       }
@@ -458,7 +474,7 @@ export const removeWorkspaceMemberHandler = async function* ({
           and(
             eq(desktopEditSessions.workspaceId, workspaceId),
             eq(desktopEditSessions.createdBy, userId),
-            eq(desktopEditSessions.status, "open"),
+            lifecycleIs(desktopEditSessions.status, "open"),
           ),
         )
         .returning(closure.columns);
@@ -480,12 +496,17 @@ export const removeWorkspaceMemberHandler = async function* ({
 
       return Result.ok({
         id: deleted.id,
+        organizationId: authority.organizationId,
         closedSessionIds: closedSessions.map((session) => session.id),
         unassignedCorrespondenceCount: unassignedCorrespondence.length,
       });
     }),
   );
 
+  dependencies.endRunsWithoutAccessSoon({
+    organizationId: txResult.organizationId,
+    userId,
+  });
   await dependencies.revokeWorkspaceSseAccess(workspaceId, userId);
 
   for (const sessionId of txResult.closedSessionIds) {

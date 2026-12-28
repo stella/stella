@@ -31,6 +31,7 @@ import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-erro
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const INTENT_MAX_CHARS = 2000;
 const EXAMPLES_MAX_CHARS = 2000;
@@ -134,7 +135,7 @@ export const createGenerateSkillDraft = (
           safeDb,
           serviceTier: "flex",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("organization"),
         },
         feature: "skills.generate_draft",
         modelTask: "short-text",

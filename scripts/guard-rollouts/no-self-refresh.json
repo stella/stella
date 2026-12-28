@@ -1,0 +1,18 @@
+{
+  "id": "no-self-refresh",
+  "rules": ["query-invalidation-scope/no-self-refresh"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "query-invalidation-scope/no-self-refresh",
+    "apps/web/src"
+  ]
+}

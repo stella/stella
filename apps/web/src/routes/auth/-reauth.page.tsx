@@ -8,16 +8,19 @@ import { ReauthenticateShell } from "./-reauth.pending";
 
 const route = getRouteApi("/auth/reauth");
 
+/**
+ * A member who signs in through their organization's provider reauthenticates
+ * there too: the provider's sign-in is the fresh proof of identity this page
+ * asks for.
+ */
 export function ReauthenticatePage() {
   const t = useTranslations();
   const redirectTo = route.useSearch({ select: (search) => search.redirectTo });
   return (
-    <ReauthenticateShell message={t("session.reauthenticationRequired")}>
-      {/* A member who signs in through their organization's provider
-          reauthenticates there too: the provider's sign-in is the fresh
-          proof of identity this page asks for. */}
+    <ReauthenticateShell>
       <SignInPanel
         mode={SIGN_IN_MODE.reauthenticate}
+        reason={t("session.reauthenticationRequired")}
         redirectTo={redirectTo}
         singleSignOn="offered"
       />

@@ -32,7 +32,11 @@ describe("contact editor bounds", () => {
         const patch = { [field]: value };
         const create = { type: "person", displayName: "Ada", ...patch };
         expect(v.is(contactCreateFieldsSchema, create)).toBe(accepted);
-        expect(v.is(updateContactBodySchema, patch)).toBe(accepted);
+        const update = {
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          ...patch,
+        };
+        expect(v.is(updateContactBodySchema, update)).toBe(accepted);
       }
     });
   }

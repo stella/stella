@@ -152,23 +152,6 @@ export const subscribeDialogOpen = (listener: () => void) => {
   };
 };
 
-// The visual viewport is what a phone's keyboard leaves; unlike `dvh` it
-// shrinks with the keyboard everywhere. Pinching must not count as less.
-export const subscribeScreenHeight = (listener: () => void) => {
-  const target = window.visualViewport ?? window;
-  target.addEventListener("resize", listener);
-  return () => {
-    target.removeEventListener("resize", listener);
-  };
-};
-
-export const readScreenHeight = () => {
-  const visual = window.visualViewport;
-  return Math.round(visual ? visual.height * visual.scale : window.innerHeight);
-};
-
-export const readServerScreenHeight = () => 0;
-
 export const readDialogOpen = () => openViewports.size > 0;
 
 export const readServerDialogOpen = () => false;

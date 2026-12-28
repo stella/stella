@@ -37,6 +37,8 @@ export const AI_FAILURE_ERROR_KEYS = {
   [AI_FAILURE_CODES.local_runner_relinked]: "chat.localRun.errorRelinked",
   [AI_FAILURE_CODES.local_runner_turned_off]: "chat.localRun.errorTurnedOff",
   [AI_FAILURE_CODES.local_runner_unlinked]: "chat.localRun.errorUnlinked",
+  [AI_FAILURE_CODES.local_runner_access_ended]:
+    "chat.localRun.errorAccessEnded",
   [AI_FAILURE_CODES.local_runner_restoring]: "chat.localRun.errorRestoring",
   [AI_FAILURE_CODES.local_runner_folder_unavailable]:
     "chat.localRun.errorFolderUnavailable",

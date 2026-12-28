@@ -400,6 +400,7 @@ const referenceFix = ({
   verdict,
   raw,
   citations,
+  targetParagraphHashes,
   targetLanguage,
 }: {
   delta: ReviewDelta;
@@ -407,6 +408,7 @@ const referenceFix = ({
   verdict: VerdictTier;
   raw: RawFinding;
   citations: readonly DocxFolioCitation[];
+  targetParagraphHashes: ReadonlyMap<string, string>;
   targetLanguage: ReviewTargetLanguage;
 }): GroundedReviewFix | null => {
   if (!VERDICT_IS_ACTIONABLE[verdict]) {
@@ -419,7 +421,10 @@ const referenceFix = ({
     delta,
     proposedText: raw.proposedText,
     supportingEvidenceVerified: true,
-    targetAnchors: citations,
+    targetAnchors: citations.map((citation) => ({
+      ...citation,
+      blockContentHash: targetParagraphHashes.get(citation.blockId) ?? null,
+    })),
     targetLanguage,
   });
 };
@@ -558,6 +563,8 @@ type NormalizeArgs = {
   raw: RawFinding;
   position: ReferenceStandardPosition;
   targetBlocks: BlockLookup;
+  /** From the reading `targetBlocks` holds; see `PreparedDocxFile`. */
+  targetParagraphHashes: ReadonlyMap<string, string>;
   perspective: ReviewPerspective;
   targetLanguage: ReviewTargetLanguage;
 };
@@ -566,6 +573,7 @@ export const normalizeReferenceGrading = ({
   raw,
   position,
   targetBlocks,
+  targetParagraphHashes,
   perspective,
   targetLanguage,
 }: NormalizeArgs): ReferenceGrading => {
@@ -619,6 +627,7 @@ export const normalizeReferenceGrading = ({
     verdict,
     raw,
     citations,
+    targetParagraphHashes,
     targetLanguage,
   });
 
@@ -872,6 +881,7 @@ export const gradeReferencePositions = async ({
             raw,
             position,
             targetBlocks,
+            targetParagraphHashes: target.paragraphHashes,
             perspective,
             targetLanguage,
           }),

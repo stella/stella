@@ -26,9 +26,12 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import {
+  asksForKey,
   contextWindowIssue,
+  needsKeyRetyped,
   openAICompatibleModelIdIssue,
   removesStoredKey,
+  withoutKey,
 } from "@/components/ai-config-role-models.logic";
 import type {
   OpenAICompatibleModelDraft,
@@ -72,7 +75,7 @@ export const OpenAICompatibleFields = ({
           </span>
         </p>
       )}
-      <KeyNote draft={draft} />
+      <KeyNote draft={draft} disabled={disabled} onChange={onChange} />
       <Field className="min-w-0">
         <FieldLabel>{t("baseUrl")}</FieldLabel>
         <Input
@@ -129,11 +132,18 @@ const isReplyStart = (value: unknown): value is OpenAICompatibleReplyStart =>
   OPENAI_COMPATIBLE_REPLY_STARTS.some((option) => option === value);
 
 /**
- * What the key field does for this server: it is optional, and when the
- * admin is replacing a stored key, an empty field removes it on save.
+ * What the key field does for this server: it is optional, an empty one
+ * removes the key saved before, and one that waits for the key of a new
+ * address can be told that the server takes none.
  */
-const KeyNote = ({ draft }: { draft: OpenAICompatibleProviderDraft }) => {
+const KeyNote = ({
+  draft,
+  disabled,
+  onChange,
+}: OpenAICompatibleFieldsProps) => {
   const t = useTranslations("organization.aiConfig");
+  const common = useTranslations("common");
+  const noteId = useId();
   if (removesStoredKey(draft)) {
     return (
       <p className="text-muted-foreground text-xs" role="note">
@@ -141,14 +151,29 @@ const KeyNote = ({ draft }: { draft: OpenAICompatibleProviderDraft }) => {
       </p>
     );
   }
-  if (draft.replacingKey || draft.apiKeyMasked === undefined) {
-    return (
-      <p className="text-muted-foreground text-xs">
+  if (!asksForKey(draft)) {
+    return null;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <p id={noteId} className="text-muted-foreground text-xs">
         {t("openAICompatible.keyOptional")}
       </p>
-    );
-  }
-  return null;
+      {needsKeyRetyped(draft) && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-describedby={noteId}
+          disabled={disabled}
+          disabledReason={common("saving")}
+          onClick={() => onChange(withoutKey(draft))}
+        >
+          {common("remove")}
+        </Button>
+      )}
+    </div>
+  );
 };
 
 type OpenAICompatibleModelsProps = {

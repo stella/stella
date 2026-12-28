@@ -15,6 +15,7 @@ import {
   nextTaskStatus,
   NO_TASKS_LOADED,
   tasksQuery,
+  taskStatusBefore,
 } from "./tasks";
 
 const TODAY = Temporal.PlainDate.from("2026-10-28");
@@ -171,5 +172,12 @@ describe("a task's one-step status change", () => {
 
   test("treats a status the app does not know as open", () => {
     expect(nextTaskStatus("waiting_on_client")).toBe(TASK_STATUS.DONE);
+  });
+
+  test("undo returns the very status a task had", () => {
+    for (const status of TASK_STATUSES) {
+      expect(taskStatusBefore(status)).toBe(status);
+    }
+    expect(taskStatusBefore("waiting_on_client")).toBe(TASK_STATUS.OPEN);
   });
 });

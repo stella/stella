@@ -14,6 +14,7 @@
 export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:data-export-maintenance": ["checkpointedJobs"],
   "system:due-row-walk": ["storedCursors"],
+  "system:skill-law-queue-access": ["storedStates"],
   "system:monitoring-session-revoke": [
     "revokedControls",
     "deletedSessions",
@@ -96,6 +97,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:legislation-expression-id-backfill": ["claimedDocuments"],
   "system:search-history-country-repair": ["classified", "unclassifiable"],
   "system:audit-retention": ["deletedRuns"],
+  "system:case-law-reread": ["written", "restored"],
   "system:case-law-review-reconcile": [
     "removedReviews",
     "writtenReviews",
@@ -212,6 +214,7 @@ export const TENANT_SYSTEM_ACTOR = {
   sanctionsMonitoringDrain: "system:sanctions-monitoring-drain",
   sanctionsMonitoringBackfill: "system:sanctions-monitoring-backfill",
   skillLawWatch: "system:skill-law-watch",
+  accountDeletionFinish: "system:account-deletion-finish",
   matterDeletionFinish: "system:matter-deletion-finish",
   memoryCurator: "system:memory-curator",
   memoryExtractor: "system:memory-extractor",

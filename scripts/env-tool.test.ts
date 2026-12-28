@@ -1100,16 +1100,16 @@ describe("web container build arguments", () => {
 
   test("report a schema key the build command never exports", () => {
     const gaps = findWebBuildArgGaps({
-      clientKeys: ["VITE_API_URL", "VITE_WORKFLOWS_ENABLED"],
+      clientKeys: ["VITE_API_URL", "VITE_FEATURE_INBOX"],
       dockerfile: builderStage({
         declarations: ["PUBLIC_API_URL"],
         exports: [["VITE_API_URL", reference("PUBLIC_API_URL")]],
       }),
     });
 
-    expect(gaps).toEqual([{ name: "VITE_WORKFLOWS_ENABLED", type: "missing" }]);
+    expect(gaps).toEqual([{ name: "VITE_FEATURE_INBOX", type: "missing" }]);
     expect(gaps.map(formatWebBuildArgGap).join("\n")).toContain(
-      "VITE_WORKFLOWS_ENABLED",
+      "VITE_FEATURE_INBOX",
     );
   });
 
@@ -1160,19 +1160,19 @@ describe("web container build arguments", () => {
   test("reject an export backed only by ENV", () => {
     expect(
       findWebBuildArgGaps({
-        clientKeys: ["VITE_WORKFLOWS_ENABLED"],
+        clientKeys: ["VITE_FEATURE_INBOX"],
         dockerfile: [
           "FROM oven/bun AS builder",
-          "ENV VITE_WORKFLOWS_ENABLED=false",
+          "ENV VITE_FEATURE_INBOX=false",
           "RUN \\",
-          `    VITE_WORKFLOWS_ENABLED="${reference("VITE_WORKFLOWS_ENABLED")}" \\`,
+          `    VITE_FEATURE_INBOX="${reference("VITE_FEATURE_INBOX")}" \\`,
           "    bun --filter @stll/web build",
         ].join("\n"),
       }),
     ).toEqual([
       {
-        name: "VITE_WORKFLOWS_ENABLED",
-        reference: "VITE_WORKFLOWS_ENABLED",
+        name: "VITE_FEATURE_INBOX",
+        reference: "VITE_FEATURE_INBOX",
         type: "undeclared",
       },
     ]);

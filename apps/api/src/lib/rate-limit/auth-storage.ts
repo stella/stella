@@ -1,3 +1,4 @@
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
@@ -20,10 +21,7 @@ import type {
   AuthRateLimitReservation,
   AuthReservationDecision,
 } from "@/api/lib/rate-limit/auth-admission-reservations";
-import {
-  type ScheduleTimeout,
-  withCommandTimeout,
-} from "@/api/lib/rate-limit/redis-command-timeout";
+import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
 import { createRedisClient } from "@/api/lib/redis-client";
 
 type AuthRateLimitStorage = {

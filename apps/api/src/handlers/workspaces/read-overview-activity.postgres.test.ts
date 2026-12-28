@@ -9,6 +9,7 @@ import { auditLogs, contacts, entities, entityVersions } from "@/api/db/schema";
 import type { TransactionOf } from "@/api/db/scoped";
 import { setScopedTransactionSettings } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
+import { readLinkedDecisionNames } from "@/api/lib/case-law/linked-decision-names";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -98,6 +99,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           ) => {
             const counted: TableRows[] = [];
             const page = await readOverviewActivityPage({
+              readDecisionNames: readLinkedDecisionNames,
               cursor,
               limit: PAGE_LIMIT,
               filters: toMatterActivityFilters({ category }),

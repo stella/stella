@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
+import { SWITCHED_OFF_ON_COMPUTER } from "@stll/api-contract/report-export-error";
 import { Temporal } from "@stll/time";
 
 import {
@@ -39,6 +40,7 @@ const COMPUTER_GAPS = {
   went_away: { type: "went_away" },
   not_reached: { type: "not_reached" },
   lost: { type: "lost" },
+  stopped_by_member: { type: "stopped_by_member" },
   failed: { type: "failed" },
   too_large: { type: "too_large" },
   timed_out: { type: "timed_out" },
@@ -55,10 +57,12 @@ const COMPUTER_GAPS = {
 const FALLBACK = { status: 502, message: "Rewrite failed" } as const;
 
 describe("what a member reads when nothing can run an AI action", () => {
-  test("every state of the computer answers for itself, never as missing AI", () => {
+  test("every state of the computer answers for itself, and only one switched off by the member as missing AI", () => {
     for (const gap of Object.values(COMPUTER_GAPS)) {
       const refusal = refusedByComputer(gap, CLOUD_REFUSAL, NOW);
-      expect(refusal.code).not.toBe(AI_FAILURE_CODES.role_not_configured);
+      expect(refusal.code === AI_FAILURE_CODES.role_not_configured).toBe(
+        gap.type === "feature_off",
+      );
       expect(refusal.message).not.toContain("not configured");
       // It tells them what to do next, and a client never sends it again by
       // itself for a state only the member can change.
@@ -113,8 +117,16 @@ describe("what a member reads when nothing can run an AI action", () => {
       refusedByComputer(COMPUTER_GAPS.feature_off, CLOUD_REFUSAL, NOW),
     ).toMatchObject({
       status: 403,
-      code: CHAT_LOCAL_RUN_REFUSAL.unavailable,
+      code: AI_FAILURE_CODES.role_not_configured,
       message: expect.stringContaining("Turn it on in Settings"),
+    });
+    expect(
+      refusedByComputer(COMPUTER_GAPS.stopped_by_member, CLOUD_REFUSAL, NOW),
+    ).toMatchObject({
+      status: 409,
+      code: AI_FAILURE_CODES.local_runner_turned_off,
+      message:
+        SWITCHED_OFF_ON_COMPUTER[AI_FAILURE_CODES.local_runner_turned_off],
     });
   });
 

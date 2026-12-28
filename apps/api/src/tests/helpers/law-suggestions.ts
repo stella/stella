@@ -1,5 +1,7 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { desc, eq, sql } from "drizzle-orm";
+
+import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 
 import {
   agentSkills,
@@ -13,6 +15,7 @@ import {
 } from "@/api/lib/agent-skills/citations";
 import { encryptAIConfig } from "@/api/lib/ai-config-crypto";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { processSkillLawChange } from "@/api/lib/scheduler/tasks/skill-law-watch";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import {
@@ -28,6 +31,8 @@ type LawSuggestionsState = {
   key?: boolean;
   /** When the switch was turned on, on the database's clock. */
   since?: "yesterday" | "now" | null;
+  /** Whether AI actions may run on members' computers. */
+  computers?: DesktopAIActionPolicy;
 };
 
 const SINCE = {
@@ -39,7 +44,11 @@ const SINCE = {
 export const takeLawSuggestions = async (
   db: GatedTestDb,
   organizationId: SafeId<"organization">,
-  { key = true, since = "yesterday" }: LawSuggestionsState = {},
+  {
+    key = true,
+    since = "yesterday",
+    computers = "preferred",
+  }: LawSuggestionsState = {},
 ) => {
   const encrypted = key
     ? await encryptAIConfig(
@@ -55,6 +64,7 @@ export const takeLawSuggestions = async (
     aiConfigEncrypted: encrypted?.ciphertext ?? null,
     aiConfigIv: encrypted?.iv ?? null,
     lawSuggestionsEnabledAt: since === null ? null : SINCE[since],
+    desktopAIActions: computers,
   };
   await db
     .insert(organizationSettings)
@@ -69,13 +79,26 @@ export const takeLawSuggestions = async (
     });
 };
 
-const CITED = "Odvolání do 15 dnů podle § 204/1 o. s. ř.";
+/** The one line of the fixture skill that cites the law. */
+export const CITED = "Odvolání do 15 dnů podle § 204/1 o. s. ř.";
 
 /** What a model answers for the one line of the fixture skill that cites the law. */
 export const LAW_REVISION = {
   replacements: ["Odvolání do 30 dnů podle § 204/1 o. s. ř."],
   summary: "Lhůta",
 };
+
+/** What a draft's model request comes to when the cloud answers it. */
+export const answeredInCloud = (object: unknown) =>
+  Result.ok({
+    object,
+    execution: {
+      target: "cloud",
+      actionKind: "skills.suggest-law-change",
+      model: "test-model",
+      fallbackReason: "no_acting_member",
+    } as const satisfies AIExecutionRecord,
+  });
 
 /** An organization whose team skill cites a provision of an invented statute. */
 export const seedCitingSkill = async (

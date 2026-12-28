@@ -9,7 +9,7 @@ import { caseLawDecisions } from "@/api/db/schema";
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
-  decisionTextShownSql,
+  decisionTextReadableSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import {
@@ -77,7 +77,7 @@ export const readCitationProbeRows = async (
         .where(
           and(
             inArray(caseLawDecisions.id, ids),
-            decisionTextShownSql(caseLawDecisions),
+            decisionTextReadableSql(caseLawDecisions),
             isNotNull(caseLawDecisions.textS3Key),
           ),
         ),

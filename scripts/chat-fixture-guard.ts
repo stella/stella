@@ -15,6 +15,15 @@
 // or element access, and any of these behind `as const`, `satisfies`, a type
 // assertion, parentheses or `!`.
 //
+// It also rejects an approval id the engine would not give its call. In a
+// tool-call literal the id is `engineApprovalId(<the call's own id>)`, compared
+// as text, or the approval is taken from an existing call or goes through
+// `unsafeFixture`; a run's own local tools name their requests themselves. An
+// `approval` with a written-out id is rejected in any literal, and as the value
+// of a variable of that name. An expected result, inside a matcher call such as
+// `toEqual(...)`, may write its id out.
+// Not seen: `{ ...call, id: "c2" }` and changes made after the literal.
+//
 // Modes:
 //   bun scripts/chat-fixture-guard.ts              check the tree (CI gate)
 //   bun scripts/chat-fixture-guard.ts --self-test  prove the detector fires
@@ -24,6 +33,7 @@ import path from "node:path";
 import { compareCodeUnit } from "@stll/collation";
 import { pushEach } from "@stll/collections";
 
+import { isChatLocalRunToolName } from "../packages/api-contract/src/chat-local-run-tool";
 import {
   type Expression,
   type Node,
@@ -50,11 +60,16 @@ const SCAN_GLOBS = [
   "apps/web/src/**/test-*.{ts,tsx}",
   "apps/web/src/**/*-test-*.{ts,tsx}",
   "apps/web/e2e/**/*.{ts,tsx}",
+  "apps/mobile/src/**/*.test.{ts,tsx}",
+  "packages/api-contract/src/**/*.test.ts",
 ] as const;
 const SNAPSHOT_TYPE = "MESSAGES_SNAPSHOT";
 const ESCAPE_CALL = "unsafeFixture";
+const APPROVAL_ID_CALL = "engineApprovalId";
+const APPROVAL_ID_MODULE = "@stll/api-contract/tests/engine-approval-id";
+const LOCAL_RUN_REGISTRY = "CHAT_LOCAL_RUN_TOOL_NAMES";
 
-export type SnapshotLiteral = { line: number; path: string };
+type FixtureLiteral = { line: number; path: string };
 
 /** How many bindings `isSnapshotType` follows before giving up. */
 const MAX_BINDING_HOPS = 8;
@@ -87,11 +102,28 @@ const literalText = (node: Node): string | undefined => {
   return undefined;
 };
 
+const propertyKey = (property: Property): string | undefined => {
+  if (property.computed) {
+    return literalText(unwrap(property.key));
+  }
+  return property.key.type === "Identifier"
+    ? property.key.name
+    : literalText(property.key);
+};
+
+const isCallOf = (
+  node: Node,
+  name: string,
+): node is Extract<Node, { type: "CallExpression" }> =>
+  node.type === "CallExpression" &&
+  node.callee.type === "Identifier" &&
+  node.callee.name === name;
+
 /** The snapshot object literals `source` builds outside the escape. */
 export const findSnapshotLiterals = (
   relativePath: string,
   source: string,
-): SnapshotLiteral[] => {
+): FixtureLiteral[] => {
   const file = parseSource(relativePath, source);
   const parents = new Map<Node, readonly Node[]>();
   walk(file.program, (node, ancestors) => {
@@ -167,17 +199,9 @@ export const findSnapshotLiterals = (
     ) {
       return false;
     }
-    let key: string | undefined;
-    if (property.computed) {
-      key = literalText(unwrap(property.key));
-    } else if (property.key.type === "Identifier") {
-      key = property.key.name;
-    } else {
-      key = literalText(property.key);
-    }
-    return key === "type" && isSnapshotType(property.value);
+    return propertyKey(property) === "type" && isSnapshotType(property.value);
   };
-  const found: SnapshotLiteral[] = [];
+  const found: FixtureLiteral[] = [];
   walk(file.program, (node, ancestors) => {
     if (
       node.type !== "ObjectExpression" ||
@@ -185,14 +209,7 @@ export const findSnapshotLiterals = (
     ) {
       return;
     }
-    if (
-      ancestors.some(
-        (ancestor) =>
-          ancestor.type === "CallExpression" &&
-          ancestor.callee.type === "Identifier" &&
-          ancestor.callee.name === ESCAPE_CALL,
-      )
-    ) {
+    if (ancestors.some((ancestor) => isCallOf(ancestor, ESCAPE_CALL))) {
       return;
     }
     found.push({ line: file.locate(node.start).line, path: relativePath });
@@ -200,8 +217,159 @@ export const findSnapshotLiterals = (
   return found;
 };
 
-const scanTree = async (): Promise<SnapshotLiteral[]> => {
-  const found: SnapshotLiteral[] = [];
+/** The value `object` writes under `key`, without its wrappers. */
+const writtenValue = (object: Node, key: string): Node | undefined => {
+  if (object.type !== "ObjectExpression") {
+    return undefined;
+  }
+  const property = object.properties.findLast(
+    (candidate) =>
+      candidate.type === "Property" && propertyKey(candidate) === key,
+  );
+  return property?.type === "Property" ? unwrap(property.value) : undefined;
+};
+
+/** What a variable named `approval` starts with, unless it is a whole call,
+ *  which writes its own `type` or `state`. */
+const approvalVariable = ({
+  id,
+  init,
+}: Extract<Node, { type: "VariableDeclarator" }>): Node | undefined => {
+  if (id.type !== "Identifier" || id.name !== "approval" || !init) {
+    return undefined;
+  }
+  const value = unwrap(init);
+  return ["type", "state"].some((key) => writtenValue(value, key) !== undefined)
+    ? undefined
+    : value;
+};
+
+const isExpect = (node: Node): boolean =>
+  node.type === "Identifier" && node.name === "expect";
+
+/** Whether `node` hands `expect` the value to check: `expect(...)`, or
+ *  Playwright's `expect.soft(...)` and `expect.poll(...)`. */
+const isCheckedValueCall = (node: Node): boolean =>
+  node.type === "CallExpression" &&
+  (isExpect(node.callee) ||
+    (node.callee.type === "MemberExpression" &&
+      isExpect(node.callee.object) &&
+      node.callee.property.type === "Identifier" &&
+      ["poll", "soft"].includes(node.callee.property.name)));
+
+/** Whether `node` starts at `expect`: `expect(...).not`, `expect.any`. */
+const startsAtExpect = (node: Node): boolean =>
+  node.type === "MemberExpression"
+    ? startsAtExpect(node.object)
+    : isExpect(node) || isCheckedValueCall(node);
+
+/** Whether `node` is written straight into an expected result, such as the
+ *  argument of `expect(...).toEqual(...)` or of an `expect.objectContaining`
+ *  in it: its written-out id checks the helper independently. */
+const isExpectedResult = (node: Node, ancestors: readonly Node[]): boolean => {
+  const call = ancestors.findLast(
+    (ancestor) => ancestor.type === "CallExpression",
+  );
+  return (
+    call?.type === "CallExpression" &&
+    call.callee.type === "MemberExpression" &&
+    !isCheckedValueCall(call) &&
+    startsAtExpect(call.callee) &&
+    node.start >= call.callee.end
+  );
+};
+
+const isLocalRunName = (name: Node | undefined): boolean =>
+  name !== undefined &&
+  ((name.type === "MemberExpression" &&
+    name.object.type === "Identifier" &&
+    name.object.name === LOCAL_RUN_REGISTRY) ||
+    isChatLocalRunToolName(literalText(name) ?? ""));
+
+const isWrittenOut = (id: Node | undefined): boolean =>
+  id?.type === "TemplateLiteral" ||
+  (id?.type === "Literal" && typeof id.value === "string");
+
+/** The approvals `source` writes with an id the engine may not give. */
+const findForeignApprovals = (
+  relativePath: string,
+  source: string,
+): FixtureLiteral[] => {
+  const file = parseSource(relativePath, source);
+  const textOf = (node: Node) => source.slice(node.start, node.end);
+  const isTakenFromCall = (node: Node): boolean =>
+    node.type === "MemberExpression" &&
+    !node.computed &&
+    node.property.type === "Identifier" &&
+    node.property.name === "approval";
+  /** Whether a tool call whose id reads `callId` may carry `approval`. */
+  const belongsTo = (approval: Node, callId: Node | undefined): boolean => {
+    if (approval.type !== "ObjectExpression") {
+      return (
+        (approval.type === "Identifier" && approval.name === "undefined") ||
+        isTakenFromCall(approval)
+      );
+    }
+    const id = writtenValue(approval, "id");
+    if (id === undefined) {
+      return approval.properties.every(
+        (property) =>
+          property.type === "Property" ||
+          isTakenFromCall(unwrap(property.argument)),
+      );
+    }
+    const [named] = isCallOf(id, APPROVAL_ID_CALL) ? id.arguments : [];
+    return (
+      named !== undefined &&
+      (callId === undefined || textOf(unwrap(named)) === textOf(callId))
+    );
+  };
+  const found: FixtureLiteral[] = [];
+  walk(file.program, (node, ancestors) => {
+    const approval =
+      node.type === "VariableDeclarator"
+        ? approvalVariable(node)
+        : writtenValue(node, "approval");
+    if (
+      approval === undefined ||
+      isLocalRunName(writtenValue(node, "name")) ||
+      isExpectedResult(node, ancestors) ||
+      ancestors.some((ancestor) => isCallOf(ancestor, ESCAPE_CALL))
+    ) {
+      return;
+    }
+    const type = writtenValue(node, "type");
+    const isCall = type !== undefined && literalText(type) === "tool-call";
+    const branches =
+      approval.type === "ConditionalExpression"
+        ? [unwrap(approval.consequent), unwrap(approval.alternate)]
+        : [approval];
+    const isForeign = branches.some((branch) => {
+      const id = writtenValue(branch, "id");
+      if (
+        isCallOf(branch, ESCAPE_CALL) ||
+        (id !== undefined && isCallOf(id, ESCAPE_CALL))
+      ) {
+        return false;
+      }
+      return isCall
+        ? !belongsTo(branch, writtenValue(node, "id"))
+        : isWrittenOut(id);
+    });
+    if (isForeign) {
+      const { line } = file.locate(approval.start);
+      found.push({ line, path: relativePath });
+    }
+  });
+  return found;
+};
+
+const byPlace = (left: FixtureLiteral, right: FixtureLiteral) =>
+  compareCodeUnit(left.path, right.path) || left.line - right.line;
+
+const scanTree = async () => {
+  const approvals: FixtureLiteral[] = [];
+  const snapshots: FixtureLiteral[] = [];
   const seen = new Set<string>();
   for (const pattern of SCAN_GLOBS) {
     for await (const relativePath of new Bun.Glob(pattern).scan({
@@ -217,30 +385,130 @@ const scanTree = async (): Promise<SnapshotLiteral[]> => {
       seen.add(relativePath);
       const source = await Bun.file(path.join(REPO_ROOT, relativePath)).text();
       if (source.includes(SNAPSHOT_TYPE)) {
-        pushEach(found, findSnapshotLiterals(relativePath, source));
+        pushEach(snapshots, findSnapshotLiterals(relativePath, source));
+      }
+      if (/\bapproval\b/u.test(source)) {
+        pushEach(approvals, findForeignApprovals(relativePath, source));
       }
     }
   }
-  return found.toSorted(
-    (left, right) =>
-      compareCodeUnit(left.path, right.path) || left.line - right.line,
-  );
+  return {
+    approvals: approvals.toSorted(byPlace),
+    snapshots: snapshots.toSorted(byPlace),
+  };
 };
 
 const check = async (): Promise<number> => {
-  const found = await scanTree();
-  if (found.length === 0) {
+  const { approvals, snapshots } = await scanTree();
+  if (approvals.length === 0 && snapshots.length === 0) {
     console.log(
-      "chat fixture guard: OK. No test builds a messages snapshot by hand.",
+      "chat fixture guard: OK. No test builds a messages snapshot by hand or names an approval itself.",
     );
     return 0;
   }
-  for (const { line, path: file } of found) {
+  for (const { line, path: file } of approvals) {
+    console.error(
+      `  ${file}:${String(line)}: an approval that names its own id. Write id: ${APPROVAL_ID_CALL}(<the call's id>) from ${APPROVAL_ID_MODULE}, or wrap malformed input in ${ESCAPE_CALL}(reason, ...).`,
+    );
+  }
+  for (const { line, path: file } of snapshots) {
     console.error(
       `  ${file}:${String(line)}: a hand-built messages snapshot. Build it with an owning fixture builder (${OWNER_RELS.join(", ")}), or wrap malformed input in ${ESCAPE_CALL}(reason, ...).`,
     );
   }
   return 1;
+};
+
+const CALL = 'type: "tool-call", id: "c1"';
+
+/** What the approval check gets wrong, one line each. */
+const approvalSelfTestFailures = (): string[] => {
+  const approvalForms: readonly [string, string, number][] = [
+    [
+      "its call's id",
+      `{ ${CALL}, approval: { id: engineApprovalId("c1") } }`,
+      0,
+    ],
+    [
+      "another call's id",
+      `{ ${CALL}, approval: { id: engineApprovalId("c2") } }`,
+      1,
+    ],
+    [
+      "an expression both ids read",
+      '{ type: "tool-call", id: call.id, approval: { id: engineApprovalId(call.id) } }',
+      0,
+    ],
+    ["a written-out id", `{ ${CALL}, approval: { id: "approval_c1" } }`, 1],
+    ["an id of unknown origin", `{ ${CALL}, approval: { id: approvalId } }`, 1],
+    ["an unseen approval", `{ ${CALL}, approval }`, 1],
+    [
+      "the approval of an existing call",
+      `{ ${CALL}, approval: { ...call.approval, approved: true } }`,
+      0,
+    ],
+    [
+      "one branch with a written-out id",
+      `{ ${CALL}, approval: asks ? { id: "wrong" } : undefined }`,
+      1,
+    ],
+    [
+      "the escape",
+      `{ ${CALL}, approval: unsafeFixture("an id no engine gives", { id: "wrong" }) }`,
+      0,
+    ],
+    [
+      "a local run's tool",
+      `{ ${CALL}, name: ${LOCAL_RUN_REGISTRY}.nativeTool, approval: { id: "request-1" } }`,
+      0,
+    ],
+    [
+      "a written-out id in a partial call",
+      'makeToolCall({ approval: { id: "wrong" } })',
+      1,
+    ],
+    [
+      "a template id in a partial call",
+      `makeToolCall({ approval: { id: \`approval_\${id}\` } })`,
+      1,
+    ],
+  ];
+  const part = `{ ${CALL}, approval: { id: "approval_c1" } }`;
+  const sources: readonly [string, string, number][] = [
+    ...approvalForms.map(
+      ([label, literal, count]): [string, string, number] => [
+        label,
+        `const part = (${literal});`,
+        count,
+      ],
+    ),
+    ["an expected result", `expect(parts).toEqual([${part}]);`, 0],
+    [
+      "an expected subset",
+      `expect(parts).not.toEqual([expect.objectContaining(${part})]);`,
+      0,
+    ],
+    ["a soft expected result", `expect.soft(a).toEqual(${part});`, 0],
+    ["a polled expected result", `expect.poll(() => a).toEqual(${part});`, 0],
+    ["the value a matcher reads", `expect(read(${part})).toBe(true);`, 1],
+    ["a value checked softly", `expect.soft(${part}).toBeDefined();`, 1],
+    ["a polled value", `expect.poll(() => (${part})).toBeDefined();`, 1],
+    ["a call an expected result makes", `expect(a).toEqual(run(${part}));`, 1],
+    ["a method named like a matcher", `parts.toSpliced(0, 0, ${part});`, 1],
+    [
+      "a variable",
+      'const approval = { id: "approval_c1" }; f({ ...call, approval });',
+      1,
+    ],
+  ];
+  return sources.flatMap(([label, source, count]) => {
+    const found = findForeignApprovals("fixture.test.ts", source).length;
+    return found === count
+      ? []
+      : [
+          `an approval with ${label}: found ${String(found)}, expected ${String(count)}`,
+        ];
+  });
 };
 
 const selfTest = (): number => {
@@ -349,6 +617,7 @@ const selfTest = (): number => {
     "const s = { type: EventType.RUN_FINISHED, runId: 'r' };",
     0,
   );
+  pushEach(failures, approvalSelfTestFailures());
   if (failures.length === 0) {
     console.log("chat-fixture-guard --self-test: PASS");
     return 0;

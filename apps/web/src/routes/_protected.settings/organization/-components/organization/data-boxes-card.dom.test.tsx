@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import type { OrganizationDataBoxesResponse } from "@stll/api-contract/data-box";
+import type { CountryCode } from "@stll/country-codes";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -22,11 +23,14 @@ const { cleanup, fireEvent, render, waitFor } =
 const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { allCorrespondenceQueryRoot } =
   await import("@/lib/resource-query-roots.logic");
-const { OrganizationDataBoxesCard } = await import("./data-boxes-card");
+const { organizationSettingsOptions } =
+  await import("@/queries/organization-settings");
+const { OrganizationDataBoxesSection } = await import("./data-boxes-card");
 
 const USER = {
   activeOrganizationId: "data-box-admin-organization",
@@ -51,9 +55,23 @@ afterEach(() => {
 });
 afterAll(async () => await unregisterDomEnvironment());
 
-const mount = async ({ loseReply = false }: { loseReply?: boolean } = {}) => {
+const SETTINGS_PATH = "/v1/organization-settings";
+
+type MountOptions = {
+  countries?: readonly CountryCode[];
+  loseReply?: boolean;
+  /** The boxes stored, or a read of them that fails. */
+  stored?: readonly string[] | "unreadable";
+};
+
+const mount = async ({
+  countries = ["CZ"],
+  loseReply = false,
+  stored = ["abc1234"],
+}: MountOptions = {}) => {
   let reads = 0;
-  const boxIds = new Set(["abc1234"]);
+  const practice = { countries };
+  const boxIds = new Set(stored === "unreadable" ? [] : stored);
   const writes: { method: string; path: string; capability: string | null }[] =
     [];
   globalThis.fetch = Object.assign(
@@ -72,6 +90,13 @@ const mount = async ({ loseReply = false }: { loseReply?: boolean } = {}) => {
             activeOrganizationId: USER.activeOrganizationId,
           },
           user: { id: USER.id, email: USER.email, name: USER.name },
+        });
+      }
+      if (pathname === SETTINGS_PATH && request.method === "GET") {
+        return Response.json({
+          practiceJurisdictions: practice.countries.map(
+            (countryCode, index) => ({ countryCode, isPrimary: index === 0 }),
+          ),
         });
       }
       if (pathname === BOXES_PATH && request.method === "POST") {
@@ -104,6 +129,9 @@ const mount = async ({ loseReply = false }: { loseReply?: boolean } = {}) => {
         }
       } else {
         reads += 1;
+        if (stored === "unreadable") {
+          return Response.json({ message: "Unavailable" }, { status: 503 });
+        }
       }
       return Response.json({
         boxIds: [...boxIds],
@@ -122,12 +150,29 @@ const mount = async ({ loseReply = false }: { loseReply?: boolean } = {}) => {
     <QueryClientProvider client={client}>
       <AuthenticatedUserProvider user={USER}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <OrganizationDataBoxesCard />
+          <PendingTextIntlScope formattingLocale="en">
+            <OrganizationDataBoxesSection />
+          </PendingTextIntlScope>
         </IntlProvider>
       </AuthenticatedUserProvider>
     </QueryClientProvider>,
   );
-  return { view, client, writes, reads: () => reads };
+  const settled = async () =>
+    await waitFor(() => {
+      expect(reads).toBeGreaterThan(0);
+      expect(client.isFetching()).toBe(0);
+    });
+  /** The saved countries as the page reads them after a save. */
+  const saveCountries = async (next: readonly CountryCode[]) => {
+    practice.countries = next;
+    await client.invalidateQueries({
+      queryKey: organizationSettingsOptions({
+        organizationId: USER.activeOrganizationId,
+        userId: USER.id,
+      }).queryKey,
+    });
+  };
+  return { view, client, writes, reads: () => reads, saveCountries, settled };
 };
 
 test("data-box settings validate IDs and declare writes while refreshing correspondence", async () => {
@@ -195,3 +240,44 @@ test("a data box added without an answer shows after one read, with its correspo
   expect(reads()).toBe(2);
   expect(client.getQueryState(CORRESPONDENCE_KEY)?.isInvalidated).toBe(true);
 });
+
+const heading = { name: messages.settings.organization.dataBoxes.title };
+
+test("the section follows the saved countries: Czechia brings it, leaving Czechia takes it away", async () => {
+  const { view, settled, saveCountries } = await mount({
+    countries: ["DE"],
+    stored: [],
+  });
+  await settled();
+  expect(view.container.textContent).toBe("");
+  await saveCountries(["DE", "CZ"]);
+  expect(await view.findByRole("heading", heading)).toBeDefined();
+  expect(
+    view.getByLabelText(messages.contacts.communication.dataBoxPlaceholder),
+  ).toBeDefined();
+  await saveCountries(["DE"]);
+  await waitFor(() => expect(view.container.textContent).toBe(""));
+});
+
+test("an organization that has chosen no country and has no box gets no section", async () => {
+  const { view, settled } = await mount({ countries: [], stored: [] });
+  await settled();
+  expect(view.container.textContent).toBe("");
+});
+
+test("saved boxes stay in sight outside Czechia", async () => {
+  const { view } = await mount({ countries: ["DE"] });
+  expect(await view.findByRole("heading", heading)).toBeDefined();
+  expect(await view.findByText("abc1234")).toBeDefined();
+});
+
+test.each([[["CZ"]], [["DE"]], [[]]] as const)(
+  "boxes that cannot be read are reported, never taken for none (%p)",
+  async (countries) => {
+    const { view } = await mount({ countries, stored: "unreadable" });
+    expect(await view.findByRole("heading", heading)).toBeDefined();
+    expect(
+      await view.findByRole("button", { name: messages.common.retry }),
+    ).toBeDefined();
+  },
+);

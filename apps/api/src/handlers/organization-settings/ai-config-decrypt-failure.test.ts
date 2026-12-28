@@ -49,6 +49,7 @@ type UpdateContext = Parameters<typeof updateAIConfig.handler>[0];
 type ReadContext = Parameters<typeof readAIConfig.handler>[0];
 
 const updateBody = {
+  revision: "stored-revision",
   providers: [{ provider: "google", apiKey: "test-google-key" }],
   overrideModels: {
     fast: { provider: "google", modelId: "gemini-3.8-flash" },
@@ -61,6 +62,9 @@ const updateBody = {
 
 const writeRejectingTx = transactionDouble({
   insert: () => {
+    throw new Error("the stored AI config must not be overwritten");
+  },
+  update: () => {
     throw new Error("the stored AI config must not be overwritten");
   },
 });

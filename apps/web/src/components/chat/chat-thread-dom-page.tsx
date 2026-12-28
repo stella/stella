@@ -10,6 +10,8 @@ import { render, waitFor, within } from "@testing-library/react";
 import { panic } from "better-result";
 import { IntlProvider } from "use-intl";
 
+import { useLatestCallback } from "@stll/ui/effects";
+
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { ChatEditorProvider } from "@/components/chat-editor-provider";
@@ -34,7 +36,10 @@ import { chatThreadOptions } from "@/features/chat/queries";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
-import { toChatThreadId } from "@/lib/chat-thread-ref";
+import {
+  resolveChatContextMatterIds,
+  toChatThreadId,
+} from "@/lib/chat-thread-ref";
 import { ChatThreadTestRouter } from "@/lib/chat-thread-test-router";
 import {
   mcpConnectionsOptions,
@@ -105,7 +110,14 @@ const startRouteHandoff = async ({
   });
   const chat = acquireChatRuntime({
     activeOrganizationId: organizationId,
-    context: CHAT_THREAD_CONTEXT,
+    context: {
+      ...CHAT_THREAD_CONTEXT,
+      getContextMatterIds: () =>
+        resolveChatContextMatterIds(
+          threadRefOf(threadId),
+          data.contextMatterIds,
+        ),
+    },
     data,
     key: threadRefOf(threadId),
     queryClient,
@@ -136,9 +148,12 @@ const ChatThreadDomPage = ({
   const { data } = useSuspenseQuery(
     threadQueryOptions(organizationId, threadId),
   );
+  const getContextMatterIds = useLatestCallback(() =>
+    resolveChatContextMatterIds(threadRef, data.contextMatterIds),
+  );
   const chat = useChatThreadRuntime({
     activeOrganizationId: organizationId,
-    context: { ...CHAT_THREAD_CONTEXT, getRunTarget },
+    context: { ...CHAT_THREAD_CONTEXT, getContextMatterIds, getRunTarget },
     data,
     key: threadRef,
   });
@@ -148,9 +163,11 @@ const ChatThreadDomPage = ({
     chat,
     timingSurface: "chat-thread",
     conversationId: threadId,
+    getContextMatterIds,
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
     sendGate,
+    threadExists: data.threadExists,
     threadRef,
   });
   onSession(session);

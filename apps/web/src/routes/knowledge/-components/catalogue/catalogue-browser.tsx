@@ -8,10 +8,16 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import type { EntityAction } from "@stll/ui/entity-actions";
-import { FileDownIcon, PlusIcon, SkillIcon } from "@stll/ui/icons";
+import {
+  EllipsisIcon,
+  FileDownIcon,
+  MessageSquareIcon,
+  PlusIcon,
+} from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { stellaToast } from "@stll/ui/toast";
+import { useIsMobile } from "@stll/ui/use-mobile";
 
 import {
   CatalogueRow,
@@ -117,6 +123,7 @@ const toRowDisplay = (entry: CatalogueDisplayEntry): CatalogueRowDisplay => ({
   jurisdictions: entry.jurisdictions,
   invocation: entry.invocation,
   binding: entry.binding,
+  skillIcon: entry.skillIcon,
   // What "Install recommended" adds is marked in the list below it.
   isRecommended:
     entry.isRecommendedForOrg && entry.installState === "available",
@@ -216,6 +223,8 @@ const CatalogueBrowser = ({
     ),
   );
 
+  const isOwnSkill = ({ ownSkill }: CatalogueDisplayEntry) => ownSkill !== null;
+
   const onRowFocus = (entry: CatalogueDisplayEntry) => {
     const tabId = toolDetailTabId(entry.kind, entry.slug);
     if (focusedTabId === tabId) {
@@ -277,60 +286,75 @@ const CatalogueBrowser = ({
     <ToolsCatalogueView
       addAction={
         showAddCustomMenu ? (
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button
-                  aria-label={t("catalogue.addCustom")}
-                  size="xs"
-                  title={t("catalogue.addCustom")}
-                  type="button"
-                />
-              }
-            >
-              <CollectionCreateContent label={t("catalogue.addCustom")} />
-            </MenuTrigger>
-            <MenuPopup align="end" className="w-56">
-              {addActions.map((action) => {
-                switch (action) {
-                  case "mcp":
-                    return (
-                      <MenuItem
-                        key={action}
-                        onClick={() => setAddMcpOpen(true)}
-                      >
-                        <McpIcon className="size-4" />
-                        {t("catalogue.addCustomMcp")}
-                      </MenuItem>
-                    );
-                  case "skill-blueprint":
-                    return (
-                      <MenuItem key={action} onClick={openNewSkill}>
-                        <SkillIcon className="size-4" />
-                        {t("catalogue.addCustomSkill")}
-                      </MenuItem>
-                    );
-                  case "skill-import":
-                    return (
-                      <MenuItem
-                        key={action}
-                        onClick={() => setImportSkillOpen(true)}
-                      >
-                        <FileDownIcon className="size-4" />
-                        {t("knowledge.agentSkills.importTitle")}
-                      </MenuItem>
-                    );
-                  default: {
-                    action satisfies never;
-                    return panic(`Unhandled add action: ${String(action)}`);
-                  }
+          <div className="flex items-center gap-1">
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={t("catalogue.addCustom")}
+                    size="icon-xs"
+                    title={t("catalogue.addCustom")}
+                    type="button"
+                    variant="ghost"
+                  />
                 }
-              })}
-            </MenuPopup>
-          </Menu>
+              >
+                <EllipsisIcon />
+              </MenuTrigger>
+              <MenuPopup align="end" className="w-56">
+                {addActions
+                  .filter((action) => action !== "skill-blueprint")
+                  .map((action) => {
+                    switch (action) {
+                      case "mcp":
+                        return (
+                          <MenuItem
+                            key={action}
+                            onClick={() => setAddMcpOpen(true)}
+                          >
+                            <McpIcon className="size-4" />
+                            {t("catalogue.addCustomMcp")}
+                          </MenuItem>
+                        );
+                      case "skill-import":
+                        return (
+                          <MenuItem
+                            key={action}
+                            onClick={() => setImportSkillOpen(true)}
+                          >
+                            <FileDownIcon className="size-4" />
+                            {t("knowledge.agentSkills.importTitle")}
+                          </MenuItem>
+                        );
+                      default: {
+                        action satisfies never;
+                        return panic(`Unhandled add action: ${String(action)}`);
+                      }
+                    }
+                  })}
+              </MenuPopup>
+            </Menu>
+            {canCreateSkills && (
+              <Button
+                aria-label={t("knowledge.agentSkills.newSkill")}
+                onClick={openNewSkill}
+                size="xs"
+                title={t("knowledge.agentSkills.newSkill")}
+                type="button"
+                // Before the first skill, the page's own button leads.
+                variant={entries.some(isOwnSkill) ? "default" : "outline"}
+              >
+                <CollectionCreateContent
+                  label={t("knowledge.agentSkills.newSkill")}
+                />
+              </Button>
+            )}
+          </div>
         ) : undefined
       }
       initialKind={initialKind}
+      isOwnSkill={isOwnSkill}
+      onFirstSkill={canCreateSkills ? openNewSkill : undefined}
       // Members can't create connectors, so the empty-connector call to
       // action is for admins and owners, like the add-custom menu.
       mcpEmptyAction={
@@ -363,6 +387,7 @@ const CatalogueBrowser = ({
           connectedServices={connectedServices}
           entry={entry}
           focused={focusedTabId === toolDetailTabId(entry.kind, entry.slug)}
+          isUnpublished={entry.ownSkill?.published === false}
           key={`${entry.kind}-${entry.slug}`}
           onEditSkill={() => openEditInstalledSkill(entry)}
           onFocus={() => onRowFocus(entry)}
@@ -480,6 +505,7 @@ const STATE_LABEL_KEYS = {
 
 type AddedEntryActionProps = Omit<AddedEntryOfferOptions, "entry"> & {
   entry: CatalogueDisplayEntry;
+  isUnpublished: boolean;
   onTokenNeeded: () => void;
 };
 
@@ -487,10 +513,12 @@ type AddedEntryActionProps = Omit<AddedEntryOfferOptions, "entry"> & {
  *  only whether it is on. */
 const AddedEntryAction = ({
   entry,
+  isUnpublished,
   onTokenNeeded,
   ...viewer
 }: AddedEntryActionProps) => {
   const t = useTranslations();
+  const isPhone = useIsMobile();
   const openChat = useOpenChatInInspector();
   const offer = addedEntryOffer({ entry, ...viewer });
 
@@ -510,7 +538,11 @@ const AddedEntryAction = ({
     case "state":
       return (
         <span className="text-muted-foreground text-xs">
-          {t(STATE_LABEL_KEYS[offer.state])}
+          {t(
+            isUnpublished
+              ? "knowledge.agentSkills.publishing.notPublished"
+              : STATE_LABEL_KEYS[offer.state],
+          )}
         </span>
       );
     case "chat": {
@@ -524,12 +556,10 @@ const AddedEntryAction = ({
               name: labelKey ? t(labelKey) : entry.displayName,
             });
       return (
-        <CapabilityAction
-          action={{ capability: "ai", actionKind: "chat.send" }}
-          surface="control"
-        >
+        <CapabilityAction action={{ capability: "chat" }} surface="control">
           {(capabilityProps) => (
             <Button
+              aria-label={isPhone ? t("catalogue.useInChat") : undefined}
               onClick={() => {
                 openChat({
                   contextMatterIds: [],
@@ -537,12 +567,14 @@ const AddedEntryAction = ({
                   text,
                 });
               }}
-              size="xs"
+              size={isPhone ? "icon-sm" : "xs"}
+              title={isPhone ? t("catalogue.useInChat") : undefined}
               type="button"
               variant="outline"
               {...capabilityProps}
             >
-              {t("catalogue.useInChat")}
+              {/* A phone's row has room for the name and a small button. */}
+              {isPhone ? <MessageSquareIcon /> : t("catalogue.useInChat")}
             </Button>
           )}
         </CapabilityAction>
@@ -559,6 +591,7 @@ type CatalogueEntryRowProps = Pick<
   "canChat" | "canConnect" | "connectedServices" | "entry" | "onTokenNeeded"
 > & {
   focused: boolean;
+  isUnpublished: boolean;
   onEditSkill: () => void;
   onFocus: () => void;
   organizationId: string;
@@ -570,6 +603,7 @@ const CatalogueEntryRow = ({
   connectedServices,
   entry,
   focused,
+  isUnpublished,
   onEditSkill,
   onFocus,
   onTokenNeeded,
@@ -656,6 +690,7 @@ const CatalogueEntryRow = ({
   } else if (effectivelyInstalled) {
     actions = (
       <AddedEntryAction
+        isUnpublished={isUnpublished}
         canChat={canChat}
         canConnect={canConnect}
         chatCanRun={

@@ -657,7 +657,9 @@ describe("AI provider canary retry contract", () => {
       wait: async () => {},
     });
 
-    expect(result).toMatchObject({ attempts: 1, error, status: "failed" });
+    expect(result).toEqual(
+      expect.objectContaining({ attempts: 1, error, status: "failed" }),
+    );
     expect(calls).toBe(1);
   });
 
@@ -720,6 +722,7 @@ describe("AI provider canary retry contract", () => {
       local_runner_relinked: false,
       local_runner_turned_off: false,
       local_runner_unlinked: false,
+      local_runner_access_ended: false,
       local_runner_restoring: false,
       local_runner_folder_unavailable: false,
       local_runner_no_computer: false,

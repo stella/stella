@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -12,6 +13,7 @@ import {
   KEY_ROW_PROVIDER_KEYS,
 } from "@/components/ai-config-role-models.logic";
 import type { ProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
+import { AzureEndpointField } from "@/components/ai-provider-azure-endpoint-field";
 import { AIProviderKeyFields } from "@/components/ai-provider-key-fields";
 import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
 
@@ -121,19 +123,61 @@ export const AIConfigProvidersEditor = ({
                   <Trash2Icon className="size-4" />
                 </Button>
               )}
-              {providerDraft.provider === "openai_compatible" && (
-                <div className="col-span-full pt-1">
-                  <OpenAICompatibleFields
-                    draft={providerDraft}
-                    disabled={disabled}
-                    onChange={(next) => updateProvider(index, next)}
-                  />
-                </div>
-              )}
+              <ProviderAddressFields
+                draft={providerDraft}
+                disabled={disabled}
+                onChange={(next) => updateProvider(index, next)}
+              />
             </div>
           );
         })}
       </div>
     </Field>
   );
+};
+
+type ProviderAddressFieldsProps = {
+  draft: ProviderCredentialDraft;
+  disabled: boolean;
+  onChange: (draft: ProviderCredentialDraft) => void;
+};
+
+/** Where a key goes, for a provider the organization addresses itself. */
+const ProviderAddressFields = ({
+  draft,
+  disabled,
+  onChange,
+}: ProviderAddressFieldsProps) => {
+  switch (draft.provider) {
+    case "azure_foundry":
+      return (
+        <div className="col-span-full pt-1">
+          <AzureEndpointField
+            draft={draft}
+            disabled={disabled}
+            onChange={onChange}
+          />
+        </div>
+      );
+    case "openai_compatible":
+      return (
+        <div className="col-span-full pt-1">
+          <OpenAICompatibleFields
+            draft={draft}
+            disabled={disabled}
+            onChange={onChange}
+          />
+        </div>
+      );
+    case "anthropic":
+    case "bedrock":
+    case "google":
+    case "mistral":
+    case "openai":
+    case "openrouter":
+      return null;
+    default:
+      draft satisfies never;
+      return panic("Unhandled provider row");
+  }
 };

@@ -527,6 +527,7 @@ describe("generateRouteMap: flag mapping (S3)", () => {
     ]);
     // set_field_value.content has an untyped `value` child -> whole object to --input.
     expect(findLeaf(tree, ["document", "field", "set"])?.inputOnly).toEqual([
+      "expected_field_id",
       "content",
     ]);
   });

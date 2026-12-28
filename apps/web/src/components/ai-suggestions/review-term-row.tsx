@@ -44,7 +44,7 @@ const TermValue = ({ value, onShowInDocument }: TermValueProps) => {
     >
       <BidiText
         as="span"
-        className="hover:text-foreground text-start underline decoration-dotted underline-offset-2"
+        className="hover:text-foreground decoration-foreground-placeholder text-start underline underline-offset-2"
       >
         {value.text}
       </BidiText>

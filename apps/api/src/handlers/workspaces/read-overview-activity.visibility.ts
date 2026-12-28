@@ -1,7 +1,16 @@
-import { and, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { auditLogs } from "@/api/db/schema";
-import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 
 import {
   FEED_ACTIVITY_RESOURCE_TYPES,
@@ -27,6 +36,13 @@ export const visibleActivityCondition = () =>
     // the resource types the projection names. A resource excluded there can
     // never arrive here to be labelled generically.
     inArray(auditLogs.resourceType, FEED_ACTIVITY_RESOURCE_TYPES),
+    // An obligation comes and goes with its task or with the task's type, and
+    // the task's own entry says that. Told again here, a type change would
+    // read as the task's deletion.
+    or(
+      ne(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.WORK_OBLIGATION),
+      notInArray(auditLogs.action, [AUDIT_ACTION.CREATE, AUDIT_ACTION.DELETE]),
+    ),
     // "other" is housekeeping — session expiry, retention sweeps — and stays
     // out of the matter's story no matter who performed it. The performer
     // test only rescues rows written before activityCategory existed.

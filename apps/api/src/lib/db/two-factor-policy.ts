@@ -374,16 +374,18 @@ export const updateOrganizationTwoFactorRequirement = async (
           ),
         );
     }
-    await recordAuditEvent(tx, {
-      action: AUDIT_ACTION.UPDATE,
-      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-      resourceId: organizationId,
-      metadata: {
-        setting: "two_factor_policy",
-        requirement,
-        previousRequirement,
-      },
-    });
+    if (previousRequirement !== requirement) {
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+        resourceId: organizationId,
+        metadata: {
+          setting: "two_factor_policy",
+          requirement,
+          previousRequirement,
+        },
+      });
+    }
     return Result.ok({ requirement, previousRequirement });
   });
 

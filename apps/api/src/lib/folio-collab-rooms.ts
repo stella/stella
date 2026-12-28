@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import type { FolioCollabSnapshotLoadResponse } from "@stll/api-contract/folio-collab";
@@ -8,6 +8,8 @@ import {
   WORKSPACE_STATUS,
   workspaceAcceptsWrites,
 } from "@stll/api-contract/workspace-status";
+import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { roles } from "@stll/permissions";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -24,8 +26,10 @@ import {
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
   bufferObjectCleanupIntents,
   desktopEditSessions,
+  entities,
   entityVersions,
   folioCollabContributions,
+  folioCollabRoomRecords,
   folioCollabRooms,
   folioCollabRoomTokens,
   workspaces,
@@ -409,7 +413,7 @@ export const canUseFolioCollabWorkspace = ({
 }: Pick<FolioCollabRoomDecisionInput, "organizationRole" | "reachesMatter">) =>
   reachesMatter && organizationRole !== null && isMemberRole(organizationRole);
 
-export const decideFolioCollabRoomAuthorization = ({
+const decideFolioCollabRoomAuthorization = ({
   actualGeneration,
   expiresAt,
   now,
@@ -906,7 +910,7 @@ const recoverRefusedFolioSnapshot = async ({
 };
 
 /** The pointer a room move compares against: what was read is still there. */
-type SavedFolioCollabRoom = Pick<
+export type SavedFolioCollabRoom = Pick<
   typeof folioCollabRooms.$inferSelect,
   | "id"
   | "propertyId"
@@ -936,7 +940,7 @@ type ReadSavedFolioCollabRoomOptions = {
  * aborted. Read before that write and outside its transaction, because the
  * room's state is a stored object.
  */
-export const readSavedFolioCollabRoom = async ({
+const readSavedFolioCollabRoom = async ({
   safeDb,
   organizationId,
   workspaceId,
@@ -1071,6 +1075,8 @@ const selectDocumentRooms = async (
       yjsSnapshotRevision: folioCollabRooms.yjsSnapshotRevision,
       yjsSnapshotUpdatedAt: folioCollabRooms.yjsSnapshotUpdatedAt,
       native: sql<boolean>`${folioCollabRooms.authorityTerm} > 0`,
+      // A lease only reserves ids; every other record is a change.
+      recorded: sql<boolean>`EXISTS (SELECT 1 FROM ${folioCollabRoomRecords} WHERE ${folioCollabRoomRecords.roomId} = ${folioCollabRooms.id} AND ${folioCollabRoomRecords.record}->>'type' IS DISTINCT FROM 'leased')`,
       // Someone who has only joined claimed the room and stored nothing yet.
       active: sql<boolean>`COALESCE(GREATEST(${folioCollabRooms.lastActivityAt}, ${folioCollabRooms.seedClaimedAt}) > now() - (${FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS} * interval '1 millisecond'), false)`,
     })
@@ -1097,7 +1103,8 @@ export const readSavedFolioCollabRooms = async ({
   organizationId,
   workspaceId,
   entityId,
-}: Omit<ReadSavedFolioCollabRoomOptions, "propertyId" | "signal">): Promise<
+  signal,
+}: Omit<ReadSavedFolioCollabRoomOptions, "propertyId">): Promise<
   Result<SavedFolioCollabRoom[], SafeDbError>
 > => {
   const rooms = await safeDb(
@@ -1115,6 +1122,7 @@ export const readSavedFolioCollabRooms = async ({
       workspaceId,
       entityId,
       propertyId,
+      signal,
     });
     if (Result.isError(room)) {
       return Result.err(room.error);
@@ -1130,19 +1138,30 @@ export const readSavedFolioCollabRooms = async ({
  * The document's rooms, locked so that none stores or publishes until the
  * caller's transaction ends. The caller holds the matter's key, which keeps
  * new editors out, and locks the document only after this. The edit locks
- * come first, in the order a version's withdrawal takes them.
+ * come first, in the order a version's withdrawal takes them. A caller that
+ * replaces one named file passes its column: that edit lock is taken in the
+ * same order, whether or not the file has a room.
  */
 export const lockDocumentFolioCollabRooms = async (
   tx: Transaction,
-  scope: DocumentRoomsScope,
+  {
+    filePropertyId,
+    ...scope
+  }: DocumentRoomsScope & {
+    filePropertyId?: SafeId<"property"> | undefined;
+  },
 ): Promise<DocumentRoom[]> => {
   const rooms = await selectDocumentRooms(tx, scope);
-  if (rooms.length === 0) {
-    return [];
+  const locked = new Set(rooms.map(({ propertyId }) => propertyId));
+  if (filePropertyId !== undefined) {
+    locked.add(filePropertyId);
   }
-  for (const { propertyId } of rooms) {
+  for (const propertyId of [...locked].toSorted(compareCodeUnit)) {
     // db-await-in-loop: ordered advisory-lock acquisition; a single statement guarantees no evaluation order
     await lockDocxEditTarget({ ...scope, propertyId, tx });
+  }
+  if (rooms.length === 0) {
+    return [];
   }
   await withAggregateFolioCollabRoomBatch({
     tx,
@@ -1152,11 +1171,209 @@ export const lockDocumentFolioCollabRooms = async (
   return await selectDocumentRooms(tx, scope);
 };
 
+/** The room as it was read saved, if nothing was stored in it since. */
+const findUnchangedSavedRoom = (
+  saved: readonly SavedFolioCollabRoom[],
+  room: DocumentRoom,
+) =>
+  saved.find(
+    (read) =>
+      read.id === room.id &&
+      read.generation === room.generation &&
+      read.baseVersionId === room.baseVersionId &&
+      read.docxCheckpointFileId === room.docxCheckpointFileId &&
+      read.yjsSnapshotFileId === room.yjsSnapshotFileId &&
+      read.yjsSnapshotRevision === room.yjsSnapshotRevision,
+  );
+
+type DocumentsScope = {
+  workspaceId: SafeId<"workspace">;
+  entityIds: readonly SafeId<"entity">[];
+};
+
+/** The documents among these that have a room, with their current version. */
+const selectDocumentsWithRooms = async (
+  tx: Transaction,
+  { workspaceId, entityIds }: DocumentsScope,
+) =>
+  await tx
+    .select({
+      id: entities.id,
+      name: entities.name,
+      currentVersionId: entities.currentVersionId,
+    })
+    .from(entities)
+    .where(
+      and(
+        eq(entities.workspaceId, workspaceId),
+        inArray(entities.id, [...entityIds]),
+        exists(
+          tx
+            .select({ id: folioCollabRooms.id })
+            .from(folioCollabRooms)
+            .where(
+              and(
+                eq(folioCollabRooms.entityId, entities.id),
+                eq(folioCollabRooms.workspaceId, workspaceId),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(asc(entities.id))
+    .limit(entityIds.length);
+
+type ReadSavedRoomsOfDocumentsOptions = DocumentsScope & {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+};
+
+/** `readSavedFolioCollabRooms` for every one of these documents. */
+export const readSavedFolioCollabRoomsOfDocuments = async ({
+  safeDb,
+  organizationId,
+  workspaceId,
+  entityIds,
+}: ReadSavedRoomsOfDocumentsOptions): Promise<
+  Result<SavedFolioCollabRoom[], SafeDbError>
+> => {
+  const documents = await safeDb(
+    async (tx) =>
+      await selectDocumentsWithRooms(tx, { workspaceId, entityIds }),
+  );
+  if (Result.isError(documents)) {
+    return Result.err(documents.error);
+  }
+  const saved: SavedFolioCollabRoom[] = [];
+  for (const { id } of documents.value) {
+    // db-await-in-loop: only documents edited together, whose stored states are held in memory one at a time
+    const rooms = await readSavedFolioCollabRooms({
+      safeDb,
+      organizationId,
+      workspaceId,
+      entityId: id,
+    });
+    if (Result.isError(rooms)) {
+      return Result.err(rooms.error);
+    }
+    pushEach(saved, rooms.value);
+  }
+  return Result.ok(saved);
+};
+
+/**
+ * Schedule the removal of what the rooms of these documents stored. Call it in
+ * the transaction that removes the documents, once no room can store more: the
+ * rows go with the documents and nothing else names the files.
+ */
+export const scheduleFolioCollabRoomFileCleanup = async (
+  tx: Transaction,
+  {
+    organizationId,
+    ...scope
+  }: DocumentsScope & { organizationId: SafeId<"organization"> },
+): Promise<void> => {
+  const { workspaceId } = scope;
+  const rooms: DocumentRoom[] = [];
+  for (const { id } of await selectDocumentsWithRooms(tx, scope)) {
+    // db-await-in-loop: only documents edited together
+    const stored = await selectDocumentRooms(tx, { workspaceId, entityId: id });
+    pushEach(rooms, stored);
+  }
+  const nextAttemptAt = new Date(
+    Temporal.Now.instant().epochMilliseconds +
+      FOLIO_COLLAB_SNAPSHOT_CLEANUP_GRACE_MS,
+  );
+  const intents = rooms.flatMap((room) =>
+    collectFolioCollabStoredRoomFiles(room).map(({ fileId, mimeType }) => ({
+      id: createSafeId<"pendingUpload">(),
+      nextAttemptAt,
+      objectKey: createFileKey({
+        fileId,
+        mimeType,
+        organizationId,
+        workspaceId,
+      }),
+      organizationId,
+      status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+      workspaceId,
+    })),
+  );
+  if (intents.length === 0) {
+    return;
+  }
+  // audit: skip - the audited removal of the documents owns their stored files.
+  await tx.insert(bufferObjectCleanupIntents).values(intents);
+};
+
+/** Why the rooms of a document keep it from being removed. */
+export type FolioCollabRoomHold = {
+  /**
+   * `editing`: someone is in the room. `unsaved`: it holds text of the current
+   * version that a member can still save. `stranded`: its text belongs to an
+   * earlier version or to a record log, so no version can take it.
+   */
+  type: "editing" | "unsaved" | "stranded";
+  entityId: SafeId<"entity">;
+  documentName: string;
+  roomId: SafeId<"folioCollabRoom">;
+};
+
+/**
+ * The first room that holds text in no version, or that someone is in. Rooms
+ * read as saved before the transaction count as saved only while unchanged.
+ */
+export const readFolioCollabRoomHold = async (
+  tx: Transaction,
+  {
+    saved,
+    ...scope
+  }: DocumentsScope & { saved: readonly SavedFolioCollabRoom[] },
+): Promise<FolioCollabRoomHold | null> => {
+  const holds: FolioCollabRoomHold[] = [];
+  for (const document of await selectDocumentsWithRooms(tx, scope)) {
+    // db-await-in-loop: only documents edited together
+    const rooms = await selectDocumentRooms(tx, {
+      workspaceId: scope.workspaceId,
+      entityId: document.id,
+    });
+    for (const room of rooms) {
+      const hold = {
+        entityId: document.id,
+        documentName: document.name,
+        roomId: room.id,
+      };
+      if (room.active) {
+        return { ...hold, type: "editing" };
+      }
+      const holdsText = room.native
+        ? room.recorded || room.yjsSnapshotUpdatedAt !== null
+        : room.yjsSnapshotUpdatedAt !== null &&
+          findUnchangedSavedRoom(saved, room) === undefined;
+      if (holdsText) {
+        holds.push({
+          ...hold,
+          type:
+            room.native || room.baseVersionId !== document.currentVersionId
+              ? "stranded"
+              : "unsaved",
+        });
+      }
+    }
+  }
+  return holds.at(0) ?? null;
+};
+
 type DecideFolioCollabRoomsOnReplaceOptions = {
   rooms: readonly DocumentRoom[];
   saved: readonly SavedFolioCollabRoom[];
   currentVersionId: SafeId<"entityVersion"> | null;
 };
+
+export type FolioCollabRoomsOnReplace =
+  | { type: "editing" }
+  | { type: "unsaved" }
+  | { type: "replaceable"; move: SavedFolioCollabRoom[] };
 
 /**
  * What a version written outside the document's rooms does to them. A room on
@@ -1168,10 +1385,7 @@ export const decideFolioCollabRoomsOnReplace = ({
   rooms,
   saved,
   currentVersionId,
-}: DecideFolioCollabRoomsOnReplaceOptions):
-  | { type: "editing" }
-  | { type: "unsaved" }
-  | { type: "replaceable"; move: SavedFolioCollabRoom[] } => {
+}: DecideFolioCollabRoomsOnReplaceOptions): FolioCollabRoomsOnReplace => {
   const move: SavedFolioCollabRoom[] = [];
   for (const room of rooms) {
     const blocks = room.baseVersionId === currentVersionId;
@@ -1190,15 +1404,7 @@ export const decideFolioCollabRoomsOnReplace = ({
       move.push(room);
       continue;
     }
-    const unchanged = saved.find(
-      (read) =>
-        read.id === room.id &&
-        read.generation === room.generation &&
-        read.baseVersionId === room.baseVersionId &&
-        read.docxCheckpointFileId === room.docxCheckpointFileId &&
-        read.yjsSnapshotFileId === room.yjsSnapshotFileId &&
-        read.yjsSnapshotRevision === room.yjsSnapshotRevision,
-    );
+    const unchanged = findUnchangedSavedRoom(saved, room);
     if (unchanged) {
       move.push(unchanged);
     } else if (blocks) {
@@ -1206,6 +1412,33 @@ export const decideFolioCollabRoomsOnReplace = ({
     }
   }
   return { type: "replaceable", move };
+};
+
+/**
+ * What a version written now would do to the document's rooms, for a writer
+ * whose earlier steps cannot be taken back or cost a download. The version
+ * writer decides again under its locks.
+ */
+export const readFolioCollabRoomsOnReplace = async ({
+  currentVersionId,
+  ...scope
+}: Omit<ReadSavedFolioCollabRoomOptions, "propertyId"> & {
+  currentVersionId: SafeId<"entityVersion">;
+}): Promise<Result<FolioCollabRoomsOnReplace, SafeDbError>> => {
+  const saved = await readSavedFolioCollabRooms(scope);
+  if (Result.isError(saved)) {
+    return Result.err(saved.error);
+  }
+  const rooms = await scope.safeDb(
+    async (tx) => await selectDocumentRooms(tx, scope),
+  );
+  return rooms.map((current) =>
+    decideFolioCollabRoomsOnReplace({
+      rooms: current,
+      saved: saved.value,
+      currentVersionId,
+    }),
+  );
 };
 
 type MoveSavedFolioCollabRoomOptions = {
@@ -1226,7 +1459,7 @@ type MoveSavedFolioCollabRoomOptions = {
  * does a room whose new version holds no Word file to seed from. Returns
  * whether the room moved.
  */
-export const moveSavedFolioCollabRoom = async ({
+const moveSavedFolioCollabRoom = async ({
   tx,
   room,
   versionId,
@@ -1336,6 +1569,23 @@ export const moveSavedFolioCollabRoom = async ({
     },
   });
   return changed > 0;
+};
+
+/**
+ * Moves the rooms `decideFolioCollabRoomsOnReplace` found saved and idle.
+ * Called once the version's file has its final name (`keepDocumentName`),
+ * which the rooms take over.
+ */
+export const moveSavedFolioCollabRooms = async ({
+  rooms,
+  ...move
+}: Omit<MoveSavedFolioCollabRoomOptions, "room"> & {
+  rooms: readonly SavedFolioCollabRoom[];
+}): Promise<void> => {
+  for (const room of rooms) {
+    // db-await-in-loop: one room per file of the document, each a guarded transition with its own audit event
+    await moveSavedFolioCollabRoom({ ...move, room });
+  }
 };
 
 export const loadFolioCollabSnapshotBytes = async (

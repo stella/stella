@@ -1978,7 +1978,7 @@ export const createDefaultCloudConsultWorkerExecutor =
         serviceTier: "standard",
         feature: "chat.consult_worker",
         sessionId: options.sessionId,
-        traceId: `${options.traceId}:${worker.id}`,
+        traceId: `${options.traceId}:${Bun.randomUUIDv7()}`,
       },
       thirdPartyBoundary: options.thirdPartyBoundary,
       ...(onProgress === undefined

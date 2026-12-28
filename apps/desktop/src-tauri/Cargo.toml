@@ -171,7 +171,9 @@ stella-desktop-image-text = { path = "crates/image-text", version = "0.0.1" }
 stella-desktop-pkcs11 = { path = "crates/pkcs11", version = "0.0.1" }
 stella-desktop-recording = { path = "crates/recording", version = "0.0.1" }
 stella-desktop-signing-core = { path = "crates/signing-core", version = "0.0.1" }
-tokio = { version = "1", features = ["full"] }
+# `parking_lot` is no longer part of `full`. Its locks need no heap block, where
+# the standard ones allocate on first use on macOS.
+tokio = { version = "1", features = ["full", "parking_lot"] }
 # Frames and handshakes only: the runner socket is a desktop HTTP request
 # upgraded (http_client), so the crate opens no connection of its own.
 tokio-tungstenite = { version = "0.30", default-features = false, features = [

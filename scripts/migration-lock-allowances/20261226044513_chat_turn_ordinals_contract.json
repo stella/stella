@@ -1,0 +1,3 @@
+{
+  "alter-column": "Setting NOT NULL on chat_turns.ordinal scans the table once under the lock. The table holds one row per question asked, and the 1s lock_timeout and 5s statement_timeout bound the wait and the scan; past either, the step fails and changes nothing."
+}
