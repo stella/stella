@@ -11,7 +11,7 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 CREATE TABLE "chat_kept_queued_messages" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 	"message_id" uuid NOT NULL,
-	"organization_id" text NOT NULL,
+	"organization_id" varchar(128) NOT NULL,
 	"workspace_id" uuid,
 	"user_id" text NOT NULL,
 	"thread_id" uuid NOT NULL,

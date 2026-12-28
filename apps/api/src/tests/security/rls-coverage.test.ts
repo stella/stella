@@ -858,6 +858,9 @@ describe("policy coverage", () => {
   ]);
   const APPEND_ONLY = new Set([
     "audit_logs",
+    // A queued message that ended under a hold: added once, deleted by the
+    // table's owner after the hold.
+    "chat_kept_queued_messages",
     "chat_message_revisions",
     "document_review_finding_decisions",
     "legal_list_item_source_decisions",
@@ -1108,6 +1111,15 @@ describe("policy coverage", () => {
         }
       }
       if (APPEND_ONLY.has(table)) {
+        // No policy admits a change or a deletion; the grants, which name
+        // neither, are read from the migrations (rls-table-grants.test.ts).
+        const admitted = tablePolicies
+          .filter((policy) => policy.permissive)
+          .map((policy) => policy.command);
+        expect({ table, admitted: new Set(admitted) }).toEqual({
+          table,
+          admitted: new Set(["a", "r"]),
+        });
         continue;
       }
 
@@ -1251,6 +1263,10 @@ describe("policy coverage", () => {
     [
       "audit_logs",
       "matter deletion records the DELETE event after removing the workspace row, so any reference to workspaces would abort it",
+    ],
+    [
+      "chat_kept_queued_messages",
+      "record of an ended message: the insert policy binds both columns to its chat, which references the pair, and the chat takes the row with it; a chat moved to another matter keeps the record, which must not hold back the first matter's deletion",
     ],
     [
       "buffer_object_cleanup_intents",
