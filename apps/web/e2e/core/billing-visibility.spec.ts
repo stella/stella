@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { apiGet, apiPut, apiWrite } from "../helpers/api";
 import {
   BILLING_CURRENCY,
@@ -214,10 +216,10 @@ test(
       await expect(associateChoice).toBeChecked(ready);
 
       // A group can receive and give up a level on all skills.
-      const groupId = (await storedGroups()).groups.find(
-        (group) => group.name === FIRST_GROUP,
-      )?.id;
-      expect(groupId).toBeDefined();
+      const groupId =
+        (await storedGroups()).groups.find(
+          (group) => group.name === FIRST_GROUP,
+        )?.id ?? panic("The newly created group is missing");
       const grants = async () =>
         (
           await apiGet<ApiOk<"v1/skills/access/list", "get">>(
