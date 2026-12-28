@@ -62,6 +62,7 @@ import {
   useReorderViews,
   useUpdateView,
 } from "@/lib/workspaces/mutations/views";
+import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import {
   useViewNamePlaceholder,
@@ -74,6 +75,8 @@ import { VIEW_LAYOUT_ICONS } from "@/routes/_protected.workspaces/$workspaceId/-
 import { unavailableViewLayouts } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-options.logic";
 import type { ViewLayoutPreviewKind } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-preview";
 import { ViewLayoutPreview } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-preview";
+
+import { standardFilesHiddenProperties } from "../filesystem/tree-view-columns.logic";
 
 const emptyLayout = (
   type: RequiredViewLayoutType | "correspondence",
@@ -152,6 +155,9 @@ export const ViewSwitcher = ({
   const allViews = allViewsView.type === "items" ? allViewsView.items : [];
   const views = switcherViews(allViews, avtEnabled);
   const getNamePlaceholder = useViewNamePlaceholder();
+  const properties = queryView(
+    useQuery({ ...propertiesOptions(workspaceId), enabled: canCreateView }),
+  );
   const createView = useCreateView(workspaceId);
   const reorderViews = useReorderViews(workspaceId);
   const [renamingViewId, setRenamingViewId] = useState<string | null>(null);
@@ -208,11 +214,23 @@ export const ViewSwitcher = ({
               kind: layoutType,
               icon: VIEW_LAYOUT_ICONS[layoutType],
               label: t(VIEW_LAYOUT_LABEL_KEYS[layoutType]),
+              disabled:
+                layoutType === "filesystem" && properties.type !== "items",
               onSelect: () => {
+                const layout = defaultLayouts[layoutType];
                 createView.mutate(
                   {
                     name: "",
-                    layout: defaultLayouts[layoutType],
+                    layout:
+                      layout.type === "filesystem" &&
+                      properties.type === "items"
+                        ? {
+                            ...layout,
+                            hiddenProperties: standardFilesHiddenProperties(
+                              properties.items,
+                            ),
+                          }
+                        : layout,
                   },
                   {
                     onSuccess: (view) => {
@@ -371,6 +389,7 @@ type ViewLayoutMenuOption = {
   label: string;
   onSelect: () => void;
   separatorBefore?: boolean;
+  disabled?: boolean;
 };
 
 type ViewLayoutMenuContentProps = {
@@ -394,19 +413,22 @@ const ViewLayoutMenuContent = ({
         <ViewLayoutPreview kind={previewKind} workspaceId={workspaceId} />
       }
     >
-      {options.map(({ kind, icon: Icon, label, onSelect, separatorBefore }) => (
-        <Fragment key={kind}>
-          {separatorBefore && <MenuSeparator />}
-          <MenuItem
-            onClick={onSelect}
-            onFocus={() => setHighlightedKind(kind)}
-            onMouseEnter={() => setHighlightedKind(kind)}
-          >
-            <Icon />
-            {label}
-          </MenuItem>
-        </Fragment>
-      ))}
+      {options.map(
+        ({ kind, icon: Icon, label, onSelect, separatorBefore, disabled }) => (
+          <Fragment key={kind}>
+            {separatorBefore && <MenuSeparator />}
+            <MenuItem
+              disabled={disabled}
+              onClick={onSelect}
+              onFocus={() => setHighlightedKind(kind)}
+              onMouseEnter={() => setHighlightedKind(kind)}
+            >
+              <Icon />
+              {label}
+            </MenuItem>
+          </Fragment>
+        ),
+      )}
     </MenuPreviewLayout>
   );
 };

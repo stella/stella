@@ -22,11 +22,13 @@ import {
   BreadcrumbSeparator,
 } from "@stll/ui/breadcrumb";
 import { Button } from "@stll/ui/button";
+import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import {
   useExternalSyncEffect,
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
+import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import {
   ContextMenuSurface,
   type ContextMenuSurfaceOpenEvent,
@@ -58,9 +60,13 @@ import {
   getInternalPropertyId,
 } from "@/components/workspaces/entity-utils";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { UTC_CALENDAR_DATE_FORMAT } from "@/lib/relative-time";
+import {
+  formatRelativeTime,
+  UTC_CALENDAR_DATE_FORMAT,
+} from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceEntity, WorkspaceView } from "@/lib/types";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
@@ -84,8 +90,11 @@ import { calculateFolderStatistics } from "@/routes/_protected.workspaces/$works
 import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import {
   buildGridTemplate,
+  filesCompact,
+  FILESYSTEM_COMPACT_ROW_HEIGHT_PX,
   FILESYSTEM_CREATED_BY_ID,
   FILESYSTEM_METADATA_LABEL_IDS,
+  FILESYSTEM_NAME_MIN_PX,
   FILESYSTEM_ROW_HEIGHT_PX,
   FILESYSTEM_UPDATED_AT_ID,
   FILESYSTEM_VERSION_ID,
@@ -127,6 +136,7 @@ import { UploadDocumentsFirstUseScreen } from "@/routes/_protected.workspaces/$w
 import { VersionOrNewFileDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/version-or-new-file-dialog";
 import { useVersionOrNewFileDrop } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-version-or-new-file-drop";
 
+import { FilesColumnsMenu } from "./files-columns-menu";
 import { useColumnWidths } from "./use-column-widths";
 
 const FILESYSTEM_ROW_OVERSCAN = 16;
@@ -418,9 +428,13 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     `stella.tree-view.column-widths.${view.id}`,
   );
 
+  const canEditView = usePermissions({ view: ["update"] });
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const width = useLayoutMeasurement(viewport, (el) => el.clientWidth, [], 0);
+  const compact = filesCompact(width);
   const gridTemplate = useMemo(
-    () => buildGridTemplate(extraColumns, columnWidths),
-    [columnWidths, extraColumns],
+    () => buildGridTemplate(extraColumns, columnWidths, width),
+    [columnWidths, extraColumns, width],
   );
 
   const handleHideColumn = (propertyId: string) => {
@@ -496,11 +510,11 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     { ignoreInputs: true },
   );
 
-  const rowsViewportRef = useRef<HTMLDivElement>(null);
   const rowVirtualizer = useVirtualizer({
     count: flattenedRows.length,
-    getScrollElement: () => rowsViewportRef.current,
-    estimateSize: () => FILESYSTEM_ROW_HEIGHT_PX,
+    getScrollElement: () => viewport,
+    estimateSize: () =>
+      compact ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX : FILESYSTEM_ROW_HEIGHT_PX,
     getItemKey: (index) => flattenedRows.at(index)?.node.entityId ?? index,
     overscan: FILESYSTEM_ROW_OVERSCAN,
   });
@@ -699,36 +713,58 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
           dragType={ENTITY_DRAG_TYPE}
           onMove={handleMoveEntitiesToRoot}
         />
-        <div className={FILESYSTEM_SCROLL_CLASS} ref={rowsViewportRef}>
+        <div className={FILESYSTEM_SCROLL_CLASS} ref={setViewport}>
           <div className={FILESYSTEM_CONTENT_CLASS}>
             <div
               className={FILESYSTEM_COLUMN_HEADER_CLASS}
               style={{ gridTemplateColumns: gridTemplate }}
             >
-              <ColumnHeaderCell
-                activeSort={primarySort}
-                currentWidth={columnWidths[NAME_COL_ID]}
-                label={t("common.name")}
-                onResize={(width) => setColumnWidth(NAME_COL_ID, width)}
-                onSort={handleSortColumn}
-                propertyId={getInternalPropertyId("name")}
-              />
-              {extraColumns.map((col) => (
+              <div className="bg-background sticky start-0 z-10 min-w-0">
                 <ColumnHeaderCell
                   activeSort={primarySort}
-                  align="end"
-                  // Unset, a drag starts from the width the column has yielded
-                  // to, not from its default.
-                  currentWidth={columnWidths[col.id]}
-                  key={col.id}
-                  label={col.label}
-                  onHide={() => handleHideColumn(col.id)}
-                  onResize={(width) => setColumnWidth(col.id, width)}
-                  onSort={handleSortColumn}
-                  propertyId={col.id}
+                  currentWidth={columnWidths[NAME_COL_ID]}
+                  label={t("common.name")}
+                  onResize={
+                    compact
+                      ? undefined
+                      : (next) =>
+                          setColumnWidth(
+                            NAME_COL_ID,
+                            Math.max(next, FILESYSTEM_NAME_MIN_PX),
+                          )
+                  }
+                  onSort={canEditView ? handleSortColumn : undefined}
+                  propertyId={getInternalPropertyId("name")}
                 />
-              ))}
-              <span />
+              </div>
+              {!compact &&
+                extraColumns.map((col) => (
+                  <ColumnHeaderCell
+                    activeSort={primarySort}
+                    align="start"
+                    // Unset, a drag starts from the width the column has yielded
+                    // to, not from its default.
+                    currentWidth={columnWidths[col.id]}
+                    key={col.id}
+                    label={col.label}
+                    onHide={
+                      canEditView ? () => handleHideColumn(col.id) : undefined
+                    }
+                    onResize={(next) => setColumnWidth(col.id, next)}
+                    onSort={canEditView ? handleSortColumn : undefined}
+                    propertyId={col.id}
+                  />
+                ))}
+              <div className="bg-background sticky end-0 z-10 flex justify-end">
+                {canEditView && (
+                  <FilesColumnsMenu
+                    key={view.id}
+                    properties={properties}
+                    view={view}
+                    workspaceId={workspaceId}
+                  />
+                )}
+              </div>
             </div>
             <div
               className={FILESYSTEM_ROWS_CLASS}
@@ -744,13 +780,14 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
                   <div
                     className="absolute inset-x-0 top-0 w-full"
                     data-index={virtualRow.index}
+                    ref={rowVirtualizer.measureElement}
                     key={row.node.entityId}
                     style={{
-                      height: virtualRow.size,
                       transform: `translateY(${virtualRow.start}px)`,
                     }}
                   >
                     <FilesystemRow
+                      compact={compact}
                       ancestorIds={row.ancestorIds}
                       currentFolderId={currentFolderId}
                       depth={row.depth}
@@ -857,8 +894,8 @@ type ColumnHeaderCellProps = {
   currentWidth?: number | undefined;
   label: string;
   propertyId: string;
-  onSort: (propertyId: string) => void;
-  onResize: (width: number) => void;
+  onSort: ((propertyId: string) => void) | undefined;
+  onResize: ((width: number) => void) | undefined;
   onHide?: (() => void) | undefined;
   align?: "start" | "end" | undefined;
 };
@@ -886,11 +923,13 @@ const ColumnHeaderCell = ({
     event.stopPropagation();
     const startX = event.clientX;
     const startWidth =
-      currentWidth ?? containerRef.current?.getBoundingClientRect().width ?? 0;
+      containerRef.current?.getBoundingClientRect().width ?? currentWidth ?? 0;
+    const rtl =
+      containerRef.current?.closest("[dir]")?.getAttribute("dir") === "rtl";
     const handleMove = (moveEvent: PointerEvent) => {
       moveEvent.preventDefault();
       const delta = moveEvent.clientX - startX;
-      onResize(startWidth + delta);
+      onResize?.(startWidth + (rtl ? -delta : delta));
     };
     const handleUp = () => {
       window.removeEventListener("pointermove", handleMove);
@@ -926,39 +965,46 @@ const ColumnHeaderCell = ({
         />
       }
     >
-      <Button
-        className={cn(
-          "flex min-w-0 shrink",
-          align === "end" ? "justify-end" : "justify-start",
-        )}
-        onClick={() => onSort(propertyId)}
-        variant="plain"
-      >
-        <span
+      {onSort ? (
+        <Button
           className={cn(
-            FILESYSTEM_COLUMN_LABEL_CLASS,
-            align === "end"
-              ? "justify-end text-end"
-              : "justify-start text-start",
-            isActive && "text-foreground",
+            "flex min-w-0 shrink",
+            align === "end" ? "justify-end" : "justify-start",
           )}
+          onClick={() => onSort(propertyId)}
+          variant="plain"
         >
-          <TruncatedText className="font-medium">{label}</TruncatedText>
-          {isActive && <SortIcon className="size-3 shrink-0" />}
-        </span>
-      </Button>
-      <div
-        aria-hidden="true"
-        className="absolute -end-2 top-0 z-10 h-full w-2 cursor-col-resize touch-none select-none"
-        onPointerDown={handleResizePointerDown}
-      >
-        <div className="bg-border/0 group-hover/column:bg-border/60 hover:bg-primary/60 mx-auto h-full w-px" />
-      </div>
+          <span
+            className={cn(
+              FILESYSTEM_COLUMN_LABEL_CLASS,
+              align === "end"
+                ? "justify-end text-end"
+                : "justify-start text-start",
+              isActive && "text-foreground",
+            )}
+          >
+            <TruncatedText className="font-medium">{label}</TruncatedText>
+            {isActive && <SortIcon className="size-3 shrink-0" />}
+          </span>
+        </Button>
+      ) : (
+        <TruncatedText>{label}</TruncatedText>
+      )}
+      {onResize && (
+        <div
+          aria-hidden="true"
+          className="absolute -end-2 top-0 z-10 h-full w-2 cursor-col-resize touch-none select-none"
+          onPointerDown={handleResizePointerDown}
+        >
+          <div className="bg-border/0 group-hover/column:bg-border/60 hover:bg-primary/60 mx-auto h-full w-px" />
+        </div>
+      )}
     </EntityActions>
   );
 };
 
 type FilesystemRowProps = {
+  compact?: boolean;
   node: TableTreeNode;
   depth: number | undefined;
   workspaceId: string;
@@ -990,7 +1036,98 @@ type FilesystemRowProps = {
   getAncestorIds: (id: string) => string[];
 };
 
+const fileRowLayout = ({
+  compact,
+  depth,
+  isFolder,
+  isSelected,
+  isBulkSelected,
+  isEditing,
+  isFolderDropTarget,
+  isExternalDropTarget,
+}: {
+  compact: boolean;
+  depth: number;
+  isFolder: boolean;
+  isSelected: boolean;
+  isBulkSelected: boolean;
+  isEditing: boolean;
+  isFolderDropTarget: boolean;
+  isExternalDropTarget: boolean;
+}) => {
+  const summary = compact && !isFolder;
+  const active = isSelected || isFolderDropTarget || isExternalDropTarget;
+  const background = isFolder ? "bg-muted" : "bg-background";
+  return {
+    height: summary
+      ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX
+      : FILESYSTEM_ROW_HEIGHT_PX,
+    background: active ? "bg-accent" : background,
+    depth: Math.min(depth, compact ? 3 : 6),
+    summary: summary && (!isSelected || isBulkSelected),
+    details: summary && isSelected && !isBulkSelected && !isEditing,
+  };
+};
+
+const FolderSummary = ({
+  folderStatistics,
+  isFiltered,
+}: {
+  folderStatistics: FolderStatistics;
+  isFiltered: boolean;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const size = getFileSizeDisplay(folderStatistics.totalSizeBytes);
+  const formattedFolderSize = format.number(size.value, {
+    maximumFractionDigits: 1,
+    style: "unit",
+    unit: size.unit,
+    unitDisplay: "short",
+  });
+  return (
+    <span className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs tabular-nums">
+      <TruncatedText>
+        {t(
+          isFiltered
+            ? "workspaces.filesystem.matchingFileCount"
+            : "workspaces.filesystem.fileCount",
+          { count: folderStatistics.fileCount },
+        )}
+      </TruncatedText>
+      <span className="hidden items-center gap-1 group-focus-within/row:flex group-hover/row:flex pointer-coarse:flex">
+        <span aria-hidden="true">·</span>
+        <span>{formattedFolderSize}</span>
+      </span>
+    </span>
+  );
+};
+
+const FileSummary = ({
+  columns,
+  node,
+}: {
+  columns: ExtraColumn[];
+  node: TableTreeNode;
+}) => {
+  const values = columns.flatMap((column) => {
+    if (column.id === FILESYSTEM_CREATED_BY_ID && node.createdBy) {
+      return [node.createdBy];
+    }
+    if (column.id === FILESYSTEM_UPDATED_AT_ID) {
+      return [formatRelativeTime(node.updatedAt ?? node.createdAt)];
+    }
+    return [];
+  });
+  return values.length > 0 ? (
+    <TruncatedText className="text-muted-foreground text-xs">
+      {values.join(" · ")}
+    </TruncatedText>
+  ) : null;
+};
+
 export const FilesystemRow = ({
+  compact = false,
   node,
   depth = 0,
   workspaceId,
@@ -1017,7 +1154,6 @@ export const FilesystemRow = ({
   getAncestorIds,
 }: FilesystemRowProps) => {
   const t = useTranslations();
-  const format = useFormatter();
   // RowActions can open via two paths: a trigger-button click (anchors
   // the menu to the ellipsis button) or a right-click on the row (anchors
   // to the cursor position). Model both with a discriminated union so the
@@ -1043,18 +1179,6 @@ export const FilesystemRow = ({
     optimisticRename?.previousName === persistedName
       ? optimisticRename.name
       : persistedName;
-  const formattedFolderSize = folderStatistics
-    ? (() => {
-        const size = getFileSizeDisplay(folderStatistics.totalSizeBytes);
-        return format.number(size.value, {
-          maximumFractionDigits: 1,
-          style: "unit",
-          unit: size.unit,
-          unitDisplay: "short",
-        });
-      })()
-    : null;
-
   const file = isFolder ? null : getFirstFile(node);
 
   // Preserve file extension during rename
@@ -1154,12 +1278,23 @@ export const FilesystemRow = ({
     },
   });
 
-  // Shared cells: Name + Type. The presentation (indent, guide lines, chevron,
-  // icon slot) is the shared FileTreeNameCell; this row supplies the workspace
-  // entity's mime icon and the inline-rename / active-edit content.
+  const layout = fileRowLayout({
+    compact,
+    depth,
+    isFolder,
+    isSelected,
+    isBulkSelected,
+    isEditing,
+    isFolderDropTarget,
+    isExternalDropTarget,
+  });
   const nameCell = (
     <FileTreeNameCell
-      depth={depth}
+      className={cn(
+        "group-hover/row:bg-muted sticky start-0 z-1",
+        layout.background,
+      )}
+      depth={layout.depth}
       expanded={expanded}
       icon={(() => {
         if (isFolder) {
@@ -1203,22 +1338,17 @@ export const FilesystemRow = ({
         />
       ) : (
         <span className="flex min-w-0 items-center gap-1.5">
-          <EntryName kind={node.kind} name={name} />
-          {folderStatistics && formattedFolderSize && (
-            <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs tabular-nums">
-              <span>
-                {t(
-                  isFiltered
-                    ? "workspaces.filesystem.matchingFileCount"
-                    : "workspaces.filesystem.fileCount",
-                  { count: folderStatistics.fileCount },
-                )}
-              </span>
-              <span className="flex items-center gap-1 opacity-0 transition-opacity duration-150 group-focus-within/row:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100">
-                <span aria-hidden="true">·</span>
-                <span>{formattedFolderSize}</span>
-              </span>
-            </span>
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <EntryName kind={node.kind} name={name} />
+            {layout.summary && (
+              <FileSummary columns={extraColumns} node={node} />
+            )}
+          </span>
+          {folderStatistics && (
+            <FolderSummary
+              folderStatistics={folderStatistics}
+              isFiltered={isFiltered}
+            />
           )}
           {node.activeEditBy && (
             <ActiveEditBadge
@@ -1232,14 +1362,17 @@ export const FilesystemRow = ({
     </FileTreeNameCell>
   );
 
-  const extraCells = extraColumns.map((col) => (
-    <span className={FILESYSTEM_EXTRA_CELL_CLASS} key={col.id}>
-      <ExtraColumnCell column={col} entity={node} />
-    </span>
-  ));
+  const extraCells = compact
+    ? null
+    : extraColumns.map((col) => (
+        <span className={FILESYSTEM_EXTRA_CELL_CLASS} key={col.id}>
+          <ExtraColumnCell column={col} entity={node} />
+        </span>
+      ));
 
   const gridCls = cn(
     FILESYSTEM_ROW_GRID_CLASS,
+    isFolder && "bg-muted",
     (isFolderDropTarget || isExternalDropTarget) && "bg-accent",
     isSelected && "bg-accent",
   );
@@ -1275,7 +1408,12 @@ export const FilesystemRow = ({
   };
 
   const rowActionsNode = (
-    <span className="flex justify-end">
+    <span
+      className={cn(
+        "group-hover/row:bg-muted sticky end-0 z-1 flex justify-end",
+        layout.background,
+      )}
+    >
       <RowActions
         anchor={contextAnchor}
         duplicatePresentation="primary"
@@ -1392,14 +1530,34 @@ export const FilesystemRow = ({
   return (
     <>
       <ContextMenuSurface onOpenContextMenu={handleContextMenu}>
-        <div className="group/row relative h-full" data-entity-row ref={rowRef}>
+        <div className="group/row relative" data-entity-row ref={rowRef}>
           <div
             className={gridCls}
-            style={{ gridTemplateColumns: gridTemplate }}
+            style={{
+              gridTemplateColumns: gridTemplate,
+              height: layout.height,
+            }}
           >
             {contentControl}
             {rowActionsNode}
           </div>
+          {layout.details && (
+            <div className="space-y-2 border-b px-3 py-2">
+              <DetailsGrid variant="list" labelWidth="md">
+                {extraColumns.map((column) => (
+                  <DetailsItem
+                    key={column.id}
+                    label={<TruncatedText>{column.label}</TruncatedText>}
+                  >
+                    <ExtraColumnCell column={column} entity={node} />
+                  </DetailsItem>
+                ))}
+              </DetailsGrid>
+              <Button variant="muted" size="sm" onClick={openInInspector}>
+                {t("common.open")}
+              </Button>
+            </div>
+          )}
         </div>
       </ContextMenuSurface>
       {pendingDrop && <VersionOrNewFileDialog {...pendingDrop} />}
