@@ -306,6 +306,59 @@ describe("comparison sweep replay and runner capture", () => {
     },
   );
 
+  test("reports the longest expired upload's failure, though another failed sooner", async () => {
+    const [firstId, secondId] = uploadIds;
+    if (firstId === undefined || secondId === undefined) {
+      panic("Expected two uploads");
+    }
+    await testDb
+      .update(fileComparisonUploads)
+      .set({ expiresAt: dbClock.ago(120_000) })
+      .where(eq(fileComparisonUploads.id, firstId));
+    const keyOf = (id: string) => `${ids.orgA}/tmp/comparisons/${id}`;
+    const firstCause = new TypeError("First object failed");
+    const secondFailed = Promise.withResolvers<undefined>();
+    const failed: string[] = [];
+    let calls = 0;
+
+    const { outcome } = await runOnce({
+      rootSafeDb: async (run) => {
+        calls += 1;
+        // The first call reads the uploads, the second removes their rows.
+        return calls === 2
+          ? await Result.tryPromise(async () => {
+              throw new TypeError("Row removal failed");
+            })
+          : await safeDb(run);
+      },
+      deleteObject: async (key) => {
+        if (key === keyOf(firstId)) {
+          await secondFailed.promise;
+          failed.push(key);
+          throw firstCause;
+        }
+        if (key === keyOf(secondId)) {
+          failed.push(key);
+          secondFailed.resolve(undefined);
+          throw new TypeError("Second object failed");
+        }
+        return Result.ok(undefined);
+      },
+    });
+
+    expect(failed).toEqual([keyOf(secondId), keyOf(firstId)]);
+    expect(outcome).toMatchObject({
+      error: {
+        cause: {
+          cause: firstCause,
+          summary: { failed: 3, scanned: 3, sweptUploads: 0 },
+        },
+      },
+      status: "error",
+    });
+    expect(await remainingIds()).toEqual(uploadIds.toSorted());
+  });
+
   test("counts only rows still expired at the removal fence", async () => {
     const renewedId = uploadIds.at(0) ?? panic("Expected a renewed upload");
     const { audited, outcome } = await runOnce({
