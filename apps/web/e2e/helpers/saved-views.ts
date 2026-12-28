@@ -103,17 +103,19 @@ export const openSavedView = async (
 ): Promise<Locator> => {
   await settledStrip(page, options.timeout);
   const tab = savedViewTab(page, name);
-  if ((await tab.count()) > 0) {
-    await tab.click();
-  } else {
-    await moreViews(page).click();
-    await page.getByRole("menuitem", { exact: true, name }).click();
-  }
   const selectedTab = viewStrip(page).getByRole("tab", {
     exact: true,
     name,
     selected: true,
   });
+  // The tabs precede Show more. Resolve both at click time because a new
+  // measurement can replace the menu with the requested tab.
+  await drawnSavedViewTab(page, name).or(moreViews(page)).first().click();
+  const item = page.getByRole("menuitem", { exact: true, name });
+  await expect(item.or(tab).first()).toBeVisible(within(options.timeout));
+  if (await item.isVisible()) {
+    await item.click();
+  }
   const anyTab = viewStrip(page).getByRole("tab");
   const measuredCopy = viewStrip(page).locator(
     '[data-slot="workspace-view-measure"][data-measured]',
