@@ -9,6 +9,7 @@ import { signedInvoicePayment } from "@stll/invoicing/payment-amounts";
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
+import { INVOICE_PAYMENT_ORIGIN } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
   loadInvoiceExport,
@@ -99,6 +100,7 @@ export const loadInvoiceReport = async (
         received: 0,
         refunded: 0,
         documents: [],
+        legacySettlements: [],
         payments: [],
         vatBreakdown: [],
       };
@@ -112,6 +114,18 @@ export const loadInvoiceReport = async (
         continue;
       }
       const amount = signedInvoicePayment(documentType, payment.amount);
+      // A paid marker closes the balance. Its stored day and placeholder
+      // method are not evidence of when or how money changed hands.
+      if (payment.origin === INVOICE_PAYMENT_ORIGIN.LEGACY) {
+        group.legacySettlements.push({
+          id: payment.id,
+          invoiceId: id,
+          number,
+          recordDate: paidOn,
+          amount,
+        });
+        continue;
+      }
       group.payments.push({
         id: payment.id,
         invoiceId: id,
