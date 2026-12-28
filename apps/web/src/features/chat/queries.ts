@@ -43,10 +43,8 @@ import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
 import { unsettledLastRunOn } from "@/features/chat/last-run-on";
 import { browserStateStorage } from "@/lib/account/browser-storage";
-import {
-  askAgainOnce,
-  refusedReadData,
-} from "@/lib/ai-execution/background-read";
+import { askAgainOnce, refusedRead } from "@/lib/ai-execution/background-read";
+import type { AskAgain } from "@/lib/ai-execution/background-read";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api";
@@ -1361,13 +1359,11 @@ export const chatThreadOptions = ({
         },
   );
 
-type ChatThreadRecapFetched = {
-  recap: string | null;
-  askAgainInMs?: number;
-};
+type ChatThreadRecapFetched = AskAgain & { recap: string | null };
 
 const fetchThreadRecap = async (
   threadRef: ChatThreadRef,
+  readLast: () => ChatThreadRecapFetched | undefined,
 ): Promise<ChatThreadRecapFetched> => {
   const response = await api.chat
     .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
@@ -1386,7 +1382,7 @@ const fetchThreadRecap = async (
       fingerprintKey: "fetchThreadRecap:failure",
       scope: { type: "handler", handlerId: "fetchThreadRecap:failure" },
     });
-    return { recap: null, ...refusedReadData(error) };
+    return refusedRead({ error, last: readLast(), empty: { recap: null } });
   }
 
   return { recap: response.data.recap };
@@ -1408,25 +1404,35 @@ export const chatThreadRecapOptions = ({
   resourceQueryOptions(
     queryOptions({
       enabled,
-      // A given message tail yields a stable recap (cached server-side),
-      // so only a refused read is sent again; a new message produces a new
-      // cache key.
+      // A given message tail yields a stable recap (cached server-side); a
+      // new message produces a new cache key. The read is sent again only
+      // after a refusal and with a refresh of the whole chat.
       staleTime: Number.POSITIVE_INFINITY,
       refetchInterval: askAgainOnce,
       gcTime: STALE_TIME.FIVETEEN.MINUTES,
       queryKey: chatKeys.recap(activeOrganizationId, threadRef, lastMessageId),
-      queryFn: finishPaidRead(async () => await fetchThreadRecap(threadRef)),
+      queryFn: finishPaidRead(
+        async ({ client }): Promise<ChatThreadRecapFetched> =>
+          await fetchThreadRecap(threadRef, () =>
+            client.getQueryData(
+              chatThreadRecapOptions({
+                activeOrganizationId,
+                enabled,
+                lastMessageId,
+                threadRef,
+              }).queryKey,
+            ),
+          ),
+      ),
     }),
     { type: "no-live-refresh" },
   );
 
-type ChatThreadSuggestedPromptsFetched = {
-  prompts: string[];
-  askAgainInMs?: number;
-};
+type ChatThreadSuggestedPromptsFetched = AskAgain & { prompts: string[] };
 
 const fetchThreadSuggestedPrompts = async (
   threadRef: ChatThreadRef,
+  readLast: () => ChatThreadSuggestedPromptsFetched | undefined,
 ): Promise<ChatThreadSuggestedPromptsFetched> => {
   const threadApi = api.chat.threads({
     threadId: toSafeId<"chatThread">(threadRef.threadId),
@@ -1448,7 +1454,7 @@ const fetchThreadSuggestedPrompts = async (
         handlerId: "fetchThreadSuggestedPrompts:failure",
       },
     });
-    return { prompts: [], ...refusedReadData(error) };
+    return refusedRead({ error, last: readLast(), empty: { prompts: [] } });
   }
 
   return { prompts: response.data.prompts };
@@ -1479,7 +1485,17 @@ export const chatThreadSuggestedPromptsOptions = ({
         lastMessageId,
       ),
       queryFn: finishPaidRead(
-        async () => await fetchThreadSuggestedPrompts(threadRef),
+        async ({ client }): Promise<ChatThreadSuggestedPromptsFetched> =>
+          await fetchThreadSuggestedPrompts(threadRef, () =>
+            client.getQueryData(
+              chatThreadSuggestedPromptsOptions({
+                activeOrganizationId,
+                enabled,
+                lastMessageId,
+                threadRef,
+              }).queryKey,
+            ),
+          ),
       ),
     }),
     { type: "no-live-refresh" },

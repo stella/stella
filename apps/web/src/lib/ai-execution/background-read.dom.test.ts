@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { QueryClient } from "@tanstack/react-query";
+import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -22,9 +23,12 @@ const { QueryClient: Client, QueryObserver } =
 const { stellaToast } = await import("@stll/ui/toast");
 const { caseLawQueryExpansionOptions } =
   await import("@/features/case-law/queries/decisions");
-const { chatThreadRecapOptions, chatThreadSuggestedPromptsOptions } =
-  await import("@/features/chat/queries");
-const { askAgainOnce, refusedReadData } =
+const {
+  chatThreadRecapOptions,
+  chatThreadSuggestedPromptsOptions,
+  invalidateChatThread,
+} = await import("@/features/chat/queries");
+const { askAgainOnce, refusedRead } =
   await import("@/lib/ai-execution/background-read");
 const { getAnalytics } = await import("@/lib/analytics/provider");
 const { api } = await import("@/lib/api");
@@ -182,30 +186,124 @@ describe("a background read that came too early", () => {
     });
   }
 
-  test("stays silent after a second refusal", async () => {
+  test("stops after a second refusal until the chat is refreshed again", async () => {
     const notices = noticesShown();
-    const requested = answerInTurn(busy);
-    const refusedTwice = Promise.withResolvers<undefined>();
-    const observer = new QueryObserver(new Client(), recap);
+    const answer = { recap: "Where we left off" };
+    const requested = answerInTurn(() => Response.json(answer), busy);
+    const client = new Client();
+    const observer = new QueryObserver(client, recap);
+    let settled = Promise.withResolvers<undefined>();
+    let settlesAt = 1;
     const leave = observer.subscribe(() => {
-      if (observer.getCurrentQuery().state.dataUpdateCount === 2) {
-        refusedTwice.resolve(undefined);
+      const { dataUpdateCount, fetchStatus } = observer.getCurrentQuery().state;
+      if (dataUpdateCount === settlesAt && fetchStatus === "idle") {
+        settled.resolve(undefined);
       }
     });
-    await refusedTwice.promise;
-    expect(askAgainOnce(observer.getCurrentQuery())).toBe(false);
+    await settled.promise;
+    // Every refresh is refused, asked again once and refused again.
+    for (const requestsByThen of [3, 5]) {
+      settled = Promise.withResolvers<undefined>();
+      settlesAt = requestsByThen;
+      await invalidateChatThread({
+        queryClient: client,
+        threadRef: generated.threadRef,
+      });
+      await settled.promise;
+      expect(askAgainOnce(observer.getCurrentQuery())).toBe(false);
+      expect(requested).toHaveLength(requestsByThen);
+      expect(observer.getCurrentResult().data).toEqual(answer);
+    }
     leave();
-    expect(requested).toHaveLength(2);
     expect(notices).not.toHaveBeenCalled();
   });
 
-  const refusal = (status: number, value: Record<string, unknown>) =>
-    refusedReadData(toAPIError({ status, value }));
+  for (const { name, first, next, options } of [
+    {
+      name: "recap",
+      first: { recap: "Where we left off" },
+      next: { recap: "Where we are now" },
+      options: recap,
+    },
+    {
+      name: "suggested prompts",
+      first: { prompts: ["Summarise the changes"] },
+      next: { prompts: ["List the open points"] },
+      options: prompts,
+    },
+  ]) {
+    test(`keeps the ${name} when a refresh of the chat is refused, and asks once more`, async () => {
+      const requested = answerInTurn(
+        () => Response.json(first),
+        busy,
+        () => Response.json(next),
+      );
+      const client = new Client();
+      const seen: unknown[] = [];
+      const answered = Promise.withResolvers<undefined>();
+      const refreshed = Promise.withResolvers<undefined>();
+      const leave = client.getQueryCache().subscribe(({ query }) => {
+        const { data } = query.state;
+        if (data === undefined || Bun.deepEquals(seen.at(-1), data)) {
+          return;
+        }
+        seen.push(data);
+        answered.resolve(undefined);
+        if (Bun.deepEquals(data, next)) {
+          refreshed.resolve(undefined);
+        }
+      });
+      const close = new QueryObserver<unknown>(client, {
+        ...options,
+        queryFn: options.queryFn,
+      }).subscribe(() => undefined);
+      await answered.promise;
+      await invalidateChatThread({
+        queryClient: client,
+        threadRef: generated.threadRef,
+      });
+      await refreshed.promise;
+      close();
+      leave();
+      expect(seen).toEqual([first, { ...first, askAgainInMs: 1 }, next]);
+      expect(requested).toHaveLength(3);
+    });
+  }
+
+  test("is not sent a third time when the second lost its connection", async () => {
+    const requested = answerInTurn(busy, () => panic("connection lost"));
+    const client = new Client({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const observer = new QueryObserver(client, recap);
+    const settled = Promise.withResolvers<undefined>();
+    const leave = observer.subscribe(({ isFetching }) => {
+      if (requested.length === 2 && !isFetching) {
+        settled.resolve(undefined);
+      }
+    });
+    await settled.promise;
+    expect(askAgainOnce(observer.getCurrentQuery())).toBe(false);
+    leave();
+    expect(requested).toHaveLength(2);
+  });
+
+  const refusal = (
+    status: number,
+    value: Record<string, unknown>,
+    last?: ReturnType<typeof refusedRead>,
+  ) => refusedRead({ error: toAPIError({ status, value }), last, empty: {} });
 
   test("waits as long as the server said, and only once", () => {
-    const data = refusal(429, { ...BUSY, retryAfterMs: 90_000 });
-    expect(askAgainOnce({ state: { data, dataUpdateCount: 1 } })).toBe(90_000);
-    expect(askAgainOnce({ state: { data, dataUpdateCount: 2 } })).toBe(false);
+    const busyAnswer = { ...BUSY, retryAfterMs: 90_000 };
+    const first = refusal(429, busyAnswer);
+    expect(askAgainOnce({ state: { data: first, status: "success" } })).toBe(
+      90_000,
+    );
+    const second = refusal(429, busyAnswer, first);
+    expect(askAgainOnce({ state: { data: second, status: "success" } })).toBe(
+      false,
+    );
   });
 
   test("is not sent again when a later one could not be let in", () => {
@@ -218,7 +316,7 @@ describe("a background read that came too early", () => {
     ]) {
       const data = refusal(status, { ...value, retryAfterMs: 90_000 });
       expect(data).toEqual({});
-      expect(askAgainOnce({ state: { data, dataUpdateCount: 1 } })).toBe(false);
+      expect(askAgainOnce({ state: { data, status: "success" } })).toBe(false);
     }
   });
 });

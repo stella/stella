@@ -1,10 +1,8 @@
 import { queryOptions } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
-import {
-  askAgainOnce,
-  refusedReadData,
-} from "@/lib/ai-execution/background-read";
+import { askAgainOnce, refusedRead } from "@/lib/ai-execution/background-read";
+import type { AskAgain } from "@/lib/ai-execution/background-read";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -28,10 +26,7 @@ export const answerMarksKeys = {
     ["answer-marks-refresh", workspaceId, justificationId] as const,
 };
 
-type AnswerMarksAsked = {
-  type: "none" | "stored" | "failed";
-  askAgainInMs?: number;
-};
+type AnswerMarksAsked = AskAgain & { type: "none" | "stored" | "failed" };
 
 /**
  * Asks for the marks of one answer. A model works them out, so every place
@@ -89,7 +84,13 @@ export const answerMarksOptions = (
             fingerprintKey: "answerMarksOptions:failure",
             scope: { type: "handler", handlerId: "answerMarksOptions:failure" },
           });
-          return { type: "failed", ...refusedReadData(requested.error) };
+          return refusedRead<AnswerMarksAsked>({
+            error: requested.error,
+            last: client.getQueryData(
+              answerMarksOptions(workspaceId, justificationId).queryKey,
+            ),
+            empty: { type: "failed" },
+          });
         }
         return requested.value;
       }),

@@ -22,27 +22,45 @@ type RequestScope = {
 export const isBackgroundRead = ({ method, routeTemplate }: RequestScope) =>
   BACKGROUND_READ_ROUTES.has(`${method} ${routeTemplate}`);
 
-type RefusedReadData = {
-  /** How long the server said to wait, when a later try may be let in. */
-  askAgainInMs?: number;
+export type AskAgain = {
+  /**
+   * How long the server said to wait, when a later try may be let in. The
+   * read sent after that wait does not set it again.
+   */
+  askAgainInMs?: number | undefined;
 };
 
-/** What a refused background read keeps with its empty answer. */
-export const refusedReadData = (error: unknown): RefusedReadData => {
+type RefusedReadArgs<TAnswer extends object> = {
+  error: unknown;
+  /** What the read held before, if it was answered or refused already. */
+  last: (TAnswer & AskAgain) | undefined;
+  empty: TAnswer;
+};
+
+/** A refused background read keeps the answer it had. */
+export const refusedRead = <TAnswer extends object>({
+  error,
+  last,
+  empty,
+}: RefusedReadArgs<TAnswer>): TAnswer & AskAgain => {
   const refusal = actionAdmissionOutcome(error);
-  return refusal?.retryable && refusal.retryAfterMs !== undefined
-    ? { askAgainInMs: refusal.retryAfterMs }
-    : {};
+  const wasWaiting = last?.askAgainInMs !== undefined;
+  return {
+    ...(last ?? empty),
+    askAgainInMs:
+      refusal?.retryable && !wasWaiting ? refusal.retryAfterMs : undefined,
+  };
 };
 
 /**
- * The `refetchInterval` of a background read: once more, when the server said
- * it may. The read has settled by then, so nothing shows as loading during
- * the wait, and the timer runs only while the answer is on screen.
+ * The `refetchInterval` of a background read: once more after a refusal, when
+ * the server said it may. The read has settled by then, so nothing shows as
+ * loading during the wait, and the timer runs only while the answer is on
+ * screen. A read that threw left the data of the refusal before it.
  */
 export const askAgainOnce = ({
   state,
 }: {
-  state: Pick<QueryState<RefusedReadData>, "data" | "dataUpdateCount">;
+  state: Pick<QueryState<AskAgain>, "data" | "status">;
 }) =>
-  state.dataUpdateCount === 1 ? (state.data?.askAgainInMs ?? false) : false;
+  state.status === "success" ? (state.data?.askAgainInMs ?? false) : false;
