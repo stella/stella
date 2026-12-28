@@ -1,7 +1,6 @@
 import { panic } from "better-result";
 import { and, eq, inArray, isNotNull, sql, type SQLWrapper } from "drizzle-orm";
 
-import { isOwnKey } from "@stll/api-contract/own-key";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -16,9 +15,9 @@ import type {
   CaseLawRereadPriorState,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { REPLAY_ENROLMENT } from "@/api/handlers/case-law/ingestion/replay-enrolment";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { replayDisabledFor } from "@/api/lib/case-law/replay-policy";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { CASE_LAW_REREAD_ITEM_TRANSITIONS } from "@/api/lib/case-law/reread-transitions";
 import {
@@ -60,11 +59,7 @@ export async function replayOff(tx: Transaction, sourceId: SourceId) {
     .select({ key: caseLawSources.adapterKey })
     .from(caseLawSources)
     .where(eq(caseLawSources.id, sourceId));
-  return (
-    !!source &&
-    isOwnKey(REPLAY_ENROLMENT, source.key) &&
-    REPLAY_ENROLMENT[source.key].mode === "off"
-  );
+  return !!source && replayDisabledFor(source.key);
 }
 
 // A stopped run cannot spend its leases, but its unfinished uploads still count.
@@ -79,8 +74,11 @@ export async function mirrorCapacity(
   const other = spending
     ? sql`(${i.runId},${i.seq}) <> (${spending.runId}::uuid,${spending.seq}::int)`
     : sql`true`;
-  const slots = await tx
-    .selectDistinct({ id: i.decisionId, lease: i.leaseUntil })
+  const [slots] = await tx
+    .select({
+      used: sql<number>`count(distinct ${i.decisionId})::int`,
+      open: sql<number>`count(distinct ${i.decisionId}) filter (where ${i.state}='done')::int`,
+    })
     .from(r)
     .innerJoin(i, eq(i.runId, r.id))
     .leftJoin(d, eq(d.id, i.decisionId))
@@ -90,12 +88,14 @@ export async function mirrorCapacity(
         sql`((${i.state}='done' and ${d.corpusMirrorStatus}='pending') or
        (${r.status}='active' and ${i.leaseUntil}>clock_timestamp() and ${other}))`,
       ),
-    )
-    .limit(3);
-  if (slots.length < 3) {
-    return "available";
+    );
+  if (!slots) {
+    return panic("Missing mirror counts");
   }
-  return slots.some((slot) => slot.lease) ? "leased" : "full";
+  if (slots.open >= 3) {
+    return "full";
+  }
+  return slots.used >= 3 ? "leased" : "available";
 }
 
 type CreateSealedRereadRunParams = {

@@ -27,6 +27,7 @@ import {
 import { lockCorpusAddressesTx } from "@/api/lib/legal-search/corpus-address-holds";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 import { settleCaseLawCorpusMirrorTx } from "./pipeline/corpus-mirror";
 import { storedScopeState } from "./pipeline/decision-plan";
@@ -75,6 +76,24 @@ type RestoreOptions = RereadItem & {
   reason: Entry["priorClearReason"];
   payload: CorpusPayload | null | undefined;
 };
+async function clearReviews(
+  tx: Transaction,
+  { decisionId, runId }: RereadItem,
+) {
+  const removed = await tx
+    .delete(caseLawDecisionReviews)
+    .where(eq(caseLawDecisionReviews.reviewingDecisionId, decisionId))
+    .returning({ id: caseLawDecisionReviews.reviewingDecisionId });
+  await recordSystemAudit(tx, "system:case-law-review-reconcile", {
+    subject: runId,
+    counts: {
+      removedReviews: removed.length,
+      writtenReviews: 0,
+      resolvedReviews: 0,
+      extractionVersions: 0,
+    },
+  });
+}
 async function restoreSupplements(
   tx: Transaction,
   sourceId: RereadContext["sourceId"],
@@ -105,7 +124,7 @@ async function restoreSupplements(
     .select({ ok: sql<boolean>`count(*)=${linked.length}` })
     .from(sql`jsonb_each_text(${links})`);
   if (!complete?.ok) {
-    return tx.rollback();
+    tx.rollback();
   }
 }
 export async function restoreDecision(
@@ -285,10 +304,7 @@ export async function restoreDecision(
             references: [],
           },
         });
-        // audit: skip — the restore receipt covers outgoing evidence and its reset stamps.
-        await tx
-          .delete(caseLawDecisionReviews)
-          .where(eq(caseLawDecisionReviews.reviewingDecisionId, decisionId));
+        await clearReviews(tx, item);
       }
       await restoreSupplements(tx, sourceId, { runId, decisionId, prior });
       const result = await restoreSettledDecisions({

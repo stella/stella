@@ -72,7 +72,6 @@ import {
   type ReplayRowReport,
   selectScopeEnd,
 } from "@/api/handlers/case-law/ingestion/replay";
-import { BACKGROUND_REPLAY_LIMITS } from "@/api/handlers/case-law/ingestion/replay-enrolment";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -86,6 +85,7 @@ import {
   EVIDENCE_RETRY_STATE,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
 import {
   buildCaseLawReplayCompactionQuery,
   lockCaseLawReplayDailyBudget,

@@ -15,12 +15,12 @@ import { createTestState } from "@stll/test-state";
 
 import { readReplayTickEnvironment } from "@/api/env-replay";
 import type { BackgroundReplayTickReport } from "@/api/handlers/case-law/ingestion/background-replay";
+import { createSafeId } from "@/api/lib/branded-types";
 import {
   BACKGROUND_REPLAY_LIMITS,
   REPLAY_ENROLMENT,
   replayHealthConfig,
-} from "@/api/handlers/case-law/ingestion/replay-enrolment";
-import { createSafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/replay-policy";
 import {
   assertReplaySlot,
   createReplayPreflightGate,

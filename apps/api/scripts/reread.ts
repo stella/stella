@@ -8,7 +8,6 @@ import { decideStart } from "@stll/db-load-gate/health";
 import { createDatabaseLoadVerdictReader } from "../src/db/backfill-runtime";
 import { czNsAdapter } from "../src/handlers/case-law/ingestion/adapters/cz-ns";
 import { caseLawCorpusDependencies } from "../src/handlers/case-law/ingestion/pipeline/dependencies";
-import { REPLAY_ENROLMENT } from "../src/handlers/case-law/ingestion/replay-enrolment";
 import {
   createList,
   listHistory,
@@ -26,6 +25,7 @@ import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "../src/lib/case-law/maintenance-lane";
+import { replayDisabledFor } from "../src/lib/case-law/replay-policy";
 import { schedulerBackfillConfig } from "../src/lib/scheduler/backfill-config";
 
 registerPublisherRequestGate(offlineGate);
@@ -73,7 +73,7 @@ Without --apply, changes are previewed only. Stop ends the run permanently.
   }
   if (
     (mode === "create" || mode === "run") &&
-    REPLAY_ENROLMENT[czNsAdapter.key].mode !== "off"
+    !replayDisabledFor(czNsAdapter.key)
   ) {
     output({ reason: "background_replay_enabled", source: czNsAdapter.key });
     return 1;

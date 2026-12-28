@@ -314,7 +314,13 @@ export async function applyReread(
       ) {
         return;
       }
-      if (plan === "output_changed" || typeof plan !== "string") {
+      if (
+        typeof plan !== "string" &&
+        plan.outputDigest === item.outputDigest &&
+        plan.gate.type === "unchanged"
+      ) {
+        await settleReplacementTx(tx, item, { state: "unchanged" });
+      } else if (plan === "output_changed" || typeof plan !== "string") {
         await stopReread(tx, item.runId, "output_changed");
       } else {
         await settleReplacementTx(tx, item, { state: "moved" });

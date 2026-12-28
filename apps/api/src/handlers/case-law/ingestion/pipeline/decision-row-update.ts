@@ -720,8 +720,10 @@ export const describeDecisionRow = ({
 const retainsGraph = ({ inputProvenance }: DecisionRowWrite) =>
   inputProvenance.type === "stored" && !!inputProvenance.replacement;
 
-/** The columns a retained graph is resolved by stay as they are stored. */
-const withoutGraphKeys = ({
+/** A checked reread owns neither graph keys nor publisher locations. */
+const rereadColumns = ({
+  sourceUrl: _sourceUrl,
+  documentUrl: _documentUrl,
   citationKey: _citationKey,
   languageGroupKey: _languageGroupKey,
   ...columns
@@ -791,9 +793,10 @@ export const describeRowUpdateTx = async (
     writtenMetadata: metadataWrite,
   } = describeDecisionRow({ write, existing, replacedState });
   const { citationExtractionVersion: _version, ...parser } = provenance;
+  const reread = retainsGraph(write);
   const describedColumns = {
     ...statedColumns,
-    ...(retainsGraph(write) ? parser : provenance),
+    ...(reread ? parser : provenance),
   };
   const writtenPayload = payloadNeedsGuard ? {} : payloadColumns;
   const contentChanged = sql`(
@@ -829,12 +832,8 @@ export const describeRowUpdateTx = async (
     OR ${caseLawDecisions.sourceHashVersion} IS DISTINCT FROM ${write.sourceFingerprintVersion}
   )`;
   const set = {
-    ...(retainsGraph(write)
-      ? withoutGraphKeys(describedColumns)
-      : describedColumns),
-    ...(preservesExistingDetail || retainsGraph(write)
-      ? {}
-      : { docketFamilyKey }),
+    ...(reread ? rereadColumns(describedColumns) : describedColumns),
+    ...(preservesExistingDetail || reread ? {} : { docketFamilyKey }),
     ...(metadataWrite === undefined ? {} : { metadata: metadataWrite }),
     ...(preservesExistingDetail
       ? {}
@@ -869,9 +868,13 @@ export const describeRowUpdateTx = async (
       preservesExistingDetail || s3UploadFailed
         ? existing.sourceHashVersion
         : write.sourceFingerprintVersion,
-    sourceObservedAt: observedAt,
+    ...(reread
+      ? {}
+      : {
+          sourceObservedAt: observedAt,
+          sourceObservationHash: result.rawHash,
+        }),
     sourceObservationOrder: observationOrder,
-    sourceObservationHash: result.rawHash,
     // A new observation of the same decision is not a modification:
     // the row moves in the recent-activity reads and the search
     // refresh only when what it says changed.

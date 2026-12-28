@@ -5,6 +5,7 @@
 // parser-output-unchanged: replay enrolment chooses which stored rows are re-parsed, never how a row is parsed.
 import { panic } from "better-result";
 
+import { isOwnKey } from "@stll/api-contract/own-key";
 import {
   ADAPTER_KEYS,
   type AdapterKey,
@@ -16,7 +17,7 @@ import type { HealthConfig } from "@stll/db-load-gate/health";
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import { readReplayTickEnvironment } from "@/api/env-replay";
 
-import { MAX_REPLAY_ROW_READMISSIONS } from "./replay-failure";
+import { MAX_REPLAY_ROW_READMISSIONS } from "./replay-limits";
 
 // A load hold resumes only once the ordinary admission floor is recovered.
 export const replayHealthConfig = (
@@ -94,6 +95,9 @@ export const REPLAY_ENROLMENT = {
   ReplaySourceKey,
   Exclude<ReplayEnrolment, { mode: "enrolled" }>
 >;
+
+export const replayDisabledFor = (key: string) =>
+  isOwnKey(REPLAY_ENROLMENT, key) && REPLAY_ENROLMENT[key].mode === "off";
 
 export const BACKGROUND_REPLAY_LIMITS = {
   // A tick still stops at maxDurationMs and on a load hold; the row cap only

@@ -69,12 +69,15 @@ export const rereadPolicy = {
   parsedSourceHash: { mode: "follows" },
   parsedSourceHashVersion: { mode: "follows" },
   parsedSourceRawS3Key: { mode: "follows" },
-  parsedInputState: { mode: "kept" },
+  parsedInputState: {
+    mode: "kept",
+    reason: "Trigger derives state from the written parse proof.",
+  },
   listingOnly: { mode: "kept" },
   sourceObservedAt: { mode: "kept", reason: "Last source sync." },
   sourceObservationOrder: {
     mode: "kept",
-    reason: "Restore allocates a fresh observation fence.",
+    reason: "Reread and restore allocate a fresh observation fence.",
   },
   sourceObservationHash: { mode: "kept" },
   redactedAt: { mode: "kept" },

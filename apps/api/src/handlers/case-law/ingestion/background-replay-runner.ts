@@ -21,6 +21,7 @@ import {
   caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawStoredRaw,
 } from "@/api/lib/case-law/payload-read-admission";
+import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
 import {
   lockCaseLawSourceIngestionLease,
   withAggregateTransaction,
@@ -55,7 +56,6 @@ import {
   replaySingleRowReport,
   storedCitationsCurrent,
 } from "./replay";
-import { BACKGROUND_REPLAY_LIMITS } from "./replay-enrolment";
 import { replayInputOpen } from "./replay-input";
 
 type BackgroundReplayRunnerOptions = {

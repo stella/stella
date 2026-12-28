@@ -80,7 +80,6 @@ export async function recordRereadTx(
         restored: phase === "restored" ? 1 : 0,
       },
     }) ?? panic("A reread phase changes one decision");
-  // audit: skip — this insert is the reread audit itself.
   await tx.insert(systemAuditRuns).values({
     ...row,
     id: receipt(runId, decisionId, phase),

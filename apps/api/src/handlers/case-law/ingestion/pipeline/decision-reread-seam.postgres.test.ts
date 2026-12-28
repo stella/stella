@@ -13,7 +13,9 @@ import fc from "fast-check";
 import { zstdCompressSync } from "node:zlib";
 import * as v from "valibot";
 
+import { isOwnKey } from "@stll/api-contract/own-key";
 import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import { OBSERVATION_DETAIL } from "@stll/case-law-ingestion-core/partial-observation";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
@@ -61,6 +63,7 @@ import {
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createDbAnalysisStore } from "@/api/lib/case-law/analysis-store-core";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { REPLAY_ENROLMENT } from "@/api/lib/case-law/replay-policy";
 import { claimNext } from "@/api/lib/case-law/reread-ledger";
 import {
   createSealedRereadRunTx,
@@ -102,7 +105,7 @@ import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 import { czNsAdapter } from "../adapters/cz-ns";
 import { replayCaseLawSource } from "../replay";
-import { REPLAY_ENROLMENT } from "../replay-enrolment";
+import { rereadPolicy } from "../reread-columns";
 import {
   createList,
   listHistory,
@@ -114,7 +117,8 @@ import {
   stopList,
 } from "../reread-list";
 import { prepareReread, readPrior, type RereadContext } from "../reread-run";
-import { detachSupplementsLeftOut } from "../supplement-composition";
+import { markSupplementsMerged } from "../supplement-composition";
+import * as mirror from "./corpus-mirror";
 import { hasPreparedUsableAst } from "./decision-projection";
 import {
   planStoredDerivations,
@@ -1120,9 +1124,11 @@ if (!databaseUrl || !runPostgresTests) {
           (await reportList(scopedDb, batch.runId, false)).openMirrors,
         ).toBe(2);
       }
-      (
-        await processStoredDecision({ ...options, item: lease }, contract)
-      ).unwrap();
+      const blocked = await processStoredDecision(
+        { ...options, item: lease },
+        contract,
+      );
+      expect(blocked.isErr()).toBe(true);
       expect(await decision()).toEqual(before);
       expect((await item())?.state).toBe("pending");
       await db
@@ -1135,6 +1141,61 @@ if (!databaseUrl || !runPostgresTests) {
       );
     });
 
+    const linkSupplement = async (
+      id: DecisionId,
+      latestDecisionDate: string,
+    ) => {
+      const { caseNumber, court, language, documentAst, sourceHash } =
+        await decisionRow(id);
+      if (!documentAst || !sourceHash) {
+        panic("Missing original");
+      }
+      await db.insert(supplements).values({
+        sourceId,
+        sourceDocumentId: id,
+        decisionId: id,
+        latestDecisionDate,
+        caseNumber,
+        court,
+        language,
+        documentAst,
+        sourceHash,
+        mergedSourceHash: sourceHash,
+        kind: "reasons",
+        judgmentDecisionTypes: ["judgment"],
+        metadata: {},
+        observedAt: new Date("2026-12-28T12:00:00Z"),
+      });
+    };
+    test("unchanged composition leaves a sealed row untouched", async () => {
+      const { id, ctx } = await replacement();
+      const before = await decisionRow(id);
+      expect(
+        await createList(ctx, { decisionIds: [id], stopAfter: 1, apply: true }),
+      ).toEqual({ unchanged: 1 });
+      const { runId } = await seal(ctx, [id]);
+      expect(await runList(ctx, runId, controls)).toBe(0);
+      expect(await reportList(scopedDb, runId, false)).toMatchObject({
+        changed: 0,
+        unchanged: 1,
+      });
+      expect(await decisionRow(id)).toEqual(before);
+    });
+    test("a supplement outside the sealed payload moves the item without replacing it", async () => {
+      const {
+        row: { id },
+        ctx,
+      } = await storedFixture();
+      await linkSupplement(id, "2021-06-15");
+      const before = await decisionRow(id);
+      const { runId } = await seal(ctx, [id]);
+      expect(await runList(ctx, runId, controls)).toBe(0);
+      expect(await reportList(scopedDb, runId, false)).toMatchObject({
+        changed: 0,
+        moved: 1,
+      });
+      expect(await decisionRow(id)).toEqual(before);
+    });
     const replacement = async (order: readonly Writer[] = []) => {
       const fixture = await storedFixture();
       const {
@@ -1153,26 +1214,8 @@ if (!databaseUrl || !runPostgresTests) {
           .values({ citingDecisionId: id, citationText: "7 Cdo 100/2026" });
       }
       if (order.includes("composition")) {
-        const { caseNumber, court, language, documentAst, sourceHash } =
-          await decisionRow(id);
-        if (!documentAst || !sourceHash) {
-          panic("Missing original");
-        }
-        await db.insert(supplements).values({
-          sourceId,
-          sourceDocumentId: id,
-          decisionId: id,
-          caseNumber,
-          court,
-          language,
-          documentAst,
-          sourceHash,
-          mergedSourceHash: sourceHash,
-          kind: "reasons",
-          judgmentDecisionTypes: ["judgment"],
-          metadata: {},
-          observedAt: new Date("2026-12-28T12:00:00Z"),
-        });
+        // Corrected reasons now predate the judgment, so the checked text can stand alone.
+        await linkSupplement(id, "2021-06-14");
       }
       const plan = await prepareReread(ctx, id);
       if (typeof plan === "string") {
@@ -1181,7 +1224,28 @@ if (!databaseUrl || !runPostgresTests) {
       const before = await decisionRow(id);
       const { runId } = await seal(ctx, [id]);
       expect(await runList(ctx, runId, controls)).toBe(0);
-      expect((await decisionRow(id)).contentHash).not.toBe(before.contentHash);
+      const changed = await decisionRow(id);
+      const stamps = new Set([
+        "updatedAt",
+        "projectionEpoch",
+        "contentChangedAt",
+        "sourceObservationOrder",
+        "parsedInputState",
+      ]);
+      const kept = (row: typeof before) =>
+        Object.fromEntries(
+          Object.entries(row).filter(
+            ([key]) =>
+              isOwnKey(rereadPolicy, key) &&
+              rereadPolicy[key].mode === "kept" &&
+              !stamps.has(key),
+          ),
+        );
+      expect(kept(changed)).toEqual(kept(before));
+      expect(await reportList(scopedDb, runId, false)).toMatchObject({
+        changed: 1,
+      });
+      expect(changed.contentHash).not.toBe(before.contentHash);
       return { ...fixture, id, plan, before, runId };
     };
     type Replacement = Awaited<ReturnType<typeof replacement>>;
@@ -1483,6 +1547,9 @@ if (!databaseUrl || !runPostgresTests) {
       const rawHash = sourceFingerprint({ sourceRaw: "Přehled rozhodnutí" });
       await publish(fixture, {
         ...fixture.plan.input,
+        documentAst: EMPTY_AST,
+        fulltext: undefined,
+        sections: undefined,
         observationDetail: OBSERVATION_DETAIL.LISTING_ONLY,
         rawHash,
       });
@@ -1491,12 +1558,24 @@ if (!databaseUrl || !runPostgresTests) {
       );
     };
     const writeComposition = async ({ id }: Replacement) => {
+      const next = "d".repeat(64);
+      const rows = await db
+        .update(supplements)
+        .set({ latestDecisionDate: "2021-06-15", sourceHash: next })
+        .where(
+          and(
+            eq(supplements.sourceId, sourceId),
+            eq(supplements.sourceDocumentId, id),
+          ),
+        )
+        .returning();
+      expect(rows).toMatchObject([{ decisionId: null }]);
       await scopedDb(
         async (tx) =>
-          await detachSupplementsLeftOut(tx, {
+          await markSupplementsMerged(tx, {
             sourceId,
             decisionId: id,
-            supplements: [],
+            supplements: rows,
           }),
       );
       expect(
@@ -1504,7 +1583,7 @@ if (!databaseUrl || !runPostgresTests) {
           .select()
           .from(supplements)
           .where(eq(supplements.decisionId, id)),
-      ).toHaveLength(0);
+      ).toMatchObject([{ mergedSourceHash: next }]);
     };
     const writers = {
       slug: writeSlug,
@@ -1544,6 +1623,8 @@ if (!databaseUrl || !runPostgresTests) {
         const expected = {
           ...before,
           slug: current.slug,
+          documentUrl: current.documentUrl,
+          sourceUrl: current.sourceUrl,
           sourceObservationHash: current.sourceObservationHash,
           sourceObservedAt: current.sourceObservedAt,
           sourceRedistribution: current.sourceRedistribution,
@@ -1696,6 +1777,68 @@ if (!databaseUrl || !runPostgresTests) {
         changed: 5,
         pending: 3,
       });
+    });
+    test("restore settlement refusal preserves the readable replacement until retry", async () => {
+      const {
+        ctx,
+        row: { id },
+      } = await storedFixture();
+      const before = await decisionRow(id);
+      const original = await readPrior(ctx, id, before);
+      expect(original).not.toBeNull();
+      const { runId } = await seal(ctx, [id]);
+      const uploads: unknown[] = [];
+      const worker = {
+        ...ctx,
+        corpus: {
+          ...ctx.corpus,
+          transfer: {
+            layout: "objects",
+            writeObjects: ({ text, sections, ast }) => {
+              uploads.push({ fulltext: text, sections, documentAst: ast });
+              return panic("Interrupted mirror");
+            },
+          },
+        },
+      } satisfies RereadContext;
+      expect(await runList(worker, runId, controls)).toBe(75);
+      const pending = await decisionRow(id);
+      expect(pending.corpusMirrorStatus).toBe("pending");
+      expect(uploads).toEqual([
+        {
+          fulltext: pending.fulltext,
+          sections: pending.sections,
+          documentAst: pending.documentAst,
+        },
+      ]);
+      expect(pending.fulltext).toBeTruthy();
+      expect(pending.documentAst).not.toEqual(before.documentAst);
+      const lines: unknown[] = [];
+      const apply = async () =>
+        await restoreList(ctx, runId, {
+          ...controls,
+          apply: true,
+          progress: (value) => {
+            lines.push(value);
+          },
+        });
+      const refusal = spyOn(
+        mirror,
+        "settleCaseLawCorpusMirrorTx",
+      ).mockResolvedValue(false);
+      try {
+        expect(await apply()).toBe(1);
+        expect(refusal).toHaveBeenCalledTimes(1);
+        expect(lines).toContainEqual({ id, reason: "technical" });
+        expect(await decisionRow(id)).toEqual(pending);
+      } finally {
+        refusal.mockRestore();
+      }
+      expect(await apply()).toBe(0);
+      expect(lines).toContainEqual({ id, reason: "restored" });
+      const restored = await decisionRow(id);
+      expect(restored.corpusMirrorStatus).toBe("settled");
+      expect(await readPrior(ctx, id, restored)).toEqual(original);
     });
     test("mirror settlement cannot certify a later edit", async () => {
       const { ctx, row } = await storedFixture();
