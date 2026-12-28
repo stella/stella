@@ -18,6 +18,7 @@ import {
 import { readOrganizationSession } from "../helpers/member-test";
 import { test as ownOrganizationTest } from "../helpers/own-organization-test";
 import { setPresentationPrefs } from "../helpers/presentation-prefs";
+import { waitForStableGeometry } from "../helpers/stable-geometry";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
@@ -127,6 +128,7 @@ test("the way back to all messages aligns with the subject on phone and desktop"
       });
       await expect(back).toBeVisible(ready);
       await expect(subject).toBeVisible(ready);
+      await waitForStableGeometry(page, [back, subject]);
       const linkBox = await back.boundingBox();
       const subjectBox = await subject.boundingBox();
       if (!linkBox || !subjectBox) {
@@ -138,9 +140,13 @@ test("the way back to all messages aligns with the subject on phone and desktop"
         viewport.width,
       );
       await back.click();
-      await expect(page).toHaveURL(
-        new RegExp(`/workspaces/${matter.id}/[^/?]+(?:\\?|$)`, "u"),
-        ready,
+      const listed = page.getByRole("link", {
+        name: CORRESPONDENCE_SMOKE_SUBJECT,
+      });
+      await expect(listed).toBeVisible(ready);
+      await expect(listed).toHaveAttribute(
+        "href",
+        `/workspaces/${matter.id}/correspondence/${messageId}`,
       );
     }
   } finally {
