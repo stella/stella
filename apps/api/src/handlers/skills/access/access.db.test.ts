@@ -1221,7 +1221,9 @@ test("the team limit includes skills outside the caller's grants", async () => {
     expect(await tx.$count(agentSkills)).toBe(
       LIMITS.agentSkillsTeamPerOrganization - 1,
     );
-    expect((await skillCapacity(testTransaction(tx))).team_full).toBe(true);
+    expect((await skillCapacity(testTransaction(tx), "team")).team_full).toBe(
+      true,
+    );
   });
 });
 
@@ -1277,23 +1279,19 @@ test("a chat-only credential reads the publication without the owner's draft", a
       credential: { type: "attenuated", permissions: { chat: ["create"] } },
     }),
   };
-  await db
-    .insert(agentSkillDrafts)
-    .values({
-      organizationId,
-      skillId,
-      body: "New wording.",
-      baseBodySha256: "b".repeat(64),
-    });
-  await db
-    .insert(agentSkillDraftFiles)
-    .values({
-      organizationId,
-      skillId,
-      path: "references/draft.md",
-      content: "Draft",
-      sizeBytes: 5,
-    });
+  await db.insert(agentSkillDrafts).values({
+    organizationId,
+    skillId,
+    body: "New wording.",
+    baseBodySha256: "b".repeat(64),
+  });
+  await db.insert(agentSkillDraftFiles).values({
+    organizationId,
+    skillId,
+    path: "references/draft.md",
+    content: "Draft",
+    sizeBytes: 5,
+  });
   const [published] = await db
     .select({ body: agentSkills.body })
     .from(agentSkills)

@@ -63,11 +63,11 @@ const available = async (
   tx: Transaction,
   skill: WorkingSkillFolder["published"],
 ) => {
-  const { team_full: full, taken } = await skillCapacity(
-    tx,
-    skill.slug,
-    skill.command,
-  );
+  const {
+    team_full: full,
+    available_slug,
+    command_taken,
+  } = await skillCapacity(tx, "team", [skill.slug], skill.command);
   if (full) {
     return Result.err(
       new HandlerError({
@@ -77,7 +77,7 @@ const available = async (
       }),
     );
   }
-  return taken
+  return available_slug === null || command_taken
     ? Result.err(
         new HandlerError({
           status: 409,

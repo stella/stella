@@ -59,14 +59,15 @@ test(
       path: "v1/organization-settings/groups",
       body: { name: TAKEN_GROUP },
     });
-    const groups = async () => {
-      const stored = await apiGet<
-        ApiOk<"v1/organization-settings/groups", "get">
-      >(request, "/organization-settings/groups");
-      return stored.groups
+    const storedGroups = async () =>
+      await apiGet<ApiOk<"v1/organization-settings/groups", "get">>(
+        request,
+        "/organization-settings/groups",
+      );
+    const groups = async () =>
+      (await storedGroups()).groups
         .map(({ name, userIds }) => ({ name, userIds }))
         .toSorted((left, right) => left.name.localeCompare(right.name));
-    };
     const untouched = { name: TAKEN_GROUP, userIds: [] };
 
     const invoiceAnswer = async () =>
@@ -213,6 +214,17 @@ test(
       await expect(associateChoice).toBeChecked(ready);
 
       // A group can receive and give up a level on all skills.
+      const groupId = (await storedGroups()).groups.find(
+        (group) => group.name === FIRST_GROUP,
+      )?.id;
+      expect(groupId).toBeDefined();
+      const grants = async () =>
+        (
+          await apiGet<ApiOk<"v1/skills/access/list", "get">>(
+            request,
+            `/skills/access/list?groupId=${groupId}`,
+          )
+        ).grants;
       await chooseAction(FIRST_GROUP, "Skills");
       const chooseSkills = page.getByRole("combobox", {
         name: "Choose skills",
@@ -229,12 +241,23 @@ test(
       await expect(removeGrant).toBeVisible(ready);
       await page.reload({ waitUntil: "commit" });
       await chooseAction(FIRST_GROUP, "Skills");
+      await expect(removeGrant).toBeVisible(ready);
+      expect(await grants()).toMatchObject([
+        {
+          granteeType: "group",
+          granteeGroupId: groupId,
+          skillId: null,
+          tier: "view",
+        },
+      ]);
       await removeGrant.click(ready);
       await expect(removeGrant).toHaveCount(0, ready);
       await page.reload({ waitUntil: "commit" });
       await chooseAction(FIRST_GROUP, "Skills");
       await expect(chooseSkills).toBeVisible(ready);
       await expect(removeGrant).toHaveCount(0, ready);
+
+      expect(await grants()).toEqual([]);
 
       // 3. The group gets a new name, loses its member and is deleted.
       await chooseAction(FIRST_GROUP, "Rename");

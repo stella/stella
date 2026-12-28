@@ -497,8 +497,10 @@ export const chatArea = {
     },
     "skill-grants": {
       pattern: /^GET \/v1\/skills\/access\/list$/u,
-      accepts: ({ query, targets }) =>
-        query.size === 1 && query.get("skillId") === targets.get("skillId"),
+      accepts: ({ query, targets }) => {
+        const key = targets.has("skillId") ? "skillId" : "groupId";
+        return query.size === 1 && query.get(key) === targets.get(key);
+      },
     },
     template: { pattern: /^GET \/v1\/templates\/(?<templateId>[^/]+)$/u },
     title: {

@@ -288,9 +288,9 @@ export const accessArea = {
       "groups",
       "navigation",
       "set-group-skill-access",
-      "group-skill-grants",
+      "skill-grants",
       "remove-group-skill-access",
-      "group-skill-grants",
+      "skill-grants",
       "delete-group",
       "groups",
       "navigation",
@@ -651,11 +651,6 @@ export const accessArea = {
     },
     "dictation-words": {
       pattern: /^GET \/v1\/organization-settings\/dictation-vocabulary$/u,
-    },
-    "group-skill-grants": {
-      pattern: /^GET \/v1\/skills\/access\/list$/u,
-      accepts: ({ query, targets }) =>
-        query.size === 1 && query.get("groupId") === targets.get("groupId"),
     },
     groups: { pattern: /^GET \/v1\/organization-settings\/groups$/u },
     "feature-enrolments": {

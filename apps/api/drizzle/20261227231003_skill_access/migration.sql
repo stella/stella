@@ -32,21 +32,28 @@ DO $check$ BEGIN
 END $check$;--> statement-breakpoint
 
 -- stella-migration-safety: reviewed security-definer - only limit and collision decisions for a member in the active organization, without returning skill rows
-CREATE OR REPLACE FUNCTION public.agent_skill_capacity(p_user_limit integer, p_team_limit integer, p_slug text, p_command text)
-RETURNS TABLE(user_full boolean, team_full boolean, taken boolean)
+CREATE OR REPLACE FUNCTION public.agent_skill_capacity(p_user_limit integer, p_team_limit integer, p_team boolean, p_slugs text[], p_command text)
+RETURNS TABLE(user_full boolean, team_full boolean, available_slug text, command_taken boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT
     (SELECT count(*) FROM public.agent_skills s WHERE s.organization_id = m.organization_id
        AND s.user_id = m.user_id) >= p_user_limit,
     (SELECT count(*) FROM public.agent_skills s WHERE s.organization_id = m.organization_id
        AND s.scope = 'team') >= p_team_limit,
+    (SELECT n.slug FROM unnest(p_slugs) WITH ORDINALITY AS n(slug, rank)
+      WHERE NOT EXISTS (SELECT 1 FROM public.agent_skills s
+        WHERE s.organization_id = m.organization_id AND s.slug = n.slug
+          AND ((p_team AND s.scope = 'team') OR
+               (NOT p_team AND s.scope = 'private' AND s.user_id = m.user_id)))
+      ORDER BY n.rank LIMIT 1),
     EXISTS (SELECT 1 FROM public.agent_skills s WHERE s.organization_id = m.organization_id
-       AND s.scope = 'team' AND (s.slug = p_slug OR s.command = p_command))
+       AND s.command = p_command AND ((p_team AND s.scope = 'team') OR
+           (NOT p_team AND s.scope = 'private' AND s.user_id = m.user_id)))
   FROM public.member m WHERE m.organization_id = current_setting('app.organization_id', true)
     AND m.user_id = current_setting('app.user_id', true)
 $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION public.agent_skill_capacity(integer, integer, text, text) FROM PUBLIC;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.agent_skill_capacity(integer, integer, text, text) TO stella;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.agent_skill_capacity(integer, integer, boolean, text[], text) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.agent_skill_capacity(integer, integer, boolean, text[], text) TO stella;--> statement-breakpoint
 -- stella-migration-safety: reviewed security-definer - an administrator checking a handoff sees only whether a recipient can reach the same binding, even through a different matter for the client
 CREATE OR REPLACE FUNCTION public.agent_skill_admin_reachable(p_skill_id uuid, p_member text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
