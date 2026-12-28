@@ -3269,8 +3269,8 @@ impl ActivityManager {
     // their local dates here would strand receipts after a timezone change.
     let mut entries = self.drafted_for_day(date)?;
     // After a lost acknowledgement the server may return a saved batch.
-    // Only the submission endpoint checks its payload. The local ranges
-    // are never sent, so also require every receipt to match exactly.
+    // The server verifies billing fields on replay or status recovery.
+    // Local ranges are never sent, so require them to match here too.
     let ids: BTreeSet<_> = markers.iter().map(|m| &m.entry_id).collect();
     let saved: Vec<_> = entries
       .iter()
