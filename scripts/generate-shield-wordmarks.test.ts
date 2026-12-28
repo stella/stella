@@ -36,9 +36,14 @@ test("regeneration retires only obsolete language templates", async () => {
   try {
     await writeFile(path.join(dir, "wordmark-zz.png"), "old");
     await writeFile(path.join(dir, "fluted-glass.png"), "glass");
+    await writeFile(path.join(dir, "wordmark-preview.png"), "preview");
     await writeShieldWordmarks(dir);
     expect((await readdir(dir)).toSorted()).toEqual(
-      ["fluted-glass.png", ...shieldWordmarks().keys()].toSorted(),
+      [
+        "fluted-glass.png",
+        "wordmark-preview.png",
+        ...shieldWordmarks().keys(),
+      ].toSorted(),
     );
   } finally {
     await rm(dir, { recursive: true, force: true });
