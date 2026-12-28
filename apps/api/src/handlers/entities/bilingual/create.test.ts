@@ -19,6 +19,7 @@ import { eq } from "drizzle-orm";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { REQUEST_OUT_OF_TIME_CODE } from "@stll/api-contract/refusal-constants";
 import type { Paragraph } from "@stll/docx-core/model";
+import { readDocxZip } from "@stll/docx-core/zip";
 import {
   createDocx,
   createEmptyDocument,
@@ -158,13 +159,13 @@ afterEach(() => {
   store.stop();
 });
 
-/** Copies the contract as member A1, with the files that stored. */
+/** Copies the contract as member A1, with the keys of the files that stored. */
 const copyContract = async (dependencies: Partial<Dependencies> = {}) => {
   const bilingual = createBilingualEntityHandler({ ...REAL, ...dependencies });
   const request = new Request("https://example.test/entities/bilingual");
   const memberDatabase = applicationRoleDatabase(database);
   const before = new Set(store.objects.keys());
-  // Reading and search of the copy start after the commit.
+  // Reading and search of the copy would follow the commit; they are left out.
   const answer = await withLostCommitEffects(
     async () =>
       await bilingual.handler(
@@ -200,14 +201,19 @@ const copyContract = async (dependencies: Partial<Dependencies> = {}) => {
   );
   return {
     answer,
-    storedFiles: [...store.objects].flatMap(([key, { bytes }]) =>
-      before.has(key) ? [] : [bytes],
-    ),
+    storedKeys: [...store.objects.keys()].filter((key) => !before.has(key)),
   };
 };
 
 test("a table of the source stands above its copy in a valid, stored Word file", async () => {
-  const { answer, storedFiles } = await copyContract();
+  const scanned: Omit<Parameters<typeof scanFile>[0], "buffer">[] = [];
+  const { answer, storedKeys } = await copyContract({
+    scanFile: async (file) => {
+      const { buffer: _, ...described } = file;
+      scanned.push(described);
+      return await scanFile(file);
+    },
+  });
 
   if (!("entityId" in answer)) {
     panic("The contract was not copied", answer);
@@ -221,22 +227,36 @@ test("a table of the source stands above its copy in a valid, stored Word file",
     columns: { content: true },
     where: { id: { eq: toSafeId<"field">(answer.fieldId) } },
   });
-  const [bytes, ...others] = storedFiles;
-  if (bytes === undefined) {
-    panic("The copy was not stored");
+  if (field?.content.type !== "file") {
+    panic("The copy has no file");
   }
-  expect(others).toEqual([]);
-  expect(field?.content).toMatchObject({
+  // The one new file is the one the document names.
+  const key = `${envBase.S3_BUCKET}/${createFileKey({
+    fileId: field.content.id,
+    mimeType: DOCX_MIME_TYPE,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+  })}`;
+  expect(storedKeys).toEqual([key]);
+  const bytes = store.objects.get(key)?.bytes ?? panic("The copy is stored");
+  expect(field.content).toMatchObject({
     fileName: "Smlouva (CS-EN).docx",
     mimeType: DOCX_MIME_TYPE,
     sha256Hex: sha256Hex(bytes),
-    type: "file",
   });
+  expect(scanned).toEqual([
+    { declaredMimeType: DOCX_MIME_TYPE, fileName: "Smlouva (CS-EN).docx" },
+  ]);
+
   const stored = new Uint8Array(bytes).buffer;
   expect(await validateDocxBuffer(stored)).toEqual({ valid: true });
   expect(
     (await readBilingualDocx(stored)).find((row) => row.kind === "table"),
   ).toMatchObject({ kind: "table", layout: "stacked" });
+  const zip = await readDocxZip(stored);
+  const xml = await zip.entry("word/document.xml")?.text();
+  // The cell's text stands in the source table and in its copy.
+  expect(xml?.split("Name:")).toHaveLength(3);
   expect(analytics.exceptions()).toEqual([]);
 });
 
@@ -263,7 +283,7 @@ describe("nothing is stored", () => {
 
       expect(result).toMatchObject({
         answer: { code: 503, response: { code: REQUEST_OUT_OF_TIME_CODE } },
-        storedFiles: [],
+        storedKeys: [],
       });
       expect(scans).toBe(0);
       expect(changes).toEqual({});
@@ -299,7 +319,7 @@ describe("nothing is stored", () => {
           message: "Bilingual document rejected: content does not match",
         },
       },
-      storedFiles: [],
+      storedKeys: [],
     });
     expect(changes).toEqual({});
     expect(analytics.exceptions()).toEqual([]);

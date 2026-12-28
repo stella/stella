@@ -204,10 +204,11 @@ const recordings = async () =>
     .select({
       content: fields.content,
       createdBy: entities.createdBy,
+      kind: entities.kind,
       workspaceId: entities.workspaceId,
     })
     .from(entities)
-    .innerJoin(fields, eq(fields.entityVersionId, entities.currentVersionId))
+    .leftJoin(fields, eq(fields.entityVersionId, entities.currentVersionId))
     .where(eq(entities.name, FILE_NAME));
 
 test("the desktop files the recording it uploaded as a document of the matter, once", async () => {
@@ -229,10 +230,11 @@ test("the desktop files the recording it uploaded as a document of the matter, o
   expect(recording).toMatchObject({
     content: { fileName: FILE_NAME, mimeType: MIME_TYPE, type: "file" },
     createdBy: ids.userA1,
+    kind: "document",
     workspaceId: ids.wsA1,
   });
   // The document's file is the recording, not a key nothing is stored under.
-  if (recording?.content.type !== "file") {
+  if (recording?.content?.type !== "file") {
     panic("The recording has no file");
   }
   const key = createFileKey({

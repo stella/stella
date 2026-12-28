@@ -355,14 +355,18 @@ const defineCalendarRangeSuite = ({ label, connect }: CalendarSuiteDatabase) =>
         customStartDate: "2027-05-04",
         customEndDate: "2027-05-05",
       });
+      const bareTaskId = await seedTask({
+        name: "File the motion",
+        startAt: new Date("2027-05-04T07:00:00.000Z"),
+      });
 
-      const result: unknown = await list({
+      const result = await list({
         dateFrom: "2027-05-03T00:00:00Z",
         dateTo: "2027-05-04T23:59:59Z",
         datePropertyIds: ["_start-date", customStart],
       });
 
-      // Its cells moved its change time a little; the answer follows the row.
+      // Linking its version moved its change time; the answer follows the row.
       const [stored] = await testDb
         .select({ fieldId: fields.id, updatedAt: entities.updatedAt })
         .from(entities)
@@ -373,32 +377,42 @@ const defineCalendarRangeSuite = ({ label, connect }: CalendarSuiteDatabase) =>
         .where(
           and(eq(entities.id, taskId), eq(fields.propertyId, customStart)),
         );
-      expect(result).toEqual({
-        tasks: [
+      const tasks: unknown[] = "tasks" in result ? result.tasks : [];
+      expect(tasks).toHaveLength(2);
+      expect(tasks).toContainEqual({
+        taskId,
+        name: "Prepare hearing",
+        status: "open",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: stored?.updatedAt?.toISOString(),
+        dueDate: "2027-05-06T00:00:00.000Z",
+        startAt: "2027-05-03T09:00:00.000Z",
+        endAt: null,
+        occurredAt: null,
+        fields: [
           {
-            taskId,
-            name: "Prepare hearing",
-            status: "open",
-            createdAt: "2026-01-01T00:00:00.000Z",
-            updatedAt: stored?.updatedAt?.toISOString(),
-            dueDate: "2027-05-06T00:00:00.000Z",
-            startAt: "2027-05-03T09:00:00.000Z",
-            endAt: null,
-            occurredAt: null,
-            fields: [
-              {
-                id: stored?.fieldId,
-                entityId: taskId,
-                propertyId: customStart,
-                content: {
-                  type: "date",
-                  version: 1,
-                  value: "2027-05-04T00:00:00.000Z",
-                },
-              },
-            ],
+            id: stored?.fieldId,
+            entityId: taskId,
+            propertyId: customStart,
+            content: {
+              type: "date",
+              version: 1,
+              value: "2027-05-04T00:00:00.000Z",
+            },
           },
         ],
+      });
+      expect(tasks).toContainEqual({
+        taskId: bareTaskId,
+        name: "File the motion",
+        status: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        dueDate: null,
+        startAt: "2027-05-04T07:00:00.000Z",
+        endAt: null,
+        occurredAt: null,
+        fields: [],
       });
     });
 
