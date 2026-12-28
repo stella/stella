@@ -417,6 +417,12 @@ test("a duplicated folder holds the same tree under a free name, each part searc
       { column: attachmentColumn, name: "Schedule.docx" },
     ],
   });
+  // The copy tells two documents of one name apart, and their files too.
+  await newItem({
+    name: "Lease.docx",
+    parentId: root,
+    files: [{ column: documentColumn, name: "Lease.docx" }],
+  });
   const nested = await newItem({
     kind: "folder",
     name: "Nested",
@@ -451,6 +457,7 @@ test("a duplicated folder holds the same tree under a free name, each part searc
     " > folder Root_1",
     "Nested > document Note",
     "Root_1 > document Lease.docx",
+    "Root_1 > document Lease_1.docx",
     "Root_1 > folder Nested",
   ]);
   // The originals stand as they were, and none of them holds a copy.
@@ -468,6 +475,7 @@ test("a duplicated folder holds the same tree under a free name, each part searc
     copiedFiles.map(({ bytes, fileName }) => [fileName, bytes]).toSorted(),
   ).toEqual([
     ["Lease.docx", "Lease.docx"],
+    ["Lease_1.docx", "Lease.docx"],
     ["Schedule.docx", "Schedule.docx"],
   ]);
   expect(queued.searched.toSorted()).toEqual(copyIds.map(String).toSorted());
@@ -479,12 +487,15 @@ test("a duplicated folder holds the same tree under a free name, each part searc
     })
     .from(documentProcessingRuns)
     .where(inArray(documentProcessingRuns.entityId, copyIds));
-  expect(runs.map(({ fieldId }) => fieldId)).toEqual(
+  expect(runs.map(({ fieldId }) => fieldId).toSorted()).toEqual(
     copiedFiles
       .filter(({ column }) => column === documentColumn)
-      .map(({ fieldId }) => fieldId),
+      .map(({ fieldId }) => fieldId)
+      .toSorted(),
   );
-  expect(queued.runs).toEqual(runs.map(({ id }) => String(id)));
+  expect(queued.runs.toSorted()).toEqual(
+    runs.map(({ id }) => String(id)).toSorted(),
+  );
   const recorded = await database
     .select({ resourceId: auditLogs.resourceId, userId: auditLogs.userId })
     .from(auditLogs)
