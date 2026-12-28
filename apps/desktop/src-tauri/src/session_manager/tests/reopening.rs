@@ -876,11 +876,11 @@ async fn step_refused(
       "/v1/desktop-edit-sessions/{id}/status",
       get(move || async move {
         if reopened {
-          let mut mgr = opener.lock().await;
-          let session = mgr.sessions.get_mut("idle-0").unwrap();
           let mut remote = reopened_request().remote_session;
           remote.session_id = "idle-0".into();
-          session.reopen(&remote);
+          let mut mgr = opener.lock().await;
+          mgr.sessions.get_mut("idle-0").unwrap().reopen(&remote);
+          drop(mgr);
         }
         status()
       }),
@@ -956,6 +956,7 @@ async fn an_edit_an_older_server_has_ended_leaves_the_list_and_keeps_its_copy() 
         _ => None,
       })
       .expect("the copy is set aside");
+    drop(mgr);
     assert_eq!(std::fs::read(kept).unwrap(), LOCAL_EDIT);
     std::fs::remove_dir_all(after.root).unwrap();
   }
@@ -984,6 +985,7 @@ async fn an_answer_that_is_not_stellas_ends_no_edit() {
       let mgr = after.manager.lock().await;
       let session = &mgr.sessions["idle-0"];
       assert_eq!(std::fs::read(&session.file_path).unwrap(), LOCAL_EDIT);
+      drop(mgr);
       std::fs::remove_dir_all(after.root).unwrap();
     }
   }
@@ -997,6 +999,7 @@ async fn an_older_servers_answer_about_an_earlier_opening_ends_no_edit() {
     let session = &mgr.sessions["idle-0"];
     assert_eq!(session.last_error, None, "{step:?}");
     assert_eq!(std::fs::read(&session.file_path).unwrap(), LOCAL_EDIT);
+    drop(mgr);
     std::fs::remove_dir_all(after.root).unwrap();
   }
 }
@@ -1060,19 +1063,22 @@ async fn an_end_the_listener_hears_of_is_stored_before_it_stops() {
     go_on_with(&mut manager, stored);
     manager.sessions.get_mut(EARLIER_ID).unwrap().api_base_url = base_url;
     let manager = Arc::new(Mutex::new(manager));
-    let listener = {
-      let mut mgr = manager.lock().await;
-      mgr.ensure_sse_listener(&manager, EARLIER_ID);
-      let listener = mgr.sessions[EARLIER_ID].sse_listener.as_ref();
-      listener.unwrap().abort_handle()
-    };
-    tokio::time::timeout(Duration::from_secs(30), async {
-      while !listener.is_finished() {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-      }
-    })
-    .await
-    .expect("the listener stops");
+    // The session holds the listener's own handle, as in the app: ending the
+    // session decides by it whether to stop that task. Stopped or finished, the
+    // task lets go of `ending`.
+    let (ending, ended) = tokio::sync::oneshot::channel::<()>();
+    let listener = crate::sse::follow_events(Arc::clone(&manager), EARLIER_ID.into());
+    let mut mgr = manager.lock().await;
+    mgr.sessions.get_mut(EARLIER_ID).unwrap().sse_listener =
+      Some(tokio::spawn(async move {
+        let _ending = ending;
+        listener.await;
+      }));
+    drop(mgr);
+    tokio::time::timeout(Duration::from_secs(30), ended)
+      .await
+      .expect("the listener stops")
+      .expect_err("nothing is sent");
     server.abort();
 
     let mut mgr = manager.lock().await;
@@ -1120,7 +1126,7 @@ async fn a_lost_reply_is_not_read_as_a_takeover() {
   let mut saves = [(409, r#"{"message":"busy"}"#), (200, stored_save)].into_iter();
   let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
   let (saved, probed) = (Arc::clone(&asked), Arc::clone(&asked));
-  let mut save = move || {
+  let save = move || {
     saved.lock().unwrap().push("save");
     let (code, body) = saves.next().expect("an expected save");
     (
@@ -1133,7 +1139,7 @@ async fn a_lost_reply_is_not_read_as_a_takeover() {
     .route(
       "/v1/desktop-edit-sessions/{id}/checkpoint",
       post({
-        let save = Arc::new(std::sync::Mutex::new(move || save()));
+        let save = Arc::new(std::sync::Mutex::new(save));
         move |_: axum::body::Bytes| async move { (save.lock().unwrap())() }
       }),
     )
@@ -1165,11 +1171,10 @@ async fn a_lost_reply_is_not_read_as_a_takeover() {
   let manager = Arc::new(Mutex::new(manager));
 
   retry_session(Arc::clone(&manager), EARLIER_ID).await;
-  {
-    let mgr = manager.lock().await;
-    assert!(!mgr.sessions[EARLIER_ID].phase.taken_over());
-    assert_eq!(std::fs::read(&path).unwrap(), LOCAL_EDIT);
-  }
+  let mgr = manager.lock().await;
+  assert!(!mgr.sessions[EARLIER_ID].phase.taken_over());
+  drop(mgr);
+  assert_eq!(std::fs::read(&path).unwrap(), LOCAL_EDIT);
   retry_session(Arc::clone(&manager), EARLIER_ID).await;
   server.abort();
   let mgr = manager.lock().await;

@@ -2941,12 +2941,9 @@ impl SessionManager {
       return;
     }
 
-    let handle = crate::sse::spawn_sse_listener(
-      Arc::clone(manager_arc),
-      session_id.to_string(),
-      session.api_base_url.clone(),
-    );
-    session.sse_listener = Some(handle);
+    let events =
+      crate::sse::follow_events(Arc::clone(manager_arc), session_id.to_string());
+    session.sse_listener = Some(tokio::spawn(events));
   }
 
   /// Every copy gets a folder of its own. An earlier copy may hold unsent work

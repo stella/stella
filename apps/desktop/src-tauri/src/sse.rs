@@ -37,134 +37,128 @@ enum RemoteSessionStatus {
   },
 }
 
-/// Spawn an SSE listener for a session. Reconnects automatically
+/// Listens to a session's events. Reconnects automatically
 /// on disconnect. Returns when the session is removed.
-pub fn spawn_sse_listener(
-  manager: Arc<Mutex<SessionManager>>,
-  session_id: String,
-  _api_base_url: String,
-) -> tokio::task::JoinHandle<()> {
-  tokio::spawn(async move {
-    loop {
-      let Some((client, current_api_base_url, session_token)) = ({
-        let mgr = manager.lock().await;
-        mgr.remote_status_probe_details(&session_id)
-      }) else {
-        return;
-      };
+pub async fn follow_events(manager: Arc<Mutex<SessionManager>>, session_id: String) {
+  loop {
+    let Some((client, current_api_base_url, session_token)) = ({
+      let mgr = manager.lock().await;
+      mgr.remote_status_probe_details(&session_id)
+    }) else {
+      return;
+    };
 
-      // Replace localhost with 127.0.0.1 to avoid IPv6 resolution
-      // issues with reqwest on macOS.
-      let base = current_api_base_url.replace("localhost", "127.0.0.1");
-      let url = format!(
-        "{base}/v1/desktop-edit-sessions/\
+    // Replace localhost with 127.0.0.1 to avoid IPv6 resolution
+    // issues with reqwest on macOS.
+    let base = current_api_base_url.replace("localhost", "127.0.0.1");
+    let url = format!(
+      "{base}/v1/desktop-edit-sessions/\
          {session_id}/events"
-      );
+    );
 
-      tracing::info!(session_id = %session_id, "SSE connecting");
+    tracing::info!(session_id = %session_id, "SSE connecting");
 
-      tracing::debug!(session_id = %session_id, "SSE sending request");
-      let response = match client
-        .get(&url)
-        .bearer_auth(&session_token)
-        .header("Accept", "text/event-stream")
-        .send()
-        .await
-      {
-        Ok(r) => {
-          tracing::info!(
-            session_id = %session_id,
-            status = r.status().as_u16(),
-            "SSE got response"
-          );
-          if !r.status().is_success() {
-            let status = r.status().as_u16();
-            tracing::warn!(session_id = %session_id, status, "SSE rejected");
+    tracing::debug!(session_id = %session_id, "SSE sending request");
+    let response = match client
+      .get(&url)
+      .bearer_auth(&session_token)
+      .header("Accept", "text/event-stream")
+      .send()
+      .await
+    {
+      Ok(r) => {
+        tracing::info!(
+          session_id = %session_id,
+          status = r.status().as_u16(),
+          "SSE got response"
+        );
+        if !r.status().is_success() {
+          let status = r.status().as_u16();
+          tracing::warn!(session_id = %session_id, status, "SSE rejected");
 
-            match classify_sse_rejection(status) {
-              SseRejection::ProbeStatus => {
-                if follow_remote_status(&manager, &session_id).await {
-                  return;
-                }
+          match classify_sse_rejection(status) {
+            SseRejection::ProbeStatus => {
+              if follow_remote_status(&manager, &session_id).await {
+                return;
               }
-              SseRejection::Retry => {}
             }
-
-            tokio::time::sleep(RECONNECT_DELAY).await;
-            if !manager.lock().await.session_exists(&session_id) {
-              return;
-            }
-            continue;
+            SseRejection::Retry => {}
           }
-          r
-        }
-        Err(e) => {
-          tracing::debug!(
-            session_id = %session_id,
-            error = %e,
-            "SSE connection failed, retrying"
-          );
+
           tokio::time::sleep(RECONNECT_DELAY).await;
           if !manager.lock().await.session_exists(&session_id) {
             return;
           }
           continue;
         }
-      };
+        r
+      }
+      Err(e) => {
+        tracing::debug!(
+          session_id = %session_id,
+          error = %e,
+          "SSE connection failed, retrying"
+        );
+        tokio::time::sleep(RECONNECT_DELAY).await;
+        if !manager.lock().await.session_exists(&session_id) {
+          return;
+        }
+        continue;
+      }
+    };
 
-      tracing::info!(session_id = %session_id, "SSE connected");
+    tracing::info!(session_id = %session_id, "SSE connected");
 
-      let mut stream = response.bytes_stream();
-      let mut byte_buf: Vec<u8> = Vec::new();
+    let mut stream = response.bytes_stream();
+    let mut byte_buf: Vec<u8> = Vec::new();
 
-      while let Some(chunk) = stream.next().await {
-        let chunk = match chunk {
-          Ok(c) => c,
-          Err(e) => {
-            tracing::debug!(
-              session_id = %session_id,
-              error = %e,
-              "SSE stream error"
-            );
-            break;
-          }
-        };
-
-        let Some(frames) = drain_sse_frames(&mut byte_buf, &chunk) else {
-          tracing::warn!(
+    while let Some(chunk) = stream.next().await {
+      let chunk = match chunk {
+        Ok(c) => c,
+        Err(e) => {
+          tracing::debug!(
             session_id = %session_id,
-            max_frame_bytes = MAX_SSE_FRAME_BYTES,
-            "SSE frame exceeded the byte limit"
+            error = %e,
+            "SSE stream error"
           );
           break;
+        }
+      };
+
+      let Some(frames) = drain_sse_frames(&mut byte_buf, &chunk) else {
+        tracing::warn!(
+          session_id = %session_id,
+          max_frame_bytes = MAX_SSE_FRAME_BYTES,
+          "SSE frame exceeded the byte limit"
+        );
+        break;
+      };
+
+      // Only decode UTF-8 on frame boundaries to avoid corrupting
+      // multi-byte characters split across chunks.
+      for frame_bytes in frames {
+        let Ok(frame) = String::from_utf8(frame_bytes) else {
+          continue;
         };
 
-        // Only decode UTF-8 on frame boundaries to avoid corrupting
-        // multi-byte characters split across chunks.
-        for frame_bytes in frames {
-          let Ok(frame) = String::from_utf8(frame_bytes) else {
-            continue;
-          };
-
-          for line in frame.lines() {
-            if let Some(json_str) = line.strip_prefix("data: ")
-              && let Ok(event) = serde_json::from_str::<SseEvent>(json_str)
-              && handle_sse_event(&manager, &session_id, &event).await
-            {
-              return;
-            }
+        for line in frame.lines() {
+          if let Some(json_str) = line.strip_prefix("data: ")
+            && let Ok(event) = serde_json::from_str::<SseEvent>(json_str)
+            && handle_sse_event(&manager, &session_id, &event).await
+          {
+            return;
           }
         }
       }
-
-      tracing::info!(session_id = %session_id, "SSE disconnected, reconnecting");
-
-      if !manager.lock().await.session_exists(&session_id) {
-        return;
-      }
-      tokio::time::sleep(RECONNECT_DELAY).await;
     }
-  })
+
+    tracing::info!(session_id = %session_id, "SSE disconnected, reconnecting");
+
+    if !manager.lock().await.session_exists(&session_id) {
+      return;
+    }
+    tokio::time::sleep(RECONNECT_DELAY).await;
+  }
 }
 
 /// Appends `chunk` and returns the SSE frames (terminated by `\n\n`) it
