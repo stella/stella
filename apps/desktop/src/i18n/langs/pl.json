@@ -997,6 +997,7 @@
     "description": "Przytrzymaj {shortcut} i mów. Tekst pojawi się w aplikacji, której używasz. Mowa jest przetwarzana na tym komputerze i nie jest zapisywana.",
     "descriptionCloud": "Przytrzymaj {shortcut} i mów. Tekst pojawi się w aplikacji, której używasz. Mowę przetwarza stella AI, a stella jej nie przechowuje.",
     "destination": {
+      "audioLeaves": "Dźwięk jest wysyłany poza ten komputer.",
       "chooseModel": "Wybierz model",
       "cloud": "stella AI",
       "cloudDescription": "Dźwięk opuszcza ten komputer: w celu przetworzenia jest wysyłany do aplikacji stella, a za pośrednictwem dostawcy AI aplikacji stella do dostawcy wybranego modelu. stella go nie przechowuje.",
@@ -1057,10 +1058,12 @@
       "writtenAs": "Poprawna pisownia"
     },
     "groups": {
+      "basics": "Podstawy",
       "cleanup": "Poprawianie",
       "shortcut": "Skrót",
       "thisComputer": "Na tym komputerze",
-      "transcription": "Transkrypcja"
+      "transcription": "Transkrypcja",
+      "wordsAndFixes": "Słowa i poprawki"
     },
     "holdKey": {
       "description": "Inne skróty z tym klawiszem nadal działają.",

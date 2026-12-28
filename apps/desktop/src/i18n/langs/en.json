@@ -997,6 +997,7 @@
     "description": "Hold {shortcut} and speak. The text appears in the app you are using. Speech is transcribed on this computer and is not stored.",
     "descriptionCloud": "Hold {shortcut} and speak. The text appears in the app you are using. Speech is transcribed by stella AI and is not stored by stella.",
     "destination": {
+      "audioLeaves": "Audio leaves this computer.",
       "chooseModel": "Choose a model",
       "cloud": "stella AI",
       "cloudDescription": "Audio leaves this computer: it is sent to stella and, through stella’s AI provider, to the provider of the selected model for transcription. stella does not store it.",
@@ -1057,10 +1058,12 @@
       "writtenAs": "Written as"
     },
     "groups": {
+      "basics": "Basics",
       "cleanup": "Clean up",
       "shortcut": "Shortcut",
       "thisComputer": "On this computer",
-      "transcription": "Transcription"
+      "transcription": "Transcription",
+      "wordsAndFixes": "Words and fixes"
     },
     "holdKey": {
       "description": "Other shortcuts that use this key still work.",

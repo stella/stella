@@ -997,6 +997,7 @@
     "description": "Maintenez {shortcut} et parlez. Le texte apparaît dans l'application que vous utilisez. La parole est transcrite sur cet ordinateur et n'est pas conservée.",
     "descriptionCloud": "Maintenez {shortcut} et parlez. Le texte apparaît dans l’application que vous utilisez. La parole est transcrite par stella AI et n’est pas conservée par stella.",
     "destination": {
+      "audioLeaves": "L’audio quitte cet ordinateur.",
       "chooseModel": "Choisissez un modèle",
       "cloud": "stella AI",
       "cloudDescription": "L’audio quitte cet ordinateur : il est envoyé à stella puis, via le fournisseur d’IA de stella, au fournisseur du modèle choisi pour être transcrit. stella ne le conserve pas.",
@@ -1057,10 +1058,12 @@
       "writtenAs": "Orthographe correcte"
     },
     "groups": {
+      "basics": "Réglages de base",
       "cleanup": "Correction",
       "shortcut": "Raccourci",
       "thisComputer": "Sur cet ordinateur",
-      "transcription": "Transcription"
+      "transcription": "Transcription",
+      "wordsAndFixes": "Mots et corrections"
     },
     "holdKey": {
       "description": "Les autres raccourcis qui utilisent cette touche fonctionnent toujours.",
