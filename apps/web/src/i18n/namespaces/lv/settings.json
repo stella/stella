@@ -38,7 +38,24 @@
     "organizationId": "ID",
     "organizationLeft": "Jūs pametāt organizāciju.",
     "planAndUsage": "Plāns un lietojums",
-    "toolsDescription": "Kur AI var meklēt visiem šīs organizācijas dalībniekiem."
+    "toolHints": {
+      "ares": "Uzņēmumi pēc nosaukuma vai reģistrācijas numura",
+      "boe": "Likumi, oficiālie izdevumi un uzņēmumu paziņojumi",
+      "companies": "Uzņēmumi pēc nosaukuma vai numura",
+      "eru": "Turētāji pēc nosaukuma, numura vai vietas",
+      "gcis": "Uzņēmumi pēc nosaukuma vai nodokļu numura",
+      "infosoud": "Lietas pēc numura, tiesas vai puses",
+      "krs": "Organizācijas pēc KRS numura",
+      "more": "Vēl citās valstīs ({count})",
+      "normattiva": "Likumi noteiktā datumā",
+      "orsr": "Komercreģistrs",
+      "other": "Citi rīki",
+      "prh": "Uzņēmumi pēc nosaukuma vai ID",
+      "rpo": "Tirgotāji, biedrības un valsts iestādes",
+      "search": "Meklēt rīkus vai valstis",
+      "setByOrganization": "Iestata jūsu organizācija",
+      "vies": "Turētājs, ja norādīts"
+    }
   },
   "appearance": {
     "calendar": "Kalendārs",

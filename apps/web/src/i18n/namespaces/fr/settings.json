@@ -38,7 +38,24 @@
     "organizationId": "ID",
     "organizationLeft": "Vous avez quitté l’organisation.",
     "planAndUsage": "Offre et utilisation",
-    "toolsDescription": "Ce que l’IA peut consulter pour toutes les personnes de cette organisation."
+    "toolHints": {
+      "ares": "Entreprises par nom ou numéro d’immatriculation",
+      "boe": "Lois, journaux officiels et annonces des sociétés",
+      "companies": "Entreprises par nom ou numéro",
+      "eru": "Titulaires par nom, numéro ou lieu",
+      "gcis": "Entreprises par nom ou numéro fiscal",
+      "infosoud": "Affaires par numéro, tribunal ou partie",
+      "krs": "Organisations par numéro KRS",
+      "more": "{count} de plus dans d’autres pays",
+      "normattiva": "Lois à une date donnée",
+      "orsr": "Registre du commerce",
+      "other": "Autres outils",
+      "prh": "Entreprises par nom ou identifiant",
+      "rpo": "Commerçants, associations et organismes publics",
+      "search": "Rechercher un outil ou un pays",
+      "setByOrganization": "Défini par votre organisation",
+      "vies": "Titulaire si disponible"
+    }
   },
   "appearance": {
     "calendar": "Calendrier",

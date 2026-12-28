@@ -38,7 +38,24 @@
     "organizationId": "ID",
     "organizationLeft": "Olete organisatsioonist lahkunud.",
     "planAndUsage": "Pakett ja kasutus",
-    "toolsDescription": "Kust tehisintellekt saab kõigi selle organisatsiooni inimeste jaoks teavet otsida."
+    "toolHints": {
+      "ares": "Ettevõtted nime või registrikoodi järgi",
+      "boe": "Seadused, teatajad ja ettevõtete teated",
+      "companies": "Ettevõtted nime või numbri järgi",
+      "eru": "Omanikud nime, numbri või koha järgi",
+      "gcis": "Ettevõtted nime või maksunumbri järgi",
+      "infosoud": "Kohtuasjad numbri, kohtu või poole järgi",
+      "krs": "Organisatsioonid KRS-numbri järgi",
+      "more": "Veel {count} teistes riikides",
+      "normattiva": "Seadused kindlal kuupäeval",
+      "orsr": "Äriregister",
+      "other": "Muud tööriistad",
+      "prh": "Ettevõtted nime või ID järgi",
+      "rpo": "Ettevõtjad, ühendused ja avalikud asutused",
+      "search": "Otsi tööriistu või riike",
+      "setByOrganization": "Määrab Teie organisatsioon",
+      "vies": "Omanik, kui teada"
+    }
   },
   "appearance": {
     "calendar": "Kalender",

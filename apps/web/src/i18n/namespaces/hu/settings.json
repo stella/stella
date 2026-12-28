@@ -38,7 +38,24 @@
     "organizationId": "Azonosító",
     "organizationLeft": "Kilépett a szervezetből.",
     "planAndUsage": "Csomag és használat",
-    "toolsDescription": "Ahol az AI a szervezet minden tagja számára kereshet."
+    "toolHints": {
+      "ares": "Cégek név vagy cégjegyzékszám alapján",
+      "boe": "Törvények, közlönyök és céges hirdetmények",
+      "companies": "Cégek név vagy szám alapján",
+      "eru": "Jogosultak név, szám vagy hely alapján",
+      "gcis": "Cégek név vagy adószám alapján",
+      "infosoud": "Ügyek ügyszám, bíróság vagy fél alapján",
+      "krs": "Szervezetek KRS-szám alapján",
+      "more": "További eszközök más országokban ({count})",
+      "normattiva": "Jogszabályok adott napon",
+      "orsr": "Cégjegyzék",
+      "other": "Egyéb eszközök",
+      "prh": "Cégek név vagy azonosító alapján",
+      "rpo": "Vállalkozók, egyesületek és közintézmények",
+      "search": "Eszközök vagy országok keresése",
+      "setByOrganization": "Az Ön szervezete állítja be",
+      "vies": "Jogosult, ha elérhető"
+    }
   },
   "appearance": {
     "calendar": "Naptár",

@@ -38,7 +38,24 @@
     "organizationId": "ID",
     "organizationLeft": "Išėjote iš organizacijos.",
     "planAndUsage": "Planas ir naudojimas",
-    "toolsDescription": "Kur DI gali ieškoti visiems šios organizacijos nariams."
+    "toolHints": {
+      "ares": "Įmonės pagal pavadinimą arba įmonės kodą",
+      "boe": "Įstatymai, leidiniai ir įmonių pranešimai",
+      "companies": "Įmonės pagal pavadinimą arba numerį",
+      "eru": "Turėtojai pagal pavadinimą, numerį ar vietą",
+      "gcis": "Įmonės pagal pavadinimą ar mokesčių mokėtojo kodą",
+      "infosoud": "Bylos pagal numerį, teismą ar šalį",
+      "krs": "Organizacijos pagal KRS numerį",
+      "more": "Daugiau kitose šalyse ({count})",
+      "normattiva": "Įstatymai pasirinktą dieną",
+      "orsr": "Prekybos registras",
+      "other": "Kiti įrankiai",
+      "prh": "Įmonės pagal pavadinimą arba ID",
+      "rpo": "Verslininkai, asociacijos ir viešosios įstaigos",
+      "search": "Ieškoti įrankių arba šalių",
+      "setByOrganization": "Nustato jūsų organizacija",
+      "vies": "Turėtojas, jei nurodytas"
+    }
   },
   "appearance": {
     "calendar": "Kalendorius",
