@@ -587,7 +587,7 @@ const InvoiceLead = ({
     invoice.reference,
   ].filter((fact) => fact !== null && fact !== "");
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex min-w-0 grow basis-full flex-col gap-1 sm:basis-64">
       <BillingLead
         detail={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -893,7 +893,8 @@ const InvoiceCreditLinks = ({
           params={{ workspaceId, invoiceId: credit.id }}
           to="/workspaces/$workspaceId/invoices/$invoiceId"
         >
-          {credit.invoiceNumber ?? t("billing.invoices.statuses.draft")}
+          {credit.invoiceNumber !== null && <>{credit.invoiceNumber} · </>}
+          {t(`billing.invoices.statuses.${credit.status}`)}
           {credit.refundedAmount > 0 && (
             <>
               {" "}

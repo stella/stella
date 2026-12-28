@@ -389,6 +389,7 @@
         "replacementNumber": "Opravená faktura {number}",
         "replacementVoided": "Opravená faktura byla stornována. Chcete-li práci znovu vyfakturovat, vystavte dobropis na celé položky a potom novou fakturu.",
         "replacementVoidedCreditNote": "Opravená faktura byla stornována, práce je ale stále vyfakturovaná zde. Chcete-li ji vyfakturovat znovu, stornujte dobropis a vystavte nový na celé položky. Pokud klient stornovaný dobropis má, sdělte mu, že ho nahrazuje nový.",
+        "replacementVoidedCreditNoteNumber": "Opravená faktura byla stornována, práce je ale stále vyfakturovaná zde. Chcete-li ji vyfakturovat znovu, stornujte dobropis {number} a vystavte nový na celé položky. Pokud klient stornovaný dobropis má, sdělte mu, že ho nahrazuje nový.",
         "sentAcknowledge": "Beru na vědomí, že klient fakturu už obdržel",
         "workFreed": "Časové záznamy a výdaje na této faktuře se vrátí mezi nevyfakturované.",
         "workFreedWhenCredited": "Časové záznamy a výdaje zůstanou vyfakturované na faktuře {number}. Mezi nevyfakturované se vrátí, jakmile k ní vystavíte dobropis.",

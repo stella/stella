@@ -180,7 +180,35 @@ type CorrectionInvoice = {
   removal: InvoiceRemoval;
   replacementIssue: InvoiceReplacementIssue | null;
   creditNoteReplacement: CreditNoteReplacement | null;
+  creditNotes: ListedCreditNotes;
   status: InvoiceStatus;
+};
+
+type ListedCreditNotes =
+  | {
+      type: "complete";
+      rows: readonly {
+        invoiceNumber: string | null;
+        status: InvoiceStatus;
+        final: boolean;
+        refundedAmount: number;
+      }[];
+    }
+  | { type: "overflow" };
+
+/** The number of the only issued credit note that can still be voided. */
+const onlyVoidableCreditNote = (creditNotes: ListedCreditNotes) => {
+  if (creditNotes.type === "overflow") {
+    return null;
+  }
+  const [note, ...others] = creditNotes.rows.filter(
+    ({ status, final }) => status !== "draft" && status !== "void" && !final,
+  );
+  // A refunded note cannot be voided yet, but it may be the one that keeps the
+  // work: it is counted, so that no other note is named in its place.
+  return note === undefined || others.length > 0 || note.refundedAmount > 0
+    ? null
+    : note.invoiceNumber;
 };
 
 /** What a correction's documents wait for, leading to the one that is next. */
@@ -198,8 +226,13 @@ export const CorrectionNextStep = ({
       return <CorrectionNote>{t("replacementVoided")}</CorrectionNote>;
     }
     if (removal.reason === "credit_note_keeps_work") {
+      const number = onlyVoidableCreditNote(invoice.creditNotes);
       return (
-        <CorrectionNote>{t("replacementVoidedCreditNote")}</CorrectionNote>
+        <CorrectionNote>
+          {number === null
+            ? t("replacementVoidedCreditNote")
+            : t("replacementVoidedCreditNoteNumber", { number })}
+        </CorrectionNote>
       );
     }
     if (removal.reason === "credited_work_kept") {

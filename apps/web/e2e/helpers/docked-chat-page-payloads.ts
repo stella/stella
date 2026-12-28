@@ -146,6 +146,7 @@ export const dockedChatPagePayloads = ({
     originalInvoice: null,
     correctedInvoice: null,
     creditNotes: { type: "complete", rows: [] },
+    creditNoteFinal: false,
     advanceDeductions: [],
     deductibleAdvances: { type: "complete", rows: [] },
     deductedBy: { type: "complete", rows: [] },

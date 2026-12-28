@@ -955,6 +955,7 @@
   "billing.invoices.removal.replacementNumber": "Corrected invoice {number}",
   "billing.invoices.removal.replacementVoided": "The corrected invoice was voided. To bill the work again, issue a credit note for whole lines, then a new invoice.",
   "billing.invoices.removal.replacementVoidedCreditNote": "The corrected invoice was voided, but the work is still billed here. To bill it again, void the credit note and issue a new one for whole lines. If the client has the voided credit note, tell them that the new one replaces it.",
+  "billing.invoices.removal.replacementVoidedCreditNoteNumber": "The corrected invoice was voided, but the work is still billed here. To bill it again, void credit note {number} and issue a new one for whole lines. If the client has the voided credit note, tell them that the new one replaces it.",
   "billing.invoices.removal.sentAcknowledge": "I understand the client already received this invoice",
   "billing.invoices.removal.workFreed": "Time entries and expenses billed on this invoice return to unbilled.",
   "billing.invoices.removal.workFreedWhenCredited": "The time entries and expenses stay billed on invoice {number}. They return to unbilled once its credit note is issued.",

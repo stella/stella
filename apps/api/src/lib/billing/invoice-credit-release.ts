@@ -352,19 +352,22 @@ const finalCredit = or(
   isNotNull(originalLine.releasedAt),
 );
 
-/** Whether an issued credit note can no longer be taken back. */
-export const creditNoteIsFinal = async (
+/** Which of these credit notes can no longer be taken back once issued. */
+export const readFinalCreditNotes = async (
   tx: Transaction,
-  creditNoteId: SafeId<"invoice">,
-) =>
-  (
-    await tx
-      .select({ id: invoiceLines.id })
-      .from(invoiceLines)
-      .innerJoin(originalLine, creditsOriginalLine)
-      .where(and(eq(invoiceLines.invoiceId, creditNoteId), finalCredit))
-      .limit(1)
-  ).length > 0;
+  creditNoteIds: readonly SafeId<"invoice">[],
+): Promise<ReadonlySet<SafeId<"invoice">>> => {
+  if (creditNoteIds.length === 0) {
+    return new Set();
+  }
+  const final = await tx
+    .selectDistinct({ id: invoiceLines.invoiceId })
+    .from(invoiceLines)
+    .innerJoin(originalLine, creditsOriginalLine)
+    .where(and(inArray(invoiceLines.invoiceId, creditNoteIds), finalCredit))
+    .limit(creditNoteIds.length);
+  return new Set(final.map(({ id }) => id));
+};
 
 export const ISSUED_CREDIT_STATUSES = [
   INVOICE_STATUS.FINALIZED,

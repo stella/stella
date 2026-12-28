@@ -117,6 +117,7 @@ const invoice = {
   originalInvoice: null,
   correctedInvoice: null,
   creditNotes: { type: "complete", rows: [] },
+  creditNoteFinal: false,
   advanceDeductions: [],
   deductibleAdvances: { type: "complete", rows: [] },
   deductedBy: { type: "complete", rows: [] },
@@ -1841,6 +1842,72 @@ test.each([
     expect(view.getByText(text)).toBeDefined();
   },
 );
+
+const listedNote = (
+  number: string,
+  status: "sent" | "void",
+  final: boolean,
+  refundedAmount = 0,
+) => ({
+  id: toSafeId<"invoice">(`01900000-0000-7000-8000-0000000000${number}`),
+  invoiceNumber: `CN-${number}`,
+  invoiceDate: "2026-01-20",
+  refundedAmount,
+  status,
+  final,
+});
+
+test.each([
+  {
+    voidable: "the only credit note that can be voided",
+    rows: [
+      listedNote("91", "void", false),
+      listedNote("92", "sent", true),
+      listedNote("93", "sent", false),
+    ],
+    text: removalMessages.replacementVoidedCreditNoteNumber.replaceAll(
+      "{number}",
+      "CN-93",
+    ),
+  },
+  {
+    voidable: "none of two that can be voided",
+    rows: [listedNote("92", "sent", false), listedNote("93", "sent", false)],
+    text: removalMessages.replacementVoidedCreditNote,
+  },
+  {
+    voidable: "no credit note beside a refunded one",
+    rows: [
+      listedNote("93", "sent", false),
+      listedNote("94", "sent", false, 100),
+    ],
+    text: removalMessages.replacementVoidedCreditNote,
+  },
+  {
+    voidable: "no single credit note with a refund",
+    rows: [listedNote("94", "sent", false, 100)],
+    text: removalMessages.replacementVoidedCreditNote,
+  },
+])("the way on names $voidable", async ({ rows, text }) => {
+  const { view } = await mountInvoice("member", true, true, [], {
+    ...invoice,
+    creditNotes: { type: "complete", rows: [...rows] },
+    removal: {
+      type: "blocked",
+      reason: "credit_note_keeps_work",
+      nextStep: "",
+    },
+  });
+  expect(view.getByText(text)).toBeDefined();
+  for (const { invoiceNumber, status } of rows) {
+    const shown = messages.billing.invoices.statuses[status];
+    expect(
+      view.getByRole("link", {
+        name: (name) => name.startsWith(`${invoiceNumber} · ${shown}`),
+      }),
+    ).toBeDefined();
+  }
+});
 
 test("an ordinary credited invoice gives no advice about voiding", async () => {
   const { view } = await mountInvoice("member", true, true, [], {

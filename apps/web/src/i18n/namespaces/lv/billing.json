@@ -389,6 +389,7 @@
         "replacementNumber": "Labotais rēķins {number}",
         "replacementVoided": "Labotais rēķins ir anulēts. Lai par darbu atkal izrakstītu rēķinu, izrakstiet kredītrēķinu par veselām rindām un pēc tam jaunu rēķinu.",
         "replacementVoidedCreditNote": "Labotais rēķins ir anulēts, bet darbs joprojām ir iekļauts šajā rēķinā. Lai par to atkal izrakstītu rēķinu, anulējiet kredītrēķinu un izrakstiet jaunu par veselām rindām. Ja klientam ir anulētais kredītrēķins, informējiet, ka to aizstāj jaunais.",
+        "replacementVoidedCreditNoteNumber": "Labotais rēķins ir anulēts, bet darbs joprojām ir iekļauts šajā rēķinā. Lai par to atkal izrakstītu rēķinu, anulējiet kredītrēķinu {number} un izrakstiet jaunu par veselām rindām. Ja klientam ir anulētais kredītrēķins, informējiet, ka to aizstāj jaunais.",
         "sentAcknowledge": "Es saprotu, ka klients šo rēķinu jau ir saņēmis",
         "workFreed": "Šī rēķina laika ieraksti un izdevumi atkal kļūst neizrakstīti.",
         "workFreedWhenCredited": "Laika ieraksti un izdevumi paliek izrakstīti rēķinā {number}. Tie atkal kļūs neizrakstīti, kad tiks izrakstīts tā kredītrēķins.",

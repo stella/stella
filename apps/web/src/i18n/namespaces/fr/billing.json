@@ -389,6 +389,7 @@
         "replacementNumber": "Facture corrigée {number}",
         "replacementVoided": "La facture corrigée a été annulée. Pour facturer à nouveau le travail, émettez un avoir portant sur des lignes entières, puis une nouvelle facture.",
         "replacementVoidedCreditNote": "La facture corrigée a été annulée, mais le travail reste facturé ici. Pour le facturer à nouveau, annulez l'avoir et émettez-en un nouveau portant sur des lignes entières. Si le client a l'avoir annulé, informez-le que le nouveau le remplace.",
+        "replacementVoidedCreditNoteNumber": "La facture corrigée a été annulée, mais le travail reste facturé ici. Pour le facturer à nouveau, annulez l'avoir {number} et émettez-en un nouveau portant sur des lignes entières. Si le client a l'avoir annulé, informez-le que le nouveau le remplace.",
         "sentAcknowledge": "Je comprends que le client a déjà reçu cette facture",
         "workFreed": "Les saisies de temps et frais de cette facture redeviennent non facturés.",
         "workFreedWhenCredited": "Les saisies de temps et frais restent facturés sur la facture {number}. Ils redeviendront non facturés dès l'émission de son avoir.",

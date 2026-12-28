@@ -389,6 +389,7 @@
         "replacementNumber": "Parandatud arve {number}",
         "replacementVoided": "Parandatud arve tühistati. Töö uuesti arveldamiseks väljastage kreeditarve tervete ridade kohta ja seejärel uus arve.",
         "replacementVoidedCreditNote": "Parandatud arve tühistati, kuid töö on endiselt arveldatud siin. Selle uuesti arveldamiseks tühistage kreeditarve ja väljastage uus tervete ridade kohta. Kui kliendil on tühistatud kreeditarve, andke talle teada, et uus asendab seda.",
+        "replacementVoidedCreditNoteNumber": "Parandatud arve tühistati, kuid töö on endiselt arveldatud siin. Selle uuesti arveldamiseks tühistage kreeditarve {number} ja väljastage uus tervete ridade kohta. Kui kliendil on tühistatud kreeditarve, andke talle teada, et uus asendab seda.",
         "sentAcknowledge": "Saan aru, et klient on selle arve juba kätte saanud",
         "workFreed": "Selle arve ajakanded ja kulud muutuvad uuesti arveldamata.",
         "workFreedWhenCredited": "Ajakanded ja kulud jäävad arveldatuks arvel {number}. Need muutuvad uuesti arveldamata, kui selle kreeditarve on väljastatud.",

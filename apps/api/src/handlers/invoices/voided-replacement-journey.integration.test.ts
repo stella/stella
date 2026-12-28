@@ -212,9 +212,30 @@ describe("after the replacement of a corrected invoice was voided", () => {
   test("its issued credit note has already freed the work", async () => {
     const { hour, other, original } = await sentInvoice();
     const { creditNoteId, replacementInvoiceId } = await correct(original);
+    const finalSaid = async () => ({
+      note: (await read(creditNoteId)).creditNoteFinal,
+      listed: (await read(original)).creditNotes,
+    });
+    const listed = (final: boolean) => ({
+      type: "complete",
+      rows: [{ id: creditNoteId, final }],
+    });
     await issue(creditNoteId);
     await issue(replacementInvoiceId);
+    expect(await finalSaid()).toMatchObject({
+      note: false,
+      listed: listed(false),
+    });
     await expectDone(replacementInvoiceId, "void");
+    expect(await finalSaid()).toMatchObject({
+      note: true,
+      listed: listed(true),
+    });
+    for (const action of ["void", "revert_to_draft"] as const) {
+      expect(await act(creditNoteId, action)).toMatchObject({
+        response: { code: "credit_note_released_work" },
+      });
+    }
     await expectBilledOnceMore({
       work: [hour, other],
       documents: [original, creditNoteId, replacementInvoiceId],

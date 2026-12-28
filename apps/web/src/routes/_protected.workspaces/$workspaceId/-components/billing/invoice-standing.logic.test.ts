@@ -127,7 +127,7 @@ describe("whether an issued invoice can be taken back", () => {
     payments: [],
     creditNotes: { type: "complete", rows: [] },
     deductedBy: { type: "complete", rows: [] },
-    lines: [{ creditedLineId: null }],
+    creditNoteFinal: false,
     creditNoteReplacement: null,
   } as const;
   const linked = (status: "draft" | "finalized" | "void") =>
@@ -152,11 +152,7 @@ describe("whether an issued invoice can be taken back", () => {
       false,
     ],
     ["a void one deducting it", { ...FREE, deductedBy: linked("void") }, true],
-    [
-      "work it made billable again",
-      { ...FREE, lines: [{ creditedLineId: "line-1" }] },
-      false,
-    ],
+    ["work it made billable again", { ...FREE, creditNoteFinal: true }, false],
     [
       "a replacement waiting for this credit",
       { ...FREE, creditNoteReplacement: { type: "waiting" } },

@@ -389,6 +389,7 @@
         "replacementNumber": "Pataisyta sąskaita {number}",
         "replacementVoided": "Pataisyta sąskaita panaikinta. Norėdami vėl išrašyti sąskaitą už darbą, išrašykite kreditinę sąskaitą ištisoms eilutėms, o tada naują sąskaitą.",
         "replacementVoidedCreditNote": "Pataisyta sąskaita panaikinta, bet darbas vis dar įtrauktas į šią sąskaitą. Norėdami vėl išrašyti už jį sąskaitą, panaikinkite kreditinę sąskaitą ir išrašykite naują ištisoms eilutėms. Jei klientas turi panaikintą kreditinę sąskaitą, praneškite jam, kad ją pakeičia nauja.",
+        "replacementVoidedCreditNoteNumber": "Pataisyta sąskaita panaikinta, bet darbas vis dar įtrauktas į šią sąskaitą. Norėdami vėl išrašyti už jį sąskaitą, panaikinkite kreditinę sąskaitą {number} ir išrašykite naują ištisoms eilutėms. Jei klientas turi panaikintą kreditinę sąskaitą, praneškite jam, kad ją pakeičia nauja.",
         "sentAcknowledge": "Suprantu, kad klientas šią sąskaitą jau gavo",
         "workFreed": "Šios sąskaitos laiko įrašai ir išlaidos vėl tampa neišrašyti.",
         "workFreedWhenCredited": "Laiko įrašai ir išlaidos lieka įtraukti į sąskaitą {number}. Išrašius jos kreditinę sąskaitą, jie vėl taps neišrašyti.",

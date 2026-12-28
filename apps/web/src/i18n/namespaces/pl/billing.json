@@ -389,6 +389,7 @@
         "replacementNumber": "Poprawiona faktura {number}",
         "replacementVoided": "Poprawiona faktura została unieważniona. Aby ponownie zafakturować pracę, wystaw fakturę korygującą na całe pozycje, a potem nową fakturę.",
         "replacementVoidedCreditNote": "Poprawiona faktura została unieważniona, ale praca nadal jest zafakturowana tutaj. Aby zafakturować ją ponownie, unieważnij fakturę korygującą i wystaw nową na całe pozycje. Jeśli klient ma unieważnioną fakturę korygującą, poinformuj go, że zastępuje ją nowa.",
+        "replacementVoidedCreditNoteNumber": "Poprawiona faktura została unieważniona, ale praca nadal jest zafakturowana tutaj. Aby zafakturować ją ponownie, unieważnij fakturę korygującą {number} i wystaw nową na całe pozycje. Jeśli klient ma unieważnioną fakturę korygującą, poinformuj go, że zastępuje ją nowa.",
         "sentAcknowledge": "Rozumiem, że klient już otrzymał tę fakturę",
         "workFreed": "Wpisy czasu i wydatki z tej faktury wrócą do niezafakturowanych.",
         "workFreedWhenCredited": "Wpisy czasu i wydatki pozostaną zafakturowane na fakturze {number}. Wrócą do niezafakturowanych po wystawieniu do niej faktury korygującej.",

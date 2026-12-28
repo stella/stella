@@ -389,6 +389,7 @@
         "replacementNumber": "Factura corregida {number}",
         "replacementVoided": "La factura corregida se anuló. Para volver a facturar el trabajo, emita una nota de crédito por líneas completas y después una factura nueva.",
         "replacementVoidedCreditNote": "La factura corregida se anuló, pero el trabajo sigue facturado aquí. Para volver a facturarlo, anule la nota de crédito y emita otra por líneas completas. Si el cliente tiene la nota de crédito anulada, indíquele que la nueva la sustituye.",
+        "replacementVoidedCreditNoteNumber": "La factura corregida se anuló, pero el trabajo sigue facturado aquí. Para volver a facturarlo, anule la nota de crédito {number} y emita otra por líneas completas. Si el cliente tiene la nota de crédito anulada, indíquele que la nueva la sustituye.",
         "sentAcknowledge": "Entiendo que el cliente ya recibió esta factura",
         "workFreed": "Los registros de tiempo y gastos de esta factura vuelven a quedar sin facturar.",
         "workFreedWhenCredited": "Los registros de tiempo y gastos siguen facturados en la factura {number}. Volverán a quedar sin facturar cuando se emita su nota de crédito.",

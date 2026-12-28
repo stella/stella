@@ -38,9 +38,9 @@ import {
   replacementIssueRefusal,
 } from "@/api/lib/billing/invoice-correction-order";
 import {
-  creditNoteIsFinal,
   LIVE_REPLACEMENT_STEP,
   readCreditNoteEntryIds,
+  readFinalCreditNotes,
   readLiveReplacement,
   readReplacedEntryIds,
   releaseCreditedWork,
@@ -507,7 +507,7 @@ const linkedRecordsRefusal = async (
     workspaceId: SafeId<"workspace">;
   },
 ): Promise<HandlerError | null> => {
-  if (await creditNoteIsFinal(tx, invoiceId)) {
+  if ((await readFinalCreditNotes(tx, [invoiceId])).has(invoiceId)) {
     return new HandlerError({
       status: 409,
       code: "credit_note_released_work",
