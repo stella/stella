@@ -298,7 +298,10 @@ test("two simultaneous edits and a conversion retain an unfamiliar group only in
   const stored = await testDb.query.workspaceViews.findFirst({
     where: { id: { eq: viewId } },
   });
-  expect(stored?.layout.filters).toEqual([group, leaf]);
+  if (stored?.layout.type !== "table") {
+    throw new Error("Expected the converted view to be stored as a table");
+  }
+  expect(stored.layout.filters).toEqual([group, leaf]);
   const views = await listViews.handler(
     createTestHandlerContext<Parameters<typeof listViews.handler>[0]>(
       context(),
@@ -325,7 +328,7 @@ test("two simultaneous edits and a conversion retain an unfamiliar group only in
   const removed = await testDb.query.workspaceViews.findFirst({
     where: { id: { eq: viewId } },
   });
-  expect(removed?.layout).toEqual({ ...stored?.layout, filters: [leaf] });
+  expect(removed?.layout).toEqual({ ...stored.layout, filters: [leaf] });
 
   expect(
     await edit({
