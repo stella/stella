@@ -328,6 +328,8 @@
     "nextChange": "Next Change",
     "numberedList": "Numbered List",
     "openCurrentVersion": "Open the current version",
+    "ownerChangedDescription": "You are now signed in to a different account or organization. Switch back to save them.",
+    "ownerChangedTitle": "Your changes are not saved yet",
     "parseError": "The document could not be parsed. It may be corrupted or in an unsupported format.",
     "paste": "Paste",
     "pasteUnformatted": "Paste without formatting",

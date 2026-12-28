@@ -328,6 +328,8 @@
     "nextChange": "Następna zmiana",
     "numberedList": "Lista numerowana",
     "openCurrentVersion": "Otwórz bieżącą wersję",
+    "ownerChangedDescription": "Teraz korzystasz z innego konta lub innej organizacji. Wróć do poprzedniego konta lub organizacji, aby zapisać zmiany.",
+    "ownerChangedTitle": "Zmiany nie zostały jeszcze zapisane",
     "parseError": "Nie udało się przetworzyć dokumentu. Może być uszkodzony lub w nieobsługiwanym formacie.",
     "paste": "Wklej",
     "pasteUnformatted": "Wklej bez formatowania",

@@ -9,6 +9,7 @@ import { useRef, useState } from "react";
 
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { panic, Result, TaggedError } from "better-result";
+import { useTranslations } from "use-intl";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { PageMember } from "@stll/api-contract/page-member";
@@ -17,7 +18,7 @@ import {
   mayHaveReachedServer,
 } from "@stll/api-contract/request-delivery";
 import { fetchWithTimeout } from "@stll/fetch";
-import { useMountEffect } from "@stll/ui/effects";
+import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import { refetchDocxSuggestionsList } from "@/components/ai-suggestions/docx-suggestion-cache";
@@ -35,6 +36,7 @@ import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { sessionOptions } from "@/lib/auth-query-options";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
@@ -115,7 +117,7 @@ type Upload = {
 type SessionCredentials = { sessionId: string; sessionToken: string };
 /** The session this editor writes to, and the draft it shows. */
 type OpenSession = SessionCredentials & {
-  member: PageMember | null;
+  member: PageMember;
   copies: UnsavedCopyKeeper;
   draft: DocxDraft;
   fileName: string;
@@ -179,6 +181,76 @@ const finishDetachedSession = async (session: SessionCredentials) => {
   }
 };
 
+/** Ownership lasts as long as the open document, including when its session
+ * query has no observers. Eviction cannot grant or revoke a write. */
+const useDocumentOwner = () => {
+  const t = useTranslations();
+  const { id, activeOrganizationId } = useAuthenticatedUser();
+  const client = useQueryClient();
+  const [member] = useState<PageMember>(
+    () =>
+      readPageMember() ?? { userId: id, organizationId: activeOrganizationId },
+  );
+  const lastKnown = useRef(member);
+  const readMember = () => {
+    const current = client.getQueryData(sessionOptions.queryKey);
+    return current ? memberOfSession(current) : lastKnown.current;
+  };
+  const stillOwns = useLatestCallback(
+    ({ member: owner }: Pick<OpenSession, "member">, explain = false) => {
+      const page = readPageMember();
+      const known = readMember();
+      if (
+        isDocumentEnding() ||
+        owner.userId !== id ||
+        known.userId !== owner.userId ||
+        (page && page.userId !== owner.userId)
+      ) {
+        return false;
+      }
+      const canSave =
+        !isPageHeld() &&
+        activeOrganizationId === owner.organizationId &&
+        isSameMember(owner, known) &&
+        (!page || isSameMember(owner, page));
+      if (!canSave && explain) {
+        stellaToast.add({
+          type: "warning",
+          title: t("folio.ownerChangedTitle"),
+          description: t("folio.ownerChangedDescription"),
+        });
+      }
+      return canSave;
+    },
+  );
+  const listener = useRef<(() => void) | null>(null);
+  useMountEffect(() => {
+    const sessionHash = hashKey(sessionOptions.queryKey);
+    lastKnown.current = readMember();
+    return client.getQueryCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.action.type === "success" &&
+        event.query.queryHash === sessionHash
+      ) {
+        lastKnown.current = readMember();
+        if (stillOwns({ member })) {
+          listener.current?.();
+        }
+      }
+    });
+  });
+  const watchMember = useLatestCallback((onReturn: () => void) => {
+    listener.current = onReturn;
+    return () => {
+      if (listener.current === onReturn) {
+        listener.current = null;
+      }
+    };
+  });
+  return { member, stillOwns, watchMember };
+};
+
 export const useEditSession = ({
   workspaceId,
   entityId,
@@ -234,39 +306,10 @@ export const useEditSession = ({
       "use-edit-session.refetch-suggestions",
     );
 
-  const currentMember = () => {
-    const current = queryClient.getQueryData(sessionOptions.queryKey);
-    return current ? memberOfSession(current) : null;
-  };
-  const stillOwns = ({ member }: Pick<OpenSession, "member">) => {
-    const page = readPageMember();
-    // A held page keeps showing the original member in the query cache.
-    return (
-      member !== null &&
-      !isPageHeld() &&
-      !isDocumentEnding() &&
-      isSameMember(member, currentMember()) &&
-      (!page || isSameMember(page, member))
-    );
-  };
-  const watchMember = (onReturn: () => void) => {
-    const sessionHash = hashKey(sessionOptions.queryKey);
-    return queryClient.getQueryCache().subscribe((event) => {
-      if (
-        event.type === "updated" &&
-        event.action.type === "success" &&
-        event.query.queryHash === sessionHash &&
-        sessionRef.current &&
-        stillOwns(sessionRef.current)
-      ) {
-        onReturn();
-      }
-    });
-  };
+  const { member, stillOwns, watchMember } = useDocumentOwner();
 
   const open = async (force?: boolean) => {
-    const member = readPageMember() ?? currentMember();
-    if (localOnly.current) {
+    if (localOnly.current || !stillOwns({ member }, true)) {
       return false;
     }
     setState({ status: "opening" });
@@ -834,7 +877,7 @@ export const useEditSession = ({
 
   const finishWithConflictDecision = async (session: OpenSession) => {
     const send = async (decision?: "discard") =>
-      sessionRef.current?.draft === session.draft && stillOwns(session)
+      sessionRef.current?.draft === session.draft && stillOwns(session, true)
         ? await finishSession(session, decision)
         : null;
     const response = await finishSessionReliably(send);
@@ -845,6 +888,9 @@ export const useEditSession = ({
       !isMounted()
     ) {
       return response;
+    }
+    if (!stillOwns(session, true)) {
+      return null;
     }
     const discard = await confirmDraftDiscard(
       new File([latestDraft.current], session.fileName, {

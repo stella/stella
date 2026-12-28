@@ -328,6 +328,8 @@
     "nextChange": "Próxima alteração",
     "numberedList": "Lista numerada",
     "openCurrentVersion": "Abrir a versão atual",
+    "ownerChangedDescription": "Você está usando outra conta ou organização. Volte à anterior para salvar as alterações.",
+    "ownerChangedTitle": "Suas alterações ainda não foram salvas",
     "parseError": "O documento não pôde ser analisado. Ele pode estar corrompido ou em um formato não compatível.",
     "paste": "Colar",
     "pasteUnformatted": "Colar sem formatar",

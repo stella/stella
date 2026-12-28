@@ -46,6 +46,10 @@ const {
   createRouter,
   RouterContextProvider,
 } = await import("@tanstack/react-router");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
 const { IntlProvider } = await import("use-intl");
 const { useComposedRefs } = await import("@stll/ui/effects-refs");
 const { useLayoutSyncEffect } = await import("@stll/ui/effects");
@@ -933,17 +937,27 @@ const start = async () => {
   const tree = () => (
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <RouterContextProvider router={router}>
-          {generation > 0 && (
-            <Page
-              createWords={() => createWordEditor(gates, isStored)}
-              key={generation}
-              ref={(handle: PageHandle | null) => {
-                pageRef.current = handle;
-              }}
-            />
-          )}
-        </RouterContextProvider>
+        <AuthenticatedUserProvider
+          user={{
+            ...MEMBER_SESSION.user,
+            activeOrganizationId: MEMBER_SESSION.session.activeOrganizationId,
+            image: null,
+            preferredName: null,
+            wordEditShortcut: null,
+          }}
+        >
+          <RouterContextProvider router={router}>
+            {generation > 0 && (
+              <Page
+                createWords={() => createWordEditor(gates, isStored)}
+                key={generation}
+                ref={(handle: PageHandle | null) => {
+                  pageRef.current = handle;
+                }}
+              />
+            )}
+          </RouterContextProvider>
+        </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>
   );

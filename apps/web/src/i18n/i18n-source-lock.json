@@ -4363,6 +4363,8 @@
   "folio.nextChange": "Next Change",
   "folio.numberedList": "Numbered List",
   "folio.openCurrentVersion": "Open the current version",
+  "folio.ownerChangedDescription": "You are now signed in to a different account or organization. Switch back to save them.",
+  "folio.ownerChangedTitle": "Your changes are not saved yet",
   "folio.parseError": "The document could not be parsed. It may be corrupted or in an unsupported format.",
   "folio.paste": "Paste",
   "folio.pasteUnformatted": "Paste without formatting",

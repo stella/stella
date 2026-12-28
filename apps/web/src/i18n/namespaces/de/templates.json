@@ -328,6 +328,8 @@
     "nextChange": "Nächste Änderung",
     "numberedList": "Nummerierte Liste",
     "openCurrentVersion": "Aktuelle Version öffnen",
+    "ownerChangedDescription": "Sie sind jetzt mit einem anderen Konto oder in einer anderen Organisation angemeldet. Wechseln Sie zurück, um Ihre Änderungen zu speichern.",
+    "ownerChangedTitle": "Ihre Änderungen sind noch nicht gespeichert",
     "parseError": "Das Dokument konnte nicht verarbeitet werden. Möglicherweise ist es beschädigt oder liegt in einem nicht unterstützten Format vor.",
     "paste": "Einfügen",
     "pasteUnformatted": "Ohne Formatierung einfügen",

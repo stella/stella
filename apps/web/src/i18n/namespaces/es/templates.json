@@ -328,6 +328,8 @@
     "nextChange": "Cambio siguiente",
     "numberedList": "Lista numerada",
     "openCurrentVersion": "Abrir la versión actual",
+    "ownerChangedDescription": "Ahora usas otra cuenta u organización. Vuelve a la anterior para guardar los cambios.",
+    "ownerChangedTitle": "Tus cambios aún no se han guardado",
     "parseError": "No se pudo analizar el documento. Puede que esté dañado o en un formato no compatible.",
     "paste": "Pegar",
     "pasteUnformatted": "Pegar sin formato",

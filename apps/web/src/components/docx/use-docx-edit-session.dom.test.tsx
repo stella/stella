@@ -2130,6 +2130,97 @@ test.each(["pagehide", "unmount"])(
   },
 );
 
+test.each(["before open", "while editing"])(
+  "a missing session cache entry %s does not stop a checkpoint",
+  async (when) => {
+    const server = mount(
+      FINALIZED,
+      undefined,
+      changedEditor(async () => new ArrayBuffer(17)),
+    );
+    const evict = () =>
+      server.queryClient.removeQueries({
+        queryKey: sessionOptions.queryKey,
+        exact: true,
+      });
+    if (when === "before open") {
+      evict();
+    }
+    const session = await server.opened();
+    act(() => session().handleChange());
+    if (when === "while editing") {
+      evict();
+    }
+    expect(
+      server.queryClient.getQueryState(sessionOptions.queryKey),
+    ).toBeUndefined();
+    await act(async () => await session().flushPendingChanges());
+    expect(server.checkpoints).toHaveLength(1);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+  },
+);
+
+test.each(["account", "organization"])(
+  "a known change of %s survives eviction until the page owner returns",
+  async (change) => {
+    const server = mount(
+      FINALIZED,
+      undefined,
+      changedEditor(async () => new ArrayBuffer(17)),
+    );
+    const session = await server.opened();
+    const other =
+      change === "account"
+        ? { ...MEMBER_SESSION, user: { ...MEMBER_SESSION.user, id: "user_2" } }
+        : {
+            ...MEMBER_SESSION,
+            session: {
+              ...MEMBER_SESSION.session,
+              activeOrganizationId: "org_2",
+            },
+          };
+    const toast = jest.spyOn(stellaToast, "add");
+    try {
+      await act(async () => {
+        session().handleChange();
+        server.queryClient.setQueryData(sessionOptions.queryKey, other);
+        server.queryClient.removeQueries({
+          queryKey: sessionOptions.queryKey,
+          exact: true,
+        });
+        await session().flushPendingChanges();
+        expect(await session().finalize()).toBe(false);
+      });
+      expect(server.checkpoints).toHaveLength(0);
+      expect(server.finalizedRequests).toHaveLength(0);
+      expect(server.copies).toHaveLength(0);
+      if (change === "organization") {
+        expect(toast).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: "Your changes are not saved yet",
+            description:
+              "You are now signed in to a different account or organization. Switch back to save them.",
+          }),
+        );
+      } else {
+        expect(toast).not.toHaveBeenCalled();
+      }
+      await act(async () => {
+        server.queryClient.setQueryData(
+          sessionOptions.queryKey,
+          MEMBER_SESSION,
+        );
+      });
+      await waitFor(() =>
+        expect(server.autosaveStatuses.at(-1)).toBe("synced"),
+      );
+      expect(server.checkpoints).toHaveLength(1);
+    } finally {
+      toast.mockRestore();
+    }
+  },
+);
+
 test("a held page still shows the original organization but waits for its return before saving", async () => {
   const {
     claimPage,

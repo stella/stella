@@ -328,6 +328,8 @@
     "nextChange": "Modification suivante",
     "numberedList": "Liste numérotée",
     "openCurrentVersion": "Ouvrir la version actuelle",
+    "ownerChangedDescription": "Vous utilisez maintenant un autre compte ou une autre organisation. Revenez au compte ou à l’organisation d’origine pour enregistrer vos modifications.",
+    "ownerChangedTitle": "Vos modifications ne sont pas encore enregistrées",
     "parseError": "Le document n’a pas pu être analysé. Il est peut-être corrompu ou dans un format non pris en charge.",
     "paste": "Coller",
     "pasteUnformatted": "Coller sans mise en forme",

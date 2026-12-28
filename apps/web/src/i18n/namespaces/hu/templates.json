@@ -328,6 +328,8 @@
     "nextChange": "Következő módosítás",
     "numberedList": "Számozott lista",
     "openCurrentVersion": "Jelenlegi verzió megnyitása",
+    "ownerChangedDescription": "Most másik fiókot vagy szervezetet használ. A mentéshez váltson vissza.",
+    "ownerChangedTitle": "A módosítások még nincsenek mentve",
     "parseError": "A dokumentumot nem sikerült feldolgozni. Lehet, hogy sérült, vagy nem támogatott formátumú.",
     "paste": "Beillesztés",
     "pasteUnformatted": "Beillesztés formázás nélkül",

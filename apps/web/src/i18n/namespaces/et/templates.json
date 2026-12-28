@@ -328,6 +328,8 @@
     "nextChange": "Järgmine muudatus",
     "numberedList": "Nummerdatud loend",
     "openCurrentVersion": "Ava praegune versioon",
+    "ownerChangedDescription": "Kasutad praegu teist kontot või organisatsiooni. Muudatuste salvestamiseks vaheta tagasi.",
+    "ownerChangedTitle": "Muudatused on veel salvestamata",
     "parseError": "Dokumenti ei õnnestunud sõeluda. See võib olla rikutud või toetamata vormingus.",
     "paste": "Kleebi",
     "pasteUnformatted": "Kleebi vorminduseta",

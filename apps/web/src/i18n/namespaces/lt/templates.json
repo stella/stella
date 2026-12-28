@@ -328,6 +328,8 @@
     "nextChange": "Kitas keitimas",
     "numberedList": "Numeruotas sąrašas",
     "openCurrentVersion": "Atidaryti dabartinę versiją",
+    "ownerChangedDescription": "Dabar naudojate kitą paskyrą arba organizaciją. Grįžkite į ankstesnę, kad išsaugotumėte pakeitimus.",
+    "ownerChangedTitle": "Pakeitimai dar neišsaugoti",
     "parseError": "Nepavyko apdoroti dokumento. Jis gali būti sugadintas arba nepalaikomo formato.",
     "paste": "Įklijuoti",
     "pasteUnformatted": "Įklijuoti be formatavimo",

@@ -328,6 +328,8 @@
     "nextChange": "Modifica successiva",
     "numberedList": "Elenco numerato",
     "openCurrentVersion": "Apri la versione corrente",
+    "ownerChangedDescription": "Ora usi un altro account o un’altra organizzazione. Torna a quello o a quella precedente per salvare le modifiche.",
+    "ownerChangedTitle": "Le modifiche non sono ancora state salvate",
     "parseError": "Impossibile elaborare il documento. Potrebbe essere danneggiato o in un formato non supportato.",
     "paste": "Incolla",
     "pasteUnformatted": "Incolla senza formattazione",

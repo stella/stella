@@ -328,6 +328,8 @@
     "nextChange": "Nākamā izmaiņa",
     "numberedList": "Numurēts saraksts",
     "openCurrentVersion": "Atvērt pašreizējo versiju",
+    "ownerChangedDescription": "Pašlaik izmantojat citu kontu vai organizāciju. Lai saglabātu izmaiņas, pārslēdzieties atpakaļ.",
+    "ownerChangedTitle": "Izmaiņas vēl nav saglabātas",
     "parseError": "Dokumentu neizdevās apstrādāt. Iespējams, tas ir bojāts vai neatbalstītā formātā.",
     "paste": "Ielīmēt",
     "pasteUnformatted": "Ielīmēt bez formatējuma",

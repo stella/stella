@@ -328,6 +328,8 @@
     "nextChange": "التغيير التالي",
     "numberedList": "قائمة مرقّمة",
     "openCurrentVersion": "فتح الإصدار الحالي",
+    "ownerChangedDescription": "أنت الآن في حساب أو مؤسسة أخرى. عُد إلى الحساب أو المؤسسة السابقة لحفظ تغييراتك.",
+    "ownerChangedTitle": "لم تُحفظ تغييراتك بعد",
     "parseError": "تعذّر تحليل المستند. قد يكون تالفًا أو بتنسيق غير مدعوم.",
     "paste": "لصق",
     "pasteUnformatted": "لصق بدون تنسيق",

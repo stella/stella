@@ -328,6 +328,8 @@
     "nextChange": "Ďalšia zmena",
     "numberedList": "Číslovaný zoznam",
     "openCurrentVersion": "Otvoriť aktuálnu verziu",
+    "ownerChangedDescription": "Teraz používate iný účet alebo inú organizáciu. Ak chcete zmeny uložiť, prepnite sa späť.",
+    "ownerChangedTitle": "Zmeny ešte nie sú uložené",
     "parseError": "Dokument sa nepodarilo spracovať. Môže byť poškodený alebo v nepodporovanom formáte.",
     "paste": "Vložiť",
     "pasteUnformatted": "Vložiť bez formátovania",
