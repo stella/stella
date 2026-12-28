@@ -633,6 +633,19 @@ const cleanUpWhenDue = async (f: Fixture) => {
     .update(bufferObjectCleanupIntents)
     .set({ nextAttemptAt: HOUR_AGO })
     .where(eq(bufferObjectCleanupIntents.organizationId, f.organizationId));
+  // A kept draft is due on the day its period ends, not before.
+  await db
+    .update(desktopEditSessions)
+    .set({ closedAt: dbClock.ago(UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS) })
+    .where(
+      and(
+        eq(desktopEditSessions.status, "revoked"),
+        inArray(desktopEditSessions.workspaceId, [
+          f.sourceWorkspaceId,
+          f.targetWorkspaceId,
+        ]),
+      ),
+    );
   await reconcileBufferObjectCleanupIntents({
     // The scheduler runs it as the owner of the table, not as a member.
     safeDb: asTestRaw<SafeDb>(async (run: (tx: unknown) => Promise<unknown>) =>
