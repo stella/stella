@@ -3,6 +3,8 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
+import { waitForExternalState } from "@stll/property-testing/external-state";
+
 import { organization } from "@/api/db/auth-schema";
 import { SETTING_USER_ID } from "@/api/db/rls";
 import { createOrganizationForAccount, rootDb } from "@/api/db/root";
@@ -18,6 +20,7 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 
 const auditFor = async (userId: string) =>
@@ -105,78 +108,74 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
     });
 
     test.each([
-      { found: "by the check", insertAtOnce: false },
-      { found: "only by the insert", insertAtOnce: true },
+      { found: "by the check", takenDuringInsert: false },
+      { found: "only by the insert", takenDuringInsert: true },
     ])(
       "an automatic address found taken $found is replaced by another",
-      async ({ insertAtOnce }) => {
+      async ({ takenDuringInsert }) => {
         const suffix = Bun.randomUUIDv7();
         const browser = await signInHuman(
           `organization-address-${suffix}@example.test`,
         );
-        const request = {
-          userId: brandPersistedUserId(browser.userId),
-          name: "Example firm",
-          evaluation: "none" as const,
-          idempotencyKey: null,
-        };
-        let drawn = new Uint8Array();
-        const first = await createOrganizationForAccount(request, {
-          createOrganization: createOrganizationInTransaction,
-          fillRandom: (bytes) => {
-            crypto.getRandomValues(bytes);
-            drawn = bytes.slice();
-          },
-        });
-
         const tried: string[] = [];
-        const second = await createOrganizationForAccount(request, {
-          createOrganization: async (input) => {
-            tried.push(input.body.slug);
-            if (insertAtOnce && tried.length === 1) {
-              await input.transaction.insert(organization).values({
-                id: mintAuthProviderId<"organization">(),
-                name: input.body.name,
-                slug: input.body.slug,
-                createdAt: new Date("2026-10-30T12:00:00Z"),
+        const created = await createOrganizationForAccount(
+          {
+            userId: brandPersistedUserId(browser.userId),
+            name: "Example firm",
+            evaluation: "none",
+            idempotencyKey: null,
+          },
+          {
+            createOrganization: async (input) => {
+              tried.push(input.body.slug);
+              if (tried.length > 1) {
+                return await createOrganizationInTransaction(input);
+              }
+              // Another firm takes the address in its own session.
+              const { creating } = await rootDb.transaction(async (holder) => {
+                await holder.insert(organization).values({
+                  id: mintAuthProviderId<"organization">(),
+                  name: "Another firm",
+                  slug: input.body.slug,
+                  createdAt: new Date("2026-10-30T12:00:00Z"),
+                });
+                if (!takenDuringInsert) {
+                  return { creating: null };
+                }
+                // The check cannot see it yet; the insert has to wait for it.
+                const attempt = createOrganizationInTransaction(input);
+                await waitForExternalState({
+                  description: "the insert waits for the other firm's",
+                  read: async () =>
+                    (await countHeldLockWaiters(
+                      async (text) => await holder.execute(sql.raw(text)),
+                    )) > 0,
+                });
+                return { creating: attempt };
               });
-            }
-            return await createOrganizationInTransaction(input);
+              return await (creating ?? createOrganizationInTransaction(input));
+            },
           },
-          fillRandom: (bytes) => {
-            if (tried.length === 0) {
-              bytes.set(drawn);
-              return;
-            }
-            crypto.getRandomValues(bytes);
-          },
-        });
+        );
 
-        if (first.isErr() || second.isErr()) {
-          panic("Both organizations must be created");
+        if (created.isErr()) {
+          panic("Another address must be tried", created.error);
         }
-        expect(tried).toEqual([first.value.slug, second.value.slug]);
-        expect(second.value.slug).toMatch(/^org-[a-z2-7]{10}$/u);
-        expect(second.value.slug).not.toBe(first.value.slug);
+        const { organizationId, slug } = created.value;
+        expect(slug).toMatch(/^org-[a-z2-7]{10}$/u);
+        expect(tried).toEqual([expect.any(String), slug]);
+        expect(tried[0]).not.toBe(slug);
         expect(
           await rootDb
             .select({ slug: organization.slug })
             .from(organization)
             .where(
-              eq(
-                organization.id,
-                brandPersistedOrganizationId(second.value.organizationId),
-              ),
+              eq(organization.id, brandPersistedOrganizationId(organizationId)),
             ),
-        ).toEqual([{ slug: second.value.slug }]);
-        const audited = await auditFor(browser.userId);
-        expect(audited).toHaveLength(2);
-        for (const { organizationId } of [first.value, second.value]) {
-          expect(audited).toContainEqual({
-            eventType: "organization.created",
-            resourceId: organizationId,
-          });
-        }
+        ).toEqual([{ slug }]);
+        expect(await auditFor(browser.userId)).toEqual([
+          { eventType: "organization.created", resourceId: organizationId },
+        ]);
       },
     );
 

@@ -195,6 +195,9 @@ test("a sign-in elsewhere is added only once exactly it is confirmed", async () 
   expect(await storedConnectors()).toMatchObject([
     { issuer: OUTSIDE_ISSUER, confirmed: server.endpointOrigins },
   ]);
+  expect(await recordedConnectors()).toMatchObject([
+    { userId: ids.userAdmin, metadata: { field: "mcpConnector", url } },
+  ]);
 });
 
 test.each([
