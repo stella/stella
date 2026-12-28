@@ -140,7 +140,7 @@ type AccountFailureTexts = MobileMessages["chat"]["accountFailure"];
 
 /** What someone who may change the AI settings is told, by key under
  *  `chat.accountFailure`; the texts are the web's, in every locale. */
-export const ACCOUNT_FAILURE_KEYS = {
+const ACCOUNT_FAILURE_KEYS = {
   provider_billing: "billing",
   provider_credentials_rejected: "key",
 } as const satisfies Record<AISettingsFailureKind, keyof AccountFailureTexts>;
