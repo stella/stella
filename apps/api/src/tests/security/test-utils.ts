@@ -12,6 +12,7 @@ import {
   instrumentQueryOrigins,
   queryCountLogger,
 } from "@/api/lib/db-query-counter";
+import { assertNoOpenChatRuns } from "@/api/tests/helpers/open-chat-runs";
 import { testQueryLogger } from "@/api/tests/helpers/test-query-logger";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -90,7 +91,7 @@ export const getTestDb = async (): Promise<TestDatabase> => {
  * asynchronous close starts; a later acquisition then waits for that close
  * before creating a replacement instead of receiving a closing client.
  */
-export const releaseTestDb = async (): Promise<void> => {
+const closeTestDbAfterLastUse = async (): Promise<void> => {
   dbRefCount -= 1;
   if (dbRefCount > 0 || !dbPromise) {
     return;
@@ -109,6 +110,15 @@ export const releaseTestDb = async (): Promise<void> => {
   // swallow-ok: recovers the shared close chain; this release still awaits the original close failure below
   dbClosePromise = closePromise.catch(() => undefined);
   await closePromise;
+};
+
+/** Release the shared test database at the end of a file that acquired it. */
+export const releaseTestDb = async (): Promise<void> => {
+  try {
+    await assertNoOpenChatRuns();
+  } finally {
+    await closeTestDbAfterLastUse();
+  }
 };
 
 export const createScopedQuery = (testDb: TestDatabase) => {
