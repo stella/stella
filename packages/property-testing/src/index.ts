@@ -22,6 +22,15 @@ import { PropertyTestConfigError } from "./property-test-config-error";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../../..");
 
+// A generator with a stated maximum draws up to it. By default fast-check
+// stops near ten items whatever `maxLength` says, so a limit a test names is
+// never reached. Generators read this when they are built, so it is set as
+// this module loads, before a test file's own code runs.
+fc.configureGlobal({
+  ...fc.readConfigureGlobal(),
+  defaultSizeToMaxWhenMaxSpecified: true,
+});
+
 export { PropertyTestConfigError } from "./property-test-config-error";
 
 export { failureFingerprint } from "./failure-fingerprint";
