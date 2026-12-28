@@ -106,6 +106,7 @@ import type {
 import {
   PANE_HEADER_HEIGHT,
   RECORDING_HEADER_HEIGHT,
+  TRANSCRIPT_COLUMN,
 } from "./transcribe-layout";
 import {
   formatTimestamp,
@@ -917,9 +918,7 @@ const Shell = ({
         expands both sides without moving either header. */}
     <div className="grid min-h-0 flex-1 grid-cols-[16rem_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto]">
       {sidebar}
-      <div className="row-span-3 grid min-h-0 min-w-0 grid-rows-subgrid">
-        {children}
-      </div>
+      <div className={cn(TRANSCRIPT_COLUMN, "min-w-0")}>{children}</div>
     </div>
   </main>
 );
@@ -1824,7 +1823,7 @@ const RecordingName = ({
 );
 const PANE_HEADER = cn(
   PANE_HEADER_HEIGHT,
-  "flex shrink-0 items-center gap-2 border-b ps-7 pe-4",
+  "flex shrink-0 items-center gap-1 border-b px-2 lg:gap-2 lg:ps-7 lg:pe-4",
 );
 /** One transcript: the text beside its cleaned-up version, each with
  *  Copy and Save as, Save to matter, and the status row. */
@@ -1898,7 +1897,7 @@ const TranscriptView = ({
   };
   let cleanedStatus = "";
   if (cleanup.running && hasText) {
-    cleanedStatus = t("cleaned.running");
+    cleanedStatus = cleanup.busy ? t("cleaned.running") : t("cleaned.waiting");
   } else if (cleanup.failed > 0 && !editing.edited) {
     cleanedStatus = t("cleaned.failedCount", { count: cleanup.failed });
   }
@@ -1980,12 +1979,12 @@ const TranscriptView = ({
         >
           <div data-pane-header="" className={PANE_HEADER}>
             <Heading
-              className="flex-1"
+              className="min-w-0 flex-1"
               level={2}
               variant="label"
               id={rawTitleId}
             >
-              {t("result.transcriptTitle")}
+              <TruncatedText>{t("result.transcriptTitle")}</TruncatedText>
             </Heading>
             <PaneActions
               copyFormat={copyFormat}
@@ -2029,12 +2028,12 @@ const TranscriptView = ({
           <div data-pane-header="" className={cn(PANE_HEADER, "@container")}>
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
               <Heading
-                className="shrink-0 whitespace-nowrap"
+                className="min-w-0"
                 level={2}
                 variant="label"
                 id={cleanedTitleId}
               >
-                {t("cleaned.title")}
+                <TruncatedText>{t("cleaned.title")}</TruncatedText>
               </Heading>
             </div>
             {editing.edited ? (
@@ -2228,7 +2227,7 @@ const StatusRow = ({
             {liveLabel}
           </span>
           <DotScope
-            className="h-5 w-28 shrink-0"
+            className="h-5 w-28 min-w-0 shrink"
             loudnessRef={loudnessRef}
             phase={
               stopping ? DOT_SCOPE_PHASES.finishing : DOT_SCOPE_PHASES.listening
@@ -2314,10 +2313,10 @@ const StatusRow = ({
       data-recording-footer=""
       className={cn(
         DESKTOP_FOOTER_HEIGHT,
-        "flex shrink-0 items-center gap-3 border-t px-7 py-2 text-xs",
+        "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t px-7 py-2 text-xs wrap-anywhere",
       )}
     >
-      <div className="min-w-0 flex-1" role="status">
+      <div className="min-w-0 flex-[1_1_12rem]" role="status">
         <OutcomeLine
           actionFailed={actionFailed}
           doneMs={doneMs}
@@ -2327,7 +2326,7 @@ const StatusRow = ({
         />
       </div>
       {historyProblem === null ? null : (
-        <div className="flex max-w-1/2 min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-[1_1_13rem] items-center gap-2">
           <p className="text-destructive flex gap-1.5" role="alert">
             <TriangleAlertIcon
               aria-hidden="true"

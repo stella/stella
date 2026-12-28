@@ -1711,7 +1711,8 @@
       "running": "جارٍ التنقيح…",
       "saveMarkdown": "نص منسّق (.md)",
       "saveText": "نص عادي (.txt)",
-      "title": "النص المنقّح"
+      "title": "النص المنقّح",
+      "waiting": "يُنقَّح كل جزء فور تفريغه."
     },
     "copyMenu": {
       "formatted": "مع التنسيق",

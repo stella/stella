@@ -22,6 +22,7 @@ import type { HistoryListItem } from "./transcribe-history";
 import {
   PANE_HEADER_HEIGHT,
   RECORDING_HEADER_HEIGHT,
+  TRANSCRIPT_COLUMN,
 } from "./transcribe-layout";
 import { recordingTitle, wholeMinutes } from "./transcribe-logic";
 import { useTranscribeAccount } from "./use-transcribe-account";
@@ -123,7 +124,7 @@ export const TranscribeSidebar = ({
   // the session itself.
   const sessionListed = items.some((item) => item.id === session?.keptId);
   return (
-    <aside className="row-span-3 grid min-h-0 grid-rows-subgrid border-e">
+    <aside className={cn(TRANSCRIPT_COLUMN, "border-e")}>
       <nav
         aria-label={t("history.title")}
         className="row-span-2 flex min-h-0 flex-col"

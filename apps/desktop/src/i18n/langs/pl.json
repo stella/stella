@@ -1711,7 +1711,8 @@
       "running": "Poprawianie…",
       "saveMarkdown": "Tekst sformatowany (.md)",
       "saveText": "Zwykły tekst (.txt)",
-      "title": "Tekst po korekcie"
+      "title": "Tekst po korekcie",
+      "waiting": "Każda część jest poprawiana zaraz po transkrypcji."
     },
     "copyMenu": {
       "formatted": "Z formatowaniem",

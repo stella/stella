@@ -27,7 +27,7 @@ const MATTER = {
 };
 
 type Variant = {
-  disconnected?: boolean;
+  accountStatus?: "disconnected" | "reconnectRequired" | "connected";
   windows?: boolean;
   arabic?: boolean;
   localReady?: boolean;
@@ -58,6 +58,7 @@ type Variant = {
   history?: readonly KeptTranscript[];
   /** Updates of a kept transcript land only once the spec releases them. */
   historyHeld?: boolean;
+  historyFails?: boolean;
 };
 
 /** A transcript as `transcribe_history_get` returns it. */
@@ -138,7 +139,7 @@ const open = async (
           firstStartRefused,
           firstStartHeld,
           firstLiveFails,
-          disconnected,
+          accountStatus,
           arabic,
           cleanupHeld,
           firstCleanupFails,
@@ -146,6 +147,7 @@ const open = async (
           folderShortfall,
           history,
           historyHeld,
+          historyFails,
         },
         failsFlag,
         releaseCleanup,
@@ -248,6 +250,9 @@ const open = async (
             })),
         transcribe_history_get: ({ id }) => keptFor(id),
         transcribe_history_put: async ({ entry }) => {
+          if (historyFails) {
+            throw new Error("Cannot keep transcript");
+          }
           if (typeof entry !== "object" || entry === null) {
             throw new Error("the window sent no transcript");
           }
@@ -445,8 +450,8 @@ const open = async (
           };
         },
         account_get_display_identity: () =>
-          disconnected
-            ? { status: "disconnected" }
+          accountStatus && accountStatus !== "connected"
+            ? { status: accountStatus }
             : {
                 status: "connected",
                 name: "Eva Novak",
@@ -1852,17 +1857,22 @@ test("without a company name the cloud model is described only when selected", a
 });
 
 for (const windows of [true, false]) {
-  for (const disconnected of [true, false]) {
+  for (const accountStatus of [
+    "disconnected",
+    "connected",
+    "reconnectRequired",
+  ] as const) {
     const platform = windows ? "windows" : "mac";
-    const account = disconnected ? "disconnected" : "linked";
-    test(`live transcript bars meet on ${platform} while ${account}`, async ({
+
+    test(`live transcript bars meet on ${platform} while ${accountStatus}`, async ({
       page,
     }, info) => {
       const arabic = windows;
       const messages = arabic ? ar : en;
-      await open(page, disconnected ? "dark" : "light", {
+      await open(page, accountStatus === "connected" ? "light" : "dark", {
         windows,
-        disconnected,
+        accountStatus,
+        historyFails: accountStatus === "reconnectRequired",
         arabic,
         cleanupHeld: true,
       });
@@ -1884,7 +1894,10 @@ for (const windows of [true, false]) {
         text: "Memo to file. I spoke with opposing counsel about the revised schedule.",
       });
       const button = page.locator("[data-sidebar-account]");
-      if (disconnected) {
+      if (accountStatus === "reconnectRequired") {
+        await expect(button).toContainText(messages.settings.reconnectNeeded);
+        await expect(button).toContainText(messages.settings.reconnect);
+      } else if (accountStatus === "disconnected") {
         await expect(button).toContainText(messages.settings.notConnected);
         await expect(button).toContainText(messages.agentSubscriptions.signIn);
       } else {
@@ -1897,7 +1910,7 @@ for (const windows of [true, false]) {
         ).toHaveCSS("position", "absolute");
       }
       await expect(page.locator("[data-cleanup-status]")).toHaveText(
-        messages.transcribe.cleaned.running,
+        messages.transcribe.cleaned.waiting,
       );
       const dims = await page.evaluate(async () => {
         await document.fonts.ready;
@@ -1938,7 +1951,23 @@ for (const windows of [true, false]) {
         outcome: "failed",
         failure: "local",
       });
-      const error = page.locator("[data-recording-footer]").getByRole("alert");
+      const footer = page.locator("[data-recording-footer]");
+      const error = footer
+        .getByRole("alert")
+        .filter({ hasText: messages.transcribe.failure.thisComputer });
+      if (accountStatus === "reconnectRequired") {
+        await expect(
+          footer.getByText(messages.transcribe.history.keepFailed),
+        ).toBeInViewport({ ratio: 1 });
+      }
+      const overflow = await page
+        .locator("[data-pane-header]")
+        .evaluateAll(
+          (headers) =>
+            headers.some((node) => node.scrollWidth > node.clientWidth + 1) ||
+            document.documentElement.scrollWidth > window.innerWidth,
+        );
+      expect(overflow).toBe(false);
       await expect(error).toContainText(
         messages.transcribe.failure.thisComputer,
       );

@@ -1711,7 +1711,8 @@
       "running": "Depurando…",
       "saveMarkdown": "Texto con formato (.md)",
       "saveText": "Texto sin formato (.txt)",
-      "title": "Texto depurado"
+      "title": "Texto depurado",
+      "waiting": "Cada parte se depura en cuanto se transcribe."
     },
     "copyMenu": {
       "formatted": "Con formato",

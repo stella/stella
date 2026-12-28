@@ -1711,7 +1711,8 @@
       "running": "Upravuji…",
       "saveMarkdown": "Formátovaný text (.md)",
       "saveText": "Prostý text (.txt)",
-      "title": "Upravený text"
+      "title": "Upravený text",
+      "waiting": "Každá část se upraví hned, jak je přepsaná."
     },
     "copyMenu": {
       "formatted": "Včetně formátování",

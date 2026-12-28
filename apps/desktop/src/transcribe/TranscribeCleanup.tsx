@@ -24,7 +24,13 @@ import { Button } from "@stll/ui/button";
 import { CopyButton } from "@stll/ui/copy-button";
 import { DocumentMark } from "@stll/ui/document-mark";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
-import { ChevronDownIcon, FileTextIcon, InfoIcon } from "@stll/ui/icons";
+import {
+  ChevronDownIcon,
+  FileTextIcon,
+  InfoIcon,
+  SaveIcon,
+  SlidersHorizontalIcon,
+} from "@stll/ui/icons";
 import {
   Menu,
   MenuGroup,
@@ -1002,6 +1008,8 @@ export const PaneActions = ({
       <div className="flex items-center">
         <CopyButton
           copiedLabel={t("result.copied")}
+          labelClassName="max-lg:sr-only"
+          tooltip={t("result.copy")}
           disabled={disabled}
           disabledReason={disabledReason}
           label={t("result.copy")}
@@ -1056,15 +1064,17 @@ export const PaneActions = ({
           render={
             <Button
               disabledReason={disabledReason}
+              tooltip={t("result.saveAs")}
               size="xs"
               variant="outline"
             />
           }
         >
-          {t("result.saveAs")}
+          <SaveIcon aria-hidden="true" className="lg:hidden" />
+          <span className="max-lg:sr-only">{t("result.saveAs")}</span>
           <ChevronDownIcon
             aria-hidden="true"
-            className="text-muted-foreground"
+            className="text-muted-foreground max-lg:hidden"
           />
         </MenuTrigger>
         <MenuPopup align="end" className="w-64">
@@ -1119,14 +1129,19 @@ export const CleanupStyleMenu = ({
         render={
           <Button
             aria-label={tStyle("title")}
+            tooltip={currentLabel}
             disabledReason={disabledReason}
             size="xs"
             variant="outline"
           />
         }
       >
-        {currentLabel}
-        <ChevronDownIcon aria-hidden="true" className="text-muted-foreground" />
+        <SlidersHorizontalIcon aria-hidden="true" className="lg:hidden" />
+        <span className="max-lg:sr-only">{currentLabel}</span>
+        <ChevronDownIcon
+          aria-hidden="true"
+          className="text-muted-foreground max-lg:hidden"
+        />
       </MenuTrigger>
       <MenuPopup align="end" className="w-60">
         <MenuGroup>

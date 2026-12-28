@@ -1711,7 +1711,8 @@
       "running": "Wird bereinigt…",
       "saveMarkdown": "Formatierter Text (.md)",
       "saveText": "Nur Text (.txt)",
-      "title": "Bereinigt"
+      "title": "Bereinigt",
+      "waiting": "Jeder Teil wird bereinigt, sobald er transkribiert ist."
     },
     "copyMenu": {
       "formatted": "Mit Formatierung",

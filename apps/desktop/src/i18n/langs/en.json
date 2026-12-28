@@ -1711,7 +1711,8 @@
       "running": "Cleaning up…",
       "saveMarkdown": "Formatted text (.md)",
       "saveText": "Plain text (.txt)",
-      "title": "Cleaned up"
+      "title": "Cleaned up",
+      "waiting": "Each part is cleaned up as soon as it is transcribed."
     },
     "copyMenu": {
       "formatted": "With formatting",
