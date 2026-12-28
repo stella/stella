@@ -1369,11 +1369,6 @@
     "owner": "api",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
-  "apps/api/src/lib/folio-collab-rooms.test.ts": {
-    "count": 9,
-    "owner": "api",
-    "reason": "pre-kit census; migrate to @stll/test-kit"
-  },
   "apps/api/src/lib/hosted-usage-provider/customer-erasure.db.test.ts": {
     "count": 1,
     "owner": "api",
