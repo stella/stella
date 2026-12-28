@@ -421,7 +421,7 @@ const encodeLateLiteralPlaceholders = (
     let index = boundary.literalPlaceholderAliases.size + 1;
     let alias = `[LITERAL_PLACEHOLDER_${String(index)}]`;
     while (
-      text.includes(alias) ||
+      bracketed.has(alias) ||
       boundary.redactionMap.has(alias) ||
       boundary.literalPlaceholderAliases.has(alias) ||
       boundary.sourcePlaceholders.has(alias)
