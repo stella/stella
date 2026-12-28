@@ -559,3 +559,34 @@ test("A private copy makes a new comment on the same passage without touching sh
     ],
   });
 });
+
+test("an identical revision is settled before a new local visibility edit", async () => {
+  const client = mount([own]);
+  fireEvent.click(screen.getByRole("button", { name: EDIT }));
+  fireEvent.change(editor(), { target: { value: "Same words" } });
+  const latest = {
+    ...own,
+    body: "Same words",
+    updatedAt: "2026-09-01T10:05:00.000Z",
+  };
+  answers.push(
+    Response.json(
+      { code: "version_conflict", message: "Changed" },
+      { status: 409 },
+    ),
+    page([latest]),
+  );
+  fireEvent.keyDown(editor(), { key: "Enter" });
+  await waitFor(() => expect(client.getQueryData(queryKey)).toEqual([latest]));
+  const toggle = await screen.findByRole("button", {
+    name: messages.knowledge.agentSkills.scopePrivate,
+  });
+  fireEvent.click(toggle);
+  expect(screen.queryByText(messages.clauses.commentConflictTitle)).toBeNull();
+  expect(
+    screen.getByRole("button", {
+      name: messages.legalReader.annotations.visibilityShared,
+    }),
+  ).toBeTruthy();
+  expect(requests).toHaveLength(2);
+});

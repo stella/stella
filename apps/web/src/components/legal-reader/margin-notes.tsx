@@ -851,7 +851,8 @@ const CommentNote = ({
       <SelectionCommentComposer
         draft={{
           type: "edit",
-          changed: editing !== item.updatedAt,
+          changedRevision:
+            editing === item.updatedAt ? undefined : item.updatedAt,
           onSavePrivate: item.onSavePrivate,
           body: item.text,
           visibility: item.visibility,

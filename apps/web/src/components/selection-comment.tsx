@@ -42,7 +42,7 @@ type ComposerDraft =
   | { type: "new" }
   | {
       type: "edit";
-      changed?: boolean;
+      changedRevision?: string | undefined;
       onSavePrivate?: ((body: string) => CommentWrite) | undefined;
       body: string;
       visibility: "private" | "shared";
@@ -105,12 +105,24 @@ export const SelectionCommentComposer = ({
   const [visibility, setVisibility] = useState(openedVisibility);
   const startedPrivate =
     openedVisibility === "private" || visibility === "private";
+  // An identical delivery settles this revision. A later keystroke or
+  // visibility choice belongs to the new edit, not the old refusal.
+  const [matched, setMatched] = useState<string>();
+  const identical =
+    draft.type === "edit" &&
+    draft.body === body.trim() &&
+    draft.visibility === visibility &&
+    openedVisibility === visibility;
+  const startEdit = () => {
+    if (identical) {
+      setMatched(draft.changedRevision);
+    }
+  };
   const conflict =
     draft.type === "edit" &&
-    draft.changed &&
-    (draft.body !== body.trim() ||
-      draft.visibility !== visibility ||
-      draft.visibility !== openedVisibility);
+    draft.changedRevision !== undefined &&
+    draft.changedRevision !== matched &&
+    !identical;
   const empty = body.trim() === "";
   const words =
     item.targetType === "skill"
@@ -159,7 +171,10 @@ export const SelectionCommentComposer = ({
               autoFocus
               className="min-h-14"
               size="sm"
-              onChange={(event) => setBody(event.target.value)}
+              onChange={(event) => {
+                startEdit();
+                setBody(event.target.value);
+              }}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing) {
                   return;
@@ -188,11 +203,12 @@ export const SelectionCommentComposer = ({
                 <AnnotationVisibilityToggle
                   targetType={item.targetType}
                   visibility={visibility}
-                  onToggle={() =>
+                  onToggle={() => {
+                    startEdit();
                     setVisibility(
                       visibility === "private" ? "shared" : "private",
-                    )
-                  }
+                    );
+                  }}
                 />
               )}
               {!conflict && (
