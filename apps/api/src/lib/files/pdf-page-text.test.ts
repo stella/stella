@@ -162,9 +162,16 @@ describe("the text a mark's offsets index", () => {
         expect(letters(text)).toEqual(
           letters(all.map((draw) => draw.text).join("")),
         );
+        const unboxed = text
+          .split("")
+          .filter(
+            (letter, index) => /\S/u.test(letter) && !boxesByOffset[index],
+          );
+        expect(unboxed).toEqual([]);
         let offset = text.indexOf(own);
         for (const { text: line, x, y } of level) {
-          let left = x - 0.01;
+          expect(boxesByOffset[offset]?.x).toBeCloseTo(x, 3);
+          let left = 0;
           for (const [index, letter] of line.split("").entries()) {
             if (letter === " ") {
               continue;
