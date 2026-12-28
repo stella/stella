@@ -1,6 +1,6 @@
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
-const INTRODUCED_BY = "20261228030000_invoice_number_per_seller";
+const INTRODUCED_BY = "20261228215535_invoice_number_per_seller";
 
 export default {
   id: "indexes-invoices-seller-number-idx",

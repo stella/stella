@@ -10,7 +10,7 @@ import {
 } from "@/api/lib/billing/invoice-repair-batch";
 
 /**
- * Online repair behind migration 20261228030000_invoice_number_per_seller. A
+ * Online repair behind migration 20261228215535_invoice_number_per_seller. A
  * number is used once per seller and document type; invoices issued before
  * that rule may repeat one. All but the earliest of such invoices are marked,
  * which only keeps them outside the rule: their number, their content and
@@ -45,7 +45,7 @@ const UNMARKED_DUPLICATE = `NOT i.number_duplicate AND ${issued("i")} AND EXISTS
 )`;
 
 export const INVOICE_NUMBER_DUPLICATE_REPAIR = {
-  introducedBy: "20261228030000_invoice_number_per_seller",
+  introducedBy: "20261228215535_invoice_number_per_seller",
   name: REPAIR_NAME,
   ...pendingWhileAny(
     `SELECT i.id FROM public.invoices i WHERE ${UNMARKED_DUPLICATE}`,

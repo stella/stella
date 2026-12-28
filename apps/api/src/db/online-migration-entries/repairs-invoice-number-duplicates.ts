@@ -4,7 +4,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "repairs-invoice-number-duplicates",
-  introducedBy: "20261228030000_invoice_number_per_seller",
+  introducedBy: "20261228215535_invoice_number_per_seller",
   lifecycle: "pending",
   type: "repairs",
   values: [INVOICE_NUMBER_DUPLICATE_REPAIR],
