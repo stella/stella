@@ -63,6 +63,7 @@ import {
   withCommitFault,
 } from "@/api/tests/helpers/commit-faults";
 import type { CommitFault } from "@/api/tests/helpers/commit-faults";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -316,7 +317,9 @@ test("a message whose second attachment cannot be read takes back its first, and
   const handOver = spyOn(
     cleanupQueue,
     "enqueueEntityDeletionCleanup",
-  ).mockResolvedValue();
+  ).mockImplementation(
+    committedEnqueue("enqueueEntityDeletionCleanup", async () => {}),
+  );
   const kept = (
     await upload({
       bytes: new TextEncoder().encode("kept"),
