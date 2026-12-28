@@ -114,7 +114,10 @@ type CreateSealedRereadRunResult = {
 };
 
 const REREAD_LIMIT = 200;
-export function checkRereadLimit(size: number, stopAfter: number | null) {
+export function checkRereadLimit(
+  size: number,
+  stopAfter: number | null = null,
+) {
   if (size > REREAD_LIMIT || (stopAfter ?? size) > REREAD_LIMIT) {
     panic(`Reread limit is ${REREAD_LIMIT}`);
   }
@@ -130,10 +133,11 @@ export const createSealedRereadRunTx = async (
   {
     sourceId,
     parserVersion,
-    entries,
+    entries: supplied,
     stopAfter = null,
   }: CreateSealedRereadRunParams,
 ): Promise<CreateSealedRereadRunResult> => {
+  const entries = supplied.map((entry) => ({ ...entry }));
   checkRereadLimit(entries.length, stopAfter);
   // audit: skip — internal case-law ingestion run bookkeeping; public case-law data
   await lockCaseLawSourceRows({

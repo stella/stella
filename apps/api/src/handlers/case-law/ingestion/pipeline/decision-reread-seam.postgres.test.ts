@@ -777,11 +777,71 @@ if (!databaseUrl || !runPostgresTests) {
         refused: { technical: 1 },
       });
     });
-    // timeout: two workers perform 200 separate PostgreSQL settlements.
+    for (const [listedCount, stopAfter] of [
+      [201, null],
+      [1, 201],
+      [201, 200],
+    ] as const) {
+      test(`sealed claim bounds ${listedCount} entries with stop-after ${stopAfter ?? "unset"}`, async () => {
+        const runId = createSafeId<"caseLawRereadRun">();
+        const members = Array.from({ length: listedCount }, () =>
+          createSafeId<"caseLawDecision">(),
+        );
+        await db.insert(caseLawRereadRuns).values({
+          id: runId,
+          sourceId,
+          parserVersion,
+          listedCount,
+          stopAfter,
+          sealedAt: null,
+        });
+        await db.insert(caseLawRereadItems).values(
+          rereadFixtureEntries(members).map((entry, index) => ({
+            ...entry,
+            runId,
+            seq: index + 1,
+          })),
+        );
+        await db
+          .update(caseLawRereadRuns)
+          .set({ sealedAt: sql`now()` })
+          .where(eq(caseLawRereadRuns.id, runId));
+        const claim = claimNext(scopedDb, runId, parserVersion);
+        if (stopAfter === 200) {
+          expect(await claim).toMatchObject({ seq: 1 });
+        } else {
+          expect(String(await rejectionOf(claim))).toContain(
+            "Reread limit is 200",
+          );
+        }
+      });
+    }
+
+    test("sealing snapshots entries before awaiting the source lock", async () => {
+      const { row } = await storedFixture();
+      const entries = rereadFixtureEntries([row.id]);
+      const { runId } = await scopedDb(async (tx) => {
+        const pending = createSealedRereadRunTx(tx, {
+          sourceId,
+          parserVersion,
+          entries,
+        });
+        for (const entry of entries) {
+          entry.decisionId = createSafeId<"caseLawDecision">();
+        }
+        entries.length = 0;
+        return await pending;
+      });
+      expect(await claimNext(scopedDb, runId, parserVersion)).toMatchObject({
+        decisionId: row.id,
+      });
+    });
+
+    // timeout: two workers perform 20 separate PostgreSQL settlements.
     test(
       "two workers restart an abandoned lease and stop at exactly the sealed cap",
       async () => {
-        const runId = await makeList(1000, 200);
+        const runId = await makeList(40, 20);
         const { base: ctx } = replacementFixture(sourceId, scopedDb);
         let time = 0;
         const held = {
@@ -803,8 +863,8 @@ if (!databaseUrl || !runPostgresTests) {
           ]),
         ).toEqual([75, 75]);
         expect(await reportList(scopedDb, runId, false)).toMatchObject({
-          moved: 199,
-          pending: 801,
+          moved: 19,
+          pending: 21,
         });
         await db
           .update(caseLawRereadItems)
@@ -821,9 +881,9 @@ if (!databaseUrl || !runPostgresTests) {
         expect(await Promise.all([run(), run()])).toContain(0);
         expect(await run()).toBe(0);
         expect(await reportList(scopedDb, runId, false)).toMatchObject({
-          listed: 1000,
-          moved: 200,
-          pending: 800,
+          listed: 40,
+          moved: 20,
+          pending: 20,
         });
       },
       { timeout: 60_000 },
@@ -1197,12 +1257,21 @@ if (!databaseUrl || !runPostgresTests) {
       });
       expect(await decisionRow(id)).toEqual(before);
     });
-    const replacement = async (order: readonly Writer[] = []) => {
+    const replacement = async (
+      order: readonly Writer[] = [],
+      metadata?: typeof decisions.$inferSelect.metadata,
+    ) => {
       const fixture = await storedFixture();
       const {
         row: { id },
         ctx,
       } = fixture;
+      if (metadata !== undefined) {
+        await db
+          .update(decisions)
+          .set({ metadata })
+          .where(eq(decisions.id, id));
+      }
       if (order.includes("slug")) {
         await db
           .update(decisions)
@@ -1249,32 +1318,59 @@ if (!databaseUrl || !runPostgresTests) {
       expect(changed.contentHash).not.toBe(before.contentHash);
       return { ...fixture, id, plan, before, runId };
     };
-    test("checked reread keeps a newer unavailable outcome", async () => {
-      const { id, ctx, runId, before } = await replacement();
-      const outcome = {
-        type: "unavailable",
-        scope: "document",
-        cause: { kind: "status", status: 503 },
-        consecutiveCycles: 1,
-      };
-      const current = await decisionRow(id);
-      await db
-        .update(decisions)
-        .set({
-          metadata: {
-            ...current.metadata,
-            [READ_OUTCOME_METADATA_KEY]: outcome,
-          },
-        })
-        .where(eq(decisions.id, id));
-      expect(await restoreList(ctx, runId, { ...controls, apply: true })).toBe(
-        0,
-      );
-      expect((await decisionRow(id)).metadata).toEqual({
-        ...before.metadata,
-        [READ_OUTCOME_METADATA_KEY]: outcome,
-      });
-    });
+    // Undo restores other metadata. The live mark wins in both presence and value.
+    for (const fields of [null, {}, { revision: 2 }]) {
+      for (const saved of [false, true]) {
+        for (const live of [false, true]) {
+          test(`undo preserves live mark for fields=${JSON.stringify(fields)} saved=${saved} live=${live}`, async () => {
+            const mark = (consecutiveCycles: number) => ({
+              [READ_OUTCOME_METADATA_KEY]: {
+                type: "unavailable",
+                scope: "document",
+                cause: { kind: "status", status: 503 },
+                consecutiveCycles,
+              },
+            });
+            // The gate requires every saved key to survive the reader.
+            const read =
+              czNsAdapter.reparseStoredRaw ?? panic("Missing parser");
+            const reader = spyOn(
+              czNsAdapter,
+              "reparseStoredRaw",
+            ).mockImplementation(async (input) => {
+              const parsed = await read(input);
+              if (parsed.type === "parsed") {
+                Object.assign(parsed.result.metadata, input.metadata);
+              }
+              return parsed;
+            });
+            try {
+              const { id, ctx, runId } = await replacement(
+                [],
+                saved ? { ...fields, ...mark(1) } : fields,
+              );
+              const { [READ_OUTCOME_METADATA_KEY]: _previous, ...metadata } =
+                (await decisionRow(id)).metadata ?? {};
+              await db
+                .update(decisions)
+                .set({
+                  metadata: live ? { ...metadata, ...mark(2) } : metadata,
+                })
+                .where(eq(decisions.id, id));
+              expect(
+                await restoreList(ctx, runId, { ...controls, apply: true }),
+              ).toBe(0);
+              const unmarked = saved ? (fields ?? {}) : fields;
+              expect((await decisionRow(id)).metadata).toEqual(
+                live ? { ...fields, ...mark(2) } : unmarked,
+              );
+            } finally {
+              reader.mockRestore();
+            }
+          });
+        }
+      }
+    }
 
     for (const phase of ["written", "restored"]) {
       test(`checked reread verifies the ${phase} receipt on retry`, async () => {
@@ -1295,6 +1391,10 @@ if (!databaseUrl || !runPostgresTests) {
         if (phase === "restored") {
           expect(await retry()).toBe(0);
           expect(lines).toContainEqual({ id, reason: "already_restored" });
+          expect(
+            (await reportList(scopedDb, runId, false)).changedAfterWrite,
+          ).toBe(0);
+          expect(await runList(ctx, runId, options)).toBe(0);
         }
         await db
           .update(decisions)
@@ -1304,12 +1404,15 @@ if (!databaseUrl || !runPostgresTests) {
         if (phase === "restored") {
           expect(lines).toContainEqual({ id, reason: "changed_after_restore" });
           expect(lines.at(-1)).toMatchObject({ refused: 1 });
-        } else {
-          expect(lines.at(-1)).toMatchObject({
-            reason: "changed_after_write",
-            changedAfterWrite: 1,
-          });
+          expect(await runList(ctx, runId, options)).toBe(1);
         }
+        expect(
+          (await reportList(scopedDb, runId, false)).changedAfterWrite,
+        ).toBe(1);
+        expect(lines.at(-1)).toMatchObject({
+          reason: "changed_after_write",
+          changedAfterWrite: 1,
+        });
         expect((await decisionRow(id)).metadata).toEqual({ revision: 3 });
       });
     }

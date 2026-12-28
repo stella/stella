@@ -13,7 +13,12 @@ import { lockRereadRunTx } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 
-import { mirrorCapacity, replayOff, settleRereadItemTx } from "./reread-store";
+import {
+  checkRereadLimit,
+  mirrorCapacity,
+  replayOff,
+  settleRereadItemTx,
+} from "./reread-store";
 
 type Run = typeof runs.$inferSelect;
 type RunId = Run["id"];
@@ -168,6 +173,8 @@ export async function claimNext(
     if (!run?.sealedAt) {
       return panic("Unknown run");
     }
+    const limit = run.stopAfter ?? run.listedCount;
+    checkRereadLimit(limit);
     if (run.status !== "active") {
       return run.status === "stopped" ? (1 as const) : (0 as const);
     }
@@ -201,10 +208,7 @@ export async function claimNext(
       .select({ n: count() })
       .from(items)
       .where(and(listed, isNotNull(items.leaseUntil)));
-    if (
-      run.settledCount + (leases ?? panic("Missing count")).n >=
-      (run.stopAfter ?? run.listedCount)
-    ) {
+    if (run.settledCount + (leases ?? panic("Missing count")).n >= limit) {
       return 75 as const;
     }
     const available = and(

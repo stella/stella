@@ -27,7 +27,12 @@ import {
 import { jsonbParameter } from "@/api/lib/db/incoming-rows";
 
 import { czNsAdapter } from "./adapters/cz-ns";
-import { AUDIT_ACTOR, receipt, replacementProof } from "./reread-proof";
+import {
+  AUDIT_ACTOR,
+  type Phase,
+  receipt,
+  replacementProof,
+} from "./reread-proof";
 import { restoreDecision } from "./reread-restore";
 import {
   applyReread,
@@ -246,6 +251,9 @@ export async function stopList(
 }
 
 export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
+  const proof = (phase: Phase) =>
+    sql`(select ${audits.subject} from ${audits}
+      where ${audits.id}=${receipt(runId, items.decisionId, phase)} and ${audits.actor}=${AUDIT_ACTOR})`;
   const report = await db(async (tx) => {
     const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
     if (!run) {
@@ -259,10 +267,9 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
         attempts: sql<number>`sum(${items.attempts})::int`,
         leases: sql<number>`count(*) filter(where ${items.leaseUntil}>statement_timestamp())::int`,
         drift: sql<number>`count(*) filter(where ${items.state}='done' and not exists(
-          select from ${decisions} left join ${audits}
-            on ${audits.id}=${receipt(runId, items.decisionId, "written")} and ${audits.actor}=${AUDIT_ACTOR}
+          select from ${decisions}
           where ${decisions.id}=${items.decisionId} and (${decisions.corpusMirrorStatus}<>'settled'
-            or ${audits.subject}=${runId}::text || '/' || ${replacementProof.writtenDigest})))::int`,
+            or coalesce(${proof("restored")}, ${proof("written")})=${runId}::text || '/' || ${replacementProof.writtenDigest})))::int`,
         mirrors: sql<number>`count(*) filter(where ${items.state}='done' and exists(select 1 from ${decisions} where ${decisions.id}=${items.decisionId} and ${decisions.corpusMirrorStatus}<>'settled'))::int`,
         ...(ids
           ? {
