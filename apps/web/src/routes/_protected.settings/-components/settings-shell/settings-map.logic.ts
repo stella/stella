@@ -238,13 +238,30 @@ export const SETTINGS_MENU = [
                 names: ["SAML", "OIDC"],
                 finds: [
                   {
+                    labelKey: "settings.organization.autoConnect.title",
+                    words: ["settings.organization.autoConnect.separateAccess"],
+                  },
+                  {
                     labelKey: "settings.organization.sso.domains.title",
                     // Its name until a provider is connected.
                     shownAs: "settings.organization.sso.overview.domainTitle",
+                    words: ["chat.nextSteps"],
                   },
                   {
                     labelKey:
                       "settings.organization.sso.active.provisioningTitle",
+                    gate: "ssoProvider",
+                  },
+                  {
+                    labelKey: "settings.organization.sso.active.seatLimitLabel",
+                    gate: "ssoProvider",
+                  },
+                  {
+                    labelKey: "settings.organization.sso.active.signInLink",
+                    gate: "ssoProvider",
+                  },
+                  {
+                    labelKey: "settings.organization.sso.active.firstSignIn",
                     gate: "ssoProvider",
                   },
                   {

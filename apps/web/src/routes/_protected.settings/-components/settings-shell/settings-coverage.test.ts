@@ -42,8 +42,6 @@ const NOT_A_SETTING = {
   "what its page is for, found by the page's name": [
     "settings.organization.sso.active.connectionsTitle",
     "settings.organization.sso.active.requirementTitle",
-    "settings.organization.sso.overview.providerTitle",
-    "settings.organization.sso.overview.rulesTitle",
     "settings.organization.sso.overview.testTitle",
     "settings.organization.twoFactor.require",
     "settings.organization.usagePacksTitle",
@@ -51,9 +49,6 @@ const NOT_A_SETTING = {
     "sharepoint.admin.accessPolicy.title",
     "sharepoint.admin.fileWrite.title",
     "sharepoint.admin.toggleLabel",
-  ],
-  "shown only once there is one, so nothing to open without it": [
-    "settings.organization.autoConnect.title",
   ],
   "a part of a setting the map has": [
     "billing.numberSeries.issueDate",
