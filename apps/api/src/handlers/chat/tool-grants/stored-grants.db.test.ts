@@ -93,7 +93,6 @@ type Tool = Pick<
 
 type ConnectOptions = {
   slug?: string;
-  organizationId?: SafeId<"organization">;
   userId?: SafeId<"user">;
   enabled?: boolean;
   writePolicy?: McpConnectionWritePolicy;
@@ -103,7 +102,6 @@ type ConnectOptions = {
 /** A connector, and one person's connection to it. */
 const connect = async ({
   slug = "acme",
-  organizationId = ids.orgA,
   userId = ids.userA1,
   enabled = true,
   writePolicy = MCP_CONNECTION_WRITE_POLICY.allowWrites,
@@ -113,14 +111,14 @@ const connect = async ({
   await testDb.insert(mcpConnectors).values({
     id: connectorId,
     slug,
-    organizationId,
+    organizationId: ids.orgA,
     displayName: slug,
     description: "",
     url: "https://mcp.example.test",
     authType: "none",
   });
   await testDb.insert(mcpUserConnections).values({
-    organizationId,
+    organizationId: ids.orgA,
     connectorId,
     userId,
     status: "connected",
@@ -333,13 +331,51 @@ test("a share cut to view while the grant waits for the conversation stores no g
   ).toEqual([]);
 });
 
+test("a catalogue connector's tool cannot be allowed on a connection made in another firm", async () => {
+  // Every firm sees the catalogue, and its names are taken once for all.
+  const slug = `cat${Bun.randomUUIDv7().slice(-8)}`;
+  const toolName = `mcp__${slug}__search`;
+  const connectorId = createSafeId<"mcpConnector">();
+  await testDb.insert(mcpConnectors).values({
+    id: connectorId,
+    slug,
+    organizationId: null,
+    isCurated: true,
+    displayName: slug,
+    description: "",
+    url: "https://mcp.example.test",
+    authType: "none",
+  });
+  try {
+    const threadId = await newThread();
+    const connectIn = async (organizationId: SafeId<"organization">) => {
+      await testDb.insert(mcpUserConnections).values({
+        organizationId,
+        connectorId,
+        userId: ids.userA1,
+        status: "connected",
+        writePolicy: MCP_CONNECTION_WRITE_POLICY.allowWrites,
+      });
+    };
+
+    await connectIn(ids.orgB);
+    const { changes, result } = await allow({ threadId, toolName });
+    expect(result).toMatchObject({ code: 409 });
+    expect(changes).toEqual({});
+
+    await connectIn(ids.orgA);
+    expect(await createGrant({ threadId, toolName })).toMatchObject({
+      created: true,
+      mcpConnectorId: connectorId,
+    });
+  } finally {
+    await testDb.delete(mcpConnectors).where(eq(mcpConnectors.id, connectorId));
+  }
+});
+
 test.each([
   { connection: "switched off", options: () => ({ enabled: false }) },
   { connection: "a colleague's", options: () => ({ userId: ids.userA2 }) },
-  {
-    connection: "their own in another firm",
-    options: () => ({ organizationId: ids.orgB }),
-  },
 ])(
   "a connector's tool cannot be allowed when the only connection is $connection",
   async ({ options }) => {
