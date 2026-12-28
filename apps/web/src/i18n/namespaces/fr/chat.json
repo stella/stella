@@ -198,7 +198,7 @@
       "externalMcpToolQuestion": "stella peut-elle exécuter « {tool} » dans {provider} ?",
       "memory": {
         "noMatter": "Non enregistré : cette conversation n’est liée à aucun dossier",
-        "onlyYou": "Mes notes, visibles uniquement par vous",
+        "onlyYou": "Votre mémoire, visible uniquement par vous",
         "replaces": "Remplace",
         "savedIn": "Enregistré dans"
       },
@@ -1299,7 +1299,7 @@
     "workedFor": "Temps de traitement : {duration}"
   },
   "memory": {
-    "addPlaceholder": "Ajoutez une note dont l'assistant se souviendra…",
+    "addPlaceholder": "Ajouter à la mémoire",
     "alreadyExistsToast": "Cette mémoire est déjà enregistrée",
     "archivedEmpty": "Aucune mémoire archivée.",
     "archivedToast": "Mémoire archivée",
@@ -1312,11 +1312,11 @@
     "enterMemory": "Saisissez le texte à conserver en mémoire.",
     "everywhere": {
       "action": "Utiliser dans tous mes dossiers",
-      "alreadySaved": "La même note est déjà enregistrée pour tous vos dossiers. Supprimez cette copie, ou restaurez l'autre si elle est archivée.",
-      "changed": "Cette note a changé entre-temps. Vérifiez-la, puis réessayez.",
-      "description": "L'assistant pourra utiliser cette note dans tous les dossiers sur lesquels vous travaillez. Vous seul pouvez la voir. Vérifiez qu'elle ne contient rien de confidentiel propre à un dossier.",
-      "doneToast": "La note s'applique désormais à tous vos dossiers",
-      "title": "Utiliser cette note dans tous vos dossiers ?"
+      "alreadySaved": "La même information est déjà enregistrée pour tous vos dossiers. Supprimez cette copie, ou restaurez l'autre si elle est archivée.",
+      "changed": "Cette information a changé entre-temps. Vérifiez-la, puis réessayez.",
+      "description": "L'assistant pourra utiliser cette information dans tous les dossiers sur lesquels vous travaillez. Vous seul pouvez la voir. Vérifiez qu'elle ne contient rien de confidentiel propre à un dossier.",
+      "doneToast": "L’information s'applique désormais à tous vos dossiers",
+      "title": "Utiliser cette information dans tous vos dossiers ?"
     },
     "kinds": {
       "decision": "Décision",
@@ -1346,7 +1346,7 @@
     "tabs": {
       "firm": "Bibliothèque de l'équipe",
       "matter": "Ce dossier",
-      "mine": "Mes notes"
+      "mine": "Vous"
     },
     "useInAnswers": "Utiliser la mémoire dans les réponses",
     "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre, mais suit toujours les instructions de votre cabinet.",

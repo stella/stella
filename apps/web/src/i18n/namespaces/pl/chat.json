@@ -198,7 +198,7 @@
       "externalMcpToolQuestion": "Czy stella może uruchomić narzędzie „{tool}” w {provider}?",
       "memory": {
         "noMatter": "Bez zapisu: ten czat nie ma sprawy",
-        "onlyYou": "Moje notatki, widoczne tylko dla Ciebie",
+        "onlyYou": "Twoja pamięć, widoczna tylko dla Ciebie",
         "replaces": "Zastępuje",
         "savedIn": "Zapis w"
       },
@@ -1299,7 +1299,7 @@
     "workedFor": "Czas przetwarzania: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Dodaj notatkę, którą asystent ma zapamiętać…",
+    "addPlaceholder": "Dodaj do pamięci",
     "alreadyExistsToast": "Ta pamięć jest już zapisana",
     "archivedEmpty": "Brak zarchiwizowanych wspomnień.",
     "archivedToast": "Pamięć zarchiwizowana",
@@ -1312,11 +1312,11 @@
     "enterMemory": "Wpisz tekst, który chcesz zapisać w pamięci.",
     "everywhere": {
       "action": "Używaj we wszystkich moich sprawach",
-      "alreadySaved": "Ta sama notatka jest już zapisana dla wszystkich Twoich spraw. Usuń tę kopię albo przywróć drugą, jeśli jest zarchiwizowana.",
-      "changed": "Ta notatka zmieniła się w międzyczasie. Sprawdź ją i spróbuj ponownie.",
-      "description": "Asystent będzie mógł używać tej notatki w każdej sprawie, nad którą pracujesz. Widzisz ją tylko Ty. Sprawdź, czy nie zawiera poufnych informacji z jednej sprawy.",
-      "doneToast": "Notatka obowiązuje teraz we wszystkich Twoich sprawach",
-      "title": "Używać tej notatki we wszystkich Twoich sprawach?"
+      "alreadySaved": "Ta sama informacja jest już zapisana dla wszystkich Twoich spraw. Usuń tę kopię albo przywróć drugą, jeśli jest zarchiwizowana.",
+      "changed": "Ta informacja zmieniła się w międzyczasie. Sprawdź ją i spróbuj ponownie.",
+      "description": "Asystent będzie mógł używać tej informacji w każdej sprawie, nad którą pracujesz. Widzisz ją tylko Ty. Sprawdź, czy nie zawiera poufnych informacji z jednej sprawy.",
+      "doneToast": "Informacja obowiązuje teraz we wszystkich Twoich sprawach",
+      "title": "Używać tej informacji we wszystkich Twoich sprawach?"
     },
     "kinds": {
       "decision": "Decyzja",
@@ -1346,7 +1346,7 @@
     "tabs": {
       "firm": "Biblioteka zespołu",
       "matter": "Ta sprawa",
-      "mine": "Moje notatki"
+      "mine": "Ty"
     },
     "useInAnswers": "Używaj pamięci w odpowiedziach",
     "useInAnswersDescription": "Asystent korzysta z zapisanej pamięci i może zapisywać lub proponować nowe wpisy. Po wyłączeniu nie robi ani jednego, ani drugiego, ale nadal stosuje się do instrukcji kancelarii.",

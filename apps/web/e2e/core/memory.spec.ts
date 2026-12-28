@@ -19,7 +19,7 @@ test(
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     await page.goto("/settings/account/memory", { waitUntil: "commit" });
     const input = page.getByRole("textbox", {
-      name: "Add a note for the assistant to remember…",
+      name: "Add to memory",
       exact: true,
     });
     await expect(input).toBeVisible(ready);
