@@ -109,12 +109,14 @@ const stateOf = async (taskId: SafeId<"entity">) => {
       )
       .toSorted(),
     news: owed.flatMap(({ payload: { writeId: _writeId, ...news } }) => {
-      const told = assigned.filter(({ id }) =>
-        JSON.stringify(news["assignmentIds"]).includes(id),
+      const owedIds = [news["assignmentIds"]].flat();
+      // An assignment of another task stays in the list under its own id.
+      const told = owedIds.map(
+        (owedId) => assigned.find(({ id }) => id === owedId)?.userId ?? owedId,
       );
-      return told.length === 0
-        ? []
-        : [{ ...news, assignmentIds: told.map(({ userId }) => userId) }];
+      return assigned.some(({ id }) => owedIds.includes(id))
+        ? [{ ...news, assignmentIds: told }]
+        : [];
     }),
     newsInAll: owed.length,
   };
