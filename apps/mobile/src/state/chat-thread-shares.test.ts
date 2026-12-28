@@ -171,6 +171,11 @@ describe("managing who can read a chat", () => {
   test("reads the owner's shares, a matter share included", async () => {
     const fetch: Fetch = async () =>
       Response.json({
+        // The released phone reader projects only the fields it understands.
+        requiredMatters: {
+          visible: [{ id: "matter-1", name: "Lease", color: null }],
+          unavailableCount: 1,
+        },
         participants: [
           {
             userId: "user-2",

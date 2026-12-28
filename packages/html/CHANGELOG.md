@@ -1,5 +1,11 @@
 # @stll/html
 
+## 0.4.0
+
+### Minor Changes
+
+- [#13105](https://github.com/stella/stella/pull/13105) [`3dc88ff`](https://github.com/stella/stella/commit/3dc88ff40a71516fa55f829c5a47867e163b3886) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow callers of `escapeMarks` to choose how stray marks are replaced while preserving the default escaping behavior.
+
 ## 0.3.0
 
 ### Minor Changes

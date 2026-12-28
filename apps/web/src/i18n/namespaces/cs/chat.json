@@ -24,6 +24,10 @@
     "title": "Používejte aplikaci stella ve svém AI asistentovi"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} hlásí problém s platbou. Zkontrolujte u poskytovatele kredit a platební údaje a zkuste to znovu.",
+      "key": "{provider} nepřijímá klíč API. Vyměňte ho v nastavení AI."
+    },
     "chooseRewriteInstruction": "Možnosti úpravy",
     "editWithAI": "Upravit pomocí AI",
     "enterRewriteInstruction": "Zadejte pokyny k přeformulování.",

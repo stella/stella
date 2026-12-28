@@ -18,6 +18,7 @@ import type {
   ProviderCredentialDraft,
   RoleModelOverrides,
 } from "@/components/ai-config-role-models.logic";
+import { providerRefusalsFromThrown } from "@/components/ai-provider-refusal.logic";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { api } from "@/lib/api";
 import { keysOf } from "@/lib/arrays";
@@ -163,9 +164,9 @@ const saveFailureFeedback = (
     ? {
         status: "error",
         message: error.rawMessage ?? error.message,
-        code: error.code,
+        refusals: providerRefusalsFromThrown(error),
       }
-    : { status: "error", message: fallbackMessage };
+    : { status: "error", message: fallbackMessage, refusals: [] };
 
 /**
  * Sole owner of the AI settings page's edit, dirty and save model: the
@@ -298,6 +299,7 @@ export const useAIConfigForm = ({
           setFeedback({
             status: "error",
             message: t("aiConfig.changedMeanwhile"),
+            refusals: [],
           });
           return "failed";
         }

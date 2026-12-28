@@ -24,6 +24,10 @@
     "title": "Usa stella nel tuo assistente AI"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} segnala un problema di fatturazione. Controlla il credito e i dati di pagamento presso il provider, poi riprova.",
+      "key": "{provider} non accetta la chiave API. Sostituiscila nelle impostazioni AI."
+    },
     "chooseRewriteInstruction": "Opzioni di riscrittura",
     "editWithAI": "Modifica con AI",
     "enterRewriteInstruction": "Inserisci le istruzioni per la riscrittura.",

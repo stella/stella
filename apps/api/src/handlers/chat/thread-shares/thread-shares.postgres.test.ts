@@ -326,6 +326,15 @@ const seedThread = async (fixture: Fixture, seed: ThreadSeed) => {
 
 type Thread = Awaited<ReturnType<typeof seedThread>>;
 
+const listedShares = async (fixture: Fixture, thread: Thread) =>
+  await listChatThreadShares.handler(
+    asTestRaw<Parameters<typeof listChatThreadShares.handler>[0]>(
+      contextOf(fixture, "owner", "/v1/chat/threads/:threadId/shares", {
+        params: { threadId: thread.threadId },
+      }),
+    ),
+  );
+
 const matterThread = async (fixture: Fixture) =>
   await seedThread(fixture, {
     workspaceId: fixture.matter,
@@ -2042,15 +2051,10 @@ if (!databaseUrl || !runPostgresTests) {
         expect(await readThread(fixture, "colleague", thread)).toMatchObject({
           code: 404,
         });
-        expect(
-          await listChatThreadShares.handler(
-            asTestRaw<Parameters<typeof listChatThreadShares.handler>[0]>(
-              contextOf(fixture, "owner", "/v1/chat/threads/:threadId/shares", {
-                params: { threadId: thread.threadId },
-              }),
-            ),
-          ),
-        ).toEqual({ participants: [], matterShare: null });
+        expect(await listedShares(fixture, thread)).toMatchObject({
+          participants: [],
+          matterShare: null,
+        });
       });
     });
 
@@ -2064,12 +2068,57 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
+    test("a pinned matter is required for sharing and only counted when the owner cannot open it", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await fixture.db
+          .update(chatThreads)
+          .set({ contextMatterIds: [fixture.otherMatter] })
+          .where(eq(chatThreads.id, thread.threadId));
+        expect(await listedShares(fixture, thread)).toMatchObject({
+          requiredMatters: {
+            visible: [{ id: fixture.matter }, { id: fixture.otherMatter }],
+            unavailableCount: 0,
+          },
+        });
+        expect(await share(fixture, thread, "colleague", "view")).toMatchObject(
+          refusal(400, CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess),
+        );
+        await unassign(fixture, "owner", fixture.otherMatter);
+        expect(await listedShares(fixture, thread)).toEqual({
+          participants: [],
+          matterShare: null,
+          requiredMatters: {
+            visible: [
+              { id: fixture.matter, name: "Novák v. Stavby Brno", color: null },
+            ],
+            unavailableCount: 1,
+          },
+        });
+      });
+    });
+
     test("a share is refused while the colleague cannot open a matter the thread draws on, and names that matter", async () => {
       await withFixture(async (fixture) => {
         const thread = await seedThread(fixture, {
           workspaceId: fixture.matter,
           dataWorkspaceIds: [fixture.matter, fixture.otherMatter],
           title: "Vady díla a kupní smlouva",
+        });
+        // A past source still counts after it is unpinned. The primary also
+        // occurs in the data scope and must appear only once.
+        expect(await listedShares(fixture, thread)).toMatchObject({
+          requiredMatters: {
+            visible: [
+              { id: fixture.matter, name: "Novák v. Stavby Brno", color: null },
+              {
+                id: fixture.otherMatter,
+                name: "Kupní smlouva Holešovice",
+                color: null,
+              },
+            ],
+            unavailableCount: 0,
+          },
         });
         const refused = await share(fixture, thread, "colleague", "view");
         // One matcher: Bun's toMatchObject writes the matchers it used into

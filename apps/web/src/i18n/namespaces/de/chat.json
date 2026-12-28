@@ -24,6 +24,10 @@
     "title": "stella in Ihrem KI-Assistenten nutzen"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} meldet ein Abrechnungsproblem. Prüfen Sie Guthaben und Zahlungsdaten beim Anbieter und versuchen Sie es erneut.",
+      "key": "{provider} akzeptiert den API-Schlüssel nicht. Ersetzen Sie ihn in den KI-Einstellungen."
+    },
     "chooseRewriteInstruction": "Optionen zur Überarbeitung",
     "editWithAI": "Mit KI bearbeiten",
     "enterRewriteInstruction": "Geben Sie Anweisungen für die Überarbeitung ein.",
