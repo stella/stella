@@ -38,12 +38,12 @@ export const creditCoverage = (
     return totalLeft <= rounding ? "covered" : "rest";
   }
   const netLeft = Math.abs(original.netAmount) - credit.net;
-  if (netLeft <= 0) {
-    return totalLeft <= rounding ? "covered" : "vat";
+  // VAT rounded up uses up the total before the net, so either may be short.
+  if (netLeft <= rounding && totalLeft <= rounding) {
+    return "covered";
   }
-  // VAT rounded up uses up the total before the net.
-  if (totalLeft <= 0) {
-    return netLeft <= rounding ? "covered" : "vat";
+  if (netLeft <= 0 || totalLeft <= 0) {
+    return "vat";
   }
   return totalLeft + rounding < netLeft ? "vat" : "rest";
 };

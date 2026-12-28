@@ -500,8 +500,21 @@ export const openCorrectionJourneys = ({
     return { hour, other, original };
   };
 
-  /** Lines written by hand, at the standard rate or exempt from VAT. */
-  type HandwrittenLine = { net: number; vat: "standard" | "exempt" };
+  /** VAT of a handwritten line; `outside_scope` states a rate and charges none. */
+  const HANDWRITTEN_VAT = {
+    standard: { vatRateBps: 1900, vatTreatment: "domestic_vat" },
+    outside_scope: {
+      vatRateBps: 1900,
+      vatTreatment: "outside_scope",
+      exemptionReason: "§ 3a Abs. 2 UStG",
+    },
+    exempt: {
+      vatRateBps: 0,
+      vatTreatment: "exempt",
+      exemptionReason: "§ 4 Nr. 11 UStG",
+    },
+  } as const;
+  type HandwrittenLine = { net: number; vat: keyof typeof HANDWRITTEN_VAT };
   const writeLines = async (
     invoiceId: SafeId<"invoice">,
     lines: readonly HandwrittenLine[],
@@ -519,13 +532,7 @@ export const openCorrectionJourneys = ({
                 unit: null,
                 unitPriceMinor: net,
               },
-              ...(vat === "standard"
-                ? { vatRateBps: 1900, vatTreatment: "domestic_vat" }
-                : {
-                    vatRateBps: 0,
-                    vatTreatment: "exempt",
-                    exemptionReason: "§ 4 Nr. 11 UStG",
-                  }),
+              ...HANDWRITTEN_VAT[vat],
             },
             { invoiceId },
           ),
@@ -555,16 +562,16 @@ export const openCorrectionJourneys = ({
     return original;
   };
 
-  const changeLine = async (
+  const tryChangeLine = async (
     invoiceId: SafeId<"invoice">,
     lineId: SafeId<"invoiceLine">,
     change: Record<string, unknown>,
-  ) => {
-    expect(
-      await updateLine.handler(
-        contextFor(updateLine.handler, change, { invoiceId, lineId }),
-      ),
-    ).not.toHaveProperty("code");
+  ) =>
+    await updateLine.handler(
+      contextFor(updateLine.handler, change, { invoiceId, lineId }),
+    );
+  const changeLine = async (...change: Parameters<typeof tryChangeLine>) => {
+    expect(await tryChangeLine(...change)).not.toHaveProperty("code");
   };
 
   type CreditLine = { lineId: SafeId<"invoiceLine"> } & (
@@ -616,6 +623,7 @@ export const openCorrectionJourneys = ({
     sentInvoice,
     sentLines,
     creditByHand,
+    tryChangeLine,
     changeLine,
     owed,
   };

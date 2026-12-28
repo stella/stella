@@ -20,7 +20,11 @@ describe("credit notes take back an original", () => {
       3,
       "vat",
     ],
-    ["with a cent of net and total left", 19_999, 23_799, 1, "rest"],
+    ["with net and total short by the rounding", 19_999, 23_799, 1, "covered"],
+    ["with net and total a cent past the rounding", 19_998, 23_798, 1, "rest"],
+    ["with only the net past the rounding", 19_998, 23_799, 1, "rest"],
+    ["with only the total past the rounding", 19_999, 23_798, 1, "rest"],
+    ["without VAT lines, a cent of both left", 19_999, 23_799, 0, "rest"],
     ["in part", 10_000, 11_900, 1, "rest"],
     ["in part, with more VAT than it states", 10_000, 15_000, 1, "vat"],
   ] as const)(

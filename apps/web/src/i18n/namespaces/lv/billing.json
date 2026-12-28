@@ -260,6 +260,10 @@
         "chooseLine": "Izvēlieties vismaz vienu kreditējamo rindu",
         "create": "Izveidot kredītrēķinu",
         "description": "Pilnā apmērā kreditēta rinda pēc kredītrēķina izrakstīšanas atkal kļūst rēķināma. Daļējas summas gadījumā darbs paliek izrakstīts rēķinā.",
+        "exceedsOriginal": "Kredītrēķini kopā pārsniegtu sākotnējā rēķina summu.",
+        "exceedsOriginalChangedLine": "Šīs rindas summa bez nodokļiem var būt ne vairāk kā {amount}. Ar lielāku summu kredītrēķini pārsniegtu sākotnējo rēķinu.",
+        "exceedsOriginalLastLine": "Pēdējās kreditētās rindas summa bez nodokļiem var būt ne vairāk kā {amount}. Ar lielāku summu kredītrēķini pārsniegtu sākotnējo rēķinu.",
+        "exceedsOriginalNothingLeft": "Kredītrēķini jau aptver visu sākotnējā rēķina summu, tāpēc neko vairāk kreditēt nevar.",
         "full": "Pilnā apmērā",
         "none": "Nekreditēt"
       },

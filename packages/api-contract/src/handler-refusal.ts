@@ -143,6 +143,19 @@ export type HandlerErrorTaskLinks = {
   count: number;
 };
 
+/**
+ * What a credit note over its original's total could still credit: the
+ * largest net amount of one of its lines, the others unchanged; 0 when none
+ * fits. The line is the one the request changed, or the note's last.
+ */
+export const creditLimitSchema = v.object({
+  line: v.picklist(["changed", "last"]),
+  netAmountMinor: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  currency: v.string(),
+});
+export type HandlerErrorCreditLimit = v.InferOutput<typeof creditLimitSchema>;
+export const CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE = "credit_note_exceeds_original";
+
 /** A rejected input and its field path. */
 export type HandlerErrorValidationIssue = {
   path: string;
@@ -221,6 +234,9 @@ export type SafeErrorBody = {
   /** Why AI providers turned down the settings a save tried, one entry per
    *  provider, without the credentials it was given. Optional everywhere. */
   providerRefusals?: ProviderDiagnostic[];
+  /** What a credit note could still credit (see HandlerErrorCreditLimit).
+   *  Optional everywhere. */
+  creditLimit?: HandlerErrorCreditLimit;
 };
 
 export const safeHandlerErrorResponseSchema = v.looseObject({

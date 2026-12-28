@@ -97,6 +97,7 @@ import type {
   FOLIO_COLLAB_RECORD_REFUSAL,
   FOLIO_COLLAB_SEED_PREPARING_CODE,
 } from "./folio-collab-codes";
+import type { CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE } from "./handler-refusal";
 import type { HOSTED_CHECKOUT_REFUSAL_CODE } from "./hosted-checkout";
 import type {
   LEGAL_HOLD_ACTIVE,
@@ -411,6 +412,7 @@ export type StructuralApiRefusalCode =
   | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "correction_credit_note_first"
+  | typeof CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE
   | "credit_note_lines_mixed"
   | "credit_note_released_work"
   | "credit_note_replacement_issued"

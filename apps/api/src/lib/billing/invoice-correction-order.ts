@@ -81,6 +81,8 @@ export const readReplacementIssue = async (
           invoiceLines,
           and(
             eq(invoiceLines.invoiceId, invoices.id),
+            // Other treatments charge no VAT, whatever rate they state.
+            eq(invoiceLines.vatTreatment, "domestic_vat"),
             gt(invoiceLines.vatRateBps, 0),
           ),
         ),
