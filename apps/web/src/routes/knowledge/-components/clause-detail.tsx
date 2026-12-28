@@ -470,6 +470,7 @@ export const DetailContent = ({
           expectedBody,
           expectedUpdatedAt,
         }),
+      "promotion",
     );
   };
 

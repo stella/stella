@@ -21,7 +21,7 @@ export const createClauseVersion = (opened: ClauseRevision) => {
     read: () => line.head,
     pin: () => line,
     acknowledge: (head: ClauseRevision, external = false) => {
-      if (external) {
+      if (external && head !== line.head) {
         line = { head };
       } else {
         line.head = head;

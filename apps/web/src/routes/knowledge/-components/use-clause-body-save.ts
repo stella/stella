@@ -431,6 +431,7 @@ export const useClauseBodySave = ({
   };
   const sequenceHead = async (
     operation: (base: ClauseRevision) => Promise<ClauseRevision>,
+    source: "restore" | "promotion" = "restore",
   ) => {
     debouncedSave.cancel();
     const captured = live.current;
@@ -461,7 +462,7 @@ export const useClauseBodySave = ({
         }
         return false;
       }
-      acknowledged(result.value);
+      acknowledged(result.value, source === "restore");
       versionKey.current = bodyKey(result.value.body);
       if (live.current.revision === captured.revision) {
         adopt(result.value, true);
