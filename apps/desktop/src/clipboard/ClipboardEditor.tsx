@@ -1303,7 +1303,9 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
                   })
                 ) {
                   event.preventDefault();
-                  save();
+                  if (!event.repeat) {
+                    save();
+                  }
                 }
               }}
               placeholder={clipboardUntitledName(item, {

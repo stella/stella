@@ -8,6 +8,7 @@ import {
 } from "../../src/clipboard/clipboard-types";
 import type { ClipboardEditorContext } from "../../src/clipboard/clipboard-types";
 import en from "../../src/i18n/langs/en.json" with { type: "json" };
+import { CLIPBOARD_SETTINGS } from "./fixtures/desktop-window-snapshots";
 import { emitTauriEvent, installTauriIpc, tauriInvocations } from "./tauri-ipc";
 
 const EDITOR_CONTEXT = {
@@ -29,18 +30,28 @@ const EDITOR_CONTEXT = {
 const openEditor = async (
   page: Page,
   context: ClipboardEditorContext = EDITOR_CONTEXT,
-  native: "answers" | "groupNeverAnswers" = "answers",
+  native: "answers" | "groupNeverAnswers" | "createsGroup" = "answers",
 ) => {
   expect(isClipboardEditorContext(context)).toBe(true);
   await installTauriIpc(page, {
     windowLabel: "clipboard-editor",
     unhandled: "resolveUndefined",
-    arg: { editorContext: context, native },
-    handlers: ({ editorContext, native: answers }) => ({
+    arg: { editorContext: context, native, settings: CLIPBOARD_SETTINGS },
+    handlers: ({ editorContext, native: answers, settings }) => ({
       clipboard_create_group: async () => {
+        if (answers === "createsGroup") {
+          return {
+            ...settings,
+            groups: [
+              ...editorContext.groups,
+              { id: "lease", name: "Lease", color: "#3b82f6" },
+            ],
+          };
+        }
         if (answers === "groupNeverAnswers") {
           await Promise.withResolvers<never>().promise;
         }
+        return null;
       },
       clipboard_get_editor_context: () => structuredClone(editorContext),
       get_desktop_appearance: () => "system",
@@ -121,6 +132,38 @@ test("leaving the new group form gives the caret back", async ({ page }) => {
   await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
   await expectTypingAfterFirstWord(page, "!");
+});
+
+test("holding Enter through group creation leaves the restored clip name unsaved", async ({
+  page,
+}) => {
+  await openEditor(page, EDITOR_CONTEXT, "createsGroup");
+  const name = page.getByRole("textbox", { name: en.clipboard.clipName });
+  await name.fill("Unfinished name");
+  await page.getByRole("combobox").click();
+  await page.getByRole("option", { name: en.clipboard.newGroupOption }).click();
+  await page
+    .getByRole("textbox", { name: en.clipboard.groupName })
+    .fill("Lease");
+  await page.keyboard.down("Enter");
+  await expect(name).toBeFocused();
+  await expect(page.getByRole("combobox")).toContainText("Lease");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(name).toHaveValue("Unfinished name");
+  const writes = async () =>
+    (await tauriInvocations(page))
+      .map((call) => call.command)
+      .filter((command) =>
+        [
+          "clipboard_create_group",
+          "clipboard_save_editor_item",
+          "clipboard_close_editor",
+        ].includes(command),
+      );
+  expect(await writes()).toEqual(["clipboard_create_group"]);
+  await page.keyboard.press("Enter");
+  await expect.poll(writes).toContain("clipboard_save_editor_item");
 });
 
 test("a failed new group returns focus to the name and keeps the draft", async ({
