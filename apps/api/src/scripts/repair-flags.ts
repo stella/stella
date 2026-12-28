@@ -8,8 +8,7 @@
  * non-numeric `--limit` does, would be two different tools wearing the same
  * flags.
  *
- * Each function exits the process on bad input after printing the caller's own
- * usage text, which is where a repair says what it repairs.
+ * Every option is single-use, including across inline and separate spellings.
  */
 
 import { panic, Result } from "better-result";
@@ -20,9 +19,25 @@ import { printError } from "@stll/errors";
 const DECIMAL_INTEGER = /^\d+$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
+const rejectRepeatedFlags = (args: readonly string[]) => {
+  const seen = new Set<string>();
+  for (const arg of args) {
+    const flag = /^--[^=]+/u.exec(arg)?.[0];
+    if (!flag) {
+      continue;
+    }
+    if (seen.has(flag)) {
+      panic(`Pass ${flag} only once`);
+    }
+    seen.add(flag);
+  }
+};
+
 /** Whether `--<name>` was passed. */
-export const hasFlag = (name: string): boolean =>
-  process.argv.includes(`--${name}`);
+export const hasFlag = (name: string): boolean => {
+  rejectRepeatedFlags(process.argv);
+  return process.argv.includes(`--${name}`);
+};
 
 type FlagIntegerOptions = {
   /** Value when the flag is absent. */
@@ -42,6 +57,7 @@ type FlagIntegerOptions = {
  * thousands.
  */
 export const readRepairArguments = (args: readonly string[]) => {
+  rejectRepeatedFlags(args);
   const value = (name: string): string | undefined => {
     const inline = args.find((argument) => argument.startsWith(`--${name}=`));
     if (inline !== undefined) {
@@ -175,6 +191,7 @@ export const rejectUnknownFlags = ({
   /** Opt in when all flags listed in `known` take a value. */
   positionals?: "reject";
 }): void => {
+  rejectRepeatedFlags(process.argv);
   if (positionals === "reject") {
     const parsed = Result.try(() =>
       parseArgs({
