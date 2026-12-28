@@ -11,6 +11,7 @@ import type {
   LearnedFixChange,
 } from "@stll/transcript/learned-fixes";
 import { Button } from "@stll/ui/button";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { Switch } from "@stll/ui/switch";
 import { Text } from "@stll/ui/text";
@@ -29,7 +30,7 @@ import {
  * synced with their other devices: each with a switch, and a way to delete
  * them all, here and there. Fixes still being learned, or corrected another
  * way, are not listed; deleting removes them too. When the phone cannot read
- * them it says so, with a way to try again, and deleting still works. The
+ * them it says so, with a way to try again. Delete waits for a successful read. The
  * read lives here, outside the part that waits for it, so waiting does not
  * start it again. Opening the setting, and each change, syncs; the list
  * shows the fixes as kept on the phone after.
@@ -125,10 +126,44 @@ const LearnedFixes = ({
     ({ status }) => status === "on" || status === "off",
   );
 
+  if (kept.status === "read" && learned.length === 0) {
+    return null;
+  }
   return (
     <>
-      <View className="px-1">
-        <Text variant="rowTitle">{t("dictationLearnedTitle")}</Text>
+      <View className="pt-3">
+        <DottedDetail
+          title={t("dictationLearnedTitle")}
+          detail={t("dictationLearnedHint")}
+          trailing={
+            learned.length > 0 ? (
+              <Button
+                disabled={saving}
+                accessibilityLabel={t("dictationLearnedDelete")}
+                onPress={() => {
+                  Alert.alert(
+                    t("dictationLearnedDelete"),
+                    t("dictationLearnedDeleteMessage"),
+                    [
+                      { style: "cancel", text: tMatter("cancel") },
+                      {
+                        onPress: onDelete,
+                        style: "destructive",
+                        text: t("dictationLearnedDelete"),
+                      },
+                    ],
+                  );
+                }}
+                variant="plain"
+                className="min-h-11 min-w-11 items-end justify-center"
+              >
+                <Text variant="caption">{t("dictationDeleteAll")}</Text>
+              </Button>
+            ) : null
+          }
+        >
+          {t("dictationLearnedTitle")}
+        </DottedDetail>
       </View>
       {kept.status === "unreadable" ? (
         <View className="flex-row items-center gap-2 px-1">
@@ -140,13 +175,9 @@ const LearnedFixes = ({
           </Button>
         </View>
       ) : null}
-      {kept.status === "read" && listed.length === 0 ? (
-        <View className="px-1">
-          <Text variant="caption">{t("dictationLearnedEmpty")}</Text>
-        </View>
-      ) : null}
+
       {listed.length === 0 ? null : (
-        <View className="border-border bg-card rounded-xl border px-4">
+        <View>
           {listed.map((fix, index) => {
             const label = directedLine(
               t("dictationLearnedFix", {
@@ -176,29 +207,6 @@ const LearnedFixes = ({
           })}
         </View>
       )}
-      <View className="px-1">
-        <Text variant="caption">{t("dictationLearnedHint")}</Text>
-      </View>
-      <Button
-        disabled={saving || (kept.status === "read" && learned.length === 0)}
-        onPress={() => {
-          Alert.alert(
-            t("dictationLearnedDelete"),
-            t("dictationLearnedDeleteMessage"),
-            [
-              { style: "cancel", text: tMatter("cancel") },
-              {
-                onPress: onDelete,
-                style: "destructive",
-                text: t("dictationLearnedDelete"),
-              },
-            ],
-          );
-        }}
-        variant="outline"
-      >
-        {t("dictationLearnedDelete")}
-      </Button>
     </>
   );
 };

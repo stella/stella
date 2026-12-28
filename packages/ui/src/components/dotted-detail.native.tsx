@@ -11,26 +11,30 @@ export const DottedDetail = ({
   children,
   detail,
   title,
-}: DottedDetailContract) => {
+  trailing,
+}: DottedDetailContract & { trailing?: React.ReactNode }) => {
   const [expanded, setExpanded] = useState(false);
   return (
     <View className="shrink">
-      <Button
-        accessibilityState={{ expanded }}
-        className="min-h-11 min-w-11 justify-center self-start"
-        onPress={() => setExpanded((open) => !open)}
-        variant="plain"
-      >
-        <Text
-          variant="rowTitle"
-          style={{
-            textDecorationLine: "underline",
-            textDecorationStyle: "dotted",
-          }}
+      <View className="flex-row flex-wrap items-center justify-between gap-x-2">
+        <Button
+          accessibilityState={{ expanded }}
+          className="min-h-11 max-w-full min-w-11 justify-center"
+          onPress={() => setExpanded((open) => !open)}
+          variant="plain"
         >
-          {children}
-        </Text>
-      </Button>
+          <Text
+            variant="rowTitle"
+            style={{
+              textDecorationLine: "underline",
+              textDecorationStyle: "dotted",
+            }}
+          >
+            {children}
+          </Text>
+        </Button>
+        {trailing}
+      </View>
       {expanded ? (
         <View className="gap-1 pb-2" accessibilityLiveRegion="polite">
           {title === children ? null : <Text variant="rowTitle">{title}</Text>}
