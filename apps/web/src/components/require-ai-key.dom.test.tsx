@@ -206,6 +206,7 @@ globalThis.fetch = Object.assign(
           lawSuggestions: {
             enabled: false,
             available: false,
+            writer: null,
             usedUpToday: null,
           },
         } satisfies OrganizationAIConfig);
@@ -219,6 +220,7 @@ globalThis.fetch = Object.assign(
         lawSuggestions: {
           enabled: false,
           available: false,
+          writer: null,
           usedUpToday: null,
         },
         providerDefaultModels: [],

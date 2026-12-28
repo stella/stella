@@ -15,6 +15,7 @@ const SNAPSHOT: MailSnapshot = {
   bodyText: "",
   cc: [],
   conversationId: null,
+  draftKind: "reply",
   fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: null,

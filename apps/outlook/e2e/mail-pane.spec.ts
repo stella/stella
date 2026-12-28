@@ -3,6 +3,7 @@ import type { Page, Route } from "@playwright/test";
 
 import {
   answerJson,
+  changeTheme,
   openTaskPane,
   releaseReads,
   selectMessage,
@@ -24,6 +25,7 @@ const LUNCH = {
 } as const;
 const DRAFT = {
   body: "",
+  composeType: "reply",
   id: "draft-1",
   kind: "draft",
   subject: "Supply agreement: our comments",
@@ -63,6 +65,12 @@ type OpenOptions = {
   answer?: (route: Route, pathname: string) => Promise<void>;
 };
 
+const foot = (page: Page) => page.locator("footer");
+
+/** The pane's page; it is named after the email the pane shows. */
+const emailInView = (page: Page, { subject }: { subject: string }) =>
+  page.getByRole("region", { exact: true, name: subject });
+
 /** Opens the pane on the first message, the contract by default, and lists every write it sends. */
 const openMailPane = async (
   page: Page,
@@ -86,19 +94,39 @@ const openMailPane = async (
     start: "later",
     width: 360,
   });
-  await expect(page.getByText(messages[0].subject)).toBeVisible();
+  await expect(emailInView(page, messages[0])).toBeVisible();
   return writes;
 };
 
+const answerWithDraft = async (route: Route, pathname: string) =>
+  await answerJson(
+    route,
+    pathname.endsWith("/ai/draft-email")
+      ? { draft: "We accept the cap.", ranOn: { target: "cloud" } }
+      : MATTERS,
+  );
+
 const OPENINGS = {
   hover: async (page: Page) =>
-    await page.getByRole("button", { name: "How answers are made" }).hover(),
+    await page
+      .getByRole("button", {
+        name: "How answers are made",
+      })
+      .hover(),
   keyboard: async (page: Page) => {
-    await page.getByRole("button", { name: "How answers are made" }).focus();
+    await page
+      .getByRole("button", {
+        name: "How answers are made",
+      })
+      .focus();
     await page.keyboard.press("Enter");
   },
   press: async (page: Page) =>
-    await page.getByRole("button", { name: "How answers are made" }).click(),
+    await page
+      .getByRole("button", {
+        name: "How answers are made",
+      })
+      .click(),
 } as const;
 
 for (const [way, open] of Object.entries(OPENINGS)) {
@@ -126,11 +154,12 @@ test("the matters load again after a failure, and every one can be reached", asy
   });
   const retry = page.getByRole("button", { name: "Try again" });
   await expect(retry).toBeVisible();
-  await expect(page.getByText("No matters matched")).toHaveCount(0);
+  await expect(page.getByText(/^No matter matches/u)).toHaveCount(0);
 
   fails = false;
   await retry.click();
   await page.getByRole("button", { name: "Change" }).click();
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
   const matters = page.getByRole("button", { name: /^Matter \d+ of thirty/u });
   const last = page.getByRole("button", {
     name: `Matter ${String(MATTER_COUNT - 1)} of thirty`,
@@ -140,8 +169,13 @@ test("the matters load again after a failure, and every one can be reached", asy
   const search = page.getByRole("searchbox", { name: "Search matters" });
   await search.fill(`matter ${String(MATTER_COUNT - 1)}`);
   await expect(last).toBeVisible();
+  await expect(
+    foot(page).getByRole("button", {
+      name: "Supply agreement Answers can draw on documents in this matter.",
+    }),
+  ).toBeVisible();
   await search.fill("zeta");
-  await expect(page.getByText("No matters matched")).toBeVisible();
+  await expect(page.getByText(/^No matter matches/u)).toBeVisible();
 
   await search.fill("");
   await page.getByRole("button", { name: /^Show \d+ more$/u }).click();
@@ -151,20 +185,20 @@ test("the matters load again after a failure, and every one can be reached", asy
 test("a press after Outlook moved on acts on neither email", async ({
   page,
 }) => {
-  const presses = ["File email", "Summarize", "Draft reply"];
+  const presses = ["File", "Summarize", "Draft reply"];
   const writes = await openMailPane(page);
   for (const name of presses) {
     await selectMessage(page, CONTRACT.id, "heard");
     const button = page.getByRole("button", { exact: true, name });
     await expect(button).toBeVisible();
-    await expect(page.getByText(CONTRACT.subject)).toBeVisible();
+    await expect(emailInView(page, CONTRACT)).toBeVisible();
 
     await selectMessage(page, LUNCH.id, "unheard");
-    await expect(page.getByText(CONTRACT.subject)).toBeVisible();
+    await expect(emailInView(page, CONTRACT)).toBeVisible();
     await button.click();
-    await expect(page.getByText(LUNCH.subject)).toBeVisible();
+    await expect(emailInView(page, LUNCH)).toBeVisible();
     await expect(page.getByText(/so nothing was done/u)).toBeVisible();
-    await expect(page.getByText(CONTRACT.subject)).toHaveCount(0);
+    await expect(emailInView(page, CONTRACT)).toHaveCount(0);
   }
   expect(writes).toEqual([]);
 });
@@ -181,13 +215,13 @@ test("a draft for the former email never opens as a reply to the next", async ({
           : MATTERS,
       ),
   });
-  const place = page.getByRole("button", { name: "Insert into reply" });
+  const place = page.getByRole("button", { name: "Open as reply" });
   await page.getByRole("button", { name: "Draft reply" }).click();
   await expect(place).toBeVisible();
 
   await selectMessage(page, LUNCH.id, "unheard");
   await place.click();
-  await expect(page.getByText(LUNCH.subject)).toBeVisible();
+  await expect(emailInView(page, LUNCH)).toBeVisible();
   await expect(page.locator("html[data-replied-to]")).toHaveCount(0);
 
   await selectMessage(page, CONTRACT.id, "heard");
@@ -199,31 +233,79 @@ test("a draft for the former email never opens as a reply to the next", async ({
   ).toHaveCount(1);
 });
 
+test("reading the attachments again takes nothing over to the next email", async ({
+  page,
+}) => {
+  await openMailPane(page, {
+    answer: answerWithDraft,
+    messages: [{ ...CONTRACT, attachments: "withheld" }, LUNCH],
+  });
+  await page.getByRole("button", { name: "Draft reply" }).click();
+  const draft = page.getByRole("textbox", { exact: true, name: "Draft" });
+  await expect(draft).toBeVisible();
+
+  await selectMessage(page, LUNCH.id, "unheard");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(emailInView(page, LUNCH)).toBeVisible();
+  await expect(draft).toHaveCount(0);
+});
+
+test("nothing can be typed for an email that is being left", async ({
+  page,
+}) => {
+  await openMailPane(page, { answer: answerWithDraft });
+  await page.getByRole("button", { name: "Draft reply" }).click();
+  const boxes = [
+    page.getByRole("textbox", { exact: true, name: "Draft" }),
+    page.getByRole("textbox", { name: "Ask about this email" }),
+  ];
+  for (const box of boxes) {
+    await expect(box).toBeEditable();
+  }
+  await setReads(page, "hold");
+  await selectMessage(page, LUNCH.id, "heard");
+  for (const box of boxes) {
+    await expect(box).not.toBeEditable();
+  }
+  await setReads(page, "answer");
+  await releaseReads(page);
+  await expect(emailInView(page, LUNCH)).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "Ask about this email" }),
+  ).toBeEditable();
+});
+
+test("the first request hands the keyboard to the box and says when it is answered", async ({
+  page,
+}) => {
+  await openMailPane(page, { answer: answerWithDraft });
+  await page.getByRole("button", { name: "Draft reply" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("status").filter({ hasText: "The draft is ready" }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("textbox", { name: "Ask about this email" }),
+  ).toBeFocused();
+});
+
 test("a press with nothing selected in Outlook acts on no email", async ({
   page,
 }) => {
   const writes = await openMailPane(page);
-  for (const name of ["File email", "Summarize"]) {
+  for (const name of ["File", "Summarize"]) {
     await selectMessage(page, CONTRACT.id, "heard");
     const button = page.getByRole("button", { exact: true, name });
     await expect(button).toBeVisible();
     await selectMessage(page, null, "unheard");
     await button.click();
     await expect(
-      page.getByText("No Outlook message is selected"),
+      page.getByRole("heading", { name: "No email open" }),
     ).toBeVisible();
-    await expect(page.getByText(CONTRACT.subject)).toHaveCount(0);
+    await expect(emailInView(page, CONTRACT)).toHaveCount(0);
   }
   expect(writes).toEqual([]);
 });
-
-const answerWithDraft = async (route: Route, pathname: string) =>
-  await answerJson(
-    route,
-    pathname.endsWith("/ai/draft-email")
-      ? { draft: "We accept the cap.", ranOn: { target: "cloud" } }
-      : MATTERS,
-  );
 
 test("text for one new draft never lands in another", async ({ page }) => {
   await openMailPane(page, {
@@ -231,13 +313,13 @@ test("text for one new draft never lands in another", async ({ page }) => {
     messages: [DRAFT, OTHER_DRAFT],
   });
   await page.getByRole("button", { name: "Draft reply" }).click();
-  const place = page.getByRole("button", { name: "Insert into draft" });
+  const place = page.getByRole("button", { exact: true, name: "Insert" });
   await expect(place).toBeVisible();
 
   await selectMessage(page, OTHER_DRAFT.id, "unheard");
   await place.click();
   await expect(page.getByText(/draft had changed/u)).toBeVisible();
-  await expect(page.getByText(OTHER_DRAFT.subject)).toBeVisible();
+  await expect(emailInView(page, OTHER_DRAFT)).toBeVisible();
   await expect(page.locator("html[data-inserted-into]")).toHaveCount(0);
 
   // Outlook's report of the switch takes the former draft's text away.
@@ -248,14 +330,58 @@ test("text for one new draft never lands in another", async ({ page }) => {
 
 test("a new draft is not filed to the matter of another", async ({ page }) => {
   const writes = await openMailPane(page, { messages: [DRAFT, OTHER_DRAFT] });
-  const file = page.getByRole("button", { exact: true, name: "File email" });
+  const file = page.getByRole("button", { exact: true, name: "File" });
   await expect(file).toBeVisible();
   await selectMessage(page, OTHER_DRAFT.id, "unheard");
   await file.click();
   await expect(page.getByText(/draft had changed/u)).toBeVisible();
-  await expect(page.getByText(OTHER_DRAFT.subject)).toBeVisible();
+  await expect(emailInView(page, OTHER_DRAFT)).toBeVisible();
   // The suggestion was the former draft's.
   await expect(file).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test("returning to a suggested matter after a draft edit leaves the skill cleared", async ({
+  page,
+}) => {
+  const edited = { ...DRAFT, id: "edited", subject: "Our reply" };
+  const writes = await openMailPane(page, {
+    messages: [DRAFT, edited],
+    answer: async (route, pathname) => {
+      if (pathname.endsWith("/ai/email-skills")) {
+        await answerJson(route, {
+          skills: [
+            {
+              chat: { id: "a".repeat(64), workspaceId: matterId(0) },
+              description: "Review this email",
+              icon: "contract",
+              installedId: null,
+              name: "Review",
+              needs: null,
+              slug: "review",
+            },
+          ],
+        });
+        return;
+      }
+      await answerJson(route, MATTERS);
+    },
+  });
+  const file = page.getByRole("button", { exact: true, name: "File" });
+  await expect(file).toBeVisible();
+  await page.getByRole("button", { name: "Use a skill" }).click();
+  await page.getByRole("button", { name: /^Review/u }).click();
+  const picked = page.getByRole("button", { name: "Remove skill Review" });
+  await expect(picked).toBeVisible();
+  for (const message of [edited, DRAFT]) {
+    await selectMessage(page, message.id, "unheard");
+    await page
+      .getByRole("button", { name: "Draft reply", exact: true })
+      .click();
+    await expect(emailInView(page, message)).toBeVisible();
+    await expect(picked).toHaveCount(0);
+  }
+  await expect(file).toBeVisible();
   expect(writes).toEqual([]);
 });
 
@@ -269,16 +395,16 @@ test("an author who edited the draft presses once more", async ({ page }) => {
   const instruction = "Accept the cap";
   await box.fill(instruction);
   await selectMessage(page, "draft-1-edited", "unheard");
-  const draft = page.getByRole("button", { name: "Draft reply" });
+  const draft = page.getByRole("button", { name: "Draft reply", exact: true });
   await draft.click();
   await expect(page.getByText(/draft had changed/u)).toBeVisible();
-  await expect(page.getByText("Our reply")).toBeVisible();
+  await expect(emailInView(page, { subject: "Our reply" })).toBeVisible();
   await expect(box).toHaveValue(instruction);
   expect(writes).toEqual([]);
 
   await draft.click();
   await expect(
-    page.getByRole("button", { name: "Insert into draft" }),
+    page.getByRole("button", { exact: true, name: "Insert" }),
   ).toBeVisible();
   await expect(page.getByText(/draft had changed/u)).toHaveCount(0);
   await expect(box).toHaveValue("");
@@ -314,18 +440,18 @@ test("Refresh reads the matters again, and a late older answer changes nothing",
         .filter(({ name }) => name.endsWith("/workspaces")).length === 2,
   );
   await expect(page.getByText(newMatter.name)).toBeVisible();
-  await expect(page.getByText(/no active matters/u)).toHaveCount(0);
+  await expect(page.getByText(/No matters yet/u)).toHaveCount(0);
 });
 
 test("a failure without a reason shows only what failed", async ({ page }) => {
   await openMailPane(page, {
     answer: async (route) => await answerJson(route, { code: "refused" }, 400),
   });
-  await expect(page.getByText("Could not load matters")).toBeVisible();
+  await expect(page.getByText("Matters did not load")).toBeVisible();
   await expect(page.getByText("API request failed")).toHaveCount(0);
 });
 
-const WRITING_BUTTONS = ["File email", "Insert into draft"] as const;
+const WRITING_BUTTONS = ["File", "Insert"] as const;
 
 /** The pane on a draft that already has a text to insert. */
 const openWithText = async (page: Page, messages: OpenOptions["messages"]) => {
@@ -335,7 +461,7 @@ const openWithText = async (page: Page, messages: OpenOptions["messages"]) => {
   });
   await page.getByRole("button", { name: "Draft reply" }).click();
   await expect(
-    page.getByRole("button", { name: "Insert into draft" }),
+    page.getByRole("button", { exact: true, name: "Insert" }),
   ).toBeVisible();
   writes.length = 0;
   return writes;
@@ -364,14 +490,16 @@ test("a press on the former email leaves the next one alone", async ({
   await page.getByRole("button", { name: "Draft reply" }).click();
   await setReads(page, "answer");
   await selectMessage(page, OTHER_DRAFT.id, "heard");
-  await expect(page.getByText(OTHER_DRAFT.subject)).toBeVisible();
+  await expect(emailInView(page, OTHER_DRAFT)).toBeVisible();
   const box = page.getByRole("textbox", { name: "Ask about this email" });
   await box.fill("Who is coming?");
 
   await releaseReads(page);
   await expect(box).toHaveValue("Who is coming?");
   // The next press still has the question, so the held one took nothing.
-  await page.getByRole("button", { name: "Draft reply" }).click();
+  await page
+    .getByRole("button", { name: "Draft this email", exact: true })
+    .click();
   await expect(
     page.locator("article").getByText("Who is coming?"),
   ).toBeVisible();
@@ -384,9 +512,9 @@ test("a read that fails keeps the pane as it was", async ({ page }) => {
   const box = page.getByRole("textbox", { name: "Ask about this email" });
   await box.fill("Accept the cap");
   await setReads(page, "fail");
-  await page.getByRole("button", { name: "Draft reply" }).click();
+  await page.getByRole("button", { name: "Draft reply", exact: true }).click();
   await expect(page.getByText(SILENT)).toBeVisible();
-  await expect(page.getByText(DRAFT.subject)).toBeVisible();
+  await expect(emailInView(page, DRAFT)).toBeVisible();
   await expect(box).toHaveValue("Accept the cap");
   expect(writes).toEqual([]);
 });
@@ -424,7 +552,13 @@ for (const name of ["Ask", "Summarize", "Draft reply"] as const) {
       await box.fill("Who signs?");
     }
     await setReads(page, "hold");
-    await button.click();
+    if (name === "Ask") {
+      await button.click();
+    } else {
+      // From the first turn on, these wait behind the plus.
+      await page.getByRole("button", { exact: true, name: "Add" }).click();
+      await page.getByRole("menuitem", { name }).click();
+    }
     answer.resolve(undefined);
     await expect(page.locator("article").getByText("Done.")).toBeVisible();
     await setReads(page, "answer");
@@ -445,6 +579,7 @@ for (const name of WRITING_BUTTONS) {
     await setReads(page, "hold");
     await button.click();
     await expect(button).toHaveAttribute("aria-disabled", "true");
+    await expect(button).toBeFocused();
     await page.clock.fastForward(PAST_THE_LIMIT_MS);
     await expect(page.getByText(SILENT)).toBeVisible();
     await expect(button).not.toHaveAttribute("aria-disabled", "true");
@@ -452,8 +587,131 @@ for (const name of WRITING_BUTTONS) {
 
     // Neither the pane nor its text is lost.
     await setReads(page, "answer");
-    await page.getByRole("button", { name: "Insert into draft" }).click();
+    await page.getByRole("button", { exact: true, name: "Insert" }).click();
     await expect(page.locator("html[data-inserted-into]")).toHaveCount(1);
     await expect(page.getByText(SILENT)).toHaveCount(0);
+  });
+}
+
+test("the pane is dark while Outlook is, and changes with it", async ({
+  page,
+}) => {
+  await openMailPane(page);
+  const background = async () =>
+    await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const light = await background();
+  await changeTheme(page, "dark");
+  await expect.poll(background).not.toBe(light);
+  await changeTheme(page, "light");
+  await expect.poll(background).toBe(light);
+});
+
+test("the former email stays, out of reach, until the next one is read", async ({
+  page,
+}) => {
+  const writes = await openMailPane(page);
+  await setReads(page, "hold");
+  await selectMessage(page, LUNCH.id, "heard");
+  await expect(emailInView(page, CONTRACT)).toBeVisible();
+  await expect(page.getByText(CONTRACT.subject)).toBeVisible();
+  for (const name of [
+    "File",
+    "Change",
+    "Summarize",
+    "Draft reply",
+    "Use a skill",
+    "Ask",
+  ]) {
+    await expect(
+      page.getByRole("button", { exact: true, name }),
+    ).toHaveAttribute("aria-disabled", "true");
+  }
+  await setReads(page, "answer");
+  await releaseReads(page);
+  await expect(emailInView(page, LUNCH)).toBeVisible();
+  await expect(page.getByText(CONTRACT.subject)).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { exact: true, name: "Summarize" }),
+  ).not.toHaveAttribute("aria-disabled", "true");
+  expect(writes).toEqual([]);
+});
+
+test("choosing a matter after a summary explains the new source for questions", async ({
+  page,
+}) => {
+  await openMailPane(page, {
+    messages: [LUNCH],
+    answer: async (route, pathname) =>
+      await answerJson(
+        route,
+        pathname.includes("/ai/")
+          ? { ranOn: { target: "cloud" }, summary: "Lunch at noon." }
+          : MATTERS,
+      ),
+  });
+  await page.getByRole("button", { name: "Summarize" }).click();
+  await expect(page.getByText("Lunch at noon.")).toBeVisible();
+  await expect(foot(page).getByText("Answers use this email")).toBeVisible();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
+  await page.getByRole("button", { name: /^Supply agreement/u }).click();
+  await expect(
+    foot(page).getByText("Answers can draw on documents in this matter."),
+  ).toBeVisible();
+});
+
+test("a question folds the matter to one row, which opens again", async ({
+  page,
+}) => {
+  await openMailPane(page, {
+    answer: async (route, pathname) =>
+      await answerJson(
+        route,
+        pathname.includes("/ai/")
+          ? {
+              answer: "Yes, up to 100%.",
+              ranOn: { target: "cloud" },
+              sources: [],
+              summary: "He asks about the cap.",
+            }
+          : MATTERS,
+      ),
+  });
+  const matter = page.getByRole("heading", { name: "Supply agreement" });
+  await expect(matter).toBeVisible();
+  await page.getByRole("button", { name: "Summarize" }).click();
+  await expect(page.getByText("He asks about the cap.")).toBeVisible();
+  await expect(matter).toHaveCount(0);
+  await expect(page.getByText("Suggested", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: /^Supply agreement/u }).click();
+  await expect(matter).toBeVisible();
+
+  // The next answer comes last, and the matter folds again.
+  await page
+    .getByRole("textbox", { name: "Ask about this email" })
+    .fill("Can we accept it?");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("article").nth(1)).toContainText(
+    "Yes, up to 100%.",
+  );
+  await expect(matter).toHaveCount(0);
+});
+
+for (const { composeType, label } of [
+  { composeType: "reply", label: "Draft reply" },
+  { composeType: "newMail", label: "Draft this email" },
+  { composeType: "forward", label: "Draft this email" },
+] as const) {
+  test(`a draft started as ${composeType} offers "${label}"`, async ({
+    page,
+  }) => {
+    await openMailPane(page, { messages: [{ ...DRAFT, composeType }] });
+    await expect(page.getByRole("button", { name: /^Draft/u })).toHaveText(
+      label,
+    );
+    // An empty draft has nothing to summarize.
+    await expect(page.getByRole("button", { name: "Summarize" })).toHaveCount(
+      0,
+    );
   });
 }

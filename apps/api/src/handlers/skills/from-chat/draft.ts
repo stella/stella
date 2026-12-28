@@ -56,6 +56,7 @@ import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-erro
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const INTENT_MAX_CHARS = 2000;
 /** Room for the method of a long chat; the recap reads far less. */
@@ -150,7 +151,7 @@ const draftAnalytics = ({
       safeDb,
       serviceTier: "flex",
       userId,
-      workspaceId,
+      workspaceId: workspaceId ?? noMatter("unscoped_chat"),
     },
     feature: "skills.from_chat",
     modelTask: "short-text",

@@ -4,21 +4,28 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { commentParts } from "@stll/api-contract/comments";
 import type { CommentContent } from "@stll/api-contract/comments";
+import { NOTIFICATION_MUTE_STATE } from "@stll/api-contract/notifications";
+import type { NotificationMuteState } from "@stll/api-contract/notifications";
 import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
-import { ReviewCommentCard } from "@stll/ui/review-comment-card";
+import { BellIcon, BellOffIcon } from "@stll/ui/icons";
+import { cn } from "@stll/ui/utils";
 
 import { CommentBox } from "@/components/comments/comment-box";
+import { CommentRow } from "@/components/comments/comment-row";
 import type { CommentPeople } from "@/components/comments/people-list";
-import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { ReferenceChip } from "@/components/references/reference-chip";
+import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
+import {
+  QueryViewFeedback,
+  SettledQueryViewFeedback,
+} from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useRelativeTime } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { taskMuteStateOptions } from "@/lib/notifications/notification-queries";
+import { useSetTaskMuteState } from "@/lib/notifications/task-mute";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import {
@@ -63,16 +70,41 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
   const shown =
     view.type === "items" ? view.items.pages.flatMap(({ items }) => items) : [];
 
+  const { landed, landOn } = useCommentLanding({
+    comments: shown,
+    failed: comments.isError,
+    hasNextPage: comments.hasNextPage,
+    isFetching: comments.isFetching,
+    loaded: view.type === "items",
+    loadMore: () =>
+      detached(comments.fetchNextPage(), "task-comments.landing-page"),
+    taskId,
+  });
+
   return (
     <section className="border-t px-4 py-3">
-      <Heading className="mb-2" level={3} tone="muted" variant="note">
-        {t("folio.comments.visibility")}
-      </Heading>
-      <QueryViewFeedback message={t("tasks.commentsLoadFailed")} view={view} />
+      <div className="mb-2 flex min-h-6 items-center justify-between gap-2">
+        <Heading level={3} tone="muted" variant="note">
+          {t("folio.comments.visibility")}
+        </Heading>
+        <TaskMute taskId={taskId} workspaceId={workspaceId} />
+      </div>
+      <QueryViewFeedback
+        message={t("tasks.commentsLoadFailed")}
+        onRetry={
+          comments.isFetchNextPageError ? comments.fetchNextPage : undefined
+        }
+        view={view}
+      />
       {shown.length > 0 && (
         <ul className="-mx-3 mb-2">
           {shown.map((comment) => (
-            <li key={comment.id}>
+            <li
+              aria-current={landed === comment.id || undefined}
+              className={cn("rounded-lg", landed === comment.id && "bg-accent")}
+              key={comment.id}
+              ref={landOn(comment.id)}
+            >
               <TaskCommentRow
                 comment={comment}
                 people={peopleView}
@@ -108,6 +140,129 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
   );
 };
 
+/** The task's mute, once it is known. */
+const TaskMute = ({ taskId, workspaceId }: TaskCommentsProps) => {
+  const { activeOrganizationId: organizationId, id: userId } =
+    useAuthenticatedUser();
+  const view = queryView(
+    useQuery(
+      taskMuteStateOptions({ organizationId, taskId, userId, workspaceId }),
+    ),
+  );
+  useQueryViewError(view, "TaskMute:query");
+  return view.type === "items" ? (
+    <TaskMuteButton
+      muteState={view.items.muteState}
+      taskId={taskId}
+      workspaceId={workspaceId}
+    />
+  ) : (
+    <SettledQueryViewFeedback layout="compact" view={view} />
+  );
+};
+
+/** Silences the task for the reader alone, and says when it is silent. */
+const TaskMuteButton = ({
+  muteState,
+  taskId,
+  workspaceId,
+}: TaskCommentsProps & { muteState: NotificationMuteState }) => {
+  const t = useTranslations();
+  const setMuteState = useSetTaskMuteState();
+  const write = (next: NotificationMuteState) => () => {
+    setMuteState.mutate({ muteState: next, taskId, workspaceId });
+  };
+  return muteState === NOTIFICATION_MUTE_STATE.muted ? (
+    <Button
+      aria-label={t("notifications.mute.unmute")}
+      loading={setMuteState.isPending}
+      onClick={write(NOTIFICATION_MUTE_STATE.unmuted)}
+      size="xs"
+      tooltip={t("notifications.mute.unmute")}
+      variant="secondary"
+    >
+      <BellOffIcon />
+      {t("notifications.mute.muted")}
+    </Button>
+  ) : (
+    <Button
+      aria-label={t("notifications.mute.mute")}
+      loading={setMuteState.isPending}
+      onClick={write(NOTIFICATION_MUTE_STATE.muted)}
+      size="icon-xs"
+      variant="ghost"
+    >
+      <BellIcon />
+    </Button>
+  );
+};
+
+type CommentLanding = {
+  comments: readonly TaskComment[];
+  /** The last read failed, so only its reader's retry reads on. */
+  failed: boolean;
+  hasNextPage: boolean;
+  isFetching: boolean;
+  /** The conversation was read, so a comment it lacks is on a later page. */
+  loaded: boolean;
+  loadMore: () => void;
+  taskId: string;
+};
+
+/**
+ * Opens the conversation at the comment a notification tells of: reads on
+ * until it holds the comment, brings it into view and keeps it marked. A
+ * comment that is in none of the pages was deleted, and the request ends. A
+ * page that cannot be read stops the search until it is asked for again.
+ */
+const useCommentLanding = ({
+  comments,
+  failed,
+  hasNextPage,
+  isFetching,
+  loaded,
+  loadMore,
+  taskId,
+}: CommentLanding) => {
+  const [landed, setLanded] = useState<string | null>(null);
+  const request = useInspectorCommandStore(({ pendingCommentFocus }) =>
+    pendingCommentFocus?.tabId === taskId ? pendingCommentFocus : null,
+  );
+  const clear = useInspectorCommandStore((state) => state.clearCommentFocus);
+  const isShown = comments.some(({ id }) => id === request?.commentId);
+  const seek = useLatestCallback(() => {
+    if (request === null || isShown || !loaded || isFetching || failed) {
+      return;
+    }
+    if (hasNextPage) {
+      loadMore();
+    } else {
+      clear(request.sequence);
+    }
+  });
+  useExternalSyncEffect(seek, [
+    request,
+    isShown,
+    loaded,
+    isFetching,
+    failed,
+    hasNextPage,
+    seek,
+  ]);
+  const landOn = (commentId: string) =>
+    request === null || request.commentId !== commentId
+      ? undefined
+      : (row: HTMLLIElement | null) => {
+          if (row === null) {
+            return;
+          }
+          row.scrollIntoView({ block: "center" });
+          setLanded(commentId);
+          clear(request.sequence);
+        };
+  return { landed, landOn };
+};
+
 const TaskCommentRow = ({
   comment,
   people,
@@ -117,81 +272,14 @@ const TaskCommentRow = ({
   comment: TaskComment;
   people: CommentPeople;
 }) => {
-  const t = useTranslations();
-  const relativeTime = useRelativeTime();
-  const [state, setState] = useState<"shown" | "editing" | "deleting">("shown");
   const update = useUpdateTaskComment({ workspaceId, taskId });
   const remove = useDeleteTaskComment({ workspaceId, taskId });
-  const time = relativeTime(comment.createdAt);
-  const save = async (content: CommentContent) => {
-    const saved = await update({ commentId: comment.id, content });
-    if (Result.isOk(saved)) {
-      setState("shown");
-    }
-    return saved;
-  };
-  const confirmDelete = async () => {
-    await remove(comment.id);
-    return "done" as const;
-  };
-
-  if (state === "editing") {
-    return (
-      <div className="px-3 py-2">
-        <CommentBox
-          initial={{ body: comment.body, mentions: comment.mentions }}
-          label={t("legalReader.annotations.editComment")}
-          onCancel={() => setState("shown")}
-          onSubmit={save}
-          people={people}
-          submitLabel={t("common.save")}
-        />
-      </div>
-    );
-  }
   return (
-    <>
-      <ReviewCommentCard
-        author={{
-          deleted: comment.authorId === null,
-          image: comment.authorImage,
-          name: comment.authorName ?? t("avt.history.formerMember"),
-        }}
-        body={
-          <span className="leading-5 whitespace-pre-wrap">
-            {commentParts(comment).map((part) =>
-              part.type === "person" ? (
-                <ReferenceChip
-                  interactive={false}
-                  key={part.start}
-                  reference={{
-                    type: "user",
-                    userId: part.userId,
-                    label: part.name,
-                  }}
-                />
-              ) : (
-                part.text
-              ),
-            )}
-          </span>
-        }
-        canDelete={comment.mine}
-        deleteLabel={t("common.deleteComment")}
-        editLabel={t("legalReader.annotations.editComment")}
-        formattedTime={
-          comment.editedAt === null ? time : `${time} · ${t("common.edited")}`
-        }
-        onDelete={() => setState("deleting")}
-        onEdit={comment.mine ? () => setState("editing") : undefined}
-        timestamp={comment.createdAt}
-      />
-      <DeleteCommentConfirm
-        failureFallback={t("tasks.commentDeleteFailed")}
-        onConfirm={confirmDelete}
-        onOpenChange={(open) => setState(open ? "deleting" : "shown")}
-        open={state === "deleting"}
-      />
-    </>
+    <CommentRow
+      comment={comment}
+      onDelete={remove}
+      onSave={update}
+      people={people}
+    />
   );
 };

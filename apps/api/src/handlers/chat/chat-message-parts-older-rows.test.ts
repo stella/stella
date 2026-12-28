@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -184,7 +185,11 @@ const PARTS_ACROSS_RELEASES = {
       type: "tool-call",
     },
     latest: {
-      approval: { approved: true, id: "approval-1", needsApproval: true },
+      approval: {
+        approved: true,
+        id: engineApprovalId("call-1"),
+        needsApproval: true,
+      },
       arguments: "{}",
       id: "call-1",
       input: {},

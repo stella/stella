@@ -2,16 +2,10 @@ import { toolDefinition } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import type { Transaction } from "@/api/db/root";
-import type {
-  CachedMcpToolDefinition,
-  McpConnectionWritePolicy,
-} from "@/api/db/schema";
 import {
   applyChatToolGrants,
   resolveChatToolGrantSubject,
   resolveExternalMcpGrantConnectorId,
-  resolveStoredGrantSubject,
   type StoredChatToolGrant,
 } from "@/api/handlers/chat/tools/chat-tool-grants";
 import type { LoadedExternalMcpConnector } from "@/api/handlers/chat/tools/external-mcp-tools";
@@ -24,7 +18,6 @@ import {
 } from "@/api/handlers/chat/tools/tool-policy";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const inputSchema = toTanStackToolSchema(v.strictObject({}));
 
@@ -360,128 +353,5 @@ describe("resolveExternalMcpGrantConnectorId", () => {
         toolName: "mcp__other__search",
       }),
     ).toBeNull();
-  });
-});
-
-describe("resolveStoredGrantSubject", () => {
-  const organizationId = toSafeId<"organization">(
-    "00000000-0000-4000-8000-000000000099",
-  );
-  const userId = toSafeId<"user">("00000000-0000-4000-8000-000000000098");
-
-  const makeTx = (
-    rows: {
-      id: typeof connectorId;
-      slug: string;
-      writePolicy: McpConnectionWritePolicy;
-      cachedTools: CachedMcpToolDefinition[] | null;
-    }[],
-  ): Transaction => {
-    const builder = {
-      from: () => builder,
-      innerJoin: () => builder,
-      where: () => builder,
-      limit: async () => await Promise.resolve(rows),
-    };
-    return transactionDouble({ select: () => builder });
-  };
-
-  test("ask_before_writing allows grants only for cached readOnlyHint: true tools and fails closed on writes, missing cache, or collisions", async () => {
-    const readTool: CachedMcpToolDefinition = {
-      exposedName: "mcp__acme__search",
-      rawName: "search",
-      inputSchema: { type: "object", properties: {} },
-      readOnlyHint: true,
-    };
-    const writeTool: CachedMcpToolDefinition = {
-      exposedName: "mcp__acme__create",
-      rawName: "create",
-      inputSchema: { type: "object", properties: {} },
-      readOnlyHint: false,
-    };
-    const collidingRead: CachedMcpToolDefinition = {
-      exposedName: "mcp__acme__get_item__a1b2",
-      rawName: "get.item",
-      inputSchema: { type: "object", properties: {} },
-      readOnlyHint: true,
-    };
-    const collidingWrite: CachedMcpToolDefinition = {
-      exposedName: "mcp__acme__get_item__c3d4",
-      rawName: "get_item",
-      inputSchema: { type: "object", properties: {} },
-      readOnlyHint: false,
-    };
-
-    const tx = makeTx([
-      {
-        id: connectorId,
-        slug: "acme",
-        writePolicy: "ask_before_writing",
-        cachedTools: [readTool, writeTool, collidingRead, collidingWrite],
-      },
-    ]);
-
-    expect(
-      await resolveStoredGrantSubject({
-        organizationId,
-        toolName: "mcp__acme__search",
-        tx,
-        userId,
-      }),
-    ).toEqual({ type: "mcp-connector", connectorId });
-
-    expect(
-      await resolveStoredGrantSubject({
-        organizationId,
-        toolName: "mcp__acme__create",
-        tx,
-        userId,
-      }),
-    ).toBeNull();
-
-    expect(
-      await resolveStoredGrantSubject({
-        organizationId,
-        toolName: "mcp__acme__get_item",
-        tx,
-        userId,
-      }),
-    ).toBeNull();
-
-    const nullCacheTx = makeTx([
-      {
-        id: connectorId,
-        slug: "acme",
-        writePolicy: "ask_before_writing",
-        cachedTools: null,
-      },
-    ]);
-    expect(
-      await resolveStoredGrantSubject({
-        organizationId,
-        toolName: "mcp__acme__search",
-        tx: nullCacheTx,
-        userId,
-      }),
-    ).toBeNull();
-  });
-
-  test("allow_writes permits grants for non-read-only tools", async () => {
-    const tx = makeTx([
-      {
-        id: connectorId,
-        slug: "acme",
-        writePolicy: "allow_writes",
-        cachedTools: null,
-      },
-    ]);
-    expect(
-      await resolveStoredGrantSubject({
-        organizationId,
-        toolName: "mcp__acme__create",
-        tx,
-        userId,
-      }),
-    ).toEqual({ type: "mcp-connector", connectorId });
   });
 });

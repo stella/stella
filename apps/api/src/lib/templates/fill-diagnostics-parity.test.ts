@@ -337,6 +337,7 @@ const chatVerdict = async (
 }> => {
   const { rows, scopedDb } = recordingDb();
   const tools = createTemplateTools({
+    workspaceId: null,
     orgAIConfig: null,
     managedAIResidency: "eu",
     scopedDb,

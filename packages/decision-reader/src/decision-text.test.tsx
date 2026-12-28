@@ -1006,6 +1006,7 @@ test("a decision renders numbered anchored text and resolved marks without readi
             versionValidFrom: null,
           },
           preview: null,
+          windowEnd: { type: "open" },
           payload: {
             documentId: "act",
             eli: "eli/act",
@@ -1309,6 +1310,7 @@ test("a provision card identifies unavailable parts until its full wording recov
         slug: null,
         versionValidFrom: null,
       },
+      windowEnd: { type: "open" },
       payload: {
         anchorId: "par_5",
         documentId: "act",
@@ -1503,6 +1505,7 @@ for (const response of ["error", "null", "empty"] as const) {
         slug: null,
         versionValidFrom: null,
       },
+      windowEnd: { type: "open" },
       payload: {
         anchorId: "par_5",
         documentId: "act",
@@ -1683,6 +1686,7 @@ test("a hover preview scrolls a long provision inside a viewport-bound cap, inli
       slug: null,
       versionValidFrom: null,
     },
+    windowEnd: { type: "open" },
     payload: {
       anchorId: "par_5",
       documentId: "act",
@@ -1875,6 +1879,7 @@ test("a margin card's ranges are the cited words of its paragraph", () => {
           versionValidFrom: null,
         },
         preview: null,
+        windowEnd: { type: "open" },
         payload: {
           documentId: "act",
           eli: "eli/act",

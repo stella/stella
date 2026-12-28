@@ -149,6 +149,7 @@ const HARMLESS: Readonly<
     [CLOSED_SET]: ["type", "emails[].type", "phones[].type"],
   },
   list_templates: {
+    [MOMENT]: ["templates[].updatedAt"],
     [CLOSED_SET]: [
       "templates[].detail.fields[].input_type",
       "templates[].detail.fields[].source.type",
@@ -200,12 +201,14 @@ const HARMLESS: Readonly<
     ],
   },
   list_properties: {
+    [MOMENT]: ["properties[].updatedAt"],
     [CLOSED_SET]: ["properties[].valueType", "properties[].status"],
   },
   list_tasks: {
     [MOMENT]: [
       "tasks[].dueDate",
       "tasks[].detail.dueDate",
+      "tasks[].detail.updatedAt",
       "tasks[].detail.startAt",
       "tasks[].detail.endAt",
     ],
@@ -297,7 +300,7 @@ const HARMLESS: Readonly<
     [FIXED_SENTENCE]: ["whenToUse", "whenNotToUse"],
   },
   list_reader_annotations: {
-    [MOMENT]: ["annotations[].createdAt"],
+    [MOMENT]: ["annotations[].createdAt", "annotations[].updatedAt"],
     [OPAQUE]: ["annotations[].passages[].anchor", "nextCursor"],
   },
   read_site_notes: {

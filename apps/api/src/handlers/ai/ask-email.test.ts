@@ -115,6 +115,23 @@ describe("ask-email request body", () => {
     ).toBe(false);
   });
 
+  test("only a selected skill can run without a question", () => {
+    const body = {
+      originalBody: "Review this.",
+      question: " ",
+      workspaceId: WORKSPACE_ID,
+    };
+    expect(v.is(askEmailBodySchema, body)).toBe(false);
+    const parsed = v.parse(askEmailBodySchema, {
+      ...body,
+      skill: "a".repeat(64),
+    });
+    expect(parsed.question).toBe("");
+    expect(buildEmailAskMessage({ body: parsed, passages: [] })).toContain(
+      "Apply the selected skill",
+    );
+  });
+
   test("a matter is optional, must be an id, and unknown fields are refused", () => {
     const base = { originalBody: "Hi", question: "What is asked?" };
 

@@ -546,13 +546,15 @@ test("an unavailable coverage read returns its tagged failure", async () => {
   if (Result.isOk(result)) {
     expect.unreachable("Unavailable coverage must fail");
   }
-  expect(result.error).toMatchObject({
-    _tag: "HandlerError",
-    status: 503,
-    code: "upstream_unavailable",
-    message: "Search term coverage is temporarily unavailable",
-    cause,
-  });
+  expect(result.error).toEqual(
+    expect.objectContaining({
+      _tag: "HandlerError",
+      status: 503,
+      code: "upstream_unavailable",
+      message: "Search term coverage is temporarily unavailable",
+      cause,
+    }),
+  );
 });
 
 const coverageFailure = async (cause: CorpusIndexError) => {

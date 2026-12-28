@@ -1,13 +1,13 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 
+import { PL_COURTS_RULING_DECISION_TYPES } from "@stll/case-law-adapters/pl-courts";
 import { ConcurrentModificationError } from "@stll/errors/concurrent-modification-error";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
-  caseLawCitationDoctrineReviews,
   caseLawDecisionAliasMovedIdentities,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
@@ -54,6 +54,7 @@ import {
 import type { CaseLawRawSweepOutcome } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { removeDecisionFromIndex } from "@/api/lib/legal-search/case-law-search-index";
 import { deleteHeldCorpusObject } from "@/api/lib/legal-search/corpus-address-holds";
+import { recordCaseLawDecisionRemovalAuditEvent } from "@/api/lib/legal-search/corpus-index-job-audit";
 import {
   CorpusIndexProjectionSubjectMissingError,
   lockActiveCorpusProjectionSourceTx,
@@ -88,6 +89,8 @@ import type {
 import { retainClaimedErasureTx } from "@/api/lib/legal-search/removal-reconciliation-store";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
+
+import { clearMarkedDecisionTx } from "./removal-stores";
 
 /** Wall-clock bound on the raw listing, reads and deletes of an erasure. */
 const RAW_ERASE_TIMEOUT_MS = 60_000;
@@ -591,7 +594,7 @@ const fenceErasedPayloadsTx = async (
   return { supplementRawKeys, supplements: erased };
 };
 
-const lockRedactionProjectionSubjectsTx = async (
+export const lockRemovalProjectionSubjectsTx = async (
   tx: ExclusiveCitationGraphTransaction<Transaction>,
   decisionIds: readonly SafeId<"caseLawDecision">[],
   lockSource: typeof lockActiveCorpusProjectionSourceTx,
@@ -681,7 +684,7 @@ const fenceRedactionTx = async (
   // Projection fences before decision rows, the order projection writers
   // take them; and every lock before any row changes, because a failure
   // returned from this callback commits and must find nothing mutated.
-  const lockedResult = await lockRedactionProjectionSubjectsTx(
+  const lockedResult = await lockRemovalProjectionSubjectsTx(
     tx,
     decisionIds,
     lockSource,
@@ -750,6 +753,21 @@ const fenceRedactionTx = async (
       // A decision redacted before keeps its time.
       redactedAt: sql`COALESCE(${caseLawDecisions.redactedAt}, ${sql.param(new Date(), caseLawDecisions.redactedAt)})`,
       corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+      slug: null,
+      documentUrl: null,
+      sourceUrl: null,
+      // Both supplement adapters match returning reasons by ruling type.
+      // Keep only their closed vocabulary, never free-form publisher text.
+      decisionType: sql`CASE WHEN ${inArray(caseLawDecisions.decisionType, PL_COURTS_RULING_DECISION_TYPES)} THEN ${caseLawDecisions.decisionType} END`,
+      nssRegistryReferralDate: null,
+      nssKeywordSearchCode: null,
+      sharedTextRuleVersions: null,
+      sharedTextRuleEpoch: null,
+      indexedHash: null,
+      indexedGeneration: null,
+      indexedAt: null,
+      fulltextBytes: null,
+      nssRegistryStatus: null,
       fulltext: null,
       sections: null,
       documentAst: null,
@@ -760,20 +778,16 @@ const fenceRedactionTx = async (
       // any more, and a row that still holds it holds the publisher's text.
       sourceRaw: null,
     });
-    // audit: skip — GDPR redaction; recorded in case_law_index_jobs below
-    await rowTx
-      .update(caseLawDecisions)
-      .set(redaction.set)
-      .where(
-        and(redaction.setWhere, inArray(caseLawDecisions.id, redactedIds)),
-      );
-    // A doctrine review quotes the citing decision's own text as evidence, so
-    // it goes with that text.
-    await rowTx
-      .delete(caseLawCitationDoctrineReviews)
-      .where(
-        inArray(caseLawCitationDoctrineReviews.citingDecisionId, redactedIds),
-      );
+    for (const id of redactedIds) {
+      // db-await-in-loop: drain trigger dependants before the publication change.
+      await clearMarkedDecisionTx(rowTx, id, "erasure");
+      // db-await-in-loop: each alias is fenced separately.
+      // audit: skip — GDPR redaction; recorded in case_law_index_jobs below
+      await rowTx
+        .update(caseLawDecisions)
+        .set(redaction.set)
+        .where(and(redaction.setWhere, eq(caseLawDecisions.id, id)));
+    }
     await clearRereadPriorStateForDecisionsTx(rowTx, {
       decisionIds: redactedIds,
       reason: "erased",
@@ -975,19 +989,55 @@ const finishFencedErasure = async ({
   const completedAudits = [...aliasOutcomes, primaryOutcome].flatMap(
     (outcome) => (outcome.type === "redacted" ? [outcome.audit] : []),
   );
-  if (completedAudits.length > 0) {
-    await scopedDb((tx) =>
-      // audit: skip - the success record follows own cleanup and holder withdrawal.
-      tx.insert(caseLawIndexJobs).values(
-        completedAudits.map((audit): typeof caseLawIndexJobs.$inferInsert => ({
-          ...audit,
-          operation: "redact",
-          status: "succeeded",
-          erasureReason: reason,
-          contentHash: null,
-        })),
-      ),
-    );
+  // Keep retry addresses until the success record commits with their removal.
+  for (const audit of completedAudits) {
+    // db-await-in-loop: each alias owns its own cleanup and audit.
+    await scopedDb(async (tx) => {
+      const { decisionId } = audit;
+      const objectKeys = replayWrite(caseLawDecisions, {
+        textS3Key: null,
+        normalizedS3Key: null,
+        astS3Key: null,
+        sourceRawS3Key: null,
+        sourceRawContentType: null,
+        sourceRawPartPresence: null,
+      });
+      await tx
+        .update(caseLawDecisions)
+        .set(objectKeys.set)
+        .where(and(objectKeys.setWhere, eq(caseLawDecisions.id, decisionId)));
+      const identityKeys = replayWrite(caseLawDecisionSourceIdentities, {
+        sourceUrl: null,
+        sourceRawS3Key: null,
+        sourceRawContentType: null,
+      });
+      for (;;) {
+        // db-await-in-loop: only identities still holding pointers qualify.
+        const cleared = await tx
+          .update(caseLawDecisionSourceIdentities)
+          .set(identityKeys.set)
+          .where(
+            and(
+              identityKeys.setWhere,
+              sql`ctid IN (SELECT ctid FROM ${caseLawDecisionSourceIdentities}
+              WHERE decision_id = ${decisionId} AND ${identityKeys.setWhere} LIMIT 1000)`,
+            ),
+          )
+          .returning({ id: caseLawDecisionSourceIdentities.decisionId });
+        if (cleared.length < 1000) {
+          break;
+        }
+      }
+
+      // The identities just forgot addresses the fence has denied.
+      await eraseCaseLawCopiesTx(tx, { decisionId, documents: [] });
+      await runDecisionWriteExtension(tx, decisionId);
+      await recordCaseLawDecisionRemovalAuditEvent(tx, {
+        ...audit,
+        operation: "redact",
+        erasureReason: reason,
+      });
+    });
   }
   const outcome = incompleteAlias ?? primaryOutcome;
   const aliasRawPending = aliasOutcomes.some(
@@ -1170,43 +1220,6 @@ const eraseFencedDecision = async ({
       error: rawErasure.error,
       reason,
       scopedDb,
-    });
-  }
-
-  // Clear pointers only once every payload is beyond reach; an incomplete
-  // erasure retains exact retry targets while the row tombstone already
-  // blocks every reader.
-  if (corpusErasure.type !== "incomplete" && rawErasure.type !== "incomplete") {
-    await scopedDb(async (tx) => {
-      const objectKeys = replayWrite(caseLawDecisions, {
-        textS3Key: null,
-        normalizedS3Key: null,
-        astS3Key: null,
-        sourceRawS3Key: null,
-        sourceRawContentType: null,
-        sourceRawPartPresence: null,
-      });
-      // audit: skip — GDPR redaction; recorded in case_law_index_jobs below
-      await tx
-        .update(caseLawDecisions)
-        .set(objectKeys.set)
-        .where(and(objectKeys.setWhere, eq(caseLawDecisions.id, decisionId)));
-      const identityKeys = replayWrite(caseLawDecisionSourceIdentities, {
-        sourceRawS3Key: null,
-        sourceRawContentType: null,
-      });
-      await tx
-        .update(caseLawDecisionSourceIdentities)
-        .set(identityKeys.set)
-        .where(
-          and(
-            identityKeys.setWhere,
-            eq(caseLawDecisionSourceIdentities.decisionId, decisionId),
-          ),
-        );
-      // The identities just forgot addresses the fence has denied.
-      await eraseCaseLawCopiesTx(tx, { decisionId, documents: [] });
-      await runDecisionWriteExtension(tx, decisionId);
     });
   }
 

@@ -9,7 +9,7 @@ import type {
   TranscriptionEndpoint,
   TranscriptionModelId,
 } from "@stll/ai-catalog/transcription";
-import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { isLanguageCode } from "@stll/locales";
 
 import {
@@ -243,7 +243,7 @@ type TranscribeWithElevenLabsOptions = {
   fetch?: typeof fetchElevenLabsTranscription | undefined;
   recordKept?: typeof recordKeptTranscript | undefined;
   deleteKept?: typeof deleteKeptTranscript | undefined;
-  scheduleTimeout?: WithTimeoutScheduler | undefined;
+  scheduleTimeout?: ScheduleTimeout | undefined;
 };
 
 /** One audio chunk transcribed by ElevenLabs with the deployment's key, in

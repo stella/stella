@@ -1029,7 +1029,7 @@ test("a rejected review restores the claim and attention queue and surfaces the 
     ),
   );
   await waitFor(() =>
-    expect(screen.getByText(messages.avt.save.failed)).toBeTruthy(),
+    expect(screen.getByText(messages.common.notSaved)).toBeTruthy(),
   );
   expect(screen.getByText("0/3")).toBeTruthy();
   expect(
@@ -2880,7 +2880,7 @@ test("a rejected note stays editable and a late retry only acknowledges the subm
   fireEvent.change(input, { target: { value: note } });
   answers.push(Response.json({ message: "Unavailable" }, { status: 500 }));
   submit();
-  await screen.findByText(messages.avt.save.failed);
+  await screen.findByText(messages.common.notSaved);
   expect(screen.queryByDisplayValue(note) === input).toBe(true);
   const retry = Promise.withResolvers<Response>();
   answers.push(retry.promise);
@@ -2936,7 +2936,7 @@ test("a rejected governing reason remains available for an unchanged retry", asy
   const label = messages.avt.reason.govern;
   answers.push(Response.json({ message: "Unavailable" }, { status: 500 }));
   giveReason(label, reason);
-  await screen.findByText(messages.avt.save.failed);
+  await screen.findByText(messages.common.notSaved);
   expect(screen.queryByDisplayValue(reason) !== null).toBe(true);
   const resolution = { kind: "governed", factEntityId: factId(5) };
   answers.push(

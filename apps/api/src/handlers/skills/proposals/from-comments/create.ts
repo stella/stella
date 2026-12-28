@@ -46,6 +46,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 import { preservesFrontmatter } from "../frontmatter-guard";
 
@@ -273,7 +274,7 @@ const applyCommentsAnalytics = ({
       safeDb,
       serviceTier: "flex",
       userId,
-      workspaceId: null,
+      workspaceId: noMatter("organization"),
     },
     feature: "skills.apply_comments",
     modelTask: "short-text",

@@ -20,6 +20,7 @@ import type { KeptRefusal } from "@/state/dictation-kept";
 import { chosenModelId } from "@/state/dictation-preferences";
 import type { DictationPreferences } from "@/state/dictation-preferences";
 import type { FormPart } from "@/state/form-part";
+import "@/state/stored-compression";
 
 /**
  * A dictation started outside the app, from the Action Button, Siri,

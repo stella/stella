@@ -35,7 +35,7 @@ pub struct InputDevice {
   /// Bluetooth headsets switch profile before their microphone records,
   /// and record at lower quality.
   pub bluetooth: bool,
-  /// Part of the computer itself, such as a laptop's microphone.
+  /// The driver reports a built-in transport, including some audio bridges.
   #[serde(skip)]
   pub built_in: bool,
 }
@@ -53,7 +53,14 @@ pub fn without_choice<'a>(
   }
   devices
     .iter()
-    .find(|device| device.built_in)
+    .find(|device| {
+      // Some virtual drivers also report built-in transport. Only the Mac
+      // microphone UIDs (current and Intel) may override a Bluetooth default.
+      device.built_in
+        && device.id.strip_prefix("coreaudio:").is_none_or(|uid| {
+          uid == "BuiltInMicrophoneDevice" || uid.starts_with("AppleHDAEngineInput:")
+        })
+    })
     .unwrap_or(system_default)
 }
 
@@ -472,18 +479,39 @@ mod tests {
       bluetooth: true,
       ..device("coreaudio:headset", "Headset")
     };
-    let built_in = InputDevice {
+    let bridge = InputDevice {
       built_in: true,
-      ..device("coreaudio:built-in", "Built-in Microphone")
+      ..device("coreaudio:StudioBridge", "Studio Bridge")
     };
     let usb = device("coreaudio:usb", "USB Microphone");
-    let devices = [headset.clone(), usb.clone(), built_in.clone()];
-
-    assert_eq!(without_choice(&headset, &devices), &built_in);
-    // Any other default records as it is.
-    assert_eq!(without_choice(&usb, &devices), &usb);
-    // Without a built-in microphone, the headset still records.
-    assert_eq!(without_choice(&headset, &devices[..2]), &headset);
+    let choice = Choice {
+      id: bridge.id.clone(),
+      name: bridge.name.clone(),
+    };
+    for id in [
+      "coreaudio:BuiltInMicrophoneDevice",
+      "coreaudio:AppleHDAEngineInput:1B,0,1,0:1",
+      "wasapi:{0.0.1.00000000}.{3b42ea10-d63f-40c1-b01e-72023b743217}",
+    ] {
+      let internal = InputDevice {
+        built_in: true,
+        ..device(id, "Built-in Microphone")
+      };
+      let devices = [
+        headset.clone(),
+        usb.clone(),
+        bridge.clone(),
+        internal.clone(),
+      ];
+      assert_eq!(without_choice(&headset, &devices), &internal);
+      assert_eq!(without_choice(&headset, &devices[..3]), &headset);
+      assert_eq!(without_choice(&usb, &devices), &usb);
+      assert_eq!(without_choice(&bridge, &devices), &bridge);
+      assert_eq!(
+        resolve(Some(&choice), &devices),
+        Resolution::Chosen(&bridge)
+      );
+    }
   }
 
   fn tone(amplitude: f32, count: usize) -> Vec<f32> {

@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { assertProperty } from "@stll/property-testing";
+import { OVER_MEMORY_EXIT_CODE } from "@stll/scripts/src/test-batch-output-markers";
 
 import apiManifest from "../apps/api/package.json" with { type: "json" };
 import { parseGatedTestSelection } from "../apps/api/scripts/gated-test-selection";
@@ -228,7 +229,7 @@ test("diff selection repeats changed tests only and preserves package runners an
     const withDb = selectTargets({ ...options, hasDb: true }).targets.find(
       ({ file }) => file.endsWith("db.test.ts"),
     );
-    if (!withDb || withDb.runner !== "api") {
+    if (!withDb || withDb.runner !== "postgres") {
       throw new TypeError("Expected selected Postgres runner");
     }
     expect(withDb.command).toEqual([
@@ -280,8 +281,8 @@ test("the real API manifest selects unit, embedded and Postgres files through th
   for (const target of selected.targets) {
     const relative = target.file.slice("apps/api/".length);
     const isPostgres = target.file === postgres;
-    expect(target.runner).toBe("api");
-    if (target.runner !== "api") {
+    expect(target.runner).toBe(isPostgres ? "postgres" : "api");
+    if (target.runner !== "api" && target.runner !== "postgres") {
       throw new TypeError("Expected API runner");
     }
     expect(target.cwd).toBe(path.join(root, "apps/api"));
@@ -1183,6 +1184,216 @@ test("starts clean", () => { expect(passes.push("pass")).toBe(1); });
       { runs: 1, failures: 1, failedTests: { "starts clean": 1 } },
     ]);
     expect(reportExitCode(report, true)).toBe(1);
+  });
+});
+
+/** An API runner that runs the file, then reports `peaks[passes]` MB and its own verdict on them. */
+const apiRunnerFixture = (
+  root: string,
+  peaks: { onePass: number; twoPasses: number },
+): Target => {
+  write(
+    root,
+    "run-tests.ts",
+    `import { apiBatchPeakLine, OVER_MEMORY_EXIT_CODE } from ${JSON.stringify(path.join(import.meta.dirname, "../packages/scripts/src/test-batch-output-markers.ts"))};
+const flags = process.argv.slice(2);
+const child = Bun.spawnSync([process.execPath, "test", ...flags], { stdout: "inherit", stderr: "inherit" });
+const peakMb = flags.includes("--rerun-each=2") ? ${peaks.twoPasses} : ${peaks.onePass};
+console.log(apiBatchPeakLine({ executionMode: "shared-process", fileCount: 1, peakMb, budgetMb: 2560 }));
+process.exit(child.exitCode !== 0 ? child.exitCode : peakMb > 2560 ? OVER_MEMORY_EXIT_CODE : 0);
+`,
+  );
+  return {
+    runner: "api",
+    file: "fixture.test.ts",
+    cwd: root,
+    env: {},
+    command: [process.execPath, "run-tests.ts", "./fixture.test.ts"],
+  };
+};
+
+const gateApiFixture = async (
+  root: string,
+  peaks: { onePass: number; twoPasses: number },
+) =>
+  await executeGate({
+    targets: [apiRunnerFixture(root, peaks)],
+    skipped: [],
+    budgetMs: 60_000,
+    reportFailureOutput: () => {},
+  });
+
+test("two passes over the memory budget for one are reported, not failed", async () => {
+  await withFixture(async (root) => {
+    write(
+      root,
+      "fixture.test.ts",
+      'import {test} from "bun:test"; test("passes", () => {});',
+    );
+    const report = await gateApiFixture(root, {
+      onePass: 1900,
+      twoPasses: 2722,
+    });
+    expect(report.results).toMatchObject([
+      {
+        runs: REPEATS,
+        failures: 0,
+        judgedRuns: REPEATS,
+        onePassPeakMb: 1900,
+        twoPassesOverMemory: { peakMb: 2722, budgetMb: 2560 },
+      },
+    ]);
+    expect(reportExitCode(report, true)).toBe(0);
+    expect(renderReport(report)).toContain(
+      "peaked at 2722 MB in two passes in one process, over the 2560 MB budget for one pass; one pass peaked at 1900 MB",
+    );
+  });
+});
+
+test("one pass over the memory budget fails the gate and names memory", async () => {
+  await withFixture(async (root) => {
+    write(
+      root,
+      "fixture.test.ts",
+      'import {test} from "bun:test"; test("passes", () => {});',
+    );
+    const report = await gateApiFixture(root, {
+      onePass: 2561,
+      twoPasses: 2722,
+    });
+    expect(report.results).toMatchObject([
+      { failures: REPEATS - 1, failedIterations: [2, 3, 4, 5] },
+    ]);
+    expect(reportExitCode(report, true)).toBe(1);
+    expect(renderReport(report)).toContain(
+      "every test passed, but one pass of the file peaked at 2561 MB, over its 2560 MB budget",
+    );
+  });
+});
+
+test("a test that fails in the second pass fails the gate, whatever the memory", async () => {
+  await withFixture(async (root) => {
+    write(
+      root,
+      "fixture.test.ts",
+      `import {expect,test} from "bun:test";
+globalThis.passes ??= [];
+test("starts clean", () => { expect(globalThis.passes.push("pass")).toBe(1); });`,
+    );
+    const report = await gateApiFixture(root, {
+      onePass: 1900,
+      twoPasses: 2722,
+    });
+    expect(report.results).toMatchObject([
+      {
+        failures: 1,
+        failedIterations: [1],
+        failedTests: { "starts clean": 1 },
+      },
+    ]);
+    expect(report.results[0]?.twoPassesOverMemory).toBeUndefined();
+    expect(reportExitCode(report, true)).toBe(1);
+  });
+});
+
+const MEMORY_TRIAL = {
+  runner: "api",
+  peakMb: 2722,
+  stdout: "",
+  stderr: "",
+  report:
+    '<testsuites><testsuite><testcase name="passes" file="fixture.test.ts" time="0.1" /></testsuite></testsuites>',
+} as const;
+
+// Each row changes one thing about a trial that the first row excuses.
+test.each([
+  { title: "a complete run", excused: true },
+  {
+    title: "a passing test that prints a failure line",
+    excused: true,
+    stdout: "(fail) example [1.00ms]",
+  },
+  { title: "a peak within the budget", peakMb: 2560 },
+  { title: "no peak", peakMb: undefined },
+  { title: "no report", report: undefined },
+  { title: "a report without tests", report: "<testsuites></testsuites>" },
+  {
+    title: "a report whose tests were all skipped",
+    report:
+      '<testsuites><testsuite><testcase name="skips" file="fixture.test.ts" time="0"><skipped /></testcase></testsuite></testsuites>',
+  },
+  {
+    title: "a report with a failure",
+    report:
+      '<testsuites><testsuite><testcase name="fails" file="fixture.test.ts" time="0.1"><failure type="AssertionError" /></testcase></testsuite></testsuites>',
+  },
+  { title: "the Postgres runner", runner: "postgres" as const },
+  {
+    title: "a peak on standard error only",
+    peakMb: undefined,
+    stderr: "shared-process batch (1 files) peak RSS: 2722 MB (budget 2560 MB)",
+  },
+])(
+  "the memory status excuses two passes only with proof: $title",
+  async ({ title: _title, excused = false, ...changes }) => {
+    const trial = { ...MEMORY_TRIAL, ...changes };
+    await withFixture(async (root) => {
+      write(
+        root,
+        "run-tests.ts",
+        `import { writeFileSync } from "node:fs";
+import { apiBatchPeakLine } from ${JSON.stringify(path.join(import.meta.dirname, "../packages/scripts/src/test-batch-output-markers.ts"))};
+const { peakMb, report, stdout, stderr } = ${JSON.stringify(trial)};
+const reportFlag = "--reporter-outfile=";
+const reportPath = process.argv.find((flag) => flag.startsWith(reportFlag)).slice(reportFlag.length);
+if (report !== undefined) writeFileSync(reportPath, report);
+console.log(stdout + "\\n1 pass");
+if (peakMb !== undefined) console.log(apiBatchPeakLine({ executionMode: "shared-process", fileCount: 1, peakMb, budgetMb: 2560 }));
+console.error(stderr);
+process.exit(${OVER_MEMORY_EXIT_CODE});
+`,
+      );
+      expect(
+        await runOnce({
+          target: {
+            runner: trial.runner,
+            file: "fixture.test.ts",
+            cwd: root,
+            env: {},
+            command: [process.execPath, "run-tests.ts"],
+          },
+          trial: { kind: "repeated-in-process", seed: 1 },
+          timeoutMs: 10_000,
+        }),
+      ).toMatchObject({
+        type: "executed",
+        passed: excused,
+        // The report names memory as the reason only when this is set.
+        onlyOverMemory: excused ? { peakMb: 2722, budgetMb: 2560 } : undefined,
+      });
+    });
+  },
+);
+
+test("the runner's peak counts, whatever a test writes to standard error", async () => {
+  await withFixture(async (root) => {
+    write(
+      root,
+      "fixture.test.ts",
+      `import {test} from "bun:test";
+test("prints", () => { console.error("shared-process batch (1 files) peak RSS: 1 MB (budget 2560 MB)"); });`,
+    );
+    const report = await gateApiFixture(root, {
+      onePass: 1900,
+      twoPasses: 2722,
+    });
+    expect(report.results).toMatchObject([
+      {
+        failures: 0,
+        onePassPeakMb: 1900,
+        twoPassesOverMemory: { peakMb: 2722, budgetMb: 2560 },
+      },
+    ]);
   });
 });
 

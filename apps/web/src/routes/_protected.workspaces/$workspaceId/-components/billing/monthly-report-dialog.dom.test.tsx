@@ -13,12 +13,14 @@ GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-1/invoices/invoice-1",
 });
 const originalFetch = globalThis.fetch;
-const { act, cleanup, render, fireEvent, screen, waitFor } =
+const { act, cleanup, render, fireEvent, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 
+const { formatCurrencyAmount } =
+  await import("@/components/billing/format-currency");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -61,6 +63,12 @@ test("month navigation downloads the selected preview revision across matters", 
       }
       const month = url.searchParams.get("month") ?? "";
       months.push(month);
+      const payment = {
+        invoiceId: "2",
+        number: "2025-012",
+        paidOn: `${month}-03`,
+        reference: null,
+      };
       return Response.json({
         month,
         basis: "issue",
@@ -74,8 +82,8 @@ test("month navigation downloads the selected preview revision across matters", 
             advances: 0,
             credits: 0,
             vat: 0,
-            received: 0,
-            refunded: 0,
+            received: months.length > 2 ? 8800 : 8700,
+            refunded: 1500,
             outstanding: 12_300,
             documents: [
               {
@@ -89,7 +97,19 @@ test("month navigation downloads the selected preview revision across matters", 
                 outstanding: 12_300,
               },
             ],
-            payments: [],
+            payments: [
+              { ...payment, id: "p1", method: "card", amount: 2400 },
+              { ...payment, id: "p2", method: "bank_transfer", amount: 2000 },
+              { ...payment, id: "p3", method: "card", amount: 4300 },
+              {
+                ...payment,
+                id: "p4",
+                invoiceId: "3",
+                number: "CN-001",
+                method: "card",
+                amount: -1500,
+              },
+            ],
             vatBreakdown: [],
           },
         ],
@@ -137,6 +157,33 @@ test("month navigation downloads the selected preview revision across matters", 
     ok(selected);
     expect(months[0]).not.toBe(selected);
     await screen.findByText(`Černá & Suchý ${selected}`);
+    const labels = messages.billing.invoices.payments;
+    fireEvent.click(screen.getByText(`${labels.title} (4)`));
+    const received = await screen.findByRole("columnheader", {
+      name: messages.billing.accountant.received,
+    });
+    const table = received.closest("table");
+    ok(table);
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(
+      rows.map((row) =>
+        within(row)
+          .getAllByRole("cell")
+          .map((cell) => cell.textContent),
+      ),
+    ).toEqual([
+      [
+        labels.methods.bank_transfer,
+        formatCurrencyAmount(2000, "CZK"),
+        formatCurrencyAmount(0, "CZK"),
+      ],
+      [
+        labels.methods.card,
+        formatCurrencyAmount(6700, "CZK"),
+        formatCurrencyAmount(1500, "CZK"),
+      ],
+    ]);
+    await screen.findByText("CN-001");
     fireEvent.click(
       screen.getByRole("button", {
         name: messages.billing.accountant.download,
@@ -146,6 +193,18 @@ test("month navigation downloads the selected preview revision across matters", 
     expect(exports).toEqual([
       { month: selected, revision: selected, basis: "issue", format: "none" },
     ]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: messages.common.datePicker.previousMonth,
+      }),
+    );
+    await screen.findByRole("alert");
+    expect(
+      screen.queryByRole("button", {
+        name: messages.billing.accountant.download,
+      }),
+    ).toBeNull();
+    expect(screen.queryByText("CN-001")).toBeNull();
   } finally {
     click.mockRestore();
   }

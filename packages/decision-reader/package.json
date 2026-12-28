@@ -78,6 +78,7 @@
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
+    "@stll/case-law-parsers": "workspace:*",
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@types/react": "catalog:react19",

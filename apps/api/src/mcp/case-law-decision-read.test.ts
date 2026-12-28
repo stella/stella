@@ -1,4 +1,3 @@
-import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
@@ -1297,16 +1296,4 @@ test("decision-provision-quotation-replay", async () => {
       },
     ),
   );
-});
-
-test("the registered decision tool builds its UTF-8 bounded quotation output", async () => {
-  const { DEFAULT_MCP_TOOL_DEFINITIONS, getStaticMcpToolOutputContract } =
-    await import("@/api/mcp/static-tool-definitions");
-  const definition =
-    DEFAULT_MCP_TOOL_DEFINITIONS.find(
-      (tool) => tool.name === "read_case_law_decision",
-    ) ?? panic("Missing decision tool");
-  expect(
-    getStaticMcpToolOutputContract(definition.name)?.outputSchema,
-  ).toBeDefined();
 });

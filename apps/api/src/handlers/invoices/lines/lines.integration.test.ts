@@ -1238,11 +1238,13 @@ describe("invoice lines", () => {
           id: invoiceId,
         });
         const refinalized = await readContent();
-        expect(refinalized.invoice).toMatchObject({
-          ...before.invoice,
-          status: INVOICE_STATUS.FINALIZED,
-          updatedAt: expect.any(Date),
-        });
+        expect(refinalized.invoice).toEqual(
+          expect.objectContaining({
+            ...before.invoice,
+            status: INVOICE_STATUS.FINALIZED,
+            updatedAt: expect.any(Date),
+          }),
+        );
         expect(refinalized.lines).toEqual(before.lines);
         expect(refinalized.time).toEqual(before.time);
         expect(refinalized.expenses).toEqual(before.expenses);
@@ -1287,11 +1289,13 @@ describe("invoice lines", () => {
     const after = await testDb.query.invoices.findFirst({
       where: { id: { eq: legacy.invoiceId } },
     });
-    expect(after).toMatchObject({
-      ...before,
-      status: INVOICE_STATUS.FINALIZED,
-      updatedAt: expect.any(Date),
-    });
+    expect(after).toEqual(
+      expect.objectContaining({
+        ...before,
+        status: INVOICE_STATUS.FINALIZED,
+        updatedAt: expect.any(Date),
+      }),
+    );
   });
 
   test("releasing an invoice's expenses changes only the expenses still on it", async () => {

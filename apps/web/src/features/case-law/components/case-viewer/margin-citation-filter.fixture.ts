@@ -52,6 +52,7 @@ const provision = (section: number, sentenceText: string) =>
         versionValidFrom: null,
       },
       preview: null,
+      windowEnd: { type: "open" },
       payload: {
         documentId: `act-${String(section)}`,
         eli: "eli/act",

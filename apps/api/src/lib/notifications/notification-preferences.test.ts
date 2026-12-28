@@ -3,11 +3,15 @@ import * as fc from "fast-check";
 
 import { NOTIFICATION_CHANNELS } from "@stll/api-contract/notification-preferences";
 import type { NotificationChannel } from "@stll/api-contract/notification-preferences";
-import { NOTIFICATION_KINDS } from "@stll/api-contract/notifications";
+import {
+  NOTIFICATION_KINDS,
+  RETIRED_NOTIFICATION_KINDS,
+} from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  answerNotificationPreferences,
   NOTIFICATION_CHANNEL_DEFAULTS,
   notificationChannelEnabled,
   parseNotificationOverrides,
@@ -72,16 +76,6 @@ describe("notification preferences", () => {
       push: true,
       email: true,
     });
-    expect(resolved.flow_run_awaiting_approval).toEqual({
-      in_app: true,
-      push: true,
-      email: true,
-    });
-    expect(resolved.flow_run_failed).toEqual({
-      in_app: true,
-      push: true,
-      email: false,
-    });
     // A chat the person asked to hear about reaches their phone too.
     expect(resolved.local_run_limit_reset).toEqual({
       in_app: true,
@@ -99,14 +93,31 @@ describe("notification preferences", () => {
         email: true,
       });
     }
-    for (const quiet of ["flow_run_completed", "announcement"] as const) {
-      expect(resolved[quiet], quiet).toEqual({
-        in_app: true,
+    expect(resolved.announcement).toEqual({
+      in_app: true,
+      push: false,
+      email: false,
+    });
+    expect(serializeNotificationOverrides({})).toBeNull();
+  });
+
+  test("an answer names every retired kind, off, and drops what was stored for it", () => {
+    const stored = parseNotificationOverrides(
+      JSON.stringify({
+        flow_run_completed: { push: true },
+        mention: { push: false },
+      }),
+    );
+    expect(stored).toEqual({ mention: { push: false } });
+    const answer = answerNotificationPreferences(stored);
+    expect(answer.mention.push).toBe(false);
+    for (const retired of RETIRED_NOTIFICATION_KINDS) {
+      expect(answer[retired], retired).toEqual({
+        in_app: false,
         push: false,
         email: false,
       });
     }
-    expect(serializeNotificationOverrides({})).toBeNull();
   });
 
   test("every cell resolves to the person's last choice for it, or its default", async () => {

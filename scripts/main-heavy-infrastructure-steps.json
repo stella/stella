@@ -19,6 +19,7 @@
       "Fetch GitHub API tooling",
       "Fetch comparison blobs",
       "Gate API test planners on installed dependencies",
+      "Generate API runtime sources for the planners",
       "Install planner dependencies",
       "Log out of GitHub Container Registry",
       "Login to GitHub Container Registry for image resolution",
@@ -112,7 +113,7 @@
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Check Python locks, lint, formatting and types",
-      "Check changed shell, Swift and SQL sources",
+      "Check changed shell, Swift, SQL, Docker and Kotlin sources",
       "Check script test declarations",
       "Check workflow job classifications",
       "Checkout",
@@ -324,6 +325,7 @@
       "Upload quarantined test outcomes",
       "Upload route effect proofs",
       "Upload test diagnostics",
+      "Upload the repeats for the flaky-test history",
       "Verify planned API test durations"
     ],
     "steps": [
@@ -708,6 +710,8 @@
       "Configure the Android project",
       "Install dependencies",
       "Setup Bun",
+      "Start the phone bundles in the app's engine",
+      "Test the Android keyboard",
       "Validate Expo dependency graph"
     ],
     "steps": [
@@ -1181,7 +1185,7 @@
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Check Python locks, lint, formatting and types",
-      "Check changed shell, Swift and SQL sources",
+      "Check changed shell, Swift, SQL, Docker and Kotlin sources",
       "Check script test declarations",
       "Check workflow job classifications",
       "Checkout",
@@ -1219,9 +1223,11 @@
       "Digest failed steps",
       "Evaluate CI outcome",
       "Fetch GitHub API tooling",
+      "Index failed test for recurrence lookup",
       "Preserve GitHub API tooling across source checkouts",
       "Record completed suite depth",
       "Record the certified comparison base",
+      "Report recurring tests",
       "Setup Bun for the failure digest",
       "Upload failure digest",
       "Upload required-jobs record",

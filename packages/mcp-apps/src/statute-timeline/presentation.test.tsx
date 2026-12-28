@@ -15,6 +15,7 @@ const historical = {
   resourceName: "historical-resource",
   versionValidFrom: "2020-01-01",
   versionValidTo: "2021-01-01",
+  windowEnd: { type: "ended", on: "2021-01-01" },
   documentStatus: "historical",
   expressionKind: "consolidation",
   windowDisposition: "effective",
@@ -63,6 +64,31 @@ describe("version disposition presentation", () => {
     expect(markup).toMatch(
       /<rect[^>]+effective[^>]+fill="var\(--foreground\)"[^>]+fill-opacity="0.3"/u,
     );
+  });
+
+  test("the chart names the source limit as stated, even after its day", () => {
+    const markup = renderToStaticMarkup(
+      <IntlProvider locale="en" timeZone="UTC" messages={MCP_APP_MESSAGES.en}>
+        <TimelineChart
+          history={{
+            eli: "eli:example",
+            anchor: "article-1",
+            items: [
+              {
+                ...historical,
+                versionValidTo: null,
+                documentStatus: "unknown",
+                windowEnd: { type: "stated-until", on: "2021-01-01" },
+              },
+            ],
+            nextCursor: null,
+          }}
+          today="2025-01-01"
+          onSelect={() => {}}
+        />
+      </IntlProvider>,
+    );
+    expect(markup).toContain("from Jan 1, 2020, stated until Jan 1, 2021");
   });
 
   test("localizes the kind and disposition in every supported locale", () => {

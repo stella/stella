@@ -46,7 +46,10 @@ import {
   MAX_LOGGED_DOCKET_LENGTH,
   MAX_SOURCE_IDENTITY_CANDIDATES,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import type { ForeignOwnedDecision } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import type {
+  DecisionInputProvenance,
+  ForeignOwnedDecision,
+} from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { planSupplementComposition } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
@@ -64,6 +67,7 @@ import {
   decisionStoredDocumentMatches,
   fallbackDecisionCourtMatch,
   fallbackEcliComparisonKey,
+  parseFallbackDecisionIdentityKey,
 } from "@/api/lib/case-law/fallback-decision-identity";
 import type { DecisionStorageIdentity } from "@/api/lib/case-law/fallback-decision-identity";
 import type { PlainTextError } from "@/api/lib/case-law/plain-text";
@@ -778,8 +782,12 @@ export const findFallbackDecisionTx = async (
   if (enrichmentMatch === null) {
     return { type: "none" };
   }
+  const metadataOnly =
+    storageIdentity.type === "content" &&
+    storageIdentity.documentState === "metadata-only";
   const publications = await tx.query.caseLawDecisions.findMany({
     where: { sourceId: { eq: sourceId }, ...enrichmentMatch },
+    orderBy: metadataOnly ? { redactedAt: "asc" } : {},
     // The whole identity row: the one that matches is returned as read, so
     // the row lock is compared with what the match was decided on.
     columns: { ...IDENTITY_COLUMNS, documentUrl: true },
@@ -792,19 +800,46 @@ export const findFallbackDecisionTx = async (
     },
     limit: MAX_LEGACY_DOCKET_CANDIDATES + 1,
   });
+  if (metadataOnly) {
+    // Multiple indistinguishable removals still settle the observation.
+    // The chosen row cannot be updated.
+    const removed = publications.find((row) => {
+      if (row.redactedAt === null) {
+        return false;
+      }
+      const cohort =
+        row.fallbackCohortKey === null
+          ? null
+          : parseFallbackDecisionIdentityKey(row.fallbackCohortKey);
+      return decisionPublicationCompatible(storageIdentity, {
+        ecli: row.ecli,
+        sheetNumber: row.sheetNumber,
+        decisionDate: row.decisionDate,
+        decisionType:
+          cohort?.type === "multiple-decisions"
+            ? cohort.evidence.decisionType
+            : null,
+      });
+    });
+    if (removed) {
+      return { type: "found", row: removed };
+    }
+  }
   // Overflow and multiple compatible publications cannot establish a unique owner.
   if (publications.length > MAX_LEGACY_DOCKET_CANDIDATES) {
     return { type: "none" };
   }
-  const compatible = publications.filter((row) =>
-    (storageIdentity.type === "strong" ||
-      (storageIdentity.type === "content" &&
-        storageIdentity.documentState === "document")) &&
-    row.hasStoredDocument
-      ? decisionStoredDocumentMatches(storageIdentity, row) &&
-        decisionContentEvidenceCompatible(storageIdentity, row)
-      : decisionPublicationCompatible(storageIdentity, row),
-  );
+  const compatible = publications
+    .filter((row) => !metadataOnly || row.redactedAt === null)
+    .filter((row) =>
+      (storageIdentity.type === "strong" ||
+        (storageIdentity.type === "content" &&
+          storageIdentity.documentState === "document")) &&
+      row.hasStoredDocument
+        ? decisionStoredDocumentMatches(storageIdentity, row) &&
+          decisionContentEvidenceCompatible(storageIdentity, row)
+        : decisionPublicationCompatible(storageIdentity, row),
+    );
   const candidate = compatible.length === 1 ? compatible.at(0) : undefined;
   return candidate === undefined
     ? { type: "none" }
@@ -1229,10 +1264,10 @@ export const DECISION_IDENTITY_OUTCOME = {
   IDENTITY_CONFLICT: "identity-conflict",
 } as const;
 
-export type StoredInputFence = {
-  decisionId: SafeId<"caseLawDecision">;
-  sourceRawS3Key: string;
-};
+export type StoredInputFence = Omit<
+  Extract<DecisionInputProvenance, { type: "stored" }>,
+  "type"
+>;
 
 /**
  * One owner of the stored-input fence comparison: used inside identity
@@ -1939,31 +1974,36 @@ const resolveDecisionIdentityOnceTx = async (
       adoptedByEcli: ecliIdentity.type === "adopted",
     });
 
-  if (
-    existing &&
-    incomingSupersedesExisting &&
-    existing.sourceDocumentId !== persistedSourceDocumentId
-  ) {
-    // Bind a newly learned canonical identity before any partial or
-    // tombstone fast return. An inverse fallback observation never replaces
-    // a previously bound canonical ID; the registry resolves it instead.
-    await bindCanonicalSourceDocumentIdTx(tx, {
+  // A protected re-read owns no publisher identities. Even a failed attempt
+  // must leave the canonical id and its reservations untouched.
+  const protectedReplacement = storedFence?.replacement;
+  if (protectedReplacement === undefined) {
+    if (
+      existing &&
+      incomingSupersedesExisting &&
+      existing.sourceDocumentId !== persistedSourceDocumentId
+    ) {
+      // Bind a newly learned canonical identity before any partial or
+      // tombstone fast return. An inverse fallback observation never replaces
+      // a previously bound canonical ID; the registry resolves it instead.
+      await bindCanonicalSourceDocumentIdTx(tx, {
+        sourceId,
+        existing,
+        persistedSourceDocumentId,
+      });
+    }
+
+    await reserveResolvedSourceIdentitiesTx(tx, {
       sourceId,
+      decisionId,
       existing,
-      persistedSourceDocumentId,
+      storedDecisionId,
+      incomingSupersedesExisting,
+      exactSourceIdentityCandidates,
+      repairSourceIdentityCandidates,
+      ecliIdentity,
     });
   }
-
-  await reserveResolvedSourceIdentitiesTx(tx, {
-    sourceId,
-    decisionId,
-    existing,
-    storedDecisionId,
-    incomingSupersedesExisting,
-    exactSourceIdentityCandidates,
-    repairSourceIdentityCandidates,
-    ecliIdentity,
-  });
 
   // The supplements this judgment's document takes in: none for nearly
   // every decision, which the docket index answers without a row. Read in

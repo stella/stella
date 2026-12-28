@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
+import fc from "fast-check";
 
+import { PUBLIC_COUNTRIES } from "@stll/api-contract/public-country-capability";
+import { assertProperty } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import { envBase } from "@/api/env-base";
@@ -61,16 +64,40 @@ const input = {
   },
 } as const satisfies LegislationDocumentInput;
 
+test("every jurisdiction enforces cutoff admission before revision writes", () => {
+  assertProperty(
+    "every jurisdiction enforces cutoff admission before revision writes",
+    fc.property(fc.integer({ min: 1900, max: 2099 }), (year) => {
+      const claimCutoff = `${year}-06-01`;
+      for (const country of PUBLIC_COUNTRIES) {
+        const revision = LegislationRevision.create({
+          ...input,
+          country: country.toLowerCase(),
+          claimCutoff,
+        });
+        if (country === "ITA") {
+          expect(revision.unwrap().input.claimCutoff).toBe(claimCutoff);
+        } else {
+          expect(revision).toMatchObject({
+            status: "error",
+            error: { _tag: "LegislationCutoffRefused", country },
+          });
+        }
+      }
+    }),
+  );
+});
+
 test("work aliases change the revision fingerprint, independent of alias ordering and duplicates", () => {
-  const original = new LegislationRevision(input);
-  const a = new LegislationRevision({
+  const original = LegislationRevision.create(input).unwrap();
+  const a = LegislationRevision.create({
     ...input,
     identifiers: ["alias:a", "alias:b"],
-  });
-  const b = new LegislationRevision({
+  }).unwrap();
+  const b = LegislationRevision.create({
     ...input,
     identifiers: ["alias:b", "alias:a", "alias:a"],
-  });
+  }).unwrap();
   expect(a.sourceHash(EFFECTIVE_CONSOLIDATION)).not.toBe(
     original.sourceHash(EFFECTIVE_CONSOLIDATION),
   );
@@ -80,7 +107,7 @@ test("work aliases change the revision fingerprint, independent of alias orderin
 });
 
 test("a revision retains independent date meanings, provision scope and an unnormalized sentinel", () => {
-  const revision = new LegislationRevision(input);
+  const revision = LegislationRevision.create(input).unwrap();
   const stored = revision.values(
     { sourceRawS3Key: null, sourceRawContentType: null },
     EFFECTIVE_CONSOLIDATION,
@@ -90,7 +117,7 @@ test("a revision retains independent date meanings, provision scope and an unnor
   );
   expect(stored.status).toBe("unknown");
   const changed = structuredClone(input);
-  const corrected = new LegislationRevision({
+  const corrected = LegislationRevision.create({
     ...changed,
     metadata: {
       publisherEvidence: {
@@ -98,7 +125,7 @@ test("a revision retains independent date meanings, provision scope and an unnor
         inForce: { status: "stated", value: true, locator: "work/force" },
       },
     },
-  });
+  }).unwrap();
   expect(corrected.sourceHash(EFFECTIVE_CONSOLIDATION)).not.toBe(
     revision.sourceHash(EFFECTIVE_CONSOLIDATION),
   );
@@ -114,7 +141,7 @@ test("amendment channels affect revision identity while observation times do not
     relations: [],
   } as const;
   const hash = (channel: string | undefined, observedAt: string) =>
-    new LegislationRevision({
+    LegislationRevision.create({
       ...input,
       amendments: {
         ...amendments,
@@ -122,7 +149,9 @@ test("amendment channels affect revision identity while observation times do not
         ...(channel === undefined ? {} : { channel }),
         observedAt,
       },
-    }).sourceHash(EFFECTIVE_CONSOLIDATION);
+    })
+      .unwrap()
+      .sourceHash(EFFECTIVE_CONSOLIDATION);
   expect(hash("bulk", amendments.observedAt)).not.toBe(
     hash("sparql", amendments.observedAt),
   );

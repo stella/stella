@@ -13,6 +13,7 @@ import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format
 type StatedWindow = {
   versionValidFrom: string | null;
   versionValidTo: string | null;
+  claimCutoff: string | null;
   windowDispositionBasis: LegislationWindowDispositionBasis | null;
 };
 
@@ -59,9 +60,10 @@ export const StatuteIneligibleVersionNotice = ({
         </p>
       )}
       {(version.windowDisposition !== "effective" ||
-        version.versionValidTo !== null) && (
+        legislationWindowEnd(version).type !== "open") && (
         <p className="text-muted-foreground mt-0.5 text-xs tabular-nums">
           <StatedWindowText
+            claimCutoff={version.claimCutoff}
             versionValidFrom={version.versionValidFrom}
             versionValidTo={version.versionValidTo}
             windowDispositionBasis={version.windowDispositionBasis}
@@ -91,6 +93,7 @@ export const StatuteWindowGapNotice = ({
         {versions.map((version) => (
           <li key={version.id}>
             <StatedWindowText
+              claimCutoff={version.claimCutoff}
               versionValidFrom={version.versionValidFrom}
               versionValidTo={version.versionValidTo}
               windowDispositionBasis={version.basis}

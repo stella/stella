@@ -40,6 +40,7 @@
               "threadId": "00000000-0000-7000-8000-000000000002",
               "runId": "run-recorded-1",
               "sendMode": "rawOverride",
+              "contextMatterIds": [],
               "runTarget": {
                 "kind": "cloud",
                 "approvals": "ask"
@@ -154,6 +155,7 @@
               "threadId": "00000000-0000-7000-8000-000000000002",
               "runId": "run-recorded-2",
               "sendMode": "rawOverride",
+              "contextMatterIds": [],
               "turnIntent": "regenerate",
               "runTarget": {
                 "kind": "cloud",
@@ -401,6 +403,7 @@
               "threadId": "00000000-0000-7000-8000-000000000002",
               "runId": "run-recorded-3",
               "sendMode": "rawOverride",
+              "contextMatterIds": [],
               "turnIntent": "regenerate",
               "runTarget": {
                 "kind": "cloud",

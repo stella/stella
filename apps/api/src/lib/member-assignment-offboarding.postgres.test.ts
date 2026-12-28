@@ -9,6 +9,7 @@ import { createTestClock } from "@stll/test-kit";
 import { invitation, member, organization, user } from "@/api/db/auth-schema";
 import { abortableTx, safeDbFromScoped } from "@/api/db/safe-db";
 import {
+  agentSkillLawMemberSettings,
   auditLogs,
   billingDraftUserSettings,
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
@@ -58,7 +59,6 @@ import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
 import { createFileKey } from "@/api/lib/file-key";
-import { executeFlowStep } from "@/api/lib/flows/flow-executor";
 import { completeRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -78,7 +78,6 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { CREDENTIAL_AUTHENTICATION } from "@/api/tests/helpers/member-authorization";
-import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -422,6 +421,12 @@ if (!databaseUrl || !runPostgresTests) {
                 settings.userId,
               )(async (tx) => {
                 await tx.insert(billingDraftUserSettings).values(settings);
+                await tx.insert(agentSkillLawMemberSettings).values({
+                  organizationId: settings.organizationId,
+                  userId: settings.userId,
+                  answer: "agreed",
+                  answeredAt: settings.consentAt,
+                });
               }),
           ),
         );
@@ -522,6 +527,20 @@ if (!databaseUrl || !runPostgresTests) {
             userId,
           )(async (tx) => await tx.$count(billingDraftUserSettings)),
         ).toBe(1);
+        const agreed = await db
+          .select({
+            organizationId: agentSkillLawMemberSettings.organizationId,
+            userId: agentSkillLawMemberSettings.userId,
+          })
+          .from(agentSkillLawMemberSettings)
+          .where(
+            inArray(agentSkillLawMemberSettings.organizationId, [
+              organizationId,
+              otherOrganizationId,
+            ]),
+          );
+        expect(agreed).toHaveLength(2);
+        expect(agreed).not.toContainEqual({ organizationId, userId });
         const remainingHistory = await db
           .select({
             organizationId: searchHistoryEntries.organizationId,
@@ -1539,25 +1558,6 @@ if (!databaseUrl || !runPostgresTests) {
               }),
             ),
           ]),
-        );
-        await executeFlowStep(
-          { runId, stepIndex: 1 },
-          new AbortController().signal,
-          {
-            admission: testModelAdmission(organizationId),
-            database: db,
-            makeScopedDb: ({
-              organizationId: scopedOrgId,
-              userId: scopedUserId,
-              workspaceIds: scopedWorkspaceIds,
-            }) =>
-              createScopedDb(
-                markRlsDatabase(db),
-                scopedWorkspaceIds,
-                scopedOrgId,
-                scopedUserId,
-              ),
-          },
         );
         expect(
           await db.$count(entities, eq(entities.workspaceId, workspaceId)),

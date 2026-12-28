@@ -23,7 +23,7 @@ const { cleanup, fireEvent, render, screen, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
-const { stellaToast } = await import("@stll/ui/toast");
+const { stellaToast, ToastProvider } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -94,17 +94,28 @@ const refusal =
     Response.json({ message: "Signal moved on" }, { status });
 const accepted: Answer = () => Response.json(signal);
 
+type ShowCardOptions = {
+  onChanged?: () => Promise<void>;
+  shown?: InboxSignal;
+};
+
 /** The card with the answers its decisions get, in order. */
 const showCard = (
   answers: readonly Answer[],
-  { onChanged }: { onChanged?: () => Promise<void> } = {},
+  { onChanged, shown = signal }: ShowCardOptions = {},
 ) => {
   const keys: (string | null)[] = [];
+  const dismissals: unknown[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request =
         input instanceof Request ? input : new Request(input, init);
-      if (!new URL(request.url).pathname.endsWith("/acceptances")) {
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/dismissals")) {
+        dismissals.push(await request.json());
+        return Response.json(shown);
+      }
+      if (!pathname.endsWith("/acceptances")) {
         return await Promise.resolve(Response.json({}));
       }
       const answer = answers.at(keys.length) ?? accepted;
@@ -140,7 +151,7 @@ const showCard = (
           >
             <SignalCard
               organizationId={ORGANIZATION}
-              signal={signal}
+              signal={shown}
               {...(onChanged && { onChanged })}
             />
           </AuthenticatedUserProvider>
@@ -150,6 +161,7 @@ const showCard = (
   );
   const view = render(card);
   return {
+    dismissals,
     keys,
     /** The list drops the card and shows it again. */
     mountAgain: () => {
@@ -228,6 +240,33 @@ test("a list that cannot be read again leaves the card usable", async () => {
   }
 });
 
+test.each([
+  {
+    code: "signal_due_date_not_applicable",
+    guidance:
+      "Remove the due date. This action does not create a task or deadline.",
+  },
+  {
+    code: "signal_deadline_date_fixed",
+    guidance: "Use the suggested deadline date.",
+  },
+])(
+  "the Inbox renders the server’s date guidance for $code",
+  async ({ code, guidance }) => {
+    render(<ToastProvider closeLabel={messages.common.close} />);
+    try {
+      const card = showCard([
+        () => Response.json({ code, message: "Invalid date" }, { status: 400 }),
+      ]);
+      await card.accept();
+      await screen.findByText(guidance);
+      expect(screen.queryByText("Invalid date")).toBeNull();
+    } finally {
+      stellaToast.dismiss();
+    }
+  },
+);
+
 test.each([400, 404, 409])(
   "a decision refused with %d reads the lists again",
   async (status) => {
@@ -241,3 +280,30 @@ test.each([400, 404, 409])(
     }
   },
 );
+
+test("a request is dismissed with the reason written for it", async () => {
+  const card = showCard([], {
+    shown: {
+      ...signal,
+      suggestions: [{ kind: SUGGESTION_KIND.PROMOTE_TO_WORKSPACE }],
+    },
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.dismiss }),
+  );
+  const reason = await screen.findByRole("textbox", {
+    name: messages.inbox.dismissReason,
+  });
+  fireEvent.change(reason, { target: { value: "Answered by phone" } });
+  // The card's own button and the popover's: the last one sends.
+  const send = screen
+    .getAllByRole("button", { hidden: true, name: messages.common.dismiss })
+    .at(-1);
+  expect(send).toBeDefined();
+  if (send) {
+    fireEvent.click(send);
+  }
+  await waitFor(() =>
+    expect(card.dismissals).toEqual([{ reason: "Answered by phone" }]),
+  );
+});

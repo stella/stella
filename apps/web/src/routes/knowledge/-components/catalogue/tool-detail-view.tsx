@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { PencilIcon, XIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 import { stellaToast } from "@stll/ui/toast";
 import { cn } from "@stll/ui/utils";
 
@@ -68,6 +69,7 @@ export type ToolDetailPayload = {
   iconHint: {
     icon: string | null;
     iconUrl: string | null;
+    skillIcon?: SkillIconName | null;
   };
 };
 
@@ -272,6 +274,7 @@ export const ToolDetailRailIcon = ({
   <CatalogueEntryIcon
     icon={tab.payload.iconHint.icon}
     iconUrl={tab.payload.iconHint.iconUrl}
+    skillIcon={tab.payload.iconHint.skillIcon ?? null}
     kind={tab.payload.kind}
     size={SIDE_RAIL_TAB_ICON_SIZE_PX}
     slug={tab.payload.slug}

@@ -15,6 +15,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import {
   evaluateCondition,
   flattenTemplateData,
+  MAX_BLOCK_NESTING,
   processBlockDirectives,
   resolvePath,
 } from "@stll/docx-engine/block-directives";
@@ -83,7 +84,6 @@ const LEAF_RE = /^[A-Za-z0-9 ]{1,20}$/u;
 const IDENT_UNDERSCORE_RE = /^[a-z_]{1,8}$/u;
 const HAS_LETTER_RE = /[a-z]/u;
 const NUMERIC_INDEX_SUFFIX_RE = /\.\d+$/u;
-const DIRECTIVE_RE = /\{\{[#/]/u;
 
 /** XML-safe identifier (letters only, 2-10 chars). */
 const identifier = fc
@@ -560,14 +560,21 @@ describe("kind promotion: comparison overrides truthiness", () => {
   });
 });
 
-describe("property: MAX_PASSES reports an error", () => {
-  test("deeply nested directives produce a structure error, never hang", () => {
-    // Build a template with more nesting levels than MAX_PASSES
-    // can resolve in a single go. The engine must report an error
-    // rather than silently leaving directives in the output.
-
-    // 25 nested #if blocks (MAX_PASSES = 20)
-    const depth = 25;
+describe("deeply nested conditions", () => {
+  test.each([
+    {
+      depth: MAX_BLOCK_NESTING,
+      outcome: "resolve",
+      message: "",
+      left: "Deep content",
+    },
+    {
+      depth: MAX_BLOCK_NESTING + 1,
+      outcome: "are reported",
+      message: `Template nesting too deep: 2 unresolved directive(s) after ${MAX_BLOCK_NESTING} passes`,
+      left: `{% if level_${MAX_BLOCK_NESTING} %}\nDeep content\n{% endif %}`,
+    },
+  ])("$depth levels $outcome", ({ depth, left, message }) => {
     const paragraphs: string[] = [];
     for (let i = 0; i < depth; i++) {
       paragraphs.push(P(`{% if level_${i} %}`));
@@ -580,8 +587,6 @@ describe("property: MAX_PASSES reports an error", () => {
     const xml = WRAP(paragraphs.join(""));
     const body = parseBody(xml);
 
-    // All conditions are true so all branches are kept,
-    // but the nesting requires many passes to fully resolve
     const data: Record<string, boolean> = {};
     for (let i = 0; i < depth; i++) {
       data[`level_${i}`] = true;
@@ -589,17 +594,13 @@ describe("property: MAX_PASSES reports an error", () => {
 
     const { errors } = processBlockDirectives(body, data);
 
-    // If MAX_PASSES is exceeded, there should be an error
-    const remaining = body.getElementsByTagNameNS(W_NS, "p");
-    const hasDirectives = remaining.some((p) => {
-      const text = paragraphText(p);
-      return DIRECTIVE_RE.test(text);
-    });
-
-    if (hasDirectives) {
-      expect(errors.length).toBeGreaterThan(0);
-      expect(errors.some((e) => e.message.includes("nesting"))).toBe(true);
-    }
+    expect(errors.map((error) => error.message).join("\n")).toBe(message);
+    expect(
+      body
+        .getElementsByTagNameNS(W_NS, "p")
+        .map((paragraph) => paragraphText(paragraph))
+        .join("\n"),
+    ).toBe(left);
   });
 });
 

@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import {
   afterAll,
   describe,
@@ -24,11 +25,13 @@ import { rejectionOf, settledWithin, WaitTimeoutError } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import {
+  bufferObjectCleanupIntents,
   documentProcessingRuns,
   documentUnderstandingRecords,
   entityVersions,
   extractedContent,
   fields,
+  legalHolds,
   pendingUploads,
   searchDocuments,
 } from "@/api/db/schema";
@@ -37,7 +40,9 @@ import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { reconcileBufferObjectCleanupIntents } from "@/api/lib/buffer-intent-reconciliation";
 import { processDocumentProcessingRun } from "@/api/lib/document-processing-queue";
+import { installHermeticOrganizationFileDeletionDb } from "@/api/lib/files/organization-file-deletion-db";
 import { readPdfPageTexts } from "@/api/lib/files/pdf-page-text";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { DOCUMENT_BYTES_ADMISSION } from "@/api/lib/load/document-bytes-admission";
@@ -63,6 +68,7 @@ import {
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { holdFreeFileDeletionDb } from "@/api/tests/hold-free-file-deletion-db";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -72,6 +78,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import presignUpload from "./create";
 import abortUpload from "./delete";
+import reserveTree from "./entity-create-tree";
 import finalizeUpload from "./update";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -79,6 +86,7 @@ const testState = createTestState({ file: import.meta.path, config: env });
 setDefaultTimeout(120_000);
 
 type PresignCtx = Parameters<typeof presignUpload.handler>[0];
+type ReserveTreeCtx = Parameters<typeof reserveTree.handler>[0];
 type AbortCtx = Parameters<typeof abortUpload.handler>[0];
 type FinalizeCtx = Parameters<typeof finalizeUpload.handler>[0];
 
@@ -307,6 +315,97 @@ describe("presigned upload mutation flow", () => {
       await harness.close();
     }
   });
+
+  test.each([
+    { route: "one file", stated: "Alfa s.r.o..docx", stored: "Alfa s.r.o" },
+    { route: "a folder", stated: "Beta s.r.o..docx", stored: "Beta s.r.o" },
+  ])(
+    "a document named after a company, sent as $route without a type, is stored as Word",
+    async ({ route, stated, stored }) => {
+      const bytes = await docxWithMarkers(["Lease"]);
+      const caller = {
+        workspaceId: ids.wsA1,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+      };
+      const file = {
+        name: stated,
+        mimeType: "application/octet-stream",
+        size: bytes.byteLength,
+        sha256Hex: hashSha256Hex(bytes),
+      };
+      const presign = async (): Promise<unknown> => {
+        if (route === "one file") {
+          return await presignUpload.handler(
+            asTestRaw<PresignCtx>(
+              createContext({
+                ...caller,
+                body: {
+                  purpose: "entity_create",
+                  propertyId: ids.filePropertyA1,
+                  ...file,
+                },
+              }),
+            ),
+          );
+        }
+        const tree = await reserveTree.handler(
+          asTestRaw<ReserveTreeCtx>(
+            createContext({
+              ...caller,
+              body: {
+                propertyId: ids.filePropertyA1,
+                directories: [],
+                files: [{ key: "0", ...file }],
+              },
+            }),
+          ),
+        );
+        return "files" in tree ? tree.files.at(0) : tree;
+      };
+      const reserved = await presign();
+      const uploadId = getUploadId(reserved);
+      seededUploadIds.push(uploadId);
+      const grant = readPresignedUpload(reserved);
+      const put = await fetch(grant.url, {
+        method: "PUT",
+        body: bytes,
+        headers: grant.headers,
+      });
+      expect(put.status).toBe(200);
+
+      const finalized = await finalizeUpload.handler(
+        asTestRaw<FinalizeCtx>(
+          createContext({
+            ...caller,
+            params: { workspaceId: ids.wsA1, uploadId },
+          }),
+        ),
+      );
+      if (
+        !("finalizedResult" in finalized) ||
+        finalized.finalizedResult.type !== "entity_create"
+      ) {
+        throw new Error(
+          `Upload did not finalize: ${JSON.stringify(finalized)}`,
+        );
+      }
+      const contents = await testDb
+        .select({ content: fields.content })
+        .from(fields)
+        .innerJoin(
+          entityVersions,
+          eq(fields.entityVersionId, entityVersions.id),
+        )
+        .where(eq(entityVersions.entityId, finalized.finalizedResult.entityId));
+      expect(contents.map(({ content }) => content)).toEqual([
+        expect.objectContaining({
+          fileName: `${stored}.docx`,
+          mimeType: DOCX_MIME_TYPE,
+        }),
+      ]);
+    },
+  );
 
   test("presigns an agent skill for an authorized owner", async () => {
     const presignResult = await presignUpload.handler(
@@ -842,6 +941,96 @@ describe("presigned upload mutation flow", () => {
   });
 });
 
+/** Holds the document of the upload's matter while `run` runs. */
+const whileDocumentHeld = async (run: () => Promise<void>) => {
+  const id = createSafeId<"legalHold">();
+  await testDb.insert(legalHolds).values({
+    id,
+    organizationId: ids.orgA,
+    scopeType: "entity",
+    entityId: ids.entityA1,
+    placedBy: ids.userA1,
+    reason: "Preserve matter evidence",
+  });
+  // Deletions fence on the database that has the hold, not on the hold-free
+  // one a hermetic process starts with.
+  installHermeticOrganizationFileDeletionDb(asTestRaw(testDb));
+  try {
+    await run();
+  } finally {
+    installHermeticOrganizationFileDeletionDb(holdFreeFileDeletionDb);
+    await testDb.delete(legalHolds).where(eq(legalHolds.id, id));
+  }
+};
+
+const abortAsOwner = async (uploadId: SafeId<"pendingUpload">) =>
+  await abortUpload.handler(
+    asTestRaw<AbortCtx>(
+      createContext({
+        params: { workspaceId: ids.wsA1, uploadId },
+        workspaceId: ids.wsA1,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+      }),
+    ),
+  );
+
+const isStored = (key: string) =>
+  fake.objects.has(`${envBase.S3_BUCKET}/${key}`);
+
+/** The cleanup the key still owes, run as the scheduler does once it is due. */
+const runOwedCleanup = async (key: string) => {
+  const owed = await testDb
+    .select({ id: bufferObjectCleanupIntents.id })
+    .from(bufferObjectCleanupIntents)
+    .where(eq(bufferObjectCleanupIntents.objectKey, key));
+  await reconcileBufferObjectCleanupIntents({
+    safeDb: executeRowsSafeDb(async (run: (tx: unknown) => Promise<unknown>) =>
+      Result.ok(await testDb.transaction(async (tx) => await run(tx))),
+    ),
+    limit: 100,
+  });
+  return owed.length;
+};
+
+describe("an ended upload in a held matter", () => {
+  test("an aborted upload keeps its file until the hold ends", async () => {
+    const { stagedKey, uploadId } = await stageDocxVersion("held-abort.docx");
+    await whileDocumentHeld(async () => {
+      expect(await abortAsOwner(uploadId)).toEqual({ ok: true });
+      expect(await uploadStatus(uploadId)).toBe("rejected");
+      expect(isStored(stagedKey)).toBe(true);
+    });
+    expect(await runOwedCleanup(stagedKey)).toBe(1);
+    expect(isStored(stagedKey)).toBe(false);
+  });
+
+  test("a rejected file stays until the hold ends, and nobody can take it up", async () => {
+    const bytes = await makeAttachedTemplateDocx();
+    const presigned = await presignDocxVersion("held-rejected.docx", bytes);
+    const uploadId = getUploadId(presigned);
+    const stagedKey = new URL(
+      readPresignedUpload(presigned).url,
+    ).pathname.slice(`/${envBase.S3_BUCKET}/`.length);
+    await stageBytes(presigned, bytes);
+    const versions = await versionCount(ids.entityA1);
+    await whileDocumentHeld(async () => {
+      const refused = await finalizeAsOwner(uploadId);
+      expect(refused).toMatchObject({
+        code: 422,
+        response: { code: API_FILE_SECURITY_REJECTED_ERROR_CODE },
+      });
+      expect(isStored(stagedKey)).toBe(true);
+      const reads = fake.requests.length;
+      expect(await finalizeAsOwner(uploadId)).toEqual(refused);
+      expect(fake.requests).toHaveLength(reads);
+      expect(await versionCount(ids.entityA1)).toBe(versions);
+    });
+    expect(await runOwedCleanup(stagedKey)).toBe(1);
+    expect(isStored(stagedKey)).toBe(false);
+  });
+});
+
 describe("presigned upload finalize lifecycle", () => {
   test("finalizes an upload whose PUT ran from its URL's expiry to the longest client PUT", async () => {
     const { uploadId } = await stageDocxVersion("long-put.docx");
@@ -910,6 +1099,38 @@ describe("presigned upload finalize lifecycle", () => {
     }
     const pages = await readPdfPageTexts({ bytes: stored[1].bytes });
     expect(pages.map((page) => page.text.trim())).toEqual([text]);
+  });
+
+  test("a recovery upload cannot replace the file in another column", async () => {
+    const before = await versionCount(ids.entityA1);
+    const { uploadId } = await stageDocxVersion(
+      "recovery.docx",
+      createSafeId<"property">(),
+    );
+    expect(await finalizeAsOwner(uploadId)).toMatchObject({
+      code: 400,
+      response: { message: "Entity has no file field" },
+    });
+    expect(await uploadStatus(uploadId)).toBe("rejected");
+    expect(await versionCount(ids.entityA1)).toBe(before);
+  });
+
+  test("a later finalize cannot replace a version saved during the upload", async () => {
+    const earlier = await stageDocxVersion("earlier.docx");
+    const newer = await stageDocxVersion("newer.docx");
+    expect(await finalizeAsOwner(newer.uploadId)).toHaveProperty(
+      "finalizedResult.type",
+      "entity_version",
+    );
+    const acceptedCount = await versionCount(ids.entityA1);
+    for (const uploadId of [earlier.uploadId, earlier.uploadId]) {
+      expect(await finalizeAsOwner(uploadId)).toMatchObject({
+        code: 409,
+        response: { code: "version_conflict" },
+      });
+    }
+    expect(await versionCount(ids.entityA1)).toBe(acceptedCount);
+    expect(await uploadStatus(earlier.uploadId)).toBe("rejected");
   });
 
   test("replays a finalized upload's result without creating another version", async () => {
@@ -1025,6 +1246,7 @@ describe("presigned upload finalize lifecycle", () => {
 const presignDocxVersion = async (
   name: string,
   bytes: Uint8Array,
+  expectedPropertyId?: SafeId<"property">,
 ): Promise<unknown> => {
   const presignResult = await presignUpload.handler(
     asTestRaw<PresignCtx>(
@@ -1032,6 +1254,7 @@ const presignDocxVersion = async (
         body: {
           purpose: "entity_version",
           entityId: ids.entityA1,
+          expectedPropertyId,
           name,
           mimeType: DOCX_MIME_TYPE,
           size: bytes.byteLength,
@@ -1088,9 +1311,14 @@ const stageBytes = async (
 /** Reserve a DOCX version upload for user A1 and PUT its bytes to the store. */
 const stageDocxVersion = async (
   name: string,
+  expectedPropertyId?: SafeId<"property">,
 ): Promise<{ uploadId: SafeId<"pendingUpload">; stagedKey: string }> => {
   const bytes = await docxWithMarkers([`Staged for ${name}`]);
-  const presignResult = await presignDocxVersion(name, bytes);
+  const presignResult = await presignDocxVersion(
+    name,
+    bytes,
+    expectedPropertyId,
+  );
   const grant = readPresignedUpload(presignResult);
   const staged = await fetch(grant.url, {
     method: "PUT",

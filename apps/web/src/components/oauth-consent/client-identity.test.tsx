@@ -11,14 +11,17 @@ import {
 } from "@stll/api-contract";
 
 import {
-  ConsentClientTiles,
-  ConsentClientVerification,
+  ConsentClientOrigin,
+  ConsentClientTitle,
 } from "@/components/oauth-consent/client-identity";
 import { resolveConsentClientIdentity } from "@/components/oauth-consent/client-identity.logic";
-import { ConsentCard } from "@/components/oauth-consent/consent-card";
+import { FormattingProvider } from "@/i18n/formatting-context";
 import en from "@/i18n/langs/en.json";
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
 import { ConsentSuccess } from "@/routes/-consent-success";
+
+/** A name the app gave itself, isolated from the words around it. */
+const claimed = (name: string) => `\u2068${name}\u2069`;
 
 const FALLBACK_NAME = en.consent.defaultClientName;
 const VERIFIED_MARK = 'data-slot="verified-client-mark"';
@@ -29,24 +32,38 @@ const info = (client: OAuthConsentClient): OAuthConsentInfo => ({
   redirectTargets: ["connector.example"],
   clientIdHost: null,
   aiClientAccess: "allowed",
+  heldScopes: [],
 });
 
 const renderEn = (node: ReactNode) =>
   renderToStaticMarkup(
     <IntlProvider locale="en" messages={en} timeZone="UTC">
-      {node}
+      <FormattingProvider locale="en" timeZone="UTC">
+        {node}
+      </FormattingProvider>
     </IntlProvider>,
   );
 
-const renderCardHeader = (client: OAuthConsentClient) => {
-  const identity = resolveConsentClientIdentity(info(client), FALLBACK_NAME);
+const renderHeader = (
+  consentInfo: OAuthConsentInfo,
+  redirectUri: string | null = null,
+) => {
+  const identity = resolveConsentClientIdentity(consentInfo, FALLBACK_NAME);
   return renderEn(
     <>
-      <ConsentClientTiles identity={identity} />
-      <ConsentClientVerification identity={identity} />
+      <h1>
+        <ConsentClientTitle identity={identity} />
+      </h1>
+      <ConsentClientOrigin
+        identity={identity}
+        info={consentInfo}
+        redirectUri={redirectUri}
+      />
     </>,
   );
 };
+const renderClientHeader = (client: OAuthConsentClient) =>
+  renderHeader(info(client));
 
 type Grant = { organizationName: string | null; scopes: readonly string[] };
 
@@ -62,25 +79,28 @@ const renderSuccess = (client: OAuthConsentClient, grant?: Grant) =>
   );
 
 describe("consent client identity", () => {
+  test("a claimed name cannot reorder the words around it or pass as blank", () => {
+    const named = (name: string) =>
+      resolveConsentClientIdentity(
+        info({ type: "unverified", name }),
+        FALLBACK_NAME,
+      ).name;
+    expect(named("\u202Eedualc\u2066 app")).toBe(claimed("edualc app"));
+    expect(named("\u202E \u2069")).toBe(FALLBACK_NAME);
+  });
+
   test("the CLI metadata document renders Connect stella CLI to stella", async () => {
     const consentInfo = {
       client: { type: "verified", brand: "stella_cli" },
       redirectTargets: ["127.0.0.1", "localhost"],
       clientIdHost: "stella.example",
       aiClientAccess: "allowed",
+      heldScopes: [],
     } as const satisfies OAuthConsentInfo;
     const dom = new Window();
     try {
-      // safe-html: React renderToStaticMarkup escapes the fixed consent fixture through renderEn.
-      dom.document.body.innerHTML = renderEn(
-        <ConsentCard
-          identity={resolveConsentClientIdentity(consentInfo, FALLBACK_NAME)}
-          details={null}
-          decision={null}
-        >
-          {null}
-        </ConsentCard>,
-      );
+      // safe-html: React renderToStaticMarkup escapes the fixed consent fixture through renderHeader.
+      dom.document.body.innerHTML = renderHeader(consentInfo);
       expect(dom.document.querySelectorAll("h1")).toHaveLength(1);
       expect(dom.document.querySelector("h1")?.textContent).toBe(
         "Connect stella CLI to stella",
@@ -99,13 +119,18 @@ describe("consent client identity", () => {
     ] as const) {
       const client = { type: "verified", brand } as const;
       expect(resolveConsentClientIdentity(info(client), FALLBACK_NAME)).toEqual(
-        { type: "verified", brand, name, publisher },
+        {
+          type: "verified",
+          brand,
+          name,
+          publisher,
+        },
       );
-      const markup = renderCardHeader(client);
+      const markup = renderClientHeader(client);
       expect(markup).toContain(VERIFIED_MARK);
       expect(markup).not.toContain(UNVERIFIED_MARK);
       expect(markup).toContain(`Verified app by ${publisher}`);
-      expect(markup).not.toContain(en.consent.unverifiedApp);
+      expect(markup).not.toContain(en.consent.unverifiedNamed);
     }
   });
 
@@ -118,9 +143,14 @@ describe("consent client identity", () => {
     ] as const) {
       const client = { type: "verified", brand } as const;
       expect(resolveConsentClientIdentity(info(client), FALLBACK_NAME)).toEqual(
-        { type: "verified", brand, name, publisher: "stella" },
+        {
+          type: "verified",
+          brand,
+          name,
+          publisher: "stella",
+        },
       );
-      const markup = renderCardHeader(client);
+      const markup = renderClientHeader(client);
       expect(markup).toContain("Verified app by stella");
       expect(markup).not.toContain(UNVERIFIED_MARK);
       expect(renderSuccess(client)).toContain(`Connected to ${name}`);
@@ -134,16 +164,30 @@ describe("consent client identity", () => {
       expect(resolveConsentClientIdentity(info(client), FALLBACK_NAME)).toEqual(
         {
           type: "unverified",
-          name,
+          name: claimed(name),
         },
       );
-      const markup = renderCardHeader(client);
-      expect(markup).toContain(en.consent.unverifiedApp);
+      const markup = renderClientHeader(client);
+      expect(markup).toContain(en.consent.unverifiedNamed);
       expect(markup).not.toContain("Verified app by");
       expect(markup).not.toContain(VERIFIED_MARK);
-      expect(markup).toContain(UNVERIFIED_MARK);
     },
   );
+
+  test("an app names the address it returns to, the requested one first", () => {
+    const connector = info({ type: "unverified", name: "Claude" });
+    expect(renderHeader(connector)).toContain("<bdi>connector.example</bdi>");
+    expect(
+      renderHeader(connector, "https://other.example/callback?state=1"),
+    ).toContain("<bdi>other.example</bdi>");
+    const local = renderHeader(connector, "http://127.0.0.1:4000/callback");
+    expect(local).toContain(
+      `Returns you to ${claimed("Claude")} on this computer`,
+    );
+    expect(renderHeader(connector, "example-app://callback")).toContain(
+      "<bdi>example-app://callback</bdi>",
+    );
+  });
 
   test("a client without a registered name gets the default name", () => {
     expect(
@@ -164,13 +208,8 @@ describe("consent client identity", () => {
     for (const absent of [null, undefined]) {
       const identity = resolveConsentClientIdentity(absent, FALLBACK_NAME);
       expect(identity).toEqual({ type: "unknown", name: FALLBACK_NAME });
-      const markup = renderEn(
-        <>
-          <ConsentClientTiles identity={identity} />
-          <ConsentClientVerification identity={identity} />
-        </>,
-      );
-      expect(markup).not.toContain(en.consent.unverifiedApp);
+      const markup = renderEn(<ConsentClientTitle identity={identity} />);
+      expect(markup).not.toContain(en.consent.unverifiedNamed);
       expect(markup).not.toContain("Verified app by");
       expect(markup).not.toContain(VERIFIED_MARK);
     }
@@ -183,11 +222,11 @@ describe("consent client identity", () => {
     } as const;
     expect(resolveConsentClientIdentity(info(client), FALLBACK_NAME)).toEqual({
       type: "verified_unbranded",
-      name: "Example connector",
+      name: claimed("Example connector"),
     });
-    const markup = renderCardHeader(client);
+    const markup = renderClientHeader(client);
     expect(markup).not.toContain("Verified app by");
-    expect(markup).not.toContain(en.consent.unverifiedApp);
+    expect(markup).not.toContain(en.consent.unverifiedNamed);
     expect(markup).not.toContain(VERIFIED_MARK);
   });
 
@@ -234,6 +273,6 @@ describe("consent success", () => {
     const markup = renderSuccess({ type: "unverified", name: "Claude" });
     expect(markup).toContain(UNVERIFIED_MARK);
     expect(markup).not.toContain(VERIFIED_MARK);
-    expect(markup).toContain("Connected to Claude");
+    expect(markup).toContain(`Connected to ${claimed("Claude")}`);
   });
 });

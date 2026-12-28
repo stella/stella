@@ -30,10 +30,8 @@ import type { ProvisionHistoryItem } from "@/features/statutes/queries/provision
 import { provisionHistoryOptions } from "@/features/statutes/queries/provision-history";
 import { statuteOptions } from "@/features/statutes/queries/statutes";
 import { ineligibleExpressionLabelKey } from "@/features/statutes/statute-expression";
-import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
-import { EM_DASH, formatValidityDate } from "@/lib/statutes/statute-format";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
 import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
@@ -60,8 +58,7 @@ export const ProvisionHistory = ({
   documentId,
 }: ProvisionHistoryProps) => {
   const t = useTranslations();
-  const format = useFormatter();
-  const { validityRange } = useStatuteWindowFormat();
+  const { validityRange, wordingSince } = useStatuteWindowFormat();
   const { anchor: historyAnchor, statute } = useProvisionHistoryAnchor({
     anchorId,
     documentId,
@@ -124,23 +121,20 @@ export const ProvisionHistory = ({
   // says it may reach further back.
   const versionLabel = (
     version: ProvisionHistoryItem,
+    newest = version,
     startKnown = true,
   ): string => {
     const ineligibleLabel = ineligibleExpressionLabelKey(version);
-    const date =
-      formatValidityDate(version.versionValidFrom, format) ?? EM_DASH;
-    if (ineligibleLabel === null) {
-      return startKnown
-        ? t("statutes.inForceSince", { date })
-        : t("statutes.inForceSinceAtLeast", { date });
-    }
-    return t("statutes.ineligibleVersion", {
-      label: t(ineligibleLabel),
-      range: validityRange({
-        validFrom: version.versionValidFrom,
-        end: legislationWindowEnd(version),
-      }),
-    });
+    const wording = {
+      validFrom: version.versionValidFrom,
+      end: legislationWindowEnd(newest),
+    };
+    return ineligibleLabel === null
+      ? wordingSince(wording, startKnown)
+      : t("statutes.ineligibleVersion", {
+          label: t(ineligibleLabel),
+          range: validityRange(wording),
+        });
   };
 
   return (
@@ -166,7 +160,11 @@ export const ProvisionHistory = ({
             if (version === undefined) {
               return null;
             }
-            const label = versionLabel(version, isRunStartKnown(group.start));
+            const label = versionLabel(
+              version,
+              group.members.at(0),
+              isRunStartKnown(group.start),
+            );
             const onScreen = group.members.some(
               (member) => member.documentId === documentId,
             );

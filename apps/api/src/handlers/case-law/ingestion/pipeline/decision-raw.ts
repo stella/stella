@@ -349,21 +349,20 @@ export const withSourceRawRetry = (
       }
     : outcome;
 
-type SweepRawWriteLostToErasureOptions = {
+type SweepLostRawWriteOptions = {
   rawWrites: RawWriteState;
   id: SafeId<"caseLawDecision">;
   sourceId: SafeId<"caseLawSource">;
 };
 
 /**
- * This attempt wrote raw objects for a decision that was erased before
- * its row write: they landed after, or may yet land after, the erasure's
- * own sweep. Recorded in the transaction that saw the erasure, so the
- * sweeper deletes them whatever becomes of this process.
+ * Record the upload in the transaction that saw retirement or erasure.
+ * The sweeper rechecks ownership, preserving live archives and catching
+ * uploads that landed after an erasure's own sweep.
  */
-export const sweepRawWriteLostToErasureTx = async (
+export const sweepLostRawWriteTx = async (
   tx: Transaction,
-  { rawWrites, id, sourceId }: SweepRawWriteLostToErasureOptions,
+  { rawWrites, id, sourceId }: SweepLostRawWriteOptions,
 ): Promise<void> => {
   if (!rawWrites.attempted) {
     return;

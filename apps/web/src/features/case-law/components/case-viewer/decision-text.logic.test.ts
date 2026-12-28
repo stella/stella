@@ -252,6 +252,14 @@ const ast = {
   },
   blocks: [
     {
+      id: "related",
+      anchorId: "related",
+      type: "table",
+      role: "related-proceedings",
+      rows: [],
+      plainText: "Related proceedings",
+    },
+    {
       id: "case-number",
       anchorId: "case-number",
       type: "paragraph",
@@ -267,14 +275,6 @@ const ast = {
       role: "decision-title",
       inlines: [{ type: "text", text: "JMÉNEM REPUBLIKY" }],
       plainText: "JMÉNEM REPUBLIKY",
-    },
-    {
-      id: "related",
-      anchorId: "related",
-      type: "table",
-      role: "related-proceedings",
-      rows: [],
-      plainText: "Related proceedings",
     },
     {
       id: "body",

@@ -88,7 +88,10 @@ import {
 import { loadBlindTestSkill } from "@/api/lib/skill-blind-tests/eligibility";
 import { planBlindTestCalls } from "@/api/lib/skill-blind-tests/estimate";
 import { answerPromptChars } from "@/api/lib/skill-blind-tests/output-budget";
-import { CAUSES_PROMPT } from "@/api/lib/skill-blind-tests/prompts";
+import {
+  CAUSES_PROMPT,
+  MATCHING_PROMPT,
+} from "@/api/lib/skill-blind-tests/prompts";
 import { skillBlindTestQueue } from "@/api/lib/skill-blind-tests/run-queue";
 import type { resolveTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
@@ -418,7 +421,9 @@ const STRUCTURED = {
       {
         id: "p1",
         answers: ["A", "B"].map((answer) => {
-          const isSkill = text.includes(`<answer-${answer}>\n${SKILL_ANSWER}`);
+          const isSkill = text.includes(
+            JSON.stringify({ label: answer, text: SKILL_ANSWER }),
+          );
           return isSkill
             ? {
                 answer,
@@ -455,6 +460,7 @@ const ANSWER_TURNS: readonly ScriptedTurn[] = [
 
 const DEFAULT_MODEL = "blind-test-model";
 /** Tells the request for the causes from the one for the matching. */
+const MATCHING_OPENING = MATCHING_PROMPT.slice(0, 60);
 const CAUSES_OPENING = CAUSES_PROMPT.slice(0, 60);
 
 type CapturingModelOptions = {
@@ -524,10 +530,10 @@ const capturingModel = ({
             const causes = await onCauses();
             return { data: causes, rawText: JSON.stringify(causes) };
           }
-          if (!text.includes("<answer-A>")) {
+          if (!text.includes(MATCHING_OPENING)) {
             await onPoints?.();
           }
-          const data = text.includes("<answer-A>")
+          const data = text.includes(MATCHING_OPENING)
             ? STRUCTURED.matching(
                 chatOptions.messages
                   .map(({ content }) =>

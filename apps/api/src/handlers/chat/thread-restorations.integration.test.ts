@@ -1,0 +1,189 @@
+import { panic, Result } from "better-result";
+import { afterAll, describe, expect, test } from "bun:test";
+import { inArray, sql } from "drizzle-orm";
+
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { createTestState } from "@stll/test-state";
+
+import { chatMessages, chatThreads } from "@/api/db/schema";
+import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import { toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { LIMITS } from "@/api/lib/limits";
+import type { anonymizeTextFields } from "@/api/mcp/anonymization";
+import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
+import { seedActiveChatCompaction } from "@/api/tests/helpers/chat-compaction-checkpoint";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+
+const testState = createTestState({ file: import.meta.path, config: env });
+let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
+const seededThreads: SafeId<"chatThread">[] = [];
+
+testState.beforeAll(async () => {
+  fixture = await getRlsFixture();
+});
+
+afterAll(async () => {
+  if (seededThreads.length > 0) {
+    await fixture.testDb
+      .delete(chatThreads)
+      .where(inArray(chatThreads.id, seededThreads));
+  }
+  await releaseRlsFixture();
+});
+
+const NAME = "Tomáš Vrbický";
+const OTHER_NAME = "Klára Hollensteiner";
+
+/** The placeholder the model was sent behind `words`. */
+const placeholderAfter = (words: string, sent: string): string =>
+  /^ \[PERSON_\d+\]/u.exec(sent.split(words).at(-1) ?? "")?.[0].trim() ??
+  panic(`No placeholder was sent after "${words}"`);
+
+const answer = (text: string) =>
+  ({ finishReason: "stop", text, type: "text" }) as const;
+
+/** Recognises one name at a time, or none. */
+const createDetector = () => {
+  let name: string | null = NAME;
+  const detect: typeof anonymizeTextFields = async ({ fields }) => {
+    const found = name;
+    if (found === null || !fields.some((field) => field.includes(found))) {
+      return await Promise.resolve(
+        Result.ok({
+          entityCount: 0,
+          fields: [...fields],
+          redactionMap: new Map<string, string>(),
+        }),
+      );
+    }
+    return await Promise.resolve(
+      Result.ok({
+        entityCount: 1,
+        fields: fields.map((field) => field.replaceAll(found, "[PERSON_1]")),
+        redactionMap: new Map([["[PERSON_1]", found]]),
+      }),
+    );
+  };
+  return {
+    detect,
+    recognise: (next: string | null) => {
+      name = next;
+    },
+  };
+};
+
+const createChat = () => {
+  const { ids, testDb } = fixture;
+  const scopedDb = driverScopedDb(
+    createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
+  );
+  const detector = createDetector();
+  const model = installScriptedProvider({ testState });
+  const harness = createApprovalHarness({
+    boundaryAnonymizer: detector.detect,
+    ids,
+    model,
+    safeDb: toSafeDbMock(scopedDb),
+    scopedDb,
+    testDb,
+  });
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  seededThreads.push(threadId);
+  /** Sends `text` from a page that has just loaded the chat, and answers what
+   *  the model was sent. */
+  const send = async (text: string): Promise<string> => {
+    const before = model.promptsOf(threadId).length;
+    const page = await harness.openWebClient(threadId);
+    harness.script(threadId, [answer("Hotovo.")]);
+    await page.sendUserMessage(Bun.randomUUIDv7(), text, {
+      sendMode: CHAT_SEND_MODE.anonymized,
+    });
+    page.dispose();
+    return JSON.stringify(model.promptsOf(threadId).slice(before));
+  };
+  return { detector, harness, send, threadId };
+};
+
+type Chat = ReturnType<typeof createChat>;
+
+const messageIdsOf = async ({ harness, threadId }: Chat) =>
+  (await harness.readThreadMessages(threadId)).map(({ id }) =>
+    toSafeId<"chatMessage">(id),
+  );
+
+/** What a later request loads of the chat. */
+const LOADED = {
+  "all of it": async () => {
+    await Promise.resolve();
+  },
+  "what a summary left": async (chat: Chat) => {
+    const [question, reply, next] = await messageIdsOf(chat);
+    if (!question || !reply || !next) {
+      panic("seed precondition failed: three stored messages");
+    }
+    await seedActiveChatCompaction({
+      firstKeptMessageId: next,
+      firstSummarizedMessageId: question,
+      lastSummarizedMessageId: reply,
+      summarizedMessageCount: 2,
+      testDb: fixture.testDb,
+      threadId: chat.threadId,
+    });
+    chat.harness.compacted(chat.threadId);
+  },
+  "its newest messages": async ({ threadId }: Chat) => {
+    const { ids, testDb } = fixture;
+    await testDb
+      .update(chatMessages)
+      .set({ createdAt: sql`${chatMessages.createdAt} - interval '2 days'` })
+      .where(inArray(chatMessages.threadId, [threadId]));
+    await testDb.insert(chatMessages).values(
+      Array.from({ length: LIMITS.chatSendHistoryWindowMax }, (_, index) => ({
+        id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+        threadId,
+        userId: ids.userA1,
+        role: index % 2 === 0 ? ("user" as const) : ("assistant" as const),
+        content: toPersistedChatMessageContentV3({
+          data: [{ type: "text", content: `Bod ${index}` }],
+        }),
+        createdAt: sql`now() - interval '1 day' + ${index}::int * interval '1 second'`,
+      })),
+    );
+  },
+} as const satisfies Record<string, (chat: Chat) => Promise<void>>;
+
+describe("a placeholder names one value for as long as the chat lives", () => {
+  for (const [loaded, arrange] of Object.entries(LOADED)) {
+    test(`a request that loads ${loaded}`, async () => {
+      const chat = createChat();
+      const placeholder = placeholderAfter(
+        "Dopis pro",
+        await chat.send(`Dopis pro ${NAME}`),
+      );
+      await chat.send("Děkuji");
+      await arrange(chat);
+
+      chat.detector.recognise(OTHER_NAME);
+      const nextPlaceholder = placeholderAfter(
+        "Kopie pro",
+        await chat.send(`Kopie pro ${OTHER_NAME}`),
+      );
+      expect(nextPlaceholder).not.toBe(placeholder);
+
+      chat.detector.recognise(null);
+      const later = await chat.send(`Ještě jednou pro ${NAME}`);
+      expect(later).not.toContain(NAME);
+      expect(later).toContain(`Ještě jednou pro ${placeholder}`);
+      await chat.harness.close();
+    });
+  }
+});

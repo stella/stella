@@ -604,6 +604,7 @@ const Page = ({ createWords, ref }: PageProps) => {
     hasSessionChangesRef,
     isCollaborativeEditing: false,
     isUnlocked: state.status === "editing",
+    keepUnwritten: async () => panic("The document was written"),
     record: editSession.record,
     saveCheckpoint: editSession.saveCheckpoint,
     setAutosaveStatus: () => undefined,

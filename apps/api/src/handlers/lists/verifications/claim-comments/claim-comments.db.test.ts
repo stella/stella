@@ -349,6 +349,7 @@ const capabilityContext = async (
           promptCachingEnabled: false,
           managedAIResidency: "eu",
           desktopAIActions: "preferred",
+          lawSuggestions: "off",
         }),
     },
   };

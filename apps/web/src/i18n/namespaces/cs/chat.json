@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Získá přístup",
-    "accessReadSearch": "Přístup pro čtení a vyhledávání",
     "approve": "Schválit",
     "codeLabel": "Zadejte kód zobrazený vaším agentem",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Čtení a vyhledávání",
     "connectedDescription": "Pokračujte ve svém agentovi.",
     "connectedTitle": "Váš agent je připojen",
-    "description": "Agent s umělou inteligencí žádá o přístup do vašeho pracovního prostoru stella vaším jménem. Schvalte pouze tehdy, pokud jste to zahájili vy.",
+    "description": "stella nezná název této aplikace. Schvalte jen kód, který jste si vyžádali sami.",
     "error": "Něco se pokazilo. Zkuste to prosím znovu.",
     "errorExpired": "Platnost tohoto požadavku vypršela. Spusťte připojení znovu ze svého agenta.",
     "errorInvalid": "Tento kód nevypadá správně. Zkontrolujte jej a zkuste to znovu.",
@@ -278,6 +276,14 @@
     "chatAbout": "Vložit do AI chatu",
     "choosePromptImprovementStrategy": "Možnosti vylepšení zadání",
     "commandsSection": "Příkazy",
+    "comments": {
+      "cannotOpenYet": "{names}: zatím bez přístupu k tomuto chatu.",
+      "earlierVersion": "Komentáře ke starší verzi odpovědi",
+      "notSharedYet": "Zatím nesdíleno",
+      "onlyPeople": "Váš komentář si může přečíst každý, kdo má přístup k tomuto chatu. AI ho neposíláme.",
+      "shareAndComment": "Sdílet ke čtení a okomentovat",
+      "shareExplained": "Sdílením se zpřístupní celý chat, i pozdější zprávy. AI tu pak přestane používat vaši osobní paměť a konektory."
+    },
     "composer": {
       "waitForChat": "Počkejte, až bude možné zprávu odeslat."
     },
@@ -1089,6 +1095,8 @@
     "threadFiles": {
       "title": "Soubory v tomto chatu"
     },
+    "threadGreeting": "Na co se chcete zeptat?",
+    "threadPlaceholder": "Napište svůj dotaz",
     "tool": {
       "add_comment": "Přidávání komentáře",
       "add_matter_member": "Přidat člena spisu",
@@ -1400,7 +1408,9 @@
     "takeOverDraftChanged": "Koncept obsahuje jiné úpravy",
     "takeOverDraftChangedDescription": "Nejdřív je zveřejněte, nebo zahoďte. Návrh by je přepsal.",
     "takenOver": "Převzato do konceptu",
-    "updateToCurrent": "Aktualizovat na aktuální znění"
+    "updateToCurrent": "Aktualizovat na aktuální znění",
+    "writtenInCloudInstead": "Napsáno v cloudu, protože to nezvládl počítač žádného člena",
+    "writtenOnMemberComputer": "Napsáno na počítači člena · {harness}"
   },
   "webSearch": {
     "settings": {

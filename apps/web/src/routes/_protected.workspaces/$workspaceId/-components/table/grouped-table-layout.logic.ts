@@ -3,10 +3,6 @@ import { SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 
 import type { PendingTextKey } from "@/components/pending-text";
 import { getInternalPropertyId } from "@/components/workspaces/internal-ids.logic";
-import {
-  ENTITY_KIND_GROUP_LABEL_IDS,
-  UNCATEGORIZED_GROUP_LABEL_ID,
-} from "@/components/workspaces/kanban/kanban-group-labels.logic";
 import { resolveOptionColor } from "@/components/workspaces/property-utils";
 import {
   buildDocTypeGateLabels,
@@ -17,6 +13,10 @@ import { getWorkspaceGridTemplateColumns } from "@/components/workspaces/table/w
 import type { GridColumnGeometry } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import type { StoredColumnSizing } from "@/lib/workspaces/stored-column-sizing.logic";
+import {
+  ENTITY_KIND_GROUP_LABEL_IDS,
+  UNCATEGORIZED_GROUP_LABEL_ID,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-group-labels.logic";
 import { pendingTableGrid } from "@/routes/_protected.workspaces/$workspaceId/-components/table/pending-table-columns.logic";
 
 export const GROUP_TABLE_PAGE_SIZE = 200;

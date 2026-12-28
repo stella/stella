@@ -48,10 +48,11 @@ import { getTranslator } from "@/i18n/i18n-store";
  *
  * A trail with an item marked `data-crumb-keep` shortens in order: the items in
  * the middle first, then the first one, and the kept ones last, down to a
- * width that still holds a name and the button beside it. Where not
- * even that fits beside a busy header, the items above the kept ones fold away,
- * so a kept item's button never leaves the bar. In every other trail each item
- * sets its own limits.
+ * width that still holds a name and the button beside it. In a narrow trail
+ * only the nearest item above them stays. Where not even that fits beside a busy
+ * header, the items above the kept ones fold away, so a kept item's button never
+ * leaves the bar. A kept item that says a save failed holds room for those words
+ * too. In every other trail each item sets its own limits.
  *
  * The list fills the bar rather than sizing to its items: a crumb that takes
  * "the rest of the bar" (`flex-1`, the chat title) then shares real free
@@ -67,12 +68,20 @@ const APP_CRUMB_LIST_CLASS = cn(
   "md:[&>[data-crumb-fold]]:hidden",
   "[&>[data-crumb-keep]]:min-w-6",
   "[&>[data-crumb-keep]:has(button)]:min-w-14",
+  "[&>[data-crumb-keep]:has([role=alert])]:min-w-[min(12rem,100%)]",
   "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:not(:last-child,[data-crumb-keep])]:min-w-6",
-  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:nth-child(n+4):not(:last-child,[data-crumb-keep])]:shrink-100",
-  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:nth-child(3):not(:last-child,[data-crumb-keep])]:shrink-20",
-  // The least width of: two items and a kept one; the same and a second one.
-  "@max-[11rem]/trail:[&:has(>[data-crumb-keep])>li:not([data-crumb-keep],[data-crumb-keep]~li)]:hidden",
-  "@max-[14.75rem]/trail:[&:has(>[data-crumb-keep]~[data-crumb-keep])>li:not([data-crumb-keep],[data-crumb-keep]~li)]:hidden",
+  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:nth-child(n+4):not(:last-child,[data-crumb-keep])]:shrink-20000",
+  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:nth-child(3):not(:last-child,[data-crumb-keep])]:shrink-4000",
+  // The nearest item above keeps its icon and a short word: a cut stroke of its
+  // first letter reads as a fault, and its icon alone is no link.
+  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:not([data-crumb-keep]):has(svg):has(+li+[data-crumb-keep])]:min-w-16",
+  "md:pointer-coarse:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:not([data-crumb-keep]):has(svg):has(+li+[data-crumb-keep])]:min-w-24",
+  // The least width of: that item and a kept one; the same and a second one.
+  "@max-[12rem]/trail:[&:has(>[data-crumb-keep])>li:not([data-crumb-keep],[data-crumb-keep]~li)]:hidden",
+  "@max-[17.5rem]/trail:[&:has(>[data-crumb-keep]~[data-crumb-keep])>li:not([data-crumb-keep],[data-crumb-keep]~li)]:hidden",
+  // Too little for a word of each: the nearest item above stays the way back.
+  "@max-[30rem]/trail:[&:has(>[data-crumb-keep])>li:not([data-crumb-keep],[data-crumb-keep]~li,:has(+[data-crumb-keep]),:has(+li+[data-crumb-keep]))]:hidden",
+  "@max-[23.75rem]/trail:[&:has(>[data-crumb-keep]_[role=alert])>li:not([data-crumb-keep],[data-crumb-keep]~li)]:hidden",
   "[&:not(:has(>li:nth-child(5)))>[data-crumb-fold]]:hidden",
 );
 

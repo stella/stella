@@ -1,12 +1,14 @@
 import { useState } from "react";
 
 import { Result } from "better-result";
+import { useLocale } from "use-intl";
 
 import type { AIRanOn } from "@stll/api-contract/ai-execution";
 import {
   parseOutlookAIDraftResponse,
   parseOutlookAISummaryResponse,
 } from "@stll/api-contract/outlook-ai";
+import { EMAIL_SKILL_REFUSAL_CODE } from "@stll/api-contract/outlook-ai-codes";
 
 import {
   buildAIAskRequest,
@@ -16,6 +18,7 @@ import {
 import {
   type AssistRequest,
   type AssistTurn,
+  type AssistTurnState,
   createAssistTurns,
 } from "@/hooks/assist-turns.logic";
 import { type AskEmailSource, parseAskEmailResponse } from "@/lib/api-schemas";
@@ -31,10 +34,13 @@ const MAX_TURNS = 6;
 
 const request = async ({
   instruction,
+  prompt,
+  language,
   kind,
+  skill,
   snapshot,
   workspaceId,
-}: AssistRequest): Promise<{
+}: AssistRequest & { language: string }): Promise<{
   sources: AskEmailSource[];
   text: string;
   ranOn: AIRanOn;
@@ -51,7 +57,12 @@ const request = async ({
   }
   if (kind === "draft") {
     const response = await requestOutlookApi({
-      body: buildAIDraftRequest({ intent: instruction, snapshot }),
+      body: buildAIDraftRequest({
+        intent: instruction,
+        skill: skill?.chat.id ?? null,
+        snapshot,
+        workspaceId,
+      }),
       method: "POST",
       parse: parseOutlookAIDraftResponse,
       path: "/ai/draft-email",
@@ -60,7 +71,14 @@ const request = async ({
     return { sources: [], text: response.draft, ranOn: response.ranOn };
   }
   const response = await requestOutlookApi({
-    body: buildAIAskRequest({ question: instruction, snapshot, workspaceId }),
+    body: buildAIAskRequest({
+      question: instruction,
+      // Without a typed question the task text carries no language preference.
+      language: skill && !prompt ? language : undefined,
+      skill: skill?.chat.id ?? null,
+      snapshot,
+      workspaceId,
+    }),
     method: "POST",
     parse: parseAskEmailResponse,
     path: "/ai/ask-email",
@@ -73,31 +91,53 @@ const request = async ({
   };
 };
 
+/** What a turn that got no answer says, in the pane's language. */
+export type AssistErrorWords = {
+  fallback: string;
+  skillNeedsChat: string;
+  skillNotFound: string;
+};
+
+export const assistFailure = (
+  error: unknown,
+  words: AssistErrorWords,
+): Extract<AssistTurnState, { type: "error" }> => {
+  if (!(error instanceof OutlookAPIError)) {
+    return { message: words.fallback, next: "retry", type: "error" };
+  }
+  if (error.code === EMAIL_SKILL_REFUSAL_CODE.needsChat) {
+    return { message: words.skillNeedsChat, next: "chat", type: "error" };
+  }
+  if (error.code === EMAIL_SKILL_REFUSAL_CODE.notFound) {
+    return { message: words.skillNotFound, next: "none", type: "error" };
+  }
+  return {
+    message: outlookUserErrorMessage(error, words.fallback),
+    next: "retry",
+    type: "error",
+  };
+};
+
 /**
- * The assistant's turns for one email, newest first: summaries, answers and
+ * The assistant's turns for one email, newest last: summaries, answers and
  * reply drafts, each loading, ready or failed on its own.
  */
-export const useAssist = (errorFallback: string) => {
+export const useAssist = (words: AssistErrorWords) => {
+  const language = useLocale();
   const [turns, setTurns] = useState<AssistTurn[]>([]);
   const [assist] = useState(() =>
     createAssistTurns({
-      errorFallback,
+      errorFallback: words.fallback,
       maxTurns: MAX_TURNS,
       newId: () => crypto.randomUUID(),
       onChange: setTurns,
       send: async (args) => {
         const result = await Result.tryPromise({
           catch: (cause) => cause,
-          try: async () => await request(args),
+          try: async () => await request({ ...args, language }),
         });
         if (Result.isError(result)) {
-          return {
-            message:
-              result.error instanceof OutlookAPIError
-                ? outlookUserErrorMessage(result.error, errorFallback)
-                : errorFallback,
-            type: "error",
-          };
+          return assistFailure(result.error, words);
         }
         return {
           sources: result.value.sources,

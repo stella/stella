@@ -5,7 +5,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 
 import { member, user } from "@/api/db/auth-schema";
-import { commentMentions, comments } from "@/api/db/schema";
+import { commentMentions, comments, entities } from "@/api/db/schema";
 import { defineOwedWork, startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { fanOutNotifications } from "@/api/lib/notifications/notifications";
 import type { NewNotification } from "@/api/lib/notifications/notifications";
@@ -32,11 +32,12 @@ export const taskCommentMentionWork = defineOwedWork(
     const named = await db
       .selectDistinct({
         actorName: authorUser.name,
-        taskId: comments.entityId,
+        taskId: entities.id,
         userId: member.userId,
       })
       .from(commentMentions)
       .innerJoin(comments, eq(comments.id, commentMentions.commentId))
+      .innerJoin(entities, eq(entities.id, comments.entityId))
       .innerJoin(
         author,
         and(
@@ -73,6 +74,7 @@ export const taskCommentMentionWork = defineOwedWork(
         entityType: "task",
         entityId: person.taskId,
         workspaceId,
+        commentId,
         organizationId,
         userId: brandPersistedUserId(person.userId),
         idempotencyKey: `mention:${commentId}`,

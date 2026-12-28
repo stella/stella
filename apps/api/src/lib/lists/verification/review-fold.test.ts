@@ -302,12 +302,17 @@ describe("foldClaimReview", () => {
     // The claim row is never touched; the run's grade stays readable.
     expect(claim).toEqual(original);
     expect(reviewedView(claim, EMPTY_CLAIM_REVIEW).state).toBe("nocover");
-    expect(review).toMatchObject({
-      status: null,
-      note: "Ask for the ledger.",
-      linkedFactIds: [FACT_B],
-      recheck: { checkedBy: "checker", checkedAt: at(4) },
-    });
+    expect(review).toEqual(
+      expect.objectContaining({
+        status: null,
+        note: "Ask for the ledger.",
+        linkedFactIds: [FACT_B],
+        recheck: expect.objectContaining({
+          checkedBy: "checker",
+          checkedAt: at(4),
+        }),
+      }),
+    );
     // History reads each step's verdict from the same fold.
     expect(
       claimReviewSteps(events).map(
@@ -453,13 +458,15 @@ describe("foldClaimReview", () => {
         createdAt: at(2),
       },
     ]);
-    expect(review).toMatchObject({
-      status: "reviewed",
-      statusOrigin: "bulk",
-      override: "tension",
-      decidedBy: "b",
-      decidedAt: at(2),
-    });
+    expect(review).toEqual(
+      expect.objectContaining({
+        status: "reviewed",
+        statusOrigin: "bulk",
+        override: "tension",
+        decidedBy: "b",
+        decidedAt: at(2),
+      }),
+    );
   });
 });
 

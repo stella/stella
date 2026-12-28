@@ -282,10 +282,12 @@ test("a retry another worker took over in between is neither moved nor attempted
 
   expect(run.result.isOk()).toBe(true);
   expect(run.attempted).toEqual([first.decisionId]);
-  expect(await retryRow(second.id)).toMatchObject({
-    attempts: 1,
-    nextAttemptAt: new Date(NOW.getTime() - MINUTE_MS),
-  });
+  expect(await retryRow(second.id)).toEqual(
+    expect.objectContaining({
+      attempts: 1,
+      nextAttemptAt: new Date(NOW.getTime() - MINUTE_MS),
+    }),
+  );
 });
 
 test("a retry whose payload cannot be read is moved back whole and stays counted", async () => {

@@ -124,6 +124,18 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
+  "PUT /v1/inbox/later": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/inbox/passed-on": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/inbox/seen": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PUT /v1/library/editions/:editionId/coverages": {
     type: "non-replay",
     reason: "current-state",
@@ -254,10 +266,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "DELETE /v1/entity-views/:viewId": {
-    type: "non-replay",
-    reason: "current-state",
-  },
-  "DELETE /v1/flows/:flowId": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -471,6 +479,16 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "DELETE /v1/chat/threads/:threadId/shares/me": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  // The body and the people named are replaced whole; a repeat names nobody
+  // new. A repeated delete answers that the comment is gone.
+  "PATCH /v1/chat/threads/:threadId/comments/:commentId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/chat/threads/:threadId/comments/:commentId": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -738,6 +756,15 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "stream",
   },
+  // Keyed by the page's claim: a repeat gets the same call, or is told taken.
+  "POST /v1/chat/threads/:threadId/document-calls/:callId/claim": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/chat/threads/:threadId/document-calls/:callId/answer": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   // An answer is keyed by its request: a repeat replays its receipt.
   "POST /v1/chat/threads/:threadId/turns/:turnId/requests/:requestId/answer": {
     type: "non-replay",
@@ -918,9 +945,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
-  "POST /v1/flows": {
-    type: "replay",
-  },
   "POST /v1/legislation/corpus/search": {
     type: "non-replay",
     reason: "read",
@@ -1080,6 +1104,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/organization-settings/my-citation-style": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/my-law-suggestions": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/my-law-suggestions/stop": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -1282,6 +1314,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/signals/:signalId/acceptances": { type: "replay" },
   "POST /v1/signals/:signalId/assignments": { type: "replay" },
   "POST /v1/signals/:signalId/dismissals": { type: "replay" },
+  "POST /v1/signals/:signalId/reopenings": { type: "replay" },
   "POST /v1/signals/:signalId/snoozes": { type: "replay" },
   "POST /v1/signals/requests": {
     type: "non-replay",
@@ -1307,7 +1340,17 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/skill-builds/skills/:skillId/citation-review": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/skills": { type: "replay" },
+  "POST /v1/chat/threads/:threadId/messages/:messageId/comments": {
+    type: "replay",
+  },
+  "POST /v1/chat/threads/:threadId/shares/messages/:messageId/comments": {
+    type: "replay",
+  },
   "POST /v1/skills/:skillId/comments": { type: "replay" },
   "POST /v1/skills/:skillId/proposals": { type: "replay" },
   "POST /v1/skills/:skillId/proposals/:proposalId/review": {
@@ -1568,10 +1611,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "PUT /v1/firm-billing-codes": {
     type: "replay",
   },
-  "PUT /v1/flows/:flowId": {
-    type: "non-replay",
-    reason: "current-state",
-  },
   "PUT /v1/me/push-devices": {
     type: "non-replay",
     reason: "current-state",
@@ -1658,6 +1697,11 @@ const CREATE_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason:
       "SMTP and SES delivery cannot roll back with a JSON response receipt: the send commits pending state before transport and records delivery in a separate transaction. The send row is the receipt: a repeated requestId answers from it and starts no transport.",
+  },
+  "src/handlers/entities/comment-mentions/create.ts": {
+    type: "non-replay",
+    reason:
+      "A repeat replaces what the same author's comment already waits with, and each person is stored once per comment, so it converges without a receipt.",
   },
   "src/handlers/lists/verifications/claim-rechecks/bulk/create.ts": {
     type: "non-replay",

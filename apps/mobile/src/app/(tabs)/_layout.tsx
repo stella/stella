@@ -4,6 +4,8 @@ import { useTranslations } from "use-intl";
 
 import { BAR_GLYPHS } from "@/bar-glyphs.gen";
 import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
+import { useUnreadNotifications } from "@/components/unread-notifications";
+import { unreadBadge } from "@/state/unread-badge";
 import { useAppColors, useUiColors } from "@/theme";
 
 /**
@@ -11,7 +13,7 @@ import { useAppColors, useUiColors } from "@/theme";
  * web navigation's glyph (apps/web workspace-primary-nav.ts) from lucide:
  * chat's bubble, tasks' list and the matters layers. More is the bar's
  * prominent tab, which iOS 27 draws apart on its own surface; it holds case
- * law, settings and what is still to come. On an iPad the bar can open
+ * law, settings and the notifications, whose unread items it counts. On an iPad the bar can open
  * into a sidebar, as the system's own apps and GitHub's do.
  * `tab-icons.test.ts` holds them equal. The glyphs are asset catalog images
  * (`bar-glyphs.gen.ts`), which the bar loads by name as it is built, so no
@@ -23,6 +25,7 @@ const TabLayout = () => {
   const t = useTranslations("tabs");
   // The selected tab is blue, as in the system's own apps: the web's blue.
   const selected = ui.info;
+  const unread = useUnreadNotifications();
 
   return (
     <NativeTabs
@@ -49,6 +52,7 @@ const TabLayout = () => {
       <NativeTabs.Trigger disableAutomaticContentInsets name="more">
         <NativeTabs.Trigger.Icon {...tabIcon("grid-2x2-plus")} />
         <NativeTabs.Trigger.Label>{t("more")}</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Badge {...unreadBadge(unread)} />
       </NativeTabs.Trigger>
     </NativeTabs>
   );

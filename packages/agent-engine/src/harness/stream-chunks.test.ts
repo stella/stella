@@ -551,6 +551,10 @@ describe("local harness chunks", () => {
         type: "model_at_capacity",
         message: "Selected model is at capacity.",
       },
+      model_unavailable: {
+        type: "model_unavailable",
+        message: "The plan does not include this model.",
+      },
       provider_error: {
         type: "provider_error",
         message: "Model unavailable.",

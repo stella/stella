@@ -803,6 +803,7 @@ export const LIST_PROPERTIES_PROJECTION = v.strictObject({
       name: v.string(),
       valueType: v.string(),
       status: v.string(),
+      updatedAt: v.string(),
       writeMethod: v.picklist(["set_field_value", "unsupported"]),
     }),
   ),
@@ -819,6 +820,7 @@ const LIST_TASKS_DETAIL_PROJECTION = v.strictObject({
   // The task a full read serves is the page's one record; its matter is
   // that record's `matterId`.
   taskId: chatEntityRef({ from: "outputPath", path: "tasks.0.matterId" }),
+  updatedAt: v.string(),
   name: v.string(),
   status: v.nullable(v.string()),
   priority: v.nullable(v.string()),
@@ -2483,6 +2485,7 @@ export const SEARCH_LEGISLATION_PROJECTION = v.union([
           documentType: v.nullable(v.string()),
           effectiveDate: v.nullable(v.string()),
           wordingCheck: wordingDateSchema,
+          windowEnd: statuteExpressionLabel.windowEnd,
           versionValidFrom: v.nullable(v.string()),
           versionValidTo: v.nullable(v.string()),
           eli: v.string(),
@@ -3195,6 +3198,7 @@ export const LIST_TEMPLATES_PROJECTION = v.strictObject({
   templates: v.array(
     v.strictObject({
       id: passthroughId(),
+      updatedAt: v.string(),
       name: v.string(),
       fieldCount: v.number(),
       tags: v.nullable(v.array(v.string())),
@@ -3272,6 +3276,7 @@ export const LIST_READER_ANNOTATIONS_PROJECTION = v.strictObject({
       mine: v.boolean(),
       authorName: v.string(),
       createdAt: v.string(),
+      updatedAt: v.string(),
       passages: v.array(listedReaderAnnotationPassageProjection),
     }),
   ),

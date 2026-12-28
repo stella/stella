@@ -58,12 +58,6 @@ export const SetupBadge = ({ setup }: { setup: Setup }) => {
   );
 };
 
-export const LicenseBadge = ({ license }: { license: string }) => (
-  <span className="bg-muted text-muted-foreground inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium">
-    {license}
-  </span>
-);
-
 /**
  * Neutral chip on a skill the assistant only uses when the user invokes it
  * (slash command, skill chip, or the thread's active skill).

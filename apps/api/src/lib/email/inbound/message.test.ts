@@ -157,6 +157,7 @@ describe("inbound MIME normalization", () => {
         {
           fileName: sanitizeFilename("návrh.pdf"),
           mimeType: "application/pdf",
+          statedMimeType: "application/pdf",
           bytes: bytes("%PDF-1.7\nfixture\n"),
         },
       ]);
@@ -811,6 +812,93 @@ describe("inbound MIME normalization", () => {
     }
     expect(providerDates.size).toBeGreaterThan(1);
     expect(identities.size).toBe(1);
+  });
+
+  const withAttachment = (mimeType: string, name: string, content: string) =>
+    message(
+      `${baseHeaders}\nContent-Type: multipart/mixed; boundary=outer`,
+      [
+        "--outer",
+        "Content-Type: text/plain",
+        "",
+        "Original body",
+        "--outer",
+        `Content-Type: ${mimeType}`,
+        `Content-Disposition: attachment; filename="${name}"`,
+        "Content-Transfer-Encoding: base64",
+        "",
+        Buffer.from(content).toBase64(),
+        "--outer--",
+      ].join("\r\n"),
+    );
+
+  test.each([
+    ["application/octet-stream", "brief.pdf", "%PDF-1.7\n", "application/pdf"],
+    ["application/x-pdf", "brief", "%PDF-1.7\n", "application/pdf"],
+    ["application/octet-stream", "note.txt", "note", "text/plain"],
+    // The bytes contradict the name, so the statement stands and the scan
+    // does not refuse the message for it.
+    [
+      "application/octet-stream",
+      "brief.pdf",
+      "not a PDF",
+      "application/octet-stream",
+    ],
+    [
+      "application/octet-stream",
+      "brief.docx",
+      "not a ZIP",
+      "application/octet-stream",
+    ],
+    // Stored as `_docx`, a name that no longer says Word.
+    [
+      "application/octet-stream",
+      ".docx",
+      "PK\u0003\u0004",
+      "application/octet-stream",
+    ],
+    // A specific statement stays as it is, for the scan to judge.
+    ["application/pdf", "brief.txt", "not a PDF", "application/pdf"],
+  ])(
+    "an attachment stated as %s and named %s with the bytes %j is a %s",
+    async (stated, name, content, mimeType) => {
+      const parsed = await parseValidInboundMessage(
+        withAttachment(stated, name, content),
+      );
+      expect(parsed.message.attachments).toMatchObject([
+        { mimeType, statedMimeType: stated },
+      ]);
+    },
+  );
+
+  test.each(["cs.ts", "module.cjs", "view.jsx", "drawing.svgz"])(
+    "%s of a generic type is filed as stated",
+    async (name) => {
+      const parsed = await parseValidInboundMessage(
+        withAttachment("application/octet-stream", name, "content"),
+      );
+      expect(parsed.message.attachments).toMatchObject([
+        { fileName: name, mimeType: "application/octet-stream" },
+      ]);
+    },
+  );
+
+  test("refuses an attachment stated as a web page", async () => {
+    const error = await parseInboundMessageError(
+      withAttachment("text/html", "page.txt", "content"),
+    );
+    expect(error.reason).toBe("unsafeAttachment");
+  });
+
+  // The hash is stored with each filed message and recognizes it when it
+  // arrives again, so this value may not change.
+  test("content identity reads the stated attachment type", async () => {
+    const parsed = await parseValidInboundMessage(
+      withAttachment("application/octet-stream", "brief.pdf", "%PDF-1.7\n"),
+    );
+    expect(parsed.message.contentHash).toBe(
+      "c15fc1f5c1363e1b1887deab30ddff84f24b29ae8da5ec78983805089d9ab1a8",
+    );
   });
 
   test("content identity ignores attachment order and transport filenames", async () => {

@@ -2,14 +2,16 @@
   "correspondence": {
     "addressNotConfigured": "Set up incoming correspondence before creating an address.",
     "addressTitle": "Matter email address",
-    "assertedOriginal": "Original headers (as stated by the forwarder)",
+    "allMessages": "All messages",
     "attachmentCountMismatch": "Attachments in the original message: {expected, number}. Filed here: {linked, number}. Check the original message.",
     "authResults": {
       "fail": "Fail",
+      "none": "No check available",
       "pass": "Pass",
       "unknown": "Not determined"
     },
     "backToList": "Back to correspondence",
+    "copyAddress": "Copy matter email address",
     "courtPortal": {
       "details": "Paste one delivery’s details. They will be saved as a text file alongside the EPOK receipt and attachments you select.",
       "invalid": "Include one Identyfikator and one Sygnatura on separate lines, up to {limit, number} characters in total.",
@@ -56,7 +58,7 @@
       },
       "title": "Rejected deliveries"
     },
-    "empty": "No correspondence yet.",
+    "emptyDescription": "Emails sent to this matter are kept here with their attachments, so nobody has to search a mailbox.",
     "filers": "Filers",
     "forwardedBy": "Forwarded by <address>{sender}</address>",
     "forwardedByAuthenticated": "Forwarded by <address>{sender}</address> · authenticated",
@@ -64,6 +66,7 @@
     "invalidDeliveryArchive": "Choose a readable e-Doręczenia ZIP containing one PPSA-E message PDF, up to {size, number} MB and {entries, number} entries.",
     "markHandled": "Mark handled",
     "markNew": "Mark new",
+    "newMessages": "{count, plural, one {{shown} new message} other {{shown} new messages}}",
     "noAddress": "No email address is active.",
     "openSourceFile": "Open email file",
     "originalSender": "Original sender",
@@ -76,9 +79,11 @@
     "rotateAddress": "Rotate address",
     "rotateConsequence": "The matter gets a new address. Email sent to the old address will no longer reach the matter. This cannot be undone.",
     "rotateTitle": "Rotate {address}?",
+    "senderUnconfirmed": "This message may not really come from <address>{sender}</address>.",
     "sentAt": "Sent on",
+    "sentTo": "To <name>{recipients}</name>",
+    "sentToWithCopies": "To <name>{recipients}</name>, cc <name>{copies}</name>",
     "sharedMailboxFiler": "Shared mailbox {address}, approved by {approver}",
-    "statedInFile": "Headers (as stated in the file)",
     "states": {
       "handled": "Handled"
     },
@@ -219,6 +224,7 @@
     "deleteVersion": "Delete version",
     "descriptionPlaceholder": "Add a note about this version…",
     "displayFailed": "This file couldn't be displayed.",
+    "documentActions": "Document actions",
     "downloadRedline": "Download redline",
     "dropToUploadVersion": "Drop to upload as new version",
     "editLatestVersionDescription": "This is not the current version. To edit it in the browser, first make it the latest version, then unlock it for editing.",
@@ -237,6 +243,7 @@
     "noFileInVersion": "No file in this version",
     "noFullScreenPreview": "This file type has no full-screen preview.",
     "noLabel": "No label",
+    "peopleInDocument": "{count, plural, one {# person in the document} other {# people in the document}}",
     "recoveryDraftExpiry": "Download a copy by {expiresAt}.",
     "recoveryDrafts": "Saved drafts",
     "recoveryDraftsFailed": "Could not load saved drafts.",
@@ -286,14 +293,37 @@
     "lawChange": {
       "affected": "Affects {count, plural, one {# passage} other {# passages}} in <bdi>{skillName}</bdi>",
       "openSkill": "Open skill",
-      "transitional": "Transitional provisions"
+      "transitional": "Transitional provisions",
+      "waiting": "The suggestion is waiting for a member's computer until {date}."
     },
     "origin": {
       "manual": "Colleague",
       "model": "AI",
       "source": "External source"
     },
-    "proposalView": "Suggestions: {view}",
+    "personal": {
+      "asks": "{name} asks you",
+      "bringBack": "Bring back",
+      "empty": "Nothing needs you right now.",
+      "finished": "Nothing finished in the last 30 days.",
+      "later": "Later",
+      "markSeen": "Mark as seen",
+      "needsYou": "Needs you",
+      "newHearing": "New hearing notice",
+      "nextDays": "Next 7 days",
+      "noDate": "No date",
+      "openTask": "Open task",
+      "optionalDate": "Due date (optional)",
+      "passOn": "Pass on",
+      "passedBy": "Passed on by {name}",
+      "taskChanged": "The task has changed since you last saw it.",
+      "updateFailed": "The Inbox item could not be updated. Try again.",
+      "waiting": "Nothing is waiting on someone else.",
+      "withOthers": "With others",
+      "yesterday": "Yesterday",
+      "yourDeadline": "Your deadline",
+      "yourTask": "Your task"
+    },
     "scout": {
       "documentDeadlines": "Document deadlines",
       "documentReview": "Playbook review",
@@ -318,9 +348,7 @@
       "safe": "Safe"
     },
     "view": {
-      "new": "New",
-      "resolved": "Resolved",
-      "snoozed": "Snoozed"
+      "new": "New"
     }
   },
   "lists": {
@@ -409,7 +437,6 @@
       "partial": "{failed, number} of {total, plural, one {# file} other {# files}} could not be imported.",
       "progress": "Imported {done, number} of {total, number}",
       "unchanged": "Already up to date",
-      "unconfirmed": "Not confirmed",
       "unconfirmedCount": "{count, plural, one {# file was not confirmed; import it again.} other {# files were not confirmed; import them again.}}",
       "unconfirmedReason": "The import stopped before this file was confirmed. Import it again.",
       "versioned": "New version"
@@ -579,7 +606,6 @@
     "noTasksAssigned": "No tasks assigned to you",
     "noWorkInQueue": "No work in this queue",
     "notFound": "Task not found",
-    "openWorkflowRun": "Open workflow run",
     "overdue": "Overdue",
     "overdueDueDate": "<status>Overdue</status> · {date}",
     "owner": "Handled by",
@@ -692,6 +718,7 @@
       "moveOption": "Move (delete original)",
       "moved": "Moved to Matter",
       "noOtherMatters": "No other Matters available",
+      "notMovedCount": "{count, plural, one {# item was not moved} other {# items were not moved}}",
       "operation": "Operation",
       "rootFolder": "(Root folder)",
       "sourceChanged": "The item changed while it was being moved. Try again.",
@@ -699,10 +726,22 @@
       "sourceInUse": "The item is currently in use. Finish processing, editing, collaboration, or signing, then try again.",
       "sourceListItem": "This item belongs to a list and cannot be copied or moved. Create it in the list where you need it.",
       "sourceReferenced": "This item is linked to time entries or expenses and cannot be moved.",
+      "sourceUnavailable": "This item cannot be moved now. You can copy it instead.",
+      "sourceUnsavedCopy": "A document here has an unsaved copy. Its author has to decide about the copy before this item can be moved.",
       "sourceVersionLimit": "This item has too many versions or field values to move.",
       "targetFolder": "Target folder (optional)",
       "targetMatter": "Target Matter",
-      "title": "Copy to Matter"
+      "taskLinksCount": "{count, plural, one {# task link} other {# task links}}",
+      "taskLinksDescription": "Links to tasks cannot move to another matter. This move removes {count, plural, one {# task link} other {# task links}}.",
+      "taskLinksDescriptionSeveral": "Links to tasks cannot move to another matter. This move removes the task links of these items:",
+      "taskLinksNotConfirmed": "Moving this item removes {count, plural, one {# task link} other {# task links}}. Move it again and confirm.",
+      "taskLinksTitle": "Move without task links?",
+      "title": "Copy to Matter",
+      "unsavedColleagueDraft": "{editorName} has edits in \"{documentName}\" that are not saved as a version. Ask them to save or discard the edits, then move it again.",
+      "unsavedOwnDesktopEdit": "Your edits in \"{documentName}\" from the stella desktop app are not saved as a version. Finish editing in the app. If you cannot, upload the copy from your computer as a new version and move the document later.",
+      "unsavedOwnDraft": "You have edits in \"{documentName}\" that are not saved as a version. Open the document, save or discard them, then move it again.",
+      "unsavedRecoveryDraft": "\"{documentName}\" keeps a saved draft in the column \"{columnName}\", which the other matter does not have. Add that file column there, then move it again.",
+      "unsavedSharedEdit": "\"{documentName}\" has shared edits that are not saved as a version. Open the document, save them as a version, then move it again."
     },
     "create": {
       "matterName": "Matter name",
@@ -751,7 +790,7 @@
     "entitiesCount": "{count, plural, one {# item} other {# items}}",
     "fields": {
       "calculating": "Calculating…",
-      "errored": "Errored",
+      "errored": "Could not answer",
       "formatNotSupported": "Format not supported",
       "recordChoose": "{count, plural, one {Confirm # match} other {Choose from # matches}}",
       "recordCount": "{count, plural, one {# record} other {# records}}",
@@ -773,6 +812,8 @@
         "title": "Remove Word template links?",
         "unknownLocation": "Template location: an address stella cannot verify"
       },
+      "changedElsewhere": "Someone else changed this file while you were editing. Your text was not saved and is still here. Copy it before you close or reload.",
+      "changedMeanwhile": "Someone else saved this file while you were editing. Your text is kept and shown against the new version. Save again to replace it.",
       "checkingFiles": "Checking files…",
       "desktopEdit": {
         "accountRequiredTitle": "Connect stella desktop to your account",
@@ -831,8 +872,10 @@
       },
       "emptyFile": "The file is empty.",
       "fileTooLarge": "The file is larger than {limit, number} MB.",
+      "firstRow": "First row",
       "includeReferenceNumber": "Include reference number",
       "itemLimitReached": "This matter has reached its item limit.",
+      "lastRow": "Last row",
       "ocrAlreadyProcessed": "Text recognition has already completed",
       "ocrBatchHelp": "Queued documents are processed in the next OCR batch.",
       "ocrQueueFailed": "Couldn't queue text recognition",
@@ -905,7 +948,10 @@
       "removeMetadata": "Remove document metadata",
       "renamedToAvoidConflicts": "{count, plural, one {# file renamed to avoid conflicts} other {# files renamed to avoid conflicts}}",
       "retryFailed": "Retry {count, plural, one {# file} other {# files}}",
+      "rowDetails": "Row details",
+      "rowNumber": "Row {number}",
       "scrubFailed": "This file's metadata could not be removed, so nothing was downloaded",
+      "sheet": "Sheet",
       "unscannedContent": {
         "encrypted": "Some files inside are password-protected, so they weren’t checked for threats.",
         "unsupportedCompression": "Some files inside are compressed in a format stella can’t read, so they weren’t checked for threats."
@@ -1144,7 +1190,18 @@
           "pending": "Approval pending",
           "rejected": "Approval rejected"
         },
+        "assignees": {
+          "added": "Assigned {name} to",
+          "addedUnnamed": "Assigned someone to",
+          "removed": "Unassigned {name} from",
+          "removedUnnamed": "Unassigned someone from"
+        },
         "automatedService": "Automated service",
+        "comments": {
+          "added": "Commented on",
+          "deleted": "Deleted a comment on",
+          "edited": "Edited a comment on"
+        },
         "deletedUser": "Deleted user",
         "details": {
           "approval": "Approval",
@@ -1162,8 +1219,12 @@
           "decided": "Decided {count, plural, one {# finding} other {# findings}} in the review of",
           "started": "Started a review of"
         },
+        "documentTranslation": {
+          "started": "Started a translation of"
+        },
         "empty": "No activity in this matter yet.",
         "fields": {
+          "assignee": "assignee",
           "dueDate": "due date",
           "name": "name",
           "parentFolder": "parent folder",
@@ -1204,6 +1265,7 @@
           "chat": "Chat conversation",
           "mcp": "Connected tool"
         },
+        "targetDeleted": "deleted",
         "targets": {
           "automation": "automation",
           "correspondence": "correspondence",
@@ -1242,7 +1304,6 @@
       "noRecentDocuments": "No document has changed lately",
       "noUpcomingTasks": "No upcoming tasks",
       "recentActivity": "Recent activity",
-      "runningWorkflows": "{count, plural, one {# workflow running} other {# workflows running}}",
       "timeAndTeam": "Time & Team",
       "timeThisWeek": "Time this week",
       "totalItems": "Items",
@@ -1391,7 +1452,6 @@
         "discardDescription": "Your page edits will be lost.",
         "discardTitle": "Discard changes?",
         "documentLimit": "The organizer supports up to {maxSources} PDFs or {maxPages} pages.",
-        "downloadCopy": "Download copy",
         "downloadSelectedPages": "Download selected pages",
         "duplicate": "Make a copy",
         "editPages": "Edit pages",
@@ -1558,9 +1618,11 @@
         "locked": "Locked",
         "unlock": "Unlock cell"
       },
+      "pageNumbers": "Page numbers",
       "portraitDescription": "Turn your device sideways for the full table, or show it here anyway.",
       "portraitReveal": "Show anyway",
       "portraitTitle": "Rotate to landscape",
+      "rowHeight": "Row height",
       "tightContent": "Tight",
       "wrapContent": "Wrap content"
     },
@@ -1598,6 +1660,7 @@
       "exportXlsx": "Export XLSX",
       "filter": "Filter",
       "filterByPlaceholder": "Filter by…",
+      "filterLimit": "A view can have at most {limit, number} filters. Remove one to add another.",
       "filtersWithCount": "{count, plural, one {# filter} other {# filters}}",
       "findAllColumns": "All columns",
       "findColumnMetadataNotSearchable": "Sort this column instead of finding in it",
@@ -1622,7 +1685,6 @@
         "table": "Table",
         "timeline": "Timeline"
       },
-      "newView": "{layoutType, select, other {New {layout}}}",
       "noFilterResults": "No items match these filters",
       "noFilterResultsHint": "They would show up here if you removed some filters.",
       "noFindResultsHint": "Try a shorter term, or search in more columns.",
@@ -1641,6 +1703,15 @@
         "loadingTemplates": "Loading templates…",
         "noTemplates": "No report templates available.",
         "openReport": "Open report",
+        "page": {
+          "exportAgain": "Export it again from the matter.",
+          "failed": "The report could not be made",
+          "gone": "This report is no longer available",
+          "matterReport": "Matter report",
+          "preparing": "Preparing your report",
+          "preparingDetail": "You can leave this page. The report is made in the background.",
+          "title": "Report export"
+        },
         "submit": "Export report",
         "templateLabel": "Report template",
         "title": "Export report",
@@ -1672,6 +1743,7 @@
         "week": "Week"
       },
       "useTemplate": "Use preset…",
+      "view": "View",
       "viewSettings": "View settings",
       "viewSettingsFiltersActive": "View settings, filters active",
       "viewSettingsFiltersAndSortActive": "View settings, filters and sorting active",

@@ -12,14 +12,16 @@ import { Result, TaggedError } from "better-result";
  * they compare would not mean the same thing.
  */
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
-import { corpusStorageMode, envBase } from "@/api/env-base";
+import { corpusStorageMode } from "@/api/env-base";
 import {
   devReparseEnabled,
   reparseForDev,
 } from "@/api/handlers/case-law/decisions/dev-reparse";
 import type { SafeId } from "@/api/lib/branded-types";
-import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import {
+  type CaseLawPublicReadDb,
+  caseLawPublicReadDb,
+} from "@/api/lib/case-law-public-read-db";
 import {
   type AnalysisInput,
   analysisInputOf,
@@ -74,20 +76,16 @@ type AnalysisInputResult = Result<
   AnalysisInputVersionChangedError
 >;
 
-type AnalysisDecisionRead = {
+export type AnalysisDecisionRead = {
   decisionId: SafeId<"caseLawDecision">;
-  scopedDb: ScopedDb;
+  caseLawDb?: CaseLawPublicReadDb | undefined;
 };
 
 const readAnalysisDecision = async ({
   decisionId,
-  scopedDb,
+  caseLawDb = caseLawPublicReadDb,
 }: AnalysisDecisionRead) =>
-  envBase.PUBLIC_LAW_DATABASE_URL === undefined
-    ? await scopedDb(async (tx) => await readDecisionAnalysis(tx, decisionId))
-    : await caseLawPublicReadDb(
-        async (tx) => await readDecisionAnalysis(tx, decisionId),
-      );
+  await caseLawDb(async (tx) => await readDecisionAnalysis(tx, decisionId));
 
 /**
  * Whether the decision's text is shown now. The input was resolved before
@@ -105,15 +103,12 @@ export const resolveAnalysisInput = defineWindowedRead(
   "analysis-input",
   async ({
     decisionId,
-    scopedDb,
-  }: {
-    decisionId: SafeId<"caseLawDecision">;
-    scopedDb: ScopedDb;
-  }): Promise<AnalysisInputResult> => {
+    caseLawDb = caseLawPublicReadDb,
+  }: AnalysisDecisionRead): Promise<AnalysisInputResult> => {
     const resolveAttempt = async (
       attempt: number,
     ): Promise<AnalysisInputResult> => {
-      const decision = await readAnalysisDecision({ decisionId, scopedDb });
+      const decision = await readAnalysisDecision({ decisionId, caseLawDb });
 
       if (!decision) {
         return Result.ok({ kind: "decision-not-found" });
@@ -165,26 +160,15 @@ export const resolveAnalysisInput = defineWindowedRead(
                   versionState.changed = true;
                 },
                 read: async () => {
-                  const result =
-                    envBase.PUBLIC_LAW_DATABASE_URL === undefined
-                      ? await scopedDb(
-                          async (tx) =>
-                            await readDecisionAnalysisAstColumn(tx, {
-                              decisionId,
-                              versionTimestamp: decision.versionTimestamp,
-                              contentHash: decision.contentHash,
-                              astS3Key: decision.astS3Key,
-                            }),
-                        )
-                      : await caseLawPublicReadDb(
-                          async (tx) =>
-                            await readDecisionAnalysisAstColumn(tx, {
-                              decisionId,
-                              versionTimestamp: decision.versionTimestamp,
-                              contentHash: decision.contentHash,
-                              astS3Key: decision.astS3Key,
-                            }),
-                        );
+                  const result = await caseLawDb(
+                    async (tx) =>
+                      await readDecisionAnalysisAstColumn(tx, {
+                        decisionId,
+                        versionTimestamp: decision.versionTimestamp,
+                        contentHash: decision.contentHash,
+                        astS3Key: decision.astS3Key,
+                      }),
+                  );
                   if (result.kind === "version-changed") {
                     return DECISION_ROW_AST_VERSION_CHANGED;
                   }

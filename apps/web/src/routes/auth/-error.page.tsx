@@ -19,7 +19,14 @@ import {
   newSignInAttempt,
   signInAttemptHeaders,
 } from "@/components/auth/email-delivery.logic";
-import { OTPPanel } from "@/components/auth/otp-panel";
+import { OTPPanelBody } from "@/components/auth/otp-panel";
+import {
+  SIGN_IN_CREDENTIAL_INPUT_SIZE,
+  SignInChoices,
+  SignInHeading,
+  SignInMessage,
+  SignInStepShell,
+} from "@/components/auth/sign-in-panel-face.pending";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { authClient } from "@/lib/auth-client";
 import { detached } from "@/lib/detached";
@@ -31,11 +38,7 @@ import { emailSchema } from "@/lib/schema";
 
 import { reportOAuthCallbackError } from "./-error-report";
 import { codeRecoveryTitleId, isCodeRecoveryError } from "./-error.logic";
-import {
-  authErrorDescriptionId,
-  AuthErrorShell,
-  RecoveryEmailFields,
-} from "./-error.pending";
+import { authErrorDescriptionId, RecoveryEmailStep } from "./-error.pending";
 
 const routeApi = getRouteApi("/auth/error");
 
@@ -90,8 +93,9 @@ export const SocialRecoveryPanel = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const navigate = useNavigate();
-  // Keep the consumed hint through session invalidation and the proof step.
-  const [provider] = useState(hint.provider);
+  // Keep the consumed hint through session invalidation and the proof step. A
+  // sign-in that starts again names the provider in its address instead.
+  const [provider] = useState(hint.provider ?? linkProvider ?? null);
   const [method] = useState(hint.method);
   const [step, setStep] = useState<RecoveryStep>(
     signedIn && linkProvider
@@ -151,68 +155,72 @@ export const SocialRecoveryPanel = ({
 
   if (isCodeRecoveryError(error) && step.type === "otp") {
     return (
-      <OTPPanel
-        signInAttempt={step.signInAttempt}
-        onSignInAttemptChange={(signInAttempt) => {
-          setStep({ type: "otp", email: step.email, signInAttempt });
-        }}
-        email={step.email}
-        redirectTo={redirectTo}
-        linkProvider={provider ?? undefined}
-        onUseDifferentEmail={() => {
-          setStep({ type: "email" });
-          setEmail("");
-        }}
-        onVerified={handleVerified}
-        passwordStep="withheld"
-      />
+      <div className="w-full max-w-md">
+        <OTPPanelBody
+          signInAttempt={step.signInAttempt}
+          onSignInAttemptChange={(signInAttempt) => {
+            setStep({ type: "otp", email: step.email, signInAttempt });
+          }}
+          email={step.email}
+          redirectTo={redirectTo}
+          linkProvider={provider ?? undefined}
+          onUseDifferentEmail={() => {
+            setStep({ type: "email" });
+            setEmail("");
+          }}
+          onVerified={handleVerified}
+          passwordStep="withheld"
+        />
+      </div>
     );
   }
 
   if (isCodeRecoveryError(error) && step.type === "connect") {
     return (
-      <AuthErrorShell
-        title={t.rich("auth.socialLink.connect", {
-          identity: renderProvider,
-          provider: socialProviderName(step.provider),
-        })}
-        panel={
-          <div className="flex flex-col gap-3">
-            <Button
-              className="w-full"
-              loading={connect.isPending}
-              disabled={connect.isPending}
-              disabledReason={t("common.connecting")}
-              onClick={() => connect.mutate(step.provider)}
-            >
-              {t.rich("auth.socialLink.connectButton", {
-                identity: renderProvider,
-                provider: socialProviderName(step.provider),
-              })}
-            </Button>
-            <Button
-              className="w-full"
-              variant="ghost"
-              disabled={connect.isPending}
-              disabledReason={t("common.connecting")}
-              onClick={() => detached(finish(), "social-link.skip")}
-            >
-              {t("auth.socialLink.skip")}
-            </Button>
-          </div>
+      <SignInStepShell
+        heading={
+          <SignInHeading
+            title={t.rich("auth.socialLink.connect", {
+              identity: renderProvider,
+              provider: socialProviderName(step.provider),
+            })}
+          />
         }
-      />
+      >
+        <Button
+          className="w-full"
+          loading={connect.isPending}
+          disabled={connect.isPending}
+          disabledReason={t("common.connecting")}
+          onClick={() => connect.mutate(step.provider)}
+          size="lg"
+        >
+          {t.rich("auth.socialLink.connectButton", {
+            identity: renderProvider,
+            provider: socialProviderName(step.provider),
+          })}
+        </Button>
+        <SignInChoices>
+          <Button
+            variant="ghost"
+            disabled={connect.isPending}
+            disabledReason={t("common.connecting")}
+            onClick={() => detached(finish(), "social-link.skip")}
+          >
+            {t("auth.socialLink.skip")}
+          </Button>
+        </SignInChoices>
+      </SignInStepShell>
     );
   }
 
   if (!isCodeRecoveryError(error)) {
     return (
-      <AuthErrorShell
+      <SignInMessage
         title={t("auth.error.title")}
-        description={t(authErrorDescriptionId(error))}
-        panel={
+        line={t(authErrorDescriptionId(error))}
+        actions={
           <Button
-            className="w-full"
             onClick={() =>
               detached(
                 navigate({ to: "/auth", search: { redirectTo } }),
@@ -238,54 +246,52 @@ export const SocialRecoveryPanel = ({
   }
 
   return (
-    <AuthErrorShell
-      title={t(codeRecoveryTitleId(error))}
-      description={description}
-      panel={
-        <Form
-          density="snug"
-          onSubmit={(event) => {
-            event.preventDefault();
-            sendCode.mutate();
-          }}
-        >
-          <RecoveryEmailFields
-            email={
-              <Input
-                aria-label={t("common.email")}
-                autoComplete="email"
-                autoFocus
-                dir="ltr"
-                type="email"
-                required
-                placeholder={t("auth.emailPlaceholder")}
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                disabled={sendCode.isPending}
-              />
-            }
-            submit={
-              <Button
-                type="submit"
-                className="w-full"
-                loading={sendCode.isPending}
-                disabled={
-                  sendCode.isPending ||
-                  !v.safeParse(emailSchema(t("validation.invalidEmail")), email)
-                    .success
-                }
-                disabledReason={
-                  sendCode.isPending
-                    ? t("common.sending")
-                    : t("validation.invalidEmail")
-                }
-              >
-                {t("auth.continueWithEmail")}
-              </Button>
-            }
+    <Form
+      className="w-full max-w-md"
+      onSubmit={(event) => {
+        event.preventDefault();
+        sendCode.mutate();
+      }}
+    >
+      <RecoveryEmailStep
+        title={t(codeRecoveryTitleId(error))}
+        line={description}
+        email={
+          <Input
+            aria-label={t("common.email")}
+            autoComplete="email"
+            autoFocus
+            dir="ltr"
+            type="email"
+            required
+            placeholder={t("auth.emailPlaceholder")}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            disabled={sendCode.isPending}
+            size={SIGN_IN_CREDENTIAL_INPUT_SIZE}
           />
-        </Form>
-      }
-    />
+        }
+        submit={
+          <Button
+            type="submit"
+            className="w-full"
+            loading={sendCode.isPending}
+            disabled={
+              sendCode.isPending ||
+              !v.safeParse(emailSchema(t("validation.invalidEmail")), email)
+                .success
+            }
+            disabledReason={
+              sendCode.isPending
+                ? t("common.sending")
+                : t("validation.invalidEmail")
+            }
+            size="lg"
+          >
+            {t("auth.continueWithEmail")}
+          </Button>
+        }
+      />
+    </Form>
   );
 };

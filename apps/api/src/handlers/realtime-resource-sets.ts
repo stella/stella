@@ -133,10 +133,6 @@ export const fieldRealtimeUpdates = workspaceResourceSetUpdates(
   RESOURCE_TYPE.FIELD,
 );
 
-export const flowRunRealtimeUpdates = workspaceResourceSetUpdates(
-  RESOURCE_TYPE.FLOW_RUN,
-);
-
 export const invoiceRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.INVOICE,
 );

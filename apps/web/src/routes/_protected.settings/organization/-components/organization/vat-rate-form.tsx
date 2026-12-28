@@ -165,6 +165,7 @@ export const VatRateForm = ({
                     }
                   }}
                   value={field.state.value ?? today}
+                  variant="field"
                 />
                 <FieldError />
               </Field>
@@ -187,6 +188,7 @@ export const VatRateForm = ({
                     }
                   }}
                   value={field.state.value || null}
+                  variant="field"
                 />
                 <FieldDescription>
                   {t("billing.vatRates.periodHelp")}

@@ -50,7 +50,13 @@ test(
         method: "post",
         path: "v1/clauses/:clauseId",
         params: { clauseId },
-        body: { body: [{ text }], snapshotVersion: true },
+        body: {
+          body: [{ text }],
+          snapshotVersion: true,
+          expectedUpdatedAt: (
+            await apiGet<Clause>(request, `/clauses/${clauseId}`)
+          ).updatedAt,
+        },
       });
     const confidentiality = await createClause(
       CONFIDENTIALITY.title,

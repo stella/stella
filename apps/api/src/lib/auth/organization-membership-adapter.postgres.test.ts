@@ -233,17 +233,19 @@ if (!databaseUrl || !runPostgresTests) {
               }),
             );
             expect(rows).toHaveLength(1);
-            expect(rows.at(0)).toMatchObject({
-              id: membershipId,
-              organizationId,
-              userId,
-              role: "owner",
-              organization: {
-                id: organizationId,
-                name: "Uncommitted organization",
-                createdAt: CREATED_AT,
-              },
-            });
+            expect(rows.at(0)).toEqual(
+              expect.objectContaining({
+                id: membershipId,
+                organizationId,
+                userId,
+                role: "owner",
+                organization: expect.objectContaining({
+                  id: organizationId,
+                  name: "Uncommitted organization",
+                  createdAt: CREATED_AT,
+                }),
+              }),
+            );
           });
         } finally {
           await deleteOrganizationsForTest(db, [organizationId]);

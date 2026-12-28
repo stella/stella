@@ -7,13 +7,10 @@ import type {
 } from "@stll/business-registries/entity-checks";
 import type { RpoEntity } from "@stll/business-registries/rpo";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { sleep } from "@stll/concurrency/sleep";
 import { createTtlFlightCache } from "@stll/concurrency/ttl-flight-cache";
-import {
-  TimeoutError,
-  withTimeout,
-  type WithTimeoutScheduler,
-} from "@stll/concurrency/with-timeout";
+import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { classifyFailure } from "@stll/errors";
 import { coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
@@ -392,7 +389,7 @@ const loadCompanyIdentity = async (
  */
 type CompanyIdentitiesOptions = {
   now?: () => number;
-  scheduleTimeout?: WithTimeoutScheduler;
+  scheduleTimeout?: ScheduleTimeout;
 };
 
 export const createSkCompanyIdentities = (

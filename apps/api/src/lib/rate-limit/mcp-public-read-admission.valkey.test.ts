@@ -14,9 +14,11 @@ import {
 } from "@/api/lib/errors/action-admission-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createRedisClient } from "@/api/lib/redis-client";
+import { requestSlotWait } from "@/api/mcp/public-read-request";
 import {
   createFakePublicReadSlots,
   createManualTiming,
+  maxOvertakes,
 } from "@/api/tests/helpers/fake-public-read-slots";
 import {
   installRecordingAnalytics,
@@ -32,7 +34,10 @@ import {
   PUBLIC_READ_RETRY_CAP_MS,
   withMcpPublicReadAdmission,
 } from "./mcp-public-read-admission";
+import { createPublicReadLines } from "./mcp-public-read-lines";
 
+const property =
+  "mixed public reads bound overtakes, meet deadlines and free slots";
 const runValkeyTests = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
 const caller = () => ({
   organizationId: toSafeId<"organization">(`public_read_${Bun.randomUUIDv7()}`),
@@ -303,18 +308,26 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       });
     });
 
-    test("reads sent together beyond the cap wait for the slots and all answer", async () => {
+    const burst = async (size: number, pattern: number[], maxMs: number) => {
       await withStore(async (client) => {
         const identity = caller();
-        const { timing, advance } = createManualTiming();
+        const inFlight = new Set<Promise<unknown>>();
+        const { timing, advance } = createManualTiming(async () => {
+          while (inFlight.size) {
+            await Promise.all(inFlight);
+            await client.send("PING", []);
+          }
+        });
         let active = 0;
         let mostActive = 0;
-        // A round trip takes real time, so the test's clock moves only once
-        // every command sent so far has its reply.
-        const inFlight = new Set<Promise<unknown>>();
+        const keys = new Set<string>();
+        const started: number[] = [];
         const redis = {
           send: async (_command: string, args: string[]): Promise<unknown> => {
             const [script, ...rest] = args;
+            for (const key of args.slice(2, 2 + Number(args.at(1)))) {
+              keys.add(key);
+            }
             const reply = client.send("EVAL", [
               atStoreTime(script ?? panic("Missing script"), timing.now()),
               ...rest,
@@ -327,40 +340,139 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             }
           },
         };
-        const reads = Array.from(
-          { length: 10 },
-          async (_, id) =>
-            await withMcpPublicReadAdmission({
-              caller: identity,
-              redis,
-              timing,
-              limit: 4,
-              wait: { type: "bounded", maxMs: 2500 },
-              run: async () => {
-                active += 1;
-                mostActive = Math.max(mostActive, active);
-                const finished = Promise.withResolvers<undefined>();
-                timing.schedule(() => {
-                  finished.resolve(undefined);
-                }, 300);
-                await finished.promise;
-                active -= 1;
-                return id;
-              },
-            }),
-        );
-        for (let elapsed = 0; elapsed < 2500; elapsed += 100) {
-          await advance(0);
-          while (inFlight.size > 0) {
-            await Promise.all(inFlight);
-            await advance(0);
+        const reads = Array.from({ length: size + 1 }, async (_, id) => {
+          const work =
+            pattern.at(id % pattern.length) ?? panic("Missing duration");
+          const cancel = id >= 4 && id < Math.min(size, 100) && work === 0;
+          const controller = new AbortController();
+          if (cancel) {
+            timing.schedule(() => controller.abort(), 10);
           }
-          await advance(100);
-        }
-        expect(await Promise.all(reads)).toEqual(
-          Array.from({ length: 10 }, (_, id) => leased(id)),
+          const result = await withMcpPublicReadAdmission({
+            caller: id === size ? caller() : identity,
+            redis,
+            timing,
+            limit: 4,
+            signal: controller.signal,
+            wait: { type: "bounded", maxMs },
+            run: async () => {
+              if (id === size) {
+                return id;
+              }
+              started.push(id);
+              active += 1;
+              mostActive = Math.max(mostActive, active);
+              const finished = Promise.withResolvers<undefined>();
+              timing.schedule(() => {
+                finished.resolve(undefined);
+              }, work || 40);
+              await finished.promise;
+              active -= 1;
+              return id;
+            },
+          });
+          if (id === size) {
+            expect(timing.now()).toBe(0);
+            expect(result).toEqual(leased(id));
+          }
+          if (cancel) {
+            expect(result).toEqual(Result.err(controller.signal.reason));
+          } else if (Result.isOk(result)) {
+            expect(result).toEqual(leased(id));
+          } else {
+            expectBusy(result);
+            expect(timing.now()).toBe(id >= 104 ? 0 : maxMs);
+          }
+          return Result.isOk(result) && id !== size;
+        });
+        await advance(maxMs + 1000);
+        const answers = await Promise.all(reads);
+        expect(active).toBe(0);
+        expect(maxOvertakes(started)).toBeLessThan(4);
+        expect(started.toSorted((a, b) => a - b)).toEqual(
+          answers.flatMap((ok, id) => (ok ? [id] : [])),
         );
-        expect(mostActive).toBe(4);
+        expect(mostActive).toBe(Math.min(4, size));
+        for (const key of keys) {
+          expect(
+            await client.send("ZCARD", [observedCoordinationKey(key)]),
+          ).toBe(0);
+        }
+        if (maxMs > 1200) {
+          expect(started.length).toBe(pattern.includes(0) ? 4 : size);
+        }
+      });
+    };
+    test(property, async () => {
+      const wait = requestSlotWait();
+      if (wait.type !== "bounded") {
+        panic("No queue deadline");
+      }
+      await burst(100, [200, 200, 200, 200, 900], wait.maxMs);
+      await burst(100, [0], wait.maxMs);
+      await assertProperty(
+        property,
+        fc.asyncProperty(
+          fc.integer({ min: 1, max: 150 }),
+          fc.array(fc.constantFrom(0, 40, 300, 900), {
+            minLength: 1,
+            maxLength: 20,
+          }),
+          async (size, pattern) => {
+            await burst(size, pattern, 1200);
+          },
+        ),
+        { numRuns: 6 },
+      );
+    });
+
+    test.each(["shared", "outage"])(
+      "four active slots on the real clock (%s)",
+      async (mode) => {
+        await withStore(async (client) => {
+          const identity = caller();
+          const peer = createPublicReadLines();
+          let active = 0;
+          const reads = Array.from({ length: 20 }, async (_, id) => {
+            const offline = mode === "outage" && id >= 4 && id < 12;
+            const outcome = await withMcpPublicReadAdmission({
+              caller: identity,
+              limit: 4,
+              wait: requestSlotWait(),
+              ...(mode === "shared" && id % 2 ? { lines: peer } : {}),
+              redis: offline
+                ? {
+                    send: async () => {
+                      throw new TypeError("Store offline");
+                    },
+                  }
+                : client,
+              run: async () => {
+                expect(++active).toBeLessThanOrEqual(4);
+                await client.send("PING", []);
+                active--;
+              },
+            });
+            expect(outcome.unwrap().status).toBe(
+              offline ? "degraded" : "leased",
+            );
+          });
+          await Promise.all(reads);
+        });
+      },
+    );
+
+    test("a stalled head reserves just one free slot", async () => {
+      await withStore(async (client) => {
+        const { attempt } = oneSlotLine(client);
+        await attempt("stalled", { slots: 0 });
+        for (const id of ["a", "b", "c"]) {
+          expect(await attempt(id, { slots: 4 })).toBe(1);
+        }
+        expect(await attempt("d", { slots: 4 })).toEqual([
+          2,
+          expect.any(Number),
+        ]);
       });
     });
 
@@ -563,8 +675,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           }
           failures += 1;
         }
-        // Two prunes, then the place and its expiry, the rank and its own.
-        expect(failures).toBe(6);
+        // One prune, then the place and its expiry, the rank and its own.
+        expect(failures).toBe(5);
       });
     });
 

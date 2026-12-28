@@ -1,9 +1,19 @@
 import { panic, Result } from "better-result";
 
-import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import { CHAT_TURN_ON_COMPUTER } from "@stll/api-contract/organization-ai-availability";
+import type {
+  ComputerAIAvailability,
+  OrganizationAIAvailability,
+} from "@stll/api-contract/organization-ai-availability";
 import { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kinds";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { updateAIConfigConfig } from "@/api/handlers/organization-settings/update-ai-config";
+import {
+  type LawMember,
+  readLawRun,
+} from "@/api/lib/agent-skills/law-member-computers";
+import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import {
   ORG_AI_CONFIG_STATUS,
   type OrgAIConfigStatus,
@@ -33,7 +43,9 @@ const config = {
     "instead of a model, why AI is unavailable, and whether this principal " +
     "may configure the organization's provider. Also report whether the " +
     "member's own computer is ready to run AI actions, or why not, and which " +
-    "kinds of action it runs. Any member may read it.",
+    "kinds of action it runs, and whether it writes suggested wording for a " +
+    "skill whose cited provision changed now (lawSuggestionRun, left out " +
+    "where none can begin). Any member may read it.",
   // Any org member needs to know whether AI is usable and whether they
   // may configure it; the answer carries no secret, so it needs no admin scope.
   permissions: { workspace: ["read"] },
@@ -81,6 +93,36 @@ const resolveUnavailableReason = ({
   }
 };
 
+type ReadOwnLawRunOptions = {
+  computer: ComputerAIAvailability;
+  lawSuggestions: OrgSettingsForAuth["lawSuggestions"];
+  member: LawMember;
+  safeDb: SafeDb;
+};
+
+/**
+ * Whether the caller's computer writes a law suggestion now. Every signed-in
+ * page asks, so it is read only where one can run: the organization has them
+ * on, and both switches let the computer work.
+ */
+const readOwnLawRun = async ({
+  computer,
+  lawSuggestions,
+  member,
+  safeDb,
+}: ReadOwnLawRunOptions) => {
+  if (
+    lawSuggestions !== "on" ||
+    CHAT_TURN_ON_COMPUTER[computer.status] !== "taken"
+  ) {
+    return "none_can_begin" as const;
+  }
+  const run = await safeDb(
+    async (tx) => await readLawRun(tx, member, new Date()),
+  );
+  return Result.isOk(run) ? run.value : ("unreadable" as const);
+};
+
 export const createReadAIAvailability = (
   readComputer: typeof readComputerAvailability = readComputerAvailability,
 ) =>
@@ -95,8 +137,28 @@ export const createReadAIAvailability = (
       session,
       user,
     }) {
-      const { desktopAIActions, orgAIConfig, orgAIConfigStatus } =
-        await getOrgAISettings();
+      const {
+        desktopAIActions,
+        lawSuggestions,
+        orgAIConfig,
+        orgAIConfigStatus,
+      } = await getOrgAISettings();
+      const member = {
+        userId: user.id,
+        organizationId: session.activeOrganizationId,
+      };
+      const computer = await readComputer({
+        safeDb,
+        owner: member,
+        orgAIConfigStatus,
+        requestFacts: { desktopAIActions, featureAccessSnapshot },
+      });
+      const lawRun = await readOwnLawRun({
+        computer,
+        lawSuggestions,
+        member,
+        safeDb,
+      });
       const instanceProvisioned = hasTanStackInstanceProvider();
       const orgConfigured = orgAIConfig !== null;
       const available =
@@ -127,16 +189,13 @@ export const createReadAIAvailability = (
         // Always false outside local development and tests: deployed runtimes
         // refuse USE_MOCK_AI at boot.
         mockAnswers: mockAnswersForOrganization(orgAIConfig),
-        computer: await readComputer({
-          safeDb,
-          owner: {
-            userId: user.id,
-            organizationId: session.activeOrganizationId,
-          },
-          orgAIConfigStatus,
-          requestFacts: { desktopAIActions, featureAccessSnapshot },
-        }),
+        computer,
         computerActionKinds: OWNED_COMPLETION_KINDS,
+        // Left out where none can begin, and where it could not be read: the
+        // rest of the answer stands without it.
+        ...(lawRun === "running" || lawRun === "idle"
+          ? { lawSuggestionRun: lawRun }
+          : {}),
       });
     },
   );

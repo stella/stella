@@ -6,7 +6,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 GlobalRegistrator.register();
 afterAll(async () => await unregisterDomEnvironment());
 const { attachElementDropTarget } =
-  await import("@/components/workspaces/kanban/use-kanban-drop-targets");
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/kanban/use-kanban-drop-targets");
 const { draggable, dropTargetForElements } =
   await import("./element-registration");
 

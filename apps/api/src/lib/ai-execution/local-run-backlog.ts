@@ -55,19 +55,6 @@ export const OWN_PATH_KINDS = [
     file: "handlers/chat/local-run-chunks.ts",
     call: "control.startRun",
   },
-  {
-    // A manual run's AI steps are the owner's completions; an automated run
-    // acts for no member and has only the cloud.
-    kind: "flow.background",
-    file: "lib/flows/flow-executor.ts",
-    call: "generateCustomerText",
-  },
-  {
-    // Asks no model itself: it admits the run whose steps the executor runs.
-    kind: "flow.start",
-    file: "handlers/flows/runs/start.ts",
-    call: "refusalBeforeStart",
-  },
 ] as const;
 
 /** Typed decisions asked without the owner's completion, by decision id. */
@@ -147,7 +134,7 @@ export const HAND_WRITTEN_CHAT_TOOLS = {
   show_visual: CLOUD_ONLY_CHAT_TOOL,
   skill_build: CLOUD_ONLY_CHAT_TOOL,
   spawn_subagents: "subagents",
-  suggest_changes: CLOUD_ONLY_CHAT_TOOL,
+  suggest_changes: "suggest_changes",
   suggest_template_fields: CLOUD_ONLY_CHAT_TOOL,
   "update-current-skill-body": CLOUD_ONLY_CHAT_TOOL,
   "update-current-skill-resource": CLOUD_ONLY_CHAT_TOOL,

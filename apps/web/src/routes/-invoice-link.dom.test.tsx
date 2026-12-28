@@ -1,8 +1,8 @@
 import type { ComponentProps } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { panic } from "better-result";
-import { afterAll, expect, setSystemTime, test } from "bun:test";
+import { Result } from "better-result";
+import { afterAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
 import { cents } from "@stll/money";
@@ -11,12 +11,16 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 GlobalRegistrator.register({ url: "http://localhost:3000/invoice-link" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 
+const { cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const clipboard = await import("@stll/clipboard");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
+const { qrImageSource } = await import("./-invoice-link.logic");
 const { InvoiceSummary, invoiceLinkViewOptions } =
   await import("./-invoice-link.page");
 
@@ -29,7 +33,7 @@ const invoice = {
   refunded: null,
   outstandingAmount: cents(12_000),
   seller: "Legal practice",
-  buyer: "Client",
+  buyer: { label: "Customer", value: "Client" },
   meta: [{ label: "Invoice number", value: "2026-18" }],
   totals: [
     { label: "Net", value: "EUR 100.00" },
@@ -51,18 +55,28 @@ const invoice = {
 
 afterAll(unregisterDomEnvironment);
 
-const renderSummary = (
-  summary: ComponentProps<typeof InvoiceSummary>["invoice"],
-) => {
+type Summary = ComponentProps<typeof InvoiceSummary>["invoice"];
+
+const SummaryPage = ({
+  client,
+  summary,
+}: {
+  client: InstanceType<typeof QueryClient>;
+  summary: Summary;
+}) => (
+  <QueryClientProvider client={client}>
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <InvoiceSummary invoice={summary} token={"0f".repeat(32)} />
+      </FormattingProvider>
+    </IntlProvider>
+  </QueryClientProvider>
+);
+
+const renderSummary = (summary: Summary) => {
   const client = new QueryClient();
   const markup = renderToStaticMarkup(
-    <QueryClientProvider client={client}>
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <InvoiceSummary invoice={summary} token={"0f".repeat(32)} />
-        </FormattingProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
+    <SummaryPage client={client} summary={summary} />,
   );
   client.clear();
   const host = document.createElement("div");
@@ -77,7 +91,8 @@ test("a fully credited invoice says nothing is due and requests no payment", () 
     settlement: { kind: "credited" },
     outstandingAmount: cents(0),
   });
-  expect(host.textContent).toContain(messages.invoiceLink.credited);
+  expect(title(host)).toBe(messages.invoiceLink.credited);
+  expect(host.textContent).toContain(messages.invoiceLink.creditedDescription);
   expect(host.textContent).not.toContain(messages.invoiceLink.paid);
   expect(host.querySelector("img")).toBeNull();
   const open = renderSummary(invoice);
@@ -94,65 +109,132 @@ test("a partial refund distinguishes the amount returned from the amount still o
   expect(host.textContent).toContain(
     messages.billing.refunds.summary.replace("{amount}", "EUR 10.00"),
   );
-  expect(host.textContent).toContain(
+  expect(title(host)).toBe(
     messages.invoiceLink.overpaid.replace("{amount}", "EUR 20.00"),
   );
+  expect(host.textContent).toContain(messages.invoiceLink.overpaidDescription);
   expect(host.querySelector("img")).toBeNull();
 });
 
-test("the amount-due label and value are emphasised without changing fact order", () => {
-  const client = new QueryClient();
-  const markup = renderToStaticMarkup(
-    <QueryClientProvider client={client}>
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <InvoiceSummary invoice={invoice} token={"0f".repeat(32)} />
-        </FormattingProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
+const PAYMENT = {
+  label: "Payment",
+  amountDue: { label: "Amount due", value: "EUR 120.00" },
+  dueBy: { label: "Due by", value: "8 January 2027" },
+  details: [
+    { label: "IBAN", value: "NL00 EXMP 0000 0000 00" },
+    { label: "Payment reference", value: "202618" },
+  ],
+  qrSvg: "<svg>120</svg>",
+} satisfies NonNullable<Summary["payment"]>;
+
+const statedFacts = (host: HTMLElement) =>
+  Array.from(host.querySelectorAll('[role="term"]'), (term) => [
+    term.textContent,
+    term.parentElement?.querySelector('[role="definition"]')?.textContent,
+  ]);
+
+const title = (host: HTMLElement) => host.querySelector("h1")?.textContent;
+
+test("an open invoice leads with what is due and by when, and states each fact once", () => {
+  const host = renderSummary({ ...invoice, payment: PAYMENT });
+  expect(title(host)).toBe("Amount due EUR 120.00");
+  expect(host.querySelector("header")?.textContent).toContain(
+    "Due by 8 January 2027",
   );
-  client.clear();
-  const host = document.createElement("div");
-  // safe-html: React renderToStaticMarkup escapes this test's fixed invoice values.
-  host.innerHTML = markup;
-  const grid =
-    host.querySelector('[data-slot="details-grid"]') ??
-    panic("Missing invoice details");
-  const rows = Array.from(grid.querySelectorAll('[data-slot="details-item"]'));
-  const facts = [...invoice.meta, ...invoice.totals];
-  expect(
-    rows.map((row) => [
-      row.querySelector("dt")?.textContent,
-      row.querySelector("dd")?.textContent,
+  expect(statedFacts(host)).toEqual(
+    [...PAYMENT.details, invoice.buyer, ...invoice.meta, ...invoice.totals].map(
+      ({ label, value }) => [label, value],
+    ),
+  );
+  expect(host.querySelector("img")?.getAttribute("src")).toBe(
+    qrImageSource(PAYMENT.qrSvg),
+  );
+});
+
+test("an invoice without a customer starts with its first stated fact", () => {
+  const host = renderSummary({ ...invoice, buyer: null });
+  expect(statedFacts(host)).toEqual(
+    [...invoice.meta, ...invoice.totals].map(({ label, value }) => [
+      label,
+      value,
     ]),
-  ).toEqual(facts.map(({ label, value }) => [label, value]));
-  const last = rows.at(-1) ?? panic("Missing amount-due row");
-  expect(last.querySelector("dt .font-semibold")?.textContent).toBe("Total");
-  expect(last.querySelector("dd .font-semibold")?.textContent).toBe(
-    "EUR 120.00",
   );
-  for (const row of rows.slice(0, -1)) {
-    expect(row.querySelector(".font-semibold")).toBeNull();
+});
+
+test("each payment detail is copied by a button that names it", async () => {
+  const client = new QueryClient();
+  const copied = spyOn(clipboard, "copyToClipboard").mockResolvedValue(
+    Result.ok(undefined),
+  );
+  try {
+    const ui = render(
+      <SummaryPage
+        client={client}
+        summary={{ ...invoice, payment: PAYMENT }}
+      />,
+    );
+    for (const { label, value } of PAYMENT.details) {
+      fireEvent.click(
+        ui.getByRole("button", { name: `${messages.common.copy}: ${label}` }),
+      );
+      await waitFor(() => expect(copied.mock.lastCall?.[0]).toBe(value));
+    }
+    expect(copied).toHaveBeenCalledTimes(PAYMENT.details.length);
+  } finally {
+    copied.mockRestore();
+    cleanup();
+    client.clear();
   }
+});
+
+test("the invoice's own words keep its language and direction", () => {
+  const host = renderSummary({
+    ...invoice,
+    dir: "rtl",
+    language: "ar",
+    payment: PAYMENT,
+  });
+  for (const text of [invoice.seller, PAYMENT.amountDue.value]) {
+    const holder = Array.from(host.querySelectorAll("header [lang]")).find(
+      (node) => node.textContent.includes(text),
+    );
+    expect(holder?.getAttribute("lang")).toBe("ar");
+    expect(holder?.getAttribute("dir")).toBe("rtl");
+  }
+});
+
+test("a partly paid invoice states the rest beside the total it differs from", () => {
+  const rest = { ...PAYMENT.amountDue, value: "EUR 20.00" };
+  const host = renderSummary({
+    ...invoice,
+    outstandingAmount: cents(2000),
+    payment: { ...PAYMENT, amountDue: rest },
+  });
+  expect(title(host)).toBe("Amount due EUR 20.00");
+  expect(statedFacts(host).slice(-2)).toEqual([
+    ["Total", "EUR 120.00"],
+    [rest.label, rest.value],
+  ]);
+});
+
+test("a document that asks for no payment is headed by its own name, once", () => {
+  const host = renderSummary(invoice);
+  expect(title(host)).toBe(invoice.title);
+  expect(host.textContent.split(invoice.title)).toHaveLength(2);
 });
 
 test("a revisit after the freshness window shows the current balance and payment request", async () => {
   const client = new QueryClient();
   const opened = {
     ...invoice,
-    payment: {
-      label: "Payment",
-      fields: [{ label: "Amount", value: "EUR 120.00" }],
-      accountNumber: null,
-      qrSvg: "<svg>120</svg>",
-    },
+    payment: PAYMENT,
   } satisfies ComponentProps<typeof InvoiceSummary>["invoice"];
   const partlyPaid = {
     ...opened,
     outstandingAmount: cents(2000),
     payment: {
       ...opened.payment,
-      fields: [{ label: "Amount", value: "EUR 20.00" }],
+      amountDue: { ...PAYMENT.amountDue, value: "EUR 20.00" },
       qrSvg: "<svg>20</svg>",
     },
   } satisfies ComponentProps<typeof InvoiceSummary>["invoice"];

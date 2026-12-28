@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
@@ -13,6 +13,10 @@ import {
   fields,
   workspaces,
 } from "@/api/db/schema";
+import {
+  recoveryDraftExpiresAt,
+  retainedRecoveryDraft,
+} from "@/api/handlers/entities/recovery-drafts/retained";
 import type { SafeId } from "@/api/lib/branded-types";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { lockLiveVersionField } from "@/api/lib/files/live-version-field";
@@ -20,7 +24,6 @@ import {
   type AuthorizedMemberRole,
   hasManagementPermission,
 } from "@/api/lib/permission-authorization";
-import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 
 export const canRecoverDrafts = (role: AuthorizedMemberRole) =>
   hasManagementPermission(role, {
@@ -125,13 +128,8 @@ export const eligibleDrafts = async (
         eq(drafts.workspaceId, workspaceId),
         eq(drafts.entityId, entityId),
         sessionId === undefined ? undefined : eq(drafts.id, sessionId),
-        eq(drafts.status, "revoked"),
-        isNull(drafts.finalizedVersionId),
-        isNotNull(drafts.checkpointUpdatedAt),
-        isNotNull(drafts.checkpointSha256Hex),
-        isNotNull(drafts.checkpointSizeBytes),
+        retainedRecoveryDraft(),
         grantFieldId === undefined ? undefined : eq(fields.id, grantFieldId),
-        sql`${drafts.closedAt} > statement_timestamp() - (${UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS} * interval '1 millisecond')`,
       ),
     )
     .orderBy(desc(drafts.closedAt), desc(drafts.id))
@@ -145,9 +143,7 @@ export const eligibleDrafts = async (
       hash,
       sizeBytes,
       checkpointedAt: checkpointedAt.toISOString(),
-      expiresAt: new Date(
-        closedAt.getTime() + UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
-      ).toISOString(),
+      expiresAt: recoveryDraftExpiresAt(closedAt).toISOString(),
     };
   });
 };

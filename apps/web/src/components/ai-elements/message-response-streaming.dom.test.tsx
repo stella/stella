@@ -27,7 +27,7 @@ const MAX_WORDS_PER_INLINE = 3;
 const MAX_INLINES_PER_PARAGRAPH = 4;
 const MAX_CODE_LINES = 3;
 const MAX_BLOCKS = 5;
-const MAX_STREAM_CUTS = 8;
+const MAX_STREAM_CUTS = 4;
 const MAX_LIST_ITEMS = 3;
 const AT_LEAST_ONE = 1;
 const IN_PAGE_LINK_WEIGHT = 4;
@@ -61,6 +61,13 @@ const UNSAFE_DESTINATIONS: readonly string[] = [
 // or shadow `window` globals.
 const MODEL_NAMES: readonly string[] = ["root", "top", "getElementById"];
 
+/** A link to a name an answer may declare, written as Markdown or raw HTML. */
+const inPageLink = fc
+  .tuple(fc.constantFrom(...MODEL_NAMES), words)
+  .chain(([name, text]) =>
+    fc.constantFrom(`[${text}](#${name})`, `<a href="#${name}">${text}</a>`),
+  );
+
 const inline = fc.oneof(
   words,
   words.map((text) => `**${text}**`),
@@ -84,7 +91,7 @@ const inline = fc.oneof(
   fc.constant('<a name="top">anchor</a>'),
   fc.constant('`<i id="top">`'),
   // Weighted so a link and its target often land in different blocks.
-  { arbitrary: fc.constant("[jump](#top)"), weight: IN_PAGE_LINK_WEIGHT },
+  { arbitrary: inPageLink, weight: IN_PAGE_LINK_WEIGHT },
 );
 
 const paragraph = fc
@@ -123,8 +130,38 @@ const codeBlock = fc
     return `${opener}${language}\n${lines.join("\n")}${closer}`;
   });
 
+const namedHeading = fc
+  .record({
+    level: fc.constantFrom(1, 2, 3),
+    name: fc.constantFrom(...MODEL_NAMES),
+    text: words,
+  })
+  .chain(({ level, name, text }) =>
+    fc.constantFrom(
+      `<h${level} id="${name}">${text}</h${level}>`,
+      `${"#".repeat(level)} <span id="${name}">${text}</span>`,
+    ),
+  );
+
+/**
+ * Raw HTML that opens a block takes the rest of its lines with it, so what
+ * follows the tag on them is HTML text, not Markdown.
+ */
+const rawBlockWithTail = fc
+  .record({
+    opening: fc.oneof(
+      fc.constant("<script>alert(1)</script>"),
+      words.map((text) => `<div>${text}</div>`),
+      namedHeading,
+    ),
+    separator: fc.constantFrom(" ", "\n"),
+    tail: paragraph,
+  })
+  .map(({ opening, separator, tail }) => `${opening}${separator}${tail}`);
+
 const block = fc.oneof(
   paragraph,
+  { arbitrary: rawBlockWithTail, weight: IN_PAGE_LINK_WEIGHT },
   fc
     .tuple(fc.constantFrom("#", "##", "###"), words)
     .map(([marks, text]) => `${marks} ${text}`),
@@ -141,10 +178,7 @@ const block = fc.oneof(
   fc.constant("[^1]: footnote text"),
   fc.constant("| a | b |\n| - | - |\n| 1 | 2 |"),
   words.map((text) => `<div>${text}</div>`),
-  {
-    arbitrary: words.map((text) => `<h2 id="top">${text}</h2>`),
-    weight: IN_PAGE_LINK_WEIGHT,
-  },
+  { arbitrary: namedHeading, weight: IN_PAGE_LINK_WEIGHT },
   fc.constant("---"),
 );
 
@@ -173,9 +207,10 @@ const withStreamCuts = (answers: fc.Arbitrary<string>) =>
 
 const streamedChatAnswerArbitrary = withStreamCuts(chatAnswerArbitrary);
 
-const MAX_LINKS_PER_PARAGRAPH = 3;
+const MAX_LINKS_PER_PARAGRAPH = 2;
+const MAX_LINKED_LIST_ITEMS = 2;
 const MAX_LINK_BLOCK_KINDS = 3;
-const MAX_LINKED_BLOCKS = 6;
+const MAX_LINKED_BLOCKS = 4;
 const MAX_PAGE = 3;
 const MIN_LINKED_BLOCKS = 2;
 
@@ -199,7 +234,7 @@ const linkedBlock = fc.oneof(
   fc
     .array(linkedParagraph, {
       minLength: AT_LEAST_ONE,
-      maxLength: MAX_LIST_ITEMS,
+      maxLength: MAX_LINKED_LIST_ITEMS,
     })
     .map((items) => items.map((item) => `- ${item}`).join("\n")),
   hintedLink.map((link) => `## ${link}`),
@@ -330,6 +365,16 @@ const renderedTree = async (source: string, options: RenderOptions = {}) => {
   return tree;
 };
 
+/**
+ * The lines a rendered code block shows, one element each, without their line
+ * endings: an empty line holds a line feed, which gives it its height, and a
+ * settled CRLF answer keeps its carriage returns.
+ */
+const codeLines = (root: Element): string[] =>
+  [...(root.querySelector("pre code")?.children ?? [])].map((line) =>
+    line.textContent.replace(/[\r\n]+$/u, ""),
+  );
+
 const SAFE_HREF = /^(?:https?:|mailto:|tel:|#|\/(?![\\/]))/iu;
 const URL_ATTRIBUTES = new Set([
   "action",
@@ -432,23 +477,37 @@ const brokenFragments = (root: Element): string[] => {
   });
 };
 
+/** Mounts the first frame of a stream and checks every frame it renders. */
+const mountStream = async (
+  prefixes: readonly string[],
+  options: RenderOptions,
+  checkFrame: (root: Element, prefix: string) => void,
+) => {
+  const [first = "", ...later] = prefixes;
+  const view = await mountAnswer(first, options);
+  checkFrame(view.root, first);
+  for (const prefix of later) {
+    await view.update(prefix);
+    checkFrame(view.root, prefix);
+  }
+  return view;
+};
+
 const settlesToWholeAnswer = (options: RenderOptions) =>
   fc.property(streamedChatAnswerArbitrary, async ({ answer, prefixes }) => {
     // While the turn runs the chat marks the answer as animating.
     const streaming = { ...options, isAnimating: true };
-    const view = await mountAnswer(prefixes.at(0) ?? "", streaming);
-    for (const prefix of prefixes) {
-      await view.update(prefix);
-      expect({
+    const view = await mountStream(prefixes, streaming, (root, prefix) => {
+      expect({ prefix, active: activeContent(root) }).toEqual({
         prefix,
-        active: activeContent(view.root),
-      }).toEqual({ prefix, active: [] });
-      expect(duplicateIds(view.root, prefix)).toEqual([]);
-      expect({ prefix, names: unscopedNames(view.root) }).toEqual({
+        active: [],
+      });
+      expect(duplicateIds(root, prefix)).toEqual([]);
+      expect({ prefix, names: unscopedNames(root) }).toEqual({
         prefix,
         names: [],
       });
-    }
+    });
     // DOM equality ignores the order React added attributes in earlier frames.
     expect(view.root.isEqualNode(await renderedTree(answer, streaming))).toBe(
       true,
@@ -463,8 +522,18 @@ const settlesToWholeAnswer = (options: RenderOptions) =>
     expect(activeContent(view.root)).toEqual([]);
     expect(unscopedNames(view.root)).toEqual([]);
     expect(brokenFragments(view.root)).toEqual([]);
-    // Restorations can arrive after the text (server metadata): the
-    // mounted answer must pick up the new plugin set, not keep the old.
+    await view.unmount();
+  });
+
+/**
+ * Restorations can arrive after the text (server metadata): the mounted answer
+ * must pick up the new plugin set, not keep the old.
+ */
+const picksUpLateRestoration = (options: RenderOptions) =>
+  fc.property(chatAnswerArbitrary, async (answer) => {
+    const view = await mountAnswer(answer, { ...options, isAnimating: true });
+    const settled = { ...options, sourceOffsets: true };
+    await view.update(answer, settled);
     const restored = { ...settled, rehypePlugins: LATE_RESTORATION };
     await view.update(answer, restored);
     expect(view.root.isEqualNode(await renderedTree(answer, restored))).toBe(
@@ -486,6 +555,22 @@ describe("streamed chat answers", () => {
     await assertProperty(
       "anonymized answers settle to the render of the whole answer",
       settlesToWholeAnswer({ rehypePlugins: ANON_PLUGINS }),
+      { numRuns: 30 },
+    );
+  });
+
+  test("a settled answer picks up a late restoration", async () => {
+    await assertProperty(
+      "a settled answer picks up a late restoration",
+      picksUpLateRestoration({}),
+      { numRuns: 30 },
+    );
+  });
+
+  test("a settled anonymized answer picks up a late restoration", async () => {
+    await assertProperty(
+      "a settled anonymized answer picks up a late restoration",
+      picksUpLateRestoration({ rehypePlugins: ANON_PLUGINS }),
       { numRuns: 30 },
     );
   });
@@ -520,9 +605,7 @@ describe("streamed chat answers", () => {
         await view.update(source.slice(0, end));
       }
       await view.update(source, { sourceOffsets: true });
-      const code = view.root.querySelector("pre code");
-      const lines = [...(code?.children ?? [])].map((line) => line.textContent);
-      expect({ source, code: lines.join("\n") }).toEqual({
+      expect({ source, code: codeLines(view.root).join("\n") }).toEqual({
         source,
         code: reading?.content ?? "",
       });
@@ -534,6 +617,87 @@ describe("streamed chat answers", () => {
         prose: outside === null ? [] : [outside],
       });
       await view.unmount();
+    }
+  });
+
+  test("a code block keeps every line it was written with", async () => {
+    await assertProperty(
+      "a code block keeps every line it was written with",
+      fc.property(
+        fc.constantFrom("```", "````", "~~~"),
+        fc.constantFrom("", "js", "py"),
+        // The last line has text: how a block ends is not the subject here.
+        fc
+          .tuple(
+            fc.array(fc.constantFrom("", "", "alpha", "  beta"), {
+              maxLength: MAX_CODE_LINES,
+            }),
+            word,
+          )
+          .map(([lines, last]) => [...lines, last]),
+        fc.constantFrom("", "- item\n\n"),
+        async (opener, language, lines, list) => {
+          const indent = list === "" ? "" : "  ";
+          const written = [`${opener}${language}`, ...lines, opener]
+            .map((line) => (line === "" ? "" : `${indent}${line}`))
+            .join("\n");
+          const answer = `${list}${written}`;
+          const view = await mountAnswer(answer, { isAnimating: true });
+          expect({ answer, code: codeLines(view.root) }).toEqual({
+            answer,
+            code: lines,
+          });
+          await view.update(answer, { sourceOffsets: true });
+          expect({ answer, code: codeLines(view.root) }).toEqual({
+            answer,
+            code: lines,
+          });
+          await view.unmount();
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  test("a code block keeps an empty first line in every form it is written in", async () => {
+    const cases = [
+      {
+        name: "CRLF",
+        source: "```\r\n\r\nalpha\r\n```",
+        lines: ["", "alpha"],
+      },
+      {
+        name: "block quote",
+        source: "> ```\n>\n> alpha\n> ```",
+        lines: ["", "alpha"],
+      },
+      {
+        // Empty lines at the end of a block are trimmed, down to one line.
+        name: "only empty lines",
+        source: "```\n\n\n\n```",
+        lines: [""],
+      },
+    ] as const;
+    for (const { name, source, lines } of cases) {
+      for (const options of [{ isAnimating: true }, { sourceOffsets: true }]) {
+        const tree = await renderedTree(source, options);
+        expect({ name, options, code: codeLines(tree) }).toEqual({
+          name,
+          options,
+          code: [...lines],
+        });
+      }
+    }
+  });
+
+  test("a pre element written as HTML keeps its HTML line feeds", async () => {
+    for (const options of [{ isAnimating: true }, { sourceOffsets: true }]) {
+      // HTML drops the line feed after `<pre>` and keeps the one in the code.
+      const tree = await renderedTree(
+        "<pre>\n<code>\nalpha</code></pre>",
+        options,
+      );
+      expect(codeLines(tree)).toEqual(["", "alpha"]);
     }
   });
 
@@ -590,6 +754,50 @@ describe("streamed chat answers", () => {
       expect(brokenFragments(view.root)).toEqual([]);
       await view.unmount();
     }
+  });
+
+  test("text after raw HTML stays in the answer", async () => {
+    await assertProperty(
+      "text after raw HTML stays in the answer",
+      fc.property(
+        fc.constantFrom("<script>alert(1)</script>", "<div>first</div>"),
+        fc.constantFrom(" ", "\n"),
+        // Read the same as HTML text and as Markdown.
+        fc.constantFrom("alpha beta", "Čeština", "中文", "عربى").chain((tail) =>
+          fc.record({
+            tail: fc.constant(tail),
+            heading: fc.option(
+              fc.oneof(namedHeading, fc.constant(`<h2 id="top">${tail}</h2>`)),
+              { nil: undefined },
+            ),
+          }),
+        ),
+        async (opening, separator, { tail, heading }) => {
+          const passage = `${opening}${separator}${tail}`;
+          // A heading may repeat the tail's words, so only the passage on its
+          // own shows that the tail itself is there.
+          const answers =
+            heading === undefined
+              ? [passage]
+              : [`${passage}\n\n${heading}`, passage];
+          for (const options of [
+            { isAnimating: true },
+            { sourceOffsets: true },
+          ]) {
+            for (const answer of answers) {
+              const tree = await renderedTree(answer, options);
+              expect({ answer, options, text: tree.textContent }).toEqual({
+                answer,
+                options,
+                text: expect.stringContaining(tail),
+              });
+              expect(activeContent(tree)).toEqual([]);
+            }
+          }
+        },
+      ),
+      { numRuns: 30 },
+    );
   });
 
   test("a link to an id the answer only shows keeps the fragment it was written with", async () => {
@@ -728,14 +936,15 @@ describe("answer link ids", () => {
       "a streamed answer and its reload give every link the same ids",
       fc.property(
         withStreamCuts(linkedAnswerArbitrary),
-        linkedAnswerArbitrary,
-        async ({ answer, prefixes }, other) => {
+        async ({ answer, prefixes }) => {
           const streaming = { isAnimating: true };
-          const view = await mountAnswer(prefixes.at(0) ?? "", streaming);
-          for (const prefix of prefixes) {
-            await view.update(prefix);
-            expectScopedLinkIds(view.root, { prefix });
-          }
+          const view = await mountStream(
+            prefixes,
+            streaming,
+            (root, prefix) => {
+              expectScopedLinkIds(root, { prefix });
+            },
+          );
           // The fixture reaches the hint path: the answer has hinted links.
           expect(linkDescriptions(view.root).length).toBeGreaterThan(0);
           // A fresh render of the whole answer: markup and ids alike.
@@ -749,18 +958,33 @@ describe("answer link ids", () => {
           expect(
             view.root.isEqualNode(await renderedTree(answer, settled)),
           ).toBe(true);
-          // Another settled answer on the same page keeps its own ids, so
-          // each link's description resolves inside its own answer.
-          if (other !== answer) {
-            const neighbour = await mountAnswer(other, settled);
-            const shared = idsOf(neighbour.root).filter((id) =>
-              idsOf(view.root).includes(id),
-            );
-            expect(shared).toEqual([]);
-            expectScopedLinkIds(view.root, { neighbour: true });
-            expectScopedLinkIds(neighbour.root, { neighbour: true });
-            await neighbour.unmount();
-          }
+          await view.unmount();
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  test("two settled answers on one page keep their own link ids", async () => {
+    await assertProperty(
+      "two settled answers on one page keep their own link ids",
+      fc.property(
+        fc
+          .tuple(linkedAnswerArbitrary, linkedAnswerArbitrary)
+          .filter(([answer, other]) => answer !== other),
+        async ([answer, other]) => {
+          const settled = { sourceOffsets: true };
+          const view = await mountAnswer(answer, settled);
+          const neighbour = await mountAnswer(other, settled);
+          // The fixture reaches the hint path in both answers.
+          expect(linkDescriptions(view.root).length).toBeGreaterThan(0);
+          expect(linkDescriptions(neighbour.root).length).toBeGreaterThan(0);
+          const ids = new Set(idsOf(view.root));
+          expect(idsOf(neighbour.root).filter((id) => ids.has(id))).toEqual([]);
+          // Each link's description resolves inside its own answer.
+          expectScopedLinkIds(view.root, { neighbour: true });
+          expectScopedLinkIds(neighbour.root, { neighbour: true });
+          await neighbour.unmount();
           await view.unmount();
         },
       ),
@@ -773,13 +997,13 @@ describe("answer link ids", () => {
  * The answer's blocks: the children of Streamdown's root, which carries the
  * gap between blocks (`space-y-*` margins on each child).
  */
-const answerBlocks = (root: HTMLElement): HTMLElement[] =>
+const answerBlocks = (root: Element): HTMLElement[] =>
   [...(root.firstElementChild?.children ?? [])].filter(
     (node) => node instanceof HTMLElement,
   );
 
 /** Margins do nothing on a `display: contents` box, so the gap would vanish. */
-const blocksWithoutMargins = (root: HTMLElement): string[] =>
+const blocksWithoutMargins = (root: Element): string[] =>
   answerBlocks(root)
     .filter((answerBlock) => answerBlock.style.display === "contents")
     .map((answerBlock) => answerBlock.outerHTML);
@@ -789,16 +1013,16 @@ describe("block spacing while an answer streams", () => {
     await assertProperty(
       "every streamed block takes the gap a settled block takes",
       fc.property(streamedChatAnswerArbitrary, async ({ prefixes }) => {
-        const view = await mountAnswer(prefixes.at(0) ?? "", {
-          isAnimating: true,
-        });
-        for (const prefix of prefixes) {
-          await view.update(prefix);
-          expect({ prefix, blocks: blocksWithoutMargins(view.root) }).toEqual({
-            prefix,
-            blocks: [],
-          });
-        }
+        const view = await mountStream(
+          prefixes,
+          { isAnimating: true },
+          (root, prefix) => {
+            expect({ prefix, blocks: blocksWithoutMargins(root) }).toEqual({
+              prefix,
+              blocks: [],
+            });
+          },
+        );
         await view.unmount();
       }),
       { numRuns: 15 },

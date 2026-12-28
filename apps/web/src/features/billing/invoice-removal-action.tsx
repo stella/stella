@@ -10,10 +10,10 @@ import {
   INVOICE_REMOVAL_REASON_MAX_CHARS,
   type InvoiceNumberRelease,
   type InvoiceRemoval,
+  type InvoiceWorkOnRemoval,
 } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogDescription,
@@ -24,11 +24,14 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { useIsMounted } from "@stll/ui/effects";
-import { Trash2Icon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 
-import { InvoiceActionButton } from "@/features/billing/invoice-transition";
+import {
+  InvoiceActionButton,
+  InvoiceBlockNotice,
+  InvoiceConfirm,
+} from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import type { TranslationKey } from "@/i18n/types";
@@ -55,6 +58,7 @@ type RemovableInvoice = {
   id: string;
   invoiceNumber: string | null;
   removal: InvoiceRemoval;
+  workOnRemoval: InvoiceWorkOnRemoval;
 };
 
 type InvoiceRemovalProps = {
@@ -67,6 +71,8 @@ type DeletableRemoval = Extract<
   { type: ConfirmedInvoiceRemovalType }
 >;
 
+type InvoiceRemovalStep = "delete" | "correct";
+
 /**
  * Delete or Correct, exactly as the API's removal allows: a never-issued
  * draft is deleted after a plain confirmation; an issued invoice with no
@@ -75,56 +81,69 @@ type DeletableRemoval = Extract<
  * credit note and a new draft. A blocked invoice offers neither; its next
  * step is the action the rest of the page already shows.
  */
-export const InvoiceRemovalAction = ({
-  invoice,
-  workspaceId,
-}: InvoiceRemovalProps) => {
-  const [correctingId, setCorrectingId] = useState<string | null>(null);
-  return (
-    <>
-      <InvoiceRemovalButton
-        invoice={invoice}
-        onCorrect={() => setCorrectingId(invoice.id)}
-        workspaceId={workspaceId}
-      />
-      {/* Outlives its button: a read that shows the correction already made
-          must not close the dialog before it opens the new draft. */}
-      <CorrectInvoiceDialog
-        invoice={invoice}
-        onClose={() => setCorrectingId(null)}
-        open={correctingId === invoice.id}
-        workspaceId={workspaceId}
-      />
-    </>
-  );
-};
-
-const InvoiceRemovalButton = ({
-  invoice,
-  onCorrect,
-  workspaceId,
-}: InvoiceRemovalProps & { onCorrect: () => void }) => {
-  const { removal } = invoice;
+export const useInvoiceRemovalStep = (
+  removal: InvoiceRemoval,
+): InvoiceRemovalStep | null => {
+  const canDelete = usePermissions({ invoice: ["delete"] });
+  const canCreate = usePermissions({ invoice: ["create"] });
   switch (removal.type) {
     case "deletable-draft":
-      return <DeleteDraftAction invoice={invoice} workspaceId={workspaceId} />;
     case "deletable-unsent":
     case "deletable-sent-non-vat":
-      return (
-        <DeleteIssuedInvoiceAction
-          invoice={invoice}
-          removal={removal}
-          workspaceId={workspaceId}
-        />
-      );
+      return canDelete ? "delete" : null;
     case "correct-only":
-      return <CorrectInvoiceButton onCorrect={onCorrect} />;
+      return canCreate ? "correct" : null;
     case "blocked":
       return null;
     default:
       removal satisfies never;
       return panic("Unknown invoice removal");
   }
+};
+
+/**
+ * What each step asks. Stays mounted beside the control that opens it: a read
+ * that shows the correction already made must not close the dialog before it
+ * opens the new draft.
+ */
+export const InvoiceRemovalDialogs = ({
+  invoice,
+  onClose,
+  open,
+  workspaceId,
+}: InvoiceRemovalProps & {
+  open: InvoiceRemovalStep | null;
+  onClose: () => void;
+}) => {
+  const { removal } = invoice;
+  return (
+    <>
+      {removal.type === "deletable-draft" && (
+        <DeleteDraftConfirm
+          invoice={invoice}
+          onClose={onClose}
+          open={open === "delete"}
+          workspaceId={workspaceId}
+        />
+      )}
+      {(removal.type === "deletable-unsent" ||
+        removal.type === "deletable-sent-non-vat") && (
+        <DeleteIssuedInvoiceDialog
+          invoice={invoice}
+          onClose={onClose}
+          open={open === "delete"}
+          removal={removal}
+          workspaceId={workspaceId}
+        />
+      )}
+      <CorrectInvoiceDialog
+        invoice={invoice}
+        onClose={onClose}
+        open={open === "correct"}
+        workspaceId={workspaceId}
+      />
+    </>
+  );
 };
 
 /** The replacement draft's link back to the invoice it corrects. */
@@ -150,6 +169,34 @@ export const CorrectedInvoiceLink = ({
       })}
     </Link>
   );
+};
+
+/** Where the recorded time and expenses are once the invoice is gone. */
+export const WorkOnRemoval = ({ work }: { work: InvoiceWorkOnRemoval }) => {
+  const t = useTranslations();
+  switch (work.type) {
+    case "freed":
+      return t("billing.invoices.removal.workFreed");
+    case "freed_when_credited":
+      return t("billing.invoices.removal.workFreedWhenCredited", {
+        number: work.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+      });
+    case "freed_when_reissued":
+      return t("billing.invoices.removal.workFreedWhenReissued", {
+        number: work.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+      });
+    case "partly_freed":
+      return t("billing.invoices.removal.workPartlyFreed", {
+        number: work.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+      });
+    case "stays_billed":
+      return t("billing.invoices.removal.workStaysBilled", {
+        number: work.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+      });
+    default:
+      work satisfies never;
+      return panic("Unknown invoice work outcome");
+  }
 };
 
 /** A draft goes as it is; an issued invoice names its removal and a reason. */
@@ -206,7 +253,7 @@ const useDeleteInvoice = ({
     mutationFn: async (request: DeleteRequest) =>
       await deleteInvoice({ workspaceId, request }),
     onSuccess: async () => {
-      // Deleting returns the invoice's time entries and expenses to unbilled.
+      // Deleting can return time entries and expenses to unbilled.
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: invoicesKeys.all(workspaceId),
@@ -232,22 +279,35 @@ const useDeleteInvoice = ({
   });
 };
 
-const DeleteDraftAction = ({ invoice, workspaceId }: InvoiceRemovalProps) => {
+type RemovalDialogProps = InvoiceRemovalProps & {
+  open: boolean;
+  onClose: () => void;
+};
+
+const DeleteDraftConfirm = ({
+  invoice,
+  onClose,
+  open,
+  workspaceId,
+}: RemovalDialogProps) => {
   const t = useTranslations();
-  const canDelete = usePermissions({ invoice: ["delete"] });
   const remove = useDeleteInvoice({
     invoice,
     workspaceId,
     errorOwner: "dialog",
   });
-  if (!canDelete) {
-    return null;
-  }
   return (
-    <DestructiveConfirm
+    <InvoiceConfirm
       cancelLabel={t("common.cancel")}
       confirmLabel={t("billing.invoices.removal.deleteInvoice")}
-      description={t("billing.invoices.confirmDelete")}
+      description={
+        <>
+          {t("billing.invoices.confirmDelete")}
+          <span className="mt-2 block">
+            <WorkOnRemoval work={invoice.workOnRemoval} />
+          </span>
+        </>
+      }
       describeFailure={(error) =>
         describeUserError(error, t("common.somethingWentWrong"))
       }
@@ -255,53 +315,44 @@ const DeleteDraftAction = ({ invoice, workspaceId }: InvoiceRemovalProps) => {
         await remove.mutateAsync({ type: "draft" });
         return "done";
       }}
+      onOpenChange={(next) => {
+        if (!next) {
+          onClose();
+        }
+      }}
+      open={open}
       title={t("billing.invoices.deleteDraftTitle")}
-      trigger={
-        <InvoiceActionButton size="sm" variant="destructive">
-          <Trash2Icon className="size-3.5" />
-          {t("common.delete")}
-        </InvoiceActionButton>
-      }
     />
   );
 };
 
-const DeleteIssuedInvoiceAction = ({
+const DeleteIssuedInvoiceDialog = ({
   invoice,
+  onClose,
+  open,
   removal,
   workspaceId,
-}: InvoiceRemovalProps & { removal: DeletableRemoval }) => {
-  const t = useTranslations();
-  const [open, setOpen] = useState(false);
-  const canDelete = usePermissions({ invoice: ["delete"] });
-  if (!canDelete) {
-    return null;
-  }
-  return (
-    <>
-      <InvoiceActionButton
-        onClick={() => setOpen(true)}
-        size="sm"
-        variant="destructive"
-      >
-        <Trash2Icon className="size-3.5" />
-        {t("billing.invoices.removal.deleteInvoice")}
-      </InvoiceActionButton>
-      <Dialog onOpenChange={setOpen} open={open}>
-        <DialogPopup className="max-w-md">
-          {open && (
-            <DeleteIssuedInvoiceForm
-              invoice={invoice}
-              onClose={() => setOpen(false)}
-              removal={removal}
-              workspaceId={workspaceId}
-            />
-          )}
-        </DialogPopup>
-      </Dialog>
-    </>
-  );
-};
+}: RemovalDialogProps & { removal: DeletableRemoval }) => (
+  <Dialog
+    onOpenChange={(next) => {
+      if (!next) {
+        onClose();
+      }
+    }}
+    open={open}
+  >
+    <DialogPopup className="max-w-md">
+      {open && (
+        <DeleteIssuedInvoiceForm
+          invoice={invoice}
+          onClose={onClose}
+          removal={removal}
+          workspaceId={workspaceId}
+        />
+      )}
+    </DialogPopup>
+  </Dialog>
+);
 
 const DeleteIssuedInvoiceForm = ({
   invoice,
@@ -361,6 +412,9 @@ const DeleteIssuedInvoiceForm = ({
       </DialogHeader>
       <div className="mx-6 mb-6 flex flex-col gap-4">
         <p className="text-sm">
+          <WorkOnRemoval work={invoice.workOnRemoval} />
+        </p>
+        <p className="text-sm">
           {t(NUMBER_RELEASE_LABELS[removal.numberRelease], { number })}
         </p>
         <div className="flex flex-col gap-2">
@@ -394,11 +448,12 @@ const DeleteIssuedInvoiceForm = ({
           </div>
         )}
       </div>
+      <InvoiceBlockNotice />
       <DialogFooter>
         <Button onClick={onClose} size="sm" variant="ghost">
           {t("common.cancel")}
         </Button>
-        <Button
+        <InvoiceActionButton
           disabled={missing !== null || flight.pending}
           disabledReason={missing ?? t("common.loading")}
           onClick={() =>
@@ -421,20 +476,10 @@ const DeleteIssuedInvoiceForm = ({
           variant="destructive"
         >
           {t("billing.invoices.removal.deleteInvoice")}
-        </Button>
+        </InvoiceActionButton>
       </DialogFooter>
     </>
   );
-};
-
-const CorrectInvoiceButton = ({ onCorrect }: { onCorrect: () => void }) => {
-  const t = useTranslations();
-  const canCreate = usePermissions({ invoice: ["create"] });
-  return canCreate ? (
-    <InvoiceActionButton onClick={onCorrect} size="sm" variant="outline">
-      {t("billing.invoices.removal.correctInvoice")}
-    </InvoiceActionButton>
-  ) : null;
 };
 
 const correctInvoiceKey = (workspaceId: string, invoiceId: string) => [
@@ -495,7 +540,7 @@ const CorrectInvoiceDialog = ({
   open,
   onClose,
   workspaceId,
-}: InvoiceRemovalProps & { open: boolean; onClose: () => void }) => (
+}: RemovalDialogProps) => (
   <Dialog
     onOpenChange={(next) => {
       if (!next) {
@@ -558,11 +603,12 @@ const CorrectInvoiceForm = ({
           {t("billing.invoices.removal.correctDescription")}
         </DialogDescription>
       </DialogHeader>
+      <InvoiceBlockNotice />
       <DialogFooter>
         <Button onClick={onClose} size="sm" variant="ghost">
           {t("common.cancel")}
         </Button>
-        <Button
+        <InvoiceActionButton
           disabled={flight.pending}
           disabledReason={t("common.loading")}
           onClick={() =>
@@ -579,7 +625,7 @@ const CorrectInvoiceForm = ({
           size="sm"
         >
           {t("billing.invoices.removal.correctConfirm")}
-        </Button>
+        </InvoiceActionButton>
       </DialogFooter>
     </>
   );

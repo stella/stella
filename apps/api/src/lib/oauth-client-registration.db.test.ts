@@ -188,6 +188,7 @@ describe("OAuth dynamic client registration", () => {
       redirectTargets: ["connector.example"],
       clientIdHost: null,
       aiClientAccess: "allowed",
+      heldScopes: [],
     });
   });
 

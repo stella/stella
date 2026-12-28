@@ -42,7 +42,8 @@ const runDocumentEditorCensus = async ({
     });
     const outline = page.getByTestId("folio-outline");
     if (!(await outline.isVisible())) {
-      await page.getByTestId("toolbar-outline-toggle").click();
+      await page.getByRole("button", { name: "More formatting" }).click();
+      await page.getByRole("button", { name: "Contents", exact: true }).click();
     }
     await expect(outline).toBeVisible();
     await expect(outline.getByText(/^Článek \d+\./u)).toHaveCount(230);

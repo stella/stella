@@ -230,7 +230,7 @@ if (!databaseUrl || !runPostgresTests) {
           where: { id: { eq: alreadyRedacted.id } },
           columns: { redactedAt: true, sourceRaw: true },
         }),
-      ).toMatchObject({
+      ).toEqual({
         redactedAt: new Date("2026-07-31T00:00:00.000Z"),
         sourceRaw: null,
       });

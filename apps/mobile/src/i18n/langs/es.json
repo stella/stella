@@ -60,6 +60,17 @@
       "stopping": "{count, plural, one {Deteniendo # tarea en segundo plano…} other {Deteniendo # tareas en segundo plano…} many {Deteniendo # tareas en segundo plano…}}",
       "undelivered": "Tu ordenador se desconectó antes de confirmar la detención. {count, plural, one {Es posible que # tarea en segundo plano siga en curso allí.} other {Es posible que # tareas en segundo plano sigan en curso allí.} many {Es posible que # tareas en segundo plano sigan en curso allí.}}"
     },
+    "comments": {
+      "cannotOpenYet": "{names}: aún sin acceso a este chat.",
+      "earlierVersion": "Comentarios sobre una versión anterior de la respuesta",
+      "mentionNotReader": "Solo se puede mencionar a quien ya puede abrir este chat. Quita el nombre e inténtalo de nuevo.",
+      "messageGone": "Este mensaje ya no está en el chat.",
+      "notSharedYet": "Aún sin compartir",
+      "onlyPeople": "Solo lo ven personas.",
+      "reply": "Responder",
+      "shareAndComment": "Compartir para ver y comentar",
+      "shareExplained": "Al compartirlo se ve todo el chat, también los mensajes posteriores. La IA deja entonces de usar aquí tu memoria personal y tus conectores."
+    },
     "composerMenu": "Abrir el menú de archivos adjuntos y herramientas",
     "composerPlaceholder": "Pregunta a stella",
     "dictate": "Dictar",
@@ -133,7 +144,7 @@
     "elsewhereReview": "Revisa los cambios propuestos en el editor de documentos. Luego vuelve aquí y actualiza el chat.",
     "elsewhereSecret": "Este paso necesita una clave. Por seguridad, las claves se añaden en stella en tu ordenador, no en la app.",
     "elsewhereUnreadable": "La aplicación no pudo cargar el siguiente paso. Actualiza el chat o ábrelo en la web para continuar.",
-    "emptyTitle": "Aún no hay conversaciones",
+    "emptyDescription": "Pregunte sobre sus asuntos y documentos, y vuelva a cada respuesta más tarde.",
     "failure": {
       "aiDeadlineExceeded": "La IA no respondió a tiempo. Inténtalo de nuevo en un momento.",
       "aiOutputInvalid": "La respuesta de IA tenía un formato inesperado. Inténtalo de nuevo.",
@@ -599,7 +610,8 @@
     "unread": "No leída",
     "unsupportedFileType": "Tipo de archivo no compatible",
     "untitled": "Conversación sin título",
-    "uploadFailed": "Error al procesar el archivo"
+    "uploadFailed": "Error al procesar el archivo",
+    "waitingForYou": "{count, plural, one {# chat espera su respuesta} other {# chats esperan su respuesta} many {# chats esperan su respuesta}}"
   },
   "common": {
     "formerMember": "Antiguo miembro",
@@ -622,6 +634,10 @@
       "dark": "Apariencia: oscura",
       "light": "Apariencia: clara",
       "system": "Apariencia: automática"
+    },
+    "comments": {
+      "gone": "Este comentario ya no está en el documento.",
+      "notTold": "No se pudo avisar a las personas mencionadas en el comentario."
     },
     "details": "Detalles",
     "edit": {
@@ -775,6 +791,14 @@
     },
     "unnamed": "Archivo sin nombre"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "¿Qué cambia la nueva sentencia?",
+      "notice": "¿Cuál es el plazo de preaviso del contrato de arrendamiento?",
+      "reply": "Redacta una respuesta al abogado de la otra parte"
+    },
+    "example": "Ejemplo"
+  },
   "header": {
     "search": "Buscar"
   },
@@ -865,7 +889,16 @@
     "warmTitle": "Mantener el micrófono listo"
   },
   "law": {
+    "country": {
+      "CZ": "Chequia",
+      "EU": "Unión Europea",
+      "HU": "Hungría",
+      "PL": "Polonia",
+      "SK": "Eslovaquia"
+    },
+    "countryTitle": "País",
     "courtSentencesReadFailed": "No se han podido cargar los sumarios del tribunal",
+    "emptyTitle": "Aún no hay resoluciones",
     "headnote": "Sumario",
     "loadFailed": "No se pudo cargar la jurisprudencia.",
     "newest": "Resoluciones más recientes",
@@ -873,6 +906,7 @@
     "noResultsHint": "Pruebe con menos palabras o con otras: los términos que usaría una resolución, no la frase con la que se formula una pregunta.",
     "openSource": "Abrir fuente original",
     "retry": "Reintentar",
+    "searchPlaceholder": "Número de asunto, ECLI o palabras, p. ej. 22 Cdo 2653/2012",
     "searchStopped": "La búsqueda se detuvo antes de terminar, por lo que puede haber resultados a los que no llegó. Pruebe con una búsqueda más acotada.",
     "share": "Compartir",
     "textLeftCorpus": "Esta resolución ya no está disponible aquí",
@@ -880,7 +914,13 @@
     "textReadFailed": "No se ha podido cargar el texto de la resolución",
     "textUnavailable": "No hay texto disponible para esta resolución",
     "textWithheld": "Las condiciones de la fuente no permiten mostrar este texto aquí",
-    "title": "Jurisprudencia"
+    "title": "Base de datos jurídica"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Cuando cambia una ley citada en una habilidad que puedes editar, Claude Code o Codex redacta la sugerencia en tu ordenador con tu propia suscripción. Recibe la redacción anterior y la nueva de la disposición y las líneas afectadas de la habilidad.",
+    "running": "Redactando en tu ordenador una sugerencia por un cambio de la ley",
+    "stopped": "Detenido hasta mañana",
+    "title": "Redactar en tu ordenador sugerencias cuando cambia la ley"
   },
   "link": {
     "cancel": "Cancelar",
@@ -933,14 +973,18 @@
       "folder": "Carpeta",
       "task": "Tarea"
     },
+    "lastActive": "Última actividad {time}",
     "loadFailed": "No se pudo cargar este asunto.",
     "loadMore": "Cargar más",
     "loadMoreFailed": "No se pudieron cargar más elementos.",
     "newTask": "Nueva tarea",
+    "noDocuments": "Aún no hay documentos",
     "pauseTimer": "Pausar temporizador",
+    "recentDocuments": "Documentos recientes",
     "resumeTimer": "Reanudar temporizador",
     "retry": "Reintentar",
     "scanDocument": "Escanear un documento",
+    "showAll": "Mostrar todo",
     "startTimer": "Iniciar temporizador",
     "status": {
       "cancelled": "Cancelada",
@@ -1027,16 +1071,15 @@
     "addPerson": "Añadir «{name}» como persona",
     "archivedEmpty": "No hay asuntos archivados.",
     "archivedMatters": "Asuntos archivados",
+    "byClient": "Por cliente",
     "client": "Cliente",
     "contactsFailed": "No se pudieron cargar los contactos.",
     "create": "Crear",
     "createFailed": "No se pudo crear el asunto. Inténtelo de nuevo.",
     "duplicatesFailed": "No se pudieron comprobar los asuntos con un nombre parecido.",
-    "emptyDescription": "Aquí aparecerán tus asuntos recientes.",
-    "emptyTitle": "Aún no hay asuntos",
+    "emptyDescription": "Todo sobre el caso de un cliente en un solo lugar: documentos, plazos, tiempo y facturas.",
     "findClient": "Buscar o añadir un contacto",
     "groupBy": "Agrupar por",
-    "groupClient": "Cliente",
     "loadFailed": "No se pudieron cargar tus asuntos.",
     "name": "Nombre del asunto",
     "newMatter": "Nuevo asunto",
@@ -1055,12 +1098,38 @@
     "you": "Tú"
   },
   "more": {
-    "timers": "Temporizadores"
+    "timers": "Tiempo"
   },
   "network": {
     "offline": "Sin conexión · los cambios se sincronizarán al reconectar"
   },
   "notifications": {
+    "cannotOpen": "Este elemento ya no se puede abrir",
+    "empty": "Aún no hay notificaciones",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> ha comentado en un chat",
+      "chatShared": "<bdi>{actorName}</bdi> ha compartido un chat contigo",
+      "comment": "<bdi>{actorName}</bdi> ha comentado una tarea",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> te ha pasado un elemento",
+      "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
+      "mention": "<bdi>{actorName}</bdi> te ha mencionado en un comentario",
+      "reportExportFailed": "Error al exportar tu informe",
+      "reportExportSucceeded": "Tu informe está listo",
+      "requestAccepted": "<bdi>{actorName}</bdi> ha aceptado tu solicitud",
+      "requestDeclined": "<bdi>{actorName}</bdi> ha rechazado tu solicitud",
+      "requestReopened": "<bdi>{actorName}</bdi> ha reabierto tu solicitud",
+      "taskAssigned": "<bdi>{actorName}</bdi> te ha asignado una tarea"
+    },
+    "loadFailed": "No se pudieron cargar sus notificaciones.",
+    "markAllRead": "Marcar todo como leído",
+    "mute": {
+      "failed": "El cambio no se guardó. Inténtelo de nuevo.",
+      "mute": "Silenciar esta tarea. Se le seguirá avisando de las menciones.",
+      "muted": "Silenciada",
+      "unmute": "Silenciada. Reactivar las notificaciones de esta tarea"
+    },
+    "newCount": "{count, plural, one {# nueva} many {# nuevas} other {# nuevas}}",
     "preferences": {
       "channel": {
         "email": "Correo electrónico",
@@ -1072,21 +1141,21 @@
           "description": "Cuando tu organización publica un anuncio.",
           "title": "Anuncios"
         },
+        "chatComment": {
+          "description": "Cuando alguien comenta en tu chat o después de tu comentario en uno compartido.",
+          "title": "Comentarios en chats"
+        },
+        "chatShared": {
+          "description": "Cuando alguien comparte un chat contigo por tu nombre.",
+          "title": "Chats compartidos contigo"
+        },
         "comment": {
           "description": "Cuando alguien comenta tu tarea o una que has comentado.",
           "title": "Comentarios en tareas"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Cuando un flujo de trabajo espera tu aprobación.",
-          "title": "Aprobaciones"
-        },
-        "flowRunCompleted": {
-          "description": "Cuando termina un flujo de trabajo que iniciaste.",
-          "title": "Flujos de trabajo finalizados"
-        },
-        "flowRunFailed": {
-          "description": "Cuando falla un flujo de trabajo que iniciaste.",
-          "title": "Flujos de trabajo fallidos"
+        "inboxItemPassedOn": {
+          "description": "Cuando alguien te pasa un elemento.",
+          "title": "Elementos que te han pasado"
         },
         "localRunLimitReset": {
           "description": "Cuando el agente de programación de tu computadora puede continuar un chat por el que preguntaste.",
@@ -1104,6 +1173,18 @@
           "description": "Cuando está lista una exportación de informe que iniciaste.",
           "title": "Exportaciones de informes listas"
         },
+        "requestAccepted": {
+          "description": "Cuando alguien acepta una solicitud tuya.",
+          "title": "Solicitudes aceptadas"
+        },
+        "requestDeclined": {
+          "description": "Cuando alguien rechaza una solicitud tuya.",
+          "title": "Solicitudes rechazadas"
+        },
+        "requestReopened": {
+          "description": "Cuando alguien reabre una solicitud tuya.",
+          "title": "Solicitudes reabiertas"
+        },
         "taskAssigned": {
           "description": "Cuando alguien te asigna una tarea.",
           "title": "Tareas asignadas"
@@ -1115,7 +1196,8 @@
       "saveFailed": "No se pudo guardar este ajuste. Inténtelo de nuevo.",
       "saveUnconfirmed": "Su servidor no respondió, así que es posible que este ajuste no se haya guardado. Vuelva a cargar para ver lo que se guardó."
     },
-    "title": "Notificaciones"
+    "title": "Notificaciones",
+    "unreadLabel": "{count, plural, one {# notificación sin leer} other {# notificaciones sin leer} many {# notificaciones sin leer}}"
   },
   "palette": {
     "noResults": "Nada coincide con «{query}»",
@@ -1217,6 +1299,8 @@
   },
   "settings": {
     "accountTitle": "Cuenta",
+    "betaLocalAgents": "Agentes en tu ordenador",
+    "betaRequiresFeatures": "Activa primero {features}",
     "deleteAccount": "Eliminar cuenta",
     "deleteAccountHint": "Abre tu cuenta en la web, donde puedes eliminarla junto con todo lo que es tuyo.",
     "dictationBuiltInMicrophone": "Usar siempre el micrófono del iPhone",
@@ -1257,6 +1341,7 @@
     "dictationTranslateHint": "El texto corregido se escribe en este idioma, dictes en el idioma que dictes.",
     "dictationTranslateOff": "No traducir",
     "lockScreenTitle": "Pantalla bloqueada",
+    "manageProfile": "Gestionar el perfil en la web",
     "server": "Servidor",
     "signOut": "Cerrar sesión",
     "signOutFailed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo.",
@@ -1336,7 +1421,7 @@
   "tabs": {
     "chat": "Chat",
     "close": "Cerrar",
-    "law": "Jurisprudencia",
+    "law": "Base de datos jurídica",
     "matters": "Asuntos",
     "more": "Más",
     "settings": "Configuración",
@@ -1386,11 +1471,9 @@
     },
     "dueOn": "vence el {day}",
     "dueTitle": "Vencimiento",
-    "emptyDescription": "Aquí aparecerán las tareas abiertas que tiene asignadas.",
     "emptyFilteredDescription": "Las tareas que coincidan con este filtro aparecerán aquí.",
     "emptyFilteredTitle": "No hay tareas",
     "emptyTitle": "No hay tareas abiertas",
-    "filter": "Filtrar",
     "findMatter": "Buscar un asunto",
     "linked": "Elementos vinculados",
     "loadFailed": "No se pudieron cargar sus tareas.",
@@ -1406,6 +1489,7 @@
     "noAccess": "Sin acceso",
     "nobody": "Sin asignar",
     "openMatter": "Abrir asunto",
+    "overdueOn": "Vencida desde el {day}",
     "pickDescription": "Elija una tarea de la lista para verla aquí.",
     "pickTitle": "Elija una tarea",
     "priority": {
@@ -1454,7 +1538,7 @@
     "start": "Iniciar",
     "startFailed": "No se pudo iniciar el temporizador. Inténtelo de nuevo.",
     "startTimer": "Iniciar un temporizador",
-    "title": "Temporizadores",
+    "title": "Tiempo",
     "unavailable": "El registro de tiempo no está activado en su organización."
   },
   "updates": {

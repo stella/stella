@@ -33,6 +33,7 @@ import {
 } from "@stll/ui/select";
 import { Skeleton } from "@stll/ui/skeleton";
 import { stellaToast } from "@stll/ui/toast";
+import { cn } from "@stll/ui/utils";
 
 import { AiRewriteControl } from "@/components/ai-rewrite-control";
 import Tooltip from "@/components/tooltip";
@@ -133,7 +134,7 @@ const draftDependencies = (
   return dependencies;
 };
 
-type TriggerVariant = "icon" | "labelled" | "rail" | "none";
+type TriggerVariant = "icon" | "labelled" | "primary" | "rail" | "none";
 
 /**
  * Which set of columns the dialog adds to.
@@ -207,7 +208,7 @@ type BulkTriggerProps = { triggerVariant: TriggerVariant };
 
 const BulkTrigger = ({ triggerVariant }: BulkTriggerProps) => {
   const t = useTranslations();
-  if (triggerVariant === "labelled") {
+  if (triggerVariant === "labelled" || triggerVariant === "primary") {
     return (
       <DialogTrigger
         render={
@@ -217,13 +218,20 @@ const BulkTrigger = ({ triggerVariant }: BulkTriggerProps) => {
             size="xs"
             title={t("workspaces.properties.newColumn")}
             type="button"
-            variant="muted"
+            variant={triggerVariant === "primary" ? "default" : "muted"}
             {...guideAnchor(GUIDE_ANCHORS.tabularReviewAddColumn)}
           />
         }
       >
         <PlusIcon className="size-3" />
-        <span className="hidden sm:inline">
+        <span
+          className={cn(
+            "hidden",
+            triggerVariant === "primary"
+              ? "@min-[44rem]/view-chrome:inline"
+              : "sm:inline",
+          )}
+        >
           {t("workspaces.properties.newColumn")}
         </span>
       </DialogTrigger>

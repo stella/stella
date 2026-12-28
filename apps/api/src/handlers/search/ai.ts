@@ -86,6 +86,7 @@ import {
   type GlobalSearchResultType,
 } from "@/api/lib/search/types";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const SEARCH_REFINE_FAILED = failureSink({
   event: "search.refine_failed",
@@ -483,7 +484,7 @@ export const refineSearchQuery = async ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId: null,
+      workspaceId: noMatter("unscoped_request"),
     },
     feature: "search.refine",
     modelTask: "short-text",
@@ -635,7 +636,9 @@ export const summarizeSearchResults = async ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId: null,
+      workspaceId:
+        (resolved.ids.length === 1 ? resolved.ids.at(0) : null) ??
+        noMatter("multiple_matters"),
     },
     feature: "search.summary",
     modelTask: "short-text",

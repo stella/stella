@@ -198,7 +198,6 @@ const NumberSeriesCardBody = ({
             actions={[
               {
                 label: t("common.edit"),
-                disabled: mutation.isPending,
                 onClick: () => open({ type: "edit", series }),
               },
               ...(series.isDefault
@@ -206,7 +205,6 @@ const NumberSeriesCardBody = ({
                 : [
                     {
                       label: t("billing.numberSeries.setDefault"),
-                      disabled: mutation.isPending,
                       onClick: () =>
                         detached(
                           run({ type: "default", id: series.id }),
@@ -218,10 +216,10 @@ const NumberSeriesCardBody = ({
                 label: t("common.archive"),
                 variant: "destructive",
                 separatorBefore: true,
-                disabled: mutation.isPending,
                 onClick: () => open({ type: "archive", series }),
               },
             ]}
+            disabledReason={mutation.isPending ? t("common.saving") : undefined}
             key={series.id}
             label={t("common.actions")}
             render={<ListItem className="relative" surface="pressable" />}
@@ -267,11 +265,7 @@ const NumberSeriesCardBody = ({
                   {t("billing.numberSeries.preview")}
                 </Button>
               )}
-              <EntityActionsButton
-                disabledReason={
-                  mutation.isPending ? t("common.saving") : undefined
-                }
-              />
+              <EntityActionsButton />
             </ListItemActions>
           </EntityActions>
         ))}
@@ -307,6 +301,7 @@ const NumberSeriesCardBody = ({
                     setPickedDate(next);
                   }
                 }}
+                variant="field"
               />
             ) : (
               <QueryViewFeedback view={today} />

@@ -1,7 +1,12 @@
 import { panic } from "better-result";
 
-import { INVOICE_STATUS, type InvoiceStatus } from "@stll/api-contract/billing";
-import { cents, type CentsAmount } from "@stll/money";
+import {
+  INVOICE_PAYMENT_METHODS,
+  INVOICE_STATUS,
+  type InvoicePaymentMethod,
+  type InvoiceStatus,
+} from "@stll/api-contract/billing";
+import { cents, type CentsAmount, MoneyTotals } from "@stll/money";
 
 import type { InvoiceDocumentType } from "./types";
 
@@ -159,4 +164,325 @@ export const paidAmountOf = (
     }
   }
   return paid;
+};
+
+/** Compare ISO calendar dates in the caller's billing day. An undated
+ * receivable contributes to the balance, never to the overdue subset. */
+export const invoicePastDue = ({
+  dueDate,
+  today,
+}: {
+  dueDate: string | null;
+  today: string;
+}) => dueDate !== null && dueDate < today;
+
+export type OpenReceivable = {
+  currency: string;
+  dueDate: string | null;
+  outstandingAmount: number;
+};
+
+/** Sum open client balances after attribution and credits. The caller
+ * determines which documents are owed. Refunds cannot offset receivables. */
+export const invoiceReceivableTotals = (
+  balances: readonly OpenReceivable[],
+  today: string,
+) => {
+  const outstanding = new MoneyTotals();
+  const overdue = new MoneyTotals();
+  let overdueCount = 0;
+  // MoneyTotals requires safe sums. Only inspect the running currency
+  // balance for sets large enough to overflow. Overdue is a subset.
+  const limit = Math.floor(
+    Number.MAX_SAFE_INTEGER / Math.max(1, balances.length),
+  );
+  const checkRunning = balances.some((row) => row.outstandingAmount > limit);
+  for (const { currency, dueDate, outstandingAmount } of balances) {
+    if (
+      !currency ||
+      !Number.isSafeInteger(outstandingAmount) ||
+      outstandingAmount <= 0
+    ) {
+      return null;
+    }
+    if (checkRunning) {
+      for (const current of outstanding.entries()) {
+        if (
+          current.currency === currency &&
+          outstandingAmount > Number.MAX_SAFE_INTEGER - current.amountCents
+        ) {
+          return null;
+        }
+      }
+    }
+    const amount = cents(outstandingAmount);
+    outstanding.add(currency, amount);
+    if (invoicePastDue({ dueDate, today })) {
+      overdue.add(currency, amount);
+      overdueCount += 1;
+    }
+  }
+  return {
+    amounts: outstanding.entries(),
+    overdueAmounts: overdue.entries(),
+    overdueCount,
+  };
+};
+
+/**
+ * The original's position if this signed draft were its next issued credit.
+ * A refund reduces the excess but never releases the original credit's
+ * share of the invoice. Do not recover the gross by adding the refund back:
+ * the effective credit can include an adjustment for historical payments.
+ */
+export const invoiceCreditPreview = ({
+  original,
+  creditAmount,
+}: {
+  original: InvoiceSettlementInput & {
+    refundedAmount: number;
+    /** Issued credits before refunds. Required after any refund. */
+    grossCreditedAmount?: number | null;
+  };
+  creditAmount: number;
+}) => {
+  const {
+    status,
+    totalAmount,
+    creditedAmount,
+    paidAmount,
+    refundedAmount,
+    grossCreditedAmount = refundedAmount === 0 ? creditedAmount : null,
+  } = original;
+  if (
+    (status !== INVOICE_STATUS.FINALIZED &&
+      status !== INVOICE_STATUS.SENT &&
+      status !== INVOICE_STATUS.PAID) ||
+    grossCreditedAmount === null ||
+    ![
+      totalAmount,
+      paidAmount,
+      creditedAmount,
+      creditAmount,
+      refundedAmount,
+      grossCreditedAmount,
+    ].every(Number.isSafeInteger) ||
+    totalAmount <= 0 ||
+    paidAmount < 0 ||
+    creditedAmount < 0 ||
+    refundedAmount < 0 ||
+    grossCreditedAmount > totalAmount ||
+    grossCreditedAmount < refundedAmount ||
+    creditedAmount !== grossCreditedAmount - refundedAmount ||
+    (refundedAmount > 0 &&
+      (paidAmount > totalAmount ||
+        refundedAmount > paidAmount - (totalAmount - grossCreditedAmount))) ||
+    creditAmount >= 0 ||
+    -creditAmount > totalAmount - grossCreditedAmount ||
+    (status === INVOICE_STATUS.PAID &&
+      (paidAmount === 0 || paidAmount < totalAmount - creditedAmount))
+  ) {
+    return null;
+  }
+
+  return {
+    current: invoicePaymentAmounts(original),
+    projected: invoicePaymentAmounts({
+      totalAmount,
+      paidAmount,
+      status,
+      creditedAmount: creditedAmount - creditAmount,
+    }),
+  };
+};
+
+/**
+ * What a new entry would leave of the available amount, in minor units.
+ * A refund uses the refundable limit on the original, which can be lower
+ * than the credit note's outstanding amount. A replay is not a new entry.
+ */
+export const invoicePaymentRemainder = ({
+  available,
+  amount,
+}: {
+  available: number;
+  amount: number;
+}): CentsAmount | null =>
+  Number.isSafeInteger(available) &&
+  Number.isSafeInteger(amount) &&
+  amount > 0 &&
+  amount <= available
+    ? cents(available - amount)
+    : null;
+
+/**
+ * A void removes a recorded refund from a fixed total. On a credit note,
+ * the part not recorded as refunded can exceed what the original allows
+ * the firm to refund. The original shares its excess across credit notes.
+ */
+export const invoiceRefundReversal = ({
+  totalAmount,
+  recordedAmount,
+  amount,
+}: {
+  totalAmount: number;
+  recordedAmount: number;
+  amount: number;
+}) => {
+  const after = invoicePaymentRemainder({ available: recordedAmount, amount });
+  if (
+    after === null ||
+    !Number.isSafeInteger(totalAmount) ||
+    totalAmount < recordedAmount
+  ) {
+    return null;
+  }
+  return {
+    recordedAmount: after,
+    unrecordedAmount: cents(totalAmount - after),
+  };
+};
+
+/**
+ * Removing a receipt reduces any excess first. Only the rest becomes due.
+ * Work from the displayed balance so issued credits stay in effect. This
+ * projects no refund, status transition or permission to void.
+ */
+export const invoicePaymentReversal = ({
+  paidAmount,
+  outstandingAmount,
+  settlement,
+  amount,
+}: {
+  paidAmount: number;
+  outstandingAmount: number;
+  settlement: InvoiceSettlement;
+  amount: number;
+}) => {
+  const after = invoicePaymentRemainder({ available: paidAmount, amount });
+  const excess = settlement.kind === "overpaid" ? settlement.refundAmount : 0;
+  if (
+    after === null ||
+    !Number.isSafeInteger(outstandingAmount) ||
+    !Number.isSafeInteger(excess) ||
+    !Number.isSafeInteger(paidAmount + outstandingAmount) ||
+    outstandingAmount < 0 ||
+    excess < 0 ||
+    excess > paidAmount ||
+    settlement.kind === "credited" ||
+    (settlement.kind === "open") !== outstandingAmount > 0 ||
+    (settlement.kind === "overpaid") !== excess > 0
+  ) {
+    return null;
+  }
+  return {
+    paidAmount: after,
+    outstandingAmount: cents(outstandingAmount + Math.max(0, amount - excess)),
+    excessAmount: cents(Math.max(0, excess - amount)),
+  };
+};
+
+type AllocationShare = { id: string; amount: number };
+
+const allocationTotal = (shares: readonly AllocationShare[]) => {
+  const seen = new Set<string>();
+  let total = 0;
+  for (const { id, amount } of shares) {
+    if (
+      !id.trim() ||
+      seen.has(id) ||
+      !Number.isSafeInteger(amount) ||
+      amount <= 0
+    ) {
+      return null;
+    }
+    seen.add(id);
+    total += amount;
+    if (!Number.isSafeInteger(total)) {
+      return null;
+    }
+  }
+  return total;
+};
+
+/**
+ * What a set of positive allocations would leave or exceed, in minor units
+ * of one currency. Replacing a set releases its shares first. Each source
+ * contributes once per set. Individual limits still apply.
+ */
+export const invoiceAllocationBalance = ({
+  available,
+  replacing = [],
+  shares,
+}: {
+  available: number;
+  replacing?: readonly AllocationShare[];
+  shares: readonly AllocationShare[];
+}) => {
+  const prior = allocationTotal(replacing);
+  const total = allocationTotal(shares);
+  if (
+    !Number.isSafeInteger(available) ||
+    available < 0 ||
+    prior === null ||
+    total === null ||
+    !Number.isSafeInteger(available + prior)
+  ) {
+    return null;
+  }
+  const difference = available + prior - total;
+  return difference < 0
+    ? { kind: "excess" as const, amount: cents(-difference) }
+    : { kind: "remaining" as const, amount: cents(difference) };
+};
+
+type SignedPayment = {
+  id: string;
+  method: InvoicePaymentMethod;
+  amount: number;
+};
+
+/** Reconcile one seller and currency at a time. Active receipt rows are
+ * positive and actual refunds negative. Neither side offsets the other. */
+export const invoicePaymentBreakdown = (payments: readonly SignedPayment[]) => {
+  const seen = new Set<string>();
+  const totals = new Map(
+    INVOICE_PAYMENT_METHODS.map((method) => {
+      const row = { method, received: 0, refunded: 0 };
+      return [method, row] as const;
+    }),
+  );
+  let received = 0;
+  let refunded = 0;
+  for (const { id, method, amount } of payments) {
+    const row = totals.get(method);
+    if (
+      !row ||
+      !id ||
+      seen.has(id) ||
+      !Number.isSafeInteger(amount) ||
+      amount === 0
+    ) {
+      return null;
+    }
+    seen.add(id);
+    if (amount > 0) {
+      received += amount;
+      row.received += amount;
+    } else {
+      refunded -= amount;
+      row.refunded -= amount;
+    }
+  }
+  // The method totals are subsets of the two nondecreasing gross magnitudes.
+  if (!Number.isSafeInteger(received) || !Number.isSafeInteger(refunded)) {
+    return null;
+  }
+  return {
+    received,
+    refunded,
+    methods: [...totals.values()].filter(
+      (row) => row.received > 0 || row.refunded > 0,
+    ),
+  };
 };

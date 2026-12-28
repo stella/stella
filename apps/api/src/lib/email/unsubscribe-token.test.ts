@@ -3,7 +3,10 @@ import * as fc from "fast-check";
 import { createHmac } from "node:crypto";
 import * as v from "valibot";
 
-import { NOTIFICATION_KINDS } from "@stll/api-contract/notifications";
+import {
+  NOTIFICATION_KINDS,
+  RETIRED_NOTIFICATION_KINDS,
+} from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
 import { assertProperty } from "@stll/property-testing";
 
@@ -43,6 +46,18 @@ describe("email unsubscribe tokens", () => {
       expect(
         checkEmailUnsubscribeToken({ key, now, token: issue(now, kind) }),
       ).toEqual({ status: "valid", kind, userId });
+    }
+  });
+
+  test("a link of a retired kind stays valid and names no kind", () => {
+    for (const kind of RETIRED_NOTIFICATION_KINDS) {
+      const token = forge({ expiresAt: now + HOUR, kind, userId });
+      expect(v.safeParse(emailUnsubscribeTokenParam, token).success).toBe(true);
+      expect(checkEmailUnsubscribeToken({ key, now, token })).toEqual({
+        status: "valid",
+        kind: null,
+        userId,
+      });
     }
   });
 

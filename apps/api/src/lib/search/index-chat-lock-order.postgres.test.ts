@@ -25,7 +25,7 @@ import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-messag
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
-  lockChatThreadForSearchOnTx,
+  lockChatThreadAgainstDeletionOnTx,
   lockChatThreadForTurnOnTx,
 } from "@/api/lib/db/aggregate-lock";
 import {
@@ -276,7 +276,7 @@ if (!databaseUrl || !runPostgresTests) {
       const row = {
         name: "row",
         run: async (tx: Transaction) => {
-          gone = !(await lockChatThreadForSearchOnTx({ threadId, tx }));
+          gone = !(await lockChatThreadAgainstDeletionOnTx({ threadId, tx }));
         },
       };
       const writes = [

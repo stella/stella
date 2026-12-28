@@ -47,12 +47,14 @@ RUN bun build \
       --public-path /app/dist/workers/ --outdir dist/workers \
       --entry-naming pdf-worker.js \
       apps/api/src/lib/files/pdf-worker.ts
+# hadolint ignore=DL4006
 RUN status=0; printf 'not a pdf' | bun dist/workers/pdf-worker.js text-pages >/dev/null 2>&1 || status=$?; [ "$status" -eq 65 ] || { echo "ERROR: pdf worker smoke exited $status, expected 65" >&2; exit 1; }
 RUN DATABASE_URL=postgres://smoke:smoke@localhost:5432/smoke \
     S3_ENDPOINT=http://localhost \
     S3_BUCKET=smoke \
     S3_REGION=eu-central-1 \
     bun apps/legal-atlas-runner/dist/index.js run eu-ecj-refetch --help
+# hadolint ignore=DL4006
 RUN out=$(DATABASE_URL=postgres://smoke:smoke@localhost:5432/smoke \
             S3_ENDPOINT=http://localhost \
             S3_BUCKET=smoke \

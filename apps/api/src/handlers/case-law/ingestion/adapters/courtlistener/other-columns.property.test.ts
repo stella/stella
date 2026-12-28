@@ -42,9 +42,9 @@ const columnText = (
   format: (typeof COURTLISTENER_TEXT_FORMATS)[number],
   passages: readonly string[],
 ): string => {
-  const paragraphs = [SHARED, ...passages];
+  const paragraphs = [SHARED.repeat(5), ...passages];
   if (format === "plain_text") {
-    return paragraphs.join("\n\n");
+    return paragraphs.join("\n\n").replaceAll("&amp;", "&");
   }
   const body = paragraphs.map((text) => `<p>${text}</p>`).join("");
   return format === "xml_harvard" ? `<opinion>${body}</opinion>` : body;

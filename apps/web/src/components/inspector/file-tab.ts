@@ -12,6 +12,7 @@ export type FileTab = {
   encrypted?: boolean | undefined;
   workspaceId: string;
   justificationFieldId?: string | undefined;
+  justificationRequestSeq?: number | undefined;
   propertyId?: string | undefined;
   metadataLane?: "closed" | "expanded" | undefined;
   facet?: FileFacet | undefined;

@@ -121,12 +121,31 @@ const referenceFinding: ReviewFinding = {
 const runSources = basisReferenceWorkspaceIds(basis);
 
 describe("findingForReader", () => {
-  test("returns the finding unchanged when every reference matter is readable", () => {
+  test("returns the whole finding when every reference matter is readable", () => {
     const readable = new Set([REFERENCE_WORKSPACE, OTHER_REFERENCE_WORKSPACE]);
 
-    expect(findingForReader(referenceFinding, { runSources, readable })).toBe(
-      referenceFinding,
-    );
+    expect(
+      findingForReader(referenceFinding, { runSources, readable }),
+    ).toEqual(referenceFinding);
+  });
+
+  test("shows a whole-paragraph fix without the hash that guards its edit", () => {
+    const { fix } = referenceFinding;
+    if (fix?.kind !== "replaceBlock") {
+      throw new TypeError("Expected a whole-paragraph fix");
+    }
+    const stored: ReviewFinding = {
+      ...referenceFinding,
+      fix: {
+        kind: fix.kind,
+        blockId: fix.blockId,
+        text: fix.text,
+        blockContentHash: "a".repeat(32),
+      },
+    };
+    expect(
+      findingForReader(stored, { runSources: [], readable: new Set() }),
+    ).toEqual(referenceFinding);
   });
 
   test("keeps the target-side verdict and drops fields written from the reference", () => {
@@ -185,13 +204,13 @@ describe("findingForReader", () => {
         runSources,
         readable: new Set([REFERENCE_WORKSPACE, OTHER_REFERENCE_WORKSPACE]),
       }),
-    ).toBe(tiersFinding);
+    ).toEqual(tiersFinding);
   });
 
   test("returns findings unchanged when the run has no reference matters", () => {
     expect(
       findingForReader(tiersFinding, { runSources: [], readable: new Set() }),
-    ).toBe(tiersFinding);
+    ).toEqual(tiersFinding);
   });
 });
 

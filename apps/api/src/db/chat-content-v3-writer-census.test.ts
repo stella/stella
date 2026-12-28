@@ -3,7 +3,10 @@ import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { assertProperty } from "@stll/property-testing";
+
+import { unsafeFixture } from "@/api/tests/helpers/chat-fixtures";
 
 import { accountLegacyChatContent } from "./chat-content-v3-accounting";
 import {
@@ -35,7 +38,10 @@ const v1Baselines = {
     toolCallId: "call",
     state: "approval-responded",
     input: {},
-    approval: { id: "approval", approved: true },
+    approval: {
+      id: unsafeFixture("an id as an older release stored it", "approval"),
+      approved: true,
+    },
   },
   "source-url": {
     type: "source-url",
@@ -79,7 +85,7 @@ const v1AllFields = {
     preliminary: true,
     rawInput: {},
     approval: {
-      id: "approval",
+      id: unsafeFixture("an id as an older release stored it", "approval"),
       approved: true,
       reason: "synthetic",
       signature: "synthetic",
@@ -96,7 +102,7 @@ const v1AllFields = {
     resultProviderMetadata: providerMetadata,
     preliminary: true,
     approval: {
-      id: "approval",
+      id: unsafeFixture("an id as an older release stored it", "approval"),
       approved: true,
       reason: "synthetic",
       signature: "synthetic",
@@ -204,7 +210,11 @@ const v2AllFields = {
   },
   "tool-call": {
     ...v2Baselines["tool-call"],
-    approval: { id: "approval", needsApproval: true, approved: true },
+    approval: {
+      id: engineApprovalId("call"),
+      needsApproval: true,
+      approved: true,
+    },
     output: {},
     metadata: {},
     providerMetadata: { call: providerMetadata, result: providerMetadata },
@@ -539,13 +549,18 @@ const v1ToolStateCensus = {
     state: "approval-requested",
     input: {},
     callProviderMetadata: providerMetadata,
-    approval: { id: "approval" },
+    approval: {
+      id: unsafeFixture("an id as an older release stored it", "approval"),
+    },
   },
   "approval-responded": {
     state: "approval-responded",
     input: {},
     callProviderMetadata: providerMetadata,
-    approval: { id: "approval", approved: true },
+    approval: {
+      id: unsafeFixture("an id as an older release stored it", "approval"),
+      approved: true,
+    },
   },
   "output-available": {
     state: "output-available",
@@ -565,7 +580,10 @@ const v1ToolStateCensus = {
     state: "output-denied",
     input: {},
     callProviderMetadata: providerMetadata,
-    approval: { id: "approval", approved: false },
+    approval: {
+      id: unsafeFixture("an id as an older release stored it", "approval"),
+      approved: false,
+    },
   },
 } as const satisfies {
   [S in V1DynamicTool["state"]]: Omit<

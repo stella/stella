@@ -253,6 +253,38 @@ test("refuses transformed math, code and restored placeholder text without sourc
   }
 });
 
+test("text around a code block that opens with an empty line maps to its own source", () => {
+  for (const source of [
+    "Before `it`\n\n```\n\ncode\n```\n\nafter it",
+    "- Before `it`\n\n  ```js\n\n\n  code\n  ```\n\n  after it",
+  ]) {
+    const root = renderMarkdown(source);
+    const leaves = [...root.querySelectorAll("[data-src-start]")];
+    // A code block carries no anchors, so its text is never selectable source.
+    expect(root.querySelectorAll("pre [data-src-start]")).toHaveLength(0);
+    expect(
+      leaves.map((leaf) => {
+        const range = document.createRange();
+        range.selectNodeContents(leaf);
+        const mapped = mapMarkdownSelection({ root, source, range });
+        return mapped.status === "mapped"
+          ? source.slice(mapped.start, mapped.end)
+          : mapped.status;
+      }),
+    ).toEqual(["Before ", "it", "after it"]);
+    const code = root.querySelector("pre code");
+    if (code === null) {
+      panic("Markdown selection fixture must contain a code block");
+    }
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    expect(range.toString()).toContain("code");
+    expect(mapMarkdownSelection({ root, source, range }).status).toBe(
+      "unsupported",
+    );
+  }
+});
+
 test("maps across nested emphasis without reinterpreting partial markdown delimiters", () => {
   const source = "Before **bold *nested* text** after";
   const root = renderMarkdown(source);

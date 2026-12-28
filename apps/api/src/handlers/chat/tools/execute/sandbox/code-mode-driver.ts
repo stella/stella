@@ -9,11 +9,11 @@ import { Result } from "better-result";
 
 import type { SandboxLimits } from "@/api/handlers/chat/tools/execute/sandbox/limits";
 import { runSandbox } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox";
+import { SANDBOX_READ_GLOBAL } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox-prelude";
 import type {
   SandboxFunctionRegistry,
   SandboxNameGuide,
-} from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox";
-import { SANDBOX_READ_GLOBAL } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox-prelude";
+} from "@/api/handlers/chat/tools/execute/sandbox/script-process";
 import { SandboxError } from "@/api/lib/errors/tagged-errors";
 
 /**
@@ -42,9 +42,8 @@ import { SandboxError } from "@/api/lib/errors/tagged-errors";
  */
 export type CreateStellaIsolateDriverProps = {
   /**
-   * Concurrency-admission key. Chat passes the `userId` so the per-key cap
-   * (`MAX_CONCURRENT_SANDBOXES_PER_KEY`) serializes a single user's runs while
-   * the global cap (`MAX_CONCURRENT_SANDBOXES`) bounds the process.
+   * Concurrency-admission key. Chat passes the `userId`, so a single user's
+   * runs go one at a time while the `chat-script` work pool bounds the process.
    */
   concurrencyKey: string;
   limits?: Partial<SandboxLimits> | undefined;
@@ -149,9 +148,13 @@ export const createStellaIsolateDriver = ({
     const aliasPrelude = buildBindingAliasPrelude(config.bindings);
     const guide = nameGuide?.(Object.keys(config.bindings));
 
-    const execute = async <T>(code: string): Promise<ExecutionResult<T>> => {
+    const execute = async <T>(
+      code: string,
+      options?: { signal?: AbortSignal },
+    ): Promise<ExecutionResult<T>> => {
       const source = aliasPrelude === "" ? code : `${aliasPrelude}\n${code}`;
       const result = await runSandbox({
+        signal: options?.signal,
         concurrencyKey,
         source,
         registry,
@@ -166,7 +169,7 @@ export const createStellaIsolateDriver = ({
       // The SandboxError reason rides in `name`, so the tagged taxonomy
       // (timeout / host-call-limit / memory / return-too-large /
       // non-serialisable-return / forbidden-syntax / transpile / runtime /
-      // not-a-script-function)
+      // not-a-script-function / busy / cancelled / unavailable)
       // survives code-mode's coarser `{ message, name }` error shape.
       // Console output captured before the failure rides the top-level
       // `logs` field: code-mode's execute_typescript output schema declares

@@ -16,6 +16,13 @@ import type { ChatTurnResumeProbe } from "./resume-contract";
 // fields anywhere in the probe, and an older snapshot lacks the optional
 // fields added since: neither may stop the page from reading the turn.
 
+/** `value` as a page receives it: serialized to JSON text and parsed back,
+ *  which a structured clone would not do (it keeps `undefined` fields). */
+const overTheWire = (value: unknown): unknown => {
+  const body = JSON.stringify(value);
+  return JSON.parse(body);
+};
+
 const name = fc.string({ minLength: 1, maxLength: 12 });
 
 type ResumeSnapshot = v.InferOutput<typeof chatResumeSnapshotSchema>;
@@ -23,15 +30,20 @@ type PendingInterrupt = NonNullable<
   ResumeSnapshot["pendingInterrupts"]
 >[number];
 
+const interruptFields = {
+  expiresAt: fc.constant("2026-01-01T00:00:00.000Z"),
+  id: name,
+  message: fc.string(),
+  // As it was received: `JSON.stringify` writes -0, which `fc.jsonValue`
+  // makes, as 0.
+  metadata: fc.dictionary(name, fc.jsonValue().map(overTheWire), {
+    maxKeys: 2,
+  }),
+  reason: name,
+  toolCallId: name,
+};
 const pendingInterrupt: fc.Arbitrary<PendingInterrupt> = fc.record(
-  {
-    expiresAt: fc.constant("2026-01-01T00:00:00.000Z"),
-    id: name,
-    message: fc.string(),
-    metadata: fc.dictionary(name, fc.jsonValue(), { maxKeys: 2 }),
-    reason: name,
-    toolCallId: name,
-  },
+  interruptFields,
   { requiredKeys: ["id", "reason"] },
 );
 
@@ -57,20 +69,25 @@ const resumeProbe: fc.Arbitrary<ChatTurnResumeProbe> = fc.oneof(
   ),
 );
 
+/** The names the page knows: none of them is a new field. */
+const KNOWN_FIELDS: ReadonlySet<string> = new Set([
+  ...Object.keys(interruptFields),
+  "pendingInterrupts",
+  "resumeSnapshot",
+  "resumeState",
+  "runId",
+  "threadId",
+  "turnId",
+  "type",
+]);
 const futureFields = fc.array(
-  fc.dictionary(fc.string({ minLength: 1, maxLength: 12 }), fc.jsonValue(), {
-    minKeys: 1,
-    maxKeys: 3,
-  }),
+  fc.dictionary(
+    name.filter((key) => !KNOWN_FIELDS.has(key)),
+    fc.jsonValue(),
+    { minKeys: 1, maxKeys: 3 },
+  ),
   { minLength: 1, maxLength: 8 },
 );
-
-/** `value` as a page receives it: serialized to JSON text and parsed back,
- *  which a structured clone would not do (it keeps `undefined` fields). */
-const overTheWire = (value: unknown): unknown => {
-  const body = JSON.stringify(value);
-  return JSON.parse(body);
-};
 
 /**
  * `value` as a newer server sends it: every object in it carries fields of

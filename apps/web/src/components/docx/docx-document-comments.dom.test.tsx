@@ -12,6 +12,7 @@ import {
 import * as fc from "fast-check";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import type EditorMessages from "@stll/folio-core/i18n/messages/messages";
 import { assertProperty } from "@stll/property-testing";
 import {
@@ -183,7 +184,10 @@ const threadAskingToReply = (commentId: number) => {
             arguments: JSON.stringify(input),
             input,
             state: "approval-requested",
-            approval: { id: "approval-reply", needsApproval: true },
+            approval: {
+              id: engineApprovalId("call-reply"),
+              needsApproval: true,
+            },
           },
         ],
         revision: 0,
@@ -194,6 +198,7 @@ const threadAskingToReply = (commentId: number) => {
     olderCursor: null,
     reasoningEffort: null,
     runTarget: { kind: "cloud", approvals: "ask" },
+    runTargetSource: "chat",
     threadExists: true,
     threadRevision: "2026-01-01T00:00:12.000Z",
     usedAnonymization: false,

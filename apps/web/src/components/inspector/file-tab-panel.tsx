@@ -19,6 +19,7 @@ import {
   REVIEW_SUGGESTION_ORIGIN,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
+import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
 import type { DocxBrowserEditorActions } from "@/components/docx/use-docx-browser-editor-actions";
 import { useFileAnonymizationPipeline } from "@/components/inspector/anonymize-pdf";
 import {
@@ -76,7 +77,7 @@ type FileTabPanelProps = {
   closeAll: () => void;
   commitRename: (tab: FileTab) => void;
   docxActionsRef: RefObject<Map<string, DocxBrowserEditorActions>>;
-  docxScrollTopByTab: ReadonlyMap<string, number>;
+  docxPositionByTab: ReadonlyMap<string, DocxReadingPosition>;
   editingDocxTabId: string | null;
   editingTabId: string | null;
   editValue: string;
@@ -100,7 +101,9 @@ type FileTabPanelProps = {
   setDocxCompatibilityByTab: Dispatch<
     SetStateAction<Map<string, DocxCompatibility>>
   >;
-  setDocxScrollTopByTab: Dispatch<SetStateAction<Map<string, number>>>;
+  setDocxPositionByTab: Dispatch<
+    SetStateAction<Map<string, DocxReadingPosition>>
+  >;
   setEditingTabId: Dispatch<SetStateAction<string | null>>;
   setEditingDocxTabId: Dispatch<SetStateAction<string | null>>;
   setEditValue: Dispatch<SetStateAction<string>>;
@@ -217,7 +220,7 @@ export const FileTabPanel = ({
   closeAll,
   commitRename,
   docxActionsRef,
-  docxScrollTopByTab,
+  docxPositionByTab,
   editingDocxTabId,
   editingTabId,
   editValue,
@@ -236,7 +239,7 @@ export const FileTabPanel = ({
   ribbonLabelContextMenuOpenAt,
   scaleOffsets,
   setDocxCompatibilityByTab,
-  setDocxScrollTopByTab,
+  setDocxPositionByTab,
   setEditingTabId,
   setEditingDocxTabId,
   setEditValue,
@@ -318,7 +321,7 @@ export const FileTabPanel = ({
     docxActionsRef,
     onError: handleViewerError,
     setDocxCompatibilityByTab,
-    setDocxScrollTopByTab,
+    setDocxPositionByTab,
     setEditingDocxTabId,
     setScaleOffsets,
     tabId: tab.id,
@@ -397,7 +400,7 @@ export const FileTabPanel = ({
         desktopEditTarget={desktopEditTarget}
         display={display}
         docxEditor={docxEditor}
-        docxInitialScrollTop={docxScrollTopByTab.get(tab.id)}
+        docxInitialPosition={docxPositionByTab.get(tab.id)}
         emailAttachments={emailAttachments}
         entity={entity}
         handleResetZoom={handleResetZoom}

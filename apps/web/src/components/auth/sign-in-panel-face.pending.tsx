@@ -125,31 +125,89 @@ export const SignInStepShell = ({
   </div>
 );
 
+/** A step's quiet ways on, in one row under its main button. */
+export const SignInChoices = ({ children }: { children: ReactNode }) => (
+  <div className="-mx-3 flex flex-wrap items-center justify-between">
+    {children}
+  </div>
+);
+
 export const SignInHeading = ({
   title,
-  invitation,
-  invitationState = "visible",
+  line,
+  lineId,
+  lineState = "visible",
 }: {
   title: ReactNode;
-  invitation?: ReactNode;
-  invitationState?: "visible" | "visible-reserved" | "hidden-reserved";
+  /** One quiet line under the title: why, or where to look. */
+  line?: ReactNode;
+  lineId?: string;
+  /** Account details can span several lines while the client and member load. */
+  lineState?:
+    "visible" | "visible-reserved" | "hidden-reserved" | "account-reserved";
 }) => (
-  <div className="mb-3 flex flex-col gap-2">
-    <Heading level={2} variant="display" data-auth-heading="">
+  <div
+    className={cn(
+      "mb-3 flex flex-col gap-2",
+      lineState === "account-reserved" && "lg:mb-0 lg:gap-1",
+    )}
+  >
+    <Heading
+      level={1}
+      variant="display"
+      data-auth-heading=""
+      className={cn(lineState === "account-reserved" && "max-sm:min-h-18")}
+    >
       {title}
     </Heading>
-    {invitation !== undefined && invitation !== null && (
+    {line !== undefined && line !== null && (
       <p
-        aria-hidden={invitationState === "hidden-reserved" || undefined}
+        id={lineId}
+        aria-hidden={lineState === "hidden-reserved" || undefined}
         className={cn(
           "text-muted-foreground text-sm",
-          invitationState !== "visible" && "min-h-10 max-sm:min-h-15",
-          invitationState === "hidden-reserved" && "invisible",
+          (lineState === "visible-reserved" ||
+            lineState === "hidden-reserved") &&
+            "min-h-10 max-sm:min-h-15",
+          lineState === "account-reserved" && "min-h-15 max-sm:min-h-20",
+          lineState === "hidden-reserved" && "invisible",
         )}
       >
-        {invitation}
+        {line}
       </p>
     )}
+  </div>
+);
+
+/**
+ * What a sign-in step says when it is over: one fact, one line and the way on,
+ * centred a little above the middle. The frame owns both that line and the
+ * one the steps' headings start on.
+ */
+export const SignInMessage = ({
+  title,
+  line,
+  actions,
+  role,
+}: {
+  title: ReactNode;
+  line: ReactNode;
+  actions: ReactNode;
+  /** Announces the message at once, for one that replaces a working step. */
+  role?: "alert";
+}) => (
+  <div
+    className="flex w-full max-w-md flex-col items-center pt-(--auth-message) text-center"
+    data-slot="sign-in-message"
+    role={role}
+  >
+    <Heading className="w-full" level={1} variant="display">
+      {title}
+    </Heading>
+    <p className="text-muted-foreground mt-2 text-sm text-balance">{line}</p>
+    <div className="mt-6 flex flex-wrap items-center justify-center gap-2 *:min-w-28">
+      {actions}
+    </div>
   </div>
 );
 
@@ -189,6 +247,7 @@ export const SignInPanelPending = ({
   redirectTo = "/",
   reserveInvitationHint = false,
   showHeading = true,
+  reason,
   singleSignOn,
   professionalUse = "panel",
 }: {
@@ -197,6 +256,8 @@ export const SignInPanelPending = ({
   redirectTo?: string;
   reserveInvitationHint?: boolean | undefined;
   showHeading?: boolean;
+  /** The quiet line under the title: why this page asks for a sign-in. */
+  reason?: ReactNode;
   singleSignOn: "offered" | "none";
   professionalUse?: "panel" | "frame";
 }) => {
@@ -222,17 +283,17 @@ export const SignInPanelPending = ({
         showHeading && (
           <SignInHeading
             title={<PendingText id="session.signIn" barClassName="w-24" />}
-            invitationState={
-              reserveInvitationHint ? "hidden-reserved" : "visible"
-            }
-            invitation={
+            lineState={reserveInvitationHint ? "hidden-reserved" : "visible"}
+            line={
               reserveInvitationHint ||
               isAcceptInvitationRedirect(redirectTo) ? (
                 <PendingText
                   id="auth.signInBeforeInvitation"
                   barClassName="w-52"
                 />
-              ) : undefined
+              ) : (
+                reason
+              )
             }
           />
         )

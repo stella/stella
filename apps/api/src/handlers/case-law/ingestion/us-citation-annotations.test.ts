@@ -102,7 +102,7 @@ const SAMPLES = [
   "Compare 347 U.S. 483, with 163 U.S. 537. 347 U.S., at 495–97 & n. 12.",
 ];
 
-test("edition citations share targets but never short-form antecedents", () => {
+test("edition annotations add new targets without sharing short-form antecedents", () => {
   const body = (id: string, text: string) =>
     paragraph(id, [{ type: "text", text }]);
   const ast = documentOf([body("a", "347 U.S. 483.")]);
@@ -122,7 +122,7 @@ test("edition citations share targets but never short-form antecedents", () => {
   ).toBe("unresolved");
   const block = documentAst?.furtherEditions?.at(0)?.blocks.at(1);
   expect(block?.type === "paragraph" && citationsIn(block.inlines).length).toBe(
-    2,
+    1,
   );
   expect(extract(documentAst ?? ast).documentAst).toEqual(documentAst);
 });

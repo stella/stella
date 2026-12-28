@@ -1052,7 +1052,6 @@
         ],
         "hu": ["kellő gondosság", "kellő gondosságot", "kellő gondossági"]
       },
-      "keyTriggers": ["flows.examples.dueDiligence"],
       "sourceExempt": ["due diligence"],
       "translations": {
         "ar": "العناية الواجبة",

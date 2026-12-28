@@ -974,7 +974,11 @@ describe("sk-us listSlicePage", () => {
       reconciliation.listSlicePage({ slice: "2026-06", page: 0 }),
     );
 
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toMatchObject({
+      _tag: "AdapterFetchError",
+      message: "SK ÚS search failed: 500",
+      stopKind: "source_unreachable",
+    });
     // Retried once, then surfaced: a slice recorded empty during an outage
     // would settle and never be walked again.
     expect(stub.calls()).toBe(2);
@@ -1165,7 +1169,11 @@ describe("sk-us listSlicePage", () => {
       await rejectionOf(
         reconciliation.listSlicePage({ slice: "2026-06", page: 0 }),
       ),
-    ).toBeInstanceOf(Error);
+    ).toMatchObject({
+      name: "PublisherPageError",
+      message: "Publisher page rejected: invalid-shape",
+      stopKind: "adapter_error",
+    });
   });
 });
 

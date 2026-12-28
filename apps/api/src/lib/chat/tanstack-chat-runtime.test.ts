@@ -31,8 +31,10 @@ import {
 import { chatRefsWrittenIn } from "@/api/handlers/chat/chat-refs-shown";
 import { normalizeStoredChatToolExecutor } from "@/api/handlers/chat/legacy-tool-compat";
 import { toSafeId } from "@/api/lib/branded-types";
+import { TRUNCATED_AT_OUTPUT_CEILING_CODE } from "@/api/lib/chat/provider-stream-contract";
 import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
 import {
+  CUT_OFF_CALL_ERROR,
   finishReasonOf,
   streamChatChunks,
   STRIPPED_CHUNK_KEYS,
@@ -120,6 +122,100 @@ test("finishes an asynchronous document mutation before a sibling read starts", 
   expect(results).toHaveLength(2);
   expect(documentVersion).toBe(2);
   expect(observedVersion).toBe(documentVersion);
+});
+
+class CeilingToolFailure extends TaggedError("CeilingToolFailure")<{
+  code: string;
+  message: string;
+}> {}
+
+describe("a call that ends with the output ceiling's code", () => {
+  const FILE_CALL = {
+    arguments: "{}",
+    toolCallId: "call-file",
+    toolName: "file_brief",
+  };
+  const run = async ({
+    finishReason,
+    middleware,
+  }: {
+    finishReason: "length" | undefined;
+    middleware: NonNullable<
+      Parameters<typeof streamChatChunks>[0]["middleware"]
+    >;
+  }) => {
+    let started = 0;
+    const tool = toolDefinition({
+      description: "File the brief",
+      name: FILE_CALL.toolName,
+    }).server(async () => {
+      started += 1;
+      return await Promise.reject(
+        new CeilingToolFailure({
+          code: TRUNCATED_AT_OUTPUT_CEILING_CODE,
+          message: "The registry closed the connection",
+        }),
+      );
+    });
+    const results: unknown[] = [];
+    for await (const chunk of streamChatChunks({
+      adapter: createScriptedTextAdapter([
+        { finishReason, toolCalls: [FILE_CALL], type: "step" },
+        { finishReason: "stop", text: "Done.", type: "text" },
+      ]),
+      messages: [{ content: "File it", role: "user" }],
+      middleware,
+      threadId: "thread-ceiling",
+      tools: [tool],
+    })) {
+      if (chunk.type === EventType.TOOL_CALL_RESULT) {
+        results.push(chunk.content);
+      }
+    }
+    return { results, started };
+  };
+
+  test("never ran when the engine did not start it", async () => {
+    const { results, started } = await run({
+      finishReason: "length",
+      middleware: [],
+    });
+    expect(started).toBe(0);
+    expect(results).toEqual([JSON.stringify({ error: CUT_OFF_CALL_ERROR })]);
+  });
+
+  test("keeps its own error when it started", async () => {
+    const { results, started } = await run({
+      finishReason: undefined,
+      // An earlier decision of the caller's own chain hides no start.
+      middleware: [
+        {
+          name: "caller",
+          onBeforeToolCall: () => ({ type: "transformArgs", args: {} }),
+        },
+      ],
+    });
+    expect(started).toBe(1);
+    expect(results).toEqual([
+      JSON.stringify({ error: "The registry closed the connection" }),
+    ]);
+  });
+
+  test("keeps what another middleware put in its place", async () => {
+    const { results } = await run({
+      finishReason: "length",
+      middleware: [
+        {
+          name: "caller",
+          onAfterToolCall: () => ({
+            result: { error: "Replaced" },
+            type: "replaceResult",
+          }),
+        },
+      ],
+    });
+    expect(results).toEqual([JSON.stringify({ error: "Replaced" })]);
+  });
 });
 
 test("sequential gated and ungated calls execute in document order after approval", async () => {

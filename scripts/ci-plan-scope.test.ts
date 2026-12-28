@@ -1877,6 +1877,17 @@ test("package notes retain source selection when a reader cannot resolve", () =>
 
 test.each([
   ["apps/mobile/modules/document-files/android/build.gradle", "true"],
+  ["apps/mobile/modules/keyboard-dictation/android/build.gradle", "true"],
+  [
+    "apps/mobile/modules/keyboard-dictation/android/src/main/java/app/stll/keyboarddictation/KeyboardCapture.kt",
+    "true",
+  ],
+  [
+    "apps/mobile/modules/keyboard-dictation/android/src/test/java/app/stll/keyboarddictation/KeyboardCaptureTest.kt",
+    "true",
+  ],
+  ["apps/mobile/scripts/configure-android.sh", "true"],
+  ["apps/mobile/scripts/test-android-keyboard.sh", "true"],
   ["apps/mobile/src/i18n/langs/en.json", "true"],
   ["apps/mobile/package.json", "true"],
   ["apps/mobile/src/architecture.test.ts", "false"],

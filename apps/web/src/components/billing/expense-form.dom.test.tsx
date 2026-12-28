@@ -52,7 +52,12 @@ afterAll(async () => {
 });
 
 const mount = (
-  { locale = "en", localeMessages = messages, timezoneId = "UTC" } = {},
+  {
+    locale = "en",
+    language = "en",
+    localeMessages = messages,
+    timezoneId = "UTC",
+  } = {},
   completion = Promise.resolve(),
 ) => {
   const submitted: unknown[] = [];
@@ -64,7 +69,7 @@ const mount = (
   ]);
   render(
     <QueryClientProvider client={client}>
-      <IntlProvider locale={locale} messages={localeMessages} timeZone="UTC">
+      <IntlProvider locale={language} messages={localeMessages} timeZone="UTC">
         <FormattingProvider locale={locale} timeZone="UTC">
           <ExpenseForm
             defaultValues={{
@@ -132,6 +137,7 @@ describe("ExpenseForm locale amount", () => {
   test("accepts Slovak decimals and reports ambiguous input", async () => {
     const { client, submitted } = mount({
       locale: "sk-SK",
+      language: "sk",
       localeMessages: slovakMessages,
     });
     const amount = screen.getByLabelText(slovakMessages.billing.amount);
@@ -154,6 +160,7 @@ test("every expense field answers to its visible label", () => {
   const { client } = mount();
   for (const [role, name] of [
     ["button", messages.billing.expenses.dateIncurred],
+    ["textbox", messages.billing.expenses.dateIncurred],
     ["combobox", messages.common.category],
     ["textbox", messages.common.description],
     ["checkbox", messages.billing.billable],
@@ -402,5 +409,27 @@ test("a work item this person cannot open is said before their own choice replac
   await waitFor(() => expect(submitted).toHaveLength(1));
   // Empty is what the form opened with, so an edit does not send it.
   expect(submitted.at(0)).toMatchObject({ matterId: "" });
+  client.clear();
+});
+
+test("an invalid expense date keeps the text and blocks the old date until corrected", async () => {
+  const { client, submitted } = mount();
+  const field = screen.getByRole("textbox", {
+    name: messages.billing.expenses.dateIncurred,
+  });
+  fireEvent.change(field, { target: { value: "2/31/2026" } });
+  fireEvent.blur(field);
+  expect(field).toHaveProperty("value", "2/31/2026");
+  expect(screen.getByRole("alert").textContent).toBe(
+    "February has 28 days in 2026.",
+  );
+  await submit();
+  expect(submitted).toEqual([]);
+  fireEvent.change(field, { target: { value: "2/28/2026" } });
+  fireEvent.blur(field);
+  expect(field).toHaveProperty("value", "February 28, 2026");
+  await submit();
+  await waitFor(() => expect(submitted).toHaveLength(1));
+  expect(submitted[0]).toMatchObject({ dateIncurred: "2026-02-28" });
   client.clear();
 });

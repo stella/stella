@@ -149,7 +149,7 @@ test("a schedule that ends early stops its watch before it waits for the other p
   expect(clock.pendingSleepers()).toBe(0);
   releaseOther.resolve();
   // The refusal itself, not a stall.
-  expect(await running).toMatchObject({ cause: refusal });
+  expect(await running).toEqual(expect.objectContaining({ cause: refusal }));
 });
 
 test("a step name or schedule token that spans lines is refused", async () => {

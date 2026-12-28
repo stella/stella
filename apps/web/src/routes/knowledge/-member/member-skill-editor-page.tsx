@@ -5,7 +5,7 @@ import { getRouteApi, useLocation, useRouter } from "@tanstack/react-router";
 import { detached } from "@/lib/detached";
 import { skillFileSearch } from "@/lib/knowledge/skill-file-address";
 import { SkillEditor } from "@/routes/knowledge/-components/skill-editor";
-import { SkillCitationCheckNotice } from "@/routes/knowledge/-member/skill-citation-check-notice";
+import { SkillLawSuggestions } from "@/routes/knowledge/-member/skill-law-suggestions";
 
 const skillRoute = getRouteApi("/knowledge/tools_/skills/$skillId");
 
@@ -37,10 +37,7 @@ export function MemberSkillEditorPage({
   } | null>(null);
   return (
     <>
-      <SkillCitationCheckNotice
-        organizationId={organizationId}
-        skillId={skillId}
-      />
+      <SkillLawSuggestions organizationId={organizationId} skillId={skillId} />
       <SkillEditor
         key={`${organizationId}:${skillId}`}
         draftView={{

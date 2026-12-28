@@ -19,7 +19,13 @@ import {
 } from "@stll/ui/dialog";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { FileInput } from "@stll/ui/file-input";
-import { PlusIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
+import {
+  ChevronDownIcon,
+  EllipsisIcon,
+  PlusIcon,
+  Trash2Icon,
+  UploadIcon,
+} from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -30,6 +36,7 @@ import {
 } from "@/components/blocking-form";
 import { OrganizationLetterheadRow } from "@/components/letterhead/organization-letterhead-row";
 import {
+  BUILT_IN_STYLE_NAME,
   StyleSetDefaultBadge,
   StyleSetRow,
 } from "@/components/letterhead/style-set-list.pending";
@@ -175,59 +182,74 @@ export const DocumentDesignLibrary = ({
   };
   const removeButton = (item: Removal) =>
     catalog.canManage && (
-      <Button
-        aria-label={t("common.remove")}
-        disabled={writes.saving}
-        disabledReason={t("common.saving")}
-        onClick={() => setTarget(item)}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <Trash2Icon />
-      </Button>
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              aria-label={t("common.actions")}
+              size="icon-sm"
+              variant="ghost"
+              disabled={writes.saving}
+              disabledReason={t("common.saving")}
+            />
+          }
+        >
+          <EllipsisIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem onClick={() => setTarget(item)}>
+            <Trash2Icon />
+            {t("common.remove")}
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
     );
+  const addStyle = styleActions && (
+    <Menu>
+      <MenuTrigger render={<Button size="sm" />}>
+        <PlusIcon />
+        {t("styleSets.compose.addStyle")}
+        <ChevronDownIcon />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuItem onClick={styleActions.onCreate}>
+          <PlusIcon />
+          {t("styleSets.editor.createTitle")}
+        </MenuItem>
+        <MenuItem onClick={styleActions.onImport}>
+          <UploadIcon />
+          {t("styleSets.import")}
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
   const styleSets = (
     <StyleSetSection
-      title={t("knowledge.library.kinds.styles.title")}
+      title={t("folio.textFormattingGroup")}
       actions={
-        styleActions && (
-          <Menu>
-            <MenuTrigger render={<Button size="xs" variant="ghost" />}>
-              <PlusIcon />
-              {t("common.add")}
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem onClick={styleActions.onCreate}>
-                <PlusIcon />
-                {t("styleSets.editor.createTitle")}
-              </MenuItem>
-              <MenuItem onClick={styleActions.onImport}>
-                <UploadIcon />
-                {t("styleSets.import")}
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
-        )
+        catalog.designs.length === 0 || catalog.failed || catalog.pending
+          ? addStyle
+          : null
       }
     >
+      {children}
       <StyleSetRow
         description={
           <TruncatedText className="text-muted-foreground text-xs">
-            {t("styleSets.stellaDescription")}
+            {t("styleSets.compose.standardFormatting")}
           </TruncatedText>
         }
         name={
           <TruncatedText className="text-sm font-medium">
-            {t("styleSets.stellaStyle")}
+            {BUILT_IN_STYLE_NAME}
           </TruncatedText>
         }
         trailing={
           <StyleSetDefaultBadge>
-            {t("styleSets.compose.defaultStyle")}
+            {t("styleSets.defaultBadge")}
           </StyleSetDefaultBadge>
         }
       />
-      {children}
     </StyleSetSection>
   );
   // The organization's letterhead has a read of its own, so it stays in reach
@@ -246,7 +268,7 @@ export const DocumentDesignLibrary = ({
             onClick={() => setAdding(true)}
           >
             <PlusIcon />
-            {t("common.add")}
+            {t("styleSets.compose.addLetterhead")}
           </Button>
         )
       }
@@ -321,7 +343,10 @@ export const DocumentDesignLibrary = ({
   return (
     <StyleSetsBody>
       {catalog.designs.length > 0 && (
-        <StyleSetSection title={t("styleSets.compose.saved")}>
+        <StyleSetSection
+          title={t("styleSets.compose.paired")}
+          actions={addStyle}
+        >
           {catalog.designs.map((design) => (
             <StyleSetRow
               key={design.id}
@@ -342,7 +367,7 @@ export const DocumentDesignLibrary = ({
                 <div className="flex items-center gap-2">
                   {design.isDefault && (
                     <StyleSetDefaultBadge>
-                      {t("styleSets.compose.defaultDesign")}
+                      {t("styleSets.defaultBadge")}
                     </StyleSetDefaultBadge>
                   )}
                   {removeButton({

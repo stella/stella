@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import * as fc from "fast-check";
@@ -73,6 +73,7 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+const opened = new Date("2026-01-02T09:00:00Z");
 const seedClause = async (body: ClauseBody = initialBody) => {
   const clauseId = createSafeId<"clause">();
   clauseIds.push(clauseId);
@@ -80,6 +81,7 @@ const seedClause = async (body: ClauseBody = initialBody) => {
     id: clauseId,
     organizationId: ids.orgA,
     title: "Clause precondition",
+    updatedAt: opened,
     body,
     createdBy: ids.userA1,
   });
@@ -161,8 +163,9 @@ describe("clause body preconditions", () => {
     });
   });
 
-  test("a committed snapshot can be replayed with the original precondition", async () => {
+  test("a committed snapshot can be replayed with the returned timestamp and original body", async () => {
     const clauseId = await seedClause();
+    let token = opened.toISOString();
     const replay = () =>
       updateClauseHandler({
         editorId: ids.userA1,
@@ -170,6 +173,7 @@ describe("clause body preconditions", () => {
         organizationId: ids.orgA,
         clauseId,
         body: {
+          expectedUpdatedAt: token,
           body: nextBody,
           expectedBody: initialBody,
           snapshotVersion: true,
@@ -179,6 +183,7 @@ describe("clause body preconditions", () => {
     for (let request = 0; request < 2; request += 1) {
       const result = await Result.gen(replay);
       expect(Result.isOk(result)).toBe(true);
+      token = result.unwrap().updatedAt.toISOString();
     }
     expect(
       await testDb.$count(
@@ -283,17 +288,23 @@ describe("clause body preconditions", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           usageNotes: "Notes",
+          expectedUpdatedAt: read["updatedAt"],
           expectedBody: importedBody,
         }),
       }),
     );
     expect(rawPreconditionResponse.status).toBe(200);
+    const saved = await rawPreconditionResponse.json();
+    if (!isRecord(saved)) {
+      throw new Error("Missing clause save result");
+    }
     const invalidBodyResponse = await app.fetch(
       new Request("http://localhost/clause", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           body: importedBody,
+          expectedUpdatedAt: saved["updatedAt"],
           expectedBody: read["body"],
         }),
       }),
@@ -303,7 +314,11 @@ describe("clause body preconditions", () => {
       new Request("http://localhost/clause", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body: nextBody, expectedBody: read["body"] }),
+        body: JSON.stringify({
+          body: nextBody,
+          expectedBody: read["body"],
+          expectedUpdatedAt: saved["updatedAt"],
+        }),
       }),
     );
     expect(savedResponse.status).toBe(200);
@@ -344,7 +359,11 @@ describe("clause body preconditions", () => {
               safeDb,
               organizationId: ids.orgA,
               clauseId,
-              body: { body: changedBody, expectedBody },
+              body: {
+                expectedUpdatedAt: opened.toISOString(),
+                body: changedBody,
+                expectedBody,
+              },
               recordAuditEvent: async () => undefined,
             }),
           );
@@ -355,7 +374,11 @@ describe("clause body preconditions", () => {
               safeDb,
               organizationId: ids.orgA,
               clauseId,
-              body: { body: paragraphs, expectedBody },
+              body: {
+                expectedUpdatedAt: opened.toISOString(),
+                body: paragraphs,
+                expectedBody,
+              },
               recordAuditEvent: async () => undefined,
             }),
           );
@@ -391,6 +414,7 @@ describe("clause body preconditions", () => {
           organizationId: ids.orgA,
           clauseId,
           body: {
+            expectedUpdatedAt: opened.toISOString(),
             body: nextBody,
             expectedBody: [{ text: "Older text" }],
             snapshotVersion,
@@ -432,6 +456,7 @@ describe("clause body preconditions", () => {
           organizationId: ids.orgA,
           clauseId,
           body: {
+            expectedUpdatedAt: opened.toISOString(),
             body: nextBody,
             snapshotVersion: true,
             ...(precondition === "matching"
@@ -481,7 +506,11 @@ describe("clause body preconditions", () => {
         safeDb,
         organizationId: ids.orgA,
         clauseId,
-        body: { body: nextBody, expectedBody },
+        body: {
+          expectedUpdatedAt: opened.toISOString(),
+          body: nextBody,
+          expectedBody,
+        },
         recordAuditEvent: async () => undefined,
       }),
     );
@@ -504,7 +533,11 @@ describe("clause body preconditions", () => {
         safeDb,
         organizationId: ids.orgA,
         clauseId,
-        body: { title: "Changed title", expectedBody: nextBody },
+        body: {
+          expectedUpdatedAt: opened.toISOString(),
+          title: "Changed title",
+          expectedBody: nextBody,
+        },
         recordAuditEvent: async () => {
           audits += 1;
         },
@@ -539,6 +572,13 @@ describe("clause body preconditions", () => {
       .update(clauses)
       .set({ currentVersion: LIMITS.clauseVersionsPerClause })
       .where(eq(clauses.id, clauseId));
+    const token =
+      (
+        await testDb.query.clauses.findFirst({
+          where: { id: { eq: clauseId } },
+          columns: { updatedAt: true },
+        })
+      )?.updatedAt.toISOString() ?? panic("Missing clause");
     let audits = 0;
     const refused = await Result.gen(() =>
       updateClauseHandler({
@@ -547,6 +587,7 @@ describe("clause body preconditions", () => {
         organizationId: ids.orgA,
         clauseId,
         body: {
+          expectedUpdatedAt: token,
           body: nextBody,
           expectedBody: initialBody,
           snapshotVersion: true,
@@ -579,6 +620,7 @@ describe("clause body preconditions", () => {
         organizationId: ids.orgA,
         clauseId,
         body: {
+          expectedUpdatedAt: token,
           body: initialBody,
           expectedBody: initialBody,
           snapshotVersion: true,
@@ -664,7 +706,11 @@ test("an incomplete working copy persists and reloads while publication refuses 
         safeDb,
         organizationId: ids.orgA,
         clauseId,
-        body: { body, snapshotVersion },
+        body: {
+          expectedUpdatedAt: opened.toISOString(),
+          body,
+          snapshotVersion,
+        },
         recordAuditEvent: async () => undefined,
       }),
     );
@@ -695,7 +741,7 @@ test("snapshot without a supplied body preserves an invalid working copy without
       safeDb,
       organizationId: ids.orgA,
       clauseId,
-      body: { snapshotVersion: true },
+      body: { expectedUpdatedAt: opened.toISOString(), snapshotVersion: true },
       recordAuditEvent: async () => undefined,
     }),
   );

@@ -14,19 +14,16 @@ import {
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import * as runStateStore from "@/api/lib/workflow/root-run-state-store";
+import { heldRunStates } from "@/api/tests/helpers/held-run-states";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
 import type { rlsActors } from "@/api/tests/helpers/rls-actors";
 import { withTemplateModel } from "@/api/tests/helpers/template-model";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { workflowQueueJobs } from "@/api/tests/helpers/workflow-queue-jobs";
 
 type Actors = Awaited<ReturnType<typeof rlsActors>>;
-type RunStateStore = ReturnType<
-  typeof runStateStore.getRootWorkflowRunStateStore
->;
 
 const queuedDocument = v.object({
   workspaceId: v.string(),
@@ -34,34 +31,6 @@ const queuedDocument = v.object({
   entityId: v.string(),
   forcePropertyIds: v.array(v.string()),
 });
-
-/** Which matters have a run, held in memory in place of the shared store. */
-const heldRunStates = () => {
-  const running = new Set<string>();
-  const release = async ({ workspaceId }: { workspaceId: string }) => {
-    await Promise.resolve();
-    return running.delete(workspaceId);
-  };
-  const nothing = async () => {
-    await Promise.resolve();
-  };
-  const store = asTestRaw<RunStateStore>({
-    tryClaim: async ({ workspaceId }: { workspaceId: string }) => {
-      await Promise.resolve();
-      const free = !running.has(workspaceId);
-      running.add(workspaceId);
-      return free;
-    },
-    isRunning: async (workspaceId: string) =>
-      await Promise.resolve(running.has(workspaceId)),
-    releaseClaim: release,
-    endRun: release,
-    setRequestId: nothing,
-    extendPlanningLease: nothing,
-    initializeCompletion: nothing,
-  });
-  return { running, store };
-};
 
 const chatOnly = {
   provider: "openai_compatible",
@@ -179,7 +148,7 @@ export const withExtraction = async (
             })
             .from(extractionRuns),
           queued: [...queued],
-          running: new Set(running),
+          running: running(),
         }),
         idle: { runs: [], queued: [], running: new Set() },
         started: {

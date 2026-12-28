@@ -363,7 +363,7 @@ test("a copy whose write ended without an answer is reported as not confirmed", 
       {
         type: "warning",
         title: messages.sharepoint.save.title,
-        description: messages.sharepoint.import.unconfirmed,
+        description: messages.common.notConfirmed,
       },
     ]);
   } finally {

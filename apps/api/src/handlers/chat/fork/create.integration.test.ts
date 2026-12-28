@@ -2205,6 +2205,7 @@ test("branching an own computer chat keeps its run target so follow-ups and a ne
           promptCachingEnabled: false,
           managedAIResidency: "eu",
           desktopAIActions: "preferred",
+          lawSuggestions: "off",
         }),
     }),
   );
@@ -2229,6 +2230,7 @@ test("branching an own computer chat keeps its run target so follow-ups and a ne
         promptCachingEnabled: false,
         managedAIResidency: "eu",
         desktopAIActions: "preferred",
+        lawSuggestions: "off",
       }),
     organizationId: ids.orgA,
     runMode: undefined,

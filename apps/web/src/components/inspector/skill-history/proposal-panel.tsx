@@ -13,6 +13,7 @@ import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { useFormatter } from "@/i18n/formatting-context";
+import { harnessName } from "@/lib/ai-execution/harness-name";
 import { describeUserError } from "@/lib/errors/user-toast";
 import { formatValidityDate } from "@/lib/statutes/statute-format";
 
@@ -174,9 +175,45 @@ const ProposalTakeOver = ({
   }
 };
 
+/**
+ * Where a law change suggestion was written. In the cloud it says so only
+ * when a member's computer was meant to write it and did not. Undefined from
+ * an API that does not say it yet.
+ */
+const ProposalWrittenOn = ({
+  writtenOn,
+}: {
+  writtenOn: SkillProposalDetail["writtenOn"] | undefined;
+}) => {
+  const t = useTranslations();
+  if (writtenOn === null || writtenOn === undefined) {
+    return null;
+  }
+  const line = () => {
+    switch (writtenOn.target) {
+      case "desktop":
+        return t("skillHistory.writtenOnMemberComputer", {
+          harness: harnessName(writtenOn.harness),
+        });
+      case "cloud":
+        return writtenOn.reason === "no_computer_answered"
+          ? t("skillHistory.writtenInCloudInstead")
+          : null;
+      default:
+        writtenOn satisfies never;
+        return panic("Unknown place a proposal was written");
+    }
+  };
+  const text = line();
+  return text === null ? null : (
+    <p className="text-muted-foreground order-last w-full text-xs">{text}</p>
+  );
+};
+
 type ProposalActionBarProps = {
   proposal: Pick<
     SkillProposalDetail,
+    | "writtenOn"
     | "status"
     | "summary"
     | "baseIsCurrent"
@@ -289,6 +326,7 @@ export const ProposalActionBar = ({
           {t("skillHistory.updateToCurrent")}
         </Button>
       ) : null}
+      <ProposalWrittenOn writtenOn={proposal.writtenOn} />
       <ProposalTakeOver
         onTakeOver={onTakeOver}
         state={proposal.takeOver}

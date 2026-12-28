@@ -11,6 +11,11 @@ import { assertProperty } from "@stll/property-testing";
 import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
 import { digestFile, type FailureRecord } from "./ci-failure-digest";
 import {
+  FLAKE_REPORT_EVIDENCE,
+  HISTORY_WINDOW_DAYS,
+  quarantineArtifactName,
+} from "./flaky-test-evidence";
+import {
   buildHistory,
   collectEvidence,
   type Evidence,
@@ -20,7 +25,6 @@ import {
   GhCommandError,
   HISTORY_ARTIFACT,
   HISTORY_FILE,
-  HISTORY_WINDOW_DAYS,
   jobFamily,
   jobSummary,
   type Observation,
@@ -28,7 +32,6 @@ import {
   proposalBody,
   PROPOSED_QUARANTINE_DAYS,
   proposeQuarantine,
-  quarantineArtifactName,
   quarantineCandidates,
   resolveOwners,
   resolveTestFile,
@@ -529,18 +532,21 @@ describe("evidence collection", () => {
                   id: 1,
                   head_sha: sha(1),
                   conclusion: "success",
+                  head_repository: { full_name: "stella/stella" },
                   run_started_at: at(1),
                 },
                 {
                   id: 2,
                   head_sha: sha(2),
                   conclusion: "success",
+                  head_repository: { full_name: "stella/stella" },
                   run_started_at: at(1),
                 },
                 {
                   id: 3,
                   head_sha: sha(3),
                   conclusion: "failure",
+                  head_repository: { full_name: "stella/stella" },
                   run_started_at: at(1),
                 },
               ],
@@ -640,6 +646,7 @@ describe("evidence collection", () => {
                 id,
                 head_sha: sha(id),
                 conclusion: "failure",
+                head_repository: { full_name: "stella/stella" },
                 run_started_at: createdAt(id),
               })),
             },
@@ -678,70 +685,74 @@ describe("evidence collection", () => {
     expect(downloads).toEqual(["1"]);
   });
 
-  test("a gate report is read by its judged runs, and an older one by all its runs", async () => {
-    const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
-    roots.push(workdir);
-    const result = { file: "scripts/a.test.ts", runs: 5 };
-    const gh: Gh = async (args) => {
-      const dir = args.at(args.indexOf("--dir") + 1) ?? "";
-      if (args.at(0) === "run") {
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(
-          path.join(dir, "flake-gate-report.json"),
-          JSON.stringify({
-            results: [
-              { ...result, judgedRuns: 4, failedTests: { always: 4 } },
-              { ...result, failedTests: { sometimes: 4 } },
-            ],
-          }),
-        );
-        return Result.ok("");
-      }
-      const url = args.at(-1) ?? "";
-      if (url.includes("name=flake-gate-report")) {
-        return Result.ok(artifacts([1]));
-      }
-      if (
-        url.includes("/workflows/ci.yml/runs") &&
-        url.includes("created=2026-10-15")
-      ) {
-        const run = {
-          id: 1,
-          head_sha: sha(1),
-          conclusion: "success",
-          run_started_at: at(1),
-        };
+  test.each([...FLAKE_REPORT_EVIDENCE.workflows])(
+    "a report of %s is read by its judged runs, and without them by all its runs",
+    async (workflow) => {
+      const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
+      roots.push(workdir);
+      const result = { file: "scripts/a.test.ts", runs: 5 };
+      const gh: Gh = async (args) => {
+        const dir = args.at(args.indexOf("--dir") + 1) ?? "";
+        if (args.at(0) === "run") {
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(
+            path.join(dir, "flake-gate-report.json"),
+            JSON.stringify({
+              results: [
+                { ...result, judgedRuns: 4, failedTests: { always: 4 } },
+                { ...result, failedTests: { sometimes: 4 } },
+              ],
+            }),
+          );
+          return Result.ok("");
+        }
+        const url = args.at(-1) ?? "";
+        if (url.includes("name=flake-gate-report")) {
+          return Result.ok(artifacts([1]));
+        }
+        if (
+          url.includes(`/workflows/${workflow}/runs`) &&
+          url.includes("created=2026-10-15")
+        ) {
+          const run = {
+            id: 1,
+            head_sha: sha(1),
+            conclusion: "success",
+            head_repository: { full_name: "stella/stella" },
+            run_started_at: at(1),
+          };
+          return Result.ok(
+            JSON.stringify([{ total_count: 1, workflow_runs: [run] }]),
+          );
+        }
         return Result.ok(
-          JSON.stringify([{ total_count: 1, workflow_runs: [run] }]),
+          url.includes("/runs?")
+            ? JSON.stringify([{ total_count: 0, workflow_runs: [] }])
+            : artifacts([]),
         );
-      }
-      return Result.ok(
-        url.includes("/runs?")
-          ? JSON.stringify([{ total_count: 0, workflow_runs: [] }])
-          : artifacts([]),
-      );
-    };
-    const collected = (
-      await collectEvidence({
-        gh,
-        repository: "stella/stella",
-        now: NOW,
-        workdir,
-      })
-    ).unwrap();
-    expect(
-      collected.evidence.flakeReports.flatMap(({ results }) => results),
-    ).toEqual([
-      { ...result, runs: 4, failedTests: { always: 4 } },
-      { ...result, failedTests: { sometimes: 4 } },
-    ]);
-    // Failing in every judged run is no flake.
-    expect(
-      Object.keys(
-        buildHistory({ evidence: collected.evidence, exists: () => true }),
-      ),
-    ).toEqual([testId({ file: result.file, name: "sometimes" })]);
-  });
+      };
+      const collected = (
+        await collectEvidence({
+          gh,
+          repository: "stella/stella",
+          now: NOW,
+          workdir,
+        })
+      ).unwrap();
+      expect(
+        collected.evidence.flakeReports.flatMap(({ results }) => results),
+      ).toEqual([
+        { ...result, runs: 4, failedTests: { always: 4 } },
+        { ...result, failedTests: { sometimes: 4 } },
+      ]);
+      // Failing in every judged run is no flake.
+      expect(
+        Object.keys(
+          buildHistory({ evidence: collected.evidence, exists: () => true }),
+        ),
+      ).toEqual([testId({ file: result.file, name: "sometimes" })]);
+    },
+  );
 
   test("a week of digests downloads eight at a time and keeps the listing's order", async () => {
     const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
@@ -792,6 +803,7 @@ describe("evidence collection", () => {
                 id,
                 head_sha: sha(id),
                 conclusion: "failure",
+                head_repository: { full_name: "stella/stella" },
                 run_started_at: at(1),
               })),
             },
@@ -852,6 +864,7 @@ describe("evidence collection", () => {
                 id,
                 head_sha: sha(id),
                 conclusion: "failure",
+                head_repository: { full_name: "stella/stella" },
                 run_started_at: at(1),
               })),
             },
@@ -948,6 +961,42 @@ describe("evidence collection", () => {
     }
   });
 
+  test("lists only runs created before the scan started", async () => {
+    const ends: string[] = [];
+    const gh: Gh = async (args) => {
+      const url = args.at(-1) ?? "";
+      const end = /created=[^&]*\.\.([^&]+)/u.exec(url)?.[1];
+      if (end === undefined) {
+        return Result.ok(artifacts([]));
+      }
+      ends.push(end);
+      // A run that starts while the pages of a still open window are read
+      // moves the last run of one page to the next.
+      const isOpen = Date.parse(end) >= NOW.getTime();
+      const run = {
+        id: 1,
+        head_sha: "abc",
+        conclusion: "success",
+        head_repository: { full_name: "stella/stella" },
+        run_started_at: at(1),
+      };
+      return Result.ok(
+        JSON.stringify([
+          { total_count: 1, workflow_runs: [run] },
+          { total_count: 2, workflow_runs: isOpen ? [run] : [] },
+        ]),
+      );
+    };
+    const collected = await collectEvidence({
+      gh,
+      repository: "stella/stella",
+      now: NOW,
+      workdir: tmpdir(),
+    });
+    expect(collected.isOk()).toBe(true);
+    expect(ends).toContain("2026-10-17T11:59:00Z");
+  });
+
   test.each([1001, 2, 1000, 1002])(
     "checks the combined count after splitting a capped listing: %s",
     async (combinedCount) => {
@@ -970,6 +1019,7 @@ describe("evidence collection", () => {
               : Math.ceil(combinedCount / 2) + index + 1,
             head_sha: "abc",
             conclusion: "success",
+            head_repository: { full_name: "stella/stella" },
             run_started_at: firstHalf
               ? "2026-10-10T08:00:00Z"
               : "2026-10-10T20:00:00Z",
@@ -1086,7 +1136,9 @@ describe("evidence collection", () => {
     expect(collected.isOk()).toBe(true);
   });
 
-  test("the latest published history is read from its artifact", async () => {
+  const latestHistory = async (
+    pages: readonly (readonly { id: number; head: number; expired?: true }[])[],
+  ) => {
     const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
     roots.push(workdir);
     const history = {
@@ -1094,26 +1146,77 @@ describe("evidence collection", () => {
       tests: { [ID]: [retryPass(1)] },
       flakyChecks: [],
     };
+    const downloads: string[] = [];
+    let listings = 0;
     const gh: Gh = async (args) => {
       if (args.at(0) === "run") {
         const dir = args.at(args.indexOf("--dir") + 1) ?? "";
+        downloads.push(args.at(2) ?? "");
         mkdirSync(dir, { recursive: true });
         writeFileSync(path.join(dir, HISTORY_FILE), JSON.stringify(history));
         return Result.ok("");
       }
-      expect(args.at(-1)).toContain(`name=${HISTORY_ARTIFACT}`);
+      const query = new URL(args.at(-1) ?? "", "https://api.github.com/")
+        .searchParams;
+      expect(query.get("name")).toBe(HISTORY_ARTIFACT);
+      listings += 1;
       return Result.ok(
         JSON.stringify({
-          artifacts: [{ expired: false, workflow_run: { id: 7 } }],
+          artifacts: (pages.at(Number(query.get("page")) - 1) ?? []).map(
+            ({ id, head, expired = false }) => ({
+              expired,
+              workflow_run: { id, repository_id: 1, head_repository_id: head },
+            }),
+          ),
         }),
       );
     };
-    const fetched = await fetchLatestHistory({
-      gh,
-      repository: "stella/stella",
-      workdir,
-    });
-    expect(fetched.isOk() ? fetched.value : undefined).toEqual(history);
+    const fetched = (
+      await fetchLatestHistory({ gh, repository: "stella/stella", workdir })
+    ).unwrap();
+    return { downloads, isRead: Bun.deepEquals(fetched, history), listings };
+  };
+  const otherPage = Array.from({ length: 100 }, (_, index) => ({
+    id: 1000 + index,
+    head: 2,
+  }));
+
+  test("the latest history that a run of this repository's branches published is read", async () => {
+    expect(
+      await latestHistory([
+        [
+          { id: 5, head: 2 },
+          { id: 6, head: 1, expired: true },
+          { id: 7, head: 1 },
+          { id: 8, head: 1 },
+        ],
+      ]),
+    ).toEqual({ downloads: ["7"], isRead: true, listings: 1 });
+  });
+
+  test("the latest history is looked for page by page until one is found", async () => {
+    expect(
+      await latestHistory([
+        otherPage,
+        otherPage,
+        [{ id: 7, head: 1 }],
+        [{ id: 8, head: 1 }],
+      ]),
+    ).toEqual({ downloads: ["7"], isRead: true, listings: 3 });
+  });
+
+  test("without a history the lookup ends with the pages", async () => {
+    for (const [pages, listings] of [
+      [[], 1],
+      [[otherPage], 2],
+      [[otherPage, [{ id: 9, head: 2 }]], 2],
+    ] as const) {
+      expect(await latestHistory(pages)).toEqual({
+        downloads: [],
+        isRead: false,
+        listings,
+      });
+    }
   });
 });
 

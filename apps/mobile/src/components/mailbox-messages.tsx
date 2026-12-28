@@ -21,12 +21,13 @@ import { Loader } from "@stll/ui/loader";
 import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
+import { BackIcon } from "@/components/direction-icons";
 import { EmailReading } from "@/components/email-reading";
 import {
   FilePartOpenerContext,
   FilePartSaveContext,
 } from "@/components/file-part-list";
-import { ArrowLeftIcon, MailIcon, SaveIcon } from "@/icons.gen";
+import { MailIcon, SaveIcon } from "@/icons.gen";
 import { useUiColors } from "@/theme";
 
 const ICON_SIZE = 18;
@@ -159,7 +160,7 @@ export const MailboxMessages = ({
     return (
       <View className="gap-4">
         <Button
-          icon={<ArrowLeftIcon color={ui.foreground} size={ICON_SIZE} />}
+          icon={<BackIcon color={ui.foreground} size={ICON_SIZE} />}
           onPress={() => {
             setOpen(null);
           }}

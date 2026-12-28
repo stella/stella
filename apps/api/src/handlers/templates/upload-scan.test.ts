@@ -106,7 +106,10 @@ describe("template uploads are scanned", () => {
         audit: NO_AUDIT,
         safeDb: NO_DB,
         scopedDb: NO_DB,
-        body: { file: await makeAttachedTemplateDocx() },
+        body: {
+          file: await makeAttachedTemplateDocx(),
+          expectedUpdatedAt: new Date(0).toISOString(),
+        },
         params: {
           templateId: toSafeId<"template">(
             "00000000-0000-4000-8000-000000000001",

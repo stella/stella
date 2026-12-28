@@ -1,14 +1,18 @@
 import { panic } from "better-result";
 import { describe, expect, jest, test } from "bun:test";
 import * as fc from "fast-check";
+import { createStore } from "zustand";
 
 import { assertProperty } from "@stll/property-testing";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
+import type { InspectorTabsStore } from "@/components/inspector/inspector-store-types";
+import { createInspectorTabsSlice } from "@/components/inspector/inspector-tabs-slice";
 
 import {
   finishReleasedDocxEditors,
+  requestDocxEditorLeave,
   retryDocxEditorRelease,
   useDocxEditorHostStore,
 } from "./docx-editor-host-store";
@@ -59,7 +63,7 @@ const inspectorClaim = (sequence: number): DocxEditorClaim => ({
   bindings,
   canUnlock: true,
   document,
-  initialScrollTop: 420,
+  initialPosition: 420,
   isEditing: false,
   scaleOffset: undefined,
   sequence,
@@ -118,7 +122,7 @@ type ClaimChange =
   | "scaleOffset"
   | "propertyId"
   | "bindings"
-  | "initialScrollTop";
+  | "initialPosition";
 
 const changedClaim = (
   base: DocxEditorClaim,
@@ -135,9 +139,9 @@ const changedClaim = (
       return { ...base, document: { ...document, propertyId: "property-2" } };
     case "bindings":
       return { ...base, bindings: { onClose: () => undefined } };
-    case "initialScrollTop":
+    case "initialPosition":
       return base.slot === DOCX_EDITOR_SLOT.inspector
-        ? { ...base, initialScrollTop: 99 }
+        ? { ...base, initialPosition: 99 }
         : { ...base, canUnlock: !base.canUnlock };
     default:
       change satisfies never;
@@ -157,7 +161,7 @@ describe("hosted DOCX editor: claiming", () => {
           "scaleOffset",
           "propertyId",
           "bindings",
-          "initialScrollTop",
+          "initialPosition",
         ),
         (slot, change) => {
           const base = claimFor(slot, 1);
@@ -554,6 +558,7 @@ describe("every last DOCX slot finishes through the mounted editor", () => {
               return await gate.promise;
             },
             flushPendingChanges: async () => await Promise.resolve(),
+            holdsUnsavedWork: () => false,
             print: () => undefined,
             unlock: () => undefined,
           };
@@ -591,4 +596,112 @@ describe("every last DOCX slot finishes through the mounted editor", () => {
       });
     }
   }
+});
+
+describe("closing the tab of a document", () => {
+  test("closing follows a new version published while leaving", async () => {
+    const store = createStore<InspectorTabsStore>()((set, get) =>
+      createInspectorTabsSlice(set, get),
+    );
+    store.setState({
+      activeId: document.fileFieldId,
+      tabs: [
+        {
+          ...document,
+          type: "pdf",
+          id: document.fileFieldId,
+          label: "Lease",
+          fileName: "Lease.docx",
+          pdfFileId: "file-1",
+        },
+      ],
+    });
+    try {
+      useDocxEditorHostStore.getState().claimSlot(hostKey, inspectorClaim(1));
+      const entry =
+        useDocxEditorHostStore.getState().registry[hostKey] ??
+        panic("missing editor");
+      entry.hostActionsRef.current = {
+        leave: async () => {
+          store.getState().replaceFileFieldId(document.fileFieldId, "field-2");
+          return await Promise.resolve(true);
+        },
+        flushPendingChanges: async () => await Promise.resolve(),
+        holdsUnsavedWork: () => true,
+        print: () => undefined,
+        unlock: () => undefined,
+      };
+      store.getState().closeTab(document.fileFieldId);
+      expect(store.getState().activeId).toBe("field-2");
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(store.getState().tabs).toHaveLength(0);
+    } finally {
+      useDocxEditorHostStore.setState({ registry: EMPTY_DOCX_EDITOR_REGISTRY });
+    }
+  });
+
+  const closeWith = async ({
+    slots,
+    unsaved,
+    left,
+  }: {
+    slots: readonly DocxEditorSlotName[];
+    unsaved: boolean;
+    left: boolean;
+  }) => {
+    const { claimSlot } = useDocxEditorHostStore.getState();
+    const leave = jest.fn(async () => await Promise.resolve(left));
+    const proceed = jest.fn(() => undefined);
+    try {
+      for (const [at, slot] of slots.entries()) {
+        claimSlot(hostKey, claimFor(slot, at + 1));
+      }
+      const entry =
+        useDocxEditorHostStore.getState().registry[hostKey] ??
+        panic("missing claimed editor");
+      entry.hostActionsRef.current = {
+        leave,
+        flushPendingChanges: async () => await Promise.resolve(),
+        holdsUnsavedWork: () => unsaved,
+        print: () => undefined,
+        unlock: () => undefined,
+      };
+      requestDocxEditorLeave({ document, proceed });
+      const atOnce = proceed.mock.calls.length;
+      await Promise.resolve();
+      await Promise.resolve();
+      return {
+        asked: leave.mock.calls.length,
+        atOnce,
+        closed: proceed.mock.calls.length,
+      };
+    } finally {
+      useDocxEditorHostStore.setState({ registry: EMPTY_DOCX_EDITOR_REGISTRY });
+    }
+  };
+  const inspector = [DOCX_EDITOR_SLOT.inspector];
+
+  test("waits until unsaved text has a place, and stays open without one", async () => {
+    expect(
+      await closeWith({ slots: inspector, unsaved: true, left: true }),
+    ).toEqual({ asked: 1, atOnce: 0, closed: 1 });
+    expect(
+      await closeWith({ slots: inspector, unsaved: true, left: false }),
+    ).toEqual({ asked: 1, atOnce: 0, closed: 0 });
+  });
+
+  test("closes at once with nothing unsaved, or while the page still shows it", async () => {
+    const closedAtOnce = { asked: 0, atOnce: 1, closed: 1 };
+    expect(
+      await closeWith({ slots: inspector, unsaved: false, left: true }),
+    ).toEqual(closedAtOnce);
+    expect(
+      await closeWith({
+        slots: [DOCX_EDITOR_SLOT.main, DOCX_EDITOR_SLOT.inspector],
+        unsaved: true,
+        left: true,
+      }),
+    ).toEqual(closedAtOnce);
+  });
 });

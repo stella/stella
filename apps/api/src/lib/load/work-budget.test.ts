@@ -71,6 +71,37 @@ test("queue bounds, timeout retry, abort removal, and double release are enforce
   expect(() => held.release()).toThrow("released twice");
 });
 
+test("a request can shorten the budget's wait but not lengthen it", async () => {
+  jest.useFakeTimers();
+  try {
+    const budget = createWorkBudget({
+      slots: 1,
+      bytes: 10,
+      maxWaiters: 3,
+      maxWaitMs: 100,
+    });
+    await budget.acquire({});
+    const refused: string[] = [];
+    const wait = async (name: string, maxWaitMs?: number) => {
+      const result = await budget.acquire({ maxWaitMs });
+      refused.push(`${name}: ${result.type === "refused" && result.reason}`);
+    };
+    const waits = [wait("longer", 1000), wait("shorter", 40), wait("same")];
+    jest.advanceTimersByTime(39);
+    expect(budget.stats().queued).toBe(3);
+    jest.advanceTimersByTime(1);
+    expect(budget.stats().queued).toBe(2);
+    jest.advanceTimersByTime(59);
+    expect(budget.stats().queued).toBe(2);
+    jest.advanceTimersByTime(1);
+    expect(budget.stats().queued).toBe(0);
+    await Promise.all(waits);
+    expect(refused).toEqual(["shorter: busy", "longer: busy", "same: busy"]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test("memory pressure closes the queue and determines its timeout refusal", async () => {
   let memoryOpen = true;
   const budget = createWorkBudget({

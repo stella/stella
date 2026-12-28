@@ -524,7 +524,12 @@ const CompareWordingDates = ({ dates, version }: CompareWordingDatesProps) => {
         </p>
       )}
       {dates.map(({ anchorId, date, type }) => (
-        <PrintedWordingRange date={date} key={anchorId} type={type} />
+        <PrintedWordingRange
+          end={legislationWindowEnd(version)}
+          date={date}
+          key={anchorId}
+          type={type}
+        />
       ))}
     </div>
   );
@@ -1200,17 +1205,15 @@ const MoveMarker = ({ end, onJump, provision, upward }: MoveMarkerProps) => {
  * readers; stacked, the heads are gone and every cell shows it.
  */
 const VersionName = ({ version }: { version: PublicStatuteVersion }) => {
-  const t = useTranslations();
-  const format = useFormatter();
-  const date = formatValidityDate(version.versionValidFrom, format);
-
-  if (date === null) {
+  const { wordingSince } = useStatuteWindowFormat();
+  const end = legislationWindowEnd(version);
+  if (version.versionValidFrom === null && end.type !== "stated-until") {
     return null;
   }
 
   return (
     <span className="text-muted-foreground text-2xs block md:sr-only">
-      {t("statutes.inForceSince", { date })}
+      {wordingSince({ validFrom: version.versionValidFrom, end })}
     </span>
   );
 };

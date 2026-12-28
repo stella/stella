@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -36,6 +38,7 @@ export const PropertyPopoverTrigger = ({
 }: PropertyPopoverTriggerProps) => {
   const t = useTranslations();
   const isValid = isPropertyValid(property);
+  const modelLabelId = useId();
 
   return (
     <Tooltip
@@ -49,6 +52,10 @@ export const PropertyPopoverTrigger = ({
         <PopoverTrigger
           render={
             <Button
+              aria-describedby={
+                property.tool.type === "ai-model" ? modelLabelId : undefined
+              }
+              aria-label={name}
               className="h-full w-full justify-start text-start"
               size="sm"
               variant="ghost"
@@ -62,9 +69,27 @@ export const PropertyPopoverTrigger = ({
         className={cn(isValid ? "" : "text-warning")}
         type={property.content.type}
       />
-      <TruncatedText className="w-0 flex-1">
+      <TruncatedText
+        className={cn(
+          // The word "AI" follows the name instead of sitting apart from it.
+          property.tool.type === "ai-model" ? "min-w-0" : "w-0 flex-1",
+          (property.content.type === "int" ||
+            property.content.type === "money") &&
+            "ms-auto text-end",
+        )}
+      >
         <HighlightedText text={name} />
       </TruncatedText>
+      {property.tool.type === "ai-model" && (
+        // Said once, at the top of the column; each answer below shows the
+        // page it was read from.
+        <span
+          className="text-muted-foreground text-2xs shrink-0 font-normal"
+          id={modelLabelId}
+        >
+          {t("inbox.origin.model")}
+        </span>
+      )}
     </Tooltip>
   );
 };

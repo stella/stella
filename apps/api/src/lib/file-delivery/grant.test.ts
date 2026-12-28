@@ -350,10 +350,12 @@ test("a store that is down is reported, not read as a link that ended", async ()
       "A".repeat(FILE_DELIVERY_GRANT_LENGTH),
     );
     for (const answer of [issued, found]) {
-      expect(answer.isErr() ? answer.error : null).toMatchObject({
-        _tag: "FileDeliveryGrantStoreUnavailable",
-        cause: down,
-      });
+      expect(answer.isErr() ? answer.error : null).toEqual(
+        expect.objectContaining({
+          _tag: "FileDeliveryGrantStoreUnavailable",
+          cause: down,
+        }),
+      );
     }
   } finally {
     write.mockRestore();

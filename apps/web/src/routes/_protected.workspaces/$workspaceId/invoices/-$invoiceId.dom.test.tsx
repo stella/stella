@@ -31,7 +31,7 @@ const { QueryClient, QueryClientProvider } =
 const { cleanup, render, waitFor, fireEvent, act, within } =
   await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
-const { IntlProvider } = await import("use-intl");
+const { createTranslator, IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
@@ -121,6 +121,7 @@ const invoice = {
   deductibleAdvances: { type: "complete", rows: [] },
   deductedBy: { type: "complete", rows: [] },
   removal: { type: "correct-only" },
+  workOnRemoval: { type: "freed" },
   sentAt: "2026-01-15T10:00:00.000Z",
   paidAt: null,
   finalizedAt: "2026-01-15T10:00:00.000Z",
@@ -180,6 +181,12 @@ class InvoiceStatusServer {
   /** Whether opening the page first reads the invoice, as the route does. */
   routeReads = false;
   status: InvoiceStatus;
+  updatedAt = invoice.updatedAt;
+  buyerName: string = invoice.buyerName;
+  /** Holds back the answer to every read until it settles. */
+  held: Promise<undefined> | undefined;
+  /** The version each transition was decided on. */
+  readonly versions: unknown[] = [];
 
   constructor(status: InvoiceStatus) {
     this.status = status;
@@ -190,7 +197,13 @@ class InvoiceStatusServer {
       if (!this.readable) {
         throw new TypeError("Connection lost while reading the invoice");
       }
-      return Response.json({ ...invoice, status: this.status });
+      await this.held;
+      return Response.json({
+        ...invoice,
+        status: this.status,
+        buyerName: this.buyerName,
+        updatedAt: this.updatedAt,
+      });
     }
     const body: unknown = await request.json();
     const action =
@@ -198,6 +211,11 @@ class InvoiceStatusServer {
         ? String(body.action)
         : panic("A transition names its action");
     this.actions.push(action);
+    const version =
+      typeof body === "object" && body !== null && "expectedUpdatedAt" in body
+        ? body.expectedUpdatedAt
+        : undefined;
+    this.versions.push(version);
     const lost = this.lostReply;
     this.lostReply = null;
     if (lost === "before_commit") {
@@ -211,6 +229,12 @@ class InvoiceStatusServer {
           code: "invoice_transition_unavailable",
           message: `Cannot ${action} invoice from its current status`,
         },
+        { status: 409 },
+      );
+    }
+    if (version !== undefined && version !== this.updatedAt) {
+      return Response.json(
+        { code: "version_conflict", message: "Invoice changed" },
         { status: 409 },
       );
     }
@@ -380,28 +404,30 @@ const mountInvoice = async (
     isServer: false,
   });
   await appRouter.load();
-  const view = render(
-    <QueryClientProvider client={client}>
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider
-            user={{
-              activeOrganizationId: invoice.organizationId,
-              email: "member@example.test",
-              id: "member-1",
-              image: null,
-              name: "Member",
-              preferredName: null,
-              timezoneId: "UTC",
-              wordEditShortcut: null,
-            }}
-          >
-            <router.RouterProvider router={appRouter} />
-          </AuthenticatedUserProvider>
-        </FormattingProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
-  );
+  const renderInvoice = () =>
+    render(
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <AuthenticatedUserProvider
+              user={{
+                activeOrganizationId: invoice.organizationId,
+                email: "member@example.test",
+                id: "member-1",
+                image: null,
+                name: "Member",
+                preferredName: null,
+                timezoneId: "UTC",
+                wordEditShortcut: null,
+              }}
+            >
+              <router.RouterProvider router={appRouter} />
+            </AuthenticatedUserProvider>
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+  const view = await act(async () => renderInvoice());
   return { client, view, history: appRouter.history };
 };
 
@@ -420,18 +446,16 @@ test("a read-only member opens a sent invoice without requesting send history", 
   client.clear();
 });
 
-test("a member with invoice update permission loads send history", async () => {
+test("an invoice nobody emailed shows no send history", async () => {
   const { client, view } = await mountInvoice("member");
 
-  expect(
-    await view.findByText(messages.billing.invoices.sending.historyTitle),
-  ).toBeDefined();
+  expect(await view.findByText(invoice.invoiceNumber)).toBeDefined();
   await waitFor(() => {
     expect(requests.some((pathname) => pathname.endsWith("/sends"))).toBe(true);
   });
   expect(
-    view.queryByText(messages.billing.invoices.sending.historyEmpty),
-  ).toBeDefined();
+    view.queryByText(messages.billing.invoices.sending.historyTitle),
+  ).toBeNull();
   view.unmount();
   client.clear();
 });
@@ -443,6 +467,67 @@ const draftInvoice = {
   sentAt: null,
   finalizedAt: null,
 } satisfies Invoice;
+
+test.each([true, false])(
+  "a draft credit separates the original's balance from its potential excess (preview available %s)",
+  async (available) => {
+    const { formatCurrencyAmount } =
+      await import("@/components/billing/format-currency");
+    const id = toSafeId<"invoice">("019a0000-0000-7000-8000-000000000009");
+    const { client, view } = await mountInvoice("external", true, true, [], {
+      ...draftInvoice,
+      documentType: "credit_note",
+      originalInvoiceId: id,
+      totalAmount: cents(-3000),
+      netAmount: cents(-3000),
+      totals: {
+        ...draftInvoice.totals,
+        netAmountMinor: cents(-3000),
+        grossAmountMinor: cents(-3000),
+      },
+      outstandingAmount: cents(3000),
+      refundLimit: cents(0),
+      originalInvoice: {
+        id,
+        invoiceNumber: "INV-2025-012",
+        status: "sent",
+        creditPreview: available
+          ? {
+              current: {
+                outstandingAmount: cents(2500),
+                excessAmount: cents(0),
+              },
+              projected: {
+                outstandingAmount: cents(0),
+                excessAmount: cents(500),
+              },
+            }
+          : null,
+      },
+    });
+    const t = createTranslator({
+      locale: "en",
+      messages,
+      namespace: "billing.invoices",
+    });
+    const expected = available
+      ? t("creditPreview", {
+          current: t("payments.outstandingAmount", {
+            amount: formatCurrencyAmount(2500, invoice.currency),
+          }),
+          projected: t("creditExcess", {
+            amount: formatCurrencyAmount(500, invoice.currency),
+          }),
+        })
+      : t("creditPreviewUnavailable");
+    expect(
+      await view.findByText(expected, { normalizer: (value) => value }),
+    ).toBeDefined();
+    expect(view.queryByText(t("payments.refundDue"))).toBeNull();
+    view.unmount();
+    client.clear();
+  },
+);
 
 const openEditForm = async () => {
   const mounted = await mountInvoice("member", true, true, [], draftInvoice);
@@ -578,7 +663,13 @@ for (const deploymentEnabled of [false, true]) {
         [PAST_SEND],
       );
       expect(await view.findByText(invoice.invoiceNumber)).toBeDefined();
-      const send = view.queryByRole("button", {
+      await act(async () => {
+        fireEvent.click(
+          view.getByRole("button", { name: messages.common.actions }),
+        );
+      });
+      await view.findByRole("menu");
+      const send = view.queryByRole("menuitem", {
         name: messages.billing.invoices.sendByEmail,
       });
       expect(send !== null).toBe(deploymentEnabled && grantEnabled);
@@ -592,7 +683,7 @@ for (const deploymentEnabled of [false, true]) {
       ).toBeDefined();
       expect(
         view.queryByRole("button", {
-          name: messages.billing.invoices.sending.sendAgain,
+          name: messages.common.sendAgain,
         }) !== null,
       ).toBe(deploymentEnabled && grantEnabled);
       if (send !== null) {
@@ -611,6 +702,22 @@ for (const deploymentEnabled of [false, true]) {
     });
   }
 }
+
+const chooseAction = async (
+  view: Awaited<ReturnType<typeof mountInvoice>>["view"],
+  name: string,
+) => {
+  const trigger = await view.findByRole("button", {
+    name: messages.common.actions,
+  });
+  await act(async () => {
+    fireEvent.click(trigger);
+  });
+  const item = await view.findByRole("menuitem", { name });
+  await act(async () => {
+    fireEvent.click(item);
+  });
+};
 
 type StatusPageOptions = {
   shown?: Partial<Invoice>;
@@ -647,6 +754,8 @@ const mountStatusActions = async (
         fireEvent.click(target);
       });
     },
+    /** Opens the menu of rarer actions and chooses one. */
+    choose: async (name: string) => await chooseAction(view, name),
     settled: async () =>
       await waitFor(() => expect(client.isMutating()).toBe(0)),
     close: () => {
@@ -657,6 +766,7 @@ const mountStatusActions = async (
   };
 };
 
+const STATUS = "[data-slot=list-item-status]";
 const STATUS_LABELS = messages.billing.invoices.statuses;
 const STATUS_ACTIONS = [
   {
@@ -679,7 +789,7 @@ const STATUS_ACTIONS = [
   },
   {
     action: "void",
-    label: messages.billing.invoices.void,
+    label: messages.billing.invoices.voidInvoice,
     from: "finalized",
     to: "void",
   },
@@ -690,13 +800,30 @@ const pressAction = async (
   { action, label }: (typeof STATUS_ACTIONS)[number],
   presses = 1,
 ) => {
-  let target = await page.findButton(label);
-  if (action === "void") {
-    await page.press(label);
-    target = within(await page.view.findByRole("alertdialog")).getByRole(
-      "button",
-      { name: messages.billing.invoices.voidInvoice },
-    );
+  let target: HTMLElement;
+  switch (action) {
+    case "finalize":
+      target = await page.findButton(label);
+      break;
+    case "revert_to_draft":
+      await act(async () => {
+        fireEvent.click(await page.findButton(messages.common.actions));
+      });
+      target = await page.view.findByRole("menuitem", { name: label });
+      break;
+    case "send":
+    case "void": {
+      const shown = page.view.queryByRole("button", { name: label });
+      await (shown === null ? page.choose(label) : page.press(label));
+      target = within(await page.view.findByRole("alertdialog")).getByRole(
+        "button",
+        { name: label },
+      );
+      break;
+    }
+    default:
+      action satisfies never;
+      panic("Unknown status action");
   }
   await act(async () => {
     for (let press = 0; press < presses; press += 1) {
@@ -714,7 +841,7 @@ test.each(STATUS_ACTIONS)(
 
       expect(
         await page.view.findByText(STATUS_LABELS[statusAction.to], {
-          selector: "h2 + span",
+          selector: STATUS,
         }),
       ).toBeDefined();
       await page.settled();
@@ -742,7 +869,7 @@ test.each(
       await page.settled();
       expect(
         await page.view.findByText(STATUS_LABELS[statusAction.to], {
-          selector: "h2 + span",
+          selector: STATUS,
         }),
       ).toBeDefined();
       expect(page.server.actions).toEqual([statusAction.action]);
@@ -809,7 +936,7 @@ test("a transition nobody can confirm blocks further ones until the invoice is r
   }
 });
 
-const VOID = STATUS_ACTIONS[3];
+const [FINALIZE, MARK_SENT, REVERT, VOID] = STATUS_ACTIONS;
 
 test("voiding with a reply and a status nobody can read closes the question and says so once", async () => {
   const page = await mountStatusActions(VOID.from);
@@ -834,9 +961,7 @@ test("voiding with a reply and a status nobody can read closes the question and 
     page.server.readable = true;
     await page.press(messages.common.refresh);
     expect(
-      await page.view.findByText(STATUS_LABELS.void, {
-        selector: "h2 + span",
-      }),
+      await page.view.findByText(STATUS_LABELS.void, { selector: STATUS }),
     ).toBeDefined();
     expect(page.server.actions).toEqual(["void"]);
   } finally {
@@ -867,9 +992,7 @@ test.each(LOSSES)(
         );
       });
       expect(
-        await page.view.findByText(STATUS_LABELS.void, {
-          selector: "h2 + span",
-        }),
+        await page.view.findByText(STATUS_LABELS.void, { selector: STATUS }),
       ).toBeDefined();
       expect(page.server.actions).toEqual(["void", "void"]);
       expect(page.toast).not.toHaveBeenCalled();
@@ -969,9 +1092,16 @@ test.each(STATUS_ACTIONS)(
         if (from !== statusAction.from) {
           continue;
         }
-        const outdated = await page.findButton(label);
+        const outdated = await page.findButton(
+          page.view.queryByRole("button", { name: label }) === null
+            ? messages.common.actions
+            : label,
+        );
         expect(outdated.getAttribute("aria-disabled")).toBe("true");
-        await page.press(label);
+        await act(async () => {
+          fireEvent.click(outdated);
+        });
+        expect(page.view.queryByRole("menu")).toBeNull();
       }
       expect(page.server.actions).toEqual([statusAction.action]);
       expect(page.toast).not.toHaveBeenCalled();
@@ -981,7 +1111,7 @@ test.each(STATUS_ACTIONS)(
 
       expect(
         await page.view.findByText(STATUS_LABELS[statusAction.to], {
-          selector: "h2 + span",
+          selector: STATUS,
         }),
       ).toBeDefined();
       expect(page.view.queryByRole("alert")).toBeNull();
@@ -1007,14 +1137,133 @@ test("an action someone else already took shows the new status without a failure
   }
 });
 
-test("an action the current status no longer allows says so and shows that status", async () => {
-  const page = await mountStatusActions("finalized");
-  page.server.status = "draft";
+const EDITED_AT = "2026-01-16T09:00:00.000Z";
+
+test("finalizing an invoice someone edited meanwhile issues nothing until the edit was shown", async () => {
+  const page = await mountStatusActions("draft");
+  page.server.updatedAt = EDITED_AT;
   try {
-    await page.press(messages.billing.invoices.markSent);
+    await page.press(messages.billing.invoices.finalize);
+    await page.settled();
+
+    expect(page.server.status).toBe("draft");
+    expect(page.toast).toHaveBeenCalledTimes(1);
+    expect(page.toast.mock.calls.at(0)?.at(0)).toMatchObject({
+      title: messages.billing.invoices.changedMeanwhile,
+    });
+
+    await page.press(messages.billing.invoices.finalize);
 
     expect(
-      await page.findButton(messages.billing.invoices.finalize),
+      await page.findButton(messages.billing.invoices.markSent),
+    ).toBeDefined();
+    expect(page.server.versions).toEqual([invoice.updatedAt, EDITED_AT]);
+  } finally {
+    page.close();
+  }
+});
+
+test("voiding an invoice someone edited meanwhile says so in the question", async () => {
+  const page = await mountStatusActions("finalized");
+  page.server.updatedAt = EDITED_AT;
+  try {
+    await pressAction(page, VOID);
+
+    const question = await page.view.findByRole("alertdialog");
+    expect(
+      await within(question).findByText(
+        messages.billing.invoices.changedMeanwhile,
+      ),
+    ).toBeDefined();
+    // Pressing again answers the same question, about the invoice not seen.
+    await act(async () => {
+      fireEvent.click(
+        within(question).getByRole("button", {
+          name: messages.billing.invoices.voidInvoice,
+        }),
+      );
+    });
+    await page.settled();
+    expect(page.server.versions).toEqual([
+      invoice.updatedAt,
+      invoice.updatedAt,
+    ]);
+    expect(page.server.status).toBe("finalized");
+    expect(page.toast).not.toHaveBeenCalled();
+  } finally {
+    page.close();
+  }
+});
+
+test("a question answers for the invoice it was asked about, not one read behind it", async () => {
+  const page = await mountStatusActions("finalized");
+  try {
+    await page.choose(messages.billing.invoices.voidInvoice);
+    const question = await page.view.findByRole("alertdialog");
+    page.server.updatedAt = EDITED_AT;
+    page.server.buyerName = "Edited buyer";
+    await act(async () => {
+      await page.client.invalidateQueries();
+    });
+    // The page behind the question shows the newer invoice.
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("Edited buyer"),
+    );
+    await act(async () => {
+      fireEvent.click(
+        within(question).getByRole("button", {
+          name: messages.billing.invoices.voidInvoice,
+        }),
+      );
+    });
+    await page.settled();
+
+    expect(page.server.versions).toEqual([invoice.updatedAt]);
+    expect(page.server.status).toBe("finalized");
+  } finally {
+    page.close();
+  }
+});
+
+test("finalize waits while the page reads an invoice it knows is old", async () => {
+  const page = await mountStatusActions("draft");
+  const reading = Promise.withResolvers<undefined>();
+  page.server.held = reading.promise;
+  page.server.updatedAt = EDITED_AT;
+  try {
+    await act(async () => {
+      void page.client.invalidateQueries();
+    });
+    await page.press(messages.billing.invoices.finalize);
+    expect(page.server.actions).toEqual([]);
+
+    await act(async () => {
+      reading.resolve(undefined);
+      await reading.promise;
+    });
+    await waitFor(async () => {
+      const finalize = await page.findButton(
+        messages.billing.invoices.finalize,
+      );
+      expect(isDisabledControl(finalize)).toBe(false);
+    });
+    await page.press(messages.billing.invoices.finalize);
+    await page.settled();
+    expect(page.server.versions).toEqual([EDITED_AT]);
+    expect(page.toast).not.toHaveBeenCalled();
+  } finally {
+    page.close();
+  }
+});
+
+test("an action the current status no longer allows says so and shows that status", async () => {
+  const page = await mountStatusActions("finalized");
+  page.server.status = "sent";
+  try {
+    await pressAction(page, REVERT);
+
+    expect(
+      await page.view.findByText(STATUS_LABELS.sent, { selector: STATUS }),
     ).toBeDefined();
     expect(page.toast).toHaveBeenCalledTimes(1);
     expect(page.toast.mock.calls.at(0)?.at(0)).toMatchObject({
@@ -1076,7 +1325,7 @@ const DEPOSIT = {
 const FULL_PAGES = [
   {
     from: "draft",
-    label: messages.billing.invoices.finalize,
+    change: FINALIZE,
     shown: {
       finalizedAt: null,
       sentAt: null,
@@ -1099,15 +1348,14 @@ const FULL_PAGES = [
     },
     offers: [
       messages.billing.invoices.editInvoice,
-      messages.common.delete,
-      messages.billing.invoices.deduction.deductAdvance,
+      messages.common.actions,
       messages.common.remove,
       messages.billing.invoices.lineOverrides.resetRecorded,
     ],
   },
   {
     from: "finalized",
-    label: messages.billing.invoices.markSent,
+    change: MARK_SENT,
     shown: {
       lines: [BILLED_LINE],
       payments: [DEPOSIT],
@@ -1118,16 +1366,15 @@ const FULL_PAGES = [
     offers: [
       messages.clauses.export,
       messages.billing.invoices.send,
-      messages.billing.invoices.sending.sendAgain,
-      messages.billing.invoices.issueCreditNote,
-      messages.billing.invoices.removal.correctInvoice,
+      messages.common.sendAgain,
+      messages.common.actions,
       messages.billing.invoices.payments.record,
       messages.billing.invoices.payments.void,
     ],
   },
 ] satisfies readonly {
   from: InvoiceStatus;
-  label: string;
+  change: (typeof STATUS_ACTIONS)[number];
   shown: Partial<Invoice>;
   offers: readonly string[];
 }[];
@@ -1139,9 +1386,10 @@ const STATUS_FREE_BUTTONS = new Set<string>([
   messages.billing.invoices.sending.revoke,
 ]);
 
+/** An open question hides the page behind it, whose controls count too. */
 const enabledControls = (page: HTMLElement): string[] => [
   ...within(page)
-    .getAllByRole("button")
+    .getAllByRole("button", { hidden: true })
     .filter(
       (control) =>
         control.getAttribute("aria-disabled") !== "true" &&
@@ -1152,7 +1400,7 @@ const enabledControls = (page: HTMLElement): string[] => [
       (control) => control.getAttribute("aria-label") ?? control.textContent,
     ),
   ...within(page)
-    .queryAllByRole("textbox")
+    .queryAllByRole("textbox", { hidden: true })
     .filter((control) => !isDisabledControl(control))
     .map((control) => control.getAttribute("aria-label") ?? ""),
 ];
@@ -1174,7 +1422,7 @@ test.each(
   ),
 )(
   "every action on a $from invoice waits while its status is $blocking",
-  async ({ from, label, shown, offers, blocking, readable, lostReply }) => {
+  async ({ from, change, shown, offers, blocking, readable, lostReply }) => {
     const page = await mountStatusActions(from, { shown, sending: true });
     const gate = Promise.withResolvers<undefined>();
     const answer = page.server.answer.bind(page.server);
@@ -1196,7 +1444,7 @@ test.each(
         expect.arrayContaining([...offers]),
       );
 
-      await page.press(label);
+      await pressAction(page, change);
       if (blocking !== "running") {
         await page.view.findByRole("alert");
       }
@@ -1280,27 +1528,135 @@ test("the other status actions wait while one is running", async () => {
     },
   );
   try {
-    await page.press(messages.billing.invoices.markSent);
+    await pressAction(page, REVERT);
 
-    const running = await page.findButton(messages.billing.invoices.markSent);
-    expect(running.getAttribute("aria-busy")).toBe("true");
     for (const name of [
-      messages.billing.revertToDraft,
-      messages.billing.invoices.void,
+      messages.billing.invoices.markSent,
+      messages.common.actions,
     ]) {
       const waiting = await page.findButton(name);
       expect(waiting.getAttribute("aria-disabled")).toBe("true");
       await page.press(name);
     }
     expect(page.view.queryByRole("alertdialog")).toBeNull();
+    expect(page.view.queryByRole("menu")).toBeNull();
     await act(async () => gate.resolve(undefined));
     await page.settled();
-    expect(page.server.actions).toEqual(["send"]);
+    expect(page.server.actions).toEqual(["revert_to_draft"]);
   } finally {
     held.mockRestore();
     page.close();
   }
 });
+
+test.each([
+  { name: "stands", voidedAt: null, offered: false },
+  {
+    name: "was voided",
+    voidedAt: "2026-01-17T10:00:00.000Z",
+    offered: true,
+  },
+])(
+  "void and revert are offered $offered where a payment $name",
+  async ({ voidedAt, offered }) => {
+    const page = await mountStatusActions("finalized", {
+      shown: { payments: [{ ...DEPOSIT, voidedAt }] },
+    });
+    try {
+      await page.press(messages.common.actions);
+      const menu = within(await page.view.findByRole("menu"));
+      for (const name of [
+        messages.billing.invoices.voidInvoice,
+        messages.billing.revertToDraft,
+      ]) {
+        expect(menu.queryByRole("menuitem", { name }) !== null).toBe(offered);
+      }
+    } finally {
+      page.close();
+    }
+  },
+);
+
+test.each([
+  {
+    asks: "deleting a draft",
+    from: "draft",
+    action: messages.billing.invoices.removal.deleteInvoice,
+    removal: { type: "deletable-draft" },
+  },
+  {
+    asks: "deleting an issued invoice",
+    from: "finalized",
+    action: messages.billing.invoices.removal.deleteInvoice,
+    removal: {
+      type: "deletable-unsent",
+      invoiceNumber: "2026-002",
+      numberRelease: "next_reuses",
+    },
+  },
+  {
+    asks: "voiding",
+    from: "finalized",
+    action: messages.billing.invoices.voidInvoice,
+    removal: { type: "correct-only" },
+  },
+] satisfies readonly {
+  asks: string;
+  from: InvoiceStatus;
+  action: string;
+  removal: Invoice["removal"];
+}[])(
+  "$asks says where the billed work goes",
+  async ({ from, action, removal }) => {
+    const {
+      workFreed: freed,
+      workFreedWhenCredited,
+      workFreedWhenReissued,
+      workPartlyFreed,
+      workStaysBilled,
+    } = messages.billing.invoices.removal;
+    const original = { invoiceId: FOLLOW_UP_ID, invoiceNumber: "2026-001" };
+    const outcomes = [
+      { work: { type: "freed" }, says: freed },
+      {
+        work: {
+          type: "freed_when_credited",
+          creditNoteId: "019a0000-0000-7000-8000-000000000009",
+          ...original,
+        },
+        says: workFreedWhenCredited.replace("{number}", "2026-001"),
+      },
+      {
+        work: { type: "freed_when_reissued", ...original },
+        says: workFreedWhenReissued.replaceAll("{number}", "2026-001"),
+      },
+      {
+        work: { type: "partly_freed", ...original },
+        says: workPartlyFreed.replace("{number}", "2026-001"),
+      },
+      {
+        work: { type: "stays_billed", ...original },
+        says: workStaysBilled.replace("{number}", "2026-001"),
+      },
+    ] satisfies { work: Invoice["workOnRemoval"]; says: string }[];
+    for (const { work, says } of outcomes) {
+      const page = await mountStatusActions(from, {
+        shown: { removal, workOnRemoval: work },
+      });
+      try {
+        await page.choose(action);
+        expect(await page.view.findByText(says)).toBeDefined();
+        for (const other of outcomes) {
+          if (other.says !== says) {
+            expect(page.view.queryByText(other.says)).toBeNull();
+          }
+        }
+      } finally {
+        page.close();
+      }
+    }
+  },
+);
 
 const FOLLOW_UP_ID = toSafeId<"invoice">(
   "019a0000-0000-7000-8000-000000000008",
@@ -1364,7 +1720,7 @@ test.each([
       { preconnect: () => undefined },
     );
     try {
-      await page.press(start);
+      await page.choose(start);
       await page.press(confirm);
       await waitFor(() => expect(writes).toBe(1));
       await act(async () => {
@@ -1375,13 +1731,6 @@ test.each([
           }).queryKey,
         });
       });
-      await waitFor(() =>
-        // The open dialog hides the page behind it from the default query.
-        expect(
-          page.view.queryAllByRole("button", { name: start, hidden: true })
-            .length,
-        ).toBe(0),
-      );
       await act(async () => {
         created.resolve(Response.json(reply));
       });
@@ -1418,7 +1767,7 @@ test("a correction still running cannot be sent again from a reopened dialog", a
     { preconnect: () => undefined },
   );
   try {
-    await page.press(start);
+    await page.choose(start);
     await page.press(confirm);
     await waitFor(() => expect(writes).toBe(1));
     await page.press(messages.common.cancel);
@@ -1426,7 +1775,7 @@ test("a correction still running cannot be sent again from a reopened dialog", a
       expect(page.view.queryAllByRole("dialog").length).toBe(0),
     );
 
-    await page.press(start);
+    await page.choose(start);
     const again = await page.findButton(confirm);
     expect(again.getAttribute("aria-disabled")).toBe("true");
     await page.press(confirm);
@@ -1443,3 +1792,315 @@ test("a correction still running cannot be sent again from a reopened dialog", a
     page.close();
   }
 });
+
+test("finalizing says what happened and offers the way back once", async () => {
+  const page = await mountStatusActions("draft", { sending: true });
+  try {
+    await page.press(messages.billing.invoices.finalize);
+
+    const said = await page.view.findByRole("status");
+    expect(said.textContent).toContain(invoice.invoiceNumber);
+    await page.press(messages.common.actions);
+    await page.view.findByRole("menu");
+    expect(
+      page.view.queryByRole("menuitem", {
+        name: messages.billing.revertToDraft,
+      }),
+    ).toBeNull();
+    await act(async () => {
+      fireEvent.click(
+        within(said).getByRole("button", {
+          name: messages.billing.revertToDraft,
+          hidden: true,
+        }),
+      );
+    });
+
+    expect(
+      await page.view.findByText(STATUS_LABELS.draft, { selector: STATUS }),
+    ).toBeDefined();
+    expect(page.view.queryByRole("status")).toBeNull();
+    expect(page.server.actions).toEqual(["finalize", "revert_to_draft"]);
+  } finally {
+    page.close();
+  }
+});
+
+test("the second click of a double click on finalize sends nothing", async () => {
+  const page = await mountStatusActions("draft", { sending: true });
+  try {
+    await page.press(messages.billing.invoices.finalize);
+    const send = await page.findButton(messages.billing.invoices.send);
+    await act(async () => {
+      fireEvent.click(send, { detail: 2 });
+    });
+    expect(page.view.queryByRole("dialog")).toBeNull();
+
+    // A press at another point is one of its own, however soon it comes.
+    await act(async () => {
+      fireEvent.click(send, { clientX: 200, detail: 1 });
+    });
+    expect(await page.view.findByRole("dialog")).toBeDefined();
+  } finally {
+    page.close();
+  }
+});
+
+test("a sent invoice past its due date leads with what is due and says it is late once", async () => {
+  const page = await mountStatusActions("sent", {
+    shown: {
+      payments: [DEPOSIT],
+      paidAmount: cents(2000),
+      outstandingAmount: cents(8000),
+      totalAmount: cents(10_000),
+      dueDate: "2020-02-15",
+    },
+  });
+  try {
+    expect(
+      await page.view.findByRole("heading", {
+        name: "Outstanding €80.00 of €100.00",
+      }),
+    ).toBeDefined();
+    expect(
+      page.view.getAllByText(messages.billing.invoices.overdue),
+    ).toHaveLength(1);
+    expect(
+      page.view.getAllByRole("button", {
+        name: messages.billing.invoices.payments.record,
+      }),
+    ).toHaveLength(1);
+  } finally {
+    page.close();
+  }
+});
+
+test("a member who may only read an invoice gets no main button", async () => {
+  const { client, view } = await mountInvoice("external", true, true, [], {
+    ...invoice,
+    status: "draft",
+    invoiceNumber: null,
+  });
+  expect(
+    await view.findByText(messages.billing.invoices.noNumberYet),
+  ).toBeDefined();
+  expect(view.getAllByText(STATUS_LABELS.draft)).toHaveLength(1);
+  expect(
+    view.queryByRole("button", { name: messages.billing.invoices.finalize }),
+  ).toBeNull();
+  view.unmount();
+  client.clear();
+});
+
+test("an invoice shown from an earlier read takes no action until it is read again", async () => {
+  const page = await mountStatusActions("draft");
+  const { queryKey } = invoiceByIdOptions(GRANT, {
+    workspaceId: WORKSPACE_ID,
+    invoiceId: INVOICE_ID,
+  });
+  try {
+    await act(async () => page.history.push("/elsewhere"));
+    await page.client.invalidateQueries({ queryKey, refetchType: "none" });
+    page.server.readable = false;
+    page.server.routeReads = true;
+    await act(async () => page.history.back());
+
+    const notice = await page.view.findByRole("alert");
+    expect(notice.textContent).toContain(
+      messages.billing.invoices.statusUnconfirmed,
+    );
+    await page.press(messages.billing.invoices.finalize);
+    expect(page.server.actions).toEqual([]);
+
+    page.server.readable = true;
+    await page.press(messages.common.refresh);
+    await waitFor(() =>
+      expect(page.view.queryByRole("alert") === null).toBe(true),
+    );
+    await page.press(messages.billing.invoices.finalize);
+    await page.settled();
+    expect(page.server.actions).toEqual(["finalize"]);
+  } finally {
+    page.close();
+  }
+});
+
+test("a payment being recorded waits, with what was typed, until the invoice is read again", async () => {
+  const page = await mountStatusActions("sent", {
+    shown: { outstandingAmount: cents(8000), totalAmount: cents(8000) },
+  });
+  const { queryKey } = invoiceByIdOptions(GRANT, {
+    workspaceId: WORKSPACE_ID,
+    invoiceId: INVOICE_ID,
+  });
+  const record = messages.billing.invoices.payments.record;
+  try {
+    await page.press(record);
+    const dialog = within(await page.view.findByRole("dialog"));
+    const reference = await dialog.findByRole("textbox", {
+      name: messages.common.reference,
+    });
+    await act(async () => {
+      fireEvent.change(reference, { target: { value: "Bank 42" } });
+    });
+    page.server.readable = false;
+    await act(async () => {
+      await page.client.invalidateQueries({ queryKey });
+    });
+
+    expect((await dialog.findByRole("alert")).textContent).toContain(
+      messages.billing.invoices.statusUnconfirmed,
+    );
+    await act(async () => {
+      fireEvent.click(dialog.getByRole("button", { name: record }));
+      const form = reference.closest("form") ?? panic("The dialog has a form");
+      fireEvent.submit(form);
+    });
+    expect(requests.filter((path) => path.endsWith("/payments"))).toEqual([]);
+
+    page.server.readable = true;
+    await act(async () => {
+      fireEvent.click(
+        dialog.getByRole("button", { name: messages.common.refresh }),
+      );
+    });
+    await waitFor(() =>
+      expect(dialog.queryByRole("alert") === null).toBe(true),
+    );
+    expect(reference.getAttribute("value")).toBe("Bank 42");
+  } finally {
+    page.close();
+  }
+});
+
+test("a question asked before a failed read removes nothing", async () => {
+  const page = await mountStatusActions("draft", {
+    shown: { finalizedAt: null, sentAt: null, lines: [BILLED_LINE] },
+  });
+  const { queryKey } = invoiceByIdOptions(GRANT, {
+    workspaceId: WORKSPACE_ID,
+    invoiceId: INVOICE_ID,
+  });
+  try {
+    await page.press(messages.common.remove);
+    const question = within(await page.view.findByRole("alertdialog"));
+    page.server.readable = false;
+    await act(async () => {
+      await page.client.invalidateQueries({ queryKey });
+    });
+    // The page behind the question knows by now.
+    await page.view.findAllByText(messages.billing.invoices.statusUnconfirmed);
+    await act(async () => {
+      fireEvent.click(
+        question.getByRole("button", {
+          name: messages.billing.invoices.removeLine,
+        }),
+      );
+    });
+
+    expect(
+      await question.findByText(messages.billing.invoices.statusUnconfirmed),
+    ).toBeDefined();
+    expect(requests.filter((path) => path.includes("/lines/"))).toEqual([]);
+  } finally {
+    page.close();
+  }
+});
+
+test("an unsaved line edit stays when a colleague's line arrives", async () => {
+  const shown = {
+    finalizedAt: null,
+    sentAt: null,
+    lines: [BILLED_LINE],
+  };
+  const page = await mountStatusActions("draft", { shown });
+  const { queryKey } = invoiceByIdOptions(GRANT, {
+    workspaceId: WORKSPACE_ID,
+    invoiceId: INVOICE_ID,
+  });
+  const lineField = (name: string) => page.view.getByRole("textbox", { name });
+  try {
+    await page.view.findByRole("textbox", {
+      name: messages.billing.invoiceComposer.rate,
+    });
+    fireEvent.change(lineField(messages.common.description), {
+      target: { value: "Lease review, my words" },
+    });
+    await act(async () => {
+      page.client.setQueryData(queryKey, {
+        ...invoice,
+        ...shown,
+        status: "draft",
+        lines: [
+          {
+            ...BILLED_LINE,
+            description: "Lease review, a colleague's words",
+            quantity: "2",
+          },
+        ],
+      });
+    });
+
+    await waitFor(() =>
+      expect(
+        lineField(messages.billing.invoices.lineOverrides.quantity),
+      ).toHaveProperty("value", "2"),
+    );
+    expect(lineField(messages.common.description)).toHaveProperty(
+      "value",
+      "Lease review, my words",
+    );
+  } finally {
+    page.close();
+  }
+});
+
+test("an invoice that cannot be read says so in its page and reads it again", async () => {
+  const page = await mountStatusActions("sent");
+  const { queryKey } = invoiceByIdOptions(GRANT, {
+    workspaceId: WORKSPACE_ID,
+    invoiceId: INVOICE_ID,
+  });
+  try {
+    await act(async () => page.history.push("/elsewhere"));
+    page.client.removeQueries({ queryKey, exact: true });
+    page.server.readable = false;
+    page.server.routeReads = true;
+    await act(async () => page.history.back());
+
+    const retry = await page.findButton(messages.common.retry);
+    expect(page.view.getByLabelText(messages.common.back)).toBeDefined();
+    page.server.readable = true;
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    expect(await page.view.findByText(invoice.invoiceNumber)).toBeDefined();
+  } finally {
+    page.close();
+  }
+});
+
+test.each([
+  { grossAmount: 12_100, header: "Amount incl. VAT", vatAmount: 2100 },
+  { grossAmount: 10_000, header: "Amount", vatAmount: 0 },
+])(
+  "the lines' amounts are named $header when they hold $vatAmount of VAT",
+  async ({ grossAmount, header, vatAmount }) => {
+    const page = await mountStatusActions("sent", {
+      shown: {
+        lines: [
+          {
+            ...BILLED_LINE,
+            grossAmount: cents(grossAmount),
+            vatAmount: cents(vatAmount),
+          },
+        ],
+      },
+    });
+    try {
+      expect(await page.view.findByText(header)).toBeDefined();
+    } finally {
+      page.close();
+    }
+  },
+);

@@ -14,6 +14,7 @@
 import { panic } from "better-result";
 import { inArray, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -21,7 +22,6 @@ import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-cont
 import {
   corpusIndexProjectionIsBlocked,
   corpusIndexProjectionNeedsWork,
-  lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { isRecord } from "@/api/lib/type-guards";
 

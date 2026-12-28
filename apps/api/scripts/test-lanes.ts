@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import { printError } from "@stll/errors";
+import { OVER_MEMORY_EXIT_CODE } from "@stll/scripts/src/test-batch-output-markers";
 
 import { TEST_BATCH_KIND, type TestBatchKind } from "./test-batch-plan";
 import { testFileDurationWeights } from "./test-timings";
@@ -217,15 +218,22 @@ export const runInLanes = async <TBatch extends LaneBatch>({
 /**
  * The run's exit code: the first failing batch's, in start order. A run that
  * left batches unstarted without a failure was interrupted, never a pass.
+ * `OVER_MEMORY_EXIT_CODE` says that nothing but memory failed, so it gives way
+ * to any other failure and to a batch that never started.
  */
 export const laneRunExitCode = (
   outcomes: readonly LaneOutcome<unknown>[],
 ): number => {
-  const failureExitCode = outcomes
-    .map(({ exitCode }) => exitCode)
-    .find((exitCode) => exitCode !== null && exitCode !== 0);
+  const exitCodes = outcomes.map(({ exitCode }) => exitCode);
+  const failureExitCode = exitCodes.find(
+    (exitCode) =>
+      exitCode !== null && exitCode !== 0 && exitCode !== OVER_MEMORY_EXIT_CODE,
+  );
   if (failureExitCode !== undefined && failureExitCode !== null) {
     return failureExitCode;
   }
-  return outcomes.some(({ exitCode }) => exitCode === null) ? 1 : 0;
+  if (exitCodes.includes(null)) {
+    return 1;
+  }
+  return exitCodes.includes(OVER_MEMORY_EXIT_CODE) ? OVER_MEMORY_EXIT_CODE : 0;
 };

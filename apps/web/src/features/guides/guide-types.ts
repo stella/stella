@@ -73,7 +73,6 @@ export const GUIDE_TOUR_IDS = {
   chatPower: "chat-power",
   documents: "documents",
   playbooks: "playbooks",
-  workflows: "workflows",
   tabularReview: "tabular-review",
 } as const satisfies { [K in GuideProgressTourId as CamelCase<K>]: K };
 

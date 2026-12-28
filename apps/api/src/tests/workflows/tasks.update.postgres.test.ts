@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import {
@@ -29,6 +30,22 @@ testPostgresWriteWorkflow(
         read,
         before,
       }) => {
+        const versions = await scopedDb(
+          async (tx) =>
+            await tx
+              .select({
+                id: entities.id,
+                updatedAt: entities.updatedAt,
+                createdAt: entities.createdAt,
+              })
+              .from(entities)
+              .where(
+                and(
+                  eq(entities.workspaceId, workspaceId),
+                  eq(entities.kind, "task"),
+                ),
+              ),
+        );
         const input = (taskId: SafeId<"entity">) =>
           createTestHandlerContext<Parameters<typeof updateTask.handler>[0]>({
             ...context(
@@ -37,7 +54,15 @@ testPostgresWriteWorkflow(
               }),
               "/v1/tasks/:workspaceId",
             ),
-            body: { taskId, priority: ENTITY_PRIORITY.URGENT, sortOrder: "a1" },
+            body: {
+              taskId,
+              expectedUpdatedAt:
+                versions
+                  .find((row) => row.id === taskId)
+                  ?.updatedAt?.toISOString() ?? panic("Missing version"),
+              priority: ENTITY_PRIORITY.URGENT,
+              sortOrder: "a1",
+            },
           });
         const initial = {
           status: TASK_STATUS.OPEN,

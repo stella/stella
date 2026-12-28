@@ -1,6 +1,8 @@
 /** Maximum stored task or activity code length. */
 export const BILLING_CODE_MAX_LENGTH = 20;
 
+export const INVOICE_NOTES_MAX_LENGTH = 10_000;
+
 /** A timer's description becomes the work narrative when the timer is confirmed. */
 export const TIME_ENTRY_NARRATIVE_MAX_LENGTH = 10_000;
 
@@ -341,6 +343,10 @@ export const INVOICE_LINE_SOURCE = {
   CREDITED_LINE: "credited_line",
 } as const satisfies Record<string, InvoiceLineSource>;
 
+/** The unit of a line that bills time: the symbol for the hour, the same in
+ *  every language. */
+export const INVOICE_HOUR_UNIT = "h";
+
 type MissingInvoiceLineSource = Exclude<
   InvoiceLineSource,
   (typeof INVOICE_LINE_SOURCE)[keyof typeof INVOICE_LINE_SOURCE]
@@ -365,6 +371,7 @@ export const INVOICE_REMOVAL_BLOCKERS = [
   "active_payments",
   "draft_credit_note",
   "issued_credit_note",
+  "live_replacement",
   "advance_deducted",
   "credit_note_document",
   "deducts_advances",
@@ -431,6 +438,36 @@ true satisfies [ConfirmedInvoiceRemovalType] extends [
 ]
   ? true
   : never;
+
+/**
+ * What deleting or voiding an invoice does to the time entries and expenses
+ * it stands for. An invoice that replaces a corrected one leaves its work
+ * billed on that original, named here with the credit note that decides:
+ * - `freed`: the work returns to unbilled.
+ * - `freed_when_credited`: it stays billed on the original until the draft
+ *   credit note is issued, then returns to unbilled.
+ * - `freed_when_reissued`: the original's credit note was issued and reverted
+ *   to draft. Issued again before this invoice goes, it returns what it
+ *   credits in full to unbilled; issued and then voided, it leaves the work
+ *   billed on the original.
+ * - `partly_freed`: what is credited in full returns to unbilled, now or once
+ *   the draft credit note is issued; the rest stays billed on the original.
+ * - `stays_billed`: no credit note credits any of it in full, so it all stays
+ *   billed on the original.
+ */
+export type InvoiceWorkOnRemoval =
+  | { type: "freed" }
+  | {
+      type: "freed_when_credited";
+      invoiceId: string;
+      invoiceNumber: string | null;
+      creditNoteId: string;
+    }
+  | {
+      type: "freed_when_reissued" | "partly_freed" | "stays_billed";
+      invoiceId: string;
+      invoiceNumber: string | null;
+    };
 
 /** The longest reason a deletion of an issued invoice records. */
 export const INVOICE_REMOVAL_REASON_MAX_CHARS = 1000;

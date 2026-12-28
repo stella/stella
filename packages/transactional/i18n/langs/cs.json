@@ -55,17 +55,16 @@
     "matter": "Spis",
     "mentionedBy": "Zmínka od",
     "report": "Report",
-    "task": "Úkol",
-    "workflow": "Pracovní postup"
+    "sharedBy": "Sdílení od",
+    "task": "Úkol"
   },
   "notificationEmail": {
     "action": "Otevřít v aplikaci stella",
     "detailsNotice": "Vaše organizace uvádí v e-mailech s oznámeními podrobnosti. Správce je může vypnout v nastavení organizace.",
     "line": {
       "announcement": "Otevřete aplikaci stella a přečtěte si ho.",
-      "flowRunAwaitingApproval": "Otevřete aplikaci stella, zkontrolujte krok a schvalte ho.",
-      "flowRunCompleted": "Otevřete aplikaci stella a podívejte se na výsledek.",
-      "flowRunFailed": "Otevřete aplikaci stella a podívejte se, co se nepovedlo.",
+      "chatShared": "Otevřete aplikaci stella a přečtěte si chat.",
+      "inboxItem": "Otevřete aplikaci stella a podívejte se na podrobnosti.",
       "localRunLimitReset": "Otevřete aplikaci stella a pokračujte v chatu.",
       "mention": "Otevřete aplikaci stella a přečtěte si komentář.",
       "taskAssigned": "Otevřete aplikaci stella a podívejte se na úkol."
@@ -93,12 +92,15 @@
   },
   "pushAlert": {
     "announcement": "Vaše organizace zveřejnila oznámení",
+    "chatComment": "V chatu přibyl nový komentář",
+    "chatShared": "Někdo s vámi sdílí chat",
     "comment": "K úkolu přibyl nový komentář",
-    "flowRunAwaitingApproval": "Pracovní postup čeká na vaše schválení",
-    "flowRunCompleted": "Pracovní postup byl dokončen",
-    "flowRunFailed": "Pracovní postup selhal",
+    "inboxItemPassedOn": "Byla vám předána položka",
     "localRunLimitReset": "Programovací agent ve vašem počítači může pokračovat ve vašem chatu",
     "mention": "Někdo vás zmínil v komentáři",
+    "requestAccepted": "Vaše žádost byla přijata",
+    "requestDeclined": "Vaše žádost byla zamítnuta",
+    "requestReopened": "Vaše žádost je znovu otevřená",
     "taskAssigned": "Byl vám přidělen úkol"
   },
   "reportExportStatus": {

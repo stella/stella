@@ -7,6 +7,7 @@ import { assertProperty } from "@stll/property-testing";
 import {
   createSubmitIntent,
   createSubmitState,
+  datedRequest,
   runDatedSubmit,
 } from "./idempotent-submit.logic";
 import type { SubmitDay } from "./idempotent-submit.logic";
@@ -148,6 +149,22 @@ const runSubmitSequence = async (steps: readonly Step[]) => {
       )?.day ?? dayOf(today),
     ).toBe(automaticDay);
     const day = picked === null ? automaticDay : dayOf(picked);
+    const requestedDay: SubmitDay =
+      picked === null
+        ? { type: "automatic", today: dayOf(today) }
+        : { type: "picked", day };
+    const tokensBefore = sequence;
+    const match = datedRequest({
+      state,
+      fingerprint: SubmissionFingerprint.ofFileFree(request.body),
+      operation: request.operation,
+      day: requestedDay,
+    });
+    expect(sequence).toBe(tokensBefore);
+    expect(match.sentDay).toBe(day);
+    expect(match.unconfirmed).toBe(
+      unconfirmed.some((earlier) => earlier.day === day),
+    );
     const attempt: Attempt = {
       request,
       dated: picked === null ? "automatic" : "picked",
@@ -165,10 +182,7 @@ const runSubmitSequence = async (steps: readonly Step[]) => {
       runDatedSubmit({
         state,
         ...request,
-        day:
-          picked === null
-            ? { type: "automatic", today: dayOf(today) }
-            : { type: "picked", day },
+        day: requestedDay,
         send: async (body, { day: sentDay, headers }) => {
           attempt.sent = {
             key: headers["Idempotency-Key"],

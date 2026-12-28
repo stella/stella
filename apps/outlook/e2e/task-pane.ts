@@ -14,9 +14,12 @@ const BUILD_DIRECTORY = path.resolve(import.meta.dirname, "../dist/browser");
 type TaskPaneOptions = {
   /** Whether this Outlook can open the sign-in window. */
   dialogs: "supported" | "unsupported";
+  /** Outlook's display language, as it reports it. */
+  language?: string;
   /** `later`: the pane has been open on this device before. `no-memory`: the
    *  device lets it remember nothing. */
   start: "first" | "later" | "no-memory";
+  theme?: keyof typeof OUTLOOK_THEME;
   width: number;
   /** Signed in with mail to work on; signed out without it. */
   session?: Session;
@@ -25,10 +28,29 @@ type TaskPaneOptions = {
 /** `draft`: a message being written, which Outlook gives no id; `id` names it
  *  to the test alone. */
 export type SampleMessage = {
+  /** `withheld`: Outlook lists a file and hands over neither it nor the email. */
+  attachments?: "withheld";
   body: string;
+  /** How a draft was started, in Outlook's word; not said without it. */
+  composeType?: "forward" | "newMail" | "reply";
   id: string;
   kind: "draft" | "received";
   subject: string;
+};
+
+/** Outlook's own backgrounds, as it reports them. */
+export const OUTLOOK_THEME = { dark: "#292929", light: "#FFFFFF" } as const;
+
+/** Outlook changes its theme while the pane is open. */
+export const changeTheme = async (
+  page: Page,
+  theme: keyof typeof OUTLOOK_THEME,
+) => {
+  await page.evaluate((bodyBackgroundColor) => {
+    window.dispatchEvent(
+      new CustomEvent("test:theme-changed", { detail: bodyBackgroundColor }),
+    );
+  }, OUTLOOK_THEME[theme]);
 };
 
 type Session = {
@@ -71,7 +93,14 @@ export const selectMessage = async (
  *  in a `session`. */
 export const openTaskPane = async (
   page: Page,
-  { dialogs, session, start, width }: TaskPaneOptions,
+  {
+    dialogs,
+    language = "en-US",
+    session,
+    start,
+    theme = "light",
+    width,
+  }: TaskPaneOptions,
 ) => {
   await page.setViewportSize({ height: 720, width });
   await page.route("**/*", async (route) => {
@@ -122,7 +151,9 @@ export const openTaskPane = async (
   });
   await page.addInitScript(installOffice, {
     dialogsSupported: dialogs === "supported",
+    displayLanguage: language,
     messages: session?.messages ?? [],
+    themeBackground: OUTLOOK_THEME[theme],
   });
   if (session !== undefined) {
     await page.addInitScript((api) => {
@@ -173,11 +204,21 @@ export const releaseReads = async (page: Page) => {
   });
 };
 
-type OfficeOptions = { dialogsSupported: boolean; messages: SampleMessage[] };
+type OfficeOptions = {
+  dialogsSupported: boolean;
+  displayLanguage: string;
+  messages: SampleMessage[];
+  themeBackground: string;
+};
 
 /** The part of Office the pane calls. The person closes the sign-in window as
  *  soon as it opens, which Office reports as 12006. */
-const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
+const installOffice = ({
+  dialogsSupported,
+  displayLanguage,
+  messages,
+  themeBackground,
+}: OfficeOptions) => {
   const DIALOG_CLOSED = 12_006;
   type Callback = (result: {
     error?: { message: string };
@@ -226,7 +267,7 @@ const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
   const later = (value: unknown) => ({
     getAsync: (callback: Callback) => read(value, callback),
   });
-  const draftItem = ({ body, id, subject }: SampleMessage) => ({
+  const draftItem = ({ body, composeType, id, subject }: SampleMessage) => ({
     bcc: later([]),
     body: {
       getAsync: (_type: string, callback: Callback) => read(body, callback),
@@ -238,11 +279,16 @@ const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
     cc: later([]),
     from: later(undefined),
     getAttachmentsAsync: (callback: Callback) => read([], callback),
+    getComposeTypeAsync: (callback: Callback) =>
+      read({ coercionType: "html", composeType }, callback),
     subject: later(subject),
     to: later([]),
   });
-  const receivedItem = ({ body, id, subject }: SampleMessage) => ({
-    attachments: [],
+  const receivedItem = ({ attachments, body, id, subject }: SampleMessage) => ({
+    attachments:
+      attachments === "withheld"
+        ? [{ id: "file-1", isInline: false, name: "Terms.pdf", size: 1 }]
+        : [],
     body: {
       getAsync: (_type: string, callback: Callback) => read(body, callback),
     },
@@ -255,8 +301,11 @@ const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
       displayName: "Tomas Berg",
       emailAddress: "tomas.berg@northstar.example",
     },
-    getAsFileAsync: (callback: Callback) =>
-      read(btoa(`Subject: ${subject}\r\n\r\n${body}`), callback),
+    getAsFileAsync:
+      attachments === "withheld"
+        ? undefined
+        : (callback: Callback) =>
+            read(btoa(`Subject: ${subject}\r\n\r\n${body}`), callback),
     itemId: id,
     subject,
     to: [],
@@ -265,13 +314,18 @@ const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
     message.kind === "draft" ? draftItem(message) : receivedItem(message);
   const [first] = messages;
   let itemChanged: () => void = noop;
+  let themeChanged: (event: unknown) => void = noop;
   const mailbox: {
-    addHandlerAsync: (type: string, handler: () => void) => void;
+    addHandlerAsync: (type: string, handler: (event?: unknown) => void) => void;
     item: ReturnType<typeof readItem> | null;
     removeHandlerAsync: () => void;
     userProfile: { displayName: string; emailAddress: string };
   } = {
-    addHandlerAsync: (_type: string, handler: () => void) => {
+    addHandlerAsync: (type, handler) => {
+      if (type === "officeThemeChanged") {
+        themeChanged = handler;
+        return;
+      }
       itemChanged = handler;
     },
     item: first === undefined ? null : readItem(first),
@@ -287,6 +341,12 @@ const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
     mailbox.item = selected === undefined ? null : readItem(selected);
   });
   window.addEventListener("test:item-changed", () => itemChanged());
+  window.addEventListener("test:theme-changed", (event) => {
+    if (event instanceof CustomEvent) {
+      const bodyBackgroundColor: unknown = event.detail;
+      themeChanged({ officeTheme: { bodyBackgroundColor } });
+    }
+  });
   Object.assign(window, {
     Office: {
       AsyncResultStatus: { Succeeded: "succeeded" },
@@ -294,10 +354,12 @@ const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
         DialogEventReceived: "dialogEvent",
         DialogMessageReceived: "dialogMessage",
         ItemChanged: "itemChanged",
+        OfficeThemeChanged: "officeThemeChanged",
       },
       context: {
-        displayLanguage: "en-US",
+        displayLanguage,
         mailbox,
+        officeTheme: { bodyBackgroundColor: themeBackground },
         requirements: { isSetSupported: () => dialogsSupported },
         ui: {
           displayDialogAsync: (
@@ -308,6 +370,13 @@ const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
             setTimeout(() => {
               callback({ status: "succeeded", value: dialog });
             }, 0);
+          },
+          // Kept on the page, where a test reads what the pane would be told.
+          messageParent: (message: string, options: unknown) => {
+            document.documentElement.dataset["toldThePane"] = JSON.stringify({
+              message,
+              options,
+            });
           },
         },
       },

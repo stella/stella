@@ -200,10 +200,10 @@ Exchange"). It does not advertise a mobile command surface. Browser sample
 data is restricted to development builds; a production build fails closed
 when the Office runtime is unavailable.
 
-The add-in declares `en-US` as its only Marketplace locale. Runtime locale
-selection prefers Office's display language, then the browser language, and
-falls back to English. Adding a language needs a complete message catalog and
-matching localized manifest resources.
+The pane speaks every language stella ships (`src/i18n/langs`, keyed by
+`@stll/locales`): Outlook's display language, else the browser's, else
+English. The manifest declares `en-US` as the add-in's only Marketplace locale;
+localized manifest resources come with a listing in that language.
 
 There is no event-based activation or Smart Alerts. `src/commands.ts` is an
 isolated Office-only runtime, checked at build time against React and
@@ -233,16 +233,18 @@ call.
 | `messageParent` with `targetOrigin`, sender origin                                                                    | DialogOrigin 1.1 | sign-in (checked before the button enables)   |
 | `item.from` while composing, `RecipientsChanged`                                                                      | Mailbox 1.7      | sender and recipient checks on a draft        |
 | `item.getAttachmentsAsync`, `getAttachmentContentAsync`, `AttachmentsChanged`                                         | Mailbox 1.8      | a draft's attachments, any attachment's bytes |
+| `item.getComposeTypeAsync`                                                                                            | Mailbox 1.10     | telling a reply from a new email              |
 | `item.getAsFileAsync`                                                                                                 | Mailbox 1.14     | filing the stored message                     |
+| `context.officeTheme`, `OfficeThemeChanged`                                                                           | Mailbox 1.14     | a dark pane in a dark Outlook                 |
 
 On a Mailbox 1.5 host (classic Outlook on an on-premises mailbox):
 
 - Summaries, questions and reply drafts work in read and compose mode.
 - A received email without attached files is filed as a rebuilt `.eml`.
 - An email with an attached file, and any draft, cannot be filed: the
-  attachment bytes need Mailbox 1.8, and the pane disables "File email" with
-  the reason instead of saving the email without them. The email can be
-  uploaded to the matter in stella instead.
+  attachment bytes need Mailbox 1.8, and the pane says why and
+  leads to the matter instead of filing the email without them. The email can
+  be uploaded there.
 - The draft check that reminds you to attach a file shows whenever the draft
   names one, because the draft's attachments cannot be listed.
 

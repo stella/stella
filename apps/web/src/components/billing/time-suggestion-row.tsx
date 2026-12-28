@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 import type { TimeEntrySuggestion } from "@stll/api-contract/time-entry-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { MAX_DAY_MINUTES } from "@stll/ui/duration-field";
 import { PencilIcon } from "@stll/ui/icons";
 import { ReviewDecisionActions } from "@stll/ui/review-decision-actions";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -60,6 +61,7 @@ export const TimeSuggestionRow = ({
 }: TimeSuggestionRowProps) => {
   const t = useTranslations("billing.suggestions");
   const tCommon = useTranslations("common");
+  const tDuration = useTranslations("billing.durationField");
   const format = useFormatter();
   const narrative = composeSuggestionNarrative(suggestion.evidence, {
     unnamedRecord: t("unnamedRecord"),
@@ -69,6 +71,19 @@ export const TimeSuggestionRow = ({
     new Date(suggestion.startedAt),
     new Date(suggestion.endedAt),
   );
+
+  const detail = (() => {
+    if (suggestion.alreadyCovered) {
+      return t("alreadyCovered");
+    }
+    const duration = formatMinutes(suggestion.engagedMinutes);
+    return suggestion.durationMinutes > suggestion.engagedMinutes
+      ? t("engagedTimeRounded", {
+          duration,
+          rounded: formatMinutes(suggestion.durationMinutes),
+        })
+      : t("engagedTime", { duration });
+  })();
 
   return (
     <li className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 sm:flex-nowrap">
@@ -90,11 +105,7 @@ export const TimeSuggestionRow = ({
         <span className="text-muted-foreground block text-xs tabular-nums">
           <bdi>{timeRange}</bdi>
           {DETAIL_SEPARATOR}
-          {suggestion.alreadyCovered
-            ? t("alreadyCovered")
-            : t("engagedTime", {
-                duration: formatMinutes(suggestion.engagedMinutes),
-              })}
+          {detail}
         </span>
       </span>
       <span className="shrink-0 text-sm font-medium tabular-nums max-sm:me-auto">
@@ -138,7 +149,12 @@ export const TimeSuggestionRow = ({
           <PencilIcon />
         </Button>
         <ReviewDecisionActions
-          acceptDisabledReason={acceptRefusal ?? undefined}
+          acceptDisabledReason={
+            acceptRefusal ??
+            (suggestion.durationMinutes > MAX_DAY_MINUTES
+              ? tDuration("tooLong")
+              : undefined)
+          }
           acceptLabel={tCommon("accept")}
           acceptName={timeEntryActionLabel(tCommon("accept"), narrative)}
           // The shortcuts the row answers, shown on hover and on focus.

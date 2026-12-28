@@ -145,6 +145,7 @@ const chatBoundary = async (rows: StoredTerm[]) => {
 const preparedParts = async (rows: StoredTerm[], parts: ChatPart[]) =>
   (
     await prepareMessagesForThirdParty({
+      tools: {},
       boundary: await chatBoundary(rows),
       messages: [{ id: "message", role: "user", parts }],
     })

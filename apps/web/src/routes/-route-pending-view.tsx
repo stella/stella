@@ -5,9 +5,15 @@ import type { AnyRoute, RouteComponent } from "@tanstack/react-router";
 
 import { DefaultPendingComponent } from "@/components/default-pending";
 import { InPlaceOfPage } from "@/components/page-main";
+import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
 import { isFramePendingView } from "@/routes/-pending-view.logic";
+import {
+  isRoute,
+  isSplitLazyPendingComponent,
+  routeById,
+} from "@/routes/-split-pending-view.logic";
 import type { FileRouteTypes } from "@/routeTree.gen";
 
 /*
@@ -63,19 +69,6 @@ const hasRedirectTarget = (
   "redirectTarget" in component &&
   typeof component.redirectTarget === "string";
 
-const isRoute = (value: unknown): value is AnyRoute =>
-  typeof value === "object" &&
-  value !== null &&
-  "options" in value &&
-  "isRoot" in value;
-
-// The router types its route map by the generated ids, so it is read here as
-// the plain object it is at runtime.
-const routeById = (routesById: object, id: string): AnyRoute | undefined => {
-  const route: unknown = Reflect.get(routesById, id);
-  return isRoute(route) ? route : undefined;
-};
-
 const routeByPath = (
   routesById: object,
   path: string,
@@ -115,23 +108,6 @@ const leafPageRoute = (
   }
   return undefined;
 };
-
-// TanStack Router wraps code-split `pendingComponent` exports in
-// `lazyRouteComponent(...)`, which does not copy the `framePendingView`
-// symbol onto the wrapper function. Every page route's `pendingComponent`
-// is enforced to be a `framePendingView` by the `route-pending-component`
-// lint rule; the own `preload` property distinguishes a router-split lazy
-// wrapper from an unmarked inline component (and survives minification and
-// post-load `preload = undefined` cleanup). A layout's `LeafPendingView` is
-// never split (`route-code-splitting.ts`), so it is never taken for a page's.
-type SplitLazyPendingComponent = RouteComponent & {
-  preload?: (() => Promise<void>) | undefined;
-};
-
-const isSplitLazyPendingComponent = (
-  value: unknown,
-): value is SplitLazyPendingComponent =>
-  typeof value === "function" && Object.hasOwn(value, "preload");
 
 /**
  * The pending view of the page the matched routes lead to: the leaf route's
@@ -205,6 +181,54 @@ export const leafRedirectFrameScope = (
     }
   }
   return undefined;
+};
+
+// Knowledge is drawn in the member's frame. Where it is open to everyone, only
+// once the session is read again, which can fail after the navigation. Every
+// other page with a frame belongs to the layout that names it.
+const frameOwnerOf = (routesById: object, routeId: string): unknown => {
+  for (
+    let route = routeById(routesById, routeId);
+    route !== undefined;
+    route = parentOf(route)
+  ) {
+    const scope = frameScopeOf(route);
+    if (scope !== undefined) {
+      if (
+        scope === APP_FRAME_SCOPE.knowledge ||
+        scope === APP_FRAME_SCOPE.published
+      ) {
+        return isPublicKnowledgeEnabled() ? scope : APP_FRAME_SCOPE.member;
+      }
+      const layoutId: unknown = route.id;
+      return scope === APP_FRAME_SCOPE.member ? scope : layoutId;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Whether a navigation takes down the frame around the page, and with it what
+ * the frame keeps across pages.
+ */
+export const leavesAppFrame = (
+  routesById: object,
+  move: Record<"current" | "next", { pathname: string; routeId: string }>,
+): boolean => {
+  const current = frameOwnerOf(routesById, move.current.routeId);
+  // Opened before its visitor was known, a published page keeps the visitors'
+  // frame until it is left.
+  if (current === APP_FRAME_SCOPE.published) {
+    return move.current.pathname !== move.next.pathname;
+  }
+  const next = frameOwnerOf(routesById, move.next.routeId);
+  return (
+    current !== next &&
+    !(
+      current === APP_FRAME_SCOPE.knowledge &&
+      (next === APP_FRAME_SCOPE.member || next === APP_FRAME_SCOPE.published)
+    )
+  );
 };
 
 /** `leafRedirectFrameScope` for the matched routes. */

@@ -130,13 +130,14 @@ export const wordingDayOf = (
     versionValidFrom,
     ...window
   }: Pick<StatuteVersionWindow, "versionValidFrom"> &
-    Parameters<typeof legislationWindowEnd>[0],
+    Omit<Parameters<typeof legislationWindowEnd>[0], "claimCutoff">,
   day: string,
 ): string => {
   if (versionValidFrom !== null && day < versionValidFrom) {
     return versionValidFrom;
   }
-  const end = legislationWindowEnd(window);
+  // The reading day follows stored dates even beyond the claim.
+  const end = legislationWindowEnd({ ...window, claimCutoff: null });
   if (end.type === "not-stated") {
     return versionValidFrom ?? day;
   }

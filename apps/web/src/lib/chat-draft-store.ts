@@ -381,7 +381,7 @@ export const isEmptyChatDraftDoc = (doc: JSONContent): boolean => {
   return only?.type === "paragraph" && (only.content?.length ?? 0) === 0;
 };
 
-const isDraftEmpty = (draft: ChatDraftState | null): boolean => {
+export const isChatDraftEmpty = (draft: ChatDraftState | null): boolean => {
   if (!draft) {
     return true;
   }
@@ -391,14 +391,14 @@ const isDraftEmpty = (draft: ChatDraftState | null): boolean => {
 export const useIsChatDraftEmpty = (threadRef: ChatThreadRef): boolean => {
   const threadKey = getChatThreadKey(threadRef);
   return useChatDraftStore((state) =>
-    isDraftEmpty(state.draftsByThreadKey[threadKey] ?? null),
+    isChatDraftEmpty(state.draftsByThreadKey[threadKey] ?? null),
   );
 };
 
 export const useHasUnsentChatDraft = (): boolean =>
   useChatDraftStore((state) =>
     Object.values(state.draftsByThreadKey).some(
-      (draft) => !isDraftEmpty(draft),
+      (draft) => !isChatDraftEmpty(draft),
     ),
   );
 

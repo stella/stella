@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { SQL } from "bun";
 import { describe, expect, spyOn, test } from "bun:test";
 
@@ -25,10 +25,13 @@ import {
   requestSlotWait,
   runPublicSearch,
 } from "@/api/mcp/public-read-request";
+import { MCP_PUBLIC_CORPUS_CLASS } from "@/api/mcp/static-tool-definitions";
 import { mcpToolLatencyBudgetMs } from "@/api/mcp/tool-latency-budgets";
 import type { InternalToolResult } from "@/api/mcp/tool-types";
 import { structuredErrorResult, toolDataResult } from "@/api/mcp/tool-utils";
 import { testAppliedProjectionsFor } from "@/api/tests/helpers/corpus-projection-revisions";
+
+import { MCP_REQUEST_TIMEOUT_MS } from "../../../../packages/cli/src/mcp-constants";
 
 type Data = Record<string, unknown>;
 
@@ -321,31 +324,25 @@ describe("a public search answers inside its call", () => {
 });
 
 describe("the wait for a caller slot", () => {
-  test("is half the time the call has left", () => {
-    const wait = runWithinRequestLatencyBudget(
-      { label: "search_case_law", budgetMs: 20_000 },
-      requestSlotWait,
-    );
-    expect(wait.type).toBe("bounded");
-    const maxMs = wait.type === "bounded" ? wait.maxMs : 0;
-    expect(maxMs).toBeGreaterThan(9000);
-    expect(maxMs).toBeLessThanOrEqual(10_000);
+  test("a spent request does not join the line", () => {
+    expect(
+      runWithinRequestLatencyBudget(
+        { label: "read_statute", budgetMs: 0 },
+        requestSlotWait,
+      ),
+    ).toEqual({ type: "none" });
   });
 
-  test.each([0, 50, 900])(
-    "is one attempt within the time left, with %d ms left",
-    (budgetMs) => {
-      const clock = spyOn(performance, "now").mockReturnValue(1000);
-      try {
-        expect(
-          runWithinRequestLatencyBudget(
-            { label: "search_case_law", budgetMs },
-            requestSlotWait,
-          ),
-        ).toEqual({ type: "once", withinMs: budgetMs });
-      } finally {
-        clock.mockRestore();
-      }
-    },
-  );
+  test("the CLI allows a full slot wait and each public read's work budget", () => {
+    const wait = requestSlotWait();
+    expect(wait).toEqual({ type: "bounded", maxMs: 10_000 });
+    if (wait.type !== "bounded") {
+      panic("Expected a bounded wait for a live request");
+    }
+    for (const name of Object.keys(MCP_PUBLIC_CORPUS_CLASS)) {
+      expect(MCP_REQUEST_TIMEOUT_MS).toBeGreaterThan(
+        wait.maxMs + mcpToolLatencyBudgetMs(name),
+      );
+    }
+  });
 });

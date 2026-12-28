@@ -14,6 +14,7 @@ import type { Timer } from "./timers";
 import {
   discardTimer,
   keyboardTimerFailure,
+  listTimers,
   matterTimerAction,
   quickTimer,
   saveTimer,
@@ -243,4 +244,25 @@ describe("a matter's timer action", () => {
       matterTimerAction([{ ...TIMER, matterId: "matter-2" }], "matter-1"),
     ).toEqual({ type: "start" });
   });
+});
+
+test("every page of timers is read, so a running one is found on any", async () => {
+  const { source } = recordingServer();
+  const asked: string[] = [];
+  const fetch: Fetch = async (input) => {
+    const { searchParams } = new URL(input);
+    const cursor = searchParams.get("cursor");
+    asked.push(cursor ?? "first");
+    return Response.json(
+      cursor === null
+        ? { items: [{ ...TIMER, id: "a", state: "paused" }], nextCursor: "p&2" }
+        : { items: [{ ...TIMER, id: "b" }], nextCursor: null },
+    );
+  };
+  const timers = (await listTimers({ fetch, source })).unwrap();
+  expect(asked).toEqual(["first", "p&2"]);
+  expect(timers.map(({ id, state }) => [id, state])).toEqual([
+    ["a", "paused"],
+    ["b", "running"],
+  ]);
 });

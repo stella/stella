@@ -15,7 +15,7 @@ await runScriptWithErrorOutput(async () => {
   const { id } =
     DECLARED_SCHEDULER_JOBS.find((job) => job.id === requested) ??
     panic("Name one declared scheduler job");
-  const moved = await bringScheduledJobsFirst([id]);
+  const moved = await bringScheduledJobsFirst<typeof id>([id]);
   if (moved.length !== 1) {
     panic("The job is disabled, paused or not registered");
   }

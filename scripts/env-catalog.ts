@@ -170,6 +170,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "DOCUMENT_PROCESSING_CLAIM_MODE",
   "DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES",
   "E2E_DISABLE_AUTH_RATE_LIMIT",
+  "E2E_NOTIFICATION_EMAIL_DELAY_SECONDS",
   "E2E_PDF_SIGNING_HANDOFF_SECONDS",
   "SCHEDULED_JOBS_MODE",
   "EXTENSION_ORIGIN",
@@ -975,6 +976,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DOCUMENT_PROCESSING_CLAIM_MODE: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES: ENV_CREDENTIAL_KIND.notCredential,
   E2E_DISABLE_AUTH_RATE_LIMIT: ENV_CREDENTIAL_KIND.notCredential,
+  E2E_NOTIFICATION_EMAIL_DELAY_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
   E2E_PDF_SIGNING_HANDOFF_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
   SCHEDULED_JOBS_MODE: ENV_CREDENTIAL_KIND.notCredential,
   EDGAR_USER_AGENT: ENV_CREDENTIAL_KIND.notCredential,
@@ -1208,12 +1210,9 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   VITE_PUBLIC_KNOWLEDGE_INDEXING_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   VITE_PUBLIC_LAW_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   VITE_PUBLIC_LAW_INDEXING_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_PUBLIC_TOOLS_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_PUBLIC_TOOLS_INDEXING_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   VITE_SELFHOST: ENV_CREDENTIAL_KIND.notCredential,
   VITE_SEO_INDEXABLE: ENV_CREDENTIAL_KIND.notCredential,
   VITE_TERMS_URL: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_WORKFLOWS_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   WEB_FETCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
   WEB_SEARCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
 } as const satisfies Record<
@@ -1307,7 +1306,7 @@ const sectionFor = (name: string) => {
     return "Email and feedback";
   }
   if (
-    /^(FEATURE_|VITE_FEATURE|VITE_PUBLIC_LAW|VITE_PLAYBOOKS|VITE_WORKFLOWS|VITE_SEO)/u.test(
+    /^(FEATURE_|VITE_FEATURE|VITE_PUBLIC_LAW|VITE_PLAYBOOKS|VITE_SEO)/u.test(
       name,
     )
   ) {
@@ -1487,6 +1486,8 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "DB_STATEMENT_TIMEOUT_MS",
   "DB_TRANSACTION_TIMEOUT_MS",
   "DISABLED_ADAPTERS",
+  // Loopback port for the iOS simulator share journey.
+  "EXPO_PUBLIC_STELLA_DRAFT_PORT",
   // Expo inlines it into the mobile bundle; apps/mobile/src/env.ts reads it.
   "EXPO_PUBLIC_STELLA_SERVER_URL",
   "HOME",
@@ -1571,8 +1572,6 @@ export const DEPLOYMENT_ENV_KEYS = new Set([
   "PUBLIC_POSTHOG_HOST",
   "PUBLIC_POSTHOG_UI_HOST",
   "PUBLIC_POSTHOG_TOKEN",
-  "PUBLIC_TOOLS_ENABLED",
-  "PUBLIC_TOOLS_INDEXING_ENABLED",
   "SEO_INDEXABLE",
   "STELLA_API_CPUS",
   "STELLA_API_ENV_FILE",
@@ -1647,6 +1646,10 @@ export const TOOLING_ENV_KEYS = new Set([
   "SOFTHSM2_MODULE",
   // The desktop transcribe-window browser test saves its screenshots here when set.
   "TRANSCRIBE_SCREENSHOTS",
+  "MAESTRO_DRAFT_CLIENT",
+  "MAESTRO_DRAFT_QUESTION",
+  "MAESTRO_DRAFT_SHARE",
+  "MAESTRO_DRAFT_THREAD",
   "MOBILE_BUILD_NUMBER",
   "MOBILE_PROFILE_UUID",
   "MOBILE_WIDGETS_PROFILE_UUID",
@@ -1722,6 +1725,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "JOB_SERVICES",
   // Workflow lint resolves the checksum-verified actionlint executable.
   "ACTIONLINT_BIN",
+  // An installed Hadolint for local Dockerfile lint runs; CI refuses it.
+  "HADOLINT_BIN",
   // Optional compiler project paths from the manual type cost workflow.
   "TYPE_COST_PROJECTS",
   // CI verification steps set it; workspace hygiene then requires prepared
@@ -1888,6 +1893,10 @@ export const TOOLING_ENV_KEYS = new Set([
   "API_DEPLOYMENT_STABLE_PROBES",
   "API_DEPLOYMENT_URL",
   "API_SCOPE_UNKNOWN",
+  // ci-plan tells its API test planners whether the generated sources exist.
+  "RUNTIME_SOURCES_READY",
+  // Set on the API shards that leave the Tear models to the first one.
+  "API_TEAR_MODELS",
   "API_TEST_ARTIFACT_DIR",
   "API_TEST_CHILD_TIMEOUT_MS",
   // Resolved weight identity changes the Turbo test cache key.
@@ -2172,6 +2181,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_RUN_CONVERTER_TESTS",
   "STELLA_RUN_CORPUS_ENGINE_TESTS",
   "STELLA_RUN_POSTGRES_TESTS",
+  // The interrupted reread a parent test hands its child process.
+  "REREAD_TEST_CASE",
   "QUERY_PERF_SHARD",
   "STELLA_RUN_QUERY_PERF_TESTS",
   // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.

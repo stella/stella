@@ -50,10 +50,7 @@ const RELATIONSHIPS_INSPECTION_FAILED: Match = {
 type RelationshipEntryRead =
   { type: "ok"; xml: string } | { type: "too-large" } | { type: "unreadable" };
 
-const isWordOpenXmlUpload = (context: ScanContext | undefined): boolean => {
-  if (context === undefined) {
-    return false;
-  }
+const isStatedAsWord = (context: ScanContext): boolean => {
   if (WORD_OPENXML_MIME_TYPES.has(scanMediaType(context.mimeType))) {
     return true;
   }
@@ -83,6 +80,26 @@ const readRelationshipEntry = async (
     : { type: "unreadable" };
 };
 
+/** The content type of a Word package's main part, in any of its formats. */
+const WORD_MAIN_CONTENT_TYPE_RE =
+  /application\/vnd\.(?:openxmlformats-officedocument\.wordprocessingml|ms-word)\.[a-z.]+\.main\+xml/iu;
+
+/** Whether the package itself says it is a Word document. */
+const isWordPackage = async (zip: ZipArchive): Promise<boolean> => {
+  // Part names compare without case.
+  const contentTypes = zip
+    .entries()
+    .find(({ path }) => path.toLowerCase() === "[content_types].xml");
+  if (contentTypes === undefined) {
+    return false;
+  }
+  const read = await readRelationshipEntry(
+    contentTypes,
+    MAX_RELATIONSHIPS_ENTRY_BYTES,
+  );
+  return read.type === "ok" && WORD_MAIN_CONTENT_TYPE_RE.test(read.xml);
+};
+
 /**
  * Structural attached-template detection. It inspects each relationship part
  * independently, so a harmless `http://` namespace in one part cannot combine
@@ -90,22 +107,29 @@ const readRelationshipEntry = async (
  */
 export const attachedTemplateScanner: Scanner = {
   async scan(bytes, context) {
-    if (!isWordOpenXmlUpload(context) || !hasZipMagic(bytes)) {
+    if (context === undefined || !hasZipMagic(bytes)) {
       return [];
     }
+    const statedAsWord = isStatedAsWord(context);
 
     const loaded = await Result.tryPromise({
       try: async () => await ZipArchive.read(bytes),
       catch: (cause) => cause,
     });
     if (Result.isError(loaded)) {
-      return [{ ...RELATIONSHIPS_INSPECTION_FAILED, failure: loaded.error }];
+      // Any other archive that does not open is the content scanner's to judge.
+      return statedAsWord
+        ? [{ ...RELATIONSHIPS_INSPECTION_FAILED, failure: loaded.error }]
+        : [];
     }
     const zip = loaded.value;
 
     const entries = zip.entries();
     if (entries.length > MAX_ARCHIVE_ENTRIES) {
       // The zip-bomb guard owns this rejection and reports its exact limit.
+      return [];
+    }
+    if (!statedAsWord && !(await isWordPackage(zip))) {
       return [];
     }
 

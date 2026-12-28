@@ -86,7 +86,7 @@ describe("proposals prompted by a change in the law", () => {
         .with(5, revised)
         .join("\r\n"),
       summary,
-      execution: answeredInCloud(null).execution,
+      execution: answeredInCloud(null).value.execution,
     });
   });
 

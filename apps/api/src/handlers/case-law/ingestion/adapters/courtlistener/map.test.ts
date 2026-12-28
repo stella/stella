@@ -40,7 +40,6 @@ import {
 } from "./map";
 import { planCourtListenerRecord } from "./plan";
 import {
-  citationRow,
   clusterRow,
   courtListenerRecord,
   docketRow,
@@ -224,28 +223,8 @@ describe("complete CourtListener import mapping", () => {
   ])("junk opinion carries $reason in rejection detail", ({ text, reason }) => {
     const result = mapCourtListenerRecord(
       courtListenerRecord({
-        cluster: clusterRow({
-          id: "9000000002",
-          docket_id: "9000000003",
-          case_name: "Zqvral v. Zqlorn",
-          slug: "synthetic-short-order",
-        }),
-        docket: docketRow({ id: "9000000003", docket_number: "No. 88-8888" }),
-        citations: [
-          citationRow({
-            id: "9000000004",
-            cluster_id: "9000000002",
-            volume: "888",
-            page: "888",
-          }),
-        ],
         opinions: [
-          opinionRow({
-            id: "9000000001",
-            cluster_id: "9000000002",
-            xml_harvard: "",
-            plain_text: text,
-          }),
+          opinionRow({ id: "9000000001", xml_harvard: "", plain_text: text }),
         ],
       }),
     );
@@ -254,7 +233,7 @@ describe("complete CourtListener import mapping", () => {
       expect(result.error).toMatchObject({
         reason: "no-usable-text",
         diagnostics: [
-          { path: "opinions", detail: "held" },
+          { path: "opinions", detail: "no-usable-text" },
           { path: "opinions.9000000001.plain_text", detail: reason },
         ],
       });
@@ -402,7 +381,7 @@ describe("complete CourtListener import mapping", () => {
     if (result.isErr()) {
       expect(result.error.reason).toBe("no-usable-text");
       expect(result.error.diagnostics).toEqual([
-        { path: "opinions", detail: "held" },
+        { path: "opinions", detail: "no-usable-text" },
       ]);
     }
   });

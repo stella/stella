@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { member, organization, user } from "@/api/db/auth-schema";
 import { workspaceMembers, workspaces } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withMatterAccess } from "@/api/lib/workspaces/matter-access-proof";
 import {
@@ -86,19 +87,28 @@ const seed = async (db: GatedTestDb) => {
   return { assigned, cleanUp, foreign, home, unassigned, userId };
 };
 
+type AttemptOptions = {
+  need?: "read" | "write";
+  role?: "member" | "external";
+  lock?: () => Promise<Result<void, HandlerError>>;
+};
+
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("matter access evidence (postgres)", () => {
     test("requires DATABASE_URL and STELLA_RUN_POSTGRES_TESTS=true", () =>
       expect(true).toBe(true));
   });
 } else {
-  test("evidence is issued only for a matter the member reaches in the named organization", async () => {
+  test("evidence is issued only for a matter the member reaches and may use, as it stands once the locks are held", async () => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const { db } = openClient({ max: 1 });
       const seeded = await seed(db);
       try {
-        const attempt = async (workspaceId: typeof seeded.assigned) => {
-          let ran = false;
+        const attempt = async (
+          workspaceId: typeof seeded.assigned,
+          { need = "read", role = "member", lock }: AttemptOptions = {},
+        ) => {
+          let runs = 0;
           const outcome = await db.transaction(
             async (tx) =>
               await withMatterAccess(
@@ -107,31 +117,69 @@ if (!databaseUrl || !runPostgresTests) {
                   organizationId: seeded.home,
                   userId: seeded.userId,
                   workspaceId,
-                  need: "read",
-                  role: sessionMemberRole("member"),
+                  need,
+                  role: sessionMemberRole(role),
+                  ...(lock === undefined ? {} : { lock }),
                 },
-                async () => {
-                  ran = true;
+                async ({ actor, matter, proof }) => {
+                  runs += 1;
+                  expect(actor.value).toBe(seeded.userId);
+                  expect(matter.value).toBe(workspaceId);
+                  expect(proof.organizationId.value).toBe(seeded.home);
+                  expect(proof.kind).toBe(
+                    need === "write" ? "MatterWritable" : "MatterReadable",
+                  );
                   return Result.ok("ran");
                 },
               ),
           );
-          return { outcome, ran };
+          return { outcome, runs };
         };
+        const free = async () => await Promise.resolve(Result.ok(undefined));
 
-        const reachable = await attempt(seeded.assigned);
-        expect(reachable.ran).toBe(true);
-        expect(reachable.outcome.unwrap()).toBe("ran");
+        for (const allowed of [
+          await attempt(seeded.assigned),
+          await attempt(seeded.assigned, { need: "write" }),
+          await attempt(seeded.assigned, { role: "external" }),
+          await attempt(seeded.assigned, { need: "write", lock: free }),
+        ]) {
+          expect(allowed.runs).toBe(1);
+          expect(allowed.outcome.unwrap()).toBe("ran");
+        }
 
-        // An existing matter of another organization, and an unassigned
-        // matter of the member's own organization, are both refused before
-        // the continuation runs.
-        for (const workspaceId of [seeded.foreign, seeded.unassigned]) {
-          const refused = await attempt(workspaceId);
-          expect(refused.ran).toBe(false);
-          expect(Result.isError(refused.outcome)).toBe(true);
+        // An existing matter of another organization, an unassigned matter
+        // of the member's own organization, and a write by a role that only
+        // reads are all refused before the continuation runs.
+        for (const refused of [
+          await attempt(seeded.foreign),
+          await attempt(seeded.foreign, { need: "write" }),
+          await attempt(seeded.unassigned),
+          await attempt(seeded.unassigned, { need: "write" }),
+          await attempt(seeded.assigned, { need: "write", role: "external" }),
+        ]) {
+          expect(refused.runs).toBe(0);
           expect(refused.outcome).toMatchObject({ error: { status: 403 } });
         }
+
+        const taken = await attempt(seeded.assigned, {
+          lock: async () =>
+            Result.err(new HandlerError({ status: 409, message: "Taken" })),
+        });
+        expect(taken.runs).toBe(0);
+        expect(taken.outcome).toMatchObject({ error: { status: 409 } });
+
+        // Access withdrawn while the lock was awaited counts at once.
+        const { db: administrator } = openClient({ max: 1 });
+        const withdrawn = await attempt(seeded.assigned, {
+          lock: async () => {
+            await administrator
+              .delete(workspaceMembers)
+              .where(eq(workspaceMembers.workspaceId, seeded.assigned));
+            return Result.ok(undefined);
+          },
+        });
+        expect(withdrawn.runs).toBe(0);
+        expect(withdrawn.outcome).toMatchObject({ error: { status: 403 } });
       } finally {
         await seeded.cleanUp();
       }

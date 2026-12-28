@@ -42,11 +42,7 @@ import {
   createTransactionJournal,
   JOURNAL,
 } from "@/api/tests/helpers/transaction-journal";
-import {
-  getTestDb,
-  releaseTestDb,
-  withQueryLogger,
-} from "@/api/tests/security/test-utils";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { deleteEntitiesHandler } from "./delete";
@@ -123,15 +119,8 @@ const seedFolders = async () => {
   const journal = createTransactionJournal();
   const storage = startFakeS3();
   storages.push(storage);
-  const safeDb = journal.watch(
-    asTestRaw<SafeDb>(
-      createSafeDb(
-        withQueryLogger(db, journal.logger),
-        [workspaceId],
-        organizationId,
-        userId,
-      ),
-    ),
+  const safeDb = asTestRaw<SafeDb>(
+    createSafeDb(journal.watch(db), [workspaceId], organizationId, userId),
   );
   const events: AuditEvent[] = [];
   const handedOff: { s3Keys: string[] }[] = [];
@@ -310,7 +299,7 @@ const storeDocument = async (
   {
     parentId,
     files,
-  }: { parentId: SafeId<"entity">; files: { id: string; pdfFileId: string }[] },
+  }: { parentId: SafeId<"entity">; files: ReturnType<typeof newFile>[] },
 ) => {
   const documentId = createSafeId<"entity">();
   const propertyId = createSafeId<"property">();
@@ -353,8 +342,7 @@ const storeDocument = async (
       content: {
         type: "file" as const,
         version: 1 as const,
-        id: file.id,
-        pdfFileId: file.pdfFileId,
+        ...file,
         fileName: `Kupní smlouva v${String(versionNumber)}.docx`,
         mimeType: DOCX_MIME_TYPE,
         sizeBytes: 8,
@@ -374,7 +362,17 @@ const storeDocument = async (
 const newFile = () => ({
   id: createSafeId<"userFile">(),
   pdfFileId: createSafeId<"userFile">(),
+  thumbnailFileId: createSafeId<"userFile">(),
 });
+
+/** Where the original, its PDF and its thumbnail are stored. */
+const storageKeys = (
+  { organizationId, workspaceId }: Matter,
+  { id, pdfFileId, thumbnailFileId }: ReturnType<typeof newFile>,
+) =>
+  [`${id}.docx`, `${pdfFileId}.pdf`, `${thumbnailFileId}.webp`].map(
+    (name) => `${organizationId}/${workspaceId}/${name}`,
+  );
 
 const recordOcrRuns = async (
   { organizationId, workspaceId }: Matter,
@@ -444,10 +442,8 @@ describe("stored files of a deleted document", () => {
     const prefix = `${matter.organizationId}/${matter.workspaceId}`;
     expect(matter.handedOff.flatMap(({ s3Keys }) => s3Keys).toSorted()).toEqual(
       [
-        `${prefix}/${first.id}.docx`,
-        `${prefix}/${first.pdfFileId}.pdf`,
-        `${prefix}/${second.id}.docx`,
-        `${prefix}/${second.pdfFileId}.pdf`,
+        ...storageKeys(matter, first),
+        ...storageKeys(matter, second),
         `${prefix}/${room.yjsSnapshotFileId}.bin`,
         `${prefix}/${room.docxCheckpointFileId}.docx`,
         `${prefix}/ocr/${String(ocrRunId)}.pdf`,
@@ -456,23 +452,24 @@ describe("stored files of a deleted document", () => {
     const { journal } = matter;
     // Saving a room and deleting a version lock the room before its document;
     // the opposite order here could deadlock with them.
-    expect(journal.lockOf("folio_collab_rooms")).toBeGreaterThan(-1);
     expect(journal.lockOf("entities")).toBeGreaterThan(
       journal.lockOf("folio_collab_rooms"),
     );
-    // One transaction deletes and tells the search index. Storage hears of it
-    // only after the commit, and never from the deletion itself.
-    const committed = journal.find((entry) => entry === JOURNAL.commit);
-    const repair = journal.find((entry) =>
-      entry.startsWith('insert into "search_projection_repair_queue"'),
-    );
-    expect(repair).toBeGreaterThan(-1);
-    expect(repair).toBeLessThan(committed);
-    expect(journal.find((entry) => entry === HANDOFF)).toBeGreaterThan(
-      committed,
-    );
-    expect(journal.entries.filter((entry) => entry === JOURNAL.begin)).toEqual([
+    // One transaction deletes, records the files to remove and tells the
+    // search index. Storage hears of them only after the commit, and never
+    // from the deletion itself.
+    expect(journal.history()).toEqual([
       JOURNAL.begin,
+      "insert entity_deletion_cleanup_requests",
+      "insert entity_deletion_cleanup_requests",
+      "insert entity_deletion_cleanup_requests",
+      "delete entities",
+      "update workspaces",
+      "insert search_projection_repair_queue",
+      JOURNAL.commit,
+      HANDOFF,
+      HANDOFF,
+      HANDOFF,
     ]);
     expect(matter.storage.requests).toEqual([]);
     // The record names the file the document showed last.
@@ -505,9 +502,8 @@ describe("stored files of a deleted document", () => {
     const result = await matter.remove({ entityIds: [matter.suggested] });
 
     expect(Result.isOk(result)).toBe(true);
-    const prefix = `${matter.organizationId}/${matter.workspaceId}`;
     expect(matter.handedOff.flatMap(({ s3Keys }) => s3Keys).toSorted()).toEqual(
-      [`${prefix}/${own.id}.docx`, `${prefix}/${own.pdfFileId}.pdf`].toSorted(),
+      storageKeys(matter, own).toSorted(),
     );
   });
 

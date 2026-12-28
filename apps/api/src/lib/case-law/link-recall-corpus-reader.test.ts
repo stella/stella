@@ -43,10 +43,12 @@ test("audit reads wrap unknown read and decode failures with their cause", async
     panic("Expected audit read failure");
   }
   expect(unreadable.error).toBeInstanceOf(LinkRecallPayloadError);
-  expect(unreadable.error).toMatchObject({
-    message: "Audit corpus object could not be read",
-    cause,
-  });
+  expect(unreadable.error).toEqual(
+    expect.objectContaining({
+      message: "Audit corpus object could not be read",
+      cause,
+    }),
+  );
   const undecodable = await readLinkRecallPayload({
     location: "corpus/text.zst",
     readObject: async () => new Uint8Array([0, 1, 2]),

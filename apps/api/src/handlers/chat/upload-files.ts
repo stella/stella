@@ -66,7 +66,10 @@ import {
   parseDataUrl,
   toDataUrl,
 } from "@/api/lib/data-url";
-import { lockChatThreadWithLegalHoldFence } from "@/api/lib/db/aggregate-lock";
+import {
+  lockChatThreadWithLegalHoldFence,
+  requireChatThreadRow,
+} from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
@@ -458,7 +461,7 @@ type ChatFilesDeletion =
 /**
  * Delete chat files `fileIds` of the member's thread in `tx`: their rows, and
  * a durable instruction to remove their stored objects. Under a legal hold on
- * the thread the files stay with it.
+ * the thread the files stay with it. The caller holds the thread's row.
  */
 export const deleteChatFilesOnTx = async ({
   fileIds,
@@ -480,6 +483,7 @@ export const deleteChatFilesOnTx = async ({
   if (fileIds.length === 0) {
     return { type: "deleted", cleanup: [] };
   }
+  requireChatThreadRow(tx, threadId);
   const hold = await requireNoHold({
     tx,
     organizationId,

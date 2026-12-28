@@ -4,6 +4,7 @@ import * as fc from "fast-check";
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
 
+import { allocateAdvanceDeduction } from "../advance-deduction";
 import {
   ADVANCE_INVOICE,
   CREDIT_NOTE,
@@ -299,6 +300,138 @@ describe("LEDES 1998B", () => {
   });
 });
 
+describe("invoice summary settlement", () => {
+  const amount = (amountMinor: number): InvoiceTableCell => ({
+    type: "amount",
+    currency: "CZK",
+    amountMinor,
+  });
+  const text = (value: string): InvoiceTableCell => ({ type: "text", value });
+
+  test("matches payments by document, excludes voids and keeps refunds out of receivables", () => {
+    const records = [DOMESTIC_INVOICE, CREDIT_NOTE];
+    const ledger = new Map([
+      [
+        CREDIT_NOTE.id,
+        { payments: [{ amount: 40_000, voidedAt: null }], creditedAmount: 0 },
+      ],
+      [
+        DOMESTIC_INVOICE.id,
+        {
+          payments: [
+            { amount: 10_000, voidedAt: null },
+            { amount: 30_000, voidedAt: null },
+            { amount: 60_000, voidedAt: new Date("2026-10-10") },
+          ],
+          creditedAmount: 121_000,
+        },
+      ],
+    ]);
+    const plain = buildInvoiceSummaryTable(records, "cs");
+    const table = buildInvoiceSummaryTable({ records, ledger }, "cs");
+    expect(table.headers.slice(plain.headers.length)).toEqual([
+      "Aktuální vypořádání",
+      "Úhrady (+) / vratky (−)",
+      "Uplatněné dobropisy",
+      "Pohledávka za klientem",
+      "Přeplatek na dokladu",
+    ]);
+    expect(table.rows.map((row) => row.slice(0, -5))).toEqual(plain.rows);
+    expect(table.rows.map((row) => row.slice(-5))).toEqual([
+      [
+        text("Otevřeno"),
+        amount(40_000),
+        amount(121_000),
+        amount(1_672_500),
+        amount(0),
+      ],
+      [text("Otevřeno"), amount(-40_000), amount(0), amount(0), amount(0)],
+    ]);
+  });
+
+  test("distinguishes credits from cash and missing history from zero", () => {
+    const records = [DOMESTIC_INVOICE, MIXED_RATES_INVOICE, EURO_INVOICE];
+    const ledger = new Map([
+      [DOMESTIC_INVOICE.id, { payments: [], creditedAmount: 1_833_500 }],
+      [MIXED_RATES_INVOICE.id, { payments: [], creditedAmount: 0 }],
+    ]);
+    const { headers, rows } = buildInvoiceSummaryTable(
+      { records, ledger },
+      "en",
+    );
+    expect(headers.at(-5)).toBe("Current settlement");
+    const unverified = [
+      text("Unverified"),
+      text(""),
+      text(""),
+      text(""),
+      text(""),
+    ];
+    expect(rows.map((row) => row.slice(-5))).toEqual([
+      [text("Credited"), amount(0), amount(1_833_500), amount(0), amount(0)],
+      unverified,
+      unverified,
+    ]);
+  });
+
+  test("keeps a later credit distinct from an actual refund", () => {
+    const gross = DOMESTIC_INVOICE.totals.grossAmountMinor;
+    const records = [DOMESTIC_INVOICE, CREDIT_NOTE];
+    const ledger = new Map([
+      [
+        DOMESTIC_INVOICE.id,
+        {
+          payments: [{ amount: gross, voidedAt: null }],
+          creditedAmount: 121_000,
+        },
+      ],
+      [
+        CREDIT_NOTE.id,
+        { payments: [{ amount: 121_000, voidedAt: null }], creditedAmount: 0 },
+      ],
+    ]);
+    const { rows } = buildInvoiceSummaryTable({ records, ledger }, "en");
+    expect(rows.map((row) => row.slice(-5))).toEqual([
+      [
+        text("Overpaid"),
+        amount(gross),
+        amount(121_000),
+        amount(0),
+        amount(121_000),
+      ],
+      [text("Settled"), amount(-121_000), amount(0), amount(0), amount(0)],
+    ]);
+  });
+
+  test("receivables and overpayments reconcile to the issued total", () => {
+    const gross = DOMESTIC_INVOICE.totals.grossAmountMinor;
+    assertProperty(
+      "receivables and overpayments reconcile to the issued total",
+      fc.property(
+        fc.integer({ min: 0, max: gross }),
+        fc.integer({ min: 0, max: gross * 2 }),
+        (creditedAmount, paid) => {
+          const payments = paid === 0 ? [] : [{ amount: paid, voidedAt: null }];
+          const ledger = new Map([
+            [DOMESTIC_INVOICE.id, { payments, creditedAmount }],
+          ]);
+          const { rows } = buildInvoiceSummaryTable(
+            { records: [DOMESTIC_INVOICE], ledger },
+            "en",
+          );
+          const remaining = gross - paid - creditedAmount;
+          expect(rows[0]?.slice(-4)).toEqual([
+            amount(paid),
+            amount(creditedAmount),
+            amount(Math.max(0, remaining)),
+            amount(Math.max(0, -remaining)),
+          ]);
+        },
+      ),
+    );
+  });
+});
+
 describe("spreadsheets", () => {
   test("summarises one row per invoice in the chosen language", () => {
     const table = buildInvoiceSummaryTable([DOMESTIC_INVOICE], "cs");
@@ -568,13 +701,107 @@ describe("final invoices after paid advances", () => {
     }
   });
 
-  test("the summary table reads the amount due after the deduction", () => {
-    const table = buildInvoiceSummaryTable([FINAL], "en");
-    const cells = table.rows.at(0) ?? [];
-    expect(cells).toContainEqual({
-      type: "amount",
-      amountMinor: 7_260_000,
-      currency: "CZK",
-    });
+  test.each([
+    [
+      "en",
+      ["Deducted advances", "Net deducted", "VAT deducted", "Total deducted"],
+    ],
+    [
+      "cs",
+      [
+        "Odečtené zálohy",
+        "Odečteno bez DPH",
+        "Odečtená DPH",
+        "Odečteno celkem",
+      ],
+    ],
+  ] as const)(
+    "the %s summary names the advance and keeps issued totals separate",
+    (lang, labels) => {
+      const summary = buildInvoiceSummaryTable(
+        [FINAL, CREDIT_NOTE, EURO_INVOICE],
+        lang,
+      );
+      expect(summary.headers.slice(19)).toEqual([...labels]);
+      expect(summary.rows.map((row) => row.length)).toEqual([23, 23, 23]);
+      const [final, credit, foreign] = summary.rows;
+      expect(final?.at(15)).toMatchObject({
+        type: "amount",
+        amountMinor: 7_260_000,
+      });
+      expect(final?.slice(19)).toEqual([
+        { type: "text", value: "ZF-2026-0007 (2026-08-31)" },
+        { type: "amount", amountMinor: 4_000_000, currency: "CZK" },
+        { type: "amount", amountMinor: 840_000, currency: "CZK" },
+        { type: "amount", amountMinor: 4_840_000, currency: "CZK" },
+      ]);
+      expect(credit?.at(15)).toMatchObject({
+        type: "amount",
+        amountMinor: -121_000,
+      });
+      expect(credit?.at(19)).toEqual({ type: "text", value: "" });
+      expect(credit?.at(22)).toEqual({
+        type: "amount",
+        amountMinor: 0,
+        currency: "CZK",
+      });
+      expect(foreign?.at(22)).toEqual({
+        type: "amount",
+        amountMinor: 0,
+        currency: "EUR",
+      });
+    },
+  );
+
+  test("deducted amounts reconcile the summary to work lines across VAT bands", () => {
+    assertProperty(
+      "deducted amounts reconcile the summary to work lines across VAT bands",
+      fc.property(
+        fc.tuple(
+          fc.integer({ min: 100, max: 90_000 }),
+          fc.integer({ min: 100, max: 90_000 }),
+        ),
+        (amounts) => {
+          const advanceDeductions = amounts.flatMap((amount, index) =>
+            allocateAdvanceDeduction({
+              advance: MIXED_RATES_INVOICE.totals.vatBreakdown,
+              alreadyDeducted: [],
+              amountMinor: cents(amount),
+            })
+              .unwrap("Each partial advance fits the billed amounts")
+              .map((band) => ({
+                ...band,
+                advanceNumber: index === 0 ? "001" : "002",
+                advanceIssueDate: "2023-10-12",
+              })),
+          );
+          const record = exportRecord({
+            number: "20230019",
+            lines: MIXED_RATES_INVOICE.lines,
+            advanceDeductions,
+          });
+          const [row] = buildInvoiceSummaryTable([record], "en").rows;
+          const lines = buildInvoiceLinesTable([record], "en").rows;
+          expect(lines).toHaveLength(record.lines.length);
+          expect(row?.at(19)).toEqual({
+            type: "text",
+            value: "001 (2023-10-12), 002 (2023-10-12)",
+          });
+          const amount = (cell: InvoiceTableCell | undefined) => {
+            if (cell?.type !== "amount") {
+              throw new TypeError("Expected an amount in the invoice currency");
+            }
+            return cell.amountMinor;
+          };
+          for (const index of [0, 1, 2]) {
+            expect(
+              amount(row?.at(13 + index)) + amount(row?.at(20 + index)),
+            ).toBe(
+              lines.reduce((sum, line) => sum + amount(line.at(8 + index)), 0),
+            );
+          }
+        },
+      ),
+    );
   });
 });

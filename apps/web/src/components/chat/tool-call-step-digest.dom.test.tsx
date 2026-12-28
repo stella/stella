@@ -15,6 +15,7 @@ import {
   type ChatStepRef,
   readChatStepRefTargets,
 } from "@stll/api-contract/chat-step-ledger";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { createTestState } from "@stll/test-state";
@@ -953,7 +954,7 @@ describe("an approved call its turn ended before it started", () => {
             part={{
               approval: {
                 approved: true,
-                id: "unstarted-approval",
+                id: engineApprovalId("unstarted-tool-call"),
                 needsApproval: true,
               },
               arguments: JSON.stringify(input),

@@ -109,6 +109,25 @@ export const scaledTimeViolations = ({
   ].filter((violation) => !isExceptedPlanViolation(violation));
 };
 
+/**
+ * What two runs of the same work must have in common: each statement and the
+ * findings its plan decides. Wall time decides `scaled-time`, so a statement
+ * near its allowance gets it in one run and not in the next; each job's own
+ * measurement judges that one.
+ */
+export const planPath = (
+  statements: readonly {
+    statement: string;
+    planViolations: readonly Pick<PlanViolation, "kind">[];
+  }[],
+) =>
+  statements.map(({ statement, planViolations }) => ({
+    statement,
+    violations: planViolations.flatMap(({ kind }) =>
+      kind === "scaled-time" ? [] : [kind],
+    ),
+  }));
+
 const children = (node: Record<string, unknown>) => {
   const plans = node["Plans"];
   return Array.isArray(plans) ? plans.filter(isRecord) : [];
@@ -170,6 +189,26 @@ export const discardedRows = (node: Record<string, unknown>): number =>
           rowCounter(node, "Rows Removed by Index Recheck")) *
           rowCounter(node, "Actual Loops"),
   );
+
+const pagesOf = (node: Record<string, unknown>) =>
+  rowCounter(node, "Shared Hit Blocks") +
+  rowCounter(node, "Shared Read Blocks");
+
+/** The tables a plan reads whole, small ones aside. */
+export const wholeTableReads = (node: Record<string, unknown>): string[] => {
+  // A node's pages include those of the subqueries under it.
+  const ownPages = children(node).reduce(
+    (pages, child) => pages - pagesOf(child),
+    pagesOf(node),
+  );
+  const readsWhole =
+    node["Node Type"] === "Seq Scan" &&
+    ownPages > WHOLE_READ_TABLE_PAGES * rowCounter(node, "Actual Loops");
+  return [
+    ...(readsWhole ? [String(node["Relation Name"])] : []),
+    ...children(node).flatMap(wholeTableReads),
+  ];
+};
 
 const hasOuterStreamBound = (node: Record<string, unknown>): boolean => {
   if (node["Node Type"] === "Limit" || typeof node["Index Cond"] === "string") {

@@ -107,10 +107,6 @@ const EVENT_CASES = {
     type: REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED,
     resourceType: RESOURCE_TYPE.ENTITY,
   },
-  [REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE]: {
-    type: REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE,
-    data: { runId: "run", status: "running", currentStepIndex: 0, steps: [] },
-  },
   [REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW]: {
     type: REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW,
     data: {

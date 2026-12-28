@@ -417,6 +417,7 @@ const mountReview = async () => {
       record: UNWATCHED,
       wasChanged: () => false,
       captureContent: () => captureDraft(saved),
+      keepUnwritten: () => panic("The editor writes its document"),
       upload: async (buffer, { noteStored, suggestions }) => {
         noteDraftSent(saved, suggestions);
         sent.resolve({ buffer, suggestions });
@@ -952,7 +953,10 @@ test("a suggestion rejected while its text was undone stays rejected", async () 
   });
 });
 
-test("a suggestion is accepted in the draft exactly while its text is in it", async () => {
+const draftAgreesWithText = async (history: {
+  fewestSteps: number;
+  mostSteps: number;
+}) => {
   jest.spyOn(stellaToast, "add").mockReturnValue("notice");
   // The two deletions are one change.
   const which = fc.integer({ min: 0, max: SUGGESTIONS.length });
@@ -965,84 +969,105 @@ test("a suggestion is accepted in the draft exactly while its text is in it", as
     "unsent",
   );
   const review = await mountReview();
-  await assertProperty(
-    "a suggestion is accepted in the draft exactly while its text is in it",
-    fc.property(
-      fc.record({
-        mode: fc.constantFrom("direct", "tracked-changes"),
-        isStaged: fc.boolean(),
-      }),
-      fc.array(
-        fc.oneof(
-          {
-            weight: 3,
-            arbitrary: fc.record({
-              do: fc.constant("accept"),
-              which,
-              answer,
-              rest: answer,
-            }),
-          },
-          {
-            weight: 3,
-            arbitrary: fc.record({
-              do: fc.constantFrom("revert", "revert", "reject"),
-              which,
-            }),
-          },
-          {
-            weight: 7,
-            arbitrary: fc.record({
-              do: fc.constantFrom(
-                "undo",
-                "redo",
-                "undo",
-                "redo",
-                "begin save",
-                "save",
-                "wait",
-              ),
-            }),
-          },
-          {
-            weight: 1,
-            arbitrary: fc.record({
-              do: fc.constantFrom("accept all", "type"),
-            }),
-          },
-        ),
-        { minLength: 8, maxLength: 16 },
+  return fc.property(
+    fc.record({
+      mode: fc.constantFrom("direct", "tracked-changes"),
+      isStaged: fc.boolean(),
+    }),
+    fc.array(
+      fc.oneof(
+        {
+          weight: 3,
+          arbitrary: fc.record({
+            do: fc.constant("accept"),
+            which,
+            answer,
+            rest: answer,
+          }),
+        },
+        {
+          weight: 3,
+          arbitrary: fc.record({
+            do: fc.constantFrom("revert", "revert", "reject"),
+            which,
+          }),
+        },
+        {
+          weight: 7,
+          arbitrary: fc.record({
+            do: fc.constantFrom(
+              "undo",
+              "redo",
+              "undo",
+              "redo",
+              "begin save",
+              "save",
+              "wait",
+            ),
+          }),
+        },
+        {
+          weight: 1,
+          arbitrary: fc.record({
+            do: fc.constantFrom("accept all", "type"),
+          }),
+        },
       ),
-      async (options, steps) => {
-        await review.start({ ...options, proposed: PROPOSED });
-        const check = () => {
-          for (const { status, isInText, isDrafted } of review.observe()) {
-            if (status === "rejected" || status === undefined) {
-              // Decided here or by a colleague; any text is the person's own.
-              expect(isDrafted).toBe(false);
-              continue;
-            }
-            expect(status === "accepted").toBe(isInText);
-            expect(isDrafted).toBe(isInText);
-          }
-        };
-        for (const next of steps) {
-          await review.step(next);
-          check();
-        }
-        await review.step({ do: "save" });
-        await review.settle();
-        await review.step({ do: "save" });
-        check();
-        const settled = review.observe();
-        expect(settled.filter(({ status }) => status === "applying")).toEqual(
-          [],
-        );
-        expect(review.held()).toEqual(
-          settled.flatMap(({ id, isDrafted }) => (isDrafted ? [id] : [])),
-        );
-      },
+      { minLength: history.fewestSteps, maxLength: history.mostSteps },
     ),
-    { numRuns: 25 },
+    async (options, steps) => {
+      await review.start({ ...options, proposed: PROPOSED });
+      const check = () => {
+        for (const { status, isInText, isDrafted } of review.observe()) {
+          if (status === "rejected" || status === undefined) {
+            // Decided here or by a colleague; any text is the person's own.
+            expect(isDrafted).toBe(false);
+            continue;
+          }
+          expect(status === "accepted").toBe(isInText);
+          expect(isDrafted).toBe(isInText);
+        }
+      };
+      for (const next of steps) {
+        await review.step(next);
+        check();
+      }
+      await review.step({ do: "save" });
+      await review.settle();
+      await review.step({ do: "save" });
+      check();
+      const settled = review.observe();
+      expect(settled.filter(({ status }) => status === "applying")).toEqual([]);
+      expect(review.held()).toEqual(
+        settled.flatMap(({ id, isDrafted }) => (isDrafted ? [id] : [])),
+      );
+    },
+  );
+};
+
+// Each trace checks the live editor and parses the saved DOCX. Give short,
+// medium and long traces their own editor and replayable property, so every
+// run exercises the longer histories as well.
+test("the draft agrees with the editor after each of 8 to 10 review steps", async () => {
+  await assertProperty(
+    "the draft agrees with the editor after each of 8 to 10 review steps",
+    await draftAgreesWithText({ fewestSteps: 8, mostSteps: 10 }),
+    { numRuns: 10 },
+  );
+});
+
+test("the draft agrees with the editor after each of 11 to 13 review steps", async () => {
+  await assertProperty(
+    "the draft agrees with the editor after each of 11 to 13 review steps",
+    await draftAgreesWithText({ fewestSteps: 11, mostSteps: 13 }),
+    { numRuns: 10 },
+  );
+});
+
+test("the draft agrees with the editor after each of 14 to 16 review steps", async () => {
+  await assertProperty(
+    "the draft agrees with the editor after each of 14 to 16 review steps",
+    await draftAgreesWithText({ fewestSteps: 14, mostSteps: 16 }),
+    { numRuns: 10 },
   );
 });

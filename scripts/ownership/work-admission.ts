@@ -41,6 +41,10 @@ export default {
         reason:
           "PDF text of a page the chat reads holds the heavy-sidecar pool.",
       },
+      {
+        path: "apps/api/src/handlers/chat/tools/execute/sandbox/run-sandbox.ts",
+        reason: "Chat scripts hold the chat-script pool.",
+      },
     ],
   },
 } as const satisfies OwnershipEntry;

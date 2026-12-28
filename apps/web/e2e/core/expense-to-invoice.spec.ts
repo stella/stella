@@ -6,6 +6,7 @@ import {
   createBilledClient,
   createBilledMatter,
   createSeller,
+  pressNext,
   setUpBilling,
 } from "../helpers/billing";
 import { e2eEnv } from "../helpers/env";
@@ -85,7 +86,9 @@ test(
         .getByRole("option", { name: matter.name })
         .first()
         .click(ready);
-      await logTime.getByRole("spinbutton", { name: "Hours" }).fill("1");
+      await logTime
+        .getByRole("textbox", { name: "Duration", exact: true })
+        .fill("60 min");
       await logTime
         .getByRole("textbox", { name: "Description", exact: true })
         .fill("Checked the translation against the original");
@@ -129,7 +132,9 @@ test(
       // Whoever recorded it is neither offered the approval nor granted it.
       await colleague.goto(
         `/workspaces/${matter.id}/timesheets?view=approvals`,
-        { waitUntil: "commit" },
+        {
+          waitUntil: "commit",
+        },
       );
       await expect(
         colleague
@@ -162,9 +167,10 @@ test(
       });
       await expect(page.getByText(DESCRIPTION)).toBeVisible(ready);
       await page.getByRole("button", approve).click(ready);
-      await expect(
-        page.getByRole("button", { name: "Revert to draft", exact: true }),
-      ).toBeVisible(ready);
+      await expect(page.getByRole("button", approve)).toBeHidden(ready);
+      await expect(page.getByText("Approved", { exact: true })).toBeVisible(
+        ready,
+      );
       const approved = await expenses();
       expect(approved).toHaveLength(1);
       expect(approved.at(0)).toMatchObject({ ...stated, status: "approved" });
@@ -176,15 +182,20 @@ test(
       await page
         .getByRole("button", { name: "Continue to details", exact: true })
         .click(ready);
-      await page
-        .getByRole("button", { name: "Continue to issue", exact: true })
-        .click(ready);
+      await pressNext(
+        page.getByRole("button", { name: "Continue to issue", exact: true }),
+        ready,
+      );
       await expect(
-        page.getByText("Excl. VAT €132.00 · VAT €27.72 · Total €159.72"),
+        page.getByRole("heading", { name: "€159.72", exact: true }),
       ).toBeVisible(ready);
-      await page
-        .getByRole("button", { name: "Save as draft", exact: true })
-        .click(ready);
+      await expect(
+        page.getByText("Excl. VAT €132.00 · VAT €27.72"),
+      ).toBeVisible(ready);
+      await pressNext(
+        page.getByRole("button", { name: "Save as draft", exact: true }),
+        ready,
+      );
       await page
         .getByRole("link", { name: "Open invoice", exact: true })
         .click(ready);

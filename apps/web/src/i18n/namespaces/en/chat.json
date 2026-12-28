@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Access it will get",
-    "accessReadSearch": "Read and search access",
     "approve": "Approve",
     "codeLabel": "Enter the code shown by your agent",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Read and search",
     "connectedDescription": "Return to your agent to continue.",
     "connectedTitle": "Your agent is connected",
-    "description": "An AI agent is requesting access to your stella workspace on your behalf. Approve only if you started this.",
+    "description": "stella does not know the name of this app. Approve only a code you started yourself.",
     "error": "Something went wrong. Please try again.",
     "errorExpired": "This request has expired. Start the connection again from your agent.",
     "errorInvalid": "That code doesn't look right. Check it and try again.",
@@ -278,6 +276,14 @@
     "chatAbout": "Chat about this",
     "choosePromptImprovementStrategy": "Prompt improvement options",
     "commandsSection": "Commands",
+    "comments": {
+      "cannotOpenYet": "{names} can’t open this chat yet.",
+      "earlierVersion": "Comments on an earlier version of the answer",
+      "notSharedYet": "Not shared yet",
+      "onlyPeople": "Anyone with access to this chat can read your comment. It isn’t sent to AI.",
+      "shareAndComment": "Share to view and comment",
+      "shareExplained": "Sharing shows all of it, later messages too. The AI then stops using your personal memory and connectors here."
+    },
     "composer": {
       "waitForChat": "Wait until the chat is ready to send."
     },
@@ -1089,6 +1095,8 @@
     "threadFiles": {
       "title": "Files in this chat"
     },
+    "threadGreeting": "What would you like to ask?",
+    "threadPlaceholder": "Type your question",
     "tool": {
       "add_comment": "Adding comment",
       "add_matter_member": "Add matter member",
@@ -1400,7 +1408,9 @@
     "takeOverDraftChanged": "The draft has other changes",
     "takeOverDraftChangedDescription": "Publish or discard them first. The proposal would overwrite them.",
     "takenOver": "Moved into draft",
-    "updateToCurrent": "Update to current version"
+    "updateToCurrent": "Update to current version",
+    "writtenInCloudInstead": "Written in the cloud, because no member's computer handled it",
+    "writtenOnMemberComputer": "Written on a member's computer · {harness}"
   },
   "webSearch": {
     "settings": {

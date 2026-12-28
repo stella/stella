@@ -4,14 +4,16 @@ import { and, eq } from "drizzle-orm";
 import type { SkillEditAccess } from "@stll/api-contract";
 
 import { member } from "@/api/db/auth-schema";
+import { agentSkillCitations } from "@/api/db/schema";
 import readSkillDraft from "@/api/handlers/skills/draft/get";
 import readSkill from "@/api/handlers/skills/get";
 import updateSkill from "@/api/handlers/skills/update";
 import { type SkillBinding, UNBOUND } from "@/api/lib/agent-skills/binding";
-import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   handlerFailure,
   insertTestSkill,
+  latestTestSkillRevisionId,
   skillBase,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
@@ -163,4 +165,36 @@ describe("the edit access a read reports is what the edit route allows", () => {
       await holdRole("member");
     }
   });
+});
+
+test("a reader who may not edit learns that the skill cites a law, and of no waiting suggestion", async () => {
+  const skillId = await insertTestSkill(testDb, {
+    organizationId: ids.orgA,
+    scope: "team",
+    userId: ids.userA2,
+  });
+  const read = async () =>
+    await readSkill.handler(
+      skillHandlerContext<Parameters<typeof readSkill.handler>[0]>({
+        ...callerContext("member"),
+        params: { skillId },
+        query: { state: "published" },
+      }),
+    );
+  const quiet = { editAccess: "none", lawSuggestionWaitsUntil: null };
+  expect(await read()).toMatchObject({ ...quiet, citesLaw: false });
+  await testDb.insert(agentSkillCitations).values({
+    organizationId: ids.orgA,
+    skillId,
+    revisionId: await latestTestSkillRevisionId(testDb, skillId),
+    country: "CZE",
+    eli: "/eli/cz/sb/1963/99",
+    anchor: "par_204",
+    provision: "§ 204",
+    passage: "§ 204",
+    documentId: createSafeId<"legislationDocument">(),
+    kind: "dated",
+    appliedVersion: "2026-01-01",
+  });
+  expect(await read()).toMatchObject({ ...quiet, citesLaw: true });
 });

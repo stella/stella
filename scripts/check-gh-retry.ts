@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
+  deletedPaths,
+  workingTreePaths,
+} from "../packages/scripts/src/git-tracked-paths";
+import {
   type Node,
   parseSource,
   walk,
@@ -181,19 +185,20 @@ const shellCommands = (source: string): ShellSubstitution[] => {
 
 // Scan every script, not a hand-maintained workflow call graph: a script added
 // to CI already has this boundary, including scripts invoked indirectly.
-export const githubCommandFiles = (root: string) =>
-  [
-    ...new Bun.Glob(
-      "{scripts,.github,apps,packages}/**/*.{sh,ts,yml,yaml}",
-    ).scanSync({
-      cwd: root,
-      dot: true,
-    }),
-  ]
+// Git owns the inventory: ignored files, such as another check's fixtures in
+// a cache directory, come and go while this runs.
+export const githubCommandFiles = (root: string) => {
+  const pathspecs = ["scripts", ".github", "apps", "packages"];
+  const deleted = new Set(deletedPaths(root, { pathspecs }));
+  return workingTreePaths(root, { pathspecs })
     .filter(
-      (file) => !file.includes(".test.") && !file.includes("/node_modules/"),
+      (file) =>
+        !deleted.has(file) &&
+        /\.(?:sh|ts|yml|yaml)$/u.test(file) &&
+        !file.includes(".test."),
     )
     .toSorted();
+};
 
 export const rawGithubCommands = (file: string, source: string): number[] => {
   if (Object.hasOwn(GITHUB_COMMAND_OWNERS, file)) {

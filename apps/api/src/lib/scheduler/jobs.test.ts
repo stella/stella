@@ -7,12 +7,10 @@ import {
   SCHEDULER_BACKFILL_IDS,
   SCHEDULER_REPAIR_BACKFILL_IDS,
 } from "@/api/lib/scheduler/backfill-config";
-import { FLOW_RUN_TASK } from "@/api/lib/scheduler/flow-schedule-identity";
 import {
   DECLARED_SCHEDULER_JOBS,
   initialNextRunAt,
 } from "@/api/lib/scheduler/jobs";
-import { REGISTERED_SCHEDULER_TASK_NAMES } from "@/api/lib/scheduler/registry";
 import { REPORT_CASE_LAW_FRESHNESS_TASK } from "@/api/lib/scheduler/tasks/case-law-freshness-report";
 import { BACKFILL_CASE_LAW_LISTING_ONLY_TASK } from "@/api/lib/scheduler/tasks/case-law-listing-only-backfill";
 import { BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK } from "@/api/lib/scheduler/tasks/case-law-parsed-input-state-backfill";
@@ -42,14 +40,6 @@ describe("declared scheduler jobs", () => {
     // Ids are the primary key: a duplicate silently overwrites its twin's
     // schedule, and only one of the two ever runs.
     expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  test("dynamically scheduled tasks stay drivable", () => {
-    // Registration disables persisted rows whose task the registry cannot
-    // run. Flow schedules register their rows at runtime, outside the
-    // declared list, so the moment their task left the registry the sweep
-    // would disable every scheduled flow on the next boot.
-    expect(REGISTERED_SCHEDULER_TASK_NAMES.has(FLOW_RUN_TASK)).toBe(true);
   });
 
   test("every heartbeat backfill is a declared job, and none is also a repair", () => {

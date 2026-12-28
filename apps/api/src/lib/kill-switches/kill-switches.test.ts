@@ -103,11 +103,11 @@ describe("kill switch registry", () => {
   test("the override parses to switch states and refuses unknown entries", () => {
     expect(v.parse(killSwitchesEnvSchema, undefined)).toEqual(new Map());
     expect(
-      v.parse(killSwitchesEnvSchema, '{"chat":"off","flows":"on"}'),
+      v.parse(killSwitchesEnvSchema, '{"chat":"off","workflows":"on"}'),
     ).toEqual(
       new Map([
         ["chat", KILL_SWITCH_STATE.off],
-        ["flows", KILL_SWITCH_STATE.on],
+        ["workflows", KILL_SWITCH_STATE.on],
       ]),
     );
     for (const invalid of [

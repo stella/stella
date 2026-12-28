@@ -33,7 +33,6 @@ export const publicRouteExceptions: ReadonlyMap<string, string> = new Map([
   ["/knowledge/tools_/skills/$skillId_/changes:anonymous", "A skill belongs to an organization: a visitor gets the not-found page, not the review."],
   ["/knowledge/clauses:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
   ["/knowledge/styles:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
-  ["/knowledge/workflows:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
   ["/knowledge/library:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
   ["/knowledge/library_/$workId/$editionId:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
   ["/knowledge/company-formats/$registry/$companyId:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
@@ -144,12 +143,14 @@ const statute = {
   sections: null,
   slug: "fixture",
   sourceUrl: null,
+  claimCutoff: null,
   status: "current",
   title: "1/2026 Sb., Fixture act",
   updatedAt: "2026-01-01T00:00:00.000Z",
   versionValidFrom: "2026-01-01",
   versionValidTo: null,
 } satisfies PublicStatute;
+export const publicStatuteFixture = statute;
 
 const {
   documentAst: _documentAst,

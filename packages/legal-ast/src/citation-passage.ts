@@ -204,11 +204,19 @@ export const findCitationPassage = ({
   citationText,
   classifiedBlockIds,
 }: FindCitationPassageOptions): CitationPassageMatch | null => {
-  const blocks = document.allBlocks();
+  const { primary, editions } = document.parts();
   const spans = locateCitationSpans({
-    blocks,
+    blocks: document.allBlocks(),
     citations: [{ citationText }],
   });
+  // Only an unclassified citation absent from the primary can belong to
+  // a further printing. Keep the fallback and mention count local to it.
+  const blocks =
+    classifiedBlockIds === undefined
+      ? ([primary, ...editions.map((edition) => edition.blocks)].find((part) =>
+          part.some(({ id }) => spans[id] !== undefined),
+        ) ?? [])
+      : primary;
   let latest: CitationPassageMatch | null = null;
   let classified: CitationPassageMatch | null = null;
   // Blocks, not occurrences: two mentions inside one block are one paragraph,

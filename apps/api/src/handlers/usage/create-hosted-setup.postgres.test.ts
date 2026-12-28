@@ -513,13 +513,15 @@ if (!databaseUrl || !runPostgresTests) {
                       Array.from({ length: starters }, () => FIRST_SESSION),
                     );
                     expect(claims).toHaveLength(1);
-                    expect(claims.at(0)).toMatchObject({
-                      hostedSessionId: FIRST_SESSION.hostedSessionId,
-                      hostedCheckoutUrl: FIRST_SESSION.url,
-                      usagePolicyId: fixture.policyId,
-                      seats: null,
-                      expiresAt: PROVIDER_SESSION_EXPIRY,
-                    });
+                    expect(claims.at(0)).toEqual(
+                      expect.objectContaining({
+                        hostedSessionId: FIRST_SESSION.hostedSessionId,
+                        hostedCheckoutUrl: FIRST_SESSION.url,
+                        usagePolicyId: fixture.policyId,
+                        seats: null,
+                        expiresAt: PROVIDER_SESSION_EXPIRY,
+                      }),
+                    );
                     expect(claims.at(0)?.claimId).not.toBe(staleClaimId);
                   } finally {
                     provider.restore();

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
+import { OVER_MEMORY_EXIT_CODE } from "@stll/scripts/src/test-batch-output-markers";
 
 import { listApiTestPaths, planApiTestBatches } from "./api-test-plan";
 import { TEST_BATCH_KIND, type TestBatchKind } from "./test-batch-plan";
@@ -533,6 +534,17 @@ describe("runInLanes", () => {
     expect(run.started).toEqual(["a", "b"]);
     expect(outcomes.map(({ exitCode }) => exitCode)).toEqual([0, 0, null]);
     expect(laneRunExitCode(outcomes)).toBe(1);
+  });
+
+  test("a run says that only memory failed when nothing else did", () => {
+    const over = OVER_MEMORY_EXIT_CODE;
+    const exitCodeOf = (...exitCodes: (number | null)[]) =>
+      laneRunExitCode(exitCodes.map((exitCode) => ({ batch: "", exitCode })));
+    expect(over).not.toBe(0);
+    expect(exitCodeOf(0, over, 0)).toBe(over);
+    expect(exitCodeOf(over, 1)).toBe(1);
+    expect(exitCodeOf(4, over)).toBe(4);
+    expect(exitCodeOf(over, null)).toBe(1);
   });
 
   test("a clean run exits zero", async () => {

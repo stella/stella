@@ -32,6 +32,10 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import {
+  type ScheduleTimeout,
+  scheduleTimeout,
+} from "../packages/concurrency/src/schedule-timeout";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 
@@ -216,9 +220,15 @@ const killProcessTree = (root: number) => {
   }
 };
 
+type RunBoundedOptions = {
+  timeoutMs: number;
+  cwd?: string;
+  schedule?: ScheduleTimeout;
+};
+
 export const runBounded = async (
   command: readonly string[],
-  { timeoutMs, cwd = REPO_ROOT }: { timeoutMs: number; cwd?: string },
+  { timeoutMs, cwd = REPO_ROOT, schedule = scheduleTimeout }: RunBoundedOptions,
 ): Promise<{ status: number; timedOut: boolean; maxRssBytes: number }> => {
   const child = Bun.spawn([...command], {
     cwd,
@@ -227,12 +237,12 @@ export const runBounded = async (
     env: { ...process.env, CODE_CHECK_CONCURRENCY: "1" },
   });
   let timedOut = false;
-  const timer = setTimeout(() => {
+  const cancelTimeout = schedule(() => {
     timedOut = true;
     killProcessTree(child.pid);
   }, timeoutMs);
   await child.exited;
-  clearTimeout(timer);
+  cancelTimeout();
   return {
     status: childExitStatus(child),
     timedOut,

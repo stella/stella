@@ -1,6 +1,8 @@
 import { inArray } from "drizzle-orm";
 import * as p from "drizzle-orm/pg-core";
 
+import { packKeyOfPointerSql } from "@/api/lib/legal-search/corpus-pack-pointer-sql";
+
 import { caseLawSources } from "./case-law";
 import {
   caseLawIngestionOnlyPolicies,
@@ -16,6 +18,7 @@ export const CASE_LAW_REREAD_RUN_STATUSES = [
   "active",
   "paused",
   "completed",
+  "stopped",
 ] as const;
 
 export type CaseLawRereadRunStatus =
@@ -49,15 +52,17 @@ export type CaseLawRereadPriorClearReason =
   (typeof CASE_LAW_REREAD_PRIOR_CLEAR_REASONS)[number];
 
 /**
- * Snapshot of the replaced row's object addresses and metadata, kept on the
+ * Snapshot of the replaced row, including any inline payload, kept on the
  * re-read item until retention expires or the decision is erased, withdrawn,
- * retired, or removed. Holds addresses only, never document text.
+ * retired, or removed.
  *
  * Requires all three corpus object addresses (`textS3Key`, `normalizedS3Key`,
  * `astS3Key`); inline-only decisions have none and are refused before the
  * write.
  */
 export type CaseLawRereadPriorState = {
+  /** PostgreSQL JSON text preserves timestamp precision and 64-bit counters. */
+  decisionState: string;
   textS3Key: string;
   normalizedS3Key: string;
   astS3Key: string;
@@ -95,7 +100,10 @@ export const caseLawRereadRuns = p.pgTable(
       .references(() => caseLawSources.id, { onDelete: "restrict" }),
     /** Optional cap on processed items before an explicit restart is required. */
     stopAfter: p.integer("stop_after"),
-    /** Run lifecycle state: active, paused, or completed. */
+    parserVersion: p.integer("parser_version").notNull(),
+    settledCount: p.integer("settled_count").notNull().default(0),
+    technicalStreak: p.integer("technical_streak").notNull().default(0),
+    stopReason: p.text("stop_reason"),
     status: p
       .varchar({ length: 16, enum: CASE_LAW_REREAD_RUN_STATUSES })
       .default("active")
@@ -110,10 +118,10 @@ export const caseLawRereadRuns = p.pgTable(
     p.index("case_law_reread_runs_source_idx").on(t.sourceId, t.createdAt),
     p.check(
       "case_law_reread_runs_status_values",
-      inArray(
+      sql`${inArray(
         t.status,
         CASE_LAW_REREAD_RUN_STATUSES.map((status) => sql.raw(`'${status}'`)),
-      ),
+      )} AND (${t.status} = 'stopped') = (${t.stopReason} IS NOT NULL)`,
     ),
     p.check(
       "case_law_reread_runs_stop_after_positive",
@@ -143,6 +151,10 @@ export const caseLawRereadItems = p.pgTable(
     seq: p.integer("seq").notNull(),
     /** Listed decision id; intentionally unreferenced so deletion does not cascade. */
     decisionId: safeUuid<"caseLawDecision">("decision_id").notNull(),
+    inputDigest: p.text("input_digest").notNull(),
+    outputDigest: p.text("output_digest").notNull(),
+    attempts: p.integer("attempts").notNull().default(0),
+    settleNo: p.integer("settle_no"),
     /** Current outcome state of this item. */
     state: p
       .varchar({ length: 16, enum: CASE_LAW_REREAD_ITEM_STATES })
@@ -152,8 +164,14 @@ export const caseLawRereadItems = p.pgTable(
     refusalReason: p.varchar("refusal_reason", { length: 64 }),
     /** Lease expiry while a worker is actively processing a pending item. */
     leaseUntil: timestamptz("lease_until"),
-    /** Replaced row's addresses and metadata; cleared on erasure, withdrawal, or expiry. */
+    /** Replaced row and related records; cleared on erasure, withdrawal, or expiry. */
     priorSnapshot: jsonb("prior_state").$type<CaseLawRereadPriorState>(),
+    /** Held prior text object key (indexed for corpus cleaner holds). */
+    priorTextS3Key: p.text("prior_text_s3_key"),
+    /** Held prior normalized sections object key (indexed for corpus cleaner holds). */
+    priorNormalizedS3Key: p.text("prior_normalized_s3_key"),
+    /** Held prior AST object key (indexed for corpus cleaner holds). */
+    priorAstS3Key: p.text("prior_ast_s3_key"),
     /** Retention deadline after which `prior_state` is cleared. */
     priorExpiresAt: timestamptz("prior_expires_at"),
     /** When `prior_state` was cleared. */
@@ -186,6 +204,23 @@ export const caseLawRereadItems = p.pgTable(
       .index("case_law_reread_items_prior_expires_idx")
       .on(t.priorExpiresAt, t.runId, t.seq)
       .where(sql`${t.priorSnapshot} IS NOT NULL`),
+    p
+      .index("case_law_reread_items_prior_text_pack_idx")
+      .on(packKeyOfPointerSql(t.priorTextS3Key))
+      .where(sql`${packKeyOfPointerSql(t.priorTextS3Key)} IS NOT NULL`),
+    p
+      .index("case_law_reread_items_prior_normalized_pack_idx")
+      .on(packKeyOfPointerSql(t.priorNormalizedS3Key))
+      .where(sql`${packKeyOfPointerSql(t.priorNormalizedS3Key)} IS NOT NULL`),
+    p
+      .index("case_law_reread_items_prior_ast_pack_idx")
+      .on(packKeyOfPointerSql(t.priorAstS3Key))
+      .where(sql`${packKeyOfPointerSql(t.priorAstS3Key)} IS NOT NULL`),
+    p.uniqueIndex("case_law_reread_items_settle_idx").on(t.runId, t.settleNo),
+    p
+      .index("case_law_reread_items_lease_idx")
+      .on(t.runId, t.leaseUntil)
+      .where(sql`${t.leaseUntil} IS NOT NULL`),
     p.check("case_law_reread_items_seq_positive", sql`${t.seq} > 0`),
     p.check(
       "case_law_reread_items_state_values",
@@ -209,6 +244,23 @@ export const caseLawRereadItems = p.pgTable(
     p.check(
       "case_law_reread_items_prior_expires_matches_state",
       sql`(${t.priorSnapshot} IS NULL) = (${t.priorExpiresAt} IS NULL)`,
+    ),
+    p.check(
+      "case_law_reread_items_prior_keys_match_state",
+      sql`(
+        (${t.state} = 'done') = (${t.priorClearedAt} IS NOT NULL)
+        AND ${t.priorSnapshot} IS NULL AND ${t.priorTextS3Key} IS NULL
+        AND ${t.priorNormalizedS3Key} IS NULL AND ${t.priorAstS3Key} IS NULL
+      ) OR (
+        ${t.state} = 'done' AND ${t.priorSnapshot} IS NOT NULL
+        AND ${t.priorTextS3Key} IS NOT NULL AND ${t.priorNormalizedS3Key} IS NOT NULL
+        AND ${t.priorAstS3Key} IS NOT NULL
+        AND ${t.priorSnapshot} @> jsonb_build_object(
+          'textS3Key', ${t.priorTextS3Key},
+          'normalizedS3Key', ${t.priorNormalizedS3Key},
+          'astS3Key', ${t.priorAstS3Key}
+        )
+      )`,
     ),
     p.check(
       "case_law_reread_items_prior_clear_whole",

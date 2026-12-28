@@ -28,6 +28,7 @@ import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { LEGAL_FILE_FORMATS } from "@stll/api-contract/legal-file-formats";
 import { XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents";
 import { assertProperty } from "@stll/property-testing";
 
@@ -699,7 +700,7 @@ describe("native AG-UI request envelope", () => {
   test("accepts the canonical envelope with a complete native resume batch", () => {
     const resume = [
       {
-        interruptId: "approval-1",
+        interruptId: "approval_approval-1",
         status: "resolved" as const,
         payload: { approved: true },
       },
@@ -754,7 +755,7 @@ describe("native AG-UI request envelope", () => {
       v.is(agUiSendMessageBodySchema, {
         ...request,
         parentRunId: "run-parent",
-        resume: [{ interruptId: "approval-1" }],
+        resume: [{ interruptId: "approval_approval-1" }],
       }),
     ).toBe(false);
     expect(
@@ -763,7 +764,7 @@ describe("native AG-UI request envelope", () => {
         parentRunId: "run-parent",
         resume: [
           {
-            interruptId: "approval-1",
+            interruptId: "approval_approval-1",
             status: "resolved",
             payload: { approved: true },
           },
@@ -1177,7 +1178,10 @@ describe("validateMessage", () => {
             input: canonicalInput,
             arguments: JSON.stringify(canonicalInput),
             metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "server" },
-            approval: { id: "approval-ref-interrupt", needsApproval: true },
+            approval: {
+              id: engineApprovalId("approval-ref-call"),
+              needsApproval: true,
+            },
             state: "approval-requested",
           } satisfies ChatParts[number];
           const request = {
@@ -1258,7 +1262,7 @@ describe("validateMessage", () => {
       name: "mcp__external__gate",
       state: "approval-requested",
       type: "tool-call",
-      approval: { id: "approval-gate", needsApproval: true },
+      approval: { id: engineApprovalId("gate"), needsApproval: true },
       metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "server" },
     } as const;
     const call = {
@@ -1346,7 +1350,7 @@ describe("validateMessage", () => {
       arguments: "{}",
       input: {},
       state: "approval-requested",
-      approval: { id: "approval-gate", needsApproval: true },
+      approval: { id: engineApprovalId("gate"), needsApproval: true },
     } as const;
     // Written by an earlier release: no current tool type has this name.
     const stored = asTestRaw<ChatPart>({
@@ -1397,7 +1401,7 @@ describe("validateMessage", () => {
       arguments: "{}",
       input: {},
       state: "approval-requested",
-      approval: { id: "approval-gate", needsApproval: true },
+      approval: { id: engineApprovalId("gate"), needsApproval: true },
     } as const;
     const completed = {
       type: "tool-call",
@@ -1502,7 +1506,7 @@ describe("validateMessage", () => {
       arguments: "{}",
       input: {},
       state: "approval-requested",
-      approval: { id: "approval-gate", needsApproval: true },
+      approval: { id: engineApprovalId("gate"), needsApproval: true },
     } as const;
     const call = {
       type: "tool-call",
@@ -1572,7 +1576,7 @@ describe("validateMessage", () => {
       arguments: "{}",
       input: {},
       state: "approval-requested",
-      approval: { id: "approval-gate", needsApproval: true },
+      approval: { id: engineApprovalId("gate"), needsApproval: true },
     } as const;
     const client = {
       type: "tool-call",
@@ -2560,7 +2564,7 @@ describe("validateMessage", () => {
     };
     const persistedCall: unknown = {
       type: "tool-call",
-      approval: { id: "stale-approval", needsApproval: true },
+      approval: { id: engineApprovalId(callId), needsApproval: true },
       id: callId,
       name: "ask-user",
       arguments: JSON.stringify(input),
@@ -2753,7 +2757,11 @@ describe("validateMessage", () => {
       const input = { note: null, query: "NDA" };
       const output = { ok: true };
       const approvedCall = {
-        approval: { approved, id: `approval_${callId}`, needsApproval: true },
+        approval: {
+          approved,
+          id: engineApprovalId(callId),
+          needsApproval: true,
+        },
         arguments: JSON.stringify(input),
         id: callId,
         input,
@@ -2971,7 +2979,7 @@ describe("validateMessage", () => {
     const asked = {
       metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
       type: "tool-call",
-      approval: { id: "approval-1", needsApproval: true },
+      approval: { id: engineApprovalId("approval-1"), needsApproval: true },
       id: "approval-1",
       name: "create-document",
       arguments: JSON.stringify({ name: "First", source: "First source" }),
@@ -3002,7 +3010,7 @@ describe("validateMessage", () => {
       refRegistry: createChatRefRegistry(),
       resume: [
         {
-          interruptId: "approval-1",
+          interruptId: "approval_approval-1",
           payload: { approved: true },
           status: "resolved",
         },
@@ -3024,7 +3032,7 @@ describe("validateMessage", () => {
       {
         metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
         type: "tool-call",
-        approval: { id: "approval-1", needsApproval: true },
+        approval: { id: engineApprovalId("approval-1"), needsApproval: true },
         id: "approval-1",
         name: "create-document",
         arguments: JSON.stringify({ name: "First", source: "First source" }),
@@ -3034,7 +3042,7 @@ describe("validateMessage", () => {
       {
         metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
         type: "tool-call",
-        approval: { id: "approval-2", needsApproval: true },
+        approval: { id: engineApprovalId("approval-2"), needsApproval: true },
         id: "approval-2",
         name: "create-document",
         arguments: JSON.stringify({ name: "Second", source: "Second source" }),
@@ -3068,11 +3076,11 @@ describe("validateMessage", () => {
       message: { id, role: "assistant", parts: [...continuationParts] },
       resume: [
         {
-          interruptId: "approval-1",
+          interruptId: "approval_approval-1",
           status: "cancelled",
         },
         {
-          interruptId: "approval-2",
+          interruptId: "approval_approval-2",
           payload: { approved: true },
           status: "resolved",
         },
@@ -3086,11 +3094,11 @@ describe("validateMessage", () => {
       message: { id, role: "assistant", parts: [...continuationParts] },
       resume: [
         {
-          interruptId: "approval-1",
+          interruptId: "approval_approval-1",
           status: "cancelled",
         },
         {
-          interruptId: "approval-2",
+          interruptId: "approval_approval-2",
           status: "cancelled",
         },
       ],
@@ -3103,11 +3111,11 @@ describe("validateMessage", () => {
       message: { id, role: "assistant", parts: [...continuationParts] },
       resume: [
         {
-          interruptId: "approval-1",
+          interruptId: "approval_approval-1",
           status: "cancelled",
         },
         {
-          interruptId: "approval-2",
+          interruptId: "approval_approval-2",
           payload: { approved: false },
           status: "resolved",
         },
@@ -3121,7 +3129,7 @@ describe("validateMessage", () => {
       message: { id, role: "assistant", parts: [...continuationParts] },
       resume: [
         {
-          interruptId: "approval-1",
+          interruptId: "approval_approval-1",
           status: "cancelled",
         },
         {
@@ -3216,7 +3224,10 @@ describe("validateMessage", () => {
     const canonicalCall = {
       metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
       type: "tool-call",
-      approval: { id: "approval-snapshot", needsApproval: true },
+      approval: {
+        id: engineApprovalId("approval-snapshot"),
+        needsApproval: true,
+      },
       id: "approval-snapshot",
       name: "mcp__external__create_document",
       arguments: JSON.stringify({ name: "Agreement", source: "mat_1" }),
@@ -3243,7 +3254,7 @@ describe("validateMessage", () => {
       },
       resume: [
         {
-          interruptId: "approval-snapshot",
+          interruptId: "approval_approval-snapshot",
           payload: { approved: true },
           status: "resolved",
         },
@@ -3680,7 +3691,11 @@ describe("validateMessage", () => {
         input: { name: "Draft", source: "Text" },
         output: { approved: false, message: "Action declined" },
         state: "error",
-        approval: { id: "approval-1", needsApproval: true, approved: false },
+        approval: {
+          id: engineApprovalId("tool-call-1"),
+          needsApproval: true,
+          approved: false,
+        },
       },
       {
         type: "tool-result",

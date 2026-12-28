@@ -10,6 +10,7 @@
     ".": "./src/index.ts",
     "./with-cleanup": "./src/with-cleanup.ts",
     "./with-timeout": "./src/with-timeout.ts",
+    "./schedule-timeout": "./src/schedule-timeout.ts",
     "./sleep": "./src/sleep.ts",
     "./sleep-until-aborted": "./src/sleep-until-aborted.ts",
     "./event-loop": "./src/event-loop.ts",

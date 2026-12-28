@@ -95,6 +95,7 @@ const documentFor = (
       language: "cs",
       documentType: "act",
       status: storedStatus,
+      claimCutoff: null,
       effectiveDate: null,
       versionValidFrom,
       versionValidTo,
@@ -168,7 +169,28 @@ describe("law citation resolution", () => {
       number: "1",
       section: "12 a",
     };
-    expect(await resolveCzechLaw(input, dependencies())).toMatchObject({
+    const ordinary = await resolveCzechLaw(input, dependencies());
+    if (ordinary.status === "resolved") {
+      expect(Object.keys(ordinary.document).toSorted()).toEqual(
+        [
+          "documentId",
+          "eli",
+          "country",
+          "kind",
+          "section",
+          "versionValidFrom",
+          "versionValidTo",
+          "wordingCheck",
+          "versionStatus",
+          "inForce",
+          "documentStatus",
+          "readerUrl",
+          "title",
+          "blocks",
+        ].toSorted(),
+      );
+    }
+    expect(ordinary).toMatchObject({
       status: "resolved",
       document: {
         kind: "provision",
@@ -202,6 +224,35 @@ describe("law citation resolution", () => {
     ).toMatchObject({
       status: "resolved",
       document: { versionStatus: "outdated" },
+    });
+  });
+
+  test("reports the publisher cutoff beside the unaltered dates when resolving earlier wording", async () => {
+    const result = await resolveCzechLaw(
+      {
+        collection: "sb",
+        year: "2024",
+        number: "1",
+        section: "12 a",
+        asOf: "2024-03-01",
+      },
+      {
+        ...dependencies("par_12a", "2024-01-01", null),
+        readDocument: (async (_id, _db, _surface, options) => ({
+          ...documentFor("2024-01-01", null, options?.asOf ?? null),
+          claimCutoff: "2025-01-01",
+        })) satisfies typeof readPublicLegislationHandler,
+        today: () => "2025-01-01",
+      },
+    );
+    expect(result).toMatchObject({
+      status: "resolved",
+      document: {
+        windowEnd: { type: "stated-until", on: "2025-01-01" },
+        versionValidTo: null,
+        inForce: { from: "2024-01-01", to: null },
+        versionStatus: "status_unknown",
+      },
     });
   });
 

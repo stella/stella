@@ -8,6 +8,7 @@ import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents";
 
 import {
@@ -543,7 +544,7 @@ describe("isApprovalPart", () => {
 
   test("treats DOCX comment mutation tools as approval parts", () => {
     const part = {
-      approval: { id: "approval-1", needsApproval: true },
+      approval: { id: engineApprovalId("tool-call-1"), needsApproval: true },
       arguments: JSON.stringify({ blockId: "b-1", text: "Note" }),
       id: "tool-call-1",
       input: { blockId: "b-1", text: "Note" },
@@ -557,7 +558,7 @@ describe("isApprovalPart", () => {
 
   test("treats external MCP tools as approval parts", () => {
     const part = {
-      approval: { id: "approval-1", needsApproval: true },
+      approval: { id: engineApprovalId("tool-call-1"), needsApproval: true },
       arguments: JSON.stringify({ query: "civil code" }),
       id: "tool-call-1",
       input: { query: "civil code" },
@@ -571,7 +572,7 @@ describe("isApprovalPart", () => {
 
   test("extracts approval tool names from external MCP approval requests", () => {
     const part = {
-      approval: { id: "approval-1", needsApproval: true },
+      approval: { id: engineApprovalId("tool-call-1"), needsApproval: true },
       arguments: JSON.stringify({ query: "protección de datos" }),
       id: "tool-call-1",
       input: { query: "protección de datos" },
@@ -590,7 +591,7 @@ describe("isApprovalPart", () => {
 
   test("does not treat legacy dynamic tool parts as approval parts", () => {
     const part = {
-      approval: { id: "approval-1" },
+      approval: { id: engineApprovalId("tool-call-1") },
       input: { ico: "99000008" },
       providerExecuted: false,
       state: "approval-requested",
@@ -693,7 +694,7 @@ describe("hasApprovalResponseAwaitingModelStep", () => {
               {
                 approval: {
                   approved: true,
-                  id: "approval-1",
+                  id: engineApprovalId("tool-call-1"),
                   needsApproval: true,
                 },
                 arguments: JSON.stringify({ query: "protección de datos" }),
@@ -1436,7 +1437,10 @@ describe("sanitizeRunningToolCalls", () => {
         id: "message-1",
         parts: [
           {
-            approval: { id: "approval-1", needsApproval: true },
+            approval: {
+              id: engineApprovalId("tool-call-1"),
+              needsApproval: true,
+            },
             arguments: JSON.stringify({ query: "civil code" }),
             id: "tool-call-1",
             input: { query: "civil code" },
@@ -1625,7 +1629,7 @@ describe("getCurrentApprovalPendingMessageId", () => {
     id: "assistant-1",
     parts: [
       {
-        approval: { id: "approval-1", needsApproval: true },
+        approval: { id: engineApprovalId("tool-call-1"), needsApproval: true },
         arguments: JSON.stringify({ query: "civil code" }),
         id: "tool-call-1",
         input: { query: "civil code" },

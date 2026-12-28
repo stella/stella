@@ -2041,6 +2041,7 @@ export const SearchDialog = ({
               {/* Search input */}
               <div className="flex shrink-0 items-center gap-3 border-b px-4 py-3">
                 <SearchScopeInput
+                  compact={isMobile}
                   scope={searchScope}
                   showPrompt={scopeVisibility.showPrompt}
                   onOpenFilter={() => setScopeFilterOpen(true)}

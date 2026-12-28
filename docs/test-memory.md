@@ -20,9 +20,17 @@ An optional third argument names the table of the last run: its newer rows are k
 
 Batch composition uses the largest shard baseline plus each file's positive increase above its own shard baseline: `max(baselines) + sum(max(0, peak - fileBaseline))`. Peaks below their baseline are valid process noise. A shared batch's estimate stays within 70% of its class cap; an unmeasured file is planned at the 95th percentile of the increases measured in its class (database-backed or ordinary), or at 40% of that share while its class has fewer than 20 measurements. Measurements guide composition; runtime memory limits remain authoritative.
 
+A batch's budget is for one pass of its files. When every test passed and only the peak went over it, the runner exits with status 87 (`OVER_MEMORY_EXIT_CODE`), so a normal run fails. The changed-test gate also runs a file twice in one process, which holds more than one pass. There it reports such a peak, beside the highest peak of a single pass, without failing. Its single-pass runs still fail.
+
 Increments do not add up for files that each boot an embedded Postgres: a finished file's database may still be resident when the next one boots, depending on how far the collector got. On hosted runners, one such pair peaked anywhere from 1300 MB to 2571 MB together, 550 MB above the sum of its solo peaks (1248 MB and 773 MB). Forcing a collection after each close released the first database but raised the pair's peak with the collection's own transient. So the planner also keeps the summed solo peaks of a batch's embedded-Postgres files, plus that measured 550 MB overlap allowance (`EMBEDDED_POSTGRES_OVERLAP_ALLOWANCE_MB`), within the class cap.
 
 The runner warns when a shared batch's measured peak passes 80% of its cap: its plan came from a stale or missing measurement, so refresh the table before the batch nears the cap (warned at 90%, failed above 100%).
+
+## Random order
+
+Every night the same workflow also runs one seventh of the API test files with their tests in random order (`apps/api/scripts/nightly-test-order.ts`). The file name alone decides which seventh a file is in, so each file has its turn once in seven nights and a new file moves no other one. The night's number is the seed; the run prints it. Files with a failed test run once more in the usual order on the same commit. A test that fails in only one of the two runs goes to the [flaky-test history](maintenance/flaky-test-quarantine.md) and leaves the job green with a warning. A test that fails in both fails the job. So does an incomplete run: one without a result for each of its files, or with a batch that something other than a failed test ended (a memory budget, a time limit, a check of the runner). The runner writes how each batch ended to the file that `--batch-outcomes=<path>` names. The summary of an incomplete night names its seed; the scope `order` repeats that night on the same UTC day. No pull request waits for it. Manual dispatch offers it as the scope `order`.
+
+The job has no PostgreSQL or other service. Tests that need one do not run there, and the summary says in how many files.
 
 ## Hung-process diagnostics
 

@@ -82,6 +82,7 @@ test("statute listing bounds serialized Unicode metadata", async () => {
           ...shelfItem(text),
           effectiveDate: text,
           versionValidTo: text,
+          claimCutoff: text,
           sourceUrl: text,
           documentUrl: text,
           citedBy: {
@@ -156,6 +157,7 @@ test("statute resolver bounds serialized Unicode matches and echoes", async () =
               status: "historical",
               versionValidFrom: text,
               versionValidTo: text,
+              claimCutoff: text,
               expressionKind: "consolidation",
               windowDisposition: "effective",
               windowDispositionBasis: null,
@@ -205,6 +207,7 @@ test("statute ELI gap response bounds serialized Unicode version metadata", asyn
             language: text,
             versionValidFrom: text,
             versionValidTo: text,
+            claimCutoff: text,
             basis: "missing-start",
           }),
         ],

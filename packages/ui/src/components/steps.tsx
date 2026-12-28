@@ -9,7 +9,6 @@ const stepsVariants = cva("list-decimal ps-6 marker:font-medium", {
     variant: {
       default: "space-y-4",
       compact: "space-y-0.5",
-      progress: "grid grid-cols-4 gap-2",
     },
   },
   defaultVariants: { variant: "default" },
@@ -36,24 +35,8 @@ const Steps = ({
   />
 );
 
-const stepVariants = cva("ps-2", {
-  variants: {
-    status: {
-      current: "border-foreground border-t-2 pt-2 text-sm font-medium",
-      completed: "border-foreground border-t-2 pt-2 text-sm font-medium",
-      upcoming: "border-muted text-muted-foreground border-t-2 pt-2 text-sm",
-    },
-  },
-});
-
-type StepProps = React.ComponentProps<"li"> & VariantProps<typeof stepVariants>;
-
-const Step = ({ className, status, ...props }: StepProps) => (
-  <li
-    className={cn(stepVariants({ status }), className)}
-    data-slot="step"
-    {...props}
-  />
+const Step = ({ className, ...props }: React.ComponentProps<"li">) => (
+  <li className={cn("ps-2", className)} data-slot="step" {...props} />
 );
 
 export { Step, Steps };

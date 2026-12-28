@@ -164,10 +164,12 @@ const entity = (
   ...partial,
 });
 
+type DownloadTableOptions = { matterName?: string; missing?: boolean };
+
 const downloadTable = async (
   format: "csv" | "docx" | "xlsx",
   total: number,
-  missing = false,
+  { matterName = "Lease review", missing = false }: DownloadTableOptions = {},
 ) => {
   const workspaceId = toSafeId<"workspace">("workspace-1");
   const viewId = toSafeId<"workspaceView">("leases");
@@ -181,7 +183,7 @@ const downloadTable = async (
           layout: tableLayout(),
         }),
       },
-      workspaces: { findFirst: async () => ({ name: "Lease review" }) },
+      workspaces: { findFirst: async () => ({ name: matterName }) },
       properties: { findMany: async () => [] },
     },
   });
@@ -262,10 +264,27 @@ describe("table export", () => {
   }
 
   test("does not export a partial review when a document disappears during the read", async () => {
-    const { response, audit } = await downloadTable("csv", 2, true);
+    const { response, audit } = await downloadTable("csv", 2, {
+      missing: true,
+    });
     expect(response).toMatchObject({ code: 409 });
     expect(audit).not.toHaveBeenCalled();
   });
+
+  test.each(["csv", "xlsx", "docx"] as const)(
+    "a matter named after a company downloads as a %s file",
+    async (format) => {
+      const { response } = await downloadTable(format, 1, {
+        matterName: "Alfa s.r.o.",
+      });
+      if (!(response instanceof Response)) {
+        panic("Expected a table download");
+      }
+      expect(response.headers.get("content-disposition")).toBe(
+        `attachment; filename="Alfa s.r.o.${format}"`,
+      );
+    },
+  );
 
   test("adds List columns and values for task-scoped tables", () => {
     const columns = buildExportColumns(

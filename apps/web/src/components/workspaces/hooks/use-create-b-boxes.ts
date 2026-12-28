@@ -1,19 +1,12 @@
-import { useCallback, useRef } from "react";
-
 import {
   useIsMutating,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { useAnalytics } from "@/lib/analytics/provider";
-import { api } from "@/lib/api";
-import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
 import { useAIActionAvailability } from "@/lib/organization/feature-access/capability-actions";
-import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceJustification } from "@/lib/types";
-import { workspaceKeys } from "@/lib/workspaces/queries/workspace";
+import { answerMarksOptions } from "@/lib/workspaces/queries/answer-marks";
 
 type UseCreateBBoxesProps = {
   workspaceId: string;
@@ -22,90 +15,35 @@ type UseCreateBBoxesProps = {
 
 const CREATE_BBOXES_MUTATION_KEY = "create-bounding-boxes";
 
+/** Asks for an answer's marks ahead of its page, one answer at a time. */
 export const useCreateBBoxes = ({
   workspaceId,
   justification,
 }: UseCreateBBoxesProps) => {
-  const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const canCreate =
     useAIActionAvailability("documents.bounding-boxes", { enabled: true }) ===
     "available";
-  const pendingMutationsCount = useIsMutating({
+  const { mutate } = useMutation({
     mutationKey: [CREATE_BBOXES_MUTATION_KEY],
-  });
-  const inflightSetRef = useRef<Set<string> | null>(null);
-  inflightSetRef.current ??= new Set<string>();
-  const inflight = inflightSetRef.current;
-
-  const mutation = useMutation({
-    scope: {
-      id: justification.id,
-    },
-    mutationKey: [CREATE_BBOXES_MUTATION_KEY],
-    mutationFn: async () => {
-      if (justification.boundingBoxes || inflight.has(justification.id)) {
-        return undefined;
-      }
-
-      inflight.add(justification.id);
-      const workspaceApi = api.workspaces({
-        workspaceId: toSafeId<"workspace">(workspaceId),
-      });
-
-      const response = await workspaceApi["bounding-boxes"].post({
-        justificationId: toSafeId<"justification">(justification.id),
-      });
-
-      return unwrapApiResponse(response);
-    },
-    onSuccess: () => {
-      detached(
-        queryClient.invalidateQueries({
-          queryKey: workspaceKeys.justifications(workspaceId),
-        }),
-        "use-create-b-boxes.invalidate",
-      );
-    },
-    onSettled: () => {
-      inflight.delete(justification.id);
-    },
-    onError: (error) => {
-      analytics.captureError(error, {
-        fingerprintKey: "useCreateBBoxes:failure",
-        scope: { type: "handler", handlerId: "useCreateBBoxes:failure" },
-      });
-    },
+    // The shared read owns the request, its refresh and its failure report.
+    mutationFn: async () =>
+      await queryClient.query(
+        answerMarksOptions(workspaceId, justification.id),
+      ),
   });
 
-  // Latest-value refs kept in sync during render so the returned stable
-  // useCallback (deps: [canCreate]) reads the freshest
-  // pendingMutationsCount + mutation.mutate without being recreated on every
-  // mutation; a stable callback identity is load-bearing for consumers.
-  /* oxlint-disable react/refs -- deliberate latest-value ref writes during render, see comment above */
-  const pendingRef = useRef(pendingMutationsCount);
-  pendingRef.current = pendingMutationsCount;
-  const mutateRef = useRef(mutation.mutate);
-  mutateRef.current = mutation.mutate;
-  /* oxlint-enable react/refs */
-
-  return useCallback(() => {
-    if (!canCreate) {
+  return () => {
+    if (
+      !canCreate ||
+      justification.boundingBoxes ||
+      queryClient.isMutating({ mutationKey: [CREATE_BBOXES_MUTATION_KEY] }) > 0
+    ) {
       return;
     }
-
-    if (pendingRef.current > 0) {
-      return;
-    }
-
-    mutateRef.current();
-  }, [canCreate]);
+    mutate();
+  };
 };
 
-export const useIsCreatingBBoxes = () => {
-  const count = useIsMutating({
-    mutationKey: [CREATE_BBOXES_MUTATION_KEY],
-  });
-
-  return count > 0;
-};
+export const useIsCreatingBBoxes = () =>
+  useIsMutating({ mutationKey: [CREATE_BBOXES_MUTATION_KEY] }) > 0;

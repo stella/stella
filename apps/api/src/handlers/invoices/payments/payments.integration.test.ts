@@ -1092,6 +1092,137 @@ describe("invoice payments", () => {
     expect(await transition()).toEqual({ id: invoiceId });
   });
 
+  test("a draft credit previews the original without changing either balance", async () => {
+    const originalInvoiceId = await seedInvoice({
+      status: INVOICE_STATUS.SENT,
+    });
+    await record(originalInvoiceId, { amount: 6500 });
+    const prior = await seedInvoice({
+      status: INVOICE_STATUS.SENT,
+      documentType: "credit_note",
+      originalInvoiceId,
+      totalAmount: -1000,
+    });
+    const invoiceId = await seedInvoice({
+      status: INVOICE_STATUS.DRAFT,
+      documentType: "credit_note",
+      originalInvoiceId,
+      totalAmount: -3000,
+    });
+    const before = await readDetail(originalInvoiceId);
+    expect(await readDetail(invoiceId)).toMatchObject({
+      refundLimit: 0,
+      originalInvoice: {
+        id: originalInvoiceId,
+        creditPreview: {
+          current: { outstandingAmount: 2500, excessAmount: 0 },
+          projected: { outstandingAmount: 0, excessAmount: 500 },
+        },
+      },
+    });
+    expect(await readDetail(prior)).toMatchObject({
+      originalInvoice: { creditPreview: null },
+    });
+    expect(await readDetail(originalInvoiceId)).toEqual(before);
+    expect(await storedPayments(invoiceId)).toEqual([]);
+    expect(
+      await run(readInvoiceById, {
+        params: { invoiceId },
+        route: "/v1/invoices/:workspaceId/:invoiceId",
+        workspaceId: ids.wsA2,
+        userId: ids.userA2,
+      }),
+    ).toMatchObject({ code: 404 });
+    await record(originalInvoiceId, { amount: 2500 });
+    expect(await readDetail(invoiceId)).toMatchObject({
+      originalInvoice: {
+        creditPreview: {
+          current: { outstandingAmount: 0, excessAmount: 0 },
+          projected: { outstandingAmount: 0, excessAmount: 3000 },
+        },
+      },
+    });
+  });
+
+  test("a draft credit shows only the excess left after sibling refunds", async () => {
+    const originalInvoiceId = await seedInvoice({
+      status: INVOICE_STATUS.SENT,
+    });
+    await record(originalInvoiceId, { amount: 10_000 });
+    const credit = {
+      documentType: "credit_note",
+      originalInvoiceId,
+      totalAmount: -1000,
+    } as const;
+    const issued = await seedInvoice({
+      ...credit,
+      status: INVOICE_STATUS.SENT,
+    });
+    const draft = await seedInvoice({
+      ...credit,
+      status: INVOICE_STATUS.DRAFT,
+    });
+    expect(await readDetail(draft)).toMatchObject({
+      originalInvoice: {
+        creditPreview: {
+          current: { excessAmount: 1000 },
+          projected: { excessAmount: 2000 },
+        },
+      },
+    });
+    const partial = paymentIdOf(await record(issued, { amount: 500 }));
+    const previewAfterRefund = async (remaining: number) => {
+      const before = await readDetail(originalInvoiceId);
+      expect(await readDetail(draft)).toMatchObject({
+        originalInvoice: {
+          creditPreview: {
+            current: { outstandingAmount: 0, excessAmount: remaining },
+            projected: { outstandingAmount: 0, excessAmount: remaining + 1000 },
+          },
+        },
+      });
+      expect(await readDetail(originalInvoiceId)).toEqual(before);
+      expect(await storedPayments(draft)).toEqual([]);
+    };
+    await previewAfterRefund(500);
+    await record(issued, { amount: 500 });
+    await previewAfterRefund(0);
+    await voidPayment(issued, partial);
+    await previewAfterRefund(500);
+    expect(
+      await run(readInvoiceById, {
+        params: { invoiceId: draft },
+        route: "/v1/invoices/:workspaceId/:invoiceId",
+        workspaceId: ids.wsA2,
+        userId: ids.userA2,
+      }),
+    ).toMatchObject({ code: 404 });
+  });
+
+  test("an old paid mark on a sibling credit cannot prove a refund", async () => {
+    const originalInvoiceId = await seedInvoice({
+      status: INVOICE_STATUS.SENT,
+    });
+    await record(originalInvoiceId, { amount: 10_000 });
+    const credit = {
+      documentType: "credit_note",
+      originalInvoiceId,
+      totalAmount: -1000,
+    } as const;
+    await seedInvoice({
+      ...credit,
+      status: INVOICE_STATUS.PAID,
+      legacy: { paidAt: new Date("2026-06-24T09:00:00Z") },
+    });
+    const draft = await seedInvoice({
+      ...credit,
+      status: INVOICE_STATUS.DRAFT,
+    });
+    expect(await readDetail(draft)).toMatchObject({
+      originalInvoice: { creditPreview: null },
+    });
+  });
+
   test("a credit note settles when its refund reaches the credited amount", async () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
     await record(invoiceId, { amount: 10_000 });

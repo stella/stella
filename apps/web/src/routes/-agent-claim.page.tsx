@@ -8,30 +8,31 @@ import { useTranslations } from "use-intl";
 import { AGENT_CLAIM_CODE_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { Form } from "@stll/ui/form";
+import { BuildingIcon, EyeIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { ListItemSkeleton } from "@stll/ui/list-shell";
 
+import { SIGN_IN_CREDENTIAL_INPUT_SIZE } from "@/components/auth/sign-in-panel-face.pending";
+import { PermissionRow } from "@/components/oauth-consent/permission-row";
+import { usePermissionItems } from "@/components/oauth-consent/scope-summary";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { browserApiRootUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { toOAuthScopeDisplayEntries } from "@/lib/oauth-scopes";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 import { AgentClaimConnected } from "./-agent-claim-connected";
-import {
-  AGENT_CLAIM_CODE_ID,
-  AgentClaimDetail,
-  AgentClaimFields,
-  AgentClaimOrganizationPending,
-  AgentClaimShell,
-} from "./-agent-claim.pending";
+import { AGENT_CLAIM_CODE_ID, AgentClaimStep } from "./-agent-claim.pending";
 
 const routeApi = getRouteApi("/agent-claim");
 
 export function AgentClaimPage() {
   const t = useTranslations();
+  const permissionItems = usePermissionItems();
   const initialUserCode = routeApi.useSearch({
     select: (search) => search.user_code ?? "",
   });
@@ -88,62 +89,78 @@ export function AgentClaimPage() {
   };
 
   if (status === "claimed") {
-    return <AgentClaimConnected organizationName={organizationName} />;
+    return (
+      <AgentClaimConnected
+        organizationName={organizationName}
+        surface="embedded"
+      />
+    );
   }
 
   let organization = null;
   if (organizationsView.type === "pending" && activeOrganizationId !== null) {
-    organization = <AgentClaimOrganizationPending />;
+    organization = <ListItemSkeleton index={0} media />;
   } else if (organizationName) {
     organization = (
-      <AgentClaimDetail
-        label={t("common.organization")}
-        value={organizationName}
+      <PermissionRow
+        icon={BuildingIcon}
+        line={<bdi>{organizationName}</bdi>}
+        title={t("common.organization")}
       />
     );
   }
 
   return (
-    <AgentClaimShell
-      form={
-        <Form
-          onSubmit={(event) => {
-            event.preventDefault();
-            detached(handleApprove(), "agent-claim.approve");
-          }}
-        >
-          <AgentClaimFields
-            code={
-              <Input
-                autoComplete="off"
-                autoFocus
-                id={AGENT_CLAIM_CODE_ID}
-                maxLength={AGENT_CLAIM_CODE_MAX_LENGTH}
-                placeholder={t("agentClaim.codePlaceholder")}
-                value={userCode}
-                onChange={(event) => setUserCode(event.target.value)}
-              />
-            }
-            submit={
-              <Button
-                className="w-full"
-                disabled={status === "pending" || userCode.trim().length === 0}
-                disabledReason={
-                  status === "pending"
-                    ? t("common.approving")
-                    : t("agentClaim.codeLabel")
-                }
-                loading={status === "pending"}
-                type="submit"
-              >
-                {t("agentClaim.approve")}
-              </Button>
-            }
+    <Form
+      className="w-full max-w-md"
+      onSubmit={(event) => {
+        event.preventDefault();
+        detached(handleApprove(), "agent-claim.approve");
+      }}
+    >
+      <AgentClaimStep
+        code={
+          <Input
+            autoComplete="off"
+            autoFocus
+            id={AGENT_CLAIM_CODE_ID}
+            maxLength={AGENT_CLAIM_CODE_MAX_LENGTH}
+            placeholder={t("agentClaim.codePlaceholder")}
+            size={SIGN_IN_CREDENTIAL_INPUT_SIZE}
+            value={userCode}
+            onChange={(event) => setUserCode(event.target.value)}
           />
-        </Form>
-      }
-      organization={organization}
-    />
+        }
+        permissions={
+          <>
+            {organization}
+            <PermissionRow
+              icon={EyeIcon}
+              line={permissionItems(
+                toOAuthScopeDisplayEntries(["stella:read", "stella:search"]),
+              )}
+              title={t("consent.canRead")}
+            />
+          </>
+        }
+        submit={
+          <Button
+            className="w-full"
+            disabled={status === "pending" || userCode.trim().length === 0}
+            disabledReason={
+              status === "pending"
+                ? t("common.approving")
+                : t("agentClaim.codeLabel")
+            }
+            loading={status === "pending"}
+            size="lg"
+            type="submit"
+          >
+            {t("agentClaim.approve")}
+          </Button>
+        }
+      />
+    </Form>
   );
 }
 

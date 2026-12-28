@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import * as fc from "fast-check";
@@ -15,9 +15,12 @@ import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryptio
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { validateEntityCreate } from "@/api/lib/uploads/entity-create";
+import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { createTransactionJournal } from "@/api/tests/helpers/transaction-journal";
 import {
   createTestIds,
   setupRlsTestData,
@@ -70,13 +73,19 @@ const runUpdate = async ({
   name,
   file,
   ai,
+  database = db,
 }: {
   content: PropertyContent;
   name: string;
   file: boolean;
   ai: boolean;
+  database?: TestDatabase;
 }) => {
-  const safeDb = createSafeDb(db, [ids.wsA1], ids.orgA, ids.userA1);
+  const safeDb = createSafeDb(database, [ids.wsA1], ids.orgA, ids.userA1);
+  const property = await db.query.properties.findFirst({
+    columns: { updatedAt: true },
+    where: { id: { eq: file ? ids.filePropertyA1 : ids.propertyA1 } },
+  });
   return await updateProperty.handler(
     asTestRaw<Context>({
       safeDb,
@@ -90,6 +99,9 @@ const runUpdate = async ({
       workspaceId: ids.wsA1,
       params: { propertyId: file ? ids.filePropertyA1 : ids.propertyA1 },
       body: {
+        expectedUpdatedAt:
+          property?.updatedAt.toISOString() ??
+          panic("Missing fixture property"),
         name,
         content,
         tool: ai
@@ -200,6 +212,70 @@ test("non-system file columns retain their type", async () => {
     .update(properties)
     .set({ system: true })
     .where(eq(properties.id, ids.filePropertyA1));
+});
+
+test("the stored type is read under the column's lock, as it stands then", async () => {
+  // The column turns into a file column after everything read before the lock.
+  const journal = createTransactionJournal();
+  const raced = actBeforeStatement(journal.watch(db), {
+    matches: (statement) =>
+      statement.includes('from "properties"') &&
+      statement.endsWith("for update"),
+    act: async (connection) =>
+      await connection
+        .update(properties)
+        .set({
+          content: contents.file,
+          updatedAt: new Date("2026-01-01T10:00:01.000Z"),
+        })
+        .where(eq(properties.id, ids.propertyA1)),
+  });
+  await db
+    .update(properties)
+    .set({
+      content: contents.text,
+      name: "Notes",
+      updatedAt: new Date("2026-01-01T10:00:00.000Z"),
+    })
+    .where(eq(properties.id, ids.propertyA1));
+
+  const { changes, result } = await changedRows(db, {
+    neighbors: [ids.wsA2],
+    act: async () =>
+      await runUpdate({
+        content: contents.text,
+        name: "Renamed",
+        file: false,
+        ai: false,
+        database: raced.database,
+      }),
+  });
+  await db
+    .update(properties)
+    .set({ content: contents.text })
+    .where(eq(properties.id, ids.propertyA1));
+
+  expect(raced.acted()).toBe(true);
+  expect(result).toMatchObject({
+    code: 409,
+    response: { code: "version_conflict" },
+  });
+  // The matter's lock comes first, as in every write that takes both.
+  expect(
+    journal.find((entry) => entry.includes("pg_advisory_xact_lock")),
+  ).toBeLessThan(journal.lockOf("properties"));
+  // Only the other writer's change is there. It is written on the handler's
+  // own transaction, which a refusal commits.
+  expect(changes).toMatchObject({
+    properties: [
+      {
+        type: "updated",
+        key: { id: ids.propertyA1 },
+        from: { content: contents.text },
+        to: { content: contents.file },
+      },
+    ],
+  });
 });
 
 test("file type refusal precedes AI tool validation", async () => {

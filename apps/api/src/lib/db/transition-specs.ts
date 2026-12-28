@@ -13,7 +13,6 @@ import {
   caseLawPopulationSeedState,
   caseLawReconciliationWalks,
   caseLawReplayBatches,
-  caseLawRereadItems,
   caseLawRereadRuns,
   caseLawSitemapDrainProgress,
   chatSubagentRuns,
@@ -52,6 +51,7 @@ import {
 import { SESSION_SIGN_IN_REVIEW_TRANSITIONS } from "@/api/lib/auth/session-sign-in-review-transitions";
 import { CASE_LAW_CITATION_KEY_REOPEN_TRANSITIONS } from "@/api/lib/case-law/citation-key-reopen-transitions";
 import { CASE_LAW_CITATION_RESOLUTION_TRANSITIONS } from "@/api/lib/case-law/citation-resolution-transitions";
+import { CASE_LAW_REREAD_ITEM_TRANSITIONS } from "@/api/lib/case-law/reread-transitions";
 import { DATA_EXPORT_TRANSITIONS } from "@/api/lib/db/data-export-transition-spec";
 import {
   FLOW_RUN_STEP_TRANSITIONS_V1,
@@ -79,6 +79,7 @@ import type {
   TransitionSpec,
 } from "@/api/lib/db/transitions";
 import {
+  DESKTOP_RUNNER_DOCUMENT_CALL_TRANSITIONS,
   DESKTOP_RUNNER_FOLDER_RESTORE_TRANSITIONS,
   DESKTOP_RUNNER_RUN_TRANSITIONS,
 } from "@/api/lib/desktop-runner/run-transitions";
@@ -722,30 +723,15 @@ const CASE_LAW_RECONCILIATION_WALK_TRANSITIONS = defineScopedTransitions({
 const CASE_LAW_REREAD_RUN_TRANSITIONS = defineTransitions(
   caseLawRereadRuns,
   {
-    active: ["paused", "completed"],
-    paused: ["active", "completed"],
+    active: ["paused", "completed", "stopped"],
+    paused: ["active", "completed", "stopped"],
     completed: [],
+    stopped: [],
   },
   {
-    terminal: ["completed"],
-    stateIndependentColumns: ["stopAfter", "sealedAt"],
+    terminal: ["completed", "stopped"],
   },
 );
-
-const CASE_LAW_REREAD_ITEM_TRANSITIONS = defineScopedTransitions({
-  table: caseLawRereadItems,
-  key: "seq",
-  scope: ["runId"],
-  stateColumn: "state",
-  edges: {
-    pending: ["done", "unchanged", "refused", "moved"],
-    done: [],
-    unchanged: [],
-    refused: [],
-    moved: [],
-  },
-  initial: ["pending"],
-});
 
 export const SKILL_PROPOSAL_TRANSITIONS = defineTransitions(
   agentSkillProposals,
@@ -813,6 +799,7 @@ export const TRANSITIONS = {
   corpusIndexProjectionStates: { unmanaged: UNMANAGED_REASONS.projection },
   correspondence: { unmanaged: UNMANAGED_REASONS.userWorkflow },
   desktopEditSessions: DESKTOP_EDIT_SESSION_TRANSITIONS,
+  desktopRunnerDocumentCalls: DESKTOP_RUNNER_DOCUMENT_CALL_TRANSITIONS,
   desktopRunnerFolderRestores: DESKTOP_RUNNER_FOLDER_RESTORE_TRANSITIONS,
   desktopRunnerRuns: DESKTOP_RUNNER_RUN_TRANSITIONS,
   desktopTimeEntryBatches: DESKTOP_TIME_ENTRY_BATCH_RECEIPT_LIFECYCLE,

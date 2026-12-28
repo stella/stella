@@ -408,7 +408,11 @@ const SkillBuildChat = () => {
  *  document's text can be read. */
 const StudioChat = () => {
   const [studio] = useState(() =>
-    createTemplateStudio({ templateId: TEMPLATE_ID, fields: [] }),
+    createTemplateStudio({
+      updatedAt: "2026-03-16T00:00:00.000Z",
+      templateId: TEMPLATE_ID,
+      fields: [],
+    }),
   );
   const [document] = useState(() =>
     createEmptyDocument({ initialText: "The lease ends in May." }),
