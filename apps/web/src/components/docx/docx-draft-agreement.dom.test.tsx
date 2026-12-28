@@ -623,7 +623,7 @@ const Page = ({ createWords, ref }: PageProps) => {
   });
   const { finishAfterCheckpoints, flushPendingChanges, handleChange } =
     autosave;
-  const { handleFinalize } = useDocxSessionFinish({
+  const { handleFinalize, leaveWithCopy } = useDocxSessionFinish({
     finishAfterCheckpoints,
     collaboration: {
       cancelCollaboration: () => undefined,
@@ -651,6 +651,7 @@ const Page = ({ createWords, ref }: PageProps) => {
     flushPendingChanges,
     handleChange,
     handleFinalize,
+    leaveWithCopy,
   }));
   const editorHandle = useComposedRefs<SnapshotEditor>(
     editorRef,
