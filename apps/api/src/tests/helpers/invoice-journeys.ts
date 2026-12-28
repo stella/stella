@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, expect } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { user as authUser } from "@/api/db/auth-schema";
@@ -100,14 +100,20 @@ export const openInvoiceJourneys = () => {
   const seededInvoices: SafeId<"invoice">[] = [];
   const seededEntries: SafeId<"timeEntry">[] = [];
 
-  const removeSeededInvoices = async () => {
-    if (seededInvoices.length > 0) {
+  // Each journey starts without the documents and work of the one before.
+  afterEach(async () => {
+    const invoiceIds = seededInvoices.splice(0);
+    if (invoiceIds.length > 0) {
       await testDb
         .delete(invoiceLines)
-        .where(inArray(invoiceLines.invoiceId, seededInvoices));
-      await testDb.delete(invoices).where(inArray(invoices.id, seededInvoices));
+        .where(inArray(invoiceLines.invoiceId, invoiceIds));
+      await testDb.delete(invoices).where(inArray(invoices.id, invoiceIds));
     }
-  };
+    const entryIds = seededEntries.splice(0);
+    if (entryIds.length > 0) {
+      await testDb.delete(timeEntries).where(inArray(timeEntries.id, entryIds));
+    }
+  });
 
   beforeAll(async () => {
     const fixture = await getRlsFixture();
@@ -129,12 +135,6 @@ export const openInvoiceJourneys = () => {
   });
 
   afterAll(async () => {
-    await removeSeededInvoices();
-    if (seededEntries.length > 0) {
-      await testDb
-        .delete(timeEntries)
-        .where(inArray(timeEntries.id, seededEntries));
-    }
     await removeIssuingSeller(testDb, sellerId);
     await releaseRlsFixture();
   });
@@ -260,7 +260,6 @@ export const openInvoiceJourneys = () => {
     fixture: () => ({ testDb, ids }),
     seededInvoices,
     seededEntries,
-    removeSeededInvoices,
     contextFor,
     seedWork,
     tryInvoice,
@@ -282,7 +281,6 @@ export const INVOICE_GROSS = 59_500;
 export const openCorrectionJourneys = ({
   fixture,
   seededInvoices,
-  removeSeededInvoices,
   contextFor,
   seedWork,
   invoice,
@@ -345,7 +343,6 @@ export const openCorrectionJourneys = ({
   });
 
   afterAll(async () => {
-    await removeSeededInvoices();
     await openScope()(async (tx) => {
       await tx
         .delete(numberSeriesAllocations)
