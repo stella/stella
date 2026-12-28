@@ -17,12 +17,10 @@ import {
   OPENAI_COMPATIBLE_MAX_MODELS,
   OPENAI_COMPATIBLE_MODEL_ID_PATTERN,
   resolveCurrentBYOKModelId,
-  TANSTACK_DEPLOYMENT_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import type {
   ModelOverrideGroup,
   OrganizationAIProvider,
-  TanStackAIProvider,
   TanStackDeploymentAIProvider,
 } from "@stll/ai-catalog";
 import {
@@ -41,83 +39,16 @@ import {
   openAICompatibleEndpoint,
 } from "@stll/api-contract/organization-ai-endpoint";
 
+import {
+  isProviderValue,
+  ORGANIZATION_PROVIDER_KEYS,
+} from "@/components/ai-providers.logic";
+import type {
+  CatalogProviderValue,
+  ProviderValue,
+} from "@/components/ai-providers.logic";
 import type { TranslationKey } from "@/i18n/types";
-import { keysOf } from "@/lib/arrays";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
-
-const CATALOG_PROVIDER_LABELS = {
-  google: "Google",
-  anthropic: "Anthropic",
-  openai: "OpenAI",
-  openrouter: "OpenRouter",
-  mistral: "Mistral",
-  bedrock: "Bedrock",
-} as const satisfies Record<TanStackAIProvider, string>;
-
-export const PROVIDER_KEYS = keysOf(CATALOG_PROVIDER_LABELS);
-
-/**
- * Every provider an organization can add. Azure AI Foundry and an
- * OpenAI-compatible server run the organization's own models, so they have no
- * catalog models: their model ids are the deployments or models listed on
- * their row.
- */
-export const ORGANIZATION_PROVIDER_KEYS = [
-  ...PROVIDER_KEYS,
-  ...TANSTACK_DEPLOYMENT_AI_PROVIDERS,
-] as const;
-
-/**
- * The providers one row can hold: a pasted key, or an OpenAI-compatible
- * server with its base URL and models beside it. An Azure AI Foundry row
- * needs its deployment families, which the organization's AI settings page
- * edits; a stored Azure row still shows under its own name.
- */
-export const KEY_ROW_PROVIDER_KEYS = [
-  ...PROVIDER_KEYS,
-  "openai_compatible",
-] as const satisfies readonly ProviderValue[];
-
-/**
- * How a provider is named: by its brand, which no locale translates, or by a
- * message for a provider named by what it is.
- */
-type ProviderLabel =
-  { kind: "brand"; name: string } | { kind: "message"; key: ProviderLabelKey };
-
-/** The `organization.aiConfig` messages that name a provider. */
-type ProviderLabelKey = "openAICompatible.provider";
-
-/** Translates a provider's name from the `organization.aiConfig` messages. */
-export type ProviderLabelTranslate = (key: ProviderLabelKey) => string;
-
-const PROVIDER_LABELS = {
-  google: { kind: "brand", name: CATALOG_PROVIDER_LABELS.google },
-  anthropic: { kind: "brand", name: CATALOG_PROVIDER_LABELS.anthropic },
-  openai: { kind: "brand", name: CATALOG_PROVIDER_LABELS.openai },
-  openrouter: { kind: "brand", name: CATALOG_PROVIDER_LABELS.openrouter },
-  mistral: { kind: "brand", name: CATALOG_PROVIDER_LABELS.mistral },
-  bedrock: { kind: "brand", name: CATALOG_PROVIDER_LABELS.bedrock },
-  azure_foundry: { kind: "brand", name: "Azure AI Foundry" },
-  openai_compatible: { kind: "message", key: "openAICompatible.provider" },
-} as const satisfies Record<OrganizationAIProvider, ProviderLabel>;
-
-/** A provider's name in the reader's language. */
-export const providerLabel = (
-  provider: ProviderValue,
-  translate: ProviderLabelTranslate,
-): string => {
-  const label: ProviderLabel = PROVIDER_LABELS[provider];
-  switch (label.kind) {
-    case "brand":
-      return label.name;
-    case "message":
-      return translate(label.key);
-    default:
-      label satisfies never;
-      return panic("Unhandled provider label");
-  }
-};
 
 const MODEL_GROUP_DISPLAY_ORDER = {
   chat: 0,
@@ -131,8 +62,6 @@ export const ROLE_KEYS = MODEL_OVERRIDE_GROUPS.toSorted(
     MODEL_GROUP_DISPLAY_ORDER[left] - MODEL_GROUP_DISPLAY_ORDER[right],
 );
 
-export type ProviderValue = (typeof ORGANIZATION_PROVIDER_KEYS)[number];
-export type CatalogProviderValue = (typeof PROVIDER_KEYS)[number];
 // The settings list every provider the API accepts, and nothing else.
 true satisfies Exclude<OrganizationAIProvider, ProviderValue> extends never
   ? true
@@ -798,10 +727,6 @@ export const getModelOptionsForRole = ({
     isBYOKModelRoleSupported({ provider, modelId, role }),
   );
 };
-
-export const isProviderValue = (value: string | null): value is ProviderValue =>
-  value !== null &&
-  ORGANIZATION_PROVIDER_KEYS.some((provider) => provider === value);
 
 export function createProviderCredentialDraft(
   provider?: CatalogProviderValue,

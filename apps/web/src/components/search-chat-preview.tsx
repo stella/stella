@@ -32,7 +32,7 @@ type SearchChatPreviewProps = {
   searchText: SearchTextQuery;
 };
 
-type RenderedMatches = SearchMatchSummary & {
+type RenderedMatches = Pick<SearchMatchSummary, "count" | "truncated"> & {
   /** Bumped on every change to the rendered messages, so the active match
    *  is marked again on the new nodes. */
   revision: number;

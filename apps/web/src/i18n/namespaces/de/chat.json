@@ -24,6 +24,10 @@
     "title": "stella in Ihrem KI-Assistenten nutzen"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} meldet ein Abrechnungsproblem. Prüfen Sie Guthaben und Zahlungsdaten beim Anbieter und versuchen Sie es erneut.",
+      "key": "{provider} akzeptiert den API-Schlüssel nicht. Ersetzen Sie ihn in den KI-Einstellungen."
+    },
     "chooseRewriteInstruction": "Optionen zur Überarbeitung",
     "editWithAI": "Mit KI bearbeiten",
     "enterRewriteInstruction": "Geben Sie Anweisungen für die Überarbeitung ein.",
@@ -198,7 +202,7 @@
       "externalMcpToolQuestion": "Darf stella das Tool „{tool}“ in {provider} ausführen?",
       "memory": {
         "noMatter": "Wird nicht gespeichert: Dieser Chat gehört zu keiner Akte",
-        "onlyYou": "Meine Notizen, nur für Sie sichtbar",
+        "onlyYou": "Ihr Gedächtnis, nur für Sie sichtbar",
         "replaces": "Ersetzt",
         "savedIn": "Gespeichert unter"
       },
@@ -1300,7 +1304,7 @@
     "workedFor": "Verarbeitungszeit: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Fügen Sie eine Notiz hinzu, die sich der Assistent merken soll…",
+    "addPlaceholder": "Zum Gedächtnis hinzufügen",
     "alreadyExistsToast": "Diese Erinnerung ist bereits gespeichert",
     "archivedEmpty": "Keine archivierten Erinnerungen.",
     "archivedToast": "Erinnerung archiviert",
@@ -1313,11 +1317,11 @@
     "enterMemory": "Geben Sie den Text ein, den Sie im Gedächtnis speichern möchten.",
     "everywhere": {
       "action": "In allen meinen Akten nutzen",
-      "alreadySaved": "Dieselbe Notiz ist bereits für alle Ihre Akten gespeichert. Löschen Sie diese Kopie oder stellen Sie die andere wieder her, falls sie archiviert ist.",
-      "changed": "Diese Notiz wurde inzwischen geändert. Prüfen Sie sie und versuchen Sie es erneut.",
-      "description": "Der Assistent kann diese Notiz dann in jeder Akte nutzen, an der Sie arbeiten. Nur Sie können sie sehen. Prüfen Sie, dass sie nichts Vertrauliches aus einer einzelnen Akte enthält.",
-      "doneToast": "Die Notiz gilt jetzt in allen Ihren Akten",
-      "title": "Diese Notiz in allen Ihren Akten nutzen?"
+      "alreadySaved": "Dieselbe Information ist bereits für alle Ihre Akten gespeichert. Löschen Sie diese Kopie oder stellen Sie die andere wieder her, falls sie archiviert ist.",
+      "changed": "Diese Information wurde inzwischen geändert. Prüfen Sie sie und versuchen Sie es erneut.",
+      "description": "Der Assistent kann diese Information dann in jeder Akte nutzen, an der Sie arbeiten. Nur Sie können sie sehen. Prüfen Sie, dass sie nichts Vertrauliches aus einer einzelnen Akte enthält.",
+      "doneToast": "Die Information gilt jetzt in allen Ihren Akten",
+      "title": "Diese Information in allen Ihren Akten nutzen?"
     },
     "kinds": {
       "decision": "Entscheidung",
@@ -1346,8 +1350,7 @@
     "suggestionsTitle": "Vorschläge",
     "tabs": {
       "firm": "Team-Bibliothek",
-      "matter": "Diese Akte",
-      "mine": "Meine Notizen"
+      "matter": "Diese Akte"
     },
     "useInAnswers": "Gedächtnis in Antworten nutzen",
     "useInAnswersDescription": "Der Assistent stützt sich auf das gespeicherte Gedächtnis und kann Neues speichern oder vorschlagen. Ausgeschaltet tut er beides nicht, befolgt aber weiterhin die Anweisungen Ihrer Kanzlei.",

@@ -160,6 +160,13 @@ export const SETTINGS_DICTATION = {
 /** The same on Windows, which offers other keys and acts on none of them. */
 export const SETTINGS_DICTATION_WINDOWS = {
   ...SETTINGS_DICTATION,
+  appSettings: [
+    {
+      cleanup: "off",
+      language: null,
+      target: { identifier: "Example Editor.exe", name: "Example Editor", type: "app" },
+    },
+  ],
   holdKey: "combination",
   holdKeys: ["combination", "controlWindows", "rightControl"],
   lockGestures: "doubleTap",

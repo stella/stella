@@ -1,5 +1,12 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { cents } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
@@ -131,6 +138,7 @@ const invoice = {
 
 afterEach(() => {
   cleanup();
+  setSystemTime();
   globalThis.fetch = bootstrapFetch;
   requests.length = 0;
   invoiceUpdates.length = 0;
@@ -430,6 +438,50 @@ const mountInvoice = async (
   const view = await act(async () => renderInvoice());
   return { client, view, history: appRouter.history };
 };
+
+test("overdue follows the organization across midnight on the same device", async () => {
+  setSystemTime(new Date("2026-02-15T10:30:00Z"));
+  const { client, view } = await mountInvoice("external", true, true, [], {
+    ...invoice,
+    totalAmount: cents(10_000),
+    outstandingAmount: cents(10_000),
+  });
+  const overdue = messages.billing.invoices.overdue;
+  await view.findByText(invoice.invoiceNumber);
+  expect(view.queryByText(overdue)).toBeNull();
+  const { queryKey } = organizationSettingsOptions({
+    organizationId: invoice.organizationId,
+    userId: "member-1",
+  });
+  const settings =
+    client.getQueryData(queryKey) ?? panic("Expected organization settings");
+  await act(async () => {
+    client.setQueryData(queryKey, {
+      ...settings,
+      timeZone:
+        parseTimeZoneId("Pacific/Kiritimati") ?? panic("Expected time zone"),
+    });
+  });
+  await view.findByText(overdue);
+  // The fixture refuses a settings refresh. The previous calendar is cached.
+  await act(async () => {
+    await client.refetchQueries({ queryKey, exact: true });
+  });
+  await view.findByRole("button", { name: messages.common.retry });
+  expect(view.queryByText(overdue)).toBeNull();
+  expect(view.getByText(invoice.invoiceNumber)).toBeDefined();
+  await act(async () => {
+    client.setQueryData(queryKey, settings);
+  });
+  await waitFor(() =>
+    expect(
+      view.queryByRole("button", { name: messages.common.retry }) === null,
+    ).toBe(true),
+  );
+  expect(view.queryByText(overdue)).toBeNull();
+  view.unmount();
+  client.clear();
+});
 
 test("a read-only member opens a sent invoice without requesting send history", async () => {
   const { client, view } = await mountInvoice("external");

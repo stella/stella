@@ -56,6 +56,9 @@ test("expand the matter's overdue total to see the remaining amounts by age", as
   expect(screen.getByRole("heading", { level: 2 }).textContent).toContain(
     formatCurrencyAmount(3750, "EUR"),
   );
+  expect(screen.getByText(/due 30 Mar 2024/u).textContent).toContain(
+    formatCurrencyAmount(500, "EUR"),
+  );
   const trigger = screen.getByRole("button", { name: /2 invoices overdue/u });
   expect(trigger.textContent).toContain(formatCurrencyAmount(3250, "EUR"));
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
@@ -90,6 +93,7 @@ test("a refund due on a matter stays visible beside open invoices and on its own
   );
   const title = () => screen.getByRole("heading", { level: 2 }).textContent;
   expect(title()).toContain("Refund due");
+  expect(screen.queryByText(/due 30 Mar 2024/u)).toBeNull();
   expect(title()).toContain(formatCurrencyAmount(1500, "EUR"));
   expect(title()).toContain(formatCurrencyAmount(1500, "CZK"));
   view.rerender(lead([original, invoice], true));

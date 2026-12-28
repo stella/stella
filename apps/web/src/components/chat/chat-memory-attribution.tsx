@@ -53,12 +53,12 @@ export const memoryAttributionOptions = (userId: string, memoryId: string) =>
   );
 
 const SCOPE_TAB_KEY = {
-  organization: "tabs.firm",
-  user: "tabs.mine",
-  workspace: "tabs.matter",
+  organization: "memory.tabs.firm",
+  user: "common.you",
+  workspace: "memory.tabs.matter",
 } as const satisfies Record<
   MemoryScope,
-  "tabs.firm" | "tabs.mine" | "tabs.matter"
+  "memory.tabs.firm" | "common.you" | "memory.tabs.matter"
 >;
 
 type ChatMemoryAttributionProps = {
@@ -110,7 +110,7 @@ type MemoryAttributionItemProps = {
 
 const MemoryAttributionItem = ({ reference }: MemoryAttributionItemProps) => {
   const t = useTranslations("chat.memoryAttribution");
-  const memoryT = useTranslations("memory");
+  const rootT = useTranslations();
   const commonT = useTranslations("common");
   const tErrors = useTranslations("errors");
   const analytics = useAnalytics();
@@ -197,7 +197,7 @@ const MemoryAttributionItem = ({ reference }: MemoryAttributionItemProps) => {
     (memory.scope === "organization" && canUpdateFirmMemory) ||
     (memory.scope === "workspace" && canUpdateWorkspaceMemory);
 
-  const scopeLabel = memoryT(SCOPE_TAB_KEY[memory.scope]);
+  const scopeLabel = rootT(SCOPE_TAB_KEY[memory.scope]);
 
   return (
     <div className="space-y-2 rounded-md border p-2.5">
@@ -272,11 +272,11 @@ const MemoryAttributionItem = ({ reference }: MemoryAttributionItemProps) => {
         cancelLabel={commonT("cancel")}
         confirmLabel={commonT("delete")}
         confirmation={commonT("delete")}
-        description={memoryT("deleteDescription")}
+        description={rootT("memory.deleteDescription")}
         describeFailure={(error) =>
           describeUserError(error, tErrors("actionFailed"))
         }
-        inputLabel={memoryT("deleteConfirmation", {
+        inputLabel={rootT("memory.deleteConfirmation", {
           confirmation: commonT("delete"),
         })}
         loading={forgetMutation.isPending}
@@ -286,7 +286,7 @@ const MemoryAttributionItem = ({ reference }: MemoryAttributionItemProps) => {
         }}
         onOpenChange={setConfirmForgetOpen}
         open={confirmForgetOpen}
-        title={memoryT("deleteTitle")}
+        title={rootT("memory.deleteTitle")}
       />
     </div>
   );

@@ -457,7 +457,7 @@ const SavedSearches = ({
       {showTrigger && (
         <Button
           aria-label={t("search.saveSearch")}
-          className="size-11 shrink-0"
+          className="w-full"
           disabled={!hasActiveCriteria || isMutatingSavedSearch}
           disabledReason={
             isMutatingSavedSearch
@@ -465,11 +465,12 @@ const SavedSearches = ({
               : t("search.savedSearchAddCriteria")
           }
           onClick={() => setDialog({ type: "create", name: "" })}
-          size="icon"
+          size="row"
           title={t("search.saveSearch")}
           variant="ghost"
         >
           <BookmarkPlusIcon className="size-4" />
+          {t("search.saveSearch")}
         </Button>
       )}
 

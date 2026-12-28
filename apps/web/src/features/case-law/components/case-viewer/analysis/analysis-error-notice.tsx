@@ -7,7 +7,9 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { SparklesIcon } from "@stll/ui/icons";
 
+import { AISettingsButton } from "@/components/ai-settings-button";
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
+import { useAISettingsStep } from "@/components/use-ai-settings-step";
 import { useProviderLabel } from "@/components/use-provider-label";
 import {
   type AnalysisErrorMessage,
@@ -111,7 +113,17 @@ export const AnalysisErrorNotice = ({
   const t = useTranslations();
   const format = useFormatter();
   const labelProvider = useProviderLabel();
-  const text = useAnalysisErrorText(analysisErrorMessage(error, labelProvider));
+  const failureText = useAnalysisErrorText(
+    analysisErrorMessage(error, labelProvider),
+  );
+  const settingsStep = useAISettingsStep({
+    kind: error.kind === "failed" ? error.settingsFailure : null,
+    provider:
+      error.kind === "failed" && error.key.source === "organization"
+        ? error.key.provider
+        : undefined,
+  });
+  const text = settingsStep ?? failureText;
   const sourceHref = sourceUrl ? sanitizeHref(sourceUrl) : undefined;
   const retryAt = analysisRetryAt(error);
   const retryTimePassed = useTimePassed(retryAt);
@@ -123,6 +135,9 @@ export const AnalysisErrorNotice = ({
       <p className="text-muted-foreground text-xs leading-snug">{text}</p>
       {error.kind === "failed" && error.providerDiagnostic !== undefined && (
         <ProviderSetupGuidanceNotice code={error.providerDiagnostic.code} />
+      )}
+      {error.kind === "failed" && error.settingsFailure !== undefined && (
+        <AISettingsButton variant="muted" />
       )}
       {error.kind === "unavailable" &&
         error.code === "language_unsupported" && (
