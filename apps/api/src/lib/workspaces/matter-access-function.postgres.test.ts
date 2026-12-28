@@ -138,6 +138,17 @@ const seatsArbitrary = fc.array(
   { minLength: PEOPLE, maxLength: PEOPLE },
 );
 
+/**
+ * Who leaves the first firm, with the role they hold there. A firm's last
+ * owner has to stay, so it is never an owner.
+ */
+const leaverArbitrary = fc.record({
+  person: fc.nat(PEOPLE - 1),
+  role: fc.constantFrom(
+    ...ORGANIZATION_ROLE_NAMES.filter((role) => role !== "owner"),
+  ),
+});
+
 const answerSchema = v.object({
   answer: v.array(v.string()),
   rule: v.array(v.string()),
@@ -161,6 +172,7 @@ const planNodeSchema = v.looseObject({
   "Actual Loops": v.number(),
   "Actual Rows": v.number(),
   "Rows Removed by Filter": v.optional(v.number(), 0),
+  "Rows Removed by Index Recheck": v.optional(v.number(), 0),
   Plans: v.optional(v.array(v.unknown()), []),
 });
 type PlanNode = v.InferOutput<typeof planNodeSchema>;
@@ -177,7 +189,9 @@ const rowsRead = (nodes: readonly PlanNode[], relation: string) =>
       (sum, node) =>
         sum +
         node["Actual Loops"] *
-          (node["Actual Rows"] + node["Rows Removed by Filter"]),
+          (node["Actual Rows"] +
+            node["Rows Removed by Filter"] +
+            node["Rows Removed by Index Recheck"]),
       0,
     );
 
@@ -243,8 +257,11 @@ describe.skipIf(!enabled)("the matter access function", () => {
             fc.asyncProperty(
               seatsArbitrary,
               fc.array(matterArbitrary, { minLength: 1, maxLength: 10 }),
-              fc.nat(PEOPLE - 1),
-              async (seats, matters, leaver) => {
+              leaverArbitrary,
+              async (generatedSeats, matters, leaver) => {
+                const seats = generatedSeats.map((roles, person) =>
+                  person === leaver.person ? roles.with(0, leaver.role) : roles,
+                );
                 await inRolledBackTransaction(db, async (tx) => {
                   const firms = Array.from({ length: FIRMS }, () => ({
                     id: mintAuthProviderId<"organization">(),
@@ -393,14 +410,11 @@ describe.skipIf(!enabled)("the matter access function", () => {
                   await compare();
 
                   // One person leaves the first firm. The schema takes their
-                  // assignments along, so none can outlive the membership. An
-                  // owner stays, as a firm's last owner has to, and a matter for
-                  // assigned people alone opens first, as it needs someone.
+                  // assignments along, so none can outlive the membership. A
+                  // matter for assigned people alone opens first, as it needs
+                  // someone.
                   const { id: left } = firmAt(0);
-                  const person = personAt(leaver);
-                  if (seats[leaver]?.[0] === "owner") {
-                    return;
-                  }
+                  const person = personAt(leaver.person);
                   await tx
                     .update(workspaces)
                     .set({ visibility: "all_members" })
@@ -416,14 +430,17 @@ describe.skipIf(!enabled)("the matter access function", () => {
                         ),
                       ),
                     );
-                  await tx
-                    .delete(member)
-                    .where(
-                      and(
-                        eq(member.organizationId, left),
-                        eq(member.userId, person),
-                      ),
-                    );
+                  expect(
+                    await tx
+                      .delete(member)
+                      .where(
+                        and(
+                          eq(member.organizationId, left),
+                          eq(member.userId, person),
+                        ),
+                      )
+                      .returning({ role: member.role }),
+                  ).toEqual([{ role: leaver.role }]);
                   expect(
                     await tx
                       .select({ id: workspaceMembers.id })
