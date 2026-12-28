@@ -204,7 +204,7 @@ const Editor = ({
       setAutosaveStatus,
       timingSurface: "inspector",
     });
-  const { handleFinalize } = useDocxSessionFinish({
+  const { handleFinalize, leaveWithCopy } = useDocxSessionFinish({
     finishAfterCheckpoints,
     collaboration: {
       cancelCollaboration: () => undefined,
@@ -228,6 +228,7 @@ const Editor = ({
     ...editSession,
     flushPendingChanges,
     handleChange,
+    leaveWithCopy,
     handleFinalize,
     handleLockedEditAttempt,
   }));
@@ -1890,6 +1891,114 @@ const sentCopy = async (request: Request | undefined) => {
   };
 };
 
+test.each(["no bytes", "refusal"])(
+  "a kept copy after %s never finalizes an older checkpoint",
+  async (kind) => {
+    let next = false;
+    const editor = changedEditor(async () =>
+      next && kind === "no bytes" ? null : new ArrayBuffer(next ? 17 : 8),
+    );
+    const server = mount(FINALIZED, undefined, editor);
+    const session = await server.opened();
+    await act(async () => await session().flushPendingChanges());
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+    next = true;
+    act(() => session().handleChange());
+    if (kind === "refusal") {
+      server.checkpointAnswers.push(
+        Response.json({ message: "Try again" }, { status: 429 }),
+      );
+    }
+    let left = false;
+    await act(async () => {
+      left = await session().handleFinalize();
+    });
+    expect(server.copies.length).toBeGreaterThan(0);
+    expect(server.autosaveStatuses.at(-1)).toBe("kept");
+    expect(server.finalizedRequests).toHaveLength(0);
+    expect(left).toBe(false);
+    expect(session().confirmedCopy?.asked).toBe(true);
+    expect(session().state.status).toBe("editing");
+    expect(asksBeforeClosing()).toBe(true);
+  },
+);
+
+test.each(["unchanged", "typed", "still unreported"])(
+  "leave with a copy checks the last confirmed text (%s)",
+  async (kind) => {
+    const { editor } = unwritableEditor();
+    let current = createCopiedEditor(TYPED).getEditorRef()?.getState() ?? null;
+    const server = mount(FINALIZED, undefined, {
+      ...editor,
+      getEditorRef: () => ({ getState: () => current }),
+    });
+    const session = await server.opened();
+    await act(async () => await session().flushPendingChanges());
+    const copy = session().confirmedCopy ?? panic("No copy was confirmed");
+    if (kind === "typed") {
+      act(() => session().handleChange());
+    }
+    if (kind === "still unreported") {
+      current = createCopiedEditor(LATE).getEditorRef()?.getState() ?? null;
+    }
+    await act(async () => {
+      expect(await session().leaveWithCopy(copy.leave)).toBe(
+        kind === "unchanged",
+      );
+    });
+    expect(server.onClose).toHaveBeenCalledTimes(kind === "unchanged" ? 1 : 0);
+    expect(server.finalizedRequests).toHaveLength(0);
+  },
+);
+
+const unreadableDocx = () =>
+  Response.json({ message: "Unreadable" }, { status: 422 });
+test("a rejected DOCX is rebuilt before the copy falls back to the editor state", async () => {
+  const server = mount(
+    FINALIZED,
+    undefined,
+    changedEditor(async () => new ArrayBuffer(17)),
+  );
+  const session = await server.opened();
+  server.checkpointAnswers.push(unreadableDocx());
+  server.copyAnswers.push(unreadableDocx(), unreadableDocx());
+  await act(async () => await session().flushPendingChanges());
+  expect(
+    await Promise.all(
+      server.copies.map(async (request) => (await sentCopy(request)).format),
+    ),
+  ).toEqual(["docx", "docx", "editor-state"]);
+  expect(server.autosaveStatuses.at(-1)).toBe("kept");
+  expect(server.finalizedRequests).toHaveLength(0);
+});
+
+test("a copy refusal while the organization changes cannot send a fallback until the original member returns", async () => {
+  const server = mount(FINALIZED, undefined, unwritableEditor().editor);
+  const session = await server.opened();
+  const answer = Promise.withResolvers<Response>();
+  server.copyAnswers.push(answer.promise);
+  let saving = Promise.resolve();
+  act(() => {
+    saving = session().flushPendingChanges();
+  });
+  await waitFor(() => expect(server.copies).toHaveLength(1));
+  await act(async () => {
+    server.queryClient.setQueryData(sessionOptions.queryKey, {
+      ...MEMBER_SESSION,
+      session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_2" },
+    });
+    answer.resolve(unreadableDocx());
+    await saving;
+  });
+  expect(server.copies).toHaveLength(1);
+  expect(server.autosaveStatuses.at(-1)).toBe("failed");
+  await act(async () => {
+    server.queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  });
+  await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("kept"));
+  expect(server.copies).toHaveLength(2);
+});
+
 test("a refused checkpoint keeps the actual DOCX separately without replacing a newer version", async () => {
   const bytes = new Uint8Array([5, 4, 3]);
   const server = mount(
@@ -2161,26 +2270,36 @@ test("text the server may not take after a lost right is offered to the person",
   expect(session().state.status).toBe("editing");
 });
 
-test("a refused copy with only a text download never closes the editor", async () => {
-  const editor = { ...unwritableEditor().editor, getDocument: () => null };
-  const server = mount(FINALIZED, undefined, editor);
-  const session = await server.opened();
-  server.copyAnswers.push(
-    Response.json({ message: "Document not found." }, { status: 404 }),
-  );
-  let leaving = Promise.resolve(true);
-  act(() => {
-    leaving = session().handleFinalize();
-  });
-  await waitFor(() => expect(session().conflict).not.toBeNull());
-  expect(session().conflict?.file.name).toEndWith(".txt");
-  expect(server.autosaveStatuses.at(-1)).toBe("failed");
-  expect(server.onClose).not.toHaveBeenCalled();
-  expect(server.finalizedRequests).toHaveLength(0);
-  await act(async () => {
-    session().conflict?.resolve(true);
-    expect(await leaving).toBe(false);
-  });
-  expect(server.onClose).not.toHaveBeenCalled();
-  expect(session().state.status).toBe("editing");
-});
+test.each(["no document", "refused reconstruction"])(
+  "a refused copy with only a text download never closes the editor (%s)",
+  async (kind) => {
+    const editor =
+      kind === "no document"
+        ? { ...unwritableEditor().editor, getDocument: () => null }
+        : unwritableEditor().editor;
+    const server = mount(FINALIZED, undefined, editor);
+    const session = await server.opened();
+    if (kind === "no document") {
+      server.copyAnswers.push(
+        Response.json({ message: "Document not found." }, { status: 404 }),
+      );
+    } else {
+      server.copyAnswers.push(unreadableDocx(), unreadableDocx());
+    }
+    let leaving = Promise.resolve(true);
+    act(() => {
+      leaving = session().handleFinalize();
+    });
+    await waitFor(() => expect(session().conflict).not.toBeNull());
+    expect(session().conflict?.file.name).toEndWith(".txt");
+    expect(server.autosaveStatuses.at(-1)).toBe("failed");
+    expect(server.onClose).not.toHaveBeenCalled();
+    expect(server.finalizedRequests).toHaveLength(0);
+    await act(async () => {
+      session().conflict?.resolve(true);
+      expect(await leaving).toBe(false);
+    });
+    expect(server.onClose).not.toHaveBeenCalled();
+    expect(session().state.status).toBe("editing");
+  },
+);

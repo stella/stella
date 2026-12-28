@@ -277,6 +277,10 @@ test("a phone shows a failed save on the page and on the panel that covers it", 
     });
     await waitFor(() => expect(alerts(row)).toEqual([failedSave]));
     expect(alerts(panel)).toEqual([failedSave]);
+    const live = [row, panel]
+      .flatMap((header) => within(header).getAllByRole("alert"))
+      .filter((alert) => alert.getAttribute("aria-live") !== "off");
+    expect(live).toHaveLength(1);
     cleanup();
   }
 });
@@ -290,6 +294,26 @@ test("renaming the file in the panel does not hide a failed save", async () => {
   });
   await waitFor(() => expect(alerts(panel)).toEqual([failedSave]));
   expect(within(panel).getByRole("textbox")).toBeDefined();
+});
+
+test("the private copy detail opens and closes by its name", async () => {
+  const { row } = await mount({
+    isPhone: false,
+    status: "copyKept",
+    surface: "fullView",
+  });
+  const control = await within(row).findByRole("button", {
+    name: messages.folio.unsavedCopyStatus,
+  });
+  expect(control.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(control);
+  await waitFor(() =>
+    expect(control.getAttribute("aria-expanded")).toBe("true"),
+  );
+  fireEvent.click(control);
+  await waitFor(() =>
+    expect(control.getAttribute("aria-expanded")).toBe("false"),
+  );
 });
 
 test("a finished save is a quiet word on a computer and none on a phone", async () => {

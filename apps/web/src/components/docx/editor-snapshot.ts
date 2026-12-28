@@ -26,6 +26,7 @@ export const writeDocumentCopy = async (
 type WatchedEditor = Pick<SnapshotEditor, "hasPendingChanges">;
 
 export type DocumentRecord = {
+  revision: () => number;
   /** The ref callback of the editor that shows the document. */
   attachEditor: (editor: WatchedEditor | null) => (() => void) | undefined;
   markUnsaved: () => void;
@@ -45,12 +46,15 @@ export const createDocumentRecord = (
 ): DocumentRecord => {
   let attached: WatchedEditor | null = null;
   let isOpen = false;
+  let revision = 0;
   let isUnsaved = false;
   const mark = (next: boolean) => {
+    revision += 1;
     isUnsaved = next;
     onChange(next);
   };
   return {
+    revision: () => revision,
     attachEditor: (editor) => {
       attached = editor;
       if (editor === null) {
@@ -97,7 +101,7 @@ export type UnwrittenText =
    * The server keeps it as a copy beside the document. `end` leaves a session
    * the server had already given up, which has nothing left to finish.
    */
-  | { type: "kept"; end: (() => void) | null }
+  | { type: "kept"; end: (() => void) | null | { ask: () => void } }
   /** Only this window has it. */
   | { type: "onScreen"; error: Error }
   /** Only this window has it, and the server will not take it from here. */

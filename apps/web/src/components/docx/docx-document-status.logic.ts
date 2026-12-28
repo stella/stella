@@ -83,7 +83,7 @@ type ShownDocxDocumentStatusOptions = {
   surface: DocxEditorSurface;
 };
 
-const HEADER_BY_SURFACE = {
+export const HEADER_BY_SURFACE = {
   fullView: DOCX_EDITOR_SLOT.main,
   inspector: DOCX_EDITOR_SLOT.inspector,
 } as const satisfies Record<DocxEditorSurface, DocxEditorSlotName>;

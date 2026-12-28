@@ -70,6 +70,11 @@ type MountOptions = {
   isMainFile?: boolean;
   canEdit?: boolean;
   copyInHand?: UnsavedCopy["id"];
+  opened?: {
+    revision: number;
+    leave: () => Promise<void>;
+    retry: (() => Promise<void>) | null;
+  };
   finishEditing?: () => Promise<boolean>;
   reply?: (request: Request) => Response;
 };
@@ -81,6 +86,7 @@ const mount = ({
   isMainFile = true,
   canEdit = true,
   copyInHand,
+  opened,
   finishEditing,
   reply = () => Response.json({ message: "Unexpected" }, { status: 500 }),
 }: MountOptions = {}) => {
@@ -129,6 +135,7 @@ const mount = ({
             <UnsavedCopiesNotice
               canEdit={canEdit}
               copyInHand={copyInHand ?? null}
+              opened={opened}
               entityId={entityId}
               finishEditing={finishEditing ?? null}
               workspaceId={workspaceId}
@@ -241,6 +248,62 @@ test("the text the open editor still shows is not offered as a copy", async () =
     expect(calls).toEqual([`GET ${documentPath}`, `GET ${path}`]),
   );
   expect(view.queryByText(folio.unsavedCopySafe)).toBeNull();
+});
+
+test.each([true, false])(
+  "the current private copy offers download and leave after takeover (main %s)",
+  async (isMainFile) => {
+    const { view, button } = mount({
+      copyInHand: copy.id,
+      opened: {
+        revision: copy.revision,
+        leave: () => Promise.resolve(),
+        retry: null,
+      },
+      isMainFile,
+      hasUnsavedCopies: false,
+    });
+    await button(messages.common.downloadCopy);
+    expect(
+      view.getByText(folio.unsavedCopyPrivate, { exact: false }),
+    ).toBeDefined();
+    expect(
+      view.queryByText(folio.unsavedCopyReopen, { exact: false }) !== null,
+    ).toBe(isMainFile);
+    await button(folio.unsavedCopyLeave);
+    expect(view.getAllByRole("button")).toHaveLength(2);
+  },
+);
+
+test("a different revision is never offered as the copy on screen", async () => {
+  const { view } = mount({
+    copyInHand: copy.id,
+    opened: {
+      revision: copy.revision + 1,
+      leave: () => Promise.resolve(),
+      retry: null,
+    },
+  });
+  await view.findByText(folio.unsavedCopyCheckFailed);
+  expect(
+    view.queryByRole("button", { name: messages.common.downloadCopy }),
+  ).toBeNull();
+});
+
+test("retry uses the open session without uploading a version", async () => {
+  const retry = mock(async () => await Promise.resolve());
+  const leave = mock(() => Promise.resolve());
+  const { button, view } = mount({
+    copyInHand: copy.id,
+    opened: { revision: copy.revision, retry, leave },
+  });
+  fireEvent.click(await button(folio.unsavedCopyLeave));
+  expect(leave).toHaveBeenCalledTimes(1);
+  fireEvent.click(await button(messages.common.tryAgain));
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(
+    view.queryByRole("button", { name: messages.clauses.saveAsVersion }),
+  ).toBeNull();
 });
 
 test("a copy in the editor's own form is downloaded as a Word file", async () => {

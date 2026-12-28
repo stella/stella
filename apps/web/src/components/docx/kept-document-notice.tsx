@@ -17,7 +17,7 @@ export const UnconfirmedDocumentNotice = ({
 }) => {
   const t = useTranslations();
   return (
-    <div role="status" className="@container/notice shrink-0 px-3 pt-3">
+    <div className="@container/notice shrink-0 px-3 pt-3">
       <ReviewOutOfDateNotice
         tone="muted"
         reasons={[

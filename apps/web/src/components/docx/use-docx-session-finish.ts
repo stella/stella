@@ -192,6 +192,11 @@ export const useDocxSessionFinish = ({
     switch (text.type) {
       case "kept": {
         setAutosaveStatus("kept");
+        // The last checkpoint would publish an earlier draft, not this text.
+        if (text.end && typeof text.end === "object") {
+          text.end.ask();
+          return false;
+        }
         if (text.end === null) {
           if (!(await commit())) {
             return false;
@@ -331,21 +336,24 @@ export const useDocxSessionFinish = ({
   };
 
   return {
+    leaveWithCopy: async (leave: () => boolean) =>
+      await leaveConfirmedCopy(
+        {
+          state,
+          isCollaborativeEditing,
+          entityId,
+          finishAfterCheckpoints,
+          hasSessionChangesRef,
+        },
+        leave,
+      ),
     handleFinalize: async () => {
       if (state.status === "released" && state.reason === "ended") {
         // The server has the person's text, and there is no session to finish.
         onClose();
         return true;
       }
-      // A decision that comes back refused still changes the document, so one
-      // on its way gets a moment. The last save names an acceptance nobody has
-      // answered yet, and the version accepts it with its text.
-      const decisions = hasReviewSessionWrites(entityId)
-        ? Promise.race([
-            settleReviewSessionWrites(entityId),
-            sleep(PENDING_DECISIONS_WAIT_MS),
-          ])
-        : undefined;
+      const decisions = waitForDecisions(entityId);
       const draft = activeDraft(state);
       return await finishAfterCheckpoints(
         draft === null
@@ -359,3 +367,47 @@ export const useDocxSessionFinish = ({
     },
   };
 };
+
+const leaveConfirmedCopy = async (
+  {
+    state,
+    isCollaborativeEditing,
+    entityId,
+    finishAfterCheckpoints,
+    hasSessionChangesRef,
+  }: Pick<
+    UseDocxSessionFinishOptions,
+    "entityId" | "finishAfterCheckpoints" | "hasSessionChangesRef"
+  > &
+    Pick<EditSession, "state"> &
+    Pick<DocxBrowserCollaboration, "isCollaborativeEditing">,
+  leave: () => boolean,
+) => {
+  if (
+    isCollaborativeEditing ||
+    state.status !== "editing" ||
+    hasReviewSessionWrites(entityId)
+  ) {
+    return false;
+  }
+  return await finishAfterCheckpoints(
+    async () =>
+      await finishDocxDraft(state.draft, async () => {
+        if (!leave()) {
+          return false;
+        }
+        hasSessionChangesRef.current = false;
+        return true;
+      }),
+  );
+};
+
+// A refused decision can still change the document, so give pending writes
+// a moment to settle before the final snapshot.
+const waitForDecisions = (entityId: string) =>
+  hasReviewSessionWrites(entityId)
+    ? Promise.race([
+        settleReviewSessionWrites(entityId),
+        sleep(PENDING_DECISIONS_WAIT_MS),
+      ])
+    : undefined;

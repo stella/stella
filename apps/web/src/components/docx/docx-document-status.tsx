@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
 import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
@@ -9,6 +10,7 @@ import type { TranslationKey } from "@/i18n/types";
 import { useDocxDocumentStatusStore } from "./docx-document-status-store";
 import {
   docxStatusNeedsAttention,
+  HEADER_BY_SURFACE,
   shownDocxDocumentStatus,
 } from "./docx-document-status.logic";
 import type { DocxDocumentStatus as Status } from "./docx-document-status.logic";
@@ -40,6 +42,7 @@ export const DocxDocumentStatus = ({
 }: DocxDocumentStatusProps) => {
   const t = useTranslations();
   const isPhone = useIsMobile();
+  const toggleCopy = useDocxDocumentStatusStore((s) => s.toggleCopy);
   const report = useDocxDocumentStatusStore(
     (s) => s.reports[docxEditorHostKey(document)],
   );
@@ -66,11 +69,27 @@ export const DocxDocumentStatus = ({
         !docxStatusNeedsAttention(status) && "@max-xs/trail:hidden",
       )}
       role={failed ? "alert" : "status"}
+      aria-live={
+        report && HEADER_BY_SURFACE[report.surface] !== header
+          ? "off"
+          : undefined
+      }
     >
       {status === "reconnecting" && (
         <Loader className="size-3.5" size="sm" variant="decorative" />
       )}
-      {t(LABELS[status])}
+      {status === "copyKept" ? (
+        <Button
+          size="inline"
+          variant="link"
+          aria-expanded={report?.copyExpanded ?? false}
+          onClick={() => toggleCopy(docxEditorHostKey(document))}
+        >
+          {t(LABELS[status])}
+        </Button>
+      ) : (
+        t(LABELS[status])
+      )}
     </span>
   );
 };

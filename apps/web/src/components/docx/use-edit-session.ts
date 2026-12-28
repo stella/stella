@@ -207,6 +207,12 @@ export const useEditSession = ({
   const [copyInHand, setCopyInHand] = useState<HeldUnsavedCopy["id"] | null>(
     null,
   );
+  const [confirmedCopy, setConfirmedCopy] = useState<{
+    revision: number;
+    retryable: boolean;
+    asked: boolean;
+    leave: () => boolean;
+  } | null>(null);
   const pendingDecision = useRef<((discard: boolean) => void) | null>(null);
   const pendingWrites = useRef(0);
   const finishing = useRef(false);
@@ -350,6 +356,15 @@ export const useEditSession = ({
       held,
     });
     const copies = createUnsavedCopyKeeper({
+      mayWrite: () => {
+        const current = sessionRef.current;
+        return (
+          isMounted() &&
+          current !== null &&
+          current.draft === draft &&
+          stillOwns(current)
+        );
+      },
       sessionId,
       workspaceId,
       entityId,
@@ -364,6 +379,7 @@ export const useEditSession = ({
       sessionId,
       sessionToken,
     };
+    setConfirmedCopy(null);
     setCopyInHand(copies.id);
     latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
     if (hasReleasedRows) {
@@ -411,6 +427,7 @@ export const useEditSession = ({
   };
 
   const showKeptCopies = () => {
+    setConfirmedCopy(null);
     setCopyInHand(null);
     detached(
       queryClient.invalidateQueries({
@@ -443,20 +460,55 @@ export const useEditSession = ({
         error: new UnkeptTextError({ message: "No open session to keep" }),
       };
     }
+    const revision = record.revision();
+    const shown = () => editor.getEditorRef()?.getState()?.doc;
+    const original = shown();
     const kept = await session.copies.keep(editor, buffer);
     switch (kept.type) {
-      case "kept":
+      case "kept": {
+        const retryable = localOnly.current === null;
+        // The editor can change before onChange. The choice only applies
+        // to the document and session that supplied this confirmed copy.
+        const leave = () => {
+          if (
+            !isMounted() ||
+            sessionRef.current?.draft !== session.draft ||
+            !stillOwns(session) ||
+            record.revision() !== revision ||
+            !original ||
+            shown() !== original ||
+            session.copies.held()?.revision !== kept.revision
+          ) {
+            return false;
+          }
+          giveUpSession();
+          return true;
+        };
+        const ask = () =>
+          setConfirmedCopy((current) =>
+            current?.leave === leave ? { ...current, asked: true } : current,
+          );
+        setConfirmedCopy({
+          revision: kept.revision,
+          retryable,
+          leave,
+          asked: false,
+        });
         detached(
-          queryClient.invalidateQueries({
-            queryKey: entitiesKeys.detail(workspaceId, entityId),
-            exact: true,
-          }),
+          Promise.all([
+            queryClient.invalidateQueries({
+              queryKey: entitiesKeys.detail(workspaceId, entityId),
+              exact: true,
+            }),
+            queryClient.invalidateQueries({
+              queryKey: unsavedCopiesKeys.all({ workspaceId, entityId }),
+            }),
+          ]),
           "use-edit-session.kept-copy",
         );
-        return {
-          type: "kept",
-          end: localOnly.current === null ? null : giveUpSession,
-        };
+        const end = hasDraft.current || unanswered.current ? { ask } : null;
+        return { type: "kept", end: retryable ? end : giveUpSession };
+      }
       case "refused": {
         if (kept.error.status === 401) {
           notifySessionExpired(kept.error);
@@ -602,6 +654,8 @@ export const useEditSession = ({
     }
 
     unanswered.current = null;
+    // A replay can write the previous checkpoint before the newest one fails.
+    hasDraft.current = true;
     const sessionToken = response.data.rotatedSessionToken;
     setState((current) =>
       current.status === "editing" && current.draft === draft
@@ -661,8 +715,8 @@ export const useEditSession = ({
     if (outcome.type !== "stored") {
       return outcome;
     }
+    setConfirmedCopy(null);
     latestDraft.current = docxBuffer;
-    hasDraft.current = true;
     return { type: "saved" };
   };
 
@@ -933,6 +987,7 @@ export const useEditSession = ({
     watchMember,
     /** The kept copy whose text this session already shows, if it has one. */
     copyInHand,
+    confirmedCopy,
     /** Upload these bytes; `record` learns what that means for the document. */
     saveCheckpoint,
     /** Finalize: flush checkpoint, create new version, release lock. */
