@@ -420,7 +420,7 @@ export const SkillAccessList = ({
       !option.implicitAdmin &&
       !assigned.has(optionKey(option.target, mode)),
   );
-  // On a skill, whoever administers it comes first: they are the ones to ask.
+  // Show the current person first, then the people to ask about access.
   // In a group, the grant on all skills comes before the single ones.
   const place = (grant: SkillGrant) =>
     (mode === "group" && grant.skillId === null) ||

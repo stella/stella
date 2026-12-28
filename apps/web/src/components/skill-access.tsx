@@ -357,22 +357,28 @@ const ShareContent = ({
                 ref={focusReview}
                 className="text-sm"
               >
-                {t("knowledge.agentSkills.share.reviewAgain")}
+                {needsReview
+                  ? t("knowledge.agentSkills.share.reviewAgain")
+                  : t("knowledge.agentSkills.share.reviewUpdated")}
               </p>
             )}
-            <SkillAccessFiles
-              key={review.items.reviewId}
-              review={review.items}
-              accepted={accepted}
-              accept={(path) => {
-                save.reset();
-                setConsent({
-                  reviewId: review.items.reviewId,
-                  paths: [...new Set([...accepted, path])],
-                });
-              }}
-              edit={fileEditor(edit, close)}
-            />
+            <div inert={save.isPending} className="empty:hidden">
+              <SkillAccessFiles
+                key={review.items.reviewId}
+                review={review.items}
+                accepted={accepted}
+                accept={(path) => {
+                  if (save.isError) {
+                    save.reset();
+                  }
+                  setConsent({
+                    reviewId: review.items.reviewId,
+                    paths: [...new Set([...accepted, path])],
+                  });
+                }}
+                edit={fileEditor(edit, close)}
+              />
+            </div>
           </>
         )}
         <p className="text-muted-foreground text-sm">

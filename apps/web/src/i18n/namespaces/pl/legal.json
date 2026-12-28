@@ -1405,6 +1405,7 @@
         "properties": "właściwości dokumentu",
         "reviewAgain": "Coś się zmieniło. Sprawdź pliki ponownie.",
         "reviewCount": "Najpierw sprawdź {count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",
+        "reviewUpdated": "Zaktualizowano weryfikację. Nie ma plików do sprawdzenia.",
         "title": "Udostępnij „{name}”",
         "unchecked": "Nie udało się sprawdzić pliku."
       },

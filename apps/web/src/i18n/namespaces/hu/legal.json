@@ -1404,7 +1404,8 @@
         "notes": "{count, plural, one {# jegyzet} other {# jegyzet}}",
         "properties": "dokumentumtulajdonságok",
         "reviewAgain": "Valami megváltozott. Ellenőrizze újra a fájlokat.",
-        "reviewCount": "Előbb ellenőrizzen {count} fájlt",
+        "reviewCount": "Előbb ellenőrizzen {count, plural, one {# fájlt} other {# fájlt}}",
+        "reviewUpdated": "Az ellenőrzés frissült. Nincs ellenőrizendő fájl.",
         "title": "„{name}” megosztása",
         "unchecked": "A fájlt nem sikerült ellenőrizni."
       },

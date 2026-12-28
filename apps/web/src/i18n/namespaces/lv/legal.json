@@ -1404,7 +1404,8 @@
         "notes": "{count, plural, zero {# piezīmju} one {# piezīme} other {# piezīmes}}",
         "properties": "dokumenta rekvizīti",
         "reviewAgain": "Kaut kas ir mainījies. Pārbaudiet failus vēlreiz.",
-        "reviewCount": "Vispirms pārbaudiet {count, plural, one {# failu} other {# failus}}",
+        "reviewCount": "Vispirms pārbaudiet {count, plural, zero {# failus} one {# failu} other {# failus}}",
+        "reviewUpdated": "Pārbaude ir atjaunināta. Nav failu, kas jāpārbauda.",
         "title": "Kopīgot „{name}“",
         "unchecked": "Failu nevarēja pārbaudīt."
       },

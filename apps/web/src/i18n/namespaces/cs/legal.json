@@ -1405,6 +1405,7 @@
         "properties": "vlastnosti dokumentu",
         "reviewAgain": "Něco se změnilo. Zkontrolujte soubory znovu.",
         "reviewCount": "Nejdřív zkontrolujte {count, plural, one {# soubor} few {# soubory} other {# souborů}}",
+        "reviewUpdated": "Kontrola se aktualizovala. Žádné soubory není třeba kontrolovat.",
         "title": "Sdílet „{name}“",
         "unchecked": "Soubor se nepodařilo zkontrolovat."
       },

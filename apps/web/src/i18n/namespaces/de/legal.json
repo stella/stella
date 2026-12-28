@@ -1405,6 +1405,7 @@
         "properties": "Dokumenteigenschaften",
         "reviewAgain": "Etwas hat sich geändert. Prüfen Sie die Dateien erneut.",
         "reviewCount": "Zuerst {count, plural, one {# Datei} other {# Dateien}} prüfen",
+        "reviewUpdated": "Die Prüfung wurde aktualisiert. Keine Dateien müssen geprüft werden.",
         "title": "„{name}“ teilen",
         "unchecked": "Die Datei konnte nicht geprüft werden."
       },

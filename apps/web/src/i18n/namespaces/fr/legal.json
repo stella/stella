@@ -1405,6 +1405,7 @@
         "properties": "propriétés du document",
         "reviewAgain": "Une modification a eu lieu. Vérifiez à nouveau les fichiers.",
         "reviewCount": "Vérifiez d’abord {count, plural, one {# fichier} other {# fichiers}}",
+        "reviewUpdated": "La vérification a été actualisée. Aucun fichier à vérifier.",
         "title": "Partager « {name} »",
         "unchecked": "Impossible de vérifier ce fichier."
       },

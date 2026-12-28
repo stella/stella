@@ -1405,6 +1405,7 @@
         "properties": "dokumendi atribuudid",
         "reviewAgain": "Midagi on muutunud. Kontrollige faile uuesti.",
         "reviewCount": "Kontrollige esmalt {count, plural, one {# fail} other {# faili}}",
+        "reviewUpdated": "Kontrolli värskendati. Ühtegi faili pole vaja üle vaadata.",
         "title": "Jaga „{name}“",
         "unchecked": "Faili ei saanud kontrollida."
       },

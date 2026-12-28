@@ -1405,6 +1405,7 @@
         "properties": "propriedades do documento",
         "reviewAgain": "Algo mudou. Revise os arquivos novamente.",
         "reviewCount": "Revise primeiro {count, plural, one {# arquivo} other {# arquivos}}",
+        "reviewUpdated": "A revisão foi atualizada. Não há arquivos para revisar.",
         "title": "Compartilhar “{name}”",
         "unchecked": "Não foi possível verificar o arquivo."
       },

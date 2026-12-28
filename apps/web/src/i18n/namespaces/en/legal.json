@@ -1405,6 +1405,7 @@
         "properties": "document properties",
         "reviewAgain": "Review the files again. Something changed.",
         "reviewCount": "Review {count, plural, one {# file} other {# files}} first",
+        "reviewUpdated": "The review was updated. No files need review.",
         "title": "Share “{name}”",
         "unchecked": "It couldn’t be checked."
       },

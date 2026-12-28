@@ -1404,7 +1404,8 @@
         "notes": "{count, plural, one {# nota} many {# note} other {# note}}",
         "properties": "proprietà del documento",
         "reviewAgain": "Qualcosa è cambiato. Controlla di nuovo i file.",
-        "reviewCount": "Controlla prima {count} file",
+        "reviewCount": "Controlla prima {count, plural, one {# file} many {# file} other {# file}}",
+        "reviewUpdated": "La verifica è stata aggiornata. Non ci sono file da controllare.",
         "title": "Condividi «{name}»",
         "unchecked": "Non è stato possibile verificare il file."
       },

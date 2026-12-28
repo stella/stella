@@ -1405,6 +1405,7 @@
         "properties": "dokumento ypatybės",
         "reviewAgain": "Kažkas pasikeitė. Dar kartą patikrinkite failus.",
         "reviewCount": "Pirmiausia patikrinkite {count, plural, one {# failą} few {# failus} other {# failų}}",
+        "reviewUpdated": "Patikra atnaujinta. Nėra failų, kuriuos reikėtų patikrinti.",
         "title": "Bendrinti „{name}“",
         "unchecked": "Failo nepavyko patikrinti."
       },
