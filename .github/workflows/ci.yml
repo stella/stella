@@ -4592,16 +4592,16 @@ jobs:
         timeout-minutes: 5
         if: ${{ !cancelled() && steps.test-services.outcome == 'success' && needs.ci-plan.outputs.corpus_suites_required == 'true' }}
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
           TARGET_BASE_SHA: ${{ needs.ci-plan.outputs.target_base_sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: |
           base="${TARGET_BASE_SHA:-$PUSH_BEFORE_SHA}"
           if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
-            bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --no-tags --depth=1 origin main
-            base="$(git rev-parse FETCH_HEAD)"
-          else
-            bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --no-tags --depth=1 origin "$base"
+            base=main
           fi
+          bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --no-tags --depth=1 origin "$base"
+          base="$(git rev-parse FETCH_HEAD)"
           git cat-file -e "$base^{commit}"
           echo "STATUTE_RECALL_BASE_REF=$base" >> "$GITHUB_ENV"
 
