@@ -24,6 +24,10 @@
     "title": "Kasuta rakendust stella oma AI-assistendis"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} teatab arveldusprobleemist. Kontrollige teenusepakkuja juures krediiti ja makseandmeid ning proovige uuesti.",
+      "key": "{provider} ei aktsepteeri API-võtit. Vahetage see AI seadetes välja."
+    },
     "chooseRewriteInstruction": "Ümberkirjutamise valikud",
     "editWithAI": "Muuda AI-ga",
     "enterRewriteInstruction": "Sisestage ümbersõnastamise juhised.",

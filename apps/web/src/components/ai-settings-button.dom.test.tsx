@@ -302,3 +302,81 @@ test.each([
     expect(opened).toBe(offered ? 1 : 0);
   },
 );
+
+const NAMED_TEXT = {
+  provider_billing: messages.ai.accountFailure.billing,
+  provider_credentials_rejected: messages.ai.accountFailure.key,
+};
+const REFUSED_BY_OPENAI = {
+  provider: "openai",
+  code: null,
+  message: "The provider's own words",
+};
+
+for (const { kind, reason } of FAILURES) {
+  const named = NAMED_TEXT[kind].replace("{provider}", "OpenAI");
+  const refused = (providerDiagnostic?: typeof REFUSED_BY_OPENAI) =>
+    toAPIError({
+      status: 502,
+      value: {
+        code: AI_FAILURE_CODES[kind],
+        message: "Internal diagnostic",
+        providerDiagnostic,
+      },
+    });
+  const { allowed, permissionRequired } = AI_PROVIDER_CONFIGURATION;
+
+  test.each([
+    { may: allowed, diagnostic: REFUSED_BY_OPENAI, text: named },
+    { may: permissionRequired, diagnostic: REFUSED_BY_OPENAI, text: reason },
+    { may: allowed, diagnostic: undefined, text: reason },
+  ])(
+    `${kind} in a chat names the provider only to whom may act on it ($may)`,
+    async ({ may, diagnostic, text }) => {
+      await show({
+        notice: (
+          <ChatErrorMessage error={refused(diagnostic)} isGenerating={false} />
+        ),
+        providerConfiguration: may,
+      });
+      expect(await screen.findByText(text)).toBeDefined();
+    },
+  );
+
+  test.each([true, false])(
+    `${kind} in a notice names the provider only to whom may act on it (%s)`,
+    async (may) => {
+      render(<ToastProvider closeLabel="Close notification" />);
+      setAISettingsWay(may ? () => undefined : null);
+      await act(async () => {
+        notifyUserError(
+          refused(REFUSED_BY_OPENAI),
+          messages.errors.actionFailed,
+        );
+      });
+      expect(screen.queryByText(named) !== null).toBe(may);
+    },
+  );
+
+  test.each([allowed, permissionRequired])(
+    `${kind} of an analysis names the provider only to whom may act on it (%s)`,
+    async (providerConfiguration) => {
+      await show({
+        notice: (
+          <AnalysisErrorNotice
+            error={refusedAnalysis({
+              key: { source: "organization", provider: "openai" },
+              settingsFailure: kind,
+            })}
+            onRetry={() => undefined}
+          />
+        ),
+        providerConfiguration,
+      });
+      expect(await screen.findByRole("alert")).toBeDefined();
+      expect(screen.queryByText(named) !== null).toBe(
+        providerConfiguration === allowed,
+      );
+    },
+  );
+}

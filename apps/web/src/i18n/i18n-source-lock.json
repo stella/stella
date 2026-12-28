@@ -54,6 +54,8 @@
   "agentSetup.pasteHint": "Paste them into a chat with your assistant.",
   "agentSetup.selfSetupHint": "Using Claude Code or Codex?",
   "agentSetup.title": "Use stella in your AI assistant",
+  "ai.accountFailure.billing": "{provider} reports a billing problem. Check your credit and payment details with the provider, then try again.",
+  "ai.accountFailure.key": "{provider} doesn't accept the API key. Replace it in AI settings.",
   "ai.chooseRewriteInstruction": "Rewrite options",
   "ai.editWithAI": "Edit with AI",
   "ai.enterRewriteInstruction": "Enter instructions for the rewrite.",

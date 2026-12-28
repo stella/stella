@@ -24,6 +24,10 @@
     "title": "Használd a stella alkalmazást az AI-asszisztensedben"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "A(z) {provider} számlázási problémát jelez. Ellenőrizze a szolgáltatónál az egyenleget és a fizetési adatokat, majd próbálja újra.",
+      "key": "A(z) {provider} nem fogadja el az API-kulcsot. Cserélje ki az AI-beállításokban."
+    },
     "chooseRewriteInstruction": "Átírási lehetőségek",
     "editWithAI": "Szerkesztés AI-val",
     "enterRewriteInstruction": "Adja meg az átfogalmazásra vonatkozó utasításokat.",

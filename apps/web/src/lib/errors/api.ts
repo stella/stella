@@ -24,6 +24,7 @@ import {
   AI_FAILURE_CODES,
   isFixedInAISettings,
 } from "@stll/api-contract/ai-errors";
+import type { AISettingsFailureKind } from "@stll/api-contract/ai-errors";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
@@ -1034,16 +1035,19 @@ export const internalToolErrorMessage = (error: APIError): string => {
   return error.message;
 };
 
-/** Whether the organization's AI settings are where this failure is fixed: a
- *  refused request says so by its code, a failed chat turn by its kind. */
-export const isAISettingsFailure = (error: unknown): boolean => {
+/** What the organization fixes in its AI settings, or null for any other
+ *  failure: a refused request says so by its code, a failed chat turn by its
+ *  kind. */
+export const aiSettingsFailureKind = (
+  error: unknown,
+): AISettingsFailureKind | null => {
   const code = chatRefusal(error)?.code;
   const kind =
     AI_ERROR_KINDS.find((known) => AI_FAILURE_CODES[known] === code) ??
     (error instanceof Error
       ? aiErrorKindFromMessage(error.message)
       : undefined);
-  return kind !== undefined && isFixedInAISettings(kind);
+  return isFixedInAISettings(kind) ? kind : null;
 };
 
 /** The names of the matters a refusal lists in its `matters` detail. */

@@ -24,6 +24,10 @@
     "title": "Use stella in your AI assistant"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} reports a billing problem. Check your credit and payment details with the provider, then try again.",
+      "key": "{provider} doesn't accept the API key. Replace it in AI settings."
+    },
     "chooseRewriteInstruction": "Rewrite options",
     "editWithAI": "Edit with AI",
     "enterRewriteInstruction": "Enter instructions for the rewrite.",
