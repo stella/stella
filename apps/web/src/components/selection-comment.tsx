@@ -14,6 +14,7 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import { EditConflict } from "@/components/edit-conflict";
 import type { ComposerMarginItem } from "@/components/legal-reader/margin-notes";
 import {
   type NotePlacement,
@@ -41,6 +42,7 @@ type ComposerDraft =
   | { type: "new" }
   | {
       type: "edit";
+      changed?: boolean;
       body: string;
       visibility: "private" | "shared";
       /** Emptied words do not save; the author removes the comment instead. */
@@ -99,6 +101,7 @@ export const SelectionCommentComposer = ({
   const [visibility, setVisibility] = useState<"private" | "shared">(
     draft.type === "edit" ? draft.visibility : "private",
   );
+  const conflict = draft.type === "edit" && draft.changed;
   const empty = body.trim() === "";
   const words =
     item.targetType === "skill"
@@ -121,7 +124,12 @@ export const SelectionCommentComposer = ({
 
   return (
     <div className={position.className} style={position.style}>
-      <Form layout="sections" onSubmit={submission.submit}>
+      <Form
+        layout="sections"
+        onSubmit={
+          conflict ? (event) => event.preventDefault() : submission.submit
+        }
+      >
         <BlockingFields pending={submission.pending}>
           <div
             className="flex flex-col gap-1.5 border-s-[3px] py-1 ps-2.5 pe-2"
@@ -145,6 +153,10 @@ export const SelectionCommentComposer = ({
                   return;
                 }
                 if (event.key === "Enter" && !event.shiftKey) {
+                  if (conflict) {
+                    event.preventDefault();
+                    return;
+                  }
                   submission.submit(event);
                 }
               }}
@@ -163,33 +175,45 @@ export const SelectionCommentComposer = ({
                   }
                 />
               )}
-              <div className="ms-auto flex items-center gap-1">
-                <Button
-                  onClick={item.onClose}
-                  size="xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  {t("common.cancel")}
-                </Button>
-                {/* An edit emptied of text deletes the comment; otherwise it saves. */}
-                <Button
-                  enterSends={!empty}
-                  size="xs"
-                  {...(draft.type === "edit" && empty
-                    ? ({
-                        onClick: draft.onDelete,
-                        type: "button",
-                        variant: "destructive-ghost",
-                      } as const)
-                    : ({ disabled: empty, type: "submit" } as const))}
-                >
-                  {draft.type === "edit" && empty
-                    ? t("common.delete")
-                    : t("common.save")}
-                </Button>
-              </div>
+              {!conflict && (
+                <div className="ms-auto flex items-center gap-1">
+                  <Button
+                    onClick={item.onClose}
+                    size="xs"
+                    type="button"
+                    variant="ghost"
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                  {/* An edit emptied of text deletes the comment; otherwise it saves. */}
+                  <Button
+                    enterSends={!empty}
+                    size="xs"
+                    {...(draft.type === "edit" && empty
+                      ? ({
+                          onClick: draft.onDelete,
+                          type: "button",
+                          variant: "destructive-ghost",
+                        } as const)
+                      : ({ disabled: empty, type: "submit" } as const))}
+                  >
+                    {draft.type === "edit" && empty
+                      ? t("common.delete")
+                      : t("common.save")}
+                  </Button>
+                </div>
+              )}
             </div>
+            {draft.type === "edit" && conflict && (
+              <EditConflict
+                title={t("clauses.commentConflictTitle")}
+                text={draft.body}
+                onTake={item.onClose}
+                onKeep={submission.submit}
+                empty={empty}
+                busy={submission.pending}
+              />
+            )}
           </div>
         </BlockingFields>
       </Form>

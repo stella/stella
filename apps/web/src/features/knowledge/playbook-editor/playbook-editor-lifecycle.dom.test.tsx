@@ -2121,3 +2121,65 @@ test("real editor lifecycle preserves user intent and rejects stale writes acros
     { numRuns: 12 },
   );
 });
+
+test("a page keeps the draft until a displayed playbook revision is chosen", async () => {
+  const backend: PropertyBackend = {
+    clock: 0,
+    rows: new Map([[PLAYBOOK_ID, detail("draft")]]),
+    pending: [],
+    putCount: 0,
+    missingMethods: [],
+    reads: [],
+    writes: [],
+  };
+  propertyBackend = backend;
+  const mounted = await mountEditor("draft", "page");
+  const real: LifecycleReal = { ...mounted, backend };
+  jest.useFakeTimers();
+  try {
+    const click = async (name: string) => {
+      await act(async () => {
+        fireEvent.click(mounted.view.getByRole("button", { name }));
+      });
+      await settleLifecycle();
+    };
+    const refuse = async (name: string, clock: number) => {
+      const request = backend.pending.shift();
+      if (!request) {
+        throw new Error("Missing playbook save");
+      }
+      backend.rows.set(PLAYBOOK_ID, {
+        ...detail("draft"),
+        name,
+        updatedAt: versionToken(clock),
+      });
+      backend.clock = clock;
+      await act(async () =>
+        request.response.resolve(
+          Response.json(
+            {
+              code: API_VERSION_CONFLICT_ERROR_CODE,
+              message: "Playbook changed",
+            },
+            { status: 409 },
+          ),
+        ),
+      );
+      await settleLifecycle();
+      expect(mounted.view.getByDisplayValue("My draft")).toBeTruthy();
+      expect(mounted.view.getByRole("alert").textContent).toContain(name);
+      expect(backend.pending).toHaveLength(0);
+      return request.expectedUpdatedAt;
+    };
+    await editLifecycleField(real, "name", "My draft");
+    await click(messages.common.save);
+    await refuse("Someone else", 1);
+    await click(messages.clauses.keepMyText);
+    expect(await refuse("Third text", 2)).toBe(versionToken(1));
+    await click(messages.clauses.takeTheirs);
+    expect(mounted.view.getByDisplayValue("Third text")).toBeTruthy();
+    expect(backend.pending).toHaveLength(0);
+  } finally {
+    await disposeLifecycleFixture(real);
+  }
+});

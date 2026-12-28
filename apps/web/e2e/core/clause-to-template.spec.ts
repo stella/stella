@@ -122,7 +122,7 @@ test(
     await expect(
       page
         .getByRole("alert")
-        .filter({ hasText: "This clause changed elsewhere" }),
+        .filter({ hasText: "Someone else changed this clause" }),
     ).toBeVisible(ready);
     const waitForClauseSave = async () =>
       await page.waitForResponse(
@@ -139,10 +139,9 @@ test(
         .click(ready),
     ]);
     expect(kept.ok()).toBe(true);
-    await expect(page.getByText("This clause changed elsewhere")).toHaveCount(
-      0,
-      ready,
-    );
+    await expect(
+      page.getByText("Someone else changed this clause"),
+    ).toHaveCount(0, ready);
 
     const afterKeep = await apiGet<ApiOk<"v1/clauses/:clauseId", "get">>(
       request,

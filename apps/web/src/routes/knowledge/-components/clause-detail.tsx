@@ -60,6 +60,7 @@ import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { EditConflict } from "@/components/edit-conflict";
 import { InlineEdit } from "@/components/inline-edit";
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -516,24 +517,16 @@ export const DetailContent = ({
       />
 
       {bodySave.conflict.status === "choice" && (
-        <div className="mt-4 rounded-lg border p-4" role="alert">
-          <p className="font-medium">{t("clauses.saveConflictTitle")}</p>
-          <p className="text-muted-foreground text-sm">
-            {t("clauses.saveConflictDescription")}
-          </p>
-          <div className="mt-3 flex gap-2">
-            <Button
-              onClick={() => {
-                detached(bodySave.keepMine(), "clause-detail.keep-mine");
-              }}
-            >
-              {t("clauses.keepMyText")}
-            </Button>
-            <Button onClick={bodySave.takeTheirs} variant="outline">
-              {t("clauses.takeTheirText")}
-            </Button>
-          </div>
-        </div>
+        <EditConflict
+          key={bodySave.conflict.head.updatedAt}
+          title={t("clauses.saveConflictTitle")}
+          text={bodySave.conflict.head.body.map((p) => p.text).join("\n")}
+
+          onKeep={() => {
+            detached(bodySave.keepMine(), "clause-detail.keep-mine");
+          }}
+          onTake={bodySave.takeTheirs}
+        />
       )}
 
       <p className="text-muted-foreground mt-2 text-sm">
@@ -915,30 +908,31 @@ const ClauseHeader = ({
   };
 
   return (
-    <div className="flex items-center gap-2">
-      {editingTitle && canEdit ? (
-        <InlineEdit
-          inputAriaLabel={t("common.name")}
-          className="min-w-0 flex-1 text-lg font-semibold"
-          maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-          onCancel={() => setEditingTitle(false)}
-          onChange={setTitleDraft}
-          onCommit={() => {
-            detached(saveTitle(), "clause-detail.save-title");
-          }}
-          value={titleDraft}
-        />
-      ) : (
-        <ClauseTitleText
-          canEdit={canEdit}
-          onEdit={() => {
-            setTitleDraft(title);
-            setEditingTitle(true);
-          }}
-          title={title}
-        />
-      )}
-
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex min-w-0 basis-full sm:flex-1">
+        {editingTitle && canEdit ? (
+          <InlineEdit
+            inputAriaLabel={t("common.name")}
+            className="min-w-0 flex-1 text-lg font-semibold"
+            maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+            onCancel={() => setEditingTitle(false)}
+            onChange={setTitleDraft}
+            onCommit={() => {
+              detached(saveTitle(), "clause-detail.save-title");
+            }}
+            value={titleDraft}
+          />
+        ) : (
+          <ClauseTitleText
+            canEdit={canEdit}
+            onEdit={() => {
+              setTitleDraft(title);
+              setEditingTitle(true);
+            }}
+            title={title}
+          />
+        )}
+      </div>
       {canEdit && (
         <Select
           disabled={!canEdit}
@@ -949,7 +943,7 @@ const ClauseHeader = ({
         >
           <SelectTrigger
             aria-label={t("common.category")}
-            className="h-8 w-40 text-sm"
+            className="h-8 w-40 min-w-0 flex-1 text-sm sm:flex-none"
           >
             <SelectValue placeholder={t("common.uncategorized")} />
           </SelectTrigger>

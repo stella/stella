@@ -336,3 +336,41 @@ test("an emptied comment offers Delete instead of Save", async () => {
   expect(requests.at(0)).toMatchObject({ method: "DELETE", path: ownPath });
   await waitFor(() => expect(screen.queryByText(own.body) === null).toBe(true));
 });
+
+test("a comment stays open for a choice again after a third edit", async () => {
+  mount([own]);
+  fireEvent.click(screen.getByRole("button", { name: EDIT }));
+  fireEvent.change(editor(), { target: { value: "Local text" } });
+  const refuse = (body: string, updatedAt: string) => {
+    answers.push(
+      Response.json(
+        { code: "version_conflict", message: "changed" },
+        { status: 409 },
+      ),
+      page([{ ...own, body, updatedAt }]),
+    );
+  };
+  const second = "2026-09-01T10:05:00.000Z";
+  refuse("Saved elsewhere", second);
+  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+  await screen.findByText("Saved elsewhere");
+  expect(editor()).toHaveProperty("value", "Local text");
+  fireEvent.keyDown(editor(), { key: "Enter" });
+  expect(requests).toHaveLength(2);
+  refuse("Third text", "2026-09-01T10:06:00.000Z");
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.clauses.keepMyText }),
+  );
+  await screen.findByText("Third text");
+  expect(requests.at(2)).toMatchObject({
+    method: "PATCH",
+    body: { body: "Local text", expectedUpdatedAt: second },
+  });
+  expect(editor()).toHaveProperty("value", "Local text");
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.clauses.takeTheirs }),
+  );
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.getByText("Third text")).toBeTruthy();
+  expect(requests).toHaveLength(4);
+});
