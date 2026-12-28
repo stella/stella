@@ -284,19 +284,35 @@ const parseIndexedPlaceholder = (
   return Number.isSafeInteger(index) && index > 0 ? { label, index } : null;
 };
 
-const hasMapValue = (
-  map: ReadonlyMap<string, string>,
-  target: string,
-): boolean => {
-  for (const value of map.values()) {
-    if (value === target) {
-      return true;
-    }
-  }
-  return false;
-};
-
 type ExistingPlaceholder = { original: string; placeholder: string };
+
+/** The placeholders of a map by the spelling of their values, and how many of
+ *  its entries are in: a boundary's maps only grow. */
+const placeholdersBySpelling = new WeakMap<
+  ReadonlyMap<string, string>,
+  { bySpelling: Map<string, ExistingPlaceholder[]>; entries: number }
+>();
+
+const placeholdersSpelledAs = (
+  entries: ReadonlyMap<string, string>,
+  spelling: string,
+): readonly ExistingPlaceholder[] => {
+  const index = placeholdersBySpelling.get(entries) ?? {
+    bySpelling: new Map<string, ExistingPlaceholder[]>(),
+    entries: 0,
+  };
+  if (index.entries < entries.size) {
+    for (const [placeholder, original] of [...entries].slice(index.entries)) {
+      const key = sharedSpellingOf(original);
+      const alike = arrayOrEmpty(index.bySpelling.get(key));
+      alike.push({ original, placeholder });
+      index.bySpelling.set(key, alike);
+    }
+    index.entries = entries.size;
+    placeholdersBySpelling.set(entries, index);
+  }
+  return arrayOrEmpty(index.bySpelling.get(spelling));
+};
 
 /** The placeholder a value has under `label`, with the spelling it stands for:
  *  the value's own, or one that shares the placeholder. */
@@ -311,15 +327,16 @@ const findExistingPlaceholderInMap = ({
   label: string;
   original: string;
 }): ExistingPlaceholder | null => {
-  const spelling = sharedSpellingOf(original);
   let shared: ExistingPlaceholder | null = null;
-  for (const [placeholder, mappedOriginal] of entries) {
-    if (sharedSpellingOf(mappedOriginal) !== spelling) {
-      continue;
-    }
+  for (const { original: mappedOriginal, placeholder } of placeholdersSpelledAs(
+    entries,
+    sharedSpellingOf(original),
+  )) {
     if (
       boundary.sourcePlaceholders.has(placeholder) &&
-      !hasMapValue(boundary.literalPlaceholderAliases, placeholder)
+      !boundary.literalPlaceholderAliases
+        .values()
+        .some((literal) => literal === placeholder)
     ) {
       continue;
     }
@@ -364,6 +381,9 @@ const reserveSourcePlaceholders = (
   }
 };
 
+const BRACKETED = /\[[^[\]]*\]/gu;
+const IS_BRACKETED = /^\[[^[\]]*\]$/u;
+
 const encodeLateLiteralPlaceholders = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   text: string,
@@ -374,8 +394,11 @@ const encodeLateLiteralPlaceholders = (
     ...boundary.historicalRedactionMap.keys(),
     ...boundary.literalPlaceholderAliases.keys(),
   ];
+  const bracketed = new Set(text.match(BRACKETED));
+  const isWritten = (token: string): boolean =>
+    IS_BRACKETED.test(token) ? bracketed.has(token) : text.includes(token);
   for (const token of restorableTokens) {
-    if (!text.includes(token)) {
+    if (!isWritten(token)) {
       continue;
     }
 
