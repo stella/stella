@@ -10,7 +10,6 @@ defaults:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   install:
@@ -21,13 +20,13 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        pair: [1]
+        pair: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
         family: [plain, complete]
-        arm: [cold]
-    env: &trial_env
+        arm: [warm, cold]
+    env:
       NPM_TOKEN: ""
       STELLA_CI_INSTALL_FLAGS: '["--frozen-lockfile","--ignore-scripts"]'
-    steps: &trial_steps
+    steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -185,60 +184,19 @@ jobs:
                           pending.append(Path(entry.path))
                       else:
                           files += 1
-          with open(Path(os.environ["RUNNER_TEMP"]) / "inventory.json", "w") as out:
-              json.dump(inventory, out, sort_keys=True, separators=(",", ":"))
+          # Report Bun launcher links separately. Keep every regular file in the digest.
+          linked = 0
+          hard = hashlib.sha256()
+          for name, record in sorted(inventory.items()):
+              if record[0] == "link" and Path(name).parent.name == ".bin":
+                  print("BIN", json.dumps(name), record[2])
+                  linked += 1
+              elif not (record[0] == "directory" and Path(name).name == ".bin"):
+                  hard.update(json.dumps([name, record], separators=(",", ":")).encode() + b"\n")
+          print(f"INVENTORY links={linked} leaves={files} sha256={hard.hexdigest()}")
+          files -= linked
           if not packages or not files:
               raise SystemExit("Empty install fingerprint")
           data = json.dumps(sorted(packages), separators=(",", ":")).encode()
           print(f"TREE packages={len(packages)} files={files} sha256={hashlib.sha256(data).hexdigest()}")
           PYTHON
-
-      - name: Save sorted package inventory
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: inventory-${{ matrix.family }}-${{ matrix.arm }}
-          path: ${{ runner.temp }}/inventory.json
-          retention-days: 1
-          if-no-files-found: error
-      - name: Read matching cold inventory
-        if: matrix.arm == 'warm'
-        timeout-minutes: 7
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: inventory-${{ matrix.family }}-cold
-        run: >-
-          bash scripts/download-run-artifact.sh
-          --name "$ARTIFACT_NAME"
-          --path "$RUNNER_TEMP/cold"
-      - name: Compare cold and warm paths, types, sizes and digests
-        if: matrix.arm == 'warm'
-        run: |
-          python3 - <<'DIFF'
-          import json, os
-          from pathlib import Path
-          root = Path(os.environ["RUNNER_TEMP"])
-          cold = json.loads((root / "cold/inventory.json").read_text())
-          warm = json.loads((root / "inventory.json").read_text())
-          changed = 0
-          for name in sorted(cold.keys() | warm.keys()):
-              a, b = cold.get(name), warm.get(name)
-              if a != b:
-                  print("DIFF", json.dumps(dict(path=name, cold=a, warm=b)))
-                  changed += 1
-          print("Differences", changed)
-          DIFF
-
-  restored:
-    needs: install
-    name: install-${{ matrix.family }}-${{ matrix.pair }}-${{ matrix.arm }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix:
-        pair: [1]
-        family: [plain, complete]
-        arm: [warm]
-    env: *trial_env
-    steps: *trial_steps
