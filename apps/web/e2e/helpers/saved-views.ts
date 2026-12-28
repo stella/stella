@@ -109,14 +109,35 @@ export const openSavedView = async (
     selected: true,
   });
   // The tabs precede Show more. Resolve both at click time because a new
-  // measurement can replace the menu with the requested tab.
-  await drawnSavedViewTab(page, name).or(moreViews(page)).first().click();
-  const item = page.getByRole("menuitem", { exact: true, name });
-  // Opening the menu can itself move the view back into the strip.
-  const choice = item.or(drawnSavedViewTab(page, name)).first();
-  await expect(choice).toBeVisible(within(options.timeout));
-  if (!(await selectedTab.isVisible())) {
-    await choice.click();
+  // measurement can replace the menu with the requested tab. Remember which
+  // control received the click, not which ones survive layout or navigation.
+  const openedMenu = await page.evaluateHandle(() => {
+    const controller = new AbortController();
+    let opened = false;
+    document.addEventListener(
+      "click",
+      ({ target }) => {
+        if (
+          target instanceof Element &&
+          target.closest('[data-slot="workspace-view-overflow-trigger"]')
+        ) {
+          opened = true;
+        }
+      },
+      { capture: true, signal: controller.signal },
+    );
+    return { controller, read: () => opened };
+  });
+  const drawnTab = drawnSavedViewTab(page, name);
+  try {
+    await drawnTab.or(moreViews(page)).first().click();
+    if (await openedMenu.evaluate((event) => event.read())) {
+      const item = page.getByRole("menuitem", { exact: true, name });
+      await item.or(drawnTab).first().click();
+    }
+  } finally {
+    await openedMenu.evaluate((event) => event.controller.abort());
+    await openedMenu.dispose();
   }
   const anyTab = viewStrip(page).getByRole("tab");
   const measuredCopy = viewStrip(page).locator(
