@@ -1,28 +1,25 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
   beforeEach,
   describe,
   expect,
-  mock,
-  setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { sha256Hex } from "@stll/sha256/node";
 import { createTestState } from "@stll/test-state";
 
-import { stella } from "@/api/db/rls";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  auditLogs,
   bufferObjectCleanupIntents,
-  correspondence,
-  correspondenceAttachments,
-  documentCounters,
+  documentProcessingRuns,
   entities,
-  entityVersions,
   fields,
   pendingUploads,
   searchProjectionRepairQueue,
@@ -31,1113 +28,567 @@ import {
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
-import type { AuditRecorder } from "@/api/lib/audit-log";
-import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { createAuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  authorizeDocumentWrite,
-  DocumentWriteRefusedError,
-} from "@/api/lib/entities/authorize-document-write";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
-import type { CreateEntityFromBufferDependencies } from "@/api/lib/entities/create-from-buffer";
+import type {
+  CreateEntityFromBufferDependencies,
+  CreateEntityFromBufferInput,
+} from "@/api/lib/entities/create-from-buffer";
 import {
   detectFileEncryption,
   serverBuiltFileEncryption,
 } from "@/api/lib/files/detect-file-encryption";
-import type { FileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
+import { requestNativeExtractionRun } from "@/api/lib/search/process-extraction";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { memberDocumentWriteAccess } from "@/api/tests/helpers/document-write-access";
-import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { createEncryptedPdf } from "@/api/tests/helpers/signed-pdf";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
-  driverScopedDb,
-  transactionDouble,
-} from "@/api/tests/helpers/test-transaction";
-import { createScopedDbMock, toSafeDbMock } from "@/api/tests/scoped-db-mock";
-import {
-  getRlsFixture,
-  releaseRlsFixture,
-} from "@/api/tests/security/rls-fixture";
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 const workerState = testState.forConfig(envBase);
 
-beforeEach(() => {
-  broadcastMock.mockReset();
-  enqueueImageThumbnailOrMarkFailedMock.mockClear();
-  enqueuePdfDerivativeOrMarkFailedMock.mockClear();
-  flushSearchRepairsMock.mockClear();
-  processExtractionMock.mockClear();
+/** A document a member asked for, or one the service files by itself. */
+const CREATORS = ["member", "service"] as const;
+type Creator = (typeof CREATORS)[number];
+
+const BYTES = new TextEncoder().encode("generated document");
+
+let database: TestDatabase;
+let ids: TestIds;
+let fake: FakeS3;
+/** What the creation handed to the background after its commit. */
+let started: { work: string; encrypted?: boolean }[] = [];
+
+// timeout: migrates and seeds the shared test database on a first run.
+testState.beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
+
+afterAll(async () => {
+  await releaseTestDb();
 });
 
-setDefaultTimeout(120_000);
+beforeEach(async () => {
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+  await database
+    .delete(pendingUploads)
+    .where(eq(pendingUploads.workspaceId, ids.wsA1));
+  fake = startFakeS3();
+  started = [];
+});
 
-const enqueueSearchRepairsMock = mock(enqueueEntitySearchRepairs);
-const flushSearchRepairsMock = mock(async () => ({ failed: 0, repaired: 0 }));
-const processExtractionMock = mock(async () => {});
-const enqueueImageThumbnailOrMarkFailedMock = mock(async () => {});
-const enqueuePdfDerivativeOrMarkFailedMock = mock(async () => {});
-const broadcastMock = mock();
-let intentStatuses: string[] = [];
+afterEach(() => {
+  fake.stop();
+});
 
-const createEntityFromBufferDependencies = {
-  broadcastWorkspaceResourceUpdated: (workspaceId, resource) => {
-    broadcastWorkspaceResourceUpdated(workspaceId, resource, (id, event) => {
-      broadcastMock(id, event);
-    });
+const dependencies: CreateEntityFromBufferDependencies = {
+  broadcastWorkspaceResourceUpdated: (_workspaceId, resource) => {
+    started.push({ work: `announce ${resource.type}` });
   },
-  enqueueImageThumbnailOrMarkFailed: enqueueImageThumbnailOrMarkFailedMock,
-  enqueuePdfDerivativeOrMarkFailed: enqueuePdfDerivativeOrMarkFailedMock,
-  processExtraction: processExtractionMock,
-  requestNativeExtractionRun: mock(async () => null),
-  enqueueEntitySearchRepairs: enqueueSearchRepairsMock,
-  flushEntitySearchRepairs: flushSearchRepairsMock,
-} satisfies CreateEntityFromBufferDependencies;
-
-const createEntityFromBufferForTest = async (
-  input: Omit<
-    Parameters<typeof createEntityFromBuffer>[0],
-    "authority" | "dependencies" | "encryption"
-  > & {
-    authority?: Parameters<typeof createEntityFromBuffer>[0]["authority"];
-    encryption?: FileEncryption;
+  enqueueEntitySearchRepairs,
+  enqueueImageThumbnailOrMarkFailed: async ({ encrypted }) => {
+    started.push({ encrypted, work: "thumbnail" });
+    await Promise.resolve();
   },
+  enqueuePdfDerivativeOrMarkFailed: async ({ encrypted }) => {
+    started.push({ encrypted, work: "pdf" });
+    await Promise.resolve();
+  },
+  flushEntitySearchRepairs: async () => {
+    started.push({ work: "search" });
+    return await Promise.resolve({ failed: 0, repaired: 0 });
+  },
+  processExtraction: async () => {
+    started.push({ work: "extraction" });
+    await Promise.resolve();
+  },
+  requestNativeExtractionRun,
+};
+
+const scopedDbOf = (creator: Creator): ScopedDb =>
+  driverScopedDb(
+    createScopedDb(
+      database,
+      [ids.wsA1, ids.wsA2],
+      ids.orgA,
+      creator === "member" ? ids.userA1 : null,
+    ),
+  );
+
+const createAs = async (
+  creator: Creator,
+  input: Partial<CreateEntityFromBufferInput> = {},
 ) =>
   await createEntityFromBuffer({
     authority: CALLER_AUTHORIZED,
+    buffer: BYTES,
+    dependencies,
     encryption: serverBuiltFileEncryption(),
+    fileName: "Agreement.txt",
+    mimeType: "text/plain",
+    organizationId: ids.orgA,
+    recordAuditEvent: createAuditRecorder({
+      organizationId: ids.orgA,
+      request: new Request("https://example.test/documents"),
+      server: null,
+      userId: ids.userA1,
+      workspaceId: ids.wsA1,
+    }),
+    scopedDb: scopedDbOf(creator),
+    userId: creator === "member" ? ids.userA1 : null,
+    workspaceId: ids.wsA1,
     ...input,
-    dependencies: createEntityFromBufferDependencies,
   });
 
-const detectedEncryptedPdf = async (): Promise<FileEncryption> => {
-  const detection = await detectFileEncryption({
-    mimeType: PDF_MIME_TYPE,
-    scanned: testScannedFile({
-      bytes: new Uint8Array(await createEncryptedPdf()).slice().buffer,
-      mimeType: PDF_MIME_TYPE,
-    }),
+const failureOf = async (creating: Promise<unknown>): Promise<unknown> => {
+  const outcome = await Result.tryPromise({
+    try: async () => await creating,
+    catch: (cause) => cause,
   });
-  expect(detection.status).toBe("known");
-  return detection.encryption;
+  return Result.isError(outcome)
+    ? outcome.error
+    : panic("The creation answered instead of failing");
 };
 
-const organizationId = toSafeId<"organization">(
-  "00000000-0000-0000-0000-000000000001",
-);
-const workspaceId = toSafeId<"workspace">(
-  "00000000-0000-0000-0000-000000000002",
-);
-const userId = toSafeId<"user">("00000000-0000-0000-0000-000000000003");
-const propertyId = toSafeId<"property">("00000000-0000-0000-0000-000000000004");
-const parentId = toSafeId<"entity">("00000000-0000-0000-0000-000000000005");
-const sourceEntityId = toSafeId<"entity">(
-  "00000000-0000-0000-0000-000000000006",
-);
-const sourceFieldId = toSafeId<"field">("00000000-0000-0000-0000-000000000007");
-
-// The writer runs against a real store, so "the bytes were published" and
-// "the bytes were reclaimed" are read back from it instead of from a spy.
-let fake: FakeS3;
-
-const objectKeysInStore = (): string[] => [...fake.objects.keys()];
-
-const requestKeys = (method: "DELETE" | "PUT"): string[] =>
+const requestedKeys = (method: "DELETE" | "PUT"): string[] =>
   fake.requests
     .filter((request) => request.method === method)
     .map(({ key }) => key);
 
-type IntentPersistenceBase = {
-  [key: string]: unknown;
-  delete?: (table: unknown) => unknown;
-  insert?: (table: unknown) => unknown;
-  select?: (selection: unknown) => unknown;
-  update?: (table: unknown) => unknown;
+const uploadedKey = (): string =>
+  requestedKeys("PUT").at(0) ?? panic("No file was uploaded");
+
+const storedKeys = (): string[] => [...fake.objects.keys()];
+
+/** Every open or settled claim on a file of the matter. */
+const reservations = async (): Promise<string[]> => {
+  const uploads = await database
+    .select({ status: pendingUploads.status })
+    .from(pendingUploads)
+    .where(eq(pendingUploads.workspaceId, ids.wsA1));
+  const objects = await database
+    .select({ status: bufferObjectCleanupIntents.status })
+    .from(bufferObjectCleanupIntents)
+    .where(eq(bufferObjectCleanupIntents.workspaceId, ids.wsA1));
+  return [...uploads, ...objects].map(({ status }) => status);
 };
 
-const withIntentPersistence = (base: IntentPersistenceBase) => {
-  const baseSelect = base.select;
-  const baseDelete = base.delete;
-  const baseInsert = base.insert;
-  const baseUpdate = base.update;
-  return {
-    ...base,
-    select: (selection: unknown) => baseSelect?.(selection),
-    delete: (table: unknown) => {
-      if (table === bufferObjectCleanupIntents) {
-        return { where: async () => undefined };
-      }
-      return baseDelete?.(table);
-    },
-    insert: (table: unknown) => {
-      if (table === pendingUploads) {
-        return {
-          values: (values: { id: string; status?: string }) => {
-            if (values.status) {
-              intentStatuses.push(values.status);
-            }
-            return { returning: async () => [{ id: values.id }] };
-          },
-        };
-      }
-      return baseInsert?.(table);
-    },
-    update: (table: unknown) => {
-      if (table === pendingUploads) {
-        return {
-          set: (values: { status?: string }) => {
-            if (values.status) {
-              intentStatuses.push(values.status);
-            }
-            return {
-              where: () => ({
-                returning: async () => [{ id: "intent_1" }],
-              }),
-            };
-          },
-        };
-      }
-      return baseUpdate?.(table);
-    },
-  };
+const storeEntity = async (
+  values: Pick<typeof entities.$inferInsert, "kind" | "name" | "workspaceId">,
+): Promise<SafeId<"entity">> => {
+  const id = createSafeId<"entity">();
+  await database.insert(entities).values({ ...values, id });
+  return id;
 };
 
-describe("createEntityFromBuffer", () => {
-  beforeEach(() => {
-    fake = startFakeS3();
-    processExtractionMock.mockClear();
-    enqueueImageThumbnailOrMarkFailedMock.mockClear();
-    enqueuePdfDerivativeOrMarkFailedMock.mockClear();
-    broadcastMock.mockClear();
-    intentStatuses = [];
-    enqueueSearchRepairsMock.mockClear();
-    enqueueSearchRepairsMock.mockImplementation(async () => undefined);
-    flushSearchRepairsMock.mockClear();
-  });
+/** The only table a refused creation may leave a row in. */
+const RESERVATION_TABLES = { member: ["pending_uploads"], service: [] };
 
-  afterEach(() => {
-    fake.stop();
-  });
-
-  test("rejects oversized documents before database or object-storage work", async () => {
-    const { getCallCount, scopedDb } = createScopedDbMock({});
-
-    const result = await createEntityFromBufferForTest({
-      scopedDb,
-      organizationId,
-      workspaceId,
-      userId,
-      recordAuditEvent: async () => undefined,
-      buffer: new Uint8Array(FILE_SIZE_LIMIT_BYTES.document + 1),
-      fileName: "Oversized Agreement.docx",
-      mimeType:
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+describe.each(CREATORS)("a document created for the %s", (creator) => {
+  test("a file over the size limit is neither reserved nor uploaded", async () => {
+    const { changes, result } = await changedRows(database, {
+      act: async () =>
+        await createAs(creator, {
+          buffer: new Uint8Array(FILE_SIZE_LIMIT_BYTES.document + 1),
+        }),
     });
 
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error).toEqual(
-        expect.objectContaining({
-          _tag: "DocumentTooLargeError",
-          message: `Document exceeds the ${FILE_SIZE_LIMIT_BYTES.document}-byte size limit`,
-        }),
-      );
-    }
-    expect(getCallCount()).toBe(0);
-    // The size gate runs before any object-storage request at all.
+    expect(result).toMatchObject({
+      status: "error",
+      error: {
+        _tag: "DocumentTooLargeError",
+        message: `Document exceeds the ${FILE_SIZE_LIMIT_BYTES.document}-byte size limit`,
+      },
+    });
+    expect(changes).toEqual({});
     expect(fake.requests).toEqual([]);
   });
 
-  test("returns file-write failures after cleanup and keeps the upload intent recoverable", async () => {
-    const { scopedDb } = createScopedDbMock(
-      withIntentPersistence({
-        query: {
-          properties: {
-            findMany: async () => [
-              { id: propertyId, content: { type: "file" as const } },
-            ],
-          },
-        },
-        select: createParentSelect({ parentKind: null }),
-      }),
+  test("the file is claimed before it is uploaded and the claim ends with the document", async () => {
+    const put = fake.holdNext({ method: "PUT", keyIncludes: ids.wsA1 });
+    const creating = createAs(creator);
+    await put.reached;
+    expect(await reservations()).toEqual([
+      creator === "member" ? "scanning" : "writing",
+    ]);
+    put.release();
+
+    const { entityId, entityVersionId, fieldId } = (await creating).unwrap();
+    expect(await reservations()).toEqual(
+      creator === "member" ? ["finalized"] : [],
     );
-    testState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
-    workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", false);
-    fake.failNext({ method: "PUT", code: "AccessDenied", status: 403 });
-    const result = await createEntityFromBufferForTest({
-      scopedDb,
-      organizationId,
-      workspaceId,
-      userId,
-      recordAuditEvent: async () => undefined,
-      buffer: new TextEncoder().encode("pdf bytes"),
-      fileName: "Agreement.pdf",
-      mimeType: "application/pdf",
+    expect(
+      await database.query.entities.findFirst({
+        where: { id: { eq: entityId } },
+        columns: { createdBy: true, currentVersionId: true, name: true },
+      }),
+    ).toEqual({
+      createdBy: creator === "member" ? ids.userA1 : null,
+      currentVersionId: entityVersionId,
+      name: "Agreement.txt",
     });
-    expect(result).toMatchObject({
-      status: "error",
-      error: { reason: "storage_unavailable" },
+    const [field] = await database
+      .select({ content: fields.content, versionId: fields.entityVersionId })
+      .from(fields)
+      .where(eq(fields.id, fieldId));
+    expect(field).toMatchObject({
+      content: {
+        fileName: "Agreement.txt",
+        sha256Hex: sha256Hex(BYTES),
+        sizeBytes: BYTES.byteLength,
+      },
+      versionId: entityVersionId,
     });
-    expect(requestKeys("DELETE")).toHaveLength(1);
-    expect(objectKeysInStore()).toEqual([]);
-    expect(processExtractionMock).not.toHaveBeenCalled();
-    expect(intentStatuses).toEqual(["scanning"]);
+    // What the document names is what the store holds.
+    expect(field?.content.type === "file" && field.content.id).toBe(
+      uploadedKey().split("/").at(-1)?.split(".").at(0) ?? "",
+    );
+    expect([...fake.objects.values()]).toEqual([
+      { bytes: BYTES, contentType: "text/plain" },
+    ]);
+    expect(requestedKeys("DELETE")).toEqual([]);
   });
 
-  test("writes an entity create audit log with the DB insert", async () => {
-    let nextDocumentSequence = 0;
-    let insertedEntity: unknown;
-    let insertedField: unknown;
-    const tx = {
-      execute: async () => [{ id: workspaceId }],
-      query: {
-        properties: {
-          findMany: async () => [
-            {
-              id: propertyId,
-              content: { type: "file" as const },
-            },
-          ],
+  test.each([
+    { limits: false, failure: { name: "AccessDenied" } },
+    { limits: true, failure: { reason: "storage_unavailable" } },
+  ])(
+    "a failed upload creates nothing and keeps its claim for the clean-up (limits: $limits)",
+    async ({ limits, failure }) => {
+      testState.setConfig("FEATURE_FILE_USAGE_LIMITS", limits);
+      workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", false);
+      fake.failNext({ method: "PUT", code: "AccessDenied", status: 403 });
+
+      const { changes, result } = await changedRows(database, {
+        act: async () => {
+          const outcome = await Result.tryPromise({
+            try: async () => await createAs(creator),
+            catch: (cause) => cause,
+          });
+          return Result.flatten(outcome);
         },
-        workspaces: {
-          findFirst: async () => ({ reference: null }),
-        },
+      });
+
+      expect(result).toMatchObject({ status: "error", error: failure });
+      expect(Object.keys(changes)).toEqual([
+        creator === "member"
+          ? "pending_uploads"
+          : "buffer_object_cleanup_intents",
+      ]);
+      // The upload may still land, so the claim outlives this first removal.
+      expect(await reservations()).toEqual([
+        creator === "member" ? "scanning" : "recovering",
+      ]);
+      expect(requestedKeys("DELETE")).toEqual([uploadedKey()]);
+      expect(started).toEqual([]);
+    },
+  );
+
+  test("a matter archived while the file is uploaded receives nothing", async () => {
+    const put = fake.holdNext({ method: "PUT", keyIncludes: ids.wsA1 });
+    const { changes, result } = await changedRows(database, {
+      act: async () => {
+        const creating = createAs(creator);
+        await put.reached;
+        await database
+          .update(workspaces)
+          .set({ status: WORKSPACE_STATUS.archived })
+          .where(eq(workspaces.id, ids.wsA1));
+        put.release();
+        return await creating;
       },
-      $count: async () => 0,
-      select: createParentSelect({ parentKind: "folder" }),
-      insert: (table: unknown) => ({
-        values: (values: unknown) => {
-          if (table === documentCounters) {
-            return {
-              onConflictDoUpdate: () => ({
-                returning: async () => {
-                  nextDocumentSequence += 1;
-                  return [{ lastValue: nextDocumentSequence }];
-                },
-              }),
-            };
-          }
-
-          if (table === entityVersions) {
-            return entityVersionInsertResult(values);
-          }
-
-          if (table === entities || table === fields) {
-            if (table === entities) {
-              insertedEntity = values;
-            }
-            if (table === fields) {
-              insertedField = values;
-            }
-            return undefined;
-          }
-
-          return undefined;
-        },
-      }),
-      update: () => ({
-        set: () => ({
-          where: async () => {},
-        }),
-      }),
-    };
-    const { scopedDb } = createScopedDbMock(withIntentPersistence(tx));
-
-    const recordedAuditEvents: unknown[] = [];
-    let auditTransaction: Parameters<AuditRecorder>[0] | undefined;
-    const result = await createEntityFromBufferForTest({
-      scopedDb,
-      organizationId,
-      workspaceId,
-      userId,
-      recordAuditEvent: async (transaction, event) => {
-        auditTransaction = transaction;
-        expect(flushSearchRepairsMock).not.toHaveBeenCalled();
-        recordedAuditEvents.push(event);
-      },
-      buffer: new TextEncoder().encode("pdf bytes"),
-      fileName: "Encrypted Agreement.pdf",
-      mimeType: "application/pdf",
-      encryption: await detectedEncryptedPdf(),
-      parentId,
-      provenance: {
-        type: "file_part",
-        part: "attachment:0",
-        sourceEntityId,
-        sourceFieldId,
-        sourceWorkspaceId: workspaceId,
-      },
+      neighbors: [ids.wsA2],
     });
 
-    expect(Result.isOk(result)).toBe(true);
     expect(result).toMatchObject({
-      value: { fileName: "Encrypted Agreement.pdf", renamed: false },
+      status: "error",
+      error: { code: "workspace-not-active" },
     });
-    expect(enqueueSearchRepairsMock).toHaveBeenCalledWith(auditTransaction, [
-      expect.any(String),
+    expect(Object.keys(changes)).toEqual([
+      ...RESERVATION_TABLES[creator],
+      "workspaces",
     ]);
-    expect(flushSearchRepairsMock).toHaveBeenCalledWith(
-      enqueueSearchRepairsMock.mock.calls.at(0)?.at(1),
+    expect(await reservations()).toEqual(
+      creator === "member" ? ["rejected"] : [],
     );
-    expect(recordedAuditEvents).toHaveLength(1);
-    expect(recordedAuditEvents.at(0)).toEqual({
+    expect(requestedKeys("DELETE")).toEqual([uploadedKey()]);
+    expect(storedKeys()).toEqual([]);
+    expect(started).toEqual([]);
+  });
+
+  test("a failure after the document was written takes all of it back", async () => {
+    const { changes, result } = await changedRows(database, {
+      act: async () =>
+        await failureOf(
+          createAs(creator, {
+            afterCreate: async () =>
+              await Promise.reject(new TypeError("The link is refused")),
+          }),
+        ),
+    });
+
+    expect(result).toMatchObject({ message: "The link is refused" });
+    expect(Object.keys(changes)).toEqual(RESERVATION_TABLES[creator]);
+    expect(await reservations()).toEqual(
+      creator === "member" ? ["rejected"] : [],
+    );
+    expect(requestedKeys("DELETE")).toEqual([uploadedKey()]);
+    expect(storedKeys()).toEqual([]);
+    expect(started).toEqual([]);
+  });
+
+  test("a file that cannot be removed after a failure stays claimed for the clean-up", async () => {
+    fake.failNext({ method: "DELETE", code: "AccessDenied", status: 403 });
+
+    expect(
+      await failureOf(
+        createAs(creator, {
+          afterCreate: async () =>
+            await Promise.reject(new TypeError("The link is refused")),
+        }),
+      ),
+    ).toMatchObject({ message: "The link is refused" });
+
+    expect(await reservations()).toEqual([
+      creator === "member" ? "scanning" : "orphaned",
+    ]);
+    expect(storedKeys()).toEqual([`${envBase.S3_BUCKET}/${uploadedKey()}`]);
+  });
+
+  test("a lost answer to the commit keeps the document and its file", async () => {
+    const scopedDb = scopedDbOf(creator);
+    let created: SafeId<"entity"> | undefined;
+
+    expect(
+      await failureOf(
+        createAs(creator, {
+          afterCreate: async (_tx, { entityId }) => {
+            created = entityId;
+            await Promise.resolve();
+          },
+          scopedDb: async (run) => {
+            const value = await scopedDb(run);
+            if (created !== undefined) {
+              throw new TypeError("The connection closed");
+            }
+            return value;
+          },
+        }),
+      ),
+    ).toMatchObject({ message: "The connection closed" });
+
+    const entityId = created ?? panic("The document was never written");
+    expect(await database.$count(entities, eq(entities.id, entityId))).toBe(1);
+    expect(storedKeys()).toEqual([`${envBase.S3_BUCKET}/${uploadedKey()}`]);
+    expect(requestedKeys("DELETE")).toEqual([]);
+    expect(await reservations()).toEqual(
+      creator === "member" ? ["finalized"] : [],
+    );
+    // Nothing starts now, so what makes the document readable and findable
+    // is already on record.
+    expect(started).toEqual([]);
+    expect(
+      await database.$count(
+        documentProcessingRuns,
+        eq(documentProcessingRuns.entityId, entityId),
+      ),
+    ).toBe(1);
+    expect(
+      await database.$count(
+        searchProjectionRepairQueue,
+        eq(searchProjectionRepairQueue.sourceId, entityId),
+      ),
+    ).toBe(1);
+  });
+});
+
+test("a protected file filed into a folder records where it came from", async () => {
+  const folder = await storeEntity({
+    kind: "folder",
+    name: "Exhibits",
+    workspaceId: ids.wsA1,
+  });
+  const pdf = new Uint8Array(await createEncryptedPdf()).slice();
+  const detection = await detectFileEncryption({
+    mimeType: PDF_MIME_TYPE,
+    scanned: testScannedFile({ bytes: pdf.buffer, mimeType: PDF_MIME_TYPE }),
+  });
+  expect(detection.status).toBe("known");
+  const provenance = {
+    part: "attachment:0",
+    sourceEntityId: ids.entityA1,
+    sourceFieldId: ids.fileFieldA1,
+    sourceWorkspaceId: ids.wsA1,
+    type: "file_part",
+  } as const;
+
+  const created = await createAs("member", {
+    buffer: pdf,
+    encryption: detection.encryption,
+    fileName: "Protected.pdf",
+    mimeType: PDF_MIME_TYPE,
+    parentId: folder,
+    provenance,
+  });
+
+  const { entityId, fieldId } = created.unwrap();
+  expect(created).toMatchObject({
+    value: { fileName: "Protected.pdf", renamed: false },
+  });
+  const entity = await database.query.entities.findFirst({
+    where: { id: { eq: entityId } },
+    columns: { parentId: true },
+  });
+  expect(entity).toEqual({ parentId: folder });
+  const field = await database.query.fields.findFirst({
+    where: { id: { eq: fieldId } },
+    columns: { content: true },
+  });
+  expect(field).toMatchObject({ content: { encrypted: true } });
+  expect(
+    await database
+      .select({
+        action: auditLogs.action,
+        changes: auditLogs.changes,
+        provenance: auditLogs.metadata,
+        userId: auditLogs.userId,
+      })
+      .from(auditLogs)
+      .where(eq(auditLogs.resourceId, entityId)),
+  ).toEqual([
+    {
       action: "create",
       changes: {
         created: {
-          old: null,
           new: {
+            fileName: "Protected.pdf",
             kind: "document",
-            fileName: "Encrypted Agreement.pdf",
-            mimeType: "application/pdf",
-            sizeBytes: 9,
-            propertyId,
-            parentId,
+            mimeType: PDF_MIME_TYPE,
+            parentId: folder,
+            propertyId: ids.filePropertyA1,
+            sizeBytes: pdf.byteLength,
           },
+          old: null,
         },
       },
-      metadata: {
-        provenance: {
-          type: "file_part",
-          part: "attachment:0",
-          sourceEntityId,
-          sourceFieldId,
-          sourceWorkspaceId: workspaceId,
-        },
-      },
-      resourceId: expect.any(String),
-      resourceType: "entity",
-    });
-    expect(insertedEntity).toEqual(
-      expect.objectContaining({ parentId, workspaceId }),
-    );
-    expect(insertedField).toEqual(
-      expect.objectContaining({
-        content: expect.objectContaining({ encrypted: true }),
-      }),
-    );
-    expect(enqueuePdfDerivativeOrMarkFailedMock).toHaveBeenCalledWith(
-      expect.objectContaining({ encrypted: true }),
-    );
-    expect(enqueueImageThumbnailOrMarkFailedMock).toHaveBeenCalledWith(
-      expect.objectContaining({ encrypted: true }),
-    );
-    expect(broadcastMock).toHaveBeenCalledWith(workspaceId, {
-      type: "resource.updated",
-      resource: { type: "entity", id: expect.any(String) },
-    });
-    // The committed entity keeps exactly one published object, stored under
-    // the declared type.
-    const publishedKey = objectKeysInStore().at(0);
-    expect(objectKeysInStore()).toHaveLength(1);
-    expect(fake.objects.get(publishedKey ?? "")).toEqual({
-      bytes: new TextEncoder().encode("pdf bytes"),
-      contentType: "application/pdf",
-    });
-    expect(requestKeys("DELETE")).toEqual([]);
-  });
-
-  test("locks and rechecks the parent in the insert transaction", async () => {
-    const locks: unknown[] = [];
-    const tx = {
-      execute: async () => {
-        locks.push("update");
-        return [{ id: workspaceId }];
-      },
-      query: {
-        properties: {
-          findMany: async () => [
-            {
-              id: propertyId,
-              content: { type: "file" as const },
-            },
-          ],
-        },
-      },
-      $count: async () => 0,
-      select: createParentSelect({
-        parentKind: null,
-        onLock: (strength) => {
-          locks.push(strength);
-        },
-      }),
-    };
-    const { getCallCount, scopedDb } = createScopedDbMock(
-      withIntentPersistence(tx),
-    );
-    const recordAuditEvent = mock(async () => {});
-
-    const result = await createEntityFromBufferForTest({
-      scopedDb,
-      organizationId,
-      workspaceId,
-      userId,
-      recordAuditEvent,
-      buffer: new TextEncoder().encode("docx bytes"),
-      fileName: "Generated Agreement.docx",
-      mimeType:
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      parentId,
-    });
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error).toEqual(
-        expect.objectContaining({
-          _tag: "InvalidParentError",
-          message: "Parent entity not found in this workspace",
-        }),
-      );
-    }
-    expect(getCallCount()).toBe(4);
-    // Intent reservation share-locks the workspace; the insert transaction
-    // then locks the workspace row and the parent row for update.
-    expect(locks).toEqual(["share", "update", "update"]);
-    // The rejected parent leaves nothing behind: the published object is
-    // reclaimed under the same key it was written to.
-    expect(requestKeys("PUT")).toHaveLength(1);
-    expect(requestKeys("DELETE")).toEqual(requestKeys("PUT"));
-    expect(objectKeysInStore()).toEqual([]);
-    expect(recordAuditEvent).not.toHaveBeenCalled();
-  });
-
-  test("cleans up uploaded bytes when the in-transaction callback fails", async () => {
-    const tx = {
-      execute: async () => [{ id: workspaceId }],
-      query: {
-        properties: {
-          findMany: async () => [
-            { id: propertyId, content: { type: "file" as const } },
-          ],
-        },
-        workspaces: {
-          findFirst: async () => ({ reference: null }),
-        },
-      },
-      $count: async () => 0,
-      select: createParentSelect({ parentKind: "folder" }),
-      insert: (table: unknown) => ({
-        values: (values: unknown) => {
-          if (table === documentCounters) {
-            return {
-              onConflictDoUpdate: () => ({
-                returning: async () => [{ lastValue: 1 }],
-              }),
-            };
-          }
-          return table === entityVersions
-            ? entityVersionInsertResult(values)
-            : undefined;
-        },
-      }),
-      update: () => ({
-        set: () => ({ where: async () => {} }),
-      }),
-    };
-    const { scopedDb } = createScopedDbMock(withIntentPersistence(tx));
-
-    const attempted = await Result.tryPromise({
-      try: async () =>
-        await createEntityFromBufferForTest({
-          scopedDb,
-          organizationId,
-          workspaceId,
-          userId,
-          recordAuditEvent: async () => undefined,
-          buffer: new TextEncoder().encode("docx bytes"),
-          fileName: "Generated Agreement.docx",
-          mimeType:
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          parentId,
-          afterCreate: async () => {
-            throw new Error("audit failed");
-          },
-        }),
-      catch: (cause) => cause,
-    });
-
-    expect(Result.isError(attempted)).toBe(true);
-    if (Result.isError(attempted) && attempted.error instanceof Error) {
-      expect(attempted.error.message).toBe("audit failed");
-    }
-    expect(requestKeys("DELETE")).toEqual(requestKeys("PUT"));
-    expect(objectKeysInStore()).toEqual([]);
-    expect(processExtractionMock).not.toHaveBeenCalled();
-    expect(broadcastMock).not.toHaveBeenCalled();
-  });
-
-  test("keeps a failed-cleanup intent available for bounded reconciliation", async () => {
-    const tx = {
-      execute: async () => [{ id: workspaceId }],
-      query: {
-        properties: {
-          findMany: async () => [
-            { id: propertyId, content: { type: "file" as const } },
-          ],
-        },
-        workspaces: {
-          findFirst: async () => ({ reference: null }),
-        },
-      },
-      $count: async () => 0,
-      select: createParentSelect({ parentKind: "folder" }),
-      insert: (table: unknown) => ({
-        values: (values: unknown) => {
-          if (table === documentCounters) {
-            return {
-              onConflictDoUpdate: () => ({
-                returning: async () => [{ lastValue: 1 }],
-              }),
-            };
-          }
-          return table === entityVersions
-            ? entityVersionInsertResult(values)
-            : undefined;
-        },
-      }),
-      update: () => ({
-        set: () => ({ where: async () => {} }),
-      }),
-    };
-    const { scopedDb } = createScopedDbMock(withIntentPersistence(tx));
-    fake.failNext({ method: "DELETE", code: "AccessDenied", status: 403 });
-
-    const attempted = await Result.tryPromise({
-      try: async () =>
-        await createEntityFromBufferForTest({
-          scopedDb,
-          organizationId,
-          workspaceId,
-          userId,
-          recordAuditEvent: async () => undefined,
-          buffer: new TextEncoder().encode("docx bytes"),
-          fileName: "Generated Agreement.docx",
-          mimeType:
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          parentId,
-          afterCreate: async () => {
-            throw new Error("audit failed");
-          },
-        }),
-      catch: (cause) => cause,
-    });
-
-    expect(Result.isError(attempted)).toBe(true);
-    if (Result.isError(attempted) && attempted.error instanceof Error) {
-      expect(attempted.error.message).toBe("audit failed");
-    }
-    // The store rejected the cleanup, so the bytes are still published and
-    // the intent has to stay for the bounded reconciler to finish the job.
-    expect(requestKeys("DELETE")).toEqual(requestKeys("PUT"));
-    expect(objectKeysInStore()).toEqual(
-      requestKeys("PUT").map((key) => `${envBase.S3_BUCKET}/${key}`),
-    );
-    expect(intentStatuses).toEqual(["scanning"]);
-    expect(processExtractionMock).not.toHaveBeenCalled();
-  });
-
-  test("preserves bytes when the entity commit acknowledgement is ambiguous", async () => {
-    let nextDocumentSequence = 0;
-    const tx = withIntentPersistence({
-      execute: async () => [{ id: workspaceId }],
-      query: {
-        properties: {
-          findMany: async () => [
-            { id: propertyId, content: { type: "file" as const } },
-          ],
-        },
-        workspaces: {
-          findFirst: async () => ({ reference: null }),
-        },
-      },
-      $count: async () => 0,
-      select: createParentSelect({ parentKind: "folder" }),
-      insert: (table: unknown) => ({
-        values: (values: unknown) => {
-          if (table === documentCounters) {
-            return {
-              onConflictDoUpdate: () => ({
-                returning: async () => {
-                  nextDocumentSequence += 1;
-                  return [{ lastValue: nextDocumentSequence }];
-                },
-              }),
-            };
-          }
-          return table === entityVersions
-            ? entityVersionInsertResult(values)
-            : undefined;
-        },
-      }),
-      update: () => ({
-        set: () => ({ where: async () => {} }),
-      }),
-    });
-    const commitError = new Error("connection lost after commit");
-    let callCount = 0;
-    const scopedDb: ScopedDb = async (run) => {
-      callCount += 1;
-      const value = await run(transactionDouble(tx));
-      if (callCount === 3) {
-        throw commitError;
-      }
-      return value;
-    };
-
-    const attempted = await Result.tryPromise({
-      try: async () =>
-        await createEntityFromBufferForTest({
-          scopedDb,
-          organizationId,
-          workspaceId,
-          userId,
-          recordAuditEvent: async () => undefined,
-          buffer: new TextEncoder().encode("docx bytes"),
-          fileName: "Generated Agreement.docx",
-          mimeType:
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          parentId,
-        }),
-      catch: (cause) => cause,
-    });
-
-    expect(Result.isError(attempted)).toBe(true);
-    if (Result.isError(attempted)) {
-      expect(attempted.error).toBe(commitError);
-    }
-    expect(intentStatuses).toEqual(["scanning", "finalized"]);
-    // An ambiguous commit must never take the bytes the entity may reference.
-    expect(requestKeys("DELETE")).toEqual([]);
-    expect(objectKeysInStore()).toEqual(
-      requestKeys("PUT").map((key) => `${envBase.S3_BUCKET}/${key}`),
-    );
-    expect(processExtractionMock).not.toHaveBeenCalled();
-    expect(enqueueSearchRepairsMock).toHaveBeenCalledTimes(1);
-    expect(flushSearchRepairsMock).not.toHaveBeenCalled();
-    expect(broadcastMock).not.toHaveBeenCalled();
-  });
+      provenance: expect.objectContaining({ provenance }),
+      userId: ids.userA1,
+    },
+  ]);
+  expect(started).toEqual([
+    { work: "extraction" },
+    { work: "search" },
+    { encrypted: true, work: "pdf" },
+    { encrypted: true, work: "thumbnail" },
+    { work: "announce entity" },
+  ]);
 });
 
-describe("service-owned buffer publication in the database", () => {
-  let db: TestDatabase;
-  let ids: TestIds;
-  let serviceScopedDb: ScopedDb;
-  const correspondenceId = createSafeId<"correspondence">();
-  const createdEntityIds: SafeId<"entity">[] = [];
-  const attachmentIds: SafeId<"correspondenceAttachment">[] = [];
-  const intentIds: SafeId<"pendingUpload">[] = [];
+test.each([
+  {
+    parent: "a folder that is gone",
+    message: "Parent entity not found in this workspace",
+    parentOf: async () => await Promise.resolve(createSafeId<"entity">()),
+  },
+  {
+    parent: "a folder of another matter",
+    message: "Parent entity not found in this workspace",
+    parentOf: async () =>
+      await storeEntity({
+        kind: "folder",
+        name: "Elsewhere",
+        workspaceId: ids.wsA2,
+      }),
+  },
+  {
+    parent: "a document",
+    message: "Parent entity must be a folder",
+    parentOf: async () => await Promise.resolve(ids.entityA1),
+  },
+])("a document is not filed under $parent", async ({ message, parentOf }) => {
+  const parentId = await parentOf();
 
-  const objectKey = (): string => {
-    const key = requestKeys("PUT").at(0);
-    if (!key) {
-      throw new Error("Expected the file to be uploaded");
-    }
-    return key;
-  };
-
-  const intentForObject = async () =>
-    (
-      await db
-        .select({
-          id: bufferObjectCleanupIntents.id,
-          status: bufferObjectCleanupIntents.status,
-          writerUserId: bufferObjectCleanupIntents.writerUserId,
-          objectKey: bufferObjectCleanupIntents.objectKey,
-        })
-        .from(bufferObjectCleanupIntents)
-        .where(eq(bufferObjectCleanupIntents.objectKey, objectKey()))
-    ).at(0);
-
-  const createServiceDocument = async (
-    afterCreate?: Parameters<typeof createEntityFromBuffer>[0]["afterCreate"],
-  ) =>
-    await createEntityFromBufferForTest({
-      scopedDb: serviceScopedDb,
-      organizationId: ids.orgA,
-      workspaceId: ids.wsA1,
-      userId: null,
-      recordAuditEvent: async () => undefined,
-      buffer: new TextEncoder().encode("service document bytes"),
-      fileName: "Inbound exhibit.txt",
-      mimeType: "text/plain",
-      afterCreate,
-    });
-
-  testState.beforeAll(async () => {
-    const fixture = await getRlsFixture();
-    db = fixture.testDb;
-    ids = fixture.ids;
-    serviceScopedDb = driverScopedDb(
-      createScopedDb(db, [ids.wsA1], ids.orgA, null),
-    );
-    await db.insert(correspondence).values({
-      id: correspondenceId,
-      organizationId: ids.orgA,
-      workspaceId: ids.wsA1,
-      direction: "in",
-      channel: "email",
-      intake: "direct",
-      authenticatedSenderAddress: "sender@example.test",
-      originalSignature: null,
-      contentHash: "a".repeat(64),
-      dedupKey: "b".repeat(64),
-      from: { address: "sender@example.test", name: null },
-      to: [{ address: "matter@example.test", name: null }],
-      cc: [],
-      subject: "Inbound exhibit",
-      receivedAt: new Date("2026-09-26T12:00:00.000Z"),
-      references: [],
-      bodyText: "Attached.",
-      spf: "pass",
-      dkim: "none",
-      dmarc: "pass",
-    });
+  const { changes, result } = await changedRows(database, {
+    act: async () => await createAs("member", { parentId }),
   });
 
-  beforeEach(() => {
-    enqueueSearchRepairsMock.mockClear();
-    enqueueSearchRepairsMock.mockImplementation(enqueueEntitySearchRepairs);
-    flushSearchRepairsMock.mockClear();
-    fake = startFakeS3();
-    enqueueImageThumbnailOrMarkFailedMock.mockClear();
-    enqueuePdfDerivativeOrMarkFailedMock.mockClear();
+  expect(result).toMatchObject({
+    status: "error",
+    error: { _tag: "InvalidParentError", message },
   });
+  expect(Object.keys(changes)).toEqual(["pending_uploads"]);
+  expect(await reservations()).toEqual(["rejected"]);
+  expect(requestedKeys("DELETE")).toEqual([uploadedKey()]);
+  expect(storedKeys()).toEqual([]);
+});
 
-  afterEach(() => {
-    fake.stop();
-  });
+test("a taken name gets the next free number, in the document and in its file", async () => {
+  for (const name of [
+    "report_2024.txt",
+    "report_2024_1.txt",
+    "report_2024_3.txt",
+  ]) {
+    // db-await-in-loop: three rows of a fixture.
+    await storeEntity({ kind: "folder", name, workspaceId: ids.wsA1 });
+  }
 
-  afterAll(async () => {
-    try {
-      if (attachmentIds.length > 0) {
-        await db
-          .delete(correspondenceAttachments)
-          .where(inArray(correspondenceAttachments.id, attachmentIds));
-      }
-      if (createdEntityIds.length > 0) {
-        await db.delete(entities).where(inArray(entities.id, createdEntityIds));
-      }
-      if (intentIds.length > 0) {
-        await db
-          .delete(bufferObjectCleanupIntents)
-          .where(inArray(bufferObjectCleanupIntents.id, intentIds));
-      }
-      await db
-        .delete(correspondence)
-        .where(eq(correspondence.id, correspondenceId));
-    } finally {
-      await releaseRlsFixture();
-    }
-  });
+  const input = { fileName: "report_2024.txt" };
+  const results = [
+    (await createAs("service", input)).unwrap(),
+    (await createAs("member", input)).unwrap(),
+  ];
 
-  test("generated and template documents keep numbered bases and fill sibling gaps", async () => {
-    const requestedName = "report_2024.txt";
-    const occupied = [requestedName, "report_2024_1.txt", "report_2024_3.txt"];
-    const siblingRows = occupied.map((name) => ({
-      id: createSafeId<"entity">(),
-      workspaceId: ids.wsA1,
-      kind: "folder" as const,
-      name,
-      parentId: null,
-    }));
-    await db.insert(entities).values(siblingRows);
-    createdEntityIds.push(...siblingRows.map(({ id }) => id));
-    const createNamedDocument = async (creator: SafeId<"user"> | null) =>
-      await createEntityFromBufferForTest({
-        scopedDb: driverScopedDb(
-          createScopedDb(db, [ids.wsA1], ids.orgA, creator),
+  expect(results).toMatchObject([
+    { fileName: "report_2024_2.txt", renamed: true },
+    { fileName: "report_2024_4.txt", renamed: true },
+  ]);
+  expect(
+    await database
+      .select({ name: entities.name })
+      .from(entities)
+      .where(
+        inArray(
+          entities.id,
+          results.map(({ entityId }) => entityId),
         ),
-        organizationId: ids.orgA,
-        workspaceId: ids.wsA1,
-        userId: creator,
-        recordAuditEvent: async () => undefined,
-        buffer: new TextEncoder().encode("generated document"),
-        fileName: requestedName,
-        mimeType: "text/plain",
-      });
-    const serviceResult = await createNamedDocument(null);
-    const templateResult = await createNamedDocument(ids.userA1);
-    expect(Result.isOk(serviceResult)).toBe(true);
-    expect(Result.isOk(templateResult)).toBe(true);
-    if (Result.isError(serviceResult) || Result.isError(templateResult)) {
-      throw new TypeError("Expected generated documents to be created");
-    }
-    const results = [serviceResult.value, templateResult.value];
-    createdEntityIds.push(...results.map(({ entityId }) => entityId));
-    expect(results.map(({ fileName }) => fileName)).toEqual([
-      "report_2024_2.txt",
-      "report_2024_4.txt",
-    ]);
-    expect(results).toEqual([
-      expect.objectContaining({ renamed: true }),
-      expect.objectContaining({ renamed: true }),
-    ]);
-    for (const result of results) {
-      const marks = await db
-        .select({ sourceId: searchProjectionRepairQueue.sourceId })
-        .from(searchProjectionRepairQueue)
-        .where(eq(searchProjectionRepairQueue.sourceId, result.entityId));
-      expect(marks).toEqual([{ sourceId: result.entityId }]);
-      const entity = await db.query.entities.findFirst({
-        where: { id: { eq: result.entityId } },
-      });
-      const field = await db.query.fields.findFirst({
-        where: { id: { eq: result.fieldId } },
-      });
-      expect(entity?.name).toBe(result.fileName);
-      expect(field?.content).toMatchObject({ fileName: result.fileName });
-    }
-    const finalized = await db.query.pendingUploads.findMany({
-      where: { workspaceId: { eq: ids.wsA1 } },
+      )
+      .orderBy(entities.name),
+  ).toEqual([{ name: "report_2024_2.txt" }, { name: "report_2024_4.txt" }]);
+  for (const { fieldId, fileName } of results) {
+    // db-await-in-loop: one read for each of two documents.
+    const field = await database.query.fields.findFirst({
+      where: { id: { eq: fieldId } },
+      columns: { content: true },
     });
-    expect(
-      finalized.some(
-        ({ finalizedResult }) =>
-          finalizedResult?.type === "entity_create" &&
-          finalizedResult.entityId === templateResult.value.entityId &&
-          finalizedResult.fileName === "report_2024_4.txt" &&
-          finalizedResult.renamed,
-      ),
-    ).toBe(true);
-  });
-
-  test("commits a service document with null attribution and retires its exact-key intent", async () => {
-    const pendingBefore = await db.$count(
-      pendingUploads,
-      eq(pendingUploads.workspaceId, ids.wsA1),
-    );
-    let intentDuringTransaction:
-      | {
-          status: string;
-          writerUserId: SafeId<"user"> | null;
-          objectKey: string;
-        }
-      | undefined;
-    const created = await createServiceDocument(async (tx) => {
-      // Writer attribution and object keys are outside the request role's
-      // column grants; observe them as the owner, then hand the transaction
-      // back to the request role for the rest of publication.
-      await tx.execute(sql`RESET ROLE`);
-      intentDuringTransaction = (
-        await tx
-          .select({
-            status: bufferObjectCleanupIntents.status,
-            writerUserId: bufferObjectCleanupIntents.writerUserId,
-            objectKey: bufferObjectCleanupIntents.objectKey,
-          })
-          .from(bufferObjectCleanupIntents)
-          .where(eq(bufferObjectCleanupIntents.objectKey, objectKey()))
-      ).at(0);
-      await tx.execute(sql`SELECT set_config('role', ${stella.name}, true)`);
-    });
-    if (Result.isError(created)) {
-      throw created.error;
-    }
-    createdEntityIds.push(created.value.entityId);
-
-    expect(intentDuringTransaction).toMatchObject({
-      status: "writing",
-      objectKey: objectKey(),
-    });
-    expect(String(intentDuringTransaction?.writerUserId)).toBe("");
-    expect(await intentForObject()).toBeUndefined();
-    expect(
-      await db.$count(pendingUploads, eq(pendingUploads.workspaceId, ids.wsA1)),
-    ).toBe(pendingBefore);
-    expect(
-      await db.query.entities.findFirst({
-        where: { id: { eq: created.value.entityId } },
-        columns: { createdBy: true, currentVersionId: true },
-      }),
-    ).toEqual({
-      createdBy: null,
-      currentVersionId: created.value.entityVersionId,
-    });
-    expect(
-      await db.query.fields.findFirst({
-        where: { id: { eq: created.value.fieldId } },
-        columns: { entityVersionId: true },
-      }),
-    ).toEqual({ entityVersionId: created.value.entityVersionId });
-    expect(enqueuePdfDerivativeOrMarkFailedMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: null,
-        entityId: created.value.entityId,
-      }),
-    );
-    expect(enqueueImageThumbnailOrMarkFailedMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: null,
-        entityId: created.value.entityId,
-      }),
-    );
-    expect(objectKeysInStore()).toHaveLength(1);
-    expect(requestKeys("DELETE")).toEqual([]);
-  });
-
-  test("refuses a create whose matter is archived after authorization, writing nothing", async () => {
-    const authorized = await authorizeDocumentWrite({
-      access: memberDocumentWriteAccess({
-        type: "create",
-        workspaceId: ids.wsA1,
-      }),
-      safeDb: toSafeDbMock(serviceScopedDb),
-    });
-    expect(Result.isOk(authorized)).toBe(true);
-    const entitiesBefore = await db.$count(
-      entities,
-      eq(entities.workspaceId, ids.wsA1),
-    );
-    // Archive while the bytes are in flight: after every earlier status read,
-    // before the insert transaction.
-    const put = fake.holdNext({ method: "PUT", keyIncludes: ids.wsA1 });
-    try {
-      const pending = createServiceDocument();
-      await put.reached;
-      await db
-        .update(workspaces)
-        .set({ status: "archived" })
-        .where(eq(workspaces.id, ids.wsA1));
-      put.release();
-      const created = await pending;
-
-      expect(
-        Result.isError(created) && DocumentWriteRefusedError.is(created.error)
-          ? created.error.code
-          : null,
-      ).toBe("workspace-not-active");
-      expect(
-        await db.$count(entities, eq(entities.workspaceId, ids.wsA1)),
-      ).toBe(entitiesBefore);
-      expect(requestKeys("DELETE")).toEqual(requestKeys("PUT"));
-      expect(objectKeysInStore()).toEqual([]);
-      expect(enqueuePdfDerivativeOrMarkFailedMock).not.toHaveBeenCalled();
-    } finally {
-      await db
-        .update(workspaces)
-        .set({ status: "active" })
-        .where(eq(workspaces.id, ids.wsA1));
-    }
-  });
-
-  test("rolls back the entity and attachment link when the callback fails, then removes the bytes", async () => {
-    const attachmentId = createSafeId<"correspondenceAttachment">();
-    attachmentIds.push(attachmentId);
-    let attemptedEntityId: SafeId<"entity"> | undefined;
-    const attempted = await Result.tryPromise({
-      try: async () =>
-        await createServiceDocument(async (tx, created) => {
-          attemptedEntityId = created.entityId;
-          await tx.insert(correspondenceAttachments).values({
-            id: attachmentId,
-            organizationId: ids.orgA,
-            workspaceId: ids.wsA1,
-            correspondenceId,
-            entityId: created.entityId,
-            ordinal: 0,
-            filename: created.fileName,
-            mediaType: "text/plain",
-            byteSize: 22,
-            scanVerdict: "clean",
-          });
-          throw new Error("link write failed");
-        }),
-      catch: (cause) => cause,
-    });
-
-    expect(Result.isError(attempted)).toBe(true);
-    if (Result.isError(attempted) && attempted.error instanceof Error) {
-      expect(attempted.error.message).toBe("link write failed");
-    }
-    expect(attemptedEntityId).toBeDefined();
-    if (!attemptedEntityId) {
-      throw new Error("Callback did not reach entity insert");
-    }
-    expect(
-      await db.query.entities.findFirst({
-        where: { id: { eq: attemptedEntityId } },
-      }),
-    ).toBeUndefined();
-    expect(
-      await db
-        .select({ id: correspondenceAttachments.id })
-        .from(correspondenceAttachments)
-        .where(eq(correspondenceAttachments.id, attachmentId)),
-    ).toEqual([]);
-    expect(await intentForObject()).toBeUndefined();
-    expect(requestKeys("DELETE")).toEqual(requestKeys("PUT"));
-    expect(objectKeysInStore()).toEqual([]);
-    expect(enqueuePdfDerivativeOrMarkFailedMock).not.toHaveBeenCalled();
-  });
-
-  test("retains an orphaned exact-key intent when callback cleanup is denied", async () => {
-    fake.failNext({ method: "DELETE", code: "AccessDenied", status: 403 });
-    const attempted = await Result.tryPromise({
-      try: async () =>
-        await createServiceDocument(async () => {
-          throw new Error("link write failed");
-        }),
-      catch: (cause) => cause,
-    });
-    expect(Result.isError(attempted)).toBe(true);
-    const intent = await intentForObject();
-    expect(intent).toMatchObject({
-      status: "orphaned",
-      writerUserId: "",
-      objectKey: objectKey(),
-    });
-    if (intent) {
-      intentIds.push(intent.id);
-    }
-    expect(objectKeysInStore()).toEqual(
-      requestKeys("PUT").map((key) => `${envBase.S3_BUCKET}/${key}`),
-    );
-  });
+    expect(field).toMatchObject({ content: { fileName } });
+  }
+  expect(
+    await database
+      .select({ result: pendingUploads.finalizedResult })
+      .from(pendingUploads)
+      .where(eq(pendingUploads.workspaceId, ids.wsA1)),
+  ).toMatchObject([
+    {
+      result: {
+        entityId: results.at(1)?.entityId,
+        fileName: "report_2024_4.txt",
+        renamed: true,
+      },
+    },
+  ]);
 });
-
-type CreateParentSelectOptions = {
-  parentKind: "document" | "folder" | null;
-  onLock?: (strength: unknown) => void;
-  workspaceStatus?: "active" | "deleting";
-};
-
-const createParentSelect =
-  ({
-    parentKind,
-    onLock,
-    workspaceStatus = "active",
-  }: CreateParentSelectOptions) =>
-  (selection: unknown) => {
-    if (
-      typeof selection === "object" &&
-      selection !== null &&
-      "name" in selection
-    ) {
-      return { from: () => ({ where: async () => [] }) };
-    }
-    return {
-      from: (table: unknown) => ({
-        where: () => ({
-          limit: (): unknown => {
-            const parentRows =
-              parentKind === null ? [] : [{ id: parentId, kind: parentKind }];
-            const rows =
-              table === workspaces ? [{ status: workspaceStatus }] : parentRows;
-            return Object.assign(Promise.resolve(rows), {
-              for: async (strength: unknown) => {
-                onLock?.(strength);
-                return rows;
-              },
-            });
-          },
-        }),
-      }),
-    };
-  };
