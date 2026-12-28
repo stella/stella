@@ -1,4 +1,16 @@
 import { expect, test } from "bun:test";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { compareReleasedSurface } from "./check-mcp-surface-compat";
 
@@ -201,3 +213,156 @@ test("an unmarked string's shortened bound, and a marked cursor's other tighteni
     transitions: [],
   });
 });
+
+const releaseFixture = () => {
+  const root = mkdtempSync(path.join(tmpdir(), "mcp-release-"));
+  const scripts = path.join(root, "scripts");
+  mkdirSync(scripts);
+  for (const file of ["check-mcp-surface-compat.sh", "gh-retry.sh"]) {
+    copyFileSync(path.join(import.meta.dir, file), path.join(scripts, file));
+  }
+  const body = '{"tools":["release"]}\n';
+  const digest = sha256Hex(body);
+  const fake = (name: string, script: string) => {
+    writeFileSync(
+      path.join(root, name),
+      `#!/bin/bash
+set -eu
+echo "${name} $*" >> calls
+${script}
+`,
+      { mode: 0o755 },
+    );
+  };
+  fake(
+    "gh",
+    `
+case "$*" in
+  *matching-refs*) [[ "$LOGIN" == yes ]] || exit 4; echo '[{"ref":"refs/tags/v1.10.0"}]' ;;
+  *releases/tags/v1.10.0*) echo '{"draft":false,"prerelease":false,"assets":["mcp-surface.json"]}' ;;
+  "release download v1.10.0 "*) printf '%s' "$BODY" > "\${!#}/mcp-surface.json" ;;
+  *) exit 1 ;;
+esac`,
+  );
+  fake(
+    "git",
+    `
+[[ "$*" == "ls-remote --tags --refs https://github.com/stella/stella v*" ]]
+printf 'a\\trefs/tags/v1.9.9\\nb\\trefs/tags/%s\\nc\\trefs/tags/v2.0.0-rc.1\\n' "$TAG"`,
+  );
+  fake(
+    "curl",
+    `
+while [[ "$1" != --output ]]; do shift; done
+case "$3" in
+  "https://api.github.com/repos/stella/stella/releases/tags/$TAG")
+    [[ "$MODE" != limit ]] || exit 22
+    printf '%s' "$METADATA" > "$2" ;;
+  "https://github.com/stella/stella/releases/download/$TAG/mcp-surface.json")
+    [[ "$MODE" != missing ]] || exit 22
+    printf '%s' "$BODY" > "$2" ;;
+  *) exit 1 ;;
+esac`,
+  );
+  fake(
+    "bun",
+    `
+if [[ "$1" == scripts/check-mcp-surface-compat.ts ]]; then
+  cp "$2" actual
+  echo "checked $4"
+fi`,
+  );
+  const cache = path.join(root, "cache/stella/mcp-surface.json");
+  const run = (mode = "public", tag = "v1.10.0") => {
+    writeFileSync(path.join(root, "calls"), "");
+    const result = Bun.spawnSync(
+      ["bash", "scripts/check-mcp-surface-compat.sh"],
+      {
+        cwd: root,
+        env: {
+          PATH: `${root}:${process.env["PATH"] ?? ""}`,
+          XDG_CACHE_HOME: path.join(root, "cache"),
+          LOGIN: mode === "login" ? "yes" : "no",
+          CI: mode === "ci" ? "true" : "",
+          MODE: mode,
+          TAG: tag,
+          BODY: mode === "partial" ? "part" : body,
+          METADATA: JSON.stringify({
+            tag_name: tag,
+            draft: mode === "draft",
+            prerelease: mode === "prerelease",
+            assets:
+              mode === "absent"
+                ? []
+                : [{ name: "mcp-surface.json", digest: `sha256:${digest}` }],
+          }),
+        },
+      },
+    );
+    const output = result.stdout.toString() + result.stderr.toString();
+    const calls = readFileSync(path.join(root, "calls"), "utf-8");
+    return { code: result.exitCode, output, calls };
+  };
+  return { root, body, cache, run };
+};
+
+test("the public and signed-in paths compare the same numeric tag and release bytes", () => {
+  const { root, body, run } = releaseFixture();
+  try {
+    for (const mode of ["login", "public"]) {
+      const { code, output, calls } = run(mode);
+      expect(code, output).toBe(0);
+      expect(output).toContain("checked v1.10.0");
+      expect(readFileSync(path.join(root, "actual"), "utf-8")).toBe(body);
+      expect(calls.includes("git ls-remote")).toBe(mode === "public");
+      expect(calls.includes("gh release download")).toBe(mode === "login");
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("only a fresh intact surface for the current tag survives a rate limit", () => {
+  const { root, run, cache } = releaseFixture();
+  try {
+    expect(run().code).toBe(0);
+    const original = readFileSync(cache, "utf-8");
+    const hit = run("limit");
+    expect(hit.code, hit.output).toBe(0);
+    expect(hit.calls).not.toContain("curl ");
+    expect(run("limit", "v1.11.0").code).toBe(1);
+    writeFileSync(cache, original.replace(/"saved":\s*[\d.]+/u, '"saved": 1'));
+    expect(run("limit").code).toBe(1);
+    writeFileSync(cache, original.replace("tools", "damaged"));
+    expect(run("limit").code).toBe(1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("CI retains the authenticated release lookup", () => {
+  const { root, run } = releaseFixture();
+  try {
+    const ci = run("ci");
+    expect(ci.code).toBe(4);
+    expect(ci.calls).not.toContain("git ls-remote");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.each(["draft", "prerelease", "absent", "missing", "partial", "limit"])(
+  "public release %s stops before comparison without trying an older tag",
+  (mode) => {
+    const { root, run } = releaseFixture();
+    try {
+      const { code, output, calls } = run(mode);
+      expect(code, output).toBe(1);
+      expect(output).toContain("needs a GitHub login");
+      expect(calls).not.toContain("v1.9.9");
+      expect(calls).not.toContain("bun ");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
