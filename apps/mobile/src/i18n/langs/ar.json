@@ -187,7 +187,7 @@
     "grantFailed": "تعذّر حفظ الموافقة. حاول مرة أخرى.",
     "greeting": "ما الذي تودّ العمل عليه؟",
     "greetingSubtitle": "ابدأ بملف قانوني أو مستند أو سؤال مباشر.",
-    "historyTrimmed": "تعذّر تلخيص الرسائل السابقة، لذا تراعي هذه الإجابة الجزء الأحدث من المحادثة فقط.",
+    "historyTrimmed": "تعذّر تلخيص الرسائل السابقة، لذا تراعي هذه الإجابة الجزء الأحدث من الدردشة فقط.",
     "inputEmpty": "فارغ",
     "inputRequest": "المدخلات",
     "limitReminderFailed": "تعذّر حفظ التغيير. حاول مرة أخرى.",
@@ -197,7 +197,7 @@
     "localRun": {
       "approvalAgentRemembers": "يقرر الوكيل على حاسوبك ما يتذكره من هذه الإجابة.",
       "approvalAlsoAllows": "السماح بهذا يسمح أيضًا بما يلي:",
-      "approvalAlsoAllowsInConversation": "السماح به في هذه المحادثة يسمح أيضًا، دون سؤال آخر، بما يلي:",
+      "approvalAlsoAllowsInConversation": "السماح به في هذه الدردشة يسمح أيضًا، دون سؤال آخر، بما يلي:",
       "approvalChangeAdd": "إنشاء ملف",
       "approvalChangeDelete": "حذف الملف",
       "approvalChangeMove": "نقل ملف",
@@ -242,7 +242,7 @@
       "output": {
         "arriving": "لا يزال يصل من الحاسوب الذي نفّذ هذه الخطوة",
         "command": "المخرجات",
-        "conversation": "محادثة الوكيل الفرعي",
+        "conversation": "دردشة الوكيل الفرعي",
         "conversationPrompt": "المهمة",
         "conversationReport": "التقرير",
         "cut": "يُعرض أول {kept} من {total}",
