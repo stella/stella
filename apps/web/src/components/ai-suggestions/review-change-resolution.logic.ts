@@ -78,6 +78,7 @@ const isDraftNoticeDue = (notice: DraftNotice): boolean => {
       return true;
     case "told":
     case "withdrawn":
+    case "withheld":
       return false;
     case "shown":
       return !isDraftOpen(notice.draft);
@@ -119,6 +120,12 @@ export const settleRejection = <TResult extends DocxWriteResult>(
     live.draftNotice === undefined
   ) {
     updateSuggestion(live.id, { status: "rejected" });
+  }
+  if (
+    live?.draftNotice?.type === "withdrawn" &&
+    settleDraftNotice(result, rejected.draftNotice) === "maybe-in-draft"
+  ) {
+    updateSuggestion(live.id, { draftNotice: { type: "withheld" } });
   }
   return settleDraftNotice(result, live?.draftNotice ?? rejected.draftNotice);
 };

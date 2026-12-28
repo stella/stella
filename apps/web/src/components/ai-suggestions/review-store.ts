@@ -238,6 +238,9 @@ export type DraftNotice =
   /** They took the rejection back. The status does not tell: a list read again
    *  shows a rejection still on its way as pending. */
   | { type: "withdrawn" }
+  /** The same, and the answer that came since would have told of the draft. It
+   *  has to be said after all if the rejection stays. */
+  | { type: "withheld" }
   /** They had this draft in front of them. While it stays open it shows what it
    *  has; one they left may have been stored with the text. */
   | { type: "shown"; draft: DocxDraft };

@@ -1050,6 +1050,14 @@ export const useReviewActions = ({
             captureResolveFailure("revert");
           }
           surfaceBatchResolveToast(reportSettled({ results, undone }));
+          // The rejection stays, and what its own answer said was not shown.
+          if (
+            readLiveMembers(change, "rejected")?.some(
+              ({ draftNotice }) => draftNotice?.type === "withheld",
+            )
+          ) {
+            surfaceBatchResolveToast(["maybe-in-draft"]);
+          }
         })(),
       ),
       "use-review-actions.persist-revert",

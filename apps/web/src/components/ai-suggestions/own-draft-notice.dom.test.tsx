@@ -103,8 +103,12 @@ const suggestion = (index: number): ReviewSuggestion => ({
 
 const answerWith = (read: (request: Request) => object) => {
   globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL, init?: RequestInit) =>
-      await Promise.resolve(Response.json(read(new Request(input, init)))),
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const answer = read(new Request(input, init));
+      return await Promise.resolve(
+        answer instanceof Response ? answer : Response.json(answer),
+      );
+    },
     { preconnect: originalFetch.preconnect },
   );
 };
@@ -247,6 +251,21 @@ test("a rejection taken back before its answer says nothing of the draft", async
   });
   expect(statuses()).toEqual(["pending"]);
   expect(shown()).toEqual([]);
+});
+
+test("a rejection that could not be taken back still tells of the draft", async () => {
+  registerDocument({ type: "editing" });
+  answerWith(({ url }) =>
+    url.endsWith("/revert")
+      ? Response.json({ message: "Unavailable" }, { status: 500 })
+      : MAYBE,
+  );
+  await rejectMembers(1, (actions, change) => {
+    actions.revertChange(change);
+  });
+  expect(statuses()).toEqual(["rejected"]);
+  expect(titles()).toContain(draftMayContainText);
+  expect(titles()).toHaveLength(2);
 });
 
 test("the button says it once more when the document was closed meanwhile", async () => {
