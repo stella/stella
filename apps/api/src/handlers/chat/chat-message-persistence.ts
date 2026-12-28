@@ -76,7 +76,10 @@ import type { ChatHistorySnapshot } from "@/api/handlers/chat/history-window";
 import { planAssistantFinishPersistence } from "@/api/handlers/chat/persist-message";
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import { reconcileChatCompactionChainOnTx } from "@/api/handlers/chat/persistent-compaction";
-import { chatThreadNotFound } from "@/api/handlers/chat/queue/shared";
+import {
+  chatThreadNotFound,
+  queuedMessageNotFound,
+} from "@/api/handlers/chat/queue/shared";
 import type { CheckpointRestore } from "@/api/handlers/chat/resumed-answers";
 import { applySendThreadSettingsOnTx } from "@/api/handlers/chat/send-thread-settings";
 import type { SendThreadSettings } from "@/api/handlers/chat/send-thread-settings";
@@ -1625,7 +1628,7 @@ type AcceptedMessageClaim = ChatTurnWrites & {
 };
 
 /** Why a send is not accepted: refused, or accepted by an earlier attempt. */
-type AcceptanceRefusal = HandlerError<409> | ChatCommandReplayedError;
+type AcceptanceRefusal = HandlerError<404 | 409> | ChatCommandReplayedError;
 
 /** Refuses a send with `refusal`, or as the replay its command turns out to be. */
 type RefuseAcceptance = (
@@ -1672,15 +1675,20 @@ const MEMBER_MESSAGE_REFUSAL = {
     message: "Messages are queued ahead of this one; queue it after them",
   },
 } as const satisfies Record<
-  Exclude<MemberMessageAdmission, "admitted">,
+  Exclude<MemberMessageAdmission, "admitted" | "ended">,
   { code: string; message: string }
 >;
 
-/** Refuse a member's new message the queue must take instead. */
+/**
+ * Refuse a member's new message the queue must take instead, or one that
+ * ended in the queue, as queueing it again answers.
+ */
 export const memberMessageRefusal = (
   admission: Exclude<MemberMessageAdmission, "admitted">,
-): HandlerError<409> =>
-  new HandlerError({ status: 409, ...MEMBER_MESSAGE_REFUSAL[admission] });
+): HandlerError<404 | 409> =>
+  admission === "ended"
+    ? queuedMessageNotFound()
+    : new HandlerError({ status: 409, ...MEMBER_MESSAGE_REFUSAL[admission] });
 
 /**
  * Lock-time acceptance found that the thread moved to a different run target,
@@ -1771,10 +1779,7 @@ const takePlannedThreadOnTx = async ({
   turnAcceptance,
   tx,
 }: TakePlannedThreadOnTxOptions): Promise<
-  Result<
-    void,
-    HandlerError<404> | AcceptanceRefusal | ServerStartedTurnPlaceChangedError
-  >
+  Result<void, AcceptanceRefusal | ServerStartedTurnPlaceChangedError>
 > => {
   const { threadId } = turnAcceptance;
   const reservation = await reservePlannedChatTurnOnTx({
@@ -1946,7 +1951,7 @@ const claimTurnSourceOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
   userMessageId: SafeId<"chatMessage">;
-}): Promise<Result<void, HandlerError<409> | ChatCommandReplayedError>> => {
+}): Promise<Result<void, AcceptanceRefusal>> => {
   const taken = await takeTurnSourceOnTx({
     placement,
     source,
@@ -1971,6 +1976,7 @@ const claimTurnSourceOnTx = async ({
       return Result.err(serverStartedTurnNotDue());
     case "turn-awaiting-member":
     case "queued-ahead":
+    case "ended":
       return Result.err(memberMessageRefusal(taken));
     default:
       taken satisfies never;

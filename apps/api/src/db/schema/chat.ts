@@ -9,7 +9,10 @@ import {
   type ChatCommandType,
 } from "@stll/api-contract/chat-command";
 import type { ChatMessageRevisionEdit } from "@stll/api-contract/chat-message-revisions";
-import { CHAT_QUEUE_HOLD_REASONS } from "@stll/api-contract/chat-queue";
+import {
+  CHAT_QUEUE_HOLD_REASONS,
+  QUEUED_MESSAGE_FILES_ON_REMOVE_VALUES,
+} from "@stll/api-contract/chat-queue";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_MESSAGE_REWRITE_KINDS,
@@ -47,6 +50,7 @@ import {
   aiMemoryPolicies,
   CHAT_COMPACTION_MEMORY_ELIGIBILITIES,
   chatCommandReceiptPolicies,
+  chatKeptQueuedMessagePolicies,
   chatMessagePolicies,
   chatMessageRevisionPolicies,
   chatMessageRewritePolicies,
@@ -1048,6 +1052,8 @@ export const chatTurns = p.pgTable(
   ],
 );
 
+const QUEUED_MESSAGE_FILES_ON_REMOVE_SQL_VALUES =
+  QUEUED_MESSAGE_FILES_ON_REMOVE_VALUES.map((value) => sql.raw(`'${value}'`));
 const CHAT_QUEUE_HOLD_REASON_SQL_VALUES = CHAT_QUEUE_HOLD_REASONS.map(
   (reason) => sql.raw(`'${reason}'`),
 );
@@ -1159,6 +1165,77 @@ export const chatQueuedMessages = p.pgTable(
       withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_queued_messages'::regclass)`,
     }),
     ...chatQueuedMessagePolicies(),
+  ],
+);
+
+/**
+ * A message that left a thread's queue without being sent while a legal hold
+ * retained the chat: every column of its `chat_queued_messages` row as it was,
+ * moved in the statement that took it out of the queue. It never waits again.
+ * Deleted once no hold retains the chat (`deleteReleasedQueuedMessages`), or
+ * with the chat, whose own keys and rules cover the person, organization and
+ * matter named here.
+ */
+export const chatKeptQueuedMessages = p.pgTable(
+  "chat_kept_queued_messages",
+  {
+    /** The row's own: a message id may be queued again and end again. */
+    id: p
+      .uuid()
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    /** The id it was queued under. */
+    messageId: safeUuid<"chatMessage">("message_id").notNull(),
+    organizationId: safeOrganizationId("organization_id").notNull(),
+    workspaceId: safeWorkspaceId("workspace_id"),
+    userId: p.text("user_id").notNull(),
+    threadId: safeUuid<"chatThread">("thread_id")
+      .notNull()
+      .references(() => chatThreads.id, { onDelete: "cascade" }),
+    position: p.integer("position").notNull(),
+    request: jsonb("request").notNull(),
+    revision: p.integer("revision").notNull(),
+    acceptedApprovals: p.text("accepted_approvals", {
+      enum: DESKTOP_RUNNER_APPROVAL_MODES,
+    }),
+    uploadedFileIds: safeUuid<"userFile">("uploaded_file_ids")
+      .array()
+      .notNull(),
+    steeredRevision: p.integer("steered_revision"),
+    computerWaitStartedAt: timestamptz("computer_wait_started_at"),
+    computerWaitEndedAt: timestamptz("computer_wait_ended_at"),
+    sweptAt: timestamptz("swept_at"),
+    createdAt: timestamptz("created_at").notNull(),
+    updatedAt: timestamptz("updated_at").notNull(),
+    /** When it left the queue. */
+    endedAt: timestamptz("ended_at").notNull(),
+    /**
+     * What becomes of its uploaded files once no hold retains the chat: they
+     * go with the row, or whoever took the message back has them.
+     */
+    filesOnRemove: p
+      .text("files_on_remove", {
+        enum: QUEUED_MESSAGE_FILES_ON_REMOVE_VALUES,
+      })
+      .notNull(),
+  },
+  (table) => [
+    p.check(
+      "chat_kept_queued_messages_files_on_remove_check",
+      sql`${table.filesOnRemove} IN (${sql.join(QUEUED_MESSAGE_FILES_ON_REMOVE_SQL_VALUES, sql`, `)})`,
+    ),
+    p
+      .index("chat_kept_queued_messages_thread_message_idx")
+      .on(table.threadId, table.messageId),
+    // The owner connection (the cleanup, a member's removal) is held to RLS
+    // too (FORCE), so it is admitted by name.
+    p.pgPolicy("chat_kept_queued_messages_owner_access", {
+      for: "all",
+      to: "public",
+      using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_kept_queued_messages'::regclass)`,
+      withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_kept_queued_messages'::regclass)`,
+    }),
+    ...chatKeptQueuedMessagePolicies(),
   ],
 );
 

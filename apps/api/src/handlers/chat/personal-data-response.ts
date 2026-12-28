@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type {
+  chatKeptQueuedMessages,
   chatMessageRevisions,
   chatMessages,
   chatQueuedMessages,
@@ -317,3 +318,16 @@ true satisfies MissingExportedQueuedChatMessageColumn extends never
 true satisfies UnexpectedExportedQueuedChatMessageColumn extends never
   ? true
   : never;
+
+/** A queued message that ended and is kept, as its queue entry was exported,
+ *  with the time it left the queue. */
+export const toPersonalKeptQueuedChatMessageResponse = ({
+  id: _rowId,
+  messageId,
+  endedAt,
+  filesOnRemove: _filesOnRemove,
+  ...message
+}: typeof chatKeptQueuedMessages.$inferSelect) => ({
+  ...toPersonalQueuedChatMessageResponse({ ...message, id: messageId }),
+  endedAt: endedAt.toISOString(),
+});

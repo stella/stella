@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, getColumns, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -7,6 +7,7 @@ import {
   CHAT_QUEUE_HOLD_REASON,
   CHAT_QUEUE_SEND_REFUSAL,
   type ChatQueueHoldReason,
+  type QueuedMessageFilesOnRemove,
 } from "@stll/api-contract/chat-queue";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
@@ -14,6 +15,7 @@ import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runne
 import { lifecycleIn } from "@/api/db/literal-comparison";
 import { SETTING_USER_ID } from "@/api/db/rls";
 import {
+  chatKeptQueuedMessages,
   chatMessages,
   chatQueuedMessages,
   chatQueueHolds,
@@ -24,9 +26,16 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
-import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
+import {
+  lockChatThreadForTurnOnTx,
+  requireChatThreadRow,
+} from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
+import {
+  chatQueuedMessageHeld,
+  requireLegalHoldFence,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 /**
  * When a thread's queue may send, and the writes that keep it consistent
@@ -72,42 +81,44 @@ const dropHoldOfEmptyQueueOnTx = async ({
     );
 };
 
-/** Close the gap a removed row left, so positions stay 1..n. */
-const closePositionGapOnTx = async ({
-  position,
+/**
+ * Number the thread's queue 1..n again after messages left it. The caller
+ * holds the thread lock.
+ */
+const renumberChatQueueOnTx = async ({
   threadId,
   tx,
 }: {
-  position: number;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<void> => {
-  const shift = replayWrite(chatQueuedMessages, {
-    position: sql`${chatQueuedMessages.position} - 1`,
+  const ordered = tx
+    .select({
+      id: chatQueuedMessages.id,
+      place:
+        sql<number>`row_number() OVER (ORDER BY ${chatQueuedMessages.position}, ${chatQueuedMessages.createdAt}, ${chatQueuedMessages.id})::integer`.as(
+          "place",
+        ),
+    })
+    .from(chatQueuedMessages)
+    .where(eq(chatQueuedMessages.threadId, threadId))
+    .as("ordered");
+  const renumber = replayWrite(chatQueuedMessages, {
+    position: sql`${ordered.place}`,
+    // Moving up is not an edit of the message.
+    updatedAt: sql`${chatQueuedMessages.updatedAt}`,
   });
-  // audit: skip — renumbering the remaining queue after an audited removal
+  // audit: skip — renumbering what is still queued after one was sent or ended
   await tx
     .update(chatQueuedMessages)
-    .set(shift.set)
-    .where(
-      and(
-        eq(chatQueuedMessages.threadId, threadId),
-        gt(chatQueuedMessages.position, position),
-        shift.setWhere,
-      ),
-    );
+    .set(renumber.set)
+    .from(ordered)
+    .where(and(eq(chatQueuedMessages.id, ordered.id), renumber.setWhere));
 };
 
-export type QueuedMessageRemoval =
-  | {
-      type: "removed";
-      request: unknown;
-      /** The chat files the enqueue stored for it. */
-      uploadedFileIds: SafeId<"userFile">[];
-    }
-  | { type: "changed" }
-  | { type: "sent" }
-  | { type: "not-found" };
+/** Why a queued message could not be taken back. */
+type QueuedMessageMissed =
+  { type: "changed" } | { type: "sent" } | { type: "not-found" };
 
 /**
  * What a queued message's own wait for its sender's computer amounts to:
@@ -308,64 +319,183 @@ export const resumeChatQueueOnTx = async ({
   return "resumed";
 };
 
-/**
- * Remove a queued message at the revision the caller read, keeping positions
- * 1..n and the hold only while something is queued. One edited since
- * (another revision) stays and answers `changed`. The caller holds the
- * thread lock.
- */
-export const removeQueuedChatMessageOnTx = async ({
-  id,
-  revision,
-  threadId,
-  tx,
-}: {
+type QueuedMessageAtRevision = {
   id: SafeId<"chatMessage">;
   revision: number;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-}): Promise<QueuedMessageRemoval> => {
-  // audit: skip — the caller records the cancel, or stores the message it sends, in this transaction
-  const [removed] = await tx
-    .delete(chatQueuedMessages)
+};
+
+/** The queued message `id` as the caller read it, in the enclosing statement. */
+const queuedAtRevision = ({
+  id,
+  revision,
+  threadId,
+}: Omit<QueuedMessageAtRevision, "tx">) =>
+  and(
+    eq(chatQueuedMessages.id, id),
+    eq(chatQueuedMessages.threadId, threadId),
+    eq(chatQueuedMessages.revision, revision),
+  );
+
+/** Why no message was queued under `id` at the revision the caller read. */
+const missedRemovalOnTx = async ({
+  id,
+  threadId,
+  tx,
+}: Omit<QueuedMessageAtRevision, "revision">): Promise<QueuedMessageMissed> => {
+  const queued = await tx
+    .select({ id: chatQueuedMessages.id })
+    .from(chatQueuedMessages)
     .where(
       and(
         eq(chatQueuedMessages.id, id),
         eq(chatQueuedMessages.threadId, threadId),
-        eq(chatQueuedMessages.revision, revision),
       ),
     )
-    .returning({
-      position: chatQueuedMessages.position,
-      request: chatQueuedMessages.request,
-      uploadedFileIds: chatQueuedMessages.uploadedFileIds,
-    });
-  if (removed === undefined) {
-    const queued = await tx
-      .select({ id: chatQueuedMessages.id })
-      .from(chatQueuedMessages)
-      .where(
-        and(
-          eq(chatQueuedMessages.id, id),
-          eq(chatQueuedMessages.threadId, threadId),
-        ),
-      )
-      .limit(1);
-    if (queued.length > 0) {
-      return { type: "changed" };
-    }
-    return (await wasSentOnTx({ id, threadId, tx }))
-      ? { type: "sent" }
-      : { type: "not-found" };
+    .limit(1);
+  if (queued.length > 0) {
+    return { type: "changed" };
   }
-  await closePositionGapOnTx({ position: removed.position, threadId, tx });
-  await dropHoldOfEmptyQueueOnTx({ threadId, tx });
-  await releaseRefusalOfPassedMessageOnTx({ threadId, tx });
-  return {
-    type: "removed",
-    request: removed.request,
-    uploadedFileIds: removed.uploadedFileIds,
-  };
+  return (await wasSentOnTx({ id, threadId, tx }))
+    ? { type: "sent" }
+    : { type: "not-found" };
+};
+
+/** A message that left the queue without being sent. */
+export type EndedQueuedMessage = {
+  id: SafeId<"chatMessage">;
+  request: unknown;
+  /** The chat files the enqueue stored for it. */
+  uploadedFileIds: SafeId<"userFile">[];
+  /** `kept` while a legal hold retains the chat (`chatKeptQueuedMessages`). */
+  outcome: "deleted" | "kept";
+};
+
+type EndQueuedMessagesOptions = {
+  /** What becomes of the files of a kept one (`chatKeptQueuedMessages`). */
+  filesOnRemove: QueuedMessageFilesOnRemove;
+  organizationId: SafeId<"organization">;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+  /** Which of the thread's queued messages. */
+  which: SQL | undefined;
+};
+
+/** Every column of a queued message, under the name its kept row has it. */
+type KeptQueuedMessageColumn =
+  | "id"
+  | "messageId"
+  | "endedAt"
+  | "filesOnRemove"
+  | Exclude<keyof typeof chatQueuedMessages.$inferSelect, "id">;
+
+/**
+ * End the messages `which` names of a thread's queue, which are not sent any
+ * more: the queue holds only what is still to be sent. One a legal hold
+ * retains moves to `chatKeptQueuedMessages` as it is, in the statement that
+ * takes it out (`deleteReleasedQueuedMessages` finishes those). The queue
+ * keeps positions 1..n, and no hold of an ended message or of a queue with
+ * nothing left in it. The caller holds the organization's hold fence and then
+ * the thread lock, and records what ended.
+ */
+export const endQueuedMessagesOnTx = async ({
+  filesOnRemove,
+  organizationId,
+  threadId,
+  tx,
+  which,
+}: EndQueuedMessagesOptions): Promise<EndedQueuedMessage[]> => {
+  requireLegalHoldFence(tx, organizationId);
+  requireChatThreadRow(tx, threadId);
+  const ended = tx.$with("ended_queued_messages").as(
+    // audit: skip — the caller records in its own entry what ended
+    tx
+      .delete(chatQueuedMessages)
+      .where(and(eq(chatQueuedMessages.threadId, threadId), which))
+      .returning({
+        ...getColumns(chatQueuedMessages),
+        held: chatQueuedMessageHeld.as("held"),
+      }),
+  );
+  const kept = tx.$with("kept_queued_messages").as(
+    tx
+      .insert(chatKeptQueuedMessages)
+      .select(
+        tx
+          .select({
+            id: sql`gen_random_uuid()`.as("id"),
+            messageId: ended.id,
+            organizationId: ended.organizationId,
+            workspaceId: ended.workspaceId,
+            userId: ended.userId,
+            threadId: ended.threadId,
+            position: ended.position,
+            request: ended.request,
+            revision: ended.revision,
+            acceptedApprovals: ended.acceptedApprovals,
+            uploadedFileIds: ended.uploadedFileIds,
+            steeredRevision: ended.steeredRevision,
+            computerWaitStartedAt: ended.computerWaitStartedAt,
+            computerWaitEndedAt: ended.computerWaitEndedAt,
+            sweptAt: ended.sweptAt,
+            createdAt: ended.createdAt,
+            updatedAt: ended.updatedAt,
+            endedAt: sql`now()`.as("ended_at"),
+            filesOnRemove: sql`${filesOnRemove}::text`.as("files_on_remove"),
+          } satisfies Record<KeptQueuedMessageColumn, unknown>)
+          .from(ended)
+          .where(sql`${ended.held}`),
+      )
+      .returning({ id: chatKeptQueuedMessages.id }),
+  );
+  const messages = await tx
+    .with(ended, kept)
+    .select({
+      id: ended.id,
+      request: ended.request,
+      uploadedFileIds: ended.uploadedFileIds,
+      held: ended.held,
+    })
+    .from(ended);
+  if (messages.length > 0) {
+    await renumberChatQueueOnTx({ threadId, tx });
+    await dropHoldOfEmptyQueueOnTx({ threadId, tx });
+    await releaseRefusalOfPassedMessageOnTx({ threadId, tx });
+  }
+  return messages.map(({ held, ...message }) => ({
+    ...message,
+    outcome: held ? "kept" : "deleted",
+  }));
+};
+
+/**
+ * End a queued message at the revision the caller read: its sender or the
+ * thread's owner takes it back, or a running turn took it as a steer
+ * (`endQueuedMessagesOnTx`, whose locks this needs). One edited since stays
+ * and answers `changed`.
+ */
+export const withdrawQueuedChatMessageOnTx = async ({
+  filesOnRemove,
+  id,
+  organizationId,
+  revision,
+  threadId,
+  tx,
+}: QueuedMessageAtRevision &
+  Pick<EndQueuedMessagesOptions, "filesOnRemove" | "organizationId">): Promise<
+  { type: "withdrawn"; message: EndedQueuedMessage } | QueuedMessageMissed
+> => {
+  const [message] = await endQueuedMessagesOnTx({
+    filesOnRemove,
+    organizationId,
+    threadId,
+    tx,
+    which: queuedAtRevision({ id, revision, threadId }),
+  });
+  return message === undefined
+    ? await missedRemovalOnTx({ id, threadId, tx })
+    : { type: "withdrawn", message };
 };
 
 export type ChatQueueHoldWrite =
@@ -533,15 +663,16 @@ export const releaseChatQueueOnTx = async ({
  * the computer, which wait for the member's click alone.
  */
 export type MemberMessageAdmission =
-  "admitted" | "turn-awaiting-member" | "queued-ahead";
+  "admitted" | "turn-awaiting-member" | "queued-ahead" | "ended";
 
 /**
  * Admit a member's new message, releasing a held queue in the same statement
  * when it is admitted. When a message with the same id already waits in this
  * thread's queue, the send is refused as `queued-ahead` and any hold stays
- * untouched, so the waiting copy and its files remain in the queue. The
- * caller holds the thread lock and has refused a running turn; a refusal
- * changes nothing.
+ * untouched, so the waiting copy and its files remain in the queue. A message
+ * that ended in this queue and is kept is refused as `ended`: nothing brings
+ * it back. The caller holds the thread lock and has refused a running turn; a
+ * refusal changes nothing.
  *
  * The one admission of a message, whether its turn starts now or it first
  * waits for the member's computer: what it does to a held queue does not
@@ -557,9 +688,10 @@ export const admitMemberMessageOnTx = async ({
   tx: Transaction;
 }): Promise<MemberMessageAdmission> => {
   const admitted = sql`NOT (SELECT yes FROM awaiting)
-          AND NOT (SELECT yes FROM same_id)`;
-  // One statement on the send path: the waiting turn and any queued message
-  // with this id are read once, the hold is released only when neither waits,
+          AND NOT (SELECT yes FROM same_id)
+          AND NOT (SELECT yes FROM kept)`;
+  // One statement on the send path: the waiting turn and any queued or kept
+  // message with this id are read once, the hold is released only when none is,
   // and a queue the statement did not release was either not held or already
   // holds this message id.
   // audit: skip — releasing a hold changes no stored content; the message it admits is audited in this transaction
@@ -577,6 +709,12 @@ export const admitMemberMessageOnTx = async ({
           WHERE ${chatQueuedMessages.threadId} = ${threadId}
             AND ${chatQueuedMessages.id} = ${messageId}
         ) AS yes
+      ), kept AS (
+        SELECT EXISTS (
+          SELECT 1 FROM ${chatKeptQueuedMessages}
+          WHERE ${chatKeptQueuedMessages.threadId} = ${threadId}
+            AND ${chatKeptQueuedMessages.messageId} = ${messageId}
+        ) AS yes
       ), released AS (
         DELETE FROM ${chatQueueHolds}
         WHERE ${chatQueueHolds.threadId} = ${threadId}
@@ -586,6 +724,7 @@ export const admitMemberMessageOnTx = async ({
       SELECT
         (SELECT yes FROM awaiting) AS awaiting,
         (SELECT yes FROM same_id) AS same_id,
+        (SELECT yes FROM kept) AS kept,
         EXISTS (SELECT 1 FROM released) AS released,
         EXISTS (
           SELECT 1 FROM ${chatQueuedMessages}
@@ -602,6 +741,9 @@ export const admitMemberMessageOnTx = async ({
   }
   if (row["same_id"] === true) {
     return "queued-ahead";
+  }
+  if (row["kept"] === true) {
+    return "ended";
   }
   return row["queued"] === true && row["released"] !== true
     ? "queued-ahead"
@@ -810,7 +952,8 @@ export const holdDueChatQueueOnTx = async ({
  * in the transaction that stores it as a message, puts it in exactly one of
  * the two places at every commit; a later failure rolls both back. An edit
  * committed since the sender read it changed `revision`, so nothing is taken
- * and the sender starts over with the new body.
+ * and the sender starts over with the new body. A message that is not stored
+ * leaves through `endQueuedMessagesOnTx`.
  */
 export const takeQueuedChatMessageOnTx = async ({
   id,
@@ -826,13 +969,18 @@ export const takeQueuedChatMessageOnTx = async ({
   if (!(await isDueHeadOnTx({ id, revision, threadId, tx }))) {
     return "not-due";
   }
-  const removed = await removeQueuedChatMessageOnTx({
-    id,
-    revision,
-    threadId,
-    tx,
-  });
-  return removed.type === "removed" ? "taken" : "not-due";
+  // audit: skip — the caller stores the message it sends, in this transaction
+  const taken = await tx
+    .delete(chatQueuedMessages)
+    .where(queuedAtRevision({ id, revision, threadId }))
+    .returning({ id: chatQueuedMessages.id });
+  if (taken.length === 0) {
+    return "not-due";
+  }
+  await renumberChatQueueOnTx({ threadId, tx });
+  await dropHoldOfEmptyQueueOnTx({ threadId, tx });
+  await releaseRefusalOfPassedMessageOnTx({ threadId, tx });
+  return "taken";
 };
 
 /** Whether the thread's queue may be tried by the drain now, and its head. */

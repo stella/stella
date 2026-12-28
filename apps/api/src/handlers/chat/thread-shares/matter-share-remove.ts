@@ -76,6 +76,7 @@ const removeChatThreadMatterShare = createSafeRootHandler(
             }
             const ended = await endInFlightCoworkOnTx({
               of: { type: "lost-cowork" },
+              organizationId,
               pings,
               threadId,
               tx,

@@ -222,6 +222,7 @@ export const TENANT_SYSTEM_ACTOR = {
   sanctionsMonitoringBackfill: "system:sanctions-monitoring-backfill",
   skillLawWatch: "system:skill-law-watch",
   accountDeletionFinish: "system:account-deletion-finish",
+  keptQueuedMessages: "system:kept-queued-messages",
   matterDeletionFinish: "system:matter-deletion-finish",
   memoryCurator: "system:memory-curator",
   memoryExtractor: "system:memory-extractor",

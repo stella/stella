@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -13,7 +13,10 @@ import {
   isChatFileMimeType,
   isRunOutputMimeType,
 } from "@stll/api-contract/chat-file-types";
-import { CHAT_QUEUE_LIMIT } from "@stll/api-contract/chat-queue";
+import {
+  CHAT_QUEUE_LIMIT,
+  QUEUED_MESSAGE_FILES_ON_REMOVE,
+} from "@stll/api-contract/chat-queue";
 import { unscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
@@ -23,6 +26,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
+  chatKeptQueuedMessages,
   chatLocalRunStepContents,
   chatMessageRewrites,
   chatMessages,
@@ -263,9 +267,10 @@ type ReadNamedFileIdsOptions = {
 /**
  * The ids of `files` something in the thread names. A write whose answer was
  * lost may have been stored, and its message accepted from the queue since,
- * so every owner is read, under the thread lock: the queue, the message each
- * file was uploaded for (and what its newest rewrite replaced), and the steps
- * of runs. Messages are read by id, never the thread's whole history.
+ * so every owner is read, under the thread lock: the queue and what is kept of
+ * it with its files, the message each file was uploaded for (and what its newest rewrite
+ * replaced), and the steps of runs. Messages are read by id, never the
+ * thread's whole history.
  */
 const readNamedFileIdsOnTx = async ({
   files,
@@ -285,6 +290,38 @@ const readNamedFileIdsOnTx = async ({
   const named = new Set<string>(
     queued.rows.flatMap(({ uploadedFileIds }) => uploadedFileIds),
   );
+  // Kept messages have no limit of their own; the files asked about do.
+  const kept = await tx
+    .select({ id: userFiles.id })
+    .from(userFiles)
+    .where(
+      and(
+        inArray(
+          userFiles.id,
+          files.map(({ id }) => id),
+        ),
+        exists(
+          tx
+            .select({ id: chatKeptQueuedMessages.id })
+            .from(chatKeptQueuedMessages)
+            .where(
+              and(
+                eq(chatKeptQueuedMessages.threadId, threadId),
+                // Whoever took it back with its files decides about them.
+                eq(
+                  chatKeptQueuedMessages.filesOnRemove,
+                  QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+                ),
+                sql`${userFiles.id} = ANY(${chatKeptQueuedMessages.uploadedFileIds})`,
+              ),
+            ),
+        ),
+      ),
+    )
+    .limit(files.length);
+  for (const { id } of kept) {
+    named.add(id);
+  }
   const messageIds = new Set<SafeId<"chatMessage">>();
   const stepFileIds: SafeId<"userFile">[] = [];
   for (const { id, storedFor } of files) {

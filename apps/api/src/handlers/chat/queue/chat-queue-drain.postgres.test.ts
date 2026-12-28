@@ -12,6 +12,7 @@ import {
   CHAT_QUEUE_HOLD_REASON,
   CHAT_QUEUE_SEND_REFUSAL,
   CHAT_SEND_QUEUES_INSTEAD_CODE,
+  QUEUED_MESSAGE_FILES_ON_REMOVE,
 } from "@stll/api-contract/chat-queue";
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -90,9 +91,9 @@ import {
   readActiveChatTurnStatusOnTx,
   releaseChatQueueOnTx,
   releaseQueueForMessageOnTx,
-  removeQueuedChatMessageOnTx,
   resumeChatQueueOnTx,
   takeQueuedChatMessageOnTx,
+  withdrawQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
@@ -105,6 +106,7 @@ import {
 } from "@/api/lib/desktop-runner/store";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
@@ -1426,8 +1428,18 @@ if (!databaseUrl || !enabled) {
 
         // Owner cancels first message; coworker's message becomes head (position 1).
         await withAggregateTransaction(db, async (tx) => {
-          await removeQueuedChatMessageOnTx({
+          await shareLegalHoldFences({
+            tx,
+            organizationIds: [fixture.organizationId],
+          });
+          await lockChatThreadForTurnOnTx({
+            threadId: fixture.threadId,
+            tx,
+          });
+          await withdrawQueuedChatMessageOnTx({
+            filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
             id: firstId,
+            organizationId: fixture.organizationId,
             revision: 0,
             threadId: fixture.threadId,
             tx,
@@ -1505,6 +1517,10 @@ if (!databaseUrl || !enabled) {
         // Hold the thread lock while drain reads the owner's head and resolves
         // the owner, then cancel the owner's head before releasing the lock.
         await withAggregateTransaction(db, async (tx) => {
+          await shareLegalHoldFences({
+            tx,
+            organizationIds: [fixture.organizationId],
+          });
           expect(
             await lockChatThreadForTurnOnTx({
               threadId: fixture.threadId,
@@ -1522,8 +1538,10 @@ if (!databaseUrl || !enabled) {
                 { locktypes: ["transactionid", "tuple"] },
               )) > 0,
           });
-          await removeQueuedChatMessageOnTx({
+          await withdrawQueuedChatMessageOnTx({
+            filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
             id: firstId,
+            organizationId: fixture.organizationId,
             revision: 0,
             threadId: fixture.threadId,
             tx,
@@ -1755,8 +1773,18 @@ if (!databaseUrl || !enabled) {
 
         // Cancel the named-local message and queue one with no runTarget and runMode agent.
         await withAggregateTransaction(db, async (tx) => {
-          await removeQueuedChatMessageOnTx({
+          await shareLegalHoldFences({
+            tx,
+            organizationIds: [fixture.organizationId],
+          });
+          await lockChatThreadForTurnOnTx({
+            threadId: fixture.threadId,
+            tx,
+          });
+          await withdrawQueuedChatMessageOnTx({
+            filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
             id: namedLocalId,
+            organizationId: fixture.organizationId,
             revision: 0,
             threadId: fixture.threadId,
             tx,

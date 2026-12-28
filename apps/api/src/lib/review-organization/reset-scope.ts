@@ -187,6 +187,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "chat_run_logs",
   "chat_queue_holds",
   "chat_queued_messages",
+  "chat_kept_queued_messages",
   "chat_subagent_runs",
   "chat_secrets",
   "chat_threads",
@@ -361,6 +362,7 @@ export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_R
       "chat_run_logs",
       "chat_queue_holds",
       "chat_queued_messages",
+      "chat_kept_queued_messages",
       "chat_subagent_runs",
     ],
     // Independent search history deletion barriers under one owner policy.

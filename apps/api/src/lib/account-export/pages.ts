@@ -18,6 +18,7 @@ import {
   aiMemories,
   billingDraftUserSettings,
   chatBrowserSiteNotes,
+  chatKeptQueuedMessages,
   chatMessageRevisions,
   chatMessages,
   chatQueuedMessages,
@@ -259,6 +260,39 @@ const readChatQueuedMessagesPage = async ({
     return projectRows(
       rows.map(({ row }) => row),
       projections.chat_queued_messages,
+    );
+  });
+
+const readChatKeptQueuedMessagesPage = async ({
+  projections,
+  narrowScopedDb,
+  organizationId,
+  userId,
+  cursor,
+}: OrganizationPageQueryOptions) =>
+  await narrowScopedDb(async (tx) => {
+    const rows = await tx
+      .select({ row: chatKeptQueuedMessages })
+      .from(chatKeptQueuedMessages)
+      .innerJoin(
+        chatThreads,
+        eq(chatThreads.id, chatKeptQueuedMessages.threadId),
+      )
+      .where(
+        and(
+          eq(chatKeptQueuedMessages.organizationId, organizationId),
+          eq(chatKeptQueuedMessages.userId, userId),
+          isNull(chatKeptQueuedMessages.workspaceId),
+          personalThread(userId),
+          stillMember(organizationId, userId),
+          after(chatKeptQueuedMessages.id, cursor),
+        ),
+      )
+      .orderBy(asc(chatKeptQueuedMessages.id))
+      .limit(ACCOUNT_EXPORT_PAGE_SIZE);
+    return projectRows(
+      rows.map(({ row }) => row),
+      projections.chat_kept_queued_messages,
     );
   });
 
@@ -857,6 +891,8 @@ const readOrganizationPage = async ({
       return await readChatMessageRevisionsPage(options);
     case "chat_queued_messages":
       return await readChatQueuedMessagesPage(options);
+    case "chat_kept_queued_messages":
+      return await readChatKeptQueuedMessagesPage(options);
     case "ai_memories":
       return await readAiMemoriesPage(options);
     case "chat_browser_site_notes":

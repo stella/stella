@@ -9,7 +9,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import type { AnyPgColumn, PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { isUuid } from "@stll/uuid-codec";
@@ -18,6 +18,8 @@ import { organization } from "@/api/db/auth-schema";
 import {
   aiMemories,
   bufferObjectCleanupIntents,
+  chatKeptQueuedMessages,
+  chatQueuedMessages,
   chatSubagentRuns,
   chatThreadCompactions,
   chatThreads,
@@ -232,7 +234,8 @@ export const lockOrganizationForWholeOrganizationWork = async ({
 /**
  * Open a rewrite of a chat's history: share the organization's fence and lock
  * the thread, in one statement. A later statement reads `chatThreadHeld` of
- * the thread, which then sees every hold placed before the fence.
+ * the thread, which then sees every hold placed before the fence. Answers
+ * whether the caller has the thread's lock.
  */
 export const lockChatThreadForHistoryRewrite = async ({
   tx,
@@ -242,7 +245,7 @@ export const lockChatThreadForHistoryRewrite = async ({
   tx: Transaction;
   organizationId: SafeId<"organization">;
   threadId: SafeId<"chatThread">;
-}): Promise<void> => {
+}): Promise<boolean> => {
   const { fences } = holdStateOf(tx);
   const locked = await lockChatThreadWithLegalHoldFence({
     tx,
@@ -251,6 +254,21 @@ export const lockChatThreadForHistoryRewrite = async ({
   });
   if (locked && !fences.has(organizationId)) {
     fences.set(organizationId, "share");
+  }
+  return locked;
+};
+
+/**
+ * Stop unless this transaction holds the organization's hold fence: what the
+ * caller is about to delete is checked against the holds, and the fence comes
+ * before the rows it has locked.
+ */
+export const requireLegalHoldFence = (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+): void => {
+  if (!holdStateOf(tx).fences.has(organizationId)) {
+    panic("Take the organization's hold fence before ending work in a chat");
   }
 };
 
@@ -444,6 +462,24 @@ export const chatSubagentRunHeld = retainedByActiveHold(subagentRunRetained);
  * a column of a statement over that table.
  */
 export const chatThreadHeld = retainedByActiveHold(chatThreadRetained);
+
+/** Whether an active legal hold retains the chat a row in scope is part of. */
+const inHeldChat = (organizationId: AnyPgColumn, threadId: AnyPgColumn) =>
+  retainedByActiveHold(
+    sql`${legalHolds.organizationId} = ${organizationId} AND ${retainsChatThreads(sql`ARRAY[${threadId}]`)}`,
+  );
+
+/** For a statement over `chat_queued_messages`. */
+export const chatQueuedMessageHeld = inHeldChat(
+  chatQueuedMessages.organizationId,
+  chatQueuedMessages.threadId,
+);
+
+/** For a statement over `chat_kept_queued_messages`. */
+export const chatKeptQueuedMessageHeld = inHeldChat(
+  chatKeptQueuedMessages.organizationId,
+  chatKeptQueuedMessages.threadId,
+);
 
 /**
  * Whether an active legal hold retains the `ai_memories` row in scope, as a
@@ -1264,9 +1300,11 @@ export const organizationsWithAccountContent = async (
  */
 const HOLD_RELEASE_GRACE_HOURS = 24;
 
-const releasedWithinGraceOf = (organizationId: SafeId<"organization">) =>
+const releasedWithinGraceOf = (
+  organizationId: SafeId<"organization"> | AnyPgColumn,
+) =>
   and(
-    eq(legalHolds.organizationId, organizationId),
+    sql`${legalHolds.organizationId} = ${organizationId}`,
     sql`${legalHolds.releasedAt} > now() - make_interval(hours => ${HOLD_RELEASE_GRACE_HOURS}::int)`,
   );
 
@@ -1276,7 +1314,7 @@ const releasedWithinGraceOf = (organizationId: SafeId<"organization">) =>
  * under way.
  */
 export const holdReleasedWithinGrace = (
-  organizationId: SafeId<"organization">,
+  organizationId: SafeId<"organization"> | AnyPgColumn,
 ): SQL =>
   sql`EXISTS (SELECT 1 FROM ${legalHolds} WHERE ${releasedWithinGraceOf(organizationId)})`;
 

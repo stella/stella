@@ -575,7 +575,8 @@ const chatTurnReadCheck = sql`(
 // (`chat-queue-store.ts`). The rows prove their tenant columns match the
 // thread, with the thread's embedded-data scope, as turns do.
 const chatQueueScopeCheck = (
-  table: "chat_queued_messages" | "chat_queue_holds",
+  table:
+    "chat_queued_messages" | "chat_kept_queued_messages" | "chat_queue_holds",
   { insert }: { insert: boolean },
 ) => sql`(
   ${insert ? sql`${userCheck} AND` : sql``}
@@ -3097,6 +3098,26 @@ export const chatQueuedMessagePolicies = () => [
     for: "delete",
     to: stella,
     using: queuedMessageScopeCheck,
+  }),
+];
+
+/** Whoever may write the thread adds what leaves its queue, whoever queued it,
+ *  under the thread's organization and matter, and finds it again by id; none
+ *  of them changes or deletes it. */
+export const chatKeptQueuedMessagePolicies = () => [
+  p.pgPolicy("chat_kept_queued_message_select", {
+    for: "select",
+    to: stella,
+    using: chatDerivedThreadWriteCheck(
+      sql`chat_kept_queued_messages.thread_id`,
+    ),
+  }),
+  p.pgPolicy("chat_kept_queued_message_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatQueueScopeCheck("chat_kept_queued_messages", {
+      insert: false,
+    }),
   }),
 ];
 

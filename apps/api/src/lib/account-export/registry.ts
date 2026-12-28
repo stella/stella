@@ -138,6 +138,8 @@ export const ACCOUNT_EXPORT_REGISTRY = {
   },
   // A message the member wrote and queued: their content before it is sent.
   chat_queued_messages: { type: "exported" },
+  // One that left the queue unsent and that a legal hold retains.
+  chat_kept_queued_messages: { type: "exported" },
   // The member's own notes about how websites work.
   chat_browser_site_notes: { type: "exported" },
   // The member's own read marker and pin of threads shared with them: ids

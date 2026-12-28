@@ -1,79 +1,123 @@
 import { panic, Result } from "better-result";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { REALTIME_EVENT_TYPE } from "@stll/api-contract";
 import {
+  CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS,
   CHAT_QUEUE_ERROR_CODE,
   CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_HOLD_REASONS,
   CHAT_QUEUE_PER_SENDER_LIMIT,
+  CHAT_QUEUE_SEND_REFUSAL,
+  type ChatQueueHoldReason,
+  QUEUED_MESSAGE_FILES_ON_REMOVE,
+  type QueuedMessageFilesOnRemove,
 } from "@stll/api-contract/chat-queue";
 import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
   type ChatThreadParticipantRole,
 } from "@stll/api-contract/chat-thread-shares";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
+  chatKeptQueuedMessages,
+  chatLocalRunStepContents,
   chatMessageRevisions,
   chatMessageRewrites,
   chatMessages,
   chatMessageSearchDocuments,
   chatQueuedMessages,
+  chatQueueHolds,
   chatThreads,
   chatThreadShares,
   chatToolGrants,
   chatTurns,
+  entityDeletionCleanupRequests,
+  legalHolds,
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
+  userFiles,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
-import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import {
+  createChatAttachmentPart,
+  toPersistedChatMessageContentV3,
+} from "@/api/handlers/chat/chat-message-parts";
 import { createForkThread } from "@/api/handlers/chat/fork/create";
 import getChatMessage from "@/api/handlers/chat/messages/get";
 import getMessages from "@/api/handlers/chat/messages/list";
 import revertMessageRevision from "@/api/handlers/chat/messages/revisions/revert";
 import getMessageRewrite from "@/api/handlers/chat/messages/rewrites/get";
 import cancelQueuedChatMessage from "@/api/handlers/chat/queue/cancel";
+import { lockQueueThreadOnTx } from "@/api/handlers/chat/queue/chat-queue-store";
 import enqueueChatMessage from "@/api/handlers/chat/queue/enqueue";
 import pauseChatQueue from "@/api/handlers/chat/queue/pause";
 import readChatQueue from "@/api/handlers/chat/queue/read";
 import replaceQueuedChatMessage from "@/api/handlers/chat/queue/replace";
 import resumeChatQueue from "@/api/handlers/chat/queue/resume";
+import {
+  createSteeredQueue,
+  markSteeredQueuedMessageOnTx,
+} from "@/api/handlers/chat/queue/steered-message";
 import { readThreadValidationState } from "@/api/handlers/chat/send-message-thread";
 import leaveChatThread from "@/api/handlers/chat/thread-shares/leave";
 import listChatThreadShares from "@/api/handlers/chat/thread-shares/list";
 import removeChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-remove";
 import setChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-set";
 import removeChatThreadParticipant from "@/api/handlers/chat/thread-shares/remove";
-import { keepChatMessageRewriteOnTx } from "@/api/handlers/chat/thread-shares/rewrites";
+import {
+  keepChatMessageRewriteOnTx,
+  sharedRewriteWaitsForOnTx,
+} from "@/api/handlers/chat/thread-shares/rewrites";
 import changeChatThreadParticipantRole from "@/api/handlers/chat/thread-shares/role";
 import shareChatThread from "@/api/handlers/chat/thread-shares/share";
 import deleteThread from "@/api/handlers/chat/threads/delete";
 import getThreads from "@/api/handlers/chat/threads/list";
+import { chatThreadIsListed } from "@/api/handlers/chat/threads/list-visibility";
 import updateChatThreadPinState from "@/api/handlers/chat/threads/pin-state/update";
 import renameThread from "@/api/handlers/chat/threads/rename";
 import answerTurnRequest from "@/api/handlers/chat/turns/answer-request";
 import cancelTurn from "@/api/handlers/chat/turns/cancel";
 import steerTurn from "@/api/handlers/chat/turns/steer";
+import { deleteUploadedChatFiles } from "@/api/handlers/chat/upload-files";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { createAuditRecorder } from "@/api/lib/audit-log";
+import { AUDIT_ACTION, createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { deleteReleasedQueuedMessages } from "@/api/lib/chat/kept-queued-messages";
 import {
   PERSONAL_CONTEXT_INPUTS,
   personalContextAllowed,
   type PersonalContextInput,
 } from "@/api/lib/chat/thread-context-mode";
-import { readChatQueueGateOnTx } from "@/api/lib/db/chat-queue-gate";
+import {
+  type ChatQueueHoldWrite,
+  holdChatQueueOnTx,
+  readChatQueueGateOnTx,
+} from "@/api/lib/db/chat-queue-gate";
+import { executedRows } from "@/api/lib/db/executed-rows";
+import { createUserFileKey } from "@/api/lib/file-key";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
+import { logger } from "@/api/lib/observability/logger";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import { finishAccountDeletions } from "@/api/lib/scheduler/tasks/account-deletion-finish";
+import type {
+  SchedulerDb,
+  SchedulerTaskContext,
+} from "@/api/lib/scheduler/types";
 import * as sseModule from "@/api/lib/sse";
+import { isRecord } from "@/api/lib/type-guards";
+import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { memberReachableMatterIds } from "@/api/lib/workspaces/authorized-workspace-ids";
+import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import {
@@ -81,6 +125,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -221,6 +266,13 @@ const withFixture = async (run: (fixture: Fixture) => Promise<void>) => {
     try {
       await run(fixture);
     } finally {
+      await db
+        .delete(legalHolds)
+        .where(eq(legalHolds.organizationId, fixture.organizationId));
+      // A chat with files is not deleted.
+      await db
+        .delete(userFiles)
+        .where(inArray(userFiles.userId, Object.values(fixture.people)));
       await db
         .delete(chatThreads)
         .where(eq(chatThreads.organizationId, fixture.organizationId));
@@ -1899,6 +1951,1364 @@ const answerEditTests = () => {
   });
 };
 
+const leaveAs = async (fixture: Fixture, thread: Thread, person: Person) =>
+  await callAs(
+    fixture,
+    person,
+    "/v1/chat/threads/:threadId/shares/me",
+    leaveChatThread,
+    { params: { threadId: thread.threadId } },
+  );
+
+const removeFromOrganization = async (fixture: Fixture, person: Person) => {
+  const seat = and(
+    eq(member.organizationId, fixture.organizationId),
+    eq(member.userId, fixture.people[person]),
+  );
+  const [membership] = await fixture.db
+    .select({ id: member.id })
+    .from(member)
+    .where(seat);
+  await fixture.db.transaction(
+    async (tx) =>
+      await removeOrganizationMemberInTransaction(tx, {
+        organizationId: fixture.organizationId,
+        userId: fixture.people[person],
+        memberId: membership?.id ?? panic("The person is no member"),
+        actor: { type: "user", userId: fixture.people.owner },
+      }),
+  );
+};
+
+type AccessEnding = {
+  /** How the colleague may write into the thread before. */
+  through: "member" | "matter";
+  end: (fixture: Fixture, thread: Thread) => Promise<unknown>;
+};
+
+/** Every way a colleague loses the right to write into a shared thread. */
+const ACCESS_ENDINGS = {
+  "they leave the chat": {
+    through: "member",
+    end: async (fixture, thread) => await leaveAs(fixture, thread, "colleague"),
+  },
+  "they leave the chat after losing one of its matters": {
+    through: "member",
+    end: async (fixture, thread) => {
+      await fixture.db
+        .update(chatThreads)
+        .set({ contextMatterIds: [fixture.otherMatter] })
+        .where(eq(chatThreads.id, thread.threadId));
+      await leaveAs(fixture, thread, "colleague");
+    },
+  },
+  "the owner takes them off the chat": {
+    through: "member",
+    end: async (fixture, thread) =>
+      await callAs(
+        fixture,
+        "owner",
+        "/v1/chat/threads/:threadId/shares/members/:userId",
+        removeChatThreadParticipant,
+        {
+          params: {
+            threadId: thread.threadId,
+            userId: fixture.people.colleague,
+          },
+        },
+      ),
+  },
+  "the owner lets them only read": {
+    through: "member",
+    end: async (fixture, thread) =>
+      await changeRole(fixture, thread, "colleague", "view"),
+  },
+  "the owner lets the matter only read": {
+    through: "matter",
+    end: async (fixture, thread) =>
+      await shareWithMatter(fixture, thread, "view"),
+  },
+  "the owner ends the matter share": {
+    through: "matter",
+    end: async (fixture, thread) =>
+      await callAs(
+        fixture,
+        "owner",
+        "/v1/chat/threads/:threadId/shares/matter",
+        removeChatThreadMatterShare,
+        { params: { threadId: thread.threadId } },
+      ),
+  },
+  "they leave the organization": {
+    through: "member",
+    end: async (fixture) => await removeFromOrganization(fixture, "colleague"),
+  },
+} as const satisfies Record<string, AccessEnding>;
+
+const ENDING_CASES = Object.entries<AccessEnding>(ACCESS_ENDINGS).flatMap(
+  ([name, ending]) =>
+    (["with", "without"] as const).map(
+      (hold) =>
+        [name, `${hold} a legal hold`, ending, hold === "with"] as const,
+    ),
+);
+
+const placeHold = async (fixture: Fixture) => {
+  const id = createSafeId<"legalHold">();
+  await fixture.db.insert(legalHolds).values({
+    id,
+    organizationId: fixture.organizationId,
+    scopeType: "matter",
+    workspaceId: fixture.matter,
+    placedBy: fixture.people.owner,
+    reason: "Preserve matter evidence",
+  });
+  return id;
+};
+
+const releaseHold = async (
+  fixture: Fixture,
+  id: SafeId<"legalHold">,
+  hoursAgo: number,
+) =>
+  await fixture.db
+    .update(legalHolds)
+    .set({
+      releasedAt: sql`now() - make_interval(hours => ${hoursAgo}::int)`,
+      releasedBy: fixture.people.owner,
+      releaseReason: "Matter closed",
+    })
+    .where(eq(legalHolds.id, id));
+
+const storedQueue = async (fixture: Fixture, thread: Thread) =>
+  await fixture.db
+    .select()
+    .from(chatQueuedMessages)
+    .where(eq(chatQueuedMessages.threadId, thread.threadId));
+
+/** What is kept of the thread's queue, in the order it had there. */
+const keptOfQueue = async (fixture: Fixture, thread: Thread) =>
+  await fixture.db
+    .select()
+    .from(chatKeptQueuedMessages)
+    .where(eq(chatKeptQueuedMessages.threadId, thread.threadId))
+    .orderBy(chatKeptQueuedMessages.position);
+
+/** The kept row of a queued message: every column as it was, under a key of
+ *  its own. */
+const asKept = ({ id, ...row }: typeof chatQueuedMessages.$inferSelect) => ({
+  ...row,
+  filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+  id: expect.any(String),
+  messageId: id,
+  endedAt: expect.any(Date),
+});
+
+/** The queue as `person` reads it. */
+const queueSeenBy = async (fixture: Fixture, thread: Thread, person: Person) =>
+  await callAs(fixture, person, QUEUE_ROUTE, readChatQueue, {
+    params: { threadId: thread.threadId },
+  });
+
+/** The colleague may write into the thread, whatever ended it before. */
+const letColleagueWrite = async (
+  fixture: Fixture,
+  thread: Thread,
+  through: AccessEnding["through"],
+) => {
+  const { colleague } = fixture.people;
+  const seat = and(
+    eq(member.organizationId, fixture.organizationId),
+    eq(member.userId, colleague),
+  );
+  if ((await fixture.db.select().from(member).where(seat)).length === 0) {
+    await fixture.db.insert(member).values({
+      id: mintAuthProviderIdValue(),
+      organizationId: fixture.organizationId,
+      userId: colleague,
+      role: "member",
+      createdAt,
+    });
+  }
+  await fixture.db
+    .insert(workspaceMembers)
+    .values(
+      [fixture.matter, fixture.otherMatter].map((workspaceId) => ({
+        workspaceId,
+        userId: colleague,
+      })),
+    )
+    .onConflictDoNothing();
+  if (through === "matter") {
+    await shareWithMatter(fixture, thread, "cowork");
+    return;
+  }
+  await fixture.db
+    .delete(chatThreadShares)
+    .where(
+      and(
+        eq(chatThreadShares.threadId, thread.threadId),
+        eq(chatThreadShares.userId, colleague),
+      ),
+    );
+  await share(fixture, thread, "colleague", "cowork");
+};
+
+const storeColleaguesFile = async (fixture: Fixture, thread: Thread) => {
+  const fileId = createSafeId<"userFile">();
+  const s3Key = createUserFileKey({
+    fileId,
+    mimeType: "application/pdf",
+    organizationId: fixture.organizationId,
+  });
+  await fixture.db.insert(userFiles).values({
+    id: fileId,
+    fileName: "Annex.pdf",
+    mimeType: "application/pdf",
+    s3Key,
+    sha256Hex: "0".repeat(64),
+    sizeBytes: 1,
+    threadId: thread.threadId,
+    userId: fixture.people.colleague,
+  });
+  return { fileId, s3Key };
+};
+
+/** A step of a run that shows the file, beside an answer that names none. */
+const showInRunStep = async (
+  fixture: Fixture,
+  { threadId }: Thread,
+  userFileId: SafeId<"userFile">,
+) => {
+  const messageId = createSafeId<"chatMessage">();
+  await fixture.db.insert(chatMessages).values({
+    id: messageId,
+    threadId,
+    userId: fixture.people.colleague,
+    role: "assistant",
+    content: toPersistedChatMessageContentV3({
+      data: [{ type: "text", content: "Hotovo." }],
+    }),
+  });
+  await fixture.db.insert(chatLocalRunStepContents).values({
+    threadId,
+    stepKey: "a".repeat(64),
+    runId: Bun.randomUUIDv7(),
+    messageId,
+    kind: "image",
+    outcome: "stored",
+    totalBytes: 1,
+    storedBytes: 1,
+    userFileId,
+  });
+};
+
+const sweepReleased = async (fixture: Fixture) =>
+  await finishAccountDeletions(
+    asTestRaw<SchedulerTaskContext>({
+      db: fixture.db,
+      dueAt: DueSlot.of({ nextRunAt: createdAt }),
+      logger,
+      runId: createSafeId<"schedulerJobRun">(),
+      scheduleContinuation: () => undefined,
+      signal: new AbortController().signal,
+    }),
+  );
+
+const HOLDS_OF_A_QUEUE = {
+  member: () => ({ reason: "member" }),
+  "usage-limit": () => ({ reason: "usage-limit" }),
+  "computer-away": () => ({ reason: "computer-away" }),
+  "turn-failed": ({ turnId }) => ({ reason: "turn-failed", turnId }),
+  "turn-interrupted": ({ turnId }) => ({ reason: "turn-interrupted", turnId }),
+  "send-refused": ({ queuedMessageId }) => ({
+    reason: "send-refused",
+    queuedMessageId,
+    refusalCode: "chat_model_unavailable",
+  }),
+} as const satisfies Record<
+  ChatQueueHoldReason,
+  (of: {
+    queuedMessageId: SafeId<"chatMessage">;
+    turnId: SafeId<"chatTurn">;
+  }) => ChatQueueHoldWrite
+>;
+
+const gateOf = async (fixture: Fixture, thread: Thread) =>
+  await fixture.db.transaction(
+    async (tx) =>
+      await readChatQueueGateOnTx({ threadId: thread.threadId, tx }),
+  );
+
+/** What became of a queued message the colleague handed to a running turn. */
+const STEERS = {
+  "the turn took": { report: "taken", leaves: true },
+  "the turn refused": { report: "refused", leaves: false },
+  "was edited since": {
+    report: "taken",
+    leaves: false,
+    before: async (fixture, thread, id) => {
+      const edited = queuedSend("Upravené");
+      await callAs(
+        fixture,
+        "colleague",
+        QUEUED_ROUTE,
+        replaceQueuedChatMessage,
+        {
+          params: { threadId: thread.threadId, messageId: id },
+          body: {
+            revision: 0,
+            send: { ...edited, message: { ...edited.message, id } },
+          },
+        },
+      );
+    },
+  },
+} as const satisfies Record<
+  string,
+  {
+    report: "taken" | "refused";
+    leaves: boolean;
+    before?: (
+      fixture: Fixture,
+      thread: Thread,
+      id: SafeId<"chatMessage">,
+    ) => Promise<unknown>;
+  }
+>;
+
+/** The colleague hands their queued message to a turn, as the steer route does. */
+const steerQueued = async (
+  fixture: Fixture,
+  thread: Thread,
+  id: SafeId<"chatMessage">,
+  settleOn: (safeDb: SafeDb) => SafeDb = (safeDb) => safeDb,
+) => {
+  const {
+    recordAuditEvent,
+    safeDb,
+    user: sender,
+  } = contextOf(fixture, "colleague", QUEUED_ROUTE, {});
+  const { organizationId } = fixture;
+  const { threadId } = thread;
+  const marked = await safeDb(async (tx) => {
+    await lockQueueThreadOnTx({
+      organizationId,
+      threadId,
+      tx,
+      userId: sender.id,
+    });
+    return await markSteeredQueuedMessageOnTx({
+      id,
+      revision: 0,
+      threadId,
+      tx,
+    });
+  });
+  expect(marked).toEqual(Result.ok("marked"));
+  return createSteeredQueue({
+    organizationId,
+    recordAuditEvent,
+    safeDb: settleOn(safeDb),
+    threadId,
+    userId: sender.id,
+  });
+};
+
+const queueEntriesOf = async (fixture: Fixture, id: SafeId<"chatMessage">) =>
+  (
+    await fixture.db
+      .select({ action: auditLogs.action, metadata: auditLogs.metadata })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.organizationId, fixture.organizationId),
+          eq(auditLogs.resourceId, id),
+        ),
+      )
+  ).filter(({ action }) => action !== AUDIT_ACTION.CREATE);
+
+const endedQueueTests = () => {
+  test.each(ENDING_CASES)(
+    "a queued message ends when %s, %s, and the next one is sent",
+    async (_name, _hold, { end, through }, isHeld) => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await letColleagueWrite(fixture, thread, through);
+        const theirs = await enqueueAs(fixture, thread, "colleague", "Moje");
+        const owners = await enqueueAs(fixture, thread, "owner", "Další");
+        const before = await storedQueue(fixture, thread);
+        expect(before).toHaveLength(2);
+        const legalHold = isHeld ? await placeHold(fixture) : null;
+
+        await end(fixture, thread);
+
+        const written = before.filter(({ id }) => id === theirs.id);
+        expect(await keptOfQueue(fixture, thread)).toEqual(
+          isHeld ? written.map(asKept) : [],
+        );
+        expect(
+          (await storedQueue(fixture, thread)).map(({ id }) => id),
+        ).toEqual([owners.id]);
+        expect(await queueSeenBy(fixture, thread, "owner")).toMatchObject({
+          items: [{ id: owners.id, position: 1 }],
+          hold: null,
+        });
+        expect(await gateOf(fixture, thread)).toMatchObject({
+          type: "due",
+          head: { id: owners.id },
+        });
+
+        // Invited again, they find nothing of it, and it takes no place.
+        await letColleagueWrite(fixture, thread, through);
+        expect(await queueSeenBy(fixture, thread, "colleague")).toMatchObject({
+          items: [{ id: owners.id, position: 1 }],
+          hold: null,
+        });
+        const again = [];
+        for (let index = 0; index < CHAT_QUEUE_PER_SENDER_LIMIT; index += 1) {
+          again.push(await enqueueAs(fixture, thread, "colleague", "Znovu"));
+        }
+        expect(again.at(-1)?.answer).toMatchObject({
+          item: { position: CHAT_QUEUE_PER_SENDER_LIMIT + 1 },
+        });
+        await fixture.db.delete(chatQueuedMessages).where(
+          inArray(
+            chatQueuedMessages.id,
+            again.map(({ id }) => id),
+          ),
+        );
+
+        if (legalHold !== null) {
+          await sweepReleased(fixture);
+          expect(await keptOfQueue(fixture, thread)).toHaveLength(1);
+          await releaseHold(fixture, legalHold, 1);
+          await sweepReleased(fixture);
+          expect(await keptOfQueue(fixture, thread)).toHaveLength(1);
+          await releaseHold(fixture, legalHold, 25);
+          await sweepReleased(fixture);
+        }
+        expect(await keptOfQueue(fixture, thread)).toEqual([]);
+        expect(
+          (await storedQueue(fixture, thread)).map(({ id }) => id),
+        ).toEqual([owners.id]);
+      });
+    },
+  );
+
+  test.each(
+    CHAT_QUEUE_HOLD_REASONS.flatMap((reason) =>
+      (["with", "without"] as const).map(
+        (hold) => [reason, `${hold} a legal hold`, hold === "with"] as const,
+      ),
+    ),
+  )(
+    "a queue held for %s, %s, waits for nothing once its last message ends",
+    async (reason, _hold, isHeld) => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await letColleagueWrite(fixture, thread, "member");
+        const theirs = await enqueueAs(fixture, thread, "colleague", "Moje");
+        const [turn] = await fixture.db
+          .select({ id: chatTurns.id })
+          .from(chatTurns)
+          .where(eq(chatTurns.threadId, thread.threadId));
+        await fixture.db.transaction(async (tx) => {
+          await holdChatQueueOnTx({
+            hold: HOLDS_OF_A_QUEUE[reason]({
+              queuedMessageId: theirs.id,
+              turnId: turn?.id ?? panic("The fixture thread has no turn"),
+            }),
+            threadId: thread.threadId,
+            tx,
+          });
+        });
+        const holds = async () =>
+          (
+            await fixture.db
+              .select({ reason: chatQueueHolds.reason })
+              .from(chatQueueHolds)
+              .where(eq(chatQueueHolds.threadId, thread.threadId))
+          ).map((row) => row.reason);
+        expect(await holds()).toEqual([reason]);
+        if (isHeld) {
+          await placeHold(fixture);
+        }
+
+        await leaveAs(fixture, thread, "colleague");
+        expect(await holds()).toEqual([]);
+        const next = await enqueueAs(fixture, thread, "owner", "Další");
+        expect(await gateOf(fixture, thread)).toMatchObject({
+          type: "due",
+          head: { id: next.id },
+        });
+      });
+    },
+  );
+
+  test("an ended message keeps no chat listed, blocks no rewrite, and is not queued again under its id", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await letColleagueWrite(fixture, thread, "member");
+      const theirs = await enqueueAs(fixture, thread, "colleague", "Moje");
+      await placeHold(fixture);
+      await leaveAs(fixture, thread, "colleague");
+      await letColleagueWrite(fixture, thread, "member");
+
+      expect(
+        await fixture.db.transaction(
+          async (tx) =>
+            await sharedRewriteWaitsForOnTx({
+              threadId: thread.threadId,
+              tx,
+              userId: fixture.people.owner,
+            }),
+        ),
+      ).toBe("nothing");
+      const send = queuedSend("Moje");
+      expect(
+        await callAs(fixture, "colleague", QUEUE_ROUTE, enqueueChatMessage, {
+          params: { threadId: thread.threadId },
+          body: {
+            send: { ...send, message: { ...send.message, id: theirs.id } },
+          },
+        }),
+      ).toMatchObject(refusal(404, CHAT_QUEUE_ERROR_CODE.notFound));
+      await fixture.db
+        .delete(chatTurns)
+        .where(eq(chatTurns.threadId, thread.threadId));
+      await fixture.db
+        .delete(chatMessages)
+        .where(eq(chatMessages.threadId, thread.threadId));
+      expect(
+        await fixture.db
+          .select({ id: chatThreads.id })
+          .from(chatThreads)
+          .where(and(eq(chatThreads.id, thread.threadId), chatThreadIsListed)),
+      ).toEqual([]);
+    });
+  });
+
+  test.each(
+    (["colleague", "owner"] as const).flatMap((person) =>
+      (["with", "without"] as const).map(
+        (hold) => [person, `${hold} a legal hold`, hold === "with"] as const,
+      ),
+    ),
+  )(
+    "a queued message the %s takes back, %s, leaves the queue at once",
+    async (person, _hold, isHeld) => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await letColleagueWrite(fixture, thread, "member");
+        const theirs = await enqueueAs(fixture, thread, "colleague", "Moje");
+        const next = await enqueueAs(fixture, thread, "owner", "Další");
+        const before = (await storedQueue(fixture, thread)).filter(
+          ({ id }) => id === theirs.id,
+        );
+        const legalHold = isHeld ? await placeHold(fixture) : null;
+        const takeBack = async () =>
+          await callAs(fixture, person, QUEUED_ROUTE, cancelQueuedChatMessage, {
+            params: { threadId: thread.threadId, messageId: theirs.id },
+            query: {
+              files: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+              revision: 0,
+            },
+          });
+
+        expect(await takeBack()).toMatchObject({
+          message: {
+            id: theirs.id,
+            parts: [{ type: "text", content: "Moje" }],
+          },
+        });
+
+        const kept = async () => await keptOfQueue(fixture, thread);
+        // The files are the sender's to remove, whoever takes the message back.
+        const filesOnRemove =
+          person === "colleague"
+            ? QUEUED_MESSAGE_FILES_ON_REMOVE.delete
+            : QUEUED_MESSAGE_FILES_ON_REMOVE.keep;
+        expect(await kept()).toEqual(
+          isHeld
+            ? before.map((row) => ({ ...asKept(row), filesOnRemove }))
+            : [],
+        );
+        expect(await queueSeenBy(fixture, thread, "colleague")).toMatchObject({
+          items: [{ id: next.id, position: 1 }],
+          hold: null,
+        });
+        expect(await gateOf(fixture, thread)).toMatchObject({
+          type: "due",
+          head: { id: next.id },
+        });
+        expect(await takeBack()).toEqual({ message: null });
+        expect(
+          (
+            await fixture.db
+              .select({ action: auditLogs.action })
+              .from(auditLogs)
+              .where(
+                and(
+                  eq(auditLogs.organizationId, fixture.organizationId),
+                  eq(auditLogs.resourceId, theirs.id),
+                ),
+              )
+          ).filter(({ action }) => action !== AUDIT_ACTION.CREATE),
+        ).toEqual([
+          { action: isHeld ? AUDIT_ACTION.UPDATE : AUDIT_ACTION.DELETE },
+        ]);
+
+        if (legalHold !== null) {
+          await releaseHold(fixture, legalHold, 1);
+          await sweepReleased(fixture);
+          expect(await kept()).toHaveLength(1);
+          await releaseHold(fixture, legalHold, 25);
+          await sweepReleased(fixture);
+          expect(await kept()).toEqual([]);
+        }
+      });
+    },
+  );
+
+  test.each(
+    Object.entries(STEERS).flatMap(([name, steer]) =>
+      (["with", "without"] as const).map(
+        (hold) =>
+          [name, `${hold} a legal hold`, steer, hold === "with"] as const,
+      ),
+    ),
+  )(
+    "a queued message handed to a turn, which %s, %s, leaves the queue only if taken",
+    async (_name, _hold, steer, isHeld) => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await letColleagueWrite(fixture, thread, "member");
+        const theirs = await enqueueAs(fixture, thread, "colleague", "Moje");
+        const next = await enqueueAs(fixture, thread, "owner", "Další");
+        const steered = await steerQueued(fixture, thread, theirs.id);
+        if ("before" in steer) {
+          await steer.before(fixture, thread, theirs.id);
+        }
+        const own = async () =>
+          (await storedQueue(fixture, thread)).filter(
+            ({ id }) => id === theirs.id,
+          );
+        const [before] = await own();
+        const entries = await queueEntriesOf(fixture, theirs.id);
+        if (isHeld) {
+          await placeHold(fixture);
+        }
+
+        expect(await steered.settle(theirs.id, steer.report)).toEqual(
+          Result.ok(undefined),
+        );
+
+        const written = before ?? panic("The message was not queued");
+        expect(await own()).toEqual(
+          steer.leaves ? [] : [{ ...written, steeredRevision: null }],
+        );
+        expect(await keptOfQueue(fixture, thread)).toEqual(
+          steer.leaves && isHeld ? [asKept(written)] : [],
+        );
+        const seen = await queueSeenBy(fixture, thread, "colleague");
+        expect(seen).toMatchObject({
+          items: (steer.leaves ? [next.id] : [theirs.id, next.id]).map(
+            (id, index) => ({ id, position: index + 1 }),
+          ),
+          hold: null,
+        });
+        const added = (await queueEntriesOf(fixture, theirs.id)).slice(
+          entries.length,
+        );
+        expect(added).toHaveLength(steer.leaves ? 1 : 0);
+        if (steer.leaves) {
+          expect(added).toMatchObject([
+            {
+              action: isHeld ? AUDIT_ACTION.UPDATE : AUDIT_ACTION.DELETE,
+              metadata: { steered: true },
+            },
+          ]);
+        }
+      });
+    },
+  );
+
+  test.each([
+    ["with", true],
+    ["without", false],
+  ] as const)(
+    "a turn's report on the message of somebody who left the chat, %s a legal hold, changes nothing",
+    async (_hold, isHeld) => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await letColleagueWrite(fixture, thread, "member");
+        const theirs = await enqueueAs(fixture, thread, "colleague", "Moje");
+        await enqueueAs(fixture, thread, "owner", "Další");
+        const steered = await steerQueued(fixture, thread, theirs.id);
+        if (isHeld) {
+          await placeHold(fixture);
+        }
+        await leaveAs(fixture, thread, "colleague");
+        const left = await storedQueue(fixture, thread);
+        const kept = await keptOfQueue(fixture, thread);
+        expect(left).toHaveLength(1);
+        expect(kept).toHaveLength(isHeld ? 1 : 0);
+
+        expect(await steered.settle(theirs.id, "taken")).toEqual(
+          Result.ok(undefined),
+        );
+
+        expect(await storedQueue(fixture, thread)).toEqual(left);
+        expect(await keptOfQueue(fixture, thread)).toEqual(kept);
+      });
+    },
+  );
+
+  test.each([
+    ["with", true],
+    ["without", false],
+  ] as const)(
+    "a refusal of a message that ends goes with it, %s a legal hold, and the next one is sent",
+    async (_hold, isHeld) => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await letColleagueWrite(fixture, thread, "member");
+        const theirs = await enqueueAs(fixture, thread, "colleague", "Moje");
+        const next = await enqueueAs(fixture, thread, "owner", "Další");
+        await fixture.db.transaction(async (tx) => {
+          await holdChatQueueOnTx({
+            hold: {
+              reason: "send-refused",
+              queuedMessageId: theirs.id,
+              refusalCode: CHAT_QUEUE_SEND_REFUSAL.memberUnavailable,
+            },
+            threadId: thread.threadId,
+            tx,
+          });
+        });
+        if (isHeld) {
+          await placeHold(fixture);
+        }
+
+        await leaveAs(fixture, thread, "colleague");
+
+        expect(await gateOf(fixture, thread)).toMatchObject({
+          type: "due",
+          head: { id: next.id },
+        });
+        expect(await queueSeenBy(fixture, thread, "owner")).toMatchObject({
+          items: [{ id: next.id }],
+          hold: null,
+        });
+      });
+    },
+  );
+
+  test("a message moves with every column it has, and one queued again under its id and ended again is kept beside it", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await letColleagueWrite(fixture, thread, "member");
+      const theirs = await enqueueAs(fixture, thread, "colleague", "Moje");
+      // No column is left at its default or empty.
+      const [written = panic("The message was not queued")] = await fixture.db
+        .update(chatQueuedMessages)
+        .set({
+          acceptedApprovals: "ask",
+          computerWaitEndedAt: new Date(createdAt.getTime() + 60_000),
+          computerWaitStartedAt: createdAt,
+          createdAt: new Date(createdAt.getTime() - 60_000),
+          position: 3,
+          revision: 4,
+          steeredRevision: 2,
+          sweptAt: createdAt,
+          updatedAt: new Date(createdAt.getTime() - 30_000),
+          uploadedFileIds: [createSafeId<"userFile">()],
+        })
+        .where(eq(chatQueuedMessages.id, theirs.id))
+        .returning();
+      expect(
+        Object.entries(written).filter(([, value]) => value === null),
+      ).toEqual([]);
+      await placeHold(fixture);
+
+      await leaveAs(fixture, thread, "colleague");
+      expect(await keptOfQueue(fixture, thread)).toEqual([asKept(written)]);
+
+      const again = { ...written, position: 5 };
+      await fixture.db.insert(chatQueuedMessages).values(again);
+      await letColleagueWrite(fixture, thread, "member");
+      await leaveAs(fixture, thread, "colleague");
+      expect(await keptOfQueue(fixture, thread)).toEqual(
+        [written, again].map(asKept),
+      );
+      expect(await storedQueue(fixture, thread)).toEqual([]);
+    });
+  });
+
+  test("a message taken back while a hold is being placed waits for it and is kept", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await letColleagueWrite(fixture, thread, "member");
+      const theirs = await enqueueAs(fixture, thread, "colleague", "Moje");
+      const [written = panic("The message was not queued")] = await storedQueue(
+        fixture,
+        thread,
+      );
+      const takenBack = await fixture.db.transaction(async (tx) => {
+        await lockLegalHoldOrganization({
+          tx,
+          organizationId: fixture.organizationId,
+        });
+        await tx.insert(legalHolds).values({
+          id: createSafeId<"legalHold">(),
+          organizationId: fixture.organizationId,
+          scopeType: "matter",
+          workspaceId: fixture.matter,
+          placedBy: fixture.people.owner,
+          reason: "Preserve matter evidence",
+        });
+        const answer = callAs(
+          fixture,
+          "colleague",
+          QUEUED_ROUTE,
+          cancelQueuedChatMessage,
+          {
+            params: { threadId: thread.threadId, messageId: theirs.id },
+            query: {
+              files: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+              revision: 0,
+            },
+          },
+        );
+        await waitForExternalState({
+          description: "taking the message back waits on the hold",
+          read: async () =>
+            (await countHeldLockWaiters(
+              async (text) => await tx.execute(sql.raw(text)),
+              { locktypes: ["advisory"] },
+            )) > 0,
+        });
+        return { answer };
+      });
+
+      expect(await takenBack.answer).toMatchObject({
+        message: { id: theirs.id },
+      });
+      expect(await storedQueue(fixture, thread)).toEqual([]);
+      expect(await keptOfQueue(fixture, thread)).toEqual([asKept(written)]);
+    });
+  });
+
+  test("a steered message a turn took ends although a hold is being placed for longer than a statement waits", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await letColleagueWrite(fixture, thread, "member");
+      const theirs = await enqueueAs(fixture, thread, "colleague", "Moje");
+      let attempts = 0;
+      const steered = await steerQueued(
+        fixture,
+        thread,
+        theirs.id,
+        (safeDb) => async (run, retry) =>
+          await safeDb(async (tx) => {
+            attempts += 1;
+            await tx.execute(sql`SET LOCAL lock_timeout = '300ms'`);
+            return await run(tx);
+          }, retry),
+      );
+      const settled = await fixture.db.transaction(async (tx) => {
+        await lockLegalHoldOrganization({
+          tx,
+          organizationId: fixture.organizationId,
+        });
+        await tx.insert(legalHolds).values({
+          id: createSafeId<"legalHold">(),
+          organizationId: fixture.organizationId,
+          scopeType: "matter",
+          workspaceId: fixture.matter,
+          placedBy: fixture.people.owner,
+          reason: "Preserve matter evidence",
+        });
+        const answer = steered.settle(theirs.id, "taken");
+        await waitForExternalState({
+          description: "the settlement is tried again",
+          read: async () => await Promise.resolve(attempts > 1),
+        });
+        return { answer };
+      });
+
+      expect(await settled.answer).toEqual(Result.ok(undefined));
+      expect(await storedQueue(fixture, thread)).toEqual([]);
+      expect(await keptOfQueue(fixture, thread)).toHaveLength(1);
+    });
+  });
+
+  const fileCases: {
+    name: string;
+    /** What happens to the messages, the first of which has the file. */
+    ends: (scope: {
+      fixture: Fixture;
+      messageIds: readonly SafeId<"chatMessage">[];
+      takeBack: (options: {
+        files: QueuedMessageFilesOnRemove;
+        id: SafeId<"chatMessage"> | undefined;
+        person?: Person;
+      }) => Promise<void>;
+      thread: Thread;
+    }) => Promise<unknown>;
+    /** How many messages the queue has; each after the first names the file. */
+    messages: number;
+    alsoNamedBy: "nothing" | "a sent message" | "a step of a run";
+    /** Other kept messages of the chat, ended before the last one. */
+    keptBefore: number;
+    file: "goes" | "stays";
+  }[] = [
+    {
+      name: "a message taken back with its files",
+      ends: async ({ messageIds: [id], takeBack }) =>
+        await takeBack({ files: "delete", id }),
+      messages: 1,
+      alsoNamedBy: "nothing",
+      keptBefore: 0,
+      file: "goes",
+    },
+    {
+      name: "a message of somebody who left the chat",
+      ends: async ({ fixture, thread }) =>
+        await leaveAs(fixture, thread, "colleague"),
+      messages: 1,
+      alsoNamedBy: "nothing",
+      keptBefore: 0,
+      file: "goes",
+    },
+    {
+      name: "a message taken back with files a sent message names",
+      ends: async ({ messageIds: [id], takeBack }) =>
+        await takeBack({ files: "delete", id }),
+      messages: 1,
+      alsoNamedBy: "a sent message",
+      keptBefore: 0,
+      file: "stays",
+    },
+    {
+      name: "a message taken back with files a step of a run shows",
+      ends: async ({ messageIds: [id], takeBack }) =>
+        await takeBack({ files: "delete", id }),
+      messages: 1,
+      alsoNamedBy: "a step of a run",
+      keptBefore: 0,
+      file: "stays",
+    },
+    {
+      name: "a message taken back to be changed",
+      ends: async ({ messageIds: [id], takeBack }) =>
+        await takeBack({ files: "keep", id }),
+      messages: 1,
+      alsoNamedBy: "nothing",
+      keptBefore: 0,
+      file: "stays",
+    },
+    {
+      name: "a colleague's message the chat's owner takes back",
+      ends: async ({ messageIds: [id], takeBack }) =>
+        await takeBack({ files: "delete", id, person: "owner" }),
+      messages: 1,
+      alsoNamedBy: "nothing",
+      keptBefore: 0,
+      file: "stays",
+    },
+    ...[0, 250].flatMap((keptBefore) => [
+      {
+        name: `two messages, the later one taken back to be changed, ${keptBefore} others between`,
+        ends: async ({ messageIds: [first, second], takeBack }) => {
+          await takeBack({ files: "delete", id: first });
+          await takeBack({ files: "keep", id: second });
+        },
+        messages: 2,
+        alsoNamedBy: "nothing",
+        keptBefore,
+        file: "stays",
+      } satisfies (typeof fileCases)[number],
+      {
+        name: `two messages taken back with their files, ${keptBefore} others between`,
+        ends: async ({ messageIds: [first, second], takeBack }) => {
+          await takeBack({ files: "delete", id: first });
+          await takeBack({ files: "delete", id: second });
+        },
+        messages: 2,
+        alsoNamedBy: "nothing",
+        keptBefore,
+        file: "goes",
+      } satisfies (typeof fileCases)[number],
+    ]),
+  ];
+
+  test.each(fileCases)(
+    "once the hold is released, the file of $name $file",
+    async ({ alsoNamedBy, ends, file, keptBefore, messages }) => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        const { colleague } = fixture.people;
+        await letColleagueWrite(fixture, thread, "member");
+        const { fileId, s3Key } = await storeColleaguesFile(fixture, thread);
+        const naming = createChatAttachmentPart({
+          filename: "Annex.pdf",
+          mimeType: "application/pdf",
+          url: toUserFileUrl(fileId),
+        });
+        const messageIds: SafeId<"chatMessage">[] = [];
+        for (let index = 0; index < messages; index += 1) {
+          const { id } = await enqueueAs(fixture, thread, "colleague", "Moje");
+          messageIds.push(id);
+          await fixture.db
+            .update(chatQueuedMessages)
+            .set(
+              index === 0
+                ? { uploadedFileIds: [fileId] }
+                : {
+                    request: sql`jsonb_set(${chatQueuedMessages.request}, '{message,parts}', ${JSON.stringify([naming])}::text::jsonb)`,
+                  },
+            )
+            .where(eq(chatQueuedMessages.id, id));
+        }
+        if (alsoNamedBy === "a sent message") {
+          await fixture.db.insert(chatMessages).values({
+            threadId: thread.threadId,
+            userId: colleague,
+            role: "user",
+            content: toPersistedChatMessageContentV3({ data: [naming] }),
+          });
+        }
+        if (alsoNamedBy === "a step of a run") {
+          await showInRunStep(fixture, thread, fileId);
+        }
+        const legalHold = await placeHold(fixture);
+        await ends({
+          fixture,
+          messageIds,
+          takeBack: async ({ files, id, person = "colleague" }) => {
+            await callAs(
+              fixture,
+              person,
+              QUEUED_ROUTE,
+              cancelQueuedChatMessage,
+              {
+                params: {
+                  threadId: thread.threadId,
+                  messageId: id ?? panic("The message was queued"),
+                },
+                query: { files, revision: 0 },
+              },
+            );
+          },
+          thread,
+        });
+        const kept = await keptOfQueue(fixture, thread);
+        expect(kept).toHaveLength(messages);
+        const last = kept.at(-1) ?? panic("A message is kept");
+        if (keptBefore > 0) {
+          await fixture.db.insert(chatKeptQueuedMessages).values(
+            Array.from({ length: keptBefore }, () => ({
+              ...last,
+              id: Bun.randomUUIDv7(),
+              messageId: createSafeId<"chatMessage">(),
+              request: {},
+              uploadedFileIds: [],
+              endedAt: new Date(last.endedAt.getTime() - 1),
+            })),
+          );
+        }
+        const found = async () => ({
+          kept: await fixture.db.$count(
+            chatKeptQueuedMessages,
+            eq(chatKeptQueuedMessages.threadId, thread.threadId),
+          ),
+          files: await fixture.db.$count(userFiles, eq(userFiles.id, fileId)),
+          objectsToDelete: (
+            await fixture.db
+              .select({ s3Keys: entityDeletionCleanupRequests.s3Keys })
+              .from(entityDeletionCleanupRequests)
+              .where(
+                eq(
+                  entityDeletionCleanupRequests.organizationId,
+                  fixture.organizationId,
+                ),
+              )
+          ).flatMap(({ s3Keys }) => s3Keys),
+        });
+        const asKeptThen = {
+          kept: messages + keptBefore,
+          files: 1,
+          objectsToDelete: [],
+        };
+        await sweepReleased(fixture);
+        expect(await found()).toEqual(asKeptThen);
+        await releaseHold(fixture, legalHold, 1);
+        await sweepReleased(fixture);
+        expect(await found()).toEqual(asKeptThen);
+
+        // What is kept of one chat goes at once, however much it is.
+        await releaseHold(fixture, legalHold, 25);
+        await sweepReleased(fixture);
+        expect(await found()).toEqual(
+          file === "goes"
+            ? { kept: 0, files: 0, objectsToDelete: [s3Key] }
+            : { kept: 0, files: 1, objectsToDelete: [] },
+        );
+      });
+    },
+  );
+
+  test("whoever took a message back with a hold may discard its file once the hold is released", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await letColleagueWrite(fixture, thread, "member");
+      const theirs = await enqueueAs(fixture, thread, "colleague", "Moje");
+      const { fileId, s3Key } = await storeColleaguesFile(fixture, thread);
+      await fixture.db
+        .update(chatQueuedMessages)
+        .set({ uploadedFileIds: [fileId] })
+        .where(eq(chatQueuedMessages.id, theirs.id));
+      const legalHold = await placeHold(fixture);
+      await callAs(
+        fixture,
+        "colleague",
+        QUEUED_ROUTE,
+        cancelQueuedChatMessage,
+        {
+          params: { threadId: thread.threadId, messageId: theirs.id },
+          query: { files: QUEUED_MESSAGE_FILES_ON_REMOVE.keep, revision: 0 },
+        },
+      );
+      const { recordAuditEvent, safeDb } = contextOf(
+        fixture,
+        "colleague",
+        QUEUED_ROUTE,
+        {},
+      );
+      const discard = async () =>
+        Result.isOk(
+          await deleteUploadedChatFiles({
+            files: [
+              {
+                id: fileId,
+                s3Key,
+                thumbnailS3Key: null,
+                storedFor: { type: "message", messageId: theirs.id },
+              },
+            ],
+            recordAuditEvent,
+            safeDb,
+            threadId: thread.threadId,
+            userId: fixture.people.colleague,
+            workspaceId: fixture.matter,
+          }),
+        );
+      const stored = async () =>
+        await fixture.db.$count(userFiles, eq(userFiles.id, fileId));
+
+      expect([await discard(), await stored()]).toEqual([false, 1]);
+      await releaseHold(fixture, legalHold, 1);
+      expect([await discard(), await stored()]).toEqual([true, 0]);
+    });
+  });
+
+  test("only whoever may write in the chat finds or adds a kept message, and nobody changes or deletes one", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await letColleagueWrite(fixture, thread, "member");
+      await share(fixture, thread, "reader", "view");
+      await enqueueAs(fixture, thread, "colleague", "Moje");
+      await placeHold(fixture);
+      await leaveAs(fixture, thread, "colleague");
+      await letColleagueWrite(fixture, thread, "member");
+      const [kept = panic("The message was not kept")] = await keptOfQueue(
+        fixture,
+        thread,
+      );
+      const dbOf = (person: Person) =>
+        createMembershipSafeDb(markRlsDatabase(fixture.db), {
+          organizationId:
+            person === "outsider"
+              ? fixture.otherOrganizationId
+              : fixture.organizationId,
+          serverValidatedWorkspaceIds: [],
+          userId: fixture.people[person],
+        });
+      const access = async (person: Person) => {
+        const db = dbOf(person);
+        const found = await db(
+          async (tx) =>
+            await tx
+              .select({ id: chatKeptQueuedMessages.id })
+              .from(chatKeptQueuedMessages)
+              .where(eq(chatKeptQueuedMessages.id, kept.id)),
+        );
+        const added = await db(async (tx) => {
+          await tx
+            .insert(chatKeptQueuedMessages)
+            .values({ ...kept, id: Bun.randomUUIDv7() });
+        });
+        const changed = await db(async (tx) => {
+          await tx
+            .update(chatKeptQueuedMessages)
+            .set({ position: 9 })
+            .where(eq(chatKeptQueuedMessages.id, kept.id));
+        });
+        const deleted = await db(async (tx) => {
+          await tx
+            .delete(chatKeptQueuedMessages)
+            .where(eq(chatKeptQueuedMessages.id, kept.id));
+        });
+        return {
+          finds: Result.isOk(found) && found.value.length === 1,
+          adds: Result.isOk(added),
+          changes: Result.isOk(changed),
+          deletes: Result.isOk(deleted),
+        };
+      };
+      const writes = {
+        finds: true,
+        adds: true,
+        changes: false,
+        deletes: false,
+      };
+      const nothing = { ...writes, finds: false, adds: false };
+      // Under the chat's own organization and matter only.
+      for (const other of [
+        { organizationId: fixture.otherOrganizationId },
+        { workspaceId: fixture.otherMatter },
+        { workspaceId: null },
+      ]) {
+        const added = await dbOf("owner")(async (tx) => {
+          await tx
+            .insert(chatKeptQueuedMessages)
+            .values({ ...kept, ...other, id: Bun.randomUUIDv7() });
+        });
+        expect(Result.isError(added)).toBe(true);
+      }
+
+      expect(await access("owner")).toEqual(writes);
+      expect(await access("colleague")).toEqual(writes);
+      expect(await access("reader")).toEqual(nothing);
+      expect(await access("bystander")).toEqual(nothing);
+      expect(await access("outsider")).toEqual(nothing);
+      await removeFromOrganization(fixture, "colleague");
+      expect(await access("colleague")).toEqual(nothing);
+    });
+  });
+
+  test("whatever reads the queue finds only what is still to be sent", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await letColleagueWrite(fixture, thread, "member");
+      const leaves = await enqueueAs(fixture, thread, "colleague", "Moje");
+      const taken = await enqueueAs(fixture, thread, "owner", "Zpět");
+      await placeHold(fixture);
+      // The text a server sends that knows the queue's table alone.
+      const read = async () => {
+        const next = await fixture.db.execute(sql`
+          SELECT q.id, q.revision, q.user_id FROM chat_queued_messages q
+          WHERE q.id = (
+              SELECT n.id FROM chat_queued_messages n
+              WHERE n.thread_id = ${thread.threadId}
+              ORDER BY COALESCE(
+                extract(epoch FROM COALESCE(
+                  n.computer_wait_ended_at,
+                  (SELECT now() FROM chat_queue_holds h
+                   WHERE h.thread_id = n.thread_id AND h.reason = 'computer-away')
+                ) - n.computer_wait_started_at) * 1000
+                  >= ${CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS}, false), n.position
+              LIMIT 1
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM chat_queue_holds h
+              WHERE h.thread_id = ${thread.threadId}
+            )
+        `);
+        const all = await fixture.db.execute(sql`
+          SELECT id FROM chat_queued_messages
+          WHERE thread_id = ${thread.threadId} ORDER BY position
+        `);
+        return [next, all].map((rows) =>
+          executedRows(rows).map((row) =>
+            isRecord(row) ? row["id"] : panic("The queue returned no row"),
+          ),
+        );
+      };
+      expect(await read()).toEqual([[leaves.id], [leaves.id, taken.id]]);
+
+      await leaveAs(fixture, thread, "colleague");
+      expect(await read()).toEqual([[taken.id], [taken.id]]);
+      await callAs(fixture, "owner", QUEUED_ROUTE, cancelQueuedChatMessage, {
+        params: { threadId: thread.threadId, messageId: taken.id },
+        query: { files: QUEUED_MESSAGE_FILES_ON_REMOVE.delete, revision: 0 },
+      });
+      expect(await read()).toEqual([[], []]);
+      expect(await keptOfQueue(fixture, thread)).toHaveLength(2);
+    });
+  });
+
+  test("kept messages of a chat in use leave those of other chats to go", async () => {
+    await withFixture(async (fixture) => {
+      const inUse = await matterThread(fixture);
+      const free = await matterThread(fixture);
+      const ended = (thread: Thread, count: number, daysAgo: number) =>
+        Array.from({ length: count }, (_, index) => {
+          const send = queuedSend("Moje");
+          return {
+            messageId: send.message.id,
+            organizationId: fixture.organizationId,
+            userId: fixture.people.owner,
+            workspaceId: fixture.matter,
+            threadId: thread.threadId,
+            position: index + 1,
+            request: send,
+            revision: 0,
+            uploadedFileIds: [],
+            filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+            createdAt,
+            updatedAt: createdAt,
+            endedAt: sql`now() - make_interval(days => ${daysAgo}::int)`,
+          };
+        });
+      // More than one run deletes of several chats, and all of them older.
+      await fixture.db
+        .insert(chatKeptQueuedMessages)
+        .values(ended(inUse, 201, 2));
+      await fixture.db.insert(chatKeptQueuedMessages).values(ended(free, 1, 1));
+      const cleanUp = async () =>
+        await deleteReleasedQueuedMessages(asTestRaw<SchedulerDb>(fixture.db), {
+          source: "test",
+        });
+      const left = async (thread: Thread) =>
+        (await keptOfQueue(fixture, thread)).length;
+
+      await fixture.db.transaction(async (tx) => {
+        await tx
+          .select({ id: chatThreads.id })
+          .from(chatThreads)
+          .where(eq(chatThreads.id, inUse.threadId))
+          .for("update");
+        expect(await cleanUp()).toBe(1);
+      });
+      expect(await left(inUse)).toBe(201);
+      expect(await left(free)).toBe(0);
+      // What is kept of one chat goes as a whole, however much it is.
+      expect(await cleanUp()).toBe(201);
+      expect(await left(inUse)).toBe(0);
+
+      await fixture.db
+        .insert(chatKeptQueuedMessages)
+        .values([...ended(inUse, 150, 2), ...ended(free, 100, 1)]);
+      expect(await cleanUp()).toBe(150);
+      expect([await left(inUse), await left(free)]).toEqual([0, 100]);
+      expect(await cleanUp()).toBe(100);
+    });
+  });
+};
+
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("chat thread shares (postgres)", () => {
     test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {});
@@ -2685,4 +4095,8 @@ if (!databaseUrl || !runPostgresTests) {
   describe("a rewritten message of a shared thread (postgres)", rewriteTests);
   describe("editing an answer of a shared thread (postgres)", answerEditTests);
   describe("after co-working is taken away (postgres)", revokedCoworkTests);
+  describe(
+    "a queued message whose sender may no longer write (postgres)",
+    endedQueueTests,
+  );
 }

@@ -258,6 +258,7 @@ const TABLE_CLASSIFICATIONS = {
   chatContentV3BackfillReceipts: FORMAT_SCOPE_EXCLUSION,
   chatLimitReminders: FORMAT_SCOPE_EXCLUSION,
   chatLocalRunStepContents: FORMAT_SCOPE_EXCLUSION,
+  chatKeptQueuedMessages: FORMAT_SCOPE_EXCLUSION,
   chatMessageRevisions: FORMAT_SCOPE_EXCLUSION,
   chatMessageRewrites: FORMAT_SCOPE_EXCLUSION,
   chatMessageSearchDocuments: FORMAT_SCOPE_EXCLUSION,

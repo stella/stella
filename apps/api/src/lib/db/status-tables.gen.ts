@@ -433,6 +433,7 @@ export const ENUM_COLUMNS = {
   cell_metadata: ["entity_feature_gate"],
   chat_browser_site_notes: ["kind"],
   chat_content_v3_backfill_receipts: ["outcome", "source"],
+  chat_kept_queued_messages: ["accepted_approvals", "files_on_remove"],
   chat_limit_reminders: ["on_reset"],
   chat_queue_holds: ["reason"],
   chat_queued_messages: ["accepted_approvals"],

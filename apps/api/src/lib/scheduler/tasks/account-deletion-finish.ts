@@ -16,6 +16,7 @@ import {
   recordAuditGroups,
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { deleteReleasedQueuedMessages } from "@/api/lib/chat/kept-queued-messages";
 import { isAccountDeleted, lockAccountRow } from "@/api/lib/db/account-row";
 import {
   lockAccountDeletionRemainder,
@@ -227,7 +228,9 @@ const markFailed = async (
  * Finish account deletions that left content a legal hold retained. An
  * account that fails, or whose chats or matters are in use, gives up its
  * place and leaves the others to run. It is reported once for each reason; as
- * long as it fails, every run counts it (`accountDeletions.failing`).
+ * long as it fails, every run counts it (`accountDeletions.failing`). The run
+ * also deletes the messages kept when they left a chat's queue that no hold
+ * retains any more.
  */
 export const finishAccountDeletions: SchedulerTask = async ({
   db,
@@ -296,6 +299,10 @@ export const finishAccountDeletions: SchedulerTask = async ({
     signal.throwIfAborted();
     failed += 1;
   }
+  signal.throwIfAborted();
+  const deletedQueuedMessages = await deleteReleasedQueuedMessages(db, {
+    source: FINISH_ACCOUNT_DELETIONS_TASK,
+  });
   const [failing] = await db
     .select({ count: count() })
     .from(accountDeletionRemainders)
@@ -305,5 +312,6 @@ export const finishAccountDeletions: SchedulerTask = async ({
     "accountDeletions.finished": finished,
     "accountDeletions.failed": failed,
     "accountDeletions.failing": failing?.count ?? 0,
+    "keptQueueEntries.deleted": deletedQueuedMessages,
   });
 };

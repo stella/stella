@@ -15,6 +15,7 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   CHAT_SUBAGENT_RUN_RETENTION_MS,
+  chatKeptQueuedMessages,
   chatMessages,
   chatQueuedMessages,
   chatSubagentRuns,
@@ -676,7 +677,7 @@ describe.skipIf(!runPostgresTests)(
       { member: "a colleague", memberOf: (data: Fixture) => data.colleagueId },
     ])("a queued message $member removes", ({ memberOf }) => {
       test.each([...WRITERS])(
-        "waits for $writer that drew on a held matter, and keeps its file",
+        "waits for $writer that drew on a held matter, and stays stored with its file",
         async ({ open }) => {
           await withFixture(async ({ data, db, openDb }) => {
             const userId = memberOf(data);
@@ -711,8 +712,12 @@ describe.skipIf(!runPostgresTests)(
                   chatQueuedMessages,
                   eq(chatQueuedMessages.id, messageId),
                 ),
+                kept: await db.$count(
+                  chatKeptQueuedMessages,
+                  eq(chatKeptQueuedMessages.messageId, messageId),
+                ),
                 objectsQueued: (await data.left()).objectsQueued,
-              }).toEqual({ file: 1, queued: 0, objectsQueued: 0 });
+              }).toEqual({ file: 1, queued: 0, kept: 1, objectsQueued: 0 });
             } finally {
               await work.finish();
               await db.delete(userFiles).where(eq(userFiles.id, fileId));
