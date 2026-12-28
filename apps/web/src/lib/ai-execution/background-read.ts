@@ -35,7 +35,7 @@ type RefusedReadArgs<TAnswer extends object> = {
   /** The query as it stands while the refused read is still under way. */
   held:
     Pick<QueryState<TAnswer & AskAgain>, "data" | "isInvalidated"> | undefined;
-  empty: TAnswer;
+  empty: NoInfer<TAnswer>;
 };
 
 /**

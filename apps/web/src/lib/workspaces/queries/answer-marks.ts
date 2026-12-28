@@ -84,7 +84,7 @@ export const answerMarksOptions = (
             fingerprintKey: "answerMarksOptions:failure",
             scope: { type: "handler", handlerId: "answerMarksOptions:failure" },
           });
-          return refusedRead<AnswerMarksAsked>({
+          return refusedRead({
             error: requested.error,
             held: client.getQueryState(
               answerMarksOptions(workspaceId, justificationId).queryKey,
