@@ -516,7 +516,7 @@ test("an envelope holding a document that is not what it claims stores nothing",
 
 test("a stored attachment never carries a path or quotes in its name", async () => {
   // SW-0009 waives `no-raw-filename-write` at `hydrateMessages` because the
-  // stored row was sanitized by this single writer.
+  // upload stores a sanitized name; a fork copies that stored name.
   const { s3Key } = (
     await upload({
       bytes: new TextEncoder().encode("confidential text"),

@@ -390,10 +390,14 @@ describe("entity-create presigned upload validation", () => {
 
       const untouched = await answersForOneToThree(tx, matter);
       const uploadId = await insertUploadUnderWay(tx, matter);
+      const withUpload = await answersForOneToThree(tx, matter);
+      const forThatUpload = await answersForOneToThree(tx, matter, uploadId);
+      await insertUploadUnderWay(tx, matter);
       return {
         untouched,
-        withUpload: await answersForOneToThree(tx, matter),
-        forThatUpload: await answersForOneToThree(tx, matter, uploadId),
+        withUpload,
+        forThatUpload,
+        full: await answersForOneToThree(tx, matter),
       };
     });
 
@@ -412,6 +416,10 @@ describe("entity-create presigned upload validation", () => {
       forThatUpload: {
         beforeUpload: [null, beforeUpload, beforeUpload],
         onInsert: [null, null, onInsert],
+      },
+      full: {
+        beforeUpload: [beforeUpload, beforeUpload, beforeUpload],
+        onInsert: [onInsert, onInsert, onInsert],
       },
     });
   });

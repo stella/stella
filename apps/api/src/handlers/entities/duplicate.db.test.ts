@@ -261,9 +261,11 @@ const items = async () =>
       parentId: entities.parentId,
       duplicateSourceEntityId: entities.duplicateSourceEntityId,
       createdBy: entities.createdBy,
+      docSequence: entities.docSequence,
     })
     .from(entities)
-    .where(eq(entities.workspaceId, workspaceId));
+    .where(eq(entities.workspaceId, workspaceId))
+    .orderBy(entities.id);
 
 /** Each file of the matter: whose it is, its name and the bytes its key holds. */
 const files = async () => {
@@ -276,7 +278,8 @@ const files = async () => {
     })
     .from(fields)
     .innerJoin(entityVersions, eq(entityVersions.id, fields.entityVersionId))
-    .where(eq(fields.workspaceId, workspaceId));
+    .where(eq(fields.workspaceId, workspaceId))
+    .orderBy(fields.id);
   return rows.map(({ content, ...row }) => {
     if (content.type !== "file") {
       return panic("The matter holds only files");
@@ -340,6 +343,7 @@ test.each([
       parentId: null,
       duplicateSourceEntityId: sourceId,
       createdBy: ids.userA1,
+      docSequence: 1,
     });
   },
 );
@@ -407,6 +411,45 @@ test.each(["a colleague", "another document"] as const)(
   },
 );
 
+test("a folder with a part that cannot be copied leaves no copy, no file and nothing to search", async () => {
+  const root = await newItem({ kind: "folder", name: "Root" });
+  await newItem({
+    name: "Lease.docx",
+    parentId: root,
+    files: [
+      { column: documentColumn, name: "Lease.docx" },
+      { column: attachmentColumn, name: "Schedule.docx" },
+    ],
+  });
+  await database.insert(entities).values({
+    id: createSafeId<"entity">(),
+    workspaceId,
+    kind: "folder",
+    name: "Without a version",
+    parentId: root,
+  });
+  const [itemsBefore, filesBefore, objectsBefore] = [
+    await items(),
+    await files(),
+    [...store.objects.keys()].toSorted(),
+  ];
+
+  const response = await duplicate({ entityId: root });
+
+  expect(response).toMatchObject({
+    code: 400,
+    response: { message: "Entity has no current version" },
+  });
+  // Both files were copied before the copy was refused, and taken back.
+  expect(store.requests.filter(({ method }) => method === "COPY")).toHaveLength(
+    2,
+  );
+  expect([...store.objects.keys()].toSorted()).toEqual(objectsBefore);
+  expect(await items()).toEqual(itemsBefore);
+  expect(await files()).toEqual(filesBefore);
+  expect(queued).toEqual({ runs: [], searched: [] });
+});
+
 test("a duplicated folder holds the same tree under a free name, each part searchable and recorded", async () => {
   const root = await newItem({ kind: "folder", name: "Root" });
   await newItem({
@@ -429,7 +472,7 @@ test("a duplicated folder holds the same tree under a free name, each part searc
     parentId: root,
   });
   await newItem({ name: "Note", parentId: nested });
-  const outside = await newItem({ name: "Outside" });
+  await newItem({ name: "Outside" });
   const before = await items();
 
   const response = await duplicate({ entityId: root });
@@ -461,12 +504,19 @@ test("a duplicated folder holds the same tree under a free name, each part searc
     "Root_1 > folder Nested",
   ]);
   // The originals stand as they were, and none of them holds a copy.
-  expect(after.filter(({ id }) => known.has(id))).toEqual(
-    expect.arrayContaining(before),
-  );
-  const copyIds = copies.map(({ id }) => id);
+  expect(after.filter(({ id }) => known.has(id))).toEqual(before);
   expect(copies.map(({ parentId }) => parentId)).not.toContain(nested);
-  expect(copyIds).not.toContain(outside);
+  // Each copied document gets a number of its own, a folder none.
+  expect(
+    copies.map(({ docSequence, kind }) => `${kind} ${docSequence}`).toSorted(),
+  ).toEqual([
+    "document 1",
+    "document 2",
+    "document 3",
+    "folder null",
+    "folder null",
+  ]);
+  const copyIds = copies.map(({ id }) => id);
 
   const copiedFiles = (await files()).filter(({ entityId }) =>
     copyIds.includes(entityId),
