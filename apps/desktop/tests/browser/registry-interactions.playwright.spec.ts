@@ -1150,6 +1150,37 @@ for (const language of ["en", "ar"] as const) {
       ).toBeHidden();
     });
 
+    test("a long registry name leaves room to confirm the search", async ({
+      page,
+    }) => {
+      const name =
+        "Commercial register of companies and business establishments across the region";
+      await openClipboard(page, {
+        status: "connected",
+        accountLabel: "https://api.example.test",
+        expiresAt: CONNECTED_EXPIRES_AT,
+        defaultRegistryId: "ares",
+        registries: [{ id: "ares", name }],
+      });
+      await activateRegistry(page);
+      const controls = page.locator("[data-registry-controls]");
+      const buttons = controls.getByRole("button");
+      await expect(buttons).toHaveCount(2);
+      await expect(controls.getByText(name)).toBeVisible();
+      const confirm = buttons.last();
+      expect(
+        await confirm.evaluate((el) => el.clientWidth),
+      ).toBeGreaterThanOrEqual(44);
+      expect(
+        await confirm.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(0);
+      for (const button of await buttons.all()) {
+        await expect(button).toBeInViewport({ ratio: 1 });
+      }
+      expect(
+        await controls.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(0);
+    });
     test("uses one bottom control frame and gives the top of the panel to results", async ({
       browserName,
       page,
@@ -1171,6 +1202,11 @@ for (const language of ["en", "ar"] as const) {
       const assertSingleFrame = async () => {
         const controls = page.locator("[data-registry-controls]");
         await expect(controls).toHaveCount(1);
+        const name = controls.getByText("Czech commercial registry");
+        await expect(name).toBeVisible();
+        expect(
+          await name.evaluate((node) => node.scrollWidth - node.clientWidth),
+        ).toBeLessThanOrEqual(0);
         expect(
           await controls.evaluate((element) =>
             Boolean(element.closest(".clipboard-controls")),

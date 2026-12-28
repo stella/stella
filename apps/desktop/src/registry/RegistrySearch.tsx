@@ -756,7 +756,7 @@ export const RegistrySearch = ({
             render={
               <Button
                 variant="ghost"
-                className="h-11 max-w-48 min-w-0 text-xs"
+                className="h-11 min-w-0 shrink text-xs"
                 disabled={!connected}
                 disabledReason={
                   connection?.status === "unavailable"
