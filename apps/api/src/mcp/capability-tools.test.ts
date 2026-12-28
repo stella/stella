@@ -108,6 +108,7 @@ const loadOrgSettingsMock = mock(async () => ({
   orgAIConfigStatus: "ok" as const,
   managedAIResidency: "eu" as const,
   desktopAIActions: "preferred" as const,
+  lawSuggestions: "off" as const,
   promptCachingEnabled: false,
 }));
 // Waive one capability so the refusal path is exercised; the real table is empty.
@@ -1339,6 +1340,7 @@ describe("capability handler refusal metadata", () => {
               {
                 id: toSafeId<"property">(propertyId),
                 name: "Documents",
+                updatedAt: new Date("2026-01-01T00:00:00.000Z"),
                 content: { version: 1, type: "file" },
                 tool: { version: 1, type: "manual-input" },
                 system: false,
@@ -1363,6 +1365,7 @@ describe("capability handler refusal metadata", () => {
           params: { matterId, propertyId },
           body: {
             name: "Notes",
+            expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
             content: { version: 1, type: "text" },
             tool: { version: 1, type: "manual-input" },
           },
@@ -3291,7 +3294,10 @@ describe("capability executor upload purpose gate", () => {
     ) =>
       await run(
         transactionDouble({
+          // The organization's hold fence, and the work owed for a held upload.
+          execute: async () => [{ id: "org_1" }],
           insert: () => ({
+            select: () => ({ onConflictDoNothing: async () => {} }),
             values: async (row: unknown) => {
               reserved.push(row);
             },

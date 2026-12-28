@@ -54,6 +54,23 @@
     "attachment": "Anhang",
     "attachmentReading": "Wird vorbereitet…",
     "attachmentUploading": "Wird hochgeladen…",
+    "background": {
+      "running": "{count, plural, one {# Hintergrundaufgabe läuft} other {# Hintergrundaufgaben laufen}}",
+      "stopFailed": "{count, plural, one {# Hintergrundaufgabe konnte nicht gestoppt werden} other {# Hintergrundaufgaben konnten nicht gestoppt werden}}",
+      "stopping": "{count, plural, one {# Hintergrundaufgabe wird gestoppt…} other {# Hintergrundaufgaben werden gestoppt…}}",
+      "undelivered": "Ihr Computer ging offline, bevor er das Stoppen bestätigt hat. {count, plural, one {Dort läuft möglicherweise noch # Hintergrundaufgabe.} other {Dort laufen möglicherweise noch # Hintergrundaufgaben.}}"
+    },
+    "comments": {
+      "cannotOpenYet": "{names}: noch kein Zugriff auf diesen Chat.",
+      "earlierVersion": "Kommentare zu einer früheren Version der Antwort",
+      "mentionNotReader": "Erwähnt werden kann nur, wer diesen Chat bereits öffnen kann. Entfernen Sie den Namen und versuchen Sie es erneut.",
+      "messageGone": "Diese Nachricht ist nicht mehr im Chat.",
+      "notSharedYet": "Noch nicht geteilt",
+      "onlyPeople": "Nur Menschen sehen das.",
+      "reply": "Antworten",
+      "shareAndComment": "Zum Lesen teilen und kommentieren",
+      "shareExplained": "Beim Teilen wird der ganze Chat sichtbar, auch spätere Nachrichten. Die KI nutzt hier dann Ihr persönliches Gedächtnis und Ihre Konnektoren nicht mehr."
+    },
     "composerMenu": "Menü für Anhänge und Werkzeuge öffnen",
     "composerPlaceholder": "stella fragen",
     "dictate": "Diktieren",
@@ -127,7 +144,7 @@
     "elsewhereReview": "Prüfen Sie die vorgeschlagenen Änderungen im Dokumenteditor. Kehren Sie dann hierher zurück und aktualisieren Sie den Chat.",
     "elsewhereSecret": "Dieser Schritt braucht einen Schlüssel. Aus Sicherheitsgründen werden Schlüssel in stella auf Ihrem Computer hinzugefügt, nicht in der App.",
     "elsewhereUnreadable": "Die App konnte den nächsten Schritt nicht laden. Aktualisieren Sie den Chat oder öffnen Sie ihn im Web.",
-    "emptyTitle": "Noch keine Konversationen",
+    "emptyDescription": "Fragen Sie zu Ihren Akten und Dokumenten, und kommen Sie später auf jede Antwort zurück.",
     "failure": {
       "aiDeadlineExceeded": "Die KI hat nicht rechtzeitig geantwortet. Bitte versuchen Sie es gleich noch einmal.",
       "aiOutputInvalid": "Die KI-Antwort hatte ein unerwartetes Format. Versuchen Sie es erneut.",
@@ -593,7 +610,8 @@
     "unread": "Ungelesen",
     "unsupportedFileType": "Nicht unterstützter Dateityp",
     "untitled": "Unbenannte Unterhaltung",
-    "uploadFailed": "Datei konnte nicht verarbeitet werden"
+    "uploadFailed": "Datei konnte nicht verarbeitet werden",
+    "waitingForYou": "{count, plural, one {# Chat wartet auf Sie} other {# Chats warten auf Sie}}"
   },
   "common": {
     "formerMember": "Ehemaliges Mitglied",
@@ -616,6 +634,10 @@
       "dark": "Darstellung: dunkel",
       "light": "Darstellung: hell",
       "system": "Darstellung: automatisch"
+    },
+    "comments": {
+      "gone": "Dieser Kommentar ist nicht mehr im Dokument.",
+      "notTold": "Die im Kommentar erwähnten Personen konnten nicht benachrichtigt werden."
     },
     "details": "Details",
     "edit": {
@@ -769,6 +791,14 @@
     },
     "unnamed": "Unbenannte Datei"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Was ändert das neue Urteil?",
+      "notice": "Wie lang ist die Kündigungsfrist im Mietvertrag?",
+      "reply": "Entwirf eine Antwort an den Anwalt der Gegenseite"
+    },
+    "example": "Beispiel"
+  },
   "header": {
     "search": "Suchen"
   },
@@ -859,7 +889,16 @@
     "warmTitle": "Mikrofon bereithalten"
   },
   "law": {
+    "country": {
+      "CZ": "Tschechien",
+      "EU": "Europäische Union",
+      "HU": "Ungarn",
+      "PL": "Polen",
+      "SK": "Slowakei"
+    },
+    "countryTitle": "Land",
     "courtSentencesReadFailed": "Die Leitsätze des Gerichts konnten nicht geladen werden",
+    "emptyTitle": "Noch keine Entscheidungen",
     "headnote": "Leitsatz",
     "loadFailed": "Die Rechtsprechung konnte nicht geladen werden.",
     "newest": "Neueste Entscheidungen",
@@ -867,6 +906,7 @@
     "noResultsHint": "Versuchen Sie weniger oder andere Wörter: die Begriffe, die eine Entscheidung verwenden würde, nicht den Satz, in dem eine Frage gestellt wird.",
     "openSource": "Originalquelle öffnen",
     "retry": "Erneut versuchen",
+    "searchPlaceholder": "Aktenzeichen, ECLI oder Stichwörter, z. B. 22 Cdo 2653/2012",
     "searchStopped": "Die Suche wurde beendet, bevor sie abgeschlossen war. Es kann daher Ergebnisse geben, die sie nicht erreicht hat. Versuchen Sie eine engere Suche.",
     "share": "Teilen",
     "textLeftCorpus": "Diese Entscheidung ist hier nicht mehr verfügbar",
@@ -874,7 +914,13 @@
     "textReadFailed": "Der Entscheidungstext konnte nicht geladen werden",
     "textUnavailable": "Für diese Entscheidung liegt kein Text vor",
     "textWithheld": "Die Bedingungen der Quelle erlauben nicht, diesen Text hier anzuzeigen",
-    "title": "Rechtsprechung"
+    "title": "Rechtsdatenbank"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Ändert sich ein Gesetz, das in einem Skill zitiert wird, den Sie bearbeiten dürfen, schreibt Claude Code oder Codex auf Ihrem Computer den Vorschlag und nutzt dafür Ihr eigenes Abonnement. Übermittelt werden die alte und die neue Fassung der Vorschrift und die betroffenen Zeilen des Skills.",
+    "running": "Auf Ihrem Computer entsteht ein Vorschlag zu einer Gesetzesänderung",
+    "stopped": "Bis morgen gestoppt",
+    "title": "Vorschläge bei Gesetzesänderungen auf Ihrem Computer schreiben"
   },
   "link": {
     "cancel": "Abbrechen",
@@ -927,14 +973,18 @@
       "folder": "Ordner",
       "task": "Aufgabe"
     },
+    "lastActive": "Zuletzt aktiv {time}",
     "loadFailed": "Diese Akte konnte nicht geladen werden.",
     "loadMore": "Mehr laden",
     "loadMoreFailed": "Weitere Einträge konnten nicht geladen werden.",
     "newTask": "Neue Aufgabe",
+    "noDocuments": "Noch keine Dokumente",
     "pauseTimer": "Timer pausieren",
+    "recentDocuments": "Zuletzt verwendete Dokumente",
     "resumeTimer": "Timer fortsetzen",
     "retry": "Erneut versuchen",
     "scanDocument": "Dokument scannen",
+    "showAll": "Alle anzeigen",
     "startTimer": "Timer starten",
     "status": {
       "cancelled": "Abgebrochen",
@@ -1021,16 +1071,15 @@
     "addPerson": "„{name}“ als Person hinzufügen",
     "archivedEmpty": "Keine archivierten Akten.",
     "archivedMatters": "Archivierte Akten",
+    "byClient": "Nach Klient",
     "client": "Klient",
     "contactsFailed": "Die Kontakte konnten nicht geladen werden.",
     "create": "Erstellen",
     "createFailed": "Die Akte konnte nicht erstellt werden. Versuchen Sie es erneut.",
     "duplicatesFailed": "Akten mit ähnlichem Namen konnten nicht geprüft werden.",
-    "emptyDescription": "Ihre zuletzt bearbeiteten Akten erscheinen hier.",
-    "emptyTitle": "Noch keine Akten",
+    "emptyDescription": "Alles zu einem Fall an einem Ort: Dokumente, Fristen, Zeiten und Rechnungen.",
     "findClient": "Kontakt suchen oder hinzufügen",
     "groupBy": "Gruppieren nach",
-    "groupClient": "Klient",
     "loadFailed": "Ihre Akten konnten nicht geladen werden.",
     "name": "Name der Akte",
     "newMatter": "Neue Akte",
@@ -1049,12 +1098,38 @@
     "you": "Sie"
   },
   "more": {
-    "timers": "Timer"
+    "timers": "Zeit"
   },
   "network": {
     "offline": "Offline · Änderungen werden bei Verbindung synchronisiert"
   },
   "notifications": {
+    "cannotOpen": "Lässt sich nicht mehr öffnen",
+    "empty": "Noch keine Benachrichtigungen",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> hat in einem Chat kommentiert",
+      "chatShared": "<bdi>{actorName}</bdi> hat einen Chat mit Ihnen geteilt",
+      "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> hat Ihnen einen Eintrag weitergegeben",
+      "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
+      "mention": "<bdi>{actorName}</bdi> hat Sie in einem Kommentar erwähnt",
+      "reportExportFailed": "Ihr Berichtsexport ist fehlgeschlagen",
+      "reportExportSucceeded": "Ihr Bericht ist bereit",
+      "requestAccepted": "<bdi>{actorName}</bdi> hat Ihre Anfrage angenommen",
+      "requestDeclined": "<bdi>{actorName}</bdi> hat Ihre Anfrage abgelehnt",
+      "requestReopened": "<bdi>{actorName}</bdi> hat Ihre Anfrage wieder geöffnet",
+      "taskAssigned": "<bdi>{actorName}</bdi> hat Ihnen eine Aufgabe zugewiesen"
+    },
+    "loadFailed": "Ihre Benachrichtigungen konnten nicht geladen werden.",
+    "markAllRead": "Alle als gelesen markieren",
+    "mute": {
+      "failed": "Die Änderung wurde nicht gespeichert. Versuchen Sie es erneut.",
+      "mute": "Diese Aufgabe stummschalten. Erwähnungen werden Ihnen weiterhin gemeldet.",
+      "muted": "Stumm",
+      "unmute": "Stumm. Stummschaltung dieser Aufgabe aufheben"
+    },
+    "newCount": "{count, plural, one {# neu} other {# neu}}",
     "preferences": {
       "channel": {
         "email": "E-Mail",
@@ -1066,21 +1141,21 @@
           "description": "Wenn Ihre Organisation eine Ankündigung veröffentlicht.",
           "title": "Ankündigungen"
         },
+        "chatComment": {
+          "description": "Wenn jemand in Ihrem Chat oder nach Ihrem Kommentar in einem geteilten Chat kommentiert.",
+          "title": "Kommentare in Chats"
+        },
+        "chatShared": {
+          "description": "Wenn jemand einen Chat namentlich mit Ihnen teilt.",
+          "title": "Mit Ihnen geteilte Chats"
+        },
         "comment": {
           "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
           "title": "Kommentare zu Aufgaben"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Wenn ein Workflow auf Ihre Freigabe wartet.",
-          "title": "Freigaben"
-        },
-        "flowRunCompleted": {
-          "description": "Wenn ein von Ihnen gestarteter Workflow abgeschlossen ist.",
-          "title": "Abgeschlossene Workflows"
-        },
-        "flowRunFailed": {
-          "description": "Wenn ein von Ihnen gestarteter Workflow fehlschlägt.",
-          "title": "Fehlgeschlagene Workflows"
+        "inboxItemPassedOn": {
+          "description": "Wenn Ihnen jemand einen Eintrag weitergibt.",
+          "title": "An Sie weitergegebene Einträge"
         },
         "localRunLimitReset": {
           "description": "Wenn der Coding-Agent auf Ihrem Computer einen Chat fortsetzen kann, nach dem Sie gefragt haben.",
@@ -1098,6 +1173,18 @@
           "description": "Wenn ein von Ihnen gestarteter Berichtsexport fertig ist.",
           "title": "Fertige Berichtsexporte"
         },
+        "requestAccepted": {
+          "description": "Wenn jemand Ihre Anfrage annimmt.",
+          "title": "Angenommene Anfragen"
+        },
+        "requestDeclined": {
+          "description": "Wenn jemand Ihre Anfrage ablehnt.",
+          "title": "Abgelehnte Anfragen"
+        },
+        "requestReopened": {
+          "description": "Wenn jemand Ihre Anfrage wieder öffnet.",
+          "title": "Wieder geöffnete Anfragen"
+        },
         "taskAssigned": {
           "description": "Wenn Ihnen jemand eine Aufgabe zuweist.",
           "title": "Zugewiesene Aufgaben"
@@ -1109,7 +1196,8 @@
       "saveFailed": "Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "saveUnconfirmed": "Ihr Server hat nicht geantwortet, daher ist diese Einstellung möglicherweise nicht gespeichert. Laden Sie neu, um zu sehen, was gespeichert ist."
     },
-    "title": "Benachrichtigungen"
+    "title": "Benachrichtigungen",
+    "unreadLabel": "{count, plural, one {# ungelesene Benachrichtigung} other {# ungelesene Benachrichtigungen}}"
   },
   "palette": {
     "noResults": "Nichts passt zu „{query}“",
@@ -1211,6 +1299,8 @@
   },
   "settings": {
     "accountTitle": "Konto",
+    "betaLocalAgents": "Agenten auf Ihrem Computer",
+    "betaRequiresFeatures": "Aktivieren Sie zuerst {features}",
     "deleteAccount": "Konto löschen",
     "deleteAccountHint": "Öffnet Ihr Konto im Web, wo Sie es mit allem, was Ihnen gehört, löschen können.",
     "dictationBuiltInMicrophone": "Immer iPhone-Mikrofon verwenden",
@@ -1251,6 +1341,7 @@
     "dictationTranslateHint": "Der überarbeitete Text wird in dieser Sprache geschrieben, egal in welcher Sprache Sie diktieren.",
     "dictationTranslateOff": "Nicht übersetzen",
     "lockScreenTitle": "Sperrbildschirm",
+    "manageProfile": "Profil im Web verwalten",
     "server": "Server",
     "signOut": "Abmelden",
     "signOutFailed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuchen Sie es erneut.",
@@ -1330,7 +1421,7 @@
   "tabs": {
     "chat": "Chat",
     "close": "Schließen",
-    "law": "Rechtsprechung",
+    "law": "Rechtsdatenbank",
     "matters": "Akten",
     "more": "Mehr",
     "settings": "Einstellungen",
@@ -1380,11 +1471,9 @@
     },
     "dueOn": "fällig {day}",
     "dueTitle": "Fällig",
-    "emptyDescription": "Hier erscheinen offene Aufgaben, die Ihnen zugewiesen sind.",
     "emptyFilteredDescription": "Aufgaben, die zu diesem Filter passen, erscheinen hier.",
     "emptyFilteredTitle": "Keine Aufgaben",
     "emptyTitle": "Keine offenen Aufgaben",
-    "filter": "Filter",
     "findMatter": "Akte suchen",
     "linked": "Verknüpfte Elemente",
     "loadFailed": "Ihre Aufgaben konnten nicht geladen werden.",
@@ -1400,6 +1489,7 @@
     "noAccess": "Kein Zugriff",
     "nobody": "Nicht zugewiesen",
     "openMatter": "Akte öffnen",
+    "overdueOn": "Überfällig seit {day}",
     "pickDescription": "Wählen Sie eine Aufgabe aus der Liste, um sie hier zu sehen.",
     "pickTitle": "Aufgabe wählen",
     "priority": {
@@ -1448,7 +1538,7 @@
     "start": "Starten",
     "startFailed": "Der Timer konnte nicht gestartet werden. Versuchen Sie es erneut.",
     "startTimer": "Timer starten",
-    "title": "Timer",
+    "title": "Zeit",
     "unavailable": "Die Zeiterfassung ist für Ihre Organisation nicht aktiviert."
   },
   "updates": {

@@ -60,6 +60,7 @@ const SKIP_RESOLUTION = {
   pendingTableChange: "retry",
   existingRevisionConflict: "retry",
   contentControlLock: "retry",
+  insideFieldInstruction: "retry",
 } as const satisfies Record<FolioAIEditSkipReason, "outdated" | "retry">;
 
 export const isOutdatedApply = ({ status, skipReason }: ApplyOutcome) =>

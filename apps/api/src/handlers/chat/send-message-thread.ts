@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import { refuseChatTurn } from "@/api/handlers/chat/chat-message-persistence";
@@ -186,7 +187,8 @@ export const readThreadValidationState = async ({
             : await tx.query.chatTurns.findFirst({
                 where: {
                   threadId: { eq: threadId },
-                  status: { in: [...ACTIVE_CHAT_TURN_STATUSES] },
+                  RAW: (turn) =>
+                    lifecycleIn(turn.status, ACTIVE_CHAT_TURN_STATUSES),
                   OR: [
                     { userMessageId: { eq: messageId } },
                     { assistantMessageId: { eq: messageId } },

@@ -78,7 +78,7 @@ test(
     await requestCode(page, email);
     await enterMailedCode(page, email);
     const challenge = page.getByRole("heading", {
-      name: "Verify your identity",
+      name: "Verification code",
       exact: true,
     });
     await expect(challenge).toBeVisible(ready);
@@ -119,10 +119,10 @@ test(
       await requestCode(theirs, email);
       await enterMailedCode(theirs, email);
       await theirs
-        .getByRole("button", { name: "Use a backup code instead", exact: true })
+        .getByRole("button", { name: "Use a backup code", exact: true })
         .click(ready);
       await theirs
-        .getByRole("textbox", { name: "Enter backup code", exact: true })
+        .getByRole("textbox", { name: "Backup code", exact: true })
         .fill(recoveryCode);
       await theirs
         .getByRole("button", { name: "Verify", exact: true })

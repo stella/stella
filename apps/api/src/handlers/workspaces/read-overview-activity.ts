@@ -5,6 +5,7 @@ import { numberFromString } from "@stll/api-contract/http-input";
 
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
+import { readLinkedDecisionNames } from "@/api/lib/case-law/linked-decision-names";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -55,6 +56,7 @@ const readOverviewActivity = createSafeHandler(
         organizationId: session.activeOrganizationId,
         userId: user.id,
         featureAccessSnapshot,
+        readDecisionNames: readLinkedDecisionNames,
         safeDb,
         workspaceId,
       }),

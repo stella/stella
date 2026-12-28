@@ -114,6 +114,7 @@ import { pushEach } from "@stll/collections";
 import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import {
   CORPUS_INDEX_PROJECTION_STATES_CREATED_SEQ,
   corpusIndexGenerations,
@@ -149,7 +150,6 @@ import {
   corpusIndexProjectionIsBlocked,
   corpusIndexProjectionNeedsWork,
   corpusIndexProjectionRevisionDeleteIsUnproven,
-  lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 import { isRecord } from "@/api/lib/type-guards";

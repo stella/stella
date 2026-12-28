@@ -16,8 +16,8 @@ import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { CheckIcon, UsersIcon } from "@/icons.gen";
 import type { ApiError } from "@/state/api-request";
+import type { CommentPerson } from "@/state/comments";
 import { listTaskPeople } from "@/state/task-comments";
-import type { TaskPerson } from "@/state/task-comments";
 import { assigneesWithoutAccess, setTaskAssignee } from "@/state/tasks";
 import type { TaskDetail } from "@/state/tasks";
 import { useUiColors } from "@/theme";
@@ -54,7 +54,7 @@ export const TaskAssignees = ({
     })),
   );
   const [people, setPeople] = useState<Promise<
-    Result<TaskPerson[], ApiError>
+    Result<CommentPerson[], ApiError>
   > | null>(null);
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [saving, startSaving] = useTransition();
@@ -146,7 +146,7 @@ export const PeopleChecklist = ({
 }: {
   assigned: ReadonlySet<string>;
   assignees: readonly Assignee[];
-  load: Promise<Result<TaskPerson[], ApiError>>;
+  load: Promise<Result<CommentPerson[], ApiError>>;
   onToggle: (person: Assignee, assign: boolean) => void;
   saving: boolean;
   source: AccessTokenSource;

@@ -1,4 +1,4 @@
-import { isDesktopEditFileType } from "@stll/api-contract";
+import { isDesktopEditFileType } from "@stll/api-contract/desktop-edit-file-types";
 import type {
   AppSnapshot,
   RecoveryAccess,

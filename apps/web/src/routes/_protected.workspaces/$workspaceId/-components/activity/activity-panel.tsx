@@ -113,6 +113,7 @@ import type { ActivityGroup } from "./activity-panel.logic";
 import {
   activityDayKey,
   CHANGED_FIELD_LABEL_KEYS,
+  COMMENT_CHANGE_LABEL_KEYS,
   groupActivityItems,
   resolveSelectedActivityGroup,
   resolveVisibleActivityTriggerType,
@@ -1064,6 +1065,7 @@ export const ActivityDetailsSheet = ({
                       <span className="min-w-0">
                         <BidiText as="span" className="block wrap-break-word">
                           <TargetName item={batchItem} />
+                          <TargetDeletedNote item={batchItem} />
                         </BidiText>
                         <span className="text-muted-foreground mt-0.5 block text-xs leading-4 tabular-nums">
                           <time dateTime={batchItem.activityAt}>
@@ -1254,6 +1256,7 @@ const ActivityTriplet = ({ detail, group }: ActivityTripletProps) => {
             <ActivityGroupTargetName group={group} />
           </BidiText>
         </span>
+        {group.type !== "document_batch" && <TargetDeletedNote item={item} />}
       </span>
       <ActivityTargetThumbnail className="size-16" group={group} />
       <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 text-xs">
@@ -1354,6 +1357,16 @@ const ActivityAction = ({ group }: { group: ActivityGroup }) => {
   if (item.target.kind === "documentReviewRun" && item.action === "execute") {
     return t("workspaces.overview.activity.documentReview.started");
   }
+  if (item.target.kind === "translationRun" && item.action === "execute") {
+    return t("workspaces.overview.activity.documentTranslation.started");
+  }
+  // The entry is about the link: the decision or statute itself stays.
+  if (item.target.kind === "court" && item.action === "create") {
+    return t(ROW_ACTION_LABEL_KEYS.add);
+  }
+  if (item.target.kind === "court" && item.action === "delete") {
+    return t(ROW_ACTION_LABEL_KEYS.remove);
+  }
   if (item.detail.type !== "none") {
     return <ActivityDetailAction detail={item.detail} />;
   }
@@ -1379,30 +1392,60 @@ const ActivityDetailAction = ({
   detail: Exclude<MatterActivityItem["detail"], { type: "none" }>;
 }) => {
   const t = useTranslations();
-  if (detail.type === "version") {
-    const version = String(detail.versionNumber);
-    return detail.change === "added"
-      ? t("workspaces.overview.activity.versions.added", { version })
-      : t("workspaces.overview.activity.versions.deleted", { version });
+  switch (detail.type) {
+    case "version": {
+      const version = String(detail.versionNumber);
+      return detail.change === "added"
+        ? t("workspaces.overview.activity.versions.added", { version })
+        : t("workspaces.overview.activity.versions.deleted", { version });
+    }
+    case "comment":
+      return t(COMMENT_CHANGE_LABEL_KEYS[detail.change]);
+    case "assignee": {
+      if (detail.personName === null) {
+        return detail.change === "added"
+          ? t("workspaces.overview.activity.assignees.addedUnnamed")
+          : t("workspaces.overview.activity.assignees.removedUnnamed");
+      }
+      const name = isolateBidi(detail.personName);
+      return detail.change === "added"
+        ? t("workspaces.overview.activity.assignees.added", { name })
+        : t("workspaces.overview.activity.assignees.removed", { name });
+    }
+    case "taskLink": {
+      if (detail.linkedName === null) {
+        return detail.change === "added"
+          ? t("workspaces.overview.activity.taskLinks.addedUnnamed")
+          : t("workspaces.overview.activity.taskLinks.removedUnnamed");
+      }
+      const name = isolateBidi(detail.linkedName);
+      return detail.change === "added"
+        ? t("workspaces.overview.activity.taskLinks.added", { name })
+        : t("workspaces.overview.activity.taskLinks.removed", { name });
+    }
+    default: {
+      detail satisfies never;
+      return panic("Unhandled activity detail");
+    }
   }
-  const name = detail.linkedName;
-  if (name === null) {
-    return detail.change === "added"
-      ? t("workspaces.overview.activity.taskLinks.addedUnnamed")
-      : t("workspaces.overview.activity.taskLinks.removedUnnamed");
-  }
-  return detail.change === "added"
-    ? t("workspaces.overview.activity.taskLinks.added", {
-        name: isolateBidi(name),
-      })
-    : t("workspaces.overview.activity.taskLinks.removed", {
-        name: isolateBidi(name),
-      });
 };
 
 const TargetName = ({ item }: { item: MatterActivityItem }) => {
   const t = useTranslations();
   return item.target.name || t(TARGET_LABEL_KEYS[item.target.kind]);
+};
+
+/** Says that the item is gone, unless the row is about its deletion. */
+const TargetDeletedNote = ({ item }: { item: MatterActivityItem }) => {
+  const t = useTranslations();
+  if (!item.target.deleted || item.action === "delete") {
+    return null;
+  }
+  return (
+    <span className="text-muted-foreground font-normal">
+      {t("workspaces.overview.activity.targetDeleted")}
+    </span>
+  );
 };
 
 const TriggerLabelWithSource = ({
@@ -1589,7 +1632,9 @@ const getOpenTarget = (item: MatterActivityItem, workspaceId: string) => {
       });
   }
   if (
-    (target.kind !== "document" && target.kind !== "documentReviewRun") ||
+    (target.kind !== "document" &&
+      target.kind !== "documentReviewRun" &&
+      target.kind !== "translationRun") ||
     !target.fieldId ||
     !target.name ||
     !target.mimeType ||

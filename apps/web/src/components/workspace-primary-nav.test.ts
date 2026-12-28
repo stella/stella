@@ -8,7 +8,6 @@ import {
 const ALL_GATES_OPEN = {
   includeInbox: true,
   includePublicLaw: true,
-  includePublicTools: true,
   includeTimesheets: true,
   publicKnowledge: false,
 };
@@ -63,18 +62,14 @@ describe("workspace primary nav", () => {
   });
 
   test("keeps guest access beside the canonical destination", () => {
-    expect(publicNavIds({})).toEqual(["caseLaw", "tools"]);
+    expect(publicNavIds({})).toEqual(["caseLaw"]);
   });
 
-  test("offers Knowledge to guests, with the tools inside it, once it is readable without an account", () => {
+  test("offers Knowledge to guests once it is readable without an account", () => {
     expect(publicNavIds({ publicKnowledge: true })).toEqual([
       "caseLaw",
       "knowledge",
     ]);
-    expect(navIds({ publicKnowledge: true })).not.toContain("tools");
-    expect(
-      navIds({ publicKnowledge: true, includePublicTools: false }),
-    ).toContain("knowledge");
   });
 
   test("keeps every entry while all gates are open", () => {
@@ -85,20 +80,17 @@ describe("workspace primary nav", () => {
       "matters",
       "timesheets",
       "caseLaw",
-      "tools",
       "knowledge",
       "contacts",
     ]);
   });
 
   // Each gate must remove its own entry and nothing else, so a closed inbox
-  // gate cannot take the case-law or tools entry down with it.
+  // gate cannot take the case-law entry down with it.
   test("drops only the entry whose gate closed", () => {
     expect(navIds({ includeInbox: false })).not.toContain("inbox");
     expect(navIds({ includeInbox: false })).toContain("caseLaw");
-    expect(navIds({ includeInbox: false })).toContain("tools");
     expect(navIds({ includePublicLaw: false })).toContain("inbox");
-    expect(navIds({ includePublicTools: false })).toContain("inbox");
     expect(navIds({ includeTimesheets: false })).not.toContain("timesheets");
   });
 
@@ -116,7 +108,6 @@ describe("workspace primary nav", () => {
       navIds({
         includeInbox: false,
         includePublicLaw: false,
-        includePublicTools: false,
         includeTimesheets: false,
       }),
     ).toEqual(["search", "chat", "matters", "knowledge", "contacts"]);

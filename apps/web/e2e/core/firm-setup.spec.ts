@@ -274,7 +274,7 @@ test(
       waitUntil: "commit",
     });
     await expect(
-      page.getByRole("heading", { name: "Invoice detail", exact: true }),
+      page.getByRole("heading", { name: "Invoice", exact: true }),
     ).toBeVisible(ready);
     await expect(page.getByText("CZK 4,356.00").first()).toBeVisible(ready);
   },

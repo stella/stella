@@ -2,60 +2,72 @@ import type { ReactNode } from "react";
 
 import { useParams } from "@tanstack/react-router";
 
+import type { CorrespondenceHandlingState } from "@stll/api-contract/correspondence";
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { Heading } from "@stll/ui/heading";
+import { ChevronDownIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
-import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 import { cn } from "@stll/ui/utils";
 
+import { PageBackIcon } from "@/components/page-back.pending";
 import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
-import type { PendingTextKey } from "@/components/pending-text";
 import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
 import { cachedCorrespondenceSummary } from "@/lib/workspaces/cached-correspondence.logic";
 import type { CachedCorrespondenceSummary } from "@/lib/workspaces/cached-correspondence.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
 /**
- * The message page's frame: the header row (the way back, the subject and
- * the handling action) over the message's sections in their scroll area.
+ * The message page's frame: the way back, then the subject and what can be
+ * done with the message, over its sections in their scroll area.
  */
 export const CorrespondenceDetailShell = ({
-  action,
-  back,
+  actions,
+  bar,
   children,
   title,
 }: {
-  action: ReactNode;
-  back: ReactNode;
+  actions?: ReactNode;
+  bar: ReactNode;
   children: ReactNode;
-  title: ReactNode;
+  /** The message's subject; none when it could not be read. */
+  title?: ReactNode;
 }) => (
   <div className="flex h-full flex-col">
-    <div className="flex items-center gap-3 border-b px-4 py-3">
-      {back}
-      <Heading className="min-w-0 flex-1" level={1} variant="label">
-        {title}
-      </Heading>
-      {action}
-    </div>
     <ScrollArea className="min-h-0 flex-1">
-      <div className="space-y-5 p-4">{children}</div>
+      <div className="mx-auto flex w-full max-w-[800px] flex-col gap-6 px-4 py-6 sm:px-10 sm:py-10">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {bar}
+          {actions}
+        </div>
+        {title !== undefined && (
+          <Heading level={1} variant="display" className="wrap-anywhere">
+            {title}
+          </Heading>
+        )}
+        {children}
+      </div>
     </ScrollArea>
   </div>
 );
 
-/** "Back to the list": its words, in the link's touch-sized box. */
-export const BackToListLabel = ({ children }: { children: ReactNode }) => (
-  <span className="text-muted-foreground hover:text-foreground flex min-h-11 items-center px-2 text-sm">
+/** Who handles the message, and the button that closes it. */
+export const CorrespondenceDetailActions = ({
+  children,
+}: {
+  children: ReactNode;
+}) => (
+  <div className="flex w-full min-w-0 items-center justify-between gap-1 sm:w-auto max-sm:[&_button]:px-2 max-sm:[&_button]:text-xs [&>div]:min-w-0">
     {children}
-  </span>
+  </div>
 );
 
-/** "Mark handled" / "Mark new": the header's one action, touch-sized
- *  (`min-h-11`) in both phases. */
-export const HANDLING_BUTTON = { size: "sm", variant: "outline" } as const;
+/** Closing a new message is the page's next step; reopening one is not. */
+export const HANDLING_BUTTON_VARIANT = {
+  new: "default",
+  handled: "ghost",
+} as const satisfies Record<CorrespondenceHandlingState, string>;
 
 /** The words the handling action reads, by the message's state. */
 export const handlingActionLabelKey = (
@@ -65,22 +77,45 @@ export const handlingActionLabelKey = (
     ? ("correspondence.markHandled" as const)
     : ("correspondence.markNew" as const);
 
-/** A section of the message: a bordered card, laid out by what it holds. */
-export const CorrespondenceSection = ({
+/** The message's facts, two to a row where there is room. */
+export const CorrespondenceFields = ({ children }: { children: ReactNode }) => (
+  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>
+);
+
+/** Who wrote, to whom and when: a line each, which need no labels. */
+export const CorrespondenceHead = ({
   children,
-  layout = "stack",
+  date,
+  from,
+  recipients,
+}: {
+  /** What stands with the head: the rest of the facts, closed. */
+  children?: ReactNode;
+  date?: ReactNode;
+  from: ReactNode;
+  recipients: ReactNode;
+}) => (
+  <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 border-b pb-5">
+    <div className="text-muted-foreground flex flex-col gap-0.5 text-sm wrap-anywhere">
+      <div>{from}</div>
+      <div>{recipients}</div>
+    </div>
+    {date !== undefined && (
+      <div className="text-muted-foreground text-sm">{date}</div>
+    )}
+    {children}
+  </div>
+);
+
+/** The message's own text, which needs no heading to be known as one. */
+export const CorrespondenceBody = ({
+  children,
+  label,
 }: {
   children: ReactNode;
-  /** `fields` sets label and value pairs two to a row from `sm` up. */
-  layout?: "stack" | "fields" | "plain";
+  label?: string;
 }) => (
-  <section
-    className={cn(
-      "rounded-lg border p-4",
-      layout === "stack" && "space-y-3",
-      layout === "fields" && "grid grid-cols-1 gap-4 sm:grid-cols-2",
-    )}
-  >
+  <section aria-label={label} className="min-w-0">
     {children}
   </section>
 );
@@ -99,29 +134,6 @@ export const DetailField = ({
   </div>
 );
 
-/** A labelled value before the read: its label's words, or a bar for a label
- *  the message decides, and a bar for the value. */
-const DetailFieldSkeleton = ({ label }: { label: PendingTextKey | null }) => (
-  <DetailField
-    label={
-      label === null ? (
-        <FaceLabelPending className="w-16" />
-      ) : (
-        <PendingText barClassName="w-16" id={label} />
-      )
-    }
-  >
-    <FaceLabelPending className="w-40" />
-  </DetailField>
-);
-
-/** The message's body: its heading over the text. */
-export const BodySectionHeading = ({ children }: { children: ReactNode }) => (
-  <Heading className="mb-3" level={2} variant="label">
-    {children}
-  </Heading>
-);
-
 const BODY_LINE_WIDTHS: readonly string[] = [
   "w-full",
   "w-11/12",
@@ -137,46 +149,34 @@ const CorrespondencePendingBody = ({
   const channel = summary?.channel ?? "email";
   return (
     <>
-      {/* How it came in: its delivery checks, or who uploaded it. */}
-      <CorrespondenceSection>
-        {summary?.source === "delivery" ? (
-          <Heading level={2} variant="label">
-            <PendingText
-              barClassName="w-36"
-              id="correspondence.deliveryAuthentication"
-            />
-          </Heading>
-        ) : (
-          <FaceLabelPending className="w-36" />
+      <CorrespondenceHead
+        date={
+          channel === "data_box" ? undefined : (
+            <FaceLabelPending className="w-36" />
+          )
+        }
+        from={<FaceLabelPending className="w-56" />}
+        recipients={<FaceLabelPending className="w-40" />}
+      >
+        {channel === "data_box" && (
+          <CorrespondenceFields>
+            <FaceLabelPending className="h-9 w-36" />
+            <FaceLabelPending className="h-9 w-36" />
+          </CorrespondenceFields>
         )}
-        <FaceLabelPending className="w-64" />
-      </CorrespondenceSection>
-      {channel === "email" ? (
-        <CorrespondenceSection layout="fields">
-          <DetailFieldSkeleton label={null} />
-          <DetailFieldSkeleton label="emailViewer.to" />
-        </CorrespondenceSection>
-      ) : (
-        <CorrespondenceSection>
-          <FaceLabelPending className="w-36" />
-          <FaceLabelPending className="w-56" />
-        </CorrespondenceSection>
-      )}
-      <CorrespondenceSection layout="fields">
-        <DetailFieldSkeleton label="correspondence.receivedAt" />
-        <DetailFieldSkeleton label="common.assignee" />
-      </CorrespondenceSection>
-      {channel === "email" && (
-        <CorrespondenceSection layout="plain">
-          <BodySectionHeading>
-            <PendingText barClassName="w-16" id="emailViewer.bodyTitle" />
-          </BodySectionHeading>
+        <ButtonFace className="-ms-2.5 self-start" size="sm" variant="muted">
+          <PendingText id="common.details" />
+          <ChevronDownIcon />
+        </ButtonFace>
+      </CorrespondenceHead>
+      {channel !== "data_box" && (
+        <CorrespondenceBody>
           <div aria-hidden="true" className="space-y-2">
             {BODY_LINE_WIDTHS.map((width) => (
               <Skeleton className={cn("h-4", width)} key={width} />
             ))}
           </div>
-        </CorrespondenceSection>
+        </CorrespondenceBody>
       )}
     </>
   );
@@ -207,37 +207,38 @@ const CorrespondenceDetailPendingView = () => {
     cache !== null && cachedRoleGrants(cache, { workspace: ["update"] });
   return (
     <CorrespondenceDetailShell
-      action={
-        canUpdate && (
-          <ButtonFace
-            className="min-h-11"
-            size={HANDLING_BUTTON.size}
-            variant={HANDLING_BUTTON.variant}
-          >
-            {summary === null ? (
-              <FaceLabelPending className="w-20" />
-            ) : (
-              <PendingText
-                barClassName="w-20"
-                id={handlingActionLabelKey(summary.handlingState)}
-              />
-            )}
-          </ButtonFace>
-        )
+      actions={
+        <CorrespondenceDetailActions>
+          <Skeleton className="h-9 w-full rounded-lg sm:h-8 sm:w-52" />
+          {canUpdate && (
+            <ButtonFace
+              size="default"
+              variant={HANDLING_BUTTON_VARIANT[summary?.handlingState ?? "new"]}
+            >
+              {summary === null ? (
+                <FaceLabelPending className="w-20" />
+              ) : (
+                <PendingText
+                  barClassName="w-20"
+                  id={handlingActionLabelKey(summary.handlingState)}
+                />
+              )}
+            </ButtonFace>
+          )}
+        </CorrespondenceDetailActions>
       }
-      back={
-        <BackToListLabel>
-          <PendingText barClassName="w-24" id="correspondence.backToList" />
-        </BackToListLabel>
+      bar={
+        <span className="text-muted-foreground flex items-center gap-2 text-sm">
+          <PageBackIcon />
+          <PendingText id="correspondence.allMessages" />
+        </span>
       }
       title={
-        <TruncatedTextFace>
-          {summary === null || summary.subject === "" ? (
-            <FaceLabelPending className="w-48" />
-          ) : (
-            <bdi dir="auto">{summary.subject}</bdi>
-          )}
-        </TruncatedTextFace>
+        summary === null || summary.subject === "" ? (
+          <FaceLabelPending className="w-48" />
+        ) : (
+          <bdi dir="auto">{summary.subject}</bdi>
+        )
       }
     >
       <CorrespondencePendingBody summary={summary} />

@@ -384,6 +384,23 @@ export const useAIKeyGate = (actionKind: AIActionKind) => {
   };
 };
 
+/**
+ * What the server last said, with what every page reads, of a law suggestion
+ * on the member's computer, and when; `run` is undefined where it did not say.
+ */
+export const useLawSuggestionRunSaid = () => {
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+  const query = useChromeQuery(
+    aiAvailabilityOptions({ organizationId: activeOrganizationId, userId }),
+  );
+  const view = queryView(query);
+  useQueryViewError(view, "useLawSuggestionRunSaid:query");
+  return {
+    run: view.type === "items" ? view.items.lawSuggestionRun : undefined,
+    at: query.dataUpdatedAt,
+  };
+};
+
 /** What keeps a cloud model from answering, for a surface that explains it. */
 export const useAIUnavailableState = () => use(AIUnavailableContext);
 

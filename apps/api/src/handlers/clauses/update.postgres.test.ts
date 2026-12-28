@@ -36,6 +36,7 @@ if (!databaseUrl || !runPostgresTests) {
           const organizationId = mintAuthProviderId<"organization">();
           const userId = mintAuthProviderId<"user">();
           const clauseId = createSafeId<"clause">();
+          const opened = new Date("2026-01-01T00:00:00Z");
           const initialBody = [{ text: "Initial body" }];
           const firstBody = [{ text: "First body" }];
           const secondBody = [{ text: "Second body" }];
@@ -64,6 +65,7 @@ if (!databaseUrl || !runPostgresTests) {
               id: clauseId,
               organizationId,
               title: "Concurrent clause",
+              updatedAt: opened,
               body: initialBody,
               createdBy: userId,
             });
@@ -151,6 +153,7 @@ if (!databaseUrl || !runPostgresTests) {
                 clauseId,
                 body: {
                   body: firstBody,
+                  expectedUpdatedAt: opened.toISOString(),
                   expectedBody: initialBody,
                   snapshotVersion: firstSnapshot,
                 },
@@ -176,6 +179,7 @@ if (!databaseUrl || !runPostgresTests) {
                 clauseId,
                 body: {
                   body: secondBody,
+                  expectedUpdatedAt: opened.toISOString(),
                   expectedBody: initialBody,
                   snapshotVersion: !firstSnapshot,
                 },

@@ -14,6 +14,8 @@ import {
   auditLogs,
   BILLING_STATUS,
   billingArrangements,
+  entities,
+  expenses,
   featureEnrolments,
   INVOICE_ATTACHMENT,
   invoiceLines,
@@ -55,6 +57,7 @@ import createLine from "./lines/create";
 import deleteLine from "./lines/delete";
 import updateLine from "./lines/update";
 import transitionInvoice from "./transition";
+import updateInvoice from "./update";
 
 setDefaultTimeout(120_000);
 let db: TestDatabase;
@@ -141,6 +144,9 @@ const invoiceRouteForHandler = (handler: unknown): ApiRoutePath => {
   }
   if (handler === transitionInvoice.handler) {
     return "/v1/invoices/:workspaceId/:invoiceId/transition";
+  }
+  if (handler === updateInvoice.handler) {
+    return "/v1/invoices/:workspaceId/:invoiceId";
   }
   return panic("Invoice test context received an unregistered handler");
 };
@@ -785,6 +791,97 @@ const expectForeignWorkUntouched = async (foreign: SafeId<"timeEntry">) => {
     currency: "EUR",
   });
 };
+
+test("an invoice takes hours and expenses of its own currency only, and keeps that currency while it bills any", async () => {
+  const matterId = createSafeId<"entity">();
+  const expenseId = createSafeId<"expense">();
+  try {
+    await db.insert(entities).values({
+      id: matterId,
+      workspaceId: ids.wsA2,
+      kind: "document",
+      name: "Lease",
+    });
+    await db.insert(expenses).values({
+      id: expenseId,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA2,
+      userId: ids.userA1,
+      matterId,
+      dateIncurred: "2026-09-30",
+      amount: cents(1500),
+      currency: "EUR",
+      category: "filing_fee",
+      description: "Filing",
+      status: BILLING_STATUS.APPROVED,
+    });
+    const own = await seedEntry();
+    const foreign = await seedForeignApproved();
+    const invoiceId = invoiceIdFrom(await draft([own]));
+    const refusals = [
+      {
+        work: { timeEntryIds: [foreign] },
+        message: "All time entries must match the invoice currency",
+      },
+      {
+        work: { expenseIds: [expenseId] },
+        message: "All expenses must match the invoice currency",
+      },
+    ];
+    for (const { work, message } of refusals) {
+      const refusal = { code: 400, response: { message } };
+      expect(
+        await createInvoice.handler(
+          context(createInvoice.handler, {
+            invoiceNumber: `A10-${createSafeId<"invoice">()}`,
+            invoiceDate: "2026-09-30",
+            currency: "USD",
+            timeEntryIds: [],
+            ...work,
+          }),
+        ),
+      ).toMatchObject(refusal);
+      expect(
+        await addEntries.handler(
+          context(addEntries.handler, work, { invoiceId }),
+        ),
+      ).toMatchObject(refusal);
+    }
+    const changeCurrency = async (id: SafeId<"invoice">) =>
+      await updateInvoice.handler(
+        context(updateInvoice.handler, { currency: "EUR" }, { invoiceId: id }),
+      );
+    const attached = {
+      code: 400,
+      response: {
+        message: "Invoice currency cannot change while entries are attached",
+      },
+    };
+    expect(await changeCurrency(invoiceId)).toMatchObject(attached);
+    // The same holds for an older draft, whose hours have no line yet.
+    await db.delete(invoiceLines).where(eq(invoiceLines.invoiceId, invoiceId));
+    expect(await changeCurrency(invoiceId)).toMatchObject(attached);
+
+    expect(
+      await db.query.invoices.findMany({
+        where: { workspaceId: { eq: ids.wsA2 } },
+        columns: { id: true, currency: true, totalAmount: true },
+      }),
+    ).toEqual([{ id: invoiceId, currency: "USD", totalAmount: cents(600) }]);
+    await expectForeignWorkUntouched(foreign);
+    expect(
+      await db.query.expenses.findFirst({ where: { id: { eq: expenseId } } }),
+    ).toMatchObject({ status: "approved", invoiceId: null });
+
+    // Without anything billed on it, the draft may still change.
+    const empty = invoiceIdFrom(await draft([]));
+    expect(await changeCurrency(empty)).toEqual({ id: empty });
+    expect(await invoiceRow(empty)).toMatchObject({ currency: "EUR" });
+  } finally {
+    await db.delete(expenses).where(eq(expenses.id, expenseId));
+    await db.delete(entities).where(eq(entities.id, matterId));
+  }
+});
 
 test("approved work in another currency does not block editing a capped draft's line", async () => {
   const { invoiceId, first, foreign } =

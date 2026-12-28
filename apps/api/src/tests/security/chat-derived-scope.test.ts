@@ -82,6 +82,109 @@ const tablesReferencingChatThreads = (): PgTable[] =>
         ),
     );
 
+/**
+ * Policies under which someone a thread is only shared with to view writes,
+ * and the column that must name them on every row they write.
+ */
+const VIEW_READER_WRITES: ReadonlyMap<
+  string,
+  { column: string; reason: string }
+> = new Map([
+  ...["insert", "update", "delete"].map(
+    (command) =>
+      [
+        `comments.comments_thread_${command}`,
+        {
+          column: "author_id",
+          reason:
+            "whoever reads a thread comments on it for the people in it; a comment is no part of the conversation and never reaches the model",
+        },
+      ] as const,
+  ),
+  [
+    "notifications.user_update",
+    {
+      column: "user_id",
+      reason:
+        "a person marks their own notification read, while they still read the chat it points at",
+    },
+  ],
+]);
+
+/** Every policy but those on the shares themselves that lets a row be written. */
+const writePolicies = () =>
+  Object.values(schemaExports)
+    .filter(isPgTable)
+    .filter((table) => table !== schema.chatThreadShares)
+    .flatMap((table) =>
+      getTableConfig(table)
+        .policies.filter((policy) => policy.for !== "select")
+        .map((policy) => ({
+          name: `${getTableConfig(table).name}.${policy.name}`,
+          clauses: [policy.using, policy.withCheck].filter(
+            (clause) => clause !== undefined,
+          ),
+        })),
+    );
+
+/** Splits a condition at `operator` where no parenthesis is open. */
+const splitCondition = (condition: string, operator: "AND" | "OR") => {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (const token of condition.matchAll(/[()]|\b(?:AND|OR)\b/gu)) {
+    if (token[0] === "(") {
+      depth += 1;
+    } else if (token[0] === ")") {
+      depth -= 1;
+    } else if (depth === 0 && token[0] === operator) {
+      parts.push(condition.slice(start, token.index));
+      start = token.index + operator.length;
+    }
+  }
+  return [...parts, condition.slice(start)].map((part) => part.trim());
+};
+
+/** The condition inside parentheses that hold all of it, or null. */
+const unwrapped = (condition: string): string | null => {
+  let depth = 0;
+  for (const { 0: token, index } of condition.matchAll(/[()]/gu)) {
+    depth += token === "(" ? 1 : -1;
+    if (depth === 0) {
+      return condition.startsWith("(") && index === condition.length - 1
+        ? condition.slice(1, -1).trim()
+        : null;
+    }
+  }
+  return null;
+};
+
+/**
+ * Whether the clause holds only for rows whose `column` names the request's
+ * own user: the comparison is one of the conditions all of which must hold.
+ */
+const requiresOwnRow = (clause: string, column: string): boolean => {
+  const condition = clause.trim();
+  if (splitCondition(condition, "OR").length > 1) {
+    return false;
+  }
+  const conditions = splitCondition(condition, "AND");
+  if (conditions.length > 1) {
+    return conditions.some((part) => requiresOwnRow(part, column));
+  }
+  const inner = unwrapped(condition);
+  return inner === null
+    ? new RegExp(
+        [
+          `^${escapeRegExp(column)}\\s*=\\s*\\(\\s*SELECT\\s+current_setting\\(\\s*`,
+          escapeRegExp(`'${SETTING_USER_ID}'`),
+          "\\s*,\\s*true\\s*\\)\\s*\\)$",
+        ].join(""),
+        "u",
+      ).test(condition)
+    : requiresOwnRow(inner, column);
+};
+
 describe("chat-derived rows carry the thread's data scope", () => {
   test("the schema has tables referencing chat threads", () => {
     expect(tablesReferencingChatThreads().length).toBeGreaterThan(0);
@@ -163,35 +266,70 @@ describe("chat-derived rows carry the thread's data scope", () => {
     expect(unbound).toEqual([]);
   });
 
-  test("a write policy that admits a share admits only a cowork share", () => {
-    // Besides the owner, the one writer a chat write policy may admit is a
-    // co-worker: a `cowork` share covering the writer. This matches the SQL
-    // pattern only: every share probe in a write clause must carry a
-    // `cts.role = 'cowork'` comparison; it cannot prove the comparison is
-    // required on every branch. thread-shares.postgres.test.ts asserts the
+  test("a write policy that admits a share admits only a cowork share, or its reader's own rows", () => {
+    // Besides the owner, the one writer a chat write policy may admit to the
+    // conversation is a co-worker: a `cowork` share covering the writer. This
+    // matches the SQL pattern only: every share probe in a write clause must
+    // carry a `cts.role = 'cowork'` comparison; it cannot prove the comparison
+    // is required on every branch. thread-shares.postgres.test.ts asserts the
     // behavior: a view reader's message and queue inserts are refused.
+    // VIEW_READER_WRITES names every other policy, exactly.
     const dialect = new PgDialect();
-    const viewWriters = Object.values(schemaExports)
-      .filter(isPgTable)
-      .filter((table) => table !== schema.chatThreadShares)
-      .flatMap((table) =>
-        getTableConfig(table)
-          .policies.filter((policy) => policy.for !== "select")
-          .flatMap((policy) =>
-            [policy.using, policy.withCheck]
-              .filter((clause) => clause !== undefined)
-              .map((clause) => dialect.sqlToQuery(clause).sql)
-              .filter(
-                (clause) =>
-                  (clause.match(/\bFROM chat_thread_shares cts\b/gu) ?? [])
-                    .length !==
-                  (clause.match(/\bcts\.role = 'cowork'/gu) ?? []).length,
-              )
-              .map(() => `${getTableConfig(table).name}.${policy.name}`),
+    const viewWriters = writePolicies()
+      .filter(({ clauses }) =>
+        clauses
+          .map((clause) => dialect.sqlToQuery(clause).sql)
+          .some(
+            (clause) =>
+              (clause.match(/\bFROM chat_thread_shares cts\b/gu) ?? [])
+                .length !==
+              (clause.match(/\bcts\.role = 'cowork'/gu) ?? []).length,
           ),
-      );
+      )
+      .map(({ name }) => name);
 
-    expect(viewWriters).toEqual([]);
+    expect(viewWriters.toSorted()).toEqual(
+      [...VIEW_READER_WRITES.keys()].toSorted(),
+    );
+  });
+
+  test("every clause a view reader writes under requires the row to be their own", () => {
+    const dialect = new PgDialect();
+    const unbound = writePolicies().flatMap(({ clauses, name }) => {
+      const own = VIEW_READER_WRITES.get(name);
+      return own === undefined
+        ? []
+        : clauses
+            .map((clause) => dialect.sqlToQuery(clause).sql)
+            .filter((clause) => !requiresOwnRow(clause, own.column))
+            .map(() => name);
+    });
+
+    expect(unbound).toEqual([]);
+  });
+
+  test("the row is the reader's own only where every branch says so", () => {
+    const own = `author_id =\n  (SELECT current_setting('${SETTING_USER_ID}', true))`;
+    const reads = "(workspace_id IS NULL AND EXISTS (SELECT 1 FROM t))";
+    for (const clause of [
+      own,
+      `(${own} AND ${reads})`,
+      `(${reads} AND (${own} AND true))`,
+    ]) {
+      expect(requiresOwnRow(clause, "author_id")).toBe(true);
+    }
+    for (const clause of [
+      reads,
+      `(${own} OR ${reads})`,
+      `${own} AND ${reads} OR true`,
+      `(${reads} AND (${own} OR true))`,
+      `(${reads} AND NOT (${own}))`,
+      `EXISTS (SELECT 1 FROM t WHERE ${own})`,
+      `(ct.${own} AND ${reads})`,
+      `(${own.replace(SETTING_USER_ID, "app.organization_id")} AND ${reads})`,
+    ]) {
+      expect(requiresOwnRow(clause, "author_id")).toBe(false);
+    }
   });
 
   test("owner-only chat tables admit no share in their write policies", () => {

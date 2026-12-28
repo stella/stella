@@ -250,7 +250,7 @@ test.each(SSO_CALLBACK_ERROR_CODES)(
       const alert = await ui.findByRole("alert");
       expect(alert.textContent.length).toBeGreaterThan(10);
       expect(alert.textContent).not.toContain("auth.sso");
-      expect(ui.getByRole("heading", { level: 2 }).textContent).not.toContain(
+      expect(ui.getByRole("heading", { level: 1 }).textContent).not.toContain(
         "auth.sso",
       );
       cleanup();

@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import type { InvoiceLineCreditType } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { INVOICE_NOTES_MAX_LENGTH } from "@stll/api-contract/billing";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 
 import { tInvoiceDocumentType } from "@/api/lib/billing/invoice-document-type";
@@ -52,7 +53,9 @@ export const createInvoiceBodySchema = v.object({
   reference: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(256)))),
   currency: currencyCodeSchema,
   language: v.optional(invoiceLanguageSchema),
-  notes: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(10_000)))),
+  notes: v.optional(
+    v.nullable(v.pipe(v.string(), v.maxLength(INVOICE_NOTES_MAX_LENGTH))),
+  ),
   timeEntryIds: v.pipe(
     v.array(resourceIdSchema("timeEntry")),
     v.minLength(0),

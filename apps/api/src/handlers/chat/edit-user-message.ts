@@ -8,7 +8,7 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import { resolveEditedUserMessageId } from "@/api/handlers/chat/chat-schema";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
-import { canAcceptChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
+import { reserveChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnRefusal } from "@/api/handlers/chat/chat-turn-persistence";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
@@ -150,9 +150,18 @@ export const authorizeChatUserMessageEdit = async ({
         }
         // The same check a new message passes under the thread lock: a running
         // turn whose owner is gone ends here, a live one refuses the edit.
-        return (await canAcceptChatTurnOnTx({ pings, threadId, tx }))
-          ? "editable"
-          : "running";
+        const reservation = await reserveChatTurnOnTx({ pings, threadId, tx });
+        switch (reservation) {
+          case "reserved":
+            return "editable";
+          case "turn-running":
+            return "running";
+          case "thread-gone":
+            return "missing";
+          default:
+            reservation satisfies never;
+            return panic("Unhandled chat turn reservation");
+        }
       }),
   );
   if (Result.isError(standing)) {

@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Saņemtā piekļuve",
-    "accessReadSearch": "Lasīšanas un meklēšanas piekļuve",
     "approve": "Apstiprināt",
     "codeLabel": "Ievadiet kodu, ko rāda jūsu aģents",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lasīšana un meklēšana",
     "connectedDescription": "Lai turpinātu, atgriezieties pie sava aģenta.",
     "connectedTitle": "Jūsu aģents ir savienots",
-    "description": "Mākslīgā intelekta aģents jūsu vārdā pieprasa piekļuvi jūsu stella darbvietai. Apstipriniet tikai tad, ja to sākāt jūs.",
+    "description": "stella nezina šīs lietotnes nosaukumu. Apstipriniet tikai kodu, kuru pieprasījāt jūs.",
     "error": "Kaut kas nogāja greizi. Lūdzu, mēģiniet vēlreiz.",
     "errorExpired": "Šis pieprasījums ir beidzies. Sāciet savienojumu no jauna no sava aģenta.",
     "errorInvalid": "Šis kods neizskatās pareizs. Pārbaudiet to un mēģiniet vēlreiz.",
@@ -278,6 +276,14 @@
     "chatAbout": "Ievietot AI tērzēšanā",
     "choosePromptImprovementStrategy": "Uzvednes uzlabošanas iespējas",
     "commandsSection": "Komandas",
+    "comments": {
+      "cannotOpenYet": "{names}: vēl nav piekļuves šai tērzēšanai.",
+      "earlierVersion": "Komentāri par agrāku atbildes versiju",
+      "notSharedYet": "Vēl nav kopīgots",
+      "onlyPeople": "Jūsu komentāru var izlasīt ikviens, kam ir piekļuve šai tērzēšanai. Komentārs netiek nosūtīts AI.",
+      "shareAndComment": "Kopīgot skatīšanai un komentēt",
+      "shareExplained": "Kopīgojot būs redzama visa tērzēšana, arī vēlākie ziņojumi. AI šeit vairs neizmantos jūsu personīgo atmiņu un savienotājus."
+    },
     "composer": {
       "waitForChat": "Uzgaidiet, līdz sarunā varēs nosūtīt ziņojumu."
     },
@@ -1089,6 +1095,8 @@
     "threadFiles": {
       "title": "Šīs tērzēšanas faili"
     },
+    "threadGreeting": "Ko vēlaties jautāt?",
+    "threadPlaceholder": "Ierakstiet jautājumu",
     "tool": {
       "add_comment": "Komentāra pievienošana",
       "add_matter_member": "Pievienot lietas dalībnieku",
@@ -1400,7 +1408,9 @@
     "takeOverDraftChanged": "Melnrakstā ir citas izmaiņas",
     "takeOverDraftChangedDescription": "Vispirms publicējiet vai atmetiet tās. Priekšlikums tās pārrakstītu.",
     "takenOver": "Pārņemts melnrakstā",
-    "updateToCurrent": "Atjaunināt uz pašreizējo versiju"
+    "updateToCurrent": "Atjaunināt uz pašreizējo versiju",
+    "writtenInCloudInstead": "Uzrakstīts mākonī, jo to nepaveica neviena dalībnieka dators",
+    "writtenOnMemberComputer": "Uzrakstīts dalībnieka datorā · {harness}"
   },
   "webSearch": {
     "settings": {

@@ -206,6 +206,14 @@ const commonFields = {
   jurisdictions: v.optional(v.array(catalogueJurisdictionSchema), []),
 };
 
+const skillFields = {
+  /**
+   * The sign the skill is shown with, a name from the icons a skill can carry.
+   * Required: a skill stella offers never wears the common sign.
+   */
+  skillIcon: v.pipe(v.string(), v.minLength(1)),
+};
+
 /**
  * Skill whose content lives in this repo next to the manifest. Subject
  * to the 10 MB per-entry cap and entryPath/resource existence checks.
@@ -214,6 +222,7 @@ export const inTreeSkillEntrySchema = v.strictObject({
   kind: v.literal("skill"),
   source: v.literal("in-tree"),
   ...commonFields,
+  ...skillFields,
   entryPath: v.pipe(v.string(), v.minLength(1)),
   resources: v.optional(v.array(v.pipe(v.string(), v.minLength(1))), []),
 });
@@ -227,6 +236,7 @@ export const githubSkillEntrySchema = v.strictObject({
   kind: v.literal("skill"),
   source: v.literal("github"),
   ...commonFields,
+  ...skillFields,
   repo: githubRepo,
   rev: githubRev,
   directory: v.optional(githubDirectory),

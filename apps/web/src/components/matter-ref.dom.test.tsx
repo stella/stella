@@ -12,7 +12,8 @@ const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { MatterRef } = await import("./matter-ref");
-const { TableGroupHeader } = await import("./workspaces/table/group-header");
+const { TableGroupHeader } =
+  await import("../routes/_protected.workspaces/$workspaceId/-components/table/group-header");
 
 afterEach(cleanup);
 afterAll(async () => await unregisterDomEnvironment());

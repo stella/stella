@@ -508,6 +508,11 @@ export class ChatTurnOwnership {
     return this.liveRuns.get(executionId);
   }
 
+  /** The threads whose runs are not over. */
+  runThreadIds(): SafeId<"chatThread">[] {
+    return [...this.liveRuns.values()].map((run) => run.threadId);
+  }
+
   /** Track `run`; while relinquishing, it is cut short at once. */
   adopt(run: ChatTurnRun): void {
     this.liveRuns.set(run.execution.executionId, run);
@@ -688,6 +693,10 @@ export class ChatTurnRun {
 
   get execution(): ChatTurnExecution {
     return this.options.owner.execution;
+  }
+
+  get threadId(): SafeId<"chatThread"> {
+    return this.options.owner.threadId;
   }
 
   private deadlineSignalOf(bound: ChatTurnRunBound): AbortSignal {

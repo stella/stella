@@ -41,6 +41,7 @@ import {
   stageReviewFixSuggestions,
 } from "@/api/lib/document-review/review-suggestion-staging";
 import type {
+  RefusedReviewFixError,
   ReviewFixStaging,
   StagedReviewFixSuggestions,
 } from "@/api/lib/document-review/review-suggestion-staging";
@@ -53,7 +54,9 @@ import type {
   DocumentReviewRunErrorCode,
   DocumentReviewRunStatus,
 } from "@/api/lib/document-review/run-contract";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
 import { maybeEmitDocumentReviewSignal } from "@/api/lib/scouts/document-review";
 
@@ -73,6 +76,11 @@ export type FinalizeReviewRunArgs = {
   | { executor: typeof DOCUMENT_REVIEW_RUN_EXECUTOR.TABLE }
 );
 
+const FIX_REFUSED_SINK = failureSink({
+  event: "document_review_run.fix_refused",
+  expected: [],
+});
+
 export type FinalizeReviewRunResult =
   | {
       type: "completed";
@@ -84,6 +92,8 @@ export type FinalizeReviewRunResult =
       skippedForPendingLimit: number;
       /** Fixes left unstaged because the requester cannot open a source matter. */
       skippedForUnreadableReference: number;
+      /** Fixes left unstaged because folio refuses them; empty on a replay. */
+      refused: RefusedReviewFixError[];
     }
   | { type: "incomplete"; committed: number };
 
@@ -104,6 +114,7 @@ const stageForProducer = async (
         staged: 0,
         skippedForPendingLimit: 0,
         skippedForUnreadableReference: 0,
+        refused: [],
       };
     default:
       args satisfies never;
@@ -252,10 +263,12 @@ export const finalizeReviewRun = async (
     staged: staging.staged,
     skippedForPendingLimit: staging.skippedForPendingLimit,
     skippedForUnreadableReference,
+    // A replay stages again but completes nothing, so it has nothing to report.
+    refused: flipped ? staging.refused : [],
   };
 };
 
-/** Logs what a completion did beyond the status flip, the same way for both
+/** Reports what a completion did beyond the status flip, the same way for both
  *  producers. Call it after the completing transaction commits. */
 export const reportFinalizedReviewRun = (
   finalized: FinalizeReviewRunResult | { type: "deferred" },
@@ -286,6 +299,12 @@ export const reportFinalizedReviewRun = (
       "document_review_run.fixes_unstaged_unreadable_reference",
       fields(finalized.skippedForUnreadableReference),
     );
+  }
+  for (const error of finalized.refused) {
+    observeFailure(error, {
+      sink: FIX_REFUSED_SINK,
+      ctx: { runId, workspaceId },
+    });
   }
 };
 

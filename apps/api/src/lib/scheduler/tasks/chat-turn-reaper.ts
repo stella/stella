@@ -1,8 +1,9 @@
 import { panic, Result } from "better-result";
-import { and, asc, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, lte, sql } from "drizzle-orm";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import { chatTurns } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -52,7 +53,7 @@ const readLapsedTurns = async (
       .from(chatTurns)
       .where(
         and(
-          inArray(chatTurns.status, LEASED_UNSETTLED_STATUSES),
+          lifecycleIn(chatTurns.status, LEASED_UNSETTLED_STATUSES),
           lte(chatTurns.leaseExpiresAt, sql<Date>`now()`),
           after === null
             ? undefined

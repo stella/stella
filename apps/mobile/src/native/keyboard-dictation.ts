@@ -183,7 +183,7 @@ export const deliverKeyboardOutcome = (
   keyboardDictation()?.deliver(
     jobId,
     outcome.type,
-    outcome.type === "text" ? outcome.text : null,
+    "text" in outcome ? outcome.text : null,
   ) ?? false;
 
 /** The recorded pieces waiting for transcription, each handed over once. */

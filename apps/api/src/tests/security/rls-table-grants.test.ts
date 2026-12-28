@@ -310,6 +310,9 @@ const POST_BOOTSTRAP_COLUMN_SELECT_TABLES = new Map([
 // deliberately grant stella nothing, so the grant requirement does not
 // apply. Their migration must REVOKE ALL from stella instead.
 const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
+  // Whom stored comments name: the owed work alone writes and reads it, and a
+  // request only leaves the names with the draft.
+  "document_comment_mentions",
   "agent_skill_law_jobs",
   "organization_creation_requests",
   // Sign-in locations and review state: auth data read and written only by
@@ -440,6 +443,7 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "desktop_runner_events",
   "desktop_runner_app_calls",
   "desktop_runner_tool_grants",
+  "desktop_runner_document_calls",
   "desktop_runner_folder_restores",
   // Better Auth OAuth control-plane state. Request-role access would expose
   // resource policy or let tenant traffic change token authorization rules.
@@ -523,6 +527,8 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // Deleted matters a scheduler still finishes: the owner connection writes
   // and reads it, never the request role.
   "matter_deletion_remainders",
+  // The same for deleted accounts.
+  "account_deletion_remainders",
   // Provision extraction scopes: admission is read only through the owner-run
   // case_law_provision_extraction_in_scope, so no role reads the table.
   "case_law_provision_extraction_scopes",

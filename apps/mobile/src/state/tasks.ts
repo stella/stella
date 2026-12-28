@@ -3,6 +3,7 @@ import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import {
+  isTaskStatus,
   TASK_CLOSED_STATUSES,
   TASK_STATUS,
 } from "@stll/api-contract/entity-options";
@@ -206,7 +207,7 @@ export const createTask = async ({
           ...(dueDate === null ? {} : { dueDate }),
           ...(assigneeIds === undefined
             ? {}
-            : { assigneeIds: [...new Set(assigneeIds)].sort() }),
+            : { assigneeIds: [...new Set(assigneeIds)].toSorted() }),
         },
         fetch,
         intent,
@@ -526,6 +527,13 @@ export const isTaskClosed = (status: string): boolean =>
 /** The one change a phone makes to a task: done, or open again once finished. */
 export const nextTaskStatus = (status: string): TaskStatus =>
   isTaskClosed(status) ? TASK_STATUS.OPEN : TASK_STATUS.DONE;
+
+/**
+ * What undoing that change returns to: the very status the task had, such as
+ * in review, or for one this app does not know, the side it was on.
+ */
+export const taskStatusBefore = (status: string): TaskStatus =>
+  isTaskStatus(status) ? status : nextTaskStatus(nextTaskStatus(status));
 
 /**
  * When a task falls due, as the list groups them; a finished task is past

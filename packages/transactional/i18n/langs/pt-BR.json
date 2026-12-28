@@ -55,17 +55,16 @@
     "matter": "Caso",
     "mentionedBy": "Mencionado por",
     "report": "Relatório",
-    "task": "Tarefa",
-    "workflow": "Fluxo de trabalho"
+    "sharedBy": "Compartilhado por",
+    "task": "Tarefa"
   },
   "notificationEmail": {
     "action": "Abrir no stella",
     "detailsNotice": "Sua organização inclui detalhes nos e-mails de notificação. Um administrador pode desativá-los nas configurações da organização.",
     "line": {
       "announcement": "Abra o stella para lê-lo.",
-      "flowRunAwaitingApproval": "Abra o stella para revisar a etapa e aprová-la.",
-      "flowRunCompleted": "Abra o stella para ver o resultado.",
-      "flowRunFailed": "Abra o stella para ver o que deu errado.",
+      "chatShared": "Abra o stella para ler o chat.",
+      "inboxItem": "Abra o stella para ver os detalhes.",
       "localRunLimitReset": "Abra o stella para continuar o chat.",
       "mention": "Abra o stella para ler o comentário.",
       "taskAssigned": "Abra o stella para ver a tarefa."
@@ -93,12 +92,15 @@
   },
   "pushAlert": {
     "announcement": "Sua organização publicou um comunicado",
+    "chatComment": "Há um novo comentário em um chat",
+    "chatShared": "Um chat foi compartilhado com você",
     "comment": "Há um novo comentário em uma tarefa",
-    "flowRunAwaitingApproval": "Um fluxo de trabalho aguarda sua aprovação",
-    "flowRunCompleted": "Um fluxo de trabalho foi concluído",
-    "flowRunFailed": "Um fluxo de trabalho falhou",
+    "inboxItemPassedOn": "Um item foi repassado a você",
     "localRunLimitReset": "O agente de programação do seu computador pode continuar sua conversa",
     "mention": "Você foi mencionado em um comentário",
+    "requestAccepted": "Sua solicitação foi aceita",
+    "requestDeclined": "Sua solicitação foi recusada",
+    "requestReopened": "Sua solicitação está aberta novamente",
     "taskAssigned": "Uma tarefa foi atribuída a você"
   },
   "reportExportStatus": {

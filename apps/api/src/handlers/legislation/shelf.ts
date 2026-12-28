@@ -19,6 +19,7 @@ import {
 } from "@/api/lib/legal-search/legislation-current-version";
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
 import {
+  eligibleAtOpening,
   eligibleExpression,
   inForceToday,
   legalDayAt,
@@ -127,6 +128,7 @@ export const readLegislationShelf = async ({
         and(
           publishedLegislationDocumentFor("search"),
           eq(legislationDocuments.country, country),
+          eligibleAtOpening(documentRef),
           inForceToday(documentRef),
           isCurrentVersionOfWork,
           sql`${validFromKey} >= ${today} - ${windowDays}`,
@@ -146,7 +148,7 @@ export const readLegislationShelf = async ({
         and(
           publishedLegislationDocumentFor("search"),
           eq(legislationDocuments.country, country),
-          eligibleExpression(documentRef),
+          eligibleAtOpening(documentRef),
           sql`${validFromKey} > ${today}`,
           sql`${validFromKey} <= ${today} + ${windowDays}`,
           isNextVersionOfWork,

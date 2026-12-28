@@ -53,6 +53,7 @@ const rows = ["12 C 1/2026", "18 C 2/2026"].map((label): StatuteRowData => ({
     validity: "in-force",
     versionValidFrom: null,
     versionValidTo: null,
+    claimCutoff: null,
   },
 }));
 

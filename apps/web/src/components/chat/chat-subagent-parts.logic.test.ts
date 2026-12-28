@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 
 import { BROWSE_WEB_TOOL_NAME } from "@stll/api-contract/browser-control";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import type {
   SubagentChatPart,
@@ -42,7 +43,7 @@ const browserCall = (
   ...(state === "approval-requested" || state === "approval-responded"
     ? {
         approval: {
-          id: `${id}-approval`,
+          id: engineApprovalId(id),
           needsApproval: true,
           ...(state === "approval-responded" ? { approved: true } : {}),
         },

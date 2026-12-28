@@ -1,37 +1,40 @@
 import type { ComponentType, ReactNode } from "react";
 
-import {
-  ButtonFace,
-  FaceLabelPending,
-  SegmentedIconToggleFace,
-} from "@stll/ui/control-face";
+import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import {
   AlignJustifyIcon,
   CalendarIcon,
-  DownloadIcon,
-  EyeIcon,
-  LanguagesIcon,
+  EllipsisIcon,
+  FilterIcon,
+  ListIcon,
+  ListTreeIcon,
   PlayIcon,
   PlusIcon,
   Rows3Icon,
   SearchIcon,
+  SlidersHorizontalIcon,
+  TableIcon,
   WrapTextIcon,
+  XIcon,
 } from "@stll/ui/icons";
-import { ViewToolbarChipFace } from "@stll/ui/view-toolbar-shell";
+import { cn } from "@stll/ui/utils";
+import {
+  ViewToolbarChip,
+  ViewToolbarChipFace,
+  ViewToolbarChips,
+} from "@stll/ui/view-toolbar-shell";
 import { SortChipsFace } from "@stll/workspace-ui/sorts-face";
 
 import { PendingText } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
-import {
-  GROUP_BY_NONE_VALUE,
-  groupByChoiceLabelKey,
-  GroupByControlFace,
-  KanbanGroupingSettingsFace,
-} from "@/components/workspaces/view-grouping-controls.pending";
-import { FilterChipsFace } from "@/components/workspaces/view-toolbar-filters.pending";
 import type { TranslationKey } from "@/i18n/types";
 import type { ViewLayout, WorkspaceView } from "@/lib/types";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
+import {
+  groupByChoiceLabelKey,
+  KanbanGroupingSettingsFace,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view-grouping-controls.pending";
+import { FilterChipsFace } from "@/routes/_protected.workspaces/$workspaceId/-components/view-toolbar-filters.pending";
 import { unreachableViewLayout } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-unreachable.logic";
 
 /*
@@ -43,7 +46,10 @@ import { unreachableViewLayout } from "@/routes/_protected.workspaces/$workspace
 
 /** The rule between the toolbar's groups of controls. */
 export const ViewToolbarDivider = () => (
-  <span aria-hidden="true" className="bg-border mx-1 h-4 w-px" />
+  <span
+    aria-hidden="true"
+    className="bg-border mx-1 hidden h-4 w-px @min-[36rem]/view-chrome:block"
+  />
 );
 
 /** A label beside the select it names (a calendar's or timeline's dates). */
@@ -151,12 +157,65 @@ export const TABLE_CONTENT_MODE_OPTIONS = [
   labelKey: TranslationKey;
 }[];
 
-/** The table's export menu trigger, and its glyph (or the spinner's box). */
-export const TABLE_EXPORT_BUTTON = {
+/** What a phone held upright shows of a flat table, in the toggle's order. */
+export const PHONE_LAYOUT_OPTIONS = [
+  { value: "list", icon: ListIcon, labelKey: "workspaces.views.layouts.list" },
+  {
+    value: "table",
+    icon: TableIcon,
+    labelKey: "workspaces.views.layouts.table",
+  },
+] as const satisfies readonly {
+  value: string;
+  icon: ComponentType<{ className?: string }>;
+  labelKey: TranslationKey;
+}[];
+
+/** The choice stands only where the list does: see `TablePhoneList`. */
+export const PHONE_LAYOUT_ROWS_CLASS =
+  "hidden max-md:portrait:pointer-coarse:block";
+
+/** A control named by its glyph and its word. */
+export const TOOLBAR_WORD_BUTTON = { size: "xs", variant: "ghost" } as const;
+
+/**
+ * Such a control's content. A narrow row keeps the glyph and drops the word,
+ * first of what is not used all day.
+ */
+export const ToolbarWordContent = ({
+  from = "narrow",
+  icon,
+  label,
+}: {
+  from?: "narrow" | "wide";
+  icon: ReactNode;
+  label: ReactNode;
+}) => (
+  <>
+    {icon}
+    <span
+      className={cn(
+        "ms-0.5 hidden",
+        from === "narrow"
+          ? "@min-[36rem]/view-chrome:inline"
+          : "@min-[44rem]/view-chrome:inline",
+      )}
+    >
+      {label}
+    </span>
+  </>
+);
+
+/** The table's grouping, named in its chip. */
+export const TOOLBAR_GROUP_CHIP_CLASS =
+  "inline-flex items-center gap-1.5 ps-2 text-xs font-medium whitespace-nowrap";
+
+/** The table's "…" menu, and its glyph (or the spinner's box). */
+export const TABLE_MORE_BUTTON = {
   size: "icon-xs",
   variant: "ghost",
 } as const;
-export const TABLE_EXPORT_ICON_CLASS = "size-3.5";
+export const TABLE_MORE_ICON_CLASS = "size-3.5";
 
 /** A glyph-only trigger, as the table's find and the columns menu draw. */
 const IconTriggerFace = ({ children }: { children: ReactNode }) => (
@@ -202,23 +261,54 @@ const ChoiceRowFace = <T extends string>({
   </span>
 );
 
-/** The words the table's group-by select reads as, or a bar for a property. */
-const TableGroupByValueFace = ({
+/** The words a table's grouping reads as, or a bar for a property. */
+const TableGroupChipFace = ({
   groupByPropertyId,
 }: {
-  groupByPropertyId: string | undefined;
+  groupByPropertyId: string;
 }) => {
-  const key = groupByChoiceLabelKey(
-    groupByPropertyId === undefined || groupByPropertyId === ""
-      ? GROUP_BY_NONE_VALUE
-      : groupByPropertyId,
-  );
-  return key === null ? (
-    <FaceLabelPending className="w-16" />
-  ) : (
-    <PendingText barClassName="w-16" id={key} />
+  const key = groupByChoiceLabelKey(groupByPropertyId);
+  return (
+    <ViewToolbarChip>
+      <span className={TOOLBAR_GROUP_CHIP_CLASS}>
+        <ListTreeIcon className="text-muted-foreground size-3.5" />
+        <span className="text-muted-foreground font-normal">
+          <PendingText barClassName="w-12" id="workspaces.views.groupBy" />
+        </span>
+        {key === null ? (
+          <FaceLabelPending className="w-16" />
+        ) : (
+          <PendingText barClassName="w-16" id={key} />
+        )}
+      </span>
+      <ButtonFace size="icon-xs" variant="ghost">
+        <XIcon />
+      </ButtonFace>
+    </ViewToolbarChip>
   );
 };
+
+/** A control with its word, unavailable. */
+const WordFace = ({
+  from,
+  icon,
+  id,
+}: {
+  from?: "narrow" | "wide";
+  icon: ReactNode;
+  id: PendingTextKey;
+}) => (
+  <ButtonFace
+    size={TOOLBAR_WORD_BUTTON.size}
+    variant={TOOLBAR_WORD_BUTTON.variant}
+  >
+    <ToolbarWordContent
+      {...(from !== undefined && { from })}
+      icon={icon}
+      label={<PendingText barClassName="w-10" id={id} />}
+    />
+  </ButtonFace>
+);
 
 /** The controls a layout adds after the shared ones, each behind its rule. */
 const LayoutControlsFace = ({ layout }: { layout: ViewLayout }) => {
@@ -311,44 +401,27 @@ const LayoutControlsFace = ({ layout }: { layout: ViewLayout }) => {
         </>
       );
     case "table":
-      // The playbook runner and "New column" follow these, behind what the
-      // member may use and how many columns the matter has: the face leaves
-      // them out, at the row's end, where their arrival moves nothing before.
+      // The playbook runner and "New column" stand at the end for a member
+      // with AI under the matter's column limit, which is nearly every member;
+      // the toolbar is aligned to its end, so leaving them out would move
+      // every control before them when they arrive.
       return (
         <>
           <ViewToolbarDivider />
-          <GroupByControlFace
-            value={
-              <TableGroupByValueFace
-                groupByPropertyId={layout.groupByPropertyId}
-              />
-            }
-          />
-          <SegmentedIconToggleFace
-            options={TABLE_CONTENT_MODE_OPTIONS.map((option) => ({
-              value: option.mode,
-              icon: option.icon,
-            }))}
+          <WordFace
+            from="wide"
+            icon={<PlayIcon />}
+            id="workspaces.playbooks.run"
           />
           <ButtonFace
-            size={TABLE_EXPORT_BUTTON.size}
-            variant={TABLE_EXPORT_BUTTON.variant}
+            size={TABLE_MORE_BUTTON.size}
+            variant={TABLE_MORE_BUTTON.variant}
           >
-            <DownloadIcon className={TABLE_EXPORT_ICON_CLASS} />
+            <EllipsisIcon className={TABLE_MORE_ICON_CLASS} />
           </ButtonFace>
-          <ButtonFace size="icon-xs" variant="ghost">
-            <LanguagesIcon className="size-3.5" />
-          </ButtonFace>
-          {/* The playbook runner and "New column" stand at the end for a
-           * member with AI under the matter's column limit, which is nearly
-           * every member; the toolbar is aligned to its end, so leaving them
-           * out would move every control before them when they arrive. */}
-          <ButtonFace size="icon-xs" variant="ghost">
-            <PlayIcon className="size-3.5" />
-          </ButtonFace>
-          <ButtonFace size="xs" variant="muted">
+          <ButtonFace size="xs" variant="default">
             <PlusIcon className="size-3" />
-            <span className="hidden sm:inline">
+            <span className="hidden @min-[44rem]/view-chrome:inline">
               <PendingText
                 barClassName="w-16"
                 id="workspaces.properties.newColumn"
@@ -364,6 +437,21 @@ const LayoutControlsFace = ({ layout }: { layout: ViewLayout }) => {
     default:
       return unreachableViewLayout(layout);
   }
+};
+
+/** The active filters, sorts and grouping of a view, while it loads. */
+export const ViewToolbarChipsFace = ({ view }: { view: WorkspaceView }) => {
+  const { filters, sorts } = view.layout;
+  const groupByPropertyId =
+    view.layout.type === "table" ? view.layout.groupByPropertyId : undefined;
+  const grouped = groupByPropertyId !== undefined && groupByPropertyId !== "";
+  return filters.length > 0 || sorts.length > 0 || grouped ? (
+    <ViewToolbarChips aria-hidden="true">
+      <FilterChipsFace addFilter="elsewhere" filters={filters} />
+      <SortChipsFace addSort="elsewhere" sorts={sorts} />
+      {grouped && <TableGroupChipFace groupByPropertyId={groupByPropertyId} />}
+    </ViewToolbarChips>
+  ) : null;
 };
 
 /**
@@ -384,12 +472,8 @@ export const ViewToolbarFace = ({ view }: { view: WorkspaceView }) => (
         </IconTriggerFace>
       </span>
     )}
-    <FilterChipsFace filters={view.layout.filters} />
-    <SortChipsFace sorts={view.layout.sorts} />
-    {/* The columns menu's trigger (column-toggle.tsx). */}
-    <IconTriggerFace>
-      <EyeIcon className="size-3.5" />
-    </IconTriggerFace>
+    <WordFace icon={<FilterIcon />} id="workspaces.views.filter" />
+    <WordFace icon={<SlidersHorizontalIcon />} id="workspaces.views.view" />
     <LayoutControlsFace layout={view.layout} />
   </>
 );

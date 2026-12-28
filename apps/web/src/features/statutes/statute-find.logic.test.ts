@@ -31,6 +31,7 @@ const statute = (
   validity: "in-force",
   versionValidFrom: "2026-01-01",
   versionValidTo: null,
+  claimCutoff: null,
   ...overrides,
 });
 

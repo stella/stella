@@ -117,9 +117,8 @@ const AI_STEP: FlowStep = {
 };
 
 /**
- * A run paused at its first gate, with the task that gate raised for userA1:
- * the shape `pauseAtReviewGate` leaves behind, seeded directly so the test
- * needs no worker.
+ * A stored flow run that waits at its review step, with the task the step
+ * raised for userA1. Nothing continues such a run; its task is ordinary work.
  */
 const seedFlowReviewWork = async () => {
   const entityId = createSafeId<"entity">();
@@ -366,21 +365,25 @@ describe("work obligation assignment updates", () => {
       (await testDb.query.workObligations.findFirst({
         where: { entityId: { eq: entityId } },
       })) ?? panic("Updated obligation must exist");
-    expect(after).toMatchObject({
-      status: WORK_OBLIGATION_STATUS.ACTIVE,
-      ownerUserId: ids.userA1,
-      acknowledgedAt: before.acknowledgedAt,
-      acknowledgedByUserId: before.acknowledgedByUserId,
-      workingTargetDate: "2026-05-01",
-    });
+    expect(after).toEqual(
+      expect.objectContaining({
+        status: WORK_OBLIGATION_STATUS.ACTIVE,
+        ownerUserId: ids.userA1,
+        acknowledgedAt: before.acknowledgedAt,
+        acknowledgedByUserId: before.acknowledgedByUserId,
+        workingTargetDate: "2026-05-01",
+      }),
+    );
     const task = await testDb.query.entities.findFirst({
       where: { id: { eq: entityId } },
     });
-    expect(task).toMatchObject({
-      status: "open",
-      dueDate: "2026-05-01",
-      updatedAt: after.updatedAt,
-    });
+    expect(task).toEqual(
+      expect.objectContaining({
+        status: "open",
+        dueDate: "2026-05-01",
+        updatedAt: after.updatedAt,
+      }),
+    );
     const history = await testDb.query.workObligationEvents.findMany({
       where: { obligationEntityId: { eq: entityId } },
     });
@@ -606,7 +609,7 @@ describe("work obligation transitions", () => {
     },
   );
 
-  test("cancelling the task a review gate raised rejects the gate", async () => {
+  test("the task a stored review step raised cancels and reopens as any other", async () => {
     const { entityId, runId } = await seedFlowReviewWork();
 
     expect(
@@ -631,28 +634,20 @@ describe("work obligation transitions", () => {
       where: { id: { eq: entityId } },
       columns: { status: true },
     });
-    expect(run?.status).toBe("cancelled");
-    expect(step?.status).toBe("completed");
-    expect(step?.output).toEqual({
-      kind: "review-gate",
-      decision: "rejected",
-      userId: ids.userA1,
-      note: "Needs another pass",
-    });
-    // The decision fulfils the review task even when it rejects the draft.
-    expect(obligation?.status).toBe(WORK_OBLIGATION_STATUS.COMPLETED);
-    expect(task?.status).toBe("done");
-  });
-
-  test("a gate task cannot be reopened", async () => {
-    const { entityId } = await seedFlowReviewWork();
+    expect(obligation?.status).toBe(WORK_OBLIGATION_STATUS.CANCELLED);
+    expect(task?.status).toBe("cancelled");
+    // The stored run and step stay as they were.
+    expect(run?.status).toBe("awaiting_review");
+    expect(step).toEqual({ status: "awaiting_review", output: null });
 
     expect(await transition(entityId, ids.userA1, "reopen")).toEqual({
-      code: 409,
-      response: {
-        message:
-          "A workflow review cannot be reopened; start the workflow again instead",
-      },
+      success: true,
     });
+    expect(
+      await testDb.query.entities.findFirst({
+        where: { id: { eq: entityId } },
+        columns: { status: true },
+      }),
+    ).toEqual({ status: "in_progress" });
   });
 });

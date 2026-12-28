@@ -44,6 +44,10 @@ type FlowState =
   | { status: "failed" }
   | { snapshot: OnboardingSnapshot; status: "ready" };
 
+/** What closes the window for good, each from its own button. */
+type LeaveCommand =
+  "onboarding_complete" | "onboarding_dismiss" | "onboarding_open_activity";
+
 /** Calm glass sits behind the steps, each with its own arrangement, and
  *  heavy glass closes the tour as it opened it. */
 const glassOf = (
@@ -67,6 +71,21 @@ const isFirstStep = ({ step, steps }: OnboardingSnapshot) =>
 const isOpening = ({ mode, step }: OnboardingSnapshot) =>
   mode.type === "tour" && step === "welcome";
 
+/** The step or notice on view, the same through a refresh of its details. */
+const placeOf = ({ mode, step }: OnboardingSnapshot) => {
+  switch (mode.type) {
+    case "tour":
+      return `tour ${step}`;
+    case "introduce":
+      return `introduce ${mode.feature}`;
+    case "fix":
+      return "fix";
+    default:
+      mode satisfies never;
+      return panic("Unknown onboarding mode.");
+  }
+};
+
 /** The setup window. A retry remounts the flow, which reloads it. */
 const OnboardingApp = () => {
   const [attempt, setAttempt] = useState(0);
@@ -86,7 +105,10 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
   // This window showed the opening, which then slides off the first step.
   const [opened, setOpened] = useState(false);
   const [stage, setStage] = useState<HTMLElement | null>(null);
+  // Where the window was asked to close and stayed open.
+  const [refusedAt, setRefusedAt] = useState<string | null>(null);
   const operations = useRef(Promise.resolve());
+  const shown = flow.status === "ready" ? flow.snapshot : null;
 
   const enqueue = useCallback(async (operation: () => Promise<void>) => {
     const queued = operations.current.then(operation);
@@ -152,42 +174,26 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     });
   };
 
-  const finish = async (openSettings: boolean) => {
-    if (openSettings) {
-      const settingsResult = await Result.tryPromise(async () =>
-        invoke("onboarding_open_settings"),
-      );
-      if (Result.isError(settingsResult)) {
-        reportOnboardingFailure();
-      }
-    }
-    const result = await Result.tryPromise(async () =>
-      invoke("onboarding_complete"),
-    );
-    if (Result.isError(result)) {
-      reportOnboardingFailure();
-    }
-  };
-
-  const close = async (
-    command: "onboarding_dismiss" | "onboarding_open_activity",
-  ) => {
+  /** Asks the native flow to close the window, which stays open when it
+   *  refuses. */
+  const leave = async (command: LeaveCommand) => {
     const result = await Result.tryPromise(async () => invoke(command));
     if (Result.isError(result)) {
       reportOnboardingFailure();
+      setRefusedAt(shown === null ? null : placeOf(shown));
     }
   };
 
-  /** Settings hold what an introduction leaves out; the introduction is
-   *  done once they open. */
-  const openSettingsAndDismiss = async () => {
+  /** Settings hold what setup leaves out; setup is done once they open, and
+   *  also when they do not. */
+  const openSettingsAndLeave = async (command: LeaveCommand) => {
     const result = await Result.tryPromise(async () =>
       invoke("onboarding_open_settings"),
     );
     if (Result.isError(result)) {
       reportOnboardingFailure();
     }
-    await close("onboarding_dismiss");
+    await leave(command);
   };
 
   if (flow.status === "loading") {
@@ -199,7 +205,6 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
       </div>
     );
   }
-  const shown = flow.status === "ready" ? flow.snapshot : null;
   return (
     <SetupStageProvider value={stage}>
       <div
@@ -223,8 +228,20 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             "flex h-dvh w-1/2 min-w-0 flex-col px-12 pb-8",
             DESKTOP_PLATFORM === "mac" ? "pt-16" : "pt-12",
           )}
+          // Any next choice drops the message: it answers the last one alone.
+          onClickCapture={() => {
+            setRefusedAt(null);
+          }}
         >
           {flowContent()}
+          {shown !== null && refusedAt === placeOf(shown) ? (
+            <p
+              className="text-destructive-foreground motion-safe:animate-swap-in mt-3 text-sm text-pretty"
+              role="alert"
+            >
+              {t("errorClose")}
+            </p>
+          ) : null}
         </main>
         <SetupStage className="w-1/2" {...glassOf(flow)}>
           <div className="absolute inset-0" ref={setStage} />
@@ -254,7 +271,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             return (
               <FixView
                 onDismiss={() => {
-                  void close("onboarding_dismiss");
+                  void leave("onboarding_dismiss");
                 }}
                 permissions={flow.snapshot.mode.permissions}
               />
@@ -292,7 +309,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     feature: IntroducedFeature,
   ) {
     const onDismiss = () => {
-      void close("onboarding_dismiss");
+      void leave("onboarding_dismiss");
     };
     switch (feature) {
       case "activityTimeline":
@@ -301,7 +318,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             activityPermissions={snapshot.activityPermissions}
             onDismiss={onDismiss}
             onOpenActivity={() => {
-              void close("onboarding_open_activity");
+              void leave("onboarding_open_activity");
             }}
           />
         );
@@ -311,7 +328,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             dictationPermissions={snapshot.dictationPermissions}
             onDismiss={onDismiss}
             onOpenSettings={() => {
-              void openSettingsAndDismiss();
+              void openSettingsAndLeave("onboarding_dismiss");
             }}
           />
         );
@@ -349,10 +366,10 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
         return (
           <DoneStep
             onFinish={() => {
-              void finish(false);
+              void leave("onboarding_complete");
             }}
             onOpenSettings={() => {
-              void finish(true);
+              void openSettingsAndLeave("onboarding_complete");
             }}
             snapshot={snapshot}
           />

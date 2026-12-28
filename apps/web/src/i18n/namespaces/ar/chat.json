@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "الصلاحيات التي سيحصل عليها",
-    "accessReadSearch": "صلاحية القراءة والبحث",
     "approve": "الموافقة",
     "codeLabel": "أدخل الرمز الذي يعرضه وكيلك",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "القراءة والبحث",
     "connectedDescription": "عُد إلى وكيلك للمتابعة.",
     "connectedTitle": "تم ربط وكيلك",
-    "description": "يطلب وكيل ذكاء اصطناعي الوصول إلى مساحة عمل stella نيابةً عنك. وافق فقط إذا كنت أنت من بدأ هذا الطلب.",
+    "description": "لا تعرف stella اسم هذا التطبيق. وافق فقط على رمز طلبته بنفسك.",
     "error": "حدث خطأ ما. يُرجى المحاولة مرة أخرى.",
     "errorExpired": "انتهت صلاحية هذا الطلب. ابدأ عملية الربط مرة أخرى من وكيلك.",
     "errorInvalid": "يبدو أن الرمز غير صحيح. تحقق منه وحاول مرة أخرى.",
@@ -278,6 +276,14 @@
     "chatAbout": "تحدّث عن هذا",
     "choosePromptImprovementStrategy": "خيارات تحسين الطلب",
     "commandsSection": "الأوامر",
+    "comments": {
+      "cannotOpenYet": "{names}: لا وصول إلى هذه الدردشة بعد.",
+      "earlierVersion": "تعليقات على نسخة سابقة من الإجابة",
+      "notSharedYet": "لم تتم المشاركة بعد",
+      "onlyPeople": "يمكن لكل من لديه حق الوصول إلى هذه الدردشة قراءة تعليقك. لن يُرسل التعليق إلى الذكاء الاصطناعي.",
+      "shareAndComment": "مشاركة للعرض والتعليق",
+      "shareExplained": "المشاركة تُظهر الدردشة كاملة، والرسائل اللاحقة أيضًا. ويتوقف الذكاء الاصطناعي هنا عن استخدام ذاكرتك الشخصية وموصّلاتك."
+    },
     "composer": {
       "waitForChat": "انتظر حتى تصبح الدردشة جاهزة للإرسال."
     },
@@ -1089,6 +1095,8 @@
     "threadFiles": {
       "title": "الملفات في هذه الدردشة"
     },
+    "threadGreeting": "ما سؤالك؟",
+    "threadPlaceholder": "اكتب سؤالك",
     "tool": {
       "add_comment": "إضافة تعليق",
       "add_matter_member": "إضافة عضو إلى ملف قانوني",
@@ -1400,7 +1408,9 @@
     "takeOverDraftChanged": "تحتوي المسودة على تعديلات أخرى",
     "takeOverDraftChangedDescription": "انشرها أو تجاهلها أولًا، وإلا استبدلها الاقتراح.",
     "takenOver": "نُقل إلى المسودة",
-    "updateToCurrent": "التحديث إلى النسخة الحالية"
+    "updateToCurrent": "التحديث إلى النسخة الحالية",
+    "writtenInCloudInstead": "كُتب في السحابة لأن أيًّا من أجهزة الأعضاء لم يتولَّه",
+    "writtenOnMemberComputer": "كُتب على حاسوب أحد الأعضاء · {harness}"
   },
   "webSearch": {
     "settings": {

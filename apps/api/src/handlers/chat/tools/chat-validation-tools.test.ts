@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { VISUAL_PREVIEW_TOOL_NAME } from "@stll/api-contract/visual-preview";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -531,7 +532,10 @@ test("pending feature-bound write approvals use current caller access for valida
     input: canonicalInput,
     arguments: JSON.stringify(canonicalInput),
     state: "approval-requested",
-    approval: { id: "feature-write-approval", needsApproval: true },
+    approval: {
+      id: engineApprovalId("feature-write-call"),
+      needsApproval: true,
+    },
   } satisfies ChatPart;
   const messageId = toSafeId<"chatMessage">(
     "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -803,7 +807,10 @@ test("revoked calendar reads leave persisted calls valid without advertising or 
     input,
     arguments: JSON.stringify(input),
     state: "approval-requested",
-    approval: { id: "calendar-approval", needsApproval: true },
+    approval: {
+      id: engineApprovalId("calendar-approval-call"),
+      needsApproval: true,
+    },
   } satisfies ChatPart;
   const resumed = {
     ...original,

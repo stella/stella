@@ -13,6 +13,7 @@ import {
   createSystemOneClient,
   SystemOneError,
 } from "@/api/lib/workflow/decisions/system-one";
+import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import {
@@ -31,8 +32,17 @@ import {
 
 /** The decisions of a call no computer owns, which nothing refuses. */
 const decidedConditions = async (
-  options: Parameters<typeof decideTemplateConditions>[0],
-) => (await decideTemplateConditions(options)).unwrap();
+  options: Omit<
+    Parameters<typeof decideTemplateConditions>[0],
+    "usageMetering"
+  >,
+) =>
+  (
+    await decideTemplateConditions({
+      ...options,
+      usageMetering: testUsageMetering(),
+    })
+  ).unwrap();
 
 const CONSUMER_PROMPT = "Is this a consumer contract?";
 const ARBITRATION_PROMPT = "Does the agreement carry an arbitration clause?";

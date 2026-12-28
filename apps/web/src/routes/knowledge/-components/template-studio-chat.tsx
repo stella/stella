@@ -822,6 +822,7 @@ const TemplateStudioChatInner = ({
     chat,
     timingSurface: "template-studio",
     conversationId: threadRef.threadId,
+    getContextMatterIds: undefined,
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",

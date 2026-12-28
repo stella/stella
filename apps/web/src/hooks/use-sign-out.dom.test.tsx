@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic, Result } from "better-result";
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -21,7 +21,7 @@ const fakeFetch = async () => {
 };
 globalThis.fetch = Object.assign(fakeFetch, { preconnect: () => undefined });
 
-const { act, cleanup, fireEvent, render, screen } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -31,7 +31,8 @@ const { IntlProvider } = await import("use-intl");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
-const { useSignOut } = await import("@/hooks/use-sign-out");
+const { useEndedSessionSignOut, useSignOut } =
+  await import("@/hooks/use-sign-out");
 const { useUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { leaveOpenWork, settleBeforeSessionChange } =
   await import("@/hooks/settle-open-work");
@@ -190,3 +191,49 @@ test("typed text is asked about at sign-out after the first load failed", async 
   expect(requestCount).toBe(0);
   release();
 });
+
+test.each([
+  ["open", useSignOut],
+  ["ended", useEndedSessionSignOut],
+])(
+  "signing in after an %s session returns to the page with its query",
+  async (_, useLeave) => {
+    responseStatus = 200;
+    const LeavingPage = () => {
+      const { mutate } = useLeave();
+      return (
+        <button onClick={() => mutate()} type="button">
+          {SIGN_OUT}
+        </button>
+      );
+    };
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: LeavingPage,
+        notFoundComponent: LeavingPage,
+      }),
+      history: createMemoryHistory({
+        initialEntries: ["/matters/42?entity=7&panel=versions"],
+      }),
+    });
+    await router.load();
+    const navigate = spyOn(router, "navigate").mockResolvedValue();
+    try {
+      render(withProviders(<RouterProvider router={router} />));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: SIGN_OUT }));
+      });
+
+      await waitFor(() =>
+        expect(navigate).toHaveBeenCalledWith(
+          expect.objectContaining({
+            to: "/auth",
+            search: { redirectTo: "/matters/42?entity=7&panel=versions" },
+          }),
+        ),
+      );
+    } finally {
+      navigate.mockRestore();
+    }
+  },
+);

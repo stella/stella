@@ -2,14 +2,16 @@
   "correspondence": {
     "addressNotConfigured": "Configura la corrispondenza in entrata prima di creare un indirizzo.",
     "addressTitle": "Indirizzo email della pratica",
-    "assertedOriginal": "Intestazioni originali (come dichiarate da chi ha inoltrato)",
+    "allMessages": "Tutti i messaggi",
     "attachmentCountMismatch": "Allegati nel messaggio originale: {expected, number}. Allegati archiviati qui: {linked, number}. Controlla il messaggio originale.",
     "authResults": {
       "fail": "Non superata",
+      "none": "Nessuna verifica disponibile",
       "pass": "Superata",
       "unknown": "Non determinata"
     },
     "backToList": "Torna alla corrispondenza",
+    "copyAddress": "Copia indirizzo email della pratica",
     "courtPortal": {
       "details": "Incolla i dettagli di una notifica. Verranno salvati in un file di testo insieme alla ricevuta EPOK e agli allegati selezionati.",
       "invalid": "Includi Identyfikator e Sygnatura una sola volta su righe separate, fino a {limit, number} caratteri in totale.",
@@ -56,7 +58,7 @@
       },
       "title": "Consegne rifiutate"
     },
-    "empty": "Ancora nessuna corrispondenza.",
+    "emptyDescription": "Le email inviate a questa pratica restano qui con i loro allegati, così nessuno deve cercarle in una casella.",
     "filers": "Archiviato da",
     "forwardedBy": "Inoltrato da <address>{sender}</address>",
     "forwardedByAuthenticated": "Inoltrato da <address>{sender}</address> · autenticato",
@@ -64,6 +66,7 @@
     "invalidDeliveryArchive": "Scegli un archivio ZIP leggibile di e-Doręczenia con un solo messaggio PPSA-E in PDF, fino a {size, number} MB e {entries, number} elementi.",
     "markHandled": "Segna come gestito",
     "markNew": "Segna come nuovo",
+    "newMessages": "{count, plural, one {{shown} nuovo messaggio} many {{shown} nuovi messaggi} other {{shown} nuovi messaggi}}",
     "noAddress": "Nessun indirizzo email è attivo.",
     "openSourceFile": "Apri file email",
     "originalSender": "Mittente originale",
@@ -76,9 +79,11 @@
     "rotateAddress": "Ruota indirizzo",
     "rotateConsequence": "La pratica riceve un nuovo indirizzo. Le e-mail inviate al vecchio indirizzo non arriveranno più nella pratica. Questa azione non può essere annullata.",
     "rotateTitle": "Ruotare {address}?",
+    "senderUnconfirmed": "Questo messaggio potrebbe non provenire davvero da <address>{sender}</address>.",
     "sentAt": "Inviato il",
+    "sentTo": "A <name>{recipients}</name>",
+    "sentToWithCopies": "A <name>{recipients}</name>, in copia <name>{copies}</name>",
     "sharedMailboxFiler": "Casella condivisa {address}, approvata da {approver}",
-    "statedInFile": "Intestazioni (come dichiarate nel file)",
     "states": {
       "handled": "Gestito"
     },
@@ -219,6 +224,7 @@
     "deleteVersion": "Elimina versione",
     "descriptionPlaceholder": "Aggiungi una nota su questa versione…",
     "displayFailed": "Non è stato possibile visualizzare questo file.",
+    "documentActions": "Azioni sul documento",
     "downloadRedline": "Scarica il confronto",
     "dropToUploadVersion": "Rilascia per caricare come nuova versione",
     "editLatestVersionDescription": "Questa non è la versione corrente. Per modificarla nel browser, rendila prima la versione più recente, poi sbloccala per la modifica.",
@@ -237,6 +243,7 @@
     "noFileInVersion": "Nessun file in questa versione",
     "noFullScreenPreview": "Questo tipo di file non ha un’anteprima a schermo intero.",
     "noLabel": "Nessuna etichetta",
+    "peopleInDocument": "{count, plural, one {# persona nel documento} many {# di persone nel documento} other {# persone nel documento}}",
     "recoveryDraftExpiry": "Scarica una copia entro il {expiresAt}.",
     "recoveryDrafts": "Bozze salvate",
     "recoveryDraftsFailed": "Impossibile caricare le bozze salvate.",
@@ -286,14 +293,37 @@
     "lawChange": {
       "affected": "Riguarda {count, plural, one {# passaggio} many {# passaggi} other {# passaggi}} di «<bdi>{skillName}</bdi>»",
       "openSkill": "Apri skill",
-      "transitional": "Disposizioni transitorie"
+      "transitional": "Disposizioni transitorie",
+      "waiting": "Il suggerimento attende il computer di un membro fino al {date}."
     },
     "origin": {
       "manual": "Collega",
       "model": "AI",
       "source": "Fonte esterna"
     },
-    "proposalView": "Suggerimenti: {view}",
+    "personal": {
+      "asks": "Richiesta di {name}",
+      "bringBack": "Ripristina",
+      "empty": "Al momento non hai nulla in sospeso.",
+      "finished": "Nessun elemento completato negli ultimi 30 giorni.",
+      "later": "Più tardi",
+      "markSeen": "Segna come visto",
+      "needsYou": "Tocca a te",
+      "newHearing": "Nuovo avviso di udienza",
+      "nextDays": "Prossimi 7 giorni",
+      "noDate": "Senza data",
+      "openTask": "Apri attività",
+      "optionalDate": "Scadenza (facoltativa)",
+      "passOn": "Passa ad altri",
+      "passedBy": "Passato da {name}",
+      "taskChanged": "L’attività è cambiata dall’ultima volta che l’hai vista.",
+      "updateFailed": "Impossibile aggiornare la voce nella posta in arrivo. Riprova.",
+      "waiting": "Non aspetti nulla da altri.",
+      "withOthers": "Ad altri",
+      "yesterday": "Ieri",
+      "yourDeadline": "La tua scadenza",
+      "yourTask": "Il tuo compito"
+    },
     "scout": {
       "documentDeadlines": "Scadenze dei documenti",
       "documentReview": "Revisione con playbook",
@@ -318,9 +348,7 @@
       "safe": "Nessun rilievo"
     },
     "view": {
-      "new": "Nuovi",
-      "resolved": "Risolti",
-      "snoozed": "Posticipati"
+      "new": "Nuovi"
     }
   },
   "lists": {
@@ -409,7 +437,6 @@
       "partial": "Non è stato possibile importare {failed, number} su {total, plural, one {# file} many {# file} other {# file}}.",
       "progress": "Importati {done, number} di {total, number}",
       "unchanged": "Già aggiornato",
-      "unconfirmed": "Non confermato",
       "unconfirmedCount": "{count, plural, one {# file non è stato confermato; importalo di nuovo.} many {# file non sono stati confermati; importali di nuovo.} other {# file non sono stati confermati; importali di nuovo.}}",
       "unconfirmedReason": "L’importazione si è interrotta prima che questo file fosse confermato. Importalo di nuovo.",
       "versioned": "Nuova versione"
@@ -579,7 +606,6 @@
     "noTasksAssigned": "Nessuna attività assegnata a te",
     "noWorkInQueue": "Nessun lavoro in questa coda",
     "notFound": "Attività non trovata",
-    "openWorkflowRun": "Apri l’esecuzione del flusso di lavoro",
     "overdue": "Scaduta",
     "overdueDueDate": "<status>Scaduta</status> · {date}",
     "owner": "Gestito da",
@@ -692,6 +718,7 @@
       "moveOption": "Sposta (elimina l’originale)",
       "moved": "Spostato nella pratica",
       "noOtherMatters": "Nessun’altra pratica disponibile",
+      "notMovedCount": "{count, plural, one {# elemento non è stato spostato} many {# elementi non sono stati spostati} other {# elementi non sono stati spostati}}",
       "operation": "Operazione",
       "rootFolder": "(Cartella principale)",
       "sourceChanged": "L’elemento è cambiato durante lo spostamento. Riprova.",
@@ -699,10 +726,22 @@
       "sourceInUse": "L’elemento è attualmente in uso. Termina l’elaborazione, la modifica, la collaborazione o la firma, poi riprova.",
       "sourceListItem": "Questo elemento appartiene a un elenco e non può essere copiato né spostato. Crealo nell’elenco in cui ti serve.",
       "sourceReferenced": "Questo elemento è collegato a registrazioni del tempo o spese e non può essere spostato.",
+      "sourceUnavailable": "Questo elemento non può essere spostato ora. Puoi invece copiarlo.",
+      "sourceUnsavedCopy": "Un documento qui ha una copia non salvata. L’autore deve decidere cosa farne prima che l’elemento possa essere spostato.",
       "sourceVersionLimit": "Questo elemento ha troppe versioni o valori di campo per essere spostato.",
       "targetFolder": "Cartella di destinazione (facoltativa)",
       "targetMatter": "Pratica di destinazione",
-      "title": "Copia in una pratica"
+      "taskLinksCount": "{count, plural, one {# collegamento a un’attività} many {# collegamenti ad attività} other {# collegamenti ad attività}}",
+      "taskLinksDescription": "I collegamenti alle attività non possono passare a un’altra pratica. Lo spostamento {count, plural, one {rimuoverà # collegamento} many {rimuoverà # collegamenti} other {rimuoverà # collegamenti}}.",
+      "taskLinksDescriptionSeveral": "I collegamenti alle attività non possono passare a un’altra pratica. Lo spostamento rimuoverà i collegamenti alle attività di questi elementi:",
+      "taskLinksNotConfirmed": "Lo spostamento di questo elemento rimuoverà {count, plural, one {# collegamento a un’attività} many {# collegamenti ad attività} other {# collegamenti ad attività}}. Spostalo di nuovo e conferma.",
+      "taskLinksTitle": "Spostare senza i collegamenti alle attività?",
+      "title": "Copia in una pratica",
+      "unsavedColleagueDraft": "{editorName} ha modifiche in «{documentName}» non salvate come versione. Chiedi di salvarle o scartarle, poi sposta di nuovo il documento.",
+      "unsavedOwnDesktopEdit": "Le tue modifiche a «{documentName}» fatte nell’app stella desktop non sono salvate come versione. Termina la modifica nell’app. Se non è possibile, carica la copia dal tuo computer come nuova versione e sposta il documento più tardi.",
+      "unsavedOwnDraft": "Hai modifiche in «{documentName}» non salvate come versione. Apri il documento, salvale o scartale, poi spostalo di nuovo.",
+      "unsavedRecoveryDraft": "«{documentName}» conserva una bozza salvata nella colonna «{columnName}», che non esiste nell’altra pratica. Aggiungi lì quella colonna di file, poi sposta di nuovo il documento.",
+      "unsavedSharedEdit": "«{documentName}» contiene modifiche condivise non salvate come versione. Apri il documento, salvale come versione, poi spostalo di nuovo."
     },
     "create": {
       "matterName": "Nome della pratica",
@@ -751,7 +790,7 @@
     "entitiesCount": "{count, plural, one {# elemento} many {# elementi} other {# elementi}}",
     "fields": {
       "calculating": "Calcolo in corso…",
-      "errored": "In errore",
+      "errored": "Risposta non riuscita",
       "formatNotSupported": "Formato non supportato",
       "recordChoose": "{count, plural, one {Conferma # corrispondenza} many {Scegli tra # corrispondenze} other {Scegli tra # corrispondenze}}",
       "recordCount": "{count, plural, one {# record} many {# record} other {# record}}",
@@ -773,6 +812,8 @@
         "title": "Rimuovere i collegamenti ai modelli di Word?",
         "unknownLocation": "Posizione del modello: un indirizzo che stella non può verificare"
       },
+      "changedElsewhere": "Qualcun altro ha cambiato questo file durante la modifica. Il testo non è stato salvato, ma è ancora qui. Copiarlo prima di chiudere o ricaricare.",
+      "changedMeanwhile": "Qualcun altro ha salvato questo file durante la modifica. Il testo è stato conservato e viene confrontato con la nuova versione. Salvare di nuovo per sostituirla.",
       "checkingFiles": "Controllo dei file…",
       "desktopEdit": {
         "accountRequiredTitle": "Connetti stella desktop al tuo account",
@@ -831,8 +872,10 @@
       },
       "emptyFile": "Il file è vuoto.",
       "fileTooLarge": "Il file supera {limit, number} MB.",
+      "firstRow": "Prima riga",
       "includeReferenceNumber": "Includi il numero di riferimento",
       "itemLimitReached": "Questa pratica ha raggiunto il limite di elementi.",
+      "lastRow": "Ultima riga",
       "ocrAlreadyProcessed": "Il riconoscimento del testo è già stato completato",
       "ocrBatchHelp": "I documenti in coda vengono elaborati nel prossimo lotto OCR.",
       "ocrQueueFailed": "Non è stato possibile accodare il riconoscimento del testo",
@@ -905,7 +948,10 @@
       "removeMetadata": "Rimuovi i metadati del documento",
       "renamedToAvoidConflicts": "{count, plural, one {# file rinominato per evitare conflitti} many {# file rinominati per evitare conflitti} other {# file rinominati per evitare conflitti}}",
       "retryFailed": "Riprova {count, plural, one {# file} many {# file} other {# file}}",
+      "rowDetails": "Dettagli riga",
+      "rowNumber": "Riga {number}",
       "scrubFailed": "Non è stato possibile rimuovere i metadati di questo file, quindi non è stato scaricato nulla",
+      "sheet": "Foglio",
       "unscannedContent": {
         "encrypted": "Alcuni file contenuti sono protetti da password, quindi non sono stati controllati alla ricerca di minacce.",
         "unsupportedCompression": "Alcuni file contenuti sono compressi in un formato che stella non riesce a leggere, quindi non sono stati controllati alla ricerca di minacce."
@@ -1144,7 +1190,18 @@
           "pending": "Approvazione in attesa",
           "rejected": "Approvazione respinta"
         },
+        "assignees": {
+          "added": "Ha assegnato a {name}",
+          "addedUnnamed": "Ha assegnato a qualcuno",
+          "removed": "Ha rimosso l’assegnazione a {name} di",
+          "removedUnnamed": "Ha rimosso un’assegnazione di"
+        },
         "automatedService": "Servizio automatizzato",
+        "comments": {
+          "added": "Ha commentato",
+          "deleted": "Ha eliminato un commento su",
+          "edited": "Ha modificato un commento su"
+        },
         "deletedUser": "Utente eliminato",
         "details": {
           "approval": "Approvazione",
@@ -1162,8 +1219,12 @@
           "decided": "Ha deciso {count, plural, one {# rilievo} many {# rilievi} other {# rilievi}} nella revisione di",
           "started": "Ha avviato una revisione di"
         },
+        "documentTranslation": {
+          "started": "Ha avviato una traduzione di"
+        },
         "empty": "Nessuna attività in questa pratica.",
         "fields": {
+          "assignee": "assegnatario",
           "dueDate": "scadenza",
           "name": "nome",
           "parentFolder": "cartella superiore",
@@ -1204,6 +1265,7 @@
           "chat": "Conversazione in chat",
           "mcp": "Strumento connesso"
         },
+        "targetDeleted": "eliminato",
         "targets": {
           "automation": "automazione",
           "correspondence": "corrispondenza",
@@ -1242,7 +1304,6 @@
       "noRecentDocuments": "Nessun documento è cambiato di recente",
       "noUpcomingTasks": "Nessuna attività in programma",
       "recentActivity": "Attività recente",
-      "runningWorkflows": "{count, plural, one {# flusso di lavoro in corso} many {# flussi di lavoro in corso} other {# flussi di lavoro in corso}}",
       "timeAndTeam": "Tempo e team",
       "timeThisWeek": "Tempo questa settimana",
       "totalItems": "Elementi",
@@ -1391,7 +1452,6 @@
         "discardDescription": "Le modifiche alle pagine andranno perse.",
         "discardTitle": "Scartare le modifiche?",
         "documentLimit": "L’organizzatore supporta fino a {maxSources} PDF o {maxPages} pagine.",
-        "downloadCopy": "Scarica una copia",
         "downloadSelectedPages": "Scarica le pagine selezionate",
         "duplicate": "Crea una copia",
         "editPages": "Modifica le pagine",
@@ -1558,9 +1618,11 @@
         "locked": "Bloccata",
         "unlock": "Sblocca cella"
       },
+      "pageNumbers": "Numeri di pagina",
       "portraitDescription": "Ruota il dispositivo per vedere la tabella completa, oppure mostrala comunque qui.",
       "portraitReveal": "Mostra comunque",
       "portraitTitle": "Ruota in orizzontale",
+      "rowHeight": "Altezza riga",
       "tightContent": "Compatto",
       "wrapContent": "Testo a capo"
     },
@@ -1598,6 +1660,7 @@
       "exportXlsx": "Esporta XLSX",
       "filter": "Filtra",
       "filterByPlaceholder": "Filtra per…",
+      "filterLimit": "Una vista può avere al massimo {limit, number} filtri. Rimuovine uno per aggiungerne un altro.",
       "filtersWithCount": "{count, plural, one {# filtro} many {# filtri} other {# filtri}}",
       "findAllColumns": "Tutte le colonne",
       "findColumnMetadataNotSearchable": "Ordina questa colonna invece di cercarvi dentro",
@@ -1622,7 +1685,6 @@
         "table": "Tabella",
         "timeline": "Cronologia"
       },
-      "newView": "{layoutType, select, other {Nuova vista {layout}}}",
       "noFilterResults": "Nessun elemento corrisponde a questi filtri",
       "noFilterResultsHint": "Comparirebbero qui rimuovendo alcuni filtri.",
       "noFindResultsHint": "Prova un termine più breve, oppure cerca in più colonne.",
@@ -1641,6 +1703,15 @@
         "loadingTemplates": "Caricamento modelli…",
         "noTemplates": "Nessun modello di report disponibile.",
         "openReport": "Apri report",
+        "page": {
+          "exportAgain": "Lo esporti di nuovo dalla pratica.",
+          "failed": "Non è stato possibile creare il report",
+          "gone": "Questo report non è più disponibile",
+          "matterReport": "Relazione sulla pratica",
+          "preparing": "Preparazione del report",
+          "preparingDetail": "Può lasciare questa pagina. Il report viene creato in background.",
+          "title": "Esportazione del report"
+        },
         "submit": "Esporta report",
         "templateLabel": "Modello di report",
         "title": "Esporta report",
@@ -1672,6 +1743,7 @@
         "week": "Settimana"
       },
       "useTemplate": "Usa preimpostazione…",
+      "view": "Vista",
       "viewSettings": "Impostazioni della vista",
       "viewSettingsFiltersActive": "Impostazioni della vista, filtri attivi",
       "viewSettingsFiltersAndSortActive": "Impostazioni della vista, filtri e ordinamento attivi",

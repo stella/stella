@@ -89,6 +89,7 @@ const ChecklistStep = ({
 
 type SsoOverviewProps = {
   domains: readonly OrganizationSsoDomainSummary[];
+  domainsTruncated: boolean;
   onChanged: () => Promise<void>;
 };
 
@@ -96,7 +97,11 @@ type SsoOverviewProps = {
  * The setup checklist before any provider is connected: verify a domain,
  * connect a provider (open once a domain is verified), test, set the rules.
  */
-export const SsoOverview = ({ domains, onChanged }: SsoOverviewProps) => {
+export const SsoOverview = ({
+  domains,
+  domainsTruncated,
+  onChanged,
+}: SsoOverviewProps) => {
   const t = useTranslations();
   const domainVerified = domains.some((domain) => domain.status === "verified");
   return (
@@ -117,7 +122,11 @@ export const SsoOverview = ({ domains, onChanged }: SsoOverviewProps) => {
           title={t("settings.organization.sso.overview.domainTitle")}
           upcoming={false}
         >
-          <SsoDomains domains={domains} onChanged={onChanged} />
+          <SsoDomains
+            domains={domains}
+            domainsTruncated={domainsTruncated}
+            onChanged={onChanged}
+          />
         </ChecklistStep>
         <ChecklistStep
           description={t(

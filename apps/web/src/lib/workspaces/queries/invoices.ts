@@ -4,6 +4,7 @@ import { type InvoiceStatus, RESOURCE_TYPE } from "@stll/api-contract";
 
 import type { InvoiceDocumentType } from "@/components/billing/invoice-document-type";
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import type {
   BillingReadGrant,
@@ -294,4 +295,45 @@ export type ClientInvoicePrefill = Awaited<
   ReturnType<
     NonNullable<ReturnType<typeof clientInvoicePrefillOptions>["queryFn"]>
   >
+>;
+
+export const invoiceActivityOptions = (
+  grant: InvoicePrefillGrant | undefined,
+  {
+    workspaceId,
+    userId,
+    months,
+  }: { workspaceId: string; userId: string; months: string },
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...invoicesKeys.all(workspaceId),
+        "ai-activity",
+        userId,
+        months,
+      ],
+      enabled: grant !== undefined && months.length > 0,
+      gcTime: 0,
+      refetchOnWindowFocus: false,
+      queryFn: async ({ signal }) => {
+        if (!grant || !months) {
+          return [];
+        }
+        const invoices = api.invoices({ workspaceId });
+        return await invokeAppOnlyWrite("invoices.ai-activity.read", async () =>
+          unwrapApiResponse(
+            await invoices["ai-activity"].post(
+              { months: months.split(",") },
+              { fetch: { signal } },
+            ),
+          ),
+        );
+      },
+    }),
+    { type: "no-live-refresh" },
+  );
+
+export type InvoiceActivity = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof invoiceActivityOptions>["queryFn"]>>
 >;

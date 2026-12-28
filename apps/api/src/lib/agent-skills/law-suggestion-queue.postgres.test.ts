@@ -27,8 +27,8 @@ import { takeLawSuggestions } from "@/api/tests/helpers/law-suggestions";
 import { ringDueLawSuggestions } from "./law-suggestion-queue";
 
 /** Just inside, then just past, the lease a first try takes. */
-const LEASED = "2098-02-01T06:04:59Z";
-const LEASE_OVER = "2098-02-01T06:05:00Z";
+const LEASED = "2098-02-01T06:14:59Z";
+const LEASE_OVER = "2098-02-01T06:15:00Z";
 
 /** Around the end of a UTC day, which is what the calls are counted by. */
 const BEFORE_MIDNIGHT = "2098-02-01T23:59:30Z";

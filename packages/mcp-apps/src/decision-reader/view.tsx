@@ -29,7 +29,6 @@ import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ChevronLeftIcon } from "@stll/ui/icons";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
 
-import type { ProvisionPreview } from "../shared/generated/contracts";
 import { appLocale } from "../shared/locale";
 import "../shared/generated/style.css";
 import type { ReaderController } from "./controller";
@@ -37,7 +36,11 @@ import { readerErrorPresentation } from "./failures";
 import { openDecisionAnchor, openProvisionAnchor } from "./link-actions";
 import { readerMessages } from "./messages";
 import { resolveReaderRange } from "./model";
-import type { OpenDecision, ReaderPager } from "./model";
+import type {
+  OpenDecision,
+  ReaderPager,
+  ReaderProvisionPreview,
+} from "./model";
 import { handleReaderBackShortcut } from "./navigation";
 
 const focusReaderBack = (button: HTMLButtonElement | null) => {
@@ -210,13 +213,13 @@ const McpProvisionPreview = ({
 }: {
   /** The part cited, in the decision's words; null for a whole provision. */
   citedPart: string | null;
-  preview: ProvisionPreview;
+  preview: ReaderProvisionPreview;
   host: ReaderController;
   openInStella: string;
 }) => {
   const previewUrl = preview.url;
   const statuteAnchors = statuteAnchorSchemeFor(preview.country);
-  const dates = printedWordingDates(preview);
+  const dates = printedWordingDates(preview, preview.windowEnd);
   const { provisionPartTextUnavailable } = useReaderMessages();
   return (
     <aside className="mt-4 space-y-2" lang={preview.language} dir="ltr">
@@ -433,7 +436,12 @@ export const ReaderView = ({
                   blocks.length > 0 && (
                     <ReaderDisclosure
                       key={sourceRowId}
-                      label={presentation["caseLaw.reader.otherEdition"]}
+                      label={[
+                        presentation["caseLaw.reader.otherEdition"],
+                        sourceRowId.split("-").slice(1).join("_"),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     >
                       {blocks.map(renderBlock)}
                     </ReaderDisclosure>

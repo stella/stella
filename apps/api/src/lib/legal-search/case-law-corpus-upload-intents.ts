@@ -4,6 +4,7 @@ import {
   eq,
   getColumnTable,
   inArray,
+  isNotNull,
   isNull,
   notExists,
   sql,
@@ -12,7 +13,6 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
-import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { DAY_IN_MS } from "@stll/time";
 
 import { anyOf } from "@/api/db/predicates";
@@ -22,6 +22,7 @@ import {
   caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
   caseLawDecisions,
+  caseLawRereadItems,
   legislationDocuments,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -1475,6 +1476,19 @@ export const CORPUS_OBJECT_USE_COLUMNS: readonly CorpusObjectUse[] = [
     },
   },
   {
+    columns: {
+      text: caseLawRereadItems.priorTextS3Key,
+      sections: caseLawRereadItems.priorNormalizedS3Key,
+      ast: caseLawRereadItems.priorAstS3Key,
+    } satisfies Record<DocumentMemberKind, PgColumn>,
+    while: isNotNull(caseLawRereadItems.priorSnapshot),
+    names: {
+      type: "document",
+      documentId: caseLawRereadItems.decisionId,
+      packs: "by-pointer",
+    },
+  },
+  {
     columns: { pack: caseLawCorpusUploadIntents.packKey },
     while: UPLOAD_STILL_ACTIVE,
     names: { type: "pack" },
@@ -1568,24 +1582,45 @@ export const isCorpusObjectInUseTx = async (
       .where(eq(caseLawDecisions.id, sql`${documentId}::uuid`))
   ).map(({ id }) => id);
   await lockCaseLawDecisionRows({ tx, decisionIds });
+  return (await referencedDocumentKeysTx(tx, [documentId], [address])).has(
+    address,
+  );
+};
+
+/** Read every document owner in one snapshot under the address and row locks.
+ * Limit by document id for the indexed lookup, then by the claimed addresses.
+ */
+const referencedDocumentKeysTx = async (
+  tx: Transaction,
+  documentIds: readonly string[],
+  keys: readonly string[],
+): Promise<ReadonlySet<string>> => {
+  if (keys.length === 0) {
+    return new Set();
+  }
   const [first, second, ...others] = CORPUS_OBJECT_USE_COLUMNS.flatMap(
     ({ columns, names, while: keeps }) => {
       const pointers = Object.values(columns);
-      const [pointer] = pointers;
-      return names.type === "pack" || pointer === undefined
-        ? []
-        : [
-            tx
-              .select({ named: sql<number>`1`.as("named") })
-              .from(getColumnTable<PgTable>(pointer))
-              .where(
-                and(
-                  eq(names.documentId, sql`${documentId}::uuid`),
-                  anyOf(pointers.map((column) => eq(column, address))),
-                  keeps,
-                ),
-              ),
-          ];
+      const pointer = pointers.at(0);
+      if (names.type === "pack" || pointer === undefined) {
+        return [];
+      }
+      return [
+        tx
+          .select({
+            key: sql<
+              string | null
+            >`unnest(ARRAY[${sql.join(pointers, sql`, `)}])`.as("object_key"),
+          })
+          .from(getColumnTable<PgTable>(pointer))
+          .where(
+            and(
+              inArray(names.documentId, [...documentIds]),
+              anyOf(pointers.map((column) => inArray(column, [...keys]))),
+              keeps,
+            ),
+          ),
+      ];
     },
   );
   if (first === undefined || second === undefined) {
@@ -1595,14 +1630,32 @@ export const isCorpusObjectInUseTx = async (
   for (const query of others) {
     merged = unionAll(first, query);
   }
-  return (await merged).length > 0;
+  const rows = await merged;
+  return new Set(rows.flatMap(({ key }) => (key === null ? [] : [key])));
 };
 
-export const corpusUploadCleanupDelayMs = (attemptCount: number): number =>
-  backoffDelay(Math.min(attemptCount, 11), {
-    baseMs: CLEANUP_RETRY_UNIT_MS,
-    maxMs: CLEANUP_RETRY_MAX_DELAY_MS,
-  });
+/** All callers take the address locks and then the decisions' locks first. */
+export const referencedCorpusAddressesTx = async (
+  tx: Transaction,
+  {
+    decisionIds,
+    addresses,
+  }: {
+    decisionIds: readonly SafeId<"caseLawDecision">[];
+    addresses: readonly string[];
+  },
+): Promise<ReadonlySet<string>> => {
+  const packed = await referencedPackKeysTx(
+    tx,
+    addresses.filter((key) => key.startsWith(CORPUS_PACK_PREFIX)),
+  );
+  const standalone = await referencedDocumentKeysTx(
+    tx,
+    decisionIds,
+    addresses.filter((key) => !key.startsWith(CORPUS_PACK_PREFIX)),
+  );
+  return new Set([...packed, ...standalone]);
+};
 
 type ReconcileCaseLawCorpusUploadIntentsOptions = {
   limit: number;
@@ -1677,25 +1730,12 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
     // (`CASE_LAW_CORPUS_LOCK_ORDER`).
     await lockCorpusAddressesTx(tx, claimed.flatMap(corpusAddresses));
     const decisionIds = claimed.map(({ decisionId }) => decisionId);
-    const claimedPackKeys = [
-      ...new Set(
-        claimed
-          .map(({ packKey }) => packKey)
-          .filter((packKey): packKey is string => packKey !== null),
-      ),
-    ];
-    // In id order, through the owner: two cleanups whose claims share
-    // decisions take them in one order.
     await lockCaseLawDecisionRows({ tx, decisionIds });
-    const decisions = await tx
-      .select({
-        id: caseLawDecisions.id,
-        textKey: caseLawDecisions.textS3Key,
-        sectionsKey: caseLawDecisions.normalizedS3Key,
-        astKey: caseLawDecisions.astS3Key,
-      })
-      .from(caseLawDecisions)
-      .where(inArray(caseLawDecisions.id, decisionIds));
+    const referenced = await referencedCorpusAddressesTx(tx, {
+      decisionIds,
+      addresses: [...new Set(claimed.flatMap(corpusAddresses))],
+    });
+    // Active reservations also defer releasing the cleanup row itself.
     const activeIntents = await tx
       .select({
         textKey: caseLawCorpusUploadIntents.textS3Key,
@@ -1712,15 +1752,6 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
           ),
         ),
       );
-    const referencedPackKeys = await referencedPackKeysTx(tx, claimedPackKeys);
-
-    const currentKeys = new Set(
-      decisions.flatMap(({ astKey, sectionsKey, textKey }) =>
-        [astKey, sectionsKey, textKey].filter(
-          (key): key is string => key !== null,
-        ),
-      ),
-    );
     const activeKeys = new Set(
       activeIntents.flatMap(({ astKey, sectionsKey, textKey }) => [
         astKey,
@@ -1730,9 +1761,9 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
     );
     const planned = claimed.flatMap((row) => {
       const plan = planCorpusUploadIntentCleanup(row, {
-        currentKeys,
+        currentKeys: referenced,
         activeKeys,
-        referencedPackKeys,
+        referencedPackKeys: referenced,
       });
       return plan.type === "release"
         ? [{ id: row.id, addresses: plan.addresses }]

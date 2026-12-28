@@ -459,7 +459,6 @@
     "addCustom": "Pievienot pielāgotu",
     "addCustomMcp": "Pievienot integrāciju",
     "addCustomSkill": "Pievienot prasmi",
-    "by": "Autors: {author}",
     "configuration": "Konfigurācija",
     "cost": {
       "free": "Bezmaksas",
@@ -469,7 +468,6 @@
     "empty": "Nav neviena ieraksta, kas atbilstu pašreizējam filtram.",
     "filter": {
       "mcps": "Integrācijas",
-      "nativeTools": "Iebūvētie rīki",
       "skills": "Prasmes"
     },
     "firstParty": "stella",
@@ -687,35 +685,6 @@
           }
         },
         "title": "Pārskatīšana tabulā"
-      },
-      "workflows": {
-        "description": "Sasaistiet soļus atkārtojamā darbplūsmā",
-        "steps": {
-          "create": {
-            "body": "Izveidot atver nesaglabātu darbplūsmas melnrakstu. Nākamajās darbībās noteiksiet, kad tā sākas, ko tā dara un kur cilvēkam jāizlemj, vai tā drīkst turpināties.",
-            "title": "Sākt darbplūsmas melnrakstu"
-          },
-          "overview": {
-            "body": "Darbplūsma savieno aktivizētāju ar darbību secību, lai ierasts process katru reizi noritētu vienādi. Tā var automātiski sagatavot darbu, vajadzības gadījumā atstājot lēmumu pārskatītāja ziņā.",
-            "title": "Automatizēt atkārtojamu procesu",
-            "when": "Automatizējiet darbu, kam ir stabils aktivizētājs, atkārtojami soļi un skaidrs atbildīgais par izņēmumiem. Mainīgu vai uz spriedumiem balstītu darbu veiciet manuāli, līdz pats process ir nostabilizējies."
-          },
-          "reviewGate": {
-            "body": "Pārskatīšanas apstiprinājums aptur izpildi, līdz cilvēks to apstiprina vai noraida. Novietojiet apstiprinājumu pirms pirmās darbības, kuru nedrīkst veikt, pamatojoties tikai uz automatizētu rezultātu.",
-            "title": "Atstāt lēmumu pārskatītāja ziņā",
-            "when": "Izmantojiet apstiprinājumu pirms nosūtīšanas, reģistrēšanas, tālākas izskatīšanas vai citādas būtisku seku rezultāta galīgas apstiprināšanas. Izlaidiet to tikai tad, ja nākamā darbība ir droši atgriezeniska un tai nav vajadzīgs cilvēka vērtējums."
-          },
-          "steps": {
-            "body": "Soļi tiek izpildīti šādā secībā un nodod darba rezultātu tālāk. Katram solim piešķiriet vienu skaidru darbību, lai kļūmes būtu saprotamas un secību varētu viegli mainīt.",
-            "title": "Izveidot soļu secību"
-          },
-          "trigger": {
-            "body": "Aktivizētājs nosaka, kad sākas izpilde: manuāli, pēc grafika vai augšupielādējot atbilstošus failus. Sašauriniet lietas un failu nosacījumus, lai nesaistīts darbs nekad neaktivizētu darbplūsmu.",
-            "title": "Izvēlēties, kas sāk darbplūsmu",
-            "when": "Kamēr process ir jauns, izmantojiet manuālu palaišanu; laika noteiktām rutīnas darbībām izmantojiet grafiku, bet faila augšupielādi tikai tad, ja saņemts dokuments ir uzticams signāls sākt."
-          }
-        },
-        "title": "Automatizēt darbplūsmu"
       }
     },
     "unavailable": "Šis ceļvedis pašlaik nav pieejams",
@@ -734,6 +703,8 @@
     "bookTab": "Grāmata",
     "bookUnreadable": "Šo failu nevar nolasīt. Noņemiet to vai izlabojiet un atveriet vēlreiz.",
     "caseLawHeading": "Tiesu prakse",
+    "chapterProgress": "{current}. nodaļa no {total}",
+    "chapters": "Nodaļas",
     "checkOriginalText": "Dažas rakstzīmes šajā sadaļā var būt nesalasāmas. Pirms citēšanas pārbaudiet oriģinālu.",
     "chooseFiles": "Izvēlēties failus",
     "citationMissing": "Grāmatas datos trūkst: {details}",
@@ -813,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtrēt kolekcijas…",
     "filterPrivate": "Privātās",
     "filterShared": "Kopīgotās",
-    "findAction": "Meklēt",
+    "findInBook": "Meklēt grāmatā",
     "footnotesHeading": "Vēres",
     "frontMatterBlockUnread": "{line}. rinda: faila sākumā esošos laukus nevar nolasīt, tāpēc tie paliek grāmatā kā teksts. Izlabojiet tos failā.",
     "frontMatterCommentsOnUnread": "{line}. rinda: “comments-on” nav tiesību akta adrese. Virsraksti netiks saistīti ne ar vienu tiesību aktu, līdz izlabosiet failu.",
@@ -884,9 +855,7 @@
     "searchBooksPlaceholder": "Meklēt grāmatas, autorus, tiesību aktus…",
     "searchEmptyHint": "Ievadiet tekstu, lai meklētu visās šī izdevuma nodaļās.",
     "searchInBookPlaceholder": "Meklēt šajā grāmatā…",
-    "searchTab": "Meklēt",
     "searching": "Meklē…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Izdošanas gads",
     "sourceFileLabel": "Avota fails",
     "sourceFilesHeading": "Avota faili",
@@ -903,7 +872,6 @@
     "statedLinksImportHint": "Grāmatu var importēt tādu, kāda tā ir. Neatrasta atsauce paliek tāda, kā to uzrakstījis autors.",
     "statedLinksNotStored": "Grāmata ir importēta un tās teksts ir saglabāts, bet tās atsauces uz tiesību avotiem netika saglabātas.",
     "statedLinksSummary": "Atsauces: {stated}. Atrastas: {found}. Nav atrastas: {notFound}. Nav pārbaudītas: {notChecked}.",
-    "statedLinksTruncated": "Redzamas tikai pirmās {count}.",
     "statedLinksUnavailable": "Atsauces pašlaik nevarēja pārbaudīt. Importējot tās tiks pārbaudītas vēlreiz.",
     "statusLinkingFailed": "Trūkst saišu uz tiesību aktiem",
     "statusLinkingLaw": "Notiek saistīšana ar tiesību aktiem…",
@@ -940,7 +908,7 @@
       "availabilityMatter": "Viena lieta",
       "availabilityMatterBadgeHelp": "Pieejama tikai vienā lietā.",
       "availabilityMatterHelp": "Izmantojama tikai šajā lietā. Vēlāk to nevarēs mainīt.",
-      "availabilityOrganization": "Visa organizācija",
+      "availabilityOrganization": "Visi klienti un lietas",
       "availabilityTeamNeedsMatter": "Lai kopīgotu prasmi ar komandu, izvēlieties lietu, kurai tā paredzēta. Vēlāk to nevarēs mainīt.",
       "blindTests": {
         "addPoint": "Pievienot punktu",
@@ -1070,6 +1038,22 @@
         }
       },
       "builtInSection": "Iebūvētās prasmes",
+      "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
+        "by": "Pārbaudīja {name}, {date}",
+        "count": "Pārbaudīja stella: {stella}, {name}: {person}. Atlikušas: {open}.",
+        "done": "Visas šīs pārbaudes atsauces ir izskatītas",
+        "edit": "Rediģēt tekstu",
+        "failed": "Vēlreiz atveriet atsauci, lai pārbaudītu pašreizējo tekstu.",
+        "mark": "Tas ir pareizi",
+        "missing": "stella rīcībā nav šī avota kopijas.",
+        "pending": "{count, plural, zero {Jāpārbauda # atsauču} one {Jāpārbauda # atsauce} other {Jāpārbauda # atsauces}}",
+        "scope": "Pēdējā atsauču pārbaude",
+        "source": "Avotā",
+        "title": "Pārbaudīt atsauces",
+        "total": "Pārbaudīts: {count}",
+        "unmatched": "Dažas atsauces nevar piesaistīt vienam teikumam. Pārbaudiet tās tekstā."
+      },
       "contextEmpty": "Pievienojiet atsauces dokumentus, kontrolsarakstus vai veidnes, kuras asistents var izmantot.",
       "create": {
         "addBook": "Pievienot grāmatu",
@@ -1110,6 +1094,16 @@
         "fromTemplate": "Sākt no veidnes",
         "fromYourLibrary": "No jūsu bibliotēkas",
         "haveFiles": "Man jau ir faili",
+        "interview": {
+          "check": "3. Pārbaude",
+          "choose": "Izvēlieties atbildi vai ierakstiet savu.",
+          "colleagues": "4. Kolēģi",
+          "own": "Mana atbilde",
+          "ownHint": "Aprakstiet citu lomu vai pieeju.",
+          "sources": "2. Avoti",
+          "task": "1. Uzdevums",
+          "write": "Vispirms ierakstiet atbildi."
+        },
         "keptAsTheyAre": "Paliek nemainīti",
         "lawAsOf": "Tiesiskais stāvoklis uz {date}",
         "letStellaBuild": "Lai to izveido stella",
@@ -1163,6 +1157,81 @@
         "trigger": "Pārslēgt failu"
       },
       "howItRuns": "Kā tā darbojas",
+      "icons": {
+        "change": "Mainīt ikonu: {name}",
+        "groups": {
+          "company": "Uzņēmumi un finanses",
+          "contracts": "Līgumi un nekustamais īpašums",
+          "disputes": "Tiesas un strīdi",
+          "people": "Cilvēki un ģimene",
+          "public": "Publiskās tiesības un regulējums",
+          "work": "Darba veidi"
+        },
+        "names": {
+          "accident": "Negadījums",
+          "advertising": "Reklāma",
+          "agriculture": "Lauksaimniecība un pārtika",
+          "arbitration": "Šķīrējtiesa",
+          "argument": "Arguments",
+          "aviation": "Aviācija",
+          "banking": "Bankas",
+          "calculation": "Aprēķins",
+          "cap": "Prasme",
+          "checklist": "Kontrolsaraksts",
+          "company": "Uzņēmums",
+          "compare": "Salīdzinājums",
+          "construction": "Būvniecība",
+          "consumer": "Patērētājs",
+          "contract": "Līgums",
+          "court": "Tiesa",
+          "criminal": "Krimināltiesības",
+          "deadline": "Termiņš",
+          "education": "Izglītība",
+          "employment": "Darba tiesības",
+          "energy": "Enerģētika",
+          "enforcement": "Izpilde",
+          "environment": "Vide",
+          "evidence": "Pierādījumi",
+          "family": "Ģimene",
+          "health": "Veselība",
+          "hearing": "Tiesas sēde",
+          "immigration": "Imigrācija",
+          "inheritance": "Mantojums",
+          "insolvency": "Maksātnespēja",
+          "insurance": "Apdrošināšana",
+          "invention": "Izgudrojums",
+          "investment": "Ieguldījumi",
+          "lease": "Noma",
+          "letter": "Vēstule",
+          "media": "Mediji un autortiesības",
+          "medicine": "Zāles",
+          "meeting": "Sanāksmes piezīmes",
+          "merger": "Apvienošanās un iegāde",
+          "money": "Nauda",
+          "negotiation": "Sarunas",
+          "notary": "Notārs",
+          "planning": "Teritorijas plānošana",
+          "presentation": "Prezentācija",
+          "privacy": "Privātums",
+          "procurement": "Iepirkumi",
+          "property": "Nekustamais īpašums",
+          "redaction": "Aizklāšana",
+          "research": "Tiesību izpēte",
+          "risk": "Risks",
+          "security": "Drošība",
+          "shipping": "Kuģniecība",
+          "sport": "Sports",
+          "strategy": "Stratēģija",
+          "summary": "Kopsavilkums",
+          "tax": "Nodokļi",
+          "technology": "Tehnoloģijas",
+          "timeline": "Laika līnija",
+          "trademark": "Preču zīme",
+          "translation": "Tulkojums",
+          "transport": "Transports"
+        },
+        "search": "Meklēt ikonas"
+      },
       "importFailureFetch": "Prasmes avotu neizdevās ielādēt.",
       "importFailureIntegrity": "Prasmes avots pēc atrašanas ir mainījies. Pārskatiet to vēlreiz.",
       "importFailureLimit": "Ir sasniegts prasmju ierobežojums.",
@@ -1175,7 +1244,7 @@
       "importedSkills": "{count, plural, zero {Importētas # prasmes} one {Importēta # prasme} other {Importētas # prasmes}}",
       "invalidPath": "Izmantojiet relatīvu ceļu. Failu un mapju nosaukumi nedrīkst būt . vai .., sākties vai beigties ar atstarpi, beigties ar punktu, kā arī saturēt \\ : * ? \" |, leņķiekavas vai vadības rakstzīmes.",
       "invocationAuto": "Automātiski",
-      "invocationAutoHelp": "AI var pats izmantot šo prasmi, ja tā atbilst pieprasījumam.",
+      "invocationAutoHelp": "stella to izmanto pati, ja tā atbilst jūsu pieprasījumam.",
       "invocationManual": "Tikai pēc izsaukuma",
       "invocationManualHelp": "Tiek izmantota tikai tad, kad to izsaucat ar / vai pievienojat savai ziņai.",
       "license": "Licence: {license}",
@@ -1204,6 +1273,36 @@
       "newFilePathPlaceholder": "folder/notes.md",
       "newFolder": "Jauna mape",
       "newSkill": "Jauna prasme",
+      "overview": {
+        "audienceClient": "To var izmantot visi, kam ir piekļuve kādai šī klienta lietai",
+        "audienceMatter": "To var izmantot visi, kam ir piekļuve tās lietai",
+        "audienceNone": "Nav publicēta, tāpēc neviens cits to nevar izmantot",
+        "audiencePrivate": "To varat izmantot tikai jūs",
+        "audienceTeam": "To var izmantot viss birojs",
+        "byLine": "Salīdzināt rindu pa rindai",
+        "citationsAtBuild": "Atsauces pārbaudītas, veidojot prasmi",
+        "citationsChanged": "Mainīts kopš pēdējās pārbaudes",
+        "citationsNone": "Atsauces nav pārbaudītas",
+        "citationsRead": "Lasīt tekstu",
+        "citationsSome": "Dažas atsauces vēl ir atvērtas",
+        "citationsSomeBody": "stella tās neatrada. Apskatiet tās, pirms paļaujaties uz prasmi.",
+        "firstSkill": "Aprakstiet, kā jūs risināt uzdevumu un uz kādiem avotiem balstāties. Pēc tam jūs un jūsu kolēģi varēs strādāt tāpat.",
+        "lastCheck": "Pēdējā pārbaude {date}",
+        "ownSkills": "Jūsu biroja prasmes",
+        "sceneAsk": "Vai nomnieks var agrāk izbeigt šo līgumu?",
+        "sceneClause": "12.3. punkts un mūsu 4. maija vēstule",
+        "sceneFound": "Jā, ja paziņojums pienāk līdz 31. martam",
+        "seeTest": "Skatīt punktus",
+        "stellaSkills": "Iekļautas stella",
+        "testNone": "Vēl nav izmēģināta pabeigtā lietā",
+        "testNoneBody": "Redzat, kurus punktus tā atrod, salīdzinot ar lietas iznākumu.",
+        "testScore": "Ar jūsu prasmi pabeigtā lietā atrasti punkti: {found, number} no {total, number}",
+        "testWithout": "Iepriekš: {found, number} no {total, number}.",
+        "text": "Lasīt vai mainīt tekstu",
+        "tryIt": "Izmēģināt",
+        "usage": "Pēdējās {days, number} dienās to izmantoja {people, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}, kopā {times, plural, zero {# reižu} one {# reizi} other {# reizes}}.",
+        "usageNone": "Pēdējo {days, number} dienu laikā neviens to nav izmantojis."
+      },
       "packageUnavailable": "Prasmes failu izmaiņas vēl nevar nosūtīt kā priekšlikumu.",
       "pdfPreviewSoon": "PDF priekšskatījums būs pieejams, tiklīdz tiks atbalstīti binārie prasmju resursi.",
       "publishing": {
@@ -1261,6 +1360,25 @@
       "selectFiles": "Atlasīt failus",
       "selectSkillToImport": "Atlasiet vismaz vienu prasmi.",
       "selectionLimit": "Vienlaikus atlasiet ne vairāk kā {count, plural, zero {# prasmes} one {# prasmi} other {# prasmes}}.",
+      "settingsPage": {
+        "auto": "Kad stella uzskata to par piemērotu",
+        "command": "Tērzēšanas komanda",
+        "downloadBody": "Prasme ar visiem tās failiem.",
+        "icon": "Ikona",
+        "manual": "Tikai tad, kad to izvēlos",
+        "off": "Izslēgta",
+        "offBody": "To nevar izmantot tērzēšanā.",
+        "on": "Ieslēgta",
+        "onBody": "To var izmantot tērzēšanā.",
+        "switchOff": "Izslēgt",
+        "switchOn": "Ieslēgt",
+        "who": "Kas to drīkst izmantot",
+        "whoClient": "Tie, kam ir piekļuve kādai šī klienta lietai",
+        "whoFixed": "To vēl nevar mainīt.",
+        "whoMatter": "Tie, kam ir piekļuve šai lietai",
+        "whoPrivate": "Tikai es",
+        "whoTeam": "Viss birojs"
+      },
       "skippedFiles": "{count, plural, zero {# faili netika importēti} one {# fails netika importēts} other {# faili netika importēti}}",
       "skippedReasonNotUtf8Text": "Nav UTF-8 teksts",
       "skippedReasonOutsideSkillFolder": "Ārpus prasmes mapes",
@@ -1656,9 +1774,6 @@
       "tools": {
         "description": "Prasmes, integrācijas un vienmēr pieejami rīki, ko AI var izmantot tērzēšanā",
         "title": "Rīki"
-      },
-      "workflows": {
-        "description": "Automatizējiet darbu ar dokumentiem, izmantojot atkārtoti lietojamas, vairāku soļu darbplūsmas."
       }
     },
     "skills": {
@@ -1703,10 +1818,14 @@
   "lawHome": {
     "clearRecent": "Notīrīt nesenos",
     "clearRecentConfirmation": "Vai dzēst visus jūsu nesenos meklējumus, tiesu nolēmumus un tiesību aktus šajā organizācijā? Šo darbību nevar atsaukt.",
+    "courtsIn": "Tiesas ({country})",
+    "decisionsByYear": "Pieejamie nolēmumi pa gadiem",
+    "findCourt": "Meklēt tiesu",
     "importFailed": "Neizdevās importēt vietējo vēsturi. Tā joprojām ir saglabāta šajā ierīcē.",
     "inForceFrom": "Stājas spēkā {date}",
+    "newAndChangedLaws": "Jauni un grozīti likumi",
+    "newFromHighestCourts": "Augstāko tiesu jaunākie nolēmumi",
     "noRecent": "Vēl nav nesenu darbību",
-    "prompt": "Ko jūs meklējat?",
     "recent": "Nesenie",
     "recentCasesFilter": "Nolēmumi",
     "recentLoadFailed": "Neizdevās ielādēt nesenās darbības.",
@@ -1714,7 +1833,6 @@
     "recentUpdateFailed": "Neizdevās atjaunināt nesenās darbības.",
     "searchLabel": "Meklēt tiesību datubāzē",
     "searchPlaceholder": "Lietas numurs, akta numurs, ECLI vai atslēgvārdi",
-    "signals": "Signāli",
     "topCourts": "No augstākajām tiesām"
   },
   "legalReader": {
@@ -1834,46 +1952,9 @@
       "title": "Pievienot rīku"
     },
     "discovery": {
-      "allBody": "Izpētiet atkārtoti izmantojamas darbplūsmas, uzticamus publiskos datu avotus un stella iekļautās iespējas.",
-      "allTitle": "Visi rīki",
-      "aresBody": "Meklējiet Čehijas organizāciju pēc nosaukuma vai IČO oficiālajā ARES reģistrā.",
-      "contractReviewBody": "Pārbaudiet komerclīgumus klauzulu pa klauzulai atbilstoši sarunu vadlīnijām, skaidri izceļot novirzes un ieteiktos labojumus.",
-      "editorsPick": "Redaktora izvēle",
-      "exampleReview": "Pārbaudes piemērs",
-      "featuredTitle": "Sāciet ar darbplūsmu",
-      "fromCommunity": "No kopienas",
-      "groups": {
-        "dataSources": "Datu avoti un integrācijas",
-        "dataSourcesBody": "Pievienojiet autoritatīvus reģistrus un specializētus pakalpojumus, kad lietai vajadzīga ārēja informācija.",
-        "included": "Iekļauts stella",
-        "includedBody": "Pamatiespējas, kas ir gatavas lietošanai bez atsevišķas prasmes vai konta pievienošanas.",
-        "skillsBody": "Atkārtoti izmantojamas juridiskās darbplūsmas ar norādījumiem, kurus varat pārskatīt pirms pievienošanas."
-      },
-      "heroBody": "Meklējiet pēc uzdevuma, jurisdikcijas vai avota. Katru rīku varat pārskatīt, pirms pievienojat to savai darbvietai.",
-      "heroTitle": "Pie kā jūs strādājat?",
-      "howBody": "Prasme pārvērš juridisku metodi pārskatāmos norādījumos. Pievienojiet to vienreiz un izmantojiet to pašu pieeju ikreiz, kad rodas attiecīgais uzdevums.",
-      "howTitle": "Kas ir prasme?",
-      "includedBadge": "Iekļauts",
-      "jurisRankBody": "Novērtējiet Argentīnas Augstākās tiesas precedentu autoritāti pēc citēšanas ietekmes un doktrīnas attīstības.",
-      "noResults": "Šim meklējumam pagaidām neatbilst neviens rīks.",
-      "openSkill": "Skatīt, kā tas darbojas",
       "review": {
-        "aligned": "Atbilst",
-        "governingLaw": "Piemērojamās tiesības",
-        "liabilityCap": "Atbildības ierobežojums",
-        "missing": "Nav norādīts",
-        "outsidePlaybook": "Neatbilst pārbaudes ceļvedim",
-        "termination": "Līguma izbeigšana"
-      },
-      "searchPlaceholder": "Kas jums jāpaveic?",
-      "tasks": {
-        "prepareDocuments": "Sagatavot dokumentus",
-        "protectClientData": "Aizsargāt klientu datus",
-        "researchPrecedents": "Izpētīt precedentus",
-        "reviewAgreements": "Pārbaudīt līgumus",
-        "verifyOrganizations": "Pārbaudīt organizāciju"
-      },
-      "tasksTitle": "Vai izvēlieties uzdevumu"
+        "liabilityCap": "Atbildības ierobežojums"
+      }
     },
     "documentation": "Dokumentācija",
     "downloadUpstream": "Lejupielādēt avota arhīvu",
@@ -1889,7 +1970,6 @@
     "missingFromCatalogue": "Šis rīks nav iekļauts jūsu organizācijas katalogā.",
     "nativeToolInfo": "Šī ir stella iebūvēta iespēja. Iespējojiet to savā darbvietā, lai izmantotu tērzēšanā.",
     "notFound": "Rīks nav atrasts.",
-    "practiceArea": "Tiesību joma",
     "practiceAreas": {
       "bankingFinance": "Banku un finanšu tiesības",
       "capitalMarkets": "Kapitāla tirgi",
@@ -2044,6 +2124,7 @@
     "showFullProvision": "Rādīt visu normu",
     "showInText": "Rādīt tekstā",
     "sortNeedsYear": "Lai kārtotu pēc šīs kolonnas, filtros izvēlieties gadu.",
+    "statedUntil": "norādīts līdz {date}",
     "statedWindow": "Izdevēja norādītie datumi: {range}",
     "status": {
       "current": "Spēkā",
@@ -2082,6 +2163,7 @@
     "versionChangesNone": "Formulējums nav mainīts",
     "versionChangesRemoved": "{count, plural, zero {# svītrotu noteikumu} one {# svītrots noteikums} other {# svītroti noteikumi}}",
     "versionChangesWords": "{inserted, plural, zero {# ievietotu vārdu} one {# ievietots vārds} other {# ievietoti vārdi}}, {deleted, plural, zero {# svītrotu vārdu} one {# svītrots vārds} other {# svītroti vārdi}}",
+    "wordingStatedUntil": "no {from}, norādīts līdz {date}",
     "wordingVersionUnknown": "Redakcijas versijas datums nav pieejams"
   }
 }

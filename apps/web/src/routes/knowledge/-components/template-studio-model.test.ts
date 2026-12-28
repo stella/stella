@@ -251,6 +251,7 @@ describe("template value-source state", () => {
 test("undo and redo follow the mirrored field without overriding an explicit AI choice", () => {
   const path = "signer";
   const { getState } = createTemplateStudio({
+    updatedAt: "2026-03-16T00:00:00.000Z",
     templateId: "engagement",
     fields: [defaultStudioField(path)],
   });

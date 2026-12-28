@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 /**
  * Analysis generation for a decision whose language has no analysis prompt.
  *
@@ -7,8 +8,6 @@
  * hermetic test points at the counting sentinel, so a claim is observable
  * as a sentinel connection.
  */
-
-import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -16,12 +15,12 @@ import { parseCaseLawDecisionAst } from "@stll/legal-ast/case-law-reader";
 import type { DocumentAst, ParagraphBlock } from "@stll/legal-ast/document-ast";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
-import { createScopedDb } from "@/api/db/scoped";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { readerDb } from "@/api/tests/helpers/case-law-filter-scope-fixture";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { rootPoolConnectionCount } from "@/api/tests/test-database-environment";
@@ -30,7 +29,6 @@ import { generateAnalysis } from "./generate";
 import { getSystemPrompt } from "./prompts/prompt-registry";
 
 const ORGANIZATION_ID = toSafeId<"organization">("org_test");
-const USER_ID = toSafeId<"user">("user_test");
 const UNSUPPORTED_LANGUAGE = "fr";
 
 const paragraph = (anchorId: string, plainText: string): ParagraphBlock => ({
@@ -120,14 +118,13 @@ describe("generating an analysis for a decision in a language with no prompt", (
     expect(claimsBefore).not.toBeNull();
 
     const response = await generateAnalysis({
+      safeDb: createScopedDbMock({}).safeDb,
       admitModelAction: async () =>
         panic("Unsupported languages must not admit a model action"),
       startModelAction: async () =>
         panic("Unsupported languages must not start a model action"),
       decisionId,
-      scopedDb: executeRowsScopedDb(
-        createScopedDb(db, [], ORGANIZATION_ID, USER_ID),
-      ),
+      caseLawDb: readerDb(db),
       organizationId: ORGANIZATION_ID,
       orgAIConfig,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,

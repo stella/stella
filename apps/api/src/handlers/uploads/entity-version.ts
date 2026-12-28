@@ -93,7 +93,7 @@ export const validateEntityVersion = async function* ({
       new HandlerError({ status: 409, message: "Entity is read-only" }),
     );
   }
-  return Result.ok(undefined);
+  return Result.ok(entity.currentVersionId);
 };
 
 export type FinalizeEntityVersionProps = {
@@ -129,6 +129,14 @@ const versionWriteRejection = (
           ? "Entity not found"
           : "Current version not found",
       rejectReason: status,
+    });
+  }
+  if (status === "current-version-changed") {
+    return finalizeErr({
+      status: 409,
+      code: "version_conflict",
+      message: "Reload the latest document and start the upload again.",
+      rejectReason: "current-version-changed",
     });
   }
   if (status === "entity-read-only") {
@@ -228,13 +236,16 @@ export const finalizeEntityVersion = async function* ({
   declaredMime,
   declaredSize,
   declaredSha256Hex,
-  purposeData: { entityId },
+  purposeData: { entityId, expectedPropertyId, expectedCurrentVersionId },
   scanned,
   scanWarnings,
   uploadId,
   claimRequestId,
   promoteTmpObject,
 }: FinalizeEntityVersionProps) {
+  if (!expectedCurrentVersionId) {
+    return versionWriteRejection("current-version-changed");
+  }
   const fileName = sanitizeFilename(declaredName);
   // The new bytes decide the attribute: a version is a different file from
   // the one it replaces, and may be encrypted when that one was not.
@@ -319,7 +330,12 @@ export const finalizeEntityVersion = async function* ({
         sizeBytes: declaredSize,
         sha256Hex: declaredSha256Hex,
         source: UPLOAD_DOCUMENT_SOURCE,
-        writePolicy: { type: "replace-current-file" },
+        writePolicy: {
+          type: "replace-current-file-from-version",
+          uploaded: true,
+          expectedPropertyId,
+          expectedCurrentVersionId,
+        },
         savedRooms,
         scanWarnings,
         afterWrite: async ({ fileName: storedFileName, versionNumber }) => {

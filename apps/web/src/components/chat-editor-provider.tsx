@@ -933,11 +933,14 @@ export const useChatComposerWiring = ({
 };
 
 export const useChatEditor = ({
+  defaultPlaceholder,
   onDraftStart,
   placeholder,
   sentMessageHistory,
   threadRef,
 }: {
+  /** Short visible prompt. Keep the shortcut hints in the accessible name. */
+  defaultPlaceholder?: string | undefined;
   onDraftStart?: (() => void) | undefined;
   placeholder?: string | undefined;
   sentMessageHistory?: readonly string[] | undefined;
@@ -947,10 +950,11 @@ export const useChatEditor = ({
   const queryClient = useQueryClient();
   // Suggested follow-ups live under the answer they follow
   // (`SuggestedFollowups`), never in the composer as ghost text.
-  const resolvedPlaceholder = placeholder ?? t("chat.placeholder");
-  const placeholderRef = useRef(resolvedPlaceholder);
+  const label = placeholder ?? t("chat.placeholder");
+  const resolvedPlaceholder = placeholder ?? defaultPlaceholder ?? label;
+  const placeholderRef = useRef({ label, text: resolvedPlaceholder });
   // oxlint-disable-next-line react/refs -- latest-ref mirror: the imperative editor's Placeholder plugin reads placeholderRef.current out-of-render, so it must hold this render's value
-  placeholderRef.current = resolvedPlaceholder;
+  placeholderRef.current = { label, text: resolvedPlaceholder };
   const submitHandlerRef = useRef<ChatComposerSubmitHandler | null>(null);
   const confirmedCredentialSendRef = useRef(false);
   const activePluginKeysRef = useRef<(string | PluginKey)[]>([]);
@@ -1327,7 +1331,7 @@ export const useChatEditor = ({
     }),
     ChatComposerLinks,
     Placeholder.configure({
-      placeholder: () => placeholderRef.current,
+      placeholder: () => placeholderRef.current.text,
     }),
     UndoRedo,
     ChatPastedTextAttachments,
@@ -1346,7 +1350,7 @@ export const useChatEditor = ({
       // aria-hidden.
       role: "textbox",
       "aria-multiline": "true",
-      "aria-label": placeholderRef.current,
+      "aria-label": placeholderRef.current.label,
       // While empty, inherit the ambient UI direction so the caret sits on
       // the RTL side; once there is content, switch to first-strong-character
       // detection to align mixed Arabic + Latin input. A static `dir="auto"`
@@ -1483,7 +1487,7 @@ export const useChatEditor = ({
     editor.view.dispatch(
       editor.state.tr.setMeta(CHAT_PLACEHOLDER_CHANGED_META, true),
     );
-  }, [editor, resolvedPlaceholder]);
+  }, [editor, label, resolvedPlaceholder]);
 
   useExternalSyncEffect(() => {
     if (!isUsableEditor(editor)) {

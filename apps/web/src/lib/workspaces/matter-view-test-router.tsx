@@ -8,6 +8,7 @@ import {
   createRouter,
   Outlet,
 } from "@tanstack/react-router";
+import type { RouteComponent } from "@tanstack/react-router";
 
 import type { WorkspaceView } from "@/lib/types";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
@@ -51,11 +52,13 @@ export const TEST_OTHER_TREE_DOCUMENT_PATH = `/workspaces/${TEST_MATTER_ID}/${TE
  * A memory router with the matter routes that decide which view is on screen:
  * the `$viewId` route and its document, the matter pages at the same depth
  * that name no view (reports, correspondence), and a page outside any matter.
- * `Shell` renders above every page, as app chrome does.
+ * `Shell` renders above every page, as app chrome does; `ViewPage` is the
+ * `$viewId` page.
  */
 export const createMatterViewTestRouter = async (
   initialEntry: string,
   Shell: ComponentType,
+  ViewPage: RouteComponent = Outlet,
 ) => {
   const root = createRootRoute({
     component: () => (
@@ -78,7 +81,7 @@ export const createMatterViewTestRouter = async (
   const view = createRoute({
     getParentRoute: () => workspace,
     path: "$viewId",
-    component: Outlet,
+    component: ViewPage,
   });
   const router = createRouter({
     routeTree: root.addChildren([

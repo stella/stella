@@ -142,6 +142,7 @@ describe("review_folder_consistency", () => {
                   statement: "Guarantee is CZK 8,000,000.",
                   blockId: "A1B2C3D4",
                   text: "Ručitel ručí do výše 8 000 000 Kč.",
+                  blockContentHash: "a".repeat(32),
                 },
               ],
             },

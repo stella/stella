@@ -7,8 +7,8 @@ import type {
   NotificationPreferencesResponse,
 } from "@stll/api-contract/notification-preferences";
 import {
+  listedNotificationKinds,
   NOTIFICATION_KIND,
-  NOTIFICATION_KIND_ORDER,
 } from "@stll/api-contract/notifications";
 import { TWO_FACTOR_SETUP_REQUIRED_CODE } from "@stll/api-contract/two-factor-policy";
 
@@ -37,6 +37,9 @@ const SESSION: StoredSession = {
   userId: "user-1",
 };
 
+/** Without the kinds of the Inbox, which the phone does not have. */
+const PHONE_KINDS = listedNotificationKinds({ inbox: false });
+
 const ALL_ON: NotificationChannelSet = {
   in_app: true,
   push: true,
@@ -49,12 +52,15 @@ const matrix = (
 ): NotificationPreferenceMatrix => ({
   [NOTIFICATION_KIND.MENTION]: ALL_ON,
   [NOTIFICATION_KIND.COMMENT]: ALL_ON,
+  [NOTIFICATION_KIND.CHAT_COMMENT]: ALL_ON,
+  [NOTIFICATION_KIND.CHAT_SHARED]: ALL_ON,
   [NOTIFICATION_KIND.TASK_ASSIGNED]: ALL_ON,
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: ALL_ON,
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: ALL_ON,
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: ALL_ON,
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: ALL_ON,
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: ALL_ON,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: ALL_ON,
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: ALL_ON,
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: ALL_ON,
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: ALL_ON,
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: ALL_ON,
   [NOTIFICATION_KIND.ANNOUNCEMENT]: ALL_ON,
   ...changes,
@@ -90,8 +96,15 @@ const phoneAnswering = (answer: unknown) => {
 describe("how each notification reaches the person", () => {
   test("reads every kind in the order the web lists them, with whether push can reach the phone", async () => {
     const emailOff = { ...ALL_ON, email: false };
+    const off = { in_app: false, push: false, email: false };
     const answer = {
-      preferences: matrix({ [NOTIFICATION_KIND.ANNOUNCEMENT]: emailOff }),
+      preferences: {
+        ...matrix({ [NOTIFICATION_KIND.ANNOUNCEMENT]: emailOff }),
+        // The server answers retired kinds too; no row shows them.
+        flow_run_completed: off,
+        flow_run_failed: off,
+        flow_run_awaiting_approval: off,
+      },
       pushDeviceRegistered: false,
     } satisfies NotificationPreferencesResponse;
     const { fetch, sent, source } = phoneAnswering(answer);
@@ -99,7 +112,7 @@ describe("how each notification reaches the person", () => {
     const read = await readNotificationPreferences({ fetch, source });
 
     expect(read.isOk() && read.value).toEqual({
-      rows: NOTIFICATION_KIND_ORDER.map((kind) => ({
+      rows: PHONE_KINDS.map((kind) => ({
         kind,
         channels: kind === NOTIFICATION_KIND.ANNOUNCEMENT ? emailOff : ALL_ON,
       })),
@@ -122,8 +135,17 @@ describe("how each notification reaches the person", () => {
     expect(read.isErr()).toBe(true);
   });
 
-  test("reads an answer from a server that predates comments, leaving out their row", async () => {
-    const { [NOTIFICATION_KIND.COMMENT]: _unknown, ...older } = matrix();
+  test("reads an answer from a server that predates comments and the Inbox, leaving out their rows", async () => {
+    const {
+      [NOTIFICATION_KIND.COMMENT]: _comment,
+      [NOTIFICATION_KIND.CHAT_COMMENT]: _chatComment,
+      [NOTIFICATION_KIND.CHAT_SHARED]: _chatShared,
+      [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: _passedOn,
+      [NOTIFICATION_KIND.REQUEST_ACCEPTED]: _accepted,
+      [NOTIFICATION_KIND.REQUEST_DECLINED]: _declined,
+      [NOTIFICATION_KIND.REQUEST_REOPENED]: _reopened,
+      ...older
+    } = matrix();
     const { fetch, source } = phoneAnswering({
       preferences: older,
       pushDeviceRegistered: true,
@@ -132,8 +154,11 @@ describe("how each notification reaches the person", () => {
     const read = await readNotificationPreferences({ fetch, source });
 
     expect(read.isOk() && read.value.rows.map(({ kind }) => kind)).toEqual(
-      NOTIFICATION_KIND_ORDER.filter(
-        (kind) => kind !== NOTIFICATION_KIND.COMMENT,
+      PHONE_KINDS.filter(
+        (kind) =>
+          kind !== NOTIFICATION_KIND.COMMENT &&
+          kind !== NOTIFICATION_KIND.CHAT_COMMENT &&
+          kind !== NOTIFICATION_KIND.CHAT_SHARED,
       ),
     );
   });
@@ -151,7 +176,7 @@ describe("how each notification reaches the person", () => {
     const read = await readNotificationPreferences({ fetch, source });
 
     expect(read.isOk() && read.value).toEqual({
-      rows: NOTIFICATION_KIND_ORDER.map((kind) => ({ kind, channels: ALL_ON })),
+      rows: PHONE_KINDS.map((kind) => ({ kind, channels: ALL_ON })),
       pushDeviceRegistered: true,
     });
   });

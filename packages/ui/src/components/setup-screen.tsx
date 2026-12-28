@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
+import { ArrowLeftIcon } from "../icons";
 import { Button } from "./button";
+import { DirectionalIcon } from "./directional-icon";
 import { SetupFooterRow } from "./setup-frame";
 import type {
   SetupAction,
@@ -11,7 +13,8 @@ import type {
 export type { SetupAction, SetupSubmit } from "./setup-screen.shared";
 
 type SetupFooterProps = {
-  back?: SetupAction | undefined;
+  /** The way back; the footer draws its arrow. */
+  back?: Omit<SetupAction, "icon"> | undefined;
   /** Between Back and the actions, such as the dots of a step's screens. */
   children?: ReactNode;
   className?: string | undefined;
@@ -34,7 +37,11 @@ export const SetupFooter = ({
 }: SetupFooterProps) => (
   <SetupFooterRow className={className}>
     {back === undefined ? null : (
-      <SetupActionButton action={back} className="-ms-3" kind="back" />
+      <SetupActionButton
+        action={{ ...back, icon: <DirectionalIcon icon={ArrowLeftIcon} /> }}
+        className="-ms-3"
+        kind="back"
+      />
     )}
     {back === undefined && (children ?? null) === null ? null : (
       <div className="flex flex-1 items-center justify-center gap-1.5">

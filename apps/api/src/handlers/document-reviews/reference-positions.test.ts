@@ -43,6 +43,7 @@ const oversizedDocument = (name: string): PreparedDocxFile => ({
   fileFieldId: toSafeId<"field">(`field-${name}`),
   fileId: `file-${name}`,
   simplifiedName: name,
+  paragraphHashes: new Map(),
   blocks: Array.from({ length: 4 }, (_, index) => ({
     id: `${name}-${String(index)}`,
     kind: "paragraph",

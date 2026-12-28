@@ -1810,6 +1810,7 @@ const untouchedEdit = (
   narrative,
   written: 0,
   workedMinutes: null,
+  workedText: null,
   classification: null,
   undo: null,
 });

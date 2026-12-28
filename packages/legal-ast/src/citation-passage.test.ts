@@ -320,3 +320,19 @@ describe("the paragraph a citation is read from", () => {
     ).toBe("sole");
   });
 });
+
+test("an editorial appendix cannot supply the primary passage", () => {
+  const citationText = "410 U.S. 113";
+  const blocks = [paragraph("p", "We distinguish 410 U.S. 113.")];
+  const furtherEditions = [
+    {
+      sourceRowId: "123-html-columbia",
+      blocks: [
+        paragraph("q", "We distinguish 410 U.S. 113."),
+        paragraph("r", "Editorial appendix. See 410 U.S. 113."),
+      ],
+    },
+  ];
+  const document = new CitationDocument({ blocks, furtherEditions });
+  expect(findCitationPassage({ document, citationText })?.blockId).toBe("p");
+});

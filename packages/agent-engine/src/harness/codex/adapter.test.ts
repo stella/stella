@@ -2592,6 +2592,32 @@ describe("Codex items as chat parts", () => {
     );
   });
 
+  test("a turn summary cannot replay a question, tool or progress report as an answer", async () => {
+    const { events } = await run("summary_no_answer");
+    expect(events.map((event) => event.type)).toEqual([
+      "session.started",
+      "turn.completed",
+    ]);
+  });
+  for (const scenario of [
+    "summary_only",
+    "summary_repeated",
+    "summary_partial",
+    "summary_mixed",
+    "summary_unphased",
+  ] as const) {
+    test(`the turn summary delivers the answer exactly once (${scenario})`, async () => {
+      const { events } = await run(scenario);
+      expect(terminal(events)?.type).toBe("turn.completed");
+      const messages = storedMessages(await localChunks(events));
+      expect(
+        messages.flatMap(({ parts }) =>
+          parts.flatMap((part) => (part.type === "text" ? [part.content] : [])),
+        ),
+      ).toEqual(["The lease expires in May."]);
+    });
+  }
+
   test("the answer's markdown reaches the stored text unchanged", async () => {
     const { events } = await run("stella_tools");
     const parts = storedMessages(await localChunks(events)).flatMap(

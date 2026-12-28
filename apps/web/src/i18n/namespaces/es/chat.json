@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Acceso que obtendrá",
-    "accessReadSearch": "Acceso de lectura y búsqueda",
     "approve": "Aprobar",
     "codeLabel": "Introduce el código mostrado por tu agente",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lectura y búsqueda",
     "connectedDescription": "Vuelve a tu agente para continuar.",
     "connectedTitle": "Tu agente está conectado",
-    "description": "Un agente de IA está solicitando acceso a tu espacio de trabajo de stella en tu nombre. Apruébalo solo si lo iniciaste tú.",
+    "description": "stella no conoce el nombre de esta aplicación. Aprueba solo un código que hayas solicitado tú.",
     "error": "Algo salió mal. Inténtalo de nuevo.",
     "errorExpired": "Esta solicitud ha caducado. Inicia la conexión de nuevo desde tu agente.",
     "errorInvalid": "Ese código no parece correcto. Compruébalo e inténtalo de nuevo.",
@@ -278,6 +276,14 @@
     "chatAbout": "Insertar en chat de IA",
     "choosePromptImprovementStrategy": "Opciones para mejorar el prompt",
     "commandsSection": "Comandos",
+    "comments": {
+      "cannotOpenYet": "{names}: aún sin acceso a este chat.",
+      "earlierVersion": "Comentarios sobre una versión anterior de la respuesta",
+      "notSharedYet": "Aún sin compartir",
+      "onlyPeople": "Cualquier persona con acceso a este chat puede leer su comentario. No se envía a la IA.",
+      "shareAndComment": "Compartir para ver y comentar",
+      "shareExplained": "Al compartirlo se ve todo el chat, también los mensajes posteriores. La IA deja entonces de usar aquí tu memoria personal y tus conectores."
+    },
     "composer": {
       "waitForChat": "Espere a que el chat esté listo para enviar mensajes."
     },
@@ -1089,6 +1095,8 @@
     "threadFiles": {
       "title": "Archivos de este chat"
     },
+    "threadGreeting": "¿Qué desea preguntar?",
+    "threadPlaceholder": "Escriba su pregunta",
     "tool": {
       "add_comment": "Añadiendo comentario",
       "add_matter_member": "Añadir un miembro al expediente",
@@ -1400,7 +1408,9 @@
     "takeOverDraftChanged": "El borrador contiene otros cambios",
     "takeOverDraftChangedDescription": "Publíquelos o descártelos primero. La propuesta los sobrescribiría.",
     "takenOver": "Pasada al borrador",
-    "updateToCurrent": "Actualizar a la versión actual"
+    "updateToCurrent": "Actualizar a la versión actual",
+    "writtenInCloudInstead": "Redactada en la nube, porque ningún ordenador de un miembro se encargó de ella",
+    "writtenOnMemberComputer": "Redactada en el ordenador de un miembro · {harness}"
   },
   "webSearch": {
     "settings": {

@@ -20,7 +20,10 @@ const TimerContent = lazy(async () => {
 
 /** Holds the trigger's place while its chunk loads, so the header stays put. */
 const TimerTriggerPlaceholder = () => (
-  <span aria-hidden className="inline-flex min-h-11 items-center px-3">
+  <span
+    aria-hidden
+    className="inline-flex size-8 items-center justify-center sm:size-7"
+  >
     <ClockIcon className="size-4" />
   </span>
 );

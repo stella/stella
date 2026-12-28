@@ -50,6 +50,8 @@ const hitWithText = (text: string, headline: string) =>
     language: text,
     documentType: text,
     status: text,
+    claimCutoff: null,
+    windowDispositionBasis: null,
     effectiveDate: text,
     versionValidFrom: text,
     versionValidTo: text,
@@ -216,8 +218,13 @@ test("valid stored identifiers and URLs survive projection unchanged", () => {
     versionValidTo: null,
     sourceUrl: "😀".repeat(2048),
   };
+  const {
+    claimCutoff: _cutoff,
+    windowDispositionBasis: _basis,
+    ...recorded
+  } = hit;
   expect(projectLegislationSearchHit(hit, "2026-10-03")).toEqual({
-    ...hit,
+    ...recorded,
     wordingCheck: "dated_wording",
   });
   expect(

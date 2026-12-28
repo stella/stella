@@ -67,7 +67,14 @@ const readProvisionHistoryPage = async ({
       fetch: { signal },
     });
 
-  return unwrapPublicLawResponse(response, "readPublicProvisionHistory");
+  const data = unwrapPublicLawResponse(response, "readPublicProvisionHistory");
+  return {
+    ...data,
+    items: data.items.map((item) => ({
+      ...item,
+      claimCutoff: item.claimCutoff ?? null,
+    })),
+  };
 };
 
 export type ProvisionHistoryItem = Awaited<

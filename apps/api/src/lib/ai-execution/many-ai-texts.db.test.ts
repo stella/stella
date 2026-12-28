@@ -3,6 +3,8 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
+
 import "@/api/tests/setup-env";
 
 import { SKILL_REF_HREF_PREFIX } from "@stll/api-contract";
@@ -311,6 +313,7 @@ describe("work of many AI texts on the member's computer", () => {
       userId: ids.userA1,
     });
     const shared = {
+      aiAnalytics: testModelAnalytics(),
       admission: admitFixtureModelDispatch({
         userId: ids.userA1,
         organizationId: ids.orgA,

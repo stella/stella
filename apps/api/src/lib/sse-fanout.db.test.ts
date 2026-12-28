@@ -11,10 +11,12 @@ import {
 
 import {
   chatBackgroundTasksChangedRealtimeEvent,
+  chatCommentsChangedRealtimeEvent,
   chatQueueChangedRealtimeEvent,
   chatRunsChangedRealtimeEvent,
   chatThreadsChangedRealtimeEvent,
   type DesktopEditSessionRealtimeEvent,
+  lawSuggestionComputerChangedRealtimeEvent,
   newNotificationRealtimeEvent,
   type OrganizationRealtimeEvent,
   parseDesktopEditSessionRealtimeEvent,
@@ -122,23 +124,16 @@ const FANOUT_CASES: { [C in RealtimeChannel]: readonly ChannelEvent[C][] } = {
         status: "streaming",
       },
     },
-    {
-      type: REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE,
-      data: {
-        runId: "run-1",
-        status: "running",
-        currentStepIndex: 0,
-        steps: [{ index: 0, status: "running" }],
-      },
-    },
   ],
   organization: [resourceSetUpdatedRealtimeEvent(RESOURCE_TYPE.ENTITY)],
   user: [
     newNotificationRealtimeEvent(),
     chatBackgroundTasksChangedRealtimeEvent(),
+    chatCommentsChangedRealtimeEvent(),
     chatQueueChangedRealtimeEvent(),
     chatRunsChangedRealtimeEvent(),
     chatThreadsChangedRealtimeEvent(),
+    lawSuggestionComputerChangedRealtimeEvent(),
     timersChangedRealtimeEvent(),
   ],
   session: [

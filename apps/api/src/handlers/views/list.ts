@@ -98,7 +98,7 @@ const readViews = createSafeHandler(
           .select()
           .from(workspaceViews)
           .where(eq(workspaceViews.workspaceId, workspaceId))
-          .orderBy(workspaceViews.position)
+          .orderBy(workspaceViews.position, workspaceViews.id)
           .limit(LIMITS.viewsCount);
         // Unavailable layouts retain only identity and do not need property cleanup.
         const loadedProperties = storedViews.some((view) =>

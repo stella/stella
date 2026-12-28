@@ -30,6 +30,7 @@ import {
 } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { normalizeClaimCutoff } from "@/lib/statutes/statute-format";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const VERSIONS_PAGE_SIZE = 200;
@@ -154,8 +155,7 @@ const readStatutesPage = async ({
   });
 
   const data = unwrapPublicLawResponse(response, "listPublicStatutes");
-
-  return data;
+  return { ...data, items: data.items.map(normalizeClaimCutoff) };
 };
 
 /** One Work as the statute list shows it: its latest wording, summarised. */
@@ -219,7 +219,14 @@ const readStatuteSearchPage = async ({
         },
       },
     );
-    return unwrapPublicLawResponse(response, "searchPublicStatutes");
+    const data = unwrapPublicLawResponse(response, "searchPublicStatutes");
+    return {
+      ...data,
+      items: data.items.map((item) => ({
+        ...normalizeClaimCutoff(item),
+        windowDispositionBasis: item.windowDispositionBasis ?? null,
+      })),
+    };
   });
 
 export type StatuteSearchHit = Awaited<
@@ -296,9 +303,9 @@ const readStatute = async (documentId: string, signal: AbortSignal) => {
     .statutes({ documentId: toSafeId<"legislationDocument">(documentId) })
     .get({ fetch: { signal } });
 
-  const data = unwrapPublicLawResponse(response, "readPublicStatute");
-
-  return data;
+  return normalizeClaimCutoff(
+    unwrapPublicLawResponse(response, "readPublicStatute"),
+  );
 };
 
 /** One consolidation of a statute, as the public reader sees it. */
@@ -362,7 +369,9 @@ const readStatutePageById = async (
     return null;
   }
 
-  return unwrapPublicLawResponse(response, "readPublicStatute");
+  return normalizeClaimCutoff(
+    unwrapPublicLawResponse(response, "readPublicStatute"),
+  );
 };
 
 const windowGapBodySchema = v.object({
@@ -373,6 +382,7 @@ const windowGapBodySchema = v.object({
       language: v.string(),
       versionValidFrom: v.nullable(v.string()),
       versionValidTo: v.nullable(v.string()),
+      claimCutoff: v.optional(v.nullable(v.string()), null),
       basis: v.nullable(
         v.picklist(Object.values(LEGISLATION_WINDOW_DISPOSITION_BASES).flat()),
       ),
@@ -405,7 +415,9 @@ const readStatutePageBySlug = async (
     return windowGap;
   }
 
-  return unwrapPublicLawResponse(response, "readPublicStatuteBySlug");
+  return normalizeClaimCutoff(
+    unwrapPublicLawResponse(response, "readPublicStatuteBySlug"),
+  );
 };
 
 /**
@@ -491,8 +503,7 @@ const readStatuteVersionsPage = async ({
     });
 
   const data = unwrapPublicLawResponse(response, "listPublicStatuteVersions");
-
-  return data;
+  return { ...data, items: data.items.map(normalizeClaimCutoff) };
 };
 
 type StatuteVersionsPage = Awaited<ReturnType<typeof readStatuteVersionsPage>>;

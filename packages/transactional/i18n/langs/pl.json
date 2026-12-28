@@ -55,17 +55,16 @@
     "matter": "Sprawa",
     "mentionedBy": "Wspomniane przez",
     "report": "Raport",
-    "task": "Zadanie",
-    "workflow": "Przepływ pracy"
+    "sharedBy": "Udostępnione przez",
+    "task": "Zadanie"
   },
   "notificationEmail": {
     "action": "Otwórz w stella",
     "detailsNotice": "Twoja organizacja dołącza szczegóły do e-maili z powiadomieniami. Administrator może je wyłączyć w ustawieniach organizacji.",
     "line": {
       "announcement": "Otwórz stella, aby je przeczytać.",
-      "flowRunAwaitingApproval": "Otwórz stella, aby sprawdzić krok i go zatwierdzić.",
-      "flowRunCompleted": "Otwórz stella, aby zobaczyć wynik.",
-      "flowRunFailed": "Otwórz stella, aby zobaczyć, co poszło nie tak.",
+      "chatShared": "Otwórz stella, aby przeczytać czat.",
+      "inboxItem": "Otwórz stella, aby zobaczyć szczegóły.",
       "localRunLimitReset": "Otwórz stella, aby kontynuować czat.",
       "mention": "Otwórz stella, aby przeczytać komentarz.",
       "taskAssigned": "Otwórz stella, aby zobaczyć zadanie."
@@ -93,12 +92,15 @@
   },
   "pushAlert": {
     "announcement": "Twoja organizacja opublikowała ogłoszenie",
+    "chatComment": "W czacie dodano nowy komentarz",
+    "chatShared": "Udostępniono Ci czat",
     "comment": "Do zadania dodano nowy komentarz",
-    "flowRunAwaitingApproval": "Przepływ pracy czeka na Twoje zatwierdzenie",
-    "flowRunCompleted": "Przepływ pracy został zakończony",
-    "flowRunFailed": "Przepływ pracy nie powiódł się",
+    "inboxItemPassedOn": "Przekazano Ci element",
     "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
     "mention": "Wspomniano o Tobie w komentarzu",
+    "requestAccepted": "Twoja prośba została zaakceptowana",
+    "requestDeclined": "Twoja prośba została odrzucona",
+    "requestReopened": "Twoja prośba jest znowu otwarta",
     "taskAssigned": "Przydzielono Ci zadanie"
   },
   "reportExportStatus": {

@@ -344,6 +344,17 @@ const agentMessage = (id: string, text: string, extra: object = {}) => ({
   ...extra,
 });
 
+const finalReply = agentMessage("m-final", "The lease expires in May.", {
+  phase: "final_answer",
+});
+const summaryOf = (...items: object[]): FakeStep => ({
+  notify: "turn/completed",
+  params: {
+    threadId: FAKE_THREAD_ID,
+    turn: { ...turn("completed"), itemsView: "summary", items },
+  },
+});
+
 /** The selected model was at capacity: the turn ends and may continue. */
 const OVERLOADED = {
   message: "Selected model is at capacity. Please try a different model.",
@@ -767,6 +778,39 @@ export const FAKE_SCENARIOS = {
     { expect: "model/list", result: { data: [], nextCursor: "more" } },
     ...ownTurnStarts,
     ...nextTurnOfTwoRequests,
+  ],
+  summary_no_answer: [
+    ...freshTurn(),
+    summaryOf(
+      agentMessage("m-note", "Checking.", { phase: "commentary" }),
+      agentMessage("m-question", "Which lease?", { delivery: "async" }),
+      agentMessage("m-blank", "  "),
+      command("m-tool", "completed"),
+    ),
+  ],
+  summary_only: [...freshTurn(), summaryOf(finalReply)],
+  summary_repeated: [
+    ...freshTurn(),
+    item("completed", finalReply),
+    summaryOf(finalReply),
+  ],
+  summary_partial: [
+    ...freshTurn(),
+    textDelta(finalReply.id, "The lease"),
+    summaryOf(finalReply),
+  ],
+  summary_mixed: [
+    ...freshTurn(),
+    summaryOf(
+      finalReply,
+      agentMessage("m-alt", "Another message."),
+      agentMessage("m-note", "Checking.", { phase: "commentary" }),
+      agentMessage("m-question", "Which lease?", { delivery: "async" }),
+    ),
+  ],
+  summary_unphased: [
+    ...freshTurn(),
+    summaryOf(agentMessage("m-legacy", finalReply.text)),
   ],
   /** A streamed answer and nothing else. */
   text: [
@@ -1671,6 +1715,46 @@ export const FAKE_SCENARIOS = {
     {
       notify: "turn/completed",
       params: { threadId: FAKE_RESUMED_THREAD_ID, turn: turn("completed") },
+    },
+  ],
+  /** The thread resumes, and its model refuses the history it holds. */
+  resume_history_refused: [
+    ...handshake(),
+    {
+      expect: "thread/resume",
+      result: { thread: { id: FAKE_RESUMED_THREAD_ID } },
+    },
+    ...startTurn(),
+    {
+      notify: "turn/completed",
+      params: {
+        threadId: FAKE_RESUMED_THREAD_ID,
+        turn: turn("failed", {
+          message: "invalid_encrypted_content: could not decrypt history",
+          codexErrorInfo: "other",
+          additionalDetails: null,
+        }),
+      },
+    },
+  ],
+  /** The thread resumes, and its turn fails for a reason stella does not know. */
+  resume_turn_failed: [
+    ...handshake(),
+    {
+      expect: "thread/resume",
+      result: { thread: { id: FAKE_RESUMED_THREAD_ID } },
+    },
+    ...startTurn(),
+    {
+      notify: "turn/completed",
+      params: {
+        threadId: FAKE_RESUMED_THREAD_ID,
+        turn: turn("failed", {
+          message: "The model could not answer.",
+          codexErrorInfo: "other",
+          additionalDetails: null,
+        }),
+      },
     },
   ],
   fork_ok: [

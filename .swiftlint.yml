@@ -1,0 +1,12 @@
+# SwiftFormat owns statement positioning and trailing commas.
+disabled_rules:
+  - statement_position
+  - trailing_comma
+opt_in_rules:
+  - empty_count
+  - fatal_error_message
+  - first_where
+  - force_unwrapping
+  - redundant_nil_coalescing
+  - sorted_first_last
+  - unneeded_parentheses_in_closure_argument

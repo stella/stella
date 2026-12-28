@@ -14,8 +14,6 @@ const { DefaultNotFoundComponent, PageNotFound } =
 const { Route: knowledgeRoute } = await import("@/routes/knowledge/route");
 const { Route: protectedRoute } = await import("@/routes/_protected");
 const { Route: lawRoute } = await import("@/routes/law/route");
-const { Route: toolsRoute } = await import("@/routes/tools/route");
-const { Route: toolRoute } = await import("@/routes/tools/$slug");
 const { Route: entryRoute } = await import("@/routes/knowledge/tools_.$entry");
 const { Route: skillRoute } =
   await import("@/routes/knowledge/tools_.skills.$skillId");
@@ -27,7 +25,7 @@ const { Route: newSkillRoute } =
 afterEach(cleanup);
 afterAll(unregisterDomEnvironment);
 
-const NOT_FOUND = messages.errors.api.notFound;
+const NOT_FOUND = messages.routeError.notAvailable;
 
 /** Opens `path` where the layout's pages stand in the app frame's main part. */
 const open = async (
@@ -80,7 +78,6 @@ for (const [name, { options }] of [
   ["Knowledge", knowledgeRoute],
   ["the signed-in pages", protectedRoute],
   ["the law pages", lawRoute],
-  ["the tools pages", toolsRoute],
 ] as const) {
   test.each([
     "/layout/missing",
@@ -98,7 +95,6 @@ for (const [name, { options }] of [
 }
 
 for (const [name, { options }] of [
-  ["public tool", toolRoute],
   ["Knowledge tool", entryRoute],
   ["Knowledge skill", skillRoute],
   ["skill under review", skillChangesRoute],

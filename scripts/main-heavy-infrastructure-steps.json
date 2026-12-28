@@ -19,6 +19,7 @@
       "Fetch GitHub API tooling",
       "Fetch comparison blobs",
       "Gate API test planners on installed dependencies",
+      "Generate API runtime sources for the planners",
       "Install planner dependencies",
       "Log out of GitHub Container Registry",
       "Login to GitHub Container Registry for image resolution",
@@ -112,6 +113,7 @@
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Check Python locks, lint, formatting and types",
+      "Check changed shell, Swift, SQL, Docker and Kotlin sources",
       "Check script test declarations",
       "Check workflow job classifications",
       "Checkout",
@@ -323,6 +325,7 @@
       "Upload quarantined test outcomes",
       "Upload route effect proofs",
       "Upload test diagnostics",
+      "Upload the repeats for the flaky-test history",
       "Verify planned API test durations"
     ],
     "steps": [
@@ -707,6 +710,8 @@
       "Configure the Android project",
       "Install dependencies",
       "Setup Bun",
+      "Start the phone bundles in the app's engine",
+      "Test the Android keyboard",
       "Validate Expo dependency graph"
     ],
     "steps": [
@@ -1043,6 +1048,7 @@
     "displayName": { "prefix": "scan-engine-wasm-drift", "suffix": "" },
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
+      "Check Rust formatting and Clippy on host and WebAssembly",
       "Check generated WebAssembly from a fresh Cargo cache",
       "Checkout",
       "Fetch Rust dependencies and wasm-bindgen",
@@ -1050,6 +1056,7 @@
       "Install cargo-deny",
       "Install dependencies",
       "License audit",
+      "Prepare WebAssembly crates and pinned PDF sources",
       "Record fresh WebAssembly checksums",
       "Restore Rust build cache",
       "Save Rust build cache",
@@ -1115,6 +1122,7 @@
     "displayName": { "prefix": "Desktop Rust Lint (", "suffix": ")" },
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
+      "Check desktop workspace formatting",
       "Checkout",
       "Clippy",
       "Fetch Rust dependencies",
@@ -1177,6 +1185,7 @@
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Check Python locks, lint, formatting and types",
+      "Check changed shell, Swift, SQL, Docker and Kotlin sources",
       "Check script test declarations",
       "Check workflow job classifications",
       "Checkout",
@@ -1214,9 +1223,11 @@
       "Digest failed steps",
       "Evaluate CI outcome",
       "Fetch GitHub API tooling",
+      "Index failed test for recurrence lookup",
       "Preserve GitHub API tooling across source checkouts",
       "Record completed suite depth",
       "Record the certified comparison base",
+      "Report recurring tests",
       "Setup Bun for the failure digest",
       "Upload failure digest",
       "Upload required-jobs record",

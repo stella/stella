@@ -155,7 +155,10 @@ export const buildMcpRequestMetricRecord = ({
     ...(slotWaitMs === undefined ? {} : { slotWait: Math.floor(slotWaitMs) }),
     ...(latencyBudgetMs === undefined
       ? {}
-      : { budget: latencyBudgetMs, overBudget: total > latencyBudgetMs }),
+      : {
+          budget: latencyBudgetMs,
+          overBudget: totalMs - (slotWaitMs ?? 0) > latencyBudgetMs,
+        }),
   };
 };
 

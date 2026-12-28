@@ -8,8 +8,12 @@ Scope: every client matter of the organisation with its folders, documents
 (all live versions, or only current ones), tasks, time entries and
 invoices, expenses, and the organisation's contacts, clauses, templates and time
 entries without a matter. Not included: personal matters (matters without
-a client, which belong to one member), deleted document versions, `link`
-entities, and custom property values. This page describes the format; the machine-readable
+a client, which belong to one member), private drafts, kept copies of unsaved
+changes, deleted document versions, `link` entities, and custom property values.
+Only the author can download a kept copy from the document. A legal hold
+preserves the copy without adding it to the archive.
+
+The machine-readable
 contract is [`stella-data-export.v1.schema.json`](../../apps/landing/public/schemas/stella-data-export.v1.schema.json),
 published at <https://stll.app/schemas/stella-data-export.v1.schema.json>,
 generated from `apps/api/src/handlers/data-exports/manifest-schema.ts`

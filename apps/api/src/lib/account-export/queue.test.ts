@@ -1,167 +1,226 @@
-import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { panic } from "better-result";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { eq } from "drizzle-orm";
 
-import { rejectionOf } from "@stll/property-testing/rejection";
-import { Temporal } from "@stll/time";
+import { dbClock } from "@stll/test-kit/db";
 
+import { user } from "@/api/db/auth-schema";
+import { accountExports } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
 import { AccountExportArchiveError } from "@/api/lib/account-export/archive";
 import type { AccountExportDataDb } from "@/api/lib/account-export/pages";
 import { processAccountExport } from "@/api/lib/account-export/queue";
 import type { AccountExportProcessDeps } from "@/api/lib/account-export/queue";
-import type {
-  AccountExportClaim,
-  AccountExportDb,
+import {
+  canReclaimAccountExportAttempt,
+  claimAccountExport,
+  completeAccountExport,
+  failAccountExport,
+  requestAccountExport,
 } from "@/api/lib/account-export/store";
-import { toSafeId } from "@/api/lib/branded-types";
+import type { AccountExportDb } from "@/api/lib/account-export/store";
+import { deleteS3Keys } from "@/api/lib/files/utils";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const db = {
-  select: () => panic("Injected export worker must not select rows"),
-  transaction: async () =>
-    panic("Injected export worker must not open transactions"),
-} satisfies AccountExportDataDb & AccountExportDb;
+let database: TestDatabase;
+let store: FakeS3;
 
-const claim = {
-  id: "export",
-  userId: toSafeId<"user">("queue-account"),
-  subject: { kind: "account" },
-  token: "attempt-token",
-  objectKey: "account-exports/attempt.zip",
-  leaseExpiresAt: new Date(
-    Temporal.Instant.from("2099-01-01T00:00:00Z").epochMilliseconds,
-  ),
-} satisfies AccountExportClaim;
+// timeout: migrates the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+}, 30_000);
 
-const fixture = () => {
-  const built: string[] = [];
-  const deleted: string[][] = [];
-  const failures: unknown[] = [];
-  const deps = {
-    claim: async () => claim,
-    build: async ({ objectKey }) => {
-      built.push(objectKey);
-      return { kind: "account" } as const;
-    },
-    complete: async () => true,
-    fail: async () => true,
-    canReclaim: async () => false,
-    deleteObjects: async (keys) => {
-      deleted.push(keys);
-      return Result.ok();
-    },
-    capture: (error) => {
-      failures.push(error);
-    },
-  } satisfies AccountExportProcessDeps;
-  return { deps, built, deleted, failures };
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+beforeEach(() => {
+  store = startFakeS3();
+});
+
+afterEach(() => {
+  store.stop();
+});
+
+const workerDb = () =>
+  asTestRaw<AccountExportDataDb & AccountExportDb>(database);
+
+/** An export a person has just asked for. */
+const requestedExport = async () => {
+  const userId = mintAuthProviderId<"user">();
+  await database.insert(user).values({
+    id: userId,
+    name: "Export owner",
+    email: `${userId}@example.test`,
+  });
+  return (await requestAccountExport(userId, { db: workerDb() })).unwrap().id;
 };
 
-describe("account export worker", () => {
-  test("an already expired claim never begins a fresh build", async () => {
-    const { deps, built, deleted, failures } = fixture();
-    const injected = {
+const publish: AccountExportProcessDeps["build"] = async ({ objectKey }) => {
+  store.put(envBase.S3_BUCKET, objectKey, "archive", "application/zip");
+  return await Promise.resolve({ kind: "account" });
+};
+
+const buildFailure = new AccountExportArchiveError({ message: "Build failed" });
+
+/** Leaves its archive in the store and fails after that. */
+const publishAndFail: AccountExportProcessDeps["build"] = async (options) => {
+  await publish(options);
+  throw buildFailure;
+};
+
+/** One run of the worker; what it reported and how it ended. */
+const work = async (id: string, deps: Partial<AccountExportProcessDeps>) => {
+  const reported: unknown[] = [];
+  const run = processAccountExport({
+    id,
+    db: workerDb(),
+    deps: {
+      claim: claimAccountExport,
+      build: publish,
+      complete: completeAccountExport,
+      fail: failAccountExport,
+      canReclaim: canReclaimAccountExportAttempt,
+      deleteObjects: deleteS3Keys,
+      capture: (error) => {
+        reported.push(error);
+      },
       ...deps,
-      claim: async () => ({ ...claim, leaseExpiresAt: new Date(0) }),
-      complete: async () => panic("Expired claim must not complete"),
-    } satisfies AccountExportProcessDeps;
-    const error = await rejectionOf(
-      processAccountExport({ id: claim.id, db, deps: injected }),
-    );
-    expect(error).toBeInstanceOf(AccountExportArchiveError);
-    expect(error).toMatchObject({
+    },
+  });
+  const failure = await run.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  return { failure, reported };
+};
+
+const stored = async (id: string) => {
+  const [row] = await database
+    .select({
+      status: accountExports.status,
+      objectKey: accountExports.objectKey,
+      attemptCount: accountExports.attemptCount,
+    })
+    .from(accountExports)
+    .where(eq(accountExports.id, id));
+  return row ?? panic("The export has no row");
+};
+
+const archives = () =>
+  [...store.objects.keys()].map((key) =>
+    key.replace(`${envBase.S3_BUCKET}/`, ""),
+  );
+
+describe("account export worker", () => {
+  test("a finished export is ready with its archive, and running it again changes nothing", async () => {
+    const id = await requestedExport();
+
+    expect(await work(id, {})).toEqual({ failure: null, reported: [] });
+
+    const ready = await stored(id);
+    expect(ready).toMatchObject({ status: "ready", attemptCount: 1 });
+    expect(archives()).toEqual([ready.objectKey ?? ""]);
+
+    expect(
+      await work(id, { build: () => panic("A ready export is not rebuilt") }),
+    ).toEqual({ failure: null, reported: [] });
+    expect(await stored(id)).toEqual(ready);
+    expect(archives()).toEqual([ready.objectKey ?? ""]);
+  });
+
+  test("a failed build is reported, leaves no archive and can be tried again", async () => {
+    const id = await requestedExport();
+
+    expect(await work(id, { build: publishAndFail })).toEqual({
+      failure: buildFailure,
+      reported: [buildFailure],
+    });
+
+    expect(await stored(id)).toEqual({
+      status: "requested",
+      objectKey: null,
+      attemptCount: 1,
+    });
+    expect(archives()).toEqual([]);
+
+    expect(await work(id, {})).toEqual({ failure: null, reported: [] });
+    expect(await stored(id)).toMatchObject({ status: "ready" });
+  });
+
+  test("an attempt overtaken by a newer one removes only its own archive", async () => {
+    const id = await requestedExport();
+    let overtakenKey = "";
+
+    const overtaken = await work(id, {
+      build: async (options) => {
+        overtakenKey = options.objectKey;
+        const built = await publish(options);
+        await database
+          .update(accountExports)
+          .set({ leaseExpiresAt: dbClock.fromNow(-1000) })
+          .where(eq(accountExports.id, id));
+        expect(await work(id, {})).toEqual({ failure: null, reported: [] });
+        return built;
+      },
+    });
+
+    expect(overtaken).toEqual({ failure: null, reported: [] });
+    const ready = await stored(id);
+    expect(ready).toMatchObject({ status: "ready", attemptCount: 2 });
+    expect(ready.objectKey).not.toBe(overtakenKey);
+    expect(archives()).toEqual([ready.objectKey ?? ""]);
+  });
+
+  test("an archive that was made ready stays when the answer about it is lost", async () => {
+    const id = await requestedExport();
+    const lost = new AccountExportArchiveError({ message: "Answer lost" });
+
+    expect(
+      await work(id, {
+        complete: async (options) => {
+          await completeAccountExport(options);
+          throw lost;
+        },
+      }),
+    ).toEqual({ failure: lost, reported: [lost] });
+
+    const ready = await stored(id);
+    expect(ready.status).toBe("ready");
+    expect(archives()).toEqual([ready.objectKey ?? ""]);
+  });
+
+  test("an attempt whose time is already over does not begin to build", async () => {
+    const id = await requestedExport();
+
+    const { failure, reported } = await work(id, {
+      claim: async (...claimed) => {
+        const claim = await claimAccountExport(...claimed);
+        return claim === null
+          ? null
+          : { ...claim, leaseExpiresAt: new Date(0) };
+      },
+      build: () => panic("Nothing is built after the lease"),
+    });
+
+    expect(failure).toBeInstanceOf(AccountExportArchiveError);
+    expect(failure).toMatchObject({
       message: "Account export lease expired before build",
     });
-    expect(built).toEqual([]);
-    expect(deleted).toEqual([]);
-    expect(failures).toEqual([error]);
-  });
-  test("replaying an unclaimable export does not rebuild or remove its object", async () => {
-    const { deps, built, deleted, failures } = fixture();
-    const injected = {
-      ...deps,
-      claim: async () => null,
-    } satisfies AccountExportProcessDeps;
-    await processAccountExport({ id: claim.id, db, deps: injected });
-    expect(built).toEqual([]);
-    expect(deleted).toEqual([]);
-    expect(failures).toEqual([]);
-  });
-
-  test("a lost completion fence preserves a current winning object", async () => {
-    const { deps, built, deleted, failures } = fixture();
-    const injected = {
-      ...deps,
-      complete: async () => false,
-      canReclaim: async () => false,
-    } satisfies AccountExportProcessDeps;
-    await processAccountExport({ id: claim.id, db, deps: injected });
-    expect(built).toEqual([claim.objectKey]);
-    expect(deleted).toEqual([]);
-    expect(failures).toEqual([]);
-  });
-
-  test("a revoked attempt removes only its own uploaded key", async () => {
-    const { deps, deleted } = fixture();
-    const injected = {
-      ...deps,
-      complete: async () => false,
-      canReclaim: async () => true,
-    } satisfies AccountExportProcessDeps;
-    await processAccountExport({ id: claim.id, db, deps: injected });
-    expect(deleted).toEqual([[claim.objectKey]]);
-  });
-
-  test("a failed build persists retry state and reports the original failure", async () => {
-    const { deps, deleted, failures } = fixture();
-    const failure = new AccountExportArchiveError({ message: "Build failed" });
-    const durable: { status: "processing" | "requested" } = {
-      status: "processing",
-    };
-    const injected = {
-      ...deps,
-      build: async () => {
-        throw failure;
-      },
-      complete: async () => panic("Failed builds must not complete"),
-      fail: async () => {
-        durable.status = "requested";
-        return true;
-      },
-      canReclaim: async () => true,
-    } satisfies AccountExportProcessDeps;
-    expect(
-      await rejectionOf(
-        processAccountExport({ id: claim.id, db, deps: injected }),
-      ),
-    ).toBe(failure);
-    expect(durable.status).toBe("requested");
-    expect(failures).toEqual([failure]);
-    expect(deleted).toEqual([[claim.objectKey]]);
-  });
-
-  test("an ambiguous completion preserves a committed ready winner", async () => {
-    const { deps, deleted, failures } = fixture();
-    const failure = new AccountExportArchiveError({
-      message: "Completion response lost",
-    });
-    const durable: { status: "processing" | "ready" } = {
-      status: "processing",
-    };
-    const injected = {
-      ...deps,
-      complete: async () => {
-        durable.status = "ready";
-        throw failure;
-      },
-      fail: async () => false,
-      canReclaim: async () => durable.status !== "ready",
-    } satisfies AccountExportProcessDeps;
-    expect(
-      await rejectionOf(
-        processAccountExport({ id: claim.id, db, deps: injected }),
-      ),
-    ).toBe(failure);
-    expect(durable.status).toBe("ready");
-    expect(failures).toEqual([failure]);
-    expect(deleted).toEqual([]);
+    expect(reported).toEqual([failure]);
+    expect(await stored(id)).toMatchObject({ status: "requested" });
   });
 });

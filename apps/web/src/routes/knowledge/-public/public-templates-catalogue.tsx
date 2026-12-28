@@ -1,6 +1,7 @@
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
 import { AiActionIcon, DownloadIcon, PlusIcon } from "@stll/ui/icons";
 
 import { ACCOUNT_GATE_OUTCOME } from "@/components/auth/require-account.logic";
@@ -48,7 +49,14 @@ export const PublicTemplatesCatalogue = () => {
   };
 
   if (source.status === "ready" && source.templates.length === 0) {
-    return null;
+    return (
+      <KnowledgeStatusMessage>
+        {t("templates.noTemplates")}
+        <Button render={<Link to="/knowledge" />} variant="link">
+          {t("navigation.knowledge")}
+        </Button>
+      </KnowledgeStatusMessage>
+    );
   }
 
   return (
@@ -87,7 +95,7 @@ export const PublicTemplatesCatalogue = () => {
                 },
               ],
             }}
-            categoryName={null}
+            categoryName={entry.legalArea}
             density={row.density}
             key={template.id}
             template={template}

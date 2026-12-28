@@ -13,13 +13,13 @@ import {
 import type { KanbanGroup } from "@stll/ui/kanban-grouping";
 import { cn } from "@stll/ui/utils";
 
-import { KanbanCardsPending } from "@/components/workspaces/kanban/kanban-card.pending";
 import {
   resolveWorkspaceKanbanGrouping,
   workspaceKanbanSchema,
 } from "@/components/workspaces/kanban/kanban-grouping.logic";
 import type { WorkspaceKanbanGrouping } from "@/components/workspaces/kanban/kanban-grouping.logic";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
+import { KanbanCardsPending } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.pending";
 
 /** The board: its columns side by side, scrolled sideways. */
 export const KANBAN_BOARD_CLASS = "flex h-full gap-4 overflow-x-auto p-4";

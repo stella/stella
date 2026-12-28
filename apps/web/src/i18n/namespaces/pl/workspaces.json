@@ -2,14 +2,16 @@
   "correspondence": {
     "addressNotConfigured": "Przed utworzeniem adresu skonfiguruj korespondencję przychodzącą.",
     "addressTitle": "Adres e-mail sprawy",
-    "assertedOriginal": "Pierwotne nagłówki (według przekazującego)",
+    "allMessages": "Wszystkie wiadomości",
     "attachmentCountMismatch": "Załączniki w oryginalnej wiadomości: {expected, number}. Zapisane tutaj: {linked, number}. Sprawdź oryginalną wiadomość.",
     "authResults": {
       "fail": "Niepowodzenie",
+      "none": "Brak dostępnej kontroli",
       "pass": "Zaliczono",
       "unknown": "Nieustalone"
     },
     "backToList": "Wróć do korespondencji",
+    "copyAddress": "Kopiuj adres e-mail sprawy",
     "courtPortal": {
       "details": "Wklej szczegóły jednego doręczenia. Zapiszemy je w pliku tekstowym razem z wybranym potwierdzeniem EPOK i załącznikami.",
       "invalid": "Podaj jeden identyfikator i jedną sygnaturę w osobnych wierszach, łącznie do {limit, number} znaków.",
@@ -56,7 +58,7 @@
       },
       "title": "Odrzucone wiadomości"
     },
-    "empty": "Brak korespondencji.",
+    "emptyDescription": "E-maile wysłane do tej sprawy są przechowywane tutaj wraz z załącznikami, więc nikt nie musi szukać w skrzynce.",
     "filers": "Nadawcy",
     "forwardedBy": "Przekazane przez <address>{sender}</address>",
     "forwardedByAuthenticated": "Przekazane przez <address>{sender}</address> · uwierzytelniono",
@@ -64,6 +66,7 @@
     "invalidDeliveryArchive": "Wybierz poprawne archiwum ZIP z e-Doręczeń z jednym plikiem PDF wiadomości PPSA-E, do {size, number} MB i {entries, number} pozycji.",
     "markHandled": "Oznacz jako obsłużone",
     "markNew": "Oznacz jako nowe",
+    "newMessages": "{count, plural, one {{shown} nowa wiadomość} few {{shown} nowe wiadomości} many {{shown} nowych wiadomości} other {{shown} nowej wiadomości}}",
     "noAddress": "Brak aktywnego adresu e-mail.",
     "openSourceFile": "Otwórz plik wiadomości",
     "originalSender": "Pierwotny nadawca",
@@ -76,9 +79,11 @@
     "rotateAddress": "Zmień adres",
     "rotateConsequence": "Sprawa otrzyma nowy adres. Wiadomości wysłane na stary adres nie będą już trafiać do sprawy. Tej operacji nie można cofnąć.",
     "rotateTitle": "Zmienić adres {address}?",
+    "senderUnconfirmed": "Ta wiadomość może w rzeczywistości nie pochodzić od <address>{sender}</address>.",
     "sentAt": "Wysłano",
+    "sentTo": "Do: <name>{recipients}</name>",
+    "sentToWithCopies": "Do: <name>{recipients}</name>, kopia: <name>{copies}</name>",
     "sharedMailboxFiler": "Wspólna skrzynka {address}, zatwierdzona przez {approver}",
-    "statedInFile": "Nagłówki (według pliku)",
     "states": {
       "handled": "Obsłużone"
     },
@@ -219,6 +224,7 @@
     "deleteVersion": "Usuń wersję",
     "descriptionPlaceholder": "Dodaj notatkę o tej wersji…",
     "displayFailed": "Nie udało się wyświetlić tego pliku.",
+    "documentActions": "Działania na dokumencie",
     "downloadRedline": "Pobierz redline",
     "dropToUploadVersion": "Upuść, aby przesłać jako nową wersję",
     "editLatestVersionDescription": "To nie jest bieżąca wersja. Aby edytować ją w przeglądarce, ustaw ją najpierw jako najnowszą wersję, a następnie odblokuj do edycji.",
@@ -237,6 +243,7 @@
     "noFileInVersion": "Brak pliku w tej wersji",
     "noFullScreenPreview": "Ten typ pliku nie ma podglądu pełnoekranowego.",
     "noLabel": "Brak oznaczenia",
+    "peopleInDocument": "{count, plural, one {# osoba w dokumencie} few {# osoby w dokumencie} many {# osób w dokumencie} other {# osoby w dokumencie}}",
     "recoveryDraftExpiry": "Kopię można pobrać do {expiresAt}.",
     "recoveryDrafts": "Zapisane wersje robocze",
     "recoveryDraftsFailed": "Nie udało się wczytać zapisanych wersji roboczych.",
@@ -286,14 +293,37 @@
     "lawChange": {
       "affected": "Zmiana dotyczy {count, plural, one {# fragmentu} few {# fragmentów} many {# fragmentów} other {# fragmentu}} w umiejętności „<bdi>{skillName}</bdi>”",
       "openSkill": "Otwórz umiejętność",
-      "transitional": "Przepisy przejściowe"
+      "transitional": "Przepisy przejściowe",
+      "waiting": "Sugestia czeka na komputer jednego z członków do {date}."
     },
     "origin": {
       "manual": "Współpracownik",
       "model": "AI",
       "source": "Źródło zewnętrzne"
     },
-    "proposalView": "Sugestie: {view}",
+    "personal": {
+      "asks": "Prośba od {name}",
+      "bringBack": "Przywróć",
+      "empty": "Teraz nic nie wymaga Twojej uwagi.",
+      "finished": "W ciągu ostatnich 30 dni niczego nie ukończono.",
+      "later": "Później",
+      "markSeen": "Oznacz jako przeczytane",
+      "needsYou": "Twoja kolej",
+      "newHearing": "Nowe zawiadomienie o rozprawie",
+      "nextDays": "Najbliższe 7 dni",
+      "noDate": "Bez daty",
+      "openTask": "Otwórz zadanie",
+      "optionalDate": "Termin (opcjonalnie)",
+      "passOn": "Przekaż",
+      "passedBy": "Przekazane przez {name}",
+      "taskChanged": "Zadanie zmieniło się od ostatniego wyświetlenia.",
+      "updateFailed": "Nie udało się zaktualizować pozycji w skrzynce odbiorczej. Spróbuj ponownie.",
+      "waiting": "Nie czekasz na nikogo.",
+      "withOthers": "U innych",
+      "yesterday": "Wczoraj",
+      "yourDeadline": "Twój termin",
+      "yourTask": "Twoje zadanie"
+    },
     "scout": {
       "documentDeadlines": "Terminy z dokumentu",
       "documentReview": "Przegląd wg playbooka",
@@ -318,9 +348,7 @@
       "safe": "Bezpieczne"
     },
     "view": {
-      "new": "Nowe",
-      "resolved": "Rozwiązane",
-      "snoozed": "Odłożone"
+      "new": "Nowe"
     }
   },
   "lists": {
@@ -409,7 +437,6 @@
       "partial": "Nie udało się zaimportować {failed, number} z {total, plural, one {# pliku} few {# plików} many {# plików} other {# pliku}}.",
       "progress": "Zaimportowano {done, number} z {total, number}",
       "unchanged": "Już aktualny",
-      "unconfirmed": "Niepotwierdzone",
       "unconfirmedCount": "{count, plural, one {# plik nie został potwierdzony; zaimportuj go ponownie.} few {# pliki nie zostały potwierdzone; zaimportuj je ponownie.} many {# plików nie zostało potwierdzonych; zaimportuj je ponownie.} other {# pliku nie potwierdzono; zaimportuj je ponownie.}}",
       "unconfirmedReason": "Import zatrzymał się przed potwierdzeniem tego pliku. Zaimportuj go ponownie.",
       "versioned": "Nowa wersja"
@@ -579,7 +606,6 @@
     "noTasksAssigned": "Nie masz przypisanych zadań",
     "noWorkInQueue": "Brak pracy w tej kolejce",
     "notFound": "Nie znaleziono zadania",
-    "openWorkflowRun": "Otwórz uruchomienie przepływu pracy",
     "overdue": "Po terminie",
     "overdueDueDate": "<status>Po terminie</status> · {date}",
     "owner": "Zajmuje się",
@@ -692,6 +718,7 @@
       "moveOption": "Przenieś (usuń oryginał)",
       "moved": "Przeniesiono do sprawy",
       "noOtherMatters": "Brak innych spraw",
+      "notMovedCount": "{count, plural, one {Nie przeniesiono # elementu} few {Nie przeniesiono # elementów} many {Nie przeniesiono # elementów} other {Nie przeniesiono # elementu}}",
       "operation": "Operacja",
       "rootFolder": "(Folder główny)",
       "sourceChanged": "Element zmienił się podczas przenoszenia. Spróbuj ponownie.",
@@ -699,10 +726,22 @@
       "sourceInUse": "Element jest obecnie używany. Zakończ przetwarzanie, edycję, współpracę lub podpisywanie i spróbuj ponownie.",
       "sourceListItem": "Ten element należy do listy i nie można go skopiować ani przenieść. Utwórz go na liście, na której jest potrzebny.",
       "sourceReferenced": "Ten element jest powiązany z wpisami czasu lub wydatkami i nie można go przenieść.",
+      "sourceUnavailable": "Tego elementu nie można teraz przenieść. Możesz go zamiast tego skopiować.",
+      "sourceUnsavedCopy": "Jeden z dokumentów ma tu niezapisaną kopię. Zanim będzie można przenieść ten element, jej autor musi zdecydować, co z nią zrobić.",
       "sourceVersionLimit": "Ten element ma zbyt wiele wersji lub wartości pól i nie można go przenieść.",
       "targetFolder": "Folder docelowy (opcjonalnie)",
       "targetMatter": "Sprawa docelowa",
-      "title": "Kopiuj do sprawy"
+      "taskLinksCount": "{count, plural, one {# powiązanie z zadaniem} few {# powiązania z zadaniami} many {# powiązań z zadaniami} other {# powiązania z zadaniami}}",
+      "taskLinksDescription": "Powiązań z zadaniami nie można przenieść do innej sprawy. Przeniesienie usunie {count, plural, one {# powiązanie} few {# powiązania} many {# powiązań} other {# powiązania}}.",
+      "taskLinksDescriptionSeveral": "Powiązań z zadaniami nie można przenieść do innej sprawy. Przeniesienie usunie powiązania z zadaniami tych elementów:",
+      "taskLinksNotConfirmed": "Przeniesienie tego elementu usunie {count, plural, one {# powiązanie z zadaniem} few {# powiązania z zadaniami} many {# powiązań z zadaniami} other {# powiązania z zadaniami}}. Przenieś go ponownie i potwierdź.",
+      "taskLinksTitle": "Przenieść bez powiązań z zadaniami?",
+      "title": "Kopiuj do sprawy",
+      "unsavedColleagueDraft": "{editorName} ma w dokumencie \"{documentName}\" zmiany, które nie są zapisane jako wersja. Poproś o ich zapisanie lub odrzucenie, a następnie przenieś dokument ponownie.",
+      "unsavedOwnDesktopEdit": "Twoje zmiany w dokumencie \"{documentName}\" z aplikacji desktopowej stella nie są zapisane jako wersja. Dokończ edycję w aplikacji. Jeśli to niemożliwe, prześlij kopię z komputera jako nową wersję i przenieś dokument później.",
+      "unsavedOwnDraft": "Masz w dokumencie \"{documentName}\" zmiany, które nie są zapisane jako wersja. Otwórz go, zapisz je lub odrzuć, a następnie przenieś dokument ponownie.",
+      "unsavedRecoveryDraft": "Dokument \"{documentName}\" ma zapisaną wersję roboczą w kolumnie \"{columnName}\", której brakuje w drugiej sprawie. Dodaj tam tę kolumnę plików, a następnie przenieś dokument ponownie.",
+      "unsavedSharedEdit": "Dokument \"{documentName}\" zawiera wspólne zmiany, które nie są zapisane jako wersja. Otwórz go, zapisz je jako wersję, a następnie przenieś dokument ponownie."
     },
     "create": {
       "matterName": "Nazwa sprawy",
@@ -751,7 +790,7 @@
     "entitiesCount": "{count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",
     "fields": {
       "calculating": "Obliczanie…",
-      "errored": "Błąd",
+      "errored": "Nie udało się odpowiedzieć",
       "formatNotSupported": "Format nie jest obsługiwany",
       "recordChoose": "{count, plural, one {Potwierdź # dopasowanie} few {Wybierz spośród # dopasowań} many {Wybierz spośród # dopasowań} other {Wybierz spośród # dopasowania}}",
       "recordCount": "{count, plural, one {# rekord} few {# rekordy} many {# rekordów} other {# rekordu}}",
@@ -773,6 +812,8 @@
         "title": "Usunąć łącza do szablonów programu Word?",
         "unknownLocation": "Lokalizacja szablonu: adres, którego stella nie może zweryfikować"
       },
+      "changedElsewhere": "Ktoś inny zmienił ten plik podczas edycji. Twój tekst nie został zapisany, ale nadal tu jest. Skopiuj go przed zamknięciem lub ponownym wczytaniem strony.",
+      "changedMeanwhile": "Ktoś inny zapisał ten plik podczas edycji. Twój tekst został zachowany i jest porównany z nową wersją. Zapisz ponownie, aby ją zastąpić.",
       "checkingFiles": "Sprawdzanie plików…",
       "desktopEdit": {
         "accountRequiredTitle": "Połącz stella desktop ze swoim kontem",
@@ -831,8 +872,10 @@
       },
       "emptyFile": "Plik jest pusty.",
       "fileTooLarge": "Plik jest większy niż {limit, number} MB.",
+      "firstRow": "Pierwszy wiersz",
       "includeReferenceNumber": "Dołącz numer referencyjny",
       "itemLimitReached": "Ta sprawa osiągnęła limit elementów.",
+      "lastRow": "Ostatni wiersz",
       "ocrAlreadyProcessed": "Rozpoznawanie tekstu zostało już ukończone",
       "ocrBatchHelp": "Dokumenty w kolejce zostaną przetworzone w następnej partii OCR.",
       "ocrQueueFailed": "Nie udało się dodać rozpoznawania tekstu do kolejki",
@@ -905,7 +948,10 @@
       "removeMetadata": "Usuń metadane dokumentu",
       "renamedToAvoidConflicts": "{count, plural, one {# plik został przemianowany, aby uniknąć konfliktów} few {# pliki zostały przemianowane, aby uniknąć konfliktów} many {# plików zostało przemianowanych, aby uniknąć konfliktów} other {# plików zostało przemianowanych, aby uniknąć konfliktów}}",
       "retryFailed": "Ponów {count, plural, one {# plik} few {# pliki} many {# plików} other {# plików}}",
+      "rowDetails": "Szczegóły wiersza",
+      "rowNumber": "Wiersz {number}",
       "scrubFailed": "Nie udało się usunąć metadanych tego pliku, więc nic nie pobrano",
+      "sheet": "Arkusz",
       "unscannedContent": {
         "encrypted": "Niektóre pliki w środku są chronione hasłem, dlatego nie zostały sprawdzone pod kątem zagrożeń.",
         "unsupportedCompression": "Niektóre pliki w środku są skompresowane w formacie, którego stella nie potrafi odczytać, dlatego nie zostały sprawdzone pod kątem zagrożeń."
@@ -1144,7 +1190,18 @@
           "pending": "Zatwierdzenie oczekuje",
           "rejected": "Zatwierdzenie odrzucone"
         },
+        "assignees": {
+          "added": "Przypisał(-a) {name} do zadania",
+          "addedUnnamed": "Przypisał(-a) wykonawcę do zadania",
+          "removed": "Usunął(-ęła) przypisanie {name} do zadania",
+          "removedUnnamed": "Usunął(-ęła) przypisanie wykonawcy do zadania"
+        },
         "automatedService": "Usługa automatyczna",
+        "comments": {
+          "added": "Skomentował(-a) zadanie",
+          "deleted": "Usunął(-ęła) komentarz do zadania",
+          "edited": "Edytował(-a) komentarz do zadania"
+        },
         "deletedUser": "Usunięty użytkownik",
         "details": {
           "approval": "Zatwierdzenie",
@@ -1162,8 +1219,12 @@
           "decided": "Rozstrzygnął(-ęła) {count, plural, one {# ustalenie} few {# ustalenia} many {# ustaleń} other {# ustaleń}} w przeglądzie dokumentu",
           "started": "Rozpoczął(-ęła) przegląd dokumentu"
         },
+        "documentTranslation": {
+          "started": "Rozpoczął(-ęła) tłumaczenie dokumentu"
+        },
         "empty": "Brak aktywności w tej sprawie.",
         "fields": {
+          "assignee": "wykonawca",
           "dueDate": "termin",
           "name": "nazwa",
           "parentFolder": "folder nadrzędny",
@@ -1204,6 +1265,7 @@
           "chat": "Rozmowa na czacie",
           "mcp": "Połączone narzędzie"
         },
+        "targetDeleted": "usunięto",
         "targets": {
           "automation": "automatyzacja",
           "correspondence": "korespondencja",
@@ -1242,7 +1304,6 @@
       "noRecentDocuments": "Ostatnio nie zmienił się żaden dokument",
       "noUpcomingTasks": "Brak nadchodzących zadań",
       "recentActivity": "Ostatnia aktywność",
-      "runningWorkflows": "{count, plural, one {# trwający przepływ pracy} few {# trwające przepływy pracy} many {# trwających przepływów pracy} other {# trwającego przepływu pracy}}",
       "timeAndTeam": "Czas i zespół",
       "timeThisWeek": "Czas w tym tygodniu",
       "totalItems": "Elementy",
@@ -1391,7 +1452,6 @@
         "discardDescription": "Edycje stron zostaną utracone.",
         "discardTitle": "Odrzucić zmiany?",
         "documentLimit": "Organizator obsługuje maksymalnie {maxSources} plików PDF lub {maxPages} stron.",
-        "downloadCopy": "Pobierz kopię",
         "downloadSelectedPages": "Pobierz wybrane strony",
         "duplicate": "Duplikuj",
         "editPages": "Edytuj strony",
@@ -1558,9 +1618,11 @@
         "locked": "Zablokowana",
         "unlock": "Odblokuj komórkę"
       },
+      "pageNumbers": "Numery stron",
       "portraitDescription": "Obróć urządzenie poziomo, aby zobaczyć całą tabelę, lub pokaż ją tutaj mimo to.",
       "portraitReveal": "Pokaż mimo to",
       "portraitTitle": "Obróć do poziomu",
+      "rowHeight": "Wysokość wiersza",
       "tightContent": "Kompaktowo",
       "wrapContent": "Zawijaj tekst"
     },
@@ -1598,6 +1660,7 @@
       "exportXlsx": "Eksportuj XLSX",
       "filter": "Filtruj",
       "filterByPlaceholder": "Filtruj według…",
+      "filterLimit": "Limit filtrów w widoku: {limit, number}. Usuń jeden, aby dodać kolejny.",
       "filtersWithCount": "{count, plural, one {# filtr} few {# filtry} many {# filtrów} other {# filtra}}",
       "findAllColumns": "Wszystkie kolumny",
       "findColumnMetadataNotSearchable": "Tę kolumnę sortuj, zamiast w niej szukać",
@@ -1622,7 +1685,6 @@
         "table": "Tabela",
         "timeline": "Oś czasu"
       },
-      "newView": "{layoutType, select, table {Nowa {layout}} filesystem {Nowa {layout}} timeline {Nowa {layout}} other {Nowy {layout}}}",
       "noFilterResults": "Żadne elementy nie pasują do tych filtrów",
       "noFilterResultsHint": "Pojawiłyby się tutaj po usunięciu niektórych filtrów.",
       "noFindResultsHint": "Spróbuj krótszej frazy albo przeszukaj więcej kolumn.",
@@ -1641,6 +1703,15 @@
         "loadingTemplates": "Ładowanie szablonów…",
         "noTemplates": "Brak dostępnych szablonów raportów.",
         "openReport": "Otwórz raport",
+        "page": {
+          "exportAgain": "Wyeksportuj go ponownie ze sprawy.",
+          "failed": "Nie udało się utworzyć raportu",
+          "gone": "Ten raport nie jest już dostępny",
+          "matterReport": "Raport ze sprawy",
+          "preparing": "Przygotowujemy raport",
+          "preparingDetail": "Możesz opuścić tę stronę. Raport powstaje w tle.",
+          "title": "Eksport raportu"
+        },
         "submit": "Eksportuj raport",
         "templateLabel": "Szablon raportu",
         "title": "Eksportuj raport",
@@ -1672,6 +1743,7 @@
         "week": "Tydzień"
       },
       "useTemplate": "Użyj ustawienia wstępnego…",
+      "view": "Widok",
       "viewSettings": "Ustawienia widoku",
       "viewSettingsFiltersActive": "Ustawienia widoku, filtry są aktywne",
       "viewSettingsFiltersAndSortActive": "Ustawienia widoku, filtry i sortowanie są aktywne",

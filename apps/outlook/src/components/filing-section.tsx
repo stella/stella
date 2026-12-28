@@ -1,70 +1,109 @@
-import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { panic } from "better-result";
 
-import { Badge } from "@stll/ui/badge";
 import { CappedItems } from "@stll/ui/capped-items";
 import { Button } from "@stll/ui/components/button";
 import { Skeleton } from "@stll/ui/components/skeleton";
-import { ExternalLinkIcon } from "@stll/ui/icons";
-import { cn } from "@stll/ui/lib/utils";
+import { DottedDetail } from "@stll/ui/dotted-detail";
+import { Heading } from "@stll/ui/heading";
+import { AlertTriangleIcon, ChevronDownIcon, MailIcon } from "@stll/ui/icons";
 import {
   List,
   ListEmpty,
-  ListGroupCount,
   ListItem,
+  ListItemActions,
   ListItemContent,
   ListItemDescription,
-  ListItemMedia,
   ListItemTitle,
 } from "@stll/ui/list";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { SearchField } from "@stll/ui/search-field";
 import { StatusMark } from "@stll/ui/status-mark";
 
-import { Notice } from "@/components/notice";
-import { Panel } from "@/components/panel";
+import { Panel, PaneRow } from "@/components/panel";
 import type { Translate } from "@/components/panel";
+import { StellaLink } from "@/components/stella-link";
 import { env } from "@/env";
 import {
   type FileEmailState,
-  isFileEmailActive,
   pendingFinalizeWorkspace,
 } from "@/hooks/use-file-email";
 import type { WorkspacesState } from "@/hooks/use-workspaces";
-import { buildSavedEmailUrl } from "@/lib/saved-email-url";
-import type { MessageFileSupport, WorkspaceSummary } from "@/types";
+import { keepKeyboardPlace } from "@/lib/keyboard-place";
+import { listedAttachments } from "@/lib/mail-snapshot";
+import { buildMatterUrl, buildSavedEmailUrl } from "@/lib/saved-email-url";
+import type { MailSnapshot, WorkspaceSummary } from "@/types";
 
 /** Matters shown before "Show more": about what one look at the pane holds. */
-const VISIBLE_MATTERS = 6;
+const VISIBLE_MATTERS = 5;
 
-/**
- * Why this email cannot be filed from this Outlook, or null when it can.
- * An older Outlook (before Mailbox 1.8) cannot hand over attachments; the
- * add-in refuses rather than file the email without them.
- */
-const fileUnavailableMessage = (
-  fileSupport: MessageFileSupport,
-  t: Translate,
-): string | null => {
+type FiledState = Extract<FileEmailState, { type: "complete" }>;
+
+/** Where filing this email stands: one fact and, at most, one thing to do. */
+type Filing =
+  | { type: "ready" }
+  | { type: "running" }
+  | { filed: FiledState; type: "filed" }
+  | { reason: string | null; type: "failed" }
+  /** Uploaded; stella has not confirmed it. Filing again finishes it. */
+  | { type: "unconfirmed" }
+  /** This Outlook has no way to hand over the attachments (before 1.8). */
+  | { type: "too-old" }
+  /** Outlook has the way, and it failed. */
+  | { type: "unreadable" };
+
+const filingOf = (
+  saveState: FileEmailState,
+  fileSupport: MailSnapshot["fileSupport"],
+): Filing => {
+  switch (saveState.type) {
+    case "complete":
+      return { filed: saveState, type: "filed" };
+    case "finalizing":
+    case "reading":
+    case "uploading":
+      return { type: "running" };
+    case "error":
+      return saveState.retry === null
+        ? { reason: saveState.reason, type: "failed" }
+        : { type: "unconfirmed" };
+    case "idle":
+      break;
+    default:
+      saveState satisfies never;
+      return panic("Unknown filing state");
+  }
   if (fileSupport.status === "available") {
-    return null;
+    return { type: "ready" };
   }
   switch (fileSupport.reason) {
     case "requirement-unsupported":
-      return t("fileNeedsNewerOutlook");
+      return { type: "too-old" };
     case "api-unavailable":
     case "read-failed":
-      return t("fileAttachmentsUnreadable");
+      return { type: "unreadable" };
     default:
       fileSupport.reason satisfies never;
       return panic("Unknown filing support reason");
   }
 };
 
+/** The matter is settled while the email is on its way there or arrived. */
+const canChangeMatter = ({ type }: Filing): boolean =>
+  type !== "filed" && type !== "running" && type !== "unconfirmed";
+
+/**
+ * How the matter is shown: `card` with everything about it, `line` once the
+ * conversation has the pane, `picker` while another one is chosen.
+ */
+export type MatterView = "card" | "line" | "picker";
+
 type FilingSectionProps = {
-  /** Whether this Outlook can hand over the whole email for filing. */
-  fileSupport: MessageFileSupport;
+  /** The pane still shows the former email: nothing here can be pressed. */
+  isCatchingUp: boolean;
+  /** Something else in the pane is the next step, so filing steps back. */
+  isQuiet: boolean;
   /** The matters the search leaves, all of them without one. */
   matches: WorkspaceSummary[];
   matters: WorkspacesState;
@@ -72,277 +111,473 @@ type FilingSectionProps = {
   onFile: (workspace: WorkspaceSummary) => void;
   onQueryChange: (value: string) => void;
   onReloadMatters: () => void;
+  /** Reads the email again, after Outlook kept its attachments back. */
+  onReread: () => void;
+  onViewChange: (view: MatterView) => void;
   query: string;
   saveState: FileEmailState;
+  snapshot: MailSnapshot;
   /** The matter the email goes to: the one chosen, else the suggestion. */
   target: WorkspaceSummary | null;
   targetIsSuggestion: boolean;
   t: Translate;
+  view: MatterView;
 };
-
-type OpenFilingState = Exclude<FileEmailState, { type: "complete" }>;
 
 /**
- * Filing in one step. With a matter in view (suggested from the email, or
- * chosen) the section is that matter and one button; the full list opens
- * only on "Change". Once filed, it says where.
+ * The matter the pane shows, which questions draw on too. An upload awaiting
+ * confirmation keeps its matter until it is finished; filing it elsewhere
+ * could leave the email in two matters. A filed email stays where it went.
  */
+export const matterInView = (
+  saveState: FileEmailState,
+  target: WorkspaceSummary | null,
+): WorkspaceSummary | null =>
+  saveState.type === "complete"
+    ? saveState.workspace
+    : (pendingFinalizeWorkspace(saveState) ?? target);
+
+/** The matter this email belongs to, and filing it there. */
 export const FilingSection = (props: FilingSectionProps) => {
-  const { saveState, t } = props;
-  switch (saveState.type) {
-    case "complete":
-      return <FiledPanel saveState={saveState} t={t} />;
-    case "error":
-    case "finalizing":
-    case "idle":
-    case "reading":
-    case "uploading":
-      return <FilingPanel {...props} saveState={saveState} />;
-    default:
-      saveState satisfies never;
-      return panic("Unknown filing state");
+  const { onViewChange, saveState, snapshot, t, target, view } = props;
+  const filing = filingOf(saveState, snapshot.fileSupport);
+  const matter = matterInView(saveState, target);
+
+  if (matter === null) {
+    return view === "line" ? (
+      <List>
+        <PaneRow
+          action={
+            <Button
+              onClick={() => onViewChange("picker")}
+              size="sm"
+              variant="outline"
+            >
+              {t("chooseMatter")}
+            </Button>
+          }
+          mark={<MatterIcon className="size-4" variant="none" />}
+        >
+          {t("noMatter")}
+        </PaneRow>
+      </List>
+    ) : (
+      <MatterPicker {...props} current={null} />
+    );
   }
+  if (view === "picker" && canChangeMatter(filing)) {
+    return <MatterPicker {...props} current={matter} />;
+  }
+  return view === "line" ? (
+    <MatterLine {...props} filing={filing} matter={matter} />
+  ) : (
+    <MatterCard {...props} filing={filing} matter={matter} />
+  );
 };
 
-const FiledPanel = ({
-  saveState,
+type MatterProps = FilingSectionProps & {
+  filing: Filing;
+  matter: WorkspaceSummary;
+};
+
+const matterMeta = ({ clientName, reference }: WorkspaceSummary): string =>
+  [clientName, reference].filter(Boolean).join(" · ");
+
+const cardTitle = ({
+  filing,
   t,
-}: {
-  saveState: Extract<FileEmailState, { type: "complete" }>;
-  t: Translate;
-}) => (
-  <Panel
-    action={
-      <Button
-        render={
-          <a
-            href={buildSavedEmailUrl({
-              baseUrl: env.webOrigin,
-              entityId: saveState.result.entityId,
-              fieldId: saveState.result.fieldId,
-              workspaceId: saveState.result.workspaceId,
-            })}
-            rel="noreferrer"
-            target="_blank"
-          />
-        }
-        size="xs"
-        variant="ghost"
-      >
-        {t("openSavedEmail")}
-        <ExternalLinkIcon />
-      </Button>
-    }
-    title={t("chooseMatter")}
-  >
-    <FiledRow saveState={saveState} t={t} />
-  </Panel>
-);
-
-const fileButtonLabel = (state: OpenFilingState, t: Translate): string => {
-  switch (state.type) {
-    case "error":
-      return state.retry === null ? t("fileEmail") : t("finishSaving");
-    case "finalizing":
-      return t("finishSaving");
-    case "idle":
-    case "reading":
-    case "uploading":
-      return t("fileEmail");
-    default:
-      state satisfies never;
-      return panic("Unknown filing state");
-  }
-};
-
-const FilingPanel = ({
-  fileSupport,
-  matches,
-  matters,
-  onChoose,
-  onFile,
-  onQueryChange,
-  onReloadMatters,
-  query,
-  saveState,
-  target,
   targetIsSuggestion,
-  t,
-}: FilingSectionProps & { saveState: OpenFilingState }) => {
-  const [picking, setPicking] = useState(false);
-  const active = isFileEmailActive(saveState);
-  // An upload awaiting confirmation keeps its matter in view until it is
-  // finished; filing it elsewhere could leave the email in two matters.
-  const pending = pendingFinalizeWorkspace(saveState);
-  const shown = pending ?? target;
-  const showPicker = shown === null || (picking && pending === null);
-  // A stored upload only needs its finalize, which reads nothing from Outlook.
-  const unavailable =
-    pending === null ? fileUnavailableMessage(fileSupport, t) : null;
+}: Pick<MatterProps, "filing" | "t" | "targetIsSuggestion">): string => {
+  if (filing.type === "running") {
+    return t("filing");
+  }
+  if (filing.type === "filed") {
+    return t("filed");
+  }
+  return targetIsSuggestion && filing.type !== "unconfirmed"
+    ? t("suggestedMatter")
+    : t("matter");
+};
 
+const MatterCard = (props: MatterProps) => {
+  const { filing, isCatchingUp, matter, onViewChange, t } = props;
+  const meta = matterMeta(matter);
   return (
     <Panel
       action={
-        shown === null ? undefined : (
+        canChangeMatter(filing) ? (
           <Button
-            disabled={active || pending !== null}
-            disabledReason={active ? t("savingEmail") : t("saveNotFinalized")}
-            onClick={() => setPicking(!showPicker)}
+            disabled={isCatchingUp}
+            disabledReason={t("loading")}
+            onClick={() => onViewChange("picker")}
             size="xs"
             variant="ghost"
           >
-            {showPicker ? t("cancel") : t("changeMatter")}
+            {t("changeMatter")}
           </Button>
-        )
+        ) : undefined
       }
-      title={
-        <>
-          {t("chooseMatter")}
-          {showPicker &&
-          matters.type === "ready" &&
-          matters.workspaces.length > 0 ? (
-            <ListGroupCount
-              count={new Intl.NumberFormat().format(matches.length)}
-            />
-          ) : null}
-        </>
-      }
+      title={cardTitle(props)}
     >
-      {matters.type === "failed" ? (
-        <Notice role="alert" title={t("matterLoadError")} tone="warning">
-          {matters.reason === null ? null : <p>{matters.reason}</p>}
-          <div className="mt-1 flex flex-wrap gap-2">
-            <Button onClick={onReloadMatters} size="xs" variant="outline">
-              {t("tryAgain")}
-            </Button>
-            <Button
-              render={
-                <a href={env.webOrigin} rel="noreferrer" target="_blank" />
-              }
-              size="xs"
-              variant="ghost"
+      <List>
+        <li className="flex items-start gap-3 px-3 py-3.5">
+          <MatterIcon className="mt-1 size-6 shrink-0" matter={matter} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <Heading
+              className="text-start wrap-anywhere"
+              level={1}
+              variant="title"
             >
-              {t("openStella")}
-              <ExternalLinkIcon />
-            </Button>
+              <bdi>{matter.name}</bdi>
+            </Heading>
+            {meta === "" ? null : (
+              <span className="text-muted-foreground text-xs">
+                <bdi>{meta}</bdi>
+              </span>
+            )}
+            <span className="text-muted-foreground text-xs">
+              {t("answersUse")}
+            </span>
           </div>
-        </Notice>
-      ) : null}
-      {showPicker ? (
-        <MatterPicker
-          matches={matches}
-          matters={matters}
-          onChoose={(workspaceId) => {
-            onChoose(workspaceId);
-            onQueryChange("");
-            setPicking(false);
-          }}
-          onQueryChange={onQueryChange}
-          query={query}
-          t={t}
-          targetId={shown?.id ?? null}
-        />
-      ) : (
-        <List>
-          <ListItem className="px-3">
-            <ListItemMedia>
-              <MatterIcon matter={shown} />
-            </ListItemMedia>
-            <MatterText
-              isSuggested={targetIsSuggestion && pending === null}
-              t={t}
-              workspace={shown}
-            />
-          </ListItem>
-        </List>
-      )}
-      {showPicker ? null : (
-        <Button
-          className="w-full"
-          disabled={active || unavailable !== null}
-          disabledReason={unavailable ?? t("savingEmail")}
-          loading={active}
-          onClick={() => onFile(shown)}
-          size="lg"
-        >
-          {fileButtonLabel(saveState, t)}
-        </Button>
-      )}
-      {unavailable === null ? null : (
-        <Notice role="status" title={t("fileUnavailable")} tone="warning">
-          {unavailable}
-        </Notice>
-      )}
-      {saveState.type === "error" ? (
-        <Notice role="alert" title={t("saveFailed")} tone="risk">
-          {saveState.message}
-        </Notice>
-      ) : null}
+        </li>
+        <FileRow {...props} />
+      </List>
     </Panel>
   );
 };
 
-const MatterText = ({
-  isSuggested,
+/** What goes to the matter, in the words of the email in view. */
+const emailText = (
+  snapshot: MailSnapshot,
+  attachedFiles: number | null,
+  t: Translate,
+): string =>
+  snapshot.mode === "compose"
+    ? t("thisDraft")
+    : t("emailWithAttachments", {
+        count:
+          attachedFiles ??
+          listedAttachments(snapshot).filter(({ isInline }) => !isInline)
+            .length,
+      });
+
+const FileRow = (props: MatterProps) => {
+  const { filing, snapshot, t } = props;
+  const action = <FileAction {...props} />;
+  switch (filing.type) {
+    case "ready":
+      return (
+        <PaneRow action={action} mark={<MailIcon className="size-4" />}>
+          {emailText(snapshot, null, t)}
+        </PaneRow>
+      );
+    case "running":
+      return (
+        <PaneRow
+          action={action}
+          mark={<StatusMark status="running" />}
+          role="status"
+        >
+          {emailText(snapshot, null, t)}
+        </PaneRow>
+      );
+    case "filed":
+      return (
+        <PaneRow
+          action={action}
+          mark={
+            <StatusMark
+              className="text-success-foreground"
+              label={t("filed")}
+              status="done"
+            />
+          }
+          role="status"
+        >
+          <FiledText filed={filing.filed} snapshot={snapshot} t={t} />
+        </PaneRow>
+      );
+    case "failed":
+      return (
+        <PaneRow
+          action={action}
+          mark={<StatusMark status="failed" />}
+          note={filing.reason}
+          role="alert"
+        >
+          {t("notFiled")}
+        </PaneRow>
+      );
+    case "unconfirmed":
+      return (
+        <PaneRow action={action} mark={<WarningMark />} role="alert">
+          {t("notConfirmed")}
+        </PaneRow>
+      );
+    case "too-old":
+      return (
+        <PaneRow action={action} mark={<WarningMark />}>
+          <DottedDetail
+            detail={t("fileNeedsNewerOutlook")}
+            title={t("fileNeedsNewerOutlookTitle")}
+          >
+            {t("cannotBeFiled")}
+          </DottedDetail>
+        </PaneRow>
+      );
+    case "unreadable":
+      return (
+        <PaneRow action={action} mark={<WarningMark />}>
+          {t("attachmentsUnread")}
+        </PaneRow>
+      );
+    default:
+      filing satisfies never;
+      return panic("Unknown filing");
+  }
+};
+
+const WarningMark = () => (
+  <AlertTriangleIcon
+    aria-hidden="true"
+    className="text-warning-foreground size-4"
+  />
+);
+
+const FiledText = ({
+  filed: { attachedFiles, skippedAttachments },
+  snapshot,
   t,
-  workspace,
 }: {
-  isSuggested: boolean;
+  filed: FiledState;
+  snapshot: MailSnapshot;
   t: Translate;
-  workspace: WorkspaceSummary;
 }) => {
-  const meta = [workspace.reference, workspace.clientName]
-    .filter(Boolean)
-    .join(" · ");
+  const email = emailText(snapshot, attachedFiles, t);
   return (
-    <ListItemContent>
-      <ListItemTitle>
-        <bdi>{workspace.name}</bdi>
-      </ListItemTitle>
-      {isSuggested || meta ? (
-        <ListItemDescription className="flex items-center gap-1.5">
-          {isSuggested ? (
-            <Badge className="shrink-0" size="xs" tone="success">
-              {t("suggested")}
-            </Badge>
-          ) : null}
-          <span className="truncate">
-            <bdi>{meta}</bdi>
-          </span>
-        </ListItemDescription>
-      ) : null}
-    </ListItemContent>
+    <span>
+      {skippedAttachments.length === 0
+        ? email
+        : t.rich("filedWithout", {
+            count: skippedAttachments.length,
+            email,
+            missing: (chunks) => (
+              <DottedDetail
+                detail={t("filedWithoutDetail", {
+                  names: skippedAttachments.join(", "),
+                })}
+                title={t("filedWithoutTitle")}
+              >
+                {chunks}
+              </DottedDetail>
+            ),
+          })}
+    </span>
   );
 };
 
-type MatterPickerProps = {
-  matches: WorkspaceSummary[];
-  matters: WorkspacesState;
-  onChoose: (workspaceId: string) => void;
-  onQueryChange: (value: string) => void;
-  query: string;
-  t: Translate;
-  targetId: string | null;
+/** The one thing to do about filing now; the same on the card and the line. */
+const FileAction = ({
+  filing,
+  isCatchingUp,
+  isQuiet,
+  matter,
+  onFile,
+  onReread,
+  t,
+}: MatterProps): ReactNode => {
+  const isFiling = filing.type === "running";
+  const file = (label: string) => (
+    <Button
+      disabled={isCatchingUp || isFiling}
+      disabledReason={isFiling ? t("filing") : t("loading")}
+      onClick={() => onFile(matter)}
+      size="sm"
+      variant={isQuiet ? "outline" : "default"}
+    >
+      {label}
+    </Button>
+  );
+  switch (filing.type) {
+    // The button stays while it works, so the keyboard keeps its place.
+    case "ready":
+    case "running":
+      return file(t("file"));
+    case "filed": {
+      const { entityId, fieldId, workspaceId } = filing.filed.result;
+      return (
+        <StellaLink
+          // It takes the place of the button that filed the email.
+          ref={keepKeyboardPlace}
+          href={buildSavedEmailUrl({
+            baseUrl: env.webOrigin,
+            entityId,
+            fieldId,
+            workspaceId,
+          })}
+        >
+          {t("open")}
+        </StellaLink>
+      );
+    }
+    case "failed":
+      return file(t("tryAgain"));
+    case "unconfirmed":
+      return file(t("finish"));
+    case "too-old":
+      return (
+        <StellaLink
+          href={buildMatterUrl({
+            baseUrl: env.webOrigin,
+            workspaceId: matter.id,
+          })}
+        >
+          {t("openMatter")}
+        </StellaLink>
+      );
+    case "unreadable":
+      return (
+        <Button
+          disabled={isCatchingUp}
+          disabledReason={t("loading")}
+          onClick={onReread}
+          size="sm"
+          variant="outline"
+        >
+          {t("tryAgain")}
+        </Button>
+      );
+    default:
+      filing satisfies never;
+      return panic("Unknown filing");
+  }
 };
 
-const MatterPicker = ({ matters, ...choice }: MatterPickerProps) => {
+const lineNote = ({
+  filing,
+  t,
+  targetIsSuggestion,
+}: Pick<MatterProps, "filing" | "t" | "targetIsSuggestion">): string | null => {
+  switch (filing.type) {
+    case "failed":
+      return t("notFiled");
+    case "unconfirmed":
+      return t("notConfirmed");
+    case "too-old":
+      return t("cannotBeFiled");
+    case "unreadable":
+      return t("attachmentsUnread");
+    case "ready":
+      return targetIsSuggestion ? t("suggested") : null;
+    case "filed": {
+      const count = filing.filed.skippedAttachments.length;
+      return count === 0 ? null : t("withoutPictures", { count });
+    }
+    case "running":
+      return null;
+    default:
+      filing satisfies never;
+      return panic("Unknown filing");
+  }
+};
+
+/** The matter in one row, so the conversation has the pane. */
+const MatterLine = (props: MatterProps) => {
+  const { filing, isCatchingUp, matter, onViewChange, t } = props;
+  const note = lineNote(props);
+  return (
+    <List>
+      <ListItem className="px-3">
+        <Button
+          aria-expanded={false}
+          className="flex min-w-0 flex-1 items-center gap-3"
+          disabled={isCatchingUp}
+          disabledReason={t("loading")}
+          onClick={() => onViewChange("card")}
+          tooltip={matter.name}
+          variant="plain"
+        >
+          <MatterIcon className="size-6 shrink-0" matter={matter} />
+          <span className="flex min-w-0 flex-col text-start">
+            <span className="flex min-w-0 items-center gap-1">
+              <ListItemTitle className="min-w-0">
+                <bdi>{matter.name}</bdi>
+              </ListItemTitle>
+              <ChevronDownIcon className="text-muted-foreground size-4 shrink-0" />
+            </span>
+            {note === null ? null : (
+              <span className="text-muted-foreground text-xs font-normal">
+                {note}
+              </span>
+            )}
+          </span>
+        </Button>
+        <ListItemActions>
+          <span className="contents" role="status">
+            {filing.type === "running" ? (
+              <StatusMark label={t("filing")} status="running" />
+            ) : null}
+            {filing.type === "filed" ? (
+              <StatusMark
+                className="text-success-foreground"
+                label={t("filed")}
+                status="done"
+              />
+            ) : null}
+            {filing.type === "failed" || filing.type === "unconfirmed" ? (
+              <span className="sr-only">{note}</span>
+            ) : null}
+          </span>
+          <FileAction {...props} />
+        </ListItemActions>
+      </ListItem>
+    </List>
+  );
+};
+
+type MatterPickerProps = FilingSectionProps & {
+  /** The matter in place until another one is chosen. */
+  current: WorkspaceSummary | null;
+};
+
+const MatterPicker = (props: MatterPickerProps) => {
+  const { matters, onReloadMatters, t } = props;
   switch (matters.type) {
     case "failed":
-      // The notice above says so and offers another try.
-      return null;
-    case "loading":
       return (
-        <div aria-label={choice.t("loadingMatters")} role="status">
-          <Skeleton className="h-15 w-full rounded-xl" />
-        </div>
+        <List>
+          <PaneRow
+            action={
+              <Button onClick={onReloadMatters} size="sm">
+                {t("tryAgain")}
+              </Button>
+            }
+            mark={<StatusMark status="failed" />}
+            note={matters.reason}
+            role="alert"
+          >
+            {t("matterLoadError")}
+          </PaneRow>
+        </List>
       );
+    case "loading":
+      return <MatterPickerSkeleton t={t} />;
     case "ready":
       return matters.workspaces.length === 0 ? (
         <List>
-          <ListEmpty>{choice.t("noMatters")}</ListEmpty>
+          <PaneRow
+            action={
+              <StellaLink href={env.webOrigin}>
+                {t("createInStella")}
+              </StellaLink>
+            }
+            mark={<MatterIcon className="size-4" variant="none" />}
+          >
+            {t("noMatters")}
+          </PaneRow>
         </List>
       ) : (
-        <MatterChoice {...choice} />
+        <MatterChoice {...props} />
       );
     default:
       matters satisfies never;
@@ -350,18 +585,57 @@ const MatterPicker = ({ matters, ...choice }: MatterPickerProps) => {
   }
 };
 
+const SKELETON_NAMES = ["w-44", "w-52", "w-36", "w-48"] as const;
+
+const MatterPickerSkeleton = ({ t }: { t: Translate }) => (
+  <Panel title={t("recentMatters")}>
+    <div aria-label={t("loadingMatters")} role="status">
+      <List>
+        {SKELETON_NAMES.map((width) => (
+          <li className="flex min-h-14 items-center gap-3 px-3" key={width}>
+            <Skeleton className="size-6 rounded-md" />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton className={`h-3.5 ${width}`} />
+              <Skeleton className="h-3 w-36" />
+            </div>
+          </li>
+        ))}
+      </List>
+    </div>
+  </Panel>
+);
+
 const MatterChoice = ({
+  current,
+  isCatchingUp,
   matches,
   onChoose,
   onQueryChange,
+  onViewChange,
   query,
   t,
-  targetId,
-}: Omit<MatterPickerProps, "matters">) => (
-  <>
+  view,
+}: MatterPickerProps) => (
+  <Panel
+    action={
+      current === null ? undefined : (
+        <Button
+          onClick={() => {
+            onQueryChange("");
+            onViewChange("card");
+          }}
+          size="xs"
+          variant="ghost"
+        >
+          {t("cancel")}
+        </Button>
+      )
+    }
+    title={query.trim() === "" ? t("recentMatters") : t("matters")}
+  >
     <SearchField
       aria-label={t("matterSearch")}
-      autoFocus={targetId !== null}
+      autoFocus={view === "picker"}
       clearLabel={t("clearSearch")}
       onValueChange={onQueryChange}
       placeholder={t("matterSearch")}
@@ -369,9 +643,12 @@ const MatterChoice = ({
     />
     <List>
       {matches.length === 0 ? (
-        <ListEmpty>{t("noMatterResults")}</ListEmpty>
+        <ListEmpty className="px-3">
+          {t("noMatterMatches", { query: query.trim() })}
+        </ListEmpty>
       ) : (
         <CappedItems
+          className="ms-9"
           items={matches}
           labels={{
             showMore: (hidden) => t("showMoreMatters", { count: hidden }),
@@ -379,90 +656,40 @@ const MatterChoice = ({
           limit={VISIBLE_MATTERS}
           placement="list"
         >
-          {(workspace) => (
-            <ListItem
-              className={cn(
-                "h-auto justify-start rounded-none border-0 px-3 font-normal whitespace-normal before:hidden",
-                workspace.id === targetId && "bg-accent hover:bg-accent",
-              )}
-              key={workspace.id}
-              render={
-                <Button
-                  aria-pressed={workspace.id === targetId}
-                  onClick={() => onChoose(workspace.id)}
-                  variant="ghost"
-                />
-              }
-            >
-              <ListItemMedia>
-                <MatterIcon matter={workspace} />
-              </ListItemMedia>
-              <MatterText isSuggested={false} t={t} workspace={workspace} />
-            </ListItem>
-          )}
+          {(workspace) => {
+            const isCurrent = workspace.id === current?.id;
+            const meta = matterMeta(workspace);
+            return (
+              <ListItem
+                className="px-3"
+                key={workspace.id}
+                render={
+                  <Button
+                    aria-pressed={isCurrent}
+                    disabled={isCatchingUp}
+                    disabledReason={t("loading")}
+                    onClick={() => onChoose(workspace.id)}
+                    variant="plain"
+                  />
+                }
+                surface={isCurrent ? "current" : "plain"}
+              >
+                <MatterIcon className="size-6 shrink-0" matter={workspace} />
+                <ListItemContent>
+                  <ListItemTitle>
+                    <bdi>{workspace.name}</bdi>
+                  </ListItemTitle>
+                  {meta === "" ? null : (
+                    <ListItemDescription>
+                      <bdi>{meta}</bdi>
+                    </ListItemDescription>
+                  )}
+                </ListItemContent>
+              </ListItem>
+            );
+          }}
         </CappedItems>
       )}
     </List>
-    {targetId === null && matches.length > 0 ? (
-      <p className="text-muted-foreground px-1 text-xs text-pretty">
-        {t("chooseMatterHint")}
-      </p>
-    ) : null}
-  </>
+  </Panel>
 );
-
-const filedDescription = (
-  {
-    attachedFiles,
-    skippedAttachments,
-  }: Extract<FileEmailState, { type: "complete" }>,
-  t: Translate,
-): string => {
-  if (skippedAttachments.length > 0) {
-    return t("filedWithoutSomeAttachments");
-  }
-  return attachedFiles > 0 ? t("filedWithAttachments") : t("filed");
-};
-
-const FiledRow = ({
-  saveState,
-  t,
-}: {
-  saveState: Extract<FileEmailState, { type: "complete" }>;
-  t: Translate;
-}) => {
-  const notes = [
-    saveState.source === "rebuilt" ? t("savedRebuilt") : null,
-    saveState.skippedAttachments.length > 0
-      ? `${t("attachmentsSkipped")}: ${saveState.skippedAttachments.join("; ")}`
-      : null,
-  ].filter((note): note is string => note !== null);
-
-  return (
-    <div role="status">
-      <List>
-        <ListItem className="px-3">
-          <ListItemMedia className="bg-success/10 text-success-foreground">
-            <StatusMark status="done" />
-          </ListItemMedia>
-          <ListItemContent>
-            <ListItemTitle>
-              <bdi>{saveState.workspace.name}</bdi>
-            </ListItemTitle>
-            <ListItemDescription>
-              {filedDescription(saveState, t)}
-            </ListItemDescription>
-          </ListItemContent>
-        </ListItem>
-      </List>
-      {notes.map((note) => (
-        <p
-          className="text-muted-foreground mt-2 px-1 text-xs text-pretty"
-          key={note}
-        >
-          {note}
-        </p>
-      ))}
-    </div>
-  );
-};

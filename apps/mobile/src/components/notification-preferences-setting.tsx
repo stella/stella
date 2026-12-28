@@ -74,7 +74,7 @@ export const NotificationPreferencesSetting = ({
   });
   return (
     <View className="gap-2">
-      <View className="border-border/60 bg-card overflow-hidden rounded-2xl border">
+      <View className="border-border bg-background overflow-hidden rounded-xl border">
         <View className="border-border/60 flex-row items-end gap-1 border-b py-2 pr-3 pl-4">
           <View className="flex-1" />
           {NOTIFICATION_CHANNELS.map((channel) => (

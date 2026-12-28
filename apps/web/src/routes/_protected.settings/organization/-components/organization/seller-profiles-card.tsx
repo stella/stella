@@ -89,21 +89,21 @@ const SellerProfileRow = ({
 }: SellerProfileRowProps) => {
   const t = useTranslations();
   const actions: readonly EntityAction[] = [
-    { label: t("common.edit"), disabled: busy, onClick: onEdit },
+    { label: t("common.edit"), onClick: onEdit },
     ...(profile.isDefault
       ? []
       : [
           {
             label: t("billing.sellerProfiles.setDefault"),
-            disabled: busy,
             onClick: onSetDefault,
           },
         ]),
-    { label: t("common.archive"), disabled: busy, onClick: onArchive },
+    { label: t("common.archive"), onClick: onArchive },
   ];
   return (
     <EntityActions
       actions={actions}
+      disabledReason={busy ? t("common.saving") : undefined}
       label={t("common.actions")}
       render={<ListItem className="relative" surface="pressable" />}
     >
@@ -125,9 +125,7 @@ const SellerProfileRow = ({
         </ListItemDescription>
       </ListItemContent>
       <ListItemActions className="relative z-10">
-        <EntityActionsButton
-          disabledReason={busy ? t("common.saving") : undefined}
-        />
+        <EntityActionsButton />
       </ListItemActions>
     </EntityActions>
   );

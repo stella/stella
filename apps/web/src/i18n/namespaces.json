@@ -40,6 +40,7 @@
   "invoiceLink": "billing",
   "knowledge": "legal",
   "lawHome": "legal",
+  "lawSuggestionsOnComputer": "settings",
   "legalReader": "legal",
   "lists": "workspaces",
   "markdownEditor": "templates",

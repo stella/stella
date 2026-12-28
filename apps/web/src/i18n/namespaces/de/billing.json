@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, one {# Eintrag freigeben} other {Alle # Einträge freigeben}}",
       "approveSelected": "{count, plural, one {# ausgewählten Eintrag} other {# ausgewählte Einträge}} freigeben",
       "billedTotal": "{duration} abgerechnet",
+      "changedFrom": "{field}, vorher: <bdi>{value}</bdi>",
+      "changedTo": "vorher <bdi>{before}</bdi>, jetzt <bdi>{now}</bdi>",
       "choiceLeft": "Die ausgewählten Einträge stehen nicht mehr in dieser Liste.",
-      "empty": "In dieser Akte wartet nichts auf Freigabe.",
+      "empty": "In dieser Akte wartet nichts auf Freigabe",
       "emptyWeek": "Diese Woche wartet nichts auf Freigabe. Eingereichte Zeit erscheint hier.",
+      "entryChanged": "Dieser Eintrag wurde geändert",
       "everyone": "Alle",
-      "failed": "Die Änderung wurde nicht gespeichert. Versuchen Sie es erneut.",
+      "loggedDuration": "{duration} erfasst",
       "myTime": "Meine Zeit",
       "pending": "{count, plural, one {# Eintrag zur Freigabe} other {# Einträge zur Freigabe}}",
       "refusals": {
@@ -38,6 +41,7 @@
         "unpriced": "Für diesen Eintrag ist kein Tarif hinterlegt. Legen Sie einen Tarif für diese Akte fest und geben Sie den Eintrag dann frei.",
         "wrongStatus": "Dieser Eintrag ist kein Entwurf mehr. Aktualisieren Sie die Liste."
       },
+      "return": "Zurückgeben",
       "returnComment": "Grund für Rückgabe",
       "returnCommentRequired": "Geben Sie einen Grund für die Rückgabe des Zeiteintrags ein.",
       "returnRefusals": {
@@ -51,6 +55,7 @@
         "wrongStatus": "Abgerechnete oder abgeschriebene Zeit kann nicht an die erfassende Person zurückgegeben werden."
       },
       "returnSelected": "{count, plural, one {# ausgewählten Eintrag} other {# ausgewählte Einträge}} zurückgeben",
+      "roundedUpFrom": "Aufgerundet von {duration}",
       "selectEntry": "Eintrag auswählen",
       "timeEntries": "Zeiteinträge",
       "title": "Freigaben"
@@ -98,14 +103,21 @@
       "teamCodes": "Abrechnungscodes des Teams",
       "teamCodesDescription": "In jeder Akte neben deren eigenen Codes verfügbar."
     },
-    "decimalHours": "({hours} Std.)",
     "deleteSelected": "Auswahl löschen",
     "duration": "Dauer",
+    "durationField": {
+      "hint": "Zum Beispiel 1:30, 1,5 oder 90 Min.",
+      "notWhole": "Das ergibt keine ganzen Minuten.",
+      "pick": "Stunden und Minuten wählen",
+      "tooLong": "Ein Eintrag kann höchstens 24 Stunden umfassen.",
+      "unclear": "Geben Sie eine Dauer wie 1:30, 1,5 oder 90 Min. ein."
+    },
     "editEntry": "Eintrag bearbeiten",
     "elapsed": "Abgelaufen",
     "enterNarrative": "Geben Sie zuerst eine Beschreibung ein.",
     "enterNarrativeName": "Geben Sie einen Namen für diese Beschreibung ein.",
     "expenses": {
+      "addExpense": "Ausgabe hinzufügen",
       "categories": {
         "courier": "Kurier",
         "expert_witness": "Sachverständiger",
@@ -118,9 +130,9 @@
       "deleteConsequence": "Die Ausgabe über {amount} wird gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
       "deleteExpense": "Ausgabe löschen",
       "descriptionPlaceholder": "Ausgabe beschreiben …",
+      "editExpense": "Ausgabe bearbeiten",
       "invoiceDescription": "Rechnungsbeschreibung",
-      "markup": "Aufschlag (%)",
-      "noExpenses": "Keine Ausgaben für diesen Zeitraum"
+      "markup": "Aufschlag (%)"
     },
     "exportLEDES": "Als LEDES exportieren",
     "exportPDF": "Als PDF exportieren",
@@ -138,6 +150,7 @@
       "durationSummary": "Erfasst {elapsed} · {billedMinutes} Min. abrechenbar",
       "matterInaccessible": "Wählen Sie eine Akte, auf die Sie zugreifen können.",
       "narrativeRequired": "Fügen Sie eine Beschreibung hinzu, bevor Sie die Zeit bestätigen.",
+      "originalEntryChanged": "Der mit diesem Timer verknüpfte Zeiteintrag wurde geändert. Prüfen Sie den Eintrag und verwerfen Sie dann den Timer.",
       "pause": "Pausieren",
       "periodLocked": "Dieser Monat ist gesperrt. Bitten Sie einen Administrator, ihn zu entsperren.",
       "resume": "Fortsetzen",
@@ -150,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Fügen Sie mindestens eine Rechnungsposition hinzu.",
       "addSellerProfile": "Legen Sie in den Abrechnungseinstellungen ein Verkäuferprofil an",
+      "aiNote": {
+        "anonymization": "Anonymisierung",
+        "assistant": "Assistenzaufgaben",
+        "background": "Hintergrundaufgaben",
+        "chat": "Chat",
+        "count": "{kind} {count, plural, one {# Mal} other {# Mal}}",
+        "privateLine": "Nur für Sie sichtbar: {details} im {month}",
+        "research": "Recherche",
+        "subtotal": "Zwischensumme ohne Steuer",
+        "title": "Hinweis zur KI",
+        "transcription": "Transkription"
+      },
       "billedHours": "Abgerechnete Stunden",
       "buyer": "Mandant (Käufer)",
       "continueToDetails": "Weiter zu den Angaben",
@@ -167,11 +192,9 @@
       "issuedTitle": "Rechnung {number} ausgestellt",
       "issuedWithoutNumberTitle": "Rechnung ausgestellt",
       "lines": "Rechnungspositionen",
-      "loggedHours": "{hours} Std. erfasst",
+      "loggedHours": "{hours} erfasst",
       "noCharge": "Ohne Berechnung",
       "noClient": "Diese Akte hat keinen Mandanten, die Rechnung hat daher noch keinen Käufer.",
-      "noExpenses": "In dieser Akte gibt es keine freigegebenen, nicht abgerechneten Auslagen.",
-      "noTime": "In dieser Akte gibt es keine freigegebene, nicht abgerechnete Zeit.",
       "noVat": "Ohne Umsatzsteuer",
       "notReadyDescription": "Sie können den Entwurf jetzt speichern und ihn ausstellen, sobald dies eingerichtet ist.",
       "notReadyTitle": "Noch nicht bereit zum Ausstellen",
@@ -179,7 +202,7 @@
       "openInvoice": "Rechnung öffnen",
       "otherCurrency": "{count, plural, one {# Position ist} other {# Positionen sind}} in einer anderen Währung als {currency} erfasst und bleiben für eine eigene Rechnung offen.",
       "outsideScope": "Im Inland nicht steuerbar, 0 %",
-      "pendingApprovals": "{count, plural, one {# Position wartet} other {# Positionen warten}} auf Freigabe. Freigaben prüfen.",
+      "pendingApprovals": "{count, plural, one {# wartende Position} other {# wartende Positionen}} prüfen",
       "rate": "Satz",
       "readyDescription": "Beim Ausstellen erhält die Rechnung die nächste Nummer aus Ihrem Nummernkreis und wird gesperrt. Ein Entwurf bleibt bearbeitbar.",
       "readyTitle": "Bereit zum Ausstellen",
@@ -200,9 +223,8 @@
       "tax": "Steuer und Währung",
       "taxableSupplyDate": "Leistungsdatum",
       "timeEntries": "Zeiteinträge",
-      "timeSummary": "{count, plural, one {# Eintrag} other {# Einträge}} · {hours} Std.",
+      "timeSummary": "{count, plural, one {# Eintrag} other {# Einträge}} · {hours}",
       "title": "Neue Rechnung",
-      "totalsSummary": "Netto {net} · USt. {vat} · Gesamt {total}",
       "vat": "Umsatzsteuerliche Behandlung",
       "vatRate": "{rate} % Umsatzsteuer",
       "vatReasons": {
@@ -214,7 +236,8 @@
         "outsideScope": "Die USt-IdNr. des Mandanten ist außerhalb der EU registriert, der Leistungsort liegt daher im Ausland",
         "reverseCharge": "Die Umsatzsteuer-ID des Mandanten ist in einem anderen Land registriert",
         "sellerNotVatPayer": "Der Verkäufer ist nicht umsatzsteuerpflichtig"
-      }
+      },
+      "vatSummary": "Netto {net} · USt. {vat}"
     },
     "invoiceNarrative": "Rechnungstext",
     "invoiceNarrativePlaceholder": "Beschreibung für den Mandanten (optional)",
@@ -226,8 +249,10 @@
         "fillIn": "Geben Sie eine Beschreibung und einen Betrag ein"
       },
       "allDocuments": "Alle Belegarten",
-      "confirmDelete": "Dieser Rechnungsentwurf wird endgültig gelöscht und alle verknüpften Einträge werden getrennt. Diese Aktion kann nicht rückgängig gemacht werden.",
-      "confirmVoid": "Das Stornieren dieser Rechnung trennt alle Zeiteinträge und Ausgaben und setzt sie auf ihren vorherigen Status zurück.",
+      "amountInclVat": "Betrag inkl. USt.",
+      "changedMeanwhile": "Diese Rechnung wurde geändert. Sehen Sie sie an und versuchen Sie es erneut.",
+      "confirmDelete": "Dieser Rechnungsentwurf wird endgültig gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
+      "confirmVoid": "Eine stornierte Rechnung kann nicht wiederhergestellt werden.",
       "createInvoice": "Rechnung erstellen",
       "credit": {
         "amount": "Teilbetrag",
@@ -238,14 +263,18 @@
         "full": "Vollständig",
         "none": "Nicht gutschreiben"
       },
+      "creditExcess": "Überzahlung {amount}",
       "creditFor": "Gutschrift zu {invoiceNumber}",
       "creditNotes": "Gutschriften",
+      "creditPreview": "Ursprüngliche Rechnung jetzt · {current}. Nach Ausstellung der Gutschrift · {projected}.",
+      "creditPreviewUnavailable": "Für diesen Entwurf lässt sich die Auswirkung auf die ursprüngliche Rechnung nicht berechnen.",
       "creditedInFull": "Vollständig gutgeschrieben",
       "deduction": {
         "advanceDeducted": "Eine Rechnung zieht diese Anzahlung ab. Stornieren Sie zuerst diese Rechnung oder entfernen Sie den Abzug aus ihrem Entwurf.",
         "advanceMeta": "Ausgestellt am {date} · bezahlt {paid} · anderweitig abgezogen {deducted}",
         "amountDue": "Fällig nach Anzahlungen: {amount}",
         "amountTooHigh": "Höchstens {amount} können abgezogen werden",
+        "checkOnVoid": "Diese Ansicht kann nicht alle Abzüge anzeigen. Der Server prüft sie vor der Stornierung der Zahlung.",
         "deduct": "Abziehen",
         "deductAdvance": "Anzahlung abziehen",
         "deductedAdvances": "Abgezogene Anzahlungen",
@@ -253,11 +282,14 @@
         "description": "Bezahlte Anzahlungen, die derselbe Verkäufer diesem Mandanten in {currency} gestellt hat. Jeder Abzug zieht die Umsatzsteuer ab, die die Anzahlung ausgewiesen hat.",
         "exportUnsupported": "Dieses Format kann Anzahlungsabzüge nicht abbilden. Exportieren Sie die Rechnung als ISDOC oder UBL oder laden Sie das PDF herunter.",
         "none": "Keine bezahlte Anzahlung ist mehr abzuziehen.",
+        "overTotal": "Die Abzüge übersteigen den Rechnungsbetrag um {amount}.",
+        "projected": "Bei Annahme der Abzüge zu zahlen: {amount}",
         "refused": "Der Abzug der Anzahlung wurde abgelehnt. Prüfen Sie die Beträge sowie Verkäufer und Währung der Rechnung.",
         "save": "Abzüge speichern",
         "skip": "Nicht abziehen",
         "title": "Bezahlte Anzahlungen abziehen",
-        "tooMany": "Es gibt mehr bezahlte Anzahlungen, als dieser Dialog anzeigt."
+        "tooMany": "Es gibt mehr bezahlte Anzahlungen, als dieser Dialog anzeigt.",
+        "unlisted": "Beim Speichern werden bestehende Abzüge entfernt, die in dieser Liste fehlen."
       },
       "deleteDraftTitle": "Diesen Rechnungsentwurf löschen?",
       "dueDate": "Fälligkeitsdatum",
@@ -276,8 +308,8 @@
         "xlsxLines": "Rechnungspositionen (XLSX)"
       },
       "finalize": "Abschließen",
+      "finalizedHere": "Rechnung {number} ist abgeschlossen. Wenn Sie sie in den Entwurf zurückversetzen, behält sie diese Nummer.",
       "invoiceDate": "Rechnungsdatum",
-      "invoiceDetail": "Rechnungsdetails",
       "invoiceNumber": "Rechnungsnummer",
       "issueCreditNote": "Gutschrift ausstellen",
       "lineOverrides": {
@@ -288,14 +320,25 @@
       "linkedExpenses": "Verknüpfte Ausgaben",
       "linkedTimeEntries": "Verknüpfte Zeiteinträge",
       "markSent": "Als gesendet markieren",
+      "markSentConsequence": "stella versendet nichts. Danach lässt sich die Rechnung nicht mehr in den Entwurf zurückversetzen.",
+      "markSentTitle": "Diese Rechnung als gesendet markieren?",
       "newAdvance": "Neue Anzahlungsrechnung",
       "noEntries": "Keine Einträge mit dieser Rechnung verknüpft",
+      "noNumberYet": "Noch keine Nummer",
+      "nothingOutstanding": "Nichts offen",
+      "overdue": "Überfällig",
+      "overdueByAge": {
+        "over90": "Mehr als 90 Tage überfällig",
+        "through30": "1–30 Tage überfällig",
+        "through60": "31–60 Tage überfällig",
+        "through90": "61–90 Tage überfällig"
+      },
+      "overdueCount": "{count, plural, one {# Rechnung überfällig} other {# Rechnungen überfällig}}",
       "paidAt": "Bezahlt am",
       "payments": {
         "amountTooHigh": "Der Betrag übersteigt den offenen Betrag von {amount}.",
         "confirmVoid": "Die Zahlung bleibt als storniert erfasst und wird dieser Rechnung nicht mehr angerechnet.",
         "credited": "Gutgeschrieben",
-        "empty": "Noch keine Zahlungen erfasst",
         "method": "Zahlungsart",
         "methods": {
           "bank_transfer": "Überweisung",
@@ -304,15 +347,18 @@
           "other": "Andere Zahlungsart"
         },
         "outstandingAmount": "Offen {amount}",
+        "outstandingOf": "Offen {amount} von {total}",
+        "paidAmount": "Bezahlt {amount}",
         "paidOn": "Zahlungsdatum",
         "partiallyPaid": "Teilweise bezahlt",
         "record": "Zahlung erfassen",
         "refundAmount": "Erstattung fällig {amount}",
         "refundDue": "Erstattung fällig",
-        "summary": "Bezahlt {paid}, offen {outstanding}",
+        "remainingAfter": "Nach dieser Zahlung wären noch {amount} offen.",
         "title": "Zahlungen",
         "unconfirmed": "Die Zahlung wurde möglicherweise bereits erfasst. Prüfen Sie die Zahlungen zu dieser Rechnung, bevor Sie es erneut versuchen.",
         "void": "Zahlung stornieren",
+        "voidPreview": "Nach Stornierung dieser Zahlung · {balance}.",
         "voidTitle": "Zahlung über {amount} stornieren?",
         "voided": "Storniert"
       },
@@ -324,9 +370,9 @@
         "correctTitle": "Rechnung {number} korrigieren?",
         "correctsInvoice": "Korrigiert Rechnung {number}",
         "deleteInvoice": "Rechnung löschen",
-        "deleteSentDescription": "Rechnung {number} wurde dem Mandanten bereits zugestellt. Durch das Löschen erhält er sie nicht zurück, teilen Sie ihm daher mit, dass sie zurückgezogen ist. Ihre Zeiteinträge und Auslagen werden wieder unabgerechnet.",
+        "deleteSentDescription": "Rechnung {number} wurde dem Mandanten bereits zugestellt. Durch das Löschen erhält er sie nicht zurück, teilen Sie ihm daher mit, dass sie zurückgezogen ist.",
         "deleteSentTitle": "Eine Rechnung löschen, die der Mandant bereits hat?",
-        "deleteUnsentDescription": "In stella ist kein Versand dieser Rechnung erfasst; wenn Sie sie auf anderem Weg verschickt haben, liegt sie dem Mandanten weiterhin vor. Sie wird mit ihren Positionen gelöscht, und ihre Zeiteinträge und Auslagen werden wieder unabgerechnet.",
+        "deleteUnsentDescription": "In stella ist kein Versand dieser Rechnung erfasst; wenn Sie sie auf anderem Weg verschickt haben, liegt sie dem Mandanten weiterhin vor. Sie wird mit ihren Positionen gelöscht.",
         "deleteUnsentTitle": "Rechnung {number} löschen?",
         "numberGap": "Die Nummer {number} wird nicht erneut vergeben, im Nummernkreis bleibt daher eine Lücke.",
         "numberManual": "Die Nummer {number} wurde manuell eingegeben, daher wird keine Nummer aus dem Nummernkreis frei.",
@@ -334,7 +380,13 @@
         "reasonHint": "Wird im Aktivitätsprotokoll gespeichert.",
         "reasonPlaceholder": "Warum wird diese Rechnung zurückgezogen?",
         "reasonRequired": "Geben Sie einen Grund ein",
-        "sentAcknowledge": "Mir ist bewusst, dass der Mandant diese Rechnung bereits erhalten hat"
+        "replacementLive": "Eine andere Rechnung ersetzt diese. Löschen oder stornieren Sie zuerst jene Rechnung.",
+        "sentAcknowledge": "Mir ist bewusst, dass der Mandant diese Rechnung bereits erhalten hat",
+        "workFreed": "Zeiteinträge und Auslagen auf dieser Rechnung werden wieder unabgerechnet.",
+        "workFreedWhenCredited": "Die Zeiteinträge und Auslagen bleiben mit Rechnung {number} abgerechnet. Sobald die Gutschrift dazu ausgestellt ist, werden sie wieder unabgerechnet.",
+        "workFreedWhenReissued": "Die Gutschrift zu Rechnung {number} ist wieder ein Entwurf. Stellen Sie sie aus, bevor Sie diese Rechnung entfernen, dann werden die vollständig gutgeschriebenen Zeiteinträge und Auslagen wieder unabgerechnet. Sollen sie mit Rechnung {number} abgerechnet bleiben, stellen Sie die Gutschrift aus und stornieren Sie sie danach.",
+        "workPartlyFreed": "Ein Teil der Zeiteinträge und Auslagen bleibt mit Rechnung {number} abgerechnet. Der Rest wird wieder unabgerechnet, sobald er vollständig gutgeschrieben ist.",
+        "workStaysBilled": "Die Zeiteinträge und Auslagen bleiben mit Rechnung {number} abgerechnet."
       },
       "removeEntries": "Einträge entfernen",
       "removeEntryConsequence": "Die erfasste Zeit oder Ausgabe bleibt erhalten und kann erneut abgerechnet werden.",
@@ -345,7 +397,6 @@
       "sendByEmail": "Per E-Mail senden",
       "sending": {
         "failed": "Die Rechnung konnte nicht gesendet werden",
-        "historyEmpty": "Diese Rechnung wurde noch nicht per E-Mail gesendet.",
         "historyTitle": "Per E-Mail gesendet",
         "linkInfo": "Die Empfänger erhalten einen sicheren Link, um die Rechnung anzusehen und herunterzuladen. Der E-Mail wird nichts angehängt.",
         "linkStatus": {
@@ -373,7 +424,6 @@
         "revokeConfirm": "Die Empfänger können die Rechnung mit diesem Link nicht mehr öffnen. Senden Sie die Rechnung erneut, um ihnen einen neuen Link zu geben.",
         "revokeTitle": "Diesen Link widerrufen?",
         "revoked": "Der Link wurde widerrufen",
-        "sendAgain": "Erneut senden",
         "sent": "Rechnung gesendet",
         "sentBy": "{date}, gesendet von {name}",
         "sentPartial": "Rechnung gesendet, aber diese Adressen waren nicht erreichbar: {addresses}",
@@ -400,11 +450,25 @@
     "markNonBillableSelected": "Als nicht abrechenbar markieren",
     "matterRequired": "Bitte wählen Sie eine Akte aus",
     "minutes": "Minuten",
+    "month": {
+      "addExpenseOn": "Ausgabe hinzufügen: {date}",
+      "closed": "Abgeschlossener Monat",
+      "expensesDescription": "Erfassen Sie, was Sie für diese Akte bezahlen, etwa Gerichtsgebühren oder Reisekosten, und berechnen Sie es dem Mandanten",
+      "lastExpense": "Letzte Ausgabe am {date}",
+      "lastLogged": "Zuletzt erfasst am {date}",
+      "logTimeOn": "Zeit erfassen: {date}",
+      "loggedByYou": "Von Ihnen erfasst",
+      "noExpenses": "Keine Ausgaben in diesem Monat",
+      "noTime": "In diesem Monat wurde keine Zeit erfasst",
+      "notBillable": "{amount} nicht abrechenbar",
+      "timeDescription": "Erfassen Sie Ihre Zeit für diese Akte, damit auf der Rechnung nichts fehlt",
+      "tooOld": "Zu alt für Änderungen"
+    },
     "moveEntryHint": "Beim Speichern wird der Eintrag in diese Akte verschoben und mit deren Sätzen bewertet.",
     "narrative": "Beschreibungstext",
     "narrativePlaceholder": "Beschreiben Sie die durchgeführte Arbeit…",
     "noActiveTimer": "Kein aktiver Timer",
-    "noEntries": "Keine Zeiteinträge für diesen Zeitraum",
+    "noEntries": "An diesem Tag wurde keine Zeit erfasst",
     "nonBillable": "Nicht abrechenbar",
     "numberSeries": {
       "add": "Nummernkreis hinzufügen",
@@ -510,16 +574,18 @@
       "tableNamePlaceholder": "z.B. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Der Betrag wird wieder fällig.",
+      "confirmVoid": "Die Erstattung bleibt als storniert vermerkt. Es wird kein Geld überwiesen.",
       "date": "Erstattungsdatum",
-      "empty": "Keine Erstattungen erfasst",
+      "historical": "Für ein früheres Datum hängt die Erstattungsgrenze vom damaligen Saldo und allen seither erfassten Erstattungen ab.",
       "record": "Erstattung erfassen",
+      "remainingAfter": "Nach dieser Erstattung könnten noch bis zu {amount} erstattet werden.",
       "summary": "Erstattet {amount}",
       "title": "Erstattungen",
       "unavailable": "Prüfen Sie, ob das Erstattungsdatum frühestens dem Ausstellungsdatum der Gutschrift entspricht und der Betrag den erstattungsfähigen Restbetrag nicht übersteigt.",
       "unconfirmed": "Prüfen Sie vor einem erneuten Versuch den Verlauf. Die Erstattung wurde möglicherweise bereits erfasst.",
       "void": "Erstattung stornieren",
       "voidFirst": "Stornieren Sie zuerst die zugehörigen Erstattungseinträge und dann diese Zahlung.",
+      "voidPreview": "Nach der Stornierung belaufen sich die erfassten Erstattungen für diese Gutschrift auf {amount}.",
       "voidTitle": "Erstattung über {amount} stornieren?"
     },
     "revertToDraft": "In Entwurf zurückversetzen",
@@ -595,13 +661,19 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# Aktion} other {# Aktionen}}",
       "activeVsLogged": "{active} aktiv · {logged} erfasst",
+      "activityTitle": "Vorschläge aus <detail>Ihrer Aktivität</detail>",
       "alreadyCovered": "Bereits durch erfasste Zeit abgedeckt",
       "engagedTime": "{duration} aktive Zeit",
+      "engagedTimeRounded": "{duration} aktive Zeit, auf {rounded} aufgerundet",
       "keyboardHint": "Enter nimmt an, E bearbeitet vor dem Annehmen, Entf verwirft",
+      "noneThisDay": "Für diesen Tag gibt es keine Vorschläge.",
+      "nothingRecorded": "Es wird nichts erfasst, bevor Sie einen Vorschlag annehmen.",
+      "onlyYou": "Nur Sie sehen diese Vorschläge",
       "privacyNote": "Nur Sie sehen diese Vorschläge. Es wird nichts erfasst, bevor Sie einen Vorschlag annehmen.",
       "title": "Vorschläge aus Ihrer Aktivität",
       "unnamedRecord": "Akteneintrag"
     },
+    "timeAndExpenses": "Zeit und Auslagen",
     "timeEntry": {
       "checkRate": "Prüfen Sie den Stundensatz und die Währung."
     },
@@ -910,7 +982,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Diese Rechnung wurde vollständig gutgeschrieben; es ist nichts zu zahlen.",
+    "credited": "Diese Rechnung wurde vollständig gutgeschrieben",
+    "creditedDescription": "Es ist nichts zu zahlen.",
     "downloadEInvoice": {
       "isdoc": "ISDOC herunterladen",
       "peppol_sk": "E-Rechnung herunterladen (Peppol)",
@@ -931,8 +1004,9 @@
         "title": "Dieser Link ist nicht mehr verfügbar"
       }
     },
-    "overpaid": "Sie haben {amount} mehr als fällig bezahlt; der Absender schuldet Ihnen diesen Betrag.",
-    "paid": "Diese Rechnung ist bezahlt.",
+    "overpaid": "Sie haben {amount} mehr als fällig bezahlt",
+    "overpaidDescription": "Der Absender schuldet Ihnen diesen Betrag.",
+    "paid": "Diese Rechnung ist bezahlt",
     "paymentQr": "QR-Code für die Zahlung",
     "validUntil": "Dieser Link ist bis {date} gültig."
   }

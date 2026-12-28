@@ -3,6 +3,7 @@ import * as p from "drizzle-orm/pg-core";
 import { PROVIDER_EVENT_REPLAY_AUDIT_TEXT_PATH } from "@/api/lib/hosted-usage-provider/replay-audit";
 import type { ProviderEventReplayAudit } from "@/api/lib/hosted-usage-provider/replay-audit";
 import { CONFIGURED_ACCESS_STATUSES } from "@/api/lib/usage/configured-access";
+import type { UsageModelProvider } from "@/api/lib/usage/usage-model-call";
 
 import {
   destructiveEffectChunkColumns,
@@ -754,7 +755,9 @@ export const usageEvents = p.pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     workspaceId: safeWorkspaceId("workspace_id").references(
       () => workspaces.id,
-      { onDelete: "set null" },
+      {
+        onDelete: "set null",
+      },
     ),
     userId: p
       .text("user_id")
@@ -776,6 +779,30 @@ export const usageEvents = p.pgTable(
      * by the per-user lane counters instead.
      */
     lane: p.text({ enum: USAGE_EVENT_LANES }).notNull().default("pool"),
+    /**
+     * Who served the call. Null: the event is from before models were
+     * recorded, and nothing is known of its model or tokens. On every other
+     * row a null token count is one the provider did not report.
+     */
+    modelProvider: p.text("model_provider").$type<UsageModelProvider>(),
+    /**
+     * The model that answered, or the one asked for where the provider named
+     * none or the server is the organization's own. An organization's own deployment keeps the name it was given,
+     * readable like the rest of the row by that organization alone.
+     */
+    modelId: p.text("model_id"),
+    /** The model asked for, where another id answered. */
+    requestedModelId: p.text("requested_model_id"),
+    /** The whole input, cache reads and writes included. */
+    inputTokens: p.integer("input_tokens"),
+    /** The whole output, reasoning included. */
+    outputTokens: p.integer("output_tokens"),
+    /** The part of the input read from the provider's prompt cache. */
+    cacheReadTokens: p.integer("cache_read_tokens"),
+    /** The part of the input written to the provider's prompt cache. */
+    cacheWriteTokens: p.integer("cache_write_tokens"),
+    /** The part of the output spent on reasoning. */
+    reasoningTokens: p.integer("reasoning_tokens"),
     actionKind: p.text("action_kind"),
     logicalPhaseId: p.text("logical_phase_id"),
     traceId: p.text("trace_id"),

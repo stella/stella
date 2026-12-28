@@ -8,6 +8,7 @@ import {
   getFileExtension,
 } from "@/api/lib/file-key";
 import { deleteOrganizationFilesWithSignal } from "@/api/lib/files/delete-organization-file";
+import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 
 export {
   createFileKey,
@@ -22,12 +23,17 @@ type DeleteS3ObjectsProps = {
   workspaceId: SafeId<"workspace">;
 };
 
-class S3Error extends TaggedError("S3Error")<{
+export class S3Error extends TaggedError("S3Error")<{
   message: string;
   code?: string | undefined;
   key?: string | undefined;
   cause?: unknown;
 }> {}
+
+/** Whether a deletion only waits for a hold; what else it named is gone. */
+export const isDelayedByLegalHold = (error: unknown): boolean =>
+  LegalHoldActiveError.is(error) ||
+  (S3Error.is(error) && LegalHoldActiveError.is(error.cause));
 
 export const deleteS3Objects = async ({
   fileRows,

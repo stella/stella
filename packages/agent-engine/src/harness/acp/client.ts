@@ -4,6 +4,7 @@ import * as v from "valibot";
 import type { ProtocolLog } from "../../protocol-log";
 import {
   type HarnessProcessDeadlines,
+  type HarnessRequestProgress,
   startHarnessProcess,
 } from "../harness-process";
 import type { HarnessSpawnError } from "../process-tree";
@@ -51,6 +52,8 @@ export type AcpLaunch = {
  */
 type AcpWait = "request" | "startup" | "unbounded";
 
+const REPLAY_LIMIT_MS = 10 * 60_000;
+
 const STARTUP_REQUESTS: ReadonlySet<AcpClientRequestMethod> = new Set([
   "initialize",
   "authenticate",
@@ -76,6 +79,7 @@ export type AcpClient = {
   request: (
     method: AcpClientRequestMethod,
     params: unknown,
+    replay?: HarnessRequestProgress,
   ) => Promise<AcpAnswer>;
   notify: (method: AcpClientNotificationMethod, params: unknown) => void;
   respond: (id: AcpRequestId, result: unknown) => void;
@@ -198,11 +202,18 @@ export const startAcpAgent = ({
 
   return Result.ok({
     pid: agent.pid,
-    request: async (method, params) => {
+    request: async (method, params, replay) => {
       const id = state.nextId;
       state.nextId += 1;
       const message = { jsonrpc: "2.0", id, method, params };
       const wait = waitOf(method);
+      if (method === "session/load" && replay !== undefined) {
+        return agent.request(id, method, message, {
+          idleMs: deadlines.startupRequestMs ?? deadlines.requestMs,
+          maxMs: REPLAY_LIMIT_MS,
+          progress: replay,
+        });
+      }
       if (wait !== "unbounded") {
         return agent.request(
           id,

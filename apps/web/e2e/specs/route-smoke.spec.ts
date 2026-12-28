@@ -425,15 +425,17 @@ const declareRouteSmokeGroup = ({
           },
         });
       });
-      test("/tools layout", async () => {
+      test("/knowledge/tools/catalogue layout", async () => {
         const response = await apiRequest.get(
-          `${process.env["E2E_WEB_URL"] ?? "http://localhost:3000"}/tools`,
+          `${process.env["E2E_WEB_URL"] ?? "http://localhost:3000"}/knowledge/tools/catalogue`,
         );
-        test.skip(response.status() === 404, "Legacy Tools route is disabled");
         expect(response.ok()).toBe(true);
         await measureRouteTarget({
           browser: browserForPages,
-          route: { template: "/tools", path: "/tools" },
+          route: {
+            template: "/knowledge/tools/catalogue",
+            path: "/knowledge/tools/catalogue",
+          },
           countRenders: false,
         });
       });
@@ -753,12 +755,6 @@ const declareRemainingStandaloneTests = () => {
           loaded,
           `${sample.locale} ${sample.route} ${landmark}`,
         ).not.toBeNull();
-        // The inbox's body is drawn from the layout this browser keeps, which
-        // the server's paint cannot read: it is absent there, never elsewhere.
-        if (sample.route === "/inbox" && landmark === "body") {
-          expect(sample.server[landmark]).toBeNull();
-          continue;
-        }
         expect
           .soft(
             sample.server[landmark],

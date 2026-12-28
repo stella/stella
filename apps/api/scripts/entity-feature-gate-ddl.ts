@@ -250,15 +250,28 @@ const piece = (
   repair: () => readonly string[],
 ): GatePiece => ({ id, state, repair: state === "present" ? [] : repair() });
 
+type TriggerForms = {
+  create: () => string;
+  /** An earlier form of the trigger that is as right as the current one. */
+  earlier?: string;
+};
+
 const triggerPiece = (
   effective: EffectiveEntityFeatureGateDefinitions,
   table: string,
   name: string,
-  create: () => string,
+  { create, earlier }: TriggerForms,
 ): GatePiece => {
   const key = `${table}.${name}`;
-  if (effective.triggers.has(key)) {
-    return piece(`trigger:${key}`, "present", () => []);
+  const stored = effective.triggers.get(key);
+  if (stored !== undefined) {
+    const current = [create(), ...(earlier === undefined ? [] : [earlier])]
+      .map(normalizeSql)
+      .includes(normalizeSql(stored));
+    return piece(`trigger:${key}`, current ? "present" : "stale", () => [
+      `DROP TRIGGER ${name} ON public.${quote(table)};`,
+      create(),
+    ]);
   }
   // A disabled trigger still exists under its name: CREATE would fail.
   return effective.disabledTriggers.has(key)
@@ -267,6 +280,9 @@ const triggerPiece = (
       ])
     : piece(`trigger:${key}`, "absent", () => [create()]);
 };
+
+const normalizeSql = (sql: string): string =>
+  sql.replace(/\s+/gu, " ").trim().replace(/;$/u, "").trim();
 
 const routineState = (
   stored: string | undefined,
@@ -313,14 +329,15 @@ const routinePieces = (
   return pieces;
 };
 
+/** The columns the graph reads of a row: its scope, references and gate. */
+const projectedColumns = ({ projection }: EntityFeatureGateDescriptor) =>
+  [...projection.matchAll(/'([^']+)', p\."([^"]+)"/gu)].map(
+    (match) => match[2] ?? "",
+  );
+
 const grantStatement = (descriptor: EntityFeatureGateDescriptor) => {
   const selected = [
-    ...new Set([
-      ...[...descriptor.projection.matchAll(/'([^']+)', p\."([^"]+)"/gu)].map(
-        (match) => match[2] ?? "",
-      ),
-      ...descriptor.primaryKey,
-    ]),
+    ...new Set([...projectedColumns(descriptor), ...descriptor.primaryKey]),
   ];
   const updated = [
     "entity_feature_gate",
@@ -333,9 +350,25 @@ const grantStatement = (descriptor: EntityFeatureGateDescriptor) => {
 };
 
 const ROW_TRIGGERS = [
-  ["entity_feature_gate_write", "BEFORE INSERT OR UPDATE"],
-  ["entity_feature_gate_repair_missing", "AFTER INSERT OR UPDATE"],
+  ["entity_feature_gate_write", "BEFORE"],
+  ["entity_feature_gate_repair_missing", "AFTER"],
 ] as const;
+
+/**
+ * The writes that can change a row's gate: an insert, and an update that names
+ * a column the gate is derived from or stored in. Deriving locks the parent,
+ * while deleting a parent locks it before its children; an update of anything
+ * else must therefore not derive, or the two wait for each other. An id
+ * decides only where it is itself the reference to the parent.
+ */
+const gateDecidingWrites = (descriptor: EntityFeatureGateDescriptor) =>
+  `INSERT OR UPDATE OF ${projectedColumns(descriptor)
+    .filter(
+      (column) =>
+        column !== "id" || descriptor.refs.some((ref) => ref.column === "id"),
+    )
+    .map(quote)
+    .join(", ")}`;
 
 /** Each gated table's own pieces: checks, policies, row triggers, grant. */
 const tablePieces = (
@@ -365,9 +398,13 @@ const tablePieces = (
     ([name]) =>
       name === "entity_feature_gate_write" || descriptor.refs.length > 0,
   ).map(([name, timing]) =>
-    triggerPiece(effective, tableName, name, () =>
-      trigger(tableName, name, timing),
-    ),
+    triggerPiece(effective, tableName, name, {
+      create: () =>
+        trigger(tableName, name, `${timing} ${gateDecidingWrites(descriptor)}`),
+      // Without a column list it fires on every update: right for any columns,
+      // if more often.
+      earlier: trigger(tableName, name, `${timing} INSERT OR UPDATE`),
+    }),
   );
   // A table whose reference columns changed is granted them again; GRANT
   // adds to the columns already granted.
@@ -446,9 +483,9 @@ export const entityFeatureGatePieces = (
     ),
     ...[...parents].flatMap((parent) =>
       PROPAGATION_TRIGGERS.map(([name, timing]) =>
-        triggerPiece(effective, parent, name, () =>
-          trigger(parent, name, timing),
-        ),
+        triggerPiece(effective, parent, name, {
+          create: () => trigger(parent, name, timing),
+        }),
       ),
     ),
     ...indexPieces(

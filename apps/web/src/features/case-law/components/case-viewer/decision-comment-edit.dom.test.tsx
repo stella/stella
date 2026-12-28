@@ -247,7 +247,11 @@ test("a saved edit shows at once, keeps its passage, and holds once stored", asy
     {
       method: "PATCH",
       path: ownPath,
-      body: { change: "body", body: "Check the delivery date." },
+      body: {
+        change: "body",
+        body: "Check the delivery date.",
+        expectedUpdatedAt: own.updatedAt,
+      },
     },
   ]);
 

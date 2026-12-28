@@ -32,7 +32,8 @@ const workflow = v.parse(
     jobs: v.object({
       measure: v.object({ if: v.string() }),
       "measure-outdated": v.object({ if: v.string() }),
-      refresh: v.object({ if: v.string() }),
+      "random-order": v.object({ if: v.string() }),
+      refresh: v.object({ if: v.string(), needs: v.array(v.string()) }),
     }),
   }),
   source,
@@ -63,7 +64,12 @@ const contextOf = (
 /** Whether each job runs for this trigger, when its measure job ends so. */
 const jobsFor = (trigger: Record<string, Value>, outcome: Outcome) => {
   const { count, result = "success" } = outcome;
-  const { measure, "measure-outdated": outdated, refresh } = workflow.jobs;
+  const {
+    measure,
+    "measure-outdated": outdated,
+    "random-order": randomOrder,
+    refresh,
+  } = workflow.jobs;
   const sweep = evaluate(measure.if, contextOf(trigger, outcome));
   const nightly = evaluate(outdated.if, contextOf(trigger, outcome));
   const needs = {
@@ -74,34 +80,44 @@ const jobsFor = (trigger: Record<string, Value>, outcome: Outcome) => {
   return {
     measure: sweep,
     "measure-outdated": nightly,
+    "random-order": evaluate(randomOrder.if, contextOf(trigger, outcome)),
     refresh: evaluate(refresh.if, contextOf({ ...trigger, ...needs }, outcome)),
   };
 };
 
 const triggers = [
   ...workflow.on.schedule.map(({ cron }) => ({
+    "github.event_name": "schedule",
     "github.event.schedule": cron,
   })),
   ...workflow.on.workflow_dispatch.inputs.scope.options.map((scope) => ({
+    "github.event_name": "workflow_dispatch",
     "inputs.scope": scope,
   })),
 ];
 const refreshes = (outcome: Outcome) =>
   triggers.map((trigger) => jobsFor(trigger, outcome).refresh);
 
-test("every trigger measures in one job, and the table is refreshed from it", () => {
-  expect(triggers.map((trigger) => jobsFor(trigger, { count: "3" }))).toEqual([
-    { measure: true, "measure-outdated": false, refresh: true },
-    { measure: false, "measure-outdated": true, refresh: true },
-    { measure: true, "measure-outdated": false, refresh: true },
-    { measure: false, "measure-outdated": true, refresh: true },
+test("every trigger has its jobs, and the table is refreshed from what was measured", () => {
+  const started = (trigger: Record<string, Value>) =>
+    Object.entries(jobsFor(trigger, { count: "3" }))
+      .filter(([, runs]) => runs === true)
+      .map(([job]) => job);
+  expect(triggers.map(started)).toEqual([
+    ["measure", "random-order", "refresh"],
+    ["measure-outdated", "random-order", "refresh"],
+    ["measure", "refresh"],
+    ["measure-outdated", "refresh"],
+    ["random-order"],
   ]);
+  expect(workflow.jobs.refresh.needs).toEqual(["measure", "measure-outdated"]);
 });
 
 test("the table is refreshed from whatever was measured, on main alone", () => {
-  const all = [true, true, true, true];
-  const none = [false, false, false, false];
-  const sweeps = [true, false, true, false];
+  // The last trigger runs the random order alone and measures nothing.
+  const all = [true, true, true, true, false];
+  const none = [false, false, false, false, false];
+  const sweeps = [true, false, true, false, false];
   // A failed job still uploads what it measured before.
   expect(refreshes({ count: "3", result: "failure" })).toEqual(all);
   expect(refreshes({ count: "3", ref: "refs/heads/feature" })).toEqual(none);

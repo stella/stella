@@ -1229,7 +1229,13 @@ const DestinationNote = ({
 }) => {
   const t = useTranslations("transcribe");
   const dictationT = useTranslations("dictation.destination");
-  if (destination === "local" && !localReady) {
+  if (
+    destination === "local" &&
+    !localReady &&
+    (cloudAccess !== "available" ||
+      model.status !== "ready" ||
+      !model.model.provider?.trim())
+  ) {
     return (
       <p className="text-muted-foreground text-xs text-pretty">
         {cloudAccess === "available"
@@ -1238,7 +1244,7 @@ const DestinationNote = ({
       </p>
     );
   }
-  if (destination === "local") {
+  if (destination === "local" && localReady) {
     return (
       <p className="text-muted-foreground text-xs text-pretty">
         {cloudAccess === "managed"
@@ -1270,8 +1276,18 @@ const DestinationNote = ({
   return (
     <>
       <p className="text-muted-foreground text-xs text-pretty">
-        {t("destination.cloudDescriptionModel", { model: displayName })}
+        {provider?.trim()
+          ? t("destination.cloudDescriptionProvider", {
+              model: displayName,
+              provider,
+            })
+          : t("destination.cloudDescriptionModel", { model: displayName })}
       </p>
+      {!localReady ? (
+        <p className="text-muted-foreground text-xs text-pretty">
+          {t("destination.localMissing")}
+        </p>
+      ) : null}
       {retainsData ? (
         <p className="text-destructive-foreground mt-1 flex gap-1.5 text-xs text-pretty">
           <TriangleAlertIcon

@@ -120,9 +120,11 @@ const withGrants = async (
       for (let index = 0; index < count; index += 1) {
         const requestId = Bun.randomUUIDv7();
         await recordAskedCall(runnerDb, {
+          organizationId: owner.organizationId,
           runId,
           requestId,
           call: { toolName: TOOL, shownArguments: ARGS },
+          askedHash: null,
         });
         await approveToolGrant(runnerDb, { runId, requestId });
       }

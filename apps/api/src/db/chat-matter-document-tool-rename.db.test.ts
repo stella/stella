@@ -3,6 +3,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
+
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
 /**
@@ -41,7 +43,7 @@ INSERT INTO chat_messages VALUES
      "data": [
        {"type": "tool-call", "name": "create_workspace_document", "id": "call_1",
         "state": "approval-requested", "input": {"status": "raw", "rawArguments": "{}"},
-        "approval": {"id": "ap_1", "needsApproval": true}}
+        "approval": {"id": "approval_call_1", "needsApproval": true}}
      ]
    }'::jsonb),
   ('msg_history', '{
@@ -122,7 +124,7 @@ afterAll(async () => {
 test("a pending approval keeps every field and only its tool name moves", async () => {
   const [part] = await partsOf("msg_pending");
   expect(part).toEqual({
-    approval: { id: "ap_1", needsApproval: true },
+    approval: { id: engineApprovalId("call_1"), needsApproval: true },
     id: "call_1",
     input: { rawArguments: "{}", status: "raw" },
     name: "create_matter_document",

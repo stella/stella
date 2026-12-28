@@ -32,7 +32,7 @@ import {
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withSkipLockedBatch } from "@/api/lib/db/aggregate-lock";
-import { appCallArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
+import { askedArgumentsHash } from "@/api/lib/desktop-runner/asked-calls";
 import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
 import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
@@ -59,9 +59,16 @@ export type ShownCall = {
 };
 
 type RecordAskedCallOptions = {
+  organizationId: SafeId<"organization">;
   runId: string;
   requestId: string;
   call: ShownCall;
+  /**
+   * The hash of the arguments as the computer sent them, taken before they
+   * were masked (`askedHashesOf`). Without one the shown arguments stand for
+   * themselves, so a call they show masked is not approved by them.
+   */
+  askedHash: string | null;
 };
 
 /**
@@ -70,10 +77,12 @@ type RecordAskedCallOptions = {
  */
 export const recordAskedCall = async (
   db: Pick<DesktopRunnerDb, "insert">,
-  { runId, requestId, call }: RecordAskedCallOptions,
+  { organizationId, runId, requestId, call, askedHash }: RecordAskedCallOptions,
 ): Promise<void> => {
   const { toolName } = call;
-  const argumentsHash = appCallArgumentsHash(call.shownArguments);
+  const argumentsHash =
+    askedHash ??
+    (await askedArgumentsHash(organizationId, call.shownArguments));
   // audit: skip - run bookkeeping; the MCP server audits the member's call
   await db
     .insert(grants)
@@ -145,12 +154,15 @@ const stellaWritesOf = (run: {
     : CHAT_LOCAL_RUN_STELLA_WRITES.asks;
 };
 
-export const admitRunCall = async (
-  db: Pick<DesktopRunnerDb, "select" | "transaction">,
-  { owner, runId, toolName, args }: AdmitRunCallOptions,
-): Promise<RunCallAdmission> => {
-  // A run told to stop stays open until its computer reports the end.
-  const going = and(
+/**
+ * The member's chat run that is going and was not told to stop: a run told to
+ * stop stays open until its computer reports the end.
+ */
+export const goingChatRun = (
+  db: Pick<DesktopRunnerDb, "select">,
+  { owner, runId }: { owner: RunOwner; runId: string },
+) =>
+  and(
     eq(runs.runId, runId),
     eq(runs.userId, owner.userId),
     eq(runs.organizationId, owner.organizationId),
@@ -171,10 +183,20 @@ export const admitRunCall = async (
         ),
     ),
   );
+
+export const admitRunCall = async (
+  db: Pick<DesktopRunnerDb, "select" | "transaction">,
+  { owner, runId, toolName, args }: AdmitRunCallOptions,
+): Promise<RunCallAdmission> => {
+  const going = goingChatRun(db, { owner, runId });
+  const argumentsHash = await askedArgumentsHash(
+    owner.organizationId,
+    spelledOutValue(args),
+  );
   const free = and(
     eq(grants.runId, runId),
     eq(grants.toolName, toolName),
-    eq(grants.argumentsHash, appCallArgumentsHash(spelledOutValue(args))),
+    eq(grants.argumentsHash, argumentsHash),
     isNotNull(grants.approvedAt),
     isNull(grants.usedAt),
   );

@@ -88,6 +88,7 @@ import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-erro
 import { errorTag } from "@/api/lib/errors/utils";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
+import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
 import { isMemberRole } from "@/api/lib/member-roles";
@@ -112,13 +113,12 @@ import { listPendingReportExportNotifications } from "@/api/lib/report-export-no
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
 import {
-  deleteS3ObjectWithSignal,
   S3_OBJECT_WRITE_CERTAINTY,
   writeS3ObjectWithRetry,
 } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { brandPersistedReportExportId } from "@/api/lib/safe-id-boundaries";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import { fileNameWithExtension } from "@/api/lib/sanitize-filename";
 import {
   libraryUseOperationKey,
   recordLibraryUses,
@@ -733,9 +733,10 @@ const runExport = async ({
     return;
   }
 
-  const fileName = sanitizeFilename(
-    `${workspaceName} - ${filled.templateName}.${delivery.ext}`,
-  );
+  const fileName = fileNameWithExtension({
+    name: `${workspaceName} - ${filled.templateName}`,
+    extension: `.${delivery.ext}`,
+  });
 
   if (row.mode === "workspace") {
     await publishWorkspaceExport({
@@ -785,11 +786,20 @@ const runExport = async ({
       intentId: reserved.value,
       writeState,
       deleteObject: async () => {
-        await deleteS3ObjectWithSignal(
+        const deleted = await deleteOrganizationFileWithSignal(
           key,
           AbortSignal.timeout(BUFFER_INTENT_DELETE_TIMEOUT_MS),
         );
-        return true;
+        if (Result.isError(deleted)) {
+          observeFailure(deleted.error, {
+            sink: REPORT_EXPORT_CLEANUP_FAILED,
+            ctx: {
+              organizationId: actor.organizationId,
+              workspaceId: actor.workspaceId,
+            },
+          });
+        }
+        return Result.isOk(deleted);
       },
     });
     if (Result.isError(cleaned)) {
