@@ -443,6 +443,7 @@
     "writeDescription": "Įveskite šio įrašo aprašymą."
   },
   "agentSubscriptions": {
+    "actions": "Veiksmai: {name}",
     "antigravity": {
       "checkAgain": "Patikrinti dar kartą",
       "checkFailed": "Nepavyko patikrinti prisijungimo. Po akimirkos patikrinkite dar kartą.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Baigiama prisijungti…",
     "install": {
       "activeStays": "Toliau naudojama versija {version}.",
+      "cancel": "Atšaukti diegimą",
       "downloading": "Atsisiunčiama {name} {version}: {percent} %",
       "failure": {
         "download": "Nepavyko atsisiųsti {name}. Patikrinkite interneto ryšį ir bandykite dar kartą.",
@@ -509,8 +511,7 @@
       "verifying": "Tikrinama {name} {version}"
     },
     "manageUsage": "Tvarkyti naudojimą",
-    "needsReconnect": "Jūsų ChatGPT ryšys nebegalioja. Prisijunkite iš naujo, kad galėtumėte toliau naudoti planą.",
-    "notSignedIn": "Neprisijungta",
+    "needsReconnect": "Sesija baigėsi. Prisijunkite iš naujo.",
     "notice": {
       "actionFailed": "Nepavyko. Bandykite dar kartą.",
       "pasteRejected": "Šis adresas nepriklauso dabartiniam prisijungimui. Nukopijuokite visą adresą iš atsidariusio naršyklės skirtuko.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Jei prisijungus naršyklė parodo klaidos puslapį, nukopijuokite jo adresą ir įklijuokite čia.",
     "pasteSubmit": "Baigti prisijungimą",
-    "sectionDescription": "Naudokite savo DI prenumeratas vietiniams „stella“ agentams. Naudojimas įskaičiuojamas į atitinkamą prenumeratą, atskirai nuo „stella“ prenumeratos.",
+    "sectionDescription": "Vietiniai agentai naudoja jūsų DI prenumeratas. Naudojimas įskaičiuojamas į atitinkamą prenumeratą.",
     "signIn": "Prisijungti",
     "signOut": "Atsijungti",
     "signedIn": "Prisijungta",
-    "signedInAs": "Prisijungta kaip {email}",
     "signingIn": "Baikite prisijungti naršyklėje.",
     "title": "DI prenumeratos",
     "useDifferentAccount": "Naudoti kitą paskyrą"

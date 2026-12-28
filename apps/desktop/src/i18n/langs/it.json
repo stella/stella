@@ -443,6 +443,7 @@
     "writeDescription": "Inserisci una descrizione per questa voce."
   },
   "agentSubscriptions": {
+    "actions": "Azioni per {name}",
     "antigravity": {
       "checkAgain": "Controlla di nuovo",
       "checkFailed": "Non è stato possibile verificare l’accesso. Riprova tra un momento.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Completamento dell’accesso…",
     "install": {
       "activeStays": "La versione {version} resta in uso.",
+      "cancel": "Annulla installazione",
       "downloading": "Download di {name} {version}: {percent}%",
       "failure": {
         "download": "Non è stato possibile scaricare {name}. Controlla la connessione a Internet e riprova.",
@@ -509,8 +511,7 @@
       "verifying": "Verifica di {name} {version}"
     },
     "manageUsage": "Gestisci l’utilizzo",
-    "needsReconnect": "La connessione a ChatGPT è scaduta. Accedi di nuovo per continuare a usare il tuo piano.",
-    "notSignedIn": "Accesso non effettuato",
+    "needsReconnect": "Sessione scaduta. Accedi di nuovo.",
     "notice": {
       "actionFailed": "Operazione non riuscita. Riprova.",
       "pasteRejected": "Questo indirizzo non appartiene all’accesso in corso. Copia l’indirizzo completo dalla scheda del browser che si è aperta.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Se dopo l’accesso il browser mostra una pagina di errore, copia il suo indirizzo e incollalo qui.",
     "pasteSubmit": "Completa l’accesso",
-    "sectionDescription": "Usa i tuoi piani AI per gli agenti locali in stella. L’utilizzo viene conteggiato su ciascun piano, separatamente dal tuo abbonamento a stella.",
+    "sectionDescription": "Gli agenti locali usano i tuoi piani AI. L’utilizzo viene conteggiato per ciascun piano.",
     "signIn": "Accedi",
     "signOut": "Esci",
     "signedIn": "Accesso effettuato",
-    "signedInAs": "Accesso effettuato come {email}",
     "signingIn": "Completa l’accesso nel browser.",
     "title": "Abbonamenti AI",
     "useDifferentAccount": "Usa un altro account"

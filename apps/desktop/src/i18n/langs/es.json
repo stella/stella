@@ -443,6 +443,7 @@
     "writeDescription": "Introduzca una descripción para este registro."
   },
   "agentSubscriptions": {
+    "actions": "Acciones de {name}",
     "antigravity": {
       "checkAgain": "Comprobar de nuevo",
       "checkFailed": "No se pudo comprobar el inicio de sesión. Vuelve a comprobarlo en un momento.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Finalizando el inicio de sesión…",
     "install": {
       "activeStays": "Se sigue usando la versión {version}.",
+      "cancel": "Cancelar instalación",
       "downloading": "Descargando {name} {version}: {percent} %",
       "failure": {
         "download": "No se pudo descargar {name}. Comprueba tu conexión a internet e inténtalo de nuevo.",
@@ -509,8 +511,7 @@
       "verifying": "Comprobando {name} {version}"
     },
     "manageUsage": "Gestionar uso",
-    "needsReconnect": "Tu conexión con ChatGPT ha caducado. Vuelve a iniciar sesión para seguir usando tu plan.",
-    "notSignedIn": "Sin sesión iniciada",
+    "needsReconnect": "Sesión caducada. Vuelve a iniciar sesión.",
     "notice": {
       "actionFailed": "No ha funcionado. Inténtalo de nuevo.",
       "pasteRejected": "Esta dirección no corresponde al inicio de sesión actual. Copia la dirección completa de la pestaña del navegador que se abrió.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Si el navegador muestra una página de error después de iniciar sesión, copia su dirección y pégala aquí.",
     "pasteSubmit": "Terminar inicio de sesión",
-    "sectionDescription": "Usa tus propios planes de IA para los agentes locales de stella. El uso se descuenta de cada plan, aparte de tu suscripción a stella.",
+    "sectionDescription": "Los agentes locales usan tus planes de IA. El uso se descuenta de cada plan.",
     "signIn": "Iniciar sesión",
     "signOut": "Cerrar sesión",
     "signedIn": "Sesión iniciada",
-    "signedInAs": "Sesión iniciada como {email}",
     "signingIn": "Termina de iniciar sesión en tu navegador.",
     "title": "Suscripciones de IA",
     "useDifferentAccount": "Usar otra cuenta"

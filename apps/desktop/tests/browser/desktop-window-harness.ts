@@ -4,7 +4,11 @@ import { panic } from "better-result";
 
 import type { ActivitySettingsSnapshot } from "../../src/activity/activity-types";
 import type { AgentsPhase } from "../../src/mainview/agents-phase";
+import type { AntigravityStatus } from "../../src/mainview/antigravity-status";
+import type { ChatGptStatus } from "../../src/mainview/chatgpt-status";
+import type { ClaudeCodeStatus } from "../../src/mainview/claude-code-status";
 import type { MicrophonesSnapshot } from "../../src/mainview/dictation-microphone";
+import type { HarnessStatus } from "../../src/mainview/harness-install-status";
 import { ONBOARDING_STEPS } from "../../src/onboarding/onboarding-types";
 import type {
   ConnectedAccount,
@@ -197,7 +201,16 @@ export const ONBOARDING_SCREENS = [
   },
 ] as const satisfies readonly { name: string; snapshot: OnboardingSnapshot }[];
 
+type Subscriptions = {
+  chatGpt: ChatGptStatus;
+  claudeCode: ClaudeCodeStatus;
+  antigravity: AntigravityStatus;
+  afterCheck?: AntigravityStatus;
+  harnesses: HarnessStatus[];
+};
+
 type WindowFixture = {
+  subscriptions?: Subscriptions | undefined;
   /** The saved appearance. */
   appearance: DesktopAppearance;
   /** The activity settings, or null while the feature is off. */
@@ -292,12 +305,17 @@ const openWindow = async (
         data.account ??
         Promise.reject(new TypeError("The account could not be read.")),
       account_record_use: () => null,
-      // No connection status: the section stays hidden, as with local agents off.
-      chatgpt_auth_get_status: () => null,
-      claude_code_auth_get_status: () => null,
-      antigravity_get_status: () => null,
-      // No install status either, read the same as the refusal with local agents off.
-      harness_get_status: () => null,
+      // Without a subscription snapshot the section stays hidden, as with local agents off.
+      chatgpt_auth_get_status: () => data.subscriptions?.chatGpt ?? null,
+      claude_code_auth_get_status: () => data.subscriptions?.claudeCode ?? null,
+      antigravity_get_status: ({ refresh }) =>
+        (refresh === true ? data.subscriptions?.afterCheck : undefined) ??
+        data.subscriptions?.antigravity ??
+        null,
+      harness_get_status: () => data.subscriptions?.harnesses ?? null,
+      chatgpt_auth_open_usage: () => null,
+      chatgpt_auth_disconnect: () => ({ revocationConfirmed: true }),
+      claude_code_auth_sign_out: () => null,
       local_skill_folders_get: () => null,
       signing_certificates: () => data.signingCertificates,
       signing_driver_get: () => data.signingDriver,
@@ -713,6 +731,8 @@ export const openSettingsWindow = async (
   options: WindowVariant & {
     /** Another account state than the linked fixture account. */
     account?: DesktopAccountSnapshot | null;
+    subscriptions?: Subscriptions;
+    agentFocus?: "codex" | "claude-code";
     agentsPhase?: AgentsPhase;
     /** The saved appearance; the system's by default. */
     appearance?: DesktopAppearance;
@@ -723,6 +743,7 @@ export const openSettingsWindow = async (
   await openWindow(page, {
     fixture: {
       account: options.account === undefined ? ACCOUNT : options.account,
+      subscriptions: options.subscriptions,
       agentsPhase: options.agentsPhase,
       appearance: options.appearance ?? "system",
       // On for every page, so each one is checked with the Activity and
@@ -745,7 +766,7 @@ export const openSettingsWindow = async (
       signingDriver: SIGNING_DRIVER,
       clipboardSettings: CLIPBOARD_SETTINGS,
     },
-    path: `/#${tab}`,
+    path: options.agentFocus ? `/#${tab}/${options.agentFocus}` : `/#${tab}`,
     platform: options.platform,
     scheme: options.scheme,
     size: {

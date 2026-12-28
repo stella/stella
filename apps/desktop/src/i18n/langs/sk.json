@@ -443,6 +443,7 @@
     "writeDescription": "Zadajte opis tohto záznamu."
   },
   "agentSubscriptions": {
+    "actions": "Akcie pre {name}",
     "antigravity": {
       "checkAgain": "Skontrolovať znova",
       "checkFailed": "Prihlásenie sa nepodarilo overiť. O chvíľu to skontrolujte znova.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Dokončuje sa prihlásenie…",
     "install": {
       "activeStays": "Naďalej sa používa verzia {version}.",
+      "cancel": "Zrušiť inštaláciu",
       "downloading": "Sťahovanie {name} {version}: {percent} %",
       "failure": {
         "download": "{name} sa nepodarilo stiahnuť. Skontrolujte pripojenie na internet a skúste to znova.",
@@ -509,8 +511,7 @@
       "verifying": "Kontrola {name} {version}"
     },
     "manageUsage": "Spravovať využitie",
-    "needsReconnect": "Pripojenie k ChatGPT vypršalo. Prihláste sa znova, aby ste mohli plán ďalej používať.",
-    "notSignedIn": "Neprihlásené",
+    "needsReconnect": "Platnosť vypršala. Prihláste sa znova.",
     "notice": {
       "actionFailed": "Nepodarilo sa to. Skúste to znova.",
       "pasteRejected": "Táto adresa nepatrí k aktuálnemu prihláseniu. Skopírujte celú adresu z karty prehliadača, ktorá sa otvorila.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Ak prehliadač po prihlásení zobrazí chybovú stránku, skopírujte jej adresu a vložte ju sem.",
     "pasteSubmit": "Dokončiť prihlásenie",
-    "sectionDescription": "Lokálni agenti v aplikácii stella môžu využívať vaše vlastné plány AI. Využitie sa započítava do daného plánu, oddelene od predplatného aplikácie stella.",
+    "sectionDescription": "Lokálni agenti používajú vaše plány AI. Využitie sa započítava do daného plánu.",
     "signIn": "Prihlásiť sa",
     "signOut": "Odhlásiť sa",
     "signedIn": "Prihlásené",
-    "signedInAs": "Prihlásené ako {email}",
     "signingIn": "Dokončite prihlásenie v prehliadači.",
     "title": "Predplatné AI",
     "useDifferentAccount": "Použiť iný účet"

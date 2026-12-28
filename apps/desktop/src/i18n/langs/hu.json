@@ -443,6 +443,7 @@
     "writeDescription": "Adjon meg leírást ehhez a bejegyzéshez."
   },
   "agentSubscriptions": {
+    "actions": "Műveletek: {name}",
     "antigravity": {
       "checkAgain": "Ellenőrzés újra",
       "checkFailed": "Nem sikerült ellenőrizni a bejelentkezést. Néhány pillanat múlva ellenőrizze újra.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "A bejelentkezés befejezése…",
     "install": {
       "activeStays": "Továbbra is ez a verzió marad használatban: {version}.",
+      "cancel": "Telepítés megszakítása",
       "downloading": "A {name} {version} letöltése: {percent}%",
       "failure": {
         "download": "A {name} letöltése nem sikerült. Ellenőrizze az internetkapcsolatot, és próbálja újra.",
@@ -509,8 +511,7 @@
       "verifying": "A {name} {version} ellenőrzése"
     },
     "manageUsage": "Használat kezelése",
-    "needsReconnect": "A ChatGPT-kapcsolat lejárt. Jelentkezzen be újra, hogy tovább használhassa a csomagját.",
-    "notSignedIn": "Nincs bejelentkezve",
+    "needsReconnect": "Lejárt a munkamenet. Jelentkezzen be újra.",
     "notice": {
       "actionFailed": "Ez nem sikerült. Próbálja újra.",
       "pasteRejected": "Ez a cím nem a jelenlegi bejelentkezéshez tartozik. Másolja ki a teljes címet a megnyílt böngészőlapról.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Ha a böngésző bejelentkezés után hibaoldalt mutat, másolja ki a címét, és illessze be ide.",
     "pasteSubmit": "Bejelentkezés befejezése",
-    "sectionDescription": "Használja saját AI-előfizetéseit a stella helyi ügynökeihez. A használat az adott előfizetésbe számít bele, a stella-előfizetéstől külön.",
+    "sectionDescription": "A helyi ügynökök az Ön AI-előfizetéseit használják. A használat az adott keretbe számít bele.",
     "signIn": "Bejelentkezés",
     "signOut": "Kijelentkezés",
     "signedIn": "Bejelentkezve",
-    "signedInAs": "Bejelentkezve mint {email}",
     "signingIn": "Fejezze be a bejelentkezést a böngészőben.",
     "title": "AI-előfizetések",
     "useDifferentAccount": "Másik fiók használata"

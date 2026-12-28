@@ -443,6 +443,7 @@
     "writeDescription": "Geben Sie eine Beschreibung für diesen Eintrag ein."
   },
   "agentSubscriptions": {
+    "actions": "Aktionen für {name}",
     "antigravity": {
       "checkAgain": "Erneut prüfen",
       "checkFailed": "Die Anmeldung konnte nicht geprüft werden. Prüfen Sie es gleich noch einmal.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Anmeldung wird abgeschlossen…",
     "install": {
       "activeStays": "Version {version} bleibt in Verwendung.",
+      "cancel": "Installation abbrechen",
       "downloading": "{name} {version} wird heruntergeladen: {percent} %",
       "failure": {
         "download": "{name} konnte nicht heruntergeladen werden. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
@@ -509,8 +511,7 @@
       "verifying": "{name} {version} wird geprüft"
     },
     "manageUsage": "Nutzung verwalten",
-    "needsReconnect": "Ihre ChatGPT-Verbindung ist abgelaufen. Melden Sie sich erneut an, um Ihren Tarif weiter zu nutzen.",
-    "notSignedIn": "Nicht angemeldet",
+    "needsReconnect": "Abgelaufen. Melden Sie sich erneut an.",
     "notice": {
       "actionFailed": "Das hat nicht geklappt. Versuchen Sie es erneut.",
       "pasteRejected": "Diese Adresse gehört nicht zur aktuellen Anmeldung. Kopieren Sie die vollständige Adresse aus dem Browser-Tab, der sich geöffnet hat.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Wenn der Browser nach der Anmeldung eine Fehlerseite anzeigt, kopieren Sie deren Adresse und fügen Sie sie hier ein.",
     "pasteSubmit": "Anmeldung abschließen",
-    "sectionDescription": "Nutzen Sie Ihre eigenen KI-Tarife für lokale Agenten in stella. Die Nutzung wird auf den jeweiligen Tarif angerechnet, getrennt von Ihrem stella-Abonnement.",
+    "sectionDescription": "Lokale Agenten nutzen Ihre KI-Tarife. Die Nutzung zählt zum jeweiligen Tarif.",
     "signIn": "Anmelden",
     "signOut": "Abmelden",
     "signedIn": "Angemeldet",
-    "signedInAs": "Angemeldet als {email}",
     "signingIn": "Schließen Sie die Anmeldung in Ihrem Browser ab.",
     "title": "KI-Abonnements",
     "useDifferentAccount": "Anderes Konto verwenden"
