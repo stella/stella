@@ -2,8 +2,8 @@ import { panic, Result, TaggedError } from "better-result";
 
 import {
   exactValuesOf,
+  mappedValuesReplacer,
   replaceExactValues,
-  replaceMappedValues,
 } from "@/api/lib/chat/exact-values";
 
 /**
@@ -249,9 +249,7 @@ export const protectValuesForAnonymization = ({
     restore.set(token, value);
   }
   const tokenSet = new Set(restore.keys());
-  const protectedFields = fields.map((field) =>
-    replaceMappedValues(field, protect),
-  );
+  const protectedFields = fields.map(mappedValuesReplacer(protect));
 
   return Result.ok({
     fields: protectedFields,
@@ -268,9 +266,7 @@ export const protectValuesForAnonymization = ({
           }),
         );
       }
-      return Result.ok(
-        redactedFields.map((field) => replaceMappedValues(field, restore)),
-      );
+      return Result.ok(redactedFields.map(mappedValuesReplacer(restore)));
     },
   });
 };

@@ -41,6 +41,10 @@ type ValueAtOptions = {
   start: number;
 };
 
+/** Whether a character of `text` has one half before `at` and one after. */
+const splitsCharacter = (text: string, at: number): boolean =>
+  at > 0 && (text.codePointAt(at - 1) ?? 0) > 0xff_ff;
+
 /** The longest value that begins at `start` in `text` and fits there. */
 export const exactValueAt = (
   text: string,
@@ -52,8 +56,16 @@ export const exactValueAt = (
   for (let size = HEAD_LENGTH; size > 0; size -= 1) {
     const head = text.slice(start, start + size);
     for (const length of arrayOrEmpty(exact.lengthsByHead.get(head))) {
-      const value = text.slice(start, start + length);
-      if (exact.values.has(value) && fits(value, start, start + length)) {
+      const end = start + length;
+      if (end > text.length) {
+        continue;
+      }
+      const value = text.slice(start, end);
+      if (
+        exact.values.has(value) &&
+        !splitsCharacter(text, end) &&
+        fits(value, start, end)
+      ) {
         return value;
       }
     }
@@ -83,7 +95,7 @@ export const replaceExactValues = (
   while (at < text.length) {
     const value = exactValueAt(text, { exact, fits, start: at });
     if (value === undefined) {
-      at += 1;
+      at += (text.codePointAt(at) ?? 0) > 0xff_ff ? 2 : 1;
       continue;
     }
     replaced += text.slice(from, at) + replace(value);
@@ -93,14 +105,18 @@ export const replaceExactValues = (
   return replaced + text.slice(from);
 };
 
-/** `text` with each key of `replacements` it holds written as its value. */
-export const replaceMappedValues = (
-  text: string,
+/** Writes each key of `replacements` a text holds as its value. The keys are
+ *  read here, once for all the texts. */
+export const mappedValuesReplacer = (
   replacements: ReadonlyMap<string, string>,
-): string =>
-  replacements.size === 0
-    ? text
-    : replaceExactValues(text, {
-        exact: exactValuesOf(replacements.keys()),
-        replace: (value) => replacements.get(value) ?? value,
-      });
+): ((text: string) => string) => {
+  if (replacements.size === 0) {
+    return (text) => text;
+  }
+  const exact = exactValuesOf(replacements.keys());
+  return (text) =>
+    replaceExactValues(text, {
+      exact,
+      replace: (value) => replacements.get(value) ?? value,
+    });
+};

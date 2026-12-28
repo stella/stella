@@ -67,8 +67,8 @@ import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import {
   type ExactValues,
   exactValuesOf,
+  mappedValuesReplacer,
   replaceExactValues,
-  replaceMappedValues,
 } from "@/api/lib/chat/exact-values";
 import { parseDataUrl, toDataUrl } from "@/api/lib/data-url";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
@@ -286,11 +286,16 @@ const parseIndexedPlaceholder = (
 
 type ExistingPlaceholder = { original: string; placeholder: string };
 
-/** The placeholders of a map by the spelling of their values, and how many of
- *  its entries are in: a boundary's maps only grow. */
+/** The placeholders of a map by the spelling of their values. A boundary's
+ *  maps only grow, and an iterator that has not ended goes on with the entries
+ *  added since: `rest` is where the first `entries` of them end. */
 const placeholdersBySpelling = new WeakMap<
   ReadonlyMap<string, string>,
-  { bySpelling: Map<string, ExistingPlaceholder[]>; entries: number }
+  {
+    bySpelling: Map<string, ExistingPlaceholder[]>;
+    entries: number;
+    rest: MapIterator<[string, string]>;
+  }
 >();
 
 const placeholdersSpelledAs = (
@@ -300,16 +305,20 @@ const placeholdersSpelledAs = (
   const index = placeholdersBySpelling.get(entries) ?? {
     bySpelling: new Map<string, ExistingPlaceholder[]>(),
     entries: 0,
+    rest: entries.entries(),
   };
-  if (index.entries < entries.size) {
-    for (const [placeholder, original] of [...entries].slice(index.entries)) {
-      const key = sharedSpellingOf(original);
-      const alike = arrayOrEmpty(index.bySpelling.get(key));
-      alike.push({ original, placeholder });
-      index.bySpelling.set(key, alike);
+  placeholdersBySpelling.set(entries, index);
+  // Asked for no more than there is: an iterator that has ended stays so.
+  for (; index.entries < entries.size; index.entries += 1) {
+    const next = index.rest.next();
+    if (next.done) {
+      return panic("A placeholder map lost an entry");
     }
-    index.entries = entries.size;
-    placeholdersBySpelling.set(entries, index);
+    const [placeholder, original] = next.value;
+    const key = sharedSpellingOf(original);
+    const alike = arrayOrEmpty(index.bySpelling.get(key));
+    alike.push({ original, placeholder });
+    index.bySpelling.set(key, alike);
   }
   return arrayOrEmpty(index.bySpelling.get(spelling));
 };
@@ -388,6 +397,9 @@ const encodeLateLiteralPlaceholders = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   text: string,
 ): string => {
+  if (!text.includes("[")) {
+    return text;
+  }
   const replacements = new Map<string, string>();
   const restorableTokens = [
     ...boundary.redactionMap.keys(),
@@ -418,7 +430,7 @@ const encodeLateLiteralPlaceholders = (
     boundary.sourcePlaceholders.add(token);
     boundary.sourcePlaceholders.add(alias);
   }
-  return replaceMappedValues(text, replacements);
+  return mappedValuesReplacer(replacements)(text);
 };
 
 type BoundarySources = {
@@ -579,9 +591,7 @@ const rewriteBoundaryPlaceholders = (
 
   return {
     ...result,
-    fields: result.fields.map((field) =>
-      replaceMappedValues(field, replacements),
-    ),
+    fields: result.fields.map(mappedValuesReplacer(replacements)),
     redactionMap,
   };
 };
@@ -620,24 +630,20 @@ const PLACEHOLDER_INNER_RE = /^[A-Z][A-Z0-9_]*$/u;
 const WORD_UNIT = /^\w$/u;
 
 /**
- * The text `placeholder` is restored as, with the pair that lists it. The
- * replacer writes `original` and an answer stores the pair, so the text
+ * Reads the text a placeholder is restored as, with the pair that lists it.
+ * The replacer writes `original` and an answer stores the pair, so the text
  * written and the text listed are the same one.
  */
-export const boundaryRestorationOf = (
+export const boundaryRestorationReader = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
-  placeholder: string,
-): ChatAnonRestoration | undefined => {
-  const original = boundary.redactionMap.get(placeholder);
-  return original === undefined
-    ? undefined
-    : {
-        original: replaceMappedValues(
-          original,
-          boundary.literalPlaceholderAliases,
-        ),
-        placeholder,
-      };
+): ((placeholder: string) => ChatAnonRestoration | undefined) => {
+  const withLiterals = mappedValuesReplacer(boundary.literalPlaceholderAliases);
+  return (placeholder) => {
+    const original = boundary.redactionMap.get(placeholder);
+    return original === undefined
+      ? undefined
+      : { original: withLiterals(original), placeholder };
+  };
 };
 
 const buildPlaceholderReplacer = (
@@ -660,8 +666,9 @@ const buildPlaceholderReplacer = (
       bare.add(inner);
     }
   };
+  const restorationOf = boundaryRestorationReader(boundary);
   for (const placeholder of boundary.redactionMap.keys()) {
-    const restoration = boundaryRestorationOf(boundary, placeholder);
+    const restoration = restorationOf(placeholder);
     if (restoration !== undefined) {
       add(placeholder, { type: "redaction", restoration });
     }
@@ -1411,13 +1418,11 @@ const applyReplacements = async ({
     forced.fields[indexes[index] ?? panic("Missing field of a replacement")] ??
     "";
 
+  const withLiterals = mappedValuesReplacer(boundary.literalPlaceholderAliases);
   for (const [index, replacement] of replacements.entries()) {
     if (
       replacement.type === "reject-if-changed" &&
-      replaceMappedValues(
-        restoredFieldOf(index),
-        boundary.literalPlaceholderAliases,
-      ) !== replacement.text
+      withLiterals(restoredFieldOf(index)) !== replacement.text
     ) {
       return Result.err(
         refuseAnonymizedCrossing({
@@ -1969,11 +1974,16 @@ const writeEntries = ({
   for (const { key } of entries) {
     times.set(key, (times.get(key) ?? 0) + 1);
   }
+  // Read before any of them takes a placeholder of its own.
+  const renamed = new Set(
+    entries.filter(
+      ({ key, source }) =>
+        times.get(key) !== 1 &&
+        deanonymizeFromBoundary({ boundary, text: key }) !== source,
+    ),
+  );
   for (const entry of entries) {
-    if (
-      times.get(entry.key) !== 1 &&
-      deanonymizeFromBoundary({ boundary, text: entry.key }) !== entry.source
-    ) {
+    if (renamed.has(entry)) {
       entry.key = ownPlaceholder({ boundary, entry, taken: times });
     }
     setOwnProperty(output, entry.key, entry.value);

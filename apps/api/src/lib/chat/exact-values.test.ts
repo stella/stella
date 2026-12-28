@@ -3,11 +3,22 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { replaceMappedValues } from "@/api/lib/chat/exact-values";
+import { mappedValuesReplacer } from "@/api/lib/chat/exact-values";
 
-const piece = fc.constantFrom("a", "b", "[", "]", "1", "\u017E", "\u{1F600}");
+const piece = fc.constantFrom(
+  "a",
+  "b",
+  "[",
+  "]",
+  "1",
+  "\u017E",
+  "\u{1F600}",
+  "\uD83D",
+  "\uDE00",
+);
 
-/** What `replaceMappedValues` writes, by trying every value at every place. */
+/** What `mappedValuesReplacer` writes, by trying every value at every
+ *  character. */
 const replacedOneByOne = (
   text: string,
   replacements: ReadonlyMap<string, string>,
@@ -16,12 +27,14 @@ const replacedOneByOne = (
     ([left], [right]) => right.length - left.length,
   );
   let replaced = "";
-  let rest = text;
-  while (rest !== "") {
+  let rest = Array.from(text);
+  while (rest.length > 0) {
     const from = rest;
-    const next = longestFirst.find(([value]) => from.startsWith(value));
-    replaced += next === undefined ? rest.charAt(0) : next[1];
-    rest = rest.slice(next === undefined ? 1 : next[0].length);
+    const next = longestFirst.find(([value]) =>
+      Array.from(value).every((character, index) => from[index] === character),
+    );
+    replaced += next === undefined ? (rest[0] ?? "") : next[1];
+    rest = rest.slice(next === undefined ? 1 : Array.from(next[0]).length);
   }
   return replaced;
 };
@@ -39,7 +52,7 @@ test("the longest value at a place is replaced, and none inside it", () => {
           values.map((value, index) => [value, `<${String(index)}>`]),
         );
 
-        expect(replaceMappedValues(text, replacements)).toBe(
+        expect(mappedValuesReplacer(replacements)(text)).toBe(
           replacedOneByOne(text, replacements),
         );
       },
@@ -54,9 +67,8 @@ test("any number of values is replaced in one text", () => {
   );
 
   expect(
-    replaceMappedValues(
+    mappedValuesReplacer(new Map(values.map((value) => [value, "x"])))(
       values.join(" "),
-      new Map(values.map((value) => [value, "x"])),
     ),
   ).toBe(values.map(() => "x").join(" "));
 });
