@@ -650,10 +650,11 @@ export const settingTitles = ({
   const match = SETTINGS_FINDS.get(pathname)?.find(
     ({ labelKey }) => labelKey === setting,
   );
-  if (match === undefined || match.shownAs === undefined) {
+  const shownAs = match?.shownAs;
+  if (shownAs === undefined) {
     return [setting];
   }
-  return match.landOnRow ? [match.shownAs] : [setting, match.shownAs];
+  return match?.landOnRow === true ? [shownAs] : [setting, shownAs];
 };
 
 /** A grouped page's name and sections. */

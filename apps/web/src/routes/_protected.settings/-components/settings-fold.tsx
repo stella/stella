@@ -38,18 +38,7 @@ export const SettingsFold = ({
   return (
     <SettingsPanel inset="flush">
       <Collapsible defaultOpen={initiallyOpen}>
-        <CollapsibleTrigger
-          data-settings-label={label}
-          render={
-            <Button
-              className="group/fold block w-full"
-              focusRing="inside"
-              variant="plain"
-            />
-          }
-        >
-          <SettingsFoldLine status={status}>{label}</SettingsFoldLine>
-        </CollapsibleTrigger>
+        <SettingsFoldTrigger label={label} status={status} />
         <CollapsiblePanel hiddenUntilFound={whenClosed === "keep"}>
           <div className="px-4 pb-4">{children}</div>
         </CollapsiblePanel>
@@ -86,3 +75,22 @@ export const SettingsDetails = ({
     </SettingsFold>
   );
 };
+
+/** The same disclosure at the end of a surface or on its own. */
+export const SettingsFoldTrigger = ({
+  label,
+  status,
+}: Pick<SettingsFoldProps, "label" | "status">) => (
+  <CollapsibleTrigger
+    data-settings-label={label}
+    render={
+      <Button
+        className="group/fold block w-full"
+        focusRing="inside"
+        variant="plain"
+      />
+    }
+  >
+    <SettingsFoldLine status={status}>{label}</SettingsFoldLine>
+  </CollapsibleTrigger>
+);

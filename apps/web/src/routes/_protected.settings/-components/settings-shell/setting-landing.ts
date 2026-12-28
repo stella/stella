@@ -34,7 +34,7 @@ const RETRY_MS = 50;
 /** A count may stand beside the name in the same heading. */
 const reads = (element: HTMLElement, titles: readonly string[]): boolean =>
   // A fold can show a status next to its label inside the same button.
-  titles.includes(element.dataset.settingsLabel ?? "") ||
+  titles.includes(element.dataset["settingsLabel"] ?? "") ||
   [element, ...element.childNodes].some((part) =>
     titles.includes(part.textContent?.trim() ?? ""),
   );

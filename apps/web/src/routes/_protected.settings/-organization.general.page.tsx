@@ -1,12 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@stll/ui/collapsible";
+import { Collapsible, CollapsiblePanel } from "@stll/ui/collapsible";
 
 import { CopyControl } from "@/components/copy-control";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -14,8 +9,10 @@ import { leaveOrganizationPage } from "@/lib/account/session-change";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { organizationOptions } from "@/lib/organization/queries";
 import { DELETE_ORGANIZATION } from "@/routes/_protected.settings/-components/settings-availability.logic";
-import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
-import { SettingsFoldLine } from "@/routes/_protected.settings/-components/settings-fold.pending";
+import {
+  SettingsFold,
+  SettingsFoldTrigger,
+} from "@/routes/_protected.settings/-components/settings-fold";
 import { OrganizationDangerZone } from "@/routes/_protected.settings/organization/-components/organization-danger-zone";
 import { OrganizationCitationStyleCard } from "@/routes/_protected.settings/organization/-components/organization/citation-style-card";
 import { CopyActionSlot } from "@/routes/_protected.settings/organization/-components/organization/copy-control-face.pending";
@@ -41,17 +38,13 @@ export function OrganizationGeneralPage() {
       citationStyle={<OrganizationCitationStyleCard />}
       dangerZone={
         <Collapsible>
-          <CollapsibleTrigger
-            render={
-              <Button className="group/fold block w-full" variant="plain" />
-            }
-          >
-            <SettingsFoldLine>
-              {isOwner
+          <SettingsFoldTrigger
+            label={
+              isOwner
                 ? t("settings.organization.leaveOrDelete")
-                : t("settings.organization.leaveOnly")}
-            </SettingsFoldLine>
-          </CollapsibleTrigger>
+                : t("settings.organization.leaveOnly")
+            }
+          />
           <CollapsiblePanel hiddenUntilFound>
             <OrganizationDangerZone
               organizationId={organization.id}
