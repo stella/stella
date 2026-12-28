@@ -2,6 +2,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { DESKTOP_DICTATION_TRANSLATION_LANGUAGES } from "@stll/api-contract/desktop-dictation-cleanup";
+import {
+  drainReactScheduler,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
 
@@ -12,7 +16,7 @@ const { emit } = await import("@tauri-apps/api/event");
 const { DesktopIntlProvider, defaultMessages } = await import("../src/i18n");
 const { DictationSetting } = await import("../src/mainview/DictationSetting");
 
-/** One macrotask, for the mocked IPC promises and React's scheduler. */
+/** Yield one turn for mocked IPC promises inside act(). */
 const nextMacrotask = async () =>
   await new Promise<void>((resolve) => {
     setImmediate(resolve);
@@ -21,14 +25,13 @@ const nextMacrotask = async () =>
 // A native answer that lands after a test's last assertion still renders,
 // and React schedules its effects; both settle before the DOM goes away.
 afterEach(async () => {
-  await act(nextMacrotask);
+  await act(drainReactScheduler);
   cleanup();
   clearMocks();
 });
 
 afterAll(async () => {
-  await nextMacrotask();
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 const ENABLED_SNAPSHOT = {
