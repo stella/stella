@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import {
   Select,
   SelectItem,
@@ -21,11 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
-import {
-  SettingsRow,
-  settingsRowIds,
-  SettingsSection,
-} from "@stll/ui/settings";
+import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
 import type { TranslationKey } from "@/i18n/types";
@@ -38,32 +35,20 @@ const MODE_LABELS = {
   allowed_members: "settings.organization.aiClientsAllowedMembers",
 } as const satisfies Record<OrganizationAiClientAccessMode, TranslationKey>;
 
-const MODE_HINTS = {
-  all_members: "settings.organization.aiClientsAllMembersHint",
-  allowed_members: "settings.organization.aiClientsAllowedMembersHint",
-} as const satisfies Record<OrganizationAiClientAccessMode, TranslationKey>;
-
-const COMPACT_MODE_HINTS = {
-  all_members: "settings.organization.aiClientsAllMembersMenuHint",
-  allowed_members: "settings.organization.aiClientsAllowedMembersMenuHint",
-} as const satisfies Record<OrganizationAiClientAccessMode, TranslationKey>;
-
 const isMode = (value: unknown): value is OrganizationAiClientAccessMode =>
   ORGANIZATION_AI_CLIENT_ACCESS_MODES.some((mode) => mode === value);
 
 /**
  * Who may connect AI assistants (Claude, ChatGPT, Claude Code, Codex, the
  * stella CLI and API keys) to the organization's data; stella's own apps
- * are not affected. Owners and admins see it. The members table allows
+ * are not affected. Owners and admins see it. The member list allows
  * members one by one in either mode, so an admin can allow members before
  * limiting access; limiting it first asks, naming how many members lose
  * their connections.
  */
 export const AiClientPolicySection = ({
   settings,
-  compact,
 }: {
-  compact: boolean;
   settings: {
     mode: OrganizationAiClientAccessMode;
     membersToDisconnect: number;
@@ -94,49 +79,48 @@ export const AiClientPolicySection = ({
   };
 
   return (
-    <SettingsSection title={t("organization.members.aiClients")}>
-      <SettingsRow
-        control="fill"
-        description={t("settings.organization.aiClientsPolicyDescription")}
-        footer={
-          <p className="text-muted-foreground text-xs text-pretty">
-            {t((compact ? COMPACT_MODE_HINTS : MODE_HINTS)[settings.mode])}
-          </p>
-        }
-        id={ROW_ID}
-        title={t("settings.organization.aiClientsPolicy")}
-      >
-        <Select
-          disabled={policy.isPending}
-          items={modes}
-          onValueChange={(value) => {
-            if (!isMode(value) || value === settings.mode) {
-              return;
-            }
-            if (value === "allowed_members") {
-              setConfirmingLimit(true);
-              return;
-            }
-            applyMode(value);
-          }}
-          value={settings.mode}
+    <>
+      <ul className="-ms-3">
+        <SettingsRow
+          control="value"
+          id={ROW_ID}
+          title={
+            <DottedDetail
+              title={t("settings.organization.aiClientsPolicy")}
+              detail={t("settings.organization.aiClientsPolicyDescription")}
+            >
+              {t("settings.organization.aiClientsPolicy")}
+            </DottedDetail>
+          }
         >
-          <SelectTrigger
-            aria-describedby={ids.description}
-            aria-labelledby={ids.label}
-            className="w-56"
+          <Select
+            disabled={policy.isPending}
+            items={modes}
+            onValueChange={(value) => {
+              if (!isMode(value) || value === settings.mode) {
+                return;
+              }
+              if (value === "allowed_members") {
+                setConfirmingLimit(true);
+                return;
+              }
+              applyMode(value);
+            }}
+            value={settings.mode}
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            {modes.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </SettingsRow>
+            <SelectTrigger aria-labelledby={ids.label} variant="row">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              {modes.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </SettingsRow>
+      </ul>
       <AlertDialog onOpenChange={setConfirmingLimit} open={confirmingLimit}>
         <AlertDialogPopup>
           <AlertDialogHeader>
@@ -168,6 +152,6 @@ export const AiClientPolicySection = ({
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
-    </SettingsSection>
+    </>
   );
 };

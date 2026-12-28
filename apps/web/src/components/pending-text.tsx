@@ -280,6 +280,7 @@ type PendingTextMessageKey =
   | "common.save"
   | "common.saveChanges"
   | "common.search"
+  | "common.searchMembers"
   | "common.selectDate"
   | "common.sendAgain"
   | "common.settings"
