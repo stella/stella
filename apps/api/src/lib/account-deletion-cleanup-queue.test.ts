@@ -1,163 +1,309 @@
-import { type Result as BetterResult, Result } from "better-result";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { panic } from "better-result";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  mock,
+  test,
+} from "bun:test";
+import { and, asc, eq } from "drizzle-orm";
 
-import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import type { AccountDeletionEffectClaim } from "@/api/lib/account-deletion-effect-store";
-import { ACCOUNT_DELETION_EFFECT_KIND } from "@/api/lib/account-deletion-effect-store";
-import { toSafeId } from "@/api/lib/branded-types";
-import { S3Error } from "@/api/lib/files/utils";
-import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
+import {
+  accountDeletionEffectChunks,
+  accountDeletionRequests,
+  bufferObjectCleanupIntents,
+  entities,
+  legalHolds,
+} from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
+import type { AccountDeletionEffectDb } from "@/api/lib/account-deletion-effect-store";
+import { recordAccountDeletionRequest } from "@/api/lib/account-deletion-steps";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { S3_DELETION_EFFECT_CHUNK_SIZE } from "@/api/lib/destructive-effect-chunks";
+import {
+  installHermeticOrganizationFileDeletionDb,
+  type OrganizationFileDeletionDb,
+} from "@/api/lib/files/organization-file-deletion-db";
+import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import { holdFreeFileDeletionDb } from "@/api/tests/hold-free-file-deletion-db";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const requestId = toSafeId<"accountDeletionRequest">(
-  "00000000-0000-0000-0000-000000000001",
-);
-const claim: AccountDeletionEffectClaim = asTestRaw({
-  attemptCount: 1,
-  chunkId: toSafeId<"accountDeletionEffectChunk">(
-    "00000000-0000-0000-0000-000000000002",
-  ),
-  lease: {
-    kind: ACCOUNT_DELETION_EFFECT_KIND,
-    token: toSafeId<"effectLease">("00000000-0000-0000-0000-000000000003"),
-  },
-  requestId,
-  s3Keys: ["user/file-a", "user/file-b"],
-});
-
-const claimChunk = mock(async () => claim as AccountDeletionEffectClaim | null);
-const completeChunk = mock(async () => true);
-const deleteS3KeysMock = mock(
-  async (_keys: string[]): Promise<BetterResult<void, Error>> => Result.ok(),
-);
-const ensureChunks = mock(async () => 0);
-const failChunk = mock(async () => true);
-
-const {
+import {
+  createAccountDeletionCleanupRequestDeps,
   enqueueAccountDeletionCleanupJob,
   processAccountDeletionCleanupRequest,
-} = await import("./account-deletion-cleanup-queue");
+} from "./account-deletion-cleanup-queue";
 
-const cleanupDeps = asTestRaw<
-  NonNullable<Parameters<typeof processAccountDeletionCleanupRequest>[1]>
->({
-  claimChunk,
-  completeChunk,
-  deleteS3Keys: deleteS3KeysMock,
-  ensureChunks,
-  failChunk,
+const PAST = new Date("2026-01-01T00:00:00.000Z");
+const FAR_FUTURE = new Date("2100-01-01T00:00:00.000Z");
+
+let database: TestDatabase;
+let ids: TestIds;
+let storage: FakeS3;
+
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+  // By default a test process deletes files as if nothing were held.
+  installHermeticOrganizationFileDeletionDb(
+    asTestRaw<OrganizationFileDeletionDb>(database),
+  );
+}, 120_000);
+
+beforeEach(async () => {
+  storage = startFakeS3();
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
 });
 
-describe("account deletion cleanup queue", () => {
-  beforeEach(() => {
-    claimChunk.mockReset();
-    claimChunk.mockImplementationOnce(async () => claim);
-    claimChunk.mockImplementation(async () => null);
-    completeChunk.mockReset();
-    completeChunk.mockImplementation(async () => true);
-    deleteS3KeysMock.mockReset();
-    deleteS3KeysMock.mockImplementation(async () => Result.ok());
-    ensureChunks.mockReset();
-    ensureChunks.mockImplementation(async () => 0);
-    failChunk.mockReset();
-    failChunk.mockImplementation(async () => true);
+afterEach(() => {
+  storage.stop();
+});
+
+afterAll(async () => {
+  installHermeticOrganizationFileDeletionDb(holdFreeFileDeletionDb);
+  await releaseTestDb();
+});
+
+/** One file more than a chunk holds, in the order the chunks take them. */
+const storeFiles = () => {
+  const keys = Array.from(
+    { length: S3_DELETION_EFFECT_CHUNK_SIZE + 1 },
+    () => `${ids.orgA}/${ids.wsA1}/${Bun.randomUUIDv7()}.pdf`,
+  ).toSorted();
+  for (const key of keys) {
+    storage.put(envBase.S3_BUCKET, key, "content");
+  }
+  return keys;
+};
+
+const storedOf = (keys: string[]) =>
+  keys.filter((key) => storage.objects.has(`${envBase.S3_BUCKET}/${key}`));
+
+/** The member has deleted their account, and these files are still owed. */
+const deleteAccount = async (
+  s3KeysToDelete: string[],
+  storageCleanupNotBefore: Date | null = null,
+) => {
+  const deletionRequestId = createSafeId<"accountDeletionRequest">();
+  await database.transaction(async (tx) => {
+    await recordAccountDeletionRequest({
+      currentUserId: ids.userA1,
+      deletionRequestId,
+      organizationIds: [],
+      retainedWorkspaceIds: [],
+      s3KeysToDelete,
+      storageCleanupNotBefore,
+      taskReassignmentCount: 0,
+      tx: testTransaction(tx),
+      workspaceIds: [],
+    });
   });
+  return deletionRequestId;
+};
 
-  test("deletes one bounded effect and settles its lease", async () => {
-    await processAccountDeletionCleanupRequest(requestId, cleanupDeps);
+const cleanUp = async (requestId: SafeId<"accountDeletionRequest">) => {
+  await processAccountDeletionCleanupRequest(
+    requestId,
+    createAccountDeletionCleanupRequestDeps(
+      asTestRaw<AccountDeletionEffectDb>(database),
+    ),
+  );
+};
 
-    expect(ensureChunks).toHaveBeenCalledWith(requestId);
-    expect(deleteS3KeysMock).toHaveBeenCalledWith([
-      "user/file-a",
-      "user/file-b",
-    ]);
-    expect(completeChunk).toHaveBeenCalledWith(claim);
-    expect(failChunk).not.toHaveBeenCalled();
-  });
-
-  test("goes on to the next chunk when a hold delays one", async () => {
-    const next = { ...claim, s3Keys: ["free"] };
-    claimChunk.mockReset();
-    claimChunk.mockImplementationOnce(async () => claim);
-    claimChunk.mockImplementationOnce(async () => next);
-    claimChunk.mockImplementation(async () => null);
-    deleteS3KeysMock.mockImplementationOnce(async () =>
-      Result.err(
-        new S3Error({
-          message: "Failed to delete S3 objects",
-          cause: new LegalHoldActiveError({
-            code: LEGAL_HOLD_ACTIVE,
-            message: "An active legal hold prevents deletion.",
-            holds: [],
-          }),
-        }),
+/** The waiting time after a failure is over. */
+const waitOver = async (requestId: SafeId<"accountDeletionRequest">) => {
+  await database
+    .update(accountDeletionEffectChunks)
+    .set({ nextAttemptAt: PAST })
+    .where(
+      and(
+        eq(accountDeletionEffectChunks.requestId, requestId),
+        eq(accountDeletionEffectChunks.status, "failed"),
       ),
     );
+};
 
-    await processAccountDeletionCleanupRequest(requestId, cleanupDeps);
+const recordOf = async (requestId: SafeId<"accountDeletionRequest">) => {
+  const [request] = await database
+    .select({
+      status: accountDeletionRequests.status,
+      storageCleanup: accountDeletionRequests.storageCleanup,
+    })
+    .from(accountDeletionRequests)
+    .where(eq(accountDeletionRequests.id, requestId));
+  const chunks = await database
+    .select({
+      status: accountDeletionEffectChunks.status,
+      s3Keys: accountDeletionEffectChunks.s3Keys,
+    })
+    .from(accountDeletionEffectChunks)
+    .where(eq(accountDeletionEffectChunks.requestId, requestId))
+    .orderBy(asc(accountDeletionEffectChunks.chunkIndex));
+  return {
+    status: request?.status,
+    named: request?.storageCleanup.s3Keys.length,
+    chunks: chunks.map(({ s3Keys, status }) => ({
+      status,
+      named: s3Keys.length,
+    })),
+  };
+};
 
-    expect(failChunk).toHaveBeenCalledTimes(1);
-    expect(failChunk).toHaveBeenCalledWith(claim, expect.any(S3Error));
-    expect(completeChunk).toHaveBeenCalledTimes(1);
-    expect(completeChunk).toHaveBeenCalledWith(next);
+const GONE = { status: "completed", named: 0 } as const;
+const ERASED = { ...GONE, chunks: [GONE, GONE] };
+
+/** A hold on a document of the matter, whose matter still names the file. */
+const holdFile = async (objectKey: string) => {
+  const entityId = createSafeId<"entity">();
+  const holdId = createSafeId<"legalHold">();
+  await database.insert(entities).values({
+    id: entityId,
+    workspaceId: ids.wsA1,
+    kind: "document",
+    name: "Held",
+  });
+  await database.insert(bufferObjectCleanupIntents).values({
+    id: createSafeId<"pendingUpload">(),
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+    objectKey,
+    status: "orphaned",
+  });
+  await database.insert(legalHolds).values({
+    id: holdId,
+    organizationId: ids.orgA,
+    scopeType: "entity",
+    entityId,
+    placedBy: ids.userA1,
+    reason: "Preserve matter evidence",
+  });
+  return {
+    release: async () => {
+      await database
+        .update(legalHolds)
+        .set({
+          releasedAt: PAST,
+          releasedBy: ids.userA1,
+          releaseReason: "The matter is closed",
+        })
+        .where(eq(legalHolds.id, holdId));
+    },
+  };
+};
+
+test("a deleted account's files are erased, and then their names too", async () => {
+  const keys = storeFiles();
+  const requestId = await deleteAccount(keys);
+
+  await cleanUp(requestId);
+
+  expect(storedOf(keys)).toEqual([]);
+  expect(await recordOf(requestId)).toEqual(ERASED);
+});
+
+test("a held file stays until the hold ends; every other file goes now", async () => {
+  const keys = storeFiles();
+  const held = keys.at(0) ?? panic("Files are stored");
+  const hold = await holdFile(held);
+  const requestId = await deleteAccount(keys);
+
+  await cleanUp(requestId);
+
+  expect(storedOf(keys)).toEqual([held]);
+  expect(await recordOf(requestId)).toEqual({
+    status: "failed",
+    named: keys.length,
+    chunks: [{ status: "failed", named: S3_DELETION_EFFECT_CHUNK_SIZE }, GONE],
   });
 
-  test("durably fails the owned effect before rethrowing", async () => {
-    deleteS3KeysMock.mockImplementation(async () =>
-      Result.err(new Error("s3 unavailable")),
-    );
+  await hold.release();
+  await waitOver(requestId);
+  await cleanUp(requestId);
 
-    const rejection: unknown = await rejectionOf(
-      processAccountDeletionCleanupRequest(requestId, cleanupDeps),
-    );
+  expect(storedOf(keys)).toEqual([]);
+  expect(await recordOf(requestId)).toEqual(ERASED);
+});
 
-    expect(rejection).toMatchObject({ message: "s3 unavailable" });
-    expect(failChunk).toHaveBeenCalledWith(
-      claim,
-      expect.objectContaining({ message: "s3 unavailable" }),
-    );
-    expect(completeChunk).not.toHaveBeenCalled();
+test("a file the storage does not delete stays owed, and goes after the waiting time", async () => {
+  const keys = storeFiles();
+  const refused = keys.at(0) ?? panic("Files are stored");
+  const requestId = await deleteAccount(keys);
+  storage.failNext({
+    method: "DELETE",
+    code: "AccessDenied",
+    status: 403,
+    key: refused,
   });
 
-  test("stops when no eligible chunk can be claimed", async () => {
-    claimChunk.mockReset();
-    claimChunk.mockImplementation(async () => null);
-
-    await processAccountDeletionCleanupRequest(requestId, cleanupDeps);
-
-    expect(deleteS3KeysMock).not.toHaveBeenCalled();
-    expect(completeChunk).not.toHaveBeenCalled();
+  expect(await rejectionOf(cleanUp(requestId))).toMatchObject({
+    message: "Failed to delete S3 objects",
+  });
+  expect(storedOf(keys)).toEqual([refused, ...keys.slice(-1)]);
+  expect(await recordOf(requestId)).toEqual({
+    status: "failed",
+    named: keys.length,
+    chunks: [
+      { status: "failed", named: S3_DELETION_EFFECT_CHUNK_SIZE },
+      { status: "pending", named: 1 },
+    ],
   });
 
-  test("hands a kept terminal job back to the queue", async () => {
-    const handOff = async (state: "completed" | "failed") => {
-      const calls = {
-        add: mock(async () => undefined),
-        remove: mock(async () => undefined),
-        retry: mock(async () => undefined),
-      };
-      await enqueueAccountDeletionCleanupJob({
-        cleanupQueue: {
-          add: calls.add,
-          getJob: async () => ({
-            getState: async () => state,
-            remove: calls.remove,
-            retry: calls.retry,
-          }),
-        },
-        requestId,
-      });
-      return calls;
+  await waitOver(requestId);
+  await cleanUp(requestId);
+
+  expect(storedOf(keys)).toEqual([]);
+  expect(await recordOf(requestId)).toEqual(ERASED);
+});
+
+test("nothing is erased before the date the deletion names", async () => {
+  const keys = storeFiles();
+  const requestId = await deleteAccount(keys, FAR_FUTURE);
+
+  await cleanUp(requestId);
+
+  expect(storedOf(keys)).toEqual(keys);
+  expect((await recordOf(requestId)).status).toBe("pending");
+});
+
+test("hands a kept terminal job back to the queue", async () => {
+  const handOff = async (state: "completed" | "failed") => {
+    const calls = {
+      add: mock(async () => undefined),
+      remove: mock(async () => undefined),
+      retry: mock(async () => undefined),
     };
+    await enqueueAccountDeletionCleanupJob({
+      cleanupQueue: {
+        add: calls.add,
+        getJob: async () => ({
+          getState: async () => state,
+          remove: calls.remove,
+          retry: calls.retry,
+        }),
+      },
+      requestId: createSafeId<"accountDeletionRequest">(),
+    });
+    return calls;
+  };
 
-    const failed = await handOff("failed");
-    expect(failed.retry).toHaveBeenCalledTimes(1);
-    expect(failed.add).not.toHaveBeenCalled();
+  const failed = await handOff("failed");
+  expect(failed.retry).toHaveBeenCalledTimes(1);
+  expect(failed.add).not.toHaveBeenCalled();
 
-    const completed = await handOff("completed");
-    expect(completed.remove).toHaveBeenCalledTimes(1);
-    expect(completed.add).toHaveBeenCalledTimes(1);
-  });
+  const completed = await handOff("completed");
+  expect(completed.remove).toHaveBeenCalledTimes(1);
+  expect(completed.add).toHaveBeenCalledTimes(1);
 });
