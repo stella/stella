@@ -369,7 +369,7 @@
         "correctInvoice": "Rettifica fattura",
         "correctTitle": "Rettificare la fattura {number}?",
         "correctsInvoice": "Rettifica la fattura {number}",
-        "creditNoteLinesMixed": "Metti le righe scritte a mano su una nota di credito a parte. Una nota di credito per righe intere non può più essere annullata.",
+        "creditNoteLinesMixed": "Metti le righe scritte a mano, e quelle di cui hai modificato l’IVA, su una nota di credito a parte. Una nota di credito per righe intere non può più essere annullata.",
         "creditedWorkKept": "Il cliente non deve più nulla per una parte del lavoro di questa fattura, ma il relativo tempo resta contrassegnato come fatturato qui. Se quel lavoro è ancora da fatturare, inseriscilo a mano in una nuova fattura.",
         "deleteInvoice": "Elimina fattura",
         "deleteSentDescription": "La fattura {number} è già stata inviata al cliente. Eliminarla non la toglie al cliente, quindi comunicagli che è stata ritirata.",

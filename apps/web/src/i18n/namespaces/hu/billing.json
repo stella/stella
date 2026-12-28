@@ -369,7 +369,7 @@
         "correctInvoice": "Számla helyesbítése",
         "correctTitle": "Helyesbíti a(z) {number} számlát?",
         "correctsInvoice": "A(z) {number} számlát helyesbíti",
-        "creditNoteLinesMixed": "A kézzel írt tételeket tegye külön jóváírásra. A teljes tételekről szóló jóváírás már nem érvényteleníthető.",
+        "creditNoteLinesMixed": "A kézzel írt tételeket és azokat, amelyek áfáját módosította, tegye külön jóváírásra. A teljes tételekről szóló jóváírás már nem érvényteleníthető.",
         "creditedWorkKept": "Az ezen a számlán szereplő munka egy részéért az ügyfél már nem tartozik semmivel, de annak ideje itt számlázottként marad megjelölve. Ha ezt a munkát még ki kell számlázni, írja be kézzel egy új számlára.",
         "deleteInvoice": "Számla törlése",
         "deleteSentDescription": "A(z) {number} számlát már elküldték az ügyfélnek. A törlés nem veszi vissza tőle, ezért értesítse, hogy a számlát visszavonta.",

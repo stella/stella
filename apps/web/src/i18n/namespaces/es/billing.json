@@ -369,7 +369,7 @@
         "correctInvoice": "Corregir factura",
         "correctTitle": "¿Corregir la factura {number}?",
         "correctsInvoice": "Corrige la factura {number}",
-        "creditNoteLinesMixed": "Ponga las líneas escritas a mano en una nota de crédito aparte. Una nota de crédito por líneas completas ya no se puede anular.",
+        "creditNoteLinesMixed": "Ponga las líneas escritas a mano, y aquellas cuyo IVA haya cambiado, en una nota de crédito aparte. Una nota de crédito por líneas completas ya no se puede anular.",
         "creditedWorkKept": "El cliente ya no debe nada por una parte del trabajo de esta factura, pero su tiempo sigue marcado como facturado aquí. Si ese trabajo aún debe facturarse, introdúzcalo a mano en una factura nueva.",
         "deleteInvoice": "Eliminar factura",
         "deleteSentDescription": "La factura {number} ya se envió al cliente. Eliminarla no la retira de su poder, así que comuníquele que queda anulada.",

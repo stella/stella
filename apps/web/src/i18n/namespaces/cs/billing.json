@@ -369,7 +369,7 @@
         "correctInvoice": "Opravit fakturu",
         "correctTitle": "Opravit fakturu {number}?",
         "correctsInvoice": "Opravuje fakturu {number}",
-        "creditNoteLinesMixed": "Ručně zapsané položky dejte na samostatný dobropis. Dobropis na celé položky už nelze stornovat.",
+        "creditNoteLinesMixed": "Ručně zapsané položky a položky, u kterých jste změnili DPH, dejte na samostatný dobropis. Dobropis na celé položky už nelze stornovat.",
         "creditedWorkKept": "Za část práce na této faktuře klient už nic nedluží, její čas ale zůstává označený jako vyfakturovaný zde. Pokud se má tato práce ještě vyfakturovat, zadejte ji ručně na novou fakturu.",
         "deleteInvoice": "Smazat fakturu",
         "deleteSentDescription": "Faktura {number} už byla klientovi odeslána. Smazáním ji klientovi nevezmete, dejte mu proto vědět, že ji rušíte.",

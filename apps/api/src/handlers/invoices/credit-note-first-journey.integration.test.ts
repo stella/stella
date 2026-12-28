@@ -28,6 +28,7 @@ describe("a corrected invoice is credited before its replacement is issued", () 
     act,
     read,
     remove,
+    tryCorrect,
     correct,
     issuedEarlier,
     sentInvoice,
@@ -325,6 +326,30 @@ describe("a corrected invoice is credited before its replacement is issued", () 
     ).toBe(INVOICE_GROSS);
   });
 
+  test("an invoice with an issued credit note is not corrected, so no replacement waits for a mixed one", async () => {
+    const { original } = await sentInvoice();
+    const [first, second] = await linesOf(original);
+    if (first === undefined || second === undefined) {
+      panic("Expected two lines");
+    }
+    // Without a replacement the lines may stand together.
+    const mixed = await creditByHand(
+      original,
+      [{ net: first.netAmount, vat: "exempt" }],
+      [{ type: "full", lineId: second.id }],
+    );
+    await issue(mixed);
+    expect((await read(original)).removal).toMatchObject({
+      type: "blocked",
+      reason: "issued_credit_note",
+    });
+    expect(await tryCorrect(original)).toMatchObject({
+      code: 409,
+      response: { code: "invoice_removal_blocked" },
+    });
+    expect((await read(mixed)).creditNoteReplacement).toBeNull();
+  });
+
   test("a whole line beside an amount credits with the original's VAT, and not with another", async () => {
     const { original, replacementInvoiceId, hourLine, otherLine } =
       await waitingReplacement();
@@ -351,9 +376,11 @@ describe("a corrected invoice is credited before its replacement is issued", () 
     });
     await expectLinesMixed(part);
     await changeLine(part, lineId, {
-      vatRateBps: 1900,
+      vatRateBps: 700,
       vatTreatment: "domestic_vat",
     });
+    await expectLinesMixed(part);
+    await changeLine(part, lineId, { vatRateBps: 1900 });
     await issue(part);
 
     // The part is final, and the rest still completes it.
