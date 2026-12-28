@@ -200,9 +200,21 @@ test(
       .getByRole("textbox", { name: "Add a comment" })
       .click(ready);
     await page.keyboard.insertText(note);
+    // The optimistic comment can appear before the browser receives the write.
+    const posted = page.waitForResponse((response) => {
+      const pathName = new URL(response.url()).pathname;
+      return (
+        response.request().method() === "POST" &&
+        pathName.startsWith(`/v1/chat/threads/${threadId}/messages/`) &&
+        pathName.endsWith("/comments")
+      );
+    }, ready);
     await discussion
       .getByRole("button", { name: "Comment", exact: true })
       .click(ready);
+    const response = await posted;
+    expect(response.ok()).toBe(true);
+    await response.finished();
     const savedNote = discussion.getByText(note, { exact: true });
     await expect(savedNote).toBeVisible(ready);
     await page.reload({ waitUntil: "commit" });
