@@ -362,7 +362,10 @@ const LibraryReaderLeftRail = ({
   const outline = useRef<HTMLElement | null>(null);
   useExternalSyncEffect(() => {
     if (leftTab === "contents" && activeSectionId && !jumpQuery.trim()) {
-      outline.current?.querySelector('[aria-current="page"]')?.scrollIntoView({
+      const current =
+        outline.current?.querySelector('[aria-current="location"]') ??
+        outline.current?.querySelector('[aria-current="page"]');
+      current?.scrollIntoView({
         block: "nearest",
         inline: "nearest",
       });
