@@ -24,6 +24,7 @@ import {
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
 import {
+  bulkLoadDoorOutcome,
   type BulkLoadRunOptions,
   type BulkLoadWriteDoor,
   runBulkLoadPart,
@@ -121,9 +122,26 @@ const withFold =
     foldPopulation: typeof lane.foldPopulation,
     signal = new AbortController().signal,
   ): BulkLoadWriteDoor =>
-  async (work) => ({
-    type: "ran",
-    value: await work(scopedDb, signal, { foldPopulation }),
+  async (work) =>
+    bulkLoadDoorOutcome({
+      status: "ran",
+      laneMs: 0,
+      sessionOpenMs: 0,
+      value: await work(scopedDb, signal, { foldPopulation }),
+    });
+const overran = () =>
+  bulkLoadDoorOutcome({
+    status: "overran",
+    workTimeoutMs: 1000,
+    laneMs: 0,
+    sessionOpenMs: 0,
+  });
+const busyLane = () =>
+  bulkLoadDoorOutcome({
+    status: "busy",
+    holder: null,
+    laneMs: 0,
+    sessionOpenMs: 0,
   });
 const opened = withFold(lane.foldPopulation);
 
@@ -193,6 +211,31 @@ const runOptions = (
     logs,
     tagged,
   };
+};
+
+const expectBookkeepingOverrun = async ({
+  phase,
+  shardId,
+}: {
+  phase: "shard-open" | "finalization";
+  shardId: string;
+}) => {
+  let overruns = 0;
+  const timedOut = runOptions({
+    write: async () => {
+      overruns += 1;
+      return await Promise.resolve(overran());
+    },
+  });
+  expect(await runBulkLoadPart(timedOut)).toMatchObject({
+    type: "stopped",
+    stop: {
+      type: "bookkeeping-overran",
+      phase,
+      shardId,
+    },
+  });
+  expect(overruns).toBe(1);
 };
 
 const storedDocuments = async () =>
@@ -286,14 +329,13 @@ test.each(["lost reply", "writer before open", "writer before chunk"] as const)(
         }
         return value;
       };
-      return {
-        type: "ran",
-        value: await work(loseReply, new AbortController().signal, lane),
-      };
+      await work(loseReply, new AbortController().signal, lane);
+      return overran();
     };
     const run = runOptions({ maxDecisions: 3, write });
     expect(await runBulkLoadPart(run)).toMatchObject({
       type: "stopped",
+      summary: { inserted: 0, refusedTries: 0, refusedWalBytes: 0 },
       stop: {
         type: "unreported-commit",
         shardId: `${TEST_PART}-00000`,
@@ -303,6 +345,29 @@ test.each(["lost reply", "writer before open", "writer before chunk"] as const)(
     });
     expect(await storedDocuments()).toHaveLength(3);
     expect(run.tagged).toEqual([]);
+  },
+);
+
+test.each([1, 2])(
+  "a lane overrun uses the attempted limit of %i",
+  async (maxDecisions) => {
+    let calls = 0;
+    const run = runOptions({
+      maxDecisions,
+      write: async (work) => (++calls === 1 ? await opened(work) : overran()),
+      chunking: { ...runOptions().chunking, initial: 8 },
+    });
+    expect(await runBulkLoadPart(run)).toMatchObject({
+      type: "stopped",
+      stop: { type: "floor-overran", size: 1, fromRecord: 0 },
+      summary: { inserted: 0, refusedTries: maxDecisions },
+    });
+    expect(
+      run.logs
+        .filter(({ event }) => event === "case_law.bulk_load.chunk_halved")
+        .map(({ fields }) => [fields["size"], fields["nextSize"]]),
+    ).toEqual(maxDecisions === 1 ? [] : [[2, 1]]);
+    expect(await storedDocuments()).toEqual([]);
   },
 );
 
@@ -425,7 +490,12 @@ test("committed chunks report the pre-write intervals from the clock and lane", 
       now += 7;
       const value = await work(scopedDb, new AbortController().signal, lane);
       now += 11;
-      return { type: "ran", value, timings: { laneMs: 7, sessionOpenMs: 13 } };
+      return bulkLoadDoorOutcome({
+        status: "ran",
+        value,
+        laneMs: 7,
+        sessionOpenMs: 13,
+      });
     },
   });
   expect((await runBulkLoadPart(run)).type).toBe("loaded");
@@ -465,7 +535,12 @@ test("a run killed after a committed chunk resumes from the ledger, loads every 
     if (calls === 3) {
       throw new Error("The task was stopped");
     }
-    return { type: "ran", value };
+    return bulkLoadDoorOutcome({
+      status: "ran",
+      value,
+      laneMs: 0,
+      sessionOpenMs: 0,
+    });
   };
   const killed = runOptions({ write: dying });
   expect(String(await rejectionOf(runBulkLoadPart(killed)))).toContain(
@@ -578,7 +653,12 @@ test("a record its columns cannot hold is set aside once, its part loads, and a 
     if ((await storedDocuments()).length > 0) {
       throw new Error("The task was stopped");
     }
-    return { type: "ran", value };
+    return bulkLoadDoorOutcome({
+      status: "ran",
+      value,
+      laneMs: 0,
+      sessionOpenMs: 0,
+    });
   };
   const killed = runOptions({ ...reads, prepare, write: dying });
   expect(String(await rejectionOf(runBulkLoadPart(killed)))).toContain(
@@ -756,7 +836,7 @@ const pauseFirstShard = async () => {
   const run = runOptions({
     write: async (work) => {
       if (++writes >= 3) {
-        return { type: "busy" };
+        return busyLane();
       }
       return await opened(work);
     },
@@ -896,11 +976,16 @@ test("finalization resumes after expiry and refuses a different output location"
 
   const held = await runBulkLoadPart(
     runOptions({
-      write: async () => await Promise.resolve({ type: "busy" }),
+      write: async () => await Promise.resolve(busyLane()),
     }),
   );
   expect(held.type === "stopped" ? held.stop : held.type).toEqual({
     type: "bookkeeping-lane-busy",
+    phase: "finalization",
+    shardId: `${TEST_PART}-00001`,
+  });
+
+  await expectBookkeepingOverrun({
     phase: "finalization",
     shardId: `${TEST_PART}-00001`,
   });
@@ -1214,12 +1299,17 @@ test("a dry run checks and surveys the part and writes nothing", async () => {
 });
 
 test("a busy maintenance lane is waited out a bounded number of times, then stops the run", async () => {
+  await expectBookkeepingOverrun({
+    phase: "shard-open",
+    shardId: `${TEST_PART}-00000`,
+  });
+
   let busy = 2;
   const contended = runOptions({
     write: async (work) => {
       if (busy > 0) {
         busy -= 1;
-        return { type: "busy" };
+        return busyLane();
       }
       return await opened(work);
     },
@@ -1228,7 +1318,7 @@ test("a busy maintenance lane is waited out a bounded number of times, then stop
 
   await clearLoads();
   const held = runOptions({
-    write: async () => await Promise.resolve({ type: "busy" as const }),
+    write: async () => await Promise.resolve(busyLane()),
   });
   const outcome = await runBulkLoadPart(held);
   expect(outcome.type === "stopped" ? outcome.stop : outcome.type).toEqual({
@@ -1436,30 +1526,41 @@ test.each(["chunk", "staging"] as const)(
   },
 );
 
-test("a lane deadline after commit keeps the chunk committed", async () => {
-  let calls = 0;
-  const write: BulkLoadWriteDoor = async (work) => {
-    calls += 1;
-    if (calls !== 2) {
-      return await opened(work);
-    }
-    const deadline = new AbortController();
-    const value = await work(scopedDb, deadline.signal, lane);
-    deadline.abort(new DOMException("Lane work timed out", "TimeoutError"));
-    deadline.signal.throwIfAborted();
-    return { type: "ran", value };
-  };
-  const { chunking } = runOptions();
-  const run = runOptions({
-    write,
-    chunking: { ...chunking, initial: 1, floor: 1 },
-  });
-  expect(await runBulkLoadPart(run)).toMatchObject({
-    type: "loaded",
-    summary: { inserted: DECISIONS(), refusedTries: 0 },
-  });
-  expect(await storedDocuments()).toEqual(plannedDocuments());
-});
+test.each(["throw", "overran"])(
+  "a lane deadline after commit keeps the chunk committed (%s)",
+  async (outcome) => {
+    let calls = 0;
+    const write: BulkLoadWriteDoor = async (work) => {
+      calls += 1;
+      if (calls !== 2) {
+        return await opened(work);
+      }
+      const deadline = new AbortController();
+      const value = await work(scopedDb, deadline.signal, lane);
+      deadline.abort(new DOMException("Lane work timed out", "TimeoutError"));
+      if (outcome === "overran") {
+        return overran();
+      }
+      deadline.signal.throwIfAborted();
+      return bulkLoadDoorOutcome({
+        status: "ran",
+        value,
+        laneMs: 0,
+        sessionOpenMs: 0,
+      });
+    };
+    const { chunking } = runOptions();
+    const run = runOptions({
+      write,
+      chunking: { ...chunking, initial: 1, floor: 1 },
+    });
+    expect(await runBulkLoadPart(run)).toMatchObject({
+      type: "loaded",
+      summary: { inserted: DECISIONS(), refusedTries: 0 },
+    });
+    expect(await storedDocuments()).toEqual(plannedDocuments());
+  },
+);
 
 test("the lane deadline reaches pack staging and halves the chunk", async () => {
   const deadline = new AbortController();

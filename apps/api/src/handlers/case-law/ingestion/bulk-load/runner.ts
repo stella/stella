@@ -66,6 +66,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { SETTLED_DECISION_CHUNK_MAX } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { MaintenanceLaneOutcome } from "@/api/lib/case-law/maintenance-lane";
 import type { PopulationFoldSummary } from "@/api/lib/case-law/population-fold";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import type { RdsFreeStorageReading } from "@/api/lib/db/ebs-balance-reader";
@@ -101,7 +102,28 @@ export type BulkLoadWriteDoor = <T>(
       timings?: { laneMs: number; sessionOpenMs: number };
     }
   | { type: "busy" }
+  | { type: "overran" }
 >;
+
+export const bulkLoadDoorOutcome = <T = never>(
+  ran: MaintenanceLaneOutcome<T> & { laneMs: number; sessionOpenMs: number },
+) => {
+  switch (ran.status) {
+    case "ran":
+      return {
+        type: "ran" as const,
+        value: ran.value,
+        timings: { laneMs: ran.laneMs, sessionOpenMs: ran.sessionOpenMs },
+      };
+    case "overran":
+      return { type: "overran" as const };
+    case "busy":
+      return { type: "busy" as const };
+    default:
+      ran satisfies never;
+      return panic("Unhandled maintenance lane outcome");
+  }
+};
 
 /** How chunks are sized and retried. */
 type BulkLoadChunking = {
@@ -146,7 +168,7 @@ type BulkLoadRunStop =
   /** A chunk at the floor size still overran its lease or its time. */
   | { type: "floor-overran"; shardId: string; fromRecord: number; size: number }
   | {
-      type: "bookkeeping-lane-busy";
+      type: "bookkeeping-lane-busy" | "bookkeeping-overran";
       shardId: string;
       phase: "shard-open" | "finalization";
     }
@@ -817,8 +839,13 @@ const attemptChunk = async (
     }
     return failureOf(ran.error);
   }
-  if (ran.value.type === "busy") {
-    return { type: "retry", reason: "lane-busy" };
+  switch (ran.value.type) {
+    case "overran":
+      return settled.chunk ?? ran.value;
+    case "busy":
+      return { type: "retry", reason: "lane-busy" };
+    case "ran":
+      break;
   }
   const granted = ran.value.value;
   if (granted.type === "failed") {
@@ -942,12 +969,17 @@ const loadNextChunk = async (
         stop: { type: "governor-stopped", verdict: admission.verdict },
       };
     }
-    const size = Math.min(admission.size, context.leaseCap.size, recheckedSize);
-    if (size < recheckedSize) {
-      recheckedSize = size;
+    const grant = Math.min(
+      admission.size,
+      context.leaseCap.size,
+      recheckedSize,
+    );
+    if (grant < recheckedSize) {
+      recheckedSize = grant;
       attempt = 0;
     }
-    const toRecord = context.pilot.end(shard.records, fromRecord, size);
+    const toRecord = context.pilot.end(shard.records, fromRecord, grant);
+    const size = toRecord - fromRecord;
     const before = await Result.tryPromise(
       // db-await-in-loop: each chunk attempt needs its own counter baseline before it can write.
       async () => await readWriteCounters(context.read),
@@ -1004,7 +1036,7 @@ const loadNextChunk = async (
     if (tried.type === "committed") {
       // A coarse clock may read no time at all; the governor takes only time.
       context.chunks.committed(Math.max(1, tried.loaded.timings.gateHoldMs));
-      const decisions = toRecord - fromRecord;
+      const decisions = size;
       const { inserted, replaced, unchanged } = tried.loaded;
       const excepted = tried.loaded.exceptions.length;
       const counts = { inserted, replaced, unchanged, excepted };
@@ -1042,6 +1074,16 @@ const loadNextChunk = async (
       return { type: "advanced", nextRecord: tried.loaded.progress.nextRecord };
     }
     context.chunks.refused();
+    if (
+      tried.type === "overran" ||
+      (tried.type === "retry" && tried.reason === "ledger-moved")
+    ) {
+      // db-await-in-loop: resolve a contested position or lost reply before counting a refusal.
+      const moved = await movedChunk(context, shard.key, fromRecord);
+      if (moved) {
+        return stop === null ? moved : { type: "stopped", stop };
+      }
+    }
     context.refusedWrites.push(delta);
     if (stop !== null) {
       return { type: "stopped", stop };
@@ -1050,13 +1092,6 @@ const loadNextChunk = async (
       return tried;
     }
     if (tried.type === "overran") {
-      if (context.maxDecisions !== undefined) {
-        // db-await-in-loop: a timeout can lose the commit reply even at the floor.
-        const moved = await movedChunk(context, shard.key, fromRecord);
-        if (moved) {
-          return moved;
-        }
-      }
       if (size <= chunking.floor) {
         return {
           type: "stopped",
@@ -1087,13 +1122,6 @@ const loadNextChunk = async (
       reason: tried.reason,
       ...counters,
     });
-    if (tried.reason === "ledger-moved") {
-      // db-await-in-loop: one ledger read per contested position.
-      const moved = await movedChunk(context, shard.key, fromRecord);
-      if (moved) {
-        return moved;
-      }
-    }
     if (attempt >= chunking.attempts) {
       return {
         type: "stopped",
@@ -1127,8 +1155,16 @@ const throughDoor = async <T>(
 ): Promise<DoorRun<T>> => {
   for (let attempt = 1; ; attempt += 1) {
     const ran = await context.write(work);
-    if (ran.type === "ran") {
-      return ran;
+    switch (ran.type) {
+      case "ran":
+        return ran;
+      case "overran":
+        return {
+          type: "stopped",
+          stop: { type: "bookkeeping-overran", shardId, phase },
+        };
+      case "busy":
+        break;
     }
     if (attempt >= context.chunking.attempts) {
       return {

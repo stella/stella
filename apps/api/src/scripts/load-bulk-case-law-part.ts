@@ -69,6 +69,7 @@ import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/ch
 import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import { restoreBulkLoadPart } from "@/api/handlers/case-law/ingestion/bulk-load/restore-part";
 import {
+  bulkLoadDoorOutcome,
   type BulkLoadRunOptions,
   MAX_PILOT_DECISIONS,
   runBulkLoadPart,
@@ -76,7 +77,6 @@ import {
 import { s3BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/s3-part-objects";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
-  failOverranMaintenancePass,
   openCaseLawReadOnlySession,
   openMaintenanceLaneSession,
 } from "@/api/lib/case-law/maintenance-lane";
@@ -295,16 +295,7 @@ await runScriptWithErrorOutput(async () => {
           });
         },
       });
-      if (ran.status === "overran") {
-        return failOverranMaintenancePass(ran);
-      }
-      return ran.status === "ran"
-        ? {
-            type: "ran",
-            value: ran.value,
-            timings: { laneMs: ran.laneMs, sessionOpenMs: ran.sessionOpenMs },
-          }
-        : { type: "busy" };
+      return bulkLoadDoorOutcome(ran);
     },
     readFreeStorage: createRdsFreeStorageReader(ebs.instanceIdentifier),
     governor: {
