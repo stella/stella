@@ -111,9 +111,10 @@ for (const platform of ["windows", "mac"] as const) {
           };
         });
         expect(box.overflow).toBe(false);
-        const bounds = await control.evaluate((el) =>
-          el.getBoundingClientRect().toJSON(),
-        );
+        const bounds = await control.evaluate((el) => {
+          const { left, top } = el.getBoundingClientRect();
+          return { left, top };
+        });
         expect(box.bottom).toBeLessThanOrEqual(bounds.top);
         expect(Math.abs(box.left - bounds.left)).toBeLessThanOrEqual(2);
         const value = control.locator("[data-slot=select-value]");
