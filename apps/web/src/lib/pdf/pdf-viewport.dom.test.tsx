@@ -153,6 +153,7 @@ afterAll(async () => {
 });
 
 type Store = ReturnType<typeof usePDFStoreApi>;
+type PDFStore = ReturnType<Store["getState"]>;
 
 const ExposeStore = ({ ref }: { ref: Ref<Store> }) => {
   const store = usePDFStoreApi();
@@ -404,6 +405,57 @@ test("scrolling keeps selected text layers mounted until the range clears", asyn
       await waitFor(() => {
         expect(first.isConnected || second.isConnected).toBe(false);
       });
+    },
+  });
+});
+
+test("a page drawn at another size keeps its text layer, and lets it go with the page", async () => {
+  await measureOpen({
+    numPages: 100,
+    onReady: async (container, store) => {
+      const first = `[data-page-id="${getPageId(FILE_ID, 1)}"]`;
+      const layerOf = () =>
+        container.querySelector(`${first} [data-text-layer]`);
+      const layer = layerOf() ?? panic("Missing text layer");
+      const redrawnAfter = async (change: (state: PDFStore) => void) => {
+        const canvas = container.querySelector(`${first} canvas`);
+        await act(async () => change(store.getState()));
+        await waitFor(() => {
+          const next = container.querySelector(`${first} canvas`);
+          expect(next !== null && next !== canvas).toBe(true);
+        });
+      };
+
+      await redrawnAfter((state) => state.updateContainerWidth(500));
+      expect(layerOf() === layer).toBe(true);
+      await redrawnAfter((state) => state.setScaleOffset(1));
+      expect(layerOf() === layer).toBe(true);
+
+      const viewport =
+        container.querySelector<HTMLElement>(SCROLL_AREA_VIEWPORT_SELECTOR) ??
+        panic("Missing PDF viewport");
+      const scrollTo = (top: number) => {
+        viewport.scrollTop = top;
+        fireEvent.scroll(viewport);
+      };
+      // The buffer keeps the latest pages, so page 1 leaves it only after
+      // enough others were shown.
+      for (const page of [20, 30, 40, 50, 60, 70, 80, 90]) {
+        const pageId = getPageId(FILE_ID, page);
+        const { effectiveScale, layout } = store.getState();
+        scrollTo(
+          layout?.geometry(effectiveScale).top(page) ?? panic("Missing layout"),
+        );
+        await waitFor(() => {
+          expect(store.getState().pages.has(pageId)).toBe(true);
+        });
+      }
+      expect(store.getState().pages.has(getPageId(FILE_ID, 1))).toBe(false);
+      scrollTo(0);
+      await waitFor(() => {
+        expect(layerOf() !== null).toBe(true);
+      });
+      expect(layerOf() === layer).toBe(false);
     },
   });
 });

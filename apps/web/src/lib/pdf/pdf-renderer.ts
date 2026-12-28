@@ -2,7 +2,7 @@ import { Result } from "better-result";
 
 import { detached } from "@/lib/detached";
 import { EOC_CLASS_NAME } from "@/lib/pdf/consts";
-import type { RenderedPage } from "@/lib/pdf/pdf-context";
+import type { RenderedPage, ShownPage } from "@/lib/pdf/pdf-context";
 import {
   browserUnsupportedViewerError,
   PDFViewerError,
@@ -10,7 +10,7 @@ import {
 import { isPdfRenderCancellation } from "@/lib/pdf/pdf-renderer.logic";
 import { getCanvasSize } from "@/lib/pdf/utils";
 import { loadViewer } from "@/lib/pdf/viewer-loader";
-import type { PageViewport, PDFPageProxy } from "@/lib/pdf/viewer-loader";
+import type { PageViewport } from "@/lib/pdf/viewer-loader";
 
 import { mountText } from "./viewer-text";
 
@@ -36,14 +36,22 @@ const createCanvasElement = (viewport: PageViewport): HTMLCanvasElement => {
   return canvas;
 };
 
+/**
+ * The words of a page, laid out once at the scale of `viewport`. A selection
+ * ends when its nodes leave the document, so a page drawn at another size
+ * keeps this layer and CSS scales it with the page.
+ */
 const createTextLayerElement = (viewport: PageViewport): HTMLDivElement => {
   const textLayerDiv = document.createElement("div");
 
   Object.assign(textLayerDiv.style, {
     height: `${viewport.height}px`,
-    inset: "0",
+    left: "0",
     lineHeight: "1",
     position: "absolute",
+    top: "0",
+    transform: `scale(calc(var(--total-scale-factor) / ${viewport.scale}))`,
+    transformOrigin: "0 0",
     width: `${viewport.width}px`,
   });
 
@@ -72,8 +80,7 @@ const createEndOfContent = () => {
 };
 
 export const renderPage = async (
-  proxy: PDFPageProxy,
-  viewport: PageViewport,
+  { proxy, text, viewport }: Pick<ShownPage, "proxy" | "text" | "viewport">,
   signal: AbortSignal,
 ): Promise<Result<RenderedPage, PDFViewerError>> =>
   await Result.tryPromise({
@@ -94,7 +101,6 @@ export const renderPage = async (
       }
 
       const canvas = createCanvasElement(viewport);
-      const textLayerDiv = createTextLayerElement(viewport);
 
       const ctx = canvas.getContext("2d");
       if (ctx) {
@@ -110,25 +116,27 @@ export const renderPage = async (
       try {
         const [, lines] = await Promise.all([
           renderTask.promise,
-          proxy.lines(),
+          text.layer ? [] : proxy.lines(),
         ]);
         signal.throwIfAborted();
-        mountText({
-          layer: textLayerDiv,
-          lines,
-          page: proxy,
+        if (!text.layer) {
+          text.layer = createTextLayerElement(viewport);
+          mountText({
+            layer: text.layer,
+            lines,
+            page: proxy,
+            viewport,
+            detached,
+          });
+        }
+        return Result.ok({
+          canvas,
+          textLayerDiv: text.layer,
           viewport,
-          detached,
         });
       } finally {
         signal.removeEventListener("abort", onAbort);
       }
-
-      return Result.ok({
-        canvas,
-        textLayerDiv,
-        viewport,
-      });
     },
     catch: (err) =>
       isPdfRenderCancellation(err, null)
