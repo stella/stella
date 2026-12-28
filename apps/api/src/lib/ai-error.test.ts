@@ -385,6 +385,7 @@ describe("classifyAIError", () => {
     { code: "insufficient_quota" },
     { type: "insufficient_quota" },
     { error: { code: "credit_balance_exhausted" } },
+    { code: "api_key_spend_limit_exceeded" },
   ])(
     "a statusless body naming an account out of credit (%j) is its billing",
     (body) => {
