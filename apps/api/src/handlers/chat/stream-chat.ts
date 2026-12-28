@@ -217,13 +217,13 @@ import {
 import {
   assistantMessageStartChunk,
   attachSnapshotMessageOwners,
+  createChunkMessageIdRemapper,
   createTurnMessageIdMapper,
   ensureAssistantMessageStart,
   findDeniedApprovals,
   keepDeniedApprovalsOnScreen,
   normalizeFinalAssistantMessageId,
   presentStoredHistory,
-  remapOutgoingMessageIds,
 } from "@/api/handlers/chat/stream-message-identity";
 import type {
   DeniedApproval,
@@ -3802,6 +3802,7 @@ type StreamSettlementOptions = Pick<
   /** Whether the run streamed an answer (see `processServerChatStream`). */
   getProducedAnswer: () => boolean;
   terminal: { state: "open" | "settled" };
+  remapChunk: ReturnType<typeof createChunkMessageIdRemapper>;
 };
 
 const createStreamSettlement = ({
@@ -3815,6 +3816,7 @@ const createStreamSettlement = ({
   onFinish,
   onRelease,
   processor,
+  remapChunk,
   deferredRunFinishedChunks,
   rawArgumentsByIncompleteToolCallId,
   toolCallsWithCompleteInput,
@@ -3875,14 +3877,10 @@ const createStreamSettlement = ({
       refusal: actionAdmissionRefusal(abortSignal.reason),
     };
   };
-  /** What the source still holds back, under the turn's message ids: it has
-   *  not passed the read that gives them (`readSourceUntilCut`). */
+  /** What the source still holds back, given its ids as every chunk read from
+   *  the source is. */
   const heldChunks = (): PublicStreamChunk[] =>
-    (flushPendingSource?.() ?? []).map((chunk) =>
-      "messageId" in chunk && typeof chunk.messageId === "string"
-        ? { ...chunk, messageId: mapMessageId(chunk.messageId) }
-        : chunk,
-    );
+    arrayOrEmpty(flushPendingSource?.()).map(remapChunk);
   /** Stores how the turn ended. What comes back is stored text that viewers
    *  have not been sent yet. */
   const terminalize = async ({
@@ -4517,6 +4515,15 @@ type ReadSourceUntilCutArgs = Pick<
   "initialMessages" | "mapMessageId" | "source"
 > & { signal: AbortSignal };
 
+const mapChunks = async function* (
+  source: AsyncIterable<PublicStreamChunk>,
+  map: (chunk: PublicStreamChunk) => PublicStreamChunk,
+): AsyncIterable<PublicStreamChunk> {
+  for await (const chunk of source) {
+    yield map(chunk);
+  }
+};
+
 /** A provider that ignores cancellation cannot hold the turn's settlement.
  * @yields Source chunks until the run is cut short.
  */
@@ -4535,11 +4542,7 @@ const readSourceUntilCut = async function* ({
       mapMessageId(ASSISTANT_RESPONSE_MESSAGE_ID_SENTINEL),
     source: keepDeniedApprovalsOnScreen({
       deniedApprovals: findDeniedApprovals(initialMessages),
-      source: remapOutgoingMessageIds({
-        existingMessageIds: new Set(initialMessages.map(({ id }) => id)),
-        mapMessageId,
-        source,
-      }),
+      source,
     }),
   })[Symbol.asyncIterator]();
   let ended = false;
@@ -4795,6 +4798,10 @@ export const processServerChatStream = async function* ({
   // persistence so a callback failure cannot re-enter and double-write a
   // different outcome from catch/finally.
   const terminal: { state: "open" | "settled" } = { state: "open" };
+  const remapChunk = createChunkMessageIdRemapper({
+    existingMessageIds: new Set(initialMessages.map(({ id }) => id)),
+    mapMessageId,
+  });
   const {
     admissionLost,
     admissionCutByControl,
@@ -4815,6 +4822,7 @@ export const processServerChatStream = async function* ({
     onFinish,
     onRelease,
     processor,
+    remapChunk,
     deferredRunFinishedChunks,
     rawArgumentsByIncompleteToolCallId,
     toolCallsWithCompleteInput,
@@ -4828,7 +4836,7 @@ export const processServerChatStream = async function* ({
     for await (const sourceRead of readSourceUntilCut({
       initialMessages,
       mapMessageId,
-      source: releasable.source,
+      source: mapChunks(releasable.source, remapChunk),
       signal: runSignal,
     })) {
       if (Result.isError(sourceRead)) {
@@ -4912,12 +4920,7 @@ export const processServerChatStream = async function* ({
       runCancelled: runState.cancelled,
       toolCallsWithCompleteInput,
     });
-    yield* await terminalize({
-      // A stopped outcome flushes the pending source into the processor,
-      // which has to be finalized again for that content to reach the message.
-      flushProcessor: isStoppedOutcome(outcome),
-      outcome,
-    });
+    yield* await terminalize({ outcome });
     yield* closingChunks(outcome, responseMessageId, finalRunFinishedChunks);
   } catch (error) {
     if (admissionLost()) {
@@ -5341,22 +5344,16 @@ export const transformOutgoingStream = async function* ({
   });
   // A cut-short turn flushes synchronously: its tail is stamped from what the
   // turn already resolved, and a decision it had not loses only its number.
-  const flushNow = (): StreamChunk[] =>
+  registerPendingFlush?.(() =>
     stamper === undefined
       ? transform.flush()
-      : transform.flush().map((chunk) => stampedChunk(chunk, stamper));
-  registerPendingFlush?.(flushNow);
+      : transform.flush().map((chunk) => stampedChunk(chunk, stamper)),
+  );
 
-  try {
-    for await (const chunk of source) {
-      for (const transformed of transform(chunk)) {
-        yield await stampChunk(transformed, stamper);
-      }
+  for await (const chunk of source) {
+    for (const transformed of transform(chunk)) {
+      yield await stampChunk(transformed, stamper);
     }
-  } catch (error) {
-    // The text before the failure is still the answer's.
-    yield* flushNow();
-    throw error;
   }
 
   for (const flushed of transform.flush()) {

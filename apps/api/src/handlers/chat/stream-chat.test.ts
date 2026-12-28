@@ -5524,9 +5524,112 @@ describe("chat stream client-disconnect persistence", () => {
     });
   }
 
-  // Each text ends in what may still become a placeholder, so its end is held
+  // Each delta ends in what may still become a placeholder, so its end is held
   // back when the turn ends.
-  for (const text of ["Path C:\\", "See [PERSON", "Ask [PERSON_1]["]) {
+  const heldPieces = [
+    ...["Path C:\\", "See [PERSON", "Ask [PERSON_1]["].flatMap((delta) => [
+      { delta, kind: "text" as const },
+      { delta, kind: "reasoning" as const },
+    ]),
+    { delta: '{"names":["[PERSON_1]","[PERSON', kind: "arguments" as const },
+  ];
+  const HELD_IDS = {
+    arguments: "call-1",
+    reasoning: "reasoning-block",
+    text: messageId,
+  };
+  /** The pieces of one kind that were streamed, each with the id of what it
+   *  belongs to. */
+  const streamedPieces = (
+    chunks: readonly StreamChunk[],
+    kind: keyof typeof HELD_IDS,
+  ) =>
+    chunks.flatMap((chunk) => {
+      if (kind === "text" && chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
+        return [{ id: chunk.messageId, text: chunk.delta }];
+      }
+      if (
+        kind === "reasoning" &&
+        chunk.type === EventType.REASONING_MESSAGE_CONTENT
+      ) {
+        return [{ id: chunk.messageId, text: chunk.delta }];
+      }
+      return kind === "arguments" && chunk.type === EventType.TOOL_CALL_ARGS
+        ? [{ id: chunk.toolCallId, text: chunk.delta }]
+        : [];
+    });
+  const storedPieces = (
+    { parts }: { parts: ChatMessage["parts"] },
+    kind: keyof typeof HELD_IDS,
+  ) =>
+    parts.flatMap((part) => {
+      if (
+        (kind === "text" && part.type === "text") ||
+        (kind === "reasoning" && part.type === "thinking")
+      ) {
+        return [part.content];
+      }
+      return kind === "arguments" && part.type === "tool-call"
+        ? [part.arguments]
+        : [];
+    });
+  const openingOf = (kind: keyof typeof HELD_IDS): PublicStreamChunk[] => {
+    switch (kind) {
+      case "text":
+        return [];
+      case "reasoning":
+        return [
+          { type: EventType.REASONING_START, messageId: HELD_IDS.reasoning },
+          {
+            type: EventType.REASONING_MESSAGE_START,
+            messageId: HELD_IDS.reasoning,
+            role: "reasoning",
+          },
+        ];
+      case "arguments":
+        return [
+          {
+            type: EventType.TOOL_CALL_START,
+            parentMessageId: "provider-message",
+            toolCallId: HELD_IDS.arguments,
+            toolCallName: "ask-user",
+          },
+        ];
+      default:
+        kind satisfies never;
+        return panic("Unhandled held content");
+    }
+  };
+  const pieceOf = (
+    kind: keyof typeof HELD_IDS,
+    delta: string,
+  ): PublicStreamChunk => {
+    switch (kind) {
+      case "text":
+        return {
+          type: EventType.TEXT_MESSAGE_CONTENT,
+          delta,
+          messageId: "provider-message",
+        };
+      case "reasoning":
+        return {
+          type: EventType.REASONING_MESSAGE_CONTENT,
+          delta,
+          messageId: HELD_IDS.reasoning,
+        };
+      case "arguments":
+        return {
+          type: EventType.TOOL_CALL_ARGS,
+          delta,
+          toolCallId: HELD_IDS.arguments,
+        };
+      default:
+        kind satisfies never;
+        return panic("Unhandled held content");
+    }
+  };
+
+  for (const { delta, kind } of heldPieces) {
     for (const ending of [
       "completed",
       "run-error",
@@ -5536,11 +5639,22 @@ describe("chat stream client-disconnect persistence", () => {
       "deadline",
       "disconnected",
     ] as const) {
-      test(`"${text}" is stored and streamed whole when the turn ends: ${ending}`, async () => {
-        const { getResponseMessage, processor } = accumulatingProcessor();
+      // A run that completes has ended its calls.
+      if (kind === "arguments" && ending === "completed") {
+        continue;
+      }
+      test(`${kind} "${delta}" is stored and streamed whole when the turn ends: ${ending}`, async () => {
+        let responseMessage: ChatMessage | null = null;
+        const processor = new StreamProcessor({
+          events: {
+            onStreamEnd: (message) => {
+              responseMessage = toChatMessage(message);
+            },
+          },
+        });
         const control = new AbortController();
         const deadline = new AbortController();
-        const stored: { outcome: string; text: string }[] = [];
+        const stored: { outcome: string; pieces: string[] }[] = [];
         const source = async function* (): AsyncIterable<PublicStreamChunk> {
           yield* streamChunks([
             {
@@ -5553,16 +5667,10 @@ describe("chat stream client-disconnect persistence", () => {
               messageId: "provider-message",
               role: "assistant",
             },
-            {
-              type: EventType.TEXT_MESSAGE_CONTENT,
-              delta: "Read it. ",
-              messageId: "provider-message",
-            },
-            {
-              type: EventType.TEXT_MESSAGE_CONTENT,
-              delta: text,
-              messageId: "provider-message",
-            },
+            ...openingOf(kind),
+            // The first piece is released at once.
+            pieceOf(kind, delta.slice(0, 2)),
+            pieceOf(kind, delta.slice(2)),
           ]);
           switch (ending) {
             case "completed":
@@ -5613,16 +5721,16 @@ describe("chat stream client-disconnect persistence", () => {
           abortSignal: control.signal,
           deadlineSignal: deadline.signal,
           flushPendingSource: persistenceVisible.flushPending,
-          getResponseMessage,
+          getResponseMessage: () => responseMessage,
           initialMessages: [],
           mapMessageId: createChatMessageIdMapper(() => messageId),
-          onFinish: ({ outcome, responseMessage }) => {
+          onFinish: ({ outcome, responseMessage: message }) => {
             stored.push({
               outcome:
                 outcome.type === "interrupted"
                   ? `interrupted: ${outcome.reason}`
                   : outcome.type,
-              text: textOf(responseMessage),
+              pieces: storedPieces(message, kind),
             });
           },
           processor,
@@ -5637,22 +5745,29 @@ describe("chat stream client-disconnect persistence", () => {
           live.push(chunk);
         }
 
-        const whole = `Read it. ${text.replace("[PERSON_1]", "Klára Hollensteiner")}`;
-        expect(stored.map((end) => end.text)).toEqual([whole]);
-        expect(stored.map((end) => end.outcome)).toEqual([
+        const whole = delta.replace("[PERSON_1]", "Klára Hollensteiner");
+        expect(stored).toEqual([
           {
-            completed: "completed",
-            deadline: "interrupted: timeout",
-            disconnected: "interrupted: client-disconnected",
-            "owner-lost": "interrupted: owner-lost",
-            "run-error": "failed",
-            "source-error": "failed",
-            stopped: "cancelled",
-          }[ending],
+            outcome: {
+              // Thinking alone is no answer.
+              completed: kind === "reasoning" ? "failed" : "completed",
+              deadline: "interrupted: timeout",
+              disconnected: "interrupted: client-disconnected",
+              "owner-lost": "interrupted: owner-lost",
+              "run-error": "failed",
+              "source-error": "failed",
+              stopped: "cancelled",
+            }[ending],
+            pieces: [whole],
+          },
         ]);
+        const pieces = streamedPieces(live, kind);
+        expect(new Set(pieces.map(({ id }) => id))).toEqual(
+          new Set([HELD_IDS[kind]]),
+        );
         // Whoever left reads the stored answer.
         if (ending !== "disconnected") {
-          expect(collectText(live)).toBe(whole);
+          expect(pieces.map(({ text }) => text).join("")).toBe(whole);
         }
       });
     }
