@@ -1711,8 +1711,7 @@
       "running": "Revisando…",
       "saveMarkdown": "Texto formatado (.md)",
       "saveText": "Texto simples (.txt)",
-      "title": "Texto revisado",
-      "waiting": "Cada parte é revisada assim que é transcrita."
+      "title": "Texto revisado"
     },
     "copyMenu": {
       "formatted": "Com formatação",

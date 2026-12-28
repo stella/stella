@@ -48,10 +48,12 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "../dictation/dot-scope.logic";
 import { DotScope } from "../dictation/DotScope";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { DESKTOP_FOOTER_HEIGHT } from "../shared/DesktopSidebarFooter";
 import type { DictationAccess } from "../shared/dictation-access";
 import { detectDesktopPlatform } from "../shared/shortcut-keys";
 import { WindowDragRegion } from "../shared/WindowDragRegion";
@@ -101,6 +103,10 @@ import type {
   Kept,
   PutRequest,
 } from "./transcribe-history";
+import {
+  PANE_HEADER_HEIGHT,
+  RECORDING_HEADER_HEIGHT,
+} from "./transcribe-layout";
 import {
   formatTimestamp,
   isFileChoice,
@@ -1576,7 +1582,13 @@ const PastTranscript = ({
 /** The shape of an opened transcript while it is read. */
 const TranscriptLoading = () => (
   <div aria-hidden="true" className="flex min-h-0 flex-1 flex-col">
-    <div className="flex shrink-0 items-center gap-3 border-b px-7 py-4">
+    <div
+      data-recording-header=""
+      className={cn(
+        RECORDING_HEADER_HEIGHT,
+        "flex shrink-0 items-center gap-3 border-b px-7",
+      )}
+    >
       <RecordingTile size="small" />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <Skeleton className="h-3 w-56 rounded-full" />
@@ -1783,6 +1795,33 @@ const RestyleConfirm = ({ onClose, onConfirm }: RestyleConfirmProps) => {
   );
 };
 
+const RecordingName = ({
+  fileName,
+  meta,
+}: {
+  fileName: string;
+  meta: string;
+}) => (
+  <>
+    {" "}
+    <RecordingTile size="small" />
+    <div className="min-w-0 flex-1">
+      <TruncatedText className="text-sm font-semibold" render={<bdi />}>
+        {fileName}
+      </TruncatedText>
+      <TruncatedText
+        className="text-muted-foreground mt-0.5 text-xs"
+        render={<p />}
+      >
+        {meta}
+      </TruncatedText>
+    </div>
+  </>
+);
+const PANE_HEADER = cn(
+  PANE_HEADER_HEIGHT,
+  "flex shrink-0 items-center gap-2 border-b ps-7 pe-4",
+);
 /** One transcript: the text beside its cleaned-up version, each with
  *  Copy and Save as, Save to matter, and the status row. */
 const TranscriptView = ({
@@ -1903,19 +1942,14 @@ const TranscriptView = ({
   };
   return (
     <>
-      <div className="flex shrink-0 items-center gap-3 border-b px-7 py-4">
-        <RecordingTile size="small" />
-        <div className="min-w-0 flex-1">
-          <TruncatedText className="text-sm font-semibold" render={<bdi />}>
-            {fileName}
-          </TruncatedText>
-          <TruncatedText
-            className="text-muted-foreground mt-0.5 text-xs"
-            render={<p />}
-          >
-            {meta.join(" · ")}
-          </TruncatedText>
-        </div>
+      <div
+        data-recording-header=""
+        className={cn(
+          RECORDING_HEADER_HEIGHT,
+          "flex shrink-0 items-center gap-3 border-b px-7",
+        )}
+      >
+        <RecordingName fileName={fileName} meta={meta.join(" · ")} />
         {matter === null ? null : (
           <Button
             disabled={reasons.save !== undefined}
@@ -1940,7 +1974,7 @@ const TranscriptView = ({
           aria-labelledby={rawTitleId}
           className="flex min-h-0 flex-col border-e"
         >
-          <div className="flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
+          <div data-pane-header="" className={PANE_HEADER}>
             <Heading
               className="flex-1"
               level={2}
@@ -1988,7 +2022,7 @@ const TranscriptView = ({
           aria-labelledby={cleanedTitleId}
           className="flex min-h-0 flex-col"
         >
-          <div className="@container flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
+          <div data-pane-header="" className={cn(PANE_HEADER, "@container")}>
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
               <Heading
                 className="shrink-0 whitespace-nowrap"
@@ -1998,13 +2032,6 @@ const TranscriptView = ({
               >
                 {t("cleaned.title")}
               </Heading>
-              <TruncatedText
-                aria-live="polite"
-                className="text-muted-foreground text-xs"
-                render={<span />}
-              >
-                {cleanedStatus}
-              </TruncatedText>
             </div>
             {editing.edited ? (
               <Button
@@ -2048,6 +2075,13 @@ const TranscriptView = ({
               saveOptions={saveOptions.cleaned}
             />
           </div>
+          <p
+            aria-live="polite"
+            data-cleanup-status=""
+            className="text-muted-foreground text-desc shrink-0 px-7 pt-3 leading-5 empty:pt-0"
+          >
+            {cleanedStatus}
+          </p>
           <ScrollArea className="min-h-0 flex-1">
             <div className="px-7 pt-5 pb-6">
               {hasText && cleanup.started ? (
@@ -2178,7 +2212,11 @@ const StatusRow = ({
       };
       return (
         <div
-          className="text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 py-3 text-xs"
+          data-recording-footer=""
+          className={cn(
+            DESKTOP_FOOTER_HEIGHT,
+            "text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 text-xs",
+          )}
           role="status"
         >
           <span className="text-foreground-strong-muted flex items-center gap-2 font-medium whitespace-nowrap">
@@ -2226,7 +2264,11 @@ const StatusRow = ({
     const share = progressShare(doneMs, totalMs);
     return (
       <div
-        className="text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 py-3 text-xs"
+        data-recording-footer=""
+        className={cn(
+          DESKTOP_FOOTER_HEIGHT,
+          "text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 text-xs",
+        )}
         role="status"
       >
         <span className="text-foreground-strong-muted whitespace-nowrap tabular-nums">
@@ -2264,7 +2306,13 @@ const StatusRow = ({
     );
   }
   return (
-    <div className="flex shrink-0 items-center gap-3 border-t px-7 py-3 text-xs">
+    <div
+      data-recording-footer=""
+      className={cn(
+        DESKTOP_FOOTER_HEIGHT,
+        "flex shrink-0 items-center gap-3 border-t px-7 text-xs",
+      )}
+    >
       <div className="min-w-0 flex-1" role="status">
         <OutcomeLine
           actionFailed={actionFailed}

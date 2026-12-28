@@ -19,6 +19,10 @@ import {
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import type { HistoryListItem } from "./transcribe-history";
+import {
+  PANE_HEADER_HEIGHT,
+  RECORDING_HEADER_HEIGHT,
+} from "./transcribe-layout";
 import { recordingTitle, wholeMinutes } from "./transcribe-logic";
 import { useTranscribeAccount } from "./use-transcribe-account";
 
@@ -124,7 +128,13 @@ export const TranscribeSidebar = ({
         aria-label={t("history.title")}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="shrink-0 p-3">
+        <div
+          data-recording-header=""
+          className={cn(
+            RECORDING_HEADER_HEIGHT,
+            "flex shrink-0 items-center border-b px-3",
+          )}
+        >
           <Button
             aria-current={selected.kind === "new" ? "page" : undefined}
             className="w-full justify-start"
@@ -138,14 +148,17 @@ export const TranscribeSidebar = ({
             {t("history.new")}
           </Button>
         </div>
-        <Heading
-          className="shrink-0 px-5.5 pt-1 pb-1.5"
-          level={2}
-          tone="muted"
-          variant="note"
+        <div
+          data-pane-header=""
+          className={cn(
+            PANE_HEADER_HEIGHT,
+            "flex shrink-0 items-center border-b px-5.5",
+          )}
         >
-          {t("history.title")}
-        </Heading>
+          <Heading level={2} tone="muted" variant="note">
+            {t("history.title")}
+          </Heading>
+        </div>
         <ScrollArea className="min-h-0 flex-1">
           <ul className="flex flex-col gap-0.5 px-3 pb-3">
             {session === null || sessionListed ? null : (
@@ -246,22 +259,19 @@ export const TranscribeSidebar = ({
           ) : null}
         </ScrollArea>
       </nav>
-      {/* The footer keeps the sidebar's own inset from its edges. */}
-      <div className="px-2.5 pb-2">
-        <DesktopSidebarFooter
-          account={account}
-          onOpenAccount={() => {
-            invoke("transcribe_open_settings").catch((error: unknown) => {
-              reportDesktopError({
-                code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
-                operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
-                ...rejectionReason(error),
-                window: DESKTOP_TELEMETRY_WINDOWS.transcribe,
-              });
+      <DesktopSidebarFooter
+        account={account}
+        onOpenAccount={() => {
+          invoke("transcribe_open_settings").catch((error: unknown) => {
+            reportDesktopError({
+              code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+              operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+              ...rejectionReason(error),
+              window: DESKTOP_TELEMETRY_WINDOWS.transcribe,
             });
-          }}
-        />
-      </div>
+          });
+        }}
+      />
     </aside>
   );
 };

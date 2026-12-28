@@ -1711,8 +1711,7 @@
       "running": "Puhastan…",
       "saveMarkdown": "Vormindatud tekst (.md)",
       "saveText": "Lihttekst (.txt)",
-      "title": "Puhastatud tekst",
-      "waiting": "Iga osa puhastatakse kohe, kui see on transkribeeritud."
+      "title": "Puhastatud tekst"
     },
     "copyMenu": {
       "formatted": "Vormindusega",

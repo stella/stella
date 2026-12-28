@@ -1711,8 +1711,7 @@
       "running": "Nettoyage…",
       "saveMarkdown": "Texte formaté (.md)",
       "saveText": "Texte brut (.txt)",
-      "title": "Texte nettoyé",
-      "waiting": "Chaque partie est nettoyée dès qu’elle est transcrite."
+      "title": "Texte nettoyé"
     },
     "copyMenu": {
       "formatted": "Avec la mise en forme",

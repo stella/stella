@@ -14,9 +14,8 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { DesktopSidebarFooter } from "../shared/DesktopSidebarFooter";
-import type { SidebarAccount } from "../shared/DesktopSidebarFooter";
 import { FEATURE_ICONS } from "../shared/feature-icons";
-import { accountDisplay, accountStatusTone } from "./account-presentation";
+import { accountDisplay } from "./account-presentation";
 import type { DesktopAccountState } from "./account-presentation";
 import { isClosingPage } from "./settings-pages";
 import type { SettingsPage } from "./settings-pages";
@@ -42,19 +41,19 @@ export const SettingsSidebar = ({
   topInset: "titleBar" | "none";
 }) => {
   const t = useTranslations("settings");
-  const sidebarAccount = useSettingsAccount(accountState);
+  const display = accountDisplay(accountState);
   const before = pages.filter((page) => !isClosingPage(page));
   const after = pages.filter(isClosingPage);
 
   return (
     <aside
       className={cn(
-        "bg-sidebar text-sidebar-foreground border-sidebar-border flex w-51 shrink-0 flex-col gap-3 overflow-hidden border-e px-4 pb-4",
+        "bg-sidebar text-sidebar-foreground border-sidebar-border flex w-51 shrink-0 flex-col gap-3 overflow-hidden border-e",
         // The pages start below the title bar; the account closes the sidebar.
         topInset === "titleBar" ? "pt-11" : "pt-6",
       )}
     >
-      <ScrollArea axis="vertical" className="min-h-0 flex-1">
+      <ScrollArea axis="vertical" className="min-h-0 flex-1 px-4">
         <nav aria-label={t("title")} className="flex flex-col gap-2">
           <SidebarPages current={current} onSelect={onSelect} pages={before} />
           {after.length > 0 ? (
@@ -73,7 +72,11 @@ export const SettingsSidebar = ({
         </nav>
       </ScrollArea>
       <DesktopSidebarFooter
-        account={sidebarAccount}
+        account={{
+          avatar: display.avatar,
+          name: display.name,
+          status: accountState.status,
+        }}
         onOpenAccount={() => {
           onSelect("general");
         }}
@@ -132,17 +135,4 @@ const SidebarPages = ({
       })}
     </ul>
   );
-};
-
-/** The Settings window's account as the sidebar footer shows it. */
-const useSettingsAccount = (state: DesktopAccountState): SidebarAccount => {
-  const t = useTranslations("settings");
-  const display = accountDisplay(state);
-  const tone = accountStatusTone(display.presentation.status);
-  return {
-    avatar: display.avatar,
-    name: display.name,
-    status:
-      tone === null ? null : { label: t(display.presentation.statusKey), tone },
-  };
 };

@@ -910,10 +910,7 @@ export const CleanedText = ({
         })
       )}
       {transcribing && !parts.some((part) => part.status === "running") ? (
-        <>
-          <Pending />
-          <p className="text-muted-foreground text-xs">{t("waiting")}</p>
-        </>
+        <Pending />
       ) : null}
     </div>
   );

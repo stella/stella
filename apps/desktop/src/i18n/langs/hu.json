@@ -1711,8 +1711,7 @@
       "running": "Javítás…",
       "saveMarkdown": "Formázott szöveg (.md)",
       "saveText": "Egyszerű szöveg (.txt)",
-      "title": "Javított szöveg",
-      "waiting": "Minden rész javítása az átírás után azonnal elindul."
+      "title": "Javított szöveg"
     },
     "copyMenu": {
       "formatted": "Formázással",

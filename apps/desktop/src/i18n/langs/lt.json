@@ -1711,8 +1711,7 @@
       "running": "Tvarkoma…",
       "saveMarkdown": "Formatuotas tekstas (.md)",
       "saveText": "Paprastas tekstas (.txt)",
-      "title": "Sutvarkytas tekstas",
-      "waiting": "Kiekviena dalis sutvarkoma iškart, kai tik ji transkribuojama."
+      "title": "Sutvarkytas tekstas"
     },
     "copyMenu": {
       "formatted": "Su formatavimu",

@@ -1496,7 +1496,6 @@
   "transcribe.cleaned.saveMarkdown": "Formatted text (.md)",
   "transcribe.cleaned.saveText": "Plain text (.txt)",
   "transcribe.cleaned.title": "Cleaned up",
-  "transcribe.cleaned.waiting": "Each part is cleaned up as soon as it is transcribed.",
   "transcribe.copyMenu.formatted": "With formatting",
   "transcribe.copyMenu.hint": "With formatting pastes headings, bold and lists into Word or Outlook. Copy remembers your choice.",
   "transcribe.copyMenu.label": "Copy options",

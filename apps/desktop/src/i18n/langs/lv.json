@@ -1711,8 +1711,7 @@
       "running": "Kārto…",
       "saveMarkdown": "Formatēts teksts (.md)",
       "saveText": "Vienkāršs teksts (.txt)",
-      "title": "Sakārtots teksts",
-      "waiting": "Katra daļa tiek sakārtota, tiklīdz tā ir transkribēta."
+      "title": "Sakārtots teksts"
     },
     "copyMenu": {
       "formatted": "Ar formatējumu",

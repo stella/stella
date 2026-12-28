@@ -1711,8 +1711,7 @@
       "running": "Pulizia in corso…",
       "saveMarkdown": "Testo formattato (.md)",
       "saveText": "Testo semplice (.txt)",
-      "title": "Testo ripulito",
-      "waiting": "Ogni parte viene ripulita non appena è trascritta."
+      "title": "Testo ripulito"
     },
     "copyMenu": {
       "formatted": "Con formattazione",

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { panic } from "better-result";
 
+import ar from "../../src/i18n/langs/ar.json" with { type: "json" };
 import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import { desktopCspViolations, enforceDesktopCsp } from "./desktop-csp";
 import { docxBodyText } from "./docx-text";
@@ -26,6 +27,9 @@ const MATTER = {
 };
 
 type Variant = {
+  disconnected?: boolean;
+  windows?: boolean;
+  arabic?: boolean;
   localReady?: boolean;
   model?: { id: string; displayName: string; provider: string | null };
   /** Snapshot reads fail until the spec lets them answer. */
@@ -99,9 +103,14 @@ const open = async (
 ) => {
   await page.setViewportSize(SIZE);
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
-  await page.addInitScript((userAgent) => {
-    Object.defineProperty(navigator, "userAgent", { get: () => userAgent });
-  }, MAC_USER_AGENT);
+  await page.addInitScript(
+    (userAgent) => {
+      Object.defineProperty(navigator, "userAgent", { get: () => userAgent });
+    },
+    variant.windows
+      ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+      : MAC_USER_AGENT,
+  );
   await installTauriIpc(page, {
     windowLabel: "transcribe",
     unhandled: "rejectAsUnexpected",
@@ -129,6 +138,8 @@ const open = async (
           firstStartRefused,
           firstStartHeld,
           firstLiveFails,
+          disconnected,
+          arabic,
           cleanupHeld,
           firstCleanupFails,
           saveHeld,
@@ -196,7 +207,7 @@ const open = async (
         account_record_use: () => null,
         desktop_report_error: () => null,
         get_desktop_appearance: () => "system",
-        get_desktop_language: () => "en",
+        get_desktop_language: () => (arabic ? "ar" : "en"),
         // A window opened again starts in the language it stored.
         set_desktop_language: () => null,
         transcribe_get_snapshot: () => {
@@ -433,11 +444,14 @@ const open = async (
             autoCleanup: true,
           };
         },
-        account_get_display_identity: () => ({
-          status: "connected",
-          name: "Eva Novak",
-          avatar: null,
-        }),
+        account_get_display_identity: () =>
+          disconnected
+            ? { status: "disconnected" }
+            : {
+                status: "connected",
+                name: "Eva Novak",
+                avatar: null,
+              },
         transcribe_open_settings: () => null,
         transcribe_pause: () => null,
         transcribe_resume: () => null,
@@ -980,9 +994,7 @@ test("the cleaned-up text stays read-only while a part is being cleaned up", asy
   await open(page, "light", { cleanupHeld: true });
   const t = en.transcribe;
   await transcribeAll(page);
-  const status = cleanedPane(page).locator(
-    "[data-slot=truncated-text][aria-live=polite]",
-  );
+  const status = cleanedPane(page).locator("[data-cleanup-status]");
   await expect(status).toHaveText(t.cleaned.running);
   await expect(cleanedEditor(page)).toHaveCount(0);
   await releaseHeld(page);
@@ -1838,3 +1850,89 @@ test("without a company name the cloud model is described only when selected", a
     page.getByRole("paragraph").filter({ hasText: t.localMissingCloud }),
   ).toBeVisible();
 });
+
+for (const windows of [true, false]) {
+  for (const disconnected of [true, false]) {
+    const platform = windows ? "windows" : "mac";
+    const account = disconnected ? "disconnected" : "linked";
+    test(`live transcript bars meet on ${platform} while ${account}`, async ({
+      page,
+    }, info) => {
+      const arabic = windows;
+      const messages = arabic ? ar : en;
+      await open(page, disconnected ? "dark" : "light", {
+        windows,
+        disconnected,
+        arabic,
+        cleanupHeld: true,
+      });
+      await page
+        .getByRole("button", {
+          name: messages.transcribe.drop.record,
+          exact: true,
+        })
+        .click();
+      await expect(page.locator("[data-recording-footer]")).toContainText(
+        messages.dictation.preview.listening,
+      );
+      await emitTauriEvent(page, "transcribe-piece", {
+        job: 1,
+        index: 0,
+        startMs: 0,
+        endMs: 12_000,
+        pauseBeforeMs: 0,
+        text: "Memo to file. I spoke with opposing counsel about the revised schedule.",
+      });
+      const button = page.locator("[data-sidebar-account]");
+      if (disconnected) {
+        await expect(button).toContainText(messages.settings.notConnected);
+        await expect(button).toContainText(messages.agentSubscriptions.signIn);
+      } else {
+        await expect(button).toHaveAccessibleName(
+          new RegExp(messages.settings.accountLinked, "u"),
+        );
+
+        await expect(
+          button.locator("[data-slot=sidebar-account-status]"),
+        ).toHaveCSS("position", "absolute");
+      }
+      await expect(page.locator("[data-cleanup-status]")).toHaveText(
+        messages.transcribe.cleaned.running,
+      );
+      const dims = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const measure = (selector: string) =>
+          Array.from(document.querySelectorAll(selector), (node) => {
+            const { top, height } = node.getBoundingClientRect();
+            return { top, height, mid: top + height / 2 };
+          }).filter((box) => box.height > 0);
+        return {
+          header: measure("[data-recording-header]"),
+          pane: measure("[data-pane-header]"),
+          footer: measure("[data-slot=sidebar-footer],[data-recording-footer]"),
+          centres: measure(
+            "[data-sidebar-account],[data-recording-footer] > span:first-child",
+          ),
+        };
+      });
+      expect(dims.header).toHaveLength(2);
+      expect(dims.pane).toHaveLength(3);
+      expect(dims.footer).toHaveLength(2);
+      for (const boxes of [dims.header, dims.pane, dims.footer]) {
+        for (const box of boxes) {
+          expect(box).toEqual(boxes.at(0));
+        }
+      }
+      expect(dims.centres).toHaveLength(2);
+      const middles = dims.centres.map((box) => box.mid);
+      expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(
+        1,
+      );
+      await info.attach("aligned", {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+      expect(await unexpectedTauriCalls(page)).toEqual([]);
+    });
+  }
+}
