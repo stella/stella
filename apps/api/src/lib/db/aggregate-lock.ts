@@ -2592,8 +2592,7 @@ const EGRESS_QUEUE_BEHIND_WRITERS_MS = 1000;
 export type ChatStoredContentEgressHold = {
   /**
    * Runs the provider call and stops it once a transaction, such as a member's
-   * removal, waits for the owner's fence. Another egress is no reason to stop:
-   * it polls, or queues for less than the time before the first question.
+   * removal, waits for the owner's fence. Another egress is no reason to stop.
    */
   giveWay: <V>(
     call: (stop: AbortSignal) => Promise<V>,
@@ -2602,7 +2601,11 @@ export type ChatStoredContentEgressHold = {
 
 const waitingRow = v.object({ waiting: v.boolean() });
 
-/** Whether a transaction is queued in Postgres for the owner's fence. */
+/**
+ * Whether a transaction is queued in Postgres for the owner's fence. Another
+ * egress can queue there too, but only from its place in the line, whose key
+ * it holds.
+ */
 const chatOwnerEgressFenceWaitedFor = async (
   session: AdvisoryLineSession,
   ownerKey: string,
@@ -2616,12 +2619,26 @@ const chatOwnerEgressFenceWaitedFor = async (
     ],
     values,
   );
+  const inLine = pairLockedBy(
+    "l",
+    [
+      { integer: CHAT_OWNER_STORED_CONTENT_EGRESS_LINE_NAMESPACE },
+      { hashOf: ownerKey },
+    ],
+    values,
+  );
   const row = firstSessionRow(
     await session.unsafe(
-      `SELECT EXISTS (
-         SELECT 1 FROM pg_catalog.pg_locks w
+      `WITH held AS MATERIALIZED (
+           SELECT * FROM pg_catalog.pg_locks)
+       SELECT EXISTS (
+         SELECT 1 FROM held w
           WHERE ${lock}
-            AND NOT w.granted) AS waiting`,
+            AND NOT w.granted
+            AND NOT EXISTS (
+              SELECT 1 FROM held l
+               WHERE ${inLine}
+                 AND l.pid = w.pid)) AS waiting`,
       values,
     ),
   );
@@ -2747,10 +2764,7 @@ export const withChatStoredContentEgressSessionLock = async <T>({
               await chatOwnerEgressFenceWaitedFor(connection, ownerKey),
             call,
             pause: async (milliseconds, ended) => {
-              // It rejects only when `ended` aborts, which ends the pause.
-              await Result.tryPromise(
-                async () => await sleepFor(milliseconds, { signal: ended }),
-              );
+              await sleepFor(milliseconds, { signal: ended });
             },
             captureQuestionFailure: captureLineFailure,
           }),

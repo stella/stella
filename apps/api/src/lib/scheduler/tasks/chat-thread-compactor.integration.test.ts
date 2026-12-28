@@ -645,6 +645,7 @@ describe("chat thread compactor", () => {
     /** Runs the compactor while somebody waits once the model is writing. */
     const runWithWaiter = async () => {
       const writing = Promise.withResolvers<undefined>();
+      const stopReasons: unknown[] = [];
       modelSpy.mockImplementation(async ({ abortSignal }) => {
         const stopped = Promise.withResolvers<undefined>();
         abortSignal?.addEventListener(
@@ -656,6 +657,7 @@ describe("chat thread compactor", () => {
         );
         writing.resolve(undefined);
         await stopped.promise;
+        stopReasons.push(abortSignal?.reason);
         abortSignal?.throwIfAborted();
         return SUMMARY_MARKDOWN;
       });
@@ -678,6 +680,10 @@ describe("chat thread compactor", () => {
             ),
         }),
       );
+      // The waiter ended the call; the run's own deadline is a TimeoutError.
+      expect(stopReasons).toEqual([
+        expect.objectContaining({ name: "AbortError" }),
+      ]);
       modelSpy.mockClear();
       modelSpy.mockImplementation(async () => SUMMARY_MARKDOWN);
     };

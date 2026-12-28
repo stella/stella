@@ -853,6 +853,76 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
+    // timeout: the second egress is watched through several real one-second
+    // questions of the holder, on top of opening three sessions.
+    test("an egress queued behind the holder's transaction does not stop its call", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient();
+        const first = await openClient().sql.reserve();
+        const second = await openClient().sql.reserve();
+        const secondPid = await backendPid(second);
+        const fence = {
+          organizationId: mintAuthProviderId<"organization">(),
+          threadId: createSafeId<"chatThread">(),
+          userId: mintAuthProviderId<"user">(),
+        };
+        const providerEntered = deferred();
+        const releaseProvider = deferred();
+        const holding = withChatStoredContentEgressSessionLock({
+          connection: first,
+          ...fence,
+          ...EGRESS_WAIT,
+          work: async ({ giveWay }) => {
+            // An egress in line queues in Postgres only while the holder is in
+            // a transaction.
+            await first.unsafe("BEGIN");
+            const outcome = await giveWay(async (stop) => {
+              providerEntered.resolve();
+              await releaseProvider.promise;
+              return stop.aborted ? "stopped" : "undisturbed";
+            });
+            await first.unsafe("COMMIT");
+            return outcome;
+          },
+        });
+        let waiting: Promise<unknown> | undefined;
+        try {
+          await Promise.race([providerEntered.promise, holding]);
+          waiting = withChatStoredContentEgressSessionLock({
+            connection: second,
+            ...fence,
+            ...EGRESS_WAIT,
+            work: async () => {
+              await Promise.resolve();
+            },
+          });
+          // One turn in the queue lasts a second, too short for five samples,
+          // so the holder has asked during at least one whole turn.
+          let samples = 0;
+          await waitForExternalState({
+            description: "five samples of the queued egress",
+            intervalMs: 300,
+            read: async () => {
+              const queued = await observer.sql<
+                { pid: number }[]
+              >`SELECT pid FROM pg_locks WHERE pid = ${secondPid} AND locktype = 'advisory' AND NOT granted`;
+              samples += queued.length;
+              return samples >= 5;
+            },
+          });
+        } finally {
+          releaseProvider.resolve();
+        }
+        expect((await holding).unwrap()).toEqual({
+          status: "settled",
+          value: "undisturbed",
+        });
+        await waiting;
+        await first.release();
+        await second.release();
+      });
+    }, 30_000);
+
     // timeout: the waiter spends its full 3 s real-clock budget before it
     // refuses, on top of opening three sessions.
     test("a second egress waits for the fence idle in Postgres and refuses at its budget", async () => {

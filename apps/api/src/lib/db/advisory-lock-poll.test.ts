@@ -114,6 +114,34 @@ describe("callGivingWay", () => {
     expect(failure).toBe(refused);
   });
 
+  test("a call that fails while a question is under way fails as itself", async () => {
+    const refused = new TypeError("The provider refused");
+    const asking = Promise.withResolvers<undefined>();
+    const callEnded = Promise.withResolvers<undefined>();
+    const failure = await rejectionOf(
+      callGivingWay({
+        call: async () => {
+          await asking.promise;
+          return await Promise.reject(refused);
+        },
+        captureQuestionFailure: async () => await Promise.resolve(),
+        // Its answer comes only after the call has failed.
+        isWaitedFor: async () => {
+          asking.resolve(undefined);
+          await callEnded.promise;
+          return true;
+        },
+        pause: async (_milliseconds, ended) => {
+          ended.addEventListener("abort", () => {
+            callEnded.resolve(undefined);
+          });
+          await Promise.resolve();
+        },
+      }),
+    );
+    expect(failure).toBe(refused);
+  });
+
   test("asks nothing after the call has ended", async () => {
     let asked = 0;
     const outcome = await callGivingWay({
@@ -123,9 +151,10 @@ describe("callGivingWay", () => {
         asked += 1;
         return await Promise.resolve(true);
       },
-      // As the real pause: it ends with the call.
+      // As the real pause: it ends with the call, by rejecting.
       pause: async (_milliseconds, ended) => {
         await untilStopped(ended);
+        ended.throwIfAborted();
       },
     });
     expect(outcome).toEqual({ status: "settled", value: "done" });

@@ -89,7 +89,10 @@ export type GiveWayOptions<T> = {
   isWaitedFor: () => Promise<boolean>;
   /** The long call. It settles soon after `stop` aborts. */
   call: (stop: AbortSignal) => Promise<T>;
-  /** Pauses between two questions; ends early, without failing, on `ended`. */
+  /**
+   * Pauses between two questions; ends early on `ended`, whether it resolves
+   * or rejects then. No question follows either way.
+   */
   pause: (ms: number, ended: AbortSignal) => Promise<void>;
   /** Records the first question that failed; a failed one never stops the call. */
   captureQuestionFailure: (error: unknown) => Promise<void>;
@@ -111,14 +114,19 @@ export const callGivingWay = async <T>({
 }: GiveWayOptions<T>): Promise<GiveWayOutcome<T>> => {
   const stop = new AbortController();
   const ended = new AbortController();
+  const hasEnded = () => ended.signal.aborted;
   const watch = async () => {
     let captured = false;
     for (;;) {
       await pause(intervalMs, ended.signal);
-      if (ended.signal.aborted) {
+      if (hasEnded()) {
         return;
       }
       const asked = await Result.tryPromise(isWaitedFor);
+      // The call ended by itself meanwhile: its own answer or failure stands.
+      if (hasEnded()) {
+        return;
+      }
       if (asked.isOk() && asked.value) {
         stop.abort();
         return;
@@ -138,7 +146,8 @@ export const callGivingWay = async <T>({
   };
   const [settled] = await Promise.all([
     calling(),
-    // A failure to record a failed question must not cost the call's answer.
+    // A pause that `ended` cut short, or a failure to record a failed
+    // question, must not cost the call's answer.
     Result.tryPromise(watch),
   ]);
   if (settled.isOk()) {
