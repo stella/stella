@@ -511,9 +511,9 @@ export class ChatTurnOwnership {
     return this.liveRuns.get(executionId);
   }
 
-  /** The threads whose runs are not over. */
-  runThreadIds(): SafeId<"chatThread">[] {
-    return [...this.liveRuns.values()].map((run) => run.threadId);
+  /** The runs that are not over. */
+  openRuns(): ChatTurnRun[] {
+    return [...this.liveRuns.values()];
   }
 
   /** Track `run`; while relinquishing, it is cut short at once. */
