@@ -138,6 +138,7 @@ const openDialog = (
                 }}
               >
                 <RecordPaymentDialog
+                  invoiceDate="2026-01-03"
                   kind="payment"
                   {...props}
                   invoiceId={invoiceId}
