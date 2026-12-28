@@ -356,16 +356,10 @@ const TranscriptionSetting = ({
     preferences,
     offered.isOk() ? list : null,
   );
-  // The provider of the picked model keeps what is dictated: said in full,
-  // as where it is picked on the computer.
   const defaultId = offered.isOk() ? offered.value.defaultModelId : null;
   const defaultName = list.find((model) => model.id === defaultId)?.displayName;
   const effective = selected ?? defaultId;
   const active = list.find((model) => model.id === effective);
-  const provider =
-    active?.retainsData === true
-      ? (active.provider ?? active.displayName)
-      : undefined;
   let modelNote = offered.isOk() ? null : t("dictationModelsUnavailable");
   if (standing === "withdrawn") {
     modelNote = t("dictationModelWithdrawnHint");
@@ -481,21 +475,40 @@ const TranscriptionSetting = ({
           ))}
         </View>
       ) : null}
-      <Text variant="caption">{t("dictationAudioStorage")}</Text>
-      {provider === undefined ? null : (
-        <View accessibilityRole="alert" className="flex-row items-start gap-2">
-          <View className="bg-warning mt-5 size-2 rounded-full" />
-          <View className="flex-1">
-            <DottedDetail
-              title={t("dictationRetainsTitle", { provider })}
-              detail={t("dictationModelRetainsWarning", { provider })}
-            >
-              {t("dictationRetainsTitle", { provider })}
-            </DottedDetail>
-          </View>
-        </View>
-      )}
+      <AudioStorageNote active={active} choosing={choosing} />
       {modelNote === null ? null : <Text variant="caption">{modelNote}</Text>}
+    </View>
+  );
+};
+
+const AudioStorageNote = ({
+  active,
+  choosing,
+}: {
+  active: DesktopDictationModels["models"][number] | undefined;
+  choosing: boolean;
+}) => {
+  const t = useTranslations("settings");
+  if (active === undefined) {
+    return null;
+  }
+  if (active.retainsData !== true) {
+    return choosing ? null : (
+      <Text variant="caption">{t("dictationAudioStorage")}</Text>
+    );
+  }
+  const provider = active.provider ?? active.displayName;
+  return (
+    <View accessibilityRole="alert" className="flex-row items-start gap-2">
+      <View className="bg-warning mt-5 size-2 rounded-full" />
+      <View className="flex-1">
+        <DottedDetail
+          title={t("dictationRetainsTitle", { provider })}
+          detail={t("dictationModelRetainsWarning", { provider })}
+        >
+          {t("dictationRetainsTitle", { provider })}
+        </DottedDetail>
+      </View>
     </View>
   );
 };
