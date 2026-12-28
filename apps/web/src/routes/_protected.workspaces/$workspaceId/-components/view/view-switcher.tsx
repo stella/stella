@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -200,20 +201,18 @@ export const ViewSwitcher = ({
     // Capture visibility once, before the mutation records the request for retries.
     if (layout.type === "filesystem") {
       setPreparing(true);
-      try {
-        const properties = await queryClient.fetchQuery(
-          propertiesOptions(workspaceId),
-        );
-        layout = {
-          ...layout,
-          hiddenProperties: standardFilesHiddenProperties(properties),
-        };
-      } catch (error) {
-        notifyUserError(error, t("errors.failedToCreateView"));
+      const properties = await Result.tryPromise(() =>
+        queryClient.query(propertiesOptions(workspaceId)),
+      );
+      setPreparing(false);
+      if (Result.isError(properties)) {
+        notifyUserError(properties.error, t("errors.failedToCreateView"));
         return;
-      } finally {
-        setPreparing(false);
       }
+      layout = {
+        ...layout,
+        hiddenProperties: standardFilesHiddenProperties(properties.value),
+      };
     }
     createView.mutate(
       { name: "", layout },
