@@ -23,6 +23,7 @@ import {
 import { readGrantAiClientAccess } from "@/api/db/root";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
 import { getOutlookAddinRedirectUri } from "@/api/lib/auth/outlook-addin-origin";
+import type { SafeId } from "@/api/lib/branded-types";
 import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import type { OAUTH_REGISTRATION_SCOPE_POLICY } from "@/api/lib/db/oauth-scope-policy";
 import { readHeldOAuthGrant } from "@/api/lib/oauth-connections";
@@ -485,27 +486,24 @@ export const getOAuthConsentInfo = (
 };
 
 /**
- * Whether the active organization lets this member connect the client, so
+ * Whether the active organization lets this member connect assistants, so
  * the consent page can say so before the member allows it; consent itself
- * refuses the same way (`organization-grant-guard.ts`). stella's own apps
- * and a session with no active organization are never refused here.
+ * refuses the same way (`organization-grant-guard.ts`). The caller exempts
+ * stella's own apps. A session outside any organization has no restriction.
  */
-const consentAiClientAccess = async ({
-  clientId,
-  session,
-  verifiedOrigins,
+export const sessionAiClientAccess = async ({
+  userId,
+  activeOrganizationId,
 }: {
-  clientId: string;
-  session: { userId: string; activeOrganizationId?: string | null | undefined };
-  verifiedOrigins: readonly string[];
+  userId: SafeId<"user">;
+  activeOrganizationId: SafeId<"organization"> | null;
 }): Promise<"allowed" | "not_allowed"> => {
-  const organizationId = session.activeOrganizationId;
-  if (!organizationId || !isAiClientPolicyClient(clientId, verifiedOrigins)) {
+  if (!activeOrganizationId) {
     return "allowed";
   }
   const access = await readGrantAiClientAccess({
-    organizationId: brandPersistedOrganizationId(organizationId),
-    userId: brandPersistedUserId(session.userId),
+    organizationId: activeOrganizationId,
+    userId,
   });
   return aiClientRefuses(access) ? "not_allowed" : "allowed";
 };
@@ -539,17 +537,24 @@ export const createOAuthConsentInfoPlugin = (
           }
           ctx.setHeader(CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL);
           const verifiedOrigins = getVerifiedOAuthOrigins(configuredUrls);
+          const { userId, activeOrganizationId } = ctx.context.session.session;
           const held = await readHeldOAuthGrant({
             clientId: client.clientId,
             session: ctx.context.session.session,
           });
           return ctx.json({
             ...getOAuthConsentInfo(client, verifiedOrigins),
-            aiClientAccess: await consentAiClientAccess({
-              clientId: client.clientId,
-              session: ctx.context.session.session,
+            aiClientAccess: isAiClientPolicyClient(
+              client.clientId,
               verifiedOrigins,
-            }),
+            )
+              ? await sessionAiClientAccess({
+                  userId: brandPersistedUserId(userId),
+                  activeOrganizationId: activeOrganizationId
+                    ? brandPersistedOrganizationId(activeOrganizationId)
+                    : null,
+                })
+              : "allowed",
             heldScopes: held === null ? [] : held.scopes,
           });
         },
