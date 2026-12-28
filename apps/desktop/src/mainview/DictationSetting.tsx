@@ -711,7 +711,7 @@ const DictationTabs = ({
       </TabsPanel>
       <TabsPanel keepMounted value="transcription">
         <div className="flex flex-col gap-6">
-          <SettingsSection>
+          <SettingsSection aria-label={transcription}>
             {snapshot.cloudAccess === "available" ? (
               <DictationDestination
                 cloudModel={snapshot.cloudModel}

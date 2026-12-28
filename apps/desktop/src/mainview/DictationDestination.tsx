@@ -215,6 +215,7 @@ export const DictationDestination = ({
   const retains = chosen?.retainsData === true;
   const showDetail = destination === "local" || (chosen !== null && !retains);
   const region = retains && chosen.outsideRegion ? t("outsideRegion") : null;
+  const reasonId = "dictation-destination-unavailable";
   const warningId = "dictation-cloud-model-warning";
   return (
     <>
@@ -222,7 +223,11 @@ export const DictationDestination = ({
         description={destination === "cloud" ? t("audioLeaves") : undefined}
         footer={
           reason === null ? null : (
-            <span className="text-muted-foreground text-xs" role="note">
+            <span
+              className="text-muted-foreground text-xs"
+              id={reasonId}
+              role="note"
+            >
               {t(unavailableMessage(reason))}
             </span>
           )
@@ -245,11 +250,14 @@ export const DictationDestination = ({
         }
       >
         <ToggleGroup
-          aria-describedby={
+          aria-describedby={[
             showDetail
               ? "dictation-destination-detail"
-              : destinationIds.description
-          }
+              : destinationIds.description,
+            reason !== null && reasonId,
+          ]
+            .filter(Boolean)
+            .join(" ")}
           aria-labelledby={destinationIds.label}
           onValueChange={(values) => {
             // The pressed item can be clicked off; one is always chosen.

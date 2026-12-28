@@ -1173,6 +1173,13 @@ test("a region without a transcription model says so", async () => {
       defaultMessages.dictation.destination.unavailableRegion,
     );
   });
+  const region = getByRole("region", { name: tabNames.transcription });
+  const group = within(region).getByRole("group", {
+    name: defaultMessages.dictation.destination.title,
+  });
+  const note = within(region).getByRole("note");
+  expect(note.id).toBeTruthy();
+  expect(group.getAttribute("aria-describedby")?.split(" ")).toContain(note.id);
 });
 
 test("this computer keeps the local description and the model download", async () => {
@@ -1208,6 +1215,9 @@ test("this computer keeps the local description and the model download", async (
   });
 
   expect(queryByRole("note")).toBeNull();
+  expect(destinations.getAttribute("aria-describedby")).toBe(
+    "dictation-destination-detail",
+  );
   expect(getByRole("button", { name: /Download/u })).toBeTruthy();
   expect(getByText(cleanupInCloudDescription)).toBeTruthy();
 });
