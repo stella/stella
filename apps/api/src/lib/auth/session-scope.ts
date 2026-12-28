@@ -1,5 +1,8 @@
 import { panic } from "better-result";
 
+import { AUTH_SOCIAL_PROVIDER_IDS } from "@stll/auth-model";
+import type { AuthSocialProviderId } from "@stll/auth-model";
+
 import type { getAuth } from "@/api/lib/auth";
 import type { MountedAuthEndpointPath } from "@/api/lib/auth/handoff-auth-endpoint-policy";
 import type { AUTH_USER_ADDITIONAL_FIELDS } from "@/api/lib/auth/user-additional-fields";
@@ -40,23 +43,30 @@ export const sessionScope = ({
 type InstallationSignInMethods = {
   emailCode: boolean;
   password: boolean;
-  socialProviders: Readonly<Record<string, unknown>>;
+  socialProviders: Readonly<Record<AuthSocialProviderId, boolean>>;
 };
 
-type ConfirmationMethod = "email-code" | "password" | "social" | "company-only";
-
+/** Offer every configured proof. Only a completed sign-in for this same user confirms. */
 export const accountConfirmationPolicy = ({
   emailCode,
   password,
   socialProviders,
-}: InstallationSignInMethods): ConfirmationMethod => {
+}: InstallationSignInMethods) => {
+  const methods: ("email-code" | "password" | AuthSocialProviderId)[] = [];
   if (emailCode) {
-    return "email-code";
+    methods.push("email-code");
   }
   if (password) {
-    return "password";
+    methods.push("password");
   }
-  return Object.keys(socialProviders).length > 0 ? "social" : "company-only";
+  for (const id of AUTH_SOCIAL_PROVIDER_IDS) {
+    if (socialProviders[id]) {
+      methods.push(id);
+    }
+  }
+  return methods.length === 0
+    ? ({ kind: "company-only" } as const)
+    : ({ kind: "confirm", methods } as const);
 };
 
 type UserUpdateInput = NonNullable<
@@ -77,7 +87,7 @@ const USER_UPDATE_FIELDS = {
   checkCitationsWhileWriting: "preference",
   wordEditShortcut: "preference",
   userShortcuts: "preference",
-  guideProgress: "preference",
+  guideProgress: "server",
   detectedCountry: "server",
 } as const satisfies Record<
   UserUpdateField,
@@ -153,6 +163,8 @@ export const AUTH_ENDPOINT_SCOPE = {
   "/oauth2/create-client": "account",
   "/oauth2/delete-client": "account",
   "/oauth2/delete-consent": "account",
+  // Handoff policy still requires step-up here and for revoke. Reconcile
+  // both policies before enforcing this disposition on handoff sessions.
   "/oauth2/end-session": "ending",
   "/oauth2/end-session/confirm": "ending",
   "/oauth2/get-client": "account",
@@ -243,7 +255,7 @@ export const AUTH_ENDPOINT_SCOPE = {
 type AuthEndpointDecisionOptions = {
   scope: SessionScope;
   purpose: EndpointPurpose;
-  confirmation: ConfirmationMethod;
+  confirmation: ReturnType<typeof accountConfirmationPolicy>;
   body?: unknown;
 };
 
@@ -284,9 +296,7 @@ export const authEndpointDecision = ({
       if (scope.kind === "handoff") {
         return "refuse";
       }
-      return confirmation === "company-only"
-        ? "continue"
-        : ({ kind: "confirm", method: confirmation } as const);
+      return confirmation.kind === "company-only" ? "continue" : confirmation;
     default:
       purpose satisfies never;
       return panic("Unknown session purpose");

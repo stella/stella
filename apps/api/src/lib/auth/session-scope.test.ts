@@ -11,6 +11,14 @@ import {
 const independent = { kind: "independent" } as const;
 const company = { kind: "company", organizationId: "linden" } as const;
 
+const disabled = { google: false, microsoft: false, apple: false } as const;
+const noAlternative = {
+  emailCode: false,
+  password: false,
+  socialProviders: disabled,
+};
+const code = accountConfirmationPolicy({ ...noAlternative, emailCode: true });
+
 test("every mounted endpoint keeps its existing checks for independent sign-ins", () => {
   const paths = new Set(
     Object.values(getAuth().api).flatMap(({ path }) =>
@@ -23,7 +31,7 @@ test("every mounted endpoint keeps its existing checks for independent sign-ins"
       authEndpointDecision({
         scope: independent,
         purpose,
-        confirmation: "email-code",
+        confirmation: code,
       }),
     ).toBe("continue");
   }
@@ -61,7 +69,7 @@ test("only the generation recorded on the session establishes company sign-in", 
 });
 
 test("an installation with only company sign-in keeps account controls and still scopes organization choices", () => {
-  const settings = { emailCode: false, password: false, socialProviders: {} };
+  const settings = noAlternative;
   const policy = accountConfirmationPolicy(settings);
   expect(
     authEndpointDecision({
@@ -77,14 +85,18 @@ test("an installation with only company sign-in keeps account controls and still
       confirmation: policy,
     }),
   ).toBe("organization");
-  for (const [configured, method] of [
-    [{ emailCode: true }, "email-code"],
-    [{ password: true }, "password"],
-    [{ socialProviders: { google: {} } }, "social"],
-    [{ emailCode: true, password: true }, "email-code"],
+  for (const [configured, methods] of [
+    [{ emailCode: true }, ["email-code"]],
+    [{ password: true }, ["password"]],
+    [{ socialProviders: { ...disabled, google: true } }, ["google"]],
+    [
+      { password: true, socialProviders: { ...disabled, apple: true } },
+      ["password", "apple"],
+    ],
+    [{ emailCode: true, password: true }, ["email-code", "password"]],
   ] as const) {
     const available = accountConfirmationPolicy({ ...settings, ...configured });
-    expect(available).toBe(method);
+
     for (const path of [
       "/list-sessions",
       "/update-user",
@@ -99,7 +111,7 @@ test("an installation with only company sign-in keeps account controls and still
           confirmation: available,
         }),
         path,
-      ).toEqual({ kind: "confirm", method });
+      ).toEqual({ kind: "confirm", methods });
     }
     expect(
       authEndpointDecision({
@@ -127,7 +139,7 @@ test("organization, grant and challenge requests retain their own target checks"
       authEndpointDecision({
         scope: company,
         purpose: AUTH_ENDPOINT_SCOPE[path],
-        confirmation: "email-code",
+        confirmation: code,
       }),
       path,
     ).toBe(decision);
@@ -139,7 +151,7 @@ test("recovery stays open without allowing account control from a handoff or a m
     { kind: "unavailable" },
     { kind: "handoff", organizationId: "birch" },
   ] as const) {
-    for (const policy of ["email-code", "company-only"] as const) {
+    for (const policy of [code, accountConfirmationPolicy(noAlternative)]) {
       expect(
         authEndpointDecision({
           scope,
@@ -178,7 +190,7 @@ test("personal preferences stay editable and identity fields require confirmatio
     authEndpointDecision({
       scope: company,
       purpose: AUTH_ENDPOINT_SCOPE["/update-user"],
-      confirmation: "email-code",
+      confirmation: code,
       body,
     });
   const preferences = {
@@ -191,15 +203,23 @@ test("personal preferences stay editable and identity fields require confirmatio
     userShortcuts: "{}",
   };
   expect(update(preferences)).toBe("continue");
-  for (const field of ["name", "image", "preferredName", "email", "newField"]) {
+  for (const field of [
+    "name",
+    "image",
+    "preferredName",
+    "email",
+    "newField",
+    "guideProgress",
+    "detectedCountry",
+  ]) {
     expect(update({ ...preferences, [field]: "changed" }), field).toEqual({
       kind: "confirm",
-      method: "email-code",
+      methods: ["email-code"],
     });
   }
 });
 
-test("ending access and client credentials are independent of any browser session", () => {
+test("the scope check adds no restriction to ending access or using client credentials", () => {
   for (const path of [
     "/oauth2/end-session",
     "/oauth2/end-session/confirm",
@@ -218,7 +238,7 @@ test("ending access and client credentials are independent of any browser sessio
         authEndpointDecision({
           scope,
           purpose: AUTH_ENDPOINT_SCOPE[path],
-          confirmation: "email-code",
+          confirmation: code,
         }),
         path,
       ).toBe("continue");
@@ -232,7 +252,7 @@ test("a stale browser can redeem a new handoff or start sign-in again", () => {
     authEndpointDecision({
       scope: stale,
       purpose: AUTH_ENDPOINT_SCOPE["/mcp-handoff/redeem"],
-      confirmation: "email-code",
+      confirmation: code,
     }),
   ).toBe("continue");
   for (const path of [
@@ -246,7 +266,7 @@ test("a stale browser can redeem a new handoff or start sign-in again", () => {
       authEndpointDecision({
         scope: stale,
         purpose: AUTH_ENDPOINT_SCOPE[path],
-        confirmation: "email-code",
+        confirmation: code,
       }),
       path,
     ).toBe("sign-in-again");

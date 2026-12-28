@@ -18,6 +18,7 @@ import {
   sessionScopeColumns,
   ssoAdmitsSession,
 } from "@/api/lib/db/sso-access";
+import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
@@ -164,80 +165,115 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           const rows = await rootDb
             .select({
               id: session.id,
-              target: firms.id,
               ...sessionScopeColumns,
-              admitted: sessionScopeAllowsOrganization(firms.id),
+              first: sessionScopeAllowsOrganization(
+                brandPersistedOrganizationId(first.id),
+              ),
+              second: sessionScopeAllowsOrganization(
+                brandPersistedOrganizationId(second.id),
+              ),
             })
             .from(session)
-            .crossJoin(firms)
             .where(
-              and(
-                inArray(
-                  session.id,
-                  origins.map(({ id }) => id),
-                ),
-                inArray(firms.id, ids),
+              inArray(
+                session.id,
+                origins.map(({ id }) => id),
               ),
             );
-          const choices = new Map<string, string[]>();
-          for (const row of rows) {
-            const scope = sessionScope(row);
-            expect(row.admitted, row.id).toBe(
-              scope.kind === "independent" ||
-                ((scope.kind === "company" || scope.kind === "handoff") &&
-                  scope.organizationId === row.target),
-            );
-            if (row.id === direct) {
-              expect(scope.kind).toBe("independent");
-            }
-            if (row.id === handoff && row.scopeOrganizationId !== null) {
-              expect(scope.kind).toBe("handoff");
-            }
-            if (row.id === company && row.scopeOrganizationId !== null) {
-              expect(scope.kind).toBe("company");
-            }
-            const targets = choices.get(row.id) ?? [];
-            if (row.admitted) {
-              targets.push(row.target);
-            }
-            choices.set(row.id, targets);
-          }
-          return choices;
+          return Object.fromEntries(
+            rows.map((row) => [
+              row.id,
+              {
+                scope: sessionScope(row),
+                first: row.first,
+                second: row.second,
+              },
+            ]),
+          );
         };
-        const before = await read();
-        expect(before.get(direct)?.toSorted()).toEqual(ids.toSorted());
-        expect(before.get(company)).toEqual([]);
-        expect(before.get(handoff)).toEqual([second.id]);
-        expect(before.get(both)).toEqual([]);
+        const independent = {
+          scope: { kind: "independent" },
+          first: true,
+          second: true,
+        };
+        const unavailable = {
+          scope: { kind: "unavailable" },
+          first: false,
+          second: false,
+        };
+        const bound = {
+          scope: { kind: "company", organizationId: first.id },
+          first: true,
+          second: false,
+        };
+        const delegated = {
+          scope: { kind: "handoff", organizationId: second.id },
+          first: false,
+          second: true,
+        };
+        const withoutLink = {
+          [direct]: independent,
+          [company]: unavailable,
+          [handoff]: delegated,
+          [both]: unavailable,
+        };
+        expect(await read(), "missing link").toEqual(withoutLink);
+        const other = await signInHuman(`partner-${unique()}@stella.dev`);
+        const linkId = Bun.randomUUIDv7();
         await rootDb.insert(account).values({
-          id: Bun.randomUUIDv7(),
+          id: linkId,
           providerId: provider.providerId,
           ssoProviderId: provider.id,
-          userId,
+          userId: other.userId,
           accountId: unique(),
           updatedAt: new Date(0),
         });
-        const linked = await read();
-        expect(linked.get(company)).toEqual([first.id]);
-        expect(linked.get(both)).toEqual([]);
+        expect(await read(), "link belongs to another member").toEqual(
+          withoutLink,
+        );
+        await rootDb
+          .update(account)
+          .set({ userId, providerId: `sso_${unique()}` })
+          .where(eq(account.id, linkId));
+        expect(await read(), "different provider identifier").toEqual(
+          withoutLink,
+        );
+        await rootDb
+          .update(account)
+          .set({ providerId: provider.providerId })
+          .where(eq(account.id, linkId));
+        expect(await read(), "both sources live").toEqual({
+          ...withoutLink,
+          [company]: bound,
+        });
         await rootDb.delete(ssoProvider).where(eq(ssoProvider.id, provider.id));
-        expect((await read()).get(company)).toEqual([]);
+        expect(await read(), "deleted generation").toEqual(withoutLink);
         await rootDb
           .insert(ssoProvider)
           .values({ ...provider, id: Bun.randomUUIDv7() });
-        expect((await read()).get(company)).toEqual([]);
+        expect(await read(), "replacement generation").toEqual(withoutLink);
+        const withoutConsent = { ...withoutLink, [handoff]: unavailable };
         await rootDb
           .update(oauthConsent)
-          .set({ referenceId: null })
+          .set({ userId: other.userId })
           .where(eq(oauthConsent.id, consentId));
-        expect((await read()).get(handoff)).toEqual([]);
+        expect(await read(), "consent belongs to another member").toEqual(
+          withoutConsent,
+        );
+        await rootDb
+          .update(oauthConsent)
+          .set({ userId, referenceId: null })
+          .where(eq(oauthConsent.id, consentId));
+        expect(await read(), "consent without an organization").toEqual(
+          withoutConsent,
+        );
         await rootDb
           .delete(oauthClient)
           .where(eq(oauthClient.clientId, clientId));
-        const after = await read();
-        expect(after.has(handoff)).toBe(false);
-        expect(after.has(both)).toBe(false);
-        expect(after.get(direct)?.toSorted()).toEqual(ids.toSorted());
+        expect(
+          await read(),
+          "consent deletion cascades to its sessions",
+        ).toEqual({ [direct]: independent, [company]: unavailable });
       } finally {
         await rootDb
           .delete(oauthClient)
