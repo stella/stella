@@ -62,6 +62,7 @@ jobs:
           restore-keys: |
             bun-install-${{ runner.os }}-${{ steps.initial.outputs.version }}-
       - name: Install plain
+        id: install_plain
         if: matrix.family == 'plain'
         timeout-minutes: 2
         run: |
@@ -76,6 +77,7 @@ jobs:
           cache-write: restore
           log-file: ${{ runner.temp }}/install.log
       - name: Install complete cold
+        id: install_cold
         if: matrix.family == 'complete' && matrix.arm == 'cold'
         env:
           BUN_INSTALL_CACHE_DIR: ${{ steps.initial.outputs.store }}
@@ -126,3 +128,37 @@ jobs:
           if (env["ARM"] == "warm") != (state in ("hit", "partial")):
               raise SystemExit("Cache state did not match assigned arm")
           PY
+
+      - name: Fingerprint installed packages
+        if: >-
+          !cancelled() && (steps.install_plain.outcome == 'success' ||
+          steps.complete.outcome == 'success' || steps.install_cold.outcome == 'success')
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, os
+          from pathlib import Path
+
+          root = Path("node_modules")
+          packages = []
+          files = 0
+          pending = [root]
+          while pending:
+              folder = pending.pop()
+              parent = folder.parent
+              if parent.name.startswith("@"):
+                  parent = parent.parent
+              if parent.name == "node_modules" and not folder.name.startswith((".", "@")):
+                  manifest = json.loads((folder / "package.json").read_text(encoding="utf-8-sig"))
+                  packages.append((manifest["name"], manifest["version"]))
+              with os.scandir(folder) as entries:
+                  for entry in entries:
+                      # Only follow Bun store slots. Dependency links can cycle or point to workspace sources.
+                      if entry.is_dir(follow_symlinks=folder == root / ".bun"):
+                          pending.append(Path(entry.path))
+                      else:
+                          files += 1
+          if not packages or not files:
+              raise SystemExit("Empty install fingerprint")
+          data = json.dumps(sorted(packages), separators=(",", ":")).encode()
+          print(f"TREE packages={len(packages)} files={files} sha256={hashlib.sha256(data).hexdigest()}")
+          PYTHON
