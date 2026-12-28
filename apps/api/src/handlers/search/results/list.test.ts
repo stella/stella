@@ -253,15 +253,22 @@ const readers = [
 test.each(readers)(
   "$reader finds the document, and the chat: $chat",
   async ({ chat, search }) => {
-    const all = chat ? ["chat", "document"] : ["document"];
-    expect((await search([])).found).toEqual(all);
-    expect((await search(["chat"])).found).toEqual(chat ? ["chat"] : []);
-    expect((await search(["document"])).found).toEqual(["document"]);
+    const answers = [
+      await search([]),
+      await search(["chat"]),
+      await search(["document"]),
+    ];
+    expect(answers.map(({ found }) => found)).toEqual([
+      chat ? ["chat", "document"] : ["document"],
+      chat ? ["chat"] : [],
+      ["document"],
+    ]);
     // The type filter also counts the types a search left out.
-    for (const types of [[], ["chat"], ["document"]] as const) {
-      const { counted } = await search([...types]);
-      expect(counted.includes("chat")).toBe(chat);
-    }
+    expect(answers.map(({ counted }) => counted.includes("chat"))).toEqual([
+      chat,
+      chat,
+      chat,
+    ]);
   },
 );
 

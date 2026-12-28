@@ -135,7 +135,7 @@ test.each([
       }),
     ],
   },
-])("a position that grades against $what is saved", async ({ items }) => {
+])("a position may grade against $what", async ({ items }) => {
   expect((await validate(items)).isOk()).toBe(true);
 });
 

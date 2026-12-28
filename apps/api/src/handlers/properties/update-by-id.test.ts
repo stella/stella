@@ -309,7 +309,15 @@ describe("one column says what type a document is", () => {
 
     expect(await update(id, next)).toEqual({});
 
-    expect(await storedColumn(id)).toMatchObject({ name: next.name, role });
+    expect(await storedColumn(id)).toMatchObject({
+      name: next.name,
+      role,
+      // A prompt is stored as Markdown, which ends its line.
+      tool:
+        next.tool.type === "ai-model"
+          ? { type: next.tool.type, prompt: `${next.tool.prompt}\n` }
+          : { type: next.tool.type },
+    });
     for (const other of beside) {
       expect(await storedColumn(other.id)).toEqual(other);
     }

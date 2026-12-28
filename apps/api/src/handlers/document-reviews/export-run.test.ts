@@ -10,14 +10,12 @@ import { eq } from "drizzle-orm";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
-import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
   documentReviewFindings,
   documentReviewReferencePassages,
   documentReviewRuns,
 } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -27,12 +25,12 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DOCUMENT_REVIEW_RUN_EXECUTOR } from "@/api/lib/document-review/run-contract";
 import { SPREADSHEET_EXPORT_LIMITS } from "@/api/lib/views/table-export";
+import { memberSafeDb } from "@/api/tests/helpers/application-role-db";
 import { changedRows } from "@/api/tests/helpers/changed-rows";
 import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
   setupRlsTestData,
@@ -211,9 +209,11 @@ const download = async ({
       }),
       params: { workspaceId, runId },
       query: { format },
-      safeDb: asTestRaw<SafeDb>(
-        createSafeDb(database, mayOpen, ids.orgA, ids.userA1),
-      ),
+      safeDb: memberSafeDb(database, {
+        organizationId: ids.orgA,
+        workspaceIds: mayOpen,
+        userId: ids.userA1,
+      }),
       scopedDb: NO_DB,
       session: { activeOrganizationId: ids.orgA },
       user: { id: ids.userA1 },

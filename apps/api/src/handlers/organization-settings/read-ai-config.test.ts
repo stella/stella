@@ -155,6 +155,10 @@ test.each([
     lawSuggestionsEnabledAt: enabled ? new Date("2026-01-01T00:00:00Z") : null,
   });
   // Another organization's used-up day never counts for this one.
+  await database
+    .update(organizationSettings)
+    .set({ lawSuggestionsEnabledAt: new Date("2026-01-01T00:00:00Z") })
+    .where(eq(organizationSettings.organizationId, ids.orgB));
   await database.insert(agentSkillLawCallDays).values([
     { ...used, organizationId: ids.orgA },
     {

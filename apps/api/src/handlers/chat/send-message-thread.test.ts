@@ -248,7 +248,7 @@ describe("a stored chat", () => {
     expect(changes).toEqual({});
   });
 
-  test("that is still empty takes the message's title and skill, but only once it is accepted", async () => {
+  test("that is still empty is to take the message's title and skill, with nothing written yet", async () => {
     await seedThread();
     const { changes, result } = await changedRows(database, {
       act: async () => await open({ draftMatters: [ids.wsA1] }),

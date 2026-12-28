@@ -8,13 +8,11 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, asc, eq } from "drizzle-orm";
 import type * as v from "valibot";
 
-import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
   documentReviewFindings,
   documentReviewRuns,
 } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -24,12 +22,12 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DOCUMENT_REVIEW_RUN_EXECUTOR } from "@/api/lib/document-review/run-contract";
 import type { DocumentReviewFindingPayload } from "@/api/lib/document-review/run-contract";
+import { memberSafeDb } from "@/api/tests/helpers/application-role-db";
 import { changedRows } from "@/api/tests/helpers/changed-rows";
 import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
   setupRlsTestData,
@@ -155,9 +153,11 @@ const decide = async (
       }),
       body,
       params: { workspaceId, findingId },
-      safeDb: asTestRaw<SafeDb>(
-        createSafeDb(database, [ids.wsA1, ids.wsA2], ids.orgA, userId),
-      ),
+      safeDb: memberSafeDb(database, {
+        organizationId: ids.orgA,
+        workspaceIds: [ids.wsA1, ids.wsA2],
+        userId,
+      }),
       scopedDb: NO_DB,
       session: { activeOrganizationId: ids.orgA },
       user: { id: userId },
@@ -338,6 +338,30 @@ test("an edit is applied once, by the one who applied it first", async () => {
     appliedBy: ids.userA2,
     appliedAt: stored.appliedAt,
   });
+});
+
+test("a finding accepted and applied at once is recorded as one change", async () => {
+  await decide(ids.userA1, {
+    decision: "accepted",
+    applicationStatus: "applied",
+  });
+  const stored = await storedFinding();
+  expect(stored).toMatchObject({
+    decision: "accepted",
+    decidedBy: ids.userA1,
+    applicationStatus: "applied",
+    appliedBy: ids.userA1,
+    appliedAt: stored.decidedAt,
+  });
+  expect(await recorded()).toMatchObject([
+    {
+      userId: ids.userA1,
+      changes: {
+        decision: { old: "open", new: "accepted" },
+        applicationStatus: { old: "pending", new: "applied" },
+      },
+    },
+  ]);
 });
 
 test("a finding without a proposed edit cannot be marked as applied", async () => {

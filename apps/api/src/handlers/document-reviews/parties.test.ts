@@ -18,13 +18,11 @@ import { eq } from "drizzle-orm";
 
 import { REQUEST_OUT_OF_TIME_CODE } from "@stll/api-contract/refusal-constants";
 
-import type { SafeDb } from "@/api/db/safe-db";
 import {
   documentReviewParties,
   entityVersions,
   workspaces,
 } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -32,6 +30,7 @@ import { REVIEW_PARTIES_PROMPT_VERSION } from "@/api/lib/document-review/parties
 import type { detectReviewParties } from "@/api/lib/document-review/parties";
 import type { fetchAndPrepareReviewFiles } from "@/api/lib/document-review/prepare-review-files";
 import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
+import { memberSafeDb } from "@/api/tests/helpers/application-role-db";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -128,9 +127,11 @@ const ask = async ({
         orgAIConfig === null
           ? ORG_AI_CONFIG_STATUS.ownKeyRequired
           : ORG_AI_CONFIG_STATUS.ok,
-      safeDb: asTestRaw<SafeDb>(
-        createSafeDb(database, [ids.wsA1], ids.orgA, ids.userA1),
-      ),
+      safeDb: memberSafeDb(database, {
+        organizationId: ids.orgA,
+        workspaceIds: [ids.wsA1],
+        userId: ids.userA1,
+      }),
       scopedDb: NO_DB,
       session: { activeOrganizationId: ids.orgA },
       user: { id: ids.userA1 },
