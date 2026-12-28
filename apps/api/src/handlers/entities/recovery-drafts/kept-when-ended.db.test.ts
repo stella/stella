@@ -7,7 +7,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { dbClock } from "@stll/test-kit/db";
@@ -34,6 +34,7 @@ import { removeWorkspaceMemberHandler } from "@/api/handlers/workspaces/members/
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
+import { detachKeptDraftsOnTx } from "@/api/lib/entities/end-edits";
 import { createFileKey } from "@/api/lib/file-key";
 import { drainOwedWork } from "@/api/lib/idempotency/owed-work";
 import {
@@ -55,6 +56,7 @@ import {
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -609,6 +611,43 @@ describe("saved text of an edit somebody else ends", () => {
       { changes: { document: { old: "attached", new: "deleted" } } },
     ]);
   });
+
+  // Without its document nothing hides a draft any more, so a kind of item
+  // that only some people may see, one added later too, keeps its drafts.
+  test.each(
+    desktopEditSessions.entityFeatureGate.enumValues.filter(
+      (gate) => gate !== "pending",
+    ),
+  )(
+    "a draft leaves its document only when the whole matter may see it (%s)",
+    async (gate) => {
+      const matter = await seed();
+      const { id } = await matter.edit("saved");
+      await matter.end["withdrawing the version"]();
+      await transactionScopedDb(db)(async (tx) => {
+        // The gate is derived by a trigger, which would undo the value.
+        await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+        await tx
+          .update(desktopEditSessions)
+          .set({ entityFeatureGate: gate })
+          .where(eq(desktopEditSessions.id, id));
+        await detachKeptDraftsOnTx({
+          tx,
+          workspaceId: matter.workspaceId,
+          entityIds: [matter.documentId],
+          recordAuditEvent: async () => undefined,
+        });
+      });
+
+      const [draft] = await db
+        .select({ entityId: desktopEditSessions.entityId })
+        .from(desktopEditSessions)
+        .where(eq(desktopEditSessions.id, id));
+      expect(draft).toEqual({
+        entityId: gate === "open" ? null : matter.documentId,
+      });
+    },
+  );
 
   test("every draft of a large folder is reached, page by page", async () => {
     const matter = await seed();

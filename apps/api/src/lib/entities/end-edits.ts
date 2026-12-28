@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { desktopEditSessions } from "@/api/db/schema";
@@ -147,7 +147,7 @@ export const detachKeptDraftsOnTx = async ({
         eq(desktopEditSessions.workspaceId, workspaceId),
         inArray(desktopEditSessions.entityId, entityIds),
         eq(desktopEditSessions.status, "revoked"),
-        ne(desktopEditSessions.entityFeatureGate, "legal-lists"),
+        eq(desktopEditSessions.entityFeatureGate, "open"),
       ),
     )
     .returning({ id: desktopEditSessions.id });
