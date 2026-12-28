@@ -305,7 +305,8 @@
         "peppolSk": "Peppol (Slovensko)",
         "spreadsheets": "Tabulky",
         "xlsx": "Faktury (XLSX)",
-        "xlsxLines": "Položky faktur (XLSX)"
+        "xlsxLines": "Položky faktur (XLSX)",
+        "xlsxPayments": "Úhrady a vratky (XLSX)"
       },
       "finalize": "Finalizovat",
       "finalizedHere": "Faktura {number} je finalizovaná. Když ji vrátíte do konceptu, číslo jí zůstane.",

@@ -884,6 +884,7 @@
   "billing.invoices.export.spreadsheets": "Spreadsheets",
   "billing.invoices.export.xlsx": "Invoices (XLSX)",
   "billing.invoices.export.xlsxLines": "Invoice lines (XLSX)",
+  "billing.invoices.export.xlsxPayments": "Payments and refunds (XLSX)",
   "billing.invoices.finalize": "Finalize",
   "billing.invoices.finalizedHere": "Invoice {number} is finalized. If you revert it to draft, it keeps this number.",
   "billing.invoices.invoiceDate": "Invoice date",

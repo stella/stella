@@ -305,7 +305,8 @@
         "peppolSk": "Peppol (Slovakia)",
         "spreadsheets": "Spreadsheets",
         "xlsx": "Invoices (XLSX)",
-        "xlsxLines": "Invoice lines (XLSX)"
+        "xlsxLines": "Invoice lines (XLSX)",
+        "xlsxPayments": "Payments and refunds (XLSX)"
       },
       "finalize": "Finalize",
       "finalizedHere": "Invoice {number} is finalized. If you revert it to draft, it keeps this number.",

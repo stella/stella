@@ -305,7 +305,8 @@
         "peppolSk": "Peppol (Slowakei)",
         "spreadsheets": "Tabellen",
         "xlsx": "Rechnungen (XLSX)",
-        "xlsxLines": "Rechnungspositionen (XLSX)"
+        "xlsxLines": "Rechnungspositionen (XLSX)",
+        "xlsxPayments": "Zahlungen und Erstattungen (XLSX)"
       },
       "finalize": "Abschließen",
       "finalizedHere": "Rechnung {number} ist abgeschlossen. Wenn Sie sie in den Entwurf zurückversetzen, behält sie diese Nummer.",

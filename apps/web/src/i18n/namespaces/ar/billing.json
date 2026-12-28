@@ -305,7 +305,8 @@
         "peppolSk": "Peppol (سلوفاكيا)",
         "spreadsheets": "جداول البيانات",
         "xlsx": "الفواتير (XLSX)",
-        "xlsxLines": "بنود الفواتير (XLSX)"
+        "xlsxLines": "بنود الفواتير (XLSX)",
+        "xlsxPayments": "المدفوعات والمبالغ المستردة (XLSX)"
       },
       "finalize": "إنهاء",
       "finalizedHere": "تم إنهاء الفاتورة {number}. إذا أعدتها إلى مسودة فستحتفظ بهذا الرقم.",

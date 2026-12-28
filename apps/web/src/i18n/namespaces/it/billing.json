@@ -305,7 +305,8 @@
         "peppolSk": "Peppol (Slovacchia)",
         "spreadsheets": "Fogli di calcolo",
         "xlsx": "Fatture (XLSX)",
-        "xlsxLines": "Righe di fattura (XLSX)"
+        "xlsxLines": "Righe di fattura (XLSX)",
+        "xlsxPayments": "Pagamenti e rimborsi (XLSX)"
       },
       "finalize": "Finalizza",
       "finalizedHere": "La fattura {number} è finalizzata. Se la riporti in bozza, mantiene questo numero.",

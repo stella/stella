@@ -305,7 +305,8 @@
         "peppolSk": "Peppol (Slovaquie)",
         "spreadsheets": "Feuilles de calcul",
         "xlsx": "Factures (XLSX)",
-        "xlsxLines": "Lignes de facture (XLSX)"
+        "xlsxLines": "Lignes de facture (XLSX)",
+        "xlsxPayments": "Paiements et remboursements (XLSX)"
       },
       "finalize": "Finaliser",
       "finalizedHere": "La facture {number} est finalisée. Si vous la repassez en brouillon, elle garde ce numéro.",
