@@ -493,7 +493,7 @@ test("a duplicated folder holds the same tree under a free name, each part searc
     copies
       .map(
         ({ kind, name, parentId }) =>
-          `${parentId === null ? "" : names.get(parentId)} > ${kind} ${name}`,
+          `${parentId === null ? "" : (names.get(parentId) ?? "unknown")} > ${kind} ${name}`,
       )
       .toSorted(),
   ).toEqual([
@@ -508,13 +508,15 @@ test("a duplicated folder holds the same tree under a free name, each part searc
   expect(copies.map(({ parentId }) => parentId)).not.toContain(nested);
   // Each copied document gets a number of its own, a folder none.
   expect(
-    copies.map(({ docSequence, kind }) => `${kind} ${docSequence}`).toSorted(),
+    copies
+      .map(({ docSequence, kind }) => `${kind} ${docSequence ?? "unnumbered"}`)
+      .toSorted(),
   ).toEqual([
     "document 1",
     "document 2",
     "document 3",
-    "folder null",
-    "folder null",
+    "folder unnumbered",
+    "folder unnumbered",
   ]);
   const copyIds = copies.map(({ id }) => id);
 
@@ -522,11 +524,13 @@ test("a duplicated folder holds the same tree under a free name, each part searc
     copyIds.includes(entityId),
   );
   expect(
-    copiedFiles.map(({ bytes, fileName }) => [fileName, bytes]).toSorted(),
+    copiedFiles
+      .map(({ bytes, fileName }) => `${fileName}: ${bytes ?? "no file"}`)
+      .toSorted(),
   ).toEqual([
-    ["Lease.docx", "Lease.docx"],
-    ["Lease_1.docx", "Lease.docx"],
-    ["Schedule.docx", "Schedule.docx"],
+    "Lease.docx: Lease.docx",
+    "Lease_1.docx: Lease.docx",
+    "Schedule.docx: Schedule.docx",
   ]);
   expect(queued.searched.toSorted()).toEqual(copyIds.map(String).toSorted());
   // A document keeps one text: its main file's.
