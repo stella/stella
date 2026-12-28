@@ -352,6 +352,7 @@
         "title": "Kifizetések",
         "unconfirmed": "Lehet, hogy a fizetést már rögzítettük. Újabb próbálkozás előtt ellenőrizze a számlához tartozó fizetéseket.",
         "void": "Kifizetés sztornózása",
+        "voidPreview": "A fizetés érvénytelenítése után · {balance}.",
         "voidTitle": "Sztornózza a(z) {amount} összegű kifizetést?",
         "voided": "Sztornózva"
       },

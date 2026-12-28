@@ -352,6 +352,7 @@
         "title": "Zahlungen",
         "unconfirmed": "Die Zahlung wurde möglicherweise bereits erfasst. Prüfen Sie die Zahlungen zu dieser Rechnung, bevor Sie es erneut versuchen.",
         "void": "Zahlung stornieren",
+        "voidPreview": "Nach Stornierung dieser Zahlung · {balance}.",
         "voidTitle": "Zahlung über {amount} stornieren?",
         "voided": "Storniert"
       },

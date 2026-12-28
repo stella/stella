@@ -716,6 +716,9 @@ const settlement = {
 };
 const paid = {
   status: "paid",
+  totalAmount: cents(13_500),
+  creditNotes: { type: "complete", rows: [] },
+  settlement: { kind: "paid" },
   currency: "USD",
   paidAmount: cents(13_500),
   outstandingAmount: cents(0),
@@ -745,6 +748,108 @@ const renderReceipts = (invoice: Detail, canUpdate = true) => {
     </QueryClientProvider>,
   );
 };
+
+const previewFor = async (invoice: Detail, reference: string) => {
+  renderReceipts(invoice);
+  const labels = messages.billing.invoices.payments;
+  fireEvent.click(
+    within(paymentRow(reference)).getByRole("button", { name: labels.void }),
+  );
+  return await screen.findByRole("alertdialog");
+};
+
+test("a void smaller than the excess still leaves a refund due", async () => {
+  const dialog = await previewFor(
+    {
+      ...paid,
+      totalAmount: cents(9000),
+      settlement: { kind: "overpaid", refundAmount: cents(4500) },
+    },
+    "Deposit",
+  );
+  const labels = messages.billing.invoices.payments;
+  const balance = labels.refundAmount.replace("{amount}", () =>
+    formatCurrencyAmount(1000, paid.currency),
+  );
+  expect(dialog.textContent).toContain(
+    labels.voidPreview.replace("{balance}", () => balance),
+  );
+});
+
+test("voiding a payment larger than the excess reopens only the uncovered balance", async () => {
+  const dialog = await previewFor(
+    {
+      ...paid,
+      totalAmount: cents(9000),
+      settlement: { kind: "overpaid", refundAmount: cents(4500) },
+    },
+    "Settlement",
+  );
+  const labels = messages.billing.invoices.payments;
+  const balance = labels.outstandingAmount.replace("{amount}", () =>
+    formatCurrencyAmount(5500, paid.currency),
+  );
+  expect(dialog.textContent).toContain(
+    labels.voidPreview.replace("{balance}", () => balance),
+  );
+});
+
+test("the balance still reflects an issued credit after voiding a payment", async () => {
+  const dialog = await previewFor(
+    {
+      ...paid,
+      creditNotes: {
+        type: "complete",
+        rows: [
+          {
+            id: toSafeId<"invoice">("credit"),
+            invoiceNumber: "CN-2026-002",
+            status: "sent",
+            invoiceDate: "2026-01-08",
+            refundedAmount: cents(0),
+          },
+        ],
+      },
+      settlement: { kind: "overpaid", refundAmount: cents(3500) },
+    },
+    "Deposit",
+  );
+  const labels = messages.billing.invoices.payments;
+  const balance = labels.outstandingAmount.replace("{amount}", () =>
+    formatCurrencyAmount(0, paid.currency),
+  );
+  expect(dialog.textContent).toContain(
+    labels.voidPreview.replace("{balance}", () => balance),
+  );
+});
+
+test("excess inconsistent with the invoice and its credits is never quoted", async () => {
+  const dialog = await previewFor(
+    {
+      ...paid,
+      totalAmount: cents(9000),
+      settlement: { kind: "overpaid", refundAmount: cents(1500) },
+    },
+    "Settlement",
+  );
+  const labels = messages.billing.invoices.payments;
+  expect(dialog.textContent).toContain(labels.confirmVoid);
+  expect(dialog.textContent).not.toContain(
+    labels.voidPreview.replace("{balance}", ""),
+  );
+});
+
+test("a payment list missing part of the balance offers no projection", async () => {
+  const dialog = await previewFor(
+    { ...paid, payments: [settlement] },
+    "Settlement",
+  );
+  const labels = messages.billing.invoices.payments;
+  expect(dialog.textContent).toContain(labels.confirmVoid);
+  expect(dialog.textContent).not.toContain(
+    labels.voidPreview.replace("{balance}", ""),
+  );
+});
 
 test("a refund keeps the original receipts in place", () => {
   renderReceipts({ ...paid, refundedAmount: cents(1500) });
@@ -843,6 +948,9 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
   };
   const reopened = {
     status: "sent",
+    creditNotes: paid.creditNotes,
+    totalAmount: paid.totalAmount,
+    settlement: { kind: "open" },
     currency: "USD",
     paidAmount: deposit.amount,
     outstandingAmount: settlement.amount,

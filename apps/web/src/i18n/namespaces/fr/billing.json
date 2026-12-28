@@ -352,6 +352,7 @@
         "title": "Paiements",
         "unconfirmed": "Ce paiement a peut-être déjà été enregistré. Vérifiez les paiements de cette facture avant de réessayer.",
         "void": "Annuler le paiement",
+        "voidPreview": "Après annulation de ce paiement · {balance}.",
         "voidTitle": "Annuler le paiement de {amount} ?",
         "voided": "Annulé"
       },

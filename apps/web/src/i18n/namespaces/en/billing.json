@@ -352,6 +352,7 @@
         "title": "Payments",
         "unconfirmed": "This payment may already be recorded. Check the payments on this invoice before trying again.",
         "void": "Void payment",
+        "voidPreview": "After voiding this payment · {balance}.",
         "voidTitle": "Void the payment of {amount}?",
         "voided": "Voided"
       },

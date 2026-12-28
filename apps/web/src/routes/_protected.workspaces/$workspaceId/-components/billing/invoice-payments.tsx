@@ -11,7 +11,10 @@ import {
   INVOICE_PAYMENT_METHODS,
   type InvoicePaymentMethod,
 } from "@stll/api-contract";
-import { invoicePaymentRemainder } from "@stll/invoicing/payment-amounts";
+import {
+  invoicePaymentRemainder,
+  invoicePaymentReversal,
+} from "@stll/invoicing/payment-amounts";
 import { localeInputText, parseLocaleMinorUnits } from "@stll/money";
 import { Button } from "@stll/ui/button";
 import {
@@ -95,6 +98,9 @@ type InvoicePaymentsSectionProps = {
     InvoiceDetail,
     | "currency"
     | "payments"
+    | "settlement"
+    | "creditNotes"
+    | "totalAmount"
     | "refundedAmount"
     | "deductedBy"
     | "paidAmount"
@@ -129,6 +135,70 @@ const advanceInUse = ({
   return Number.isSafeInteger(used) ? used : null;
 };
 
+// Only project a receipt from a complete, matching invoice snapshot.
+// The server still decides whether the selected payment can be voided.
+const canPreviewVoid = ({
+  invoiceId,
+  invoice,
+}: Pick<InvoicePaymentsSectionProps, "invoiceId" | "invoice">) => {
+  if (
+    invoice.documentType !== "invoice" ||
+    invoice.refundedAmount !== 0 ||
+    !Number.isSafeInteger(invoice.totalAmount) ||
+    invoice.totalAmount <= 0 ||
+    invoice.creditNotes.type !== "complete" ||
+    (invoice.status !== "paid" &&
+      invoice.status !== "sent" &&
+      invoice.status !== "finalized") ||
+    (invoice.status === "paid" && invoice.outstandingAmount !== 0)
+  ) {
+    return false;
+  }
+  const excess =
+    invoice.settlement.kind === "overpaid"
+      ? invoice.settlement.refundAmount
+      : 0;
+  const payable = invoice.paidAmount - excess + invoice.outstandingAmount;
+  if (
+    !Number.isSafeInteger(payable) ||
+    payable < 0 ||
+    payable > invoice.totalAmount
+  ) {
+    return false;
+  }
+  // An excess may come from receipts alone. A reduction in what the
+  // invoice covers must agree with the presence of an issued credit.
+  let credited = false;
+  for (const note of invoice.creditNotes.rows) {
+    if (note.refundedAmount !== 0 || note.status === "paid") {
+      return false;
+    }
+    if (note.status === "sent" || note.status === "finalized") {
+      credited = true;
+    }
+  }
+  if (credited !== payable < invoice.totalAmount) {
+    return false;
+  }
+  const seen = new Set<string>();
+  let total = 0;
+  for (const payment of invoice.payments) {
+    if (
+      payment.invoiceId !== invoiceId ||
+      seen.has(payment.id) ||
+      !Number.isSafeInteger(payment.amount) ||
+      payment.amount <= 0
+    ) {
+      return false;
+    }
+    seen.add(payment.id);
+    if (payment.voidedAt === null) {
+      total += payment.amount;
+    }
+  }
+  return total === invoice.paidAmount;
+};
+
 /** The invoice's payments, newest last, with void and record actions. */
 export const InvoicePaymentsSection = ({
   workspaceId,
@@ -142,6 +212,7 @@ export const InvoicePaymentsSection = ({
   const invalidate = useInvalidateInvoices();
   const refund = invoice.documentType === "credit_note";
   const used = advanceInUse(invoice);
+  const previewVoid = canUpdate && canPreviewVoid({ invoiceId, invoice });
   const review = (amount: number) => {
     if (invoice.refundedAmount > 0) {
       return t("billing.refunds.voidFirst");
@@ -219,6 +290,15 @@ export const InvoicePaymentsSection = ({
           const voided = payment.voidedAt !== null;
           const paid = formatCurrencyAmount(payment.amount, invoice.currency);
           const reason = canUpdate && !voided ? review(payment.amount) : null;
+          const projected =
+            previewVoid && !voided
+              ? invoicePaymentReversal({
+                  paidAmount: invoice.paidAmount,
+                  outstandingAmount: invoice.outstandingAmount,
+                  settlement: invoice.settlement,
+                  amount: payment.amount,
+                })
+              : null;
           const details = [
             format.dateTime(plainDateEpoch(payment.paidOn), MEDIUM_DATE),
             t(`billing.invoices.payments.methods.${payment.method}`),
@@ -271,6 +351,29 @@ export const InvoicePaymentsSection = ({
                         <bdi className="block wrap-anywhere">
                           {payment.reference}
                         </bdi>
+                      )}
+                      {projected && (
+                        <span className="block">
+                          {t("billing.invoices.payments.voidPreview", {
+                            balance:
+                              projected.excessAmount > 0
+                                ? t("billing.invoices.payments.refundAmount", {
+                                    amount: formatCurrencyAmount(
+                                      projected.excessAmount,
+                                      invoice.currency,
+                                    ),
+                                  })
+                                : t(
+                                    "billing.invoices.payments.outstandingAmount",
+                                    {
+                                      amount: formatCurrencyAmount(
+                                        projected.outstandingAmount,
+                                        invoice.currency,
+                                      ),
+                                    },
+                                  ),
+                          })}
+                        </span>
                       )}
                       {used === null && (
                         <span className="block">

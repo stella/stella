@@ -352,6 +352,7 @@
         "title": "Maksed",
         "unconfirmed": "Makse võib olla juba registreeritud. Enne uuesti proovimist kontrollige selle arve makseid.",
         "void": "Tühista makse",
+        "voidPreview": "Pärast makse tühistamist · {balance}.",
         "voidTitle": "Kas tühistada makse summas {amount}?",
         "voided": "Tühistatud"
       },
