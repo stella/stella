@@ -27,7 +27,7 @@ const {
   chatThreadSuggestedPromptsOptions,
   invalidateChatThread,
 } = await import("@/features/chat/queries");
-const { askAgainOnce, refusedRead } =
+const { askAgainOnce, keepAnswerOnRefusal } =
   await import("@/lib/ai-execution/background-read");
 const { getAnalytics } = await import("@/lib/analytics/provider");
 const { api } = await import("@/lib/api");
@@ -315,7 +315,7 @@ describe("a background read that came too early", () => {
   });
 
   const refusal = (status: number, value: Record<string, unknown>) =>
-    refusedRead({
+    keepAnswerOnRefusal({
       error: toAPIError({ status, value }),
       held: undefined,
       empty: {},

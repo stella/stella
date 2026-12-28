@@ -30,7 +30,7 @@ export type AskAgain = {
   askAgainInMs?: number | undefined;
 };
 
-type RefusedReadArgs<TAnswer extends object> = {
+type KeepAnswerOnRefusalArgs<TAnswer extends object> = {
   error: unknown;
   /** The query as it stands while the refused read is still under way. */
   held:
@@ -43,11 +43,11 @@ type RefusedReadArgs<TAnswer extends object> = {
  * the query invalidated until it is answered, may be asked again even when it
  * came during the wait of an earlier refusal; the ask after a wait may not.
  */
-export const refusedRead = <TAnswer extends object>({
+export const keepAnswerOnRefusal = <TAnswer extends object>({
   error,
   held,
   empty,
-}: RefusedReadArgs<TAnswer>): TAnswer & AskAgain => {
+}: KeepAnswerOnRefusalArgs<TAnswer>): TAnswer & AskAgain => {
   const refusal = actionAdmissionOutcome(error);
   const isSecondAsk =
     held?.data?.askAgainInMs !== undefined && !held.isInvalidated;

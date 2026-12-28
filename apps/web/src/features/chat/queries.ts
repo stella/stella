@@ -44,7 +44,10 @@ import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
 import { unsettledLastRunOn } from "@/features/chat/last-run-on";
 import { browserStateStorage } from "@/lib/account/browser-storage";
-import { askAgainOnce, refusedRead } from "@/lib/ai-execution/background-read";
+import {
+  askAgainOnce,
+  keepAnswerOnRefusal,
+} from "@/lib/ai-execution/background-read";
 import type { AskAgain } from "@/lib/ai-execution/background-read";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
@@ -1383,7 +1386,11 @@ const fetchThreadRecap = async (
       fingerprintKey: "fetchThreadRecap:failure",
       scope: { type: "handler", handlerId: "fetchThreadRecap:failure" },
     });
-    return refusedRead({ error, held: readHeld(), empty: { recap: null } });
+    return keepAnswerOnRefusal({
+      error,
+      held: readHeld(),
+      empty: { recap: null },
+    });
   }
 
   return { recap: response.data.recap };
@@ -1455,7 +1462,11 @@ const fetchThreadSuggestedPrompts = async (
         handlerId: "fetchThreadSuggestedPrompts:failure",
       },
     });
-    return refusedRead({ error, held: readHeld(), empty: { prompts: [] } });
+    return keepAnswerOnRefusal({
+      error,
+      held: readHeld(),
+      empty: { prompts: [] },
+    });
   }
 
   return { prompts: response.data.prompts };

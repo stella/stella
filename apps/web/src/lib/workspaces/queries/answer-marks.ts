@@ -1,7 +1,10 @@
 import { queryOptions } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
-import { askAgainOnce, refusedRead } from "@/lib/ai-execution/background-read";
+import {
+  askAgainOnce,
+  keepAnswerOnRefusal,
+} from "@/lib/ai-execution/background-read";
 import type { AskAgain } from "@/lib/ai-execution/background-read";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
@@ -84,7 +87,7 @@ export const answerMarksOptions = (
             fingerprintKey: "answerMarksOptions:failure",
             scope: { type: "handler", handlerId: "answerMarksOptions:failure" },
           });
-          return refusedRead({
+          return keepAnswerOnRefusal({
             error: requested.error,
             held: client.getQueryState(
               answerMarksOptions(workspaceId, justificationId).queryKey,
