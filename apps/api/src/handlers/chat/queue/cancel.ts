@@ -19,13 +19,13 @@ import {
 } from "@/api/handlers/chat/queue/shared";
 import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
 import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
-import {
-  deleteChatFilesOnTx,
-  handOffChatFileCleanup,
-} from "@/api/handlers/chat/upload-files";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import {
+  deleteChatFilesOnTx,
+  handOffChatFileCleanup,
+} from "@/api/lib/chat/chat-file-deletion";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
 import { withdrawQueuedChatMessageOnTx } from "@/api/lib/db/chat-queue-gate";

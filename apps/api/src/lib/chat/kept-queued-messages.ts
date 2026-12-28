@@ -31,10 +31,6 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
-  deleteChatFilesOnTx,
-  handOffChatFileCleanup,
-} from "@/api/handlers/chat/upload-files";
-import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   recordAuditGroups,
@@ -42,11 +38,16 @@ import {
 import type { AuditEvent, BackgroundAuditGroup } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  CHAT_FILE_TO_DELETE_COLUMNS,
+  deleteFilesOfChatsOnTx,
+  handOffChatFileCleanup,
+} from "@/api/lib/chat/chat-file-deletion";
+import {
   lockIdleChatThreadsOnTx,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { readLeading } from "@/api/lib/db/read-bounded";
-import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { brandPersistedUserFileId } from "@/api/lib/safe-id-boundaries";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import {
@@ -118,11 +119,7 @@ const readFilesToEnd = async ({ threadIds, tx }: ReadFilesToEndOptions) => {
         .where(and(inFilesChat(threadId), names(content))),
     );
   return await tx
-    .select({
-      id: userFiles.id,
-      threadId: userFiles.threadId,
-      userId: userFiles.userId,
-    })
+    .select(CHAT_FILE_TO_DELETE_COLUMNS)
     .from(userFiles)
     .where(
       and(
@@ -265,68 +262,62 @@ export const deleteReleasedQueuedMessages = async (
         threadId: chatKeptQueuedMessages.threadId,
         workspaceId: chatKeptQueuedMessages.workspaceId,
       });
-    const cleanup: SafeId<"entityDeletionCleanupRequest">[] = [];
-    const groups: BackgroundAuditGroup[] = [];
-    for (const [threadId, messages] of Map.groupBy(
-      deleted,
-      (message) => message.threadId,
-    )) {
-      const [first] = messages;
-      if (first === undefined) {
-        continue;
-      }
-      const { organizationId, workspaceId } = first;
-      const events: AuditEvent[] = [
+    const chats = [...Map.groupBy(deleted, (message) => message.threadId)].map(
+      ([threadId, messages]) => {
+        const [first] = messages;
+        if (first === undefined) {
+          return panic("A group of messages has one");
+        }
+        return {
+          files: files.filter((file) => file.threadId === threadId),
+          messageIds: messages.map(({ messageId }) => messageId),
+          organizationId: first.organizationId,
+          threadId,
+          workspaceId: first.workspaceId,
+        };
+      },
+    );
+    const fileEvents: AuditEvent[] = [];
+    const cleanup = await deleteFilesOfChatsOnTx({
+      chats,
+      recordAuditEvent: (_tx, recorded) => {
+        pushEach(fileEvents, [recorded].flat());
+      },
+      tx,
+    });
+    const chatOfFile = new Map(files.map((file) => [file.id, file.threadId]));
+    const groups = chats.map((chat): BackgroundAuditGroup => ({
+      bindings: {
+        execution: {
+          performer: {
+            id: "kept-queued-messages",
+            name: "Kept queued messages",
+            type: "service",
+          },
+          trigger: { source, type: "system" },
+        },
+        organizationId: chat.organizationId,
+        userId: TENANT_SYSTEM_ACTOR.keptQueuedMessages,
+        workspaceId: null,
+      },
+      events: [
         {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-          resourceId: threadId,
+          resourceId: chat.threadId,
           metadata: {
             change: "kept-queued-messages-deleted",
             reason: "legal_hold_released",
-            queuedMessageIds: messages.map(({ messageId }) => messageId),
+            queuedMessageIds: chat.messageIds,
           },
         },
-      ];
-      const ofOwners = Map.groupBy(
-        files.filter((file) => file.threadId === threadId),
-        (file) => file.userId,
-      );
-      for (const [owner, owned] of ofOwners) {
-        // db-await-in-loop: each person's files of one chat, only where a message had any
-        const deletion = await deleteChatFilesOnTx({
-          fileIds: owned.map(({ id }) => id),
-          organizationId,
-          recordAuditEvent: (_tx, recorded) => {
-            pushEach(events, [recorded].flat());
-          },
-          threadId,
-          tx,
-          userId: brandPersistedUserId(owner),
-          workspaceId,
-        });
-        if (deletion.type === "held") {
-          return panic("A hold keeps the files of a message none keeps");
-        }
-        pushEach(cleanup, deletion.cleanup);
-      }
-      groups.push({
-        bindings: {
-          execution: {
-            performer: {
-              id: "kept-queued-messages",
-              name: "Kept queued messages",
-              type: "service",
-            },
-            trigger: { source, type: "system" },
-          },
-          organizationId,
-          userId: TENANT_SYSTEM_ACTOR.keptQueuedMessages,
-          workspaceId: null,
-        },
-        events,
-      });
-    }
+        ...fileEvents.filter(
+          ({ resourceId }) =>
+            chatOfFile.get(brandPersistedUserFileId(resourceId)) ===
+            chat.threadId,
+        ),
+      ],
+    }));
     await recordAuditGroups({ tx, groups });
     return { cleanup, deleted: deleted.length };
   });

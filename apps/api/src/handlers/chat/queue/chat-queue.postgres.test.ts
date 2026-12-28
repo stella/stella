@@ -45,9 +45,9 @@ import {
   markSteeredQueuedMessageOnTx,
 } from "@/api/handlers/chat/queue/steered-message";
 import type { ChatTurnOutcome } from "@/api/handlers/chat/types";
-import { deleteChatFilesOnTx } from "@/api/handlers/chat/upload-files";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { deleteChatFilesOnTx } from "@/api/lib/chat/chat-file-deletion";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
