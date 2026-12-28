@@ -197,7 +197,7 @@ const useDocumentOwner = () => {
     return current ? memberOfSession(current) : lastKnown.current;
   };
   const stillOwns = useLatestCallback(
-    ({ member: owner }: Pick<OpenSession, "member">, explain = false) => {
+    ({ member: owner }: Pick<OpenSession, "member">, explain?: boolean) => {
       const page = readPageMember();
       const known = readMember();
       if (
@@ -213,7 +213,7 @@ const useDocumentOwner = () => {
         activeOrganizationId === owner.organizationId &&
         isSameMember(owner, known) &&
         (!page || isSameMember(owner, page));
-      if (!canSave && explain) {
+      if (!canSave && explain === true) {
         stellaToast.add({
           type: "warning",
           title: t("folio.ownerChangedTitle"),
