@@ -18,6 +18,7 @@ describe("whether a failed send certainly left no message", () => {
     ["refused", aws({ reason: "http-error", status: 400 })],
     ["without credentials", aws({ reason: "credentials-unavailable" })],
     ["answered by the relay", smtp({ code: "EMESSAGE", responseCode: 451 })],
+    ["addressed to no address", smtp({ code: "EENVELOPE", command: "API" })],
     ["never connected", smtp({ code: "ESOCKET", syscall: "connect" })],
   ])("%s: it did not go", (_, error) => {
     expect(emailWasNotAccepted(error)).toBe(true);
@@ -29,6 +30,10 @@ describe("whether a failed send certainly left no message", () => {
     [
       "the relay hung up",
       smtp({ code: "ECONNECTION", command: "CONN", syscall: "read" }),
+    ],
+    [
+      "the relay refused DATA without a code",
+      smtp({ code: "EENVELOPE", command: "DATA" }),
     ],
     ["anything else", "failed"],
   ])("%s: it may have gone", (_, error) => {

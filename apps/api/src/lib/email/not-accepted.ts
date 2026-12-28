@@ -19,10 +19,13 @@ export const emailWasNotAccepted = (error: unknown): boolean => {
   if (!(error instanceof Error) || !isRecord(error)) {
     return false;
   }
-  // What nodemailer adds to its errors: the relay's own refusal, or a
-  // connection that was never made.
+  // What nodemailer adds to its errors: the relay's own refusal, an envelope
+  // nodemailer refused itself before any SMTP command (an address that is
+  // none; the same code also reports a refused DATA, after recipients were
+  // accepted), or a connection that was never made.
   return (
     typeof error["responseCode"] === "number" ||
+    (error["code"] === "EENVELOPE" && error["command"] === "API") ||
     error["code"] === "EDNS" ||
     error["syscall"] === "connect"
   );

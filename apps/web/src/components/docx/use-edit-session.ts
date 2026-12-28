@@ -512,7 +512,11 @@ export const useEditSession = ({
         }),
       });
       return answered.error
-        ? ({ error: answered.error, data: null } as const)
+        ? ({
+            error: answered.error,
+            headers: answered.headers,
+            data: null,
+          } as const)
         : ({ error: null, data: answered.data } as const);
     });
     if (Result.isError(sent)) {
@@ -531,7 +535,10 @@ export const useEditSession = ({
       if (unanswered.current === null) {
         dropDraftCopy(draft, upload.suggestions);
       }
-      return resolveCheckpointFailure(toAPIError(response.error));
+      return resolveCheckpointFailure(
+        toAPIError(response.error),
+        response.headers,
+      );
     }
 
     unanswered.current = null;

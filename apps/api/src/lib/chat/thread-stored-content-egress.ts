@@ -8,6 +8,7 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   type AggregateLockBusy,
+  type ChatStoredContentEgressHold,
   withAggregateLock,
   withChatStoredContentEgressSessionLock,
 } from "@/api/lib/db/aggregate-lock";
@@ -21,7 +22,7 @@ type ThreadStoredContentEgressOptions<T> = {
   signal: AbortSignal;
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
-  work: () => Promise<T>;
+  work: (hold: ChatStoredContentEgressHold) => Promise<T>;
 };
 
 /** `work`'s value, or the fence that stayed held past its wait; `work` then never ran. */

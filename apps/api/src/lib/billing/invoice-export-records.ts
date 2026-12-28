@@ -113,6 +113,10 @@ const UTBMS_EXPENSE_CODE = new Map<string, string>([
 
 const EXPORT_RELATIONS = {
   ...INVOICE_DETAIL_RELATIONS,
+  payments: {
+    ...INVOICE_DETAIL_RELATIONS.payments,
+    columns: { ...INVOICE_DETAIL_RELATIONS.payments.columns, origin: true },
+  },
   timeEntries: {
     ...INVOICE_DETAIL_RELATIONS.timeEntries,
     columns: {

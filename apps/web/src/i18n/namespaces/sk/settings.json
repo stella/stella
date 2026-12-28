@@ -719,6 +719,7 @@
       "yourFirm": "Vaša kancelária"
     },
     "organization": {
+      "accessSummary": "Váš prístup",
       "activity": {
         "assistant": "Úlohy asistenta",
         "background": "Úlohy na pozadí",
@@ -759,6 +760,7 @@
         "visible": "Správcovia vidia súčty, aj keď ste AI použili iba vy. Chaty bez spisu sa nepočítajú.",
         "withheld": "Žiadne údaje na zobrazenie. Údaje malých skupín zostávajú skryté."
       },
+      "activityLog": "Denník aktivít",
       "aiClientsAllMembers": "Všetci členovia",
       "aiClientsAllMembersHint": "Členovia, ktorým to povolíte v stĺpci AI asistenti v tabuľke vyššie, si pripojenia ponechajú, keď prístup obmedzíte.",
       "aiClientsAllMembersMenuHint": "V ponuke … pri členovi vyššie vyberte „Môže pripojiť AI asistentov“. Vybraným členom zostanú pripojenia aj po obmedzení prístupu.",
@@ -798,6 +800,7 @@
         "termAddedToast": "„{value}“ sa teraz bude vždy anonymizovať pre celý tím.",
         "title": "Anonymizácia"
       },
+      "archiveSummary": "Odstráni sa aj denník. Najskôr si do hodiny stiahnite export.",
       "auditLogs": "Záznam všetkých aktivít",
       "auditLogsActionCreate": "Vytvoriť",
       "auditLogsActionDelete": "Vymazať",
@@ -1074,8 +1077,9 @@
         "description": "Správy odoslané z týchto schránok sa zakladajú ako odchádzajúce, správy do nich ako prichádzajúce. Zmeny sa prejavia aj pri už založených správach.",
         "invalid": "ID dátovej schránky má sedem písmen alebo číslic.",
         "remove": "Odobrať dátovú schránku {address}",
-        "title": "Dátové schránky organizácie"
+        "title": "Dátové schránky"
       },
+      "deleteSummary": "Natrvalo odstráni všetky údaje kancelárie.",
       "desktopAIActions": {
         "adminOnly": "Toto nastavenie môže zmeniť iba správca organizácie.",
         "description": "Akcie AI bežia na pripojenom počítači člena, keď ich môže prevziať, prostredníctvom predplatného Codex alebo Claude Code, ktoré je v ňom prihlásené, inak v cloude aplikácie stella. Patria sem aj chaty, ktoré člen spúšťa na svojom počítači. Na počítači sa to, čo akcia potrebuje, posiela danému poskytovateľovi podľa podmienok predplatného člena, nie podľa podmienok aplikácie stella. Po vypnutí nepobeží na počítačoch členov žiadna akcia AI, ani chat.",
@@ -1137,6 +1141,7 @@
         "reorder": "Zmeniť poradie typu dokumentu",
         "title": "Typy dokumentov"
       },
+      "handleAndId": "Krátky názov a ID",
       "knowhowGroupNameTaken": "Skupina s týmto názvom už existuje.",
       "knowhowGroups": "Skupiny na zdieľanie know-how",
       "knowhowGroupsEmpty": "Zatiaľ tu nie sú žiadne skupiny.",
@@ -1148,6 +1153,9 @@
         "unavailable": "Pridajte vlastný AI kľúč vašej organizácie alebo povoľte akcie AI na počítačoch členov.",
         "usedUpToday": "Dnešných {limit} návrhov je vyčerpaných. Ďalšie prídu zajtra."
       },
+      "leaveOnly": "Opustiť organizáciu",
+      "leaveOrDelete": "Opustiť alebo odstrániť organizáciu",
+      "leaveSummary": "Stratíte prístup k údajom kancelárie a vaše otvorené úlohy zostanú bez riešiteľa.",
       "legalPractice": "Právna prax",
       "localRuns": {
         "description": "Najviac, čo smie chat urobiť bez pýtania: programovací agent, ktorý spúšťa chat v počítači člena, a kroky v prehliadači člena. Nižší limit platí od ďalšej správy každého člena; beh, ktorý už prebieha, si svoje oprávnenia ponechá.",
@@ -1164,13 +1172,15 @@
       },
       "notificationDetails": {
         "description": "E-maily a push oznámenia uvedú len, čo sa stalo, nie akej úlohy, spisu alebo osoby sa to týka.",
-        "title": "Bez podrobností v e-mailoch"
+        "title": "Skryť podrobnosti v upozorneniach"
       },
+      "organizationData": "Údaje kancelárie",
       "organizationIdHint": "Nikdy sa nemení. Slúži na podporu a integrácie.",
       "pastInvitations": "Predchádzajúce pozvánky",
       "pendingInvitations": "Čakajúce pozvánky",
       "practiceJurisdictions": "Jurisdikcie",
       "practiceJurisdictionsDescription": "Hlavná je uvedená ako prvá.",
+      "privacyAndDetails": "Súkromie a údaje",
       "promptCaching": {
         "description": "Technicky sa tomu hovorí cachovanie promptov. Po zapnutí stella pridáva cache značky tak, aby opakované AI dotazy nad rovnakým dokumentom alebo vláknom stáli ~10× menej a boli rýchlejšie. Cachované prompty zostávajú u poskytovateľa AI až 5 minút a sú obmedzené na vašu organizáciu. Vypnutie zastaví zasielanie cache značiek, ale poskytovatelia môžu prompty stále cachovať oportunisticky; iba zmluva Zero Data Retention s poskytovateľom úplne vypne cachovanie na strane servera.",
         "summary": "Opakované otázky k jednému dokumentu stoja menej a sú rýchlejšie. Poskytovateľ AI uchováva kontext najviac 5 minút.",

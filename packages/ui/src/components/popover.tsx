@@ -5,7 +5,10 @@ import { type ComponentProps, createContext, useContext } from "react";
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
-import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
+import {
+  FIELD_TRIGGER_CLASS_NAME,
+  ROW_TRIGGER_CLASS_NAME,
+} from "../lib/field-trigger";
 import {
   OVERLAY_COLLISION_PADDING,
   OVERLAY_LAYER_CLASS_NAMES,
@@ -37,6 +40,7 @@ const POPOVER_TRIGGER_CLASS_NAME = {
   default: undefined,
   caption: cn(COMPOSER_PICKER_TRIGGER_CLASS, "relative", TOUCH_TARGET_CLASS),
   field: FIELD_TRIGGER_CLASS_NAME,
+  row: ROW_TRIGGER_CLASS_NAME,
 } as const;
 
 type PopoverTriggerAppearance = keyof typeof POPOVER_TRIGGER_CLASS_NAME;
