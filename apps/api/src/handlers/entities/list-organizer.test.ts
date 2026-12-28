@@ -1,148 +1,265 @@
-import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
+import type { SafeDb } from "@/api/db/safe-db";
+import {
+  entities,
+  entityVersions,
+  fields,
+  properties,
+  workspaces,
+} from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
 import listFiles from "@/api/handlers/entities/files/list";
 import listFolders from "@/api/handlers/entities/folders/list";
-import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { toSafeId } from "@/api/lib/branded-types";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import readEntities from "@/api/handlers/entities/list";
+import readEntitiesWindow from "@/api/handlers/entities/window/list";
+import { createSafeId } from "@/api/lib/branded-types";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const workspaceId = toSafeId<"workspace">("ws_organizer_lists");
-const organizationId = toSafeId<"organization">("org_organizer_lists");
-const userId = toSafeId<"user">("user_organizer_lists");
+const ids = createTestIds();
+const matterId = createSafeId<"workspace">();
+const filePropertyId = createSafeId<"property">();
+const CREATED_AT = "2026-01-01T00:00:00.000Z";
 const UPLOADED_AT = "2026-03-01T09:00:00.000Z";
-const createdAt = new Date("2026-01-01T00:00:00.000Z");
-const folder1 = toSafeId<"entity">("folder_1");
-const folder2 = toSafeId<"entity">("folder_2");
-const folder3 = toSafeId<"entity">("folder_3");
-const entity1 = toSafeId<"entity">("entity_1");
-const entity2 = toSafeId<"entity">("entity_2");
-const field1 = toSafeId<"field">("field_1");
-const field2 = toSafeId<"field">("field_2");
 
-const createContext = ({
-  query,
-  rows,
-}: {
-  query: { limit?: number; cursor?: string };
-  rows: unknown[];
-}) => ({
-  workspaceId,
-  user: { id: userId },
-  session: { activeOrganizationId: organizationId },
-  memberRole: sessionMemberRole("owner"),
-  query,
-  safeDb: asTestRaw<Parameters<typeof listFolders.handler>[0]["safeDb"]>(
-    async () => Result.ok(rows),
-  ),
-  request: new Request("https://example.test/v1/entities/ws/files"),
-  route: "/v1/entities/:workspaceId/files" satisfies ApiRoutePath,
+// The rows share one moment, so only their ids, minted in order, tell the
+// pages apart.
+const pleadings = createSafeId<"entity">();
+const evidence = createSafeId<"entity">();
+const drafts = createSafeId<"entity">();
+const contract = createSafeId<"entity">();
+const notes = createSafeId<"entity">();
+const task = createSafeId<"entity">();
+const contractField = createSafeId<"field">();
+const notesField = createSafeId<"field">();
+
+let database: TestDatabase;
+
+const fileContent = (fileName: string) => ({
+  version: 1 as const,
+  type: "file" as const,
+  id: Bun.randomUUIDv7(),
+  fileName,
+  mimeType: "application/pdf",
+  sizeBytes: 42,
+  encrypted: false,
+  sha256Hex: "a".repeat(64),
+  pdfFileId: null,
 });
 
-const createFoldersContext = (
-  input: Parameters<typeof createContext>[0],
-): Parameters<typeof listFolders.handler>[0] =>
-  asTestRaw<Parameters<typeof listFolders.handler>[0]>(createContext(input));
-
-const createFilesContext = (
-  input: Parameters<typeof createContext>[0],
-): Parameters<typeof listFiles.handler>[0] =>
-  asTestRaw<Parameters<typeof listFiles.handler>[0]>(createContext(input));
-
-describe("organizer entity lists", () => {
-  test("folders return a cursor page without leaking cursor columns", async () => {
-    const result = await listFolders.handler(
-      createFoldersContext({
-        query: { limit: 2 },
-        rows: [
-          { id: folder1, name: "Pleadings", parentId: null, createdAt },
-          { id: folder2, name: "Evidence", parentId: null, createdAt },
-          { id: folder3, name: "Drafts", parentId: null, createdAt },
-        ],
-      }),
-    );
-
-    expect("items" in result).toBe(true);
-    if (!("items" in result)) {
-      return;
-    }
-
-    expect(result.items).toEqual([
-      { id: folder1, name: "Pleadings", parentId: null },
-      { id: folder2, name: "Evidence", parentId: null },
-    ]);
-    expect(result.nextCursor).toEqual(expect.any(String));
-    expect(result.limit).toBe(2);
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+  await setupRlsTestData(database, ids);
+  await database.insert(workspaces).values({
+    id: matterId,
+    organizationId: ids.orgA,
+    name: "Organized matter",
+    reference: matterId,
   });
-
-  test("files return a cursor page with the file field of each document", async () => {
-    const result = await listFiles.handler(
-      createFilesContext({
-        query: { limit: 1 },
-        rows: [
-          {
-            entityId: entity1,
-            fieldId: field1,
-            name: "Document",
-            parentId: null,
-            createdAt,
-            uploadedAt: new Date(UPLOADED_AT),
-            fieldContent: {
-              type: "file",
-              version: 1,
-              id: "file_1",
-              fileName: "Document.pdf",
-              mimeType: "application/pdf",
-              sizeBytes: 42,
-              encrypted: false,
-              sha256Hex:
-                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-              pdfFileId: null,
-            },
-          },
-          {
-            entityId: entity2,
-            fieldId: field2,
-            name: "Notes",
-            parentId: null,
-            createdAt,
-            uploadedAt: new Date(UPLOADED_AT),
-            fieldContent: {
-              type: "file",
-              version: 1,
-              id: "file_2",
-              fileName: "Notes.pdf",
-              mimeType: "application/pdf",
-              sizeBytes: 42,
-              encrypted: false,
-              sha256Hex:
-                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-              pdfFileId: null,
-            },
-          },
-        ],
-      }),
-    );
-
-    expect("items" in result).toBe(true);
-    if (!("items" in result)) {
-      return;
+  await database.insert(properties).values({
+    id: filePropertyId,
+    workspaceId: matterId,
+    name: "File",
+    status: "fresh",
+    content: { version: 1, type: "file" },
+    tool: { version: 1, type: "manual-input" },
+  });
+  const rows = [
+    { id: pleadings, kind: "folder", name: "Pleadings" },
+    { id: evidence, kind: "folder", name: "Evidence", parentId: pleadings },
+    { id: drafts, kind: "folder", name: "Drafts" },
+    { id: contract, kind: "document", name: "Contract", parentId: drafts },
+    { id: notes, kind: "document", name: "Notes" },
+    { id: task, kind: "task", name: "Call the client" },
+  ] as const;
+  await database.insert(entities).values(
+    rows.map((row) => ({
+      ...row,
+      workspaceId: matterId,
+      createdAt: new Date(CREATED_AT),
+    })),
+  );
+  for (const { id } of rows) {
+    const versionId = createSafeId<"entityVersion">();
+    await database.insert(entityVersions).values({
+      id: versionId,
+      workspaceId: matterId,
+      entityId: id,
+      createdAt: new Date(UPLOADED_AT),
+    });
+    await database
+      .update(entities)
+      .set({ currentVersionId: versionId })
+      .where(eq(entities.id, id));
+    if (id === contract || id === notes) {
+      await database.insert(fields).values({
+        id: id === contract ? contractField : notesField,
+        workspaceId: matterId,
+        entityVersionId: versionId,
+        propertyId: filePropertyId,
+        content: fileContent(id === contract ? "Contract.pdf" : "Notes.pdf"),
+      });
     }
+  }
+}, 120_000);
 
-    expect(result.items).toEqual([
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+const caller = () => ({
+  audit: NO_AUDIT,
+  safeDb: asTestRaw<SafeDb>(
+    createSafeDb(database, [matterId, ids.wsA1], ids.orgA, ids.userA1),
+  ),
+  scopedDb: NO_DB,
+  session: { activeOrganizationId: ids.orgA },
+  user: { id: ids.userA1 },
+  workspaceId: matterId,
+});
+
+/** Every page of a list, one after the other; a refusal ends as it came. */
+const pagesOf = async (
+  read: (cursor: string | undefined) => Promise<unknown>,
+): Promise<unknown[]> => {
+  const pages: unknown[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await read(cursor);
+    if (
+      typeof page !== "object" ||
+      page === null ||
+      !("items" in page) ||
+      !("nextCursor" in page)
+    ) {
+      return [...pages, page];
+    }
+    pages.push(page.items);
+    cursor = typeof page.nextCursor === "string" ? page.nextCursor : undefined;
+  } while (cursor !== undefined);
+  return pages;
+};
+
+test("folders are listed page by page with their parents", async () => {
+  expect(
+    await pagesOf(
+      async (cursor) =>
+        await listFolders.handler(
+          createTestHandlerContext<Parameters<typeof listFolders.handler>[0]>({
+            ...caller(),
+            query: { limit: 2, cursor },
+          }),
+        ),
+    ),
+  ).toEqual([
+    [
+      { id: pleadings, name: "Pleadings", parentId: null },
+      { id: evidence, name: "Evidence", parentId: pleadings },
+    ],
+    [{ id: drafts, name: "Drafts", parentId: null }],
+  ]);
+});
+
+test("files are listed page by page with what was uploaded, and when", async () => {
+  const uploaded = {
+    mimeType: "application/pdf",
+    sizeBytes: 42,
+    uploadedAt: UPLOADED_AT,
+  };
+  expect(
+    await pagesOf(
+      async (cursor) =>
+        await listFiles.handler(
+          createTestHandlerContext<Parameters<typeof listFiles.handler>[0]>({
+            ...caller(),
+            query: { limit: 1, cursor },
+          }),
+        ),
+    ),
+  ).toEqual([
+    [
       {
-        entityId: entity1,
-        fieldId: field1,
-        name: "Document",
-        parentId: null,
-        fileName: "Document.pdf",
-        mimeType: "application/pdf",
-        sizeBytes: 42,
-        uploadedAt: UPLOADED_AT,
+        ...uploaded,
+        entityId: contract,
+        fieldId: contractField,
+        name: "Contract",
+        parentId: drafts,
+        fileName: "Contract.pdf",
       },
-    ]);
-    expect(result.nextCursor).toEqual(expect.any(String));
-    expect(result.limit).toBe(1);
+    ],
+    [
+      {
+        ...uploaded,
+        entityId: notes,
+        fieldId: notesField,
+        name: "Notes",
+        parentId: null,
+        fileName: "Notes.pdf",
+      },
+    ],
+  ]);
+});
+
+const row = (entityId: string, fileName?: string): unknown =>
+  expect.objectContaining({
+    entityId,
+    fields:
+      fileName === undefined
+        ? []
+        : [
+            expect.objectContaining({
+              propertyId: filePropertyId,
+              content: expect.objectContaining({ type: "file", fileName }),
+            }),
+          ],
   });
+
+test("the table and the list show every row once, with its file, across pages", async () => {
+  const body = { filters: [], sorts: [], fieldMode: "visible", fieldIds: [] };
+  expect(
+    await pagesOf(
+      async (cursor) =>
+        await readEntitiesWindow.handler(
+          createTestHandlerContext<
+            Parameters<typeof readEntitiesWindow.handler>[0]
+          >({
+            ...caller(),
+            body: {
+              ...body,
+              cursor,
+              excludedKinds: ["folder", "task"],
+              limit: 1,
+            },
+          }),
+        ),
+    ),
+  ).toEqual([[row(contract, "Contract.pdf")], [row(notes, "Notes.pdf")]]);
+
+  expect(
+    await pagesOf(
+      async (cursor) =>
+        await readEntities.handler(
+          createTestHandlerContext<Parameters<typeof readEntities.handler>[0]>({
+            ...caller(),
+            body: { ...body, cursor, limit: 4 },
+          }),
+        ),
+    ),
+  ).toEqual([
+    [row(pleadings), row(evidence), row(drafts), row(contract, "Contract.pdf")],
+    [row(notes, "Notes.pdf"), row(task)],
+  ]);
 });
