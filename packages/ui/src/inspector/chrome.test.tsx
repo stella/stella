@@ -109,7 +109,12 @@ describe("rail", () => {
     );
 
     expect(classes).toEqual(
-      expect.arrayContaining(["w-full", "border-b", "before:bg-primary"]),
+      expect.arrayContaining([
+        "w-full",
+        "border-b",
+        "bg-accent",
+        "text-accent-foreground",
+      ]),
     );
   });
 
