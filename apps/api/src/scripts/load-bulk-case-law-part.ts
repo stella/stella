@@ -6,7 +6,7 @@
  *   --output-prefix operator-output/us-case-law/transform/
  *   --part <part> --source-id <uuid> [--dry-run|--apply]
  *   [--writes insert|replace | --restore-run <run>] [--left-out-sha256 <sha256>]
- *   [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]
+ *   [--max-decisions <N>] [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]
  *
  * `--writes insert` (the default) loads the part's new decisions and leaves
  * every stored one alone. `--writes replace` writes over the stored decisions
@@ -38,6 +38,12 @@
  * leaves out none refuses one. A decision left out is not written: one stored
  * before keeps its text.
  *
+ * With --apply --writes insert, --max-decisions (1..500) stops before
+ * tagging once this invocation commits N shard records. Skips and exceptions
+ * advance the ledger and count. Transform omissions have no shard record.
+ * The stop logs each inserted id, source and publisher document id. Omit
+ * the flag to resume through tagging.
+ *
  * A dry run (the default) checks the part is complete and admitted, and
  * surveys what a load would write; it writes nothing. For a replacement it
  * counts the decisions by what would change: `textChanged`, `structureOnly`,
@@ -63,6 +69,7 @@ import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load
 import { restoreBulkLoadPart } from "@/api/handlers/case-law/ingestion/bulk-load/restore-part";
 import {
   type BulkLoadRunOptions,
+  MAX_PILOT_DECISIONS,
   runBulkLoadPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import { s3BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/s3-part-objects";
@@ -98,7 +105,7 @@ import { openScriptStop } from "@/api/scripts/script-stop";
 import { openBoundedDatabaseObserver } from "../db/online-index-observer";
 
 const USAGE =
-  "load-bulk-case-law-part.js --bucket <bucket> --extract-prefix <prefix/> --output-prefix <prefix/> --part <part> --source-id <uuid> [--dry-run|--apply] [--writes insert|replace | --restore-run <run>] [--left-out-sha256 <sha256>] [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]";
+  "load-bulk-case-law-part.js --bucket <bucket> --extract-prefix <prefix/> --output-prefix <prefix/> --part <part> --source-id <uuid> [--dry-run|--apply] [--writes insert|replace | --restore-run <run>] [--left-out-sha256 <sha256>] [--max-decisions <N>] [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]";
 rejectUnknownFlags({
   known: [
     "bucket",
@@ -109,6 +116,7 @@ rejectUnknownFlags({
     "writes",
     "restore-run",
     "left-out-sha256",
+    "max-decisions",
     "chunk",
     "chunk-floor",
     "attempts",
@@ -148,6 +156,22 @@ if (
   optionalFlagValue({ fallback: "", name: "writes", usage: USAGE }) !== ""
 ) {
   panic(`--restore-run and --writes contradict each other; pass one. ${USAGE}`);
+}
+const maxDecisions = flagInteger({
+  name: "max-decisions",
+  fallback: 0,
+  usage: USAGE,
+});
+if (
+  maxDecisions !== 0 &&
+  (!apply ||
+    writes !== "insert" ||
+    restoreRun !== null ||
+    maxDecisions > MAX_PILOT_DECISIONS)
+) {
+  panic(
+    `--max-decisions {1..${MAX_PILOT_DECISIONS}} requires --apply --writes insert. ${USAGE}`,
+  );
 }
 const statedLeftOut = optionalFlagValue({
   fallback: "",
@@ -311,6 +335,7 @@ await runScriptWithErrorOutput(async () => {
           outputBucket: bucket,
           outputPrefix,
           leftOutSha256,
+          ...(maxDecisions === 0 ? {} : { maxDecisions }),
           mode: corpusStorageMode(),
           writes,
           putPacks: async (options) =>
@@ -346,5 +371,9 @@ await runScriptWithErrorOutput(async () => {
       outcome,
     }),
   );
-  process.exit(governedRunExitCode(outcome));
+  process.exit(
+    outcome.type === "stopped" && outcome.stop.type === "limit-reached"
+      ? 0
+      : governedRunExitCode(outcome),
+  );
 });

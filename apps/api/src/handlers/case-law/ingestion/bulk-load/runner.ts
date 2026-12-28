@@ -125,6 +125,7 @@ type BulkLoadChunking = {
 
 /** Why a load stopped before its part was loaded. */
 type BulkLoadRunStop =
+  | { type: "limit-reached" }
   /** A refusal no retry changes: its message says what to correct. */
   | { type: "refused"; refusal: BulkLoadRefusal; message: string }
   /** The shared load governor held the load past its longest hold. */
@@ -227,6 +228,7 @@ export type BulkLoadRunOptions = {
   mode: CorpusStorageMode;
   /** Insert the part's new decisions, or replace the stored ones that differ. */
   writes: CaseLawBulkLoadWrites;
+  maxDecisions?: number;
   /** Read-only transactions: admission, the survey, progress and counters. */
   read: ScopedDb;
   write: BulkLoadWriteDoor;
@@ -385,8 +387,64 @@ const summaryOf = (
   };
 };
 
+export const MAX_PILOT_DECISIONS = 500;
+
+const insertPilot = (options: BulkLoadRunOptions) => {
+  const { maxDecisions } = options;
+  if (
+    maxDecisions !== undefined &&
+    (options.dryRun ||
+      options.writes !== "insert" ||
+      !Number.isSafeInteger(maxDecisions) ||
+      maxDecisions < 1 ||
+      maxDecisions > MAX_PILOT_DECISIONS)
+  ) {
+    return panic(
+      `--max-decisions requires --apply --writes insert and an integer from 1 to ${MAX_PILOT_DECISIONS}`,
+    );
+  }
+  let remaining = maxDecisions ?? Infinity;
+  const inserted: {
+    decisionId: SafeId<"caseLawDecision">;
+    sourceDocumentId: string;
+  }[] = [];
+  return {
+    end: (records: BulkChunkInput["records"], from: number, size: number) =>
+      Math.min(records.length, from + Math.min(size, remaining)),
+    committed: (chunk: PreparedBulkChunk, loaded: LoadedBulkChunk) => {
+      if (maxDecisions === undefined) {
+        return;
+      }
+      // The insert ledger partitions committed lines into inserts and exceptions.
+      const excepted = new Set(loaded.exceptions.map(({ line }) => line));
+      for (const { line, decisionId, record } of chunk.decisions) {
+        if (!excepted.has(line)) {
+          inserted.push({
+            decisionId,
+            sourceDocumentId: record.sourceDocumentId,
+          });
+        }
+      }
+      remaining -= chunk.toRecord - chunk.fromRecord;
+    },
+    stop: (): BulkLoadRunStop | null => {
+      if (remaining !== 0) {
+        return null;
+      }
+      for (const decision of inserted) {
+        options.log("case_law.bulk_load.decision_inserted", {
+          sourceId: options.sourceId,
+          ...decision,
+        });
+      }
+      return { type: "limit-reached" };
+    },
+  };
+};
+
 /** What every chunk of one load shares. */
 type RunContext = BulkLoadRunOptions & {
+  pilot: ReturnType<typeof insertPilot>;
   location: string;
   admitted: AdmittedBulkPart;
   governor: BulkLoadGovernor;
@@ -690,6 +748,7 @@ const attemptChunk = async (
         const chunkMs = performance.now() - started;
         if (loaded.isOk()) {
           context.previousCommitAt = clock();
+          context.pilot.committed(prepared.value, loaded.value);
           // A lane deadline during the fold cannot undo the acknowledged commit.
           const committed: CommittedChunk = {
             interChunkMs,
@@ -870,7 +929,7 @@ const loadNextChunk = async (
       recheckedSize = size;
       attempt = 0;
     }
-    const toRecord = Math.min(shard.records.length, fromRecord + size);
+    const toRecord = context.pilot.end(shard.records, fromRecord, size);
     const before = await Result.tryPromise(
       // db-await-in-loop: each chunk attempt needs its own counter baseline before it can write.
       async () => await readWriteCounters(context.read),
@@ -1135,6 +1194,10 @@ const loadShard = async (
     if (outcome.type === "stopped") {
       return outcome.stop;
     }
+    const stop = context.pilot.stop();
+    if (stop !== null) {
+      return stop;
+    }
     nextRecord = outcome.nextRecord;
   }
   return null;
@@ -1369,6 +1432,7 @@ export const runBulkLoadPart = async (
   options: BulkLoadRunOptions,
 ): Promise<BulkLoadRunOutcome> => {
   const { chunking } = options;
+  const pilot = insertPilot(options);
   if (
     !Number.isSafeInteger(chunking.floor) ||
     !Number.isSafeInteger(chunking.initial) ||
@@ -1511,6 +1575,7 @@ export const runBulkLoadPart = async (
     location,
     admitted: admitted.value,
     chunks,
+    pilot,
     leaseCap: { size: chunking.initial },
     measures: [],
     refusedWrites: [],

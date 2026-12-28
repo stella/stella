@@ -38,7 +38,7 @@ import {
   writeTestPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import type { PlannedBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { columnWidth } from "@/api/lib/db/column-width";
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import type { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
@@ -222,6 +222,123 @@ const plannedDocuments = () =>
       decision.type === "admitted" ? [decision.record.sourceDocumentId] : [],
     )
     .toSorted();
+
+test("only bounded insert writes can run with a decision limit", async () => {
+  for (const options of [
+    runOptions({ maxDecisions: 1, dryRun: true }),
+    runOptions({ maxDecisions: 1, writes: "replace" }),
+    ...[0, -1, 1.5, 501].map((maxDecisions) => runOptions({ maxDecisions })),
+  ]) {
+    expect(String(await rejectionOf(runBulkLoadPart(options)))).toContain(
+      "--max-decisions",
+    );
+  }
+  expect(await ledger()).toEqual([]);
+});
+
+test("each insert limit stops at its ledger position and resumes through finalization", async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  await db
+    .insert(caseLawSources)
+    .values({ id: sourceId, adapterKey: "test-other", name: "Other" });
+  const neighbor = {
+    id: createSafeId<"caseLawDecision">(),
+    sourceId,
+    caseNumber: "No. 99-1",
+    court: "Supreme Court of the United States",
+    courtId: "scotus",
+    country: courtListenerImport.country,
+    language: "en",
+  };
+  const rows = async () =>
+    await db
+      .select({
+        decisionId: caseLawDecisions.id,
+        sourceId: caseLawDecisions.sourceId,
+        sourceDocumentId: caseLawDecisions.sourceDocumentId,
+      })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, SOURCE_ID));
+  const other = async () =>
+    await db
+      .select()
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, neighbor.id));
+  const full = runOptions();
+  expect((await runBulkLoadPart(full)).type).toBe("loaded");
+  const expected = await ledger();
+  expect(DECISIONS()).toBeGreaterThan(4);
+  for (let maxDecisions = 1; maxDecisions <= DECISIONS(); maxDecisions += 1) {
+    await clearLoads();
+    await db.insert(caseLawDecisions).values(neighbor);
+    const original = await other();
+    const pilot = runOptions({ maxDecisions });
+    expect(await runBulkLoadPart(pilot)).toMatchObject({
+      type: "stopped",
+      stop: { type: "limit-reached" },
+      summary: { inserted: maxDecisions },
+    });
+    expect(pilot.tagged).toEqual([]);
+    expect(pilot.logs.map(({ event }) => event)).not.toContain(
+      "case_law.bulk_load.part_loaded",
+    );
+    const progress = await ledger();
+    expect(progress.reduce((n, shard) => n + shard.nextRecord, 0)).toBe(
+      maxDecisions,
+    );
+    expect(progress.some(({ marked }) => marked)).toBe(false);
+    const written = await rows();
+    expect(written).toHaveLength(maxDecisions);
+    const logged = pilot.logs
+      .filter(({ event }) => event === "case_law.bulk_load.decision_inserted")
+      .map(({ fields }) => fields);
+    expect(logged).toHaveLength(maxDecisions);
+    expect(logged).toEqual(expect.arrayContaining(written));
+    const resume = runOptions();
+    expect((await runBulkLoadPart(resume)).type).toBe("loaded");
+    expect(await ledger()).toEqual(expected);
+    expect(resume.tagged.toSorted()).toEqual(full.tagged.toSorted());
+    const all = await rows();
+    expect(all).toEqual(expect.arrayContaining(written));
+    expect(
+      all
+        .map(({ sourceDocumentId }) => sourceDocumentId ?? "")
+        .toSorted(compareCodeUnit),
+    ).toEqual(plannedDocuments());
+    expect(await other()).toEqual(original);
+  }
+});
+
+test("each invocation counts only its own records, including skips", async () => {
+  const seed = await writeTestPart({
+    shards: [planned.slice(0, 1)],
+    claim: { runId: "run-seed" },
+  });
+  const prior = runOptions({
+    objects: seed.store,
+    readExtractManifest: seed.readExtractManifest,
+  });
+  expect((await runBulkLoadPart(prior)).type).toBe("loaded");
+  const first = runOptions({ maxDecisions: 2 });
+  expect(await runBulkLoadPart(first)).toMatchObject({
+    type: "stopped",
+    stop: { type: "limit-reached" },
+    summary: { inserted: 1, excepted: 1 },
+  });
+  expect(
+    first.logs.filter(
+      ({ event }) => event === "case_law.bulk_load.decision_inserted",
+    ),
+  ).toHaveLength(1);
+  expect(await runBulkLoadPart(runOptions({ maxDecisions: 2 }))).toMatchObject({
+    type: "stopped",
+    stop: { type: "limit-reached" },
+    summary: { inserted: 2 },
+  });
+  expect(await storedDocuments()).toHaveLength(4);
+  expect((await runBulkLoadPart(runOptions())).type).toBe("loaded");
+  expect(await storedDocuments()).toEqual(plannedDocuments());
+});
 
 test("committed chunks report the pre-write intervals from the clock and lane", async () => {
   let now = 1_000_000;
@@ -1572,6 +1689,7 @@ test("aborting during the fold propagates the stop after the commit", async () =
   const stop = new AbortController();
   const reason = new DOMException("Load stopped", "AbortError");
   const run = runOptions({
+    maxDecisions: 4,
     signal: stop.signal,
     write: withFold(async () => {
       stop.abort(reason);
@@ -1580,6 +1698,8 @@ test("aborting during the fold propagates the stop after the commit", async () =
   });
   expect(await rejectionOf(runBulkLoadPart(run))).toBe(reason);
   expect((await storedDocuments()).length).toBe(run.chunking.initial);
+  expect((await runBulkLoadPart(runOptions())).type).toBe("loaded");
+  expect(await storedDocuments()).toEqual(plannedDocuments());
   expect(run.logs.map(({ event }) => event)).not.toContain(
     "case_law.bulk_load.population_fold_failed",
   );
