@@ -832,8 +832,12 @@ export const describeRowUpdateTx = async (
     OR ${caseLawDecisions.sourceHashVersion} IS DISTINCT FROM ${write.sourceFingerprintVersion}
   )`;
   const set = {
-    ...(reread ? rereadColumns(describedColumns) : describedColumns),
-    ...(preservesExistingDetail || reread ? {} : { docketFamilyKey }),
+    ...(reread
+      ? rereadColumns(describedColumns)
+      : {
+          ...describedColumns,
+          ...(preservesExistingDetail ? {} : { docketFamilyKey }),
+        }),
     ...(metadataWrite === undefined ? {} : { metadata: metadataWrite }),
     ...(preservesExistingDetail
       ? {}

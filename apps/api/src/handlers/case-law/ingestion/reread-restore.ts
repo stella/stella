@@ -4,6 +4,9 @@ import { replacedBlockAnchorsOf } from "@stll/legal-ast/anchor-redirects";
 import { CitationDocument } from "@stll/legal-ast/document-ast";
 
 import {
+  caseLawCitationDoctrineReviews,
+  caseLawCitationReviews,
+  caseLawCitations,
   caseLawDecisionReviews,
   caseLawDecisions as d,
   caseLawDecisionSupplements,
@@ -11,11 +14,16 @@ import {
   systemAuditRuns as audits,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { runExclusiveCitationGraphTransactionAfter } from "@/api/lib/case-law/citation-graph-transaction";
+import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
+import {
+  type ExclusiveCitationGraphTransaction,
+  runExclusiveCitationGraphTransactionAfter,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import { planDecisionAnchorMove } from "@/api/lib/case-law/decision-anchor-redirects";
 import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
-import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
+import { CITATION_REVIEW_ORIGIN } from "@/api/lib/case-law/polarity/consts";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
+import { rereadRefusal } from "@/api/lib/case-law/reread-store";
 import {
   currentRowSql,
   savedRows,
@@ -74,13 +82,22 @@ const extraColumns = Object.fromEntries(
 type RestoreOptions = RereadItem & {
   apply: boolean;
   prior: Entry["priorSnapshot"];
-  reason: Entry["priorClearReason"];
+  reason: Entry["priorClearReason"] | "alias";
   payload: CorpusPayload | null | undefined;
 };
-async function clearReviews(
-  tx: Transaction,
+async function clearGraph(
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
   { decisionId, runId }: RereadItem,
 ) {
+  await rewriteStoredDecisionCitationsTx(tx, {
+    decisionId,
+    observedAt: new Date(),
+    citations: {
+      disposition: "legacy-graph",
+      citingDecisionId: decisionId,
+      references: [],
+    },
+  });
   const removed = await tx
     .delete(caseLawDecisionReviews)
     .where(eq(caseLawDecisionReviews.reviewingDecisionId, decisionId))
@@ -128,6 +145,14 @@ async function restoreSupplements(
     tx.rollback();
   }
 }
+const humanReview = (
+  reviews:
+    typeof caseLawCitationReviews | typeof caseLawCitationDoctrineReviews,
+) =>
+  sql`exists(select from ${reviews} where ${reviews.citingDecisionId}=${d.id}
+    and ${reviews.origin}=${CITATION_REVIEW_ORIGIN.HUMAN_REVIEW}
+    and exists(select from ${caseLawCitations} where ${caseLawCitations.citingDecisionId}=${d.id}
+      and ${sameStoredCaseNumberKeySql(caseLawCitations.citationKey, reviews.citationKey)}))`;
 const savedState = sql`(${items.priorSnapshot}->>'decisionState')::jsonb`;
 const priorMetadata = sql`nullif(${savedState}->'row'->'metadata','null'::jsonb) - ${liveMetadataKeys}`;
 const liveMetadata = sql`(select jsonb_object_agg(key,value) from jsonb_each(${d.metadata})
@@ -202,6 +227,8 @@ export async function restoreDecision(
       const [row] = await tx
         .select({
           changedGraph,
+          links: sql<number>`(select count(*)::int from ${caseLawCitations} where ${caseLawCitations.citingDecisionId}=${d.id})`,
+          reviews: sql<number>`(select count(*)::int from ${caseLawDecisionReviews} where ${caseLawDecisionReviews.reviewingDecisionId}=${d.id})`,
           restoreState: sql<string>`jsonb_set(${savedState}, '{row}',
             (${savedState}->'row') || jsonb_build_object('metadata',
               coalesce(coalesce(${priorMetadata},'{}'::jsonb) || ${liveMetadata}, ${priorMetadata})) || ${currentRowSql(liveColumns)} ||
@@ -217,9 +244,8 @@ export async function restoreDecision(
      where i.decision_id=${decisionId} and i.prior_state is not null and ${order}>${prior.newObservationOrder}::bigint
    ), successor as (select * from later order by position limit 1)
    select case
-     when ${d.redactedAt} is not null then 'erased'
-     when ${d.textWithdrawnAt} is not null then 'withdrawn'
-     when not ${loadableDecisionSql(d)} then 'retired'
+     when ${rereadRefusal} is not null then ${rereadRefusal}
+     when ${changedGraph} and (${humanReview(caseLawCitationReviews)} or ${humanReview(caseLawCitationDoctrineReviews)}) then 'human_review'
      when ${items.priorClearReason} is not null then ${items.priorClearReason}
      when ${items.priorExpiresAt}<=clock_timestamp() then 'expired'
      when ${items.priorSnapshot}->>'decisionState' is distinct from ${prior.decisionState} then 'newer_write'
@@ -248,8 +274,16 @@ export async function restoreDecision(
       if (!payload || !prior.contentHash || !move) {
         return "unreadable";
       }
+      const removed = row.changedGraph
+        ? {
+            removedLinks: row.links,
+            removedReviews: row.reviews,
+          }
+        : null;
       if (!apply) {
-        return "eligible";
+        return removed
+          ? { reason: "eligible_links_pending", ...removed }
+          : "eligible";
       }
       const projectionLock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
         family: "case_law",
@@ -303,16 +337,7 @@ export async function restoreDecision(
         { holderReopen: "keep-links" },
       );
       if (row.changedGraph) {
-        await rewriteStoredDecisionCitationsTx(tx, {
-          decisionId,
-          observedAt: new Date(),
-          citations: {
-            disposition: "legacy-graph",
-            citingDecisionId: decisionId,
-            references: [],
-          },
-        });
-        await clearReviews(tx, item);
+        await clearGraph(tx, item);
       }
       await restoreSupplements(tx, sourceId, { runId, decisionId, prior });
       const result = await restoreSettledDecisions({
@@ -331,8 +356,10 @@ export async function restoreDecision(
       if (result.type !== "restored") {
         return tx.rollback();
       }
-      await recordRereadTx(tx, item, "restored");
-      return "restored";
+      await recordRereadTx(tx, item, removed ?? "restored");
+      return removed
+        ? { reason: "restored_links_pending", ...removed }
+        : "restored";
     },
   );
 }

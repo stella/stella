@@ -10,6 +10,7 @@ import {
   systemAuditRuns,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { rereadRefusal } from "@/api/lib/case-law/reread-store";
 import {
   currentRowSql,
   decisionStateSql,
@@ -57,7 +58,7 @@ export const savedProof = sql`${items.priorSnapshot}->>${proofKey}::text`;
 
 // Settlement may only certify the exact replacement that reserved the upload.
 export const ownsPendingReread = ({ runId, decisionId }: RereadItem) =>
-  sql`${replacementProof.writtenDigest} = (select ${savedProof} from ${items}
+  sql`${rereadRefusal} is null and ${replacementProof.writtenDigest} = (select ${savedProof} from ${items}
     where ${items.runId}=${runId} and ${items.decisionId}=${decisionId})`;
 
 export const receipt = (
@@ -70,7 +71,7 @@ export const receipt = (
 export async function recordRereadTx(
   tx: Transaction,
   { runId, decisionId }: RereadItem,
-  phase: Phase,
+  phase: Phase | { removedLinks: number; removedReviews: number },
 ) {
   const row =
     systemAuditRow(AUDIT_ACTOR, {
@@ -78,12 +79,15 @@ export async function recordRereadTx(
       changedIds: [decisionId],
       counts: {
         written: phase === "written" ? 1 : 0,
-        restored: phase === "restored" ? 1 : 0,
+        restored: phase === "written" ? 0 : 1,
+        restoredLinksPending: typeof phase === "object" ? 1 : 0,
+        removedLinks: typeof phase === "object" ? phase.removedLinks : 0,
+        removedReviews: typeof phase === "object" ? phase.removedReviews : 0,
       },
     }) ?? panic("A reread phase changes one decision");
   await tx.insert(systemAuditRuns).values({
     ...row,
-    id: receipt(runId, decisionId, phase),
+    id: receipt(runId, decisionId, phase === "written" ? phase : "restored"),
     subject: sql`(select ${runId}::text || '/' || ${replacementProof.writtenDigest} from ${d} where ${d.id}=${decisionId})`,
   });
 }

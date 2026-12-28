@@ -132,25 +132,25 @@ Without --apply, changes are previewed only. Stop ends the run permanently.
       values.run?.toLowerCase() ?? panic("Missing run"),
     );
     const sourceId = await sourceForList(scopedDb, runId);
+    // Only the maintenance handle can read the audit receipts.
+    const maintenance = rootDb.transaction;
     const ctx = { scopedDb, sourceId, corpus };
     switch (mode ?? "") {
       case "report": {
-        const report = await reportList(scopedDb, runId, !!values.ids);
+        const report = await reportList(maintenance, runId, !!values.ids);
         stop.signal.throwIfAborted();
         output(report);
         return 0;
       }
       case "stop":
-        output(
-          await stopList(
-            { scopedDb, maintenance: rootDb.transaction },
-            runId,
-            !!values.apply,
-          ),
-        );
+        output(await stopList({ maintenance }, runId, !!values.apply));
         return 0;
       case "restore-check":
-        for await (const row of restoreCheck(ctx, runId, stop.signal)) {
+        for await (const row of restoreCheck(
+          { ...ctx, scopedDb: maintenance },
+          runId,
+          stop.signal,
+        )) {
           stop.signal.throwIfAborted();
           output(row);
         }
@@ -159,7 +159,10 @@ Without --apply, changes are previewed only. Stop ends the run permanently.
       case "restore":
       case "run": {
         if (mode === "run" && !values.apply) {
-          output({ runId, ...(await reportList(scopedDb, runId, true)) });
+          output({
+            runId,
+            ...(await reportList(maintenance, runId, true)),
+          });
           return 0;
         }
         const config = schedulerBackfillConfig();
@@ -171,7 +174,7 @@ Without --apply, changes are previewed only. Stop ends the run permanently.
         });
         const controls = {
           progress: output,
-          maintenance: rootDb.transaction,
+          maintenance,
           signal: stop.signal,
           clock: () => performance.now(),
           wait: async () => await sleepUntilAborted(5000, stop.signal),

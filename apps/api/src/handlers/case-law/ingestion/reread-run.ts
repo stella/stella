@@ -7,7 +7,6 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions as d } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
-import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import {
   caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawAst,
@@ -17,6 +16,7 @@ import {
 } from "@/api/lib/case-law/payload-read-admission";
 import { evaluateRereadGate } from "@/api/lib/case-law/reread-gate";
 import { stopReread } from "@/api/lib/case-law/reread-ledger";
+import { rereadRefusal } from "@/api/lib/case-law/reread-store";
 import { lockPendingReplacementTx } from "@/api/lib/db/aggregate-lock";
 import { activeCaseLawCorpusUploadExistsSql } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { withRenewingCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
@@ -128,7 +128,7 @@ async function readInput(
     async (tx) =>
       await tx
         .select({
-          loadable: loadableDecisionSql(),
+          reason: rereadRefusal,
           identity: replacementIdentity,
           reader: readerContextColumns,
           mirror: d.corpusMirrorStatus,
@@ -143,8 +143,8 @@ async function readInput(
     return "not_in_source";
   }
   const { identity: row } = stored;
-  if (row.redactedAt || !stored.loadable || row.withdrawnAt) {
-    return "decision_not_live";
+  if (stored.reason) {
+    return stored.reason;
   }
   if (stored.mirror !== "settled" || stored.uploading) {
     return "mirror_busy";

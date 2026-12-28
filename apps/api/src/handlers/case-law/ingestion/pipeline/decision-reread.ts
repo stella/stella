@@ -12,10 +12,12 @@ import type { Transaction } from "@/api/db/types";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type { describeRowUpdateTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
 import type { ProtectedReplacement } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { evaluateRereadGate } from "@/api/lib/case-law/reread-gate";
 import { Stream } from "@/api/lib/case-law/reread-original-extract";
-import { settleRereadItemTx } from "@/api/lib/case-law/reread-store";
+import {
+  rereadRefusal,
+  settleRereadItemTx,
+} from "@/api/lib/case-law/reread-store";
 import { lockPendingReplacementTx } from "@/api/lib/db/aggregate-lock";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { decisionSections } from "@/api/lib/legal-search/decision-payload";
@@ -283,7 +285,7 @@ export const admitReplacementTx = async (
       sourceHash: decisions.sourceHash,
       reader: readerContextColumns,
       observationOrder: decisions.sourceObservationOrder,
-      loadable: loadableDecisionSql(),
+      reason: rereadRefusal,
       identity: replacementIdentity,
     })
     .from(decisions)
@@ -315,9 +317,7 @@ export const admitReplacementTx = async (
     !textS3Key ||
     !normalizedS3Key ||
     !astS3Key ||
-    identity.redactedAt !== null ||
-    identity.withdrawnAt !== null ||
-    !row.loadable
+    row.reason !== null
   ) {
     return null;
   }

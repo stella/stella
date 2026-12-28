@@ -27,6 +27,8 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
+  caseLawCitationDoctrineReviews,
+  caseLawCitationReviews,
   caseLawCitations,
   caseLawCorpusUploadIntents,
   caseLawDecisionAliases,
@@ -94,6 +96,7 @@ import {
   trimColumnRow,
 } from "@/api/scripts/corpus-column-trim";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import {
   guardPostgresSuiteSeeding,
   insertProjectedFixtureDecisions,
@@ -171,6 +174,11 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
     afterEach(async () => {
+      if (ids.length) {
+        await db
+          .delete(caseLawDecisionAliases)
+          .where(inArray(caseLawDecisionAliases.retiredDecisionId, ids));
+      }
       // An interrupted worker can leave an expired lease even on a finished run.
       await db
         .update(caseLawSources)
@@ -282,16 +290,18 @@ if (!databaseUrl || !runPostgresTests) {
         "Offline reread",
       );
     });
-    const storedFixture = async (extra = "") => {
+    const citedNumber = "7 Cdo 100/2026";
+    const storedFixture = async (extra = "", reference = "") => {
       const { row, base, gateInput } = replacementFixture(
         sourceId,
         scopedDb,
-        undefined,
+        `Soud žalobu zamít.${reference}`,
         extra,
       );
       ids.push(row.id);
       const html = new TextDecoder()
         .decode(gateInput.rawBytes)
+        .replace("zamítl.", () => `zamítl.${reference}`)
         .replace(
           "</table>",
           "<tr><td><b><font>Datum rozhodnutí:</font></b></td><td><b><font>15.06.2021</font></b></td></tr><tr><td><b><font>Typ rozhodnutí:</font></b></td><td><b><font>judgment</font></b></td></tr></table>",
@@ -1263,7 +1273,12 @@ if (!databaseUrl || !runPostgresTests) {
       order: readonly Writer[] = [],
       metadata?: typeof decisions.$inferSelect.metadata,
     ) => {
-      const fixture = await storedFixture();
+      const fixture = await storedFixture(
+        "",
+        order.includes("derivation")
+          ? ` Srov. rozhodnutí sp. zn. ${citedNumber}.`
+          : "",
+      );
       const {
         row: { id },
         ctx,
@@ -1679,7 +1694,9 @@ if (!databaseUrl || !runPostgresTests) {
             observedAt: new Date("2026-12-28T12:00:00Z"),
           }),
       );
-      expect(await readOutgoing(id)).toHaveLength(0);
+      expect(await readOutgoing(id)).toMatchObject([
+        { citationKey: citationFixtureKeyOf(citedNumber) },
+      ]);
       expect((await decisionRow(id)).citationExtractionVersion).toBe(
         CASE_LAW_CITATION_EXTRACTION_VERSION,
       );
@@ -1912,6 +1929,9 @@ if (!databaseUrl || !runPostgresTests) {
             });
             expect(result.type).toBe("ran");
             expect(visited).toEqual([id]);
+            expect(await readOutgoing(id)).toMatchObject([
+              { citationKey: citationFixtureKeyOf(citedNumber) },
+            ]);
             expect((await decisionRow(id)).citationExtractionVersion).toBe(
               CASE_LAW_CITATION_EXTRACTION_VERSION,
             );
@@ -2057,6 +2077,149 @@ if (!databaseUrl || !runPostgresTests) {
       expect(restored.corpusMirrorStatus).toBe("settled");
       expect(await readPrior(ctx, id, restored)).toEqual(original);
     });
+    const legacyAlias = async (id: DecisionId) => {
+      const canonical = await storedFixture();
+      await db.transaction(async (tx) => {
+        // Model a link predating the retirement trigger.
+        await tx.execute(
+          sql`alter table case_law_decision_aliases disable trigger case_law_decision_alias_retire`,
+        );
+        await tx.insert(caseLawDecisionAliases).values({
+          retiredDecisionId: id,
+          canonicalDecisionId: canonical.row.id,
+          pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+        });
+        await tx.execute(
+          sql`alter table case_law_decision_aliases enable trigger case_law_decision_alias_retire`,
+        );
+        await tx
+          .update(decisions)
+          .set({ textWithdrawnAt: sql`now()` })
+          .where(eq(decisions.id, canonical.row.id));
+      });
+      expect((await decisionRow(id)).retiredAt).toBeNull();
+    };
+
+    test("an unmarked alias of a withdrawn decision refuses write", async () => {
+      const { options, item, decision } = await seed();
+      await legacyAlias(options.decisionId);
+      const before = await decision();
+      (await processStoredDecision(options, contract)).unwrap();
+      expect(await item()).toMatchObject({
+        state: "refused",
+        refusalReason: "alias",
+      });
+      expect(await decision()).toEqual(before);
+    });
+    test("an unmarked alias of a withdrawn decision refuses claim", async () => {
+      const {
+        ctx,
+        row: { id },
+      } = await storedFixture();
+      const { runId } = await seal(ctx, [id]);
+      await legacyAlias(id);
+      expect(await claimNext(scopedDb, runId, parserVersion)).toBe("retry");
+      expect(await reportList(scopedDb, runId, false)).toMatchObject({
+        refused: { alias: 1 },
+      });
+      expect(await prepareReread(ctx, id)).toBe("alias");
+    });
+    test("an unmarked alias of a withdrawn decision refuses settlement", async () => {
+      const {
+        ctx,
+        row: { id },
+      } = await storedFixture();
+      const { runId } = await seal(ctx, [id]);
+      const { transfer } = ctx.corpus;
+      const write = transfer.writeObjects;
+      transfer.writeObjects = async (input) => {
+        const result = await write(input);
+        await legacyAlias(id);
+        return result;
+      };
+      expect(await runList(ctx, runId, controls)).toBe(75);
+      expect((await decisionRow(id)).corpusMirrorStatus).toBe("pending");
+      expect(await reportList(scopedDb, runId, false)).toMatchObject({
+        aliasMirrors: 1,
+      });
+    });
+
+    for (const review of ["polarity", "doctrine", "generated"] as const) {
+      test(`changed graph accounts for ${review} reviews`, async () => {
+        const { id, ctx, runId } = await replacement();
+        const citationKey =
+          citationFixtureKeyOf(citedNumber) ?? panic("Missing citation key");
+        await db.insert(caseLawCitations).values({
+          citingDecisionId: id,
+          citationText: citedNumber,
+          citationKey,
+        });
+        const fields = {
+          citingDecisionId: id,
+          citationKey,
+          origin: "human-review",
+          reviewRef: "fixture",
+        } as const;
+        if (review === "polarity") {
+          await db.insert(caseLawCitationReviews).values({
+            ...fields,
+            id: createSafeId<"caseLawCitationReview">(),
+            polarity: "neutral",
+          });
+        } else if (review === "doctrine") {
+          await db.insert(caseLawCitationDoctrineReviews).values({
+            ...fields,
+            id: createSafeId<"caseLawCitationDoctrineReview">(),
+            doctrinalTreatment: "distinguishes",
+            evidenceQuote: "Rozdíl.",
+          });
+        } else {
+          await db.insert(caseLawDecisionReviews).values({
+            reviewingDecisionId: id,
+            reviewedCaseNumber: "25 A 20/2024",
+            reviewedCitationKey: "25a20/2024",
+            reviewedDocketFamilyKey: "25 A 20/2024",
+            reviewedCourt: (await decisionRow(id)).court,
+            outcome: "upheld",
+            source: "metadata",
+            evidenceClassification: "metadata_only",
+            openingEvidence: [],
+            parserVersion: 1,
+          });
+        }
+        const before = await picture();
+        const lines: unknown[] = [];
+        const code = await restoreList(ctx, runId, {
+          ...controls,
+          apply: true,
+          progress: (value) => {
+            lines.push(value);
+          },
+        });
+        if (review !== "generated") {
+          expect(lines).toContainEqual({ id, reason: "human_review" });
+          expect(code).toBe(1);
+          expect(await picture()).toEqual(before);
+          expect(await readOutgoing(id)).toHaveLength(1);
+          return;
+        }
+        const removed = { removedLinks: 1, removedReviews: 1 };
+        expect(lines).toContainEqual({
+          id,
+          reason: "restored_links_pending",
+          ...removed,
+        });
+        expect(code).toBe(0);
+        expect(await reportList(scopedDb, runId, false)).toMatchObject({
+          restoredLinksPending: 1,
+          ...removed,
+        });
+        expect(await Array.fromAsync(restoreCheck(ctx, runId))).toMatchObject([
+          { id, reason: "restored_links_pending", ...removed },
+        ]);
+      });
+    }
+
     test("mirror settlement cannot certify a later edit", async () => {
       const { ctx, row } = await storedFixture();
       const { runId } = await seal(ctx, [row.id]);
@@ -2646,7 +2809,13 @@ if (!databaseUrl || !runPostgresTests) {
             subject: expect.stringMatching(
               new RegExp(`^${runId}/[0-9a-f]{64}$`, "u"),
             ),
-            counts: { written: Number(!undo), restored: Number(undo) },
+            counts: {
+              written: Number(!undo),
+              restored: Number(undo),
+              restoredLinksPending: 0,
+              removedLinks: 0,
+              removedReviews: 0,
+            },
             changed_ids: [row.id],
           },
         ]);
@@ -3045,7 +3214,8 @@ if (!databaseUrl || !runPostgresTests) {
     for (const reason of [
       "erased",
       "withdrawn",
-      "retired",
+      "alias",
+      "legacy_alias",
       "newer_write",
     ] as const) {
       // timeout: compare all tables around a refused restore.
@@ -3065,7 +3235,9 @@ if (!databaseUrl || !runPostgresTests) {
           });
         expect(await restore(false)).toBe(0);
         expect(results).toContainEqual({ id: row.id, reason: "eligible" });
-        if (reason === "retired") {
+        if (reason === "legacy_alias") {
+          await legacyAlias(row.id);
+        } else if (reason === "alias") {
           const canonical = await storedFixture();
           await db.insert(caseLawDecisionAliases).values({
             retiredDecisionId: row.id,
@@ -3085,13 +3257,11 @@ if (!databaseUrl || !runPostgresTests) {
         }
         const before = await picture();
         expect(await restore(true)).toBe(1);
-        expect(results).toContainEqual({ id: row.id, reason });
+        expect(results).toContainEqual({
+          id: row.id,
+          reason: reason === "legacy_alias" ? "alias" : reason,
+        });
         expect(await picture()).toEqual(before);
-        if (reason === "retired") {
-          await db
-            .delete(caseLawDecisionAliases)
-            .where(eq(caseLawDecisionAliases.retiredDecisionId, row.id));
-        }
       }, 60_000);
     }
     for (const change of [

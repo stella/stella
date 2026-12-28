@@ -17,6 +17,7 @@ import {
   checkRereadLimit,
   mirrorCapacity,
   replayOff,
+  rereadRefusal,
   settleRereadItemTx,
 } from "./reread-store";
 
@@ -238,6 +239,25 @@ export async function claimNext(
         inputDigest: items.inputDigest,
         outputDigest: items.outputDigest,
       });
+    if (item?.leaseUntil) {
+      const [row] = await tx
+        .select({ reason: rereadRefusal })
+        .from(decisions)
+        .where(eq(decisions.id, item.decisionId));
+      if (row?.reason) {
+        if (
+          !(await settleRereadItemTx(tx, {
+            runId,
+            seq: item.seq,
+            leaseUntil: item.leaseUntil,
+            outcome: { state: "refused", refusalReason: row.reason },
+          }))
+        ) {
+          tx.rollback();
+        }
+        return "retry" as const;
+      }
+    }
     return item?.leaseUntil
       ? {
           ...item,

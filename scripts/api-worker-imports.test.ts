@@ -638,37 +638,37 @@ const configuredTests = [
   {
     module: "tests/sharepoint/push-settlement-model.ts",
     env: [...database, "env"],
-    site: "tests/sharepoint/push-settlement.postgres.test.ts:10",
+    site: "tests/sharepoint/push-settlement.postgres.test.ts",
     configuration: "inherited",
   },
   {
     module: "tests/helpers/case-law-ingest-crash-child.ts",
     env: database,
-    site: "handlers/case-law/ingestion/batch-concurrency.postgres.test.ts:490",
+    site: "handlers/case-law/ingestion/batch-concurrency.postgres.test.ts",
     configuration: "inherited",
   },
   {
     module: "tests/fixtures/case-law-reread-interrupt.db.fixture.ts",
     env: database,
-    site: "handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts:428",
+    site: "handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts",
     configuration: "preload",
   },
   {
     module: "tests/case-law/update-adapter-fixtures.ts",
     env: database,
-    site: "scripts/case-law-fleet-activation.test.ts:147",
+    site: "scripts/case-law-fleet-activation.test.ts",
     configuration: "inherited",
   },
   {
     module: "tests/fixtures/review-account.db.fixture.ts",
     env: account,
-    site: "scripts/review-account.db.test.ts:13",
+    site: "scripts/review-account.db.test.ts",
     configuration: "preload",
   },
   {
     module: "tests/helpers/body-resolution-oracle-worker.ts",
     env: [...processing, "env-public-corpus"],
-    site: "tests/helpers/body-resolution-oracle-run.ts:42",
+    site: "tests/helpers/body-resolution-oracle-run.ts",
     configuration: "preload",
   },
 ] as const;
@@ -683,7 +683,12 @@ for (const { module, site, configuration, env } of configuredTests) {
           ? dynamic.get(entry.site)?.modules
           : [entry.worker];
       return targets?.includes(child)
-        ? [{ site: entry.site, configuration: entry.configuration }]
+        ? [
+            {
+              site: entry.site.replace(/:\d+$/u, ""),
+              configuration: entry.configuration,
+            },
+          ]
         : [];
     });
     expect(sites).toEqual([{ site: api + site, configuration }]);

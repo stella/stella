@@ -17,6 +17,8 @@ import type {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { replayDisabledFor } from "@/api/lib/case-law/replay-policy";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { CASE_LAW_REREAD_ITEM_TRANSITIONS } from "@/api/lib/case-law/reread-transitions";
@@ -53,6 +55,12 @@ const REREAD_RETENTION_BUDGET_MS = 5000;
 const REREAD_OVERDUE_COUNT_LIMIT = 1000;
 
 type SourceId = SafeId<"caseLawSource">;
+
+export const rereadRefusal = sql<"alias" | "erased" | "withdrawn" | null>`case
+  when not ${loadableDecisionSql()} then 'alias'
+  when not ${decisionTextShownSql(d)} then
+    case when ${d.redactedAt} is not null then 'erased' else 'withdrawn' end
+end`;
 
 export async function replayOff(tx: Transaction, sourceId: SourceId) {
   const [source] = await tx
@@ -277,7 +285,7 @@ export const settleRereadItemTx = async (
     runId,
     seq,
     leaseUntil,
-    outcome,
+    outcome: requested,
   }: {
     readonly runId: SafeId<"caseLawRereadRun">;
     readonly seq: number;
@@ -290,13 +298,29 @@ export const settleRereadItemTx = async (
   if (
     run?.status !== "active" ||
     !(await replayOff(tx, run.sourceId)) ||
-    (outcome.state === "done" &&
+    (requested.state === "done" &&
       (await mirrorCapacity(tx, run.sourceId, { runId, seq })) !==
         "available") ||
     run.settledCount >= (run.stopAfter ?? run.listedCount)
   ) {
     return false;
   }
+  const [decision] = await tx
+    .select({ reason: rereadRefusal })
+    .from(caseLawRereadItems)
+    .innerJoin(d, eq(d.id, caseLawRereadItems.decisionId))
+    .where(
+      and(eq(caseLawRereadItems.runId, runId), eq(caseLawRereadItems.seq, seq)),
+    );
+  // The snapshot trigger rejects missing or marked rows. Also fence aliases
+  // awaiting their mark, rolling back a write that reached settlement.
+  if (requested.state === "done" && decision?.reason === "alias") {
+    return false;
+  }
+  const outcome =
+    decision?.reason === "alias"
+      ? ({ state: "refused", refusalReason: decision.reason } as const)
+      : requested;
   const settleNo = run.settledCount + 1;
   const baseSet: Record<string, unknown> = {
     leaseUntil: null,
