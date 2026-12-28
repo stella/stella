@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 
-import { FileTextIcon } from "@stll/ui/icons";
-import { LIST_ITEM_ROW_CLASS, ListItemMedia } from "@stll/ui/list-shell";
+import { LIST_ITEM_ROW_CLASS } from "@stll/ui/list-shell";
 import { cn } from "@stll/ui/utils";
 
-/** A style set's row: its document tile, name, the line under it and its
+/** A style set's row: its name, the line under it and its
  *  actions. */
 export const StyleSetRow = ({
   description,
@@ -25,14 +24,10 @@ export const StyleSetRow = ({
       trailingLine === "own" && "max-sm:flex-wrap",
     )}
   >
-    <ListItemMedia>
-      <FileTextIcon />
-    </ListItemMedia>
     <div
       className={cn(
         "flex min-w-0 flex-1 flex-col",
-        // The line beside the 32px tile and the row's 12px gap.
-        trailingLine === "own" && "max-sm:basis-[calc(100%-2.75rem)]",
+        trailingLine === "own" && "max-sm:basis-full",
       )}
     >
       {name}
@@ -44,7 +39,7 @@ export const StyleSetRow = ({
 
 /** The default badge on the stella style's row. */
 export const StyleSetDefaultBadge = ({ children }: { children: ReactNode }) => (
-  <span className="bg-muted rounded-full px-2 py-1 text-xs font-medium">
+  <span className="bg-muted rounded-md px-2 py-1 text-xs font-medium">
     {children}
   </span>
 );

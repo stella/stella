@@ -402,6 +402,7 @@
     "compose": {
       "addHint": "Augšupielādējiet portreta DOCX failu ar vienu sadaļu. Tiek izmantotas tikai tā galvenes, kājenes un lapas iestatījumi.",
       "addLetterhead": "Pievienot firmas veidlapu",
+      "addStyle": "Pievienot stilu",
       "agreement": "Līgums",
       "annex": "Pielikums",
       "annexHeading": "Pielikuma nosaukums",
@@ -418,6 +419,7 @@
       "designName": "Izkārtojuma nosaukums",
       "duplicate": "Šis nosaukums jau tiek izmantots. Izvēlieties citu nosaukumu.",
       "example": "Rādīt paraugtekstu tikai priekšskatījumā",
+      "formatting": "Teksta formatēšana",
       "heading": "Sadaļas virsraksts",
       "inUse": "Vispirms noņemiet saglabāto izkārtojumu, kurā izmantots šis vienums.",
       "letterheadName": "Firmas veidlapas nosaukums",
@@ -427,6 +429,7 @@
       "none": "Bez firmas veidlapas",
       "organizationDefault": "Izmantot kā noklusējumu jauniem šīs organizācijas dokumentiem",
       "outline": "Numurēta struktūra",
+      "paired": "Stili ar veidlapām",
       "paragraph": "Ievadiet tekstu šeit.",
       "parties": "Līguma puses",
       "removeDesign": "Vai noņemt šo saglabāto izkārtojumu? Esošie dokumenti saglabās savu formatējumu.",
@@ -435,6 +438,7 @@
       "saveHint": "Tiek kopīgots tikai formatējums un sadaļu izvēle.",
       "saved": "Saglabātie izkārtojumi",
       "signature": "Paraksti",
+      "styleLabel": "Stils",
       "subheading": "Apakšvirsraksts",
       "terms": "Noteikumi",
       "withoutDesign": "Sākt bez izkārtojuma"

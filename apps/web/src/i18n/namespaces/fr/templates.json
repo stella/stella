@@ -402,6 +402,7 @@
     "compose": {
       "addHint": "Importez un fichier DOCX en portrait avec une seule section. Seuls ses en-têtes, pieds de page et paramètres de page sont utilisés.",
       "addLetterhead": "Ajouter un papier à en-tête",
+      "addStyle": "Ajouter un style",
       "agreement": "Contrat",
       "annex": "Annexe",
       "annexHeading": "Titre de l’annexe",
@@ -418,6 +419,7 @@
       "designName": "Nom de la mise en page",
       "duplicate": "Ce nom est déjà utilisé. Choisissez un autre nom.",
       "example": "Afficher le texte d’exemple dans l’aperçu uniquement",
+      "formatting": "Mise en forme du texte",
       "heading": "Titre de section",
       "inUse": "Supprimez d’abord la mise en page enregistrée qui utilise cet élément.",
       "letterheadName": "Nom du papier à en-tête",
@@ -427,6 +429,7 @@
       "none": "Aucun papier à en-tête",
       "organizationDefault": "Utiliser par défaut pour les nouveaux documents de l’organisation",
       "outline": "Plan numéroté",
+      "paired": "Styles avec en-tête",
       "paragraph": "Saisissez le texte ici.",
       "parties": "Parties au contrat",
       "removeDesign": "Supprimer cette mise en page enregistrée ? Les documents existants conserveront leur mise en forme.",
@@ -435,6 +438,7 @@
       "saveHint": "Seuls la mise en forme et le choix des sections sont partagés.",
       "saved": "Mises en page enregistrées",
       "signature": "Signature des parties",
+      "styleLabel": "Style",
       "subheading": "Sous-titre",
       "terms": "Clauses",
       "withoutDesign": "Commencer sans mise en page"

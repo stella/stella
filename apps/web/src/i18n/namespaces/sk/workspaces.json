@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Pred vytvorením adresy nastavte prichádzajúcu korešpondenciu.",
     "addressTitle": "E-mailová adresa spisu",
+    "allMessages": "Všetky správy",
     "attachmentCountMismatch": "Prílohy v pôvodnej správe: {expected, number}. Tu uložené: {linked, number}. Skontrolujte pôvodnú správu.",
     "authResults": {
       "fail": "Neúspešné",
@@ -851,8 +852,10 @@
       },
       "emptyFile": "Súbor je prázdny.",
       "fileTooLarge": "Súbor je väčší ako {limit, number} MB.",
+      "firstRow": "Prvý riadok",
       "includeReferenceNumber": "Pridať referenčné číslo",
       "itemLimitReached": "Tento spis dosiahol limit položiek.",
+      "lastRow": "Posledný riadok",
       "ocrAlreadyProcessed": "Rozpoznávanie textu už bolo dokončené",
       "ocrBatchHelp": "Dokumenty vo fronte sa spracujú v nasledujúcej dávke OCR.",
       "ocrQueueFailed": "Rozpoznávanie textu sa nepodarilo zaradiť do fronty",
@@ -925,7 +928,10 @@
       "removeMetadata": "Odstrániť metadáta dokumentu",
       "renamedToAvoidConflicts": "{count, plural, one {# súbor premenovaný kvôli konfliktu} few {# súbory premenované kvôli konfliktom} other {# súborov premenovaných kvôli konfliktom} many {# súboru premenované kvôli konfliktom}}",
       "retryFailed": "Opakovať {count, plural, one {# súbor} few {# súbory} other {# súborov} many {# súboru}}",
+      "rowDetails": "Detail riadka",
+      "rowNumber": "Riadok {number}",
       "scrubFailed": "Metadáta tohto súboru sa nepodarilo odstrániť, preto sa nič nestiahlo",
+      "sheet": "Hárok",
       "unscannedContent": {
         "encrypted": "Niektoré súbory vo vnútri sú chránené heslom, a preto neboli skontrolované na hrozby.",
         "unsupportedCompression": "Niektoré súbory vo vnútri sú komprimované vo formáte, ktorý stella nevie prečítať, a preto neboli skontrolované na hrozby."
@@ -1682,6 +1688,7 @@
           "exportAgain": "Exportujte ju zo spisu znova.",
           "failed": "Správu sa nepodarilo vytvoriť",
           "gone": "Táto správa už nie je k dispozícii",
+          "matterReport": "Správa o prípade",
           "preparing": "Pripravuje sa správa",
           "preparingDetail": "Stránku môžete opustiť. Správa sa vytvára na pozadí.",
           "title": "Export správy"

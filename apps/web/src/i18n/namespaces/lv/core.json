@@ -1000,8 +1000,11 @@
     "registryCredentialUserAgentHint": "Ievadiet organizācijas nosaukumu un saziņas e-pasta adresi. Dati tiks droši saglabāti visiem jūsu organizācijā.",
     "registryDetails": {
       "actingClause": "Pārstāvības kārtība",
+      "companyDetails": "Uzņēmuma dati",
+      "copyWording": "Kopēt tekstu",
       "courtFile": "Lietas numurs",
       "dissolved": "Izbeigšanas datums",
+      "editFormat": "Rediģēt formātu",
       "enrichmentUnavailable": "Uzņēmumu reģistra informācija īslaicīgi nav pieejama",
       "entered": "Reģistrācijas datums",
       "established": "Dibināšanas datums",

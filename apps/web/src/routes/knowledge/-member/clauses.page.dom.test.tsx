@@ -41,6 +41,7 @@ const CLAUSES = ["Lease term", "Late payment", "Governing law"].map(
   (title, index) => ({
     id: `${String(index)}1111111-1111-4111-8111-111111111111`,
     title,
+    preview: `Opening words for ${title}`,
     categoryId: null,
     currentVersion: 1,
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -142,6 +143,8 @@ const field = () => screen.getByRole("searchbox");
 test("a search keeps the page, its field and the typed text while it is read", async () => {
   const { release, searches } = mountPage();
   await waitFor(() => screen.getByText("Lease term"));
+  expect(screen.getByText("Opening words for Lease term")).toBeTruthy();
+  expect(screen.queryByText("Version 1")).toBeNull();
   const typed = field();
   fireEvent.change(typed, { target: { value: "late" } });
   await waitFor(() => expect(searches).toEqual(["late"]));

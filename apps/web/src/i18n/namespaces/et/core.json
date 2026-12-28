@@ -1000,8 +1000,11 @@
     "registryCredentialUserAgentHint": "Sisestage organisatsiooni nimi ja kontaktmeil. Andmed salvestatakse turvaliselt kõigile teie organisatsioonis.",
     "registryDetails": {
       "actingClause": "Esindusõigus",
+      "companyDetails": "Ettevõtte andmed",
+      "copyWording": "Kopeeri tekst",
       "courtFile": "Toimiku number",
       "dissolved": "Lõpetatud",
+      "editFormat": "Muuda vormingut",
       "enrichmentUnavailable": "Äriregistri andmed pole ajutiselt saadaval",
       "entered": "Registrisse kantud",
       "established": "Asutatud",

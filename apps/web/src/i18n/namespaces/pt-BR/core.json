@@ -1000,8 +1000,11 @@
     "registryCredentialUserAgentHint": "Informe o nome da organização e um e-mail de contato. Os dados serão salvos com segurança para todos na sua organização.",
     "registryDetails": {
       "actingClause": "Forma de representação",
+      "companyDetails": "Dados da empresa",
+      "copyWording": "Copiar texto",
       "courtFile": "Número do processo",
       "dissolved": "Dissolução",
+      "editFormat": "Editar formato",
       "enrichmentUnavailable": "Os dados do registro comercial estão temporariamente indisponíveis",
       "entered": "Inscrição",
       "established": "Constituição",

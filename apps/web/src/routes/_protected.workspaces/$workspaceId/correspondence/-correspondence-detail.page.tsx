@@ -21,7 +21,7 @@ import { DottedDetail } from "@stll/ui/dotted-detail";
 import { ChevronDownIcon } from "@stll/ui/icons";
 
 import { PageBackBar } from "@/components/page-back";
-import { PageBackBarFace } from "@/components/page-back.pending";
+import { PageBackBarFace, PageBackIcon } from "@/components/page-back.pending";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { AttachmentFilingNotice } from "@/features/correspondence/attachment-filing-notice";
 import { CorrespondenceAttachments } from "@/features/correspondence/correspondence-attachments";
@@ -182,6 +182,7 @@ const MessageActions = ({
               handlingState: record.handlingState === "new" ? "handled" : "new",
             })
           }
+          size="sm"
           variant={HANDLING_BUTTON_VARIANT[record.handlingState]}
         >
           {t(handlingActionLabelKey(record.handlingState))}
@@ -239,11 +240,7 @@ const MessageHead = ({ message, workspaceId }: MessageProps) => {
         </CorrespondenceFields>
       )}
       <Collapsible>
-        <CollapsibleTrigger
-          render={
-            <Button className="-ms-2.5 self-start" size="sm" variant="muted" />
-          }
-        >
+        <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>
           {t("common.details")}
           <ChevronDownIcon
             aria-hidden
@@ -382,7 +379,7 @@ const MessageBody = ({ record }: { record: MessageRecord }) => {
     <CorrespondenceBody label={t("emailViewer.bodyTitle")}>
       {record.bodyHtml === null ? (
         <pre
-          className="text-foreground font-sans text-sm leading-6 wrap-break-word whitespace-pre-wrap"
+          className="text-foreground font-sans text-base leading-7 wrap-break-word whitespace-pre-wrap"
           dir="auto"
         >
           {record.bodyText}
@@ -510,6 +507,19 @@ const CorrespondenceBar = ({
   useQueryViewError(viewIdView, "CorrespondenceBar:query");
   const viewId = viewIdView.type === "items" ? viewIdView.items : null;
   const label = t("correspondence.title");
+  if (titleRole === "label" && viewId !== null) {
+    return (
+      <Link
+        className="text-muted-foreground hover:text-foreground flex items-center gap-2 text-sm"
+        params={{ workspaceId, viewId }}
+        to="/workspaces/$workspaceId/$viewId"
+        aria-label={t("correspondence.backToList")}
+      >
+        <PageBackIcon />
+        {t("correspondence.allMessages")}
+      </Link>
+    );
+  }
   if (viewId === null) {
     return (
       <>

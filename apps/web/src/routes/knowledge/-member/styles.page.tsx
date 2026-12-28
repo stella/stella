@@ -293,7 +293,25 @@ const MemberStyleSetsPage = () => {
                   />
                 }
                 name={<RowName text={styleSet.name} />}
-                trailing={<EntityActionsButton size="sm" />}
+                trailing={
+                  <div className="flex items-center gap-1">
+                    {canUpdate && (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() =>
+                          setEditorTarget({
+                            type: "saved",
+                            styleSetId: styleSet.id,
+                          })
+                        }
+                      >
+                        {t("common.edit")}
+                      </Button>
+                    )}
+                    <EntityActionsButton size="sm" />
+                  </div>
+                }
               />
             </EntityActions>
           ))}

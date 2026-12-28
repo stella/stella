@@ -1000,8 +1000,11 @@
     "registryCredentialUserAgentHint": "Zadajte názov organizácie a kontaktný e-mail. Údaje sa bezpečne uložia pre všetkých kolegov v organizácii.",
     "registryDetails": {
       "actingClause": "Spôsob konania",
+      "companyDetails": "Údaje o spoločnosti",
+      "copyWording": "Kopírovať znenie",
       "courtFile": "Spisová značka",
       "dissolved": "Dátum zániku",
+      "editFormat": "Upraviť formát",
       "enrichmentUnavailable": "Údaje z obchodného registra sú dočasne nedostupné",
       "entered": "Dátum zápisu",
       "established": "Dátum vzniku",

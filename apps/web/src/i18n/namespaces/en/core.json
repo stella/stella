@@ -1000,8 +1000,11 @@
     "registryCredentialUserAgentHint": "Enter an organization name and contact email. Saved securely for everyone in your organization.",
     "registryDetails": {
       "actingClause": "Who may act for it",
+      "companyDetails": "Company details",
+      "copyWording": "Copy wording",
       "courtFile": "File number",
       "dissolved": "Dissolved",
+      "editFormat": "Edit format",
       "enrichmentUnavailable": "Commercial-register details are temporarily unavailable",
       "entered": "Entered in the register",
       "established": "Established",

@@ -402,6 +402,7 @@
     "compose": {
       "addHint": "Laden Sie eine DOCX-Datei im Hochformat mit einem Abschnitt hoch. Es werden nur Kopf- und Fußzeilen sowie Seiteneinstellungen verwendet.",
       "addLetterhead": "Briefpapier hinzufügen",
+      "addStyle": "Stil hinzufügen",
       "agreement": "Vertrag",
       "annex": "Anlage",
       "annexHeading": "Titel der Anlage",
@@ -418,6 +419,7 @@
       "designName": "Designname",
       "duplicate": "Dieser Name wird bereits verwendet. Wählen Sie einen anderen Namen.",
       "example": "Beispieltext nur in der Vorschau anzeigen",
+      "formatting": "Textformatierung",
       "heading": "Abschnittsüberschrift",
       "inUse": "Entfernen Sie zuerst das gespeicherte Design, das dieses Element verwendet.",
       "letterheadName": "Name des Briefpapiers",
@@ -427,6 +429,7 @@
       "none": "Kein Briefpapier",
       "organizationDefault": "Als Standard für neue Dokumente in dieser Organisation verwenden",
       "outline": "Nummerierte Gliederung",
+      "paired": "Stile mit Briefkopf",
       "paragraph": "Text hier eingeben.",
       "parties": "Vertragsparteien",
       "removeDesign": "Dieses gespeicherte Design entfernen? Bestehende Dokumente behalten ihre Formatierung bei.",
@@ -435,6 +438,7 @@
       "saveHint": "Es werden nur Formatierungen und Abschnittsauswahlen geteilt.",
       "saved": "Gespeicherte Designs",
       "signature": "Unterschriften",
+      "styleLabel": "Stil",
       "subheading": "Unterüberschrift",
       "terms": "Bestimmungen",
       "withoutDesign": "Ohne Design starten"

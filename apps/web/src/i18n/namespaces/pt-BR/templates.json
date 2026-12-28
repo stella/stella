@@ -402,6 +402,7 @@
     "compose": {
       "addHint": "Envie um DOCX em retrato com uma seção. Apenas cabeçalhos, rodapés e configurações de página serão usados.",
       "addLetterhead": "Adicionar papel timbrado",
+      "addStyle": "Adicionar estilo",
       "agreement": "Contrato",
       "annex": "Anexo",
       "annexHeading": "Título do anexo",
@@ -418,6 +419,7 @@
       "designName": "Nome do layout",
       "duplicate": "Este nome já está em uso. Escolha outro nome.",
       "example": "Mostrar texto de exemplo apenas na pré-visualização",
+      "formatting": "Formatação de texto",
       "heading": "Título da seção",
       "inUse": "Remova primeiro o layout salvo que usa este item.",
       "letterheadName": "Nome do papel timbrado",
@@ -427,6 +429,7 @@
       "none": "Sem papel timbrado",
       "organizationDefault": "Usar como padrão para novos documentos nesta organização",
       "outline": "Esboço numerado",
+      "paired": "Estilos com papel timbrado",
       "paragraph": "Digite o texto aqui.",
       "parties": "Partes do contrato",
       "removeDesign": "Remover este layout salvo? Os documentos existentes manterão sua formatação.",
@@ -435,6 +438,7 @@
       "saveHint": "Apenas a formatação e as seções escolhidas são compartilhadas.",
       "saved": "Layouts salvos",
       "signature": "Assinaturas",
+      "styleLabel": "Estilo",
       "subheading": "Subtítulo",
       "terms": "Cláusulas",
       "withoutDesign": "Começar sem layout"

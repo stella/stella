@@ -125,15 +125,13 @@ test("saved designs lead the library and their default is distinct from the defa
     screen
       .getAllByRole("heading", { level: 2 })
       .map((heading) => heading.textContent),
-  ).toEqual([
-    compose.saved,
-    messages.knowledge.library.kinds.styles.title,
-    compose.letterheads,
-  ]);
+  ).toEqual([compose.paired, compose.formatting, compose.letterheads]);
   const [design, style] = screen.getAllByRole("listitem");
   ok(design && style);
-  expect(within(design).getByText(compose.defaultDesign)).toBeTruthy();
-  expect(within(style).getByText(compose.defaultStyle)).toBeTruthy();
+  expect(
+    within(design).getByText(messages.styleSets.defaultBadge),
+  ).toBeTruthy();
+  expect(within(style).getByText(messages.styleSets.defaultBadge)).toBeTruthy();
   client.clear();
 });
 
@@ -158,7 +156,7 @@ test("the style menu distinguishes creating a set from importing a DOCX", async 
     },
   });
   const trigger = await screen.findByRole("button", {
-    name: messages.common.add,
+    name: messages.styleSets.compose.addStyle,
   });
   for (const name of [
     messages.styleSets.editor.createTitle,
@@ -265,7 +263,7 @@ test("a named letterhead is read back by a member and can only be removed when n
   const member = await mount("member");
   await screen.findByText(name);
   expect(
-    screen.queryByRole("button", { name: messages.common.remove }),
+    screen.queryByRole("button", { name: messages.common.actions }),
   ).toBeNull();
   expect(
     screen.queryByRole("button", { name: compose.addLetterhead }),
@@ -274,7 +272,10 @@ test("a named letterhead is read back by a member and can only be removed when n
   member.clear();
   const management = await mount("owner");
   fireEvent.click(
-    await screen.findByRole("button", { name: messages.common.remove }),
+    await screen.findByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.remove }),
   );
   const confirm = within(await screen.findByRole("alertdialog"));
   fireEvent.change(confirm.getByRole("textbox"), { target: { value: name } });
@@ -367,7 +368,10 @@ test("a letterhead can be removed while the saved designs could not be read agai
   await act(async () => await client.refetchQueries());
   await screen.findByText(name);
   fireEvent.click(
-    await screen.findByRole("button", { name: messages.common.remove }),
+    await screen.findByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.remove }),
   );
   const question = within(await screen.findByRole("alertdialog"));
   expect(

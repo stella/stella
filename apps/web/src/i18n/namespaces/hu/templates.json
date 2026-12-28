@@ -402,6 +402,7 @@
     "compose": {
       "addHint": "Töltsön fel egy álló, egyszakaszos DOCX fájlt. Csak a fejlécek, láblécek és oldalbeállítások kerülnek felhasználásra.",
       "addLetterhead": "Fejléces papír hozzáadása",
+      "addStyle": "Stílus hozzáadása",
       "agreement": "Szerződés",
       "annex": "Melléklet",
       "annexHeading": "Melléklet címe",
@@ -418,6 +419,7 @@
       "designName": "Elrendezés neve",
       "duplicate": "Ez a név már használatban van. Válasszon másik nevet.",
       "example": "Példaszöveg megjelenítése csak az előnézetben",
+      "formatting": "Szövegformázás",
       "heading": "Szakaszcím",
       "inUse": "Előbb távolítsa el az ezt az elemet használó mentett elrendezést.",
       "letterheadName": "Fejléces papír neve",
@@ -427,6 +429,7 @@
       "none": "Nincs fejléces papír",
       "organizationDefault": "Alapértelmezettként használat az új szervezeti dokumentumokhoz",
       "outline": "Számozott vázlat",
+      "paired": "Fejléces stílusok",
       "paragraph": "Írja ide a szöveget.",
       "parties": "Szerződő felek",
       "removeDesign": "Eltávolítja ezt a mentett elrendezést? A meglévő dokumentumok megtartják formázásukat.",
@@ -435,6 +438,7 @@
       "saveHint": "Csak a formázás és a szakaszbeállítások kerülnek megosztásra.",
       "saved": "Mentett elrendezések",
       "signature": "Aláírások",
+      "styleLabel": "Stílus",
       "subheading": "Alcím",
       "terms": "Rendelkezések",
       "withoutDesign": "Indítás elrendezés nélkül"

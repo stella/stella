@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Configurez la correspondance entrante avant de créer une adresse.",
     "addressTitle": "Adresse e-mail du dossier",
+    "allMessages": "Tous les messages",
     "attachmentCountMismatch": "Pièces jointes au message original : {expected, number}. Pièces classées ici : {linked, number}. Vérifiez le message original.",
     "authResults": {
       "fail": "Échec",
@@ -851,8 +852,10 @@
       },
       "emptyFile": "Le fichier est vide.",
       "fileTooLarge": "Le fichier dépasse {limit, number} Mo.",
+      "firstRow": "Première ligne",
       "includeReferenceNumber": "Inclure le numéro de référence",
       "itemLimitReached": "Ce dossier a atteint sa limite d’éléments.",
+      "lastRow": "Dernière ligne",
       "ocrAlreadyProcessed": "La reconnaissance de texte est déjà terminée",
       "ocrBatchHelp": "Les documents en file d’attente sont traités lors du prochain lot OCR.",
       "ocrQueueFailed": "Impossible de mettre la reconnaissance de texte en file d’attente",
@@ -925,7 +928,10 @@
       "removeMetadata": "Supprimer les métadonnées du document",
       "renamedToAvoidConflicts": "{count, plural, one {# fichier renommé pour éviter les conflits} many {# fichiers renommés pour éviter les conflits} other {# fichiers renommés pour éviter les conflits}}",
       "retryFailed": "Réessayer {count, plural, one {# fichier} other {# fichiers} many {# fichiers}}",
+      "rowDetails": "Détail de la ligne",
+      "rowNumber": "Ligne {number}",
       "scrubFailed": "Les métadonnées de ce fichier n’ont pas pu être supprimées, rien n’a donc été téléchargé",
+      "sheet": "Feuille",
       "unscannedContent": {
         "encrypted": "Certains fichiers qu’il contient sont protégés par un mot de passe : ils n’ont donc pas été analysés pour détecter des menaces.",
         "unsupportedCompression": "Certains fichiers qu’il contient sont compressés dans un format que stella ne sait pas lire : ils n’ont donc pas été analysés pour détecter des menaces."
@@ -1682,6 +1688,7 @@
           "exportAgain": "Exportez-le à nouveau depuis le dossier.",
           "failed": "Le rapport n’a pas pu être créé",
           "gone": "Ce rapport n’est plus disponible",
+          "matterReport": "Rapport du dossier",
           "preparing": "Préparation de votre rapport",
           "preparingDetail": "Vous pouvez quitter cette page. Le rapport est créé en arrière-plan.",
           "title": "Export du rapport"

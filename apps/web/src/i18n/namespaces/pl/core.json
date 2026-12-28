@@ -1000,8 +1000,11 @@
     "registryCredentialUserAgentHint": "Podaj nazwę organizacji i kontaktowy adres e-mail. Dane zostaną bezpiecznie zapisane dla wszystkich osób w organizacji.",
     "registryDetails": {
       "actingClause": "Sposób reprezentacji",
+      "companyDetails": "Dane spółki",
+      "copyWording": "Kopiuj treść",
       "courtFile": "Sygnatura akt",
       "dissolved": "Data ustania",
+      "editFormat": "Edytuj format",
       "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne",
       "entered": "Data wpisu",
       "established": "Data powstania",

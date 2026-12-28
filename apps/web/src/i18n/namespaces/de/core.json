@@ -1000,8 +1000,11 @@
     "registryCredentialUserAgentHint": "Geben Sie den Organisationsnamen und eine Kontakt-E-Mail-Adresse ein. Die Angaben werden für alle in Ihrer Organisation sicher gespeichert.",
     "registryDetails": {
       "actingClause": "Vertretungsregelung",
+      "companyDetails": "Unternehmensdaten",
+      "copyWording": "Wortlaut kopieren",
       "courtFile": "Aktenzeichen",
       "dissolved": "Aufgelöst",
+      "editFormat": "Format bearbeiten",
       "enrichmentUnavailable": "Details aus dem Unternehmensregister sind vorübergehend nicht verfügbar",
       "entered": "Eingetragen",
       "established": "Gegründet",

@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Przed utworzeniem adresu skonfiguruj korespondencję przychodzącą.",
     "addressTitle": "Adres e-mail sprawy",
+    "allMessages": "Wszystkie wiadomości",
     "attachmentCountMismatch": "Załączniki w oryginalnej wiadomości: {expected, number}. Zapisane tutaj: {linked, number}. Sprawdź oryginalną wiadomość.",
     "authResults": {
       "fail": "Niepowodzenie",
@@ -851,8 +852,10 @@
       },
       "emptyFile": "Plik jest pusty.",
       "fileTooLarge": "Plik jest większy niż {limit, number} MB.",
+      "firstRow": "Pierwszy wiersz",
       "includeReferenceNumber": "Dołącz numer referencyjny",
       "itemLimitReached": "Ta sprawa osiągnęła limit elementów.",
+      "lastRow": "Ostatni wiersz",
       "ocrAlreadyProcessed": "Rozpoznawanie tekstu zostało już ukończone",
       "ocrBatchHelp": "Dokumenty w kolejce zostaną przetworzone w następnej partii OCR.",
       "ocrQueueFailed": "Nie udało się dodać rozpoznawania tekstu do kolejki",
@@ -925,7 +928,10 @@
       "removeMetadata": "Usuń metadane dokumentu",
       "renamedToAvoidConflicts": "{count, plural, one {# plik został przemianowany, aby uniknąć konfliktów} few {# pliki zostały przemianowane, aby uniknąć konfliktów} many {# plików zostało przemianowanych, aby uniknąć konfliktów} other {# plików zostało przemianowanych, aby uniknąć konfliktów}}",
       "retryFailed": "Ponów {count, plural, one {# plik} few {# pliki} many {# plików} other {# plików}}",
+      "rowDetails": "Szczegóły wiersza",
+      "rowNumber": "Wiersz {number}",
       "scrubFailed": "Nie udało się usunąć metadanych tego pliku, więc nic nie pobrano",
+      "sheet": "Arkusz",
       "unscannedContent": {
         "encrypted": "Niektóre pliki w środku są chronione hasłem, dlatego nie zostały sprawdzone pod kątem zagrożeń.",
         "unsupportedCompression": "Niektóre pliki w środku są skompresowane w formacie, którego stella nie potrafi odczytać, dlatego nie zostały sprawdzone pod kątem zagrożeń."
@@ -1682,6 +1688,7 @@
           "exportAgain": "Wyeksportuj go ponownie ze sprawy.",
           "failed": "Nie udało się utworzyć raportu",
           "gone": "Ten raport nie jest już dostępny",
+          "matterReport": "Raport ze sprawy",
           "preparing": "Przygotowujemy raport",
           "preparingDetail": "Możesz opuścić tę stronę. Raport powstaje w tle.",
           "title": "Eksport raportu"

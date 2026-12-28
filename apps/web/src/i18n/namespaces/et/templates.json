@@ -402,6 +402,7 @@
     "compose": {
       "addHint": "Laadi üles püstpaigutusega ühe jaotisega DOCX. Kasutatakse ainult päiseid, jaluseid ja lehesätteid.",
       "addLetterhead": "Lisa kirjaplank",
+      "addStyle": "Lisa laad",
       "agreement": "Leping",
       "annex": "Lisa",
       "annexHeading": "Lisa pealkiri",
@@ -418,6 +419,7 @@
       "designName": "Kujunduse nimi",
       "duplicate": "See nimi on juba kasutusel. Vali teine nimi.",
       "example": "Näita näidisteksti ainult eelvaates",
+      "formatting": "Teksti vormindamine",
       "heading": "Jaotise pealkiri",
       "inUse": "Eemalda esmalt salvestatud kujundus, mis seda üksust kasutab.",
       "letterheadName": "Kirjaplangi nimi",
@@ -427,6 +429,7 @@
       "none": "Kirjaplangita",
       "organizationDefault": "Kasuta selle organisatsiooni uute dokumentide vaikevalikuna",
       "outline": "Nummerdatud kava",
+      "paired": "Kirjaplangiga laadid",
       "paragraph": "Sisesta tekst siia.",
       "parties": "Lepingupooled",
       "removeDesign": "Kas eemaldada see salvestatud kujundus? Olemasolevad dokumendid säilitavad oma vorminduse.",
@@ -435,6 +438,7 @@
       "saveHint": "Jagatakse ainult vormindust ja jaotiste valikuid.",
       "saved": "Salvestatud kujundused",
       "signature": "Allkirjad",
+      "styleLabel": "Laad",
       "subheading": "Alapealkiri",
       "terms": "Tingimused",
       "withoutDesign": "Alusta kujunduseta"

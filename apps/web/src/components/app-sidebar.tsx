@@ -740,7 +740,15 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                   }
                   return (
                     <SidebarMenuButton asChild tooltip={label}>
-                      <Link activeProps={{ "data-active": true }} to={item.to}>
+                      <Link
+                        activeOptions={
+                          item.id === "matters"
+                            ? { exact: false, includeSearch: false }
+                            : {}
+                        }
+                        activeProps={{ "data-active": true }}
+                        to={item.to}
+                      >
                         <Icon />
                         <span>{label}</span>
                       </Link>

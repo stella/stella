@@ -402,6 +402,7 @@
     "compose": {
       "addHint": "Sube un archivo DOCX vertical con una sola sección. Solo se usan sus encabezados, pies y configuración de página.",
       "addLetterhead": "Añadir papel membretado",
+      "addStyle": "Añadir estilo",
       "agreement": "Contrato",
       "annex": "Anexo",
       "annexHeading": "Título del anexo",
@@ -418,6 +419,7 @@
       "designName": "Nombre del diseño",
       "duplicate": "Este nombre ya está en uso. Elige otro nombre.",
       "example": "Mostrar texto de ejemplo solo en la vista previa",
+      "formatting": "Formato de texto",
       "heading": "Encabezado de sección",
       "inUse": "Elimina primero el diseño guardado que utiliza este elemento.",
       "letterheadName": "Nombre del papel membretado",
@@ -427,6 +429,7 @@
       "none": "Sin papel membretado",
       "organizationDefault": "Usar como predeterminado para nuevos documentos de esta organización",
       "outline": "Esquema numerado",
+      "paired": "Estilos con membrete",
       "paragraph": "Introduce el texto aquí.",
       "parties": "Partes del contrato",
       "removeDesign": "¿Eliminar este diseño guardado? Los documentos existentes conservarán su formato.",
@@ -435,6 +438,7 @@
       "saveHint": "Solo se comparten el formato y las secciones elegidas.",
       "saved": "Diseños guardados",
       "signature": "Firmas",
+      "styleLabel": "Estilo",
       "subheading": "Subtítulo",
       "terms": "Cláusulas",
       "withoutDesign": "Empezar sin diseño"

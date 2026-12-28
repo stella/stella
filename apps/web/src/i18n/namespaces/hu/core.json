@@ -1000,8 +1000,11 @@
     "registryCredentialUserAgentHint": "Adja meg a szervezet nevét és egy kapcsolattartási e-mail-címet. Az adatokat biztonságosan mentjük a szervezet minden tagja számára.",
     "registryDetails": {
       "actingClause": "Képviselet módja",
+      "companyDetails": "Cégadatok",
+      "copyWording": "Szöveg másolása",
       "courtFile": "Ügyszám",
       "dissolved": "Megszűnés",
+      "editFormat": "Formátum szerkesztése",
       "enrichmentUnavailable": "A cégnyilvántartás adatai átmenetileg nem érhetők el",
       "entered": "Bejegyzés",
       "established": "Alapítás",

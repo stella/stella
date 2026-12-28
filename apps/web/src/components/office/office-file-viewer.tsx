@@ -7,10 +7,18 @@ import type {
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Button } from "@stll/ui/button";
+import {
+  useExternalSyncEffect,
+  useKeyedState,
+  useLatestCallback,
+} from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import { stellaToast } from "@stll/ui/toast";
+import { TruncatedText } from "@stll/ui/truncated-text";
 import { contentDir } from "@stll/ui/use-content-dir";
+import { useIsMobile } from "@stll/ui/use-mobile";
+import { cn } from "@stll/ui/utils";
 
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
@@ -29,7 +37,9 @@ import type {
   OfficeViewerNavigationRequest,
   OfficeViewerSpreadsheetSelection,
   OfficeViewerStatus,
+  SheetRows,
 } from "@/components/office/silurus-office-viewer";
+import { SpreadsheetRowDetails } from "@/components/office/spreadsheet-row-details";
 import {
   DesktopRequiredDialog,
   useDesktopActionGate,
@@ -73,6 +83,9 @@ export const OfficeFileViewer = ({
   const [viewerStatus, setViewerStatus] = useState<OfficeViewerStatus>({
     type: "loading",
   });
+  const mobile = useIsMobile();
+  const [sheet, setSheet] = useKeyedState<SheetRows | null>(fieldId, null);
+  const [mode, setMode] = useKeyedState<"sheet" | "row" | null>(fieldId, null);
   const [spreadsheetSelection, setSpreadsheetSelection] =
     useState<OfficeViewerSpreadsheetSelection | null>(null);
   const [navigationRequest, setNavigationRequest] =
@@ -91,12 +104,12 @@ export const OfficeFileViewer = ({
   const handleStatusChange = (status: OfficeViewerStatus) => {
     setViewerStatus(status);
   };
-  const handleViewerError = (error: Error) => {
+  const handleViewerError = useLatestCallback((error: Error) => {
     analytics.captureError(error, {
       fingerprintKey: "OfficeFileViewer:failure",
       scope: { type: "handler", handlerId: "OfficeFileViewer:failure" },
     });
-  };
+  });
   const handleNavigationError = (error: Error) => {
     analytics.captureError(error, {
       fingerprintKey: "OfficeFileViewer:failure-2",
@@ -158,6 +171,7 @@ export const OfficeFileViewer = ({
         entityId,
         fieldId,
         navigate: ({ locator }) => {
+          setMode("sheet");
           navigationSequenceRef.current += 1;
           setNavigationRequest({
             locator,
@@ -165,7 +179,7 @@ export const OfficeFileViewer = ({
           });
         },
       }),
-    [entityId, fieldId],
+    [entityId, fieldId, setMode],
   );
 
   if (fileQuery.error) {
@@ -180,6 +194,15 @@ export const OfficeFileViewer = ({
     );
   }
 
+  const activeSheet =
+    format === "xlsx" &&
+    viewerStatus.type === "ready" &&
+    sheet?.source === fileQuery.data.buffer &&
+    sheet.rows.length > 0
+      ? sheet
+      : null;
+  const details =
+    activeSheet !== null && (mode === "row" || (mobile && mode === null));
   const formulaBarValue = getFormulaBarValue(spreadsheetSelection);
 
   return (
@@ -191,8 +214,6 @@ export const OfficeFileViewer = ({
       <div
         aria-label={fileName}
         className="bg-muted flex h-full min-h-0 w-full flex-col overflow-hidden outline-none"
-        onKeyDownCapture={handleEditIntentKeyDown}
-        onPointerDownCapture={handleViewerPointerDown}
         role="document"
         style={
           format === "xlsx"
@@ -201,45 +222,84 @@ export const OfficeFileViewer = ({
         }
         tabIndex={-1}
       >
-        {format === "xlsx" && (
-          <div
-            className="bg-background flex h-9 shrink-0 items-center border-b text-xs"
-            dir="ltr"
-          >
-            <output className="text-muted-foreground w-20 shrink-0 border-e px-2 text-center font-mono tabular-nums">
-              {spreadsheetSelection?.cellReference ?? ""}
-            </output>
-            <span
-              aria-hidden="true"
-              className="text-muted-foreground px-3 font-serif text-sm italic"
-            >
-              {SPREADSHEET_FORMULA_SYMBOL}
-            </span>
-            <div className="text-foreground has-focus-visible:ring-ring flex h-full min-w-0 flex-1 px-2 font-mono has-focus-visible:ring-2 has-focus-visible:ring-inset">
-              <Input
-                aria-label={t("common.formula")}
-                className="flex h-full w-full"
-                dir={contentDir(formulaBarValue)}
-                readOnly
-                unstyled
-                value={formulaBarValue}
-              />
+        {activeSheet && (
+          <div className="bg-background flex items-center justify-between gap-2 border-b px-4 py-3">
+            <TruncatedText className="min-w-0 font-medium" dir="auto">
+              {activeSheet.name}
+            </TruncatedText>
+            <div className="bg-muted flex shrink-0 gap-1 rounded-lg p-0.5">
+              <Button
+                size="xs"
+                variant={!details ? "outline" : "ghost"}
+                aria-pressed={!details}
+                onClick={() => setMode("sheet")}
+              >
+                {t("workspaces.files.sheet")}
+              </Button>
+              <Button
+                size="xs"
+                variant={details ? "outline" : "ghost"}
+                aria-pressed={details}
+                onClick={() => setMode("row")}
+              >
+                {t("workspaces.files.rowDetails")}
+              </Button>
             </div>
           </div>
         )}
-        <OfficeDocumentCanvas
-          documentBuffer={fileQuery.data.buffer}
-          documentKey={fieldId}
-          format={format}
-          navigationRequest={navigationRequest}
-          onNavigationApplied={handleNavigationApplied}
-          onNavigationError={handleNavigationError}
-          onError={handleViewerError}
-          onSpreadsheetSelectionChange={setSpreadsheetSelection}
-          onStatusChange={handleStatusChange}
-          presentationPaddingBottomPx={PRESENTATION_TRAILING_PADDING_PX}
-          spreadsheetFooterHeightPx={TOOLBAR_ROW_HEIGHT_PX}
-        />
+        {details && activeSheet && (
+          <SpreadsheetRowDetails
+            sheet={activeSheet}
+            selected={spreadsheetSelection?.row}
+          />
+        )}
+        <div
+          className={cn("flex min-h-0 flex-1 flex-col", details && "hidden")}
+          onKeyDownCapture={handleEditIntentKeyDown}
+          onPointerDownCapture={handleViewerPointerDown}
+          tabIndex={-1}
+        >
+          {format === "xlsx" && (
+            <div
+              className="bg-background flex h-9 shrink-0 items-center border-b text-xs"
+              dir="ltr"
+            >
+              <output className="text-muted-foreground w-20 shrink-0 border-e px-2 text-center font-mono tabular-nums">
+                {spreadsheetSelection?.cellReference ?? ""}
+              </output>
+              <span
+                aria-hidden="true"
+                className="text-muted-foreground px-3 font-serif text-sm italic"
+              >
+                {SPREADSHEET_FORMULA_SYMBOL}
+              </span>
+              <div className="text-foreground has-focus-visible:ring-ring flex h-full min-w-0 flex-1 px-2 font-mono has-focus-visible:ring-2 has-focus-visible:ring-inset">
+                <Input
+                  aria-label={t("common.formula")}
+                  className="flex h-full w-full"
+                  dir={contentDir(formulaBarValue)}
+                  readOnly
+                  unstyled
+                  value={formulaBarValue}
+                />
+              </div>
+            </div>
+          )}
+          <OfficeDocumentCanvas
+            documentBuffer={fileQuery.data.buffer}
+            documentKey={fieldId}
+            format={format}
+            navigationRequest={navigationRequest}
+            onNavigationApplied={handleNavigationApplied}
+            onNavigationError={handleNavigationError}
+            onError={handleViewerError}
+            onSheetRows={setSheet}
+            onSpreadsheetSelectionChange={setSpreadsheetSelection}
+            onStatusChange={handleStatusChange}
+            presentationPaddingBottomPx={PRESENTATION_TRAILING_PADDING_PX}
+            spreadsheetFooterHeightPx={TOOLBAR_ROW_HEIGHT_PX}
+          />
+        </div>
       </div>
     </FileViewerWithAI>
   );

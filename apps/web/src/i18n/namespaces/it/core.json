@@ -1000,8 +1000,11 @@
     "registryCredentialUserAgentHint": "Inserisci il nome di un’organizzazione e un’email di contatto. I dati vengono salvati in modo sicuro per tutti nella tua organizzazione.",
     "registryDetails": {
       "actingClause": "Poteri di rappresentanza",
+      "companyDetails": "Dati della società",
+      "copyWording": "Copia testo",
       "courtFile": "Numero di fascicolo",
       "dissolved": "Scioglimento",
+      "editFormat": "Modifica formato",
       "enrichmentUnavailable": "I dati del registro delle imprese non sono momentaneamente disponibili",
       "entered": "Iscrizione",
       "established": "Costituzione",

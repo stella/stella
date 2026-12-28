@@ -34,7 +34,6 @@ test("a book keeps the current passage on rerender, lands below the toolbar on f
       <TooltipProvider>
         <LibraryReadingCanvas
           sectionId={sectionId}
-          blocks={[]}
           matchIndex={matchIndex}
           query={term}
           passage={passage}

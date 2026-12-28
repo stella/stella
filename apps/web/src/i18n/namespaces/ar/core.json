@@ -1000,8 +1000,11 @@
     "registryCredentialUserAgentHint": "أدخل اسم المؤسسة وبريدًا إلكترونيًا للتواصل. ستُحفظ البيانات بأمان لجميع أعضاء مؤسستك.",
     "registryDetails": {
       "actingClause": "صلاحية التمثيل",
+      "companyDetails": "بيانات الشركة",
+      "copyWording": "نسخ النص",
       "courtFile": "رقم الملف",
       "dissolved": "تاريخ الانقضاء",
+      "editFormat": "تعديل الصيغة",
       "enrichmentUnavailable": "تفاصيل السجل التجاري غير متاحة مؤقتًا",
       "entered": "تاريخ القيد",
       "established": "تاريخ التأسيس",

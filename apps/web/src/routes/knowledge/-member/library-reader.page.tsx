@@ -32,6 +32,7 @@ import {
   useLatestCallback,
 } from "@stll/ui/effects";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
+import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -97,6 +98,8 @@ import {
   type FloatingSelectionState,
   useLibrarySelection,
 } from "@/features/library/use-library-selection";
+import { ReaderTextMenu } from "@/routes/law/-components/reader-text-menu";
+import "@stll/decision-reader/reader.css";
 import { useFormatter } from "@/i18n/formatting-context";
 import { deviceStorage } from "@/lib/account/browser-storage";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -306,7 +309,6 @@ const TocTreeBranch = ({
 
 const LibraryReaderLeftRail = ({
   leftTab,
-  onTabChange,
   jumpQuery,
   onJumpQueryChange,
   jumpIndex,
@@ -328,7 +330,6 @@ const LibraryReaderLeftRail = ({
   searchHits,
 }: {
   leftTab: "contents" | "search";
-  onTabChange: (tab: "contents" | "search") => void;
   jumpQuery: string;
   onJumpQueryChange: (val: string) => void;
   jumpIndex: number;
@@ -364,28 +365,14 @@ const LibraryReaderLeftRail = ({
   }, [activeSectionId, leftTab, jumpQuery]);
 
   return (
-    <aside className="bg-background flex w-64 shrink-0 flex-col border-e">
-      <div className="flex items-center gap-1 border-b px-2 py-2">
-        <Button
-          className="flex-1"
-          onClick={() => onTabChange("contents")}
-          size="xs"
-          variant={leftTab === "contents" ? "secondary" : "ghost"}
-        >
-          <ListTreeIcon className="size-3.5" />
-          {t("internalLibrary.contentsTab")}
-        </Button>
-        <Button
-          className="flex-1"
-          onClick={() => onTabChange("search")}
-          size="xs"
-          variant={leftTab === "search" ? "secondary" : "ghost"}
-        >
-          <SearchIcon className="size-3.5" />
-          {t("internalLibrary.searchTab")}
-        </Button>
+    <aside className="bg-background flex w-56 shrink-0 flex-col border-e">
+      <div className="px-4 pt-5">
+        <Heading level={2} variant="section">
+          {leftTab === "contents"
+            ? t("internalLibrary.chapters")
+            : t("internalLibrary.findInBook")}
+        </Heading>
       </div>
-
       {leftTab === "contents" ? (
         <>
           <div className="border-b p-2.5">
@@ -554,10 +541,6 @@ const LibraryReaderLeftRail = ({
 };
 
 const LibraryReaderHeader = ({
-  editionLabel,
-  pageLabel,
-  sectionPosition,
-  totalSections,
   showLeftRail,
   leftTab,
   focusMode,
@@ -567,10 +550,6 @@ const LibraryReaderHeader = ({
   onToggleFocus,
   onToggleInspector,
 }: {
-  editionLabel: string | null;
-  pageLabel: string | null;
-  sectionPosition: number;
-  totalSections: number;
   showLeftRail: boolean;
   leftTab: "contents" | "search";
   focusMode: boolean;
@@ -581,57 +560,31 @@ const LibraryReaderHeader = ({
   onToggleInspector: () => void;
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
-  const progressPercent =
-    totalSections > 0
-      ? Math.min(100, Math.max(0, (sectionPosition / totalSections) * 100))
-      : 0;
-
   return (
-    <header className="bg-background relative flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4">
-      <div className="flex min-w-0 items-center gap-2">
-        {editionLabel ? (
-          <TruncatedText className="text-muted-foreground max-w-xs text-xs font-medium sm:max-w-sm">
-            {editionLabel}
-          </TruncatedText>
-        ) : null}
-        {pageLabel ? (
-          <span className="bg-muted text-muted-foreground text-2xs hidden rounded-sm px-1.5 py-0.5 font-medium tabular-nums sm:inline">
-            {pageLabel}
-          </span>
-        ) : null}
-        {totalSections > 1 && sectionPosition > 0 ? (
-          <span className="text-muted-foreground text-2xs hidden tabular-nums md:inline">
-            {t("internalLibrary.sectionProgress", {
-              current: format.number(sectionPosition),
-              total: format.number(totalSections),
-            })}
-          </span>
-        ) : null}
-      </div>
-
+    <header className="bg-background flex shrink-0 items-center justify-between gap-1 border-b p-2">
+      <Button
+        aria-label={t("internalLibrary.contentsTab")}
+        onClick={onToggleLeftRail}
+        size="sm"
+        variant="ghost"
+        aria-expanded={showLeftRail && leftTab === "contents"}
+      >
+        <ListTreeIcon />
+        {t("internalLibrary.contentsTab")}
+      </Button>
+      <Button
+        className="min-w-0"
+        aria-label={t("internalLibrary.findInBook")}
+        onClick={onOpenSearch}
+        size="sm"
+        variant="ghost"
+        aria-expanded={showLeftRail && leftTab === "search"}
+      >
+        <SearchIcon />
+        <TruncatedText>{t("internalLibrary.findInBook")}</TruncatedText>
+      </Button>
       <div className="flex shrink-0 items-center gap-1">
-        <Button
-          aria-label={t("internalLibrary.contentsTab")}
-          onClick={onToggleLeftRail}
-          size="icon-xs"
-          variant={
-            showLeftRail && leftTab === "contents" ? "secondary" : "ghost"
-          }
-        >
-          <ListTreeIcon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label={t("internalLibrary.findAction")}
-          onClick={onOpenSearch}
-          size="xs"
-          variant={showLeftRail && leftTab === "search" ? "secondary" : "ghost"}
-        >
-          <SearchIcon className="size-3.5" />
-          <span className="hidden sm:inline">
-            {t("internalLibrary.findAction")}
-          </span>
-        </Button>
+        <ReaderTextMenu />
         <Button
           aria-label={t("internalLibrary.openReader")}
           onClick={onToggleFocus}
@@ -653,14 +606,6 @@ const LibraryReaderHeader = ({
           <InfoIcon className="size-3.5" />
         </Button>
       </div>
-
-      {totalSections > 1 ? (
-        <div
-          aria-hidden="true"
-          className="bg-primary/60 pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left transition-transform duration-200"
-          style={{ transform: `scaleX(${String(progressPercent / 100)})` }}
-        />
-      ) : null}
     </header>
   );
 };
@@ -1430,7 +1375,6 @@ const MemberLibraryReaderPage = () => {
   return (
     <div ref={setFrame} className="flex h-full min-h-0 flex-col">
       <LibraryReaderHeader
-        editionLabel={edition.editionLabel}
         focusMode={focusMode}
         leftTab={leftTab}
         onOpenSearch={openLeftSearch}
@@ -1444,11 +1388,8 @@ const MemberLibraryReaderPage = () => {
           setOpen("leftOpen", !showLeftRail || leftTab !== "contents");
           setLeftTab("contents");
         }}
-        pageLabel={passage.pageLabel}
-        sectionPosition={activeSectionIndex === -1 ? 0 : activeSectionIndex + 1}
         showInspector={showInspector}
         showLeftRail={showLeftRail}
-        totalSections={sections.length}
       />
 
       <div className="flex min-h-0 flex-1">
@@ -1486,7 +1427,6 @@ const MemberLibraryReaderPage = () => {
               setActiveMatchIndex(0);
             }}
             onSelectSection={selectSection}
-            onTabChange={setLeftTab}
             searchHits={searchHits}
             searchInput={searchInput}
             searchView={searchView}
@@ -1522,11 +1462,16 @@ const MemberLibraryReaderPage = () => {
           <LibraryReadingCanvas
             passage={passage.target}
             sectionId={activeSectionId}
-            blocks={optionalArray(sectionQuery.data?.blocks)}
             textScale={textScale}
             matchIndex={totalMatches > 0 ? clampedMatchIndex : null}
             query={submittedQuery}
           >
+            <ChapterPosition
+              editionLabel={edition.editionLabel}
+              pageLabel={passage.pageLabel}
+              total={sections.length}
+              activeSectionIndex={activeSectionIndex}
+            />
             {passage.notices}
             {textAnchors.unplacedNotice}
             <LibraryReaderArticle
@@ -1587,3 +1532,34 @@ export const LibraryReaderPage = () => (
     {() => <MemberLibraryReaderPage />}
   </KnowledgeMemberOnly>
 );
+
+const ChapterPosition = ({
+  editionLabel,
+  pageLabel,
+  total,
+  activeSectionIndex,
+}: {
+  editionLabel: string | null;
+  pageLabel: string | null;
+  total: number;
+  activeSectionIndex: number;
+}) => {
+  const format = useFormatter();
+  const t = useTranslations();
+  return (
+    <div className="text-muted-foreground mb-5 font-sans text-sm">
+      {[
+        editionLabel,
+        activeSectionIndex >= 0 && total > 1
+          ? t("internalLibrary.chapterProgress", {
+              current: format.number(activeSectionIndex + 1),
+              total: format.number(total),
+            })
+          : null,
+        pageLabel,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+    </div>
+  );
+};

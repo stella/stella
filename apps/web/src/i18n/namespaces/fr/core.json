@@ -1000,8 +1000,11 @@
     "registryCredentialUserAgentHint": "Saisissez le nom de votre organisation et une adresse e-mail de contact. Ces informations seront enregistrées de manière sécurisée pour toute votre organisation.",
     "registryDetails": {
       "actingClause": "Pouvoir de représentation",
+      "companyDetails": "Informations sur la société",
+      "copyWording": "Copier le texte",
       "courtFile": "Numéro de dossier",
       "dissolved": "Dissolution",
+      "editFormat": "Modifier le format",
       "enrichmentUnavailable": "Les informations du registre du commerce sont temporairement indisponibles",
       "entered": "Immatriculation",
       "established": "Constitution",

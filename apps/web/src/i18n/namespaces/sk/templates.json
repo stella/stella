@@ -402,6 +402,7 @@
     "compose": {
       "addHint": "Nahrajte súbor DOCX na výšku s jedným oddielom. Použijú sa iba hlavičky, päty a nastavenia strany.",
       "addLetterhead": "Pridať hlavičkový papier",
+      "addStyle": "Pridať štýl",
       "agreement": "Zmluva",
       "annex": "Príloha",
       "annexHeading": "Názov prílohy",
@@ -418,6 +419,7 @@
       "designName": "Názov návrhu",
       "duplicate": "Tento názov sa už používa. Vyberte iný názov.",
       "example": "Ukážkový text zobraziť len v náhľade",
+      "formatting": "Formátovanie textu",
       "heading": "Nadpis oddielu",
       "inUse": "Najprv odstráňte uložený návrh, ktorý používa túto položku.",
       "letterheadName": "Názov hlavičkového papiera",
@@ -427,6 +429,7 @@
       "none": "Bez hlavičkového papiera",
       "organizationDefault": "Použiť ako predvolený pre nové dokumenty v organizácii",
       "outline": "Číslovaná osnova",
+      "paired": "Štýly s hlavičkovým papierom",
       "paragraph": "Sem zadajte text.",
       "parties": "Zmluvné strany",
       "removeDesign": "Odstrániť tento uložený návrh? Existujúce dokumenty si ponechajú svoje formátovanie.",
@@ -435,6 +438,7 @@
       "saveHint": "Zdieľa sa iba formátovanie a výber oddielov.",
       "saved": "Uložené návrhy",
       "signature": "Podpisy",
+      "styleLabel": "Štýl",
       "subheading": "Podnadpis",
       "terms": "Ustanovenia",
       "withoutDesign": "Začať bez návrhu"

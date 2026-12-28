@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Seadistage enne aadressi loomist sissetulev kirjavahetus.",
     "addressTitle": "Toimiku e-posti aadress",
+    "allMessages": "Kõik sõnumid",
     "attachmentCountMismatch": "Algse sõnumi manuseid: {expected, number}. Siin salvestatud: {linked, number}. Kontrollige algset sõnumit.",
     "authResults": {
       "fail": "Ebaõnnestunud",
@@ -851,8 +852,10 @@
       },
       "emptyFile": "Fail on tühi.",
       "fileTooLarge": "Fail on suurem kui {limit, number} MB.",
+      "firstRow": "Esimene rida",
       "includeReferenceNumber": "Lisa viitenumber",
       "itemLimitReached": "See toimik on jõudnud üksuste piirini.",
+      "lastRow": "Viimane rida",
       "ocrAlreadyProcessed": "Tekstituvastus on juba lõpetatud",
       "ocrBatchHelp": "Järjekorras olevad dokumendid töödeldakse järgmises OCR-i paketis.",
       "ocrQueueFailed": "Tekstituvastust ei õnnestunud järjekorda lisada",
@@ -925,7 +928,10 @@
       "removeMetadata": "Eemalda dokumendi metaandmed",
       "renamedToAvoidConflicts": "{count, plural, one {# fail nimetati konfliktide vältimiseks ümber} other {# faili nimetati konfliktide vältimiseks ümber}}",
       "retryFailed": "Proovi uuesti {count, plural, one {# faili} other {# faili}}",
+      "rowDetails": "Rea andmed",
+      "rowNumber": "Rida {number}",
       "scrubFailed": "Selle faili metaandmeid ei õnnestunud eemaldada, seega ei laaditud midagi alla",
+      "sheet": "Leht",
       "unscannedContent": {
         "encrypted": "Mõned sees olevad failid on parooliga kaitstud, seega ei kontrollitud neid ohtude suhtes.",
         "unsupportedCompression": "Mõned sees olevad failid on tihendatud vormingus, mida stella lugeda ei oska, seega ei kontrollitud neid ohtude suhtes."
@@ -1682,6 +1688,7 @@
           "exportAgain": "Eksportige see toimikust uuesti.",
           "failed": "Aruannet ei õnnestunud koostada",
           "gone": "See aruanne ei ole enam saadaval",
+          "matterReport": "Toimiku aruanne",
           "preparing": "Aruannet koostatakse",
           "preparingDetail": "Võite sellelt lehelt lahkuda. Aruanne koostatakse taustal.",
           "title": "Aruande eksport"
