@@ -751,7 +751,12 @@ const observeBrowserResponse = (
     const ask: AskKinds[string] = asks[kind];
     if (ask.pattern.test(key)) {
       owner.boundary += 1;
-      inOrder(owner, () => record(owner, kind));
+      inOrder(owner, () => {
+        if (ask.releases !== undefined) {
+          owner.targets.delete(ask.releases);
+        }
+        record(owner, kind);
+      });
       return kind;
     }
   }
