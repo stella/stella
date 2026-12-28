@@ -45,7 +45,7 @@ supplied seed is preserved.
 
 A generator with a stated maximum (`maxLength`, `maxKeys`, `maxDepth`) draws up
 to it, so state the length the code has to cope with and no more. Without a
-maximum, or with a `size` of its own, a generator keeps values shorter. A run with `PROPERTY_TEST_NUM_RUNS_FACTOR`
+maximum fast-check keeps values short; a generator's own `size` overrides both. A run with `PROPERTY_TEST_NUM_RUNS_FACTOR`
 draws equally long values from a new seed, more of them; a limit found that way
 belongs in the test as an example.
 
@@ -93,10 +93,10 @@ a scheduler cannot observe work that has not issued a held request yet.
 
 `assertProperty` first replays every entry under `<repo-relative file>::<id>`
 in `property-seeds.json`, then runs the ordinary `propertyConfig` pass with
-`propertySeed()`. A reported path counts drawn values only, not the property's
+`propertySeed()`; with a replay path, that pass goes first. A reported path counts drawn values only, not the property's
 `examples`, and a replay runs without them, so recorded paths remain stable when
 examples change. Pinned replays ignore nightly time limits. A failing example has
-nothing to pin: every run starts with it. PR and merge-queue runs use the fixed seed
+nothing to pin: every run without a path has it. PR and merge-queue runs use the fixed seed
 `20_260_901` plus pinned seeds. No per-commit random seed is used in PR CI.
 The private nightly tier uses factor 10 and an explicit exploratory seed (or
 fast-check's random seed when none is supplied).
@@ -106,7 +106,8 @@ after the fix merges) and, as the last line, a shell-quoted `Replay:` command (r
 it from the repository root). Shrinking ends two seconds after the first failure,
 times the run factor. The last line then says that the value may not be the
 smallest. The replay of a drawn value starts at that value, before any pin, and
-shrinks on; the replay of a failing example starts at the example. For example:
+shrinks on; the replay of a failing example runs the pins and all examples again.
+For example:
 
 ```sh
 PROPERTY_TEST_SEED=1234 PROPERTY_TEST_PATH='0:1' bun run --cwd 'packages/example' test:property './src/normalize.property.test.ts' -t 'normalization is idempotent'

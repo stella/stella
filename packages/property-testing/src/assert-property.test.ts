@@ -302,6 +302,11 @@ test("shrinking ends in time when a hook fails", async () => {
   for (const asyncMode of [false, true]) {
     let clock = 0;
     let attempts = 0;
+    const failHook = (): void => {
+      clock += 400;
+      attempts += 1;
+      throw new TypeError("hook failed");
+    };
     const arbitrary = fc.string({ minLength: 100, maxLength: 200 });
     const failure = await rejectionOf(
       (async () => {
@@ -313,11 +318,7 @@ test("shrinking ends in time when a hook fails", async () => {
             : fc.property(arbitrary, () => true),
           params: {
             plugins: [
-              fc.beforeEach(() => {
-                clock += 400;
-                attempts += 1;
-                throw new TypeError("hook failed");
-              }),
+              fc.beforeEach(asyncMode ? async () => failHook() : failHook),
             ],
           },
           pinned: [],
