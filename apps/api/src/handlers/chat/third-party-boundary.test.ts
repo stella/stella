@@ -2770,7 +2770,7 @@ describe("a text that is spelled like a placeholder", () => {
   test("comes back as it was written beside the names it looks like", async () => {
     await assertProperty(
       "comes back as it was written beside the names it looks like",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom(
             "NOVAK",
