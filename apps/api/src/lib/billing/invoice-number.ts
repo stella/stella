@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import type { InvoiceDocumentType } from "@stll/invoicing";
 
+import { ONLINE_UNIQUE_INDEX_NAMES } from "@/api/db/online-unique-indexes";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -70,7 +71,7 @@ export const nextInvoiceNumbersTaken = () =>
 
 const INVOICE_NUMBER_INDEXES = [
   "invoices_ws_number_uidx",
-  "invoices_client_number_uidx",
+  ONLINE_UNIQUE_INDEX_NAMES.INVOICES_CLIENT_NUMBER_UIDX,
 ];
 
 /** An issue whose number another invoice of the same matter or client holds. */

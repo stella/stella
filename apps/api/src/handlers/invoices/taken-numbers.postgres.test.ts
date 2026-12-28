@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { systemClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -19,10 +20,12 @@ import {
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import transitionInvoice from "@/api/handlers/invoices/transition";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { readTakenInvoiceNumbers } from "@/api/lib/billing/invoice-number";
 import { INVOICE_NUMBER_DUPLICATE_REPAIR } from "@/api/lib/billing/invoice-number-duplicates";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import {
   openGatedTestDatabase,
   withGatedTestClients,
@@ -184,7 +187,7 @@ if (!databaseUrl || !runPostgres) {
       number: string | null;
       matter?: SafeId<"workspace">;
       seller?: SafeId<"sellerProfile">;
-      documentType?: "invoice" | "advance";
+      documentType?: "invoice" | "advance" | "credit_note";
       /** When it was issued; a draft that never was without it. */
       issuedAt?: Date;
     };
@@ -344,6 +347,94 @@ if (!databaseUrl || !runPostgres) {
           ).toMatchObject([refusal("invoice_number_taken")]);
         }
       });
+    });
+
+    test("two credit notes of one invoice and its replacement are issued at once without waiting for each other", async () => {
+      const firm = await seedFirm();
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const sessions = [openClient().db, openClient().db, openClient().db];
+        for (let race = 0; race < RACES; race += 1) {
+          const original = await seedInvoice(firm, {
+            number: `ORIGINAL-${String(race)}`,
+            issuedAt: new Date("2026-10-01T10:00:00Z"),
+          });
+          const drafts = [
+            {
+              ...invoiceRow(firm, {
+                number: `Credit ${String(race)}`,
+                documentType: "credit_note",
+              }),
+              originalInvoiceId: original,
+            },
+            {
+              ...invoiceRow(firm, {
+                number: `CREDIT${String(race)}`,
+                documentType: "credit_note",
+              }),
+              originalInvoiceId: original,
+            },
+            {
+              ...invoiceRow(firm, { number: `REPLACEMENT-${String(race)}` }),
+              correctsInvoiceId: original,
+            },
+          ];
+          await db.insert(invoices).values(drafts);
+          const [first, second, replacement] = await Promise.all(
+            drafts.map(
+              async ({ id }, index) =>
+                await transition(firm, id, {
+                  connection:
+                    sessions[index] ?? panic("Expected a session per draft"),
+                }),
+            ),
+          );
+          const notes = [first, second].map(
+            (outcome) => outcome ?? panic("Expected an outcome per note"),
+          );
+          expect(notes.filter((outcome) => "id" in outcome)).toHaveLength(1);
+          expect(notes.filter((outcome) => !("id" in outcome))).toMatchObject([
+            refusal("invoice_number_taken"),
+          ]);
+          // Which comes first is open; a deadlock or a timeout is neither.
+          const issued = replacement ?? panic("Expected the replacement");
+          if (!("id" in issued)) {
+            expect(issued).toMatchObject(
+              refusal("correction_credit_note_first"),
+            );
+          }
+        }
+      });
+    });
+
+    test("another organization learns nothing about a seller's numbers", async () => {
+      const firm = await seedFirm();
+      const stranger = await seedFirm();
+      await seedInvoice(firm, {
+        number: "SECRET-1",
+        issuedAt: new Date("2026-10-01T10:00:00Z"),
+      });
+      const ask = async (
+        organizationId: SafeId<"organization">,
+        userId: SafeId<"user">,
+      ) =>
+        await createScopedDb(
+          markRlsDatabase(db),
+          [],
+          organizationId,
+          userId,
+        )(
+          async (tx) =>
+            await readTakenInvoiceNumbers(tx, {
+              sellerProfileId: firm.seller,
+              documentType: "invoice",
+              numbers: ["SECRET-1"],
+            }),
+        );
+      expect([...(await ask(firm.orgId, firm.userId))]).toEqual(["SECRET-1"]);
+      expect([...(await ask(stranger.orgId, stranger.userId))]).toEqual([]);
+      expect(
+        getPgErrorCode(await rejectionOf(ask(firm.orgId, stranger.userId))),
+      ).toBe(PG_ERROR.INSUFFICIENT_PRIVILEGE);
     });
 
     test("a number is taken across case and white space, in matters the member cannot open too", async () => {
