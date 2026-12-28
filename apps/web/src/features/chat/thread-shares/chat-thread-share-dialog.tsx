@@ -628,7 +628,7 @@ const useMatterConfirmation = ({
   open: boolean;
   threadRef: ChatThreadRef;
   busy: boolean;
-  refetch: () => Promise<QueryObserverResult<ChatThreadShares, Error>>;
+  refetch: () => Promise<QueryObserverResult<ChatThreadShares>>;
   share: (change: PendingFirstShare) => void;
   setPendingFirstShare: (change: PendingFirstShare) => void;
   setRefusal: (value: null) => void;
