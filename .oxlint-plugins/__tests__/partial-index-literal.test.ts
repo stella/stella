@@ -3,8 +3,7 @@ import { expect, test } from "bun:test";
 import { lintSingleRule } from "./lint-single-rule.ts";
 
 const RULE_OPTIONS = {
-  owner:
-    "the literal comparisons in apps/api/src/lib/legal-search/corpus-index-projection-sql.ts",
+  owner: "the literal comparisons in apps/api/src/db/literal-comparison.ts",
   columns: {
     corpusIndexProjectionIntents: [
       "status",
@@ -80,6 +79,40 @@ test("allows literal helpers, unconfigured columns, and shadowed bindings", asyn
   expect(
     await lint(
       `${DECLARATIONS}export const a = (states: { workStatus: string }) => eq(states.workStatus, "eligible");`,
+    ),
+  ).toEqual([]);
+});
+
+const RELATIONAL = `${DECLARATIONS}declare const tx: { query: Record<string, Record<string, (config: unknown) => unknown>> };
+`;
+
+test("reports a configured column in a relational filter, also in its groups", async () => {
+  expect(
+    await lint(
+      `${RELATIONAL}export const a = tx.query.corpusIndexProjectionIntents.findFirst({ where: { status: { eq: "settled" } } });`,
+    ),
+  ).toEqual([12]);
+  expect(
+    await lint(
+      `${RELATIONAL}export const a = tx.query.corpusIndexProjectionStates.findMany({
+  where: { AND: [{ indexId: "a" }, { OR: [{ NOT: { workStatus: "eligible" } }] }] },
+});`,
+    ),
+  ).toEqual([13]);
+});
+
+test("allows a literal in a relational filter, selected columns and other tables", async () => {
+  expect(
+    await lint(
+      `${RELATIONAL}export const a = tx.query.corpusIndexProjectionIntents.findFirst({
+  columns: { status: true },
+  where: { indexId: { eq: "a" }, RAW: (row: { status: unknown }) => lifecycleIs(row.status, "settled") },
+});`,
+    ),
+  ).toEqual([]);
+  expect(
+    await lint(
+      `${RELATIONAL}export const a = tx.query.organizations.findFirst({ where: { status: { eq: "settled" } } });`,
     ),
   ).toEqual([]);
 });

@@ -8,6 +8,7 @@ import {
   keyboardTimerActionSchemaFor,
 } from "@stll/api-contract/timer-activity";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   BILLING_STATUS,
@@ -55,6 +56,10 @@ export const ownedTimers = ({ organizationId, userId }: TimerOwner) =>
     eq(timeTimers.organizationId, organizationId),
     eq(timeTimers.userId, userId),
   );
+
+/** The owner's running timer; at most one runs at a time. */
+export const runningTimers = (owner: TimerOwner) =>
+  and(ownedTimers(owner), lifecycleIs(timeTimers.state, "running"));
 
 export const timerNotFound = (caller: "owner" | "admin" = "owner") =>
   new HandlerError({
@@ -270,7 +275,7 @@ export const pauseRunningTimers = async ({
       lastResumedAt: null,
       updatedAt: now,
     })
-    .where(and(ownedTimers(owner), eq(timeTimers.state, "running")))
+    .where(runningTimers(owner))
     .returning();
   if (paused.length === 0) {
     return;
@@ -359,7 +364,7 @@ export const deleteLegacyTimerDraft = async ({
         eq(timeEntries.id, entry.id),
         eq(timeEntries.organizationId, owner.organizationId),
         eq(timeEntries.userId, owner.userId),
-        eq(timeEntries.status, BILLING_STATUS.DRAFT),
+        lifecycleIs(timeEntries.status, BILLING_STATUS.DRAFT),
         eq(timeEntries.source, TIME_ENTRY_SOURCE.TIMER),
       ),
     )
