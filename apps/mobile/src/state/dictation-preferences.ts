@@ -222,6 +222,22 @@ export const shownModel = (
   };
 };
 
+/** A single model is still a choice if Automatic cannot use it, or if
+ * a saved choice needs replacing. Never opt into retention by default. */
+export const needsModelPicker = (
+  models: readonly { id: string; retainsData?: boolean | undefined }[],
+  defaultId: string | null,
+  selected: string | null,
+) => {
+  if (selected !== null || models.length > 1) {
+    return true;
+  }
+  const only = models.at(0);
+  return (
+    only !== undefined && (only.id !== defaultId || only.retainsData === true)
+  );
+};
+
 /** Deletes the ending session's dictation choices from the device. */
 export const forgetDictationPreferences =
   (store: AccountStore): BeforeSessionEnd =>

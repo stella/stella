@@ -126,7 +126,7 @@ const LearnedFixes = ({
     ({ status }) => status === "on" || status === "off",
   );
 
-  if (kept.status === "read" && learned.length === 0) {
+  if (kept.status === "read" && listed.length === 0) {
     return null;
   }
   return (
@@ -136,10 +136,11 @@ const LearnedFixes = ({
           title={t("dictationLearnedTitle")}
           detail={t("dictationLearnedHint")}
           trailing={
-            learned.length > 0 ? (
+            listed.length > 0 ? (
               <Button
                 disabled={saving}
-                accessibilityLabel={t("dictationLearnedDelete")}
+                accessibilityLabel={t("dictationDeleteAll")}
+                accessibilityHint={t("dictationLearnedDelete")}
                 onPress={() => {
                   Alert.alert(
                     t("dictationLearnedDelete"),
