@@ -1910,6 +1910,25 @@ const SEEDS = {
       );
     },
   ),
+  "invoice-number-duplicates": {
+    kind: "row-work",
+    ...repairedWhen(
+      "invoice-number-duplicates",
+      "SELECT number_duplicate AS repaired FROM invoices WHERE id = $1",
+    ),
+    seed: async (client) => {
+      await withMatter(client);
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO seller_profiles (id, organization_id, legal_name, default_currency) VALUES ('${ID_3}', 'org', 'Example Law Office', 'EUR')`,
+        );
+      });
+      await client.unsafe(
+        `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T11:00:00Z'), ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T10:00:00Z')`,
+      );
+    },
+    writerLock: { id: ID, table: "invoices" },
+  },
   "client-invoice-tenant-key": {
     kind: "no-row-work",
     tables: ["invoices"],
@@ -2346,13 +2365,17 @@ const SEEDS = {
     "comments",
     "comments_thread_fk",
     FIXTURE_THREAD_COMMENT,
-    { parents: withFixtureMessage },
+    {
+      parents: withFixtureMessage,
+    },
   ),
   comments_parent_check: noRowSeed(
     "comments",
     "comments_parent_check",
     FIXTURE_THREAD_COMMENT,
-    { parents: withFixtureMessage },
+    {
+      parents: withFixtureMessage,
+    },
   ),
   comment_mentions_comment_id_fk: noRowSeed(
     "comment_mentions",

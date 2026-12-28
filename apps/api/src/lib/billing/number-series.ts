@@ -1,11 +1,12 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { renderMatterReference } from "@stll/api-contract";
 import type { InvoiceNumberRelease } from "@stll/api-contract";
 import { MAX_NUMBER_SEQUENCE } from "@stll/api-contract/number-sequence";
 import type { InvoiceDocumentType } from "@stll/invoicing";
 
+import type { invoices } from "@/api/db/schema";
 import {
   numberSeries,
   numberSeriesAllocations,
@@ -13,8 +14,14 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import {
+  invoiceNumberInOtherSeries,
+  nextInvoiceNumbersTaken,
+  readTakenInvoiceNumbers,
+} from "@/api/lib/billing/invoice-number";
 import { toNumberPatternScopeKey } from "@/api/lib/billing/number-pattern";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockNumberSeriesCounter } from "@/api/lib/db/aggregate-lock";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
@@ -25,15 +32,97 @@ export const numberSeriesExhausted = () =>
     message: "Number series exhausted",
   });
 
+/** Numbers asked about at once, and how many of them an issue steps over. */
+const STEP_OVER_BLOCK = 50;
+const STEP_OVER_LIMIT = 1000;
+
+type NumberedSeries = Pick<
+  typeof numberSeries.$inferSelect,
+  "id" | "organizationId" | "documentType" | "pattern" | "padding"
+>;
+
+type FirstFreeNumberOptions = {
+  series: NumberedSeries;
+  issuedAt: Date;
+  lastValue: number;
+  sellerProfileId: SafeId<"sellerProfile"> | null;
+};
+
 /**
- * Gives out the series' next number. `invoiceId` is the invoice it goes to,
- * the only one whose deletion releases it again.
+ * The first number after `lastValue` that neither an issued invoice of the
+ * seller nor this series holds. The series counts as well: a counter set back,
+ * or a series two sellers share, reaches numbers it already gave.
+ */
+const firstFreeNumber = async (
+  tx: Transaction,
+  { series, issuedAt, lastValue, sellerProfileId }: FirstFreeNumberOptions,
+) => {
+  for (let asked = 0; asked < STEP_OVER_LIMIT; asked += STEP_OVER_BLOCK) {
+    const block = Array.from(
+      { length: STEP_OVER_BLOCK },
+      (_, index) => lastValue + asked + index + 1,
+    )
+      .filter((seq) => seq <= MAX_NUMBER_SEQUENCE)
+      .map((seq) => ({
+        seq,
+        number: renderMatterReference({
+          now: issuedAt,
+          pattern: series.pattern,
+          padding: series.padding,
+          seq,
+          timeZone: "UTC",
+        }),
+      }));
+    if (block.length === 0) {
+      return Result.err(numberSeriesExhausted());
+    }
+    const numbers = block.map(({ number }) => number);
+    const onInvoices =
+      sellerProfileId === null
+        ? new Set<string>()
+        : await readTakenInvoiceNumbers(tx, {
+            sellerProfileId,
+            documentType: series.documentType,
+            numbers,
+          });
+    const given = await tx
+      .select({ number: numberSeriesAllocations.number })
+      .from(numberSeriesAllocations)
+      .where(
+        and(
+          eq(numberSeriesAllocations.organizationId, series.organizationId),
+          eq(numberSeriesAllocations.documentType, series.documentType),
+          eq(numberSeriesAllocations.seriesId, series.id),
+          inArray(numberSeriesAllocations.number, numbers),
+        ),
+      )
+      .limit(STEP_OVER_BLOCK);
+    const bySeries = new Set(given.map(({ number }) => number));
+    const free = block.find(
+      ({ number }) => !onInvoices.has(number) && !bySeries.has(number),
+    );
+    if (free !== undefined) {
+      return Result.ok(free);
+    }
+  }
+  return Result.err(nextInvoiceNumbersTaken());
+};
+
+/** The invoice a number goes to: the only one whose deletion releases it. */
+type NumberHolder = Pick<
+  typeof invoices.$inferSelect,
+  "id" | "sellerProfileId"
+>;
+
+/**
+ * Gives out the series' next free number. An invoice's number is chosen under
+ * its seller's issue lock, which the caller holds.
  */
 export const allocateNumber = async (
   tx: Transaction,
   seriesId: SafeId<"numberSeries">,
   issuedAt: Date,
-  invoiceId: SafeId<"invoice"> | null,
+  holder: NumberHolder | null,
 ) => {
   const rows = await tx
     .select({
@@ -63,31 +152,32 @@ export const allocateNumber = async (
     now: issuedAt,
     timeZone: "UTC",
   });
-  const counters = await tx
+  const counter = await lockNumberSeriesCounter(tx, {
+    seriesId: series.id,
+    periodKey,
+  });
+  const free = await firstFreeNumber(tx, {
+    series,
+    issuedAt,
+    lastValue: counter?.lastValue ?? 0,
+    sellerProfileId: holder?.sellerProfileId ?? null,
+  });
+  if (free.isErr()) {
+    return Result.err(free.error);
+  }
+  const { seq, number } = free.value;
+  await tx
     .insert(numberSeriesCounters)
     .values({
       organizationId: series.organizationId,
       seriesId: series.id,
       periodKey,
-      lastValue: 1,
+      lastValue: seq,
     })
     .onConflictDoUpdate({
       target: [numberSeriesCounters.seriesId, numberSeriesCounters.periodKey],
-      set: { lastValue: sql`${numberSeriesCounters.lastValue} + 1` },
-      setWhere: lt(numberSeriesCounters.lastValue, MAX_NUMBER_SEQUENCE),
-    })
-    .returning({ lastValue: numberSeriesCounters.lastValue });
-  const counter = counters.at(0);
-  if (!counter) {
-    return Result.err(numberSeriesExhausted());
-  }
-  const number = renderMatterReference({
-    now: issuedAt,
-    pattern: series.pattern,
-    padding: series.padding,
-    seq: counter.lastValue,
-    timeZone: "UTC",
-  });
+      set: { lastValue: seq },
+    });
   const receipts = await tx
     .insert(numberSeriesAllocations)
     .values({
@@ -96,17 +186,12 @@ export const allocateNumber = async (
       documentType: series.documentType,
       number,
       issuedAt,
-      invoiceId,
+      invoiceId: holder?.id ?? null,
     })
     .onConflictDoNothing()
     .returning({ number: numberSeriesAllocations.number });
   if (receipts.length === 0) {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        message: "Number already allocated in another series",
-      }),
-    );
+    return Result.err(invoiceNumberInOtherSeries(number));
   }
   return Result.ok({
     seriesId: series.id,

@@ -230,6 +230,7 @@ export { default as indexes_invoices_corrects_invoice_idx } from "./online-migra
 export { default as indexes_invoices_id_workspace_unique } from "./online-migration-entries/indexes-invoices-id-workspace-unique";
 export { default as indexes_invoices_org_client_created_idx } from "./online-migration-entries/indexes-invoices-org-client-created-idx";
 export { default as indexes_invoices_original_credit_idx } from "./online-migration-entries/indexes-invoices-original-credit-idx";
+export { default as indexes_invoices_seller_number_idx } from "./online-migration-entries/indexes-invoices-seller-number-idx";
 export { default as indexes_invoices_ws_original_idx } from "./online-migration-entries/indexes-invoices-ws-original-idx";
 export { default as indexes_legal_holds_released_org_idx } from "./online-migration-entries/indexes-legal-holds-released-org-idx";
 export { default as indexes_legal_list_claims_asserted_on_pending_idx } from "./online-migration-entries/indexes-legal-list-claims-asserted-on-pending-idx";
@@ -375,6 +376,7 @@ export { default as repairs_invoice_correction_constraint_validation } from "./o
 export { default as repairs_invoice_credited_line_constraint_validation } from "./online-migration-entries/repairs-invoice-credited-line-constraint-validation";
 export { default as repairs_invoice_language_constraint_validations } from "./online-migration-entries/repairs-invoice-language-constraint-validations";
 export { default as repairs_invoice_legacy_payment_backfill } from "./online-migration-entries/repairs-invoice-legacy-payment-backfill";
+export { default as repairs_invoice_number_duplicates } from "./online-migration-entries/repairs-invoice-number-duplicates";
 export { default as repairs_invoice_sent_at_backfill } from "./online-migration-entries/repairs-invoice-sent-at-backfill";
 export { default as repairs_legal_graph_edge_backfill } from "./online-migration-entries/repairs-legal-graph-edge-backfill";
 export { default as repairs_legal_list_purpose_constraint_validations } from "./online-migration-entries/repairs-legal-list-purpose-constraint-validations";

@@ -1,0 +1,540 @@
+import { panic } from "better-result";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { eq, inArray } from "drizzle-orm";
+
+import { systemClock } from "@stll/test-kit";
+
+import { member, organization, user } from "@/api/db/auth-schema";
+import {
+  featureEnrolments,
+  INVOICE_STATUS,
+  invoices,
+  numberSeries,
+  numberSeriesAllocations,
+  numberSeriesCounters,
+  sellerProfiles,
+  workspaceMembers,
+  workspaces,
+} from "@/api/db/schema";
+import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import transitionInvoice from "@/api/handlers/invoices/transition";
+import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { INVOICE_NUMBER_DUPLICATE_REPAIR } from "@/api/lib/billing/invoice-number-duplicates";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  openGatedTestDatabase,
+  withGatedTestClients,
+} from "@/api/tests/gated-test-database";
+import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
+import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+
+// timeout: each scenario seeds an organization, and one of them a thousand
+// invoices, against the real engine
+setDefaultTimeout(120_000);
+const databaseUrl = process.env["DATABASE_URL"];
+const runPostgres = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+const RACES = 8;
+
+if (!databaseUrl || !runPostgres) {
+  describe.skip("taken invoice numbers (postgres)", () => {
+    test("requires Postgres test gate and database URL", () => {
+      expect(runPostgres && Boolean(databaseUrl)).toBe(false);
+    });
+  });
+} else {
+  describe("taken invoice numbers (postgres)", () => {
+    const { db, cleanUp } = openGatedTestDatabase(databaseUrl);
+    const orgIds: SafeId<"organization">[] = [];
+    const userIds: SafeId<"user">[] = [];
+    cleanUp(async () => {
+      if (orgIds.length > 0) {
+        await deleteOrganizationsForTest(db, orgIds);
+      }
+      if (userIds.length > 0) {
+        await db.delete(user).where(inArray(user.id, userIds));
+      }
+    });
+
+    /** Two matters the member works in, one they do not, and two sellers. */
+    const seedFirm = async () => {
+      const orgId = mintAuthProviderId<"organization">();
+      const userId = mintAuthProviderId<"user">();
+      const matter = createSafeId<"workspace">();
+      const secondMatter = createSafeId<"workspace">();
+      const hiddenMatter = createSafeId<"workspace">();
+      const seller = createSafeId<"sellerProfile">();
+      const otherSeller = createSafeId<"sellerProfile">();
+      const series = createSafeId<"numberSeries">();
+      const otherSeries = createSafeId<"numberSeries">();
+      const sharedSeries = createSafeId<"numberSeries">();
+      orgIds.push(orgId);
+      userIds.push(userId);
+      await db.insert(user).values({
+        id: userId,
+        name: "Taken numbers",
+        email: `${userId}@example.test`,
+        emailVerified: true,
+      });
+      await db.insert(organization).values({
+        id: orgId,
+        name: "Taken numbers",
+        slug: orgId,
+        createdAt: new Date(systemClock.now()),
+      });
+      await db.insert(member).values({
+        id: mintAuthProviderIdValue(),
+        organizationId: orgId,
+        userId,
+        role: "owner",
+        createdAt: new Date(systemClock.now()),
+      });
+      await db.insert(featureEnrolments).values({
+        organizationId: orgId,
+        userId,
+        featureId: "time-billing",
+      });
+      await db.insert(workspaces).values(
+        [matter, secondMatter, hiddenMatter].map((id, index) => ({
+          id,
+          organizationId: orgId,
+          name: `Matter ${String(index + 1)}`,
+          reference: `M-${String(index + 1)}`,
+        })),
+      );
+      await db.insert(workspaceMembers).values(
+        [matter, secondMatter].map((workspaceId) => ({
+          id: createSafeId<"workspaceMember">(),
+          workspaceId,
+          userId,
+        })),
+      );
+      const scoped = createScopedDb(
+        markRlsDatabase(db),
+        [matter, secondMatter],
+        orgId,
+        userId,
+      );
+      await scoped(async (tx) => {
+        await tx.insert(sellerProfiles).values(
+          [seller, otherSeller].map((id) => ({
+            id,
+            organizationId: orgId,
+            legalName: id,
+            defaultCurrency: "EUR",
+          })),
+        );
+        await tx.insert(numberSeries).values([
+          {
+            id: series,
+            organizationId: orgId,
+            sellerProfileId: seller,
+            documentType: "invoice",
+            name: "Invoices",
+            pattern: "INV-{SEQ}",
+            padding: 3,
+            isDefault: true,
+          },
+          {
+            id: otherSeries,
+            organizationId: orgId,
+            sellerProfileId: otherSeller,
+            documentType: "invoice",
+            name: "Other invoices",
+            pattern: "OTHER-{SEQ}",
+            padding: 3,
+            isDefault: true,
+          },
+          {
+            id: sharedSeries,
+            organizationId: orgId,
+            sellerProfileId: null,
+            documentType: "advance",
+            name: "Advances",
+            pattern: "ADV-{SEQ}",
+            padding: 3,
+            isDefault: true,
+          },
+        ]);
+      });
+      return {
+        orgId,
+        userId,
+        matter,
+        secondMatter,
+        hiddenMatter,
+        seller,
+        otherSeller,
+        series,
+        otherSeries,
+        sharedSeries,
+        scoped,
+      };
+    };
+    type Firm = Awaited<ReturnType<typeof seedFirm>>;
+
+    type SeedInvoiceOptions = {
+      number: string | null;
+      matter?: SafeId<"workspace">;
+      seller?: SafeId<"sellerProfile">;
+      documentType?: "invoice" | "advance";
+      /** When it was issued; a draft that never was without it. */
+      issuedAt?: Date;
+    };
+    const invoiceRow = (
+      firm: Firm,
+      {
+        number,
+        matter = firm.matter,
+        seller = firm.seller,
+        documentType = "invoice",
+        issuedAt,
+      }: SeedInvoiceOptions,
+    ) => ({
+      id: createSafeId<"invoice">(),
+      organizationId: firm.orgId,
+      workspaceId: matter,
+      sellerProfileId: seller,
+      documentType,
+      invoiceNumber: number,
+      invoiceDate: "2026-10-02",
+      currency: "EUR",
+      ...(issuedAt === undefined
+        ? {}
+        : { status: INVOICE_STATUS.FINALIZED, finalizedAt: issuedAt }),
+    });
+    const seedInvoice = async (firm: Firm, options: SeedInvoiceOptions) => {
+      const row = invoiceRow(firm, options);
+      await db.insert(invoices).values(row);
+      return row.id;
+    };
+
+    type TransitionOptions = {
+      action?: "finalize" | "revert_to_draft";
+      connection?: GatedTestDb;
+      matter?: SafeId<"workspace">;
+    };
+    const transition = async (
+      firm: Firm,
+      invoiceId: SafeId<"invoice">,
+      {
+        action = "finalize",
+        connection = db,
+        matter = firm.matter,
+      }: TransitionOptions = {},
+    ) =>
+      await transitionInvoice.handler(
+        asTestRaw<Parameters<typeof transitionInvoice.handler>[0]>({
+          params: { workspaceId: matter, invoiceId },
+          workspaceId: matter,
+          body: { action },
+          safeDb: createSafeDb(
+            markRlsDatabase(connection),
+            [matter],
+            firm.orgId,
+            firm.userId,
+          ),
+          user: { id: firm.userId, email: `${firm.userId}@example.test` },
+          memberRole: sessionMemberRole("owner"),
+          session: { activeOrganizationId: firm.orgId },
+          request: new Request(
+            `https://example.test/v1/invoices/${matter}/${invoiceId}/transition`,
+            { method: "POST" },
+          ),
+          route:
+            "/v1/invoices/:workspaceId/:invoiceId/transition" satisfies ApiRoutePath,
+          recordAuditEvent: auditRecorderDouble(),
+        }),
+      );
+
+    const stored = async (id: SafeId<"invoice">) =>
+      await db.query.invoices.findFirst({
+        where: { id: { eq: id } },
+        columns: {
+          invoiceNumber: true,
+          numberDuplicate: true,
+          status: true,
+          updatedAt: true,
+        },
+      });
+    const numberOf = async (id: SafeId<"invoice">) =>
+      (await stored(id))?.invoiceNumber;
+    const counterOf = async (firm: Firm, seriesId: SafeId<"numberSeries">) =>
+      await firm.scoped(
+        async (tx) =>
+          (
+            await tx
+              .select({ lastValue: numberSeriesCounters.lastValue })
+              .from(numberSeriesCounters)
+              .where(eq(numberSeriesCounters.seriesId, seriesId))
+          ).at(0)?.lastValue,
+      );
+    const setCounter = async (
+      firm: Firm,
+      seriesId: SafeId<"numberSeries">,
+      lastValue: number,
+    ) =>
+      await firm.scoped(
+        async (tx) =>
+          await tx
+            .update(numberSeriesCounters)
+            .set({ lastValue })
+            .where(eq(numberSeriesCounters.seriesId, seriesId)),
+      );
+    const refusal = (code: string) => ({ code: 409, response: { code } });
+
+    const runRepair = async () =>
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const session = await openClient().sql.reserve();
+        try {
+          const connection = {
+            query: async (
+              statement: string,
+              parameters: readonly unknown[] = [],
+            ) => await session.unsafe<unknown[]>(statement, [...parameters]),
+            execute: async (
+              statement: string,
+              parameters: readonly unknown[] = [],
+            ) => {
+              await session.unsafe(statement, [...parameters]);
+            },
+            release: () => session.release(),
+          };
+          return await INVOICE_NUMBER_DUPLICATE_REPAIR.repair(connection);
+        } finally {
+          await session.release();
+        }
+      });
+
+    test("one number typed in two matters is issued once, however close the two issues are", async () => {
+      const firm = await seedFirm();
+      const { matter, secondMatter } = firm;
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const sessions = [openClient().db, openClient().db] as const;
+        for (let race = 0; race < RACES; race += 1) {
+          const drafts = await Promise.all(
+            [matter, secondMatter].map(async (id) => ({
+              matter: id,
+              invoiceId: await seedInvoice(firm, {
+                number: `TYPED-${String(race)}`,
+                matter: id,
+              }),
+            })),
+          );
+          const outcomes = await Promise.all(
+            drafts.map(
+              async ({ invoiceId, matter: id }, index) =>
+                await transition(firm, invoiceId, {
+                  connection:
+                    sessions[index] ?? panic("Expected a session per draft"),
+                  matter: id,
+                }),
+            ),
+          );
+          expect(outcomes.filter((outcome) => "id" in outcome)).toHaveLength(1);
+          expect(
+            outcomes.filter((outcome) => !("id" in outcome)),
+          ).toMatchObject([refusal("invoice_number_taken")]);
+        }
+      });
+    });
+
+    test("a number is taken across case and white space, in matters the member cannot open too", async () => {
+      const firm = await seedFirm();
+      await seedInvoice(firm, {
+        number: "Inv 2026-7",
+        matter: firm.hiddenMatter,
+        issuedAt: new Date("2026-10-01T10:00:00Z"),
+      });
+      const draft = await seedInvoice(firm, { number: "INV2026-7" });
+      expect(await transition(firm, draft)).toMatchObject(
+        refusal("invoice_number_taken"),
+      );
+      expect(await stored(draft)).toMatchObject({
+        invoiceNumber: "INV2026-7",
+        status: INVOICE_STATUS.DRAFT,
+      });
+    });
+
+    test("another seller, another document type and a draft leave a number free", async () => {
+      const firm = await seedFirm();
+      const issuedAt = new Date("2026-10-01T10:00:00Z");
+      await seedInvoice(firm, {
+        number: "FREE-1",
+        matter: firm.secondMatter,
+        seller: firm.otherSeller,
+        issuedAt,
+      });
+      await seedInvoice(firm, {
+        number: "FREE-1",
+        matter: firm.hiddenMatter,
+        documentType: "advance",
+        issuedAt,
+      });
+      const draft = await seedInvoice(firm, { number: "free-1" });
+      await seedInvoice(firm, { number: "Free-1", matter: firm.secondMatter });
+      expect(await transition(firm, draft)).toEqual({ id: draft });
+    });
+
+    test("an invoice issued before keeps its number when it is issued again", async () => {
+      const firm = await seedFirm();
+      const invoice = await seedInvoice(firm, { number: null });
+      expect(await transition(firm, invoice)).toEqual({ id: invoice });
+      expect(
+        await transition(firm, invoice, { action: "revert_to_draft" }),
+      ).toEqual({
+        id: invoice,
+      });
+      // The number stays taken while its invoice is a draft again.
+      const other = await seedInvoice(firm, {
+        number: "inv-001",
+        matter: firm.secondMatter,
+      });
+      expect(
+        await transition(firm, other, { matter: firm.secondMatter }),
+      ).toMatchObject(refusal("invoice_number_taken"));
+      expect(await transition(firm, invoice)).toEqual({ id: invoice });
+      expect(await numberOf(invoice)).toBe("INV-001");
+    });
+
+    test("a series steps over the numbers its seller already used", async () => {
+      const firm = await seedFirm();
+      const issuedAt = new Date("2026-10-01T10:00:00Z");
+      await seedInvoice(firm, { number: "INV-001", issuedAt });
+      await seedInvoice(firm, {
+        number: "inv-002",
+        matter: firm.hiddenMatter,
+        issuedAt,
+      });
+      await seedInvoice(firm, { number: "INV-004", issuedAt });
+      const drafts = [
+        await seedInvoice(firm, { number: null }),
+        await seedInvoice(firm, { number: null }),
+      ];
+      for (const draft of drafts) {
+        expect(await transition(firm, draft)).toEqual({ id: draft });
+      }
+      expect(await Promise.all(drafts.map(numberOf))).toEqual([
+        "INV-003",
+        "INV-005",
+      ]);
+      expect(await counterOf(firm, firm.series)).toBe(5);
+    });
+
+    test("a counter set back in a series of two sellers reaches no number it gave", async () => {
+      const firm = await seedFirm();
+      const issue = async (seller: SafeId<"sellerProfile">) => {
+        const id = await seedInvoice(firm, {
+          number: null,
+          seller,
+          documentType: "advance",
+        });
+        expect(await transition(firm, id)).toEqual({ id });
+        return await numberOf(id);
+      };
+      expect(await issue(firm.seller)).toBe("ADV-001");
+      expect(await issue(firm.otherSeller)).toBe("ADV-002");
+      expect(await issue(firm.otherSeller)).toBe("ADV-003");
+      await setCounter(firm, firm.sharedSeries, 1);
+      expect(await issue(firm.seller)).toBe("ADV-004");
+    });
+
+    test("a number another series gave is refused, not stepped over", async () => {
+      const firm = await seedFirm();
+      await firm.scoped(
+        async (tx) =>
+          await tx.insert(numberSeriesAllocations).values({
+            organizationId: firm.orgId,
+            seriesId: firm.otherSeries,
+            documentType: "invoice",
+            number: "INV-001",
+            issuedAt: new Date("2026-10-01T10:00:00Z"),
+          }),
+      );
+      const draft = await seedInvoice(firm, { number: null });
+      expect(await transition(firm, draft)).toMatchObject(
+        refusal("invoice_number_in_other_series"),
+      );
+      expect(await numberOf(draft)).toBeNull();
+      expect(await counterOf(firm, firm.series)).toBeUndefined();
+    });
+
+    test("a series whose next thousand numbers are used asks for a typed one", async () => {
+      const firm = await seedFirm();
+      const issuedAt = new Date("2026-10-01T10:00:00Z");
+      const used = Array.from({ length: 1000 }, (_, index) =>
+        invoiceRow(firm, {
+          number: `INV-${String(index + 1).padStart(3, "0")}`,
+          issuedAt,
+        }),
+      );
+      await db.insert(invoices).values(used);
+      const draft = await seedInvoice(firm, { number: null });
+      expect(await transition(firm, draft)).toMatchObject(
+        refusal("invoice_series_numbers_taken"),
+      );
+      const last = used.at(-1) ?? panic("Expected the seeded invoices");
+      await db.delete(invoices).where(eq(invoices.id, last.id));
+      expect(await transition(firm, draft)).toEqual({ id: draft });
+      expect(await numberOf(draft)).toBe("INV-1000");
+    });
+
+    test("the repair marks all but the earliest of a repeated number and changes nothing else", async () => {
+      const firm = await seedFirm();
+      const day = (date: number) => new Date(Date.UTC(2026, 8, date));
+      const [third, first, second] = [
+        await seedInvoice(firm, { number: "r 1", issuedAt: day(3) }),
+        await seedInvoice(firm, {
+          number: "R1",
+          matter: firm.secondMatter,
+          issuedAt: day(1),
+        }),
+        await seedInvoice(firm, {
+          number: "R1",
+          matter: firm.hiddenMatter,
+          issuedAt: day(2),
+        }),
+      ];
+      const draft = await seedInvoice(firm, { number: "R-1" });
+      const elsewhere = await seedInvoice(firm, {
+        number: "r1",
+        seller: firm.otherSeller,
+        issuedAt: day(4),
+      });
+      const all = [first, second, third, draft, elsewhere];
+      const read = async () => await Promise.all(all.map(stored));
+      const before = await read();
+      expect((await runRepair()).type).toBe("complete");
+      const marked = await read();
+      expect(marked).toEqual(
+        before.map((row, index) => ({
+          ...(row ?? panic("Expected the seeded invoice")),
+          numberDuplicate: index === 1 || index === 2,
+        })),
+      );
+      // Completion reads the rows: a duplicate an earlier release issues
+      // between two runs is marked by the next.
+      const late = await seedInvoice(firm, { number: "R 1", issuedAt: day(5) });
+      expect((await runRepair()).type).toBe("complete");
+      expect(await stored(late)).toMatchObject({ numberDuplicate: true });
+      expect(await read()).toEqual(marked);
+      // A marked invoice still holds its number once the earliest is gone.
+      await db.delete(invoices).where(eq(invoices.id, first));
+      expect((await runRepair()).type).toBe("complete");
+      const next = await seedInvoice(firm, {
+        number: "R1",
+        matter: firm.secondMatter,
+      });
+      expect(
+        await transition(firm, next, { matter: firm.secondMatter }),
+      ).toMatchObject(refusal("invoice_number_taken"));
+    });
+  });
+}
