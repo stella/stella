@@ -537,10 +537,12 @@ export const createOAuthConsentInfoPlugin = (
           }
           ctx.setHeader(CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL);
           const verifiedOrigins = getVerifiedOAuthOrigins(configuredUrls);
-          const { userId, activeOrganizationId } = ctx.context.session.session;
+          const session: Parameters<typeof readHeldOAuthGrant>[0]["session"] =
+            ctx.context.session.session;
+          const { userId, activeOrganizationId } = session;
           const held = await readHeldOAuthGrant({
             clientId: client.clientId,
-            session: ctx.context.session.session,
+            session,
           });
           return ctx.json({
             ...getOAuthConsentInfo(client, verifiedOrigins),
