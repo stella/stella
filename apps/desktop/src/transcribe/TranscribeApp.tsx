@@ -106,7 +106,6 @@ import type {
 import {
   PANE_HEADER_HEIGHT,
   RECORDING_HEADER_HEIGHT,
-  TRANSCRIPT_COLUMN,
 } from "./transcribe-layout";
 import {
   formatTimestamp,
@@ -918,7 +917,9 @@ const Shell = ({
         expands both sides without moving either header. */}
     <div className="grid min-h-0 flex-1 grid-cols-[16rem_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto]">
       {sidebar}
-      <div className={cn(TRANSCRIPT_COLUMN, "min-w-0")}>{children}</div>
+      {/* Keep the content footer directly on this grid. WebKit undercounts
+          a wrapped second alert when measuring through a nested subgrid. */}
+      {children}
     </div>
   </main>
 );
