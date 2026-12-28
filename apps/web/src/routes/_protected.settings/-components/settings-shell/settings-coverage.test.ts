@@ -23,7 +23,6 @@ const NOT_A_SETTING = {
     "chat.nextSteps",
     "common.documents",
     "navigation.chat",
-    "organization.members.aiClients",
     "settings.account.security.yourData",
     "settings.account.title",
     "settings.organization.aiPage.behaviour",
