@@ -568,7 +568,7 @@
       "tableNamePlaceholder": "p. ej. Estándar 2025"
     },
     "refunds": {
-      "confirmVoid": "El importe volverá a estar pendiente.",
+      "confirmVoid": "El reembolso quedará registrado como anulado. No se transferirá dinero.",
       "date": "Fecha del reembolso",
       "record": "Registrar reembolso",
       "remainingAfter": "Tras este reembolso, aún se podrían devolver hasta {amount}.",
@@ -578,6 +578,7 @@
       "unconfirmed": "Revisa el historial antes de volver a intentarlo. Puede que ya se haya registrado el reembolso.",
       "void": "Anular reembolso",
       "voidFirst": "Anula los registros de reembolso asociados antes de anular este pago.",
+      "voidPreview": "Tras la anulación, los reembolsos registrados en esta nota de crédito sumarán {amount}.",
       "voidTitle": "¿Anular el reembolso de {amount}?"
     },
     "revertToDraft": "Volver a borrador",

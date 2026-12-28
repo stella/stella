@@ -568,7 +568,7 @@
       "tableNamePlaceholder": "např. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Částka bude opět vedena jako nevrácená.",
+      "confirmVoid": "Vratka zůstane v evidenci jako stornovaná. Peníze se nepřevedou.",
       "date": "Datum vrácení",
       "record": "Zaznamenat vratku",
       "remainingAfter": "Po této vratce by bylo možné vrátit ještě nejvýše {amount}.",
@@ -578,6 +578,7 @@
       "unconfirmed": "Před dalším pokusem zkontrolujte historii vratek. Vratka už může být zaznamenaná.",
       "void": "Stornovat vratku",
       "voidFirst": "Před stornováním platby stornujte související záznamy o vratkách.",
+      "voidPreview": "Po stornu bude na tomto dobropisu evidováno celkem {amount} ve vratkách.",
       "voidTitle": "Stornovat vratku {amount}?"
     },
     "revertToDraft": "Vrátit do konceptu",

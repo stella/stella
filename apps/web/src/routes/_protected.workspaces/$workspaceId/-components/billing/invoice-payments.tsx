@@ -14,6 +14,7 @@ import {
 import {
   invoicePaymentRemainder,
   invoicePaymentReversal,
+  invoiceRefundReversal,
 } from "@stll/invoicing/payment-amounts";
 import { localeInputText, parseLocaleMinorUnits } from "@stll/money";
 import { Button } from "@stll/ui/button";
@@ -142,16 +143,31 @@ const canPreviewVoid = ({
   invoice,
 }: Pick<InvoicePaymentsSectionProps, "invoiceId" | "invoice">) => {
   if (
-    invoice.documentType !== "invoice" ||
+    invoice.documentType === "advance" ||
     invoice.refundedAmount !== 0 ||
     !Number.isSafeInteger(invoice.totalAmount) ||
-    invoice.totalAmount <= 0 ||
+    !Number.isSafeInteger(invoice.paidAmount) ||
     invoice.creditNotes.type !== "complete" ||
     (invoice.status !== "paid" &&
       invoice.status !== "sent" &&
       invoice.status !== "finalized") ||
     (invoice.status === "paid" && invoice.outstandingAmount !== 0)
   ) {
+    return false;
+  }
+  if (invoice.documentType === "credit_note") {
+    return (
+      invoice.totalAmount < 0 &&
+      Number.isSafeInteger(invoice.outstandingAmount) &&
+      invoice.creditNotes.rows.length === 0 &&
+      (invoice.status === "paid"
+        ? invoice.settlement.kind === "paid"
+        : invoice.settlement.kind === "open" &&
+          invoice.outstandingAmount > 0) &&
+      matchingPayments({ invoiceId, invoice })
+    );
+  }
+  if (invoice.totalAmount <= 0) {
     return false;
   }
   const excess =
@@ -180,6 +196,13 @@ const canPreviewVoid = ({
   if (credited !== payable < invoice.totalAmount) {
     return false;
   }
+  return matchingPayments({ invoiceId, invoice });
+};
+
+const matchingPayments = ({
+  invoiceId,
+  invoice,
+}: Pick<InvoicePaymentsSectionProps, "invoiceId" | "invoice">) => {
   const seen = new Set<string>();
   let total = 0;
   for (const payment of invoice.payments) {
@@ -291,11 +314,19 @@ export const InvoicePaymentsSection = ({
           const paid = formatCurrencyAmount(payment.amount, invoice.currency);
           const reason = canUpdate && !voided ? review(payment.amount) : null;
           const projected =
-            previewVoid && !voided
+            previewVoid && !refund && !voided
               ? invoicePaymentReversal({
                   paidAmount: invoice.paidAmount,
                   outstandingAmount: invoice.outstandingAmount,
                   settlement: invoice.settlement,
+                  amount: payment.amount,
+                })
+              : null;
+          const reversal =
+            previewVoid && refund && !voided
+              ? invoiceRefundReversal({
+                  totalAmount: Math.abs(invoice.totalAmount),
+                  recordedAmount: invoice.paidAmount,
                   amount: payment.amount,
                 })
               : null;
@@ -375,6 +406,18 @@ export const InvoicePaymentsSection = ({
                           })}
                         </span>
                       )}
+                      {reversal &&
+                        reversal.unrecordedAmount - payment.amount ===
+                          invoice.outstandingAmount && (
+                          <span className="block">
+                            {t("billing.refunds.voidPreview", {
+                              amount: formatCurrencyAmount(
+                                reversal.recordedAmount,
+                                invoice.currency,
+                              ),
+                            })}
+                          </span>
+                        )}
                       {used === null && (
                         <span className="block">
                           {t("billing.invoices.deduction.checkOnVoid")}

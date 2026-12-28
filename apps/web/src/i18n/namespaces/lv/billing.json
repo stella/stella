@@ -568,7 +568,7 @@
       "tableNamePlaceholder": "piem. Standarta 2025"
     },
     "refunds": {
-      "confirmVoid": "Summa atkal tiks uzskaitīta kā neatmaksāta.",
+      "confirmVoid": "Atmaksa paliks reģistrēta kā anulēta. Nauda netiks pārskaitīta.",
       "date": "Atmaksas datums",
       "record": "Reģistrēt atmaksu",
       "remainingAfter": "Pēc šīs atmaksas vēl varētu atmaksāt līdz {amount}.",
@@ -578,6 +578,7 @@
       "unconfirmed": "Pirms atkārtota mēģinājuma pārbaudiet vēsturi. Atmaksa, iespējams, jau reģistrēta.",
       "void": "Anulēt atmaksu",
       "voidFirst": "Pirms šī maksājuma anulēšanas anulējiet saistītos atmaksas ierakstus.",
+      "voidPreview": "Pēc anulēšanas šajā kredītrēķinā reģistrēto atmaksu kopsumma būs {amount}.",
       "voidTitle": "Vai anulēt atmaksu {amount} apmērā?"
     },
     "revertToDraft": "Atgriezt kā melnrakstu",
