@@ -378,7 +378,8 @@ test("position status stays accessible and the outline marks an inactive positio
   const outline = within(
     view.getByRole("navigation", { name: labels.outline }),
   );
-  expect(outline.getByText(messages.knowledge.mcp.off)).toBeDefined();
+  const off = outline.getByText(messages.knowledge.mcp.off);
+  expect(off.classList.contains("sr-only")).toBe(false);
 });
 
 test("moving an issue from the outline also reorders the editable positions", async () => {
