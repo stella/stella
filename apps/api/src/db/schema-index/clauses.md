@@ -39,74 +39,74 @@ clauses.created_at       timestamptz         default,not null  clauses.ts:88
 clauses.updated_at       timestamptz         default,not null  clauses.ts:89
 ```
 
-## clause_variants · `clauseVariants` · clauses.ts:105 · rls
+## clause_variants · `clauseVariants` · clauses.ts:109 · rls
 
 ```text
-clause_variants.id               pUuid               pk,not null       clauses.ts:108
-clause_variants.organization_id  safeOrganizationId  fk,not null       clauses.ts:109
-clause_variants.clause_id        safeUuid            fk,not null       clauses.ts:110
-clause_variants.label            varchar             not null          clauses.ts:111
-clause_variants.body             jsonb               not null          clauses.ts:112
-clause_variants.sort_order       integer             default,not null  clauses.ts:113
-clause_variants.created_at       timestamptz         default,not null  clauses.ts:114
-clause_variants.updated_at       timestamptz         default,not null  clauses.ts:115
+clause_variants.id               pUuid               pk,not null       clauses.ts:112
+clause_variants.organization_id  safeOrganizationId  fk,not null       clauses.ts:113
+clause_variants.clause_id        safeUuid            fk,not null       clauses.ts:114
+clause_variants.label            varchar             not null          clauses.ts:115
+clause_variants.body             jsonb               not null          clauses.ts:116
+clause_variants.sort_order       integer             default,not null  clauses.ts:117
+clause_variants.created_at       timestamptz         default,not null  clauses.ts:118
+clause_variants.updated_at       timestamptz         default,not null  clauses.ts:119
 ```
 
-## clause_versions · `clauseVersions` · clauses.ts:130 · rls
+## clause_versions · `clauseVersions` · clauses.ts:134 · rls
 
 ```text
-clause_versions.id               pUuid               pk,not null       clauses.ts:133
-clause_versions.organization_id  safeOrganizationId  fk,not null       clauses.ts:134
-clause_versions.clause_id        safeUuid            fk,not null       clauses.ts:135
-clause_versions.kind             text                null              clauses.ts:138  Published versions have positive numbers and no kind.
-clause_versions.body_updated_by  text                fk,null           clauses.ts:139
-clause_versions.body_updated_at  timestamptz         null              clauses.ts:142
-clause_versions.version          integer             not null          clauses.ts:143
-clause_versions.body             jsonb               not null          clauses.ts:144
-clause_versions.created_at       timestamptz         default,not null  clauses.ts:145
+clause_versions.id               pUuid               pk,not null       clauses.ts:137
+clause_versions.organization_id  safeOrganizationId  fk,not null       clauses.ts:138
+clause_versions.clause_id        safeUuid            fk,not null       clauses.ts:139
+clause_versions.kind             text                null              clauses.ts:142  Published versions have positive numbers and no kind.
+clause_versions.body_updated_by  text                fk,null           clauses.ts:143
+clause_versions.body_updated_at  timestamptz         null              clauses.ts:146
+clause_versions.version          integer             not null          clauses.ts:147
+clause_versions.body             jsonb               not null          clauses.ts:148
+clause_versions.created_at       timestamptz         default,not null  clauses.ts:149
 ```
 
-## template_recipes · `templateRecipes` · clauses.ts:167 · rls
+## template_recipes · `templateRecipes` · clauses.ts:175 · rls
 
 Saved structural-block recipes: a named, org-wide snapshot of pre-configured template fields (optionally wrapped in a `{% for %}` loop) that can be inserted in…
 
 ```text
-template_recipes.id               pUuid               pk,not null       clauses.ts:170
-template_recipes.organization_id  safeOrganizationId  fk,not null       clauses.ts:171
-template_recipes.name             varchar             not null          clauses.ts:174
-template_recipes.description      text                null              clauses.ts:175
-template_recipes.definition       jsonb               not null          clauses.ts:176
-template_recipes.created_by       text                fk,not null       clauses.ts:177
-template_recipes.created_at       timestamptz         default,not null  clauses.ts:181
-template_recipes.updated_at       timestamptz         default,not null  clauses.ts:182
+template_recipes.id               pUuid               pk,not null       clauses.ts:178
+template_recipes.organization_id  safeOrganizationId  fk,not null       clauses.ts:179
+template_recipes.name             varchar             not null          clauses.ts:182
+template_recipes.description      text                null              clauses.ts:183
+template_recipes.definition       jsonb               not null          clauses.ts:184
+template_recipes.created_by       text                fk,not null       clauses.ts:185
+template_recipes.created_at       timestamptz         default,not null  clauses.ts:189
+template_recipes.updated_at       timestamptz         default,not null  clauses.ts:190
 ```
 
-## template_clauses · `templateClauses` · clauses.ts:193 · rls
+## template_clauses · `templateClauses` · clauses.ts:201 · rls
 
 ```text
-template_clauses.id                    pUuid               pk,not null       clauses.ts:196
-template_clauses.organization_id       safeOrganizationId  fk,not null       clauses.ts:197
-template_clauses.template_id           safeUuid            fk,not null       clauses.ts:198
-template_clauses.clause_id             safeUuid            fk,null           clauses.ts:199
-template_clauses.clause_variant_id     safeUuid            fk,null           clauses.ts:202
-template_clauses.clause_variant_label  varchar             null              clauses.ts:211  Label snapshot taken at link time.
-template_clauses.clause_version_id     safeUuid            fk,null           clauses.ts:212
-template_clauses.slot_name             varchar             null              clauses.ts:218
-template_clauses.sort_order            integer             default,not null  clauses.ts:219
-template_clauses.inserted_at           timestamptz         default,not null  clauses.ts:220
+template_clauses.id                    pUuid               pk,not null       clauses.ts:204
+template_clauses.organization_id       safeOrganizationId  fk,not null       clauses.ts:205
+template_clauses.template_id           safeUuid            fk,not null       clauses.ts:206
+template_clauses.clause_id             safeUuid            fk,null           clauses.ts:207
+template_clauses.clause_variant_id     safeUuid            fk,null           clauses.ts:210
+template_clauses.clause_variant_label  varchar             null              clauses.ts:219  Label snapshot taken at link time.
+template_clauses.clause_version_id     safeUuid            fk,null           clauses.ts:220
+template_clauses.slot_name             varchar             null              clauses.ts:226
+template_clauses.sort_order            integer             default,not null  clauses.ts:227
+template_clauses.inserted_at           timestamptz         default,not null  clauses.ts:228
 ```
 
-## template_fills · `templateFills` · clauses.ts:247 · rls
+## template_fills · `templateFills` · clauses.ts:255 · rls
 
 ```text
-template_fills.id                pUuid               pk,not null       clauses.ts:250
-template_fills.organization_id   safeOrganizationId  fk,not null       clauses.ts:251
-template_fills.template_id       safeUuid            fk,null           clauses.ts:254
-template_fills.user_id           text                fk,not null       clauses.ts:258
-template_fills.format            text                not null          clauses.ts:262
-template_fills.status            text                not null          clauses.ts:263
-template_fills.unmatched_count   integer             default,not null  clauses.ts:264
-template_fills.unused_count      integer             default,not null  clauses.ts:265
-template_fills.structure_errors  jsonb               null              clauses.ts:266
-template_fills.created_at        timestamptz         default,not null  clauses.ts:269
+template_fills.id                pUuid               pk,not null       clauses.ts:258
+template_fills.organization_id   safeOrganizationId  fk,not null       clauses.ts:259
+template_fills.template_id       safeUuid            fk,null           clauses.ts:262
+template_fills.user_id           text                fk,not null       clauses.ts:266
+template_fills.format            text                not null          clauses.ts:270
+template_fills.status            text                not null          clauses.ts:271
+template_fills.unmatched_count   integer             default,not null  clauses.ts:272
+template_fills.unused_count      integer             default,not null  clauses.ts:273
+template_fills.structure_errors  jsonb               null              clauses.ts:274
+template_fills.created_at        timestamptz         default,not null  clauses.ts:277
 ```

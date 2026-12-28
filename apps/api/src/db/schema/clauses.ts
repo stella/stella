@@ -89,6 +89,10 @@ export const clauses = p.pgTable(
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [
+    p
+      .index("clauses_body_updated_by_idx")
+      .on(table.bodyUpdatedBy)
+      .where(isNotNull(table.bodyUpdatedBy)),
     p.index("clauses_organization_id_idx").on(table.organizationId),
     p
       .index("clauses_org_category_idx")
@@ -154,6 +158,10 @@ export const clauseVersions = p.pgTable(
         foreignColumns: [clauses.id, clauses.organizationId],
       })
       .onDelete("cascade"),
+    p
+      .index("clause_versions_body_updated_by_idx")
+      .on(table.bodyUpdatedBy)
+      .where(isNotNull(table.bodyUpdatedBy)),
     p.index("clause_versions_organization_id_idx").on(table.organizationId),
     ...orgPolicies(),
   ],

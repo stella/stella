@@ -1712,6 +1712,25 @@
     ]
   },
   {
+    "id": "indexes-clause-body-authors",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "clauses_body_updated_by_idx",
+        "tableName": "clauses",
+        "isUnique": false,
+        "definitionBody": "ON public.clauses USING btree (body_updated_by) WHERE (body_updated_by IS NOT NULL)"
+      },
+      {
+        "name": "clause_versions_body_updated_by_idx",
+        "tableName": "clause_versions",
+        "isUnique": false,
+        "definitionBody": "ON public.clause_versions USING btree (body_updated_by) WHERE (body_updated_by IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-client-invoice-unique-indexes",
     "lifecycle": "finalized",
     "type": "indexes",
