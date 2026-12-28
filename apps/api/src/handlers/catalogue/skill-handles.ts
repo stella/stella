@@ -1,11 +1,11 @@
 import type { agentSkills } from "@/api/db/schema";
 import { canOpenPublishedSkillChat } from "@/api/lib/agent-skills/access";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import {
   type CallerSkillTier,
   managesTeamSkills,
   mayWriteSkill,
 } from "@/api/lib/agent-skills/skill-tier";
-import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type {
