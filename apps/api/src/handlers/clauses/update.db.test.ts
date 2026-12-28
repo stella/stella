@@ -119,18 +119,38 @@ describe("clause body preconditions", () => {
       bodyUpdatedBy: null,
       bodyUpdatedAt: null,
     });
+    // A compatible rollback must clear attribution left by a newer writer.
+    await testDb
+      .update(clauses)
+      .set({
+        bodyUpdatedBy: ids.userA2,
+        bodyUpdatedAt: opened,
+        updatedAt: opened,
+      })
+      .where(eq(clauses.id, clauseId));
     const first = await save(ids.userA1, {
       body: nextBody,
       expectedUpdatedAt: opened.toISOString(),
     });
-    await save(ids.userA2, {
-      title: "New title",
-      expectedUpdatedAt: first.updatedAt.toISOString(),
-    });
     expect(await read()).toMatchObject({
       body: nextBody,
-      bodyUpdatedBy: ids.userA1,
-      bodyUpdatedAt: first.updatedAt,
+      bodyUpdatedBy: null,
+      bodyUpdatedAt: null,
+    });
+    // The earlier writer only updates the body and the general revision.
+    const olderEdit = new Date(first.updatedAt.getTime() + 1);
+    await testDb
+      .update(clauses)
+      .set({ body: initialBody, updatedAt: olderEdit, updatedBy: ids.userA1 })
+      .where(eq(clauses.id, clauseId));
+    await save(ids.userA2, {
+      title: "New title",
+      expectedUpdatedAt: olderEdit.toISOString(),
+    });
+    expect(await read()).toMatchObject({
+      body: initialBody,
+      bodyUpdatedBy: null,
+      bodyUpdatedAt: null,
     });
   });
 
@@ -138,18 +158,16 @@ describe("clause body preconditions", () => {
     const clauseId = await seedClause();
     const versionId = createSafeId<"clauseVersion">();
     const context = { safeDb, organizationId: ids.orgA, clauseId };
-    await testDb
-      .insert(clauseVersions)
-      .values({
-        id: versionId,
-        organizationId: ids.orgA,
-        clauseId,
-        version: -1,
-        kind: "autosave",
-        body: nextBody,
-        bodyUpdatedBy: ids.userA1,
-        bodyUpdatedAt: opened,
-      });
+    await testDb.insert(clauseVersions).values({
+      id: versionId,
+      organizationId: ids.orgA,
+      clauseId,
+      version: -1,
+      kind: "autosave",
+      body: nextBody,
+      bodyUpdatedBy: ids.userA1,
+      bodyUpdatedAt: opened,
+    });
     const detail = (await Result.gen(() => getClauseHandler(context))).unwrap();
     expect(detail.versions).toHaveLength(0);
     expect(detail.autosaves?.[0]).toMatchObject({
@@ -638,6 +656,76 @@ describe("clause body preconditions", () => {
       )?.title,
     ).toBe("Clause precondition");
     expect(audits).toBe(0);
+  });
+
+  test("a full autosave list leaves publication and restore available up to their own limit", async () => {
+    const clauseId = await seedClause();
+    const context = { safeDb, organizationId: ids.orgA, clauseId };
+    const published = LIMITS.clauseVersionsPerClause - 2;
+    const versions = Array.from({ length: published }, (_, i) => ({
+      id: createSafeId<"clauseVersion">(),
+      organizationId: ids.orgA,
+      clauseId,
+      version: i + 1,
+      body: initialBody,
+    }));
+    const saved = Array.from(
+      { length: LIMITS.clauseAutosavesPerClause },
+      (_, i) => ({
+        id: createSafeId<"clauseVersion">(),
+        organizationId: ids.orgA,
+        clauseId,
+        version: -(i + 1),
+        kind: "autosave" as const,
+        body: nextBody,
+      }),
+    );
+    await testDb.insert(clauseVersions).values([...versions, ...saved]);
+    await testDb
+      .update(clauses)
+      .set({ currentVersion: published, updatedAt: opened })
+      .where(eq(clauses.id, clauseId));
+    const publish = await Result.gen(() =>
+      updateClauseHandler({
+        ...context,
+        editorId: ids.userA1,
+        body: {
+          expectedUpdatedAt: opened.toISOString(),
+          body: nextBody,
+          snapshotVersion: true,
+        },
+        recordAuditEvent: async () => undefined,
+      }),
+    );
+    expect(publish.unwrap().currentVersion).toBe(published + 1);
+    const restore = await restoreClauseVersion.handler(
+      createTestHandlerContext<
+        Parameters<typeof restoreClauseVersion.handler>[0]
+      >({
+        scopedDb: NO_DB,
+        safeDb,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+        params: {
+          clauseId,
+          versionId: versions[0]?.id ?? panic("Missing version"),
+        },
+        body: { expectedBody: nextBody },
+        audit: async () => undefined,
+      }),
+    );
+    expect(restore).toMatchObject({
+      currentVersion: published + 2,
+      body: initialBody,
+    });
+    const detail = (await Result.gen(() => getClauseHandler(context))).unwrap();
+    expect(detail.versions).toHaveLength(LIMITS.clauseVersionsPerClause);
+    expect(detail.autosaves?.map((row) => row.id)).toEqual(
+      saved.toReversed().map((row) => row.id),
+    );
+    expect(detail.autosaves?.every((row) => row.authorName === null)).toBe(
+      true,
+    );
   });
 
   test("the version cap refuses new snapshots and permits equivalent snapshots", async () => {

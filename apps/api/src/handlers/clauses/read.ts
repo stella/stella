@@ -288,7 +288,10 @@ export const getClauseHandler = async function* ({
               createdAt: true,
             },
             orderBy: { version: "desc" },
-            limit: LIMITS.clauseVersionsPerClause,
+            // Publications are positive and autosaves are negative. Read both
+            // bounded sets before returning each in newest-first order.
+            limit:
+              LIMITS.clauseVersionsPerClause + LIMITS.clauseAutosavesPerClause,
           },
         },
       });
@@ -296,7 +299,9 @@ export const getClauseHandler = async function* ({
         return undefined;
       }
       const { versions, ...fields } = detail;
-      const saved = versions.filter((row) => row.kind === "autosave");
+      const saved = versions
+        .filter((row) => row.kind === "autosave")
+        .slice(-LIMITS.clauseAutosavesPerClause);
       const joins = libraryEditorJoins(
         clauseVersions.bodyUpdatedBy,
         organizationId,
@@ -327,6 +332,7 @@ export const getClauseHandler = async function* ({
         ...fields,
         versions: versions
           .filter((row) => row.kind === null)
+          .slice(0, LIMITS.clauseVersionsPerClause)
           .map(({ id, version, createdAt }) => ({ id, version, createdAt })),
         ...(saved.length
           ? {

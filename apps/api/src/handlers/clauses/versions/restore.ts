@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { deepEquals } from "bun";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CLAUSE_VERSION_LIMIT_ERROR_CODE } from "@stll/api-contract";
@@ -151,7 +151,11 @@ const restoreClauseVersion = createSafeRootHandler(
 
         const versionCount = await tx.$count(
           clauseVersions,
-          eq(clauseVersions.clauseId, clauseId),
+          and(
+            eq(clauseVersions.clauseId, clauseId),
+            eq(clauseVersions.organizationId, organizationId),
+            isNull(clauseVersions.kind),
+          ),
         );
 
         const plan = planClauseVersionRestore({

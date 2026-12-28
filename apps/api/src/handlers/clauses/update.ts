@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { deepEquals } from "bun";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -8,7 +8,6 @@ import {
   RESOURCE_TYPE,
 } from "@stll/api-contract";
 import { CLAUSE_LANGUAGE_MAX_LENGTH } from "@stll/api-contract/limits";
-import { Temporal } from "@stll/time";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { clauses, clauseVersions } from "@/api/db/schema";
@@ -207,6 +206,7 @@ export const updateClauseHandler = async function* ({
             and(
               eq(clauseVersions.clauseId, clauseId),
               eq(clauseVersions.version, locked.currentVersion),
+              isNull(clauseVersions.kind),
               eq(clauseVersions.organizationId, organizationId),
             ),
           )
@@ -225,7 +225,11 @@ export const updateClauseHandler = async function* ({
         if (shouldSnapshot) {
           const versionCount = await tx.$count(
             clauseVersions,
-            eq(clauseVersions.clauseId, clauseId),
+            and(
+              eq(clauseVersions.clauseId, clauseId),
+              eq(clauseVersions.organizationId, organizationId),
+              isNull(clauseVersions.kind),
+            ),
           );
           if (versionCount >= LIMITS.clauseVersionsPerClause) {
             return { ok: false as const, reason: "limit" as const };
@@ -263,23 +267,19 @@ export const updateClauseHandler = async function* ({
         };
       }
 
-      const editedAt = new Date(
-        Math.max(
-          Temporal.Now.instant().epochMilliseconds,
-          locked.updatedAt.getTime() + 1,
-        ),
-      );
       const [row] = await tx
         .update(clauses)
         .set({
           ...updates,
+          // Clear the previous attribution even on rollback. Start assigning
+          // authors only once every supported writer clears it on a body edit.
           ...(changes.has("body")
             ? {
-                bodyUpdatedBy: editorId,
-                bodyUpdatedAt: editedAt,
+                bodyUpdatedBy: null,
+                bodyUpdatedAt: null,
               }
             : {}),
-          ...libraryEdit(editorId, editedAt),
+          ...libraryEdit(editorId),
         })
         .where(
           and(
