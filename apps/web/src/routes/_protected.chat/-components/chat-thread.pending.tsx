@@ -67,7 +67,7 @@ type ChatThreadShellProps = {
 };
 
 export const ChatThreadShell = ({
-  start,
+  start = null,
   aboveComposer,
   banner,
   composer,
@@ -96,13 +96,13 @@ export const ChatThreadShell = ({
             }
       }
     >
-      {!start && transcript}
+      {start === null && transcript}
       {overlays}
       <div
         className={cn(
           CHAT_COMPOSER_COLUMN_CLASS_NAME,
           "bg-background relative shrink-0",
-          start && "mt-auto pt-6",
+          start !== null && "mt-auto pt-6",
         )}
       >
         {start}
@@ -111,7 +111,7 @@ export const ChatThreadShell = ({
           {composer}
         </div>
       </div>
-      {start && transcript}
+      {start !== null && transcript}
     </div>
   </div>
 );

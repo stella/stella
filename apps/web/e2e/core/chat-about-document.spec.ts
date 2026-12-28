@@ -138,7 +138,12 @@ test(
       .locator('[data-slot="inspector"]')
       .getByRole("button", { name: "Hide pane", exact: true })
       .click(ready);
-    await expect(pane).toBeHidden(ready);
+    await expect(page.locator('[data-slot="inspector-dock"]')).toHaveAttribute(
+      "data-state",
+      "collapsed",
+      ready,
+    );
+    await expect(runs).toHaveCount(0, ready);
     await composer.click(ready);
     await expect(composer).toBeFocused(ready);
     await expect(citation).toBeVisible(ready);
