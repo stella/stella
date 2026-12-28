@@ -372,10 +372,13 @@ type AnonymizedTextFieldsResult = {
 
 const INDEXED_PLACEHOLDER =
   /^\[(?<label>[A-Z][A-Z0-9_]*)_(?<index>[1-9]\d*)\]$/u;
-/** An indexed placeholder in a text, or its name as a word of its own, which
- *  Markdown writes with escaped underscores. */
+/** An indexed placeholder as a text may write it, with any backslashes before
+ *  its brackets and underscores, or its name as a word of its own: one in
+ *  brackets is part of the placeholder. What a source keeps from new values,
+ *  what it has aliases for and what is restored without brackets are all read
+ *  with it. */
 const PLACEHOLDER_OR_NAME =
-  /\[[A-Z][A-Z0-9_]*_\d+\]|(?<!\w)[A-Z](?:[A-Z0-9_]|\\_)*\\?_\d+(?!\w)/gu;
+  /(?<!\\)\\*\[[A-Z](?:[A-Z0-9_]|\\+_)*\\*_\d+\\*\]|(?<![\p{L}\p{M}\p{N}_\\])[A-Z](?:[A-Z0-9_]|\\+_)*\\*_\d+(?![\p{L}\p{M}\p{N}]|\\*_)/gu;
 
 /** The label and number of `placeholder`; none where a thread could not store
  *  the label. */
@@ -455,9 +458,7 @@ const findExistingPlaceholderInMap = ({
   )) {
     if (
       boundary.sourcePlaceholders.has(placeholder) &&
-      !boundary.literalPlaceholderAliases
-        .values()
-        .some((literal) => literal === placeholder)
+      literalAliasOf(boundary, placeholder) === undefined
     ) {
       continue;
     }
@@ -497,52 +498,59 @@ const reserveSourcePlaceholders = (
 ) => {
   for (const field of fields) {
     for (const [written] of field.matchAll(PLACEHOLDER_OR_NAME)) {
-      boundary.sourcePlaceholders.add(written.replaceAll("\\", ""));
+      boundary.sourcePlaceholders.add(
+        written.includes("\\") ? written.replaceAll(/[\\[\]]/gu, "") : written,
+      );
     }
   }
 };
 
-const BRACKETED = /\[[^[\]]*\]/gu;
-const IS_BRACKETED = /^\[[^[\]]*\]$/u;
+const LITERAL_LABEL = "LITERAL_PLACEHOLDER";
 
+/** The alias `written` was sent as, if a source of the boundary held it. */
+const literalAliasOf = (
+  {
+    literalPlaceholderAliases,
+  }: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  written: string,
+): string | undefined =>
+  placeholdersSpelledAs(
+    literalPlaceholderAliases,
+    sharedSpellingOf(written),
+  ).find(({ original }) => original === written)?.placeholder;
+
+/**
+ * `text` with each placeholder it writes that the boundary could restore sent
+ * as an alias. Each spelling has one of its own, whichever source writes it,
+ * so it comes back as it was written.
+ */
 const encodeLateLiteralPlaceholders = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   text: string,
 ): string => {
-  if (!text.includes("[")) {
-    return text;
-  }
-  const replacements = new Map<string, string>();
-  const restorableTokens = [
-    ...boundary.redactionMap.keys(),
-    ...boundary.historicalRedactionMap.keys(),
-    ...boundary.literalPlaceholderAliases.keys(),
-  ];
-  const bracketed = new Set(text.match(BRACKETED));
-  const isWritten = (token: string): boolean =>
-    IS_BRACKETED.test(token) ? bracketed.has(token) : text.includes(token);
-  for (const token of restorableTokens) {
-    if (!isWritten(token)) {
-      continue;
+  const isRestorable = (placeholder: string): boolean =>
+    boundary.redactionMap.has(placeholder) ||
+    boundary.historicalRedactionMap.has(placeholder) ||
+    boundary.literalPlaceholderAliases.has(placeholder);
+  return text.replace(PLACEHOLDER_OR_NAME, (written) => {
+    if (!isRestorable(written.replaceAll("\\", ""))) {
+      return written;
     }
-
-    let index = boundary.literalPlaceholderAliases.size + 1;
-    let alias = `[LITERAL_PLACEHOLDER_${String(index)}]`;
-    while (
-      bracketed.has(alias) ||
-      boundary.redactionMap.has(alias) ||
-      boundary.literalPlaceholderAliases.has(alias) ||
-      boundary.sourcePlaceholders.has(alias)
-    ) {
-      index += 1;
-      alias = `[LITERAL_PLACEHOLDER_${String(index)}]`;
+    const known = literalAliasOf(boundary, written);
+    if (known !== undefined) {
+      return known;
     }
-    boundary.literalPlaceholderAliases.set(alias, token);
-    replacements.set(token, alias);
-    boundary.sourcePlaceholders.add(token);
+    const alias = nextFreePlaceholder(boundary.placeholderOffsets, {
+      isTaken: (placeholder) =>
+        isRestorable(placeholder) ||
+        boundary.sourcePlaceholders.has(placeholder) ||
+        boundary.sourcePlaceholders.has(placeholder.slice(1, -1)),
+      label: LITERAL_LABEL,
+    });
+    boundary.literalPlaceholderAliases.set(alias, written);
     boundary.sourcePlaceholders.add(alias);
-  }
-  return mappedValuesReplacer(replacements)(text);
+    return alias;
+  });
 };
 
 type BoundarySources = {
@@ -814,8 +822,6 @@ type PlaceholderReplacer = {
   lookup: ReadonlyMap<string, RestorableToken>;
 };
 
-const WORD_UNIT = /^\w$/u;
-
 /**
  * Reads the text a placeholder is restored as, with the pair that lists it.
  * The replacer writes `original` and an answer stores the pair, so the text
@@ -860,8 +866,9 @@ const buildPlaceholderReplacer = (
       add(placeholder, { type: "redaction", restoration });
     }
   }
+  // Without brackets an alias is a word a source may write itself.
   for (const [alias, literal] of boundary.literalPlaceholderAliases) {
-    add(alias, { type: "literal", text: literal });
+    lookup.set(alias, { type: "literal", text: literal });
   }
   return lookup.size === 0
     ? null
@@ -910,12 +917,15 @@ const restorePlaceholders = (
   onRestored: RestorationListener | undefined,
 ): string => {
   // Brackets are token boundaries already. The bare form is one only as a whole
-  // word, so `PERSON_10` is not read as `PERSON_1` and a `0`.
+  // name, so `PERSON_10` is not read as `PERSON_1` and a `0`.
+  const nameEnds = new Map<number, number>();
+  if (bare.size > 0) {
+    for (const { 0: name, index } of text.matchAll(PLACEHOLDER_OR_NAME)) {
+      nameEnds.set(index, index + name.length);
+    }
+  }
   const fits = (value: string, start: number, end: number): boolean =>
-    !bare.has(value) ||
-    !(
-      WORD_UNIT.test(text.charAt(start - 1)) || WORD_UNIT.test(text.charAt(end))
-    );
+    !bare.has(value) || nameEnds.get(start) === end;
   const replace = (match: string): string => {
     const token = lookup.get(match);
     if (token === undefined) {
@@ -1367,7 +1377,6 @@ const earlierMappingsByOriginal = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   batchRedactionMap: ReadonlyMap<string, string>,
 ): Map<string, EarlierMapping> => {
-  const aliased = new Set(boundary.literalPlaceholderAliases.values());
   const byOriginal = new Map<string, EarlierMapping>();
   for (const [placeholder, original] of [
     ...batchRedactionMap,
@@ -1391,7 +1400,7 @@ const earlierMappingsByOriginal = (
     }
     if (
       !boundary.sourcePlaceholders.has(placeholder) ||
-      aliased.has(placeholder)
+      literalAliasOf(boundary, placeholder) !== undefined
     ) {
       byOriginal.set(original, {
         type: "named",
