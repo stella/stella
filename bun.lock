@@ -1500,6 +1500,7 @@
         "@stll/money": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/text-normalize": "workspace:*",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
         "lzma1": "catalog:",
         "valibot": "catalog:",

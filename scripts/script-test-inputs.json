@@ -108,7 +108,10 @@
     "scripts/check-marketing-content.test.ts": ["**"],
     "scripts/check-marketing-recordings.test.ts": ["**"],
     "scripts/check-mcp-generated-tracking.test.ts": ["**"],
-    "scripts/check-mcp-surface-compat.test.ts": ["**"],
+    "scripts/check-mcp-surface-compat.test.ts": [
+      "scripts/check-mcp-surface-compat.sh",
+      "scripts/gh-retry.sh"
+    ],
     "scripts/check-merge-group-hold.test.ts": ["**"],
     "scripts/check-migration-baseline.test.ts": ["**"],
     "scripts/check-migration-index-builds.test.ts": ["**"],
@@ -396,15 +399,9 @@
     "scripts/language-coverage.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
-    "scripts/legislation-window-readers.test.ts": [
-      "apps/*/src/**",
-      "packages/*/src/**"
-    ],
+    "scripts/legislation-window-readers.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
-    "scripts/load-verdict-tables.test.ts": [
-      "apps/api/scripts/**",
-      "apps/api/src/**"
-    ],
+    "scripts/load-verdict-tables.test.ts": ["**"],
     "scripts/local-readiness-curl.test.ts": ["**"],
     "scripts/local-run-e2e-workflow.test.ts": ["**"],
     "scripts/lockfile-workspace-versions.test.ts": ["**"],
@@ -508,9 +505,8 @@
     "scripts/published-export-guards.test.ts": ["**"],
     "scripts/publisher-fetch.test.ts": ["**"],
     "scripts/publisher-gate-scripts.test.ts": [
-      ".claude/mcp/**",
-      ".github/ci-event-policy.json",
-      ".github/ci-job-classification-sources.json",
+      ".claude/**",
+      ".github/**",
       ".gitignore",
       ".oxlint-plugins/**",
       "apps/**",
@@ -682,19 +678,9 @@
       "apps/api/src/bullmq-queue-identities.ts",
       "packages/redis-config/**"
     ],
-    "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
+    "scripts/valkey-acl-reachability.test.ts": ["**"],
     "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
-    "scripts/verify-fast.test.ts": [
-      "packages/scripts/src/code-quality-partition.ts",
-      "packages/scripts/src/generated-files.ts",
-      "scripts/ci/check-sources.sh",
-      "scripts/ci/source-tools.sh",
-      "scripts/design-lint-baseline.json",
-      "scripts/generated-files.ts",
-      "scripts/product-frontend-files.ts",
-      "scripts/verify-fast.ts",
-      "scripts/verify-error.ts"
-    ],
+    "scripts/verify-fast.test.ts": ["**"],
     "scripts/verify-release-candidate-tree.test.ts": ["**"],
     "scripts/verify-release-tree-proof.test.ts": ["**"],
     "scripts/verify-step.test.sh": ["**"],
@@ -737,7 +723,6 @@
     "scripts/bounded-child.test.ts": "Runs shell commands in a temporary directory; uses only its static import closure.",
     "scripts/bundle-startup-build.test.ts": "Builds its route files, chunks, sourcemaps and Start manifest in a temporary fixture; uses only its static import closure.",
     "scripts/bundle-startup-sourcemap.test.ts": "Builds its chunk and sourcemap from modules written to a temporary fixture; uses only its static import closure.",
-    "scripts/check-mcp-surface-compat.test.ts": "Compares in-memory surface fixtures through the pure comparison; reads no files.",
     "scripts/env-dependency-readers.test.ts": "Builds Cargo.lock files and crate sources in temporary fixtures; uses only its static import closure.",
     "scripts/env-source-readers.test.ts": "Checks reader and schema sources held in memory; uses only its static import closure.",
     "scripts/local-run-capabilities.test.ts": "Compares capability tables held in memory; uses only its static import closure.",

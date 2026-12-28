@@ -4,6 +4,8 @@ import { eq, inArray, sql } from "drizzle-orm";
 
 import { organization, user } from "@/api/db/auth-schema";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
+  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawIndexJobs,
   caseLawSources,
@@ -23,6 +25,7 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
+import { readMatterLinkDecisions } from "./matter-link-decisions";
 import {
   CaseLawWithdrawalReadError,
   readWithdrawnCopies,
@@ -63,6 +66,9 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
         .delete(legalReaderAnnotations)
         .where(eq(legalReaderAnnotations.id, annotationId)),
     );
+    await db
+      .delete(caseLawDecisionAliases)
+      .where(inArray(caseLawDecisionAliases.retiredDecisionId, ids));
     await db
       .delete(caseLawIndexJobs)
       .where(inArray(caseLawIndexJobs.decisionId, ids));
@@ -109,6 +115,7 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
         country: "POL",
         language: "pl",
         fulltext: "Judgment quotation",
+        metadata: { legalSentence: "Delivery terms", keywords: ["delivery"] },
         contentHash: "fixture-hash",
         textS3Key: id === standalone ? `corpus/${id}.txt` : null,
       })),
@@ -136,6 +143,52 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
       })
     ).unwrap();
     expect(before.marker(null, inline)).toBeNull();
+    const summary = async () =>
+      (await readMatterLinkDecisions(reader, [active])).at(0);
+    expect(await summary()).toMatchObject({
+      decisionId: active,
+      headnote: "Delivery terms",
+      keywords: ["delivery"],
+    });
+    await db.insert(caseLawDecisionAliases).values({
+      canonicalDecisionId: inline,
+      retiredDecisionId: active,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+    });
+    const hiddenSummary = {
+      decisionId: active,
+      headnote: null,
+      keywords: null,
+    };
+    expect(await summary()).toMatchObject(hiddenSummary);
+    const retired = (
+      await readWithdrawnCopies({
+        values: null,
+        decisionIds: [active],
+        caseLawDb: reader,
+      })
+    ).unwrap();
+    expect(retired.marker(null, active)).toBeNull();
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: new Date("2026-03-16") })
+      .where(eq(caseLawDecisions.id, inline));
+    const saved = (
+      await readWithdrawnCopies({
+        values: null,
+        decisionIds: [active],
+        caseLawDb: reader,
+      })
+    ).unwrap();
+    expect(saved.marker(null, active)).not.toBeNull();
+    expect(await summary()).toMatchObject(hiddenSummary);
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: null })
+      .where(eq(caseLawDecisions.id, inline));
+    await db
+      .delete(caseLawDecisionAliases)
+      .where(eq(caseLawDecisionAliases.retiredDecisionId, active));
     for (const decisionId of [inline, standalone]) {
       const redacted = await redactCaseLawDecision({
         reason: "takedown",

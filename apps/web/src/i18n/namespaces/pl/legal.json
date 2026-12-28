@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Niedostępna w czacie. Wymaga narzędzia, które nie jest tam dostępne: {tools}",
     "toolDescriptions": {
-      "anonymize": "Ukrywa nazwiska klientów, numery rachunków i adresy, zanim cokolwiek trafi do dostawcy AI, a w odpowiedzi przywraca je dla Ciebie.",
+      "anonymize": "Zastępuje imiona i nazwiska, nazwy, numery rachunków i adresy, zanim cokolwiek trafi do dostawcy AI, a w odpowiedzi je przywraca. Sprawdź tekst przed wysłaniem: dokładność nie wynosi 100%.",
       "ares": "Wyszukaj czeską firmę po nazwie lub numerze (IČO) w państwowym rejestrze.",
       "boe": "Znajdź w hiszpańskim dzienniku urzędowym obowiązujące przepisy, codzienne wydania i ogłoszenia o spółkach.",
       "brreg": "Wyszukaj norweską firmę po nazwie lub numerze (organisasjonsnummer) w państwowym rejestrze.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Podsumuj najważniejsze obowiązki wynikające z tej umowy",
         "steps": {
           "anonymize": {
-            "body": "Ukrywa dane osobowe przed wysłaniem, a następnie przywraca je w odpowiedzi.",
+            "body": "Zastępuje dane osobowe przed wysłaniem, a następnie przywraca je w odpowiedzi. Najpierw sprawdź tekst: dokładność nie wynosi 100%.",
             "title": "Wyślij anonimowo",
             "when": "Włącz, gdy tekst zawiera dane osobowe, a pytanie nie zależy od tego, kim są strony. Zostaw wyłączone, gdy chodzi właśnie o tożsamość, na przykład przy badaniu konfliktu interesów: symbole zastępcze zabierają dokładnie to, o co pytasz."
           },
@@ -703,6 +703,8 @@
     "bookTab": "Książka",
     "bookUnreadable": "Nie można odczytać tego pliku. Usuń go albo popraw i otwórz ponownie.",
     "caseLawHeading": "Orzecznictwo",
+    "chapterProgress": "Rozdział {current} z {total}",
+    "chapters": "Rozdziały",
     "checkOriginalText": "Niektóre znaki w tej sekcji mogą być nieczytelne. Przed zacytowaniem sprawdź oryginał.",
     "chooseFiles": "Wybierz pliki",
     "citationMissing": "W danych książki brakuje: {details}",
@@ -782,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtruj kolekcje…",
     "filterPrivate": "Prywatne",
     "filterShared": "Udostępnione",
-    "findAction": "Znajdź",
+    "findInBook": "Szukaj w książce",
     "footnotesHeading": "Przypisy dolne",
     "frontMatterBlockUnread": "Wiersz {line}: nie można odczytać pól na początku pliku, dlatego pozostaną w książce jako tekst. Popraw je w pliku.",
     "frontMatterCommentsOnUnread": "Wiersz {line}: „comments-on” nie jest adresem aktu. Nagłówki nie zostaną powiązane z żadnym aktem, dopóki nie poprawisz pliku.",
@@ -853,9 +855,7 @@
     "searchBooksPlaceholder": "Szukaj książek, autorów, aktów prawnych…",
     "searchEmptyHint": "Wpisz tekst, aby przeszukać wszystkie rozdziały tego wydania.",
     "searchInBookPlaceholder": "Szukaj w tej książce…",
-    "searchTab": "Szukaj",
     "searching": "Wyszukiwanie…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Rok wydania",
     "sourceFileLabel": "Plik źródłowy",
     "sourceFilesHeading": "Pliki źródłowe",

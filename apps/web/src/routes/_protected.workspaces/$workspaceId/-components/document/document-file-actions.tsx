@@ -40,7 +40,6 @@ import {
   type DownloadVariant,
   getPrimaryDownloadVariant,
 } from "@/components/inspector/file-download-service.logic";
-import { TranslateDocumentDialog } from "@/components/translate-document-dialog";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
@@ -50,6 +49,7 @@ import {
   useDocxDocumentPeople,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/document/docx-document-people";
 import type { CollaborationPresenceUser } from "@/routes/_protected.workspaces/$workspaceId/-components/document/docx-document-people";
+import { TranslateDocumentDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog";
 import { usePrintFile } from "@/routes/_protected.workspaces/-components/use-print-file";
 
 type DocumentFileActionsProps = {

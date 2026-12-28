@@ -6,6 +6,7 @@ import { sha256Hex } from "@stll/sha256/node";
 import { createTestClock } from "@stll/test-kit";
 
 import { member, user } from "@/api/db/auth-schema";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { rootDb } from "@/api/db/root";
 import {
   auditLogs,
@@ -54,7 +55,7 @@ export const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
         .where(
           and(
             eq(desktopEditSessions.workspaceId, f.workspaceId),
-            eq(desktopEditSessions.status, "finalized"),
+            lifecycleIs(desktopEditSessions.status, "finalized"),
           ),
         );
       await tails.settled(finished.length);

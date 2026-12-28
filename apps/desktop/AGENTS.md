@@ -26,6 +26,27 @@
 - Return minimal data from endpoints and mutations. Response types should contain only
   what callers consume; do not add fields speculatively for completeness.
 
+### Review the rendered interface
+
+Inspect wide and narrow screenshots in each supported writing direction.
+Make each pass separately.
+
+1. **First glance.** Look away after a second. Can you name the one thing
+   the screen is about?
+2. **Visual weight.** Squint until the words blur. A few groups should
+   stand out, each with a clear priority.
+3. **Alignment.** Count the starting edges of text blocks. Reuse two or
+   three edges across the layout.
+4. **Spacing.** Keep related items close. Check gaps left by short columns
+   and controls that disappear.
+5. **Emphasis.** Reserve the accent for the main action and at most one
+   other focus. Remove badges, repeated labels and decoration where the
+   action and its consequences remain clear.
+6. **States.** Inspect empty, loading and error screens, long content and
+   crowded lists. Capture each state.
+7. **Collisions.** Check for overlap, clipping and unintended horizontal
+   scrolling at each width and in each direction.
+
 ## React
 
 - Put the root or exported component at the top of the file after imports; types

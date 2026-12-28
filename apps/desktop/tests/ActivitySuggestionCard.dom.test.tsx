@@ -2,6 +2,8 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
+import { isDisabledControl } from "@stll/ui/disabled-control";
+
 import type { DraftSends } from "../src/activity/billing-draft-logic";
 import type { DraftConsentStatus } from "../src/activity/billing-draft-transport";
 
@@ -636,7 +638,7 @@ describe("a failed draft", () => {
     const accept = testing.screen.getByRole("button", {
       name: new RegExp(messages.review.createEntry, "u"),
     });
-    expect(accept.getAttribute("aria-disabled")).not.toBe("true");
+    expect(isDisabledControl(accept)).toBe(false);
     await testing.act(async () => {
       testing.fireEvent.click(accept);
     });

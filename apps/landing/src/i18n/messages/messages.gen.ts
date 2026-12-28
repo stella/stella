@@ -259,11 +259,11 @@ type Messages = {
           "title": "Works in chat and review";
         };
         "2": {
-          "body": "Add your organisation's own terms and name lists so the names that matter to you are always caught.";
+          "body": "Add the names and words stella should always look for.";
           "title": "Your terms included";
         };
         "3": {
-          "body": "Shows the redacted document in context, so you confirm what leaves the matter.";
+          "body": "You can review the anonymized document before you send it. Accuracy is not 100%.";
           "title": "Reviewable output";
         };
       };

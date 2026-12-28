@@ -682,7 +682,7 @@
       "integrationsOverLimit": "Je připojeno příliš mnoho služeb. AI používá nástroje jen prvních {max}; odpojte službu, kterou nepotřebujete, a uvolněte místo jiné.",
       "integrationsTitle": "Připojené služby",
       "mcpAnonymizedLabel": "Anonymizovaný koncový bod",
-      "mcpAnonymizedShortNote": "Stejné nástroje, osobní údaje jsou skryté.",
+      "mcpAnonymizedShortNote": "Stejné nástroje, osobní údaje jsou skryté. Přesnost není stoprocentní.",
       "mcpFullNote": "Plný přístup k vašim spisům a dokumentům.",
       "mcpLawLabel": "Koncový bod právního korpusu",
       "mcpLawShortNote": "Jen veřejná judikatura a legislativa, bez dat ze spisů.",
@@ -1092,6 +1092,8 @@
         "description": "stella řadí dokumenty do těchto typů a podle nich se používají playbooky.",
         "empty": "Zatím žádné typy dokumentů",
         "labelAria": "Název typu dokumentu",
+        "orderChanged": "Seznam se změnil. Přesunutí se neuložilo.",
+        "orderFailed": "Přesunutí se neuložilo.",
         "reorder": "Změnit pořadí typu dokumentu",
         "title": "Typy dokumentů"
       },

@@ -19,7 +19,10 @@ import {
   localRunFilePath,
 } from "@/api/handlers/chat/local-run-prompt";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
-import { prepareTextForThirdParty } from "@/api/handlers/chat/third-party-boundary";
+import {
+  deanonymizeFromBoundary,
+  prepareTextForThirdParty,
+} from "@/api/handlers/chat/third-party-boundary";
 import { supersededToolResultParts } from "@/api/handlers/chat/tool-result-retention";
 import type {
   ChatAttachmentPart,
@@ -814,7 +817,11 @@ export const compactChatMessagesForModel = async ({
         throw result.error;
       }
 
-      return result.value;
+      // The summary joins messages that hold the thread's own text, and is
+      // prepared with them when they are sent. It is prose like an answer, so
+      // only a bracketed placeholder is one; one the thread never sent stays
+      // text.
+      return deanonymizeFromBoundary({ boundary, text: result.value });
     },
   });
 

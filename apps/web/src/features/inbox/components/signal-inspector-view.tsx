@@ -166,7 +166,7 @@ type EvidenceBodyProps = {
   signal: InboxSignalDetail;
 };
 
-const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
+export const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const formatDateTime = (iso: string) =>

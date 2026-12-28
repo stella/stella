@@ -282,11 +282,14 @@
         "description": "Paid advances issued to this client by the same seller in {currency}. Each deduction takes off the VAT the advance stated.",
         "exportUnsupported": "This format cannot carry advance deductions. Export the invoice as ISDOC or UBL, or download the PDF.",
         "none": "No paid advance is left to deduct.",
+        "overTotal": "Deductions exceed the invoice total by {amount}.",
+        "projected": "Due if these deductions are accepted: {amount}",
         "refused": "The advance deduction was refused. Check the amounts and the invoice's seller and currency.",
         "save": "Save deductions",
         "skip": "Do not deduct",
         "title": "Deduct paid advances",
-        "tooMany": "More paid advances exist than this dialog lists."
+        "tooMany": "More paid advances exist than this dialog lists.",
+        "unlisted": "Saving removes any existing deductions missing from this list."
       },
       "deleteDraftTitle": "Delete this draft invoice?",
       "dueDate": "Due date",
@@ -324,6 +327,12 @@
       "noNumberYet": "No number yet",
       "nothingOutstanding": "Nothing outstanding",
       "overdue": "Payment overdue",
+      "overdueByAge": {
+        "over90": "Over 90 days overdue",
+        "through30": "1–30 days overdue",
+        "through60": "31–60 days overdue",
+        "through90": "61–90 days overdue"
+      },
       "overdueCount": "{count, plural, one {# invoice overdue} other {# invoices overdue}}",
       "paidAt": "Paid at",
       "payments": {
@@ -349,6 +358,7 @@
         "title": "Payments",
         "unconfirmed": "This payment may already be recorded. Check the payments on this invoice before trying again.",
         "void": "Void payment",
+        "voidPreview": "After voiding this payment · {balance}.",
         "voidTitle": "Void the payment of {amount}?",
         "voided": "Voided"
       },
@@ -564,8 +574,9 @@
       "tableNamePlaceholder": "e.g. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "The amount will be due again.",
+      "confirmVoid": "This refund will stay on record as voided. No money will move.",
       "date": "Refund date",
+      "historical": "For an earlier date, the refund limit depends on the balance that day and any refunds recorded since then.",
       "record": "Record refund",
       "remainingAfter": "After this refund, up to {amount} could still be refunded.",
       "summary": "Refunded {amount}",
@@ -574,6 +585,7 @@
       "unconfirmed": "Check the refund history before trying again. The refund may already be recorded.",
       "void": "Void refund",
       "voidFirst": "Void the related refund records before voiding this payment.",
+      "voidPreview": "After voiding, the refunds recorded on this credit note will total {amount}.",
       "voidTitle": "Void the refund of {amount}?"
     },
     "revertToDraft": "Revert to draft",

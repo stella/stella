@@ -363,8 +363,14 @@ describe("local-only data stays in the feature's own windows", () => {
 
     const directives = cspDirectives(csp);
     expect(effectiveSources(directives, "script-src")).toEqual(["'self'"]);
+    // The app's own commands, and no other address. Without them Tauri falls
+    // back to a text channel that turns every byte body into a list of numbers.
+    expect(effectiveSources(directives, "connect-src")).toEqual([
+      "'self'",
+      "ipc:",
+      "http://ipc.localhost",
+    ]);
     for (const directive of [
-      "connect-src",
       "font-src",
       "media-src",
       "worker-src",

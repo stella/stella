@@ -1,623 +1,344 @@
-import { Result } from "better-result";
-import { describe, expect, mock, test } from "bun:test";
+import { panic, Result } from "better-result";
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { member } from "@/api/db/auth-schema";
+import { LIST_ITEM_TYPES } from "@stll/api-contract/entity-options";
+import { createTestState } from "@stll/test-state";
+
+import { user } from "@/api/db/auth-schema";
 import {
   entities,
-  entityVersions,
   owedWork,
   taskAssignees,
   workObligations,
-  workspaceMembers,
-  workspaces,
 } from "@/api/db/schema";
-import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { toSafeId } from "@/api/lib/branded-types";
-import {
-  createFeatureAccessSnapshot,
-  decideFeatureAccess,
-} from "@/api/lib/feature-access/policy";
-import {
-  FEATURE_REGISTRY,
-  LEGAL_LISTS_FEATURE_ID,
-} from "@/api/lib/feature-access/registry";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createSafeDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
+import { createAuditRecorder } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
+import { ENTITY_PRIORITIES, TASK_STATUSES } from "@/api/lib/entity-constants";
+import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
-import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
+import type { CreateTaskEntityHandlerProps } from "@/api/lib/tasks/create-task-entity";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
+import { organizationFeatureGrants } from "@/api/tests/helpers/feature-grants";
 import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
-  createScopedDbMock,
-  createSelectQueryMock,
-  toSafeDbMock,
-} from "@/api/tests/scoped-db-mock";
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { createTaskForFeatures } from "./create";
 
-const TASK_FEATURES_ENABLED = {
-  governedWorkflow: true,
-  legalLists: true,
-} as const;
-const TASK_FEATURES_DISABLED = {
-  governedWorkflow: false,
-  legalLists: false,
-} as const;
-const createTaskHandler = createTaskForFeatures(TASK_FEATURES_ENABLED).handler;
+const testState = createTestState({ file: import.meta.path, config: env });
 
-type CreateTaskCtx = Parameters<typeof createTaskHandler>[0];
+const ENABLED = { governedWorkflow: true, legalLists: true } as const;
+const DISABLED = { governedWorkflow: false, legalLists: false } as const;
 
-const workspaceId = toSafeId<"workspace">("ws_test123");
-const userId = toSafeId<"user">("user_abc");
-const sourceEntityId = toSafeId<"entity">(
-  "11111111-1111-4111-8111-111111111248",
-);
-const assignmentId = toSafeId<"taskAssignee">(
-  "22222222-2222-4222-8222-222222222248",
-);
+let database: TestDatabase;
+let ids: TestIds;
 
-/** Mock scopedDb that throws if called (validates early return). */
-const throwingScopedDb = () =>
-  scopedDbDouble(
-    mock(() => {
-      throw new Error("scopedDb should not be called");
-    }),
+// timeout: migrates and seeds the shared test database on a first run.
+testState.beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
+
+beforeEach(async () => {
+  // Organizations and people of its own for every test.
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+  testState.setConfig("FEATURE_LEGAL_LISTS", true);
+  testState.setConfig(
+    "API_FEATURE_ACCESS_GRANTS",
+    organizationFeatureGrants(ids.orgA, [LEGAL_LISTS_FEATURE_ID]),
   );
+});
 
-/** Mock scopedDb that resolves successfully. */
-const resolvingScopedDb = () => {
-  const answer = mock(async () => ({ entityId: "fake" }));
-  return { answer, scopedDb: scopedDbDouble(answer) };
+afterAll(releaseTestDb);
+
+type CreateOptions = Pick<
+  CreateTaskEntityHandlerProps,
+  "features" | "workObligationSource"
+> & {
+  workspaceId?: SafeId<"workspace">;
+  userId?: SafeId<"user">;
 };
 
-const createHandlerContext = ({
-  body,
-  safeDb,
-  scopedDb,
-}: {
-  body: CreateTaskCtx["body"];
-  safeDb: CreateTaskCtx["safeDb"];
-  scopedDb: CreateTaskCtx["scopedDb"];
-}): CreateTaskCtx =>
-  asTestRaw<CreateTaskCtx>({
-    workspaceId,
-    featureAccessSnapshot: createFeatureAccessSnapshot({
-      organizationId: "org_test123",
-      userId,
-      decisions: new Map([
-        [
-          LEGAL_LISTS_FEATURE_ID,
-          decideFeatureAccess({
-            registry: FEATURE_REGISTRY,
-            featureId: LEGAL_LISTS_FEATURE_ID,
-            grants: {
-              [LEGAL_LISTS_FEATURE_ID]: [
-                { type: "organization", organizationId: "org_test123" },
-              ],
-            },
-            organizationId: "org_test123",
+type TaskInput = v.InferInput<
+  ReturnType<typeof createTaskForFeatures>["config"]["body"]
+>;
+
+/** Creates a task as member A1 on A1's first matter, as the endpoint does. */
+const create = async (
+  input: TaskInput,
+  {
+    features = ENABLED,
+    userId = ids.userA1,
+    workspaceId = ids.wsA1,
+    ...options
+  }: CreateOptions = {},
+) =>
+  // The news and the search index are other work, started after the commit.
+  await withLostCommitEffects(
+    async () =>
+      await Result.gen(() =>
+        createTaskEntityHandler({
+          ...options,
+          features,
+          userId,
+          workspaceId,
+          safeDb: createSafeDb(
+            applicationRoleDatabase(database),
+            [workspaceId],
+            ids.orgA,
             userId,
-            membership: true,
-            user: { email: "member@example.test", emailVerified: true },
-          }),
-        ],
-      ]),
-    }),
-    user: { id: userId },
-    session: {
-      activeOrganizationId: toSafeId<"organization">("org_test123"),
-    },
-    memberRole: sessionMemberRole("owner"),
-    body,
-    request: new Request(`https://example.test/v1/tasks/${workspaceId}`, {
-      method: "PUT",
-    }),
-    route: "/v1/tasks/:workspaceId" satisfies ApiRoutePath,
-    safeDb,
-    scopedDb,
-  });
-
-describe("createTaskHandler validation", () => {
-  test("invalid status returns 400 before DB call", async () => {
-    const scopedDb = throwingScopedDb();
-
-    const result = await createTaskHandler(
-      createHandlerContext({
-        body: { name: "Test task", status: "bogus" },
-        safeDb: toSafeDbMock(scopedDb),
-        scopedDb,
-      }),
-    );
-
-    expect(result).toEqual({
-      code: 400,
-      response: { message: "Invalid task status" },
-    });
-  });
-
-  test("invalid priority returns 400 before DB call", async () => {
-    const scopedDb = throwingScopedDb();
-
-    const result = await createTaskHandler(
-      createHandlerContext({
-        body: { name: "Test task", priority: "critical" },
-        safeDb: toSafeDbMock(scopedDb),
-        scopedDb,
-      }),
-    );
-
-    expect(result).toEqual({
-      code: 400,
-      response: { message: "Invalid task priority" },
-    });
-  });
-
-  test("invalid list item type returns 400 before DB call", async () => {
-    const scopedDb = throwingScopedDb();
-
-    const result = await createTaskHandler(
-      createHandlerContext({
-        body: { name: "Test item", listItemType: "unknown" },
-        safeDb: toSafeDbMock(scopedDb),
-        scopedDb,
-      }),
-    );
-
-    expect(result).toEqual({
-      code: 400,
-      response: { message: "Invalid list item type" },
-    });
-  });
-
-  test("invalid status checked before invalid priority", async () => {
-    const scopedDb = throwingScopedDb();
-
-    const result = await createTaskHandler(
-      createHandlerContext({
-        body: {
-          name: "Test task",
-          status: "bogus",
-          priority: "critical",
-        },
-        safeDb: toSafeDbMock(scopedDb),
-        scopedDb,
-      }),
-    );
-
-    expect(result).toEqual({
-      code: 400,
-      response: { message: "Invalid task status" },
-    });
-  });
-
-  test("rejects a working target after the hard deadline before DB access", async () => {
-    const scopedDb = throwingScopedDb();
-
-    const result = await createTaskHandler(
-      createHandlerContext({
-        body: {
-          name: "File response",
-          workingTargetDate: "2026-09-11",
-          hardDeadlineDate: "2026-09-10",
-        },
-        safeDb: toSafeDbMock(scopedDb),
-        scopedDb,
-      }),
-    );
-
-    expect(result).toEqual({
-      code: 400,
-      response: { message: "Working target cannot be after the hard deadline" },
-    });
-  });
-
-  test("rejects workflow-only fields while Governed Workflow is disabled", async () => {
-    const scopedDb = throwingScopedDb();
-
-    const result = await Result.gen(() =>
-      createTaskEntityHandler({
-        safeDb: toSafeDbMock(scopedDb),
-        workspaceId,
-        userId,
-        recordAuditEvent: async () => {},
-        body: { name: "File response", ownerUserId: userId },
-        features: TASK_FEATURES_DISABLED,
-      }),
-    );
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error).toMatchObject({
-        status: 404,
-        message: "Governed Workflow is disabled",
-      });
-    }
-  });
-
-  test("rejects List-only fields while Legal Lists is disabled", async () => {
-    const scopedDb = throwingScopedDb();
-
-    const result = await Result.gen(() =>
-      createTaskEntityHandler({
-        safeDb: toSafeDbMock(scopedDb),
-        workspaceId,
-        userId,
-        recordAuditEvent: async () => {},
-        body: { name: "Witness fact", listItemType: "fact" },
-        features: TASK_FEATURES_DISABLED,
-      }),
-    );
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error).toMatchObject({
-        status: 404,
-        message: "Legal Lists are disabled",
-      });
-    }
-  });
-
-  test("stores an unnamed task and assigns its workspace-member creator", async () => {
-    const assigneeRows: Record<string, unknown>[] = [];
-    const storedNames: unknown[] = [];
-    const owed: unknown[] = [];
-    const { safeDb } = createScopedDbMock({
-      execute: async () => [{ id: workspaceId }],
-      $count: async () => 0,
-      select: () => ({
-        from: (table: unknown) =>
-          table === workspaces
-            ? createSelectQueryMock([{ organizationId: "org_test123" }]).from()
-            : createSelectQueryMock(
-                table === workspaceMembers || table === member
-                  ? [{ userId }]
-                  : [],
-              ).from(),
-      }),
-      insert: (table: unknown) => ({
-        values: (
-          values: Record<string, unknown> | Record<string, unknown>[],
-        ) => {
-          if (table === taskAssignees) {
-            assigneeRows.push(...(Array.isArray(values) ? values : [values]));
-          }
-          if (table === entities && !Array.isArray(values)) {
-            storedNames.push(values["name"]);
-          }
-          if (table === owedWork) {
-            owed.push(...[values].flat());
-          }
-          return table === entityVersions
-            ? entityVersionInsertResult(values)
-            : {
-                onConflictDoUpdate: () => ({
-                  returning: async () =>
-                    (Array.isArray(values) ? values : [values]).map(
-                      (value) => ({ ...value, id: assignmentId }),
-                    ),
-                }),
-              };
-        },
-        select: () => ({ onConflictDoUpdate: async () => [] }),
-      }),
-      update: () => ({
-        set: () => ({ where: async () => [] }),
-      }),
-    });
-
-    const result = await Result.gen(() =>
-      createTaskEntityHandler({
-        safeDb,
-        workspaceId,
-        userId,
-        recordAuditEvent: async () => {},
-        body: v.parse(
-          createTaskForFeatures(TASK_FEATURES_DISABLED).config.body,
-          { name: "" },
-        ),
-        features: TASK_FEATURES_DISABLED,
-      }),
-    );
-
-    expect(Result.isOk(result)).toBe(true);
-    expect(storedNames).toEqual([""]);
-    expect(assigneeRows).toEqual([
-      expect.objectContaining({ userId, role: "assignee" }),
-    ]);
-    // Assigning yourself is not news.
-    expect(owed).toEqual([]);
-  });
-
-  test("owes a colleague assigned at creation the news", async () => {
-    const colleagueId = toSafeId<"user">("user_colleague");
-    const owed: unknown[] = [];
-    const { safeDb } = createScopedDbMock({
-      execute: async () => [{ id: workspaceId }],
-      $count: async () => 0,
-      select: () => ({
-        from: (table: unknown) =>
-          table === workspaces
-            ? createSelectQueryMock([{ organizationId: "org_test123" }]).from()
-            : createSelectQueryMock(
-                table === workspaceMembers || table === member
-                  ? [{ userId }, { userId: colleagueId }]
-                  : [],
-              ).from(),
-      }),
-      insert: (table: unknown) => ({
-        values: (
-          values: Record<string, unknown> | Record<string, unknown>[],
-        ) => {
-          if (table === owedWork) {
-            owed.push(...[values].flat());
-          }
-          return table === entityVersions
-            ? entityVersionInsertResult(values)
-            : {
-                onConflictDoUpdate: () => ({
-                  returning: async () =>
-                    (Array.isArray(values) ? values : [values]).map(
-                      (value) => ({ ...value, id: assignmentId }),
-                    ),
-                }),
-              };
-        },
-        select: () => ({ onConflictDoUpdate: async () => [] }),
-      }),
-      update: () => ({
-        set: () => ({ where: async () => [] }),
-      }),
-    });
-
-    const result = await withLostCommitEffects(
-      async () =>
-        await Result.gen(() =>
-          createTaskEntityHandler({
-            safeDb,
+          ),
+          recordAuditEvent: createAuditRecorder({
+            organizationId: ids.orgA,
             workspaceId,
             userId,
-            recordAuditEvent: async () => {},
-            body: {
-              name: "Draft the reply",
-              assigneeIds: [colleagueId, userId],
-            },
-            features: TASK_FEATURES_DISABLED,
+            request: new Request("https://example.test/v1/tasks"),
+            server: null,
           }),
-        ),
-    );
-
-    if (!Result.isOk(result)) {
-      expect.unreachable("the task was not created");
-    }
-    expect(owed).toEqual([
-      expect.objectContaining({
-        kind: "task_assigned",
-        organizationId: "org_test123",
-        payload: expect.objectContaining({
-          actorUserId: userId,
-          workspaceId,
-          assignmentIds: [assignmentId],
+          body: v.parse(createTaskForFeatures(features).config.body, input),
         }),
-      }),
-    ]);
-  });
+      ),
+  );
 
-  test("valid status and priority proceeds to DB call", async () => {
-    const { answer, scopedDb } = resolvingScopedDb();
+/** The created task with its people, its governed work and the news it owes. */
+const created = async (result: Awaited<ReturnType<typeof create>>) => {
+  const { entityId } = result.unwrap();
+  const [task] = await database
+    .select({
+      listItemType: entities.listItemType,
+      name: entities.name,
+      status: entities.status,
+      priority: entities.priority,
+    })
+    .from(entities)
+    .where(eq(entities.id, entityId));
+  return {
+    task: task ?? panic("The task is stored"),
+    assignees: await database
+      .select({
+        id: taskAssignees.id,
+        role: taskAssignees.role,
+        userId: taskAssignees.userId,
+      })
+      .from(taskAssignees)
+      .where(eq(taskAssignees.entityId, entityId)),
+    obligations: await database
+      .select({
+        ownerUserId: workObligations.ownerUserId,
+        sourceDescription: workObligations.sourceDescription,
+        sourceEntityId: workObligations.sourceEntityId,
+        sourceType: workObligations.sourceType,
+        status: workObligations.status,
+      })
+      .from(workObligations)
+      .where(eq(workObligations.entityId, entityId)),
+    news: await database
+      .select({ kind: owedWork.kind, payload: owedWork.payload })
+      .from(owedWork)
+      .where(eq(owedWork.organizationId, ids.orgA)),
+  };
+};
 
-    await createTaskHandler(
-      createHandlerContext({
-        body: {
-          name: "Test task",
-          status: "in_progress",
-          priority: "high",
-        },
-        safeDb: toSafeDbMock(scopedDb),
-        scopedDb,
-      }),
-    );
-
-    expect(answer).toHaveBeenCalledTimes(1);
-  });
-
-  test("defaults status to 'open' and priority to 'none'", async () => {
-    const { answer, scopedDb } = resolvingScopedDb();
-
-    await createTaskHandler(
-      createHandlerContext({
-        body: { name: "Test task" },
-        safeDb: toSafeDbMock(scopedDb),
-        scopedDb,
-      }),
-    );
-
-    expect(answer).toHaveBeenCalledTimes(1);
-  });
-
-  test("creates unassigned work for an authorized caller without workspace membership", async () => {
-    const obligationRows: Record<string, unknown>[] = [];
-    const { safeDb } = createScopedDbMock({
-      execute: async () => [{ id: workspaceId }],
-      $count: async () => 0,
-      select: () => ({
-        from: (table: unknown) =>
-          createSelectQueryMock(
-            table === workspaces ? [{ organizationId: "org_test123" }] : [],
-          ).from(),
-      }),
-      insert: (table: unknown) => ({
-        values: (values: Record<string, unknown>) => {
-          if (table === workObligations) {
-            obligationRows.push(values);
-          }
-          return table === entityVersions
-            ? entityVersionInsertResult(values)
-            : undefined;
-        },
-        select: () => ({ onConflictDoUpdate: async () => [] }),
-      }),
-      update: () => ({
-        set: () => ({
-          where: async () => [],
-        }),
-      }),
+test.each([
+  {
+    asked: "an unknown status",
+    input: { status: "bogus" },
+    refusal: { status: 400, message: "Invalid task status" },
+  },
+  {
+    asked: "an unknown priority",
+    input: { priority: "critical" },
+    refusal: { status: 400, message: "Invalid task priority" },
+  },
+  {
+    asked: "an unknown list item type",
+    input: { listItemType: "unknown" },
+    refusal: { status: 400, message: "Invalid list item type" },
+  },
+  {
+    asked: "a working target after the hard deadline",
+    input: { workingTargetDate: "2026-09-11", hardDeadlineDate: "2026-09-10" },
+    refusal: {
+      status: 400,
+      message: "Working target cannot be after the hard deadline",
+    },
+  },
+  {
+    asked: "a fact with a deadline of its own",
+    input: { listItemType: "fact", hardDeadlineDate: "2026-09-10" },
+    refusal: {
+      status: 400,
+      message: "A fact row cannot carry governed work",
+    },
+  },
+  {
+    asked: "governed work where the deployment has none",
+    input: { hardDeadlineDate: "2026-09-10" },
+    features: DISABLED,
+    refusal: { status: 404, message: "Governed Workflow is disabled" },
+  },
+  {
+    asked: "a fact where the deployment has no Lists",
+    input: { listItemType: "fact" },
+    features: DISABLED,
+    refusal: { status: 404, message: "Legal Lists are disabled" },
+  },
+])(
+  "$asked is refused and stores nothing",
+  async ({ features = ENABLED, input, refusal }) => {
+    const { changes, result } = await changedRows(database, {
+      act: async () =>
+        await create({ name: "File the response", ...input }, { features }),
     });
 
-    const result = await Result.gen(() =>
-      createTaskEntityHandler({
-        safeDb,
-        workspaceId,
-        userId,
-        recordAuditEvent: async () => {},
-        body: { name: "Firm-admin task" },
-        features: TASK_FEATURES_ENABLED,
+    expect(result).toMatchObject({ status: "error", error: refusal });
+    expect(changes).toEqual({});
+  },
+);
+
+test("a parent has to be a task of the same matter", async () => {
+  const parent = (await create({ name: "Prepare the hearing" })).unwrap();
+
+  for (const { parentId, workspaceId, message } of [
+    {
+      parentId: ids.entityA1,
+      workspaceId: ids.wsA1,
+      message: "Subtasks must belong to a task, not a document",
+    },
+    {
+      parentId: parent.entityId,
+      workspaceId: ids.wsA2,
+      message: "Parent entity not found in this workspace",
+    },
+  ]) {
+    const { changes, result } = await changedRows(database, {
+      act: async () =>
+        await create({ name: "Book the room", parentId }, { workspaceId }),
+    });
+    expect(result).toMatchObject({
+      status: "error",
+      error: { status: 400, message },
+    });
+    expect(changes).toEqual({});
+  }
+});
+
+test("every status and priority on offer is stored as asked", async () => {
+  for (const status of TASK_STATUSES) {
+    const { task } = await created(await create({ name: "Task", status }));
+    expect(task.status).toBe(status);
+  }
+  for (const priority of ENTITY_PRIORITIES) {
+    const { task } = await created(await create({ name: "Task", priority }));
+    expect(task.priority).toBe(priority);
+  }
+});
+
+test("a task without a name is open, has no priority and goes to its creator, which is no news", async () => {
+  const { assignees, news, obligations, task } = await created(
+    await create({ name: "" }, { features: DISABLED }),
+  );
+
+  expect(task).toEqual({
+    listItemType: "task",
+    name: "",
+    status: "open",
+    priority: "none",
+  });
+  expect(assignees).toMatchObject([{ role: "assignee", userId: ids.userA1 }]);
+  expect(news).toEqual([]);
+  expect(obligations).toEqual([]);
+});
+
+test("a colleague assigned at creation is owed the news, and the creator is not", async () => {
+  const { assignees, news } = await created(
+    await create(
+      { name: "Draft the reply", assigneeIds: [ids.userA2, ids.userA1] },
+      { features: DISABLED, workspaceId: ids.wsA2 },
+    ),
+  );
+
+  expect(assignees.map(({ userId }) => userId).toSorted()).toEqual(
+    [ids.userA1, ids.userA2].toSorted(),
+  );
+  const colleague = assignees.find(({ userId }) => userId === ids.userA2);
+  expect(colleague?.role).toBe("assignee");
+  expect(news).toMatchObject([
+    {
+      kind: "task_assigned",
+      payload: {
+        actorUserId: ids.userA1,
+        assignmentIds: [colleague?.id],
+        workspaceId: ids.wsA2,
+      },
+    },
+  ]);
+});
+
+test("governed work goes to its creator, or to nobody when the creator cannot open the matter", async () => {
+  const own = await created(await create({ name: "Check the filing" }));
+  expect(own.obligations).toMatchObject([
+    { ownerUserId: ids.userA1, sourceType: "manual", status: "active" },
+  ]);
+
+  // A2 is not on A1's first matter; the request was let in before that.
+  const unowned = await created(
+    await create(
+      { name: "Filing deadline" },
+      {
+        userId: ids.userA2,
         workObligationSource: {
           type: "document",
-          entityId: sourceEntityId,
+          entityId: ids.entityA1,
           description: "Inbox signal: filing deadline",
         },
-      }),
-    );
+      },
+    ),
+  );
+  expect(unowned.obligations).toEqual([
+    {
+      ownerUserId: null,
+      sourceDescription: "Inbox signal: filing deadline",
+      sourceEntityId: ids.entityA1,
+      sourceType: "document",
+      status: "unassigned",
+    },
+  ]);
+});
 
-    expect(result).toMatchObject({ status: "ok" });
-    expect(obligationRows).toEqual([
-      expect.objectContaining({
-        ownerUserId: null,
-        sourceEntityId,
-        sourceDescription: "Inbox signal: filing deadline",
-        sourceType: "document",
-        status: "unassigned",
-      }),
-    ]);
-  });
+test("every list item type needs Lists for the organization, and only a task carries governed work", async () => {
+  await database
+    .update(user)
+    .set({ emailVerified: true })
+    .where(eq(user.id, ids.userA1));
+  const items = LIST_ITEM_TYPES.map((listItemType) => ({
+    name: "The goods arrived late",
+    listItemType,
+  }));
+  for (const item of items) {
+    const { obligations, task } = await created(await create(item));
+    expect(task.listItemType).toBe(item.listItemType);
+    expect(obligations).toHaveLength(item.listItemType === "task" ? 1 : 0);
+  }
 
-  test("rejects governed fields on a row that cannot hold governed work", async () => {
-    const scopedDb = throwingScopedDb();
-
-    const result = await Result.gen(() =>
-      createTaskEntityHandler({
-        safeDb: toSafeDbMock(scopedDb),
-        workspaceId,
-        userId,
-        recordAuditEvent: async () => {},
-        body: {
-          name: "Witness fact",
-          listItemType: "fact",
-          ownerUserId: userId,
-        },
-        features: TASK_FEATURES_ENABLED,
-      }),
-    );
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error).toMatchObject({
-        status: 400,
-        message: "A fact row cannot carry governed work",
-      });
-    }
-  });
-
-  test("a non-task List row is created without governed work", async () => {
-    const obligationRows: Record<string, unknown>[] = [];
-    const { safeDb } = createScopedDbMock({
-      execute: async () => [{ id: workspaceId, enabled: true }],
-      $count: async () => 0,
-      select: () => ({
-        from: (table: unknown) =>
-          createSelectQueryMock(
-            table === workspaces ? [{ organizationId: "org_test123" }] : [],
-          ).from(),
-      }),
-      insert: (table: unknown) => ({
-        values: (values: Record<string, unknown>) => {
-          if (table === workObligations) {
-            obligationRows.push(values);
-          }
-          return table === entityVersions
-            ? entityVersionInsertResult(values)
-            : undefined;
-        },
-        select: () => ({ onConflictDoUpdate: async () => [] }),
-      }),
-      update: () => ({
-        set: () => ({ where: async () => [] }),
-      }),
+  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {});
+  for (const item of items.filter(
+    ({ listItemType }) => listItemType !== "task",
+  )) {
+    const { changes, result } = await changedRows(database, {
+      act: async () => await create(item),
     });
-
-    const result = await Result.gen(() =>
-      createTaskEntityHandler({
-        safeDb,
-        workspaceId,
-        userId,
-        recordAuditEvent: async () => {},
-        body: { name: "Witness fact", listItemType: "fact" },
-        features: TASK_FEATURES_ENABLED,
-      }),
-    );
-
-    expect(result).toMatchObject({ status: "ok" });
-    expect(obligationRows).toEqual([]);
-  });
-
-  test("all valid TASK_STATUSES pass validation", async () => {
-    const validStatuses = [
-      "open",
-      "in_progress",
-      "in_review",
-      "done",
-      "cancelled",
-    ];
-
-    for (const taskStatus of validStatuses) {
-      const { answer, scopedDb } = resolvingScopedDb();
-
-      await createTaskHandler(
-        createHandlerContext({
-          body: { name: "Test task", status: taskStatus },
-          safeDb: toSafeDbMock(scopedDb),
-          scopedDb,
-        }),
-      );
-
-      expect(answer).toHaveBeenCalledTimes(1);
-    }
-  });
-
-  test("all valid ENTITY_PRIORITIES pass validation", async () => {
-    const validPriorities = ["none", "urgent", "high", "medium", "low"];
-
-    for (const priority of validPriorities) {
-      const { answer, scopedDb } = resolvingScopedDb();
-
-      await createTaskHandler(
-        createHandlerContext({
-          body: { name: "Test task", priority },
-          safeDb: toSafeDbMock(scopedDb),
-          scopedDb,
-        }),
-      );
-
-      expect(answer).toHaveBeenCalledTimes(1);
-    }
-  });
-
-  test("all supported List item types pass validation", async () => {
-    const itemTypes = ["task", "fact", "issue", "requirement", "event"];
-
-    for (const listItemType of itemTypes) {
-      const { answer, scopedDb } = resolvingScopedDb();
-
-      await createTaskHandler(
-        createHandlerContext({
-          body: { name: "Test item", listItemType },
-          safeDb: toSafeDbMock(scopedDb),
-          scopedDb,
-        }),
-      );
-
-      expect(answer).toHaveBeenCalledTimes(1);
-    }
-  });
+    expect(result).toMatchObject({ status: "error", error: { status: 404 } });
+    expect(changes).toEqual({});
+  }
 });

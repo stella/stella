@@ -3,13 +3,14 @@ import type { ComponentProps } from "react";
 import { cn } from "../lib/utils";
 
 /**
- * Every heading's look, by what it does on the screen. One light line leads:
- * `display` on a screen that opens or closes a flow, `title` on every other.
- * The rest only name things, so they stay small.
+ * Use `reader` for a legal document title, `display` to open or close a flow
+ * and `title` for other screens. Smaller headings name groups and controls.
  */
 export const HEADING_VARIANT_CLASS_NAMES = {
   display: "text-3xl font-light tracking-tight",
   title: "text-2xl font-light tracking-tight",
+  /** The document title above the text in a legal reader. */
+  reader: "text-3xl leading-tight font-normal sm:text-4xl",
   /** A group of content inside a screen. */
   section: "text-base font-medium",
   /** A card, a row group, or a page's name in its top bar. */

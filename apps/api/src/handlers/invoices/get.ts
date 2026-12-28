@@ -1,5 +1,6 @@
 import { Result } from "better-result";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { invoiceCreditPreview } from "@stll/invoicing/payment-amounts";
 import { withBillingRead } from "@stll/permissions";
@@ -18,6 +19,7 @@ import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
 import {
   INVOICE_CREDITED_AMOUNT_EXTRA,
   invoiceCreditedAmountSql,
+  invoiceGrossCreditForPreview,
   invoicePaidAmountSql,
   invoicePaymentAmounts,
   invoicePaymentView,
@@ -43,14 +45,24 @@ const CREDIT_NOTES_LISTED = 50;
 
 const readOriginal = async (
   tx: Transaction,
-  {
-    originalInvoiceId,
-    organizationId,
-  }: Pick<typeof invoices.$inferSelect, "originalInvoiceId" | "organizationId">,
+  invoice: Pick<
+    typeof invoices.$inferSelect,
+    | "id"
+    | "originalInvoiceId"
+    | "organizationId"
+    | "currency"
+    | "totalAmount"
+    | "status"
+    | "documentType"
+  >,
 ) => {
+  const { originalInvoiceId, organizationId } = invoice;
   if (originalInvoiceId === null) {
     return undefined;
   }
+  const draft = alias(invoices, "credit_draft");
+  const preview =
+    invoice.documentType === "credit_note" && invoice.status === "draft";
   const [original] = await tx
     .select({
       id: invoices.id,
@@ -65,12 +77,34 @@ const readOriginal = async (
       }),
       paidAmount: invoicePaidAmountSql(invoices),
       creditedAmount: invoiceCreditedAmountSql(invoices),
+      grossCreditedAmount: preview
+        ? invoiceGrossCreditForPreview(invoices)
+        : sql<null>`NULL`,
     })
     .from(invoices)
     .where(
       and(
         eq(invoices.id, originalInvoiceId),
         eq(invoices.organizationId, organizationId),
+        // Read the original's balances only for the draft we inspected.
+        preview
+          ? exists(
+              tx
+                .select({ id: draft.id })
+                .from(draft)
+                .where(
+                  and(
+                    eq(draft.id, invoice.id),
+                    eq(draft.organizationId, organizationId),
+                    eq(draft.originalInvoiceId, originalInvoiceId),
+                    eq(draft.status, "draft"),
+                    eq(draft.documentType, "credit_note"),
+                    eq(draft.currency, invoice.currency),
+                    eq(draft.totalAmount, invoice.totalAmount),
+                  ),
+                ),
+            )
+          : undefined,
       ),
     )
     .limit(1);

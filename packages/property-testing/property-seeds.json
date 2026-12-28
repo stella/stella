@@ -44,7 +44,7 @@
       "date": "2026-12-27"
     }
   ],
-  "apps/api/src/handlers/chat/live-reload-parity-properties.integration.test.ts::matches a reload and the ledger after every action the page offers": [
+  "apps/api/src/handlers/chat/live-reload-parity-page-actions.integration.test.ts::matches a reload and the ledger after every action the page offers": [
     {
       "seed": 20260901,
       "path": "14",
@@ -60,7 +60,7 @@
       "date": "2026-12-21"
     }
   ],
-  "apps/api/src/handlers/chat/live-reload-parity-properties.integration.test.ts::matches a reload and the ledger when a new message is typed past waiting cards": [
+  "apps/api/src/handlers/chat/live-reload-parity-waiting-cards.integration.test.ts::matches a reload and the ledger when a new message is typed past waiting cards": [
     {
       "seed": 20260901,
       "path": "4",

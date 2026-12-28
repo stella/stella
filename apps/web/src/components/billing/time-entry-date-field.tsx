@@ -58,6 +58,7 @@ export const TimeEntryDateField = ({
           minDate={dates.earliestDate}
           onChange={(date) => onChange(date ?? "")}
           value={value}
+          yearlessDate="latest"
           variant="field"
         />
       )}

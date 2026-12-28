@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { member, user } from "@/api/db/auth-schema";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { desktopEditSessions, entities } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -81,7 +82,7 @@ export const readUnsavedText = async ({
       and(
         eq(desktopEditSessions.workspaceId, workspaceId),
         inArray(desktopEditSessions.entityId, entityIds),
-        eq(desktopEditSessions.status, "open"),
+        lifecycleIs(desktopEditSessions.status, "open"),
         isNotNull(desktopEditSessions.checkpointUpdatedAt),
       ),
     )

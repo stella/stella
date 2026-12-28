@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "V chatu se nenabízí. Potřebuje nástroj, který tam není k dispozici: {tools}",
     "toolDescriptions": {
-      "anonymize": "Skryje jména klientů, čísla účtů a adresy dřív, než se cokoli odešle poskytovateli AI, a v odpovědi je pro vás zase doplní.",
+      "anonymize": "Jména, čísla účtů a adresy nahradí dřív, než se cokoli odešle poskytovateli AI, a v odpovědi je zase doplní. Před odesláním text zkontrolujte, přesnost není stoprocentní.",
       "ares": "Vyhledejte českou společnost podle názvu nebo IČO ve státním registru.",
       "boe": "Najděte v oficiálním španělském věstníku účinné předpisy, denní vydání i oznámení o společnostech.",
       "brreg": "Vyhledejte norskou společnost podle názvu nebo čísla (organisasjonsnummer) ve státním rejstříku.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Shrňte klíčové povinnosti v této smlouvě",
         "steps": {
           "anonymize": {
-            "body": "Před odesláním skryje osobní údaje a v odpovědi je zase doplní.",
+            "body": "Před odesláním nahradí osobní údaje a v odpovědi je zase doplní. Text předem zkontrolujte, přesnost není stoprocentní.",
             "title": "Odeslat anonymizovaně",
             "when": "Zapněte, když text obsahuje osobní údaje a otázka nestojí na tom, kdo jsou strany. Nechte vypnuté, když jde právě o totožnost, třeba u kontroly střetu zájmů: zástupné hodnoty odeberou přesně to, na co se ptáte."
           },
@@ -703,6 +703,8 @@
     "bookTab": "Kniha",
     "bookUnreadable": "Tento soubor nelze přečíst. Odeberte ho, nebo ho opravte a otevřete znovu.",
     "caseLawHeading": "Judikatura",
+    "chapterProgress": "Kapitola {current} z {total}",
+    "chapters": "Kapitoly",
     "checkOriginalText": "Některé znaky v této části mohou být nečitelné. Před citováním zkontrolujte originál.",
     "chooseFiles": "Vybrat soubory",
     "citationMissing": "V údajích o knize chybí: {details}",
@@ -782,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtrovat kolekce…",
     "filterPrivate": "Soukromé",
     "filterShared": "Sdílené",
-    "findAction": "Najít",
+    "findInBook": "Hledat v knize",
     "footnotesHeading": "Poznámky pod čarou",
     "frontMatterBlockUnread": "Řádek {line}: údaje na začátku souboru nelze přečíst, proto zůstanou v knize jako text. Opravte je v souboru.",
     "frontMatterCommentsOnUnread": "Řádek {line}: „comments-on“ není adresa předpisu. Nadpisy se nepropojí s žádným předpisem, dokud soubor neopravíte.",
@@ -853,9 +855,7 @@
     "searchBooksPlaceholder": "Hledat knihy, autory, předpisy…",
     "searchEmptyHint": "Zadejte text a prohledejte všechny kapitoly tohoto vydání.",
     "searchInBookPlaceholder": "Hledat v této knize…",
-    "searchTab": "Hledat",
     "searching": "Vyhledávání…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Rok vydání",
     "sourceFileLabel": "Zdrojový soubor",
     "sourceFilesHeading": "Zdrojové soubory",

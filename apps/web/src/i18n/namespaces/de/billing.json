@@ -282,11 +282,14 @@
         "description": "Bezahlte Anzahlungen, die derselbe Verkäufer diesem Mandanten in {currency} gestellt hat. Jeder Abzug zieht die Umsatzsteuer ab, die die Anzahlung ausgewiesen hat.",
         "exportUnsupported": "Dieses Format kann Anzahlungsabzüge nicht abbilden. Exportieren Sie die Rechnung als ISDOC oder UBL oder laden Sie das PDF herunter.",
         "none": "Keine bezahlte Anzahlung ist mehr abzuziehen.",
+        "overTotal": "Die Abzüge übersteigen den Rechnungsbetrag um {amount}.",
+        "projected": "Bei Annahme der Abzüge zu zahlen: {amount}",
         "refused": "Der Abzug der Anzahlung wurde abgelehnt. Prüfen Sie die Beträge sowie Verkäufer und Währung der Rechnung.",
         "save": "Abzüge speichern",
         "skip": "Nicht abziehen",
         "title": "Bezahlte Anzahlungen abziehen",
-        "tooMany": "Es gibt mehr bezahlte Anzahlungen, als dieser Dialog anzeigt."
+        "tooMany": "Es gibt mehr bezahlte Anzahlungen, als dieser Dialog anzeigt.",
+        "unlisted": "Beim Speichern werden bestehende Abzüge entfernt, die in dieser Liste fehlen."
       },
       "deleteDraftTitle": "Diesen Rechnungsentwurf löschen?",
       "dueDate": "Fälligkeitsdatum",
@@ -324,6 +327,12 @@
       "noNumberYet": "Noch keine Nummer",
       "nothingOutstanding": "Nichts offen",
       "overdue": "Überfällig",
+      "overdueByAge": {
+        "over90": "Mehr als 90 Tage überfällig",
+        "through30": "1–30 Tage überfällig",
+        "through60": "31–60 Tage überfällig",
+        "through90": "61–90 Tage überfällig"
+      },
       "overdueCount": "{count, plural, one {# Rechnung überfällig} other {# Rechnungen überfällig}}",
       "paidAt": "Bezahlt am",
       "payments": {
@@ -349,6 +358,7 @@
         "title": "Zahlungen",
         "unconfirmed": "Die Zahlung wurde möglicherweise bereits erfasst. Prüfen Sie die Zahlungen zu dieser Rechnung, bevor Sie es erneut versuchen.",
         "void": "Zahlung stornieren",
+        "voidPreview": "Nach Stornierung dieser Zahlung · {balance}.",
         "voidTitle": "Zahlung über {amount} stornieren?",
         "voided": "Storniert"
       },
@@ -564,8 +574,9 @@
       "tableNamePlaceholder": "z.B. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Der Betrag wird wieder fällig.",
+      "confirmVoid": "Die Erstattung bleibt als storniert vermerkt. Es wird kein Geld überwiesen.",
       "date": "Erstattungsdatum",
+      "historical": "Für ein früheres Datum hängt die Erstattungsgrenze vom damaligen Saldo und allen seither erfassten Erstattungen ab.",
       "record": "Erstattung erfassen",
       "remainingAfter": "Nach dieser Erstattung könnten noch bis zu {amount} erstattet werden.",
       "summary": "Erstattet {amount}",
@@ -574,6 +585,7 @@
       "unconfirmed": "Prüfen Sie vor einem erneuten Versuch den Verlauf. Die Erstattung wurde möglicherweise bereits erfasst.",
       "void": "Erstattung stornieren",
       "voidFirst": "Stornieren Sie zuerst die zugehörigen Erstattungseinträge und dann diese Zahlung.",
+      "voidPreview": "Nach der Stornierung belaufen sich die erfassten Erstattungen für diese Gutschrift auf {amount}.",
       "voidTitle": "Erstattung über {amount} stornieren?"
     },
     "revertToDraft": "In Entwurf zurückversetzen",

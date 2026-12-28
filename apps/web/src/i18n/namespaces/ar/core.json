@@ -887,10 +887,11 @@
     "starts_with": "يبدأ بـ"
   },
   "guidance": {
-    "notCaseLaw": "إرشادات صادرة عن جهة تنظيمية. هذا ليس حكمًا قضائيًا.",
+    "notCaseLaw": "إرشادات تنظيمية وليست حكماً قضائياً",
     "openAtPublisher": "فتح لدى الناشر",
     "source": "المصدر: {attribution}",
-    "textUnavailable": "نص هذا المستند غير متاح هنا. اقرأه لدى الناشر."
+    "textUnavailable": "نص هذا المستند غير متاح هنا. اقرأه لدى الناشر.",
+    "title": "إرشادات"
   },
   "navigation": {
     "chat": "الدردشة",
@@ -1000,8 +1001,24 @@
     "registryCredentialUserAgentHint": "أدخل اسم المؤسسة وبريدًا إلكترونيًا للتواصل. ستُحفظ البيانات بأمان لجميع أعضاء مؤسستك.",
     "registryDetails": {
       "actingClause": "صلاحية التمثيل",
+      "companiesHouseStatus": {
+        "administration": "تحت إدارة مسؤول الإعسار",
+        "closed": "مغلقة",
+        "convertedClosed": "تحوّلت أو أُغلقت",
+        "dissolved": "منحلّة",
+        "insolvencyProceedings": "قيد إجراءات الإعسار",
+        "liquidation": "قيد التصفية",
+        "receivership": "تحت الحراسة القضائية",
+        "registered": "مسجّلة",
+        "removed": "شُطبت من السجل",
+        "unknown": "الحالة غير معروفة",
+        "voluntaryArrangement": "تسوية طوعية"
+      },
+      "companyDetails": "بيانات الشركة",
+      "copyWording": "نسخ النص",
       "courtFile": "رقم الملف",
       "dissolved": "تاريخ الانقضاء",
+      "editFormat": "تعديل الصيغة",
       "enrichmentUnavailable": "تفاصيل السجل التجاري غير متاحة مؤقتًا",
       "entered": "تاريخ القيد",
       "established": "تاريخ التأسيس",

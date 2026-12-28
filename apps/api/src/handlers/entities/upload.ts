@@ -176,7 +176,7 @@ type GeneratedDocumentDraftThreadLink = {
   workspaceId: SafeId<"workspace">;
 };
 
-export const resolveGeneratedDocumentDraftThreadScope = ({
+const resolveGeneratedDocumentDraftThreadScope = ({
   destinationWorkspaceId,
   threadWorkspaceId,
 }: {
@@ -185,7 +185,7 @@ export const resolveGeneratedDocumentDraftThreadScope = ({
 }): "already-scoped" | "promote" =>
   threadWorkspaceId === destinationWorkspaceId ? "already-scoped" : "promote";
 
-export const hasExactGeneratedDocumentDraftThreadLink = ({
+const hasExactGeneratedDocumentDraftThreadLink = ({
   existingLinks,
   expected,
 }: {
@@ -211,7 +211,7 @@ export const hasExactGeneratedDocumentDraftThreadLink = ({
   );
 };
 
-export const resolveGeneratedDocumentDraftThreadLinkPreflight = ({
+const resolveGeneratedDocumentDraftThreadLinkPreflight = ({
   hasExistingLink,
 }: {
   hasExistingLink: boolean;

@@ -887,10 +887,11 @@
     "starts_with": "commence par"
   },
   "guidance": {
-    "notCaseLaw": "Lignes directrices émises par un régulateur. Il ne s’agit pas d’une décision de justice.",
+    "notCaseLaw": "Orientations réglementaires et non décision de justice",
     "openAtPublisher": "Ouvrir chez l’éditeur",
     "source": "Source : {attribution}",
-    "textUnavailable": "Le texte de ce document n’est pas disponible ici. Consultez-le chez l’éditeur."
+    "textUnavailable": "Le texte de ce document n’est pas disponible ici. Consultez-le chez l’éditeur.",
+    "title": "Orientations"
   },
   "navigation": {
     "chat": "Conversation",
@@ -1000,8 +1001,24 @@
     "registryCredentialUserAgentHint": "Saisissez le nom de votre organisation et une adresse e-mail de contact. Ces informations seront enregistrées de manière sécurisée pour toute votre organisation.",
     "registryDetails": {
       "actingClause": "Pouvoir de représentation",
+      "companiesHouseStatus": {
+        "administration": "Sous administration judiciaire",
+        "closed": "Fermée",
+        "convertedClosed": "Transformée ou fermée",
+        "dissolved": "Dissoute",
+        "insolvencyProceedings": "En procédure d’insolvabilité",
+        "liquidation": "En liquidation",
+        "receivership": "Sous séquestre",
+        "registered": "Immatriculée",
+        "removed": "Radiée du registre",
+        "unknown": "Statut inconnu",
+        "voluntaryArrangement": "Accord volontaire"
+      },
+      "companyDetails": "Informations sur la société",
+      "copyWording": "Copier le texte",
       "courtFile": "Numéro de dossier",
       "dissolved": "Dissolution",
+      "editFormat": "Modifier le format",
       "enrichmentUnavailable": "Les informations du registre du commerce sont temporairement indisponibles",
       "entered": "Immatriculation",
       "established": "Constitution",

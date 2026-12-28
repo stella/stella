@@ -118,7 +118,7 @@ import {
 } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { brandPersistedReportExportId } from "@/api/lib/safe-id-boundaries";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import { fileNameWithExtension } from "@/api/lib/sanitize-filename";
 import {
   libraryUseOperationKey,
   recordLibraryUses,
@@ -733,9 +733,10 @@ const runExport = async ({
     return;
   }
 
-  const fileName = sanitizeFilename(
-    `${workspaceName} - ${filled.templateName}.${delivery.ext}`,
-  );
+  const fileName = fileNameWithExtension({
+    name: `${workspaceName} - ${filled.templateName}`,
+    extension: `.${delivery.ext}`,
+  });
 
   if (row.mode === "workspace") {
     await publishWorkspaceExport({

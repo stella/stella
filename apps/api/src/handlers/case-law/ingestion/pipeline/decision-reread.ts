@@ -12,6 +12,7 @@ import type { Transaction } from "@/api/db/types";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type { describeRowUpdateTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
 import type { ProtectedReplacement } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { evaluateRereadGate } from "@/api/lib/case-law/reread-gate";
 import { Stream } from "@/api/lib/case-law/reread-original-extract";
 import { settleRereadItemTx } from "@/api/lib/case-law/reread-store";
@@ -288,6 +289,7 @@ export const admitReplacementTx = async (
       sourceHash: decisions.sourceHash,
       reader: readerContextColumns,
       observationOrder: decisions.sourceObservationOrder,
+      loadable: loadableDecisionSql(),
       identity: replacementIdentity,
     })
     .from(decisions)
@@ -321,7 +323,7 @@ export const admitReplacementTx = async (
     !astS3Key ||
     identity.redactedAt !== null ||
     identity.withdrawnAt !== null ||
-    identity.retiredAt !== null
+    !row.loadable
   ) {
     return null;
   }

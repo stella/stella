@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Not offered in chat. It needs a tool that isn't available there: {tools}",
     "toolDescriptions": {
-      "anonymize": "Hides client names, account numbers and addresses before anything goes to an AI provider, and puts them back for you.",
+      "anonymize": "Replaces names, account numbers and addresses before anything goes to an AI provider, and puts them back for you. Check your text before you send it: accuracy is not 100%.",
       "ares": "Look up a Czech company by its name or number (IČO) in the state register.",
       "boe": "Find Spanish laws in force, the daily gazette and company notices in the official state gazette.",
       "brreg": "Look up a Norwegian company by its name or number (organisasjonsnummer) in the state register.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Summarize the key obligations in this contract",
         "steps": {
           "anonymize": {
-            "body": "Hides personal data before sending, then restores it in the answer.",
+            "body": "Replaces personal data before sending, then restores it in the answer. Check your text first: accuracy is not 100%.",
             "title": "Send anonymized",
             "when": "Turn it on when the text carries personal data and the question does not turn on who the parties are. Leave it off when identity is the point, such as a conflict check, because placeholders take away exactly what you are asking about."
           },
@@ -703,6 +703,8 @@
     "bookTab": "Book",
     "bookUnreadable": "This file cannot be read. Remove it, or correct it and open it again.",
     "caseLawHeading": "Case law",
+    "chapterProgress": "Chapter {current} of {total}",
+    "chapters": "Chapters",
     "checkOriginalText": "Some characters in this section may be unreadable. Check the original before quoting.",
     "chooseFiles": "Choose files",
     "citationMissing": "Missing in the book’s details: {details}",
@@ -782,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filter collections…",
     "filterPrivate": "Private",
     "filterShared": "Shared",
-    "findAction": "Find",
+    "findInBook": "Find in book",
     "footnotesHeading": "Footnotes",
     "frontMatterBlockUnread": "Line {line}: the fields at the start of the file cannot be read, so they stay in the book as text. Correct them in the file.",
     "frontMatterCommentsOnUnread": "Line {line}: “comments-on” is not the address of an act. The headings are not linked to any act until you correct the file.",
@@ -853,9 +855,7 @@
     "searchBooksPlaceholder": "Search books, authors, statutes…",
     "searchEmptyHint": "Type to search across all chapters of this edition.",
     "searchInBookPlaceholder": "Search inside this book…",
-    "searchTab": "Search",
     "searching": "Searching…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Publication year",
     "sourceFileLabel": "Source file",
     "sourceFilesHeading": "Source files",

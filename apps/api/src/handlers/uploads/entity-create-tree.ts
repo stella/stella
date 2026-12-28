@@ -310,7 +310,7 @@ const prepareSignedFiles = async ({
     const sanitizedName = sanitizeFilename(file.name);
     const resolvedMime = resolveUploadMime({
       declaredMime: file.mimeType,
-      fileName: sanitizedName,
+      statedName: file.name,
     });
     const tmpKey = tmpUploadKey({
       organizationId,

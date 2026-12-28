@@ -46,7 +46,7 @@ const isStringArray = (value: unknown): value is string[] =>
  * which has no saved views to read yet, draws its loading body from this, so
  * the body it paints is the one the member left, never a guess.
  */
-export type InboxLastLayout =
+type InboxLastLayout =
   | {
       type: "kanban";
       groupByPropertyId: string | null;

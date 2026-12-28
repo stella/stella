@@ -10,7 +10,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
-import { PageBackBarFace } from "@/components/page-back.pending";
+import { PageBackIcon } from "@/components/page-back.pending";
 import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
 import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
@@ -35,20 +35,16 @@ export const CorrespondenceDetailShell = ({
   title?: ReactNode;
 }) => (
   <div className="flex h-full flex-col">
-    {bar}
     <ScrollArea className="min-h-0 flex-1">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6">
+      <div className="mx-auto flex w-full max-w-[800px] flex-col gap-6 px-4 py-6 sm:px-10 sm:py-10">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {bar}
+          {actions}
+        </div>
         {title !== undefined && (
-          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-            <Heading
-              className="min-w-0 flex-1 basis-72 wrap-break-word"
-              level={1}
-              variant="title"
-            >
-              {title}
-            </Heading>
-            {actions}
-          </div>
+          <Heading level={1} variant="display" className="wrap-anywhere">
+            {title}
+          </Heading>
         )}
         {children}
       </div>
@@ -62,7 +58,9 @@ export const CorrespondenceDetailActions = ({
 }: {
   children: ReactNode;
 }) => (
-  <div className="flex w-full items-center gap-2 sm:w-auto">{children}</div>
+  <div className="flex w-full min-w-0 items-center justify-between gap-1 sm:w-auto max-sm:[&_button]:px-2 max-sm:[&_button]:text-xs [&>div]:min-w-0">
+    {children}
+  </div>
 );
 
 /** Closing a new message is the page's next step; reopening one is not. */
@@ -97,12 +95,14 @@ export const CorrespondenceHead = ({
   from: ReactNode;
   recipients: ReactNode;
 }) => (
-  <div className="flex flex-col gap-3">
+  <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 border-b pb-5">
     <div className="text-muted-foreground flex flex-col gap-0.5 text-sm wrap-anywhere">
       <div>{from}</div>
       <div>{recipients}</div>
-      {date !== undefined && <div>{date}</div>}
     </div>
+    {date !== undefined && (
+      <div className="text-muted-foreground text-sm">{date}</div>
+    )}
     {children}
   </div>
 );
@@ -115,7 +115,7 @@ export const CorrespondenceBody = ({
   children: ReactNode;
   label?: string;
 }) => (
-  <section aria-label={label} className="border-t pt-6">
+  <section aria-label={label} className="min-w-0">
     {children}
   </section>
 );
@@ -228,10 +228,10 @@ const CorrespondenceDetailPendingView = () => {
         </CorrespondenceDetailActions>
       }
       bar={
-        <PageBackBarFace
-          title={<PendingText id="correspondence.title" />}
-          titleRole="label"
-        />
+        <span className="text-muted-foreground flex items-center gap-2 text-sm">
+          <PageBackIcon />
+          <PendingText id="correspondence.allMessages" />
+        </span>
       }
       title={
         summary === null || summary.subject === "" ? (

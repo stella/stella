@@ -29,11 +29,12 @@ import type {
 import type { DocumentAst, ParagraphBlock } from "@stll/legal-ast/document-ast";
 
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawAnalysisFailures,
+  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { createScopedDb } from "@/api/db/scoped";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -52,8 +53,8 @@ import type { DetachedModelActionStarter } from "@/api/lib/rate-limit/model-acti
 import { outputTokensWithinModelLimit } from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { PROVIDER_SETUP_ERROR_FIXTURES } from "@/api/tests/fixtures/provider-setup-errors";
+import { readerDb } from "@/api/tests/helpers/case-law-filter-scope-fixture";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
-import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -68,7 +69,6 @@ import {
 const ORG_A = toSafeId<"organization">("org_analysis_a");
 const ORG_B = toSafeId<"organization">("org_analysis_b");
 const FINGERPRINT = "f".repeat(64);
-const USER_ID = toSafeId<"user">("user_analysis");
 
 const paragraph = (anchorId: string, plainText: string): ParagraphBlock => ({
   id: anchorId,
@@ -367,6 +367,7 @@ describe("a failed analysis run", () => {
     retry = false,
     deadlineMs,
     beforeClaim,
+    beforeAnswer,
     derivedAi = true,
   }: {
     decisionId: SafeId<"caseLawDecision">;
@@ -376,6 +377,7 @@ describe("a failed analysis run", () => {
     retry?: boolean;
     deadlineMs?: number;
     beforeClaim?: () => Promise<void>;
+    beforeAnswer?: () => Promise<void>;
     derivedAi?: boolean;
   }) => {
     const starts = { count: 0 };
@@ -385,9 +387,7 @@ describe("a failed analysis run", () => {
         panic("No significance refresh is expected here"),
       startModelAction: inlineStarter(organizationId, starts),
       decisionId,
-      scopedDb: executeRowsScopedDb(
-        createScopedDb(db, [], organizationId, USER_ID),
-      ),
+      caseLawDb: readerDb(db),
       organizationId,
       orgAIConfig,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
@@ -395,7 +395,10 @@ describe("a failed analysis run", () => {
       retry,
       store: createDbAnalysisStore(db),
       derivedAi,
-      resolveTextModel: async () => await model,
+      resolveTextModel: async () => {
+        await beforeAnswer?.();
+        return await model;
+      },
       ...(deadlineMs === undefined ? {} : { deadlineMs }),
       ...(beforeClaim === undefined ? {} : { beforeClaim }),
     });
@@ -653,6 +656,78 @@ describe("a failed analysis run", () => {
     // The claim is released, so the next read answers the withdrawal.
     expect(await storedValue(decisionId)).toBeNull();
   });
+
+  test("a restored decision waits for explicit retry after a refused save", async () => {
+    const decisionId = await insertDecision();
+    const mark = async (textWithdrawnAt: Date | null) => {
+      await db
+        .update(caseLawDecisions)
+        .set({ textWithdrawnAt })
+        .where(eq(caseLawDecisions.id, decisionId));
+    };
+    const request = { decisionId, model: fakeGoogle(["valid", "valid"]).model };
+    await read({
+      ...request,
+      beforeAnswer: async () => await mark(new Date("2026-01-01T00:00:00Z")),
+    });
+    expect(await storedValue(decisionId)).toBeNull();
+    await mark(null);
+    const poll = await read(request);
+    expect(poll.starts).toBe(0);
+    expect(poll.response.status).toBe("error");
+    expect((await read({ ...request, retry: true })).starts).toBe(1);
+    expect(await storedValue(decisionId)).toHaveProperty("tree");
+  });
+
+  test.each(["retired", "withdrawn"] as const)(
+    "a decision %s after the claim accepts no partial or finished analysis",
+    async (state) => {
+      const decisionId = await insertDecision();
+      const store = createDbAnalysisStore(db);
+      const now = new Date("2026-10-19T00:00:00.000Z");
+      const sentinel = analysisSentinel(FINGERPRINT, now);
+      await holdRow(decisionId, sentinel);
+      switch (state) {
+        case "retired":
+          await db.insert(caseLawDecisionAliases).values({
+            retiredDecisionId: decisionId,
+            canonicalDecisionId: await insertDecision(),
+            pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+          });
+          break;
+        case "withdrawn":
+          await db
+            .update(caseLawDecisions)
+            .set({ textWithdrawnAt: now })
+            .where(eq(caseLawDecisions.id, decisionId));
+          break;
+      }
+      const partial = await store.savePartial({
+        decisionId,
+        partialTree: [],
+        sentinel,
+      });
+      const complete = await store.save({
+        decisionId,
+        analysis: {
+          version: 2,
+          generatedAt: now.toISOString(),
+          model: "fixture",
+          inputFingerprint: FINGERPRINT,
+          tree: [],
+        },
+        contentHash: null,
+        ownership: { type: "generation", sentinel },
+      });
+      expect([partial, complete, await storedValue(decisionId)]).toEqual([
+        false,
+        false,
+        sentinel,
+      ]);
+      await store.clear({ decisionId, sentinel });
+      expect(await storedValue(decisionId)).toBeNull();
+    },
+  );
 
   test("a plain claim reads failures only after it holds the row lock", async () => {
     const decisionId = await insertDecision();

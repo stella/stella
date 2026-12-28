@@ -13,7 +13,6 @@ import {
   type PresignedUploadHeaders,
   presignUploadUrl,
 } from "@/api/lib/s3-presign";
-import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import {
   checkEntityCreateCapacityForInsert,
   checkEntityCreateTargetForInsert,
@@ -87,7 +86,7 @@ export const reservePresignedUpload = async function* ({
   // and the pending-upload row — no client-side normalization.
   const resolvedMime = resolveUploadMime({
     declaredMime: file.mimeType,
-    fileName: sanitizeFilenamePreservingExtension(file.name),
+    statedName: file.name,
   });
 
   const uploadId = createSafeId<"pendingUpload">();
