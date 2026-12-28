@@ -1,5 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { panic } from "better-result";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { eq, inArray } from "drizzle-orm";
 
+import { auditLogs } from "@/api/db/schema";
+import { createScopedDb } from "@/api/db/scoped";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -8,100 +19,196 @@ import {
   recordAuditGroups,
 } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
-import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import {
+  getTestDb,
+  releaseTestDb,
+  withQueryLogger,
+} from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const safeId = <T extends SafeIdType>(value: string) =>
-  asTestRaw<SafeId<T>>(value);
+let database: TestDatabase;
+let ids: TestIds;
 
-test("background audit groups batch tenant rows and preserve each group's provenance", async () => {
-  const inserts: Record<string, unknown>[][] = [];
-  const tx = transactionDouble({
-    insert: () => ({
-      values: async (rows: Record<string, unknown>[]) => {
-        inserts.push(rows);
-      },
-    }),
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
+
+beforeEach(async () => {
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+});
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+type Execution = Parameters<
+  typeof createBackgroundAuditRecorder
+>[0]["execution"];
+
+const memberActing = (): NonNullable<Execution> => ({
+  performer: { id: ids.userA1, type: "user" },
+  trigger: { type: "direct" },
+});
+
+const bindings = () => ({
+  organizationId: ids.orgA,
+  userId: ids.userA1,
+  workspaceId: ids.wsA1,
+});
+
+const backgroundRecorder = (execution = memberActing()) =>
+  createBackgroundAuditRecorder({ ...bindings(), execution });
+
+/** Records on member A1's own connection; answers the stored rows in order. */
+const record = async (
+  events: AuditEvent[],
+  recorder: ReturnType<typeof createAuditRecorder> = backgroundRecorder(),
+) => {
+  await createScopedDb(
+    database,
+    [ids.wsA1],
+    ids.orgA,
+    ids.userA1,
+  )(async (tx) => {
+    await recorder(tx, events);
   });
-  const groups = ["org-1", "org-2"].map((organizationId) => ({
+  const rows = await database
+    .select()
+    .from(auditLogs)
+    .where(eq(auditLogs.organizationId, ids.orgA));
+  expect(rows).toHaveLength(events.length);
+  return events.map(
+    ({ resourceId }) =>
+      rows.find((row) => row.resourceId === resourceId) ??
+      panic(`${resourceId} was not recorded`),
+  );
+};
+
+test("one write records several organizations, each entry with its own organization, matter and group", async () => {
+  const groups = [
+    { organizationId: ids.orgA, workspaceId: ids.wsA1 },
+    { organizationId: ids.orgB, workspaceId: ids.wsB1 },
+  ].map(({ organizationId, workspaceId }) => ({
     bindings: {
-      organizationId: safeId<"organization">(organizationId),
+      organizationId,
       workspaceId: null,
-      userId: "user-1",
+      userId: ids.userA1,
       execution: {
-        performer: { type: "user" as const, id: safeId<"user">("user-1") },
+        performer: { type: "user" as const, id: ids.userA1 },
         trigger: { type: "system" as const, source: "membership_removal" },
       },
     },
     events: ["task-1", "task-2"].map((resourceId) => ({
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-      resourceId: `${organizationId}-${resourceId}`,
-      workspaceId: safeId<"workspace">(`${organizationId}-matter`),
-      changes: { assigneeUserId: { old: "user-1", new: null } },
+      resourceId,
+      workspaceId,
+      changes: { assigneeUserId: { old: ids.userA1, new: null } },
       metadata: { kind: "task" },
     })),
   }));
+  const writes: string[] = [];
+  const watched = withQueryLogger(database, {
+    logQuery: (query) => {
+      if (query.startsWith('insert into "audit_logs"')) {
+        writes.push(query);
+      }
+    },
+  });
 
-  await recordAuditGroups({ tx, groups });
+  await watched.transaction(async (tx) => {
+    await recordAuditGroups({ tx, groups: [] });
+    await recordAuditGroups({ tx, groups });
+  });
 
-  expect(inserts).toHaveLength(1);
-  const rows = inserts.flat();
+  expect(writes).toHaveLength(1);
+  const rows = await database
+    .select()
+    .from(auditLogs)
+    .where(inArray(auditLogs.organizationId, [ids.orgA, ids.orgB]));
   expect(rows).toHaveLength(4);
-  for (const [index, group] of groups.entries()) {
-    const groupRows = rows.slice(index * 2, index * 2 + 2);
-    expect(new Set(groupRows.map((row) => row["groupId"])).size).toBe(1);
-    for (const row of groupRows) {
+  for (const { bindings: group, events } of groups) {
+    const own = rows.filter(
+      ({ organizationId }) => organizationId === group.organizationId,
+    );
+    expect(own.map(({ resourceId }) => resourceId).toSorted()).toEqual([
+      "task-1",
+      "task-2",
+    ]);
+    expect(new Set(own.map(({ groupId }) => groupId)).size).toBe(1);
+    for (const row of own) {
       expect(row).toMatchObject({
-        organizationId: group.bindings.organizationId,
-        workspaceId: `${group.bindings.organizationId}-matter`,
-        performerId: "user-1",
+        workspaceId: events.at(0)?.workspaceId,
+        performerId: ids.userA1,
+        triggerType: "system",
         triggerSource: "membership_removal",
         activityCategory: "tasks",
-        changes: { assigneeUserId: { old: "user-1", new: null } },
+        changes: { assigneeUserId: { old: ids.userA1, new: null } },
       });
     }
   }
-  expect(new Set(rows.map((row) => row["groupId"])).size).toBe(groups.length);
-  await recordAuditGroups({ tx, groups: [] });
-  expect(inserts).toHaveLength(1);
-  await recordAuditGroups({
-    tx,
-    groups: groups.slice(0, 1),
-    recordAuditEvent: createAuditRecorder({
-      organizationId: safeId<"organization">("org-1"),
-      workspaceId: null,
-      userId: safeId<"user">("user-1"),
-      request: new Request("https://example.test/", {
-        headers: { "user-agent": "audit-group-test" },
-      }),
-      server: null,
-    }),
-  });
-  expect(inserts).toHaveLength(2);
-  expect(inserts.at(1)).toHaveLength(2);
-  for (const row of inserts.at(1) ?? []) {
-    expect(row).toMatchObject({
-      organizationId: "org-1",
-      workspaceId: "org-1-matter",
-      metadata: { userAgent: "audit-group-test" },
-    });
-  }
+  expect(new Set(rows.map(({ groupId }) => groupId)).size).toBe(2);
 });
 
-describe("createBackgroundAuditRecorder", () => {
-  test("stores bot provenance and keeps every event in one run group", async () => {
-    let inserted: Record<string, unknown>[] = [];
-    const tx = transactionDouble({
-      insert: () => ({
-        values: async (rows: Record<string, unknown>[]) => {
-          inserted = rows;
+test("groups written through a request's recorder carry that request", async () => {
+  const event = {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+    resourceId: "task-1",
+    metadata: { kind: "task" },
+  };
+  const recordAuditEvent = createAuditRecorder({
+    ...bindings(),
+    request: new Request("https://example.test/", {
+      headers: { "user-agent": "audit-group-test" },
+    }),
+    server: null,
+  });
+
+  const [row] = await record([event], async (tx) => {
+    await recordAuditGroups({
+      tx,
+      groups: [
+        {
+          bindings: { ...bindings(), execution: memberActing() },
+          events: [event],
         },
-      }),
+      ],
+      recordAuditEvent,
     });
-    const recorder = createBackgroundAuditRecorder({
-      execution: {
+  });
+
+  expect(row).toMatchObject({
+    workspaceId: ids.wsA1,
+    metadata: { kind: "task", userAgent: "audit-group-test" },
+  });
+});
+
+describe("who acted, and why", () => {
+  test("an agent's run keeps the agent, the person who sent it and one group", async () => {
+    const [task, field] = await record(
+      [
+        {
+          action: AUDIT_ACTION.CREATE,
+          changes: { created: { new: { kind: "task" }, old: null } },
+          resourceId: "task-1",
+          resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+        },
+        {
+          action: AUDIT_ACTION.UPDATE,
+          resourceId: "field-1",
+          resourceType: AUDIT_RESOURCE_TYPE.FIELD,
+        },
+      ],
+      backgroundRecorder({
         performer: {
           id: "contract-review",
           name: "Contract Review",
@@ -112,39 +219,12 @@ describe("createBackgroundAuditRecorder", () => {
           source: "chat",
           sourceId: "thread-1",
           type: "user_dispatch",
-          userId: safeId<"user">("user-1"),
+          userId: ids.userA1,
         },
-      },
-      organizationId: safeId<"organization">("org-1"),
-      userId: safeId<"user">("user-1"),
-      workspaceId: safeId<"workspace">("workspace-1"),
-    });
+      }),
+    );
 
-    await recorder(tx, [
-      {
-        action: AUDIT_ACTION.CREATE,
-        changes: {
-          created: { new: { kind: "task" }, old: null },
-        },
-        resourceId: "task-1",
-        resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-      },
-      {
-        action: AUDIT_ACTION.UPDATE,
-        resourceId: "field-1",
-        resourceType: AUDIT_RESOURCE_TYPE.FIELD,
-      },
-      {
-        action: AUDIT_ACTION.UPDATE,
-        resourceId: "obligation-1",
-        resourceType: AUDIT_RESOURCE_TYPE.WORK_OBLIGATION,
-      },
-    ]);
-
-    expect(inserted).toHaveLength(3);
-    expect(inserted[0]).toMatchObject({
-      activityCategory: "tasks",
-      groupId: inserted[1]?.["groupId"],
+    expect(task).toMatchObject({
       performerId: "contract-review",
       performerName: "Contract Review",
       performerType: "agent",
@@ -152,40 +232,30 @@ describe("createBackgroundAuditRecorder", () => {
       triggerSource: "chat",
       triggerSourceId: "thread-1",
       triggerType: "user_dispatch",
-      triggerUserId: "user-1",
+      triggerUserId: ids.userA1,
+      userId: ids.userA1,
     });
-    expect(inserted[1]).toMatchObject({ activityCategory: "documents" });
-    expect(inserted[2]).toMatchObject({ activityCategory: "tasks" });
+    expect(task?.groupId).toBeString();
+    expect(field?.groupId).toBe(task?.groupId ?? null);
   });
 
-  test("stores the transport source for a directly acting user", async () => {
-    let inserted: Record<string, unknown>[] = [];
-    const tx = transactionDouble({
-      insert: () => ({
-        values: async (rows: Record<string, unknown>[]) => {
-          inserted = rows;
+  test("a person acting directly keeps the way they came in", async () => {
+    const [row] = await record(
+      [
+        {
+          action: AUDIT_ACTION.UPDATE,
+          resourceId: "matter-1",
+          resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
         },
-      }),
-    });
-    const recorder = createBackgroundAuditRecorder({
-      execution: {
-        performer: { id: safeId<"user">("user-1"), type: "user" },
+      ],
+      backgroundRecorder({
+        performer: { id: ids.userA1, type: "user" },
         trigger: { source: "mcp", type: "direct" },
-      },
-      organizationId: safeId<"organization">("org-1"),
-      userId: safeId<"user">("user-1"),
-      workspaceId: safeId<"workspace">("workspace-1"),
-    });
+      }),
+    );
 
-    await recorder(tx, {
-      action: AUDIT_ACTION.UPDATE,
-      resourceId: "matter-1",
-      resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
-    });
-
-    expect(inserted[0]).toMatchObject({
-      activityCategory: "matter",
-      performerId: "user-1",
+    expect(row).toMatchObject({
+      performerId: ids.userA1,
       performerName: null,
       performerType: "user",
       triggerType: "direct",
@@ -194,224 +264,163 @@ describe("createBackgroundAuditRecorder", () => {
     });
   });
 
-  test("infers flow run provenance from the audited resource", async () => {
-    let inserted: Record<string, unknown>[] = [];
-    const tx = transactionDouble({
-      insert: () => ({
-        values: async (rows: Record<string, unknown>[]) => {
-          inserted = rows;
-        },
-      }),
-    });
-    const recorder = createBackgroundAuditRecorder({
-      execution: {
-        performer: { id: safeId<"user">("user-1"), type: "user" },
-        trigger: { type: "direct" },
-      },
-      organizationId: safeId<"organization">("org-1"),
-      userId: safeId<"user">("user-1"),
-      workspaceId: safeId<"workspace">("workspace-1"),
-    });
-
-    await recorder(tx, {
+  test("a flow's run is its own run, unless another run is named", async () => {
+    const event = {
       action: AUDIT_ACTION.EXECUTE,
       resourceId: "flow-run-1",
       resourceType: AUDIT_RESOURCE_TYPE.FLOW_RUN,
-    });
+    };
+    const [own] = await record([event]);
+    expect(own?.runId).toBe("flow-run-1");
 
-    expect(inserted[0]).toMatchObject({ runId: "flow-run-1" });
-  });
-
-  test("keeps explicit run provenance and categorizes playbook execution", async () => {
-    let inserted: Record<string, unknown>[] = [];
-    const tx = transactionDouble({
-      insert: () => ({
-        values: async (rows: Record<string, unknown>[]) => {
-          inserted = rows;
-        },
-      }),
-    });
-    const recorder = createBackgroundAuditRecorder({
-      execution: {
+    ids = createTestIds();
+    await setupRlsTestData(database, ids);
+    const [named] = await record(
+      [event],
+      backgroundRecorder({
         performer: { id: "router", name: "Router", type: "service" },
         runId: "service-run-1",
         trigger: { type: "system" },
-      },
-      organizationId: safeId<"organization">("org-1"),
-      userId: safeId<"user">("user-1"),
-      workspaceId: safeId<"workspace">("workspace-1"),
-    });
-
-    await recorder(tx, {
-      action: AUDIT_ACTION.EXECUTE,
-      resourceId: "playbook-1",
-      resourceType: AUDIT_RESOURCE_TYPE.PLAYBOOK,
-    });
-
-    expect(inserted[0]).toMatchObject({
-      activityCategory: "automation",
-      runId: "service-run-1",
-    });
-  });
-
-  test("categorizes correspondence as matter correspondence activity", async () => {
-    let inserted: Record<string, unknown>[] = [];
-    const tx = transactionDouble({
-      insert: () => ({
-        values: async (rows: Record<string, unknown>[]) => {
-          inserted = rows;
-        },
       }),
-    });
-    const recorder = createBackgroundAuditRecorder({
-      execution: {
-        performer: { id: safeId<"user">("user-1"), type: "user" },
-        trigger: { type: "direct" },
-      },
-      organizationId: safeId<"organization">("org-1"),
-      userId: safeId<"user">("user-1"),
-      workspaceId: safeId<"workspace">("workspace-1"),
-    });
-
-    await recorder(tx, {
-      action: AUDIT_ACTION.CREATE,
-      metadata: { subject: "Court filing" },
-      resourceId: "correspondence-1",
-      resourceType: AUDIT_RESOURCE_TYPE.CORRESPONDENCE,
-    });
-
-    expect(inserted[0]).toMatchObject({
-      activityCategory: "correspondence",
-      resourceType: "correspondence",
-    });
-  });
-
-  test("categorizes deleted task entities from the persisted diff", async () => {
-    let inserted: Record<string, unknown>[] = [];
-    const tx = transactionDouble({
-      insert: () => ({
-        values: async (rows: Record<string, unknown>[]) => {
-          inserted = rows;
-        },
-      }),
-    });
-    const recorder = createBackgroundAuditRecorder({
-      execution: {
-        performer: { id: safeId<"user">("user-1"), type: "user" },
-        trigger: { type: "direct" },
-      },
-      organizationId: safeId<"organization">("org-1"),
-      userId: safeId<"user">("user-1"),
-      workspaceId: safeId<"workspace">("workspace-1"),
-    });
-
-    await recorder(tx, {
-      action: AUDIT_ACTION.DELETE,
-      changes: {
-        deleted: {
-          new: null,
-          old: { id: "task-1", kind: "task" },
-        },
-      },
-      resourceId: "task-1",
-      resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-    });
-
-    expect(inserted[0]).toMatchObject({ activityCategory: "tasks" });
-  });
-
-  test("categorizes task field edits from the owning entity kind", async () => {
-    let inserted: Record<string, unknown>[] = [];
-    const tx = transactionDouble({
-      insert: () => ({
-        values: async (rows: Record<string, unknown>[]) => {
-          inserted = rows;
-        },
-      }),
-    });
-    const recorder = createBackgroundAuditRecorder({
-      execution: {
-        performer: { id: safeId<"user">("user-1"), type: "user" },
-        trigger: { type: "direct" },
-      },
-      organizationId: safeId<"organization">("org-1"),
-      userId: safeId<"user">("user-1"),
-      workspaceId: safeId<"workspace">("workspace-1"),
-    });
-
-    await recorder(tx, {
-      action: AUDIT_ACTION.UPDATE,
-      metadata: { entityId: "task-1", kind: "task" },
-      resourceId: "version-1:property-1",
-      resourceType: AUDIT_RESOURCE_TYPE.FIELD,
-    });
-
-    expect(inserted[0]).toMatchObject({ activityCategory: "tasks" });
-  });
-
-  test("categorizes task version edits from the owning entity kind", async () => {
-    let inserted: Record<string, unknown>[] = [];
-    const tx = transactionDouble({
-      insert: () => ({
-        values: async (rows: Record<string, unknown>[]) => {
-          inserted = rows;
-        },
-      }),
-    });
-    const recorder = createBackgroundAuditRecorder({
-      execution: {
-        performer: { id: safeId<"user">("user-1"), type: "user" },
-        trigger: { type: "direct" },
-      },
-      organizationId: safeId<"organization">("org-1"),
-      userId: safeId<"user">("user-1"),
-      workspaceId: safeId<"workspace">("workspace-1"),
-    });
-
-    await recorder(tx, {
-      action: AUDIT_ACTION.UPDATE,
-      metadata: { entityId: "task-1", kind: "task" },
-      resourceId: "version-1",
-      resourceType: AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
-    });
-
-    expect(inserted[0]).toMatchObject({ activityCategory: "tasks" });
+    );
+    expect(named?.runId).toBe("service-run-1");
   });
 });
 
-describe("audit detail projection", () => {
-  test("request and background recorders use the same thread detail policy", async () => {
-    const bindings = {
-      organizationId: safeId<"organization">("org-1"),
-      userId: safeId<"user">("user-1"),
-      workspaceId: safeId<"workspace">("workspace-1"),
-    };
-    const recorders = [
-      createBackgroundAuditRecorder({
-        ...bindings,
-        execution: {
-          performer: { type: "user", id: bindings.userId },
-          trigger: { type: "direct" },
-        },
-      }),
-      createAuditRecorder({
-        ...bindings,
-        request: new Request("https://example.test"),
-        server: null,
-      }),
-    ];
-    for (const recorder of recorders) {
-      let inserted: Record<string, unknown>[] = [];
-      const tx = transactionDouble({
-        insert: () => ({
-          values: async (rows: Record<string, unknown>[]) => {
-            inserted = rows;
-          },
+test("the activity log files each entry under what it is about", async () => {
+  const task = { entityId: "task-1", kind: "task" };
+  const filed: [string, AuditEvent][] = [
+    [
+      "tasks",
+      {
+        action: AUDIT_ACTION.CREATE,
+        changes: { created: { new: { kind: "task" }, old: null } },
+        resourceId: "created-task",
+        resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+      },
+    ],
+    [
+      "tasks",
+      {
+        action: AUDIT_ACTION.DELETE,
+        changes: { deleted: { new: null, old: { kind: "task" } } },
+        resourceId: "deleted-task",
+        resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+      },
+    ],
+    [
+      "documents",
+      {
+        action: AUDIT_ACTION.DELETE,
+        changes: { deleted: { new: null, old: { kind: "document" } } },
+        resourceId: "deleted-document",
+        resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+      },
+    ],
+    [
+      "tasks",
+      {
+        action: AUDIT_ACTION.UPDATE,
+        metadata: task,
+        resourceId: "task-field",
+        resourceType: AUDIT_RESOURCE_TYPE.FIELD,
+      },
+    ],
+    [
+      "documents",
+      {
+        action: AUDIT_ACTION.UPDATE,
+        resourceId: "document-field",
+        resourceType: AUDIT_RESOURCE_TYPE.FIELD,
+      },
+    ],
+    [
+      "tasks",
+      {
+        action: AUDIT_ACTION.UPDATE,
+        metadata: task,
+        resourceId: "task-version",
+        resourceType: AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
+      },
+    ],
+    [
+      "tasks",
+      {
+        action: AUDIT_ACTION.UPDATE,
+        resourceId: "obligation",
+        resourceType: AUDIT_RESOURCE_TYPE.WORK_OBLIGATION,
+      },
+    ],
+    [
+      "correspondence",
+      {
+        action: AUDIT_ACTION.CREATE,
+        metadata: { subject: "Court filing" },
+        resourceId: "correspondence",
+        resourceType: AUDIT_RESOURCE_TYPE.CORRESPONDENCE,
+      },
+    ],
+    [
+      "automation",
+      {
+        action: AUDIT_ACTION.EXECUTE,
+        resourceId: "playbook-run",
+        resourceType: AUDIT_RESOURCE_TYPE.PLAYBOOK,
+      },
+    ],
+    [
+      "other",
+      {
+        action: AUDIT_ACTION.UPDATE,
+        resourceId: "playbook-edit",
+        resourceType: AUDIT_RESOURCE_TYPE.PLAYBOOK,
+      },
+    ],
+    [
+      "matter",
+      {
+        action: AUDIT_ACTION.UPDATE,
+        resourceId: "matter",
+        resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+      },
+    ],
+    [
+      "team",
+      {
+        action: AUDIT_ACTION.UPDATE,
+        changes: { membersAdded: { old: null, new: [ids.userA2] } },
+        resourceId: "matter-team",
+        resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+      },
+    ],
+  ];
+
+  const rows = await record(filed.map(([, event]) => event));
+
+  expect(
+    rows.map(({ activityCategory, resourceId }) => [
+      activityCategory,
+      resourceId,
+    ]),
+  ).toEqual(filed.map(([category, { resourceId }]) => [category, resourceId]));
+});
+
+describe("what a chat entry keeps", () => {
+  test.each([
+    ["in the background", () => backgroundRecorder()],
+    [
+      "from a request",
+      () =>
+        createAuditRecorder({
+          ...bindings(),
+          request: new Request("https://example.test"),
+          server: null,
         }),
-      });
-      // A payload from before the field list existed, shaped as stored.
-      await recorder(
-        tx,
+    ],
+  ])("recorded %s, a chat never keeps its title", async (_label, recorder) => {
+    const [row] = await record(
+      [
+        // A payload from before the field list existed, shaped as stored.
         asTestRaw<AuditEvent>({
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
@@ -427,49 +436,32 @@ describe("audit detail projection", () => {
           },
           metadata: { title: "Chat A", threadId: "thread-1" },
         }),
-      );
-      expect(inserted.at(0)?.["changes"]).toEqual({
-        chatModel: { old: "model-a", new: "model-b" },
-        created: { old: null, new: { chatModel: "model-a" } },
-      });
-      expect(inserted.at(0)?.["metadata"]).toMatchObject({
-        threadId: "thread-1",
-      });
-      expect(inserted.at(0)?.["metadata"]).not.toHaveProperty("title");
-    }
+      ],
+      recorder(),
+    );
+
+    expect(row?.changes).toEqual({
+      chatModel: { old: "model-a", new: "model-b" },
+      created: { old: null, new: { chatModel: "model-a" } },
+    });
+    expect(row?.metadata).toMatchObject({ threadId: "thread-1" });
+    expect(JSON.stringify(row)).not.toContain("Chat A");
   });
 
-  test("chat message and file entries keep no change fields", async () => {
-    let inserted: Record<string, unknown>[] = [];
-    const tx = transactionDouble({
-      insert: () => ({
-        values: async (rows: Record<string, unknown>[]) => {
-          inserted = rows;
-        },
-      }),
-    });
-    const recorder = createBackgroundAuditRecorder({
-      organizationId: safeId<"organization">("org-1"),
-      userId: safeId<"user">("user-1"),
-      workspaceId: null,
-      execution: {
-        performer: { type: "user", id: safeId<"user">("user-1") },
-        trigger: { type: "direct" },
-      },
-    });
-    await recorder(
-      tx,
+  test("messages and files keep no change fields", async () => {
+    const rows = await record(
       [AUDIT_RESOURCE_TYPE.CHAT_MESSAGE, AUDIT_RESOURCE_TYPE.CHAT_FILE].map(
         (resourceType) =>
           asTestRaw<AuditEvent>({
             action: AUDIT_ACTION.UPDATE,
             resourceType,
-            resourceId: "resource-1",
+            resourceId: resourceType,
             changes: { text: { old: "Chat A", new: "Chat B" } },
           }),
       ),
     );
-    expect(inserted.map((row) => row["changes"])).toEqual([{}, {}]);
+
+    expect(rows.map(({ changes }) => changes)).toEqual([{}, {}]);
   });
 
   test("chat entries accept only their listed change fields", () => {

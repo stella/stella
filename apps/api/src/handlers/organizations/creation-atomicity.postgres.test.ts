@@ -11,10 +11,12 @@ import {
   organizationCreationRequests,
 } from "@/api/db/schema";
 import { createOrganizationInTransaction } from "@/api/lib/auth/create-organization-in-transaction";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 
 const auditFor = async (userId: string) =>
@@ -40,6 +42,9 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         `organization-rollback-${suffix}@example.test`,
       );
       const slug = `rollback-${suffix}`;
+      const failure = new APIError("INTERNAL_SERVER_ERROR", {
+        message: "Injected after organization insertion",
+      });
       const result = await createOrganizationForAccount(
         {
           userId: brandPersistedUserId(browser.userId),
@@ -57,13 +62,18 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               .from(organization)
               .where(eq(organization.slug, slug));
             expect(visible).toEqual([{ id: inserted.id }]);
-            throw new APIError("INTERNAL_SERVER_ERROR", {
-              message: "Injected after organization insertion",
-            });
+            throw failure;
           },
         },
       );
-      expect(result.isErr()).toBe(true);
+      if (result.isOk() || !HandlerError.is(result.error)) {
+        panic("The failed creation must be reported");
+      }
+      expect(result.error).toMatchObject({
+        status: 500,
+        message: "Organization creation could not be completed.",
+      });
+      expect(result.error.cause).toBe(failure);
       expect(
         await rootDb
           .select({ id: organization.id })
@@ -86,6 +96,77 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           ),
       ).toEqual([]);
     });
+
+    test.each([
+      { found: "by the check", insertAtOnce: false },
+      { found: "only by the insert", insertAtOnce: true },
+    ])(
+      "an automatic address found taken $found is replaced by another",
+      async ({ insertAtOnce }) => {
+        const suffix = Bun.randomUUIDv7();
+        const browser = await signInHuman(
+          `organization-address-${suffix}@example.test`,
+        );
+        const request = {
+          userId: brandPersistedUserId(browser.userId),
+          name: "Example firm",
+          evaluation: "none" as const,
+          idempotencyKey: null,
+        };
+        let drawn = new Uint8Array();
+        const first = await createOrganizationForAccount(request, {
+          createOrganization: createOrganizationInTransaction,
+          fillRandom: (bytes) => {
+            crypto.getRandomValues(bytes);
+            drawn = bytes.slice();
+          },
+        });
+
+        const tried: string[] = [];
+        const second = await createOrganizationForAccount(request, {
+          createOrganization: async (input) => {
+            tried.push(input.body.slug);
+            if (insertAtOnce && tried.length === 1) {
+              await input.transaction.insert(organization).values({
+                id: mintAuthProviderId<"organization">(),
+                name: input.body.name,
+                slug: input.body.slug,
+                createdAt: new Date("2026-10-30T12:00:00Z"),
+              });
+            }
+            return await createOrganizationInTransaction(input);
+          },
+          fillRandom: (bytes) => {
+            if (tried.length === 0) {
+              bytes.set(drawn);
+              return;
+            }
+            crypto.getRandomValues(bytes);
+          },
+        });
+
+        if (first.isErr() || second.isErr()) {
+          panic("Both organizations must be created");
+        }
+        expect(tried).toEqual([first.value.slug, second.value.slug]);
+        expect(second.value.slug).toMatch(/^org-[a-z2-7]{10}$/u);
+        expect(second.value.slug).not.toBe(first.value.slug);
+        expect(
+          await rootDb
+            .select({ slug: organization.slug })
+            .from(organization)
+            .where(
+              eq(
+                organization.id,
+                brandPersistedOrganizationId(second.value.organizationId),
+              ),
+            ),
+        ).toEqual([{ slug: second.value.slug }]);
+        expect(
+          (await auditFor(browser.userId)).map(({ resourceId }) => resourceId),
+        ).toEqual([first.value.organizationId, second.value.organizationId]);
+      },
+    );
 
     test("successful creation commits its organization and account audit together", async () => {
       const suffix = Bun.randomUUIDv7();

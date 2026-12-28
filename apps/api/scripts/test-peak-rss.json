@@ -18241,14 +18241,6 @@
         "job": "measure-3"
       }
     },
-    "src/lib/auth/organization-create.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-1"
-      }
-    },
     "src/lib/auth/organization-grant-guard.test.ts": {
       "peakMb": 229,
       "baselineMb": 229,
