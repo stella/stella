@@ -1,4 +1,8 @@
-import { decodeHTMLAttribute } from "entities";
+import { panic } from "better-result";
+
+import { htmlTreeAdapter } from "@stll/html";
+import { loadWithNodeLimit } from "@stll/html/bounded";
+import { hasChildren, isTag, isText, type ParentNode } from "@stll/html/nodes";
 
 const REMOVE_ENTIRELY = new Set([
   "script",
@@ -20,75 +24,103 @@ type HtmlSanitizerOptions = {
   isAllowedLocalHref?: (href: string) => boolean;
 };
 
-/**
- * Allowlist-based HTML sanitizer using HTMLRewriter: drops script-like
- * elements with their content, unwraps any other tag not allowed, strips
- * attributes not allowed, and removes an anchor href whose scheme is not.
- */
-export const createHtmlSanitizer =
-  ({
-    allowedTags,
-    allowedAttrs,
-    allowedHrefSchemes,
-    isAllowedLocalHref,
-  }: HtmlSanitizerOptions) =>
-  (html: string): string =>
-    new HTMLRewriter()
-      .on("*", {
-        element(el) {
-          const tagName = el.tagName;
-          if (REMOVE_ENTIRELY.has(tagName)) {
-            el.remove();
-            return;
-          }
-          if (!allowedTags.has(tagName)) {
-            el.removeAndKeepContent();
-            return;
-          }
-          const allowed = allowedAttrs[tagName];
-          const toRemove: string[] = [];
-          for (const [name] of el.attributes) {
-            if (!allowed?.has(name)) {
-              toRemove.push(name);
-            }
-          }
-          for (const name of toRemove) {
-            el.removeAttribute(name);
-          }
-          if (tagName !== "a") {
-            return;
-          }
-          const rawHref = el.getAttribute("href");
-          if (!rawHref) {
-            return;
-          }
-          // getAttribute returns the attribute text as written; downstream
-          // consumers decode entities, so validate the decoded value and emit
-          // exactly what was checked.
-          const href = decodeHTMLAttribute(rawHref);
-          if (isAllowedLocalHref?.(href)) {
-            el.setAttribute("href", href);
-            return;
-          }
-          if (!URL.canParse(href, HREF_BASE)) {
-            el.removeAttribute("href");
-            return;
-          }
-          const url = new URL(href, HREF_BASE);
-          if (!allowedHrefSchemes.has(url.protocol)) {
-            el.removeAttribute("href");
-            return;
-          }
-          el.setAttribute("href", href);
-        },
-      })
-      .onDocument({
-        text(chunk) {
-          // The parser supplies encoded text, possibly split inside an entity.
-          // Only a literal < can start a tag when adjacent text joins.
-          if (chunk.text.includes("<")) {
-            chunk.replace(chunk.text.replaceAll("<", "&lt;"), { html: true });
-          }
-        },
-      })
-      .transform(html);
+const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+const TEXT_ONLY = new Set([
+  "noscript",
+  "noembed",
+  "noframes",
+  "plaintext",
+  "title",
+  "xmp",
+]);
+// Downstream Markdown rendering descends recursively. Keep deeper words
+// at the last supported level, without adding more formatting.
+const MAX_FORMATTING_DEPTH = 128;
+const MAX_FRAGMENT_NODES = 262_144;
+
+type Frame = {
+  source: ParentNode["children"];
+  target: ParentNode;
+  depth: number;
+  textOnly: boolean;
+  index: number;
+};
+
+export const createHtmlSanitizer = ({
+  allowedTags,
+  allowedAttrs,
+  allowedHrefSchemes,
+  isAllowedLocalHref,
+}: HtmlSanitizerOptions) => {
+  const allowsHref = (href: string) =>
+    isAllowedLocalHref?.(href) ||
+    (URL.canParse(href, HREF_BASE) &&
+      allowedHrefSchemes.has(new URL(href, HREF_BASE).protocol));
+
+  const tree = (html: string) => {
+    const { $ } = loadWithNodeLimit({
+      html,
+      isDocument: false,
+      maxNodes: MAX_FRAGMENT_NODES,
+    }).unwrap("HTML must parse within the fragment node budget");
+    const root = $.root().get(0) ?? panic("A parsed fragment has a root");
+    const stack: Frame[] = [
+      {
+        source: root.children,
+        target: root,
+        depth: 0,
+        textOnly: false,
+        index: 0,
+      },
+    ];
+    root.children = [];
+    while (true) {
+      const frame = stack.at(-1);
+      if (!frame) {
+        break;
+      }
+      const node = frame.source.at(frame.index++);
+      if (!node) {
+        stack.pop();
+        continue;
+      }
+      if (isText(node)) {
+        htmlTreeAdapter.insertText(frame.target, node.data);
+        continue;
+      }
+      if (!hasChildren(node)) {
+        continue;
+      }
+
+      let { target, depth, textOnly } = frame;
+      if (isTag(node)) {
+        const tag = node.name;
+        if (REMOVE_ENTIRELY.has(tag)) {
+          continue;
+        }
+        textOnly ||= node.namespace !== HTML_NAMESPACE || TEXT_ONLY.has(tag);
+        if (!textOnly && depth < MAX_FORMATTING_DEPTH && allowedTags.has(tag)) {
+          const attrs = htmlTreeAdapter
+            .getAttrList(node)
+            .filter(
+              ({ name, value }) =>
+                allowedAttrs[tag]?.has(name) &&
+                (name !== "href" || allowsHref(value)),
+            );
+          const element = htmlTreeAdapter.createElement(
+            tag,
+            htmlTreeAdapter.getNamespaceURI(node),
+            attrs,
+          );
+          htmlTreeAdapter.appendChild(target, element);
+          target = element;
+          depth++;
+        }
+      }
+      stack.push({ source: node.children, target, depth, textOnly, index: 0 });
+    }
+    return $;
+  };
+
+  return Object.assign((html: string) => tree(html).html(), { tree });
+};
