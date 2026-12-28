@@ -73,7 +73,10 @@ export const TaskNameField = ({
   const commit = () => detached(rename.commit(), "task-name-field.rename");
   return (
     // Inline fields extend one unit before the text and include both insets.
-    <span className="-me-2 grid min-w-0 text-base font-medium">
+    <span
+      className="-me-2 grid min-w-0 text-base font-medium"
+      data-slot="inline-rename-area"
+    >
       <Textarea
         inline
         rows={1}

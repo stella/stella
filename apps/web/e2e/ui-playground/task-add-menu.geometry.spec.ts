@@ -37,6 +37,9 @@ for (const width of [390, 1440]) {
       expectGeometry(initial.width - inset, title.width, 1);
       expectGeometry(initial.height, title.height, 1);
       expectGeometry((await stableBoundingBox(page, facts)).y, before.y, 1);
+      await input.fill(rtl ? "Review the lease" : "مراجعة عقد الإيجار");
+      await expect(input).toHaveCSS("direction", rtl ? "ltr" : "rtl");
+      await expect(input).toHaveCSS("text-align", rtl ? "right" : "left");
       const longer = `${original} ${original}`;
       await input.fill(longer);
       const expanded = await stableBoundingBox(page, input);
