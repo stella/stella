@@ -4,7 +4,7 @@ import * as v from "valibot";
 
 import { resultTx } from "@/api/db/safe-db";
 import { agentSkillRevisions } from "@/api/db/schema";
-import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
+import { loadSkillForCollaboration } from "@/api/lib/agent-skills/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -35,10 +35,11 @@ const config = {
 
 const listSkillRevisions = createSafeRootHandler(
   config,
-  async function* ({ params, safeDb, session }) {
+  async function* ({ memberRole, params, safeDb, session }) {
     const items = yield* Result.await(
       resultTx(safeDb, async (tx) => {
-        const skill = await loadVisibleSkill(tx, {
+        const skill = await loadSkillForCollaboration(tx, {
+          memberRole,
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });

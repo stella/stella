@@ -137,6 +137,8 @@ import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match
 import { accountAllowsAccess } from "@/api/lib/db/account-access-predicate";
 import {
   type AdvisoryLockLine,
+  callGivingWay,
+  type GiveWayOutcome,
   pollAdvisoryLockInLine,
 } from "@/api/lib/db/advisory-lock-poll";
 import { CASE_LAW_BULK_LOAD_RUN } from "@/api/lib/db/case-law-bulk-load-run";
@@ -239,13 +241,16 @@ const pairExpression = (key: AdvisoryPairKey, values: string[]) =>
   `${halfExpression(key[0], values)}, ${halfExpression(key[1], values)}`;
 
 /** pg_locks predicates naming one `(int, int)` key in this database. */
-const pairLockedBy = (alias: string, key: AdvisoryPairKey, values: string[]) =>
+const pairKeyIs = (alias: string, key: AdvisoryPairKey, values: string[]) =>
   `${alias}.locktype = 'advisory'
-            AND ${alias}.granted
             AND ${alias}.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
             AND ${alias}.classid = (${halfExpression(key[0], values)})::oid
             AND ${alias}.objid = (${halfExpression(key[1], values)})::oid
             AND ${alias}.objsubid = 2`;
+
+const pairLockedBy = (alias: string, key: AdvisoryPairKey, values: string[]) =>
+  `${pairKeyIs(alias, key, values)}
+            AND ${alias}.granted`;
 
 const grantedRow = async (
   session: AdvisoryLineSession,
@@ -2583,6 +2588,63 @@ const firstSessionRow = (rows: unknown): unknown => {
  */
 const EGRESS_QUEUE_BEHIND_WRITERS_MS = 1000;
 
+/** What a holder of the stored-content egress fence may do beside its work. */
+export type ChatStoredContentEgressHold = {
+  /**
+   * Runs the provider call and stops it once a transaction, such as a member's
+   * removal, waits for the owner's fence. Another egress is no reason to stop.
+   */
+  giveWay: <V>(
+    call: (stop: AbortSignal) => Promise<V>,
+  ) => Promise<GiveWayOutcome<V>>;
+};
+
+const waitingRow = v.object({ waiting: v.boolean() });
+
+/**
+ * Whether a transaction is queued in Postgres for the owner's fence. Another
+ * egress can queue there too, but only from its place in the line, whose key
+ * it holds.
+ */
+const chatOwnerEgressFenceWaitedFor = async (
+  session: AdvisoryLineSession,
+  ownerKey: string,
+): Promise<boolean> => {
+  const values: string[] = [];
+  const lock = pairKeyIs(
+    "w",
+    [
+      { integer: CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE },
+      { hashOf: ownerKey },
+    ],
+    values,
+  );
+  const inLine = pairLockedBy(
+    "l",
+    [
+      { integer: CHAT_OWNER_STORED_CONTENT_EGRESS_LINE_NAMESPACE },
+      { hashOf: ownerKey },
+    ],
+    values,
+  );
+  const row = firstSessionRow(
+    await session.unsafe(
+      `WITH held AS MATERIALIZED (
+           SELECT * FROM pg_catalog.pg_locks)
+       SELECT EXISTS (
+         SELECT 1 FROM held w
+          WHERE ${lock}
+            AND NOT w.granted
+            AND NOT EXISTS (
+              SELECT 1 FROM held l
+               WHERE ${inLine}
+                 AND l.pid = w.pid)) AS waiting`,
+      values,
+    ),
+  );
+  return v.parse(waitingRow, row).waiting;
+};
+
 /**
  * Hold the thread's stored-content egress fence on one physical session.
  * Transaction writers use the same key through `withAggregateLock`; holding
@@ -2603,6 +2665,10 @@ const EGRESS_QUEUE_BEHIND_WRITERS_MS = 1000;
  * and hold the key only for their transaction. While one of them holds it,
  * the first egress in line queues there too, briefly, so writes that overlap
  * without a gap cannot keep it out until its budget ends.
+ *
+ * A provider call can outlast what such a writer should wait, so `work` makes
+ * it through `giveWay`. The writer is already queued when the fence is let
+ * go, so Postgres hands it over, and this holder's next try comes after it.
  */
 export const withChatStoredContentEgressSessionLock = async <T>({
   connection,
@@ -2632,7 +2698,7 @@ export const withChatStoredContentEgressSessionLock = async <T>({
   sleep?: (ms: number) => Promise<void>;
   /** See `AdvisoryLockLinePollOptions.captureLineFailure`. */
   captureLineFailure: (error: unknown) => Promise<void>;
-  work: () => Promise<T>;
+  work: (hold: ChatStoredContentEgressHold) => Promise<T>;
 }): Promise<Result<T, AggregateLockBusy>> => {
   const ownerKey = chatOwnerStoredContentEgressKey({ organizationId, userId });
   // Once retired, the session holds no key, and nothing is unlocked on it.
@@ -2690,7 +2756,20 @@ export const withChatStoredContentEgressSessionLock = async <T>({
       return Result.err(thread.error);
     }
     threadAcquired = true;
-    return Result.ok(await work());
+    return Result.ok(
+      await work({
+        giveWay: async (call) =>
+          await callGivingWay({
+            isWaitedFor: async () =>
+              await chatOwnerEgressFenceWaitedFor(connection, ownerKey),
+            call,
+            pause: async (milliseconds, ended) => {
+              await sleepFor(milliseconds, { signal: ended });
+            },
+            captureQuestionFailure: captureLineFailure,
+          }),
+      }),
+    );
   } finally {
     if (threadAcquired && !session.retired) {
       const rows = await connection.unsafe(

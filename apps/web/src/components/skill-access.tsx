@@ -1,0 +1,517 @@
+import { useState } from "react";
+
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
+
+import {
+  reducesSkillAccess,
+  SKILL_ACCESS_ERROR,
+} from "@stll/api-contract/skill-access";
+import { Button } from "@stll/ui/button";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "@stll/ui/dialog";
+
+import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  SkillAccessList,
+  SkillAccessPending,
+} from "@/components/skill-access-list";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { detached } from "@/lib/detached";
+import { APIError } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import { localizeStarterSkill } from "@/lib/knowledge/built-in-skills";
+import { librarySkillsOptions } from "@/lib/knowledge/library-queries";
+import {
+  type GrantCommand,
+  sharingOptions,
+  skillAccessOptions,
+  useManageSkillAccess,
+  useSaveSkillAccess,
+} from "@/lib/knowledge/skill-access";
+import {
+  organizationGroupsOptions,
+  organizationOptions,
+} from "@/lib/organization/queries";
+import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
+import { queryView } from "@/lib/query-view.logic";
+import { type SafeId, toSafeId } from "@/lib/safe-id";
+
+import { SkillAccessFiles } from "./skill-access-files";
+import { SkillAccessRow } from "./skill-access-row";
+import {
+  groupSkillReview,
+  pendingSkillAccess,
+  stageSkillAccess,
+} from "./skill-access-selection.logic";
+
+const useSkillAccess = (
+  subject:
+    { type: "skill"; skillId: string } | { type: "group"; groupId: string },
+) => {
+  const { activeOrganizationId: organizationId, id: userId } =
+    useAuthenticatedUser();
+  const view = queryView(
+    useQuery(skillAccessOptions({ organizationId, userId, ...subject })),
+  );
+  const mutation = useManageSkillAccess();
+  const management =
+    view.type === "items" &&
+    view.items.canAdmin &&
+    view.refetchError === undefined
+      ? {
+          pending: mutation.isPending,
+          write: (command: GrantCommand, onSuccess?: () => void) =>
+            mutation.mutate(command, { onSuccess: () => onSuccess?.() }),
+        }
+      : null;
+  return { organizationId, userId, view, management };
+};
+
+type Changes = ReturnType<typeof stageSkillAccess>;
+type AccessProps = {
+  skillId: string;
+  name: string;
+  first: boolean;
+  changes: Changes;
+  setChanges: (next: Changes) => void;
+  edit: ((path: string) => void) | string;
+};
+
+const fileEditor = (edit: AccessProps["edit"], close: () => void) =>
+  typeof edit === "string"
+    ? edit
+    : (path: string) => {
+        close();
+        edit(path);
+      };
+
+const useShareFeedback = (
+  error: unknown,
+  needsReview: boolean | undefined,
+  failed: boolean,
+) => {
+  const t = useTranslations();
+  const draftMessage =
+    APIError.is(error) && error.code === SKILL_ACCESS_ERROR.pendingDraft
+      ? t("errors.apiCodes.skillAccessPendingDraft")
+      : undefined;
+  const disabledReason =
+    draftMessage ??
+    (needsReview
+      ? t("knowledge.agentSkills.share.failed")
+      : t("knowledge.agentSkills.accessAdd"));
+  return { draftMessage, disabledReason, showFailure: failed && !draftMessage };
+};
+
+const DraftNotice = ({ visible }: { visible: boolean }) => {
+  const t = useTranslations();
+  return visible ? (
+    <p className="text-sm">{t("knowledge.agentSkills.accessPendingDraft")}</p>
+  ) : null;
+};
+
+const ShareContent = ({
+  skillId,
+  name,
+  first,
+  changes,
+  setChanges,
+  edit,
+  close,
+  onSaved,
+}: AccessProps & { close: () => void; onSaved?: (() => void) | undefined }) => {
+  const t = useTranslations();
+  const { activeOrganizationId: organizationId, id: userId } =
+    useAuthenticatedUser();
+  const access = useQuery(
+    skillAccessOptions({
+      organizationId,
+      userId,
+      type: "skill",
+      skillId,
+      sharing: first,
+    }),
+  );
+  const view = queryView(access);
+  const organization = queryView(useQuery(organizationOptions(organizationId)));
+  const groups = queryView(
+    useQuery(organizationGroupsOptions({ organizationId, userId })),
+  );
+  const admin = view.type === "items" && view.items.canAdmin;
+  const reviewing = admin && (first || !changes.every(reducesSkillAccess));
+  const preview = useQuery({
+    ...sharingOptions(organizationId, userId, skillId),
+    enabled: reviewing,
+  });
+  const review = queryView(preview);
+  const save = useSaveSkillAccess(skillId);
+  const [consent, setConsent] = useState<{
+    reviewId: string;
+    paths: string[];
+  }>();
+  const id = toSafeId<"agentSkill">(skillId);
+  const reviewId = reviewing ? preview.data?.reviewId : null;
+  const accepted =
+    consent && consent.reviewId === reviewId ? consent.paths : [];
+  const ready =
+    admin &&
+    (!reviewing || !preview.isFetching) &&
+    [view, organization, groups, ...(reviewing ? [review] : [])].every(
+      (item) => item.type === "items" && item.refetchError === undefined,
+    );
+  const needsReview =
+    reviewing &&
+    preview.data?.files.some(
+      (file) => file.status !== "clean" && !accepted.includes(file.path),
+    );
+  const { draftMessage, disabledReason, showFailure } = useShareFeedback(
+    preview.error,
+    needsReview,
+    save.isError,
+  );
+  const confirm = () => {
+    if (!ready || reviewId === undefined || needsReview || !changes.length) {
+      return;
+    }
+    save.mutate(
+      { reviewId, acknowledged: accepted, changes },
+      {
+        onSuccess: () => {
+          onSaved?.();
+          setChanges([]);
+          close();
+        },
+        onError: (error) => {
+          notifyUserError(error, t("knowledge.agentSkills.accessNotChanged"));
+          setConsent(undefined);
+          if (reviewing) {
+            detached(preview.refetch(), "skill-share.review");
+          }
+          detached(access.refetch(), "skill-share.access");
+        },
+      },
+    );
+  };
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {t("knowledge.agentSkills.share.title", { name })}
+        </DialogTitle>
+      </DialogHeader>
+      <DialogPanel className="flex flex-col gap-3">
+        <SettledQueryViewFeedback view={view} />
+        <SettledQueryViewFeedback view={organization} />
+        <SettledQueryViewFeedback view={groups} />
+        {reviewing && (
+          <SettledQueryViewFeedback view={review} message={draftMessage} />
+        )}
+        {[view, organization, groups, ...(reviewing ? [review] : [])].some(
+          (item) => item.type === "pending",
+        ) && <SkillAccessPending mode="skill" />}
+        {view.type === "items" &&
+          organization.type === "items" &&
+          groups.type === "items" && (
+            <>
+              <SkillAccessList
+                mode="skill"
+                groups={groups.items.groups}
+                grants={pendingSkillAccess(
+                  id,
+                  first
+                    ? [
+                        {
+                          skillId: id,
+                          granteeType: "user",
+                          granteeUserId: userId,
+                          granteeGroupId: null,
+                          tier: "admin",
+                          skillName: null,
+                          granteeName: null,
+                        },
+                        ...view.items.grants,
+                      ]
+                    : view.items.grants,
+                  changes,
+                )}
+                management={
+                  view.items.canAdmin
+                    ? {
+                        staged: true,
+                        organizationManager: organization.items.members.some(
+                          (member) =>
+                            member.userId === userId &&
+                            hasOrganizationManagementAccess(member.role),
+                        ),
+                        pending: save.isPending,
+                        write: (command) =>
+                          setChanges(
+                            stageSkillAccess(
+                              changes,
+                              view.items.grants,
+                              command,
+                            ),
+                          ),
+                      }
+                    : null
+                }
+                options={[
+                  {
+                    target: {
+                      skillId: id,
+                      granteeType: "organization",
+                      granteeGroupId: null,
+                      granteeUserId: null,
+                    },
+                    name: t("knowledge.skills.form.scopeTeam"),
+                  },
+                  ...groups.items.groups.map((group) => ({
+                    target: {
+                      skillId: id,
+                      granteeType: "group" as const,
+                      granteeGroupId: group.id,
+                      granteeUserId: null,
+                    },
+                    name: group.name,
+                    description: t("workspaces.overview.membersCount", {
+                      count: group.userIds.length,
+                    }),
+                  })),
+                  ...organization.items.members.map(
+                    ({ userId: memberId, user, role }) => ({
+                      target: {
+                        skillId: id,
+                        granteeType: "user" as const,
+                        granteeGroupId: null,
+                        granteeUserId: memberId,
+                      },
+                      name:
+                        userId === memberId
+                          ? t("common.you")
+                          : user.name || user.email,
+                      fixed: first && userId === memberId,
+                      implicitAdmin: hasOrganizationManagementAccess(role),
+                      description: user.email,
+                      image: user.image,
+                    }),
+                  ),
+                ]}
+              />
+              <SkillAccessRow
+                media={null}
+                name={t("knowledge.agentSkills.accessOwners")}
+              >
+                {t("organization.roles.admin")}
+              </SkillAccessRow>
+            </>
+          )}
+        {reviewing && review.type === "items" && (
+          <>
+            <DraftNotice visible={review.items.hasDraft} />
+            <SkillAccessFiles
+              key={review.items.reviewId}
+              review={review.items}
+              accepted={accepted}
+              accept={(path) =>
+                setConsent({
+                  reviewId: review.items.reviewId,
+                  paths: [...new Set([...accepted, path])],
+                })
+              }
+              edit={fileEditor(edit, close)}
+            />
+          </>
+        )}
+        <p className="text-muted-foreground text-sm">
+          {t("knowledge.agentSkills.accessWarning")}
+        </p>
+        {showFailure && (
+          <p role="alert">{t("knowledge.agentSkills.share.failed")}</p>
+        )}
+      </DialogPanel>
+      <DialogFooter>
+        <Button
+          variant="outline"
+          disabled={save.isPending}
+          disabledReason={t("common.saving")}
+          onClick={() => {
+            setChanges([]);
+            close();
+          }}
+        >
+          {t("common.cancel")}
+        </Button>
+        {admin && (
+          <Button
+            disabled={!ready || needsReview || !changes.length}
+            disabledReason={disabledReason}
+            loading={save.isPending}
+            onClick={confirm}
+          >
+            {first ? t("chat.share.action") : t("common.save")}
+          </Button>
+        )}
+      </DialogFooter>
+    </>
+  );
+};
+
+export const SkillAccess = (props: AccessProps) => {
+  const t = useTranslations();
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          props.setChanges([]);
+        }
+        setOpen(next);
+      }}
+    >
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        {props.first ? t("chat.share.action") : t("common.whoHasAccess")}
+      </Button>
+      <DialogPopup size="lg">
+        {open && <ShareContent {...props} close={() => setOpen(false)} />}
+      </DialogPopup>
+    </Dialog>
+  );
+};
+export const GroupSkillAccess = ({
+  groupId,
+}: {
+  groupId: SafeId<"organizationGroup">;
+}) => {
+  const t = useTranslations();
+  const { organizationId, userId, view, management } = useSkillAccess({
+    type: "group",
+    groupId,
+  });
+  const [review, setReview] = useState<{
+    skillId: string;
+    name: string;
+    changes: Changes;
+    onSaved: (() => void) | undefined;
+  }>();
+  const skills = useInfiniteQuery(librarySkillsOptions(organizationId, userId));
+  const directory = queryView(skills);
+  const teamSkills =
+    directory.type === "items"
+      ? directory.items.pages.flatMap((page) =>
+          page.items
+            .filter((skill) => skill.scope === "team")
+            .map((skill) => ({
+              id: skill.id,
+              slug: skill.slug,
+              name:
+                skill.origin === "default"
+                  ? localizeStarterSkill(skill, t).name
+                  : skill.name,
+            })),
+        )
+      : [];
+  const skillsByName = Map.groupBy(teamSkills, ({ name }) => name);
+  const target = {
+    granteeType: "group",
+    granteeGroupId: groupId,
+    granteeUserId: null,
+  } as const;
+  return (
+    <div className="flex flex-col gap-2">
+      <SettledQueryViewFeedback view={view} />
+      <SettledQueryViewFeedback view={directory} />
+      {(view.type === "pending" || directory.type === "pending") && (
+        <SkillAccessPending mode="group" />
+      )}
+      {view.type === "items" && directory.type === "items" && (
+        <SkillAccessList
+          key={groupId}
+          mode="group"
+          grants={view.items.grants}
+          management={
+            directory.refetchError === undefined && management
+              ? {
+                  pending: management.pending,
+                  write: (command, onSaved) => {
+                    const staged = groupSkillReview(view.items.grants, command);
+                    if (!staged) {
+                      management.write(command, onSaved);
+                      return;
+                    }
+                    const name =
+                      teamSkills.find((skill) => skill.id === staged.skillId)
+                        ?.name ??
+                      view.items.grants.find(
+                        (row) => row.skillId === staged.skillId,
+                      )?.skillName;
+                    if (!name) {
+                      notifyUserError(
+                        new Error("Skill unavailable"),
+                        t("knowledge.agentSkills.accessNotChanged"),
+                      );
+                      return;
+                    }
+                    setReview({ ...staged, name, onSaved });
+                  },
+                }
+              : null
+          }
+          options={[
+            {
+              target: { ...target, skillId: null },
+              name: t("knowledge.agentSkills.accessAll"),
+            },
+            ...teamSkills.map(({ id, slug, name }) => ({
+              target: { ...target, skillId: id },
+              name,
+              // Only skills of the same name need their command to tell apart.
+              description:
+                (skillsByName.get(name)?.length ?? 0) > 1 ? slug : undefined,
+            })),
+          ]}
+        />
+      )}
+      {review && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setReview(undefined);
+            }
+          }}
+        >
+          <DialogPopup size="lg">
+            <ShareContent
+              {...review}
+              first={false}
+              setChanges={(changes) => setReview({ ...review, changes })}
+              close={() => setReview(undefined)}
+              edit={review.skillId}
+            />
+          </DialogPopup>
+        </Dialog>
+      )}
+      {skills.hasNextPage && (
+        <Button
+          className="self-start"
+          variant="ghost"
+          size="sm"
+          loading={skills.isFetchingNextPage}
+          onClick={() =>
+            detached(skills.fetchNextPage(), "group-skill-access.load-more")
+          }
+        >
+          {t("common.loadMore")}
+        </Button>
+      )}
+    </div>
+  );
+};

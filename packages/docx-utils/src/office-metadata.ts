@@ -119,13 +119,20 @@ const WORD_NAMESPACES = new Set<string>([
 const XML_INSPECTION_BYTES = 16 * 1024 * 1024;
 
 /** Count declarations, including inherited formatting in styles, without returning document text. */
-export const inspectDocxExport = async (buffer: ArrayBuffer) => {
+const inspectParts = async (
+  buffer: ArrayBuffer,
+  sharing?: {
+    part: (path: string) => void;
+    document: (doc: Document, path: string) => void;
+  },
+) => {
   const inspected = await Result.tryPromise(async () => {
     const archive = await loadDocxArchive(buffer);
     const counts = { hidden: 0, comments: 0, metadata: 0 };
     let remaining = XML_INSPECTION_BYTES;
     let main = false;
     for (const { path, size } of archive.zip.entries()) {
+      sharing?.part(path);
       if (!isOfficeIdentityPart(path)) {
         continue;
       }
@@ -142,6 +149,7 @@ export const inspectDocxExport = async (buffer: ArrayBuffer) => {
         return { status: "unavailable" } as const;
       }
       const doc = parseXmlDocument(xml);
+      sharing?.document(doc, path);
       if (path.toLowerCase() === "word/document.xml") {
         main =
           doc.documentElement?.localName === "document" &&
@@ -182,4 +190,145 @@ export const inspectDocxExport = async (buffer: ArrayBuffer) => {
   return inspected.isOk()
     ? inspected.value
     : ({ status: "unavailable" } as const);
+};
+
+export const inspectDocxExport = async (buffer: ArrayBuffer) =>
+  await inspectParts(buffer);
+
+const TRACKED =
+  /^(?:ins|del|moveFrom|moveTo|cellIns|cellDel|cellMerge|.*PrChange|tblGridChange|numberingChange|conflictIns|conflictDel)$/u;
+const STRUCTURAL_PART =
+  /^(?:\[Content_Types\]\.xml|_rels\/\.rels|word\/_rels\/[^/]+\.rels|word\/(?:document|settings|styles|stylesWithEffects|numbering|fontTable|webSettings|header\d*|footer\d*|comments\w*|footnotes|endnotes|people|theme\/theme\d+)\.xml|docProps\/(?:core|app|custom)\.xml)$/iu;
+
+const wordElement = (node: Element) =>
+  WORD_NAMESPACES.has(node.namespaceURI ?? "");
+const hiddenDeclaration = (node: Element) =>
+  wordElement(node) &&
+  ["vanish", "webHidden", "specVanish"].includes(node.localName) &&
+  !["off", "0", "false"].includes(
+    node.getAttributeNS(node.namespaceURI, "val") ?? "",
+  );
+
+const alternativeText = (node: Element) => {
+  if (node.localName === "docPr" || node.localName === "cNvPr") {
+    return [node.getAttribute("title"), node.getAttribute("descr")]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+  }
+  return node.localName === "shape"
+    ? (node.getAttribute("alt")?.trim() ?? "")
+    : "";
+};
+
+/** Details an author should see before sharing the original file. */
+export const inspectDocxForSharing = async (buffer: ArrayBuffer) => {
+  const details = {
+    alternativeText: false,
+    changes: 0,
+    notes: 0,
+    embedded: 0,
+
+    properties: false,
+    hidden: false,
+  };
+  const authors = new Set<string>();
+  const inspection = { unsupported: false };
+  const result = await inspectParts(buffer, {
+    part(path) {
+      if (path.endsWith("/")) {
+        return;
+      }
+      if (/^word\/(?:embeddings|media)\//iu.test(path)) {
+        details.embedded++;
+      } else if (!STRUCTURAL_PART.test(path)) {
+        inspection.unsupported = true;
+      }
+    },
+    document(doc, path) {
+      const main = path === "word/document.xml";
+      for (const field of officeIdentityFields(doc, path)) {
+        const value = (
+          field.type === "text" ? field.node.textContent : field.node.value
+        )?.trim();
+        if (!value) {
+          continue;
+        }
+        if (
+          /^(?:creator|lastModifiedBy)$|@(?:author|displayname)$/iu.test(
+            field.field,
+          )
+        ) {
+          // Bound the preview, even for a document with many reviewers.
+          if (authors.size < 5) {
+            authors.add(value.slice(0, 100));
+          }
+        } else {
+          details.properties = true;
+        }
+      }
+
+      const nodes = Array.from(doc.getElementsByTagNameNS("*", "*"));
+      if (
+        nodes.some(
+          (node) =>
+            node.localName === "AlternateContent" ||
+            node.localName === "Choice" ||
+            node.localName === "Fallback",
+        )
+      ) {
+        inspection.unsupported = true;
+      }
+      if (nodes.some((node) => alternativeText(node) !== "")) {
+        details.alternativeText = true;
+      }
+      for (const node of nodes) {
+        if (!wordElement(node)) {
+          continue;
+        }
+        const name = node.localName;
+        if (TRACKED.test(name)) {
+          details.changes++;
+        }
+        if (
+          (name === "footnote" || name === "endnote") &&
+          (node.getAttributeNS(node.namespaceURI, "type") ?? "normal") ===
+            "normal"
+        ) {
+          details.notes++;
+        }
+        if (hiddenDeclaration(node)) {
+          details.hidden = true;
+        }
+        if (
+          [
+            "fldChar",
+            "fldSimple",
+            "instrText",
+            "altChunk",
+            "txbxContent",
+            "subDoc",
+            "dataBinding",
+          ].includes(name)
+        ) {
+          inspection.unsupported = true;
+        }
+      }
+      if (main && doc.getElementsByTagNameNS("*", "body").length !== 1) {
+        inspection.unsupported = true;
+      }
+    },
+  });
+  if (result.status !== "inspected") {
+    return { status: "unavailable" } as const;
+  }
+  return {
+    status: "inspected",
+    findings: {
+      ...details,
+      authors: Array.from(authors),
+      comments: result.counts.comments,
+      incomplete: inspection.unsupported,
+    },
+  } as const;
 };

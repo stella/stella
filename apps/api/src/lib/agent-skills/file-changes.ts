@@ -158,6 +158,30 @@ const codeSpan = (text: string) => {
   return `${fence}${pad}${text}${pad}${fence}`;
 };
 
+/** CommonMark renders neither reference definitions nor HTML comments. */
+export const markdownNeedsReview = (content: string) => {
+  if (!content.includes("[") && !content.includes("<")) {
+    return false;
+  }
+  if (content.length > RELINK_FILE_MAX_CHARS) {
+    return true;
+  }
+  const nodes = parseMarkdown(content).children.toReversed();
+  for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) {
+    if (
+      node.type === "definition" ||
+      node.type === "html" ||
+      node.type === "footnoteDefinition"
+    ) {
+      return true;
+    }
+    if ("children" in node) {
+      pushEach(nodes, node.children);
+    }
+  }
+  return false;
+};
+
 /** Point a text's links at where files went, whatever its file name says. */
 export const relinkMarkdown = (
   content: string,

@@ -219,7 +219,7 @@ const BlueprintGallerySheetBody = ({
               }}
               value={scope}
             >
-              <SelectTrigger className="w-52" id="blueprint-scope">
+              <SelectTrigger className="w-fit min-w-52" id="blueprint-scope">
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>

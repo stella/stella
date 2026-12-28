@@ -2467,6 +2467,7 @@ const config = {
     "./.oxlint-plugins/tooltip-provider-owner.ts",
     "./.oxlint-plugins/copy-feedback-owner.ts",
     "./.oxlint-plugins/sql-client-owner.ts",
+    "./.oxlint-plugins/skill-access-owner.ts",
     "./.oxlint-plugins/no-direct-unsaved-work-guard.ts",
     "./.oxlint-plugins/require-cn-for-classname-composition.ts",
     "./.oxlint-plugins/no-ref-mirror.ts",
@@ -3692,6 +3693,14 @@ const config = {
         ".oxlint-plugins/__fixtures__/sql-client-owner.fixture.ts",
       ],
       rules: { "sql-client-owner/sql-client-owner": "error" },
+    },
+    {
+      // What somebody may do to a skill is read from its grants by one module.
+      files: [
+        "apps/api/src/**/*.ts",
+        ".oxlint-plugins/__fixtures__/skill-access-owner.fixture.ts",
+      ],
+      rules: { "skill-access-owner/skill-access-owner": "error" },
     },
     {
       files: [

@@ -170,11 +170,14 @@ export const loadBlindTestSkill = async (
   if (Result.isError(access)) {
     return Result.err(access.error);
   }
+  // Test rows require edit access even when the publication is readable.
+  // Refuse before loading documents or preparing a queued run.
+  if (access.value === "none") {
+    return Result.ok({ type: "refused", refusal: "skill_unavailable" });
+  }
   const snapshot = await readSkillSnapshot(safeDb, {
     organizationId,
     skillId,
-    // The copy on the person's own page. A reader has none of a skill never
-    // published, which the read answers as not found.
     state: shownSkillCopy({ access: access.value, lookAtDraft: false }),
     userId,
   });

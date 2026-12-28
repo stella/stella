@@ -1,11 +1,13 @@
 import {
   isTaggedError,
   panic,
+  Result,
   TaggedError,
   UnhandledException,
 } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat/transport-error";
 import type { ChatTransportErrorCode } from "@stll/anonymize-chat/transport-error";
 import { ApiProtocolFailure, type ApiTransportError } from "@stll/api-client";
@@ -101,6 +103,10 @@ import {
   type SharepointRefusalCode,
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/sharepoint-access";
+import {
+  BILLING_GUIDELINE_RESTRICTED_SKILL_CODE,
+  SKILL_ACCESS_ERROR,
+} from "@stll/api-contract/skill-access";
 import {
   SSO_SETTINGS_REFUSAL_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
@@ -272,6 +278,14 @@ const DEFAULT_RETRY_BASE_MS = 1000;
 const DEFAULT_RETRY_MAX_MS = 30_000;
 /** The body field a refusal's `Retry-After` is carried in. */
 export const RETRY_AFTER_MS_DETAIL = "retryAfterMs";
+
+/** A `Retry-After` in seconds as a delay, or nothing when it says no such thing. */
+export const retryAfterMsFrom = (headers: Headers): number | undefined => {
+  const seconds = parseIntegerToken(headers.get("retry-after"), {
+    sign: "unsigned",
+  });
+  return Result.isOk(seconds) ? seconds.value * 1000 : undefined;
+};
 
 /** How long a 503 said to wait before asking again, when it said. */
 export const serviceBusyRetryAfterMs = (error: unknown): number | undefined => {
@@ -872,6 +886,17 @@ const CODE_ERROR_KEYS = {
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,
   [API_VERSION_CONFLICT_ERROR_CODE]: "errors.apiCodes.versionConflict",
+  [BILLING_GUIDELINE_RESTRICTED_SKILL_CODE]:
+    "errors.apiCodes.billingGuidelineRestrictedSkill",
+  [SKILL_ACCESS_ERROR.billingGuideline]:
+    "errors.apiCodes.skillAccessBillingGuideline",
+  [SKILL_ACCESS_ERROR.forbidden]: "errors.apiCodes.skillAccessForbidden",
+  [SKILL_ACCESS_ERROR.invalidCursor]: STATUS_ERROR_KEYS.validation,
+  [SKILL_ACCESS_ERROR.reviewRequired]: "knowledge.agentSkills.accessNotChanged",
+  [SKILL_ACCESS_ERROR.pendingDraft]: "errors.apiCodes.skillAccessPendingDraft",
+  [SKILL_ACCESS_ERROR.lastAdmin]: "errors.apiCodes.skillAccessLastAdmin",
+  [SKILL_ACCESS_ERROR.notFound]: STATUS_ERROR_KEYS.notFound,
+  [SKILL_ACCESS_ERROR.privateSkill]: "errors.apiCodes.skillAccessPrivateSkill",
   [ORGANIZATION_GROUP_ERROR.notFound]: STATUS_ERROR_KEYS.notFound,
   [ORGANIZATION_GROUP_ERROR.memberNotFound]: STATUS_ERROR_KEYS.notFound,
   [ORGANIZATION_GROUP_ERROR.nameTaken]:
