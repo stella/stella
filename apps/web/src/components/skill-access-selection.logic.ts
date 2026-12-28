@@ -19,6 +19,47 @@ const recipient = (target: GrantTarget | StagedChange) =>
     target.granteeUserId,
   ]);
 
+export type AccessConflict = {
+  change: StagedChange;
+  current: Tier | null;
+  name: string | null;
+};
+
+/** Only a direct grant can supply the previous value checked by the server. */
+export const changedSkillAccess = (
+  changes: readonly StagedChange[],
+  saved: readonly ListedGrant[],
+): AccessConflict[] => {
+  const conflicts: AccessConflict[] = [];
+  const direct = new Map(
+    saved
+      .filter((grant) => grant.skillId !== null)
+      .map((grant) => [recipient(grant), grant]),
+  );
+  for (const change of changes) {
+    const held = direct.get(recipient(change));
+    const current = held?.tier ?? null;
+    if (change.previous !== current) {
+      conflicts.push({ change, current, name: held?.granteeName ?? null });
+    }
+  }
+  return conflicts;
+};
+
+export const reconcileSkillAccess = (
+  changes: readonly StagedChange[],
+  { change, current }: AccessConflict,
+  choice: "mine" | "current",
+): StagedChange[] =>
+  changes.flatMap((item) => {
+    if (recipient(item) !== recipient(change)) {
+      return [item];
+    }
+    return choice === "mine" && change.tier !== current
+      ? [{ ...change, previous: current }]
+      : [];
+  });
+
 /** Retain the original direct grant for conflict detection, even across a
  * trip to a file. Inherited access is read again and never staged. */
 export const stageSkillAccess = (

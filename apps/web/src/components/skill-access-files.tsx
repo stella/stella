@@ -4,10 +4,9 @@ import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button, buttonVariants } from "@stll/ui/button";
-import { List } from "@stll/ui/list";
 import { cn } from "@stll/ui/utils";
 
-import { SkillAccessRow } from "@/components/skill-access-row";
+import { SharingRows, SkillAccessRow } from "@/components/skill-access-row";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { sharingOptions } from "@/lib/knowledge/skill-access";
 
@@ -65,60 +64,61 @@ const ReviewRow = ({
   const description =
     file.status === "unchecked" ? t("unchecked") : format.list(names);
   return (
-    <>
-      <SkillAccessRow
-        media={null}
-        name={file.path}
-        detail={file.status === "clean" ? t("clean") : description}
-      >
-        {file.status !== "clean" && (
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {accepted
-              ? labels("knowledge.agentSkills.accessAsIs")
-              : labels("avt.mode.review")}
-          </Button>
-        )}
-      </SkillAccessRow>
-      {expanded && (
-        <div className="flex flex-col gap-2 px-4 pt-1 pb-3">
-          <p className="text-sm">{t("asIsWarning")}</p>
-          <div className="flex flex-wrap justify-end gap-2">
-            {typeof onEdit === "string" ? (
-              <Link
-                className={cn(
-                  buttonVariants({ size: "sm", variant: "outline" }),
-                )}
-                to="/knowledge/tools/skills/$skillId"
-                params={{ skillId: onEdit }}
-                search={{ file: file.path }}
-                target="_blank"
-                rel="noopener noreferrer"
+    <SkillAccessRow
+      flush
+      below={
+        expanded && (
+          <div className="flex flex-col gap-2 pt-1 pb-3">
+            <p className="text-sm">{t("asIsWarning")}</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              {typeof onEdit === "string" ? (
+                <Link
+                  className={cn(
+                    buttonVariants({ size: "sm", variant: "outline" }),
+                  )}
+                  to="/knowledge/tools/skills/$skillId"
+                  params={{ skillId: onEdit }}
+                  search={{ file: file.path }}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {labels("knowledge.agentSkills.accessEditFirst")}
+                </Link>
+              ) : (
+                <Button size="sm" variant="outline" onClick={onEdit}>
+                  {labels("knowledge.agentSkills.accessEditFirst")}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                onClick={() => {
+                  onAccept();
+                  setExpanded(false);
+                }}
               >
-                {labels("knowledge.agentSkills.accessEditFirst")}
-              </Link>
-            ) : (
-              <Button size="sm" variant="outline" onClick={onEdit}>
-                {labels("knowledge.agentSkills.accessEditFirst")}
+                {labels("knowledge.agentSkills.accessAsIs")}
               </Button>
-            )}
-            <Button
-              size="sm"
-              onClick={() => {
-                onAccept();
-                setExpanded(false);
-              }}
-            >
-              {labels("knowledge.agentSkills.accessAsIs")}
-            </Button>
+            </div>
           </div>
-        </div>
+        )
+      }
+      media={null}
+      name={file.path}
+      detail={file.status === "clean" ? t("clean") : description}
+    >
+      {file.status !== "clean" && (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {accepted
+            ? labels("knowledge.agentSkills.accessAsIs")
+            : labels("avt.mode.review")}
+        </Button>
       )}
-    </>
+    </SkillAccessRow>
   );
 };
 
@@ -133,14 +133,13 @@ export const SkillAccessFiles = ({
   accept: (path: string) => void;
   edit: ((path: string) => void) | string;
 }) => {
-  const t = useTranslations("knowledge.agentSkills.share");
   const flagged = review.files.filter((file) => file.status !== "clean");
   if (!flagged.length) {
     return null;
   }
   return (
-    <>
-      <List>
+    <div className="border-y">
+      <SharingRows>
         {flagged.map((file) => (
           <ReviewRow
             key={file.path}
@@ -150,8 +149,7 @@ export const SkillAccessFiles = ({
             onEdit={typeof edit === "string" ? edit : () => edit(file.path)}
           />
         ))}
-      </List>
-      <p className="text-muted-foreground text-sm">{t("checkNames")}</p>
-    </>
+      </SharingRows>
+    </div>
   );
 };

@@ -2610,11 +2610,15 @@ test("private skill settings explain how to share while a draft is pending", asy
   mount({ changes: instructionsChanged });
   await openSettings();
   expect(
-    screen.getByText(messages.errors.apiCodes.skillAccessPendingDraft),
+    screen.getByText(messages.errors.apiCodes.skillAccessPendingDraft, {
+      selector: "[data-slot=settings-row-description]",
+    }),
   ).toBeTruthy();
   expect(
-    screen.queryByRole("button", { name: messages.chat.share.action }),
-  ).toBeNull();
+    isDisabledControl(
+      screen.getByRole("button", { name: messages.chat.share.action }),
+    ),
+  ).toBe(true);
 });
 test("team skill settings keep access management available during editing", async () => {
   mount({ changes: instructionsChanged, scope: "team" });

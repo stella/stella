@@ -80,6 +80,12 @@ export const SkillSettingsPanel = ({
   const t = useTranslations();
   const tSkills = useTranslations("knowledge.agentSkills");
   const tSettings = useTranslations("knowledge.agentSkills.settingsPage");
+  const pendingShare =
+    scope === "private" &&
+    skill.draft !== null &&
+    skill.publication === "published" &&
+    canEditContent;
+  const draftReason = t("errors.apiCodes.skillAccessPendingDraft");
   const audience = (() => {
     if (scope === "private") {
       return tSettings("whoPrivate");
@@ -159,8 +165,21 @@ export const SkillSettingsPanel = ({
         </SettingsSection>
         <SettingsSection>
           {audience && (
-            <SettingsRow title={tSettings("who")}>
+            <SettingsRow
+              title={tSettings("who")}
+              description={pendingShare ? draftReason : undefined}
+            >
               <span className="text-sm">{audience}</span>
+              {pendingShare && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled
+                  disabledReason={draftReason}
+                >
+                  {t("chat.share.action")}
+                </Button>
+              )}
             </SettingsRow>
           )}
           <SettingsRow
@@ -177,13 +196,8 @@ export const SkillSettingsPanel = ({
         </SettingsSection>
         {skill.publication === "published" &&
           (scope === "team" || canEditContent) &&
-          (scope === "private" && skill.draft !== null ? (
-            <p className="text-muted-foreground text-sm">
-              {t("errors.apiCodes.skillAccessPendingDraft")}
-            </p>
-          ) : (
-            sharing
-          ))}
+          !pendingShare &&
+          sharing}
         <SettingsSection>
           <SettingsRow
             description={tSettings("downloadBody")}
