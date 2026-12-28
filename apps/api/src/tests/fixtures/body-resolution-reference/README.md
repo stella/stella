@@ -68,6 +68,11 @@ identity invariants without changing the original compact 294-coordinate
 recording. Every withheld addition must also have a full recorded reference;
 a missing reference fails rather than substituting a current-rendered control.
 
+The last coordinate prints its case number as the court does, above the text.
+No recorded input does, so a recording cannot notice that line going missing:
+the web, mobile and MCP text must each hold it exactly once, whatever the
+record states beside it.
+
 Web saved selections use anchors; mobile block keys use IDs. These namespaces
 remain separate. Supplementation never changes publisher or generated identities.
 The admission check includes every raw AST block, rendered container and derived
@@ -85,7 +90,7 @@ actual typed HTTP error, and the full MCP result. The source reference is
 its fixed decoder restores the deterministic decision identity and reconstructs
 every original string, including the complete HTML. No text is replaced by a
 hash or truncated. Full output data SHA-256:
-`4b099706ad7acc74c758e4b8bf2394de94af406aa1aa632e7c6b3adee5bf156a`.
+`fc558fee4e177eed45ffda5ebacebfab401799167cc5481739748a580998d426`.
 
 Every comparison of recorded and current reader markup first removes the
 `class` attribute from both sides; the stored snapshot keeps its recorded
@@ -111,10 +116,13 @@ To re-record the full outputs, run from `apps/api`:
 
 It replays all four slices through the current reader, records exactly the
 frames and hydration counters the file already holds (supplemented frames keep
-their recorded pre-change output, and preserve-frame fields and views the
+their recorded pre-change output, except the web views of those that already
+showed text, and preserve-frame fields and views the
 oracle reads as equal keep their recorded bytes), rewrites
-`full-output-snapshot.json`, and moves the digest above and in
-`body-resolution-full-reference.ts` together. Run it only with a deliberate
+`full-output-snapshot.json` and, of `review-output-snapshot.json`, only the web
+views that are compared whole, and moves their digests here and in
+`body-resolution-full-reference.ts` and `body-resolution-review-reference.ts`
+together. Run it only with a deliberate
 change to what the reader renders, and state that change and its reason in the
 same PR. Never run it to make a failing oracle pass, and review the recorded
 difference before committing it. Adding or dropping a recorded cell is a change
@@ -124,9 +132,23 @@ committed file byte for byte.
 The web views of decisions with top matter were re-recorded when each block
 began to say in words who wrote it, where its source establishes that, and
 otherwise only where it was published, in place of a badge that said "Court"
-on every block. In those views the label and the ids React generates around it
-are the whole difference; the text of the decision, its order and its anchors
-are as first recorded.
+on every block.
+
+The web views were re-recorded, those of the review outputs too, when the page
+took over naming the decision. These are all the differences, `class` aside:
+
+- the reader no longer writes a line of its own above the text, which put the
+  court and the case number together from the record ("Synthetic Court, 1 Cdo
+  1/2026");
+- the blocks before the text stand in one section, a legal sentence is always
+  open instead of folding, and a block that folds shows an arrow;
+- the article and the lines that say who wrote a block state their text
+  direction;
+- spacing between those elements, and the ids React generates around them.
+
+No word of the decision, no order and no anchor changed, and no API, mobile or
+MCP output did. A case number the court printed is part of the text and stays;
+the last coordinate checks it.
 
 Mobile retains its null-or-blocks HTTP boundary and consumes optional typed
 availability. HTTP and mobile accept an optional, nullable
@@ -170,4 +192,4 @@ the capture keeps the BASE outputs.
 A read whose source withdrew redistribution during the deferred fetch names
 that hold as its body reason (`withheld`), which the web capture renders.
 
-Review snapshot SHA-256: `237819d83866132a5de62e1fd7218eb04286971c7b5d8ed1552746cbc6f2a501`.
+Review snapshot SHA-256: `d39342978749341d445f63b9a2b0430ff32761f864e26baefac8b0f5aa67b04e`.

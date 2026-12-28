@@ -18,6 +18,11 @@ import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { nextBackoff } from "@stll/db-load-gate/work-outcome";
 import { isUuid } from "@stll/uuid-codec";
 
+import {
+  lifecycleCountIs,
+  lifecycleIn,
+  lifecycleIs,
+} from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import {
   corpusIndexGenerations,
@@ -111,9 +116,6 @@ import {
   corpusIndexProjectionAppendIsUnblocked,
   corpusIndexProjectionNeedsWork,
   corpusIndexProjectionProducesAppend,
-  lifecycleCountIs,
-  lifecycleIn,
-  lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import {
   moveCorpusProjectionStatesWorkTx,

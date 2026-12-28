@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { RowsPage, RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
+import { RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
 
 import { useRowsLabel } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
@@ -11,6 +11,7 @@ import {
   SignInMethodsRowsPending,
 } from "./-components/account/sign-in-methods.pending";
 import { TwoFactorCardPending } from "./-components/account/two-factor-card.pending";
+import { SettingsPageHeaderPending } from "./-components/settings-page-header.pending";
 import { SettingsPagePending } from "./-components/settings-shell/settings-shell.pending";
 
 type SecurityPageShellProps = {
@@ -32,10 +33,11 @@ export const SecurityPageShell = ({
 }: SecurityPageShellProps) => {
   const t = useRowsLabel();
   return (
-    <RowsPage
-      title={t("settings.account.security.title")}
-      description={t("settings.account.security.description")}
-    >
+    <>
+      <SettingsPageHeaderPending
+        description="settings.account.security.description"
+        page="/settings/account/security"
+      />
       {review}
       <div id={SIGN_IN_METHODS_SECTION_ID} className="scroll-mt-6">
         <RowsSection title={t("settings.account.signInMethods.title")}>
@@ -46,7 +48,7 @@ export const SecurityPageShell = ({
       {devices}
       {securityEmails}
       {dataExport}
-    </RowsPage>
+    </>
   );
 };
 

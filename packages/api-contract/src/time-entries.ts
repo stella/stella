@@ -144,7 +144,7 @@ const parseContextReference = (
   return { valid: true, reference: reference.output } as const;
 };
 
-const parseTimeEntry = (input: unknown): TimeEntry | null => {
+export const parseTimeEntry = (input: unknown): TimeEntry | null => {
   if (
     !isRecord(input) ||
     !isNullableString(input.activityCode) ||
@@ -239,6 +239,7 @@ const parsePersonalSummary = (
     input.scope !== "personal" ||
     !isInteger(input.billedMinutes) ||
     !isInteger(input.entryCount) ||
+    !isNullableString(input["latestDateWorked"]) ||
     !isInteger(input.totalMinutes)
   ) {
     return null;
@@ -246,6 +247,7 @@ const parsePersonalSummary = (
   return {
     billedMinutes: input.billedMinutes,
     entryCount: input.entryCount,
+    latestDateWorked: input["latestDateWorked"],
     scope: "personal",
     totalMinutes: input.totalMinutes,
   };

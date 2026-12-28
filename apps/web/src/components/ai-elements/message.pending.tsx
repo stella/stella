@@ -45,11 +45,14 @@ export const MESSAGE_CONTENT_CLASS = cn(
   "group-[.is-system]:text-muted-foreground",
 );
 
+/** The standalone chat places the question above the answer at its full width. */
+export const THREAD_QUESTION_CLASS =
+  "group-[.is-user]:bg-background group-[.is-user]:ms-0 group-[.is-user]:w-full group-[.is-user]:max-w-full group-[.is-user]:rounded-none group-[.is-user]:px-0 group-[.is-user]:pt-4 group-[.is-user]:pb-2 group-[.is-user]:text-xl/7 group-[.is-user]:font-medium md:group-[.is-user]:pb-2.5";
+
 // Line widths of the placeholder text, so the turns do not read as a grid.
 // Fixed lengths, capped at the column: a bar sits in a box as wide as its
 // content, so a share of that box would be no width at all.
 const LINE_WIDTHS = {
-  // The member's bubble hugs its text: its one line sets the bubble's width.
   user: ["w-72"],
   assistant: ["w-176", "w-160", "w-120"],
 } as const satisfies Record<"user" | "assistant", readonly string[]>;
@@ -62,7 +65,7 @@ const MessageLinePending = ({ width }: { width: string }) => (
 );
 
 /**
- * A message while the transcript loads: the member's bubble with one line,
+ * A message while the transcript loads: one line for the question,
  * or an answer's lines, in the box the message will have.
  */
 export const ChatMessageSkeleton = ({
@@ -76,7 +79,10 @@ export const ChatMessageSkeleton = ({
     data-slot="chat-message-skeleton"
   >
     <div
-      className={cn(MESSAGE_CONTENT_CLASS, from === "assistant" && "w-full")}
+      className={cn(
+        MESSAGE_CONTENT_CLASS,
+        from === "assistant" ? "w-full" : THREAD_QUESTION_CLASS,
+      )}
     >
       {LINE_WIDTHS[from].map((width) => (
         <MessageLinePending key={width} width={width} />

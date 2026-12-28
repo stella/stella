@@ -1,18 +1,10 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 import { panic } from "better-result";
-// parser-output-unchanged: candidates are validated against their source paragraphs, the text their validation markup held.
-/**
- * Which text column of an opinion row becomes its document.
- *
- * Columns are tried in a fixed precedence, structural XML first. A column is
- * dispatched on the structure it holds, not its name: `html_with_citations`
- * may hold Harvard XML, a preformatted body or HTML. An unusable candidate
- * is recorded and the next one tried; a parsed candidate must also pass the
- * shared content-retention check. A candidate needing assets or a spent
- * budget ends the selection: a lower column would stand in for text it does
- * not hold.
- */
 
+// parser-output-unchanged: candidates are validated against their source paragraphs, the text their validation markup held.
+/** Primary selection follows source precedence. All printings use the same
+ * structure detection and retention checks. Asset and budget failures stop
+ * primary selection because a lower column cannot establish completeness. */
 // parser-output-unchanged: the candidate check reads the same validateAst verdict; only the logging moved to the pipeline.
 // parser-output-unchanged: imports the same snapshot row shape from its pure parser module.
 import type { OpinionRow } from "@stll/case-law-parsers/courtlistener/opinion-row";
@@ -27,6 +19,7 @@ import {
 } from "./harvard-xml";
 import { COURTLISTENER_HTML_PARSERS } from "./html";
 import {
+  COURTLISTENER_TEXT_LIMITS,
   type CourtListenerTextLimit,
   createTextBudget,
   type FormatParse,
@@ -61,6 +54,9 @@ export const COURTLISTENER_TEXT_FORMATS = [
 
 export type CourtListenerTextFormat =
   (typeof COURTLISTENER_TEXT_FORMATS)[number];
+
+export const columnEditionId = (id: string, format: CourtListenerTextFormat) =>
+  `${id}-${format.replaceAll("_", "-")}`;
 
 /** The structure a column holds, which decides its parser. */
 export type TextStructure = "xml" | "pre" | "plain" | "html";
@@ -213,20 +209,16 @@ export const columnUsability = (
 
 /** One column, parsed and held to the checks of shown text. */
 type ColumnReading =
-  | {
-      readonly status: "accepted";
-      readonly structure: TextStructure;
-      readonly text: ParsedOpinionText;
-      readonly sourceDefects: readonly PublishedTextDefect[];
-    }
+  | Extract<OpinionTextSelection, { status: "parsed" }>
   | {
       readonly status: "unusable";
+      readonly stopSelection?: boolean;
       readonly structure: TextStructure;
       readonly reason: TextCandidateUnusable;
     }
   | Exclude<FormatParse, { status: "parsed" | "unusable" }>;
 
-const readColumn = (options: ReadColumnOptions): ColumnReading => {
+export const readColumn = (options: ReadColumnOptions): ColumnReading => {
   const { budget, format, row } = options;
   const source = row[format];
   if (source.trim() === "") {
@@ -235,6 +227,12 @@ const readColumn = (options: ReadColumnOptions): ColumnReading => {
       structure: textStructureOf(format, source),
       reason: TEXT_CANDIDATE_UNUSABLE.BLANK,
     };
+  }
+  if (budget.blocks >= COURTLISTENER_TEXT_LIMITS.BLOCKS) {
+    return { status: "over-limit", limit: "BLOCKS" };
+  }
+  if (budget.domNodes >= COURTLISTENER_TEXT_LIMITS.DOM_NODES) {
+    return { status: "over-limit", limit: "DOM_NODES" };
   }
   const { parsed, structure } = parseColumn(options);
   switch (parsed.status) {
@@ -251,7 +249,9 @@ const readColumn = (options: ReadColumnOptions): ColumnReading => {
             0,
           );
           return {
-            status: "accepted",
+            status: "parsed",
+            format,
+            attempts: [],
             structure,
             text: parsed.text,
             sourceDefects: validation.sourceDefects,
@@ -264,7 +264,7 @@ const readColumn = (options: ReadColumnOptions): ColumnReading => {
       }
     }
     case "unusable":
-      return { status: "unusable", structure, reason: parsed.reason };
+      return { structure, ...parsed };
     case "requires-assets":
     case "over-limit":
       return parsed;
@@ -284,13 +284,7 @@ export const lowerColumnFormats = (
     COURTLISTENER_TEXT_FORMATS.indexOf(selected) + 1,
   ).filter((format) => row[format].trim() !== "");
 
-/**
- * One lower column, parsed on limits of its own: it is compared with the
- * selected text, so one that costs too much says nothing against the opinion.
- * It is never shown, so it skips the checks of shown text; its parser still
- * refuses a column whose text it does not keep. Every node built for it is
- * charged to `work`, whatever the outcome.
- */
+/** The comparison pass has a separate work budget. Editions repeat full validation. */
 export const parseLowerColumn = (
   opinion: CourtListenerTextOpinion,
   format: CourtListenerTextFormat,
@@ -314,15 +308,8 @@ export const selectOpinionText = ({
   for (const format of COURTLISTENER_TEXT_FORMATS) {
     const reading = readColumn({ budget, format, row, type });
     switch (reading.status) {
-      case "accepted":
-        return {
-          status: "parsed",
-          format,
-          structure: reading.structure,
-          text: reading.text,
-          sourceDefects: reading.sourceDefects,
-          attempts,
-        };
+      case "parsed":
+        return { ...reading, attempts };
       case "unusable":
         attempts.push({
           format,
@@ -330,7 +317,8 @@ export const selectOpinionText = ({
           reason: reading.reason,
         });
         if (
-          reading.reason === TEXT_CANDIDATE_UNUSABLE.UNCLASSIFIED_PAGE_CHROME
+          reading.reason === TEXT_CANDIDATE_UNUSABLE.UNCLASSIFIED_PAGE_CHROME ||
+          reading.stopSelection
         ) {
           return { status: "no-usable-text", attempts };
         }

@@ -10,7 +10,7 @@ import {
   ownedDeliveryFileFromUrl,
 } from "@/api/lib/file-delivery/grant";
 import { readS3ArrayBuffer } from "@/api/lib/s3";
-import type { FillDiagnostics } from "@/api/lib/templates/template-fill-completion";
+import type { RenderedTemplateFill } from "@/api/lib/templates/fill-delivery";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 
 type DeliveryMetadata = Pick<
@@ -20,9 +20,7 @@ type DeliveryMetadata = Pick<
 
 type DeliveryExpectation = DeliveryMetadata &
   (
-    | {
-        diagnostics: FillDiagnostics;
-      }
+    | Pick<RenderedTemplateFill, "diagnostics" | "ranOn">
     | {
         /** The one result of a comparison, without its file name, its link
          *  and the generated block ids of its changes. */
@@ -111,6 +109,7 @@ export const verifyStoredDelivery = async (
     deepStrictEqual(value, {
       download: response,
       diagnostics: delivery.diagnostics,
+      ranOn: delivery.ranOn,
     });
   } else if (besideDownload !== undefined) {
     deepStrictEqual(value, {

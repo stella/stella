@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Añadir variante",
     "aiStructureChanged": "La reescritura con IA cambió la estructura de la cláusula y no se puede mostrar como cambios en línea. Ajusta tu instrucción e inténtalo de nuevo.",
+    "allCategories": "Todas las categorías",
     "allClauses": "Todas las cláusulas",
     "backToList": "Volver a cláusulas",
     "body": "Cuerpo",
@@ -194,160 +195,29 @@
     }
   },
   "flows": {
-    "createFlow": "Crear flujo de trabajo",
-    "created": "Flujo de trabajo creado",
-    "deleteFailed": "No se pudo eliminar el flujo de trabajo.",
-    "deleteFlow": "Eliminar flujo de trabajo",
-    "deleted": "Flujo de trabajo eliminado",
-    "descriptionPlaceholder": "Qué hace este flujo de trabajo",
-    "disableFlow": "Desactivar flujo de trabajo",
-    "editor": {
-      "newFlowIntro": "Define los pasos una vez y después ejecuta este flujo de trabajo desde cualquier asunto. Las ejecuciones se detienen en los puntos de control para su aprobación."
-    },
-    "empty": "Aún no hay flujos de trabajo",
-    "emptyDescription": "Describe una revisión que haces a menudo, como la de un NDA recibido, y stella la prepara cada vez.",
-    "emptyState": {
-      "blankAction": "Empezar desde cero",
-      "description": "Ejecútalo desde la pestaña Flujos de trabajo de un asunto, de forma programada o cada vez que se suban archivos. Nada es definitivo hasta que alguien lo aprueba, y puedes guardar el resultado en el asunto como documento.",
-      "examplesTitle": "Empezar con un ejemplo",
-      "title": "Guarda los pasos una vez y ejecútalos sobre los documentos de cualquier asunto. La IA hace el trabajo, tu equipo lo revisa y cada ejecución sale igual."
-    },
-    "enableFlow": "Activar flujo de trabajo",
-    "enabledDescription": "Los flujos de trabajo desactivados no se pueden ejecutar ni activar.",
-    "enabledLabel": "Activado",
-    "examples": {
-      "documentSummary": {
-        "createStepName": "Crear el resumen",
-        "description": "Resume los documentos del asunto para un compañero que no los haya leído.",
-        "documentTitle": "Resumen de documentos",
-        "name": "Resumen de los documentos del asunto",
-        "summaryStepName": "Resumir los documentos",
-        "summaryStepPrompt": "Resume cada documento de entrada: partes, objeto, fechas clave, obligaciones y cuestiones pendientes. Escribe para un compañero que no lo haya leído."
-      },
-      "dueDiligence": {
-        "createStepName": "Crear el informe",
-        "description": "Detecta riesgos de cambio de control, cesión y responsabilidad en toda una sala de datos.",
-        "documentTitle": "Informe de señales de alerta",
-        "name": "Señales de alerta de la diligencia debida",
-        "reviewGateInstructions": "Comprueba las señales de alerta antes de crear el informe.",
-        "reviewGateStepName": "Comprobar las señales de alerta",
-        "reviewStepName": "Detectar señales de alerta",
-        "reviewStepPrompt": "Lee los documentos de entrada y elabora un informe de señales de alerta: cambio de control, restricciones a la cesión, derechos de resolución, exclusividad y límites de responsabilidad. Cita el texto pertinente."
-      },
-      "ndaIntake": {
-        "createStepName": "Crear el informe interno",
-        "description": "Señala las cláusulas inusuales de un acuerdo de confidencialidad antes de que el equipo se base en él.",
-        "documentTitle": "Informe de revisión del acuerdo de confidencialidad",
-        "name": "Revisión inicial del acuerdo de confidencialidad",
-        "reviewGateInstructions": "Comprueba las cláusulas señaladas antes de crear el informe interno.",
-        "reviewGateStepName": "Comprobar las cláusulas señaladas",
-        "reviewStepName": "Revisar el acuerdo de confidencialidad",
-        "reviewStepPrompt": "Revisa el acuerdo de confidencialidad adjunto conforme a las prácticas habituales del mercado: vigencia, alcance de la confidencialidad, exclusiones y ley aplicable. Señala las cláusulas inusuales, asígnales un nivel de gravedad y cita la cláusula."
-      }
-    },
-    "fileUpload": {
-      "allWorkspaces": "Todos los asuntos",
-      "anyExtension": "Cualquier tipo de archivo",
-      "extensions": "Tipos de archivo",
-      "extensionsPlaceholder": "Añade un tipo de archivo (p. ej. pdf) y pulsa Intro"
-    },
     "loadFailed": "No se pudieron cargar los flujos de trabajo.",
     "loading": "Cargando flujo de trabajo…",
-    "namePlaceholder": "p. ej. Revisión de recepción de NDA",
-    "nameRequired": "Introduce un nombre para el flujo de trabajo.",
-    "reloadToSave": "Vuelva a cargar el flujo de trabajo para guardar los cambios.",
     "runs": {
-      "activeSublabel": "activo",
-      "cancel": "Cancelar ejecución",
-      "cancelFailed": "No se pudo cancelar la ejecución.",
-      "cancelled": "Ejecución cancelada",
-      "confirmCancel": "¿Cancelar esta ejecución? Los pasos completados se conservan.",
-      "createdDocument": "Documento creado",
-      "empty": "Aún no hay ejecuciones",
-      "emptyDescription": "Las ejecuciones que inicies aparecerán aquí.",
-      "history": "Historial de ejecuciones",
-      "inputDocuments": "Documentos de entrada",
-      "launch": "Ejecutar un flujo de trabajo",
-      "loadFailed": "No se pudo cargar esta ejecución.",
-      "noEnabledFlows": "No hay flujos de trabajo activados. Crea uno en {sectionName} › Flujos de trabajo.",
-      "openDocument": "Abrir documento",
-      "review": {
-        "approve": "Aprobar",
-        "approved": "Aprobado",
-        "failed": "No se pudo enviar la revisión.",
-        "note": "Nota (opcional)",
-        "notePlaceholder": "Añade una nota para el registro",
-        "priorOutput": "Resultado anterior",
-        "reject": "Rechazar",
-        "rejected": "Rechazado",
-        "title": "Revisión requerida"
-      },
-      "selectFlow": "Elige un flujo de trabajo",
-      "sizeConfirmTitle": "Ejecución de flujo extensa",
-      "startFailed": "No se pudo iniciar el flujo de trabajo.",
-      "started": "Flujo de trabajo iniciado",
-      "starting": "Iniciando el flujo de trabajo…",
-      "tooManyInputDocuments": "Selecciona hasta {max} documentos para ejecutar este flujo de trabajo."
-    },
-    "saveFailed": "No se pudo guardar el flujo de trabajo.",
-    "schedule": {
-      "daily": "Diariamente",
-      "dayOfMonth": "Día del mes",
-      "dayOfWeek": "Día de la semana",
-      "frequency": "Frecuencia",
-      "hour": "Hora (UTC)",
-      "monthly": "Mensualmente",
-      "utcHint": "Las horas programadas están en UTC.",
-      "weekly": "Semanalmente",
-      "workspaceRequired": "Selecciona un asunto para la programación."
+      "openDocument": "Abrir documento"
     },
     "status": {
       "awaitingReview": "En espera de revisión",
       "cancelled": "Cancelado",
       "completed": "Completado",
       "failed": "Fallido",
-      "pending": "Pendiente",
-      "running": "En ejecución",
-      "skipped": "Omitido"
+      "running": "En ejecución"
     },
     "steps": {
-      "add": "Añadir paso:",
-      "ai": "Paso de IA",
-      "aiHelp": "Redacta texto a partir de tus instrucciones y puede leer los documentos de entrada seleccionados.",
-      "createDocument": "Crear documento",
-      "createDocumentHelp": "Guarda la salida más reciente de la IA como documento en el asunto donde se inició la ejecución.",
-      "documentTitlePlaceholder": "p. ej. Memorando de resumen",
-      "documentTitleRequired": "Introduce un título de documento.",
-      "empty": "Añade al menos un paso.",
-      "includeDocuments": "Incluir documentos de entrada",
-      "instructions": "Instrucciones",
-      "instructionsPlaceholder": "Qué debe comprobar el revisor",
-      "namePlaceholder": "p. ej. Revisar el acuerdo de confidencialidad",
-      "nameRequired": "Introduce un nombre para cada paso.",
-      "prompt": "Instrucción",
-      "promptPlaceholder": "p. ej. Revisa el acuerdo de confidencialidad adjunto frente a las condiciones habituales del mercado y señala las cláusulas inusuales",
-      "promptRequired": "Introduce un prompt para el paso de IA.",
-      "required": "Añade al menos un paso.",
-      "reviewGate": "Punto de revisión",
-      "reviewGateHelp": "Detiene la ejecución hasta que una persona la apruebe o rechace.",
-      "title": "Pasos"
+      "instructions": "Instrucciones"
     },
     "trigger": {
-      "fileUpload": "Subida de archivo",
-      "manual": "Manual",
-      "manualHint": "Ejecuta este flujo de trabajo cuando lo necesites desde un asunto.",
-      "schedule": "Programación",
-      "title": "Activador",
-      "typeLabel": "Tipo de activador"
-    },
-    "updated": "Flujo de trabajo actualizado",
-    "validation": {
-      "tooManySteps": "Este flujo de trabajo admite hasta {max} pasos."
+      "manual": "Manual"
     }
   },
   "folio": {
     "acceptChange": "Aceptar cambio",
     "accessDenied": "Acceso denegado. Es posible que no tenga permiso para acceder a este archivo.",
+    "adjustZoom": "Ajustar zoom",
     "alignCenter": "Centrar",
     "alignLeft": "Alinear a la izquierda",
     "alignRight": "Alinear a la derecha",
@@ -364,7 +234,9 @@
     "comments": {
       "addPlaceholder": "Añadir comentario…",
       "cancel": "Cancelar",
+      "gone": "Este comentario ya no está en el documento.",
       "hideAll": "Ocultar comentarios",
+      "mentionsNotSent": "No se pudo avisar a las personas mencionadas en el comentario.",
       "moreReplies": "{count, plural, one {# respuesta más} many {# respuestas más} other {# respuestas más}}",
       "noComments": "Aún no hay comentarios.",
       "reply": "Responder",
@@ -393,6 +265,8 @@
     "doubleClickFooter": "Haz doble clic para añadir un pie de página",
     "doubleClickHeader": "Haz doble clic para añadir un encabezado",
     "downloadCheckpoint": "Descargar punto de control",
+    "downloadCopyFailedDescription": "Su texto sigue en esta ventana. Inténtelo de nuevo.",
+    "downloadCopyFailedTitle": "No se pudo descargar la copia",
     "editAuthRequired": "Actualiza stella e inicia sesión de nuevo antes de editar este documento.",
     "editDownloadFailed": "No se pudo descargar el documento para editarlo.",
     "editLink": "Editar enlace",
@@ -403,12 +277,6 @@
     "editSessionReleased": "Este documento se abrió para editarlo en otro lugar, por lo que esta pestaña es de solo lectura.",
     "editSessionReleasedUnsaved": "Sus cambios sin guardar se conservan aquí.",
     "editSessionReopen": "Volver a abrir para editar",
-    "editor": {
-      "outlineDepthAll": "Todos los niveles",
-      "outlineDepthLabel": "Profundidad del esquema",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "Esta referencia pertenece a otro asunto.",
     "evidenceReferences": "Referencias de prueba",
     "evidenceUnavailable": "Esta referencia de prueba no se puede abrir en este asunto.",
@@ -459,6 +327,7 @@
     "moreFormatting": "Más formato",
     "nextChange": "Cambio siguiente",
     "numberedList": "Lista numerada",
+    "openCurrentVersion": "Abrir la versión actual",
     "parseError": "No se pudo analizar el documento. Puede que esté dañado o en un formato no compatible.",
     "paste": "Pegar",
     "pasteUnformatted": "Pegar sin formato",
@@ -473,8 +342,6 @@
     "saveCheckpointFailedTitle": "No se pudo subir el guardado",
     "saveEditorUnavailableDescription": "El editor aún no está listo. Espera a que el documento termine de cargarse y vuelve a intentar guardar.",
     "saveEditorUnavailableTitle": "El editor no está listo",
-    "saveSerializeFailedDescription": "Folio no pudo generar un archivo DOCX seguro a partir de la edición actual. Tu sesión sigue abierta.",
-    "saveSerializeFailedTitle": "No se pudo crear el DOCX",
     "savingDocument": "Guardando…",
     "showDetails": "Mostrar detalles",
     "somethingWentWrong": "Algo salió mal. Inténtalo de nuevo o recarga la página si vuelve a ocurrir.",
@@ -495,6 +362,28 @@
     "undoShortcut": "Deshacer (Ctrl+Z)",
     "unlockFile": "Desbloquear archivo",
     "unlockForEditing": "Desbloquear para editar",
+    "unsavedCopyActionFailedDescription": "Sigue aquí. Inténtelo de nuevo.",
+    "unsavedCopyActionFailedTitle": "No se pudo usar la copia",
+    "unsavedCopyCheckFailed": "No se pudo comprobar si hay copias de recuperación.",
+    "unsavedCopyDelete": "Eliminar copia",
+    "unsavedCopyDeleteDescription": "Los cambios que contiene no se podrán recuperar. El documento queda como está.",
+    "unsavedCopyDeleteTitle": "¿Eliminar esta copia?",
+    "unsavedCopyDetails": "El {time} no se pudieron guardar los cambios en {target, select, main {este documento} other {{file}}}. stella conservó una copia que solo tú puedes ver. Puede faltar parte del formato.",
+    "unsavedCopyDownloadText": "Solo se pudo descargar el texto, sin formato.",
+    "unsavedCopyEarlier": "Copia anterior, {time}",
+    "unsavedCopyKeptDescription": "No se pudieron guardar en el documento. Vuelva a abrirlo para decidir qué hacer con ellos.",
+    "unsavedCopyKeptTitle": "Sus cambios se conservan como copia",
+    "unsavedCopyNotDeleted": "No se pudo eliminar la copia",
+    "unsavedCopyNotKeptDescription": "Sus últimos cambios solo están en esta ventana. Manténgala abierta e inténtelo de nuevo.",
+    "unsavedCopyNotKeptTitle": "Aún no guardado",
+    "unsavedCopySafe": "Sus cambios están a salvo",
+    "unsavedCopySaveSeparately": "Guardar como documento aparte",
+    "unsavedCopyShowEarlier": "Mostrar copias anteriores",
+    "unsavedCopyStatus": "Conservado como copia",
+    "unsavedCopyWordsOnly": "Solo se pudo restaurar el texto, sin formato",
+    "unsentKeepCopy": "Descargue una copia antes de continuar; de lo contrario, podría perderlos.",
+    "unsentNewerVersion": "Este documento tiene ahora una versión más reciente que no incluye sus últimos cambios.",
+    "unsentStopped": "La edición compartida se ha detenido y es posible que sus últimos cambios no se hayan enviado.",
     "unsupportedDocxEditDescription": "Este DOCX contiene estructuras que Folio no puede reescribir de forma segura. Para no dañar el archivo, descárgalo y edítalo en Word.",
     "unsupportedDocxEditTitle": "Edición bloqueada",
     "versionConflictDescription": "Existe una versión más reciente fuera de esta sala de colaboración. Tu punto de control está intacto y se puede descargar.",
@@ -514,6 +403,7 @@
     "compose": {
       "addHint": "Sube un archivo DOCX vertical con una sola sección. Solo se usan sus encabezados, pies y configuración de página.",
       "addLetterhead": "Añadir papel membretado",
+      "addStyle": "Añadir estilo",
       "agreement": "Contrato",
       "annex": "Anexo",
       "annexHeading": "Título del anexo",
@@ -539,6 +429,7 @@
       "none": "Sin papel membretado",
       "organizationDefault": "Usar como predeterminado para nuevos documentos de esta organización",
       "outline": "Esquema numerado",
+      "paired": "Estilos con membrete",
       "paragraph": "Introduce el texto aquí.",
       "parties": "Partes del contrato",
       "removeDesign": "¿Eliminar este diseño guardado? Los documentos existentes conservarán su formato.",
@@ -547,6 +438,8 @@
       "saveHint": "Solo se comparten el formato y las secciones elegidas.",
       "saved": "Diseños guardados",
       "signature": "Firmas",
+      "standardFormatting": "Formato jurídico estándar",
+      "styleLabel": "Estilo · <value>{name}</value>",
       "subheading": "Subtítulo",
       "terms": "Cláusulas",
       "withoutDesign": "Empezar sin diseño"
@@ -633,7 +526,6 @@
     "sourceDocument": "DOCX de origen",
     "stellaDescription": "Formato jurídico completo y neutro de stella",
     "stellaStyle": "stella Style",
-    "title": "Conjuntos de estilos",
     "untitledDocument": "Documento sin título"
   },
   "templates": {
@@ -992,7 +884,6 @@
     "validationOptionNotInSource": "Debe ser uno de los valores introducidos en {field}",
     "validationPattern": "Formato no válido",
     "validationRequired": "Este campo es obligatorio",
-    "viewVersion": "Ver",
     "whenNotToUse": "Cuándo no usar",
     "whenNotToUsePlaceholder": "¿Cuándo debe evitarse esta plantilla?",
     "whenToUsePlaceholder": "¿Cuándo debe usarse esta plantilla? (guía la selección de plantillas por la IA)"

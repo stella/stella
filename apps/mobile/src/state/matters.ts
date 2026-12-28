@@ -148,7 +148,7 @@ export const createMatter = async ({
                 clientId,
                 ...(memberUserIds.length === 0
                   ? {}
-                  : { memberUserIds: [...new Set(memberUserIds)].sort() }),
+                  : { memberUserIds: [...new Set(memberUserIds)].toSorted() }),
               }),
         },
         fetch,

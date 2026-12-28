@@ -161,7 +161,9 @@ body:has([data-slot="reader-document-column"].reader-paper) {
 
 @media (max-width: 639px) {
   [data-slot="reader-document-column"] {
-    padding-inline: 0.75rem;
+    /* The outline's ticks stand at the inline end, up to 1rem wide; the text
+       keeps clear of them. */
+    padding-inline: 0.75rem 1.25rem;
   }
 }
 

@@ -3,7 +3,7 @@
 // and reads the work done, once.
 
 import { panic, Result } from "better-result";
-import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -14,6 +14,7 @@ import { user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   commentMentions,
+  comments,
   entities,
   entityVersions,
   flowDefinitions,
@@ -43,9 +44,9 @@ import presignUpload from "@/api/handlers/uploads/create";
 import finalizeUpload from "@/api/handlers/uploads/update";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
 import { createVersionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import * as flowQueue from "@/api/lib/flows/flow-run-queue";
 import {
   defineOwedWork,
   drainOwedWork,
@@ -68,7 +69,6 @@ import {
   RUN_OWED_WORK_TASK,
 } from "@/api/lib/scheduler/tasks/owed-work";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { grantedFeatureSnapshot } from "@/api/tests/helpers/feature-grants";
@@ -242,7 +242,7 @@ const newDocument = async (words: string) =>
     words,
   );
 
-test("a flow an upload triggers starts later, once", async () => {
+test("an upload starts no stored flow, and work left by an earlier build drains", async () => {
   const definitionId = createSafeId<"flowDefinition">();
   await testDb.insert(flowDefinitions).values({
     id: definitionId,
@@ -260,42 +260,23 @@ test("a flow an upload triggers starts later, once", async () => {
     enabled: true,
     createdByUserId: ids.userA1,
   });
-  const queue = spyOn(flowQueue, "enqueueFlowStep").mockImplementation(
-    committedEnqueue("enqueueFlowStep", async () => {}),
-  );
-  const runs = async () =>
-    await testDb
-      .select({ id: flowRuns.id })
-      .from(flowRuns)
-      .where(eq(flowRuns.definitionId, definitionId));
-  try {
-    const entityId = await newDocument("Smlouva o nájmu");
-    expect(await runs()).toEqual([]);
-    expect(await owed(entityId)).toEqual([
-      { kind: "upload_flows", attempts: 0 },
-    ]);
+  const entityId = await newDocument("Smlouva o nájmu");
+  expect(await owed(entityId)).toEqual([]);
 
-    await runDue();
-
-    const started = await runs();
-    expect(started).toHaveLength(1);
-    expect(queue).toHaveBeenCalledTimes(1);
-    expect(await owed(entityId)).toEqual([]);
-
-    // The process ended after the start and before the row was removed.
-    await testDb.transaction(async (tx) => {
-      await oweWork(testTransaction(tx), {
-        kind: "upload_flows",
-        sourceId: entityId,
-        organizationId: ids.orgA,
-        payload: { entityId, workspaceId: ids.wsA1, fileName: "Nájem.docx" },
-      });
+  await testDb.transaction(async (tx) => {
+    await oweWork(testTransaction(tx), {
+      kind: "upload_flows",
+      sourceId: entityId,
+      organizationId: ids.orgA,
+      payload: { entityId, workspaceId: ids.wsA1, fileName: "Nájem.docx" },
     });
-    await runDue();
-    expect(await runs()).toEqual(started);
-  } finally {
-    queue.mockRestore();
-  }
+  });
+  await runDue();
+
+  expect(await owed(entityId)).toEqual([]);
+  expect(
+    await testDb.$count(flowRuns, eq(flowRuns.definitionId, definitionId)),
+  ).toBe(0);
 });
 
 test("a version gets its word counts later", async () => {
@@ -682,6 +663,7 @@ test("a colleague named in a task comment is told later, once, unless they were 
         userId: notifications.userId,
         kind: notifications.kind,
         key: notifications.idempotencyKey,
+        commentId: notifications.commentId,
       })
       .from(notifications)
       .where(eq(notifications.entityId, taskId));
@@ -702,7 +684,12 @@ test("a colleague named in a task comment is told later, once, unless they were 
   await runDue();
 
   const once = [
-    { userId: ids.userA2, kind: "mention" as const, key: `mention:${kept}` },
+    {
+      userId: ids.userA2,
+      kind: "mention" as const,
+      key: `mention:${kept}`,
+      commentId: kept,
+    },
   ];
   expect(await told()).toEqual(once);
   expect(await recorded()).toEqual([]);
@@ -724,6 +711,94 @@ test("a colleague named in a task comment is told later, once, unless they were 
   await runDue();
   expect(await told()).toEqual(once);
   expect(await recorded()).toEqual([]);
+  return undefined;
+});
+
+test("the people on a task are told of a comment later, once", async () => {
+  await testDb
+    .insert(workspaceMembers)
+    .values({ workspaceId: ids.wsA1, userId: ids.userA2 });
+  const taskId = createSafeId<"entity">();
+  await testDb.insert(entities).values({
+    id: taskId,
+    workspaceId: ids.wsA1,
+    kind: "task",
+    name: "Zkontrolovat smlouvu",
+    createdBy: ids.userA1,
+  });
+  await testDb.insert(taskAssignees).values({
+    id: createSafeId<"taskAssignee">(),
+    workspaceId: ids.wsA1,
+    entityId: taskId,
+    userId: ids.userA2,
+    role: TASK_ASSIGNEE_ROLE.ASSIGNEE,
+  });
+  const answer = await withLostCommitEffects(
+    async () =>
+      await createTaskComment.handler(
+        createTestHandlerContext<
+          Parameters<typeof createTaskComment.handler>[0]
+        >({
+          ...member(),
+          params: { workspaceId: ids.wsA1, taskId },
+          body: { body: "Hotovo", mentions: [] },
+        }),
+      ),
+  );
+  if (!("id" in answer)) {
+    return panic("The comment was refused", answer);
+  }
+  const told = async () =>
+    await testDb
+      .select({
+        userId: notifications.userId,
+        kind: notifications.kind,
+        key: notifications.idempotencyKey,
+        commentId: notifications.commentId,
+      })
+      .from(notifications)
+      .where(eq(notifications.entityId, taskId));
+  const recorded = async () =>
+    await testDb
+      .select()
+      .from(owedWork)
+      .where(eq(owedWork.kind, "task_comment"));
+  const rows = await recorded();
+  expect(await told()).toEqual([]);
+  expect(rows).toHaveLength(1);
+
+  await runDue();
+  const once = [
+    {
+      userId: ids.userA2,
+      kind: "comment" as const,
+      key: `comment:${answer.id}`,
+      commentId: toSafeId<"comment">(answer.id),
+    },
+  ];
+  expect(await told()).toEqual(once);
+  expect(await recorded()).toEqual([]);
+
+  await testDb.insert(owedWork).values(rows);
+  await runDue();
+  expect(await told()).toEqual(once);
+
+  // News of a comment goes with it; what names no comment stays.
+  await testDb.insert(notifications).values({
+    id: createSafeId<"notification">(),
+    userId: ids.userA2,
+    organizationId: ids.orgA,
+    kind: "task_assigned",
+    metadata: { actorName: "Alice" },
+    entityType: "task",
+    entityId: taskId,
+    workspaceId: ids.wsA1,
+    idempotencyKey: `assigned:${taskId}`,
+  });
+  await testDb
+    .delete(comments)
+    .where(eq(comments.id, toSafeId<"comment">(answer.id)));
+  expect((await told()).map(({ kind }) => kind)).toEqual(["task_assigned"]);
   return undefined;
 });
 
@@ -870,6 +945,63 @@ test("a deleted account's tokens are revoked later, and leave when their time is
   await runDue(task);
   expect(asked).toHaveLength(1);
   expect(await owed(connectionId)).toEqual([]);
+});
+
+test("work of a kind a newer release added waits for it, and holds up no other", async () => {
+  const known = createSafeId<"comment">();
+  const later = createSafeId<"chatThreadShare">();
+  for (const [work, minutes] of [
+    [
+      {
+        kind: "chat_shared",
+        sourceId: later,
+        organizationId: ids.orgA,
+        payload: { shareId: later },
+      },
+      5,
+    ],
+    [
+      {
+        kind: "chat_comment",
+        sourceId: known,
+        organizationId: ids.orgA,
+        payload: { commentId: known },
+      },
+      1,
+    ],
+  ] as const) {
+    // db-await-in-loop: two rows, the unknown kind due first
+    await testDb.transaction(async (tx) => {
+      await oweWork(testTransaction(tx), work);
+    });
+    await testDb
+      .update(owedWork)
+      .set({ runAt: sql`now() - make_interval(mins => ${minutes}::int)` })
+      .where(eq(owedWork.sourceId, work.sourceId));
+  }
+  const { chat_shared: _later, ...olderRelease } = OWED_WORKS;
+  const done: string[] = [];
+  const works = {
+    ...olderRelease,
+    chat_comment: defineOwedWork("chat_comment", async ({ payload }) => {
+      done.push(payload.commentId);
+      return await Promise.resolve(Result.ok());
+    }),
+  };
+  expect(
+    await drainOwedWork({
+      db: executeRowsDatabase(testDb),
+      works: asTestRaw<typeof OWED_WORKS>(works),
+      limit: 20,
+      signal: new AbortController().signal,
+    }),
+  ).toEqual({ done: 1, retried: 0, dropped: 0, taken: 0 });
+  expect(done).toEqual([known]);
+  expect(
+    await testDb
+      .select({ id: owedWork.sourceId, attempts: owedWork.attempts })
+      .from(owedWork),
+  ).toEqual([{ id: later, attempts: 0 }]);
 });
 
 test("work that keeps failing is given up after its attempts", async () => {

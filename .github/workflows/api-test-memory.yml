@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Files to measure
+        description: Files to measure, or the tests of tonight in random order
         type: choice
-        options: [all, outdated]
+        options: [all, outdated, order]
         default: all
 
 permissions:
@@ -58,7 +58,7 @@ jobs:
 
       - &setup_bun
         name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
+        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: package.json
@@ -178,6 +178,42 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # One seventh of the files, a different one each night, with their tests in
+  # random order. Nothing waits for it, and the table above does not use it.
+  random-order:
+    if: ${{ github.event_name == 'schedule' || inputs.scope == 'order' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - *checkout
+
+      - *setup_bun
+
+      - *install_dependencies
+
+      - *prepare_environment
+
+      - *generate_sources
+
+      - *configure_quarantine
+
+      - name: Run the tests of tonight in random order
+        env:
+          # For each of the two runs, so both fit in the limit of the job.
+          API_TEST_RUNNER_DEADLINE_MS: "1800000"
+        run: bun apps/api/scripts/nightly-test-order.ts "$RUNNER_TEMP/flake-gate-report.json"
+
+      # The name and the file the flaky-test history reads.
+      - name: Upload the results for the flaky-test history
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flake-gate-report
+          path: ${{ runner.temp }}/flake-gate-report.json
+          if-no-files-found: error
+          # Keep the oldest day available through the seven-day history scan.
+          retention-days: 8
+
   # Proposes the measured table as a pull request that changes nothing else.
   # Main only: a dispatch from a feature branch measured that branch's tests.
   # It also runs after a failed measure job: every receipt that job uploaded
@@ -187,13 +223,13 @@ jobs:
     name: Propose the refreshed memory profile
     needs: [measure, measure-outdated]
     # A full sweep skips measure-outdated and leaves its count unset, which
-    # compares as the number 0, so the skipped job is named on its own.
+    # compares as the number 0, so the sweep is named on its own.
     if: >-
       ${{
         !cancelled()
         && github.repository == 'stella/stella'
         && github.ref == 'refs/heads/main'
-        && (needs.measure-outdated.result == 'skipped'
+        && (needs.measure.result != 'skipped'
           || needs.measure-outdated.outputs.count > 0)
       }}
     runs-on: ubuntu-24.04
@@ -214,7 +250,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
+        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: package.json
@@ -304,7 +340,7 @@ jobs:
       # computed from current main instead of opening another.
       - name: Open or update the refresh PR
         if: steps.refresh.outputs.changed == 'true'
-        uses: stella/.github/.github/actions/signed-commit@3696140ee165bd795c038c15e48d33806a8856ac
+        uses: stella/.github/.github/actions/signed-commit@139bd97a1206fb8da308773a0543690e80551ccf
         with:
           token: ${{ steps.app-token.outputs.token }}
           mode: refresh-pr

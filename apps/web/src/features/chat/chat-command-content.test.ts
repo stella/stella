@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ChatSendRequest } from "@stll/api-contract";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
@@ -104,7 +105,7 @@ describe("what an answer's command says", () => {
         name: "delete_document",
         arguments: "{}",
         approval: {
-          id: "approval-1",
+          id: engineApprovalId("call-1"),
           needsApproval: true,
           ...(approved === undefined ? {} : { approved }),
         },
@@ -117,7 +118,7 @@ describe("what an answer's command says", () => {
     ...REQUEST,
     message: { id: messageId("3"), parts: [], role: "assistant" },
     parentRunId: "run-0",
-    resume: [{ interruptId: "approval-1", status: "resolved" }],
+    resume: [{ interruptId: "approval_call-1", status: "resolved" }],
   } satisfies ChatSendRequest;
 
   test("is the answer itself, whichever interrupts the try resolves", () => {

@@ -18,8 +18,8 @@ import {
   MAX_TRANSCRIPTION_VOCABULARY_TERMS,
   TRANSCRIPTION_AUDIO_MEDIA_TYPES,
 } from "@stll/api-contract/transcription";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
-import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
 import { classifyFailure } from "@stll/errors";
 import { isLanguageCode } from "@stll/locales";
 import { readCappedBytes } from "@stll/skills/streaming";
@@ -347,7 +347,7 @@ type RequestTranscriptionOptions = {
   send: (signal: AbortSignal) => Promise<Response>;
   normalize: (answer: unknown) => Result<TranscriptionResult, HandlerError>;
   signal: AbortSignal | undefined;
-  scheduleTimeout: WithTimeoutScheduler | undefined;
+  scheduleTimeout: ScheduleTimeout | undefined;
 };
 
 /**
@@ -431,7 +431,7 @@ type TranscribeAudioOptions = {
   scope: ModelDispatchScope;
   signal?: AbortSignal | undefined;
   fetch?: typeof fetchManagedOpenRouterTranscription | undefined;
-  scheduleTimeout?: WithTimeoutScheduler | undefined;
+  scheduleTimeout?: ScheduleTimeout | undefined;
 };
 
 type AdmittedTranscription = {

@@ -27,6 +27,7 @@ import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
+import { offersLocalRuns } from "@/routes/_protected.settings/-components/settings-availability.logic";
 
 /** Names the row's title, line and select (`settingsRowIds`). */
 const LOCAL_RUN_CEILING_ROW_ID = "ai-local-run-ceiling";
@@ -62,11 +63,7 @@ export const useLocalRunApprovalCeiling = (): LocalRunApprovalCeilingState => {
     }),
   );
   const settingsView = queryView(settingsQuery);
-  if (
-    runnersView.type !== "items" ||
-    runnersView.items.status !== "enabled" ||
-    settingsView.type !== "items"
-  ) {
+  if (!offersLocalRuns(runnersView) || settingsView.type !== "items") {
     return { status: "absent" };
   }
   return {

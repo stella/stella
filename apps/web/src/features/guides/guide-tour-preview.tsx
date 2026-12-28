@@ -1,12 +1,6 @@
 import { panic } from "better-result";
 
-import {
-  ArrowUpIcon,
-  CheckIcon,
-  PlusIcon,
-  UploadIcon,
-  ZapIcon,
-} from "@stll/ui/icons";
+import { ArrowUpIcon, CheckIcon, PlusIcon, UploadIcon } from "@stll/ui/icons";
 import { PreviewPane } from "@stll/ui/preview-pane";
 
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
@@ -46,8 +40,6 @@ const GuideTourCanvas = ({ tourId }: { tourId: GuideTourId }) => {
       return <DocumentsPreview />;
     case GUIDE_TOUR_IDS.playbooks:
       return <PlaybooksPreview />;
-    case GUIDE_TOUR_IDS.workflows:
-      return <WorkflowsPreview />;
     case GUIDE_TOUR_IDS.tabularReview:
       return <TabularReviewPreview />;
     default:
@@ -133,24 +125,6 @@ const PlaybookCheck = () => (
   <span className="bg-muted text-muted-foreground flex size-3.5 shrink-0 items-center justify-center rounded-sm">
     <CheckIcon className="size-2.5" />
   </span>
-);
-
-// Three steps wired into one run.
-const WorkflowsPreview = () => (
-  <div className="flex h-full items-center">
-    <WorkflowStep />
-    <span className="bg-border h-px w-2 shrink-0" />
-    <WorkflowStep />
-    <span className="bg-border h-px w-2 shrink-0" />
-    <WorkflowStep />
-  </div>
-);
-
-const WorkflowStep = () => (
-  <div className="bg-card flex min-w-0 flex-1 flex-col items-center gap-1 rounded-sm border p-1">
-    <ZapIcon className="text-muted-foreground size-3 shrink-0" />
-    <div className="bg-muted h-1 w-full rounded-full" />
-  </div>
 );
 
 // One question per column, answered down every row; the dashed column is the

@@ -7,6 +7,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -18,6 +19,7 @@ import {
   type HarnessEvent,
   harnessEventsToChunks,
   harnessSessionId,
+  type HarnessToolCall,
 } from "@stll/agent-engine";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
 import {
@@ -25,6 +27,10 @@ import {
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
   chatToolExecutor,
 } from "@stll/api-contract/chat";
+import {
+  CHAT_BACKGROUND_STOP_CONFIRM_MS,
+  type ChatBackgroundTasks,
+} from "@stll/api-contract/chat-background-tasks";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequestAnswer,
@@ -75,6 +81,7 @@ import {
   type DesktopRunnerTiming,
 } from "@stll/api-contract/desktop-runner";
 import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network";
+import type { MatterVisibility } from "@stll/api-contract/matter-visibility";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import { compareCodeUnit } from "@stll/collation";
 import { waitForExternalState } from "@stll/property-testing/external-state";
@@ -93,9 +100,11 @@ import {
   desktopRunnerFolderRestores,
   desktopRunnerRuns,
   desktopRunners,
+  desktopRunnerToolGrants,
   featureEnrolments,
   userFiles,
   workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import { createMembershipSafeDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
@@ -166,7 +175,10 @@ import {
   type DesktopRunnerGateway,
 } from "@/api/lib/desktop-runner/gateway";
 import { answerRunRequest } from "@/api/lib/desktop-runner/request-answers";
-import { endRunsWithoutAccess } from "@/api/lib/desktop-runner/run-access";
+import {
+  endRunsWithoutAccess,
+  readOwnersWithoutMatters,
+} from "@/api/lib/desktop-runner/run-access";
 import type {
   MintRunToken,
   RunnerTimers,
@@ -183,6 +195,7 @@ import {
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { normalizeChatMessageHtml } from "@/api/lib/markdown/chat-message";
+import { logger } from "@/api/lib/observability/logger";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { abortControllerFromSignal } from "@/api/lib/tanstack-ai-generate";
@@ -191,6 +204,8 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { unsafeFixture } from "@/api/tests/helpers/chat-fixtures";
+import { CREDENTIALS } from "@/api/tests/helpers/credential-fixtures";
 import { createDesktopDeviceSigner } from "@/api/tests/helpers/desktop-device-proof";
 import { unqueuedSteers } from "@/api/tests/helpers/steered-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -495,6 +510,7 @@ type FakeDesktop = {
     activeRuns?: { runId: string; lastSeq: number }[],
     protocol?: number,
     capabilities?: readonly DesktopRunnerHarnessCapability[],
+    desktopCapabilities?: readonly string[],
   ) => Promise<void>;
   close: () => Promise<Closed>;
 };
@@ -600,6 +616,7 @@ const openDesktop = async (
       activeRuns = [],
       protocol = DESKTOP_RUNNER_PROTOCOL.current,
       capabilities = ["approvals", "interrupt"],
+      desktopCapabilities = [],
     ) => {
       // Each hello is the most recently seen runner, so routing picks it.
       clock.now += 1000;
@@ -621,6 +638,7 @@ const openDesktop = async (
           { id: "claude-code", state: "needs_login", version: "2.1.0" },
         ],
         activeRuns,
+        capabilities: desktopCapabilities,
       });
       await receive("welcome");
     },
@@ -791,6 +809,7 @@ const ofRun = (runId: string) => (message: DesktopRunnerServerMessage) => {
     case "ack":
     case "folder.restore":
     case "folder.diff":
+    case "run.background_stop":
       return message.runId === runId;
     default:
       message satisfies never;
@@ -963,6 +982,45 @@ describe("run messages", () => {
       reason: DESKTOP_RUNNER_CLOSE.sequenceGap.reason,
     });
     expect((await storedSeqs(runId)).map(({ seq }) => seq)).toEqual([1, 2]);
+  });
+
+  test("a credential in a run's text is masked before it is stored, across two messages too", async () => {
+    const { runId, desktop } = await acceptedRun(first);
+    const { github, openai } = CREDENTIALS;
+    desktop.send(textEvent(runId, 1, `Found ${openai} in .env. `));
+    expect(await desktop.receive("ack")).toMatchObject({ runId, seq: 1 });
+    // The second message ends inside a token: it is stored, and
+    // acknowledged, once the third shows where the token ends.
+    desktop.send(textEvent(runId, 2, `The other is ${github.slice(0, 12)}`));
+    desktop.send(textEvent(runId, 3, `${github.slice(12)} here.`));
+    expect(await desktop.receive("ack")).toMatchObject({ runId, seq: 2 });
+    expect(await desktop.receive("ack")).toMatchObject({ runId, seq: 3 });
+    const deltas = (await storedSeqs(runId)).map(({ message }) =>
+      message.type === "run.event" ? message.chunk["delta"] : null,
+    );
+    expect(deltas).toEqual([
+      "Found [redacted-secret] in .env. ",
+      "The other is ",
+      "[redacted-secret] here.",
+    ]);
+    await desktop.close();
+  });
+
+  test("a message kept back when the socket closes is sent and stored again", async () => {
+    const { runId, desktop, desktopId } = await acceptedRun(first);
+    const { npm } = CREDENTIALS;
+    desktop.send(textEvent(runId, 1, "Working. "));
+    expect(await desktop.receive("ack")).toMatchObject({ runId, seq: 1 });
+    desktop.send(textEvent(runId, 2, `token ${npm.slice(0, 9)}`));
+    await desktop.close();
+    const again = await openDesktop(first, desktopId);
+    await again.hello([{ runId, lastSeq: 2 }]);
+    again.send(textEvent(runId, 2, `token ${npm.slice(0, 9)}`));
+    again.send(textEvent(runId, 3, `${npm.slice(9)} set.`));
+    expect(await again.receive("ack")).toMatchObject({ runId, seq: 2 });
+    expect(await again.receive("ack")).toMatchObject({ runId, seq: 3 });
+    expect(JSON.stringify(await storedSeqs(runId))).not.toContain(npm.slice(9));
+    await again.close();
   });
 
   test("a run's background count is stored and announced, and forgotten when its computer says hello again", async () => {
@@ -1528,7 +1586,9 @@ describe("approval modes and reasoning efforts", () => {
     for (const approvals of ["auto", "full_auto"] as const) {
       expect(
         (await control.startRun(startInput(desktopId, approvals))).unwrap(),
-      ).toEqual({ type: "approvals_unavailable" });
+      ).toEqual({
+        type: "approvals_unavailable",
+      });
     }
     const effortful = (
       await control.startRun({
@@ -2384,6 +2444,483 @@ describe("runs whose access ended", () => {
       lostReason: "turned_off_by_member",
     });
   });
+
+  describe("a matter the member no longer reaches", () => {
+    /** A matter only `members` and one other member of the organization reach. */
+    const newMatter = async (
+      members: readonly Account[],
+      visibility: MatterVisibility = "assigned_only",
+    ) => {
+      const id = createSafeId<"workspace">();
+      await db.transaction(async (tx) => {
+        await tx.insert(workspaces).values({
+          id,
+          organizationId: ids.orgA,
+          clientId: ids.contactA,
+          name: "Warehouse lease renewal",
+          reference: `RUN-${id}`,
+          visibility,
+        });
+        await tx.insert(workspaceMembers).values(
+          [ids.userAdmin, ...members.map(({ userId }) => userId)].map(
+            (userId) => ({
+              workspaceId: id,
+              userId,
+            }),
+          ),
+        );
+      });
+      return id;
+    };
+    type Matter = Awaited<ReturnType<typeof newMatter>>;
+
+    const leaveMatter = async ({ userId }: Account, matter: Matter) => {
+      await db
+        .delete(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, matter),
+            eq(workspaceMembers.userId, userId),
+          ),
+        );
+    };
+
+    const LEASE_TEXT = "The tenant renews the warehouse lease until 2031.";
+
+    type AssignOptions = {
+      desktopId: string;
+      account: Account;
+      matters: readonly Matter[];
+      by?: DesktopRunnerControl;
+    };
+
+    /** A run handed its matters' text and a file of the first one. */
+    const assignOn = async ({
+      desktopId,
+      account,
+      matters,
+      by = control,
+    }: AssignOptions) => {
+      const outcome = (
+        await by.startRun({
+          ...startInput(desktopId),
+          owner: account,
+          instructions: LEASE_TEXT,
+          workspaceIds: matters,
+          attachments: matters.slice(0, 1).map((matter) => {
+            const fileId = Bun.randomUUIDv7();
+            return {
+              path: `attachments/${fileId}/lease.docx`,
+              fileId,
+              fileName: "lease.docx",
+              s3Key: `${ids.orgA}/${matter}/${fileId}.docx`,
+            };
+          }),
+        })
+      ).unwrap();
+      return outcome.type === "assigned"
+        ? outcome.runId
+        : panic(`the run was not assigned: ${outcome.type}`);
+    };
+
+    const connect = async (
+      credential: Signer,
+      desktopId = Bun.randomUUIDv7(),
+      instance = first,
+    ) => ({
+      desktopId,
+      desktop: await openDesktop(
+        instance,
+        desktopId,
+        await upgradeRequest(instance, desktopId, credential),
+      ),
+    });
+
+    const ended = async (runId: string, account: Account) =>
+      await waitFor(
+        async () => {
+          const run = await runState(runId, account);
+          return run?.state === "lost" ? run : undefined;
+        },
+        { description: "the run to end" },
+      );
+
+    const startsOf = (desktop: FakeDesktop, runId: string) =>
+      desktop.received.filter(
+        (message) => message.type === "run.start" && message.runId === runId,
+      );
+
+    /** A control whose assignments ring no socket. */
+    const silentControl = () =>
+      createDesktopRunnerControl({
+        db: gatewayDb,
+        doorbell: { ...createLocalDoorbell(), ring: () => undefined },
+        now,
+        timing: TIMING,
+      });
+
+    const ringComputer = async (desktopId: string) => {
+      const [holder] = await db
+        .select({
+          sessionId: desktopRunners.sessionId,
+          instanceId: desktopRunners.instanceId,
+        })
+        .from(desktopRunners)
+        .where(eq(desktopRunners.desktopId, desktopId));
+      sharedDoorbell.ring(holder ?? panic("the computer has no runner"));
+    };
+
+    test("a run assigned before the loss is not sent, and one on a matter still reached is", async () => {
+      const { account, credential } = await newMember();
+      const lost = await newMatter([account]);
+      const kept = await newMatter([account]);
+      const { desktop, desktopId } = await connect(credential);
+      await desktop.hello();
+      const by = silentControl();
+      const withheld = await assignOn({
+        desktopId,
+        account,
+        matters: [lost],
+        by,
+      });
+      const sent = await assignOn({ desktopId, account, matters: [kept], by });
+      await leaveMatter(account, lost);
+      await ringComputer(desktopId);
+
+      expect(
+        chatStartOf(await desktop.receive("run.start", ofRun(sent)))
+          .instructions,
+      ).toBe(LEASE_TEXT);
+      expect(await ended(withheld, account)).toMatchObject({
+        lostReason: "access_removed",
+        deliveredAt: null,
+      });
+      expect(startsOf(desktop, withheld)).toEqual([]);
+      expect(mintedKinds.get(withheld)).toBeUndefined();
+    });
+
+    test("a matter lost while the start is composed keeps the start from going out", async () => {
+      const { account, credential } = await newMember();
+      const matter = await newMatter([account]);
+      const { desktop, desktopId } = await connect(credential);
+      await desktop.hello();
+      const reached = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      mintGate.held = {
+        reached,
+        release: release.promise.then(() => undefined),
+      };
+      const runId = await assignOn({ desktopId, account, matters: [matter] });
+      // The member reached the matter when the token was asked for.
+      await reached.promise;
+      await leaveMatter(account, matter);
+      release.resolve(undefined);
+
+      expect(await ended(runId, account)).toMatchObject({
+        lostReason: "access_removed",
+        deliveredAt: null,
+      });
+      expect(startsOf(desktop, runId)).toEqual([]);
+    });
+
+    test("a start sent before the loss is not sent again after a reconnect", async () => {
+      const { account, credential } = await newMember();
+      const matter = await newMatter([account]);
+      const { desktop, desktopId } = await connect(credential);
+      await desktop.hello();
+      const runId = await assignOn({ desktopId, account, matters: [matter] });
+      await desktop.receive("run.start", ofRun(runId));
+      await desktop.close();
+      await leaveMatter(account, matter);
+
+      const { desktop: back } = await connect(credential, desktopId);
+      await back.hello();
+      expect(await ended(runId, account)).toMatchObject({
+        lostReason: "access_removed",
+      });
+      expect(startsOf(back, runId)).toEqual([]);
+    });
+
+    test("a run its computer still holds gets no token after the loss and is cancelled", async () => {
+      const { account, credential } = await newMember();
+      const matter = await newMatter([account]);
+      const { desktop, desktopId } = await connect(credential);
+      await desktop.hello();
+      const runId = await assignOn({ desktopId, account, matters: [matter] });
+      await desktop.receive("run.start", ofRun(runId));
+      desktop.send({ type: "run.accepted", runId });
+      desktop.send(textEvent(runId, 1, "Working"));
+      await desktop.receive("ack", ofRun(runId));
+      await desktop.close();
+      await leaveMatter(account, matter);
+
+      const { desktop: back } = await connect(credential, desktopId);
+      await back.hello([{ runId, lastSeq: 1 }]);
+      await back.receive("run.cancel", ofRun(runId));
+      expect(back.received.some(({ type }) => type === "run.token")).toBe(
+        false,
+      );
+      expect(await runState(runId, account)).toMatchObject({
+        state: "lost",
+        lostReason: "access_removed",
+      });
+    });
+
+    test("a token about to expire is not refreshed after the loss, and the run is cancelled", async () => {
+      const beating = await startInstance("api-matter-tokens", sharedDoorbell, {
+        // Every heartbeat finds the token close to its end.
+        timing: { pingIntervalMs: 50, tokenRefreshMarginMs: DAY_MS },
+      });
+      const { account, credential } = await newMember();
+      const matter = await newMatter([account]);
+      const { desktop, desktopId } = await connect(
+        credential,
+        Bun.randomUUIDv7(),
+        beating,
+      );
+      await desktop.hello();
+      const runId = await assignOn({ desktopId, account, matters: [matter] });
+      await desktop.receive("run.start", ofRun(runId));
+      desktop.send({ type: "run.accepted", runId });
+      await desktop.receive("run.token", ofRun(runId));
+      await leaveMatter(account, matter);
+      await desktop.receive("run.cancel", ofRun(runId));
+      expect(await runState(runId, account)).toMatchObject({
+        state: "lost",
+        lostReason: "access_removed",
+      });
+    });
+
+    test("a sweep ends each open run that holds the matter and no other", async () => {
+      const { account, credential } = await newMember();
+      const colleague = await newMember();
+      const lost = await newMatter([account, colleague.account]);
+      const kept = await newMatter([account]);
+      const { desktop, desktopId } = await connect(credential);
+      await desktop.hello();
+      const other = await connect(colleague.credential);
+      await other.desktop.hello();
+      const start = async (matters: readonly Matter[]) => {
+        const runId = await assignOn({ desktopId, account, matters });
+        await desktop.receive("run.start", ofRun(runId));
+        return runId;
+      };
+      const onLost = await start([lost]);
+      const onBoth = await start([kept, lost]);
+      const onKept = await start([kept]);
+      const onNone = await start([]);
+      const ofColleague = await assignOn({
+        desktopId: other.desktopId,
+        account: colleague.account,
+        matters: [lost],
+      });
+      await other.desktop.receive("run.start", ofRun(ofColleague));
+
+      // Nothing asked for the runs to end: the sweep finds them itself.
+      await leaveMatter(account, lost);
+      await first.gateway.sweep();
+      for (const runId of [onLost, onBoth]) {
+        expect(await runState(runId, account)).toMatchObject({
+          state: "lost",
+          lostReason: "access_removed",
+        });
+        await desktop.receive("run.cancel", ofRun(runId));
+      }
+      // The socket stays, and so does the work on it.
+      desktop.send({ type: "run.accepted", runId: onKept });
+      desktop.send(textEvent(onKept, 1, "Working"));
+      await desktop.receive("ack", ofRun(onKept));
+      expect((await runState(onNone, account))?.state).toBe("assigned");
+      expect((await runState(ofColleague, colleague.account))?.state).toBe(
+        "assigned",
+      );
+    });
+
+    const setVisibility = async (
+      matter: Matter,
+      visibility: MatterVisibility,
+    ) => {
+      await db
+        .update(workspaces)
+        .set({ visibility })
+        .where(eq(workspaces.id, matter));
+    };
+    const setRole = async (
+      { userId, organizationId }: Account,
+      role: "admin" | "member",
+    ) => {
+      await db
+        .update(member)
+        .set({ role })
+        .where(
+          and(
+            eq(member.userId, userId),
+            eq(member.organizationId, organizationId),
+          ),
+        );
+    };
+
+    test.each([
+      {
+        change: "the member leaves the matter",
+        matterOf: async (account: Account) => await newMatter([account]),
+        take: leaveMatter,
+      },
+      {
+        change: "the matter is narrowed to its assigned members",
+        matterOf: async () => await newMatter([], "all_members"),
+        take: async (_account: Account, matter: Matter) =>
+          await setVisibility(matter, "assigned_only"),
+      },
+      {
+        change: "the member's role no longer reaches the matter",
+        matterOf: async (account: Account) => {
+          await setRole(account, "admin");
+          return await newMatter([], "admins_and_assigned");
+        },
+        take: async (account: Account) => await setRole(account, "member"),
+      },
+      {
+        change: "the matter is being deleted",
+        matterOf: async (account: Account) => await newMatter([account]),
+        take: async (_account: Account, matter: Matter) => {
+          await db
+            .update(workspaces)
+            .set({ status: "deleting" })
+            .where(eq(workspaces.id, matter));
+        },
+      },
+    ])(
+      "$change: its organization's change finds the run and ends it",
+      async ({ matterOf, take }) => {
+        const { account, credential } = await newMember();
+        const matter = await matterOf(account);
+        const { desktop, desktopId } = await connect(credential);
+        await desktop.hello();
+        const runId = await assignOn({ desktopId, account, matters: [matter] });
+        await desktop.receive("run.start", ofRun(runId));
+        const affected = async (organizationId: Account["organizationId"]) =>
+          (
+            await readOwnersWithoutMatters(gatewayDb, { organizationId })
+          ).filter(({ userId }) => userId === account.userId);
+        expect(await affected(ids.orgA)).toEqual([]);
+
+        await take(account, matter);
+        expect(await affected(ids.orgA)).toEqual([account]);
+        expect(await affected(ids.orgB)).toEqual([]);
+        await endRunsWithoutAccess({
+          db: gatewayDb,
+          doorbell: sharedDoorbell,
+          runBell: undefined,
+          owner: account,
+          now: now(),
+        });
+        expect(await runState(runId, account)).toMatchObject({
+          state: "lost",
+          lostReason: "access_removed",
+        });
+        await desktop.receive("run.cancel", ofRun(runId));
+      },
+    );
+
+    test("an archived matter keeps its runs, as it stays readable", async () => {
+      const { account, credential } = await newMember();
+      const matter = await newMatter([account]);
+      const { desktop, desktopId } = await connect(credential);
+      await desktop.hello();
+      const runId = await assignOn({ desktopId, account, matters: [matter] });
+      await desktop.receive("run.start", ofRun(runId));
+      await db
+        .update(workspaces)
+        .set({ status: "archived" })
+        .where(eq(workspaces.id, matter));
+      await first.gateway.sweep();
+      expect((await runState(runId, account))?.state).toBe("assigned");
+    });
+
+    test("a run holds its chat's own matter and those its history draws on, whatever the chat is pinned to", async () => {
+      const { account, credential } = await newMember();
+      const pinned = await newMatter([account]);
+      const { desktop, desktopId } = await connect(credential);
+      await desktop.hello();
+      const inThread = async (
+        thread: Pick<
+          typeof chatThreads.$inferInsert,
+          "workspaceId" | "dataWorkspaceIds"
+        >,
+      ) => {
+        const chatThreadId = createSafeId<"chatThread">();
+        await db.insert(chatThreads).values({
+          id: chatThreadId,
+          ...account,
+          title: "Renewal terms",
+          ...thread,
+        });
+        const runId = await assignOn({ desktopId, account, matters: [pinned] });
+        await desktop.receive("run.start", ofRun(runId));
+        await db
+          .update(desktopRunnerRuns)
+          .set({ chatThreadId })
+          .where(eq(desktopRunnerRuns.runId, runId));
+        return runId;
+      };
+      const home = await newMatter([account]);
+      const quoted = await newMatter([account]);
+      const atHome = await inThread({
+        workspaceId: home,
+        dataWorkspaceIds: [home],
+      });
+      const quoting = await inThread({
+        workspaceId: null,
+        dataWorkspaceIds: [quoted],
+      });
+      const plain = await inThread({ workspaceId: null, dataWorkspaceIds: [] });
+      const end = async () => {
+        await endRunsWithoutAccess({
+          db: gatewayDb,
+          doorbell: sharedDoorbell,
+          runBell: undefined,
+          owner: account,
+          now: now(),
+        });
+      };
+      await leaveMatter(account, home);
+      await end();
+      expect((await runState(atHome, account))?.state).toBe("lost");
+      expect((await runState(quoting, account))?.state).toBe("assigned");
+      await leaveMatter(account, quoted);
+      await end();
+      expect((await runState(quoting, account))?.state).toBe("lost");
+      expect((await runState(plain, account))?.state).toBe("assigned");
+    });
+
+    test("a completion holds no matter and goes on", async () => {
+      const { account, credential } = await newMember();
+      const matter = await newMatter([account]);
+      const { desktop, desktopId } = await connect(credential);
+      await desktop.hello([], undefined, ["completion"]);
+      const started = (
+        await control.startCompletionRun({
+          owner: account,
+          desktopId,
+          harness: "codex",
+          harnessVersion: HARNESS_VERSION,
+          model: MODEL,
+          reasoningEffort: null,
+          instructions: "Suggest a title.",
+          messages: [{ role: "user", content: LEASE_TEXT }],
+        })
+      ).unwrap();
+      const runId =
+        started.type === "assigned"
+          ? started.runId
+          : panic(`the completion was not assigned: ${started.type}`);
+      await desktop.receive("run.start", ofRun(runId));
+      await leaveMatter(account, matter);
+      await first.gateway.sweep();
+      expect((await runState(runId, account))?.state).toBe("assigned");
+    });
+  });
 });
 
 /** Fake timers that remember which handles are still scheduled. */
@@ -3231,6 +3768,13 @@ describe("chat turns on a computer", () => {
     return await openTurn(chatThreadId, userMessageId);
   };
 
+  /**
+   * When a turn settles: the test clock, or the database's own time while no
+   * test has moved the clock past it. A turn's start is the database's.
+   */
+  const settledNow = () =>
+    sql<Date>`greatest(now(), ${new Date(clock.now).toISOString()}::timestamptz)`;
+
   /** End the thread's live turn as `reason` cancels it, with no message. */
   const cancelTurn = async (
     turnId: SafeId<"chatTurn">,
@@ -3243,7 +3787,7 @@ describe("chat turns on a computer", () => {
         cancellationReason: reason,
         executionId: null,
         leaseExpiresAt: null,
-        settledAt: new Date(clock.now),
+        settledAt: settledNow(),
       })
       .where(eq(chatTurns.id, turnId));
   };
@@ -3270,7 +3814,7 @@ describe("chat turns on a computer", () => {
         failureRetryable: true,
         executionId: null,
         leaseExpiresAt: null,
-        settledAt: new Date(clock.now),
+        settledAt: settledNow(),
       })
       .where(eq(chatTurns.id, turnId));
   };
@@ -3298,7 +3842,7 @@ describe("chat turns on a computer", () => {
         assistantMessageId,
         executionId: null,
         leaseExpiresAt: null,
-        settledAt: new Date(clock.now),
+        settledAt: settledNow(),
       })
       .where(eq(chatTurns.id, turnId));
   };
@@ -3406,7 +3950,12 @@ describe("chat turns on a computer", () => {
         });
       },
       finish: async (
-        outcome: "completed" | "interrupted" | "limit_reached" | "needs_login",
+        outcome:
+          | "completed"
+          | "failed"
+          | "interrupted"
+          | "limit_reached"
+          | "needs_login",
         sessionId: string | null,
         /** Where a completed turn ended in the session. */
         boundary: string | null = null,
@@ -3905,7 +4454,10 @@ describe("chat turns on a computer", () => {
             toolCallId,
             toolName: "search",
             input: {},
-            approval: { id: "forged", needsApproval: true },
+            approval: {
+              id: unsafeFixture("an approval a harness made up", "forged"),
+              needsApproval: true,
+            },
           },
         },
         { name: "tool-input-available", value: { toolCallId, input: {} } },
@@ -3981,7 +4533,9 @@ describe("chat turns on a computer", () => {
       // The adapter's own block is all that stays.
       expect(
         chunks.find(({ type }) => type === EventType.TEXT_MESSAGE_START),
-      ).toMatchObject({ metadata: { tanstack: { model: "gpt-test" } } });
+      ).toMatchObject({
+        metadata: { tanstack: { model: "gpt-test" } },
+      });
       expect(
         chunks.some(({ type }) => type === EventType.TEXT_MESSAGE_CONTENT),
       ).toBe(true);
@@ -4663,7 +5217,12 @@ describe("chat turns on a computer", () => {
       chatThreadId: SafeId<"chatThread">,
       turnId: SafeId<"chatTurn">,
       chunks: (runId: string) => Promise<unknown[]>,
-      outcome: "interrupted" | "needs_login",
+      outcome: "failed" | "interrupted" | "needs_login",
+      /** The session the finish names, or why it says it was lost. */
+      session?: {
+        id: string | null;
+        lost: DesktopRunnerSessionLossReason | null;
+      },
     ) => {
       const { desktop } = shared();
       const turn = collect(
@@ -4690,11 +5249,154 @@ describe("chat turns on a computer", () => {
       desktop.send({ type: "run.accepted", runId: start.runId });
       const run = desktopRun(desktop, start.runId);
       await run.events(await chunks(start.runId));
-      await run.finish(outcome, null);
+      await run.finish(
+        outcome,
+        session?.id ?? null,
+        null,
+        session?.lost ?? null,
+      );
       await turn.done;
       await failTurn(chatThreadId, turnId);
       return start.harnessSessionId;
     };
+
+    test("a turn after a failed run that names its session resumes it", async () => {
+      const { chatThreadId } = await answeredThread("codex-session-failed");
+      const failedTurnId = await startTurn(chatThreadId);
+      await failedRunTurn(
+        chatThreadId,
+        failedTurnId,
+        async () => [],
+        "failed",
+        { id: "codex-session-failed", lost: null },
+      );
+      const nextTurnId = await startTurn(chatThreadId);
+      expect(
+        await runTurn(chatThreadId, nextTurnId, "codex-session-failed"),
+      ).toBe("codex-session-failed");
+    });
+
+    test("a turn after a failed run that lost its session starts fresh, and so does the failed one sent again", async () => {
+      await whileForking(async () => {
+        const LOST = { id: null, lost: "session_not_saved" } as const;
+        const followed = await answeredThread("codex-session-refused");
+        const failedTurnId = await startTurn(followed.chatThreadId);
+        expect(
+          await failedRunTurn(
+            followed.chatThreadId,
+            failedTurnId,
+            async () => [],
+            "failed",
+            LOST,
+          ),
+        ).toBe("codex-session-refused");
+        const nextTurnId = await startTurn(followed.chatThreadId);
+        expect(
+          await runTurnStart(
+            followed.chatThreadId,
+            nextTurnId,
+            "codex-session-after",
+          ),
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: "session_not_saved",
+        });
+
+        const retried = await answeredThread("codex-session-refused-again");
+        const refusedTurnId = await startTurn(retried.chatThreadId);
+        await failedRunTurn(
+          retried.chatThreadId,
+          refusedTurnId,
+          async () => [],
+          "failed",
+          LOST,
+        );
+        // The answer before it is an earlier run's, at a recorded boundary of
+        // the session that was lost: not a point to continue from.
+        const again = await replayFrom(
+          retried.chatThreadId,
+          await askedBy(refusedTurnId),
+          "Work on the matter",
+        );
+        expect(
+          await runTurnStart(
+            retried.chatThreadId,
+            again,
+            "codex-session-retried",
+          ),
+        ).toEqual({ sessionId: null, forkBoundary: null, sessionLost: null });
+
+        // The session the retry opened is continued, and forked, as any.
+        const followUp = await startTurn(retried.chatThreadId);
+        expect(
+          await runTurn(
+            retried.chatThreadId,
+            followUp,
+            "codex-session-retried",
+          ),
+        ).toBe("codex-session-retried");
+        const edited = await replayFrom(
+          retried.chatThreadId,
+          await askedBy(followUp),
+          "Work on the other matter",
+        );
+        expect(
+          await runTurnStart(
+            retried.chatThreadId,
+            edited,
+            "codex-session-edited-after",
+          ),
+        ).toEqual({
+          sessionId: "codex-session-retried",
+          forkBoundary: boundaryOf(again),
+          sessionLost: null,
+        });
+      });
+    });
+
+    test("a session lost in another folder does not keep an earlier one from being forked", async () => {
+      await whileForking(async () => {
+        const { chatThreadId, firstTurnId } = await answeredThread(
+          "codex-session-this-folder",
+        );
+        const secondTurnId = await startTurn(chatThreadId);
+        expect(
+          await runTurn(
+            chatThreadId,
+            secondTurnId,
+            "codex-session-this-folder",
+          ),
+        ).toBe("codex-session-this-folder");
+        const elsewhereTurnId = await startTurn(chatThreadId);
+        await failedRunTurn(
+          chatThreadId,
+          elsewhereTurnId,
+          async () => [],
+          "failed",
+          { id: null, lost: "session_not_saved" },
+        );
+        // As if the chat had worked in another folder for that one turn.
+        await db
+          .update(desktopRunnerRuns)
+          .set({ linkedFolderId: Bun.randomUUIDv7() })
+          .where(eq(desktopRunnerRuns.chatTurnId, elsewhereTurnId));
+
+        // Back in the first folder, with its second message edited.
+        const edited = await replayFrom(
+          chatThreadId,
+          await askedBy(secondTurnId),
+          "Work on the other matter",
+        );
+        expect(
+          await runTurnStart(chatThreadId, edited, "codex-session-forked-back"),
+        ).toEqual({
+          sessionId: "codex-session-this-folder",
+          forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
+        });
+      });
+    });
 
     test("a run that never reached its prompt does not hide the session before it", async () => {
       const { chatThreadId } = await answeredThread("codex-session-kept");
@@ -5190,7 +5892,9 @@ describe("chat turns on a computer", () => {
 
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(await desktop.receive("run.approval", ofRun(runId))).toMatchObject({
       requestId,
       decision: "approve",
@@ -5219,7 +5923,9 @@ describe("chat turns on a computer", () => {
     // that the request is resolved; neither sends anything more.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, {
         type: "approval",
@@ -5286,7 +5992,10 @@ describe("chat turns on a computer", () => {
         await run.approvalRequest(requestId);
       }
       expect(await desktop.receive("run.approval", ofRun(runId))).toMatchObject(
-        { requestId, decision: "deny" },
+        {
+          requestId,
+          decision: "deny",
+        },
       );
       await run.events(sent.slice(askAt));
       await run.finish("completed", "codex-session-unshown");
@@ -5373,7 +6082,9 @@ describe("chat turns on a computer", () => {
         requestId,
         APPROVE,
       ),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     await desktop.receive("run.approval", ofRun(runId));
     await run.events([args, end, end, ...sent.slice(askAt)]);
     await run.finish("completed", "codex-session-split");
@@ -5616,7 +6327,9 @@ describe("chat turns on a computer", () => {
 
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     const answer = await desktop.receive("run.answer", ofRun(runId));
     expect(answer).toEqual({
       type: "run.answer",
@@ -5657,7 +6370,9 @@ describe("chat turns on a computer", () => {
     // answer, or its dismissal, is told that the question is resolved.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, {
         type: "question",
@@ -5705,7 +6420,9 @@ describe("chat turns on a computer", () => {
         requestId,
         ANSWERED,
       ),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     // The stored answers open to something that is not answers.
     await db
       .update(desktopRunnerCommands)
@@ -5808,7 +6525,9 @@ describe("chat turns on a computer", () => {
     // The member's answer still reaches it.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect((await desktop.receive("run.answer", ofRun(runId))).requestId).toBe(
       requestId,
     );
@@ -5850,7 +6569,9 @@ describe("chat turns on a computer", () => {
     // An answer after it is told so.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
-    ).toEqual({ type: "cancelled" });
+    ).toEqual({
+      type: "cancelled",
+    });
     expect(
       desktop.received.filter(
         (message) => message.type === "run.answer" && message.runId === runId,
@@ -5964,7 +6685,10 @@ describe("chat turns on a computer", () => {
     // is refused, and answers to a request nobody asked find none.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
-    ).toEqual({ type: "refused", reason: "invalid_answer" });
+    ).toEqual({
+      type: "refused",
+      reason: "invalid_answer",
+    });
     expect(
       await answerRequest(
         chatThreadId,
@@ -5976,6 +6700,112 @@ describe("chat turns on a computer", () => {
     expect(await commandsOf(runId, "run.approval")).toEqual([]);
     expect(await commandsOf(runId, "run.answer")).toEqual([]);
     await stopRead(asked);
+  });
+
+  test("an approval holds for the arguments the run asked about, and only its hash is kept of them", async () => {
+    const info = spyOn(logger, "info");
+    const warn = spyOn(logger, "warn");
+    const error = spyOn(logger, "error");
+    try {
+      const chatThreadId = await newThread();
+      const { desktop } = shared();
+      const requestId = Bun.randomUUIDv7();
+      const asked = CREDENTIALS.openai;
+      const other = `${asked.slice(0, -1)}X`;
+      const argsWith = (token: string) => ({
+        title: "Renew the key",
+        note: `It is ${token} until Friday`,
+      });
+      const toolCall: HarnessToolCall = {
+        id: "item_save",
+        name: "mcp__stella__save_task",
+        servedBy: "stella",
+        input: argsWith(asked),
+      };
+      const events: HarnessEvent[] = [
+        {
+          type: "session.started",
+          sessionId: harnessSessionId("codex-session-exact"),
+          continuation: { type: "fresh" },
+        },
+        { type: "tool.started", toolCall },
+        {
+          type: "approval.requested",
+          request: {
+            requestId,
+            kind: "mcp_tool",
+            toolCall,
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
+            reason: null,
+            options: [{ id: "accept", decision: "approve" }],
+          },
+        },
+      ];
+      const turn = collect(
+        createLocalChatRun(contextFor(chatThreadId), START_PLAN).stream({
+          chatRunId: "chat-run-exact",
+          chatTurnId: turnOf(chatThreadId),
+          messages: [{ role: "user", content: "Note the key" }],
+          instructions: "You are stella.",
+          resume: undefined,
+          abortSignal: new AbortController().signal,
+          handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
+        }),
+      );
+      const { runId } = await desktop.receive("run.start");
+      desktop.send({ type: "run.accepted", runId });
+      const run = desktopRun(desktop, runId);
+      await run.events(stillAsking(await harnessChunks(runId, events)));
+      await run.approvalRequest(requestId);
+      await turn.reached(restates(requestId, "pending"));
+
+      expect(requestsOf(turn.chunks)).toMatchObject([
+        { ask: { input: argsWith("[redacted-secret]") } },
+      ]);
+      const answered = await control.answerApproval({
+        owner,
+        runId,
+        requestId,
+        decision: "approve",
+      });
+      expect(answered.unwrap()).toEqual({ type: "queued" });
+      const callWith = async (token: string) =>
+        (
+          await control.admitRunCall({
+            owner,
+            runId,
+            toolName: "save_task",
+            args: argsWith(token),
+          })
+        ).unwrap().type;
+      expect(await callWith(other)).toBe("not_approved");
+      expect(await callWith("[redacted-secret]")).toBe("not_approved");
+      expect(await callWith(asked)).toBe("approved");
+      expect(await callWith(asked)).toBe("not_approved");
+
+      await run.finish("completed", "codex-session-exact");
+      const kept = JSON.stringify({
+        events: await storedSeqs(runId),
+        grants: await db
+          .select()
+          .from(desktopRunnerToolGrants)
+          .where(eq(desktopRunnerToolGrants.runId, runId)),
+        logs: [info, warn, error].map(({ mock }) => mock.calls),
+        shown: await turn.done,
+      });
+      expect(kept).toContain("[redacted-secret]");
+      expect(kept).not.toContain(asked);
+      expect(kept).not.toContain(other);
+    } finally {
+      info.mockRestore();
+      warn.mockRestore();
+      error.mockRestore();
+    }
   });
 
   test("stopping the turn interrupts the run on the computer", async () => {
@@ -6270,7 +7100,221 @@ describe("chat turns on a computer", () => {
     ).toEqual([]);
     expect(
       (await counted.readBackgroundTasks({ owner, threadId })).unwrap(),
-    ).toBe(20);
+    ).toEqual({
+      count: 20,
+      stop: "unavailable",
+    });
+  });
+
+  describe("a stop of a chat's background work", () => {
+    /** The time a computer has to answer a stop, and a moment more. */
+    const pastTheAnswerTime = () => {
+      clock.now += CHAT_BACKGROUND_STOP_CONFIRM_MS + 1;
+    };
+    const readBackground = async (threadId: SafeId<"chatThread">) =>
+      (await control.readBackgroundTasks({ owner, threadId })).unwrap();
+    const pressStop = async (threadId: SafeId<"chatThread">) =>
+      (await control.stopBackgroundTasks({ owner, threadId })).unwrap();
+    const untilBackground = async (
+      threadId: SafeId<"chatThread">,
+      expected: ChatBackgroundTasks,
+    ) => {
+      await waitFor(
+        async () =>
+          Bun.deepEquals(await readBackground(threadId), expected)
+            ? true
+            : undefined,
+        { description: `the chat to read ${JSON.stringify(expected)}` },
+      );
+    };
+    const connect = async (
+      desktopId: string,
+      capabilities: readonly string[] = ["background_stop"],
+    ) => {
+      const desktop = await openDesktop(chatInstance, desktopId);
+      await desktop.hello([], undefined, undefined, capabilities);
+      return desktop;
+    };
+    /** A run of a new chat that ended and left `count` tasks on `desktop`. */
+    const leftRunning = async (
+      { desktopId, desktop }: { desktopId: string; desktop: FakeDesktop },
+      count = 2,
+    ) => {
+      const threadId = await newThread();
+      const runId = await assignRun(desktopId);
+      await desktop.receive("run.start", ofRun(runId));
+      desktop.send({ type: "run.accepted", runId });
+      desktop.send({
+        type: "run.finished",
+        runId,
+        seq: 1,
+        outcome: "completed",
+        harnessSessionId: null,
+      });
+      await desktop.receive("ack", ofRun(runId));
+      // The chat's own run, as a chat turn would have started it.
+      await db
+        .update(desktopRunnerRuns)
+        .set({ chatThreadId: threadId })
+        .where(eq(desktopRunnerRuns.runId, runId));
+      desktop.send({ type: "run.background", runId, count });
+      await waitFor(
+        async () =>
+          (await readBackground(threadId)).count === count ? true : undefined,
+        { description: "the chat's background count" },
+      );
+      return { threadId, runId };
+    };
+    const newComputer = async (capabilities?: readonly string[]) => {
+      const desktopId = Bun.randomUUIDv7();
+      const desktop = await connect(desktopId, capabilities);
+      return { desktopId, desktop };
+    };
+    /** The stops this socket was sent; a run's start says all before it came. */
+    const stopsSent = async (machine: {
+      desktopId: string;
+      desktop: FakeDesktop;
+    }) => {
+      const marker = await assignRun(machine.desktopId);
+      await machine.desktop.receive("run.start", ofRun(marker));
+      return machine.desktop.received.flatMap((message) =>
+        message.type === "run.background_stop" ? [message.runId] : [],
+      );
+    };
+
+    test("reaches the run's own computer once however often it is pressed, and the count stays until the computer says 0", async () => {
+      const machine = await newComputer();
+      const { threadId, runId } = await leftRunning(machine);
+      // Another chat's work on the same computer.
+      const other = await leftRunning(machine, 1);
+      expect(await readBackground(threadId)).toEqual({
+        count: 2,
+        stop: "available",
+      });
+      const pressed = await Promise.all([
+        pressStop(threadId),
+        pressStop(threadId),
+      ]);
+      expect(pressed).toEqual([
+        { count: 2, stop: "stopping" },
+        { count: 2, stop: "stopping" },
+      ]);
+      expect(await stopsSent(machine)).toEqual([runId]);
+      // One of the two ended: the stop still goes on.
+      machine.desktop.send({ type: "run.background", runId, count: 1 });
+      await untilBackground(threadId, { count: 1, stop: "stopping" });
+      machine.desktop.send({ type: "run.background", runId, count: 0 });
+      await untilBackground(threadId, { count: 0, stop: "unavailable" });
+      expect(await readBackground(other.threadId)).toEqual({
+        count: 1,
+        stop: "available",
+      });
+      // The work ended: a late press asks for nothing.
+      expect(await pressStop(threadId)).toEqual({
+        count: 0,
+        stop: "unavailable",
+      });
+      expect(await stopsSent(machine)).toEqual([runId]);
+    });
+
+    test("another member's stop of the chat reaches no computer", async () => {
+      const machine = await newComputer();
+      const { threadId } = await leftRunning(machine);
+      const stranger = { ...owner, userId: ids.userB1 };
+      expect(
+        (
+          await control.stopBackgroundTasks({ owner: stranger, threadId })
+        ).unwrap(),
+      ).toEqual({
+        count: 0,
+        stop: "unavailable",
+      });
+      expect(await stopsSent(machine)).toEqual([]);
+      expect(await readBackground(threadId)).toEqual({
+        count: 2,
+        stop: "available",
+      });
+    });
+
+    test("a computer whose app takes no stop is not asked, and offers none", async () => {
+      const machine = await newComputer([]);
+      const { threadId } = await leftRunning(machine);
+      const untouched = { count: 2, stop: "unavailable" } as const;
+      expect(await readBackground(threadId)).toEqual(untouched);
+      expect(await pressStop(threadId)).toEqual(untouched);
+      expect(await stopsSent(machine)).toEqual([]);
+    });
+
+    test("one the computer does not answer in time reads as failed with its count, and can be pressed again", async () => {
+      const machine = await newComputer();
+      const { threadId, runId } = await leftRunning(machine);
+      await pressStop(threadId);
+      await machine.desktop.receive("run.background_stop", ofRun(runId));
+      pastTheAnswerTime();
+      expect(await readBackground(threadId)).toEqual({
+        count: 2,
+        stop: "failed",
+      });
+      expect(await pressStop(threadId)).toEqual({ count: 2, stop: "stopping" });
+      expect(await stopsSent(machine)).toEqual([runId, runId]);
+    });
+
+    test("one whose computer goes away keeps its count, says it was not delivered, and is not carried out later", async () => {
+      const machine = await newComputer();
+      const { threadId, runId } = await leftRunning(machine);
+      await pressStop(threadId);
+      await machine.desktop.close();
+      expect(await readBackground(threadId)).toEqual({
+        count: 2,
+        stop: "stopping",
+      });
+      pastTheAnswerTime();
+      await untilBackground(threadId, { count: 2, stop: "undelivered" });
+      // Pressed again, nothing can take it.
+      expect(await pressStop(threadId)).toEqual({
+        count: 2,
+        stop: "undelivered",
+      });
+      const desktop = await connect(machine.desktopId);
+      expect(
+        await stopsSent({ desktopId: machine.desktopId, desktop }),
+      ).toEqual([]);
+      desktop.send({ type: "run.background", runId, count: 2 });
+      await untilBackground(threadId, { count: 2, stop: "available" });
+    });
+
+    test("one whose computer reconnects in time is sent again, and its count holds meanwhile", async () => {
+      const machine = await newComputer();
+      const { threadId, runId } = await leftRunning(machine);
+      await pressStop(threadId);
+      await machine.desktop.receive("run.background_stop", ofRun(runId));
+      await machine.desktop.close();
+      const desktop = await connect(machine.desktopId);
+      await desktop.receive("run.background_stop", ofRun(runId));
+      expect(await readBackground(threadId)).toEqual({
+        count: 2,
+        stop: "stopping",
+      });
+      desktop.send({ type: "run.background", runId, count: 0 });
+      await untilBackground(threadId, { count: 0, stop: "unavailable" });
+    });
+
+    test("a message sent while stopping gives its own run's work a stop of its own", async () => {
+      const machine = await newComputer();
+      const { threadId, runId } = await leftRunning(machine);
+      await pressStop(threadId);
+      // The chat's next run took the process before the stop came: the first
+      // run's count is 0, and what runs on is the next one's.
+      const next = await leftRunning(machine);
+      await db
+        .update(desktopRunnerRuns)
+        .set({ chatThreadId: threadId })
+        .where(eq(desktopRunnerRuns.runId, next.runId));
+      machine.desktop.send({ type: "run.background", runId, count: 0 });
+      await untilBackground(threadId, { count: 2, stop: "available" });
+      expect(await pressStop(threadId)).toEqual({ count: 2, stop: "stopping" });
+      expect(await stopsSent(machine)).toEqual([runId, next.runId]);
+    });
   });
 
   test("the composer's computer list reads the same however much the computers ran", async () => {
@@ -6436,59 +7480,78 @@ describe("chat turns on a computer", () => {
       .where(eq(desktopRunnerRuns.desktopId, desktopId));
     expect(
       await runState(run?.runId ?? panic("the turn started no run")),
-    ).toMatchObject({ state: "lost", deliveredAt: null, acceptedAt: null });
-  });
-
-  test("a turn ends at once when its run ends because agents were turned off, and says so", async () => {
-    const chatThreadId = await newThread();
-    const desktopId = Bun.randomUUIDv7();
-    await insertReadyRunner(desktopId);
-    // Only the bell can wake the reader in the time the test has.
-    const context = { ...contextFor(chatThreadId), pollMs: DAY_MS };
-    const waiting = Promise.withResolvers<undefined>();
-    const turn = (async () => {
-      const chunks: PublicStreamChunk[] = [];
-      for await (const chunk of createLocalChatRun(context, START_PLAN).stream({
-        chatRunId: "chat-run-turned-off",
-        chatTurnId: turnOf(chatThreadId),
-        messages: [{ role: "user", content: "Summarize" }],
-        instructions: "You are stella.",
-        historyTrimmed: false,
-        resume: undefined,
-        abortSignal: new AbortController().signal,
-        handOverSignal: new AbortController().signal,
-      })) {
-        chunks.push(chunk);
-        if (isComputerEvent(chunk)) {
-          waiting.resolve(undefined);
-        }
-      }
-      return chunks;
-    })();
-    await waiting.promise;
-    // This computer alone: the other tests here share the member.
-    const { runIds } = await gatewayDb.transaction(
-      async (tx) =>
-        await endRunnersAccess(tx, {
-          runners: [
-            {
-              ...owner,
-              desktopId,
-              deviceJkt: credentials.a.deviceJkt,
-            },
-          ],
-          loss: "turned_off_by_member",
-          now: now(),
-        }),
-    );
-    for (const runId of runIds) {
-      runBell.ring(runId);
-    }
-    expect((await turn).at(-1)).toMatchObject({
-      type: EventType.RUN_ERROR,
-      code: AI_FAILURE_CODES.local_runner_turned_off,
+    ).toMatchObject({
+      state: "lost",
+      deliveredAt: null,
+      acceptedAt: null,
     });
   });
+
+  test.each([
+    {
+      loss: "turned_off_by_member",
+      code: AI_FAILURE_CODES.local_runner_turned_off,
+    },
+    {
+      loss: "access_removed",
+      code: AI_FAILURE_CODES.local_runner_access_ended,
+    },
+  ] as const)(
+    "a turn ends at once when its run ends as $loss, and says so",
+    async ({ loss, code }) => {
+      const chatThreadId = await newThread();
+      const desktopId = Bun.randomUUIDv7();
+      await insertReadyRunner(desktopId);
+      // Only the bell can wake the reader in the time the test has.
+      const context = { ...contextFor(chatThreadId), pollMs: DAY_MS };
+      const waiting = Promise.withResolvers<undefined>();
+      const turn = (async () => {
+        const chunks: PublicStreamChunk[] = [];
+        for await (const chunk of createLocalChatRun(
+          context,
+          START_PLAN,
+        ).stream({
+          chatRunId: "chat-run-access-ended",
+          chatTurnId: turnOf(chatThreadId),
+          messages: [{ role: "user", content: "Summarize" }],
+          instructions: "You are stella.",
+          historyTrimmed: false,
+          resume: undefined,
+          abortSignal: new AbortController().signal,
+          handOverSignal: new AbortController().signal,
+        })) {
+          chunks.push(chunk);
+          if (isComputerEvent(chunk)) {
+            waiting.resolve(undefined);
+          }
+        }
+        return chunks;
+      })();
+      await waiting.promise;
+      // This computer alone: the other tests here share the member.
+      const { runIds } = await gatewayDb.transaction(
+        async (tx) =>
+          await endRunnersAccess(tx, {
+            runners: [
+              {
+                ...owner,
+                desktopId,
+                deviceJkt: credentials.a.deviceJkt,
+              },
+            ],
+            loss,
+            now: now(),
+          }),
+      );
+      for (const runId of runIds) {
+        runBell.ring(runId);
+      }
+      expect((await turn).at(-1)).toMatchObject({
+        type: EventType.RUN_ERROR,
+        code,
+      });
+    },
+  );
 
   /** The run's commands of `kind`, as the gateway stored them. */
   const commandsOf = async (
@@ -6723,10 +7786,15 @@ describe("chat turns on a computer", () => {
     // run that asked, and the same turn reads on.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(
       await desktop.receive("run.approval", ofRun(start.runId)),
-    ).toMatchObject({ requestId, decision: "approve" });
+    ).toMatchObject({
+      requestId,
+      decision: "approve",
+    });
     await run.events(sent.slice(askAt));
     await run.finish("completed", "codex-session-d1");
     const turn = await served;
@@ -8007,7 +9075,10 @@ describe("chat turns on a computer", () => {
     ).toEqual({ type: "answered" });
     expect(
       await asked.desktop.receive("run.approval", ofRun(asked.runId)),
-    ).toMatchObject({ requestId: asked.requestId, decision: "approve" });
+    ).toMatchObject({
+      requestId: asked.requestId,
+      decision: "approve",
+    });
     await stopRead(asked);
   });
 
@@ -8189,7 +9260,9 @@ describe("chat turns on a computer", () => {
     for (let repeat = 0; repeat < 2; repeat += 1) {
       expect(
         await answerRequest(chatThreadId, chatTurnId, requestId, CZECH_LAW),
-      ).toEqual({ type: "answered" });
+      ).toEqual({
+        type: "answered",
+      });
     }
     expect(await asked.desktop.receive("run.answer", ofRun(runId))).toEqual({
       type: "run.answer",
@@ -8207,7 +9280,9 @@ describe("chat turns on a computer", () => {
     // that the question is resolved; neither sends anything more.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, CZECH_LAW),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, {
         type: "question",
@@ -9452,7 +10527,9 @@ describe("completion runs", () => {
     await plain.hello();
     expect(
       (await control.startCompletionRun(completionInput(plainId))).unwrap(),
-    ).toMatchObject({ type: "harness_unavailable" });
+    ).toMatchObject({
+      type: "harness_unavailable",
+    });
     await plain.close();
 
     const desktopId = Bun.randomUUIDv7();
@@ -9509,7 +10586,9 @@ describe("completion runs", () => {
     await plain.hello([], DESKTOP_RUNNER_PROTOCOL.current, COMPLETING);
     expect(
       (await control.startCompletionRun(withFiles(plainId))).unwrap(),
-    ).toMatchObject({ type: "harness_unavailable" });
+    ).toMatchObject({
+      type: "harness_unavailable",
+    });
     await plain.close();
 
     const desktopId = Bun.randomUUIDv7();

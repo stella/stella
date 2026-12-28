@@ -304,12 +304,17 @@ const WizardStepBody = ({
   verifiedDomains,
 }: WizardStepBodyProps) => {
   const t = useTranslations();
+  const domainsTruncated = settings.truncatedLists.includes("domains");
   // Saving the connection needs a verified domain; the guide says so on its
   // first step, where DNS can start propagating while the provider is set up.
   const domainsNeeded = first &&
     provider === undefined &&
     verifiedDomains.length === 0 && (
-      <SsoDomainsNeeded domains={settings.domains} onChanged={onChanged} />
+      <SsoDomainsNeeded
+        domains={settings.domains}
+        domainsTruncated={domainsTruncated}
+        onChanged={onChanged}
+      />
     );
   switch (step) {
     case "createApp":
@@ -353,6 +358,7 @@ const WizardStepBody = ({
         return (
           <OidcConnectStep
             domains={settings.domains}
+            domainsTruncated={domainsTruncated}
             onChanged={onChanged}
             onSaved={onSavedAt}
             verifiedDomains={verifiedDomains}
@@ -365,6 +371,7 @@ const WizardStepBody = ({
       return (
         <SamlConnectStep
           domains={settings.domains}
+          domainsTruncated={domainsTruncated}
           kind={kind}
           onChanged={onChanged}
           onSaved={onSavedAt}

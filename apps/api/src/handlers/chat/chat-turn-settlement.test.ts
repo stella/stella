@@ -6,6 +6,7 @@ import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_APPROVED_CALL_ENDED_ERROR } from "@stll/api-contract/chat-approved-call";
 import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import {
   declineToolCall,
@@ -56,15 +57,23 @@ const call = (
 });
 
 const approvedWithoutOutput = call("approved", {
-  approval: { approved: true, id: "approval_approved", needsApproval: true },
+  approval: {
+    approved: true,
+    id: engineApprovalId("approved"),
+    needsApproval: true,
+  },
   state: "approval-responded",
 });
 const denied = call("denied", {
-  approval: { approved: false, id: "approval_denied", needsApproval: true },
+  approval: {
+    approved: false,
+    id: engineApprovalId("denied"),
+    needsApproval: true,
+  },
   state: "approval-responded",
 });
 const pendingApproval = call("pending", {
-  approval: { id: "approval_pending", needsApproval: true },
+  approval: { id: engineApprovalId("pending"), needsApproval: true },
   state: "approval-requested",
 });
 const streaming = call("streaming", { state: "input-streaming" });
@@ -106,7 +115,7 @@ describe("tool calls a settled turn may leave open", () => {
       call(`approved-${executor}`, {
         approval: {
           approved: true,
-          id: `approval_${executor}`,
+          id: engineApprovalId(`approved-${executor}`),
           needsApproval: true,
         },
         metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: executor },
@@ -146,13 +155,19 @@ describe("parts a continuation may not drop", () => {
   test("a stored message missing an earlier call reports it", () => {
     expect(
       findDroppedParts({ continued: [completed, failed], stored: [completed] }),
-    ).toEqual({ droppedToolCallIds: ["failed"], partCountDrop: 1 });
+    ).toEqual({
+      droppedToolCallIds: ["failed"],
+      partCountDrop: 1,
+    });
   });
 
   test("a stored message shorter than the one it continued reports the drop", () => {
     expect(
       findDroppedParts({ continued: [text, completed], stored: [completed] }),
-    ).toEqual({ droppedToolCallIds: [], partCountDrop: 1 });
+    ).toEqual({
+      droppedToolCallIds: [],
+      partCountDrop: 1,
+    });
   });
 });
 
@@ -162,7 +177,7 @@ describe("settling the calls a turn left open", () => {
       call("approved", {
         approval: {
           approved: true,
-          id: "approval_approved",
+          id: engineApprovalId("approved"),
           needsApproval: true,
         },
         output: {
@@ -192,7 +207,11 @@ describe("settling the calls a turn left open", () => {
     "a %s turn stores an approved call its run never started as not run, and only that one",
     (outcome) => {
       const other = call("other", {
-        approval: { approved: true, id: "approval_other", needsApproval: true },
+        approval: {
+          approved: true,
+          id: engineApprovalId("other"),
+          needsApproval: true,
+        },
         state: "approval-responded",
       });
       const settled = settleOpenToolCallsForOutcome({
@@ -206,7 +225,7 @@ describe("settling the calls a turn left open", () => {
         call("other", {
           approval: {
             approved: true,
-            id: "approval_other",
+            id: engineApprovalId("other"),
             needsApproval: true,
           },
           output: {
@@ -230,7 +249,7 @@ describe("settling the calls a turn left open", () => {
     const ranInBrowser = call("approved", {
       approval: {
         approved: true,
-        id: "approval_approved",
+        id: engineApprovalId("approved"),
         needsApproval: true,
       },
       output: { saved: true },
@@ -271,7 +290,7 @@ describe("settling the calls a turn left open", () => {
       call("resulted", {
         approval: {
           approved: true,
-          id: "approval_resulted",
+          id: engineApprovalId("resulted"),
           needsApproval: true,
         },
         state: "approval-responded",
@@ -405,6 +424,35 @@ describe("the history a run hands the engine", () => {
     });
   }
 
+  for (const part of Object.values(openCallByState)) {
+    const isFailed = part.state === "error";
+    test(`the resumed message's ${part.state} call ${isFailed ? "is handed on with no input when its arguments are no JSON object" : "keeps its arguments"}`, () => {
+      for (const text of ['{"name":"ND', '["NDA"]', '"NDA"', ""]) {
+        const resumed = assistant("resumed", [{ ...part, arguments: text }]);
+        const [settled] = settleHistoryForRun({
+          messages: [resumed],
+          resumedMessageId: "resumed",
+        });
+        if (isFailed) {
+          expect(settled?.parts).toEqual([{ ...part, arguments: "{}" }]);
+        } else {
+          expect(settled).toBe(resumed);
+        }
+      }
+    });
+  }
+
+  test("the resumed message's failed call keeps arguments that are a JSON object", () => {
+    const resumed = assistant("resumed", [
+      { ...openCallByState.error, arguments: '{"name":"NDA"}' },
+    ]);
+    const [settled] = settleHistoryForRun({
+      messages: [resumed],
+      resumedMessageId: "resumed",
+    });
+    expect(settled).toBe(resumed);
+  });
+
   test("leaves the resumed message's open client call and stored results alone", () => {
     const storedError = {
       content: JSON.stringify({ error: "boom" }),
@@ -439,7 +487,7 @@ describe("the settled history the engine converts", () => {
     call(id, {
       approval: {
         ...(approved === undefined ? {} : { approved }),
-        id: `approval_${id}`,
+        id: engineApprovalId(id),
         needsApproval: true,
       },
       state:

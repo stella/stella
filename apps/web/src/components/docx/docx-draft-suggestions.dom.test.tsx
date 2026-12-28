@@ -312,6 +312,7 @@ test("only a saved answer stores the edits of the copy it is for", async () => {
       changeRevision: { current: 0 },
       record,
       captureContent: () => captureDraft(draft),
+      keepUnwritten: () => panic("The editor writes its document"),
       saveCheckpoint: async () => await Promise.resolve(checkpoint),
       setAutosaveStatus: () => undefined,
     });

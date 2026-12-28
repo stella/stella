@@ -372,7 +372,7 @@ test.each([
         {
           type: "warning",
           title: save.title,
-          description: messages.sharepoint.import.unconfirmed,
+          description: messages.common.notConfirmed,
         },
       ]);
       expect(server.creates).toHaveLength(1);

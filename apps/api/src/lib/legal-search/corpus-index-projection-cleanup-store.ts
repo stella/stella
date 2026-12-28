@@ -20,6 +20,7 @@ import {
 import { pushEach } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
+import { lifecycleIn, lifecycleIs } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import {
   corpusIndexProjectionDeleteTasks,
@@ -105,8 +106,6 @@ import {
   corpusIndexProjectionRevisionIsRestorable,
   corpusIndexProjectionRevisionKeepsServing,
   corpusIndexProjectionStateServesRevision,
-  lifecycleIn,
-  lifecycleIs,
   lifecycleRawIn,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { readPostgresClock } from "@/api/lib/legal-search/corpus-index-projection-state-work";

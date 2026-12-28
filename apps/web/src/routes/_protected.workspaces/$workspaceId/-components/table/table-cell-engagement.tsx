@@ -7,6 +7,12 @@ import { WorkspaceGridCell } from "@/components/workspaces/table/workspace-grid"
 
 export const TableCellEngagement = createContext(false);
 
+/** Whether the cell is open over the rows below it, with its own actions. */
+export const TableCellOpen = createContext(false);
+
+/** Whether every answer shows its page, or only the cell in use. */
+export const CitedPagesShown = createContext(false);
+
 const REVIEWABLE_CELL = "[data-reviewable-table-cell]";
 
 const nextReviewableCell = (cell: HTMLElement, key: string) => {

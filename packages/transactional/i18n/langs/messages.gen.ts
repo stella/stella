@@ -25,7 +25,7 @@ type Messages = {
   };
   "newDeviceLogin": {
     "action": "Review signed-in devices";
-    "actionNote": "The button opens Settings › Security at this sign-in.";
+    "actionNote": "The button opens Settings › Sign-in at this sign-in.";
     "body": "Someone just signed in to your account from a new device or location.";
     "device": "Device";
     "deviceName": {
@@ -53,21 +53,21 @@ type Messages = {
     "announcement": "Announcement";
     "assignedBy": "Assigned by";
     "chat": "Chat";
+    "commentBy": "Comment by";
     "item": "Item";
     "matter": "Matter";
     "mentionedBy": "Mentioned by";
     "report": "Report";
+    "sharedBy": "Shared by";
     "task": "Task";
-    "workflow": "Workflow";
   };
   "notificationEmail": {
     "action": "Open in stella";
     "detailsNotice": "Your organization includes details in notification emails. An admin can turn them off in the organization settings.";
     "line": {
       "announcement": "Open stella to read it.";
-      "flowRunAwaitingApproval": "Open stella to review the step and approve it.";
-      "flowRunCompleted": "Open stella to see the result.";
-      "flowRunFailed": "Open stella to see what went wrong.";
+      "chatShared": "Open stella to read the chat.";
+      "inboxItem": "Open stella to see the details.";
       "localRunLimitReset": "Open stella to continue the chat.";
       "mention": "Open stella to read the comment.";
       "taskAssigned": "Open stella to see the task.";
@@ -95,11 +95,15 @@ type Messages = {
   };
   "pushAlert": {
     "announcement": "Your organization posted an announcement";
-    "flowRunAwaitingApproval": "A workflow is waiting for your approval";
-    "flowRunCompleted": "A workflow finished";
-    "flowRunFailed": "A workflow failed";
+    "chatComment": "There is a new comment in a chat";
+    "chatShared": "A chat was shared with you";
+    "comment": "There is a new comment on a task";
+    "inboxItemPassedOn": "An item was passed on to you";
     "localRunLimitReset": "The coding agent on your computer can continue your chat";
     "mention": "You were mentioned in a comment";
+    "requestAccepted": "Your request was accepted";
+    "requestDeclined": "Your request was declined";
+    "requestReopened": "Your request is open again";
     "taskAssigned": "A task was assigned to you";
   };
   "reportExportStatus": {
@@ -116,7 +120,7 @@ type Messages = {
   };
   "securityAlert": {
     "action": "Review security settings";
-    "actionNote": "The button opens Settings › Security.";
+    "actionNote": "The button opens Settings › Sign-in.";
     "guidance": "If you made this change, you don't need to do anything. If you didn't, open stella and review your security settings right away.";
     "organizationRoleElevated": {
       "body": "Your role in {organizationName} was changed to {role, select, owner {owner} other {admin}}.";

@@ -126,6 +126,7 @@ export const ProvisionVersionMenu = ({
   return (
     <StatuteVersionMenuPopover
       onOpenChange={setOpen}
+      phoneName="trigger"
       triggerLabel={versionLabel(currentVersion)}
     >
       {historyAnchor.type === "unavailable" ? (
@@ -333,7 +334,10 @@ const ProvisionVersionRowItem = ({
           ? t("lawHome.inForceFrom", {
               date: formatValidityDate(window.from, format) ?? "",
             })
-          : validityRange({ validFrom: window.from, end: window.end });
+          : validityRange({
+              validFrom: window.from,
+              end: window.end,
+            });
       return (
         <VersionRow
           compare={
@@ -447,6 +451,7 @@ const VersionRow = ({
         >
           <span className="bg-popover relative z-10 mt-1 flex size-2 items-center justify-center">
             <StatuteStatusDot
+              end={legislationWindowEnd(target)}
               expression={target}
               status={target.status}
               validFrom={target.versionValidFrom}
@@ -551,6 +556,7 @@ const VersionRow = ({
                     )}
                   >
                     <StatuteStatusDot
+                      end={legislationWindowEnd(member)}
                       expression={member}
                       status={member.status}
                       validFrom={member.versionValidFrom}

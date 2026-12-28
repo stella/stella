@@ -14,11 +14,8 @@ import { routePresentation } from "@/routes/-route-presentation";
 
 export const Route = createFileRoute("/_protected/settings/organization")({
   staticData: {
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "common.organization",
-      to: "/settings/organization",
-    }),
+    // The trail goes from Settings straight to the page.
+    presentation: routePresentation({ type: "inherit" }),
   },
   validateSearch: organizationSettingsSearchSchema,
   beforeLoad: async ({ context, location, matches }) => {

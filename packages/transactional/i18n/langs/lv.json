@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Pārskatīt pieslēgtās ierīces",
-    "actionNote": "Poga atver Iestatījumi › Drošība tieši pie šīs pieslēgšanās.",
+    "actionNote": "Poga atver Iestatījumi › Pieslēgšanās tieši pie šīs pieslēgšanās.",
     "body": "Jūsu kontam tikko kāds pieslēdzās no jaunas ierīces vai atrašanās vietas.",
     "device": "Ierīce",
     "deviceName": {
@@ -50,21 +50,21 @@
     "announcement": "Paziņojums",
     "assignedBy": "Piešķīra",
     "chat": "Tērzēšana",
+    "commentBy": "Komentāra autors",
     "item": "Vienums",
     "matter": "Lieta",
     "mentionedBy": "Pieminēja",
     "report": "Pārskats",
-    "task": "Uzdevums",
-    "workflow": "Darbplūsma"
+    "sharedBy": "Kopīgoja",
+    "task": "Uzdevums"
   },
   "notificationEmail": {
     "action": "Atvērt stella",
     "detailsNotice": "Jūsu organizācija paziņojumu e-pastos iekļauj detaļas. Administrators tās var izslēgt organizācijas iestatījumos.",
     "line": {
       "announcement": "Atveriet stella, lai to izlasītu.",
-      "flowRunAwaitingApproval": "Atveriet stella, lai pārskatītu soli un to apstiprinātu.",
-      "flowRunCompleted": "Atveriet stella, lai skatītu rezultātu.",
-      "flowRunFailed": "Atveriet stella, lai redzētu, kas nogāja greizi.",
+      "chatShared": "Atveriet stella, lai izlasītu tērzēšanu.",
+      "inboxItem": "Atveriet stella, lai skatītu informāciju.",
       "localRunLimitReset": "Atveriet stella, lai turpinātu tērzēšanu.",
       "mention": "Atveriet stella, lai izlasītu komentāru.",
       "taskAssigned": "Atveriet stella, lai skatītu uzdevumu."
@@ -92,11 +92,15 @@
   },
   "pushAlert": {
     "announcement": "Jūsu organizācija publicēja paziņojumu",
-    "flowRunAwaitingApproval": "Darbplūsma gaida jūsu apstiprinājumu",
-    "flowRunCompleted": "Darbplūsma ir pabeigta",
-    "flowRunFailed": "Darbplūsma neizdevās",
+    "chatComment": "Tērzēšanā pievienots jauns komentārs",
+    "chatShared": "Ar jums kopīgota tērzēšana",
+    "comment": "Uzdevumam pievienots jauns komentārs",
+    "inboxItemPassedOn": "Jums nodots vienums",
     "localRunLimitReset": "Programmēšanas aģents jūsu datorā var turpināt jūsu tērzēšanu",
     "mention": "Jūs tikāt pieminēts komentārā",
+    "requestAccepted": "Jūsu pieprasījums ir pieņemts",
+    "requestDeclined": "Jūsu pieprasījums ir noraidīts",
+    "requestReopened": "Jūsu pieprasījums atkal ir atvērts",
     "taskAssigned": "Jums piešķirts uzdevums"
   },
   "reportExportStatus": {
@@ -113,7 +117,7 @@
   },
   "securityAlert": {
     "action": "Pārskatīt drošības iestatījumus",
-    "actionNote": "Poga atver Iestatījumi › Drošība.",
+    "actionNote": "Poga atver Iestatījumi › Pieslēgšanās.",
     "guidance": "Ja šīs izmaiņas veicāt jūs, nekas nav jādara. Ja nē, nekavējoties atveriet stella un pārskatiet drošības iestatījumus.",
     "organizationRoleElevated": {
       "body": "Jūsu loma organizācijā {organizationName} tika mainīta uz {role, select, owner {īpašnieks} other {administrators}}.",

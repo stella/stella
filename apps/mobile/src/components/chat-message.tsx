@@ -29,6 +29,10 @@ import { ChatThreadPersonLine } from "@/components/chat-thread-person";
 import { LocalRunRequestNotices } from "@/components/local-run-request-card";
 import { MarkdownView } from "@/components/markdown-view";
 import { useCan } from "@/components/role";
+import {
+  MessageCommentButton,
+  MessageComments,
+} from "@/components/thread-comments";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
 import { APP_VARIANT } from "@/env";
@@ -144,6 +148,7 @@ export const ChatMessage = ({
       {entry.localRunNotices === undefined ? null : (
         <LocalRunNotices live={live} notices={entry.localRunNotices} />
       )}
+      {entry.localRunSilent === undefined ? null : <LocalRunSilence />}
       {entry.unansweredRequests === undefined ? null : (
         <LocalRunRequestNotices reasons={entry.unansweredRequests} />
       )}
@@ -153,7 +158,13 @@ export const ChatMessage = ({
       {entry.author === undefined ? null : (
         <AnswerAttribution person={entry.author} />
       )}
-      {live || entry.text === "" ? null : <ShareAnswer text={entry.text} />}
+      {live ? null : (
+        <View className="flex-row gap-4">
+          {entry.text === "" ? null : <ShareAnswer text={entry.text} />}
+          <MessageCommentButton messageId={entry.id} />
+        </View>
+      )}
+      {live ? null : <MessageComments messageId={entry.id} />}
     </View>
   );
 };
@@ -434,6 +445,16 @@ const LocalRunNotices = ({
         </Text>
       ))}
     </View>
+  );
+};
+
+/** The run's agent has not been heard from for a while, as the web says it. */
+const LocalRunSilence = () => {
+  const t = useTranslations("chat");
+  return (
+    <Text accessibilityLiveRegion="polite" variant="caption">
+      {t("localRun.notices.silent")}
+    </Text>
   );
 };
 

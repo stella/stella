@@ -15,8 +15,25 @@ import {
 } from "@/api/lib/billing/expense-authorization";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  assertUnchangedSince,
+  optionalExpectedUpdatedAtSchema,
+  VERSION_CONFLICT_ERROR_CODE,
+} from "@/api/lib/optimistic-concurrency";
 
-const deleteExpenseBodySchema = v.object({ id: resourceIdSchema("expense") });
+const deleteExpenseBodySchema = v.object({
+  id: resourceIdSchema("expense"),
+  expectedUpdatedAt: optionalExpectedUpdatedAtSchema,
+  expectedStatus: v.optional(
+    v.pipe(
+      v.literal(BILLING_STATUS.DRAFT),
+      v.description(
+        "Send draft to delete only a draft: an expense that was approved " +
+          "meanwhile is refused instead of written off.",
+      ),
+    ),
+  ),
+});
 
 const config = {
   effect: "write",
@@ -66,6 +83,19 @@ const deleteExpense = createSafeHandler(
           );
         }
 
+        if (
+          body.expectedStatus !== undefined &&
+          existing.status !== body.expectedStatus
+        ) {
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: VERSION_CONFLICT_ERROR_CODE,
+              message: "Expense is no longer a draft; reload and try again",
+            }),
+          );
+        }
+
         // A billed expense is attached to an invoice; writing it off here would
         // leave the invoice total stale. Match batch-delete, which excludes BILLED.
         if (existing.status === BILLING_STATUS.BILLED) {
@@ -94,6 +124,15 @@ const deleteExpense = createSafeHandler(
 
         if (existing.status === BILLING_STATUS.WRITTEN_OFF) {
           return Result.ok({ deleted: false });
+        }
+
+        const conflict = assertUnchangedSince({
+          storedUpdatedAt: existing.updatedAt,
+          expectedUpdatedAt: body.expectedUpdatedAt,
+          resource: "Expense",
+        });
+        if (conflict) {
+          return Result.err(conflict);
         }
 
         const target = and(
@@ -129,7 +168,6 @@ const deleteExpense = createSafeHandler(
           .update(expenses)
           .set({
             status: BILLING_STATUS.WRITTEN_OFF,
-            updatedAt: new Date(),
           })
           .where(target)
           .returning({ id: expenses.id, status: expenses.status });

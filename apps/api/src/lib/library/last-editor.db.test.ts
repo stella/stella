@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 /**
  * A library item records the person who last changed it, and each library
  * list returns that person as a member of the listing organization: a person
@@ -214,7 +214,11 @@ describe("a person's change records them as the last editor", () => {
         safeDb: safeDbFor(ids.orgA, ids.userA2),
         organizationId: ids.orgA,
         clauseId,
-        body: { title: "Notices and service" },
+        body: {
+          title: "Notices and service",
+          expectedUpdatedAt:
+            before?.updatedAt.toISOString() ?? panic("Missing clause"),
+        },
         editorId: ids.userA2,
         recordAuditEvent: async () => undefined,
       }),
@@ -232,7 +236,12 @@ describe("a person's change records them as the last editor", () => {
     await updateTemplate.handler(
       contextFor(updateTemplate.handler, ids.userA2, {
         params: { templateId },
-        body: { name: "Engagement letter (2026)" },
+        body: {
+          name: "Engagement letter (2026)",
+          expectedUpdatedAt:
+            (await editorOf(templates, templateId))?.updatedAt.toISOString() ??
+            panic("Missing template"),
+        },
       }),
     );
     expect((await editorOf(templates, templateId))?.updatedBy).toBe(ids.userA2);

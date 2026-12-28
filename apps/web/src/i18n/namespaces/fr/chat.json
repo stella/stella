@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Accès qu'il obtiendra",
-    "accessReadSearch": "Accès en lecture et recherche",
     "approve": "Approuver",
     "codeLabel": "Saisissez le code affiché par votre agent",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lecture et recherche",
     "connectedDescription": "Retournez à votre agent pour continuer.",
     "connectedTitle": "Votre agent est connecté",
-    "description": "Un agent IA demande l'accès à votre espace de travail stella en votre nom. N'approuvez que si vous en êtes à l'origine.",
+    "description": "stella ne connaît pas le nom de cette application. N’approuvez qu’un code que vous avez demandé vous-même.",
     "error": "Une erreur s'est produite. Veuillez réessayer.",
     "errorExpired": "Cette demande a expiré. Relancez la connexion depuis votre agent.",
     "errorInvalid": "Ce code ne semble pas correct. Vérifiez-le et réessayez.",
@@ -84,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Hélène Lefèvre</person1> peut réclamer à <person2>François Dubois</person2> le paiement de la dette, intérêts de retard compris.",
       "off": "Le mode IA anonymisé est désactivé : l’IA reçoit votre texte tel que vous l’avez écrit, données personnelles comprises.",
-      "on": "Le mode IA anonymisé est activé : les données personnelles sont remplacées par des marqueurs avant l’envoi à l’IA, puis rétablies dans la réponse.",
+      "on": "Le mode IA anonymisé est activé : les données personnelles sont remplacées par des marqueurs avant l’envoi à l’IA, puis rétablies dans la réponse. La précision n’est pas de 100 %.",
       "prompt": "Rédige une réponse à <person1>Hélène Lefèvre</person1> (NIR <nationalId>2 85 12 69 114 027 63</nationalId>, <address>14 rue des Lilas, Lyon</address>) au sujet de la dette de <person2>François Dubois</person2>.",
       "steps": {
         "answered": "L’IA répond",
@@ -278,6 +276,14 @@
     "chatAbout": "Insérer dans la conversation IA",
     "choosePromptImprovementStrategy": "Options d’amélioration du prompt",
     "commandsSection": "Commandes",
+    "comments": {
+      "cannotOpenYet": "{names} : pas encore d’accès à cette conversation.",
+      "earlierVersion": "Commentaires sur une version antérieure de la réponse",
+      "notSharedYet": "Pas encore partagé",
+      "onlyPeople": "Toute personne ayant accès à cette conversation peut lire votre commentaire. Il n’est pas envoyé à l’IA.",
+      "shareAndComment": "Partager en lecture et commenter",
+      "shareExplained": "Le partage montre toute la conversation, y compris les messages à venir. L’IA cesse alors d’utiliser ici votre mémoire personnelle et vos connecteurs."
+    },
     "composer": {
       "waitForChat": "Attendez que l’envoi soit de nouveau possible dans cette conversation."
     },
@@ -546,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {et # autre fichier} many {et # autres fichiers} other {et # autres fichiers}}",
       "approvalPaths": "Fichiers et dossiers",
       "approvalScopeUnknown": "On ne sait pas quels fichiers sont concernés ni ce que cela autorise d’autre.",
+      "backgroundStopFailed": "{count, plural, one {Impossible d'arrêter # tâche en arrière-plan} other {Impossible d'arrêter # tâches en arrière-plan} many {Impossible d'arrêter # tâches en arrière-plan}}",
+      "backgroundStopUndelivered": "Votre ordinateur s'est déconnecté avant de confirmer l'arrêt. {count, plural, one {# tâche en arrière-plan y est peut-être encore en cours.} other {# tâches en arrière-plan y sont peut-être encore en cours.} many {# tâches en arrière-plan y sont peut-être encore en cours.}}",
+      "backgroundStopping": "{count, plural, one {Arrêt de # tâche en arrière-plan…} other {Arrêt de # tâches en arrière-plan…} many {Arrêt de # tâches en arrière-plan…}}",
       "backgroundTasks": "{count, plural, one {# tâche en arrière-plan en cours} other {# tâches en arrière-plan en cours} many {# tâches en arrière-plan en cours}}",
       "desktopSettingsSteps": "Dans stella desktop sur votre ordinateur, ouvrez Paramètres › Général › Abonnements IA.",
+      "errorAccessEnded": "Votre accès à un dossier de cette conversation ou aux agents sur votre ordinateur a pris fin, l’agent s’est donc arrêté. Adressez-vous à un administrateur si vous en avez encore besoin.",
       "errorActionsUnchecked": "L’agent de code de votre ordinateur n’a pas pu vérifier certaines de ses actions, elles n’ont donc pas été exécutées. Choisissez une autre option sous Autorisations pour qu’il vous les soumette, puis renvoyez votre message.",
       "errorFailed": "L’agent de votre ordinateur a mis fin à cette réponse sans en donner la raison. Réessayez.",
       "errorFolderUnavailable": "Le dossier lié à cette conversation n’est pas disponible sur votre ordinateur. Vérifiez-le dans stella desktop, puis renvoyez ceci.",
@@ -588,6 +598,7 @@
         "retrying": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative.",
         "retryingAttempt": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative (tentative {attempt, number} sur {maxAttempts, number}).",
         "signInEnding": "L’agent de code de votre ordinateur vous demandera de vous reconnecter entre le {from} et le {until}. Connectez-vous depuis stella desktop avant cette date.",
+        "silent": "L’agent de code de votre ordinateur n’a rien envoyé depuis un moment. Il est peut-être encore en train de travailler.",
         "skillsUnavailable": "Vos compétences n’ont pas pu être chargées pour ce message : l’agent a donc travaillé sans elles."
       },
       "permissionAboveLimit": "Non autorisé par votre organisation",
@@ -1084,6 +1095,8 @@
     "threadFiles": {
       "title": "Fichiers de cette conversation"
     },
+    "threadGreeting": "Quelle question souhaitez-vous poser ?",
+    "threadPlaceholder": "Saisissez votre question",
     "tool": {
       "add_comment": "Ajout d’un commentaire",
       "add_matter_member": "Ajouter un membre au dossier",
@@ -1395,7 +1408,9 @@
     "takeOverDraftChanged": "Le brouillon contient d’autres modifications",
     "takeOverDraftChangedDescription": "Publiez-les ou abandonnez-les d’abord. La proposition les écraserait.",
     "takenOver": "Reprise dans le brouillon",
-    "updateToCurrent": "Mettre à jour vers la version actuelle"
+    "updateToCurrent": "Mettre à jour vers la version actuelle",
+    "writtenInCloudInstead": "Rédigée dans le cloud, car aucun ordinateur d’un membre ne s’en est chargé",
+    "writtenOnMemberComputer": "Rédigée sur l’ordinateur d’un membre · {harness}"
   },
   "webSearch": {
     "settings": {

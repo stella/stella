@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Saņemtā piekļuve",
-    "accessReadSearch": "Lasīšanas un meklēšanas piekļuve",
     "approve": "Apstiprināt",
     "codeLabel": "Ievadiet kodu, ko rāda jūsu aģents",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lasīšana un meklēšana",
     "connectedDescription": "Lai turpinātu, atgriezieties pie sava aģenta.",
     "connectedTitle": "Jūsu aģents ir savienots",
-    "description": "Mākslīgā intelekta aģents jūsu vārdā pieprasa piekļuvi jūsu stella darbvietai. Apstipriniet tikai tad, ja to sākāt jūs.",
+    "description": "stella nezina šīs lietotnes nosaukumu. Apstipriniet tikai kodu, kuru pieprasījāt jūs.",
     "error": "Kaut kas nogāja greizi. Lūdzu, mēģiniet vēlreiz.",
     "errorExpired": "Šis pieprasījums ir beidzies. Sāciet savienojumu no jauna no sava aģenta.",
     "errorInvalid": "Šis kods neizskatās pareizs. Pārbaudiet to un mēģiniet vēlreiz.",
@@ -84,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Ilze Bērziņa</person1> var prasīt, lai <person2>Jānis Kalniņš</person2> atmaksā parādu kopā ar nokavējuma procentiem.",
       "off": "Anonimizēts AI režīms ir izslēgts: AI saņem tekstu tādu, kādu to uzrakstījāt, kopā ar personas datiem.",
-      "on": "Anonimizēts AI režīms ir ieslēgts: pirms nosūtīšanas personas dati tiek aizstāti ar vietturiem un atbildē atjaunoti.",
+      "on": "Anonimizēts AI režīms ir ieslēgts: pirms nosūtīšanas personas dati tiek aizstāti ar vietturiem un atbildē atjaunoti. Precizitāte nav simtprocentīga.",
       "prompt": "Sagatavo atbildi <person1>Ilzei Bērziņai</person1> (personas kods <nationalId>121285-14219</nationalId>, <address>Liepu iela 14, Rīga</address>) par <person2>Jāņa Kalniņa</person2> parādu.",
       "steps": {
         "answered": "AI atbild",
@@ -278,6 +276,14 @@
     "chatAbout": "Ievietot AI tērzēšanā",
     "choosePromptImprovementStrategy": "Uzvednes uzlabošanas iespējas",
     "commandsSection": "Komandas",
+    "comments": {
+      "cannotOpenYet": "{names}: vēl nav piekļuves šai tērzēšanai.",
+      "earlierVersion": "Komentāri par agrāku atbildes versiju",
+      "notSharedYet": "Vēl nav kopīgots",
+      "onlyPeople": "Jūsu komentāru var izlasīt ikviens, kam ir piekļuve šai tērzēšanai. Komentārs netiek nosūtīts AI.",
+      "shareAndComment": "Kopīgot skatīšanai un komentēt",
+      "shareExplained": "Kopīgojot būs redzama visa tērzēšana, arī vēlākie ziņojumi. AI šeit vairs neizmantos jūsu personīgo atmiņu un savienotājus."
+    },
     "composer": {
       "waitForChat": "Uzgaidiet, līdz sarunā varēs nosūtīt ziņojumu."
     },
@@ -546,8 +552,12 @@
       "approvalMorePaths": "{count, plural, zero {un vēl # failu} one {un vēl # fails} other {un vēl # faili}}",
       "approvalPaths": "Faili un mapes",
       "approvalScopeUnknown": "Nav zināms, kurus failus tas skar un ko vēl atļauj.",
+      "backgroundStopFailed": "{count, plural, zero {Neizdevās apturēt # fona uzdevumu} one {Neizdevās apturēt # fona uzdevumu} other {Neizdevās apturēt # fona uzdevumus}}",
+      "backgroundStopUndelivered": "Jūsu dators atvienojās, pirms apstiprināja apturēšanu. {count, plural, zero {Tur fonā, iespējams, joprojām darbojas # uzdevumu.} one {Tur fonā, iespējams, joprojām darbojas # uzdevums.} other {Tur fonā, iespējams, joprojām darbojas # uzdevumi.}}",
+      "backgroundStopping": "{count, plural, zero {Aptur # fona uzdevumu…} one {Aptur # fona uzdevumu…} other {Aptur # fona uzdevumus…}}",
       "backgroundTasks": "{count, plural, zero {Fonā darbojas # uzdevumu} one {Fonā darbojas # uzdevums} other {Fonā darbojas # uzdevumi}}",
       "desktopSettingsSteps": "Savā datorā lietotnē stella desktop atveriet sadaļu Iestatījumi › Vispārīgi › AI abonementi.",
+      "errorAccessEnded": "Jūsu piekļuve lietai šajā tērzēšanā vai aģentiem jūsu datorā beidzās, tāpēc aģents apstājās. Ja tā joprojām ir vajadzīga, vērsieties pie administratora.",
       "errorActionsUnchecked": "Programmēšanas aģents jūsu datorā nevarēja pārbaudīt dažas savas darbības, tāpēc tās netika izpildītas. Izvēlieties citu iespēju izvēlnē Atļaujas, lai aģents jums par tām pajautātu, un nosūtiet vēlreiz.",
       "errorFailed": "Jūsu datora aģents pabeidza šo atbildi, nenorādot iemeslu. Mēģiniet vēlreiz.",
       "errorFolderUnavailable": "Ar šo tērzēšanu saistītā mape jūsu datorā nav pieejama. Pārbaudiet to stella desktop un pēc tam nosūtiet vēlreiz.",
@@ -588,6 +598,7 @@
         "retrying": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz.",
         "retryingAttempt": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz ({attempt, number}. mēģinājums no {maxAttempts, number}).",
         "signInEnding": "Programmēšanas aģents jūsu datorā laikā no {from} līdz {until} prasīs pieteikties vēlreiz. Piesakieties lietotnē stella desktop pirms tam.",
+        "silent": "Programmēšanas aģents jūsu datorā jau kādu laiku neko nav atsūtījis. Iespējams, tas joprojām strādā.",
         "skillsUnavailable": "Šim ziņojumam neizdevās ielādēt jūsu prasmes, tāpēc aģents strādāja bez tām."
       },
       "permissionAboveLimit": "Jūsu organizācija to neatļauj",
@@ -1084,6 +1095,8 @@
     "threadFiles": {
       "title": "Šīs tērzēšanas faili"
     },
+    "threadGreeting": "Ko vēlaties jautāt?",
+    "threadPlaceholder": "Ierakstiet jautājumu",
     "tool": {
       "add_comment": "Komentāra pievienošana",
       "add_matter_member": "Pievienot lietas dalībnieku",
@@ -1395,7 +1408,9 @@
     "takeOverDraftChanged": "Melnrakstā ir citas izmaiņas",
     "takeOverDraftChangedDescription": "Vispirms publicējiet vai atmetiet tās. Priekšlikums tās pārrakstītu.",
     "takenOver": "Pārņemts melnrakstā",
-    "updateToCurrent": "Atjaunināt uz pašreizējo versiju"
+    "updateToCurrent": "Atjaunināt uz pašreizējo versiju",
+    "writtenInCloudInstead": "Uzrakstīts mākonī, jo to nepaveica neviena dalībnieka dators",
+    "writtenOnMemberComputer": "Uzrakstīts dalībnieka datorā · {harness}"
   },
   "webSearch": {
     "settings": {

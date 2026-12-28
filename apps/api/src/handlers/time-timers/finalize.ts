@@ -14,10 +14,9 @@ import {
   TIME_ENTRY_SOURCE,
   timeEntries,
   timeTimerConfirmations,
-  timeTimers,
 } from "@/api/db/schema";
+import type { timeTimers } from "@/api/db/schema";
 import type { AuditRecorder } from "@/api/lib/audit-log";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { lockTimePolicy } from "@/api/lib/billing-time";
 import type { TimePolicy } from "@/api/lib/billing-time";
 import { canApproveTimeEntries } from "@/api/lib/billing/time-entry-authorization";
@@ -31,8 +30,8 @@ import {
 } from "@/api/lib/billing/time-entry-insert";
 import type { TimerOwner } from "@/api/lib/billing/time-timers";
 import {
+  consumeTimer,
   deleteLegacyTimerDraft,
-  ownedTimers,
   readOwnedTimer,
   timerNotFound,
   timerSeconds,
@@ -427,6 +426,7 @@ const insertTimerEntry = async ({
         ...owner,
         prepared: preparedEntry.prepared,
         source: TIME_ENTRY_SOURCE.TIMER,
+        status: BILLING_STATUS.DRAFT,
         recordAuditEvent,
       }),
     );
@@ -454,6 +454,7 @@ const insertTimerEntry = async ({
       ...owner,
       workspaceId,
       source: TIME_ENTRY_SOURCE.TIMER,
+      status: BILLING_STATUS.DRAFT,
       prepared: preparedEntry.prepared,
       recordAuditEvent,
     }),
@@ -466,7 +467,6 @@ type FinishTimerConfirmationOptions = Pick<
 > & {
   timer: typeof timeTimers.$inferSelect;
   legacy: typeof timeEntries.$inferSelect | undefined;
-  workspaceId: typeof timeTimers.$inferSelect.workspaceId;
   entryId: typeof timeEntries.$inferSelect.id;
   preparedEntry: InferOk<Awaited<ReturnType<typeof prepareTimer>>>;
   narrativeFromAdmin: boolean;
@@ -478,19 +478,25 @@ const finishTimerConfirmation = async ({
   completion,
   timer,
   legacy,
-  workspaceId,
   entryId,
   preparedEntry,
   narrativeFromAdmin,
 }: FinishTimerConfirmationOptions) => {
-  await tx
-    .insert(timeTimerConfirmations)
-    .values({ ...owner, timerId: timer.id, timeEntryId: entryId });
-  const deleted = await tx
-    .delete(timeTimers)
-    .where(and(ownedTimers(owner), eq(timeTimers.id, timer.id)))
-    .returning({ id: timeTimers.id });
-  if (deleted.length !== 1) {
+  const consumed = await consumeTimer({
+    tx,
+    owner,
+    timer,
+    entryId,
+    recordAuditEvent,
+    ...(completion.type === "admin" && {
+      changes: {
+        endedByAdmin: { old: null, new: completion.actorId },
+        ownerId: { old: owner.userId, new: owner.userId },
+        narrativeFromAdmin: { old: null, new: narrativeFromAdmin },
+      },
+    }),
+  });
+  if (!consumed) {
     return Result.err(
       new HandlerError({
         status: 409,
@@ -510,22 +516,6 @@ const finishTimerConfirmation = async ({
     });
   }
 
-  await recordAuditEvent(tx, {
-    action: AUDIT_ACTION.DELETE,
-    resourceType: AUDIT_RESOURCE_TYPE.TIME_TIMER,
-    resourceId: timer.id,
-    workspaceId,
-    changes: {
-      confirmedEntryId: { old: null, new: entryId },
-      ...(completion.type === "admin"
-        ? {
-            endedByAdmin: { old: null, new: completion.actorId },
-            ownerId: { old: owner.userId, new: owner.userId },
-            narrativeFromAdmin: { old: null, new: narrativeFromAdmin },
-          }
-        : {}),
-    },
-  });
   return Result.ok({
     id: entryId,
     activityGroup: preparedEntry.activityGroup,
@@ -707,7 +697,6 @@ const finalizeTimerInSavepoint = async ({
     completion,
     timer,
     legacy,
-    workspaceId,
     entryId: entry.id,
     preparedEntry,
     narrativeFromAdmin,

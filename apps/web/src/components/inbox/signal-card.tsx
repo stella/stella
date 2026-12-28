@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -13,7 +11,7 @@ import type { SignalSuggestion } from "@stll/api-contract/signals";
 import type { HandlerExceptionScope } from "@stll/errors";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { AlarmClockIcon, MessageSquareIcon, XIcon } from "@stll/ui/icons";
+import { AlarmClockIcon, MessageSquareIcon } from "@stll/ui/icons";
 import { KanbanCardShell } from "@stll/ui/kanban";
 import {
   Menu,
@@ -23,18 +21,12 @@ import {
   MenuPopup,
   MenuTrigger,
 } from "@stll/ui/menu";
-import {
-  Popover,
-  PopoverPanel,
-  PopoverPopup,
-  PopoverTrigger,
-} from "@stll/ui/popover";
 import { ReviewDecisionActions } from "@stll/ui/review-decision-actions";
-import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { DismissPopover } from "@/components/inbox/dismiss-popover";
 import {
   type ClientSignalAcceptanceResult,
   openSignalChat,
@@ -613,69 +605,6 @@ const AssignMenu = ({
         </MenuGroup>
       </MenuPopup>
     </Menu>
-  );
-};
-
-type DismissPopoverProps = {
-  disabled: boolean;
-  onDismiss: (reason: string | null) => Promise<boolean>;
-};
-
-const DismissPopover = ({ disabled, onDismiss }: DismissPopoverProps) => {
-  const t = useTranslations();
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  return (
-    <Popover onOpenChange={setOpen} open={open}>
-      <PopoverTrigger
-        render={
-          <Button
-            aria-label={t("common.dismiss")}
-            disabled={disabled}
-            disabledReason={t("docxReview.applyingReviewDecision")}
-            size="sm"
-            tooltip={t("common.dismiss")}
-            variant="muted"
-          />
-        }
-      >
-        <XIcon />
-      </PopoverTrigger>
-      <PopoverPopup className="w-72">
-        <PopoverPanel className="flex flex-col gap-2">
-          <Textarea
-            aria-label={t("inbox.dismissReason")}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder={t("inbox.dismissReason")}
-            rows={2}
-            value={reason}
-          />
-          <div className="flex justify-end gap-1">
-            <Button onClick={() => setOpen(false)} size="sm" variant="ghost">
-              {t("common.cancel")}
-            </Button>
-            <Button
-              onClick={() => {
-                detached(
-                  (async () => {
-                    const trimmed = reason.trim();
-                    const ok = await onDismiss(trimmed === "" ? null : trimmed);
-                    if (ok) {
-                      setOpen(false);
-                      setReason("");
-                    }
-                  })(),
-                  "inbox.dismiss",
-                );
-              }}
-              size="sm"
-            >
-              {t("common.dismiss")}
-            </Button>
-          </div>
-        </PopoverPanel>
-      </PopoverPopup>
-    </Popover>
   );
 };
 

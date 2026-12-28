@@ -46,7 +46,7 @@ export default {
           "Keyed bell over pub/sub; a lost ring or an outage only delays a reader until its bounded wait ends, and the reader reads Postgres.",
       },
       {
-        path: "apps/api/src/lib/desktop-runner/runtime.ts",
+        path: "apps/api/src/lib/desktop-runner/runner-bells.ts",
         reason:
           "Hands the API factory to the desktop runner doorbell; without Redis the doorbell stays in process.",
       },
@@ -152,11 +152,6 @@ export default {
       },
       {
         path: "apps/api/src/lib/recording-transcription/run-queue.ts",
-        reason:
-          "Queue transport: worker owns its dedicated blocking connection.",
-      },
-      {
-        path: "apps/api/src/lib/flows/flow-run-worker.ts",
         reason:
           "Queue transport: worker owns its dedicated blocking connection.",
       },

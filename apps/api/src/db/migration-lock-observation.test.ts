@@ -236,7 +236,7 @@ test("observer failure cancels pending work and emits one failed attempt", async
       },
     }),
   );
-  expect(result).toMatchObject({ cause: failure });
+  expect(result).toEqual(expect.objectContaining({ cause: failure }));
   expect(cancellations).toBe(1);
   expect(records).toHaveLength(1);
   expect(records.at(0)).toMatchObject({ outcome: "failed", retriesSpent: 0 });
@@ -273,7 +273,9 @@ test("observer failure after completed work does not cancel the committed sessio
   await workCompleted.promise;
   query.reject(failure);
 
-  expect(await rejectionOf(observation)).toMatchObject({ cause: failure });
+  expect(await rejectionOf(observation)).toEqual(
+    expect.objectContaining({ cause: failure }),
+  );
   expect(cancellations).toBe(0);
   expect(records).toHaveLength(1);
   expect(records.at(0)).toMatchObject({ outcome: "failed" });

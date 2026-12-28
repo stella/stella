@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Peržiūrėti prisijungusius įrenginius",
-    "actionNote": "Mygtukas atidaro Nustatymai › Sauga ties šiuo prisijungimu.",
+    "actionNote": "Mygtukas atidaro Nustatymai › Prisijungimas ties šiuo prisijungimu.",
     "body": "Prie jūsų paskyros ką tik prisijungta iš naujo įrenginio arba naujos vietos.",
     "device": "Įrenginys",
     "deviceName": {
@@ -50,21 +50,21 @@
     "announcement": "Pranešimas",
     "assignedBy": "Priskyrė",
     "chat": "Pokalbis",
+    "commentBy": "Komentaro autorius",
     "item": "Elementas",
     "matter": "Byla",
     "mentionedBy": "Paminėjo",
     "report": "Ataskaita",
-    "task": "Užduotis",
-    "workflow": "Darbo eiga"
+    "sharedBy": "Bendrino",
+    "task": "Užduotis"
   },
   "notificationEmail": {
     "action": "Atidaryti stella",
     "detailsNotice": "Jūsų organizacija pranešimų el. laiškuose nurodo išsamią informaciją. Administratorius gali tai išjungti organizacijos nustatymuose.",
     "line": {
       "announcement": "Atidarykite stella, kad jį perskaitytumėte.",
-      "flowRunAwaitingApproval": "Atidarykite stella, kad peržiūrėtumėte veiksmą ir jį patvirtintumėte.",
-      "flowRunCompleted": "Atidarykite stella, kad pamatytumėte rezultatą.",
-      "flowRunFailed": "Atidarykite stella, kad pamatytumėte, kas nepavyko.",
+      "chatShared": "Atidarykite stella, kad perskaitytumėte pokalbį.",
+      "inboxItem": "Atidarykite stella, kad pamatytumėte išsamią informaciją.",
       "localRunLimitReset": "Atidarykite stella, kad tęstumėte pokalbį.",
       "mention": "Atidarykite stella, kad perskaitytumėte komentarą.",
       "taskAssigned": "Atidarykite stella, kad pamatytumėte užduotį."
@@ -92,11 +92,15 @@
   },
   "pushAlert": {
     "announcement": "Jūsų organizacija paskelbė pranešimą",
-    "flowRunAwaitingApproval": "Darbo eiga laukia jūsų patvirtinimo",
-    "flowRunCompleted": "Darbo eiga baigta",
-    "flowRunFailed": "Darbo eiga nepavyko",
+    "chatComment": "Pokalbyje yra naujas komentaras",
+    "chatShared": "Su jumis pasidalyta pokalbiu",
+    "comment": "Prie užduoties pridėtas naujas komentaras",
+    "inboxItemPassedOn": "Jums perduotas elementas",
     "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
     "mention": "Jus paminėjo komentare",
+    "requestAccepted": "Jūsų prašymas priimtas",
+    "requestDeclined": "Jūsų prašymas atmestas",
+    "requestReopened": "Jūsų prašymas vėl atidarytas",
     "taskAssigned": "Jums priskirta užduotis"
   },
   "reportExportStatus": {
@@ -113,7 +117,7 @@
   },
   "securityAlert": {
     "action": "Peržiūrėti saugos nustatymus",
-    "actionNote": "Mygtukas atidaro Nustatymai › Sauga.",
+    "actionNote": "Mygtukas atidaro Nustatymai › Prisijungimas.",
     "guidance": "Jei šį pakeitimą atlikote jūs, nieko daryti nereikia. Jei ne, nedelsdami atidarykite stella ir peržiūrėkite saugos nustatymus.",
     "organizationRoleElevated": {
       "body": "Jūsų vaidmuo organizacijoje {organizationName} buvo pakeistas į {role, select, owner {savininkas} other {administratorius}}.",

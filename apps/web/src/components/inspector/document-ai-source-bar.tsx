@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -16,26 +15,26 @@ import {
   activeDocxKey,
   useActiveDocxStore,
 } from "@/components/ai-suggestions/active-docx-store";
+import { docxFontsLoading } from "@/components/docx/docx-font-layout";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import { UnverifiedCitationMark } from "@/components/unverified-citation-mark";
 import { useSyncJustifications } from "@/components/workspaces/hooks/use-sync-justifications";
 import { useFormatter } from "@/i18n/formatting-context";
-import { finishPaidRead } from "@/lib/ai-execution/paid-read";
-import { api } from "@/lib/api";
 import type { Citation } from "@/lib/citations";
-import { iterateJustificationCitations } from "@/lib/citations";
+import { answerSourceIn, iterateJustificationCitations } from "@/lib/citations";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
-import { toAPIError } from "@/lib/errors/api";
-import { captureQueryError } from "@/lib/errors/query-result";
 import { useOptionalPDFStore } from "@/lib/pdf/pdf-context";
 import { getPDFPageIdByNumber } from "@/lib/pdf/utils";
 import { queryView } from "@/lib/query-view.logic";
 import { renderJustificationContent } from "@/lib/render-justification-content";
-import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceQuery } from "@/lib/workspace-realtime";
+import {
+  answerMarksKeys,
+  answerMarksOptions,
+} from "@/lib/workspaces/queries/answer-marks";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { workspaceKeys } from "@/lib/workspaces/queries/workspace";
@@ -44,7 +43,8 @@ import {
   useWorkspaceStore,
 } from "@/lib/workspaces/store";
 
-const BBOX_POLL_INTERVAL_MS = 1000;
+const MARKS_REFRESH_INTERVAL_MS = 1000;
+const MARKS_REFRESH_LIMIT = 10;
 
 export const DocumentAiSourceBar = ({
   activeTab,
@@ -146,56 +146,11 @@ export const DocumentAiSourceBar = ({
   const shouldGenerateBoxes = Boolean(
     justificationId && isActiveTab && hasBoundingBoxCitations && !boundingBoxes,
   );
-  const generateBoundingBoxes = useResourceQuery({
-    resourceReads: { type: "independent" },
-    queryKey: [
-      ...workspaceKeys.justifications(workspaceId),
-      "generate-bounding-boxes",
-      justificationId,
-    ],
-    queryFn: finishPaidRead(async ({ client }) => {
-      // `enabled` gates this query on `justificationId !== undefined`, so an
-      // undefined id here is an impossible invariant, not a runtime state.
-      if (justificationId === undefined) {
-        return panic("bounding-box generation ran without a justification id");
-      }
-      const result = await Result.tryPromise(async () => {
-        const workspaceApi = api.workspaces({
-          workspaceId: toSafeId<"workspace">(workspaceId),
-        });
-
-        const response = await workspaceApi["bounding-boxes"].post({
-          justificationId: toSafeId<"justification">(justificationId),
-        });
-        if (response.error) {
-          throw toAPIError(response.error);
-        }
-        await client.invalidateQueries({
-          queryKey: workspaceKeys.justifications(workspaceId),
-        });
-        return response.data;
-      });
-      if (Result.isError(result)) {
-        captureQueryError(result.error, {
-          fingerprintKey: "DocumentAiSourceBar.queryFn:failure",
-          scope: {
-            type: "handler",
-            handlerId: "DocumentAiSourceBar.queryFn:failure",
-          },
-        });
-        throw result.error;
-      }
-      return result.value;
-    }),
-    enabled: shouldGenerateBoxes && justificationId !== undefined,
-    retry: false,
-    staleTime: Infinity,
+  const marksRequest = useQuery({
+    ...answerMarksOptions(workspaceId, justificationId),
+    enabled: shouldGenerateBoxes,
   });
-  const generationStopped =
-    generateBoundingBoxes.isError ||
-    generateBoundingBoxes.data?.boxes.length === 0;
-  const needsBoxes = shouldGenerateBoxes && !generationStopped;
-  const isGeneratingBoxes = generateBoundingBoxes.isFetching;
+  const isGeneratingBoxes = marksRequest.isFetching;
 
   // Reset expansion when the field changes. setIsAnswerExpanded also backs the
   // toggle button, so this is not pure derived state; a key-reset belongs in
@@ -208,83 +163,123 @@ export const DocumentAiSourceBar = ({
     setIsAnswerExpanded(false);
   }
 
+  // The request refreshes the answers when it ends. If that refresh, or the
+  // response itself, was lost, the stored marks are looked for a few times.
   useResourceQuery({
     resourceReads: { type: "independent" },
-    queryKey: [
-      ...workspaceKeys.justifications(workspaceId),
-      "bounding-box-poll",
-      justificationId,
-    ],
+    queryKey: answerMarksKeys.refresh(workspaceId, justificationId),
     queryFn: async ({ client }) => {
       await client.invalidateQueries({
         queryKey: workspaceKeys.justifications(workspaceId),
       });
       return true;
     },
-    enabled: needsBoxes,
+    enabled:
+      shouldGenerateBoxes &&
+      marksRequest.isSuccess &&
+      marksRequest.data.type !== "none",
     initialData: true,
-    refetchInterval: BBOX_POLL_INTERVAL_MS,
+    refetchInterval: ({ state }) =>
+      state.dataUpdateCount < MARKS_REFRESH_LIMIT
+        ? MARKS_REFRESH_INTERVAL_MS
+        : false,
     staleTime: Infinity,
   });
 
-  const scrolledForJustificationRef = useRef<string | null>(null);
-  useExternalSyncEffect(() => {
-    if (
-      !boundingBoxes ||
-      !isActiveTab ||
-      pageCount === undefined ||
-      !setScrollTo
-    ) {
-      return;
-    }
-    if (!justificationId) {
-      return;
-    }
-    if (scrolledForJustificationRef.current === justificationId) {
-      return;
-    }
-
-    const firstBox = boundingBoxes.boxes
-      .toSorted((a, b) => a.pageNumber - b.pageNumber)
-      .at(0);
-
-    if (!firstBox) {
-      return;
-    }
-
-    const pageId = getPDFPageIdByNumber({
-      fieldId: activeTab.id,
-      pageCount,
-      pageNumber: firstBox.pageNumber,
+  // The page is known with the answer; the mark on it may still have to be
+  // worked out, or never come. The page opens at once, and the mark is moved
+  // to when it is there, unless the reader has gone to another page.
+  const source =
+    justification &&
+    answerSourceIn({
+      content: justification.content,
+      fileFieldId: activeTab.id,
     });
-    if (pageId) {
-      scrolledForJustificationRef.current = justificationId;
-      setScrollTo({
-        pageId,
-        target: { kind: "justification", id: justificationId },
-      });
-    }
-  }, [
-    activeTab.id,
-    boundingBoxes,
+  const firstPageNumber =
+    source?.kind === "page" ? source.pageNumber : undefined;
+  // A later citation may be the only one with a resolved mark.
+  const hasMark =
+    boundingBoxes?.boxes.some((box) => box.pageNumber === firstPageNumber) ??
+    false;
+  const firstPageId =
+    firstPageNumber === undefined || pageCount === undefined
+      ? undefined
+      : getPDFPageIdByNumber({
+          fieldId: activeTab.id,
+          pageCount,
+          pageNumber: firstPageNumber,
+        });
+  const jumpPageId = useOptionalPDFStore((s) => s.scrollTo?.pageId);
+  const readingPageId = useOptionalPDFStore((s) => s.readingPageId);
+  const requestKey = JSON.stringify([
     justificationId,
+    activeTab.justificationRequestSeq,
+  ]);
+  const openedRef = useRef<{
+    requestKey: string;
+    pageId: string;
+    /** Where the jump ended: a page near the end may stop below another. */
+    settledPageId: string | null;
+    hasReaderLeft: boolean;
+    atMark: boolean;
+  } | null>(null);
+  useExternalSyncEffect(() => {
+    if (!isActiveTab || !setScrollTo || !justificationId || !firstPageId) {
+      return;
+    }
+    const opened =
+      openedRef.current?.requestKey === requestKey ? openedRef.current : null;
+    if (opened?.atMark) {
+      return;
+    }
+    if (opened) {
+      if (jumpPageId) {
+        opened.hasReaderLeft ||= jumpPageId !== opened.pageId;
+      } else if (readingPageId) {
+        opened.settledPageId ??= readingPageId;
+        opened.hasReaderLeft ||= readingPageId !== opened.settledPageId;
+      }
+      if (!hasMark) {
+        return;
+      }
+      opened.atMark = true;
+      if (opened.hasReaderLeft) {
+        return;
+      }
+    } else {
+      openedRef.current = {
+        requestKey,
+        pageId: firstPageId,
+        settledPageId: null,
+        hasReaderLeft: false,
+        atMark: hasMark,
+      };
+    }
+    setScrollTo({
+      pageId: firstPageId,
+      ...(hasMark && {
+        target: { kind: "justification" as const, id: justificationId },
+      }),
+    });
+  }, [
+    firstPageId,
+    hasMark,
     isActiveTab,
-    pageCount,
+    jumpPageId,
+    justificationId,
+    readingPageId,
+    requestKey,
     setScrollTo,
   ]);
 
-  // Folio (DOCX) parallel: once the justification activates on this
-  // tab, queue a scroll to the first citation's block so the user
-  // doesn't have to click a chip to land on it. Mirrors the PDF
-  // first-bbox auto-scroll above. Tracks "already scrolled for this
-  // justification id" so swapping back to the same cell doesn't
-  // re-fire the request mid-typing.
+  // Jump once per explicit request. Returning to the tab while editing
+  // must not replay a jump.
   const scrolledForDocxJustificationRef = useRef<string | null>(null);
   useExternalSyncEffect(() => {
     if (!isActiveTab || !justificationId) {
       return;
     }
-    if (scrolledForDocxJustificationRef.current === justificationId) {
+    if (scrolledForDocxJustificationRef.current === requestKey) {
       return;
     }
     // The inferred type predicate narrows the result to a verified docx
@@ -297,7 +292,7 @@ export const DocumentAiSourceBar = ({
     if (!firstDocxCitation) {
       return;
     }
-    scrolledForDocxJustificationRef.current = justificationId;
+    scrolledForDocxJustificationRef.current = requestKey;
     requestBlockScroll({
       tabId: activeTab.id,
       blockId: firstDocxCitation.blockId,
@@ -309,6 +304,7 @@ export const DocumentAiSourceBar = ({
     isActiveTab,
     justificationId,
     requestBlockScroll,
+    requestKey,
   ]);
 
   // Sync activeJustification before paint so PageCitation can
@@ -329,6 +325,7 @@ export const DocumentAiSourceBar = ({
     justificationId,
     hasBoundingBoxCitations,
     isActiveTab,
+    requestKey,
     setActiveJustification,
   ]);
 
@@ -547,12 +544,26 @@ const useFolioBlockPage = (
   // nothing) is read from the editor itself.
   const subscribe = (onLayoutChange: () => void) => {
     const editor = editorRef?.current ?? null;
-    return editor === null
-      ? noLayoutSubscription
-      : editor.onLayoutChange(onLayoutChange);
+    if (!editor) {
+      return noLayoutSubscription;
+    }
+    const stop = editor.onLayoutChange(onLayoutChange);
+    const fonts = document.fonts;
+    if (!("fonts" in document)) {
+      return stop;
+    }
+    fonts.addEventListener("loading", onLayoutChange);
+    fonts.addEventListener("loadingdone", onLayoutChange);
+    return () => {
+      stop();
+      fonts.removeEventListener("loading", onLayoutChange);
+      fonts.removeEventListener("loadingdone", onLayoutChange);
+    };
   };
   const readPage = () =>
-    editorRef?.current?.getBlockRect(blockId)?.page ?? null;
+    !editorRef?.current || docxFontsLoading(document)
+      ? null
+      : (editorRef.current.getBlockRect(blockId)?.page ?? null);
   return useSyncExternalStore(subscribe, readPage, readPage);
 };
 

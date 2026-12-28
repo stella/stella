@@ -6,37 +6,16 @@ import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import {
-  createRequestBudget,
-  RequestOutOfTimeError,
-} from "@/api/lib/load/request-budget";
+import { RequestOutOfTimeError } from "@/api/lib/load/request-budget";
 import {
   callerTimeoutFor,
   EDGE_RESPONSE_LIMIT_MS,
 } from "@/api/lib/load/request-time-limits";
+import { manualRequestBudget } from "@/api/tests/helpers/request-budget";
 
 const WORK_MS = 55_000;
 
-const manualBudget = () => {
-  let elapsed = 0;
-  const expiry = new AbortController();
-  const caller = new AbortController();
-  const budget = createRequestBudget({
-    workMs: WORK_MS,
-    signal: caller.signal,
-    clock: { now: () => elapsed, expiry: () => expiry.signal },
-  });
-  return {
-    budget,
-    caller,
-    advance: (ms: number) => {
-      elapsed += ms;
-      if (elapsed >= WORK_MS) {
-        expiry.abort();
-      }
-    },
-  };
-};
+const manualBudget = () => manualRequestBudget(WORK_MS);
 
 const storageFailure = new HandlerError({
   status: 500,

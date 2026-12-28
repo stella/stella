@@ -46,6 +46,7 @@ import {
   loadCorpusProjectionPayload,
   loadCorpusProjectionRevisionBlock,
   mapSequentially,
+  projectionReadWindows,
   settleCorpusProjectionReservations,
   settleRejectedCorpusProjectionMaterials,
   validateCorpusProjectionPayloadPolicy,
@@ -444,15 +445,9 @@ const planProjectionRevisionRequest = ({
   appendRequestCap: material.lease.appendRequestCap,
 });
 
-type BuildPreparedEntryOptions = {
-  runInTransaction: ProjectionTransactionRunner;
-  material: CorpusProjectionMaterial;
-  /** The clock the caller times the payload window with. */
-  nowMs: () => number;
-  /** Records the synchronous build's share of the payload window. */
-  recordBuildMs: (elapsedMs: number) => void;
-  payloadReader: CorpusProjectionPayloadReader;
-};
+type BuildPreparedEntryOptions = Parameters<
+  typeof loadCorpusProjectionRevisionBlock
+>[0];
 
 const buildPreparedEntry = async (
   options: BuildPreparedEntryOptions,
@@ -1314,12 +1309,13 @@ const processPreparedStream = async ({
   };
 
   const payloads = streamWithConcurrency({
-    items: materialsReady,
+    items: projectionReadWindows(materialsReady, payloadReadConcurrency),
     limit: payloadReadConcurrency,
     lookAhead: payloadReadConcurrency,
-    operation: async (material) => ({
+    operation: async ({ material, readTombstones }) => ({
       material,
       prepared: await buildPreparedEntry({
+        readTombstones,
         runInTransaction,
         material,
         nowMs: () => Temporal.Now.instant().epochMilliseconds,

@@ -27,6 +27,10 @@ import { resolveDecisionModel } from "@/api/lib/workflow/decisions/decision-mode
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import { createSystemOneClient } from "@/api/lib/workflow/decisions/system-one";
 import {
+  testModelAnalytics,
+  testUsageMetering,
+} from "@/api/tests/helpers/model-analytics";
+import {
   testModelAdmission,
   testOrganizationStateDb,
 } from "@/api/tests/helpers/model-dispatch-admission";
@@ -265,18 +269,30 @@ const outputCeilingAt = (index: number): number => {
   return maxOutputTokens;
 };
 const buildTestAiFieldGenerator = (
-  options: Omit<Parameters<typeof buildAiFieldGenerator>[0], "admission">,
+  options: Omit<
+    Parameters<typeof buildAiFieldGenerator>[0],
+    "admission" | "calls" | "aiAnalytics"
+  > &
+    Partial<Pick<Parameters<typeof buildAiFieldGenerator>[0], "aiAnalytics">>,
 ) =>
   buildAiFieldGenerator({
+    aiAnalytics: testModelAnalytics(),
     admission: testModelAdmission(organizationId),
+    calls: null,
     resolveTextModel,
     ...options,
   });
 const buildTestAiOccurrenceAdapter = (
-  options: Omit<Parameters<typeof buildAiOccurrenceAdapter>[0], "admission">,
+  options: Omit<
+    Parameters<typeof buildAiOccurrenceAdapter>[0],
+    "admission" | "calls" | "aiAnalytics"
+  > &
+    Partial<Pick<Parameters<typeof buildAiFieldGenerator>[0], "aiAnalytics">>,
 ) =>
   buildAiOccurrenceAdapter({
+    aiAnalytics: testModelAnalytics(),
     admission: testModelAdmission(organizationId),
+    calls: null,
     resolveTextModel,
     ...options,
   });
@@ -294,6 +310,8 @@ describe("buildAiFieldGenerator admitted action", () => {
       signal: lease.signal,
       run: async (admission) =>
         await buildAiFieldGenerator({
+          aiAnalytics: testModelAnalytics(),
+          calls: null,
           admission,
           resolveTextModel: async () => model,
           orgAIConfig,
@@ -371,6 +389,7 @@ describe("buildAiFieldGenerator failure telemetry", () => {
         tenantWorkspaceIds: [],
         resolveTextModel: async () => model,
         aiAnalytics: createTanStackAIAnalyticsCallbacks({
+          usageMetering: "no_organization",
           dataClass: "customer",
           feature: "test.ai-field",
           modelTask: "short-text",
@@ -792,6 +811,8 @@ describe("buildAiConditionDecider decision tier", () => {
 
   test("a decided answer settles the condition without reaching the generative provider", async () => {
     const decideCondition = buildAiConditionDecider({
+      aiAnalytics: testModelAnalytics(),
+      calls: null,
       decisionModel: decisionModel(0.94),
       orgAIConfig,
       managedAIResidency: "eu" as const,
@@ -811,6 +832,8 @@ describe("buildAiConditionDecider decision tier", () => {
 
   test("a no carries the probability of the no, not of the yes", async () => {
     const decideCondition = buildAiConditionDecider({
+      aiAnalytics: testModelAnalytics(),
+      calls: null,
       decisionModel: decisionModel(0.04),
       orgAIConfig,
       managedAIResidency: "eu" as const,
@@ -907,6 +930,8 @@ describe("buildAiConditionDecider decision tier", () => {
       },
     };
     const decideCondition = buildAiConditionDecider({
+      aiAnalytics: testModelAnalytics(),
+      calls: null,
       decisionModel: decisionModel(0.94, () => {
         primaryCalls += 1;
       }),
@@ -1025,7 +1050,8 @@ describe("buildAiConditionDecider decision tier", () => {
           } satisfies StreamChunk;
         },
       };
-      const decision = await decideTemplateConditions({
+      const decided = await decideTemplateConditions({
+        usageMetering: testUsageMetering(),
         fields: [
           {
             path: "is_company",
@@ -1044,6 +1070,7 @@ describe("buildAiConditionDecider decision tier", () => {
         skillContext: { organizationId, userId, safeDb: skillDb },
         generation: {
           completion: "template.condition",
+          analytics: testModelAnalytics(),
           dataClass: "customer",
           userId,
           task: "classify",
@@ -1069,7 +1096,7 @@ describe("buildAiConditionDecider decision tier", () => {
       ]);
       expect(requestedSkill).toBe(true);
       expect(loadedSkill).toBe(true);
-      expect(decision.conditions.at(0)?.decision).toEqual({
+      expect(decided.unwrap().conditions.at(0)?.decision).toEqual({
         state: "decided",
         decidedBy: "generative_model",
         value: true,
@@ -1079,6 +1106,8 @@ describe("buildAiConditionDecider decision tier", () => {
 
   test("an answer under the floor hands the condition to the generative model", async () => {
     const decideCondition = buildAiConditionDecider({
+      aiAnalytics: testModelAnalytics(),
+      calls: null,
       decisionModel: decisionModel(0.55),
       orgAIConfig,
       managedAIResidency: "eu" as const,
@@ -1097,6 +1126,8 @@ describe("buildAiConditionDecider decision tier", () => {
 
   test("with no decision model the generative model answers, as before", async () => {
     const decideCondition = buildAiConditionDecider({
+      aiAnalytics: testModelAnalytics(),
+      calls: null,
       decisionModel: null,
       orgAIConfig,
       managedAIResidency: "eu" as const,
@@ -1114,6 +1145,8 @@ describe("buildAiConditionDecider decision tier", () => {
 
   test("generative failure remains a typed undecided condition", async () => {
     const decideCondition = buildAiConditionDecider({
+      aiAnalytics: testModelAnalytics(),
+      calls: null,
       decisionModel: null,
       orgAIConfig,
       managedAIResidency: "eu",
@@ -1140,6 +1173,8 @@ describe("buildAiConditionDecider decision tier", () => {
     const customerDecisionModel = resolveDecisionModel(null, "customer");
     expect(customerDecisionModel).toBeNull();
     const decideCondition = buildAiConditionDecider({
+      aiAnalytics: testModelAnalytics(),
+      calls: null,
       decisionModel: customerDecisionModel,
       orgAIConfig: null,
       managedAIResidency: "eu",

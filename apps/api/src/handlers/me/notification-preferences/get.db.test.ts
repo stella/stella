@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 
 import { meRoute } from "@/api/handlers/me/routes";
-import { resolveNotificationPreferences } from "@/api/lib/notifications/notification-preferences";
+import { answerNotificationPreferences } from "@/api/lib/notifications/notification-preferences";
 import { createHumanSession } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -45,7 +45,7 @@ describe("GET /v1/me/notification-preferences", () => {
 
     expect(response.status, await response.clone().text()).toBe(200);
     expect(await response.json()).toEqual({
-      preferences: resolveNotificationPreferences({}),
+      preferences: answerNotificationPreferences({}),
       pushDeviceRegistered: false,
     });
   });

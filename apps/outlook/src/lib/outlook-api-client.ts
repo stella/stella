@@ -30,7 +30,8 @@ type OutlookApiClientDependencies = {
   readonly fetch: (input: string, init: RequestInit) => Promise<Response>;
 };
 
-const errorMessage = (input: unknown): string => {
+/** The reason a refusal gives, or null when it gives none. */
+const refusalReason = (input: unknown): string | null => {
   if (typeof input === "string") {
     return input;
   }
@@ -42,8 +43,17 @@ const errorMessage = (input: unknown): string => {
   ) {
     return input.message;
   }
-  return "API request failed";
+  return null;
 };
+
+/** The code a refusal carries, or null when it has none. */
+const refusalCode = (input: unknown): string | null =>
+  typeof input === "object" &&
+  input !== null &&
+  "code" in input &&
+  typeof input.code === "string"
+    ? input.code
+    : null;
 
 const signedOut = () =>
   new OutlookAPIError({ message: "Sign in to stella", status: UNAUTHORIZED });
@@ -96,12 +106,20 @@ export const createOutlookApiClient =
       async (): Promise<unknown> => await response.json(),
     );
     if (!response.ok) {
-      throw new OutlookAPIError({
-        message: Result.isOk(decoded)
-          ? errorMessage(decoded.value)
-          : "API request failed",
-        status: response.status,
-      });
+      const reason = Result.isOk(decoded) ? refusalReason(decoded.value) : null;
+      const code = Result.isOk(decoded) ? refusalCode(decoded.value) : null;
+      const { status } = response;
+      throw reason === null
+        ? new OutlookAPIError({
+            explanation: "none",
+            message: "API request failed",
+            status,
+          })
+        : new OutlookAPIError({
+            ...(code === null ? {} : { code }),
+            message: reason,
+            status,
+          });
     }
     if (Result.isError(decoded)) {
       throw new OutlookAPIError({

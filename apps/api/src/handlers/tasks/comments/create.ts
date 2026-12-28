@@ -9,12 +9,15 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { taskCommentWork } from "@/api/lib/entities/comments/audience";
 import { startCommentMentions } from "@/api/lib/entities/comments/mention-work";
 import {
   commentContentEntries,
   writeCommentMentions,
 } from "@/api/lib/entities/comments/mentions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { oweWork, startOwedWork } from "@/api/lib/idempotency/owed-work";
+import { TASK_COMMENT_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 import { listItem } from "@/api/lib/tasks/work-task";
 
 const createTaskComment = createSafeHandler(
@@ -26,7 +29,8 @@ const createTaskComment = createSafeHandler(
       "Comment on a task, for everyone who can open its matter. The body is " +
       "plain text; each entry of mentions names a person by user id and the " +
       "range of their written @name in the body (UTF-16 offsets), and tells " +
-      "them. Pick people from tasks.people.list.",
+      "them. Pick people from tasks.people.list. The people on the task and " +
+      "earlier commenters are told of the comment too.",
     permissions: { comment: ["create"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     aggregateMutation: {
@@ -101,12 +105,23 @@ const createTaskComment = createSafeHandler(
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
           resourceId: taskId,
-          metadata: { kind: "task", change: "comment-added", commentId: id },
+          metadata: {
+            kind: "task",
+            change: TASK_COMMENT_AUDIT_CHANGE.ADDED,
+            commentId: id,
+          },
+        });
+        await oweWork(tx, {
+          kind: "task_comment",
+          sourceId: id,
+          organizationId,
+          payload: { commentId: id, workspaceId },
         });
         return Result.ok({ id, mentioned: mentioned.value });
       }),
     );
     startCommentMentions(written.mentioned);
+    startOwedWork(taskCommentWork, { sourceId: written.id });
     return Result.ok({ id: written.id });
   },
 );

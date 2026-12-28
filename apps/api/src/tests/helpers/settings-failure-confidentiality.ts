@@ -307,6 +307,8 @@ const assertReturnedAllowlist = (returned: unknown): void => {
           "stack",
           "status",
           "stepUp",
+          "taskLinks",
+          "unsavedText",
           "usage",
           "workspaceId",
         ].toSorted(compareKeys),
@@ -343,6 +345,7 @@ const assertReturnedAllowlist = (returned: unknown): void => {
         promptCachingEnabled: null,
         managedAIResidency: null,
         desktopAIActions: null,
+        lawSuggestions: null,
       } satisfies OrgSettingsForAuth),
     );
     return;

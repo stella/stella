@@ -24,10 +24,18 @@ import {
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
 } from "@stll/api-contract/chat";
 import {
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT,
+  type ChatLocalRunDocument,
+  type ChatLocalRunDocumentCallEvent,
+} from "@stll/api-contract/chat-local-run-document-call";
+import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
+  CHAT_LOCAL_RUN_SILENCE_METADATA_KEY,
+  CHAT_LOCAL_RUN_SILENT,
   type ChatLocalRunNotice,
-  chatLocalRunNoticeSchema,
+  type ChatLocalRunSilence,
   DESKTOP_RUNNER_NOTICE_EVENT,
+  desktopRunnerNoticeSchema,
   endedChatLocalRunNotices,
   withChatLocalRunNotice,
 } from "@stll/api-contract/chat-local-run-notice";
@@ -133,6 +141,10 @@ import type {
   PublicStreamChunk,
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import { appCallArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
+import {
+  type AskedHashes,
+  storedAskedHashes,
+} from "@/api/lib/desktop-runner/asked-calls";
 import { questionInterruptOf } from "@/api/lib/desktop-runner/chunk";
 import {
   type DesktopRunnerControl,
@@ -142,11 +154,11 @@ import {
   type StartLocalRunOutcome,
 } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
+import type { SequencedRunMessage } from "@/api/lib/desktop-runner/run-output-mask";
 import { announcedAwaitedSteps } from "@/api/lib/desktop-runner/step-contents";
 import type {
   DesktopRunnerRunView,
   RunOwner,
-  SequencedRunMessage,
 } from "@/api/lib/desktop-runner/store";
 import type { ShownCall } from "@/api/lib/desktop-runner/tool-grants";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -173,12 +185,14 @@ type LocalRunControl = Pick<
   DesktopRunnerControl,
   | "answerApproval"
   | "interruptRun"
+  | "listOpenDocumentCalls"
   | "pairAppCall"
   | "pickDesktop"
   | "readChatRunSession"
   | "readEvents"
   | "readHandedOverChatRun"
   | "readRun"
+  | "readRunDocument"
   | "readRunInputText"
   | "readRunOutputFile"
   | "readChatTurnSteering"
@@ -221,6 +235,8 @@ export type LocalRunContext = {
   /** Workspaces the run's MCP token may reach. */
   workspaceIds: readonly SafeId<"workspace">[];
   mcp: { serverName: string; url: string };
+  /** The document the turn's run may suggest changes to, if any. */
+  openDocument?: ChatLocalRunDocument | null;
   /** How long a reader waits for a ring before it reads again. */
   pollMs?: number;
   /**
@@ -232,6 +248,12 @@ export type LocalRunContext = {
 };
 
 type LocalRunStreamInput = {
+  /** The server-issued runner identity stays private to the usage ledger. */
+  onAnswer?: (
+    runnerRunId: string,
+    chunk:
+      Extract<PublicStreamChunk, { type: EventType.RUN_FINISHED }> | undefined,
+  ) => void;
   /** The chat run this attempt answers; every run event carries it. */
   chatRunId: string;
   /**
@@ -286,10 +308,15 @@ export const isChatTurnReleasedChunk = (chunk: StreamChunk): boolean =>
 
 /** A chat turn bound to a computer: started on a new turn, continued on a resume. */
 export type LocalChatRun = {
+  readonly requestedModel?: string | undefined;
   readonly harness: ChatLocalRunHarness;
   /** The same run, copying these files into its folder before it starts. */
   readonly withAttachments: (
     attachments: readonly LocalRunAttachment[],
+  ) => LocalChatRun;
+  /** The same run, able to suggest changes to this document. */
+  readonly withOpenDocument: (
+    document: ChatLocalRunDocument | null,
   ) => LocalChatRun;
   /** The same run, showing apps the turn's origin mints and accepts. */
   readonly withResourceOrigin: (origin: LocalRunAppIssuer) => LocalChatRun;
@@ -315,6 +342,7 @@ type LocalRunFailure =
   | typeof AI_FAILURE_CODES.local_runner_relinked
   | typeof AI_FAILURE_CODES.local_runner_turned_off
   | typeof AI_FAILURE_CODES.local_runner_unlinked
+  | typeof AI_FAILURE_CODES.local_runner_access_ended
   | typeof AI_FAILURE_CODES.local_runner_restoring
   | typeof AI_FAILURE_CODES.local_runner_folder_unavailable
   | typeof AI_FAILURE_CODES.local_runner_no_computer
@@ -346,6 +374,8 @@ const FAILURE_MESSAGE = {
     "Agents on the member's computer were turned off, so the run stopped.",
   [AI_FAILURE_CODES.local_runner_unlinked]:
     "The computer was unlinked, so the run on it stopped.",
+  [AI_FAILURE_CODES.local_runner_access_ended]:
+    "The member's access to a matter of the run or to agents on their computer ended, so the run stopped.",
   [AI_FAILURE_CODES.local_runner_restoring]:
     "The computer is still undoing an earlier turn's file changes.",
   [AI_FAILURE_CODES.local_runner_folder_unavailable]:
@@ -1096,9 +1126,10 @@ const ASKED_CALL_SINK = failureSink({
  * be recorded is still asked about; the MCP server then refuses it.
  */
 const recordAskedCalls = async (
-  { control, mcp }: LocalRunContext,
+  { control, mcp, owner }: LocalRunContext,
   runId: string,
   requests: readonly ChatLocalRunRequest[],
+  askedHashes: AskedHashes,
 ) => {
   for (const request of requests) {
     const call = shownStellaCall(request, mcp.serverName);
@@ -1106,9 +1137,11 @@ const recordAskedCalls = async (
       continue;
     }
     const recorded = await control.recordAskedCall({
+      organizationId: owner.organizationId,
       runId,
       requestId: request.requestId,
       call,
+      askedHash: askedHashes[request.requestId] ?? null,
     });
     if (Result.isError(recorded)) {
       observeFailure(recorded.error, { sink: ASKED_CALL_SINK });
@@ -1190,7 +1223,10 @@ const createRunRequests = (
      * Open what a pause's interrupts ask, with the stella calls their cards
      * show recorded; whether any is new.
      */
-    open: async (interrupts: readonly ChatInterrupt[]): Promise<boolean> => {
+    open: async (
+      interrupts: readonly ChatInterrupt[],
+      askedHashes: AskedHashes,
+    ): Promise<boolean> => {
       const opened: ChatLocalRunRequest[] = [];
       for (const interrupt of interrupts) {
         const request = requestOf(interrupt);
@@ -1221,7 +1257,7 @@ const createRunRequests = (
         requests.set(request.requestId, request);
         opened.push(request);
       }
-      await recordAskedCalls(context, rewrite.runnerRunId, opened);
+      await recordAskedCalls(context, rewrite.runnerRunId, opened, askedHashes);
       return opened.length > 0;
     },
     /**
@@ -1231,8 +1267,9 @@ const createRunRequests = (
      */
     async *show(
       interrupts: readonly ChatInterrupt[],
+      askedHashes: AskedHashes,
     ): AsyncGenerator<PublicStreamChunk> {
-      if (await tracker.open(interrupts)) {
+      if (await tracker.open(interrupts, askedHashes)) {
         yield* restated();
       }
     },
@@ -1277,6 +1314,11 @@ const createRunRequests = (
 
 type RunRequests = ReturnType<typeof createRunRequests>;
 
+const isNoticeEvent = (
+  chunk: PublicStreamChunk,
+): chunk is Extract<PublicStreamChunk, { type: "CUSTOM" }> =>
+  chunk.type === EventType.CUSTOM && chunk.name === DESKTOP_RUNNER_NOTICE_EVENT;
+
 /**
  * What the run said about itself, as one read of it knows: each notice in
  * its latest state, one per condition (`withChatLocalRunNotice`), so a
@@ -1286,49 +1328,72 @@ type RunRequests = ReturnType<typeof createRunRequests>;
  */
 const createRunNotices = (rewrite: RewriteContext) => {
   let notices: readonly ChatLocalRunNotice[] = [];
+  let silence: ChatLocalRunSilence = null;
+  /**
+   * The one writer of both keys, so neither goes out without the other
+   * (`CHAT_LOCAL_RUN_SILENCE_METADATA_KEY`). `null` notices are unchanged.
+   */
   const restated = (
-    next: readonly ChatLocalRunNotice[] | null,
+    nextNotices: readonly ChatLocalRunNotice[] | null,
+    nextSilence: ChatLocalRunSilence,
   ): PublicStreamChunk[] => {
-    if (next === null) {
+    if (nextNotices === null && nextSilence === silence) {
       return [];
     }
-    notices = next;
+    notices = nextNotices ?? notices;
+    silence = nextSilence;
     return [
       {
         type: EventType.TEXT_MESSAGE_START,
         messageId: rewrite.runnerRunId,
         role: "assistant",
         timestamp: nowMs(),
-        metadata: { [CHAT_LOCAL_RUN_NOTICES_METADATA_KEY]: [...notices] },
+        metadata: {
+          [CHAT_LOCAL_RUN_NOTICES_METADATA_KEY]: [...notices],
+          [CHAT_LOCAL_RUN_SILENCE_METADATA_KEY]: silence,
+        },
       },
     ];
   };
   return {
     /** Say `notice` for the run. */
     add: (notice: ChatLocalRunNotice): PublicStreamChunk[] =>
-      restated(withChatLocalRunNotice(notices, notice)),
+      restated(withChatLocalRunNotice(notices, notice), silence),
+    /**
+     * The silence is over, whether or not the run says so itself: its
+     * computer went away, or stored something newer (`newer`).
+     */
+    endSilence: (): PublicStreamChunk[] => restated(null, null),
+    /** The run stored `chunk`; `report` takes a notice. */
+    newer: (chunk: PublicStreamChunk): PublicStreamChunk[] =>
+      isNoticeEvent(chunk) ? [] : restated(null, null),
     /**
      * What the run reported, if `chunk` is a notice: the restated list
      * (empty when nothing changed or the notice does not read), else `null`.
      */
     report: (chunk: PublicStreamChunk): PublicStreamChunk[] | null => {
-      if (
-        chunk.type !== EventType.CUSTOM ||
-        chunk.name !== DESKTOP_RUNNER_NOTICE_EVENT
-      ) {
+      if (!isNoticeEvent(chunk)) {
         return null;
       }
-      const notice = v.safeParse(chatLocalRunNoticeSchema, chunk.value);
-      return notice.success
-        ? restated(withChatLocalRunNotice(notices, notice.output))
-        : [];
+      const reported = v.safeParse(desktopRunnerNoticeSchema, chunk.value);
+      if (!reported.success) {
+        return restated(null, null);
+      }
+      const notice = reported.output;
+      return notice.kind === "silent"
+        ? restated(
+            null,
+            notice.status === "silent" ? CHAT_LOCAL_RUN_SILENT : null,
+          )
+        : restated(withChatLocalRunNotice(notices, notice), null);
     },
     /**
-     * The run ended: a retry still under way ends with it. Its computer
-     * settles the retry itself, so this holds only for a run that ended
+     * The run ended: a retry still under way and a silence end with it. Its
+     * computer settles both itself, so this holds only for a run that ended
      * without saying so.
      */
-    end: (): PublicStreamChunk[] => restated(endedChatLocalRunNotices(notices)),
+    end: (): PublicStreamChunk[] =>
+      restated(endedChatLocalRunNotices(notices), null),
   };
 };
 
@@ -1391,8 +1456,9 @@ const finishedRunChunks = ({
  * key, which can never continue it; the member turned their agents off, or
  * the computer was unlinked; it never reached a computer (or the relink ended
  * it before one accepted it); or its computer took it and never came back
- * (`local_runner_lost`). An account that lost its access reads no more than
- * that the computer stopped: there is nothing for it to turn on.
+ * (`local_runner_lost`). A member who lost access to a matter the run held, or
+ * to agents in the organization, reads that: no setting of theirs brings it
+ * back.
  */
 const lostRunFailure = (run: DesktopRunnerRunView): LocalRunFailure => {
   switch (run.lostReason) {
@@ -1403,7 +1469,7 @@ const lostRunFailure = (run: DesktopRunnerRunView): LocalRunFailure => {
     case "computer_unlinked":
       return AI_FAILURE_CODES.local_runner_unlinked;
     case "access_removed":
-      return AI_FAILURE_CODES.local_runner_unavailable;
+      return AI_FAILURE_CODES.local_runner_access_ended;
     case "not_reached":
       return AI_FAILURE_CODES.local_runner_not_reached;
     case null:
@@ -1745,6 +1811,7 @@ const createRunReports = (
 };
 
 type ReadRunOptions = {
+  onAnswer: LocalRunStreamInput["onAnswer"];
   context: LocalRunContext;
   runnerRunId: string;
   /** The chat turn reading the run, whose steering the read tells. */
@@ -1831,6 +1898,57 @@ const computerStatusChunks = (
       value: event,
       timestamp: nowMs(),
     };
+  };
+};
+
+const DOCUMENT_CALLS_SINK = failureSink({
+  event: "chat.local_run_document_calls_failed",
+  expected: [],
+});
+
+/**
+ * Tells the chat's pages of each change the run asks for in its open document,
+ * once per read of the run. The event names the call; what it asks for is
+ * given only to the page that claims it.
+ */
+const documentCallChunks = (
+  { control, owner }: LocalRunContext,
+  runId: string,
+  start: () => Generator<PublicStreamChunk>,
+) => {
+  const told = new Set<string>();
+  let document: ChatLocalRunDocument | null | undefined;
+  return async function* (): AsyncGenerator<PublicStreamChunk> {
+    if (document === undefined) {
+      const read = await control.readRunDocument({ owner, runId });
+      if (read.isErr()) {
+        // The next wait of this read asks again.
+        observeFailure(read.error, { sink: DOCUMENT_CALLS_SINK });
+        return;
+      }
+      document = read.value;
+    }
+    if (document === null) {
+      return;
+    }
+    const open = await control.listOpenDocumentCalls(runId);
+    if (open.isErr()) {
+      observeFailure(open.error, { sink: DOCUMENT_CALLS_SINK });
+      return;
+    }
+    for (const callId of open.value) {
+      if (told.has(callId)) {
+        continue;
+      }
+      told.add(callId);
+      yield* start();
+      yield {
+        type: EventType.CUSTOM,
+        name: CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT,
+        value: { callId, document } satisfies ChatLocalRunDocumentCallEvent,
+        timestamp: nowMs(),
+      };
+    }
   };
 };
 
@@ -2002,7 +2120,8 @@ const unshownOf = (
  */
 type AdoptedRead = {
   toolCalls: LocalRunToolCalls;
-  finished: boolean;
+  terminal:
+    Extract<PublicStreamChunk, { type: EventType.RUN_FINISHED }> | undefined;
   harnessError: HarnessError | null;
   runReports: ReturnType<typeof createRunReports>;
   runApps: ReturnType<typeof createRunApps>;
@@ -2032,7 +2151,7 @@ const foldAdoptedRead = async ({
   const rewrite = rewriteOf(context, runnerRunId, chatRunId);
   const read: AdoptedRead = {
     toolCalls: new Map(),
-    finished: false,
+    terminal: undefined,
     harnessError: null,
     runReports: createRunReports(context, rewrite),
     runApps: createRunApps(context, runnerRunId),
@@ -2066,6 +2185,7 @@ const foldAdoptedRead = async ({
       if (announcedAwaitedSteps(message.chunk) !== null) {
         continue;
       }
+      read.runNotices.newer(message.chunk);
       const closed = requestEventOf(message.chunk);
       if (closed !== null) {
         if (closed !== "malformed") {
@@ -2099,13 +2219,16 @@ const foldAdoptedRead = async ({
         continue;
       }
       if (chunk.outcome?.type === "interrupt") {
-        await read.runRequests.open(chunk.outcome.interrupts);
+        await read.runRequests.open(
+          chunk.outcome.interrupts,
+          storedAskedHashes(item.message),
+        );
         if (unshownOf(read.runRequests, chunk.outcome.interrupts).length > 0) {
           read.runNotices.add(APPROVAL_NOT_SHOWN);
         }
         continue;
       }
-      read.finished = true;
+      read.terminal = chunk;
     }
     if (page.value.nextAfterSeq === null) {
       break;
@@ -2209,7 +2332,7 @@ const readStartOf = (
   adopted === undefined
     ? {
         started: false,
-        finished: false,
+        terminal: undefined,
         harnessError: null,
         runReports: createRunReports(context, rewrite),
         runApps: createRunApps(context, rewrite.runnerRunId),
@@ -2220,7 +2343,7 @@ const readStartOf = (
       }
     : {
         started: true,
-        finished: adopted.finished,
+        terminal: adopted.terminal,
         harnessError: adopted.harnessError,
         runReports: adopted.runReports,
         runApps: adopted.runApps,
@@ -2550,11 +2673,13 @@ async function* stepCaughtUpRun({
   abortSignal,
   computer,
   context,
+  documentCalls,
   handOverSignal,
   listener,
   lost,
   releaseRun,
   rewrite,
+  runNotices,
   runnerRunId,
   start,
   stopRun,
@@ -2562,11 +2687,13 @@ async function* stepCaughtUpRun({
   abortSignal: AbortSignal;
   computer: ReturnType<typeof computerStatusChunks>;
   context: LocalRunContext;
+  documentCalls: ReturnType<typeof documentCallChunks>;
   handOverSignal: AbortSignal;
   listener: ReturnType<LocalRunContext["runBell"]["listen"]>;
   lost: () => Generator<PublicStreamChunk>;
   releaseRun: () => void;
   rewrite: RewriteContext;
+  runNotices: RunNotices;
   runnerRunId: string;
   start: () => Generator<PublicStreamChunk>;
   stopRun: () => Promise<void>;
@@ -2597,7 +2724,11 @@ async function* stepCaughtUpRun({
     case "read":
       return "continue";
     case "wait":
+      if (step.computer.status !== "connected") {
+        yield* afterStart(start, runNotices.endSilence());
+      }
       yield* computer(step.computer);
+      yield* documentCalls();
       await listener.wait({
         timeoutMs: context.pollMs ?? DEFAULT_POLL_MS,
         signal: waitWakers(abortSignal, handOverSignal),
@@ -2609,7 +2740,19 @@ async function* stepCaughtUpRun({
   }
 }
 
+const recordCompletedAnswer = (
+  onAnswer: LocalRunStreamInput["onAnswer"],
+  runnerRunId: string,
+  terminal:
+    Extract<PublicStreamChunk, { type: EventType.RUN_FINISHED }> | undefined,
+) => {
+  if (terminal?.outcome?.type !== "cancelled") {
+    onAnswer?.(runnerRunId, terminal);
+  }
+};
+
 async function* readRunChunks({
+  onAnswer,
   context,
   runnerRunId,
   chatTurnId,
@@ -2625,7 +2768,7 @@ async function* readRunChunks({
   const rewrite = rewriteOf(context, runnerRunId, chatRunId);
   let position = afterSeq;
   const initial = readStartOf(context, rewrite, adopted);
-  let { finished } = initial;
+  let { terminal } = initial;
   /** The harness's own run error, held for the outcome `run.finished` names. */
   let { harnessError } = initial;
   const start = runStartOnce({
@@ -2635,6 +2778,7 @@ async function* readRunChunks({
     threadId: context.chatThreadId,
   });
   const computer = computerStatusChunks(start, initial.told);
+  const documentCalls = documentCallChunks(context, runnerRunId, start);
   const { paragraphs, runApps, runReports, runRequests, runNotices } = initial;
   /**
    * The read ends without the run's own end: what the run asked can no
@@ -2671,7 +2815,7 @@ async function* readRunChunks({
         await held.endForCut();
         return;
       }
-      if (gate.open(finished)) {
+      if (gate.open(terminal !== undefined)) {
         yield* release();
         return;
       }
@@ -2695,7 +2839,7 @@ async function* readRunChunks({
         yield* computer({ status: "connected" });
       }
       for (const item of page.value.items) {
-        if (gate.open(finished)) {
+        if (gate.open(terminal !== undefined)) {
           yield* release();
           return;
         }
@@ -2711,6 +2855,7 @@ async function* readRunChunks({
             if (announcedAwaitedSteps(message.chunk) !== null) {
               continue;
             }
+            yield* afterStart(start, runNotices.newer(message.chunk));
             // What the run reports about its requests or about itself.
             const runReport =
               runRequests.report(message.chunk) ??
@@ -2755,15 +2900,18 @@ async function* readRunChunks({
               // its final answer reach the member while the request waits.
               // The answer comes beside the turn (`answer-request.ts`).
               gate.asked(chunk.outcome.interrupts);
-              yield* runRequests.show(chunk.outcome.interrupts);
+              yield* runRequests.show(
+                chunk.outcome.interrupts,
+                storedAskedHashes(item.message),
+              );
               yield* unshown.decline(chunk.outcome.interrupts);
               continue;
             }
             // The harness finished its turn: nothing is left to interrupt,
             // only the run's own end to read.
             releaseRun();
+            terminal = chunk;
             yield chunk;
-            finished = true;
             continue;
           }
           case DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest:
@@ -2772,11 +2920,14 @@ async function* readRunChunks({
             continue;
           case DESKTOP_RUNNER_DESKTOP_MESSAGE.runFinished:
             releaseRun();
+            if (message.outcome === "completed") {
+              recordCompletedAnswer(onAnswer, runnerRunId, terminal);
+            }
             yield* afterStart(
               start,
               endedRunChunks({
                 ending: message.outcome,
-                finishSent: finished,
+                finishSent: terminal !== undefined,
                 harnessError,
                 rewrite,
                 runRequests,
@@ -2790,7 +2941,7 @@ async function* readRunChunks({
           }
         }
       }
-      if (gate.open(finished)) {
+      if (gate.open(terminal !== undefined)) {
         yield* release();
         return;
       }
@@ -2802,11 +2953,13 @@ async function* readRunChunks({
           abortSignal,
           computer,
           context,
+          documentCalls,
           handOverSignal,
           listener,
           lost,
           releaseRun,
           rewrite,
+          runNotices,
           runnerRunId,
           start,
           stopRun,
@@ -2978,6 +3131,7 @@ async function* startLocalRun({
     workspaceIds: context.workspaceIds,
     linkedFolderId: destination.linkedFolderId,
     chat: { threadId: context.chatThreadId, turnId: input.chatTurnId },
+    openDocument: context.openDocument ?? null,
   };
   const toWireMessages = (messages: readonly ModelMessage[]) =>
     // Copied to plain objects: the wire schema reads them as records.
@@ -3019,6 +3173,7 @@ async function* startLocalRun({
     input.onHistoryTrimmed?.();
   }
   yield* readRunChunks({
+    onAnswer: input.onAnswer,
     context,
     chatTurnId: input.chatTurnId,
     runnerRunId: outcome.runId,
@@ -3077,6 +3232,7 @@ async function* adoptLocalRun({
     return;
   }
   yield* readRunChunks({
+    onAnswer: input.onAnswer,
     context,
     chatTurnId: input.chatTurnId,
     runnerRunId: run.runId,
@@ -3153,8 +3309,11 @@ const localChatRun = (
   plan: LocalRunPlan,
   attachments: readonly LocalRunAttachment[],
 ): LocalChatRun => ({
+  requestedModel: plan.type === "start" ? plan.target.model : undefined,
   harness: plan.type === "start" ? plan.target.harness : plan.harness,
   withAttachments: (next) => localChatRun(context, plan, next),
+  withOpenDocument: (openDocument) =>
+    localChatRun({ ...context, openDocument }, plan, attachments),
   withResourceOrigin: (resourceOrigin) =>
     localChatRun({ ...context, resourceOrigin }, plan, attachments),
   stream: (input) => {

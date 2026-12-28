@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Acesso que ele terá",
-    "accessReadSearch": "Acesso de leitura e pesquisa",
     "approve": "Aprovar",
     "codeLabel": "Insira o código mostrado pelo seu agente",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Leitura e pesquisa",
     "connectedDescription": "Volte ao seu agente para continuar.",
     "connectedTitle": "Seu agente está conectado",
-    "description": "Um agente de IA está solicitando acesso ao seu espaço de trabalho stella em seu nome. Aprove apenas se você iniciou isso.",
+    "description": "O stella não conhece o nome deste aplicativo. Aprove apenas um código que você solicitou.",
     "error": "Algo deu errado. Tente novamente.",
     "errorExpired": "Esta solicitação expirou. Inicie a conexão novamente a partir do seu agente.",
     "errorInvalid": "Esse código não parece correto. Verifique-o e tente novamente.",
@@ -84,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>João Conceição</person1> pode cobrar de <person2>Lúcia Araújo</person2> a dívida com juros de mora.",
       "off": "O modo IA anonimizado está desativado: a IA recebe o texto como você escreveu, com os dados pessoais.",
-      "on": "O modo IA anonimizado está ativado: os dados pessoais são trocados por marcadores antes de a IA vê-los e restaurados na resposta.",
+      "on": "O modo IA anonimizado está ativado: os dados pessoais são trocados por marcadores antes de a IA vê-los e restaurados na resposta. A precisão não é de 100%.",
       "prompt": "Redija uma resposta para <person1>João Conceição</person1> (CPF <nationalId>381.924.705-12</nationalId>, <address>Rua das Flores, 14, Recife</address>) sobre a dívida de <person2>Lúcia Araújo</person2>.",
       "steps": {
         "answered": "A IA responde",
@@ -278,6 +276,14 @@
     "chatAbout": "Converse sobre isso",
     "choosePromptImprovementStrategy": "Opções de aprimoramento do prompt",
     "commandsSection": "Comandos",
+    "comments": {
+      "cannotOpenYet": "{names}: ainda sem acesso a este chat.",
+      "earlierVersion": "Comentários sobre uma versão anterior da resposta",
+      "notSharedYet": "Ainda não compartilhado",
+      "onlyPeople": "Qualquer pessoa com acesso a este chat pode ler seu comentário. Ele não é enviado à IA.",
+      "shareAndComment": "Compartilhar para leitura e comentar",
+      "shareExplained": "Ao compartilhar, todo o chat fica visível, inclusive as mensagens futuras. A IA deixa então de usar aqui sua memória pessoal e seus conectores."
+    },
     "composer": {
       "waitForChat": "Aguarde até que seja possível enviar mensagens no chat."
     },
@@ -546,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {e mais # arquivo} many {e mais # arquivos} other {e mais # arquivos}}",
       "approvalPaths": "Arquivos e pastas",
       "approvalScopeUnknown": "Não se sabe quais arquivos são afetados nem o que mais é permitido.",
+      "backgroundStopFailed": "{count, plural, one {Não foi possível interromper # tarefa em segundo plano} other {Não foi possível interromper # tarefas em segundo plano} many {Não foi possível interromper # tarefas em segundo plano}}",
+      "backgroundStopUndelivered": "Seu computador ficou offline antes de confirmar a interrupção. {count, plural, one {# tarefa em segundo plano ainda pode estar em execução nele.} other {# tarefas em segundo plano ainda podem estar em execução nele.} many {# tarefas em segundo plano ainda podem estar em execução nele.}}",
+      "backgroundStopping": "{count, plural, one {Interrompendo # tarefa em segundo plano…} other {Interrompendo # tarefas em segundo plano…} many {Interrompendo # tarefas em segundo plano…}}",
       "backgroundTasks": "{count, plural, one {# tarefa em segundo plano em execução} other {# tarefas em segundo plano em execução} many {# tarefas em segundo plano em execução}}",
       "desktopSettingsSteps": "No stella desktop do seu computador, abra Configurações › Geral › Assinaturas de IA.",
+      "errorAccessEnded": "Seu acesso a um caso deste chat ou aos agentes no seu computador terminou, então o agente parou. Fale com um administrador se ainda precisar dele.",
       "errorActionsUnchecked": "O agente de programação do seu computador não conseguiu verificar algumas das próprias ações, então elas não foram executadas. Escolha outra opção em Permissões para que ele pergunte a você sobre elas e envie de novo.",
       "errorFailed": "O agente no seu computador encerrou esta resposta sem dizer o motivo. Tente de novo.",
       "errorFolderUnavailable": "A pasta vinculada a este chat não está disponível no seu computador. Verifique-a no stella desktop e envie isto de novo.",
@@ -588,6 +598,7 @@
         "retrying": "O modelo não está respondendo. O agente de programação do seu computador está tentando de novo.",
         "retryingAttempt": "O modelo não está respondendo. O agente de programação do seu computador está tentando de novo (tentativa {attempt, number} de {maxAttempts, number}).",
         "signInEnding": "O agente de programação do seu computador vai precisar que você entre novamente entre {from} e {until}. Entre pelo stella desktop antes disso.",
+        "silent": "O agente de programação do seu computador não envia nada há algum tempo. Ele ainda pode estar trabalhando.",
         "skillsUnavailable": "Não foi possível carregar suas habilidades para esta mensagem, então o agente trabalhou sem elas."
       },
       "permissionAboveLimit": "Não permitido pela sua organização",
@@ -1084,6 +1095,8 @@
     "threadFiles": {
       "title": "Arquivos deste chat"
     },
+    "threadGreeting": "O que você quer perguntar?",
+    "threadPlaceholder": "Digite sua pergunta",
     "tool": {
       "add_comment": "Adicionando comentário",
       "add_matter_member": "Adicionar membro ao caso",
@@ -1395,7 +1408,9 @@
     "takeOverDraftChanged": "O rascunho contém outras alterações",
     "takeOverDraftChangedDescription": "Publique-as ou descarte-as primeiro. A proposta as substituiria.",
     "takenOver": "Levada para o rascunho",
-    "updateToCurrent": "Atualizar para a versão atual"
+    "updateToCurrent": "Atualizar para a versão atual",
+    "writtenInCloudInstead": "Escrita na nuvem, porque nenhum computador de membro a concluiu",
+    "writtenOnMemberComputer": "Escrita no computador de um membro · {harness}"
   },
   "webSearch": {
     "settings": {

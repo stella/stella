@@ -23,12 +23,14 @@ import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { readS3BytesBounded } from "@/api/lib/s3";
+import type { uncountedUsage } from "@/api/lib/usage/usage-attribution";
 
 export type GenerateBBoxesProps = {
   abortSignal: AbortSignal;
   /** Bound on the page's model call; it fails as a named deadline. */
   deadlineMs: number;
   justificationId: SafeId<"justification">;
+  usageMetering: ReturnType<typeof uncountedUsage>;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
   orgAIConfig?: OrgAIConfig | null;

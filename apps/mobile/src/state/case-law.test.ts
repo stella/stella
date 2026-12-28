@@ -4,12 +4,13 @@ import { describe, expect, test } from "bun:test";
 import { SEARCH_PAGE_END, SEARCH_PAGE_REACH } from "@stll/api-contract/search";
 
 import type { Fetch } from "@/connection/http";
+import { CATALOGS } from "@/i18n/catalogs";
 
 import { ApiRequestError } from "./api-request";
 import {
   appendDecisionsPage,
   CASE_LAW_COUNTRIES,
-  countryLabel,
+  caseLawRegion,
   defaultCaseLawCountry,
   headnoteText,
   listDecisions,
@@ -178,9 +179,14 @@ describe("readNextDecisions", () => {
   });
 });
 
-test("every public jurisdiction has a flag label", () => {
-  for (const country of CASE_LAW_COUNTRIES) {
-    expect(countryLabel(country)).not.toBe(country);
+test("every public jurisdiction is called by its name in every language", () => {
+  for (const { law } of Object.values(CATALOGS)) {
+    const names: Readonly<Record<string, string>> = law.country;
+    for (const country of CASE_LAW_COUNTRIES) {
+      const region = caseLawRegion(country);
+      expect(names[region]).toBeTruthy();
+      expect(names[region]).not.toBe(region);
+    }
   }
 });
 

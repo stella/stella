@@ -1,6 +1,7 @@
 import type {
   agentSkillDraftFiles,
   agentSkillDrafts,
+  agentSkillLawMemberSettings,
   agentSkillResources,
   agentSkillRevisions,
   agentSkills,
@@ -94,6 +95,9 @@ type AccountExportProjectionSignatures = {
     organizationId: SafeId<"organization">,
     row: typeof dictationLearnedFixes.$inferSelect,
   ) => Promise<unknown>;
+  agent_skill_law_member_settings: (
+    row: typeof agentSkillLawMemberSettings.$inferSelect,
+  ) => unknown;
   chat_run_on_user_choices: (
     row: typeof chatRunOnUserChoices.$inferSelect,
   ) => unknown;

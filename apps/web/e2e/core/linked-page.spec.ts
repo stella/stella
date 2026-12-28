@@ -1,7 +1,5 @@
 import * as v from "valibot";
 
-import { escapeRegExp } from "@stll/text-normalize";
-
 import { apiGet } from "../helpers/api";
 import { runApiScript } from "../helpers/api-script";
 import { enterMailedCode, requestCode } from "../helpers/auth-pages";
@@ -30,7 +28,7 @@ test(
     browser,
     browserErrors,
     colleague,
-    ownOrganization: { email, organizationId },
+    ownOrganization: { email, organizationId, organizationName },
     page,
     request,
   }) => {
@@ -80,7 +78,8 @@ test(
       await other.goto(link, { waitUntil: "commit" });
       await expect(
         other.getByText(
-          new RegExp(`Continue as ${escapeRegExp(email)} in `, "u"),
+          `This device will be signed in as ${email} in ${organizationName}.`,
+          { exact: true },
         ),
       ).toBeVisible(ready);
       await other.reload({ waitUntil: "commit" });

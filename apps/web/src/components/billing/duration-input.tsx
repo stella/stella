@@ -1,104 +1,45 @@
+import type { ReactNode } from "react";
+
 import { useTranslations } from "use-intl";
 
-import { MINUTES_PER_HOUR } from "@stll/api-contract/billing";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-  InputGroupText,
-} from "@stll/ui/input-group";
-import { cn } from "@stll/ui/utils";
+import { DurationField } from "@stll/ui/duration-field";
 
-import {
-  combineDurationParts,
-  parseDurationPart,
-  splitDurationMinutes,
-} from "@/components/billing/duration-input.logic";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 
 type DurationInputProps = {
-  id: string;
-  labelledBy: string;
+  id?: string;
   value: number;
-  onChange: (minutes: number) => void;
-  className?: string;
+  /** What was typed for the value; null while nothing was. */
+  text: string | null;
+  /** The duration of an entry that exists; it stays valid over the limit. */
+  storedMinutes?: number | undefined;
+  /** Gets 0 while the text is empty or cannot be read. */
+  onChange: (minutes: number, text: string) => void;
   autoFocus?: boolean;
-  disabled?: boolean;
 };
 
-export const DurationInput = ({
-  id,
-  labelledBy,
-  value,
-  onChange,
-  className,
-  autoFocus,
-  disabled,
-}: DurationInputProps) => {
+/** A form's date beside its duration. */
+export const DateAndDurationRow = ({ children }: { children: ReactNode }) => (
+  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{children}</div>
+);
+
+/** The shared duration field in the words of the billing forms. */
+export const DurationInput = (props: DurationInputProps) => {
   const t = useTranslations("billing");
-  const locale = useFormattingLocale();
-  const { hours, minutes } = splitDurationMinutes(value);
-
-  const updateHours = (rawHours: string) => {
-    const nextHours = parseDurationPart(rawHours, locale);
-    if (nextHours === null) {
-      return;
-    }
-    onChange(combineDurationParts({ hours: nextHours, minutes }));
-  };
-
-  const updateMinutes = (rawMinutes: string) => {
-    const nextMinutes = parseDurationPart(rawMinutes, locale);
-    if (nextMinutes === null) {
-      return;
-    }
-    onChange(combineDurationParts({ hours, minutes: nextMinutes }));
-  };
-
   return (
-    <div
-      aria-labelledby={labelledBy}
-      className={cn("grid grid-cols-2 gap-2", className)}
-      role="group"
-    >
-      <InputGroup>
-        <InputGroupInput
-          aria-label={t("hours")}
-          autoFocus={autoFocus}
-          className="tabular-nums"
-          disabled={disabled}
-          id={`${id}-hours`}
-          inputMode="numeric"
-          min={0}
-          onChange={(event) => updateHours(event.currentTarget.value)}
-          placeholder="0"
-          step={1}
-          type="number"
-          value={hours === 0 ? "" : hours}
-        />
-        <InputGroupAddon align="inline-end">
-          <InputGroupText>{t("hours")}</InputGroupText>
-        </InputGroupAddon>
-      </InputGroup>
-      <InputGroup>
-        <InputGroupInput
-          aria-label={t("minutes")}
-          className="tabular-nums"
-          disabled={disabled}
-          id={`${id}-minutes`}
-          inputMode="numeric"
-          max={MINUTES_PER_HOUR - 1}
-          min={0}
-          onChange={(event) => updateMinutes(event.currentTarget.value)}
-          placeholder="0"
-          step={1}
-          type="number"
-          value={minutes === 0 ? "" : minutes}
-        />
-        <InputGroupAddon align="inline-end">
-          <InputGroupText>{t("minutes")}</InputGroupText>
-        </InputGroupAddon>
-      </InputGroup>
-    </div>
+    <DurationField
+      {...props}
+      labels={{
+        hint: t("durationField.hint"),
+        hours: t("hours"),
+        minutes: t("minutes"),
+        pick: t("durationField.pick"),
+        notWhole: t("durationField.notWhole"),
+        tooLong: t("durationField.tooLong"),
+        unclear: t("durationField.unclear"),
+        zero: t("quickEntry.positiveDurationRequired"),
+      }}
+      locale={useFormattingLocale()}
+    />
   );
 };

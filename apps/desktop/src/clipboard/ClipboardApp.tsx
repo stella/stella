@@ -47,6 +47,7 @@ import {
 } from "@stll/ui/dialog";
 import {
   useExternalSyncEffect,
+  useLatest,
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
@@ -1955,7 +1956,10 @@ const ClipboardApp = () => {
   );
   const filteredItems = railItems.items;
 
-  const holdCursor = useLatestCallback(() => {
+  // The drawn list and what acts on it switch together: `useLatestCallback`
+  // would keep the previous list until passive effects run, and a history
+  // read or a key press in between would take another clip.
+  const holdCursorRef = useLatest(() => {
     // Results still on their way start from the first one.
     if (query !== filterQuery) {
       return;
@@ -1997,7 +2001,7 @@ const ClipboardApp = () => {
             setError({ message: errorReadHistory, source: "read" });
             return undefined;
           }
-          holdCursor();
+          holdCursorRef.current();
           dispatchClipboard({ type: "snapshotReceived", snapshot: value });
           snapshotAppliedRef.current = true;
           appliedRevisionRef.current = Math.max(
@@ -2016,7 +2020,7 @@ const ClipboardApp = () => {
               refreshRequired = true;
               continue;
             }
-            holdCursor();
+            holdCursorRef.current();
             dispatchClipboard({ type: "captureReceived", update });
             appliedRevisionRef.current = update.revision;
           }
@@ -2117,7 +2121,7 @@ const ClipboardApp = () => {
               captureUpdatesRef.current.push(update);
               return undefined;
             }
-            holdCursor();
+            holdCursorRef.current();
             dispatchClipboard({ type: "captureReceived", update });
             appliedRevisionRef.current = update.revision;
             return undefined;
@@ -2154,7 +2158,7 @@ const ClipboardApp = () => {
       disposed = true;
       stopListening();
     };
-  }, [errorReadHistory, holdCursor]);
+  }, [errorReadHistory, holdCursorRef]);
 
   const railDivider = clipboardRailDivider(
     railItems.dividerIndex,
@@ -2347,7 +2351,7 @@ const ClipboardApp = () => {
               appliedRevisionRef.current,
               value.revision,
             );
-            holdCursor();
+            holdCursorRef.current();
             dispatchClipboard({ type: "snapshotReceived", snapshot: value });
             snapshotAppliedRef.current = true;
             if (command === DELETE_ITEM_COMMAND) {
@@ -2383,7 +2387,7 @@ const ClipboardApp = () => {
           });
         });
     },
-    [holdCursor, t],
+    [holdCursorRef, t],
   );
 
   const deleteItem = (id: string) => {
@@ -3018,7 +3022,7 @@ const ClipboardApp = () => {
     switchScope(action);
   };
 
-  const handleKeyDown = useLatestCallback((event: KeyboardEvent) => {
+  const handleKeyDownRef = useLatest((event: KeyboardEvent) => {
     if (dialog.type !== "closed" || welcomeOpen) {
       return;
     }
@@ -3224,6 +3228,9 @@ const ClipboardApp = () => {
     if (!timeline) {
       return () => undefined;
     }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      handleKeyDownRef.current(event);
+    };
     timeline.addEventListener("keydown", handleKeyDown);
     timeline.addEventListener("keydown", handleKeyDownCapture, true);
     // Bubble after popup handlers, and keep dismissal available when native

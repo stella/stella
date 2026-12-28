@@ -334,6 +334,10 @@ const handledMemberTables = async (omittedDelete?: PgTable) => {
     if (query.includes("AS is_owner")) {
       return { rows: [{ organization_id: "", is_owner: true }] };
     }
+    // The removal opens with its organization's row and hold fence.
+    if (query.includes("FOR KEY SHARE) ordered")) {
+      return { rows: [{ id: organizationId }] };
+    }
     // Advisory fences report their physical identity and acquisition.
     if (query.includes("AS key1")) {
       return { rows: [{ acquired: true, key1: 1, key2: 2 }] };

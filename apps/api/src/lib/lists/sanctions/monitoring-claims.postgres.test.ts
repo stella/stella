@@ -174,10 +174,14 @@ if (!databaseUrl || !runPostgresTests) {
         expect(marks).toHaveLength(2);
         expect(
           marks.find(({ contactId }) => contactId === lockedContactId),
-        ).toMatchObject({ generation: 1n, scheduledAt: lockedAt });
+        ).toEqual(
+          expect.objectContaining({ generation: 1n, scheduledAt: lockedAt }),
+        );
         expect(
           marks.find(({ contactId }) => contactId === availableContactId),
-        ).toMatchObject({ generation: 1n, scheduledAt: availableAt });
+        ).toEqual(
+          expect.objectContaining({ generation: 1n, scheduledAt: availableAt }),
+        );
         release.resolve(undefined);
         await locking;
       } finally {

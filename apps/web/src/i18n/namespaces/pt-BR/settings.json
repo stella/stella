@@ -24,7 +24,6 @@
     "deleteRefusedSubscription": "Esta organização tem uma assinatura que é renovada. Cancele-a primeiro em Plano e uso e depois exclua a organização.",
     "deleteTypeToConfirm": "Digite {name} para confirmar.",
     "deleteWithoutAuditArchive": "O registro de atividades da organização é excluído com ela, e você não tem um arquivo atual dele. Recomendamos baixar o arquivo primeiro.",
-    "firmSetup": "Configuração do escritório",
     "general": "Geral",
     "leaveDescription": "Você perderá o acesso aos casos e dados desta organização. Suas tarefas abertas nela não estarão mais atribuídas a você.",
     "leaveOrganization": "Sair da organização",
@@ -39,8 +38,7 @@
     "organizationId": "ID",
     "organizationLeft": "Você saiu da organização.",
     "planAndUsage": "Plano e uso",
-    "timeAndBilling": "Tempo e faturamento",
-    "toolsDescription": "Ative ou desative as ferramentas integradas para todas as pessoas desta organização."
+    "toolsDescription": "O que a IA pode consultar para todas as pessoas desta organização."
   },
   "appearance": {
     "calendar": "Calendário",
@@ -69,7 +67,7 @@
     "changeInSettings": "Entre na stella para alterar suas configurações de e-mail.",
     "confirmAction": "Desativar estes e-mails",
     "confirmAllAction": "Desativar todos os e-mails",
-    "confirmBody": "Desative os e-mails deste tipo de notificação ou todos os e-mails de notificação do stella. Você pode reativá-los nas suas configurações.",
+    "confirmBody": "Os e-mails deste tipo de notificação serão interrompidos. Você pode reativá-los nas suas configurações.",
     "confirmTitle": "Parar de receber estes e-mails?",
     "doneAllBody": "Você não receberá mais e-mails de notificação do stella. Você pode reativá-los nas suas configurações.",
     "doneKindBody": "Você não receberá mais e-mails de: {kind}. Você pode reativá-los nas configurações do stella.",
@@ -77,22 +75,39 @@
     "expiredTitle": "Este link expirou",
     "invalidTitle": "Este link não é válido"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Quando muda uma lei citada em uma habilidade que você pode editar, o Claude Code ou o Codex escreve a sugestão no seu computador, usando a sua própria assinatura. Ele recebe a redação antiga e a nova da disposição e as linhas afetadas da habilidade.",
+    "running": "Escrevendo no seu computador uma sugestão sobre uma mudança na lei",
+    "stopped": "Parado até amanhã",
+    "title": "Escrever no seu computador sugestões quando a lei muda"
+  },
   "notifications": {
+    "cannotOpen": "Este item não pode mais ser aberto",
     "empty": "Nenhuma notificação ainda",
     "emptyUnread": "Nenhuma notificação não lida",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
-      "flowRunAwaitingApproval": "O fluxo de trabalho <bdi>{flowName}</bdi> aguarda sua aprovação",
-      "flowRunCompleted": "O fluxo de trabalho <bdi>{flowName}</bdi> foi concluído",
-      "flowRunFailed": "O fluxo de trabalho <bdi>{flowName}</bdi> falhou",
+      "chatComment": "<bdi>{actorName}</bdi> comentou em um chat",
+      "chatShared": "<bdi>{actorName}</bdi> compartilhou um chat com você",
+      "comment": "<bdi>{actorName}</bdi> comentou em uma tarefa",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> repassou um item a você",
       "localRunLimitReset": "O agente de programação do seu computador pode continuar sua conversa",
       "mention": "<bdi>{actorName}</bdi> mencionou você em um comentário",
       "reportExportFailed": "Falha ao exportar seu relatório",
       "reportExportSucceeded": "Seu relatório está pronto",
+      "requestAccepted": "<bdi>{actorName}</bdi> aceitou sua solicitação",
+      "requestDeclined": "<bdi>{actorName}</bdi> recusou sua solicitação",
+      "requestReopened": "<bdi>{actorName}</bdi> reabriu sua solicitação",
       "taskAssigned": "<bdi>{actorName}</bdi> atribuiu uma tarefa a você"
     },
     "loadOlder": "Carregar mais antigas",
     "markAllRead": "Marcar todas como lidas",
+    "mute": {
+      "mute": "Silenciar esta tarefa. As menções a você ainda serão notificadas.",
+      "muted": "Silenciada",
+      "unmute": "Silenciada. Reativar as notificações desta tarefa"
+    },
+    "newCount": "{count, plural, one {# nova} many {# novas} other {# novas}}",
     "preferences": {
       "channel": {
         "inApp": "No app",
@@ -103,17 +118,21 @@
           "description": "Quando sua organização publica um comunicado.",
           "title": "Comunicados"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Quando um fluxo de trabalho aguarda sua aprovação.",
-          "title": "Aprovações"
+        "chatComment": {
+          "description": "Quando alguém comenta no seu chat ou depois do seu comentário em um chat compartilhado.",
+          "title": "Comentários em chats"
         },
-        "flowRunCompleted": {
-          "description": "Quando um fluxo de trabalho que você iniciou termina.",
-          "title": "Fluxos de trabalho concluídos"
+        "chatShared": {
+          "description": "Quando alguém compartilha um chat com você pelo nome.",
+          "title": "Chats compartilhados com você"
         },
-        "flowRunFailed": {
-          "description": "Quando um fluxo de trabalho que você iniciou falha.",
-          "title": "Fluxos de trabalho com falha"
+        "comment": {
+          "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",
+          "title": "Comentários em tarefas"
+        },
+        "inboxItemPassedOn": {
+          "description": "Quando alguém repassa um item a você.",
+          "title": "Itens repassados a você"
         },
         "localRunLimitReset": {
           "description": "Quando o agente de programação no seu computador pode continuar um chat sobre o qual você perguntou.",
@@ -130,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Quando uma exportação de relatório que você iniciou fica pronta.",
           "title": "Exportações de relatório prontas"
+        },
+        "requestAccepted": {
+          "description": "Quando alguém aceita uma solicitação sua.",
+          "title": "Solicitações aceitas"
+        },
+        "requestDeclined": {
+          "description": "Quando alguém recusa uma solicitação sua.",
+          "title": "Solicitações recusadas"
+        },
+        "requestReopened": {
+          "description": "Quando alguém reabre uma solicitação sua.",
+          "title": "Solicitações reabertas"
         },
         "taskAssigned": {
           "description": "Quando alguém atribui uma tarefa a você.",
@@ -326,28 +357,42 @@
       "tokenHelp": "Marcadores: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Um marcador sem valor é omitido com o separador."
     },
     "invitations": {
+      "alreadyInvited": "Já tem convite",
+      "alreadyListed": "Já está na lista: {value}",
+      "alreadyMember": "Já é membro",
       "cancelConfirmDescription": "O link do convite enviado para {email} deixará de funcionar. Para convidar essa pessoa novamente, envie um novo convite.",
       "cancelInvitation": "Cancelar convite",
-      "emailAddressLabel": "Endereço de e-mail",
-      "emailAddressPlaceholder": "usuário@exemplo.com",
+      "checkThese": "Verifique estes convites",
+      "editAddress": "Editar {email}",
+      "emailAddressesLabel": "Endereços de e-mail",
       "expires": "Expira",
-      "inviteMember": "Convidar membro",
-      "inviteMemberDescription": "Envie um convite para ingressar na sua organização",
+      "external": "Externo",
+      "invitePeople": "Convidar pessoas",
+      "invitePeopleDescription": "Convide colegas ou outras pessoas para a sua organização.",
       "invited": "Convidado",
       "keepInvitation": "Manter convite",
       "noInvitationsFound": "Nenhum convite encontrado",
+      "nobodyToInvite": "Insira o endereço de alguém que ainda não seja membro.",
+      "outcomeInvited": "Convite criado",
+      "outcomeNotSent": "Ainda não enviado",
+      "outcomeRefused": "Não convidado(a)",
+      "peopleInvited": "{count, plural, one {# pessoa convidada} many {# pessoas convidadas} other {# pessoas convidadas}}",
+      "removeAddress": "Remover {email}",
       "resendInvitation": "Reenviar convite",
-      "sendInvitation": "Enviar convite",
+      "retryAddresses": "{count, plural, one {Tentar # endereço de novo} many {Tentar # endereços de novo} other {Tentar # endereços de novo}}",
+      "roleForAll": "Função para todas as pessoas da lista",
+      "sendInvitations": "{count, plural, one {Enviar convite} many {Enviar # convites} other {Enviar # convites}}",
       "statuses": {
         "accepted": "Aceito",
         "canceled": "Cancelado",
         "expired": "Expirado",
         "pending": "Pendente",
         "rejected": "Rejeitado"
-      }
+      },
+      "unconfirmedReason": "O servidor não respondeu. Tentar de novo não enviará um segundo e-mail."
     },
     "matterNumber": {
-      "nextPreview": "Próxima referência:",
+      "nextPreview": "Próxima referência",
       "padding": "Dígitos",
       "paddingDescription": "Número mínimo de dígitos para o número de sequência",
       "pattern": "Padrão",
@@ -432,7 +477,7 @@
       "confirmDelete": "Confirmar exclusão de conta",
       "dangerZone": "Zona de perigo",
       "deleteAccount": "Excluir conta",
-      "deleteAccountConfirmDescription": "Tem certeza de que deseja excluir sua conta? Você perderá o acesso permanentemente.",
+      "deleteAccountConfirmDescription": "Você perderá o acesso de forma permanente. As alterações não salvas nos documentos também serão excluídas, exceto em caso de retenção legal. Baixe primeiro o que quiser manter.",
       "deleteAccountConfirmationLabel": "Digite esta frase para continuar",
       "deleteAccountConfirmationPhrase": "A exclusão é irreversível.",
       "deleteAccountOtpDescription": "Enviamos um código de verificação de 6 dígitos para o seu e-mail. Insira-o abaixo para confirmar a exclusão.",
@@ -562,7 +607,6 @@
         "title": "Métodos de login",
         "unavailable": "O envio de e-mails precisa estar configurado para desconectar métodos de login."
       },
-      "timezone": "Fuso horário",
       "timezoneDescription": "Usado para carimbos de data/hora em notificações e e-mails",
       "timezoneSaved": "Fuso horário atualizado",
       "title": "Conta",
@@ -638,7 +682,7 @@
       "integrationsOverLimit": "Há serviços conectados demais. A IA usa as ferramentas apenas dos primeiros {max}; desconecte um de que você não precisa para abrir espaço para outro.",
       "integrationsTitle": "Serviços conectados",
       "mcpAnonymizedLabel": "Endpoint anonimizado",
-      "mcpAnonymizedShortNote": "As mesmas ferramentas, com dados pessoais mascarados.",
+      "mcpAnonymizedShortNote": "As mesmas ferramentas, com dados pessoais mascarados. A precisão não é de 100%.",
       "mcpFullNote": "Acesso completo aos seus casos e documentos.",
       "mcpLawLabel": "Endpoint do corpus jurídico",
       "mcpLawShortNote": "Somente jurisprudência e legislação públicas, sem dados de casos.",
@@ -655,12 +699,33 @@
       "writePolicyReadOnly": "Somente leitura",
       "writePolicyUpdateError": "Não foi possível atualizar o acesso de gravação"
     },
+    "menu": {
+      "billing": "Faturamento",
+      "keyMissing": "Falta a chave do provedor",
+      "mattersAndDocuments": "Casos e documentos",
+      "notSetUp": "Não configurado",
+      "numbersAndTypes": "Números e tipos",
+      "requiredForEveryone": "Obrigatório para todos",
+      "search": "Pesquisar nas configurações",
+      "signIn": "Login",
+      "signingIn": "Como entrar",
+      "terms": "{count, plural, one {# termo} many {# termos} other {# termos}}",
+      "toolsOn": "{on, number} de {total, number} ativadas",
+      "types": "{count, plural, one {# tipo} many {# tipos} other {# tipos}}",
+      "vocabulary": "Vocabulário do seu escritório",
+      "whereFilesLive": "Onde ficam os arquivos",
+      "whoDidWhat": "Quem fez o quê e quando",
+      "words": "{count, plural, one {# palavra} many {# palavras} other {# palavras}}",
+      "yourFirm": "Seu escritório"
+    },
     "organization": {
-      "activeMembers": "Membros ativos",
       "aiClientsAllMembers": "Todos os membros",
       "aiClientsAllMembersHint": "Os membros que você permitir na coluna Assistentes de IA da tabela acima mantêm as conexões quando você limitar o acesso.",
+      "aiClientsAllMembersMenuHint": "Escolha “Pode conectar assistentes de IA” no menu … do membro acima. Ao limitar o acesso, os membros selecionados manterão suas conexões.",
       "aiClientsAllowedMembers": "Somente os membros que você permitir",
       "aiClientsAllowedMembersHint": "Permita membros na coluna Assistentes de IA da tabela acima. Membros sem permissão perdem os assistentes de IA que conectaram.",
+      "aiClientsAllowedMembersMenuHint": "Escolha “Pode conectar assistentes de IA” no menu … do membro acima. Se você desmarcar essa opção, os assistentes desse membro serão desconectados.",
+      "aiClientsCanConnect": "Pode conectar assistentes de IA",
       "aiClientsDisconnected": "{count, plural, one {# conexão de assistente de IA desconectada.} other {# conexões de assistentes de IA desconectadas.} many {# conexões de assistentes de IA desconectadas.}}",
       "aiClientsLimitConfirm": "Limitar acesso",
       "aiClientsLimitDescription": "{count, plural, =0 {Nenhum membro perde uma conexão de assistente de IA.} one {# membro sem permissão perde os assistentes de IA que conectou.} many {# membros sem permissão perdem os assistentes de IA que conectaram.} other {# membros sem permissão perdem os assistentes de IA que conectaram.}} Novos membros não têm permissão até que você a conceda.",
@@ -678,19 +743,19 @@
         "unsavedSections": "Alterações não salvas: {sections}"
       },
       "anonymization": {
-        "addPlaceholder": "Termo a ser sempre mascarado (ex.: nome da equipe)",
+        "addPlaceholder": "Nome ou palavra",
         "deleteAction": "Excluir termo",
-        "deleteConfirm": "Remover “{value}” da lista da equipe? A anonimização deixará de ocultá-lo automaticamente.",
-        "description": "Gerencie a lista global da equipe com os termos que o pipeline de anonimização sempre mascara e importe uma lista inicial em CSV, TXT ou JSON.",
-        "emptyState": "Ainda não há termos da equipe. Adicione um acima ou importe uma lista.",
-        "entriesHeading": "Termos da equipe ({count})",
-        "importHint": "CSV (canonical,label,variants), TXT (um por linha) ou JSON",
+        "deleteConfirm": "Remover “{value}”? O termo deixará de ser sempre anonimizado para a equipe.",
+        "emptyState": "A lista ainda está vazia.",
+        "importFiles": "Arquivos que podem ser importados",
+        "importHint": "TXT com um nome ou palavra por linha. CSV com as colunas canonical, label e variants, em que | separa várias variantes. JSON com os mesmos campos.",
         "importParseError": "Não foi possível ler o arquivo. Use CSV, TXT ou JSON.",
         "importSuccessToast": "{count, plural, one {# termo importado} many {# termos importados} other {# termos importados}}.",
-        "labelPickerAriaLabel": "Rótulo da correspondência",
-        "labelPickerEmpty": "Nenhum tipo correspondente.",
-        "labelPickerPlaceholder": "Tipo",
-        "termAddedToast": "“{value}” foi adicionado à lista da equipe.",
+        "labelPickerAriaLabel": "Tipo de dado",
+        "labelPickerEmpty": "Nenhum tipo de dado correspondente.",
+        "listDescription": "Nomes e palavras que a stella oculta para toda a equipe quando um texto é anonimizado.",
+        "listTitle": "Sempre anonimizado",
+        "termAddedToast": "“{value}” agora será sempre anonimizado para toda a equipe.",
         "title": "Anonimização"
       },
       "auditLogs": "Registro de atividades",
@@ -704,7 +769,6 @@
       "auditLogsAllActions": "Todas as ações",
       "auditLogsAnyone": "Qualquer pessoa",
       "auditLogsBefore": "Antes",
-      "auditLogsChangedTo": "alterado para",
       "auditLogsCopyEntryId": "Copiar o ID da entrada",
       "auditLogsDeletedResource": "{kind} excluído",
       "auditLogsEmpty": "Ainda não há atividade.",
@@ -992,7 +1056,7 @@
         "deleteSelectedTitle": "{count, plural, =0 {Remover # palavras?} one {Remover # palavra?} many {Remover # palavras?} other {Remover # palavras?}}",
         "deleteWord": "Remover {word}",
         "deletedToast": "{count, plural, =0 {# palavras removidas.} one {# palavra removida.} many {# palavras removidas.} other {# palavras removidas.}}",
-        "description": "Palavras e nomes que o ditado de toda a equipe deve escrever corretamente, como nomes de clientes ou termos em inglês usados em outro idioma. A stella usa os que cada ditado precisa, então a lista pode ser longa.",
+        "description": "Palavras e nomes que o ditado de todos deve escrever corretamente, como nomes de clientes.",
         "empty": "Adicione uma palavra acima, ou várias a partir de uma lista ou de um arquivo.",
         "export": "Exportar lista",
         "exportFileName": "palavras-ditado.txt",
@@ -1025,7 +1089,7 @@
       "documentTypes": {
         "addPlaceholder": "Adicionar um tipo de documento (por exemplo, contrato de trabalho)",
         "deleteFailed": "Não foi possível excluir o tipo de documento",
-        "description": "Defina os tipos de documentos que sua organização revisa. Os playbooks se aplicam a esses tipos, e o classificador de IA organiza os documentos neles.",
+        "description": "A stella organiza os documentos nesses tipos, e os playbooks se aplicam a eles.",
         "empty": "Ainda não há tipos de documento",
         "labelAria": "Nome do tipo de documento",
         "reorder": "Reordenar tipo de documento",
@@ -1035,10 +1099,11 @@
       "knowhowGroups": "Grupos de compartilhamento de conhecimento",
       "knowhowGroupsEmpty": "Ainda não há grupos.",
       "lawSuggestions": {
-        "description": "Quando uma disposição citada em uma habilidade muda, a stella sugere uma nova redação, no máximo 5 vezes por dia. Nada muda até que alguém aprove a sugestão. Para isso, é usada a chave de IA própria da sua organização.",
+        "description": "Quando uma disposição citada em uma habilidade muda, a stella sugere uma nova redação, no máximo 5 vezes por dia. Nada muda até que alguém aprove a sugestão. Ela é escrita no computador de um membro que concordou; caso contrário, com a chave de IA própria da sua organização.",
+        "nobodyAgreed": "Nenhuma sugestão está sendo escrita: sua organização não tem uma chave de IA própria e nenhum membro concordou com o uso do próprio computador.",
         "summary": "Quando uma disposição citada em uma habilidade muda, a stella sugere uma nova redação. Nada muda até que alguém aprove a sugestão.",
         "title": "Sugestões quando a lei muda",
-        "unavailable": "Adicione primeiro a chave de IA própria da sua organização.",
+        "unavailable": "Adicione a chave de IA própria da sua organização ou permita ações de IA nos computadores dos membros.",
         "usedUpToday": "As {limit} sugestões de hoje foram usadas. As próximas virão amanhã."
       },
       "legalPractice": "Prática jurídica",
@@ -1050,8 +1115,6 @@
       "logo": "Logotipo",
       "logoInvalid": "Escolha uma imagem PNG, JPEG ou WebP de até 5 MB.",
       "matterNumbering": "Numeração de casos",
-      "matterNumberingDescription": "Configure como os novos números de referência de casos são gerados",
-      "membersDescription": "Gerenciar quem tem acesso a esta organização e quaisquer convites pendentes",
       "memoryExtraction": {
         "description": "Quando ativado, o stella revisa em segundo plano as conversas resumidas e propõe memórias que uma pessoa precisa confirmar antes que influenciem o assistente. Isso funciona com a própria chave do provedor de IA da sua equipe, então deixe desativado, a menos que queira que esse uso de IA em segundo plano seja cobrado na sua chave.",
         "summary": "Sugere memórias a partir de chats anteriores para uma pessoa confirmar. O uso é cobrado na sua própria chave do provedor.",
@@ -1234,7 +1297,7 @@
           "spValuesRail": "Copiar valores para o Google",
           "spValuesTitle": "Copie os valores do stella para o Google"
         },
-        "intro": "Os membros entram com uma conta gerenciada pelo provedor de identidade da organização. Desativar uma conta no provedor bloqueia novos logins por SSO; com o gerenciamento automático de membros (SCIM), o provedor também remove o membro da organização. Enquanto o SSO não for exigido, os métodos de login atuais continuam disponíveis.",
+        "intro": "Os membros entram com uma conta gerenciada pelo provedor de identidade da organização.",
         "oidc": {
           "connectIntro": "Copie a URL do emissor, o ID do cliente e o segredo do cliente do aplicativo registrado.",
           "connectRail": "Inserir dados do provedor",
@@ -1375,9 +1438,6 @@
       "twoFactor": {
         "countsDescription": "{enrolled, number} com aplicativo autenticador, {ssoIdentity, number} via SSO, {notSetUp, number} sem configurar",
         "enablerNotCovered": "Primeiro configure a autenticação em dois fatores na sua própria conta ou entre pelo SSO da sua organização.",
-        "intro": "Peça a todos os membros que confirmem seus logins com um aplicativo autenticador.",
-        "notSetUpOptional": "Estes membros não têm aplicativo autenticador nem login por SSO. Se você exigir a autenticação em dois fatores, eles a configurarão na próxima visita.",
-        "notSetUpRequired": "Estes membros configuram um aplicativo autenticador antes de poder usar a organização.",
         "notSetUpTitle": "Ainda não configurado",
         "notSetUpTooMany": "Membros sem configuração: {count, number}. São muitos para listar aqui.",
         "require": "Exigir autenticação em dois fatores",
@@ -1395,7 +1455,6 @@
         "title": "Autenticação em dois fatores"
       },
       "uploadLogo": "Enviar logotipo",
-      "usage": "Uso",
       "usageCheckoutProviderUnavailable": "O provedor de pagamentos está indisponível para pagamentos on-line.",
       "usageDescription": "Limites de uso e estado da habilitação desta organização",
       "usageEmptyDescription": "Configure uma habilitação de uso para ativar recursos de IA medidos nesta organização.",
@@ -1442,6 +1501,28 @@
         "unavailable": "Nenhum modelo de decisão está disponível para esta organização.",
         "updated": "Configuração de verificação atualizada"
       }
+    },
+    "words": {
+      "audit": "Registro de auditoria",
+      "bankAccount": "Conta bancária",
+      "closeAccount": "Encerrar conta",
+      "darkMode": "Modo escuro",
+      "export": "Exportação de dados",
+      "inLibrary": "Na Biblioteca.",
+      "inUserMenu": "No menu do seu nome.",
+      "invitation": "Convite",
+      "limit": "Limite de uso",
+      "microphone": "Microfone",
+      "noPassword": "Não há senha para alterar no stella. A forma como você entra está na página Login.",
+      "price": "Preço",
+      "prices": "Preços",
+      "roles": "Funções",
+      "rounding": "Arredondamento",
+      "sessions": "Sessões",
+      "subscription": "Assinatura",
+      "twoStep": "Verificação em duas etapas",
+      "vatNumber": "Identificação fiscal",
+      "webAddress": "Endereço web"
     }
   }
 }

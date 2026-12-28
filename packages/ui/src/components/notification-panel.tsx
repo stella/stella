@@ -131,7 +131,7 @@ const NotificationPanel = <T extends HistoryItem>({
   return (
     <PopoverPopup
       {...PANEL_POSITION[placement]}
-      className="w-96"
+      className="w-96 max-w-[calc(100vw-1rem)]"
       padding="none"
     >
       <div className="flex flex-col gap-3 px-4 pt-3.5 pb-3">

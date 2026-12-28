@@ -16,6 +16,7 @@ import {
   type DocxSuggestionSurface,
 } from "@stll/api-contract/chat-docx-suggestions";
 import {
+  CHAT_CLOUD_RUN_TARGET,
   CHAT_PLACE_CHOICE,
   CHAT_RUN_TARGET_SOURCE,
   type ChatContextUsage,
@@ -35,6 +36,7 @@ import {
   type ChatThreadAccess,
   type ChatThreadAuthorship,
 } from "@stll/api-contract/chat-thread-shares";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
@@ -201,6 +203,8 @@ type ThreadFetch = {
   activeTurnId: SafeId<"chatTurn"> | null;
   /** Whether that turn takes a message mid-turn, as the server knows it. */
   activeTurnSteering: ChatTurnSteering;
+  /** The level that turn runs at; null when none is active or it is unsaid. */
+  activeTurnApprovals: DesktopRunnerApprovalMode | null;
   attachedFiles: ChatThreadAttachedFiles;
   /** Where this thread's opening history came from. */
   forkProvenance: ForkProvenance;
@@ -223,10 +227,10 @@ type ThreadFetch = {
   model: string | null;
   /** Explicit effort for a manual model; null in Auto/provider-default mode. */
   reasoningEffort: ReasoningEffort | null;
-  /** Where the thread's turns run; absent where only the cloud is offered. */
-  runTarget?: ChatRunTarget | undefined;
+  /** Where the thread's turns run. */
+  runTarget: ChatRunTarget;
   /** Whether that is the thread's own, or where the server would start it. */
-  runTargetSource?: ChatRunTargetSource | undefined;
+  runTargetSource: ChatRunTargetSource;
   /** The last choice that start was decided on; null: never chose. */
   lastRunOn?: ChatLastRunOn | null | undefined;
   /** Model-context estimate for the next send; null for a missing or empty
@@ -316,6 +320,7 @@ const readThreadMessages = async (
       activeSkill: null,
       activeTurnId: null,
       activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
+      activeTurnApprovals: null,
       attachedFiles: EMPTY_ATTACHED_FILES,
       forkProvenance: { type: "none" },
       messages: [],
@@ -329,6 +334,8 @@ const readThreadMessages = async (
       webSearchEnabled: false,
       model: null,
       reasoningEffort: null,
+      runTarget: CHAT_CLOUD_RUN_TARGET,
+      runTargetSource: CHAT_RUN_TARGET_SOURCE.available,
       context: null,
     };
   }
@@ -340,6 +347,7 @@ const readThreadMessages = async (
     activeSkill: data.activeSkill,
     activeTurnId: data.activeTurnId,
     activeTurnSteering: data.activeTurnSteering,
+    activeTurnApprovals: data.activeTurnApprovals,
     attachedFiles: data.attachedFiles,
     forkProvenance: data.forkProvenance,
     messages: deserializeChatMessages(data.messages),
@@ -377,7 +385,6 @@ const fetchThreadMessages = async (
   // with a place of its own never waits for it.
   if (
     settleLastRunOn === null ||
-    thread.runTargetSource === undefined ||
     thread.runTargetSource === CHAT_RUN_TARGET_SOURCE.chat
   ) {
     return thread;
@@ -440,6 +447,7 @@ type FileChatThreadFetchResult = {
    *  mounts a local draft and the thread is materialized on first send. */
   threadId: ChatThreadId | null;
   activeTurnId: SafeId<"chatTurn"> | null;
+  activeTurnApprovals: DesktopRunnerApprovalMode | null;
   /** The rest mirror `ChatThreadFetched` so the initial message page the
    *  server already loaded (see `read-file-thread.ts` /
    *  `resolve-file-thread.ts`) can seed `chatThreadOptions`' cache
@@ -458,6 +466,8 @@ type FileChatThreadFetchResult = {
   webSearchEnabled: boolean;
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
+  runTarget: ChatRunTarget;
+  runTargetSource: ChatRunTargetSource;
   context: ValidatedChatContext | null;
 };
 
@@ -486,6 +496,7 @@ const fetchFileChatThread = async (
   return {
     threadId: data.threadId === null ? null : toChatThreadId(data.threadId),
     activeTurnId: data.activeTurnId,
+    activeTurnApprovals: data.activeTurnApprovals,
     attachedFiles: data.attachedFiles,
     messages: deserializeChatMessages(data.messages),
     olderCursor: data.olderCursor,
@@ -499,6 +510,8 @@ const fetchFileChatThread = async (
     webSearchEnabled: data.webSearchEnabled,
     model: data.model,
     reasoningEffort: data.reasoningEffort,
+    runTarget: data.runTarget,
+    runTargetSource: data.runTargetSource,
     context: readChatContext(data.context),
   };
 };
@@ -652,10 +665,16 @@ export type ChatThreadFetched = {
   activeTurnId: SafeId<"chatTurn"> | null;
   /**
    * Whether that turn takes a message mid-turn (`ChatTurnSteering`), as the
-   * server knows it; absent for a file thread, whose turns run on stella and
-   * take none.
+   * server knows it; absent in a file thread's own read, and none is then
+   * taken.
    */
   activeTurnSteering?: ChatTurnSteering | undefined;
+  /**
+   * The permission level that turn runs at, as the server placed it: its
+   * thread's level can have changed since. Null when no turn is active or the
+   * server does not know it.
+   */
+  activeTurnApprovals?: DesktopRunnerApprovalMode | null | undefined;
   /**
    * The files the thread attached, for the header's file stack. Read with
    * the page because older messages page in on demand, so the transcript
@@ -718,13 +737,12 @@ export type ChatThreadFetched = {
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
   /**
-   * Where the thread's turns run when that is a computer; absent runs them
-   * on stella's own models. Changed with the model, through
+   * Where the thread's turns run. Changed with the model, through
    * PATCH /chat/threads/:id/model.
    */
-  runTarget?: ChatRunTarget | undefined;
+  runTarget: ChatRunTarget;
   /** Whether that is the thread's own, or where the server would start it. */
-  runTargetSource?: ThreadFetch["runTargetSource"];
+  runTargetSource: ChatRunTargetSource;
   /** The last choice that start was decided on; null: never chose. */
   lastRunOn?: ThreadFetch["lastRunOn"];
   /**
@@ -800,37 +818,51 @@ const seedFileThreadMessageCache = ({
       }
     : { allowMissingThread: true, getActiveFile: stubGetActiveFile };
 
-  client.setQueryData(
-    chatThreadOptions({
-      activeOrganizationId,
-      key: threadRef,
-      context: stubContext,
-    }).queryKey,
-    {
-      // A file thread is opened from its document, never forked: the fork
-      // action is only offered on the main chat surface.
-      forkProvenance: { type: "none" } as const,
-      // The file-thread endpoint opens the caller's own thread.
-      access: OWN_THREAD_ACCESS,
-      authorship: OWNER_AUTHORSHIP,
-      activeTurnId: fetched.activeTurnId,
-      attachedFiles: fetched.attachedFiles,
-      messages: sanitizeRunningToolCalls(fetched),
-      olderCursor: fetched.olderCursor,
-      activeSkill: null,
-      contextMatterIds: fetched.contextMatterIds,
-      lastActivityAt: fetched.lastActivityAt,
-      readAt: fetched.readAt,
-      threadRevision: fetched.threadRevision,
-      threadExists: fetched.threadExists,
-      usedAnonymization: fetched.usedAnonymization,
-      webSearchAvailable: fetched.webSearchAvailable,
-      webSearchEnabled: fetched.webSearchEnabled,
-      model: fetched.model,
-      reasoningEffort: fetched.reasoningEffort,
-      context: fetched.context,
-    },
-  );
+  const { queryKey } = chatThreadOptions({
+    activeOrganizationId,
+    key: threadRef,
+    context: stubContext,
+  });
+  // The file's lookup knows nothing of a draft: what the page already holds of
+  // one (a model or a computer picked before the first send) stays.
+  // So does an entry read after this lookup set out, and one whose choice was
+  // just stored: it is invalidated, and its own read is due.
+  const held = client.getQueryState(queryKey);
+  if (
+    held?.data !== undefined &&
+    (!fetched.threadExists ||
+      held.isInvalidated ||
+      held.data.readAt > fetched.readAt)
+  ) {
+    return;
+  }
+  client.setQueryData(queryKey, {
+    // A file thread is opened from its document, never forked: the fork
+    // action is only offered on the main chat surface.
+    forkProvenance: { type: "none" } as const,
+    // The file-thread endpoint opens the caller's own thread.
+    access: OWN_THREAD_ACCESS,
+    authorship: OWNER_AUTHORSHIP,
+    activeTurnId: fetched.activeTurnId,
+    activeTurnApprovals: fetched.activeTurnApprovals,
+    attachedFiles: fetched.attachedFiles,
+    messages: sanitizeRunningToolCalls(fetched),
+    olderCursor: fetched.olderCursor,
+    activeSkill: null,
+    contextMatterIds: fetched.contextMatterIds,
+    lastActivityAt: fetched.lastActivityAt,
+    readAt: fetched.readAt,
+    threadRevision: fetched.threadRevision,
+    threadExists: fetched.threadExists,
+    usedAnonymization: fetched.usedAnonymization,
+    webSearchAvailable: fetched.webSearchAvailable,
+    webSearchEnabled: fetched.webSearchEnabled,
+    model: fetched.model,
+    reasoningEffort: fetched.reasoningEffort,
+    runTarget: fetched.runTarget,
+    runTargetSource: fetched.runTargetSource,
+    context: fetched.context,
+  });
 };
 
 export const fileChatThreadOptions = ({
@@ -955,6 +987,7 @@ export const materializeFileChatThread = async ({
       client,
       fetched: {
         activeTurnId: data.activeTurnId,
+        activeTurnApprovals: data.activeTurnApprovals,
         attachedFiles: data.attachedFiles,
         messages: deserializeChatMessages(data.messages),
         olderCursor: data.olderCursor,
@@ -968,6 +1001,8 @@ export const materializeFileChatThread = async ({
         webSearchEnabled: data.webSearchEnabled,
         model: data.model,
         reasoningEffort: data.reasoningEffort,
+        runTarget: data.runTarget,
+        runTargetSource: data.runTargetSource,
         context: readChatContext(data.context),
       },
       hasDocxEditSurface,
@@ -1589,7 +1624,10 @@ export const chatDraftMetaOptions = ({
         },
   );
 
+/** A start the server decided on the member's last choice, which it names. A
+ *  file's first chat rests on no choice, so none makes it ask again. */
 const startedByServerSchema = v.object({
+  lastRunOn: v.nullable(v.looseObject({})),
   runTargetSource: v.picklist([
     CHAT_RUN_TARGET_SOURCE.lastChoice,
     CHAT_RUN_TARGET_SOURCE.available,
@@ -1811,8 +1849,8 @@ export const applyChatModelChange = ({
     {
       model: string | null;
       reasoningEffort: ReasoningEffort | null;
-      runTarget?: ChatRunTarget | undefined;
-      runTargetSource?: ChatRunTargetSource | undefined;
+      runTarget: ChatRunTarget;
+      runTargetSource: ChatRunTargetSource;
     },
     Error
   >;

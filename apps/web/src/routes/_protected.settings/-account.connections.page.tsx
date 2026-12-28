@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
@@ -8,6 +8,7 @@ import { SearchField } from "@stll/ui/search-field";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { DesktopConnectionGroup } from "@/features/desktop/desktop-connection-card";
+import { LawSuggestionsOnComputerGroup } from "@/features/law-suggestions/law-suggestions-on-computer-group";
 import { externalApiOrigin } from "@/lib/api-origins";
 import { ConnectionsPageShell } from "@/routes/_protected.settings/-account.connections.pending";
 import {
@@ -29,11 +30,12 @@ import {
   useSharepointConnectionRow,
 } from "@/routes/_protected.settings/-components/account/connections/sharepoint-group";
 import { AssistantSetup } from "@/routes/_protected.settings/-components/assistant-setup";
+import { usePageFilter } from "@/routes/_protected.settings/-components/settings-shell/use-page-filter";
 
 /** The connections page: its shell (`ConnectionsPageShell`) with the lists. */
 export function ConnectionsPage() {
   const t = useTranslations();
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = usePageFilter();
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const trimmedQuery = toSearchQuery(typed);
   const isSearching = trimmedQuery.length > 0;
@@ -65,6 +67,7 @@ export function ConnectionsPage() {
       )}
       {showApps && <AppsGroup apps={apps} />}
       {!isSearching && <DesktopConnectionGroup />}
+      {!isSearching && <LawSuggestionsOnComputerGroup />}
       {!isSearching && <BrowserExtensionGroup />}
       {showSites && <BrowserSitesGroup sites={sites} />}
       {!isSearching && <ClientSetupGroups apiOrigin={externalApiOrigin()} />}

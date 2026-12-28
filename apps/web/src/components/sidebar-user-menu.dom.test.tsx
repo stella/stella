@@ -2,10 +2,13 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { settledWithin } from "@stll/test-kit";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { Role } from "@/lib/auth-client";
-import { settingsNavSections } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
+import { settingsNavGroups } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
+import { ALL_OPEN } from "@/routes/_protected.settings/-components/settings-shell/settings-nav.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 for (const name of ["__APP_VERSION__", "__APP_COMMIT_SHA__"]) {
@@ -27,6 +30,7 @@ const {
   RouterProvider,
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { registerOpenWork } = await import("@/hooks/open-work");
 const { SidebarProvider } = await import("@/components/sidebar");
 const { SidebarUserMenu } = await import("@/components/sidebar-user-menu");
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
@@ -50,13 +54,7 @@ const USER = {
   name: "Menu User",
 };
 
-const accessFor = (role: Role) => ({
-  role,
-  memory: true,
-  beta: true,
-  timeBilling: true,
-  usage: true,
-});
+const accessFor = (role: Role) => ({ ...ALL_OPEN, role });
 
 const ACTIVE_ORGANIZATION = {
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -188,20 +186,70 @@ test.each([
   },
 );
 
+test("choosing an organization closes the menu", async () => {
+  await renderUserMenu("owner", [ACTIVE_ORGANIZATION, OTHER_ORGANIZATION]);
+  fireEvent.click(
+    screen.getByRole("menuitemradio", {
+      name: new RegExp(ACTIVE_ORGANIZATION.name, "u"),
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole("menu") === null).toBe(true));
+});
+
+test("a pending switch stays disabled when the menu reopens", async () => {
+  const decision = Promise.withResolvers<"stay">();
+  const asked = Promise.withResolvers<undefined>();
+  const unregister = registerOpenWork({
+    asks: "itself",
+    isUnsaved: () => true,
+    ask: async () => {
+      asked.resolve(undefined);
+      return await decision.promise;
+    },
+  });
+  try {
+    await renderUserMenu("owner", [ACTIVE_ORGANIZATION, OTHER_ORGANIZATION]);
+    fireEvent.click(
+      screen.getByRole("menuitemradio", {
+        name: new RegExp(OTHER_ORGANIZATION.name, "u"),
+      }),
+    );
+    await settledWithin(asked.promise, {
+      description: "the switch to ask about unsaved work",
+    });
+    await waitFor(() => expect(screen.queryByRole("menu") === null).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: /Menu User/u }));
+    const rows = await screen.findAllByRole("menuitemradio");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(isDisabledControl(row)).toBe(true);
+    }
+    decision.resolve("stay");
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("menuitemradio").map(isDisabledControl),
+      ).toEqual([false, false]);
+    });
+  } finally {
+    decision.resolve("stay");
+    unregister();
+  }
+});
+
 test("organization settings are visible to admins", () => {
-  expect(settingsNavSections(accessFor("admin")).map(({ id }) => id)).toContain(
+  expect(settingsNavGroups(accessFor("admin")).map(({ id }) => id)).toContain(
     "organization",
   );
 });
 
 test("organization settings are visible to owners", () => {
-  expect(settingsNavSections(accessFor("owner")).map(({ id }) => id)).toContain(
+  expect(settingsNavGroups(accessFor("owner")).map(({ id }) => id)).toContain(
     "organization",
   );
 });
 
 test("organization settings are hidden from members", () => {
-  expect(settingsNavSections(accessFor("member")).map(({ id }) => id)).toEqual([
-    "account",
+  expect(settingsNavGroups(accessFor("member")).map(({ id }) => id)).toEqual([
+    "you",
   ]);
 });

@@ -8,6 +8,7 @@ import type {
   ChatAnswerAgainErrorCode,
   ChatMessageEditErrorCode,
 } from "@stll/api-contract";
+import type { ChatUserAction } from "@stll/api-contract/chat-user-actions";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {
@@ -43,9 +44,10 @@ type ChatSessionHandler = {
 /**
  * Every action the chat thread page offers its user. The conversation
  * property test (`apps/api/src/tests/helpers/live-reload-parity-suite.ts`)
- * maps each one to the commands that perform it, and the rendered replay of
- * recorded conversations (`recorded-conversations.dom.test.tsx`) to the
- * recorded steps that perform it; both fail on an action they do not map.
+ * maps each one to the commands that perform it and does not compile without
+ * one; the rendered replay of recorded conversations
+ * (`recorded-conversations.dom.test.tsx`) maps it to the recorded steps that
+ * perform it and fails on an action it does not map.
  */
 export const CHAT_USER_ACTIONS = {
   "allow-in-conversation": {
@@ -165,9 +167,7 @@ export const CHAT_USER_ACTIONS = {
   stop: { handler: "stop", via: "session" },
   "toggle-anonymization": { via: "page" },
   "toggle-web-search": { via: "request" },
-} as const satisfies Record<string, ChatUserActionTarget>;
-
-export type ChatUserAction = keyof typeof CHAT_USER_ACTIONS;
+} as const satisfies Record<ChatUserAction, ChatUserActionTarget>;
 
 /** The session handlers no action names; a new handler lands here until an
  *  action names it (`chat-user-actions.test.ts` requires this to be empty). */

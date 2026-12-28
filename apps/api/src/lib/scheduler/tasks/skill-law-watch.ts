@@ -71,7 +71,7 @@ const watchedCitation = (db: Pick<SchedulerDb, "select">) =>
       .where(
         and(
           eq(organizationSettings.organizationId, citations.organizationId),
-          lawSuggestionsRun(),
+          lawSuggestionsRun(db),
         ),
       ),
   );
@@ -221,7 +221,7 @@ export const processSkillLawChange = async (
         .where(
           and(
             inArray(organizationSettings.organizationId, organizationIds),
-            lawSuggestionsRun(),
+            lawSuggestionsRun(tx),
           ),
         ),
       CITATION_PAGE,

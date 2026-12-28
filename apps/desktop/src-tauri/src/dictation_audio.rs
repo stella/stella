@@ -9,9 +9,10 @@
 pub const MODEL_SAMPLE_RATE: u32 = 16_000;
 /// Shorter holds are accidental presses.
 const MIN_SPEECH_SAMPLES: usize = MODEL_SAMPLE_RATE as usize * 3 / 10;
-/// A window at least this loud is speech on any microphone. Quieter audio is
-/// silence, on which speech models invent closing phrases, unless it stands
-/// clearly above the noise of a quiet microphone.
+/// A window at least this loud is speech on any microphone, unless all of the
+/// audio is steady noise. Quieter audio is silence, on which speech models
+/// invent closing phrases, unless it stands clearly above the noise of a quiet
+/// microphone.
 const SPEECH_DBFS: f32 = -54.0;
 /// On a quiet microphone, windows this far above its noise floor are speech.
 const ABOVE_FLOOR_DB: f32 = 12.0;
@@ -30,6 +31,23 @@ const WINDOW_MILLIS: usize = 30;
 const FLOOR_QUANTILE: f64 = 0.2;
 /// The noise floor needs at least this many windows to be measured.
 const FLOOR_WINDOWS: usize = 5;
+/// Audio shorter than this is never taken for steady noise: a held vowel can
+/// be as steady, but not for this long without a syllable.
+const STEADY_MILLIS: usize = 2_000;
+/// Windows averaged into one level when steadiness is judged: shorter ones
+/// make low noise swing as far as quiet speech does.
+const STEADY_WINDOWS: usize = 2;
+/// The bands noise is compared with its own floor in, across the range of
+/// speech. Speech as loud as the noise around it still stands out in the
+/// bands where the noise is weaker.
+const NOISE_BANDS: [NoiseBand; 6] = [
+  NoiseBand::new(200.0, 4.5),
+  NoiseBand::new(400.0, 4.0),
+  NoiseBand::new(800.0, 3.5),
+  NoiseBand::new(1_600.0, 3.0),
+  NoiseBand::new(3_200.0, 3.0),
+  NoiseBand::new(5_600.0, 3.0),
+];
 /// Exact digital silence reads as this level.
 pub const SILENT_DBFS: f32 = -120.0;
 /// Loudness is judged over frames this long while recording.
@@ -301,6 +319,83 @@ fn heard(samples: &[f32]) -> bool {
       .is_some_and(|floor| lasts(threshold(Some(floor)), SUSTAINED_MILLIS))
 }
 
+/// One band of 16 kHz audio, about as wide as its center.
+#[derive(Debug, Clone, Copy)]
+struct NoiseBand {
+  center_hz: f64,
+  /// How far in dB steady noise rises above its floor in this band by
+  /// chance. The narrower the band, the further.
+  steady_db: f32,
+}
+
+impl NoiseBand {
+  const fn new(center_hz: f64, steady_db: f32) -> Self {
+    Self {
+      center_hz,
+      steady_db,
+    }
+  }
+
+  /// How far in dB the loudest moment of `samples` stands above the noise
+  /// floor in this band.
+  fn rise(self, samples: &[f32]) -> f32 {
+    let window = samples_in(WINDOW_MILLIS, MODEL_SAMPLE_RATE);
+    // Without the steady offset, which would ring in the filter.
+    let offset =
+      samples.iter().map(|s| f64::from(*s)).sum::<f64>() / samples.len().max(1) as f64;
+    // A second-order band-pass.
+    let turn = std::f64::consts::TAU * self.center_hz / f64::from(MODEL_SAMPLE_RATE);
+    let width = turn.sin() / 2.0;
+    let gain = width / (1.0 + width);
+    let back = [
+      -2.0 * turn.cos() / (1.0 + width),
+      (1.0 - width) / (1.0 + width),
+    ];
+    let mut heard = [0.0; 2];
+    let mut passed = [0.0; 2];
+    let powers = samples
+      .chunks_exact(window)
+      .map(|frame| {
+        let energy = frame
+          .iter()
+          .map(|sample| {
+            let sample = f64::from(*sample) - offset;
+            let next =
+              gain * (sample - heard[1]) - back[0] * passed[0] - back[1] * passed[1];
+            heard = [sample, heard[0]];
+            passed = [next, passed[0]];
+            next * next
+          })
+          .sum::<f64>();
+        energy / window as f64
+      })
+      .collect::<Vec<_>>();
+    let mut levels = powers
+      .windows(STEADY_WINDOWS)
+      .map(|run| {
+        let power = run.iter().sum::<f64>() / STEADY_WINDOWS as f64;
+        ((10.0 * power.log10()) as f32).max(SILENT_DBFS)
+      })
+      .collect::<Vec<_>>();
+    levels.sort_by(f32::total_cmp);
+    let floor = ((levels.len().saturating_sub(1)) as f64 * FLOOR_QUANTILE).round();
+    match (levels.last(), levels.get(floor as usize)) {
+      (Some(loudest), Some(floor)) => loudest - floor,
+      _ => 0.0,
+    }
+  }
+}
+
+/// Whether 16 kHz audio is nothing but steady noise, however loud: long
+/// enough to tell, and no moment of it stands out from its own noise floor
+/// in any band. A doubt is speech.
+fn steady_noise(samples: &[f32]) -> bool {
+  samples.len() >= samples_in(STEADY_MILLIS, MODEL_SAMPLE_RATE)
+    && NOISE_BANDS
+      .iter()
+      .all(|band| band.rise(samples) < band.steady_db)
+}
+
 /// What decides whether a piece of audio holds speech.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Speech {
@@ -315,13 +410,15 @@ pub enum Speech {
 }
 
 /// Whether 16 kHz audio is long enough to be worth transcribing and holds
-/// speech by `speech`.
+/// speech by `speech`. Steady noise never does: both verdicts take loud sound
+/// for speech.
 pub fn holds_speech(samples: &[f32], speech: Speech) -> bool {
   samples.len() >= MIN_SPEECH_SAMPLES
     && match speech {
       Speech::Sustained => heard(samples),
       Speech::Gated => true,
     }
+    && !steady_noise(samples)
 }
 
 /// A tone at `dbfs` lasting `millis` at `rate`, for tests across the
@@ -351,6 +448,9 @@ pub fn soft_last_word(rate: u32) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::dictation_test_sounds::{
+    Noise, Seeded, Voice, length, noise, over, speech, word,
+  };
 
   fn sine(frequency: f64, rate: u32, seconds: f64) -> Vec<f32> {
     let count = (f64::from(rate) * seconds) as usize;
@@ -750,6 +850,148 @@ mod tests {
   #[test]
   fn room_noise_alone_is_not_speech() {
     assert!(!holds_speech(&noise_at(-60.0, 2.0), Speech::Sustained));
+  }
+
+  /// The generated sounds take their seeds from one count, so every case has
+  /// one of its own.
+  fn seeds() -> impl FnMut() -> Seeded {
+    let mut seed = 0;
+    move || {
+      seed += 1;
+      Seeded::new(seed)
+    }
+  }
+
+  const VOICES: [Voice; 2] = [Voice::Voiced, Voice::Whispered];
+  const VERDICTS: [Speech; 2] = [Speech::Sustained, Speech::Gated];
+
+  #[test]
+  fn steady_noise_alone_is_not_speech_at_any_level() {
+    let mut next = seeds();
+    for kind in Noise::ALL {
+      let mut silent = 0;
+      let mut heard = Vec::new();
+      for seconds in [2.0, 4.0, 8.0] {
+        for _ in 0..10 {
+          let mut random = next();
+          let dbfs = random.range(-50.0, -15.0);
+          let audio = noise(&mut random, kind, length(seconds), dbfs);
+          if VERDICTS
+            .iter()
+            .any(|verdict| holds_speech(&audio, *verdict))
+          {
+            heard.push((seconds, dbfs));
+          } else {
+            silent += 1;
+          }
+        }
+      }
+      // Low noise swings by chance, and a doubt counts as speech.
+      assert!(silent >= 27, "{kind:?} counted as speech: {heard:?}");
+    }
+  }
+
+  #[test]
+  fn speech_over_steady_noise_is_heard() {
+    let mut next = seeds();
+    for voice in VOICES {
+      for kind in Noise::ALL {
+        // How far the speech is above the noise, down to not at all.
+        for above in [15.0, 5.0, 0.0] {
+          for _ in 0..3 {
+            let mut random = next();
+            let count = length(random.range(2.0, 4.0));
+            let dbfs = random.range(-45.0, -20.0);
+            let audio = over(
+              noise(&mut random, kind, count, dbfs - above),
+              0,
+              &speech(&mut random, voice, count, dbfs),
+            );
+            for verdict in VERDICTS {
+              assert!(
+                holds_speech(&audio, verdict),
+                "{voice:?} at {dbfs} dBFS, {above} dB above {kind:?}"
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn speech_in_a_silent_room_is_heard_however_the_recording_is_cut() {
+    let mut next = seeds();
+    for voice in VOICES {
+      for seconds in [0.4, 1.0, 2.0, 5.0] {
+        for _ in 0..5 {
+          let mut random = next();
+          let dbfs = random.range(-45.0, -15.0);
+          let audio = speech(&mut random, voice, length(seconds), dbfs);
+          assert!(
+            holds_speech(&audio, Speech::Sustained),
+            "{voice:?} at {dbfs} dBFS for {seconds} s"
+          );
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn one_short_word_in_long_noise_is_heard() {
+    let mut next = seeds();
+    for voice in VOICES {
+      for kind in Noise::ALL {
+        for _ in 0..4 {
+          let mut random = next();
+          let from = length(random.range(0.0, 7.6));
+          let audio = over(
+            noise(&mut random, kind, length(8.0), -35.0),
+            from,
+            &word(&mut random, voice, -35.0),
+          );
+          assert!(
+            holds_speech(&audio, Speech::Sustained),
+            "{voice:?} word at sample {from} in {kind:?}"
+          );
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn speech_is_heard_while_the_noise_floor_changes() {
+    let mut next = seeds();
+    for voice in VOICES {
+      for kind in Noise::ALL {
+        for (before, after) in [(-60.0, -35.0), (-35.0, -60.0)] {
+          let mut random = next();
+          let audio = [
+            noise(&mut random, kind, length(3.0), before),
+            noise(&mut random, kind, length(3.0), after),
+          ]
+          .concat();
+          // Spoken on either side of the change.
+          for from in [0.5, 3.5] {
+            let spoken = speech(&mut random, voice, length(2.0), -35.0);
+            let audio = over(audio.clone(), length(from), &spoken);
+            assert!(
+              holds_speech(&audio, Speech::Sustained),
+              "{voice:?} at {from} s, {kind:?} from {before} to {after} dBFS"
+            );
+          }
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn a_recording_too_short_to_know_its_noise_counts_as_speech() {
+    let mut next = seeds();
+    for kind in Noise::ALL {
+      let audio = noise(&mut next(), kind, length(1.9), -35.0);
+      assert!(holds_speech(&audio, Speech::Sustained), "{kind:?}");
+    }
   }
 
   #[test]

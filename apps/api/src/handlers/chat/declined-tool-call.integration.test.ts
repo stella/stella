@@ -10,6 +10,7 @@ import {
   CHAT_TOOL_DECLINED_ERROR,
   isDeclinedChatToolCall,
 } from "@stll/api-contract/chat-declined-call";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -147,7 +148,7 @@ const snapshotCallsOf = (body: string, toolCallId: string) =>
 const declinedByWriter = (toolCallId: string) => {
   const name = toolCallId.replace(/^call-/u, "");
   const pending = {
-    approval: { id: `approval_${toolCallId}`, needsApproval: true },
+    approval: { id: engineApprovalId(toolCallId), needsApproval: true },
     arguments: approvalToolArguments(name),
     id: toolCallId,
     input: { name },
@@ -431,7 +432,9 @@ describe("a declined tool call", () => {
         ]);
         expect(
           await say("Which one is still open?", `run-${Bun.randomUUIDv7()}`),
-        ).toEqual({ status: "streamed" });
+        ).toEqual({
+          status: "streamed",
+        });
         const prompt = (harness.promptsOf(threadId).at(-1) ?? []).map(
           (block): unknown => JSON.parse(block),
         );

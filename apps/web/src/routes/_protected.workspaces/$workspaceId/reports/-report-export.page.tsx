@@ -1,31 +1,46 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
-import { Heading } from "@stll/ui/heading";
+import { DownloadIcon, FileTextIcon } from "@stll/ui/icons";
 
+import { MatterRef } from "@/components/matter-ref";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { queryView } from "@/lib/query-view.logic";
+import { useQueryViewError } from "@/lib/use-query-view";
+import { workspaceOptions } from "@/lib/workspaces/queries";
 import { reportExportRecoveryOptions } from "@/lib/workspaces/queries/report-exports";
 import { resolveReportExportDestinationQuery } from "@/lib/workspaces/resolve-report-export-destination-query";
 import { DEFAULT_WORKSPACE_VIEW_ID } from "@/lib/workspaces/view-params.logic";
 
-import { ReportExportRecoveryShell } from "./-report-export.pending";
+import { reportStanding } from "./-report-export.logic";
+import type { ReportExport } from "./-report-export.logic";
+import {
+  ReportExportRecoveryPending,
+  ReportExportRecoveryShell,
+} from "./-report-export.pending";
 
 const routeApi = getRouteApi(
   "/_protected/workspaces/$workspaceId/reports/$exportId",
 );
 
+/** One export of the matter: being made, ready to open or gone. */
 export function ReportExportRecoveryPage() {
   const t = useTranslations();
-  const analytics = useAnalytics();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const { exportId, workspaceId } = routeApi.useParams({
     select: (params) => ({
       exportId: params.exportId,
@@ -35,16 +50,114 @@ export function ReportExportRecoveryPage() {
   const userId = routeApi.useRouteContext({
     select: (context) => context.user.id,
   });
-  const [isDownloading, setIsDownloading] = useState(false);
-  const { data, refetch } = useSuspenseQuery(
+  const { data: matter } = useSuspenseQuery(workspaceOptions(workspaceId));
+  const report = useQuery(
     reportExportRecoveryOptions({ exportId, userId, workspaceId }),
   );
-  let statusTitle = t("common.preparing");
-  if (data.status === "completed") {
-    statusTitle = t("workspaces.views.reportExport.completed");
-  } else if (data.status === "failed") {
-    statusTitle = t("workspaces.views.reportExport.failed");
+  const view = queryView(report);
+  useQueryViewError(view, "ReportExportRecoveryPage:query");
+  if (report.data === undefined) {
+    return view.type === "pending" ? (
+      <ReportExportRecoveryPending />
+    ) : (
+      <ReportExportRecoveryShell
+        lead={t("workspaces.views.reportExport.page.title")}
+      >
+        <QueryViewFeedback view={view} />
+      </ReportExportRecoveryShell>
+    );
   }
+  const standing = reportStanding(report.data);
+  switch (standing) {
+    case "preparing":
+      return (
+        <ReportExportRecoveryShell
+          lead={t("workspaces.views.reportExport.page.preparing")}
+        >
+          <Detail>
+            {t("workspaces.views.reportExport.page.preparingDetail")}
+          </Detail>
+          {/* A poll that failed: the report may be ready by now. */}
+          <QueryViewFeedback view={view} />
+        </ReportExportRecoveryShell>
+      );
+    case "saved":
+      return (
+        <ReportExportRecoveryShell
+          action={
+            <OpenReportButton
+              exportId={exportId}
+              userId={userId}
+              workspaceId={workspaceId}
+            />
+          }
+          lead={<bdi>{matter.name}</bdi>}
+          status={t("notifications.kind.reportExportSucceeded")}
+          label={
+            <>
+              <FileTextIcon className="text-muted-foreground size-6 shrink-0" />
+              {t("workspaces.views.reportExport.page.matterReport")}
+            </>
+          }
+        />
+      );
+    case "downloadable":
+      return (
+        <ReportExportRecoveryShell
+          action={
+            <DownloadReportButton
+              refetch={report.refetch}
+              format={
+                report.data.download?.contentType === PDF_MIME_TYPE
+                  ? t("workspaces.views.reportExport.formatPdf")
+                  : t("workspaces.views.reportExport.formatDocx")
+              }
+            />
+          }
+          lead={<bdi>{matter.name}</bdi>}
+          status={t("notifications.kind.reportExportSucceeded")}
+          label={
+            <>
+              <FileTextIcon className="text-muted-foreground size-6 shrink-0" />
+              {t("workspaces.views.reportExport.page.matterReport")}
+            </>
+          }
+        />
+      );
+    case "failed":
+    case "gone":
+      return (
+        <ReportExportRecoveryShell
+          action={<MatterRef matter={matter} />}
+          lead={t(
+            standing === "failed"
+              ? "workspaces.views.reportExport.page.failed"
+              : "workspaces.views.reportExport.page.gone",
+          )}
+        >
+          <Detail>{t("workspaces.views.reportExport.page.exportAgain")}</Detail>
+        </ReportExportRecoveryShell>
+      );
+    default:
+      standing satisfies never;
+      return panic("Unknown report standing");
+  }
+}
+
+const Detail = ({ children }: { children: ReactNode }) => (
+  <p className="text-muted-foreground text-sm">{children}</p>
+);
+
+const DownloadReportButton = ({
+  refetch,
+  format,
+}: {
+  format: string;
+  refetch: UseQueryResult<ReportExport>["refetch"];
+}) => {
+  const t = useTranslations();
+  const analytics = useAnalytics();
+  const [isDownloading, setIsDownloading] = useState(false);
 
   const handleDownload = async () => {
     setIsDownloading(true);
@@ -91,7 +204,33 @@ export function ReportExportRecoveryPage() {
     );
   };
 
+  return (
+    <Button loading={isDownloading} onClick={handleDownloadClick}>
+      <DownloadIcon />
+      {t("inspector.fileParts.download", { fileName: format })}
+    </Button>
+  );
+};
+
+type OpenReportButtonProps = {
+  exportId: string;
+  userId: string;
+  workspaceId: string;
+};
+
+const OpenReportButton = ({
+  exportId,
+  userId,
+  workspaceId,
+}: OpenReportButtonProps) => {
+  const t = useTranslations();
+  const analytics = useAnalytics();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [isOpening, setIsOpening] = useState(false);
+
   const handleOpen = async () => {
+    setIsOpening(true);
     const result = await Result.tryPromise(async () => {
       const destination = await resolveReportExportDestinationQuery({
         exportId,
@@ -113,6 +252,7 @@ export function ReportExportRecoveryPage() {
       });
       return destination;
     });
+    setIsOpening(false);
     if (Result.isError(result) || result.value === null) {
       if (Result.isError(result)) {
         analytics.captureError(result.error, {
@@ -131,44 +271,14 @@ export function ReportExportRecoveryPage() {
   };
 
   return (
-    <ReportExportRecoveryShell>
-      <Heading level={2} variant="label">
-        {statusTitle}
-      </Heading>
-
-      {data.status === "failed" && (
-        <p className="text-muted-foreground text-sm">
-          {t("common.unexpectedError")}
-        </p>
-      )}
-
-      {data.status === "completed" && data.download && (
-        <Button
-          disabled={isDownloading}
-          disabledReason={t("common.preparing")}
-          onClick={handleDownloadClick}
-        >
-          {isDownloading ? t("common.preparing") : t("common.download")}
-        </Button>
-      )}
-
-      {data.status === "completed" &&
-        typeof data.resultEntityId === "string" && (
-          <Button onClick={() => detached(handleOpen(), "reports.open")}>
-            {t("workspaces.views.reportExport.openReport")}
-          </Button>
-        )}
-
-      {data.status === "completed" &&
-        !data.download &&
-        typeof data.resultEntityId !== "string" && (
-          <p className="text-muted-foreground text-sm">
-            {t("common.unexpectedError")}
-          </p>
-        )}
-    </ReportExportRecoveryShell>
+    <Button
+      loading={isOpening}
+      onClick={() => detached(handleOpen(), "reports.open")}
+    >
+      {t("workspaces.views.reportExport.openReport")}
+    </Button>
   );
-}
+};
 
 const triggerUrlDownload = (url: string) => {
   const link = document.createElement("a");

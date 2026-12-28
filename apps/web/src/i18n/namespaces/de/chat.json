@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Erhält Zugriff",
-    "accessReadSearch": "Lese- und Suchzugriff",
     "approve": "Genehmigen",
     "codeLabel": "Geben Sie den von Ihrem Agenten angezeigten Code ein",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lesen und Suchen",
     "connectedDescription": "Kehren Sie zu Ihrem Agenten zurück, um fortzufahren.",
     "connectedTitle": "Ihr Agent ist verbunden",
-    "description": "Ein KI-Agent fordert in Ihrem Namen Zugriff auf Ihren stella-Arbeitsbereich an. Genehmigen Sie nur, wenn Sie dies veranlasst haben.",
+    "description": "stella kennt den Namen dieser App nicht. Genehmigen Sie nur einen Code, den Sie selbst angefordert haben.",
     "error": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
     "errorExpired": "Diese Anfrage ist abgelaufen. Starten Sie die Verbindung erneut über Ihren Agenten.",
     "errorInvalid": "Dieser Code sieht nicht richtig aus. Überprüfen Sie ihn und versuchen Sie es erneut.",
@@ -84,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Herr Weiß</person1> kann von <person2>Frau Schäfer</person2> die rückständige Miete samt Verzugszinsen verlangen.",
       "off": "Anonymisierter KI-Modus ist aus: Die KI erhält Ihren Text so, wie Sie ihn geschrieben haben, samt personenbezogener Daten.",
-      "on": "Anonymisierter KI-Modus ist an: Personenbezogene Daten werden vor dem Senden durch Platzhalter ersetzt und in der Antwort wiederhergestellt.",
+      "on": "Anonymisierter KI-Modus ist an: Personenbezogene Daten werden vor dem Senden durch Platzhalter ersetzt und in der Antwort wiederhergestellt. Die Genauigkeit liegt nicht bei 100 %.",
       "prompt": "Entwirf eine Antwort an <person1>Herrn Jürgen Weiß</person1> (Steuer-ID <nationalId>65 438 129 074</nationalId>, <address>Lindenstraße 14, Köln</address>) zu <person2>Monika Schäfers</person2> Mietrückstand.",
       "steps": {
         "answered": "Die KI antwortet",
@@ -278,6 +276,14 @@
     "chatAbout": "In KI-Chat einfügen",
     "choosePromptImprovementStrategy": "Optionen zur Prompt-Verbesserung",
     "commandsSection": "Befehle",
+    "comments": {
+      "cannotOpenYet": "{names}: noch kein Zugriff auf diesen Chat.",
+      "earlierVersion": "Kommentare zu einer früheren Version der Antwort",
+      "notSharedYet": "Noch nicht geteilt",
+      "onlyPeople": "Alle, die Zugriff auf diesen Chat haben, können Ihren Kommentar lesen. Er wird nicht an die KI gesendet.",
+      "shareAndComment": "Zum Lesen teilen und kommentieren",
+      "shareExplained": "Beim Teilen wird der ganze Chat sichtbar, auch spätere Nachrichten. Die KI nutzt hier dann Ihr persönliches Gedächtnis und Ihre Konnektoren nicht mehr."
+    },
     "composer": {
       "waitForChat": "Warten Sie, bis im Chat wieder gesendet werden kann."
     },
@@ -546,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {und # weitere Datei} other {und # weitere Dateien}}",
       "approvalPaths": "Dateien und Ordner",
       "approvalScopeUnknown": "Es ist nicht bekannt, welche Dateien betroffen sind und was sonst noch erlaubt wird.",
+      "backgroundStopFailed": "{count, plural, one {# Hintergrundaufgabe konnte nicht gestoppt werden} other {# Hintergrundaufgaben konnten nicht gestoppt werden}}",
+      "backgroundStopUndelivered": "Ihr Computer ging offline, bevor er das Stoppen bestätigt hat. {count, plural, one {Dort läuft möglicherweise noch # Hintergrundaufgabe.} other {Dort laufen möglicherweise noch # Hintergrundaufgaben.}}",
+      "backgroundStopping": "{count, plural, one {# Hintergrundaufgabe wird gestoppt…} other {# Hintergrundaufgaben werden gestoppt…}}",
       "backgroundTasks": "{count, plural, one {# Hintergrundaufgabe läuft} other {# Hintergrundaufgaben laufen}}",
       "desktopSettingsSteps": "Öffnen Sie in stella desktop auf Ihrem Computer Einstellungen › Allgemein › KI-Abonnements.",
+      "errorAccessEnded": "Ihr Zugriff auf eine Akte in diesem Chat oder auf Agenten auf Ihrem Computer ist beendet, daher wurde der Agent angehalten. Wenden Sie sich an die Organisationsadministration, wenn Sie ihn weiterhin benötigen.",
       "errorActionsUnchecked": "Der Coding-Agent auf Ihrem Computer konnte einige seiner Aktionen nicht prüfen, daher wurden sie nicht ausgeführt. Wählen Sie unter „Berechtigungen“ eine andere Option, damit er Sie dazu fragt, und senden Sie dies erneut.",
       "errorFailed": "Der Agent auf Ihrem Computer hat diese Antwort ohne Angabe von Gründen beendet. Versuchen Sie es erneut.",
       "errorFolderUnavailable": "Der mit diesem Chat verknüpfte Ordner ist auf Ihrem Computer nicht verfügbar. Prüfen Sie ihn in stella desktop und senden Sie dies dann erneut.",
@@ -588,6 +598,7 @@
         "retrying": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut.",
         "retryingAttempt": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut (Versuch {attempt, number} von {maxAttempts, number}).",
         "signInEnding": "Der Coding-Agent auf Ihrem Computer verlangt zwischen {from} und {until} eine erneute Anmeldung. Melden Sie sich vorher über stella desktop an.",
+        "silent": "Der Coding-Agent auf Ihrem Computer hat seit einer Weile nichts gesendet. Möglicherweise arbeitet er noch.",
         "skillsUnavailable": "Ihre Skills konnten für diese Nachricht nicht geladen werden. Der Agent hat daher ohne sie gearbeitet."
       },
       "permissionAboveLimit": "Von Ihrer Organisation nicht erlaubt",
@@ -1084,6 +1095,8 @@
     "threadFiles": {
       "title": "Dateien in diesem Chat"
     },
+    "threadGreeting": "Was möchten Sie fragen?",
+    "threadPlaceholder": "Geben Sie Ihre Frage ein",
     "tool": {
       "add_comment": "Kommentar hinzufügen",
       "add_matter_member": "Aktenmitglied hinzufügen",
@@ -1395,7 +1408,9 @@
     "takeOverDraftChanged": "Der Entwurf enthält andere Änderungen",
     "takeOverDraftChangedDescription": "Veröffentlichen oder verwerfen Sie diese zuerst. Der Vorschlag würde sie überschreiben.",
     "takenOver": "In den Entwurf übernommen",
-    "updateToCurrent": "Auf aktuelle Fassung aktualisieren"
+    "updateToCurrent": "Auf aktuelle Fassung aktualisieren",
+    "writtenInCloudInstead": "In der Cloud geschrieben, weil kein Computer eines Mitglieds dies übernommen hat",
+    "writtenOnMemberComputer": "Auf dem Computer eines Mitglieds geschrieben · {harness}"
   },
   "webSearch": {
     "settings": {

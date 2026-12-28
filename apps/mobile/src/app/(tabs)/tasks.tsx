@@ -15,7 +15,7 @@ const TasksScreen = () => {
   const { state } = useSession();
   const selection = useSelection();
   const t = useTranslations("tasks");
-  const { show, whose } = useTasksView();
+  const view = useTasksView();
 
   return (
     // Left and right: an iPhone Duo docks the tab bar as a rail at the side.
@@ -32,13 +32,7 @@ const TasksScreen = () => {
           }
           emptyDescription={t("pickDescription")}
           emptyTitle={t("pickTitle")}
-          list={
-            <TasksList
-              showMatter
-              source={state.source}
-              view={{ show, whose }}
-            />
-          }
+          list={<TasksList showMatter source={state.source} view={view} />}
         />
       ) : null}
     </SafeAreaView>

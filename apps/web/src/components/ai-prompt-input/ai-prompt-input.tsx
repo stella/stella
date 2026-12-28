@@ -133,7 +133,7 @@ export const AIPromptInput = ({
     isFetchingNextPage: isFetchingNextSkillPage,
     isFetchNextPageError: isNextSkillPageError,
   } = skillsQuery;
-  const unavailableSkillIds = useChatUnavailableSkillIds(
+  const { ids: unavailableSkillIds } = useChatUnavailableSkillIds(
     activeOrganizationId,
     userId,
   );

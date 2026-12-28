@@ -125,11 +125,17 @@ test("saved designs lead the library and their default is distinct from the defa
     screen
       .getAllByRole("heading", { level: 2 })
       .map((heading) => heading.textContent),
-  ).toEqual([compose.saved, messages.styleSets.title, compose.letterheads]);
+  ).toEqual([
+    compose.paired,
+    messages.folio.textFormattingGroup,
+    compose.letterheads,
+  ]);
   const [design, style] = screen.getAllByRole("listitem");
   ok(design && style);
-  expect(within(design).getByText(compose.defaultDesign)).toBeTruthy();
-  expect(within(style).getByText(compose.defaultStyle)).toBeTruthy();
+  expect(
+    within(design).getByText(messages.styleSets.defaultBadge),
+  ).toBeTruthy();
+  expect(within(style).getByText(messages.styleSets.defaultBadge)).toBeTruthy();
   client.clear();
 });
 
@@ -154,7 +160,7 @@ test("the style menu distinguishes creating a set from importing a DOCX", async 
     },
   });
   const trigger = await screen.findByRole("button", {
-    name: messages.common.add,
+    name: messages.styleSets.compose.addStyle,
   });
   for (const name of [
     messages.styleSets.editor.createTitle,
@@ -261,7 +267,7 @@ test("a named letterhead is read back by a member and can only be removed when n
   const member = await mount("member");
   await screen.findByText(name);
   expect(
-    screen.queryByRole("button", { name: messages.common.remove }),
+    screen.queryByRole("button", { name: messages.common.actions }),
   ).toBeNull();
   expect(
     screen.queryByRole("button", { name: compose.addLetterhead }),
@@ -270,7 +276,10 @@ test("a named letterhead is read back by a member and can only be removed when n
   member.clear();
   const management = await mount("owner");
   fireEvent.click(
-    await screen.findByRole("button", { name: messages.common.remove }),
+    await screen.findByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.remove }),
   );
   const confirm = within(await screen.findByRole("alertdialog"));
   fireEvent.change(confirm.getByRole("textbox"), { target: { value: name } });
@@ -321,10 +330,24 @@ test("the organization's letterhead refuses a file over the limit and stays in r
   );
   await (await row()).findByText(messages.styleSets.defaultBadge);
   const replace = (await row()).getByRole("button", {
-    name: messages.common.letterhead.replace,
+    name: messages.common.actions,
   });
+  expect(
+    (await row()).queryByText(messages.common.letterhead.description),
+  ).toBeNull();
   await waitFor(() => expect(isDisabledControl(replace)).toBe(false));
-  fireEvent.click(replace);
+  fireEvent.keyDown(replace, { key: "ArrowDown", code: "ArrowDown" });
+  await screen.findByRole("menuitem", { name: messages.common.remove });
+  fireEvent.click(
+    await screen.findByRole("menuitem", {
+      name: messages.common.letterhead.replace,
+    }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByText(messages.common.letterhead.description);
+  fireEvent.click(
+    dialog.getByRole("button", { name: messages.common.chooseFile }),
+  );
   const picker = document.querySelector('input[type="file"]');
   ok(picker instanceof HTMLInputElement);
   const file = new File(["fixture"], "head.docx", { type: DOCX_MIME_TYPE });
@@ -363,7 +386,10 @@ test("a letterhead can be removed while the saved designs could not be read agai
   await act(async () => await client.refetchQueries());
   await screen.findByText(name);
   fireEvent.click(
-    await screen.findByRole("button", { name: messages.common.remove }),
+    await screen.findByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.remove }),
   );
   const question = within(await screen.findByRole("alertdialog"));
   expect(

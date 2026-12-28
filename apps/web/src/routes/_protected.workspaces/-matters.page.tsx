@@ -12,13 +12,14 @@ import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/shallow";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
 import { EntityActions } from "@stll/ui/entity-actions";
-import { PlusIcon } from "@stll/ui/icons";
+import { FolderInputIcon, PlusIcon } from "@stll/ui/icons";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import {
@@ -33,6 +34,8 @@ import {
   SearchMissElsewhere,
   type SearchMissLeadStatus,
 } from "@/components/search-miss-elsewhere";
+import { MatterImport } from "@/features/matter-import/matter-import";
+import { matterImportCatalog } from "@/features/matter-import/matter-import-catalog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
@@ -110,6 +113,7 @@ const MattersContent = ({
   const { data } = useSuspenseQuery(
     workspacesRouteOptions(activeOrganizationId, status),
   );
+  const [importOpen, setImportOpen] = useState(false);
   const canCreateMatter = usePermissions({ workspace: ["create"] });
   const resetMatterVisibilityState = useConfigStore((s) => s.updateMatters);
   const toggleGroupCollapsed = useConfigStore((s) => s.toggleGroupCollapsed);
@@ -184,6 +188,14 @@ const MattersContent = ({
     !otherStatusView.items.workspaces.some((matter) =>
       isMatterInStatusView(matter.status, otherStatus),
     );
+  const importAction = canCreateMatter ? (
+    <matterImportCatalog.Provider fallback={null}>
+      <ImportButton
+        compact={!noMattersYet}
+        onClick={() => setImportOpen(true)}
+      />
+    </matterImportCatalog.Provider>
+  ) : null;
   const otherStatusMatters =
     otherStatusView.type === "items"
       ? filterWorkspacesBySearch(
@@ -274,120 +286,154 @@ const MattersContent = ({
   }, [focusClient, focusOnClient]);
 
   return (
-    <MattersPageContextMenu canCreateMatter={canOpenCreateMatter}>
-      <MattersPageShell
-        aside={
-          groups && groups.length > 0 ? (
-            <AlphabetIndex
-              collapsedGroups={collapsedGroups}
-              groups={groups}
-              scrollContainerRef={scrollRef}
-            />
-          ) : null
-        }
-        notices={<ActiveFilterChips workspaces={workspaces} />}
-        scrollRef={scrollRef}
-        toolbar={
-          noMattersYet ? null : (
-            <MattersToolbar
-              status={status}
-              onStatusChange={(nextStatus) => {
-                setFocusIndex(-1);
-                detached(
-                  navigate({
-                    to: "/workspaces",
-                    search: { status: nextStatus },
-                  }),
-                  "workspaces.status",
-                );
-              }}
-              onSearchChange={setSearch}
-              search={search}
-              searchRef={searchRef}
-            />
-          )
-        }
-      >
-        {(() => {
-          if (sorted.length > 0) {
-            return (
-              <MattersContentView
-                allWorkspaces={workspaces}
-                displayed={displayed}
-                focusIndex={focusIndex}
+    <>
+      {importOpen && canCreateMatter && (
+        <matterImportCatalog.Provider fallback={null}>
+          <MatterImport open={importOpen} onOpenChange={setImportOpen} />
+        </matterImportCatalog.Provider>
+      )}
+      <MattersPageContextMenu canCreateMatter={canOpenCreateMatter}>
+        <MattersPageShell
+          aside={
+            groups && groups.length > 0 ? (
+              <AlphabetIndex
+                collapsedGroups={collapsedGroups}
                 groups={groups}
+                scrollContainerRef={scrollRef}
+              />
+            ) : null
+          }
+          notices={<ActiveFilterChips workspaces={workspaces} />}
+          scrollRef={scrollRef}
+          toolbar={
+            noMattersYet ? null : (
+              <MattersToolbar
+                importAction={importAction}
+                status={status}
+                onStatusChange={(nextStatus) => {
+                  setFocusIndex(-1);
+                  detached(
+                    navigate({
+                      to: "/workspaces",
+                      search: { status: nextStatus },
+                    }),
+                    "workspaces.status",
+                  );
+                }}
+                onSearchChange={setSearch}
+                search={search}
+                searchRef={searchRef}
+              />
+            )
+          }
+        >
+          {(() => {
+            if (sorted.length > 0) {
+              return (
+                <MattersContentView
+                  allWorkspaces={workspaces}
+                  displayed={displayed}
+                  focusIndex={focusIndex}
+                  groups={groups}
+                />
+              );
+            }
+            return (
+              <CollectionEmpty
+                filters={{
+                  active: isMattersFiltersActive(filters),
+                  onClear: clearAllMattersFilters,
+                }}
+                elsewhere={
+                  searchMissed ? (
+                    <SearchMissElsewhere
+                      field={searchRef}
+                      lead={{
+                        status: otherStatusLeadStatus(
+                          otherStatusView,
+                          shownOtherStatus.length,
+                        ),
+                        shownMatterIds: new Set(
+                          shownOtherStatus.map((matter) => matter.id),
+                        ),
+                        groups: (
+                          <MattersOtherStatusGroup
+                            matters={shownOtherStatus}
+                            title={
+                              otherStatus === WORKSPACE_STATUS.archived
+                                ? "workspaces.searchMiss.archivedMatters"
+                                : "workspaces.searchMiss.activeMatters"
+                            }
+                            view={otherStatusView}
+                          />
+                        ),
+                      }}
+                      own={{
+                        kind: "matter",
+                        placement: "first",
+                        title: "workspaces.searchMiss.mattersByContent",
+                      }}
+                      query={query}
+                    />
+                  ) : null
+                }
+                layout="page"
+                noRecords={
+                  status === WORKSPACE_STATUS.active ? (
+                    <MattersFirstUseScreen
+                      importAction={importAction}
+                      canCreateMatter={canCreateMatter}
+                      capacityLeft={data.creationCapacity.canCreate}
+                    />
+                  ) : (
+                    t("workspaces.emptyArchivedMatters")
+                  )
+                }
+                search={{
+                  query,
+                  onClear: () => setSearch(""),
+                  field: searchRef,
+                }}
               />
             );
-          }
-          return (
-            <CollectionEmpty
-              filters={{
-                active: isMattersFiltersActive(filters),
-                onClear: clearAllMattersFilters,
-              }}
-              elsewhere={
-                searchMissed ? (
-                  <SearchMissElsewhere
-                    field={searchRef}
-                    lead={{
-                      status: otherStatusLeadStatus(
-                        otherStatusView,
-                        shownOtherStatus.length,
-                      ),
-                      shownMatterIds: new Set(
-                        shownOtherStatus.map((matter) => matter.id),
-                      ),
-                      groups: (
-                        <MattersOtherStatusGroup
-                          matters={shownOtherStatus}
-                          title={
-                            otherStatus === WORKSPACE_STATUS.archived
-                              ? "workspaces.searchMiss.archivedMatters"
-                              : "workspaces.searchMiss.activeMatters"
-                          }
-                          view={otherStatusView}
-                        />
-                      ),
-                    }}
-                    own={{
-                      kind: "matter",
-                      placement: "first",
-                      title: "workspaces.searchMiss.mattersByContent",
-                    }}
-                    query={query}
-                  />
-                ) : null
-              }
-              layout="page"
-              noRecords={
-                status === WORKSPACE_STATUS.active ? (
-                  <MattersFirstUseScreen
-                    canCreateMatter={canCreateMatter}
-                    capacityLeft={data.creationCapacity.canCreate}
-                  />
-                ) : (
-                  t("workspaces.emptyArchivedMatters")
-                )
-              }
-              search={{
-                query,
-                onClear: () => setSearch(""),
-                field: searchRef,
-              }}
-            />
-          );
-        })()}
-      </MattersPageShell>
-    </MattersPageContextMenu>
+          })()}
+        </MattersPageShell>
+      </MattersPageContextMenu>
+    </>
+  );
+};
+
+const ImportButton = ({
+  compact,
+  onClick,
+}: {
+  compact: boolean;
+  onClick: () => void;
+}) => {
+  const t = matterImportCatalog.useTranslations();
+  const label = t("matterImport.trigger");
+  return (
+    <Button
+      aria-label={label}
+      title={label}
+      size="xs"
+      variant="outline"
+      onClick={onClick}
+    >
+      <FolderInputIcon />
+      {compact ? <span className="hidden sm:inline">{label}</span> : label}
+    </Button>
   );
 };
 
 const MattersFirstUseScreen = ({
+  importAction,
   canCreateMatter,
   capacityLeft,
 }: {
   canCreateMatter: boolean;
   capacityLeft: boolean;
+  importAction: ReactNode;
 }) => {
   const t = useTranslations();
   const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
@@ -402,6 +448,7 @@ const MattersFirstUseScreen = ({
   return (
     <EmptyScreen
       description={description}
+      secondaryAction={importAction}
       disabledReason={canCreateMatter ? undefined : t("errors.api.forbidden")}
       icon={PlusIcon}
       label={t("workspaces.emptyMatters.title")}

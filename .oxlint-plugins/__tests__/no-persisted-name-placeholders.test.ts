@@ -45,7 +45,8 @@ test("the task display owner can translate its label but cannot write it as a na
 });
 
 test("keeps the existing folder archive path default at its owner", async () => {
-  const path = "apps/web/src/components/workspaces/row-actions.tsx";
+  const path =
+    "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx";
   expect(
     await lint(
       'createFolder.mutate({ name: t("workspaces.newFolder") });',

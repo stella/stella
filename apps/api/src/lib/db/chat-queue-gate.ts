@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -9,7 +9,9 @@ import {
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import { SETTING_USER_ID } from "@/api/db/rls";
 import {
   chatMessages,
@@ -613,6 +615,8 @@ export type QueuedChatHead = {
   userId: string;
   /** The stored send; `parseQueuedChatSend` reads it. */
   request: unknown;
+  /** The level it was accepted at; null for a row stored without one. */
+  acceptedApprovals: DesktopRunnerApprovalMode | null;
   computerWait: ComputerWait;
 };
 
@@ -638,7 +642,7 @@ export const readActiveChatTurnStatusOnTx = async ({
       .where(
         and(
           eq(chatTurns.threadId, threadId),
-          inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
+          lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
         ),
       )
       .limit(1)
@@ -658,6 +662,7 @@ const readQueueHeadHoldAndActiveOnTx = async ({
         revision: chatQueuedMessages.revision,
         userId: chatQueuedMessages.userId,
         request: chatQueuedMessages.request,
+        acceptedApprovals: chatQueuedMessages.acceptedApprovals,
         computerWait: computerWaitSql,
       })
       .from(chatQueuedMessages)
@@ -687,7 +692,7 @@ const readQueueHeadHoldAndActiveOnTx = async ({
  * (one behind an expired message goes in its place).
  * A turn waiting on the member is active, so no wait of any kind lets the
  * queue go; Send now ends such a turn first. The caller holds the thread lock
- * and has ended a running turn whose lease lapsed (`canAcceptChatTurnOnTx`).
+ * and has ended a running turn whose lease lapsed (`reserveChatTurnOnTx`).
  */
 export const readChatQueueGateOnTx = async ({
   threadId,

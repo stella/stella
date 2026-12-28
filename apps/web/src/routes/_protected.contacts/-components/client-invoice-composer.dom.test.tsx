@@ -26,6 +26,7 @@ const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
   await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsKeys } =
@@ -367,8 +368,7 @@ const SavesBesideComposer = () => {
             matterId: FIRST_MATTER_ID,
             dateIncurred: "2024-12-31",
             timezoneId: "UTC",
-            amount: 1000,
-            currency: "EUR",
+            money: { amount: 1000, currency: "EUR" },
             category: "other",
             description: "Court fee",
           })
@@ -418,10 +418,12 @@ const mount = async (client = newClient()) => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider user={MEMBER}>
-            <RouterProvider router={router} />
-            <SavesBesideComposer />
-          </AuthenticatedUserProvider>
+          <PendingTextIntlScope formattingLocale="en">
+            <AuthenticatedUserProvider user={MEMBER}>
+              <RouterProvider router={router} />
+              <SavesBesideComposer />
+            </AuthenticatedUserProvider>
+          </PendingTextIntlScope>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -710,7 +712,12 @@ const saveElsewhere = async (save: string) => {
 
 /** Changes the invoice date from Feb 1 to Feb 12, 2025 by hand. */
 const pickInvoiceDate = async () => {
-  await click("Feb 1, 2025");
+  expect(
+    screen.getByRole("textbox", {
+      name: messages.billing.invoices.invoiceDate,
+    }),
+  ).toHaveProperty("value", "February 1, 2025");
+  await click(messages.billing.invoices.invoiceDate);
   const day = await screen.findByRole("gridcell", { name: /12/u });
   await act(async () => {
     fireEvent.click(day);
@@ -872,11 +879,9 @@ test("an invoice being saved stays on screen when its work is refreshed away", a
     screen.queryByText(messages.billing.invoiceComposer.nothingToBill),
   ).toBeNull();
   expect(
-    screen.getByText(
-      (text) =>
-        text.startsWith("Excl. VAT") &&
-        text.endsWith(`Total ${formatCurrencyAmount(24_600, "EUR")}`),
-    ),
+    screen.getByRole("heading", {
+      name: formatCurrencyAmount(24_600, "EUR"),
+    }),
   ).toBeDefined();
   await act(async () => reply.resolve(null));
   await screen.findByRole("heading", {
@@ -890,17 +895,26 @@ test("period and currency are locked while the invoice is being saved", async ()
   holdSave = reply.promise;
   await mount();
   await screen.findByRole("heading", { name: FIRST_NAME });
-  const period = () =>
-    screen.getByLabelText(messages.billing.clientComposer.periodStart);
+  const name = messages.billing.clientComposer.periodStart;
+  const period = () => screen.getByRole("button", { name });
+  const typed = () => screen.getByRole("textbox", { name });
   const isLocked = (control: HTMLElement) => isDisabledControl(control);
   const currency = () =>
     screen.getByRole("combobox", { name: messages.common.currency });
-  expect([period(), currency()].map(isLocked)).toEqual([false, false]);
+  expect([typed(), period(), currency()].map(isLocked)).toEqual([
+    false,
+    false,
+    false,
+  ]);
   await click(messages.billing.invoiceComposer.continueToDetails);
   await click(messages.billing.invoiceComposer.continueToIssue);
   await click(messages.billing.invoiceComposer.saveDraft);
   await waitFor(() => expect(requests).toHaveLength(1));
-  expect([period(), currency()].map(isLocked)).toEqual([true, true]);
+  expect([typed(), period(), currency()].map(isLocked)).toEqual([
+    true,
+    true,
+    true,
+  ]);
   await act(async () => {
     fireEvent.click(period());
   });
@@ -1050,7 +1064,9 @@ test("the same day chosen again after a lost reply keeps the chosen work", async
   const pickPeriodStart = async () => {
     await act(async () => {
       fireEvent.click(
-        screen.getByLabelText(messages.billing.clientComposer.periodStart),
+        screen.getByRole("button", {
+          name: messages.billing.clientComposer.periodStart,
+        }),
       );
     });
     const day = await screen.findByRole("gridcell", { name: /12/u });

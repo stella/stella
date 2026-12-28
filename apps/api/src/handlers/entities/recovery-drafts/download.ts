@@ -25,7 +25,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createFileKey } from "@/api/lib/file-key";
 import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
 import { storageFailureReason } from "@/api/lib/s3-presign";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -175,7 +175,9 @@ export const createDraftDownload = (read = readTenantStoredFile) =>
           contentLength: bytes.byteLength,
           contentType: mimeType,
           disposition: "attachment",
-          fileName: sanitizeFilename(`draft-${draft.id}-${draft.fileName}`),
+          fileName: sanitizeFilenamePreservingExtension(
+            `draft-${draft.id}-${draft.fileName}`,
+          ),
           additionalHeaders: { [CACHE_CONTROL_HEADER]: PRIVATE_CACHE_CONTROL },
         }),
       );

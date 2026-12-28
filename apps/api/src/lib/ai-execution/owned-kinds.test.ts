@@ -44,8 +44,6 @@ const CLOUD_CHECKS =
 const ALSO_CLOUD_ONLY = [
   // Every handler's admission: an owned kind takes the owner's own check.
   "lib/api-handlers.ts",
-  // Automated flows, which act for no member.
-  "lib/flows/flow-executor.ts",
 ];
 const ACTION_KIND_DECLARATION = /actionKind:\s*"([a-z0-9./-]+)"/gu;
 
@@ -59,6 +57,8 @@ const SHARED_CALL_SITES: Readonly<
   "email.ask": ["handlers/ai/email-generation.ts"],
   "email.draft-reply": ["handlers/ai/email-generation.ts"],
   "email.summarize": ["handlers/ai/email-generation.ts"],
+  "report-export.background": ["lib/docx/ai-field-generator.ts"],
+  "templates.fill": ["lib/docx/ai-field-generator.ts"],
   "templates.suggest-fields": ["lib/templates/suggest-template-fields.ts"],
   "properties.suggest-prompt": ["lib/properties/column-prompt-suggestion.ts"],
   "versions.summarize": ["lib/ai-change-summary.ts"],

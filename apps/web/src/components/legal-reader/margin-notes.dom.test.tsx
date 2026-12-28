@@ -140,6 +140,7 @@ const provision = {
     slug: "civil-code",
     versionValidFrom: "2014-01-01",
   },
+  windowEnd: { type: "open" },
   payload: {
     anchorId: "section-1",
     documentId: "act-1",
@@ -180,6 +181,8 @@ const readerAdapters = {
       "Further text of this decision from the source",
     "caseLaw.reader.searchAdaptation": "The text was adapted for search.",
     "caseLaw.notesFilter.ai": "AI",
+    "caseLaw.viewer.aiWordsTitle": "Written by AI from this decision",
+    "caseLaw.viewer.aiWordsDetail": "These are not the court’s words.",
     "caseLaw.viewer.courtWordsNotPart":
       "The court says this text is for information only and is not part of the decision.",
     "caseLaw.viewer.courtWordsTitle": "Written by the court",
@@ -230,6 +233,9 @@ const readerAdapters = {
       `Published by ${court} together with the decision.`,
     provisionPartTextUnavailable: (label) => `${label} is unavailable`,
     provisionEffectiveFrom: (date) => `in force since ${date}`,
+    wordingStatedUntil: ({ from, date }) =>
+      `from ${from}, stated until ${date}`,
+    statedUntil: (date) => `stated until ${date}`,
     textGapPage: (page) => `See page ${page} of the official PDF.`,
     openWithQuote: (label, quote) => `${label}: “${quote}”`,
     formatValidityDate: (date) => date,
@@ -345,4 +351,72 @@ test("an expanding provision card pushes the following gutter note below its new
       );
     }
   }
+});
+
+describe("a note whose heading a model wrote", () => {
+  const card: MarginItem = {
+    accentVar: "--option-violet",
+    ai: { label: "AI" },
+    depth: 0,
+    heading: "facts",
+    id: "card-1",
+    kind: "card",
+    startAnchorId: "p-1",
+    text: "What the model made of the section.",
+  };
+  const draw = (
+    notes: (scroll: React.RefObject<HTMLDivElement | null>) => React.ReactNode,
+  ) => {
+    const scroll = React.createRef<HTMLDivElement>();
+    return render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <DecisionReaderProvider adapters={readerAdapters}>
+          <div ref={scroll}>
+            <p data-anchor="p-1" />
+            {notes(scroll)}
+          </div>
+        </DecisionReaderProvider>
+      </IntlProvider>,
+    );
+  };
+
+  test("carries the shared mark in the text's own flow", () => {
+    const view = draw(() => <MarginNotes items={[card]} placement="inline" />);
+    const buttons = [...view.container.querySelectorAll("button")];
+    expect(buttons.map((button) => button.dataset["slot"])).toEqual([
+      "ai-label",
+    ]);
+  });
+
+  test("carries it beside the gutter's button, never inside it", async () => {
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const width = this.classList.contains("inset-0") ? 300 : 0;
+      return DOMRect.fromRect({ width });
+    };
+    try {
+      const view = draw((scroll) => (
+        <MarginNotes
+          items={[card]}
+          placement="gutter"
+          scrollContainerRef={scroll}
+        />
+      ));
+      const mark = await waitFor(() => {
+        const element = view.container.querySelector('[data-slot="ai-label"]');
+        if (element === null) {
+          throw new Error("The heading carries no AI mark");
+        }
+        return element;
+      });
+      expect(mark.parentElement?.closest("button")).toBeNull();
+      const jump = view.getByRole("button", { name: "Facts (AI)" });
+      const described = jump.getAttribute("aria-describedby");
+      expect(
+        view.container.querySelector(`[id="${described ?? ""}"]`)?.textContent,
+      ).toBe("What the model made of the section.");
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalRect;
+    }
+  });
 });

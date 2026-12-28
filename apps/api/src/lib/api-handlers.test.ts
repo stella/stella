@@ -536,6 +536,7 @@ describe("createSafeRootHandler usage preflight", () => {
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       managedAIResidency: "eu" as const,
       desktopAIActions: "preferred" as const,
+      lawSuggestions: "off" as const,
       promptCachingEnabled: false,
     }));
     const getOrgAISettings = mock(createOrgAISettingsGetter(load));

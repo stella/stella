@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -6,7 +6,10 @@ import { panic } from "better-result";
 import { ClipboardCheckIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
-import { registerInspectorView } from "@/components/inspector/view-registry";
+import {
+  INSPECTOR_VIEW_AUDIENCE,
+  registerInspectorView,
+} from "@/components/inspector/view-registry";
 import type {
   InspectorRailIconProps,
   InspectorRailLabelProps,
@@ -87,14 +90,11 @@ const PlaybookDraftRailLabel = ({
 
 const PlaybookDraftViewSlot = (
   props: InspectorViewRenderProps<PlaybookDraftViewPayload>,
-) => (
-  <Suspense fallback={<div className="bg-background flex-1" />}>
-    <LazyPlaybookDraftView {...props} />
-  </Suspense>
-);
+) => <LazyPlaybookDraftView {...props} />;
 
 registerInspectorView<PlaybookDraftViewPayload>({
   type: PLAYBOOK_DRAFT_VIEW,
+  audience: INSPECTOR_VIEW_AUDIENCE.member,
   render: PlaybookDraftViewSlot,
   railIcon: PlaybookDraftRailIcon,
   railLabel: PlaybookDraftRailLabel,

@@ -22,7 +22,11 @@ testRlsWriteWorkflow(
     const leases = await views.tab("Leases", 1);
     const letters = await views.tab("Letters", 2);
     const wanted = [letters, leases, files];
-    const input = (by: keyof typeof people, order = wanted) => {
+    const input = (
+      by: keyof typeof people,
+      order = wanted,
+      opened = [files, leases, letters],
+    ) => {
       const matter = by === "stranger" ? ids.wsB1 : ids.wsA1;
       return request(reorderTabs, {
         by,
@@ -31,6 +35,7 @@ testRlsWriteWorkflow(
         route: "/v1/views/:workspaceId/reorder",
         params: { workspaceId: matter },
         body: v.parse(reorderTabs.config.body, {
+          expectedOrder: opened.map((view) => view.id).join(","),
           viewIds: order.map(({ id }) => id),
         }),
       });
@@ -66,7 +71,7 @@ testRlsWriteWorkflow(
       },
     });
     await expectNoChange(reorderTabs, read, {
-      input: input("lawyer"),
+      input: input("lawyer", wanted, wanted),
       value: {},
     });
   },

@@ -32,7 +32,6 @@ const tags = {
   clauseToTemplate: "@core-clause-to-template",
   playbookReview: "@core-playbook-review",
   tableReview: "@core-table-review",
-  workflowRun: "@core-workflow-run",
   chatHistory: "@core-chat-history",
   skillNotes: "@core-skill-notes",
   skillFiles: "@core-skill-files",
@@ -93,10 +92,6 @@ export const chatArea = {
     },
     [tags.playbookReview]: { queues: ["document-review-runs-v2"] },
     [tags.tableReview]: { queues: ["workflow"] },
-    [tags.workflowRun]: {
-      screens: ["/workspaces/$workspaceId/workflows"],
-      queues: ["flow-run"],
-    },
     [tags.chatHistory]: { screens: ["/chat/history"] },
   },
   required: {
@@ -163,7 +158,14 @@ export const chatArea = {
       "navigation",
       "messages",
     ],
-    [tags.chatAboutDocument]: ["send", "navigation", "messages"],
+    [tags.chatAboutDocument]: [
+      "send",
+      "navigation",
+      "messages",
+      "comment-on-answer",
+      "navigation",
+      "chat-comments",
+    ],
     [tags.chatCreatesDocument]: [
       "send",
       "create-document",
@@ -262,14 +264,6 @@ export const chatArea = {
       "navigation",
       "entity",
     ],
-    [tags.workflowRun]: [
-      "start-flow",
-      "approve-flow",
-      "flow-run",
-      "tree",
-      "navigation",
-      "flow-run",
-    ],
     [tags.chatHistory]: [
       "send",
       "send",
@@ -297,6 +291,11 @@ export const chatArea = {
     },
     "share-chat": {
       pattern: /^POST \/v1\/chat\/threads\/(?<threadId>[^/]+)\/shares$/u,
+      domain: "chat",
+    },
+    "comment-on-answer": {
+      pattern:
+        /^POST \/v1\/chat\/threads\/(?<threadId>[^/]+)\/messages\/[^/]+\/comments$/u,
       domain: "chat",
     },
     "unshare-chat": {
@@ -437,24 +436,6 @@ export const chatArea = {
       pattern: /^POST \/v1\/fields\/(?<workspaceId>[^/]+)$/u,
       domain: "fields",
     },
-    "start-flow": {
-      pattern: /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/flows\/runs$/u,
-      domain: "flows",
-      creates: {
-        target: "runId",
-        id: responseId(
-          "runId" satisfies keyof ApiOk<
-            "v1/workspaces/:workspaceId/flows/runs",
-            "post"
-          >,
-        ),
-      },
-    },
-    "approve-flow": {
-      pattern:
-        /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/flows\/runs\/(?<runId>[^/]+)\/review$/u,
-      domain: "flows",
-    },
     "export-chat": {
       pattern: /^POST \/v1\/chat\/threads\/(?<threadId>[^/]+)\/export$/u,
       domain: "chat",
@@ -506,6 +487,9 @@ export const chatArea = {
     title: {
       pattern: /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u,
     },
+    "chat-comments": {
+      pattern: /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/comments$/u,
+    },
     "chat-shares": {
       pattern: /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/shares$/u,
     },
@@ -521,10 +505,6 @@ export const chatArea = {
     "review-run": {
       pattern:
         /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-reviews\/runs\/[^/]+$/u,
-    },
-    "flow-run": {
-      pattern:
-        /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/flows\/runs\/(?<runId>[^/]+)$/u,
     },
     chats: { pattern: /^GET \/v1\/chat\/threads$/u },
   },

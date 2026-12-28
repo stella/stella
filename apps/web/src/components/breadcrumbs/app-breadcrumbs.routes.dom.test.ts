@@ -40,14 +40,11 @@ const router = createRouter({
   },
 });
 
-const ORGANIZATION_SETTINGS_BREADCRUMBS = [
-  { type: "label", labelKey: "common.settings", to: "/settings" },
-  {
-    type: "label",
-    labelKey: "common.organization",
-    to: "/settings/organization",
-  },
-] as const;
+const SETTINGS_BREADCRUMB = {
+  type: "label",
+  labelKey: "common.settings",
+  to: "/settings",
+} as const;
 
 test.each([
   {
@@ -73,6 +70,30 @@ test.each([
     decisions: [
       { type: "label", labelKey: "common.matters", to: "/workspaces" },
       { type: "entity", entity: "matter" },
+    ],
+  },
+  {
+    pathname: "/workspaces/matter-id/timesheets",
+    decisions: [
+      { type: "label", labelKey: "common.matters", to: "/workspaces" },
+      { type: "entity", entity: "matter" },
+      {
+        type: "label",
+        labelKey: "billing.timeAndExpenses",
+        to: "/workspaces/$workspaceId/timesheets",
+      },
+    ],
+  },
+  {
+    pathname: "/workspaces/matter-id/invoices/invoice-id",
+    decisions: [
+      { type: "label", labelKey: "common.matters", to: "/workspaces" },
+      { type: "entity", entity: "matter" },
+      {
+        type: "label",
+        labelKey: "common.invoices",
+        to: "/workspaces/$workspaceId/invoices",
+      },
     ],
   },
   {
@@ -125,11 +146,38 @@ test.each([
   {
     pathname: "/settings/organization/members",
     decisions: [
-      ...ORGANIZATION_SETTINGS_BREADCRUMBS,
+      SETTINGS_BREADCRUMB,
       {
         type: "label",
         labelKey: "common.members",
         to: "/settings/organization/members",
+      },
+    ],
+  },
+  {
+    pathname: "/settings/account/security",
+    decisions: [
+      SETTINGS_BREADCRUMB,
+      {
+        type: "label",
+        labelKey: "settings.menu.signIn",
+        to: "/settings/account/security",
+      },
+    ],
+  },
+  {
+    pathname: "/settings/organization/two-factor",
+    decisions: [
+      SETTINGS_BREADCRUMB,
+      {
+        type: "label",
+        labelKey: "settings.account.security.title",
+        to: "/settings/organization/security",
+      },
+      {
+        type: "label",
+        labelKey: "settings.organization.twoFactor.title",
+        to: "/settings/organization/two-factor",
       },
     ],
   },

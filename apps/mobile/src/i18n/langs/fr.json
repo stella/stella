@@ -54,6 +54,23 @@
     "attachment": "Pièce jointe",
     "attachmentReading": "Préparation…",
     "attachmentUploading": "Envoi…",
+    "background": {
+      "running": "{count, plural, one {# tâche en arrière-plan en cours} other {# tâches en arrière-plan en cours} many {# tâches en arrière-plan en cours}}",
+      "stopFailed": "{count, plural, one {Impossible d'arrêter # tâche en arrière-plan} other {Impossible d'arrêter # tâches en arrière-plan} many {Impossible d'arrêter # tâches en arrière-plan}}",
+      "stopping": "{count, plural, one {Arrêt de # tâche en arrière-plan…} other {Arrêt de # tâches en arrière-plan…} many {Arrêt de # tâches en arrière-plan…}}",
+      "undelivered": "Votre ordinateur s'est déconnecté avant de confirmer l'arrêt. {count, plural, one {# tâche en arrière-plan y est peut-être encore en cours.} other {# tâches en arrière-plan y sont peut-être encore en cours.} many {# tâches en arrière-plan y sont peut-être encore en cours.}}"
+    },
+    "comments": {
+      "cannotOpenYet": "{names} : pas encore d’accès à cette conversation.",
+      "earlierVersion": "Commentaires sur une version antérieure de la réponse",
+      "mentionNotReader": "Seules les personnes qui peuvent déjà ouvrir cette conversation peuvent être mentionnées. Retirez le nom, puis réessayez.",
+      "messageGone": "Ce message n’est plus dans la conversation.",
+      "notSharedYet": "Pas encore partagé",
+      "onlyPeople": "Seules des personnes voient ceci.",
+      "reply": "Répondre",
+      "shareAndComment": "Partager en lecture et commenter",
+      "shareExplained": "Le partage montre toute la conversation, y compris les messages à venir. L’IA cesse alors d’utiliser ici votre mémoire personnelle et vos connecteurs."
+    },
     "composerMenu": "Ouvrir le menu des pièces jointes et des outils",
     "composerPlaceholder": "Demander à stella",
     "dictate": "Dicter",
@@ -127,13 +144,14 @@
     "elsewhereReview": "Vérifiez les modifications proposées dans l’éditeur de documents. Revenez ensuite ici et actualisez la conversation.",
     "elsewhereSecret": "Cette étape nécessite une clé. Par sécurité, les clés s’ajoutent dans stella sur votre ordinateur, pas dans l’app.",
     "elsewhereUnreadable": "L’application n’a pas pu charger l’étape suivante. Actualisez la conversation ou ouvrez-la sur le Web pour continuer.",
-    "emptyTitle": "Aucune conversation",
+    "emptyDescription": "Posez vos questions sur vos dossiers et documents, et revenez plus tard à chaque réponse.",
     "failure": {
       "aiDeadlineExceeded": "L’IA n’a pas répondu à temps. Réessayez dans un instant.",
       "aiOutputInvalid": "La réponse de l’IA avait un format inattendu. Réessayez.",
       "aiOutputModerated": "Le fournisseur d’IA a modéré la réponse. Reformulez la demande ou choisissez un autre modèle.",
       "aiPromptBlocked": "Le fournisseur d’IA a bloqué cette demande. Reformulez-la ou choisissez un autre modèle.",
       "aiUnknown": "La requête d’IA a échoué. Réessayez.",
+      "errorAccessEnded": "Votre accès à un dossier de cette conversation ou aux agents sur votre ordinateur a pris fin, l’agent s’est donc arrêté. Adressez-vous à un administrateur si vous en avez encore besoin.",
       "errorActionsUnchecked": "L’agent de code de votre ordinateur n’a pas pu vérifier certaines de ses actions, elles n’ont donc pas été exécutées. Choisissez une autre option sous Autorisations pour qu’il vous les soumette, puis renvoyez votre message.",
       "errorFailed": "L’agent de votre ordinateur a mis fin à cette réponse sans en donner la raison. Réessayez.",
       "errorFolderUnavailable": "Le dossier lié à cette conversation n’est pas disponible sur votre ordinateur. Vérifiez-le dans stella desktop, puis renvoyez ceci.",
@@ -218,6 +236,7 @@
         "retrying": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative.",
         "retryingAttempt": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative (tentative {attempt, number} sur {maxAttempts, number}).",
         "signInEnding": "L’agent de code de votre ordinateur vous demandera de vous reconnecter entre le {from} et le {until}. Connectez-vous depuis stella desktop avant cette date.",
+        "silent": "L’agent de code de votre ordinateur n’a rien envoyé depuis un moment. Il est peut-être encore en train de travailler.",
         "skillsUnavailable": "Vos compétences n’ont pas pu être chargées pour ce message : l’agent a donc travaillé sans elles."
       },
       "output": {
@@ -591,7 +610,8 @@
     "unread": "Non lue",
     "unsupportedFileType": "Type de fichier non pris en charge",
     "untitled": "Conversation sans titre",
-    "uploadFailed": "Échec du traitement du fichier"
+    "uploadFailed": "Échec du traitement du fichier",
+    "waitingForYou": "{count, plural, one {# conversation vous attend} other {# conversations vous attendent} many {# conversations vous attendent}}"
   },
   "common": {
     "formerMember": "Ancien membre",
@@ -614,6 +634,10 @@
       "dark": "Apparence : sombre",
       "light": "Apparence : claire",
       "system": "Apparence : automatique"
+    },
+    "comments": {
+      "gone": "Ce commentaire n’est plus dans le document.",
+      "notTold": "Les personnes mentionnées dans le commentaire n’ont pas pu être prévenues."
     },
     "details": "Détails",
     "edit": {
@@ -767,6 +791,14 @@
     },
     "unnamed": "Fichier sans nom"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Que change le nouveau jugement ?",
+      "notice": "Quel est le délai de préavis prévu par le bail ?",
+      "reply": "Rédige une réponse à l’avocat de la partie adverse"
+    },
+    "example": "Exemple"
+  },
   "header": {
     "search": "Rechercher"
   },
@@ -857,7 +889,16 @@
     "warmTitle": "Garder le micro prêt"
   },
   "law": {
+    "country": {
+      "CZ": "Tchéquie",
+      "EU": "Union européenne",
+      "HU": "Hongrie",
+      "PL": "Pologne",
+      "SK": "Slovaquie"
+    },
+    "countryTitle": "Pays",
     "courtSentencesReadFailed": "Les sommaires de la juridiction n'ont pas pu être chargés",
+    "emptyTitle": "Aucune décision pour le moment",
     "headnote": "Sommaire",
     "loadFailed": "Impossible de charger la jurisprudence.",
     "newest": "Décisions les plus récentes",
@@ -865,6 +906,7 @@
     "noResultsHint": "Essayez moins de mots ou d’autres mots : les termes qu’emploierait une décision, et non la phrase dans laquelle une question est posée.",
     "openSource": "Ouvrir la source d’origine",
     "retry": "Réessayer",
+    "searchPlaceholder": "Numéro d'affaire, ECLI ou mots-clés, p. ex. 22 Cdo 2653/2012",
     "searchStopped": "La recherche s’est arrêtée avant la fin : il peut donc exister des résultats qu’elle n’a pas atteints. Essayez une recherche plus ciblée.",
     "share": "Partager",
     "textLeftCorpus": "Cette décision n'est plus disponible ici",
@@ -872,7 +914,13 @@
     "textReadFailed": "Le texte de la décision n'a pas pu être chargé",
     "textUnavailable": "Aucun texte n'est disponible pour cette décision",
     "textWithheld": "Les conditions de la source ne permettent pas d'afficher ce texte ici",
-    "title": "Jurisprudence"
+    "title": "Base de données juridique"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Lorsqu’une loi citée dans une compétence que vous pouvez modifier change, Claude Code ou Codex rédige la suggestion sur votre ordinateur avec votre propre abonnement. Il reçoit l’ancienne et la nouvelle version de la disposition ainsi que les lignes concernées de la compétence.",
+    "running": "Rédaction sur votre ordinateur d’une suggestion liée à un changement de la loi",
+    "stopped": "Arrêté jusqu’à demain",
+    "title": "Rédiger sur votre ordinateur les suggestions en cas de changement de la loi"
   },
   "link": {
     "cancel": "Annuler",
@@ -925,14 +973,18 @@
       "folder": "Classeur",
       "task": "Tâche"
     },
+    "lastActive": "Dernière activité {time}",
     "loadFailed": "Ce dossier n’a pas pu être chargé.",
     "loadMore": "Charger plus",
     "loadMoreFailed": "Les éléments suivants n’ont pas pu être chargés.",
     "newTask": "Nouvelle tâche",
+    "noDocuments": "Aucun document",
     "pauseTimer": "Mettre le minuteur en pause",
+    "recentDocuments": "Documents récents",
     "resumeTimer": "Reprendre le minuteur",
     "retry": "Réessayer",
     "scanDocument": "Numériser un document",
+    "showAll": "Tout afficher",
     "startTimer": "Démarrer le minuteur",
     "status": {
       "cancelled": "Annulée",
@@ -1019,16 +1071,15 @@
     "addPerson": "Ajouter « {name} » comme personne",
     "archivedEmpty": "Aucun dossier archivé.",
     "archivedMatters": "Dossiers archivés",
+    "byClient": "Par client",
     "client": "Client",
     "contactsFailed": "Les contacts n’ont pas pu être chargés.",
     "create": "Créer",
     "createFailed": "Le dossier n’a pas pu être créé. Réessayez.",
     "duplicatesFailed": "Les dossiers au nom similaire n’ont pas pu être vérifiés.",
-    "emptyDescription": "Vos dossiers récents apparaîtront ici.",
-    "emptyTitle": "Aucun dossier pour le moment",
+    "emptyDescription": "Tout ce qui concerne l’affaire d’un client au même endroit : documents, échéances, temps et factures.",
     "findClient": "Rechercher ou ajouter un contact",
     "groupBy": "Regrouper par ",
-    "groupClient": "Client",
     "loadFailed": "Impossible de charger vos dossiers.",
     "name": "Nom du dossier",
     "newMatter": "Nouveau dossier",
@@ -1047,12 +1098,38 @@
     "you": "Vous"
   },
   "more": {
-    "timers": "Chronomètres"
+    "timers": "Temps"
   },
   "network": {
     "offline": "Hors ligne · synchronisation dès le retour en ligne"
   },
   "notifications": {
+    "cannotOpen": "Cet élément ne peut plus être ouvert",
+    "empty": "Aucune notification pour l’instant",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> a commenté dans une conversation",
+      "chatShared": "<bdi>{actorName}</bdi> a partagé une conversation avec vous",
+      "comment": "<bdi>{actorName}</bdi> a commenté une tâche",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> vous a transmis un élément",
+      "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
+      "mention": "<bdi>{actorName}</bdi> vous a mentionné dans un commentaire",
+      "reportExportFailed": "Échec de l’export de votre rapport",
+      "reportExportSucceeded": "Votre rapport est prêt",
+      "requestAccepted": "<bdi>{actorName}</bdi> a accepté votre demande",
+      "requestDeclined": "<bdi>{actorName}</bdi> a refusé votre demande",
+      "requestReopened": "<bdi>{actorName}</bdi> a rouvert votre demande",
+      "taskAssigned": "<bdi>{actorName}</bdi> vous a attribué une tâche"
+    },
+    "loadFailed": "Vos notifications n’ont pas pu être chargées.",
+    "markAllRead": "Tout marquer comme lu",
+    "mute": {
+      "failed": "La modification n'a pas été enregistrée. Réessayez.",
+      "mute": "Désactiver les notifications de cette tâche. Les mentions vous seront toujours signalées.",
+      "muted": "En sourdine",
+      "unmute": "En sourdine. Réactiver les notifications de cette tâche"
+    },
+    "newCount": "{count, plural, one {# nouvelle} many {# nouvelles} other {# nouvelles}}",
     "preferences": {
       "channel": {
         "email": "E-mail",
@@ -1064,17 +1141,21 @@
           "description": "Quand votre organisation publie une annonce.",
           "title": "Annonces"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Quand un workflow attend votre approbation.",
-          "title": "Approbations"
+        "chatComment": {
+          "description": "Quand quelqu’un commente dans votre conversation ou après votre commentaire dans une conversation partagée.",
+          "title": "Commentaires dans les conversations"
         },
-        "flowRunCompleted": {
-          "description": "Quand un workflow que vous avez lancé se termine.",
-          "title": "Workflows terminés"
+        "chatShared": {
+          "description": "Quand quelqu’un partage nommément une conversation avec vous.",
+          "title": "Conversations partagées avec vous"
         },
-        "flowRunFailed": {
-          "description": "Quand un workflow que vous avez lancé échoue.",
-          "title": "Workflows échoués"
+        "comment": {
+          "description": "Quand quelqu’un commente votre tâche ou une tâche que vous avez commentée.",
+          "title": "Commentaires sur les tâches"
+        },
+        "inboxItemPassedOn": {
+          "description": "Quand quelqu’un vous transmet un élément.",
+          "title": "Éléments qui vous sont transmis"
         },
         "localRunLimitReset": {
           "description": "Quand l’agent de programmation de votre ordinateur peut reprendre une conversation que vous avez suivie.",
@@ -1092,6 +1173,18 @@
           "description": "Quand un export de rapport que vous avez lancé est prêt.",
           "title": "Exports de rapports prêts"
         },
+        "requestAccepted": {
+          "description": "Quand quelqu’un accepte une de vos demandes.",
+          "title": "Demandes acceptées"
+        },
+        "requestDeclined": {
+          "description": "Quand quelqu’un refuse une de vos demandes.",
+          "title": "Demandes refusées"
+        },
+        "requestReopened": {
+          "description": "Quand quelqu’un rouvre une de vos demandes.",
+          "title": "Demandes rouvertes"
+        },
         "taskAssigned": {
           "description": "Quand quelqu’un vous attribue une tâche.",
           "title": "Tâches attribuées"
@@ -1103,7 +1196,8 @@
       "saveFailed": "Ce réglage n’a pas pu être enregistré. Réessayez.",
       "saveUnconfirmed": "Votre serveur n’a pas répondu : ce réglage n’est peut-être pas enregistré. Rechargez pour voir ce qui a été enregistré."
     },
-    "title": "Vos notifications"
+    "title": "Vos notifications",
+    "unreadLabel": "{count, plural, one {# notification non lue} other {# notifications non lues} many {# notifications non lues}}"
   },
   "palette": {
     "noResults": "Aucun résultat pour « {query} »",
@@ -1205,6 +1299,8 @@
   },
   "settings": {
     "accountTitle": "Compte",
+    "betaLocalAgents": "Agents sur votre ordinateur",
+    "betaRequiresFeatures": "Activez d’abord {features}",
     "deleteAccount": "Supprimer le compte",
     "deleteAccountHint": "Ouvre votre compte sur le web, où vous pouvez le supprimer avec tout ce qui vous appartient.",
     "dictationBuiltInMicrophone": "Toujours utiliser le micro de l’iPhone",
@@ -1245,6 +1341,7 @@
     "dictationTranslateHint": "Le texte corrigé est écrit dans cette langue, quelle que soit la langue dans laquelle vous dictez.",
     "dictationTranslateOff": "Ne pas traduire",
     "lockScreenTitle": "Écran verrouillé",
+    "manageProfile": "Gérer mon profil sur le web",
     "server": "Serveur",
     "signOut": "Se déconnecter",
     "signOutFailed": "La déconnexion n’a pas pu aboutir. Réessayez.",
@@ -1324,7 +1421,7 @@
   "tabs": {
     "chat": "Conversation",
     "close": "Fermer",
-    "law": "Jurisprudence",
+    "law": "Base de données juridique",
     "matters": "Dossiers",
     "more": "Plus",
     "settings": "Paramètres",
@@ -1374,11 +1471,9 @@
     },
     "dueOn": "échéance {day}",
     "dueTitle": "Échéance",
-    "emptyDescription": "Les tâches ouvertes qui vous sont attribuées apparaîtront ici.",
     "emptyFilteredDescription": "Les tâches correspondant à ce filtre apparaîtront ici.",
     "emptyFilteredTitle": "Aucune tâche",
     "emptyTitle": "Aucune tâche en cours",
-    "filter": "Filtrer",
     "findMatter": "Rechercher un dossier",
     "linked": "Éléments liés",
     "loadFailed": "Vos tâches n’ont pas pu être chargées.",
@@ -1389,11 +1484,12 @@
     "markedDone": "Tâche terminée",
     "matterTitle": "Dossier",
     "mattersFailed": "Vos dossiers n’ont pas pu être chargés.",
-    "membersFailed": "Les membres du dossier n’ont pas pu être chargés.",
     "name": "Nom de la tâche",
     "newTask": "Nouvelle tâche",
+    "noAccess": "Pas d’accès",
     "nobody": "Non attribué",
     "openMatter": "Ouvrir le dossier",
+    "overdueOn": "En retard depuis le {day}",
     "pickDescription": "Choisissez une tâche dans la liste pour l’afficher ici.",
     "pickTitle": "Choisissez une tâche",
     "priority": {
@@ -1442,7 +1538,7 @@
     "start": "Démarrer",
     "startFailed": "Le minuteur n’a pas pu être démarré. Réessayez.",
     "startTimer": "Démarrer un minuteur",
-    "title": "Minuteurs",
+    "title": "Temps",
     "unavailable": "Le suivi du temps n’est pas activé pour votre organisation."
   },
   "updates": {

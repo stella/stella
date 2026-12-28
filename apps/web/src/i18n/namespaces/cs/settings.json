@@ -24,7 +24,6 @@
     "deleteRefusedSubscription": "Tato organizace má předplatné, které se obnovuje. Nejprve ho zrušte v sekci Tarif a využití, poté organizaci smažte.",
     "deleteTypeToConfirm": "Pro potvrzení zadejte {name}.",
     "deleteWithoutAuditArchive": "Spolu s organizací se smaže i její záznam aktivit a jeho aktuální archiv nemáte. Doporučujeme si archiv nejprve stáhnout.",
-    "firmSetup": "Nastavení kanceláře",
     "general": "Obecné",
     "leaveDescription": "Ztratíte přístup ke spisům a datům této organizace. Nebudete už řešitelem svých otevřených úkolů v ní.",
     "leaveOrganization": "Opustit organizaci",
@@ -39,8 +38,7 @@
     "organizationId": "ID",
     "organizationLeft": "Opustili jste organizaci.",
     "planAndUsage": "Tarif a využití",
-    "timeAndBilling": "Čas a fakturace",
-    "toolsDescription": "Zapněte nebo vypněte vestavěné nástroje pro všechny v této organizaci."
+    "toolsDescription": "Kde může AI vyhledávat pro všechny v této organizaci."
   },
   "appearance": {
     "calendar": "Kalendář",
@@ -69,7 +67,7 @@
     "changeInSettings": "Přihlaste se do aplikace stella a změňte nastavení e-mailů.",
     "confirmAction": "Vypnout tyto e-maily",
     "confirmAllAction": "Vypnout všechny e-maily",
-    "confirmBody": "Vypněte e-maily pro tento druh oznámení, nebo všechny e-maily s oznámeními od aplikace stella. Znovu je můžete zapnout v nastavení.",
+    "confirmBody": "E-maily pro tento druh oznámení přestanou chodit. Znovu je můžete zapnout v nastavení.",
     "confirmTitle": "Přestat posílat tyto e-maily?",
     "doneAllBody": "Už vám nebudou chodit e-maily s oznámeními od aplikace stella. Znovu je můžete zapnout v nastavení.",
     "doneKindBody": "Už vám nebudou chodit e-maily pro: {kind}. Znovu je můžete zapnout v nastavení aplikace stella.",
@@ -77,22 +75,39 @@
     "expiredTitle": "Platnost odkazu vypršela",
     "invalidTitle": "Tento odkaz není platný"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Když se změní zákon citovaný v dovednosti, kterou můžete upravovat, napíše návrh Claude Code nebo Codex na vašem počítači a využije vaše vlastní předplatné. Dostane původní a nové znění ustanovení a dotčené řádky dovednosti.",
+    "running": "Na vašem počítači vzniká návrh při změně zákona",
+    "stopped": "Zastaveno do zítřka",
+    "title": "Psát na vašem počítači návrhy při změně zákona"
+  },
   "notifications": {
+    "cannotOpen": "Tuto položku už nelze otevřít",
     "empty": "Zatím žádná oznámení",
     "emptyUnread": "Žádná nepřečtená oznámení",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
-      "flowRunAwaitingApproval": "Pracovní postup <bdi>{flowName}</bdi> čeká na vaše schválení",
-      "flowRunCompleted": "Pracovní postup <bdi>{flowName}</bdi> byl dokončen",
-      "flowRunFailed": "Pracovní postup <bdi>{flowName}</bdi> selhal",
+      "chatComment": "<bdi>{actorName}</bdi>: nový komentář v chatu",
+      "chatShared": "<bdi>{actorName}</bdi>: sdílení chatu s vámi",
+      "comment": "<bdi>{actorName}</bdi>: nový komentář k úkolu",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi>: předaná položka pro vás",
       "localRunLimitReset": "Programovací agent ve vašem počítači může pokračovat ve vašem chatu",
-      "mention": "<bdi>{actorName}</bdi> vás zmínil v komentáři",
+      "mention": "<bdi>{actorName}</bdi>: zmínka o vás v komentáři",
       "reportExportFailed": "Export vaší zprávy se nezdařil",
       "reportExportSucceeded": "Vaše zpráva je připravena",
-      "taskAssigned": "<bdi>{actorName}</bdi> vám přiřadil úkol"
+      "requestAccepted": "<bdi>{actorName}</bdi>: vaše žádost byla přijata",
+      "requestDeclined": "<bdi>{actorName}</bdi>: vaše žádost byla zamítnuta",
+      "requestReopened": "<bdi>{actorName}</bdi>: vaše žádost byla znovu otevřena",
+      "taskAssigned": "<bdi>{actorName}</bdi>: nový úkol pro vás"
     },
     "loadOlder": "Načíst starší",
     "markAllRead": "Označit vše jako přečtené",
+    "mute": {
+      "mute": "Ztlumit tento úkol. Zmínky o vás vám budeme dál oznamovat.",
+      "muted": "Ztlumeno",
+      "unmute": "Ztlumeno. Zrušit ztlumení tohoto úkolu"
+    },
+    "newCount": "{count, plural, one {# nové} few {# nová} many {# nového} other {# nových}}",
     "preferences": {
       "channel": {
         "inApp": "V aplikaci",
@@ -103,17 +118,21 @@
           "description": "Když vaše organizace zveřejní oznámení.",
           "title": "Oznámení organizace"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Když workflow čeká na vaše schválení.",
-          "title": "Schvalování"
+        "chatComment": {
+          "description": "Když někdo přidá komentář ve vašem chatu nebo pod váš komentář ve sdíleném chatu.",
+          "title": "Komentáře v chatech"
         },
-        "flowRunCompleted": {
-          "description": "Když workflow, které jste spustili, skončí.",
-          "title": "Dokončená workflow"
+        "chatShared": {
+          "description": "Když s vámi někdo jmenovitě začne sdílet chat.",
+          "title": "Chaty sdílené s vámi"
         },
-        "flowRunFailed": {
-          "description": "Když workflow, které jste spustili, selže.",
-          "title": "Neúspěšná workflow"
+        "comment": {
+          "description": "Když někdo okomentuje váš úkol nebo úkol, který jste komentovali.",
+          "title": "Komentáře k úkolům"
+        },
+        "inboxItemPassedOn": {
+          "description": "Když vám někdo předá položku.",
+          "title": "Položky předané vám"
         },
         "localRunLimitReset": {
           "description": "Když agent pro programování ve vašem počítači může pokračovat v chatu, na který jste se ptali.",
@@ -130,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Když je export reportu, který jste spustili, připravený.",
           "title": "Hotové exporty reportů"
+        },
+        "requestAccepted": {
+          "description": "Když někdo přijme vaši žádost.",
+          "title": "Přijaté žádosti"
+        },
+        "requestDeclined": {
+          "description": "Když někdo zamítne vaši žádost.",
+          "title": "Zamítnuté žádosti"
+        },
+        "requestReopened": {
+          "description": "Když někdo znovu otevře vaši žádost.",
+          "title": "Znovu otevřené žádosti"
         },
         "taskAssigned": {
           "description": "Když vám někdo přidělí úkol.",
@@ -326,25 +357,39 @@
       "tokenHelp": "Tokeny: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Token bez hodnoty se vynechá i s oddělovačem."
     },
     "invitations": {
+      "alreadyInvited": "Už pozván(a)",
+      "alreadyListed": "Už na seznamu: {value}",
+      "alreadyMember": "Už je členem",
       "cancelConfirmDescription": "Odkaz z pozvánky zaslané na {email} přestane fungovat. Pokud chcete tuto osobu pozvat znovu, pošlete novou pozvánku.",
       "cancelInvitation": "Zrušit pozvánku",
-      "emailAddressLabel": "E-mailová adresa",
-      "emailAddressPlaceholder": "uzivatel@example.com",
+      "checkThese": "Zkontrolujte tyto pozvánky",
+      "editAddress": "Upravit {email}",
+      "emailAddressesLabel": "E-mailové adresy",
       "expires": "Vyprší",
-      "inviteMember": "Pozvat člena",
-      "inviteMemberDescription": "Odeslat pozvánku do vaší organizace",
+      "external": "Externí",
+      "invitePeople": "Pozvat lidi",
+      "invitePeopleDescription": "Pozvěte kolegy nebo další osoby do své organizace.",
       "invited": "Pozváno",
       "keepInvitation": "Ponechat pozvánku",
       "noInvitationsFound": "Nebyly nalezeny žádné pozvánky",
+      "nobodyToInvite": "Zadejte adresu někoho, kdo ještě není členem.",
+      "outcomeInvited": "Pozváno",
+      "outcomeNotSent": "Zatím neodesláno",
+      "outcomeRefused": "Nepozváno",
+      "peopleInvited": "{count, plural, one {Pozvána # osoba} few {Pozvány # osoby} many {Pozváno # osoby} other {Pozváno # osob}}",
+      "removeAddress": "Odebrat {email}",
       "resendInvitation": "Znovu odeslat pozvánku",
-      "sendInvitation": "Odeslat pozvánku",
+      "retryAddresses": "{count, plural, one {Zkusit znovu # adresu} few {Zkusit znovu # adresy} many {Zkusit znovu # adresy} other {Zkusit znovu # adres}}",
+      "roleForAll": "Role pro všechny na seznamu",
+      "sendInvitations": "{count, plural, one {Odeslat pozvánku} few {Odeslat # pozvánky} many {Odeslat # pozvánky} other {Odeslat # pozvánek}}",
       "statuses": {
         "accepted": "Přijato",
         "canceled": "Zrušeno",
         "expired": "Platnost vypršela",
         "pending": "Čeká",
         "rejected": "Odmítnuto"
-      }
+      },
+      "unconfirmedReason": "Server neodpověděl. Opakováním se druhá pozvánka neodešle."
     },
     "matterNumber": {
       "nextPreview": "Další reference",
@@ -432,7 +477,7 @@
       "confirmDelete": "Potvrdit smazání účtu",
       "dangerZone": "Nebezpečná zóna",
       "deleteAccount": "Smazat účet",
-      "deleteAccountConfirmDescription": "Opravdu chcete smazat svůj účet? O přístup přijdete natrvalo.",
+      "deleteAccountConfirmDescription": "Přístup ztratíte natrvalo. Smažou se i neuložené změny dokumentů, pokud se na ně nevztahuje právní pozastavení. Nejdřív si stáhněte, co si chcete ponechat.",
       "deleteAccountConfirmationLabel": "Pro pokračování opište tuto frázi",
       "deleteAccountConfirmationPhrase": "Smazání je nezvratný krok.",
       "deleteAccountOtpDescription": "Na váš e-mail jsme odeslali 6místný ověřovací kód. Pro potvrzení smazání jej zadejte níže.",
@@ -562,7 +607,6 @@
         "title": "Způsoby přihlášení",
         "unavailable": "Aby bylo možné odpojit způsoby přihlášení, musí být nakonfigurováno doručování e-mailů."
       },
-      "timezone": "Časové pásmo",
       "timezoneDescription": "Použije se pro časové údaje v oznámeních a e-mailech",
       "timezoneSaved": "Časové pásmo aktualizováno",
       "title": "Účet",
@@ -638,7 +682,7 @@
       "integrationsOverLimit": "Je připojeno příliš mnoho služeb. AI používá nástroje jen prvních {max}; odpojte službu, kterou nepotřebujete, a uvolněte místo jiné.",
       "integrationsTitle": "Připojené služby",
       "mcpAnonymizedLabel": "Anonymizovaný koncový bod",
-      "mcpAnonymizedShortNote": "Stejné nástroje, osobní údaje jsou skryté.",
+      "mcpAnonymizedShortNote": "Stejné nástroje, osobní údaje jsou skryté. Přesnost není stoprocentní.",
       "mcpFullNote": "Plný přístup k vašim spisům a dokumentům.",
       "mcpLawLabel": "Koncový bod právního korpusu",
       "mcpLawShortNote": "Jen veřejná judikatura a legislativa, bez dat ze spisů.",
@@ -655,12 +699,33 @@
       "writePolicyReadOnly": "Pouze pro čtení",
       "writePolicyUpdateError": "Nepodařilo se aktualizovat oprávnění k zápisu"
     },
+    "menu": {
+      "billing": "Fakturace",
+      "keyMissing": "Chybí klíč poskytovatele",
+      "mattersAndDocuments": "Spisy a dokumenty",
+      "notSetUp": "Nenastaveno",
+      "numbersAndTypes": "Čísla a typy",
+      "requiredForEveryone": "Povinné pro všechny",
+      "search": "Hledat v nastavení",
+      "signIn": "Přihlášení",
+      "signingIn": "Přihlašování",
+      "terms": "{count, plural, one {# pojem} few {# pojmy} many {# pojmu} other {# pojmů}}",
+      "toolsOn": "Zapnuto {on, number} z {total, number}",
+      "types": "{count, plural, one {# typ} few {# typy} many {# typu} other {# typů}}",
+      "vocabulary": "Slovník vaší kanceláře",
+      "whereFilesLive": "Kde jsou soubory uložené",
+      "whoDidWhat": "Kdo co udělal a kdy",
+      "words": "{count, plural, one {# slovo} few {# slova} many {# slova} other {# slov}}",
+      "yourFirm": "Vaše kancelář"
+    },
     "organization": {
-      "activeMembers": "Aktivní členové",
       "aiClientsAllMembers": "Všichni členové",
       "aiClientsAllMembersHint": "Členové, kterým to povolíte ve sloupci AI asistenti v tabulce výše, si připojení ponechají, až přístup omezíte.",
+      "aiClientsAllMembersMenuHint": "V nabídce … u člena výše vyberte „Může připojit AI asistenty“. Vybraným členům zůstanou připojení i po omezení přístupu.",
       "aiClientsAllowedMembers": "Jen členové, kterým to povolíte",
       "aiClientsAllowedMembersHint": "Členům to povolíte ve sloupci AI asistenti v tabulce výše. Členové bez povolení přijdou o AI asistenty, které připojili.",
+      "aiClientsAllowedMembersMenuHint": "V nabídce … u člena výše vyberte „Může připojit AI asistenty“. Zrušením zaškrtnutí odpojíte asistenty daného člena.",
+      "aiClientsCanConnect": "Může připojit AI asistenty",
       "aiClientsDisconnected": "{count, plural, one {Odpojeno # připojení AI asistenta.} few {Odpojena # připojení AI asistentů.} many {Odpojeno # připojení AI asistentů.} other {Odpojeno # připojení AI asistentů.}}",
       "aiClientsLimitConfirm": "Omezit přístup",
       "aiClientsLimitDescription": "{count, plural, =0 {Žádný člen nepřijde o připojení AI asistenta.} one {# člen bez povolení přijde o AI asistenty, které připojil.} few {# členové bez povolení přijdou o AI asistenty, které připojili.} many {# člena bez povolení přijde o AI asistenty, které připojil.} other {# členů bez povolení přijde o AI asistenty, které připojili.}} Noví členové povolení nemají, dokud jim ho nedáte.",
@@ -678,18 +743,18 @@
         "unsavedSections": "Neuložené změny: {sections}"
       },
       "anonymization": {
-        "addPlaceholder": "Jméno nebo slovo, které se má vždy anonymizovat",
+        "addPlaceholder": "Jméno nebo slovo",
         "deleteAction": "Odebrat ze seznamu",
         "deleteConfirm": "Odebrat „{value}“ ze seznamu? Pro tým se už nebude vždy anonymizovat.",
-        "description": "Jména a slova, která stella při anonymizaci vždy skryje, a to pro celý tým. Seznam můžete importovat z CSV, TXT nebo JSON.",
-        "emptyState": "Seznam je zatím prázdný. Přidejte první položku výše nebo seznam importujte.",
-        "entriesHeading": "Vždy anonymizovat ({count})",
-        "importHint": "CSV (canonical,label,variants), TXT (jedna položka na řádek) nebo JSON",
+        "emptyState": "Seznam je zatím prázdný.",
+        "importFiles": "Soubory k importu",
+        "importHint": "TXT s jedním jménem nebo slovem na řádek. CSV se sloupci canonical, label a variants, kde více variant odděluje znak |. JSON se stejnými poli.",
         "importParseError": "Soubor nelze přečíst. Použijte CSV, TXT nebo JSON.",
         "importSuccessToast": "{count, plural, one {Importována # položka.} few {Importovány # položky.} many {Importováno # položky.} other {Importováno # položek.}}",
-        "labelPickerAriaLabel": "Štítek údaje",
-        "labelPickerEmpty": "Žádný odpovídající typ.",
-        "labelPickerPlaceholder": "Typ",
+        "labelPickerAriaLabel": "Druh údaje",
+        "labelPickerEmpty": "Žádný odpovídající druh údaje.",
+        "listDescription": "Jména a slova, která stella při anonymizaci skryje celému týmu.",
+        "listTitle": "Vždy anonymizovat",
         "termAddedToast": "„{value}“ se teď bude vždy anonymizovat pro celý tým.",
         "title": "Anonymizace"
       },
@@ -704,7 +769,6 @@
       "auditLogsAllActions": "Všechny akce",
       "auditLogsAnyone": "Kdokoli",
       "auditLogsBefore": "Před",
-      "auditLogsChangedTo": "změněno na",
       "auditLogsCopyEntryId": "Kopírovat ID záznamu",
       "auditLogsDeletedResource": "smazaná položka: {kind}",
       "auditLogsEmpty": "Zatím žádná aktivita.",
@@ -992,7 +1056,7 @@
         "deleteSelectedTitle": "{count, plural, one {Odebrat # slovo?} few {Odebrat # slova?} many {Odebrat # slova?} other {Odebrat # slov?}}",
         "deleteWord": "Odebrat {word}",
         "deletedToast": "{count, plural, one {Odebráno # slovo.} few {Odebrána # slova.} many {Odebráno # slova.} other {Odebráno # slov.}}",
-        "description": "Slova a jména, která má diktování celého týmu psát správně, například jména klientů nebo anglické výrazy používané v jiném jazyce. stella z nich použije ta, která daný diktát potřebuje, takže seznam může být dlouhý.",
+        "description": "Slova a jména, která má diktování všem psát správně, například jména klientů.",
         "empty": "Přidejte slovo výše, nebo jich přidejte více ze seznamu či souboru.",
         "export": "Uložit seznam",
         "exportFileName": "slova-pro-diktovani.txt",
@@ -1025,7 +1089,7 @@
       "documentTypes": {
         "addPlaceholder": "Přidat typ dokumentu (např. pracovní smlouva)",
         "deleteFailed": "Typ dokumentu se nepodařilo smazat",
-        "description": "Určete typy dokumentů, které vaše organizace kontroluje. Playbooky se vztahují k těmto typům a klasifikátor AI do nich dokumenty zařazuje.",
+        "description": "stella řadí dokumenty do těchto typů a podle nich se používají playbooky.",
         "empty": "Zatím žádné typy dokumentů",
         "labelAria": "Název typu dokumentu",
         "reorder": "Změnit pořadí typu dokumentu",
@@ -1035,10 +1099,11 @@
       "knowhowGroups": "Skupiny pro sdílení know-how",
       "knowhowGroupsEmpty": "Zatím tu nejsou žádné skupiny.",
       "lawSuggestions": {
-        "description": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění, nejvýše pětkrát denně. Nic se nezmění, dokud návrh někdo neschválí. Využívá se k tomu vlastní AI klíč vaší organizace.",
+        "description": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění, nejvýše pětkrát denně. Nic se nezmění, dokud návrh někdo neschválí. Návrh vzniká na počítači člena, který s tím souhlasil, jinak pomocí vlastního AI klíče vaší organizace.",
+        "nobodyAgreed": "Návrhy nevznikají: vaše organizace nemá vlastní AI klíč a žádný člen nesouhlasil s použitím svého počítače.",
         "summary": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění. Nic se nezmění, dokud návrh někdo neschválí.",
         "title": "Návrhy při změně zákona",
-        "unavailable": "Nejprve přidejte vlastní AI klíč vaší organizace.",
+        "unavailable": "Přidejte vlastní AI klíč vaší organizace, nebo povolte akce AI na počítačích členů.",
         "usedUpToday": "Dnešních {limit} návrhů je vyčerpáno. Další přijdou zítra."
       },
       "legalPractice": "Právní praxe",
@@ -1050,8 +1115,6 @@
       "logo": "Logo",
       "logoInvalid": "Vyberte obrázek PNG, JPEG nebo WebP o velikosti do 5 MB.",
       "matterNumbering": "Číslování spisů",
-      "matterNumberingDescription": "Nastavte, jak se generují referenční čísla nových spisů",
-      "membersDescription": "Spravujte, kdo má přístup k této organizaci, a čekající pozvánky",
       "memoryExtraction": {
         "description": "Když je zapnuto, stella na pozadí prochází shrnutá vlákna chatů a navrhuje záznamy do paměti, které musí člověk potvrdit, než ovlivní asistenta. Běží to na vlastním klíči poskytovatele AI vašeho týmu, takže to nechte vypnuté, pokud nechcete, aby se toto využití AI na pozadí účtovalo na váš klíč.",
         "summary": "Z dřívějších chatů navrhuje záznamy do paměti, které potvrzuje člověk. Účtuje se na váš vlastní klíč poskytovatele.",
@@ -1234,7 +1297,7 @@
           "spValuesRail": "Zkopírovat údaje do Google",
           "spValuesTitle": "Zkopírujte údaje stella do Google"
         },
-        "intro": "Členové organizace se přihlašují účtem spravovaným vaším poskytovatelem identity. Deaktivace účtu u poskytovatele zablokuje další přihlášení přes SSO; při automatické správě členů (SCIM) poskytovatel člena z organizace také odebere. Dokud SSO nevynutíte, stávající způsoby přihlášení zůstávají v platnosti.",
+        "intro": "Členové organizace se přihlašují účtem spravovaným vaším poskytovatelem identity.",
         "oidc": {
           "connectIntro": "Ze zaregistrované aplikace zkopírujte URL vydavatele, ID klienta a tajný klíč klienta.",
           "connectRail": "Zadat údaje poskytovatele",
@@ -1375,9 +1438,6 @@
       "twoFactor": {
         "countsDescription": "S ověřovací aplikací: {enrolled, number}, přes SSO: {ssoIdentity, number}, bez nastavení: {notSetUp, number}",
         "enablerNotCovered": "Nejprve si nastavte dvoufaktorové ověřování pro svůj účet, nebo se přihlaste přes SSO vaší organizace.",
-        "intro": "Požadujte po všech členech, aby přihlášení potvrzovali ověřovací aplikací.",
-        "notSetUpOptional": "Tito členové nemají ověřovací aplikaci ani přihlášení přes SSO. Pokud dvoufaktorové ověřování zapnete jako povinné, nastaví si ho při příští návštěvě.",
-        "notSetUpRequired": "Tito členové si musí nastavit ověřovací aplikaci, než budou moci organizaci používat.",
         "notSetUpTitle": "Zatím nenastaveno",
         "notSetUpTooMany": "Členové bez nastavení: {count, number}. Je jich příliš mnoho na to, aby se zde vypsali.",
         "require": "Vyžadovat dvoufaktorové ověřování",
@@ -1395,7 +1455,6 @@
         "title": "Dvoufaktorové ověřování"
       },
       "uploadLogo": "Nahrát logo",
-      "usage": "Využití",
       "usageCheckoutProviderUnavailable": "Poskytovatel plateb není pro platbu online dostupný.",
       "usageDescription": "Limity využití a stav oprávnění pro tuto organizaci",
       "usageEmptyDescription": "Nakonfigurujte oprávnění k využití, aby organizace mohla používat měřené funkce AI.",
@@ -1442,6 +1501,28 @@
         "unavailable": "Této organizaci není k dispozici žádný rozhodovací model.",
         "updated": "Nastavení ověřování bylo aktualizováno"
       }
+    },
+    "words": {
+      "audit": "Auditní protokol",
+      "bankAccount": "Bankovní účet",
+      "closeAccount": "Zrušit účet",
+      "darkMode": "Tmavý režim",
+      "export": "Export dat",
+      "inLibrary": "V Knihovně.",
+      "inUserMenu": "V nabídce pod vaším jménem.",
+      "invitation": "Pozvánka",
+      "limit": "Limit využití",
+      "microphone": "Mikrofon",
+      "noPassword": "V aplikaci stella není žádné heslo ke změně. Jak se přihlašujete, najdete na stránce Přihlášení.",
+      "price": "Cena",
+      "prices": "Ceny",
+      "roles": "Role",
+      "rounding": "Zaokrouhlování",
+      "sessions": "Relace",
+      "subscription": "Předplatné",
+      "twoStep": "Dvoufázové ověření",
+      "vatNumber": "Daňové identifikační číslo",
+      "webAddress": "Webová adresa"
     }
   }
 }

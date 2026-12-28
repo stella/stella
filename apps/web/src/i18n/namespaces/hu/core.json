@@ -53,6 +53,7 @@
       "passportNumber": "Útlevélszám",
       "person": "Személy",
       "phoneNumber": "Telefonszám",
+      "referenceNumber": "Hivatkozási szám",
       "registrationNumber": "Cégjegyzékszám",
       "socialSecurityNumber": "Társadalombiztosítási szám",
       "taxIdentificationNumber": "Adóazonosító"
@@ -77,6 +78,8 @@
     "category": "Kategória",
     "categoryName": "Kategória neve",
     "changeColor": "Szín módosítása",
+    "changeNotSaved": "A módosítás nem lett mentve. Próbálja újra.",
+    "changedTo": "erre módosítva:",
     "chooseAction": "Válassza ki a megerősítendő műveletet.",
     "chooseFile": "Fájl kiválasztása",
     "citations": "Hivatkozások",
@@ -114,8 +117,6 @@
     "connect": "Csatlakozás",
     "connected": "Csatlakoztatva",
     "connecting": "Csatlakozás folyamatban…",
-    "connectionLost": "Kapcsolat megszakadt",
-    "connectionLostDescription": "Megszakadt a kapcsolat a szerverrel. Automatikus újrapróbálkozás.",
     "contactUs": "Lépjen kapcsolatba velünk",
     "convertTo": "Konvertálás",
     "copied": "Másolva",
@@ -134,7 +135,10 @@
     "customize": "Testreszabás",
     "date": "Dátum",
     "datePicker": {
+      "hint": "Például 4. 3. vagy holnap",
+      "invalid": "Adjon meg egy érvényes dátumot.",
       "label": "Dátumválasztó",
+      "monthLimit": "{year}. {month} csak {days} napos.",
       "nextDecade": "Következő évtized",
       "nextMonth": "Következő hónap",
       "nextYear": "Következő év",
@@ -179,6 +183,7 @@
     "done": "Kész",
     "doubleClickToRename": "Kattintson duplán az átnevezéshez",
     "download": "Letöltés",
+    "downloadCopy": "Másolat letöltése",
     "downloadOriginal": "Eredeti fájl letöltése",
     "downloading": "Letöltés folyamatban…",
     "dragAndDrop": {
@@ -242,6 +247,15 @@
           "number": "Számla: {number}",
           "review": "Szerződés ellenőrzése"
         },
+        "mail": {
+          "client": {
+            "text": "Küldöm az aláírt szerződést."
+          },
+          "court": {
+            "name": "Törvényszék",
+            "text": "A tárgyalás új időpontja március 14., 9:00."
+          }
+        },
         "matters": {
           "deadline": "Fellebbezés benyújtása",
           "deadlineWhen": "Határidő: {date}",
@@ -260,13 +274,6 @@
           "hourly": "Az ügyfél óránként <amount></amount> díjat fizet.",
           "parties": "A szerződés a következő ügyféllel jön létre: <client></client>.",
           "title": "Szolgáltatási szerződés"
-        },
-        "workflows": {
-          "approve": "Jóváhagyás",
-          "compare": "3 kikötés eltér az Ön mintaszövegétől",
-          "read": "Titoktartási megállapodás elolvasva",
-          "saved": "Mentve az ügybe",
-          "yourTurn": "Az Ön jóváhagyása"
         }
       }
     },
@@ -380,6 +387,7 @@
       "title": "A szervezet levélpapírja",
       "use": "A szervezet levélpapírjának használata"
     },
+    "listTruncated": "Csak az első {count} látható.",
     "loadFailed": "Nem sikerült betölteni.",
     "loadMore": "Több betöltése",
     "loading": "Betöltés",
@@ -405,6 +413,7 @@
     "nextMatch": "Következő találat",
     "noAuthor": "Nincs szerző",
     "noChangesToSave": "Nincs menthető módosítás.",
+    "noConnection": "Nincs kapcsolat a stella alkalmazással",
     "noDateToClear": "Nincs törölhető dátum.",
     "noFileChosen": "Nincs kiválasztott fájl",
     "noFiltersToClear": "Nincs törölhető szűrő.",
@@ -415,8 +424,10 @@
     "noType": "Nincs típus",
     "noVersions": "Nincs verzióelőzmény",
     "none": "Nincs",
+    "notConfirmed": "Nincs megerősítve",
     "notConnected": "Nincs csatlakoztatva",
     "notNow": "Most nem",
+    "notSaved": "Nincs mentve",
     "notStated": "Nincs megadva",
     "note": "Megjegyzés",
     "notes": "Megjegyzések",
@@ -453,6 +464,7 @@
     "reason": "Ok",
     "recommended": "Ajánlott",
     "reconnect": "Újracsatlakozás",
+    "reconnectFailed": "Többszöri újracsatlakozási kísérlet sem sikerült.",
     "reconnecting": "Újracsatlakozás…",
     "reference": "Hivatkozás",
     "refresh": "Frissítés",
@@ -487,6 +499,11 @@
     "scrollToBottom": "Görgetés az aljára",
     "scrollToTop": "Görgetés a tetejére",
     "search": "Keresés…",
+    "searchFinds": {
+      "countries": "A többi országot kereséssel találja meg.",
+      "languages": "A többi nyelvet kereséssel találja meg.",
+      "timeZones": "A többi időzónát kereséssel találja meg."
+    },
     "searchIn": "Keresés itt",
     "searchMembers": "Tagok keresése…",
     "selectAMatter": "Válasszon ügyet",
@@ -501,6 +518,7 @@
     "selectTimeEntry": "Válasszon egy időbejegyzést.",
     "selected": "Kijelölve",
     "selectedCount": "{count, plural, one {# kijelölve} other {# kijelölve}}",
+    "sendAgain": "Újraküldés",
     "sending": "Küldés folyamatban…",
     "settings": "Beállítások",
     "showAll": "Az összes megjelenítése",
@@ -567,7 +585,6 @@
     "website": "Webhely",
     "whenToUse": "Mikor használja",
     "workflow": "Munkafolyamat",
-    "workflows": "Munkafolyamatok",
     "you": "Ön",
     "zoomIn": "Nagyítás",
     "zoomOut": "Kicsinyítés"
@@ -608,7 +625,7 @@
       "accountDeletionOtpExpired": "Az ellenőrző kód lejárt. Kérjen új kódot.",
       "accountDeletionOtpInvalid": "Érvénytelen ellenőrző kód.",
       "accountDeletionSoleOwner": "A fiók törlése előtt adja át a kizárólagos tulajdonában lévő szervezetek tulajdonjogát, vagy törölje őket.",
-      "accountDeletionTaskReassignmentInvalid": "Ellenőrizze minden aktív feladat átadását. Minden célszemélynek az ügy másik, a feladathoz még nem rendelt tagjának kell lennie.",
+      "accountDeletionTaskReassignmentInvalid": "Ellenőrizze minden aktív feladat átadását. Minden célszemélynek olyan másik személynek kell lennie, aki meg tudja nyitni a feladat ügyét, és még nincs a feladathoz rendelve.",
       "accountDeletionTaskReassignmentLimitExceeded": "Túl sok aktív feladatot kell átadni. A fiók törlése előtt fejezzen be vagy adjon át néhány feladatot.",
       "agentRunAnonymizedRefusal": "Az ügynök a dokumentumait eredeti formájukban olvassa, ezért a neki szóló üzenet nem anonimizálható. Küldje el anonimizálás nélkül.",
       "aiConfigDecisionInvalid": "A döntési modell beállítása érvénytelen. Ellenőrizze a szolgáltatót és a modellt.",
@@ -627,6 +644,8 @@
       "anonymizationTermConflict": "Az egyik kifejezés megegyezik a tiltólista egy másik, eltérő írásmódú elemével. Hagyja ki, vagy előbb távolítsa el a másik elemet.",
       "anonymizationTermLimitReached": "A tiltólista elérte a kifejezések maximális számát. Távolítsa el a már nem szükséges kifejezéseket, vagy adjon hozzá kevesebbet.",
       "browserSiteGrantLimitReached": "Legfeljebb 100 webhelyet engedélyezhet. Előbb távolítson el egyet a Beállítások, Kapcsolatok részen.",
+      "chatCommentMentionNotReader": "Csak az említhető meg, aki már meg tudja nyitni ezt a csevegést. Törölje a nevet, majd próbálja újra.",
+      "chatMessageNotFound": "Ez az üzenet már nincs a csevegésben.",
       "chatQueueSenderFull": "Ebben a csevegésben már annyi üzenete vár, amennyi egy személynek lehet. Várjon, amíg néhányat elküld a rendszer.",
       "chatShareAlreadyParticipant": "Ez a csevegés már meg van osztva ezzel a személlyel.",
       "chatShareCoworkUnavailableForLocalRun": "Ez a csevegés egy számítógépen fut, ezért csak olvasásra osztható meg. Futtassa a felhőben, hogy közösen dolgozhassanak benne.",
@@ -651,6 +670,7 @@
       "clauseDirectivesInvalid": "Egy kapcsolt záradék érvénytelen direktívákat tartalmaz. Javítsa a záradékot a sablon kitöltése előtt.",
       "clauseDirectivesInvalidDetails": "A(z) {slotName} mezőben lévő {clauseName} záradék érvénytelen direktívákat tartalmaz. Nyissa meg a záradékszerkesztőt, javítsa ki a megadott bekezdéseket, és töltse ki újra a sablont.",
       "clauseDirectivesOverrideInvalidDetails": "A(z) {clauseName} záradék felülírt szövege a(z) {slotName} mezőben érvénytelen direktívákat tartalmaz. Javítsa ki a szöveget ehhez a kitöltéshez, majd próbálja újra.",
+      "commentMentionDocumentClosed": "A dokumentum már nincs megnyitva szerkesztésre, ezért a megemlített személyek nem kaptak értesítést. Nyissa meg újra, és említse meg őket egy új megjegyzésben.",
       "commentMentionNoAccess": "Az egyik megemlített személy nem tudja megnyitni ezt az ügyet. Törölje a nevét, vagy adjon neki hozzáférést, majd próbálja újra.",
       "correspondenceSourceChanged": "Ez a levelezés időközben megváltozott. Töltse be újra az oldalt, és próbálja újra.",
       "deeplKeyRejected": "A mentett DeepL-kulcsot a szolgáltató elutasította. Cserélje le a szervezet beállításaiban.",
@@ -660,7 +680,6 @@
       "encryptedContent": "A titkosított dokumentum tartalma nem nyerhető ki. Távolítsa el a jelszót a fájlból, és próbálja újra.",
       "filePropertyTypeImmutable": "A fájltulajdonság típusa nem módosítható. Tartsa meg a jelenlegi típust; más értékekhez hozzon létre egyéni tulajdonságot.",
       "fileSecurityRejected": "A fájlt egy biztonsági ellenőrzés elutasította. Távolítsa el a megjelölt tartalmat, és töltsön fel egy megtisztított másolatot.",
-      "flowReviewStepChanged": "Ez az ellenőrzési lépés már nincs nyitva. Döntés előtt nézze meg a munkafolyamat aktuális lépését.",
       "forbidden": "Nincs jogosultsága ehhez a művelethez.",
       "hostedCheckoutOpen": "Ennél a szervezetnél már van megnyitott fizetési folyamat. Fejezze be, vagy indítson újat, miután lejárt.",
       "hostedSubscriptionLive": "Ennek a szervezetnek már van előfizetése. Módosítsa a „Hosztolt használat kezelése” részben.",
@@ -676,7 +695,7 @@
       "invoiceBuyerNameMissing": "Hiányzik az ügyfél neve.",
       "invoiceBuyerVatIdMissing": "A fordított adózású számlához szükséges az ügyfél közösségi adószáma.",
       "invoiceExemptionReasonMissing": "Minden adómentes tételhez meg kell adni a mentesség jogalapját.",
-      "invoiceNumberSeriesMissing": "Állítson be alapértelmezett számsorozatot a számlákhoz a szervezeti beállítások Számsorozatok részében, majd állítsa ki a számlát.",
+      "invoiceNumberSeriesMissing": "Állítson be alapértelmezett számsorozatot a számlákhoz a számlázási beállításokban, majd állítsa ki a számlát.",
       "invoiceOriginalMissing": "A jóváírásnak hivatkoznia kell a kiállított számlára, amelyet helyesbít.",
       "invoiceSellerAddressMissing": "Az eladói profilhoz teljes cím kell: utca, város és ország.",
       "invoiceSellerLogoUnreadable": "Az eladói profil logója nem olvasható. Töltse fel újra, vagy távolítsa el az eladói profilban.",
@@ -754,6 +773,8 @@
       "sharepointSyncUnavailable": "A fájlok SharePointból és OneDrive-ról való naprakészen tartása nem érhető el.",
       "sharepointThrottled": "A Microsoft korlátozza a kéréseket. Próbálja újra rövidesen.",
       "sharepointWriteNotGranted": "A SharePointba és a OneDrive-ra való mentés nem engedélyezett a Microsoft-fiókja vagy a szervezete számára.",
+      "signalDeadlineDateFixed": "Használja a javasolt határidőt.",
+      "signalDueDateNotApplicable": "Törölje az esedékesség dátumát. Ez a művelet nem hoz létre feladatot és nem állít be határidőt.",
       "skillFromChatAnonymizedThread": "Anonimizált beszélgetésből egyelőre nem hozható létre készség.",
       "skillFromChatEmptyThread": "Ebben a beszélgetésben még nincs semmi, amiből készség hozható létre.",
       "skillFromChatLocalRunThread": "Ez a beszélgetés az Ön számítógépén fut, ezért a felhőben nem készül belőle készség.",
@@ -765,18 +786,24 @@
       "ssoAlreadyReviewed": "Ezt a kérést már jóváhagyták vagy elutasították.",
       "ssoDomainAlreadyExists": "Ez a domain már hozzá van adva.",
       "ssoDomainDnsFailed": "A DNS-lekérdezés nem sikerült. Próbálja újra néhány perc múlva.",
+      "ssoDomainLimitReached": "Elérte a domainkorlátot. Előbb távolítson el egy már nem használt domaint.",
       "ssoDomainVerifiedElsewhere": "Ezt a domaint már egy másik szervezet igazolta.",
       "ssoInvalidConfig": "A kapcsolat beállításai érvénytelenek. Ellenőrizze az identitásszolgáltató értékeit.",
       "ssoInvalidUrl": "Adjon meg érvényes https-címet.",
       "ssoLastProviderWhileRequired": "Ez az utolsó identitásszolgáltató, miközben az SSO kötelező. Előbb tegye az SSO-t választhatóvá.",
+      "ssoMemberLimitReached": "A szervezet elérte a lehetséges legnagyobb taglétszámot. További személy jóváhagyásához távolítson el valakit.",
       "ssoMembersNotSignedIn": "Néhány tag még nem jelentkezett be SSO-val. Mindenkinek egyszer be kell jelentkeznie SSO-val, mielőtt kötelezővé tehető.",
       "ssoOidcInvalidDocument": "A cím nem adott vissza érvényes OpenID Connect-konfigurációt.",
       "ssoOidcIssuerMismatch": "A szolgáltató konfigurációjában szereplő kibocsátó nem egyezik a megadott címmel.",
       "ssoOidcUnsupportedIssuer": "Ez az identitásszolgáltató nem támogatott.",
+      "ssoProviderInUseWhileRequired": "Néhány tag csak ezen a szolgáltatón keresztül tud bejelentkezni, és az SSO kötelező. Előbb tegye az SSO-t választhatóvá.",
+      "ssoProviderLimitReached": "Elérte az identitásszolgáltatók korlátját. Előbb távolítson el egy már nem használt szolgáltatót.",
       "ssoProviderRequired": "Az SSO kötelezővé tétele előtt csatlakoztasson egy identitásszolgáltatót.",
       "ssoProviderUnreachable": "Az identitásszolgáltató nem érhető el. Próbálja újra kicsit később.",
+      "ssoRequestProviderRemoved": "Az identitásszolgáltatót, amelyen keresztül ez a személy bejelentkezett, eltávolították. Utasítsa el a kérést, és küldjön neki meghívót.",
       "ssoSamlMetadataInvalidDocument": "A fájl vagy a cím nem tartalmaz érvényes SAML-metaadatokat.",
       "ssoSeatLimitReached": "Elérte a helykorlátot. Emelje meg, hogy több személyt jóváhagyhasson.",
+      "ssoSignInMethodRequired": "A szervezetében az SSO kötelező, és csak így tud oda bejelentkezni. Kérje meg az egyik adminisztrátort, hogy előbb tegye az SSO-t választhatóvá.",
       "usageLimitExceeded": "Elérte a használati korlátot.",
       "validationInvalid": "Egy mező olyan értéket tartalmaz, amely nem menthető.",
       "validationRequired": "Egy kötelező mező üres.",
@@ -797,6 +824,7 @@
     "failedToSaveTemplate": "Nem sikerült menteni a sablont",
     "failedToStartWorkflow": "Nem sikerült elindítani a munkafolyamatot",
     "matterNotFound": "Ügy nem található",
+    "printFailed": "A dokumentumot nem sikerült kinyomtatni",
     "uploadFailed": "Feltöltés sikertelen"
   },
   "feedback": {
@@ -859,10 +887,11 @@
     "starts_with": "ezzel kezdődik"
   },
   "guidance": {
-    "notCaseLaw": "Szabályozó hatóság által kiadott iránymutatás. Ez nem bírósági határozat.",
+    "notCaseLaw": "Hatósági útmutató, nem bírósági határozat",
     "openAtPublisher": "Megnyitás a kiadónál",
     "source": "Forrás: {attribution}",
-    "textUnavailable": "A dokumentum szövege itt nem érhető el. Olvassa el a kiadónál."
+    "textUnavailable": "A dokumentum szövege itt nem érhető el. Olvassa el a kiadónál.",
+    "title": "Útmutató"
   },
   "navigation": {
     "chat": "Csevegés",
@@ -899,10 +928,12 @@
   "routeError": {
     "backToMatters": "Vissza az ügyekhez",
     "copyReference": "Hibahivatkozás másolása",
-    "descriptionAdministrator": "Próbálja újra. Ha a probléma továbbra is fennáll, térjen vissza az ügyeihez, vagy forduljon rendszergazdájához az alábbi hivatkozással.",
-    "descriptionNone": "Próbálja újra. Ha a probléma továbbra is fennáll, térjen vissza az ügyeihez.",
-    "descriptionReport": "Próbálja újra. Ha a probléma továbbra is fennáll, térjen vissza az ügyeihez, vagy jelentse a problémát az alábbi hivatkozással.",
+    "descriptionAdministrator": "Próbálja újra kis idő múlva. Ha ismét előfordul, küldje el rendszergazdájának a Részletek alatti hivatkozást.",
+    "descriptionNone": "Próbálja újra kis idő múlva.",
+    "descriptionReport": "Próbálja újra kis idő múlva. Ha ismét előfordul, jelentse a Részletek alatt.",
     "errorReferencePending": "Várja meg, amíg megjelenik a hiba hivatkozási száma.",
+    "notAvailable": "Ez az oldal nem érhető el",
+    "notAvailableDescription": "Áthelyezték vagy törölték, vagy nem osztották meg Önnel.",
     "reference": "Hibahivatkozás",
     "reportProblem": "Probléma jelentése",
     "title": "Ezt az oldalt nem sikerült megnyitni"
@@ -970,8 +1001,24 @@
     "registryCredentialUserAgentHint": "Adja meg a szervezet nevét és egy kapcsolattartási e-mail-címet. Az adatokat biztonságosan mentjük a szervezet minden tagja számára.",
     "registryDetails": {
       "actingClause": "Képviselet módja",
+      "companiesHouseStatus": {
+        "administration": "Vagyonfelügyelő irányítása alatt",
+        "closed": "Bezárt",
+        "convertedClosed": "Átalakult vagy bezárt",
+        "dissolved": "Megszűnt",
+        "insolvencyProceedings": "Fizetésképtelenségi eljárás alatt",
+        "liquidation": "Felszámolás alatt",
+        "receivership": "Gondnoki kezelés alatt",
+        "registered": "Bejegyezve",
+        "removed": "Törölve a nyilvántartásból",
+        "unknown": "Ismeretlen állapot",
+        "voluntaryArrangement": "Önkéntes egyezség"
+      },
+      "companyDetails": "Cégadatok",
+      "copyWording": "Szöveg másolása",
       "courtFile": "Ügyszám",
       "dissolved": "Megszűnés",
+      "editFormat": "Formátum szerkesztése",
       "enrichmentUnavailable": "A cégnyilvántartás adatai átmenetileg nem érhetők el",
       "entered": "Bejegyzés",
       "established": "Alapítás",
@@ -1028,6 +1075,8 @@
     }
   },
   "session": {
+    "ended": "A munkamenete véget ért",
+    "endedDescription": "Bejelentkezés után visszatér erre az oldalra.",
     "expired": "A munkamenete lejárt",
     "expiredDescription": "Jelentkezzen be egy új lapon. A beírt tartalom ezen az oldalon marad.",
     "noOrganization": {
@@ -1068,7 +1117,6 @@
     "folderCreated": "Mappa létrehozva",
     "invitationCanceled": "Meghívó visszavonva",
     "invitationResent": "Meghívó újraküldve",
-    "invitationSent": "Meghívó elküldve",
     "matterNumberingUpdated": "Ügyszámozás frissítve",
     "memberAdded": "Tag hozzáadva",
     "memberRemoved": "Tag eltávolítva",

@@ -252,6 +252,8 @@ export type LegislationDocumentInput = {
   language: string;
   documentType?: string | null;
   status?: LegislationDocumentStatus;
+  /** Exclusive day for an in-force claim, independent of the legal window. */
+  claimCutoff?: string;
   /**
    * The day the publisher states this text takes effect. Beside a version
    * `as-published` it is the act's entry into force, and the version opens no

@@ -73,6 +73,7 @@ test("a build counts the acts written in several documents, apart by what cut th
       runInTransaction: async () =>
         await Promise.resolve(panic("The given payload reads no rows")),
       material: MATERIAL,
+      readTombstones: async () => panic("The fake payload reads no members"),
       nowMs: () => 0,
       recordBuildMs: () => undefined,
       payloadReader: async () =>

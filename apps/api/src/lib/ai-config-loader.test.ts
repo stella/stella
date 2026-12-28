@@ -75,6 +75,7 @@ describe("createOrgAISettingsGetter", () => {
       promptCachingEnabled: false,
       managedAIResidency: "eu",
       desktopAIActions: "preferred",
+      lawSuggestions: "off",
     } satisfies OrgSettingsForAuth;
     const load = mock(async () => settings);
     const getSettings = createOrgAISettingsGetter(load);
@@ -97,6 +98,7 @@ describe("createOrgAISettingsGetter", () => {
       promptCachingEnabled: null,
       managedAIResidency: null,
       desktopAIActions: null,
+      lawSuggestions: null,
     } as const;
     const loadUnreadable = mock(async () => unreadable);
     const getUnreadable = createOrgAISettingsGetter(loadUnreadable);
@@ -124,6 +126,7 @@ describe("createOrgAISettingsGetter", () => {
       promptCachingEnabled: false,
       managedAIResidency: "eu" as const,
       desktopAIActions: "preferred" as const,
+      lawSuggestions: "off" as const,
     }));
     const loadSecond = mock(async () => ({
       orgAIConfig: null,
@@ -131,6 +134,7 @@ describe("createOrgAISettingsGetter", () => {
       promptCachingEnabled: true,
       managedAIResidency: "us" as const,
       desktopAIActions: "preferred" as const,
+      lawSuggestions: "off" as const,
     }));
     const getFirst = createOrgAISettingsGetter(loadFirst);
     const getSecond = createOrgAISettingsGetter(loadSecond);

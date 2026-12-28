@@ -304,11 +304,11 @@ export const legislationDocuments = p.pgTable(
     windowDispositionBasis: p
       .varchar("window_disposition_basis", { length: 32 })
       .$type<LegislationWindowDispositionBasis>(),
+    /** First day an open version loses its in-force claim without closing its window. */
+    claimCutoff: p.date("claim_cutoff"),
     /**
-     * When the latest wording this version incorporates was published, and
-     * which act published it; null where the source states no such evidence.
-     * Returned beside the text and never compared with a read's date: which
-     * version applied is decided by its window alone.
+     * Publication date and act of the latest incorporated wording, if stated.
+     * Evidence only. Neither version selection nor the cutoff uses this date.
      */
     wordingPublication: jsonb(
       "wording_publication",

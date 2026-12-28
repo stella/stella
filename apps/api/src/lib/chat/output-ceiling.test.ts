@@ -29,6 +29,7 @@ import { logger } from "@/api/lib/observability/logger";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import type { TanStackTextFinishPolicy } from "@/api/lib/tanstack-ai-generate";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -198,6 +199,7 @@ const generate = async (
   const result = await Result.tryPromise(
     async () =>
       await generateTanStackTextForTask({
+        analytics: testModelAnalytics(),
         admission: testModelAdmission(organizationId),
         caching: { enabled: false, reason: "org-disabled" },
         dataClass: "customer",
@@ -374,6 +376,7 @@ const compactThread = async (keySource: keyof typeof KEY_SOURCES) => {
   const result = await compactChatMessagesForModel({
     abortSignal: AbortSignal.timeout(10_000),
     aiAnalytics: createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       analytics: {
         capture: () => undefined,
         flush: async () => undefined,

@@ -25,6 +25,9 @@ test("the record keeps what a leaving editor held only while a session is open",
   record.begin();
   typeAndLeave(record);
   expect(record.holdsUnsavedWork()).toBe(true);
+  // An upload that ends now cannot speak for what the editor left with.
+  record.markStored();
+  expect(record.holdsUnsavedWork()).toBe(true);
 
   record.end();
   expect(record.holdsUnsavedWork()).toBe(false);

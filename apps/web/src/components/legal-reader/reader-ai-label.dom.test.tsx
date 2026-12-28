@@ -13,7 +13,8 @@ GlobalRegistrator.register({ url: "https://app.example.test" });
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
-const { HeadnoteBlock } = await import("@stll/decision-reader/headnote-block");
+const { HeadnoteBlock, HeadnoteLead } =
+  await import("@stll/decision-reader/headnote-block");
 const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -259,6 +260,58 @@ describe("the AI mark at each place the reader marks generated text", () => {
     ).toBe("false");
   });
 
+  for (const [how, press] of [
+    [
+      "resting the pointer",
+      (words: HTMLElement) => {
+        fireEvent.pointerEnter(words, { pointerType: "mouse" });
+        fireEvent.mouseEnter(words);
+        fireEvent.mouseMove(words);
+      },
+    ],
+    [
+      "Enter",
+      (words: HTMLElement) => {
+        words.focus();
+        fireEvent.keyDown(words, { key: "Enter" });
+        fireEvent.click(words, { detail: 0 });
+      },
+    ],
+    [
+      "a tap",
+      (words: HTMLElement) => {
+        fireEvent.pointerDown(words, { pointerType: "touch" });
+        fireEvent.pointerUp(words, { pointerType: "touch" });
+        fireEvent.click(words, { detail: 1 });
+      },
+    ],
+  ] as const) {
+    test(`${how} on the leading sentence's author says what the words are worth, then the official disclosure`, async () => {
+      render(
+        <Providers>
+          <HeadnoteLead
+            characters={MODEL_HOLDING.length}
+            content="beside-decision"
+            label={messages.caseLaw.viewer.legalSentence}
+            origin={{ type: "ai" }}
+          >
+            {MODEL_HOLDING}
+          </HeadnoteLead>
+        </Providers>,
+      );
+      await act(async () => {
+        press(screen.getByRole("button", { name: "written by AI" }));
+      });
+      const card = await screen.findByRole("dialog", {
+        name: messages.caseLaw.viewer.aiWordsTitle,
+      });
+      const worth = within(card).getByText(
+        messages.caseLaw.viewer.aiWordsDetail,
+      );
+      expect(worth.nextElementSibling?.textContent).toBe(disclosure);
+    });
+  }
+
   test("a court's section names its court in words, and the card says how the words reached the reader", async () => {
     render(
       <Providers>
@@ -386,16 +439,24 @@ describe("the AI mark at each place the reader marks generated text", () => {
         language: "cs",
       },
       topics: ["Limitation periods"],
+      significance: {
+        text: "Later courts followed it.",
+        language: "en",
+        graphFingerprint: "cited",
+        generatedAt: "2026-02-01T00:00:00.000Z",
+        model: "test-model",
+        promptVersion: 1,
+      },
     } satisfies DecisionAnalysis;
     render(
       <Providers>
-        <AnalysisLayers analysis={analysis} citedLater={false} />
+        <AnalysisLayers analysis={analysis} citedLater />
       </Providers>,
     );
 
     const name = messages.caseLaw.analysis.aiLayer.replace(
       "{layer}",
-      () => messages.caseLaw.analysis.topics,
+      () => messages.caseLaw.analysis.treatment,
     );
     const mark = screen.getByRole("button", { name });
     expect(mark.closest("h3")).not.toBeNull();

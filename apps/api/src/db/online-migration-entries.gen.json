@@ -15,6 +15,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-agent-skill-icon",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-agent-skill-publication",
     "lifecycle": "pending",
     "type": "constraints"
@@ -90,6 +95,16 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-case-law-reread-ledger",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-reread-prior-keys",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-case-law-source-record-reference-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -131,6 +146,11 @@
   },
   {
     "id": "constraints-chat-queued-messages-computer-wait",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-chat-turn-placed-approvals-constraints",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -400,6 +420,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-notification-comment",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-notification-task-assigned-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -500,6 +525,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-signal-events",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-skill-law-proposals",
     "lifecycle": "pending",
     "type": "constraints"
@@ -510,7 +540,17 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-sso-pending-member-route",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-system-audit-changed-ids-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-thread-comments",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -579,6 +619,19 @@
         "tableName": "account",
         "isUnique": true,
         "definitionBody": "ON public.account USING btree (provider_id, account_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-agent-skill-law-jobs-waiting-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skill_law_jobs_waiting_idx",
+        "tableName": "agent_skill_law_jobs",
+        "isUnique": false,
+        "definitionBody": "ON public.agent_skill_law_jobs USING btree (organization_id, waits_until) WHERE (waits_until IS NOT NULL)"
       }
     ]
   },
@@ -1431,6 +1484,50 @@
     ]
   },
   {
+    "id": "indexes-case-law-reread-ledger",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_reread_items_settle_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": true,
+        "definitionBody": "ON public.case_law_reread_items USING btree (run_id, settle_no)"
+      },
+      {
+        "name": "case_law_reread_items_lease_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reread_items USING btree (run_id, lease_until) WHERE (lease_until IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-reread-prior-packs",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_reread_items_prior_text_pack_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reread_items USING btree (\"substring\"(prior_text_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"(prior_text_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
+      },
+      {
+        "name": "case_law_reread_items_prior_normalized_pack_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reread_items USING btree (\"substring\"(prior_normalized_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"(prior_normalized_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
+      },
+      {
+        "name": "case_law_reread_items_prior_ast_pack_idx",
+        "tableName": "case_law_reread_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reread_items USING btree (\"substring\"(prior_ast_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"(prior_ast_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-chat-content-v3-pending",
     "lifecycle": "finalized",
     "type": "indexes",
@@ -1825,6 +1922,32 @@
     ]
   },
   {
+    "id": "indexes-desktop-edit-handoffs-created-by-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "desktop_edit_handoffs_created_by_idx",
+        "tableName": "desktop_edit_handoffs",
+        "isUnique": false,
+        "definitionBody": "ON public.desktop_edit_handoffs USING btree (created_by)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-desktop-edit-sessions-created-by-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "desktop_edit_sessions_created_by_idx",
+        "tableName": "desktop_edit_sessions",
+        "isUnique": false,
+        "definitionBody": "ON public.desktop_edit_sessions USING btree (created_by)"
+      }
+    ]
+  },
+  {
     "id": "indexes-document-open-outstanding-indexes",
     "lifecycle": "pending",
     "type": "indexes",
@@ -1933,6 +2056,19 @@
     ]
   },
   {
+    "id": "indexes-file-chat-threads-user-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "file_chat_threads_user_idx",
+        "tableName": "file_chat_threads",
+        "isUnique": false,
+        "definitionBody": "ON public.file_chat_threads USING btree (user_id)"
+      }
+    ]
+  },
+  {
     "id": "indexes-file-comparison-uploads-org-user-idx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -1942,6 +2078,19 @@
         "tableName": "file_comparison_uploads",
         "isUnique": false,
         "definitionBody": "ON public.file_comparison_uploads USING btree (organization_id, user_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-folio-collab-rooms-seed-claimed-by-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "folio_collab_rooms_seed_claimed_by_idx",
+        "tableName": "folio_collab_rooms",
+        "isUnique": false,
+        "definitionBody": "ON public.folio_collab_rooms USING btree (seed_claimed_by) WHERE (seed_claimed_by IS NOT NULL)"
       }
     ]
   },
@@ -2115,6 +2264,19 @@
         "tableName": "invoices",
         "isUnique": false,
         "definitionBody": "ON public.invoices USING btree (workspace_id, original_invoice_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legal-holds-released-org-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legal_holds_released_org_idx",
+        "tableName": "legal_holds",
+        "isUnique": false,
+        "definitionBody": "ON public.legal_holds USING btree (organization_id, released_at) WHERE (released_at IS NOT NULL)"
       }
     ]
   },
@@ -2418,6 +2580,32 @@
     ]
   },
   {
+    "id": "indexes-notifications-comment-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "notifications_comment_idx",
+        "tableName": "notifications",
+        "isUnique": false,
+        "definitionBody": "ON public.notifications USING btree (comment_id) WHERE (comment_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-notifications-item-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "notifications_item_idx",
+        "tableName": "notifications",
+        "isUnique": false,
+        "definitionBody": "ON public.notifications USING btree (user_id, organization_id, entity_type, entity_id, created_at, id) WHERE in_inbox"
+      }
+    ]
+  },
+  {
     "id": "indexes-number-series-allocations-invoice-idx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -2466,6 +2654,32 @@
         "tableName": "organization_settings",
         "isUnique": false,
         "definitionBody": "ON public.organization_settings USING btree (memory_extraction_scheduled_at, organization_id) WHERE ((memory_extraction_enabled = true) AND (memory_extraction_scheduled_at IS NOT NULL))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-pdf-signing-sessions-created-by-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "pdf_signing_sessions_created_by_idx",
+        "tableName": "pdf_signing_sessions",
+        "isUnique": false,
+        "definitionBody": "ON public.pdf_signing_sessions USING btree (created_by)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-pending-uploads-user-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "pending_uploads_user_idx",
+        "tableName": "pending_uploads",
+        "isUnique": false,
+        "definitionBody": "ON public.pending_uploads USING btree (user_id)"
       }
     ]
   },
@@ -2838,6 +3052,19 @@
     ]
   },
   {
+    "id": "indexes-thread-comments",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "comments_thread_id_idx",
+        "tableName": "comments",
+        "isUnique": false,
+        "definitionBody": "ON public.comments USING btree (thread_id, id)"
+      }
+    ]
+  },
+  {
     "id": "indexes-time-entries-approval-queue-idx",
     "lifecycle": "finalized",
     "type": "indexes",
@@ -3001,6 +3228,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-agent-skill-icon",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-agent-skill-publication",
     "lifecycle": "pending",
     "type": "repairs"
@@ -3096,6 +3328,16 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-case-law-reread-ledger-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-reread-prior-keys-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-case-law-sitemap-packing-enrollment",
     "lifecycle": "finalized",
     "type": "repairs"
@@ -3167,6 +3409,11 @@
   },
   {
     "id": "repairs-chat-turn-ordinal-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-turn-placed-approvals-constraint-validations",
     "lifecycle": "pending",
     "type": "repairs"
   },
@@ -3521,6 +3768,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-notification-comment",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-notification-task-assigned-constraint-validations",
     "lifecycle": "pending",
     "type": "repairs"
@@ -3636,6 +3888,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-signal-events",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-skill-law-proposals",
     "lifecycle": "pending",
     "type": "repairs"
@@ -3646,7 +3903,17 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-sso-pending-member-route",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-system-audit-changed-ids-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-thread-comments",
     "lifecycle": "pending",
     "type": "repairs"
   },

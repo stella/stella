@@ -152,7 +152,7 @@ const readOrgRows = async (
     })
     .from(documentTypes)
     .where(eq(documentTypes.organizationId, organizationId))
-    .orderBy(asc(documentTypes.sortOrder));
+    .orderBy(asc(documentTypes.sortOrder), asc(documentTypes.key));
 
 const readRow = async (
   documentTypeId: SafeId<"documentType">,
@@ -188,7 +188,12 @@ describe("document-types write handlers", () => {
     const foreign = await createType(orgB, "Foreign type");
 
     await runHandler(reorderDocumentTypes, orgA, {
-      body: { orderedIds: [second.id, first.id] },
+      body: {
+        expectedOrder: (await readOrgRows(ids.orgA))
+          .map((row) => row.id)
+          .join(","),
+        orderedIds: [second.id, first.id],
+      },
     });
     const { items } = asTestRaw<{ items: DocumentTypeRow[] }>(
       await runHandler(listDocumentTypes, orgA, {}),
@@ -300,7 +305,12 @@ describe("document-types write handlers", () => {
     );
 
     const result = await runHandler(reorderDocumentTypes, context, {
-      body: { orderedIds: [c.id, a.id, b.id, foreign.id] },
+      body: {
+        expectedOrder: (await readOrgRows(ids.orgA))
+          .map((row) => row.id)
+          .join(","),
+        orderedIds: [c.id, a.id, b.id, foreign.id],
+      },
     });
 
     expect(getStatusCode(result)).toBeNull();

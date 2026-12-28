@@ -257,6 +257,59 @@ describe("a subagent run under an anonymizing boundary", () => {
   });
 });
 
+describe("a subagent run in a thread that named a value before", () => {
+  test("sends the value under its placeholder in the brief and in tool results", async () => {
+    const boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }> = {
+      anonymizationScopeId: "workspace-A",
+      // Recognises nothing: the thread's earlier mapping is all there is.
+      anonymizeFields: async ({ fields }) =>
+        await Promise.resolve(
+          Result.ok({ entityCount: 0, fields, redactionMap: new Map() }),
+        ),
+      excludedCanonicals: Promise.resolve([]),
+      gazetteerEntries: Promise.resolve([]),
+      literalPlaceholderAliases: new Map<string, string>(),
+      historicalRedactionMap: new Map([
+        ["[PERSON_1]", "Tomáš Vrbický"],
+        ["[CUSTOM_1]", "Termination for convenience"],
+      ]),
+      organizationId: ids.orgA,
+      pipelineContext: createPipelineContext(),
+      placeholderOffsets: new Map<string, number>(),
+      redactionMap: new Map<string, string>(),
+      sourcePlaceholders: new Set<string>(),
+      type: "anonymized",
+    };
+    const sent: string[] = [];
+
+    const { result } = await runScriptedSubagent(
+      [lookupStep, { finishReason: "stop", text: "done", type: "text" }],
+      {
+        systemUntrusted: "Write to Tomáš Vrbický",
+        thirdPartyBoundary: boundary,
+        wrapAdapter: (adapter) => ({
+          ...adapter,
+          chatStream: (options) => {
+            sent.push(
+              JSON.stringify([options.systemPrompts, options.messages]),
+            );
+            return adapter.chatStream(options);
+          },
+        }),
+      },
+    );
+
+    expect(result.outcome).toBe("completed");
+    expect(sent).toHaveLength(2);
+    for (const request of sent) {
+      expect(request).toContain("Write to [PERSON_1]");
+      expect(request).not.toContain("Tomáš Vrbický");
+      expect(request).not.toContain("Termination for convenience");
+    }
+    expect(sent.at(1)).toContain("[CUSTOM_1]");
+  });
+});
+
 describe("a subagent run whose anonymization output lost its field structure", () => {
   test("fails before any provider request", async () => {
     const dependencies = createRewritingAnonymizeDependencies((text) =>

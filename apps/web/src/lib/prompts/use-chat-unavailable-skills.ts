@@ -21,10 +21,10 @@ import { useQueryViewError } from "@/lib/use-query-view";
  * the server answers (and when there is no organization), so a menu offers
  * no skill it has not been told chat can finish.
  */
-export const useChatUnavailableSkills = (
+const useChatUnavailableSkillsResult = (
   organizationId: string | undefined,
   userId: string | undefined,
-): ReadonlyMap<string, readonly string[]> | undefined => {
+) => {
   const dataQuery = useQuery({
     ...chatUnavailableSkillsOptions(
       organizationId ?? "",
@@ -34,17 +34,27 @@ export const useChatUnavailableSkills = (
   });
   const dataView = queryView(dataQuery);
   useQueryViewError(dataView, "useChatUnavailableSkills:query");
-  const data =
-    dataView.type === "items" && dataView.refetchError === undefined
-      ? dataView.items
-      : undefined;
-  return data === undefined
+  return {
+    unavailable:
+      dataView.type === "items" && dataView.refetchError === undefined
+        ? dataView.items.unavailable
+        : undefined,
+    pending: dataView.type === "pending",
+  };
+};
+
+export const useChatUnavailableSkills = (
+  organizationId: string | undefined,
+  userId: string | undefined,
+): ReadonlyMap<string, readonly string[]> | undefined => {
+  const { unavailable } = useChatUnavailableSkillsResult(
+    organizationId,
+    userId,
+  );
+  return unavailable === undefined
     ? undefined
     : new Map(
-        data.unavailable.map(({ missingTools, skillId }) => [
-          skillId,
-          missingTools,
-        ]),
+        unavailable.map(({ missingTools, skillId }) => [skillId, missingTools]),
       );
 };
 
@@ -52,9 +62,18 @@ export const useChatUnavailableSkills = (
 export const useChatUnavailableSkillIds = (
   organizationId: string | undefined,
   userId: string | undefined,
-): UnavailableSkillIds => {
-  const unavailable = useChatUnavailableSkills(organizationId, userId);
-  return unavailable === undefined ? undefined : new Set(unavailable.keys());
+): { ids: UnavailableSkillIds; pending: boolean } => {
+  const { unavailable, pending } = useChatUnavailableSkillsResult(
+    organizationId,
+    userId,
+  );
+  return {
+    ids:
+      unavailable === undefined
+        ? undefined
+        : new Set(unavailable.map(({ skillId }) => skillId)),
+    pending,
+  };
 };
 
 /**

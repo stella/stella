@@ -868,30 +868,3 @@ export const createCitationAuthoritySweepRuntime = (
     clock,
   });
 };
-
-/** Remove cached contributions before the graph drops a decision's edges. */
-export const invalidateRemovedCitationAuthorityTx = async (
-  tx: CitationAuthorityTx,
-  decisionId: SafeId<"caseLawDecision">,
-): Promise<void> => {
-  // audit: skip — derived ranking invalidation belongs to the canonical removal audit.
-  // Counts are per work, so every version of the removed decision's work and
-  // of each work it cites holds its contribution.
-  await tx.execute(sql`
-    UPDATE case_law_decisions
-    SET citation_authority = 0, citation_count = 0
-    WHERE id IN (
-      SELECT unnest(${decisionWorkIdArraySql(sql`touched.id`)})
-        FROM (
-          SELECT ${decisionId}::uuid AS id
-          UNION
-          SELECT anchored.cited_decision_id
-            FROM ${workAnchoredCitationsSql({
-              direction: "outgoing",
-              workIds: decisionWorkIdArraySql(sql`${decisionId}::uuid`),
-            })}
-           WHERE anchored.cited_decision_id IS NOT NULL
-        ) touched
-    )
-  `);
-};

@@ -48,6 +48,7 @@ import { createHttpApp } from "@/api/http/app";
 import { mount } from "@/api/http/route";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { READ_STATUTE_PROJECTION } from "@/api/lib/chat/projections";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { wordingDate } from "@/api/lib/legal-search/legal-answer-basis";
 import { legislationCountriesFor } from "@/api/lib/legal-search/legislation-redistribution";
@@ -95,6 +96,7 @@ type Seed = {
   eli: string;
   slug?: string;
   status?: "repealed" | "unknown";
+  claimCutoff?: string;
   sourceId?: SafeId<"legislationSource">;
   language?: string;
   kind?: LegislationExpressionKind;
@@ -114,6 +116,32 @@ const version = (seed: Seed): SafeId<"legislationDocument"> => {
 };
 
 const daysFromToday = (days: number): string => legalDayFromToday("CZE", days);
+
+const shelfClaims = [-1, 0, 1, 2, 3].map((offset) =>
+  version({
+    eli: `CZ/2008/${String(740 + offset)}`,
+    from: daysFromToday(offset),
+    to: null,
+    claimCutoff: daysFromToday(offset <= 0 ? 1 : 2 * offset - 2),
+  }),
+);
+
+const claimDays = [-1, 0, 1].flatMap((offset) =>
+  [null, daysFromToday(7)].map((to, index) => {
+    const eli = `CZ/2008/${String(710 + 2 * offset + index)}`;
+    const claimCutoff = daysFromToday(offset);
+    const neighbour = version({ eli, from: "2008-01-01", to: "2009-01-01" });
+    const id = version({ eli, from: "2009-01-01", to, claimCutoff });
+    return {
+      eli,
+      id,
+      neighbour,
+      to,
+      date: daysFromToday(0),
+      expected: to !== null || offset > 0 ? "current" : "unknown",
+    } as const;
+  }),
+);
 
 // --- The two dated canaries ------------------------------------------------
 //
@@ -511,6 +539,7 @@ beforeAll(async () => {
       language: seed.language ?? "cs",
       documentType: "act",
       status: seed.status ?? "current",
+      claimCutoff: seed.claimCutoff ?? null,
       versionValidFrom: seed.from,
       versionValidTo: seed.to,
       expressionKind: seed.kind ?? "consolidation",
@@ -649,6 +678,8 @@ const listPageSchema = v.object({
     v.object({
       id: v.string(),
       eli: v.string(),
+      claimCutoff: v.optional(v.string()),
+      status: v.string(),
       validity: v.string(),
       amendmentCount: v.number(),
     }),
@@ -1334,7 +1365,37 @@ describe("stored wording evidence across the public route and read_statute", () 
       await listStatuteVersionsHandler({ ...options, legislationDb }),
   } satisfies NonNullable<AuthorizedMcpRequestContext["testDependencies"]>;
 
+  test.each(claimDays)(
+    "the claim for $eli leaves the wording and its neighbour readable",
+    async ({ eli, id, neighbour, expected, to }) => {
+      expect(await statedStatuses(eli, id)).toEqual({
+        resolved: [expected],
+        provision: [expected],
+        document: expected,
+      });
+      expect(await readEli(eli, "2008-06-01")).toMatchObject({
+        id: neighbour,
+        status: "historical",
+      });
+      expect(await readEli(eli)).toMatchObject({
+        id,
+        status: expected,
+        versionValidTo: to,
+        fulltext: `Text of ${eli}`,
+      });
+      expect((await listed()).find((item) => item.id === id)?.validity).toBe(
+        expected === "current" ? "in-force" : "unknown",
+      );
+    },
+  );
+
   test.each([
+    ...claimDays.map((row) => ({
+      ...row,
+      check: "dated_wording",
+      reason: undefined,
+      sourceDocument: undefined,
+    })),
     { eli: gapEli, date: "2010-01-01", reason: "before_first_wording" },
     { eli: gapEli, date: "2012-01-01", reason: "wording_gap" },
     { eli: gapEli, date: "2015-01-01", reason: "after_last_wording" },
@@ -1418,8 +1479,15 @@ describe("stored wording evidence across the public route and read_statute", () 
       });
     } else {
       expect(http.status).toBe(200);
-      expect(await http.json()).toMatchObject({ wordingCheck: entry.check });
-      expect(tool).toMatchObject({ statute: { wordingCheck: entry.check } });
+      const label = {
+        wordingCheck: entry.check,
+        ...("expected" in entry ? { status: entry.expected } : {}),
+      };
+      expect(await http.json()).toMatchObject(label);
+      expect(tool).toMatchObject({ statute: label });
+      expect(v.parse(READ_STATUTE_PROJECTION, tool).statute).toMatchObject(
+        label,
+      );
     }
   });
 });
@@ -1566,3 +1634,57 @@ test("two publishers cannot supply opposite edges of one gap", async () => {
     expect(resolved.basis.completeness).toBe("unchecked");
   }
 });
+
+test("the shelf never announces open wording with a cutoff", async () => {
+  const { enteringIntoForce, recentlyInForce } = await readLegislationShelf({
+    legislationDb,
+    country: "CZE",
+  });
+  expect(
+    [...enteringIntoForce, ...recentlyInForce].filter(({ id }) =>
+      shelfClaims.includes(id),
+    ),
+  ).toEqual([]);
+});
+
+test.each(claimDays)(
+  "today governs status and the requested day governs validity for $eli",
+  async ({ eli, id, to }) => {
+    const works = [1, 2, 0, -1, -2].map((offset) => ({
+      country: "CZE",
+      eli,
+      asOf: daysFromToday(offset),
+    }));
+    const { items } = await resolveStatutesHandler({ works }, legislationDb);
+    const provisions = await readLegislationProvisionVersions({
+      documentIds: [id],
+      legislationDb,
+      surface: "search",
+    });
+    const cutoff =
+      seeds.find((seed) => seed.id === id)?.claimCutoff ??
+      panic("Missing claim cutoff");
+    for (const [index, work] of works.entries()) {
+      const ended = to === null && work.asOf >= cutoff;
+      const expected = {
+        id,
+        status:
+          to === null && daysFromToday(0) >= cutoff ? "unknown" : "current",
+        ...(to === null ? { claimCutoff: cutoff } : {}),
+      };
+      expect(await readEli(eli, work.asOf)).toMatchObject(expected);
+      expect(items.at(index)?.statute).toMatchObject(expected);
+      expect(provisions.at(0)).toMatchObject({
+        id,
+        documentStatus: expected.status,
+        claimCutoff: cutoff,
+      });
+      expect(
+        (await listed({ asOf: work.asOf })).find((item) => item.id === id),
+      ).toMatchObject({
+        ...expected,
+        validity: ended ? "unknown" : "in-force",
+      });
+    }
+  },
+);

@@ -6,7 +6,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 GlobalRegistrator.register({
-  url: "http://localhost:3000/settings/organization/ai",
+  url: "http://localhost:3000/settings/organization/models",
 });
 const { cleanup, fireEvent, render, screen } =
   await import("@testing-library/react");
@@ -133,22 +133,58 @@ describe.each([
   );
 });
 
+const USED_UP =
+  "Today's 5 suggestions have been used. The next ones will follow tomorrow.";
+const { nobodyAgreed } = messages.settings.organization.lawSuggestions;
+
 test.each([
-  { name: "on and used up", enabled: true, usedUpToday: 5, shown: true },
+  {
+    name: "on and used up",
+    enabled: true,
+    usedUpToday: 5,
+    writer: "own_key" as const,
+    shown: USED_UP,
+  },
   {
     name: "on with calls left",
     enabled: true,
     usedUpToday: null,
-    shown: false,
+    writer: "own_key" as const,
+    shown: null,
   },
-  { name: "off", enabled: false, usedUpToday: 5, shown: false },
-])("law suggestions $name", ({ enabled, usedUpToday, shown }) => {
+  {
+    name: "on and written on members' computers",
+    enabled: true,
+    usedUpToday: null,
+    writer: "member_computers" as const,
+    shown: null,
+  },
+  {
+    name: "on with nobody to write them",
+    enabled: true,
+    usedUpToday: null,
+    writer: "nothing" as const,
+    shown: nobodyAgreed,
+  },
+  {
+    name: "off",
+    enabled: false,
+    usedUpToday: 5,
+    writer: null,
+    shown: null,
+  },
+])("law suggestions $name", ({ enabled, usedUpToday, writer, shown }) => {
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <PendingTextIntlScope formattingLocale="en">
           <LawSuggestionsControl
-            setting={{ enabled, available: true, usedUpToday }}
+            setting={{
+              enabled,
+              available: true,
+              writer,
+              usedUpToday,
+            }}
             canEdit
             pending={false}
             onChange={() => {}}
@@ -158,8 +194,8 @@ test.each([
     </IntlProvider>,
   );
   expect(
-    screen.queryAllByText(
-      "Today's 5 suggestions have been used. The next ones will follow tomorrow.",
+    [USED_UP, nobodyAgreed].filter(
+      (line) => screen.queryAllByText(line).length > 0,
     ),
-  ).toHaveLength(shown ? 1 : 0);
+  ).toEqual(shown === null ? [] : [shown]);
 });

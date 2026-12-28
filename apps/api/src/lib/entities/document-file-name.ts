@@ -140,6 +140,8 @@ export const readDocumentFile = async (
 
 type NameDocumentFileOptions = DocumentFileOptions & {
   name: string;
+  /** What a rename changes: the same name leaves the stored one as it is. */
+  previousName?: string | undefined;
   uploaded?: NamedDocumentFile | undefined;
 };
 
@@ -151,7 +153,13 @@ export type NamedDocumentFile = {
 /** Stores the document's name on its own file, for a rename and a new version. */
 export const nameDocumentFile = async (
   tx: Transaction,
-  { workspaceId, entityVersionId, name, uploaded }: NameDocumentFileOptions,
+  {
+    workspaceId,
+    entityVersionId,
+    name,
+    previousName,
+    uploaded,
+  }: NameDocumentFileOptions,
 ): Promise<NamedDocumentFile | null> => {
   const documentFile = await readDocumentFile(tx, {
     workspaceId,
@@ -160,10 +168,10 @@ export const nameDocumentFile = async (
   if (documentFile === null) {
     return null;
   }
-  const fileName = documentFileName(
-    name,
-    fileExtensionOf(documentFile.content),
-  );
+  const fileName =
+    name === previousName
+      ? documentFile.content.fileName
+      : documentFileName(name, fileExtensionOf(documentFile.content));
   const arrivedAs =
     uploaded?.fieldId === documentFile.fieldId ? uploaded.fileName : undefined;
   // An upload records its name also where the document's is the same: a later

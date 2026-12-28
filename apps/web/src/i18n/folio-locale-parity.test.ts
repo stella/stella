@@ -50,3 +50,17 @@ test.each(supportedLanguages)(
     ).toEqual([]);
   },
 );
+
+test.each(supportedLanguages)(
+  "%s names the contents list alike in the editor and the readers",
+  async (lang) => {
+    const { folio, statutes } = await loadLocaleMessages(lang);
+
+    expect(folio).toMatchObject({
+      editor: {
+        outlineTitle: statutes.outline,
+        showDocumentOutline: statutes.outline,
+      },
+    });
+  },
+);

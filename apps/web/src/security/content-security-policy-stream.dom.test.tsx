@@ -72,17 +72,29 @@ Object.assign(import.meta.env, {
   DEV: false,
   VITE_DOCUMENTS_BUCKET: "documents",
   VITE_DOCUMENTS_ENDPOINT: "https://objects.stella.test",
-  VITE_PUBLIC_TOOLS_ENABLED: "true",
+  VITE_PUBLIC_KNOWLEDGE_ENABLED: "true",
   // An indexable deployment, so the tools catalogue is a shareable document.
-  VITE_PUBLIC_TOOLS_INDEXING_ENABLED: "true",
+  VITE_PUBLIC_KNOWLEDGE_INDEXING_ENABLED: "true",
   VITE_SEO_INDEXABLE: "true",
-  VITE_PUBLIC_KNOWLEDGE_ENABLED: "false",
 });
 // Unsplit client-only leaf modules read browser globals during import.
 // Remove them before creating the router so the real render runs as SSR.
 const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
 GlobalRegistrator.register();
+const {
+  PRESENTATION_PREFS_COOKIE,
+  defaultPresentationPrefs,
+  serializePresentationPrefs,
+} = await import("../lib/account/presentation-prefs/preferences");
+const memberPrefs = serializePresentationPrefs({
+  ...defaultPresentationPrefs,
+  visitorLocale: "cs",
+  theme: "dark",
+  audienceHint: "member",
+});
 const { getRouter } = await import("../router");
+const { hashKey } = await import("@tanstack/react-query");
+const { sessionOptions } = await import("../lib/auth-query-options");
 await unregisterDomEnvironment();
 
 const PENDING_TEXT = "Pending";
@@ -362,21 +374,39 @@ for (const [pathname, shared] of [
 // The anonymous catalogue is a document a shared cache may store; a member's
 // page is private and keeps the per-response nonce.
 for (const [pathname, shared] of [
-  ["/tools", true],
+  ["/knowledge/tools/catalogue", true],
   ["/chat/new", false],
 ] as const) {
   test(`production ${pathname}: every inline SSR script is admitted by the response policy`, async () => {
     const request = new Request(`https://stella.test${pathname}`, {
       headers: {
         accept: "text/html",
-        ...(shared ? {} : { cookie: "session=fixture" }),
+        ...(shared
+          ? {}
+          : {
+              cookie: `session=fixture; ${PRESENTATION_PREFS_COOKIE}=${encodeURIComponent(memberPrefs)}`,
+            }),
       },
     });
     const errors: unknown[] = [];
+    const sessionReads: string[] = [];
     const response = await serveDocument(request, async () => {
       const rendered = await createRequestHandler({
         request,
-        createRouter: getRouter,
+        createRouter: () => {
+          const app = getRouter();
+          // Disabled session observers still create an idle cache entry.
+          app.options.context.queryClient.getQueryCache().subscribe((event) => {
+            if (
+              event.type === "updated" &&
+              event.action.type === "fetch" &&
+              event.query.queryHash === hashKey(sessionOptions.queryKey)
+            ) {
+              sessionReads.push(event.query.queryHash);
+            }
+          });
+          return app;
+        },
       })(async ({ router, responseHeaders }) => {
         expect(router.state.location.pathname).toBe(pathname);
         const result = await renderSsrResponse({
@@ -392,6 +422,7 @@ for (const [pathname, shared] of [
         if (result.isErr()) {
           throw result.error;
         }
+        expect(router.options.scrollRestoration).toBe(false);
         return result.value;
       });
       // The server applies the route's cache class the same way.
@@ -411,6 +442,15 @@ for (const [pathname, shared] of [
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(errors).toEqual([]);
+    if (shared) {
+      expect(sessionReads).toEqual([]);
+      expect(html).toMatch(/<html[^>]+lang="[^"]+"/u);
+      expect(html).toMatch(/<html[^>]+data-theme="[^"]+"/u);
+    } else {
+      expect(html).toMatch(/<html[^>]+lang="cs"/u);
+      expect(html).toMatch(/<html[^>]+data-theme="dark"/u);
+    }
+    expect(html).not.toContain("tsr-scroll-restoration");
     expect(html).toContain("/prepaint-init.js");
     expect(html).toContain("$_TSR.router=");
     await (shared

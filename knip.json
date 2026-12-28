@@ -97,6 +97,7 @@
         "src/web-contract.ts",
         // Callable receiver boundary for authenticated mail transport hosts.
         "src/lib/email/inbound/runtime.ts",
+        "src/handlers/chat/tools/execute/sandbox/script-worker.ts!",
         "src/lib/files/pdf-worker.ts!",
         "src/lib/files/document-mask-worker.ts!",
         "src/lib/files/office-evidence-worker.ts!",
@@ -129,6 +130,7 @@
     },
     "apps/web": {
       "entry": [
+        "scripts/migrations/main.ts",
         "src/runtime.ts!",
         // Derived and gitignored: the TanStack Router plugin skips gitignored
         // files, but configured entries are globbed without .gitignore.

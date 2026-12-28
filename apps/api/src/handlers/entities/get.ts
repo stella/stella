@@ -1,6 +1,8 @@
 import { Result } from "better-result";
+import { sql } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import { unsavedDocumentCopies } from "@/api/db/schema";
 import { encodeCitationCursor } from "@/api/handlers/entities/citations/list";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -11,6 +13,7 @@ import { attachDocumentCitationLinks } from "@/api/lib/document-citations/read-l
 import {
   CITATION_PREVIEW_LIMIT,
   extractionWithCitationPreview,
+  findFieldOfFile,
   resolveCurrentExtractionFileField,
   resolveCurrentFileSourceField,
   resolveDesignatedExtractionFileField,
@@ -30,6 +33,7 @@ type ReadEntityByIdHandlerProps = {
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   includeCitations?: boolean;
+  copyAuthor?: SafeId<"user">;
 };
 
 export const readEntityByIdHandler = async function* ({
@@ -37,6 +41,7 @@ export const readEntityByIdHandler = async function* ({
   workspaceId,
   entityId,
   includeCitations = true,
+  copyAuthor,
 }: ReadEntityByIdHandlerProps) {
   // Read the entity, its current version, and that version's fields in ONE
   // query via the `currentVersion` relation. Reading currentVersionId here and
@@ -55,6 +60,19 @@ export const readEntityByIdHandler = async function* ({
           workspaceId: {
             eq: workspaceId,
           },
+        },
+        // Probe the workspace, document and author index in the existing read.
+        // The separate, author-scoped list is needed only for a positive answer.
+        extras: {
+          hasUnsavedCopies: () =>
+            copyAuthor === undefined
+              ? sql<boolean>`false`
+              : sql<boolean>`exists (
+              select 1 from ${unsavedDocumentCopies}
+              where ${unsavedDocumentCopies.workspaceId} = ${workspaceId}
+                and ${unsavedDocumentCopies.entityId} = ${entityId}
+                and ${unsavedDocumentCopies.createdBy} = ${copyAuthor}
+            )`,
         },
         columns: {
           kind: true,
@@ -185,10 +203,7 @@ export const readEntityByIdHandler = async function* ({
   const refusal = entity.currentVersion.emailFilingRefusal;
   const refusedField =
     refusal &&
-    entity.currentVersion.fields.find(
-      ({ content }) =>
-        content.type === "file" && content.id === refusal.sourceFileId,
-    );
+    findFieldOfFile(entity.currentVersion.fields, refusal.sourceFileId);
   return Result.ok({
     ...(citationsStatus === undefined ? {} : { citationsStatus }),
     ...(citationsStatus === "failed" && citationsRetry !== undefined
@@ -206,6 +221,7 @@ export const readEntityByIdHandler = async function* ({
         ? { fieldId: refusedField.id, reason: refusal.reason }
         : null,
     entityId,
+    hasUnsavedCopies: entity.hasUnsavedCopies,
     kind: entity.kind,
     name: entity.name,
     currentVersionId: entity.currentVersion.id,
@@ -238,11 +254,12 @@ const config = {
 
 const readEntityById = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, params }) {
+  async function* ({ safeDb, workspaceId, params, user }) {
     const entityResult = yield* readEntityByIdHandler({
       safeDb,
       workspaceId,
       entityId: params.entityId,
+      copyAuthor: user.id,
     });
     if (entityResult.status === "error") {
       return entityResult;
@@ -251,6 +268,7 @@ const readEntityById = createSafeHandler(
     const entity = entityResult.value;
     return Result.ok({
       entityId: entity.entityId,
+      hasUnsavedCopies: entity.hasUnsavedCopies,
       kind: entity.kind,
       name: entity.name,
       currentVersionId: entity.currentVersionId,

@@ -637,3 +637,34 @@ test("the version gate's direct parent lookup covers its complete inherited scop
   });
   expect(versions?.refs).toHaveLength(1);
 });
+
+test("a policy admitting only rows without a matter keeps a table's matter scope, a wider one ends it", () => {
+  const tableName = "fixture_matter_or_thread_rows";
+  const ownWorkspace = (using: ReturnType<typeof sql>) => {
+    const table = pgTable(
+      tableName,
+      {
+        id: uuid("id").primaryKey(),
+        entityId: uuid("entity_id").references(() => schema.entities.id),
+        workspaceId: uuid("workspace_id"),
+      },
+      (columns) => [
+        ...entityFeaturePolicies(
+          columns,
+          new Map([
+            [columns.entityId, { target: "entities", kind: "owned-content" }],
+          ]),
+        ),
+        ...scopePolicies(tableName),
+        pgPolicy("thread_select", { for: "select", to: "stella", using }),
+      ],
+    );
+    return entityFeatureGateMetadata([schema.entities, table]).find(
+      (descriptor) => descriptor.tableName === tableName,
+    )?.ownWorkspace;
+  };
+
+  expect(ownWorkspace(sql`(workspace_id IS NULL AND true)`)).toBe(true);
+  expect(ownWorkspace(sql`(workspace_id IS NULL OR true)`)).toBe(false);
+  expect(ownWorkspace(sql`true`)).toBe(false);
+});

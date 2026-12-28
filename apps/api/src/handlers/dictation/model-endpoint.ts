@@ -34,6 +34,7 @@ import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 /**
  * What the dictation cleanups share: one model generation whose answer is
@@ -140,7 +141,7 @@ export const generateDictationAnswer = async <
         userId,
         safeDb,
         serviceTier: "standard",
-        workspaceId: null,
+        workspaceId: noMatter("unscoped_request"),
       },
     });
     const generated = await Result.tryPromise({

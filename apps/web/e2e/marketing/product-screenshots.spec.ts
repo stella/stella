@@ -622,11 +622,17 @@ const captureLocale = async ({
           .click();
         await expect(page.getByRole("grid")).toBeVisible();
         await page
+          .locator('[data-slot="workspace-view-toolbar"]')
           .getByRole("button", {
+            exact: true,
+            name: uiText(locale, "common.actions"),
+          })
+          .click();
+        await page
+          .getByRole("menuitem", {
             exact: true,
             name: uiText(locale, "workspaces.views.exportTable"),
           })
-          .first()
           .click();
         await expect(
           page.getByRole("menuitem", {

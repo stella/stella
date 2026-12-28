@@ -32,6 +32,9 @@ afterAll(async () => await unregisterDomEnvironment());
 
 const statute = {
   status: "current",
+  claimCutoff: null,
+  windowDispositionBasis: null,
+  versionValidTo: null,
   versionValidFrom: "2026-01-01",
   expressionKind: "consolidation",
   windowDisposition: "effective",
@@ -279,7 +282,7 @@ test.each([{ kind: "statute" }, { kind: "decision" }] as const)(
       const classes = [...crumb.classList];
       // Folding by the window's width would leave a narrow pane unfolded.
       expect(classes.filter((name) => /^(max-)?sm:/u.test(name))).toEqual([]);
-      if (classes.includes("min-w-0")) {
+      if (classes.some((name) => name.startsWith("min-w-"))) {
         expect(crumb.querySelector(".truncate")).not.toBeNull();
       } else {
         expect(classes).toContain("shrink-0");

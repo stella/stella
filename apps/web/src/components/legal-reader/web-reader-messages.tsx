@@ -26,6 +26,8 @@ export const useWebReaderMessages = (): ReaderMessages => {
     "caseLaw.reader.otherEdition": t("caseLaw.reader.otherEdition"),
     "caseLaw.reader.searchAdaptation": t("caseLaw.reader.searchAdaptation"),
     "caseLaw.notesFilter.ai": t("caseLaw.notesFilter.ai"),
+    "caseLaw.viewer.aiWordsTitle": t("caseLaw.viewer.aiWordsTitle"),
+    "caseLaw.viewer.aiWordsDetail": t("caseLaw.viewer.aiWordsDetail"),
     "caseLaw.viewer.courtWordsNotPart": t("caseLaw.viewer.courtWordsNotPart"),
     "caseLaw.viewer.courtWordsTitle": t("caseLaw.viewer.courtWordsTitle"),
     "aiDisclosure.title": t("aiDisclosure.title"),
@@ -84,6 +86,8 @@ export const useWebReaderMessages = (): ReaderMessages => {
       t("statutes.provisionPartTextUnavailable", { provisionLabel }),
     provisionEffectiveFrom: (date) =>
       t("statutes.provisionEffectiveFrom", { date }),
+    wordingStatedUntil: (dates) => t("statutes.wordingStatedUntil", dates),
+    statedUntil: (date) => t("statutes.statedUntil", { date }),
     textGapPage: (page) => t("statutes.textGap.page", { page: String(page) }),
     openWithQuote: (label, quote) =>
       t("legalReader.annotations.openWithQuote", { label, quote }),

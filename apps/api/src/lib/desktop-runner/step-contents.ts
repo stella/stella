@@ -26,8 +26,12 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
-import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
+import { decryptContent } from "@/api/lib/content-encryption";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import {
+  type MaskedStepText,
+  sealStepText,
+} from "@/api/lib/desktop-runner/run-output-mask";
 import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
 import { brandPersistedChatThreadId } from "@/api/lib/safe-id-boundaries";
@@ -304,12 +308,8 @@ const heldOr = (
 
 type StoreStepTextOptions = StepOptions & {
   kind: ChatLocalRunStepTextKind;
-  /** How many bytes the step produced. */
-  totalBytes: number;
-  /** The kept start of the step's text, within the text cap. */
-  text: string;
-  /** UTF-8 bytes of `text`. */
-  storedBytes: number;
+  /** The kept start of the step's text, masked, with its sizes. */
+  content: MaskedStepText;
 };
 
 /**
@@ -319,17 +319,11 @@ type StoreStepTextOptions = StepOptions & {
  */
 export const storeStepText = async (
   db: DesktopRunnerDb,
-  {
-    writer,
-    stepKey,
-    kind,
-    totalBytes,
-    text,
-    storedBytes,
-  }: StoreStepTextOptions,
+  { writer, stepKey, kind, content }: StoreStepTextOptions,
 ): Promise<StepContentSettlement> => {
   const { organizationId } = writer.owner;
-  const sealed = await encryptContent(organizationId, text);
+  const { text, totalBytes, storedBytes } = content;
+  const sealed = await sealStepText(organizationId, content);
   return await withAggregateTransaction(db, async (tx) => {
     const held = heldOr(await holdRun(tx, writer));
     if ("answer" in held) {
@@ -361,8 +355,7 @@ export const storeStepText = async (
           outcome: stored,
           totalBytes,
           storedBytes,
-          textEncrypted: sealed.ciphertext,
-          textIv: sealed.iv,
+          ...sealed,
         }
       : { kind, outcome: runBudgetReached, totalBytes, storedBytes: 0 };
     if (!(await writeStep(tx, run, stepKey, row))) {

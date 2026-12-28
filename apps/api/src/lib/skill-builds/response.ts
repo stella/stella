@@ -11,6 +11,9 @@ const UNPROJECTED_SKILL_BUILD_COLUMNS = [
   // known to the client from its session.
   "organizationId",
   "userId",
+  // Carried to the skill when a checked build is first saved.
+  "checkBasis",
+  "checkedAt",
 ] as const satisfies readonly (keyof SkillBuildRow)[];
 
 export const toSkillBuildResponse = (build: SkillBuildRow) => ({

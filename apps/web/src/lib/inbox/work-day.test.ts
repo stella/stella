@@ -2,9 +2,10 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { INBOX_LIST } from "@stll/api-contract/inbox";
 import { SIGNAL_VIEW } from "@stll/api-contract/signals";
 
-import { inboxCountOptions } from "@/lib/inbox/queries";
+import { inboxCountOptions, inboxPageOptions } from "@/lib/inbox/queries";
 import type { ViewLayout } from "@/lib/types";
 import { entityViewRowsOptions } from "@/lib/workspaces/queries/entity-views";
 
@@ -37,12 +38,28 @@ test("the badge and the work rows leave the day to the API", async () => {
           ? v.parse(v.looseObject({}), await request.json())
           : Object.fromEntries(searchParams);
       days.set(pathname, body["asOf"]);
-      return Response.json({ count: 0, items: [], nextCursor: null });
+      return Response.json({
+        needsYou: 2,
+        later: 1,
+        withOthers: 3,
+        items: [],
+        nextCursor: null,
+      });
     },
     { preconnect: originalFetch.preconnect },
   );
   const client = new QueryClient();
-  await client.query(inboxCountOptions(caller.organizationId, caller.userId));
+  const counts = await client.query(
+    inboxCountOptions(caller.organizationId, caller.userId),
+  );
+  expect(counts.needsYou).toBe(2);
+  await client.infiniteQuery(
+    inboxPageOptions(
+      caller.organizationId,
+      caller.userId,
+      INBOX_LIST.NEEDS_YOU,
+    ),
+  );
   await client.infiniteQuery(
     entityViewRowsOptions({
       ...caller,
@@ -52,7 +69,8 @@ test("the badge and the work rows leave the day to the API", async () => {
     }),
   );
   expect([...days]).toEqual([
-    ["/v1/signals/count", undefined],
+    ["/v1/inbox/count", undefined],
+    ["/v1/inbox", undefined],
     ["/v1/entity-views/query-window", undefined],
   ]);
 });

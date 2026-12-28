@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Skontrolovať prihlásené zariadenia",
-    "actionNote": "Tlačidlo otvorí Nastavenia › Zabezpečenie priamo pri tomto prihlásení.",
+    "actionNote": "Tlačidlo otvorí Nastavenia › Prihlásenie priamo pri tomto prihlásení.",
     "body": "Do vášho účtu sa práve niekto prihlásil z nového zariadenia alebo miesta.",
     "device": "Zariadenie",
     "deviceName": {
@@ -50,21 +50,21 @@
     "announcement": "Oznámenie",
     "assignedBy": "Pridelil(a)",
     "chat": "Chat",
+    "commentBy": "Komentár od",
     "item": "Položka",
     "matter": "Spis",
     "mentionedBy": "Zmienka od",
     "report": "Report",
-    "task": "Úloha",
-    "workflow": "Pracovný postup"
+    "sharedBy": "Zdieľanie od",
+    "task": "Úloha"
   },
   "notificationEmail": {
     "action": "Otvoriť v aplikácii stella",
     "detailsNotice": "Vaša organizácia uvádza v e-mailoch s oznámeniami podrobnosti. Správca ich môže vypnúť v nastaveniach organizácie.",
     "line": {
       "announcement": "Otvorte aplikáciu stella a prečítajte si ho.",
-      "flowRunAwaitingApproval": "Otvorte aplikáciu stella, skontrolujte krok a schváľte ho.",
-      "flowRunCompleted": "Otvorte aplikáciu stella a pozrite si výsledok.",
-      "flowRunFailed": "Otvorte aplikáciu stella a pozrite si, čo sa nepodarilo.",
+      "chatShared": "Otvorte aplikáciu stella a prečítajte si chat.",
+      "inboxItem": "Otvorte aplikáciu stella a pozrite si podrobnosti.",
       "localRunLimitReset": "Otvorte aplikáciu stella a pokračujte v chate.",
       "mention": "Otvorte aplikáciu stella a prečítajte si komentár.",
       "taskAssigned": "Otvorte aplikáciu stella a pozrite si úlohu."
@@ -92,11 +92,15 @@
   },
   "pushAlert": {
     "announcement": "Vaša organizácia zverejnila oznámenie",
-    "flowRunAwaitingApproval": "Pracovný postup čaká na vaše schválenie",
-    "flowRunCompleted": "Pracovný postup bol dokončený",
-    "flowRunFailed": "Pracovný postup zlyhal",
+    "chatComment": "V chate pribudol nový komentár",
+    "chatShared": "Niekto s vami zdieľa chat",
+    "comment": "K úlohe pribudol nový komentár",
+    "inboxItemPassedOn": "Bola vám odovzdaná položka",
     "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",
     "mention": "Niekto vás spomenul v komentári",
+    "requestAccepted": "Vaša žiadosť bola prijatá",
+    "requestDeclined": "Vaša žiadosť bola zamietnutá",
+    "requestReopened": "Vaša žiadosť je znovu otvorená",
     "taskAssigned": "Bola vám pridelená úloha"
   },
   "reportExportStatus": {
@@ -113,7 +117,7 @@
   },
   "securityAlert": {
     "action": "Skontrolovať nastavenia zabezpečenia",
-    "actionNote": "Tlačidlo otvorí Nastavenia › Zabezpečenie.",
+    "actionNote": "Tlačidlo otvorí Nastavenia › Prihlásenie.",
     "guidance": "Ak ste túto zmenu vykonali vy, nemusíte nič robiť. Ak nie, otvorte aplikáciu stella a ihneď skontrolujte nastavenia zabezpečenia.",
     "organizationRoleElevated": {
       "body": "Vaša rola v organizácii {organizationName} bola zmenená na {role, select, owner {vlastník} other {správca}}.",

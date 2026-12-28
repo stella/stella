@@ -72,11 +72,18 @@ test("quick entry opens and saves billable, and again for the next entry", async
       .getByRole("checkbox", { name: messages.billing.billable })
       .getAttribute("aria-checked");
 
-  for (const saved of [1, 2]) {
+  const duration = () =>
+    dialog.getByLabelText<HTMLInputElement>(messages.billing.duration).value;
+
+  for (const [index, { typed, minutes }] of [
+    { typed: "45", minutes: 45 },
+    { typed: "1:10", minutes: 70 },
+  ].entries()) {
     expect(billable()).toBe("true");
+    expect(duration()).toBe("");
     await act(async () => {
-      fireEvent.change(dialog.getByLabelText(messages.billing.minutes), {
-        target: { value: "45" },
+      fireEvent.change(dialog.getByLabelText(messages.billing.duration), {
+        target: { value: typed },
       });
       fireEvent.change(dialog.getByLabelText(messages.common.description), {
         target: { value: "Draft notice" },
@@ -87,15 +94,47 @@ test("quick entry opens and saves billable, and again for the next entry", async
         name: messages.billing.quickEntry.saveAndNew,
       }),
     );
-    await waitFor(() => expect(writes).toHaveLength(saved));
+    await waitFor(() => expect(writes).toHaveLength(index + 1));
     expect(writes.at(-1)).toMatchObject({
       method: "PUT",
-      body: { billable: true },
+      body: { billable: true, durationMinutes: minutes },
     });
     await waitFor(() =>
       expect(dialog.queryByDisplayValue("Draft notice") === null).toBe(true),
     );
   }
+});
+
+test("an unfinished duration is not dropped with the matter unasked", async () => {
+  serveTimeEntries({ entries: [] });
+  useQuickEntryStore.getState().openDialog(openQuickEntryScope);
+  render(
+    <TimeEntryFormsHost
+      client={seedTimeEntryForms(
+        new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+      )}
+      messages={messages}
+    >
+      <QuickEntryDialog />
+    </TimeEntryFormsHost>,
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  const matter = dialog.getByLabelText(messages.common.matter);
+  await pickMatter(matter);
+  await act(async () => {
+    fireEvent.change(dialog.getByLabelText(messages.billing.duration), {
+      target: { value: "1:" },
+    });
+  });
+  await act(async () => {
+    fireEvent.change(matter, { target: { value: "" } });
+  });
+  expect(
+    await screen.findByRole("alertdialog", {
+      name: messages.common.unsavedChanges,
+    }),
+  ).toBeDefined();
+  expect(screen.queryByDisplayValue("1:")).toBeTruthy();
 });
 
 test("a refused quick entry says why once and keeps the form", async () => {
@@ -130,7 +169,7 @@ test("a refused quick entry says why once and keeps the form", async () => {
   const dialog = within(await screen.findByRole("dialog"));
   await pickMatter(dialog.getByLabelText(messages.common.matter));
   await act(async () => {
-    fireEvent.change(dialog.getByLabelText(messages.billing.minutes), {
+    fireEvent.change(dialog.getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
     fireEvent.change(dialog.getByLabelText(messages.common.description), {
@@ -156,6 +195,7 @@ test("a refused quick entry says why once and keeps the form", async () => {
     ]);
     expect(dialog.queryAllByRole("alert")).toHaveLength(noticesBefore);
     expect(dialog.queryByDisplayValue("Draft notice")).toBeTruthy();
+    expect(dialog.queryByDisplayValue("45")).toBeTruthy();
   } finally {
     toasts.mockRestore();
   }
@@ -190,7 +230,7 @@ for (const [browser, profile] of [
       const dialog = within(await screen.findByRole("dialog"));
       await pickMatter(dialog.getByLabelText(messages.common.matter));
       await act(async () => {
-        fireEvent.change(dialog.getByLabelText(messages.billing.minutes), {
+        fireEvent.change(dialog.getByLabelText(messages.billing.duration), {
           target: { value: "45" },
         });
         fireEvent.change(dialog.getByLabelText(messages.common.description), {

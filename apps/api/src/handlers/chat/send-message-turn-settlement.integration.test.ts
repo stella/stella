@@ -53,6 +53,7 @@ import {
   SEARCH_PROJECTION_KIND,
 } from "@/api/lib/search/projection-repair-queue";
 import type { SearchProjectionRepairOutcome } from "@/api/lib/search/projection-repair-queue";
+import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
@@ -159,6 +160,7 @@ const loadExternalMcpToolsForTest = async () => {
 const sendMessage = createSendMessage({
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
+  announceCommentsChange: () => undefined,
   flushSearchRepairs: async (sourceIds) => {
     const flush = flushSearchRepairs({
       deps: createSearchProjectionRepairDeps(executeRowsDatabase(testDb)),
@@ -174,7 +176,7 @@ const sendMessage = createSendMessage({
     webSearchProvider: null,
   }),
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
-  streamResponse: streamChatMock,
+  streamResponse: createChatStreamMock(streamChatMock),
   uploadMessageFiles: uploadMessageFilesWithRollback,
 });
 type SendMessageCtx = Parameters<typeof sendMessage.handler>[0];

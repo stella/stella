@@ -495,6 +495,12 @@ const getAssistantStartMessageId = ({
     return getOrCreateMessageId();
   }
 
+  // The SDK places a card by the call this stream opened, or else in the open
+  // answer. A call held for an approval was opened by an earlier stream.
+  if (chunk.type === EventType.CUSTOM && chunk.name === "ui-resource") {
+    return getOrCreateMessageId();
+  }
+
   return null;
 };
 

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { deepStrictEqual, strictEqual } from "node:assert";
-import path from "node:path";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { validateLetterhead } from "@stll/docx-authoring/letterhead";
@@ -22,18 +21,19 @@ import {
   templates,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
+import type create from "@/api/handlers/templates/fills/create";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { installFileComparisonCapacity } from "@/api/tests/helpers/file-comparison-capacity";
 import { executeRowsTransaction } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   type ActorFixture,
   withPostgresActor,
 } from "@/api/tests/helpers/postgres-actor-workflow";
 import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
-import { installPgliteMigration } from "@/api/tests/pglite-schema";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -127,6 +127,12 @@ export const readNotice = async (bytes: Uint8Array) => {
   return stories;
 };
 
+/** What saving a fill into a matter answers. */
+export type StoredFill = Extract<
+  Awaited<ReturnType<typeof create.handler>>,
+  { fieldId: unknown }
+>;
+
 export const noticeDelivery = (
   owner: { organizationId: string; userId: string },
   expectedContents: Awaited<ReturnType<typeof readNotice>>,
@@ -141,6 +147,7 @@ export const noticeDelivery = (
       undecidedConditions: [],
       unrestoredFields: [],
     },
+    ranOn: null,
   },
   readContents: readNotice,
   expectedContents,
@@ -273,22 +280,7 @@ export const templateFillFixture = (
   beforeAll(async () => {
     fixture = await getRlsFixture();
     if (mode === "download") {
-      await fixture.testDb.transaction(async (db) => {
-        const [census] = await db
-          .select({
-            installed: sql<boolean>`to_regprocedure('public.file_comparison_outstanding_capacity()') IS NOT NULL`,
-          })
-          .from(sql`(values (1)) as probe(id)`);
-        if (!census?.installed) {
-          await installPgliteMigration({
-            db,
-            migrationPath: path.resolve(
-              import.meta.dir,
-              "../../../drizzle/20261120170600_file_comparison_capacity_census/migration.sql",
-            ),
-          });
-        }
-      });
+      await installFileComparisonCapacity(fixture.testDb);
     }
   }, 120_000);
   afterAll(async () => await releaseRlsFixture());

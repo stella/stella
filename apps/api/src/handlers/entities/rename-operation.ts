@@ -149,6 +149,7 @@ export const createRenameEntityHandler = ({
                   entity.currentVersionId ??
                   panic("Entity has no currentVersion"),
                 name,
+                previousName: entity.name,
               });
 
         await recordAuditEvent(tx, {

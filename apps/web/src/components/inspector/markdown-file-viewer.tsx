@@ -16,7 +16,14 @@ type MarkdownFileViewerProps = {
 };
 
 export const MarkdownFileViewer = ({
-  draft: { currentText, editorRef, isSaving, setDraft, textQuery },
+  draft: {
+    comparedText,
+    currentText,
+    editorRef,
+    isSaving,
+    setDraft,
+    textQuery,
+  },
   readOnly,
   tabId,
 }: MarkdownFileViewerProps) => {
@@ -52,6 +59,7 @@ export const MarkdownFileViewer = ({
     <div className="contents" data-print-root="">
       <MarkdownHybridEditor
         allowsImageSource={isSafeMarkdownPreviewImageSrc}
+        baseline={comparedText}
         // The text is unsaved from the first keystroke.
         changeEmission="immediate"
         label={t("markdownEditor.rawLabel")}

@@ -35,11 +35,8 @@ export const NOT_YET_OWNED_KINDS = [
   "list-verification.start",
   "playbooks.derive-ask",
   "properties.preview",
-  "report-export.background",
-  "report-export.start",
   "skill-blind-tests.background",
   "skill-blind-tests.start",
-  "templates.fill",
   "workflow.background",
   "workflow.start",
 ] as const;
@@ -58,19 +55,6 @@ export const OWN_PATH_KINDS = [
     file: "handlers/chat/local-run-chunks.ts",
     call: "control.startRun",
   },
-  {
-    // A manual run's AI steps are the owner's completions; an automated run
-    // acts for no member and has only the cloud.
-    kind: "flow.background",
-    file: "lib/flows/flow-executor.ts",
-    call: "generateCustomerText",
-  },
-  {
-    // Asks no model itself: it admits the run whose steps the executor runs.
-    kind: "flow.start",
-    file: "handlers/flows/runs/start.ts",
-    call: "refusalBeforeStart",
-  },
 ] as const;
 
 /** Typed decisions asked without the owner's completion, by decision id. */
@@ -78,6 +62,7 @@ const CLOUD_ONLY_DECISIONS = [
   "case-law.citation-check",
   "case-law.research-answers",
   "lists.verification.verdict",
+  // Only in a chat turn, and where the decision model alone may answer.
   "template.condition",
   "workflow.table-batch",
 ] as const;
@@ -149,7 +134,7 @@ export const HAND_WRITTEN_CHAT_TOOLS = {
   show_visual: CLOUD_ONLY_CHAT_TOOL,
   skill_build: CLOUD_ONLY_CHAT_TOOL,
   spawn_subagents: "subagents",
-  suggest_changes: CLOUD_ONLY_CHAT_TOOL,
+  suggest_changes: "suggest_changes",
   suggest_template_fields: CLOUD_ONLY_CHAT_TOOL,
   "update-current-skill-body": CLOUD_ONLY_CHAT_TOOL,
   "update-current-skill-resource": CLOUD_ONLY_CHAT_TOOL,

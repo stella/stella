@@ -63,6 +63,7 @@ import {
   getTanStackTextModelInfoById,
   getTanStackTextModelInfoForTask,
 } from "@/api/lib/tanstack-ai-models";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const SPAN_EDIT_TIMEOUT_MS = 45_000;
 /** Read by the structured-output role contract test. @public */
@@ -358,7 +359,7 @@ export const createProposeMessageSpanEdit = ({
         safeDb,
         serviceTier: "standard",
         userId: user.id,
-        workspaceId: loaded.thread.workspaceId,
+        workspaceId: loaded.thread.workspaceId ?? noMatter("unscoped_chat"),
       },
       feature: "chat.span_edit",
       modelTask: "chat",

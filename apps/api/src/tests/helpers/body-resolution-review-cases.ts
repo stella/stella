@@ -37,5 +37,8 @@ export const BODY_RESOLUTION_REVIEW_CASES = [
   },
 ] as const;
 
+/** The decision's own number, as metadata states it and the court prints it. */
+export const PRINTED_CASE_NUMBER = "1 Cdo 1/2026";
+
 // The full MCP read includes text. Ask for the publisher fields as well.
 export const BODY_RESOLUTION_MCP_FIELDS = ["metadata", "textFields"] as const;

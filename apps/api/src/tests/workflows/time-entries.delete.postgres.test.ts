@@ -1,6 +1,8 @@
+import { BILLING_STATUS } from "@/api/db/schema";
 import deleteTimeEntry from "@/api/handlers/time-entries/delete";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { refusesStaleWrite } from "@/api/tests/helpers/stale-write";
 import { withTimeEntryWorkflow } from "@/api/tests/helpers/time-entry-workflow";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
@@ -10,7 +12,16 @@ testPostgresWriteWorkflow(
   async (verify, databaseUrl) => {
     await withTimeEntryWorkflow(
       databaseUrl,
-      async ({ context, read, entryId, neighborId, userId, draft }) => {
+      async ({
+        context,
+        read,
+        entryId,
+        neighborId,
+        userId,
+        draft,
+        setStatus,
+        versionOf,
+      }) => {
         const input = (role: "member" | "owner") =>
           createTestHandlerContext<
             Parameters<typeof deleteTimeEntry.handler>[0]
@@ -41,6 +52,36 @@ testPostgresWriteWorkflow(
             ],
           },
         });
+
+        const removeSeen = async (expectedUpdatedAt: string | null) =>
+          await deleteTimeEntry.handler(
+            createTestHandlerContext<
+              Parameters<typeof deleteTimeEntry.handler>[0]
+            >({
+              ...context("DELETE", "owner"),
+              body: {
+                id: neighborId,
+                expectedUpdatedAt,
+                expectedStatus: BILLING_STATUS.DRAFT,
+              },
+            }),
+          );
+        await refusesStaleWrite({
+          read,
+          write: async () => await removeSeen("2026-01-01T00:00:00.000Z"),
+        });
+        // An entry handed in or approved meanwhile is never written off by
+        // someone who meant to delete a draft.
+        for (const status of [
+          BILLING_STATUS.SUBMITTED,
+          BILLING_STATUS.APPROVED,
+        ]) {
+          await setStatus(neighborId, status);
+          await refusesStaleWrite({
+            read,
+            write: async () => await removeSeen(await versionOf(neighborId)),
+          });
+        }
       },
     );
   },

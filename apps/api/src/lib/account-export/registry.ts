@@ -31,6 +31,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
   },
+  account_deletion_remainders: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
+  },
   account_deletion_requests: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
@@ -58,6 +62,7 @@ export const ACCOUNT_EXPORT_REGISTRY = {
   // The drafts of a person's private skills travel with their agent_skills row.
   agent_skill_draft_files: { type: "nested", within: "agent_skills" },
   agent_skill_drafts: { type: "nested", within: "agent_skills" },
+  agent_skill_law_member_settings: { type: "exported" },
   agent_skill_grants: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
@@ -324,6 +329,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
   },
+  document_comment_mentions: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
   comments: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
@@ -414,6 +423,16 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
   },
   member: { type: "exported" },
+  // Which work rows a person put off, saw or passed on.
+  inbox_item_marks: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
+  // Which tasks the member silenced: ids and a time, no content of theirs.
+  notification_mutes: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.noUserContent,
+  },
   notifications: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.derived,
@@ -649,6 +668,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
   },
   two_factor: { type: "exempt", reason: ACCOUNT_EXPORT_EXEMPT_REASON.security },
+  unsaved_document_copies: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
   usage_allocations: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.derived,

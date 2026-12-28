@@ -8,6 +8,7 @@ import type {
   NotificationChannel,
   NotificationChannelSet,
   NotificationPreferenceMatrix,
+  NotificationPreferencesResponse,
 } from "@stll/api-contract/notification-preferences";
 import {
   NOTIFICATION_KIND,
@@ -38,15 +39,22 @@ const channels = (
  * Every kind shows in the app. A phone buzzes and an email goes out for what
  * asks something of the person; a chat they asked to hear about once their
  * agent can continue also reaches their phone, and an export they started
- * mails them its outcome, since they asked for both.
+ * mails them its outcome, since they asked for both. A comment that names
+ * nobody reaches the phone but sends no email unless they ask for it, and
+ * neither does a chat shared with them. What moves through the Inbox stays in
+ * the app unless they ask for more.
  */
 export const NOTIFICATION_CHANNEL_DEFAULTS = {
   [NOTIFICATION_KIND.MENTION]: channels(true, true, true),
+  [NOTIFICATION_KIND.COMMENT]: channels(true, true, false),
+  [NOTIFICATION_KIND.CHAT_COMMENT]: channels(true, true, false),
+  [NOTIFICATION_KIND.CHAT_SHARED]: channels(true, true, false),
   [NOTIFICATION_KIND.TASK_ASSIGNED]: channels(true, true, true),
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: channels(true, true, true),
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: channels(true, true, false),
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: channels(true, false, false),
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: channels(true, false, false),
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: channels(true, false, false),
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: channels(true, false, false),
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: channels(true, true, false),
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: channels(true, false, false),
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: channels(true, false, true),
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: channels(true, false, true),
   [NOTIFICATION_KIND.ANNOUNCEMENT]: channels(true, false, false),
@@ -95,21 +103,27 @@ export const resolveNotificationPreferences = (
     );
   return {
     [NOTIFICATION_KIND.MENTION]: entry(NOTIFICATION_KIND.MENTION),
+    [NOTIFICATION_KIND.COMMENT]: entry(NOTIFICATION_KIND.COMMENT),
+    [NOTIFICATION_KIND.CHAT_COMMENT]: entry(NOTIFICATION_KIND.CHAT_COMMENT),
+    [NOTIFICATION_KIND.CHAT_SHARED]: entry(NOTIFICATION_KIND.CHAT_SHARED),
     [NOTIFICATION_KIND.TASK_ASSIGNED]: entry(NOTIFICATION_KIND.TASK_ASSIGNED),
+    [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: entry(
+      NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON,
+    ),
+    [NOTIFICATION_KIND.REQUEST_ACCEPTED]: entry(
+      NOTIFICATION_KIND.REQUEST_ACCEPTED,
+    ),
+    [NOTIFICATION_KIND.REQUEST_DECLINED]: entry(
+      NOTIFICATION_KIND.REQUEST_DECLINED,
+    ),
+    [NOTIFICATION_KIND.REQUEST_REOPENED]: entry(
+      NOTIFICATION_KIND.REQUEST_REOPENED,
+    ),
     [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: entry(
       NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
     ),
     [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: entry(
       NOTIFICATION_KIND.REPORT_EXPORT_FAILED,
-    ),
-    [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: entry(
-      NOTIFICATION_KIND.FLOW_RUN_COMPLETED,
-    ),
-    [NOTIFICATION_KIND.FLOW_RUN_FAILED]: entry(
-      NOTIFICATION_KIND.FLOW_RUN_FAILED,
-    ),
-    [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: entry(
-      NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL,
     ),
     [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: entry(
       NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET,
@@ -117,6 +131,16 @@ export const resolveNotificationPreferences = (
     [NOTIFICATION_KIND.ANNOUNCEMENT]: entry(NOTIFICATION_KIND.ANNOUNCEMENT),
   };
 };
+
+/** The preferences as the API answers them, retired kinds included. */
+export const answerNotificationPreferences = (
+  overrides: NotificationOverrides,
+): NotificationPreferencesResponse["preferences"] => ({
+  ...resolveNotificationPreferences(overrides),
+  flow_run_completed: channels(false, false, false),
+  flow_run_failed: channels(false, false, false),
+  flow_run_awaiting_approval: channels(false, false, false),
+});
 
 /** The overrides with `kind` on `channel` set to `enabled`. */
 export const withNotificationChannel = (

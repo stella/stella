@@ -27,12 +27,22 @@ import type {
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { DesktopKeyLiveness } from "@/api/lib/business-registries/desktop/liveness";
+import {
+  type AskedHashes,
+  askedHashesOf,
+} from "@/api/lib/desktop-runner/asked-calls";
 import { isFoldableChunk } from "@/api/lib/desktop-runner/chunk";
 import type { RunnerFeatureAccess } from "@/api/lib/desktop-runner/feature-access";
 import {
   claimFolderRestores,
   settleFolderRestore,
 } from "@/api/lib/desktop-runner/folder-restores";
+import {
+  createRunOutputMask,
+  type MaskedRunMessage,
+  type RunOutputMask,
+  type SequencedRunMessage,
+} from "@/api/lib/desktop-runner/run-output-mask";
 import {
   openRunAnswer,
   storedRunAnswerSchema,
@@ -44,7 +54,9 @@ import {
   markRunStartsSending,
   type PendingCommand,
   persistRunMessage,
+  readLostRuns,
   readPendingCommands,
+  readRunsAllowedToken,
   recordBackgroundTasks,
   recordHarnessStatus,
   recordLateSessionLoss,
@@ -57,7 +69,6 @@ import {
   type RunHolder,
   type RunnerBinding,
   type RunTransition,
-  type SequencedRunMessage,
 } from "@/api/lib/desktop-runner/store";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -111,6 +122,8 @@ type RunnerSessionContext = {
   readonly isKeyLive: DesktopKeyLiveness;
   /** Whether the socket's account still has the runner feature. */
   readonly isRunnerEnabled: RunnerFeatureAccess;
+  /** End the account's runs whose access ended (`run-access.ts`). */
+  readonly endRunsWithoutAccess: (owner: RunnerBinding) => Promise<void>;
   /** Tell the socket a newer one replaced that it is no longer current. */
   readonly ringPrevious: (holder: RunHolder) => void;
   /** Wake the readers of a run whose stored messages or state changed. */
@@ -226,12 +239,19 @@ type SessionState = {
   queuedDelivery: Promise<void> | null;
   /** The last queued command this socket has sent. */
   deliveredThrough: number;
+  /**
+   * The background stops this socket sent, each by its run and as it was
+   * asked; one asked again after its time ran out is sent again.
+   */
+  readonly sentBackgroundStops: Map<string, string>;
   /** Whether `hello` made this socket the desktop's current one. */
   claimed: boolean;
   heard: boolean;
   missedPings: number;
   /** Tokens this socket sent, refreshed before they expire. */
   readonly tokens: Map<string, TrackedToken>;
+  /** Takes credentials out of what this socket's runs produce. */
+  readonly outputMask: RunOutputMask;
   readonly pendingDiffs: Map<string, (answer: FolderDiffAnswer) => void>;
   readonly timeouts: Timer[];
   readonly intervals: Timer[];
@@ -433,6 +453,25 @@ const step = async (
   await run;
 };
 
+/**
+ * Those of `runIds` that may be given a token now, asked before every token a
+ * run gets: on its start, its resume and its refresh. A run whose member no
+ * longer reaches a matter it holds is not among them, and is ended.
+ */
+const allowedTokens = async (
+  { binding, context }: SessionState,
+  runIds: readonly string[],
+): Promise<ReadonlySet<string>> => {
+  if (runIds.length === 0) {
+    return new Set();
+  }
+  const allowed = await readRunsAllowedToken(context.db, { binding, runIds });
+  if (runIds.some((runId) => !allowed.has(runId))) {
+    await context.endRunsWithoutAccess(binding);
+  }
+  return allowed;
+};
+
 const mint = async (
   state: SessionState,
   { runId, tokenKind, workspaceIds }: TokenRun,
@@ -451,14 +490,37 @@ const mint = async (
   return { token: minted.token, expiresAt: minted.expiresAt.toISOString() };
 };
 
-const sendToken = async (state: SessionState, run: TokenRun) => {
-  const { token, expiresAt } = await mint(state, run);
-  send(state, {
-    type: DESKTOP_RUNNER_SERVER_MESSAGE.runToken,
-    runId: run.runId,
-    token,
-    expiresAt,
-  });
+/** Stop a run the API ended on the computer that may still work on it. */
+const cancelEndedRun = (state: SessionState, runId: string) => {
+  state.tokens.delete(runId);
+  send(state, { type: DESKTOP_RUNNER_SERVER_MESSAGE.runCancel, runId });
+};
+
+/** Send each run a fresh token, or its cancel where it may have none. */
+const sendTokens = async (
+  state: SessionState,
+  tokenRuns: readonly TokenRun[],
+) => {
+  const allowed = await allowedTokens(
+    state,
+    tokenRuns.map(({ runId }) => runId),
+  );
+  for (const run of tokenRuns) {
+    // Minting awaits, and the socket may close in between.
+    if (!isReady(state)) {
+      return;
+    }
+    if (!allowed.has(run.runId)) {
+      cancelEndedRun(state, run.runId);
+      continue;
+    }
+    const minted = await mint(state, run);
+    send(state, {
+      type: DESKTOP_RUNNER_SERVER_MESSAGE.runToken,
+      runId: run.runId,
+      ...minted,
+    });
+  }
 };
 
 class DesktopRunnerCommandUnreadable extends TaggedError(
@@ -590,6 +652,38 @@ const deliverRestores = async (state: SessionState, resendSent: boolean) => {
   }
 };
 
+/**
+ * Send the stops the member asked for of what finished runs left running in
+ * the background. Only those the computer can still answer in time go out: a
+ * member told that a stop failed is not surprised by it later.
+ */
+const sendBackgroundStops = (
+  state: SessionState,
+  stops: Readonly<Record<string, string>>,
+) => {
+  for (const runId of state.sentBackgroundStops.keys()) {
+    if (!(runId in stops)) {
+      state.sentBackgroundStops.delete(runId);
+    }
+  }
+  for (const [runId, askedAt] of Object.entries(stops)) {
+    if (state.sentBackgroundStops.get(runId) === askedAt) {
+      continue;
+    }
+    const sent = send(state, {
+      type: DESKTOP_RUNNER_SERVER_MESSAGE.runBackgroundStop,
+      runId,
+    });
+    if (sent === "closed") {
+      return;
+    }
+    state.sentBackgroundStops.set(runId, askedAt);
+    if (sent === "backpressure") {
+      state.backpressured = true;
+    }
+  }
+};
+
 type DeliverOptions = {
   /** A new socket also sends again the restores sent to an earlier one. */
   resendSent: boolean;
@@ -624,11 +718,13 @@ const deliverPending = async (
 };
 
 /**
- * One page of the socket's queue: read, composed (tokens minted), then
+ * One page of the socket's queue, after the background stops read with it:
+ * read, composed (tokens minted), then
  * checked at the send boundary and written with nothing awaited in between,
- * so a relink that retires this socket's key, or ends a run, lands before
- * the check and nothing of it goes out. A `run.start` whose run ended since
- * the read is skipped; one recorded as delivered that never went out (the
+ * so a relink that retires this socket's key, ends a run, or takes a matter
+ * of a run from its member, lands before the check and nothing of it goes out.
+ * A `run.start` whose run ended or lost a matter since the read is skipped with
+ * the run's other commands; one recorded as delivered that never went out (the
  * socket closed or filled up) is released, so it keeps the pickup window.
  * A command the desktop's protocol does not know is passed over: a
  * completion run on a desktop that came back on an older protocol.
@@ -645,15 +741,29 @@ const deliverPage = async (
     sessionId: state.sessionId,
     afterId: state.deliveredThrough,
     limit: COMMAND_PAGE_SIZE,
+    now: state.context.now(),
   });
   if (pending.type === "superseded") {
     await closeNotCurrent(state);
+    return "done";
+  }
+  sendBackgroundStops(state, pending.backgroundStops);
+  if (state.backpressured) {
+    // The commands are read again once the socket drains.
     return "done";
   }
   const composed: {
     command: PendingCommand;
     message: DesktopRunnerServerMessage | null;
   }[] = [];
+  const unheldStarts = pending.commands.flatMap(({ kind, runId }) =>
+    kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart && !held.has(runId)
+      ? [runId]
+      : [],
+  );
+  const allowed = await allowedTokens(state, unheldStarts);
+  /** Runs whose start may not go out, so nothing after it does either. */
+  const withheld = new Set(unheldStarts.filter((runId) => !allowed.has(runId)));
   for (const command of pending.commands) {
     const resend =
       command.kind !== DESKTOP_RUNNER_SERVER_MESSAGE.runStart ||
@@ -662,9 +772,10 @@ const deliverPage = async (
     // never sent the run, which it could not read or would run without the
     // limit; the run ends once it is not accepted in time.
     const known = protocol >= protocolNeeded(command);
+    const sendable = resend && known && !withheld.has(command.runId);
     composed.push({
       command,
-      message: resend && known ? await outgoing(state, command) : null,
+      message: sendable ? await outgoing(state, command) : null,
     });
   }
   const starts = composed.flatMap(({ command, message }) =>
@@ -683,14 +794,19 @@ const deliverPage = async (
     await closeNotCurrent(state);
     return "done";
   }
+  const refused = starts.filter((runId) => !boundary.open.has(runId));
+  // Never sent from here, so there is nothing to renew or cancel.
+  for (const runId of refused) {
+    withheld.add(runId);
+    state.tokens.delete(runId);
+  }
   const unsent = new Set(boundary.open);
   const written = (() => {
     for (const { command, message } of composed) {
-      const ended =
-        message !== null &&
-        command.kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart &&
-        !boundary.open.has(command.runId);
-      const sent = message === null || ended ? "sent" : send(state, message);
+      const sent =
+        message === null || withheld.has(command.runId)
+          ? "sent"
+          : send(state, message);
       if (sent === "closed") {
         return "stopped";
       }
@@ -709,6 +825,19 @@ const deliverPage = async (
     runIds: [...unsent],
     now,
   });
+  if (refused.length > 0) {
+    await state.context.endRunsWithoutAccess(state.binding);
+  }
+  if (pending.commands.length === 0 && state.tokens.size > 0) {
+    // Rung with nothing queued: a run this socket holds may have ended.
+    const ended = await readLostRuns(db, {
+      binding: state.binding,
+      runIds: [...state.tokens.keys()],
+    });
+    for (const runId of ended) {
+      cancelEndedRun(state, runId);
+    }
+  }
   return written === "all" && pending.commands.length === COMMAND_PAGE_SIZE
     ? "full"
     : "done";
@@ -741,20 +870,15 @@ const closeForTransition = (state: SessionState, transition: RunTransition) => {
 };
 
 /** Store a run message and acknowledge it, or close on what it violates. */
-const storeSequenced = async (
+const storeMasked = async (
   state: SessionState,
-  message: SequencedRunMessage,
+  message: MaskedRunMessage,
+  askedHashes: AskedHashes | null = null,
 ) => {
-  if (
-    message.type === DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent &&
-    !isFoldableChunk(message.chunk)
-  ) {
-    close(state, policyViolation("unfoldable_chunk"));
-    return;
-  }
   const stored = await persistRunMessage(state.context.db, {
     binding: state.binding,
     message,
+    askedHashes,
     now: state.context.now(),
     leaseMs: state.context.timing.leaseMs,
     limits: state.context.limits,
@@ -800,6 +924,35 @@ const storeSequenced = async (
   }
 };
 
+/**
+ * Store what a run message settles: itself, the one kept back before it, or
+ * nothing yet when it ends inside what may be a credential.
+ */
+const storeSequenced = async (
+  state: SessionState,
+  message: SequencedRunMessage,
+) => {
+  if (
+    message.type === DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent &&
+    !isFoldableChunk(message.chunk)
+  ) {
+    close(state, policyViolation("unfoldable_chunk"));
+    return;
+  }
+  const { earlier, current } = state.outputMask.next(message);
+  if (earlier !== null) {
+    await storeMasked(state, earlier);
+  }
+  // Storing the earlier message may have closed the socket.
+  if (current !== null && state.phase.type !== "closed") {
+    await storeMasked(
+      state,
+      current,
+      await askedHashesOf(state.binding.organizationId, message),
+    );
+  }
+};
+
 /** Renew the runner and its leases, and refresh tokens about to expire. */
 const renew = async (state: SessionState) => {
   // A revoked, expired or unlinked credential, or the feature turned off, ends
@@ -820,10 +973,12 @@ const renew = async (state: SessionState) => {
     await closeNotCurrent(state);
     return;
   }
+  const expiring: TokenRun[] = [];
   for (const [runId, tracked] of state.tokens) {
-    // A run the API ended gets no new token, whatever this socket last sent.
+    // A run the API ended gets no new token, whatever this socket last sent;
+    // the computer is told in case the ring that said so was lost.
     if (!renewed.open.has(runId)) {
-      state.tokens.delete(runId);
+      cancelEndedRun(state, runId);
       continue;
     }
     // A run started but not accepted yet keeps its token tracked, so a
@@ -833,9 +988,10 @@ const renew = async (state: SessionState) => {
       tracked.expiresAt - now.getTime() <
         state.context.timing.tokenRefreshMarginMs
     ) {
-      await sendToken(state, tracked.run);
+      expiring.push(tracked.run);
     }
   }
+  await sendTokens(state, expiring);
 };
 
 const heartbeat = (state: SessionState) => {
@@ -935,15 +1091,10 @@ const onHello = async (
       drain(state, Math.floor(context.random() * MAX_LIFE_RECONNECT_SPREAD_MS));
     }, life),
   );
-  for (const run of claim.held) {
-    // Minting awaits, and the socket may close in between.
-    if (!isReady(state)) {
-      return;
-    }
-    if (run.state === "running") {
-      await sendToken(state, run);
-    }
-  }
+  await sendTokens(
+    state,
+    claim.held.filter((run) => run.state === "running"),
+  );
   await deliverPending(state, { resendSent: true });
 };
 
@@ -1237,7 +1388,9 @@ export const createRunnerSession = ({
     heard: true,
     missedPings: 0,
     tokens: new Map(),
+    outputMask: createRunOutputMask(),
     pendingDiffs: new Map(),
+    sentBackgroundStops: new Map(),
     timeouts: [],
     intervals: [],
   };

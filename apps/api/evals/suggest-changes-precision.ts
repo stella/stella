@@ -666,7 +666,16 @@ const applyDrift = ({
     FOLIO_AGENT_TOOL_NAMES.suggestChanges,
     {
       operations: [
-        { type: "replaceBlock", blockId: block.id, text: drift.text },
+        {
+          type: "replaceBlock",
+          blockId: block.id,
+          text: drift.text,
+          precondition: {
+            blockContentHash:
+              snapshot.anchors[block.id]?.contentHash ??
+              panic(`drift target has no content hash: ${block.id}`),
+          },
+        },
       ],
     },
     bridge,

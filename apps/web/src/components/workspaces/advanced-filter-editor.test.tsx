@@ -10,7 +10,7 @@ import { leafFromField } from "@/components/conditions/condition-builder-logic";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 
-import { AdvancedFilterEditor } from "./advanced-filter-editor";
+import { AdvancedFilterEditor } from "../../routes/_protected.workspaces/$workspaceId/-components/advanced-filter-editor";
 
 const FIELD = {
   operand: { type: "property", propertyId: "title" },

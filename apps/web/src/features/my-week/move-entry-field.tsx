@@ -4,6 +4,8 @@ import { useTranslations } from "use-intl";
 
 import { Label } from "@stll/ui/label";
 
+import { StoredNow } from "@/components/billing/stored-now";
+import { storedChange } from "@/components/billing/stored-now.logic";
 import {
   MatterCombobox,
   type MatterOption,
@@ -18,6 +20,7 @@ export const MoveEntryField = ({
   organizationId,
   userId,
   currentMatterId,
+  movedTo,
   value,
   onChange,
 }: {
@@ -25,6 +28,8 @@ export const MoveEntryField = ({
   userId: string;
   /** Where the entry is now. */
   currentMatterId: string;
+  /** The matter someone else moved it to meanwhile. */
+  movedTo: MatterOption | undefined;
   value: MatterOption;
   onChange: (matter: MatterOption) => void;
 }) => {
@@ -43,6 +48,16 @@ export const MoveEntryField = ({
         }}
         userId={userId}
         value={value}
+      />
+      <StoredNow
+        change={storedChange({
+          stored: movedTo,
+          edited: value,
+          current: value,
+          text: ({ name }) => name,
+          take: onChange,
+          same: (a, b) => a.id === b.id,
+        })}
       />
       {value.id !== currentMatterId && (
         <p className="text-muted-foreground text-xs">

@@ -55,6 +55,8 @@ const messages = {
     "Further text of this decision from the source",
   "caseLaw.reader.searchAdaptation": "The text was adapted for search.",
   "caseLaw.notesFilter.ai": "AI",
+  "caseLaw.viewer.aiWordsTitle": "Written by AI from this decision",
+  "caseLaw.viewer.aiWordsDetail": "These are not the court’s words.",
   "caseLaw.viewer.courtWordsNotPart":
     "The court says this text is for information only and is not part of the decision.",
   "caseLaw.viewer.courtWordsTitle": "Written by the court",
@@ -106,6 +108,8 @@ const messages = {
   provisionPartTextUnavailable: (provisionLabel) =>
     `Text of ${provisionLabel} is not available`,
   provisionEffectiveFrom: (date) => `in force since ${date}`,
+  wordingStatedUntil: ({ from, date }) => `from ${from}, stated until ${date}`,
+  statedUntil: (date) => `stated until ${date}`,
   textGapPage: (page) => `See page ${page} of the official PDF.`,
   openWithQuote: (label, quote) => `${label}: “${quote}”`,
   formatValidityDate: (date) => date,

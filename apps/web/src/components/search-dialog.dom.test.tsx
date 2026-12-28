@@ -18,6 +18,7 @@ import {
 import type { GlobalSearchChatCoverage } from "@stll/api-contract/search";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+import { createTestState } from "@stll/test-state";
 
 import { aiUnavailableResponse } from "@/__fixtures__/ai-availability";
 import type { api } from "@/lib/api";
@@ -138,6 +139,7 @@ const citationResponse = {
 
 const searchRequestBodies: unknown[] = [];
 const searchAggregationsRequestBodies: unknown[] = [];
+const citationRequests: string[] = [];
 const caseLawSectionRequestBodies: unknown[] = [];
 const summaryRequestBodies: unknown[] = [];
 let searchHits: readonly GlobalSearchHit[] = [hit];
@@ -179,6 +181,7 @@ globalThis.fetch = Object.assign(
     const request = new Request(input, init);
     const url = new URL(request.url);
     if (url.pathname.endsWith("/case/decisions/search")) {
+      citationRequests.push(url.pathname);
       return Response.json({ ...citationResponse, hits: citationHits });
     }
     if (url.pathname.endsWith("/law/statutes")) {
@@ -235,6 +238,8 @@ globalThis.fetch = Object.assign(
 const testing = await import("@testing-library/react");
 const query = await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
+const { env } = await import("@/env");
+const deployment = createTestState({ file: import.meta.path, config: env });
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -242,6 +247,10 @@ const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { citationCheckSettings } =
+  await import("@/__fixtures__/citation-check-settings");
+const { organizationSettingsOptions } =
+  await import("@/queries/organization-settings");
 const { rootKeys } = await import("@/lib/auth-query-options");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
@@ -278,6 +287,7 @@ afterEach(() => {
   clients.length = 0;
   searchRequestBodies.length = 0;
   searchAggregationsRequestBodies.length = 0;
+  citationRequests.length = 0;
   caseLawSectionRequestBodies.length = 0;
   summaryRequestBodies.length = 0;
   caseLawSectionHits = [supplementalHit];
@@ -330,6 +340,13 @@ const mount = async (
   });
   clients.push(client);
   client.setQueryData(rootKeys.role, "member");
+  client.setQueryData(
+    organizationSettingsOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    citationCheckSettings("hidden"),
+  );
   seedTestMatterTrees(client);
   if (availability !== undefined) {
     client.setQueryData(
@@ -456,6 +473,18 @@ test("actions stay on the blank screen and never sit above results", async () =>
 
   await typeQuery();
   expect(testing.screen.queryByText(messages.common.actions)).toBeNull();
+});
+
+test("a citation still finds matters without querying a disabled case law service", async () => {
+  deployment.setEnv("DEV", "");
+  deployment.setConfig("VITE_PUBLIC_LAW_ENABLED", false);
+  await mount();
+  await typeQuery(hit.title, "22 As 40/2025 - 49");
+  expect(citationRequests).toEqual([]);
+  expect(caseLawSectionRequestBodies).toEqual([]);
+  expect(
+    testing.screen.queryByRole("button", { name: messages.common.caseLaw }),
+  ).toBeNull();
 });
 
 test("a resolved citation is the first keyboard result above matter hits", async () => {

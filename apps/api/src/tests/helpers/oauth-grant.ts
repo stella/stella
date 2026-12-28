@@ -81,6 +81,10 @@ export const registerOAuthClient = async (
   // For suites that register from documentation addresses of their own.
   clientAddress: string = testClientAddress(),
   tokenEndpointAuthMethod: "client_secret_post" | "none" = "client_secret_post",
+  {
+    clientName = "Example hosted connector",
+    redirectUri = REDIRECT_URI,
+  }: { clientName?: string; redirectUri?: string } = {},
 ): Promise<RegisteredOAuthClient> => {
   const response = await sendAuthRequest(
     getAuth(),
@@ -95,9 +99,9 @@ export const registerOAuthClient = async (
       },
       body: JSON.stringify({
         application_type: "web",
-        client_name: "Example hosted connector",
+        client_name: clientName,
         grant_types: ["authorization_code", "refresh_token"],
-        redirect_uris: [REDIRECT_URI],
+        redirect_uris: [redirectUri],
         response_types: ["code"],
         scope: GRANTED_SCOPES.join(" "),
         token_endpoint_auth_method: tokenEndpointAuthMethod,
@@ -122,7 +126,10 @@ export const registerOAuthClient = async (
 const toCodeChallenge = async (verifier: string) =>
   Buffer.from(
     await hashSha256Bytes(new TextEncoder().encode(verifier)),
-  ).toBase64({ alphabet: "base64url", omitPadding: true });
+  ).toBase64({
+    alphabet: "base64url",
+    omitPadding: true,
+  });
 
 const readCode = (redirectUrl: string): string =>
   new URL(redirectUrl).searchParams.get("code") ??
@@ -164,6 +171,9 @@ export const authorizeOAuthClient = async (
   // `null` sends no `scope` parameter at all.
   scope: string | null = GRANTED_SCOPES.join(" "),
   prompt?: string,
+  redirectUri: string = REDIRECT_URI,
+  // `null` names no resource, which ends in stored instead of signed tokens.
+  resource: string | null = getMcpResourceUrl(),
 ): Promise<AuthorizationStart> => {
   const codeVerifier = `${Bun.randomUUIDv7()}${Bun.randomUUIDv7()}`;
   const authorizeUrl = new URL(getAuthEndpointUrl("oauth2/authorize"));
@@ -171,8 +181,8 @@ export const authorizeOAuthClient = async (
     client_id: client.clientId,
     code_challenge: await toCodeChallenge(codeVerifier),
     code_challenge_method: "S256",
-    redirect_uri: REDIRECT_URI,
-    resource: getMcpResourceUrl(),
+    redirect_uri: redirectUri,
+    ...(resource === null ? {} : { resource }),
     response_type: "code",
     ...(scope === null ? {} : { scope }),
     ...(prompt === undefined ? {} : { prompt }),
@@ -239,39 +249,62 @@ export const continueOAuthClient = async (
 type ConsentOptions = {
   browser: Pick<HumanBrowser, "cookieHeader">;
   consentPage: URL;
+  /**
+   * The scopes the person leaves on; every requested one when left out, as
+   * the page answers with all its switches on. `unnamed` sends an answer that
+   * names none, which the page itself never does.
+   */
+  scopes?: readonly string[] | "unnamed";
 };
 
-/** Accept on the consent page the provider sent the browser to; the redirect carries the code. */
-export const consentOAuthClient = async ({
+/** The `scope` an answer carries, or `null` for one that names none. */
+const namedScope = (
+  scopes: ConsentOptions["scopes"],
+  signedQuery: string,
+): string | null => {
+  if (scopes === "unnamed") {
+    return null;
+  }
+  return scopes === undefined
+    ? new URLSearchParams(signedQuery).get("scope")
+    : scopes.join(" ");
+};
+
+/** The consent page's accepting answer; returns the raw response. */
+export const requestOAuthConsent = async ({
   browser,
   consentPage,
-}: ConsentOptions): Promise<URL> => {
+  scopes,
+}: ConsentOptions): Promise<Response> => {
   if (consentPage.pathname !== OAUTH_CONSENT_PAGE_PATH) {
     panic(`expected the consent page, got ${consentPage.pathname}`);
   }
   const signedQuery = readSignedQuery(consentPage);
+  const scope = namedScope(scopes, signedQuery);
   const address = testClientAddress();
-  const consented = await readJson(
-    await sendAuthRequest(
-      getAuth(),
-      new Request(getAuthEndpointUrl("oauth2/consent"), {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          cookie: browser.cookieHeader(),
-          "x-forwarded-for": address,
-          [AUTH_CLIENT_ADDRESS_HEADER]: address,
-        },
-        body: JSON.stringify({
-          accept: true,
-          oauth_query: signedQuery,
-        }),
+  return await sendAuthRequest(
+    getAuth(),
+    new Request(getAuthEndpointUrl("oauth2/consent"), {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: browser.cookieHeader(),
+        "x-forwarded-for": address,
+        [AUTH_CLIENT_ADDRESS_HEADER]: address,
+      },
+      body: JSON.stringify({
+        accept: true,
+        oauth_query: signedQuery,
+        ...(scope === null ? {} : { scope }),
       }),
-    ),
-    redirectSchema,
+    }),
   );
-  return new URL(consented.url);
 };
+
+/** Accept on the consent page the provider sent the browser to; the redirect carries the code. */
+export const consentOAuthClient = async (
+  options: ConsentOptions,
+): Promise<URL> => await readOAuthRedirect(await requestOAuthConsent(options));
 
 type ConsentAndExchangeOptions = ConsentOptions & {
   client: RegisteredOAuthClient;
@@ -287,11 +320,16 @@ export const consentAndExchange = async ({
   codeVerifier,
   consentPage,
   redirectUri = REDIRECT_URI,
+  scopes,
 }: ConsentAndExchangeOptions): Promise<OAuthGrant> =>
   await exchangeOAuthCode({
     client,
     codeVerifier,
-    redirect: await consentOAuthClient({ browser, consentPage }),
+    redirect: await consentOAuthClient({
+      browser,
+      consentPage,
+      ...(scopes === undefined ? {} : { scopes }),
+    }),
     redirectUri,
   });
 
@@ -301,6 +339,7 @@ type ExchangeOAuthCodeOptions = {
   /** The redirect back to the client that carries the code. */
   redirect: URL;
   redirectUri?: string;
+  resource?: string | null;
 };
 
 /** Present the code a redirect back to the client carries; returns the raw response. */
@@ -309,6 +348,7 @@ export const requestOAuthCodeExchange = async ({
   codeVerifier,
   redirect,
   redirectUri = REDIRECT_URI,
+  resource = getMcpResourceUrl(),
 }: ExchangeOAuthCodeOptions): Promise<Response> =>
   await sendAuthRequest(
     getAuth(),
@@ -321,7 +361,7 @@ export const requestOAuthCodeExchange = async ({
       code_verifier: codeVerifier,
       grant_type: "authorization_code",
       redirect_uri: redirectUri,
-      resource: getMcpResourceUrl(),
+      ...(resource === null ? {} : { resource }),
     }),
   );
 

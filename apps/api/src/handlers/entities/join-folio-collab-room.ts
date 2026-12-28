@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  FOLIO_COLLAB_SEED_CLAIM_STALE_MS,
   FOLIO_COLLAB_SEED_PREPARING_CODE,
   toFolioCollabRoomName,
 } from "@stll/api-contract/folio-collab";
@@ -42,7 +43,6 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { retireFolioCollabSnapshot } from "@/api/lib/files/folio-collab-snapshot-retirement";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
-import { FOLIO_COLLAB_SEED_CLAIM_STALE_MS } from "@/api/lib/folio-collab-room-contract";
 import {
   canUseFolioCollabWorkspace,
   issueFolioCollabToken,

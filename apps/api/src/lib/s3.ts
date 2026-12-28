@@ -60,6 +60,8 @@ import {
   MULTIPART_MAX_PARTS,
 } from "@/api/lib/s3/multipart-sink";
 import { isRecord } from "@/api/lib/type-guards";
+import { tmpUploadKey } from "@/api/lib/uploads/runtime";
+import type { TmpUploadKeyProps } from "@/api/lib/uploads/runtime";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 class S3ObjectReadError extends TaggedError("S3ObjectReadError")<{
@@ -430,6 +432,8 @@ const S3_WRITE_RETRY_BASE_DELAY_MS = 100;
 
 const TEMP_UPLOAD_TAG_KEY = "stella-upload-stage";
 const TEMP_UPLOAD_TAG_VALUE = "tmp";
+/** A staged upload the lifecycle leaves alone: it matches the other value. */
+const HELD_UPLOAD_TAG_VALUE = "held";
 /**
  * The tag the documents bucket's lifecycle expires on. Owned here rather than
  * in the presign module because both a presigned client PUT and a server-side
@@ -1541,6 +1545,53 @@ export const addS3ObjectTag = async ({
     return "expired" as const;
   }
   return await attempted;
+};
+
+const isDeletedS3ObjectError = (error: unknown): boolean => {
+  const metadata = isRecord(error) && error["$metadata"];
+  // A delete marker is no object to tag.
+  return isRecord(metadata) && metadata["httpStatusCode"] === 405;
+};
+
+/**
+ * Take a staged upload out of the bucket's expiry. Unlike
+ * {@link addS3ObjectTag} this does not read the tag set it replaces: the
+ * service may not read tags of this bucket, and the signed URL of a staged
+ * upload admits exactly the one tag replaced here. It names the upload rather
+ * than a key, so no other object's tags can be replaced.
+ */
+export const keepStagedS3Object = async (
+  upload: TmpUploadKeyProps,
+  signal: AbortSignal,
+): Promise<"kept" | "absent"> => {
+  const attempted = documentsCredentials.run(
+    async () =>
+      await getAbortableS3().send(
+        new PutObjectTaggingCommand({
+          Bucket: envBase.S3_BUCKET,
+          Key: tmpUploadKey(upload),
+          Tagging: {
+            TagSet: [
+              { Key: TEMP_UPLOAD_TAG_KEY, Value: HELD_UPLOAD_TAG_VALUE },
+            ],
+          },
+        }),
+        { abortSignal: signal },
+      ),
+  );
+  const outcome = await Result.tryPromise({
+    try: async () => await attempted,
+    catch: (cause) => cause,
+  });
+  if (
+    Result.isError(outcome) &&
+    (isMissingS3ObjectError(outcome.error) ||
+      isDeletedS3ObjectError(outcome.error))
+  ) {
+    return "absent";
+  }
+  await attempted;
+  return "kept";
 };
 
 // The signed URL is consumed by the very next statement, so it only has to

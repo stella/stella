@@ -46,7 +46,10 @@ const denyListChangeSchema = v.strictObject({
 });
 let denyList: v.InferOutput<typeof denyListChangeSchema>["add"] = [];
 let denyListReply: "sent" | "lost" = "sent";
-const reorderSchema = v.object({ orderedIds: v.array(v.string()) });
+const reorderSchema = v.object({
+  expectedOrder: v.string(),
+  orderedIds: v.array(v.string()),
+});
 const DOCUMENT_TYPES = ["Lease", "Pleading", "Will"].map((label, index) => ({
   id: `type-${label}`,
   key: label.toLowerCase(),
@@ -331,7 +334,13 @@ test("a refused letterhead upload reports once and refreshes the revision before
   await upload();
   await settled({ toasts: 1, reads: 3 });
   expect(writes).toEqual(["1", "2"]);
-  await view.findByRole("button", { name: messages.common.letterhead.replace });
+  const actions = await view.findByRole("button", {
+    name: messages.common.actions,
+  });
+  fireEvent.keyDown(actions, { key: "ArrowDown", code: "ArrowDown" });
+  await view.findByRole("menuitem", {
+    name: messages.common.letterhead.replace,
+  });
 });
 
 const DENY_LIST_MESSAGES = messages.settings.organization.anonymization;
@@ -547,6 +556,14 @@ test("a second move made while the first is saving starts from the first", async
     expect(client.isMutating()).toBe(0);
     expect(client.isFetching()).toBe(0);
   });
+  expect(
+    writes.map(
+      (body) => v.parse(reorderSchema, JSON.parse(body)).expectedOrder,
+    ),
+  ).toEqual([
+    "type-Lease,type-Pleading,type-Will",
+    "type-Pleading,type-Lease,type-Will",
+  ]);
   expect(shown()).toEqual(["Pleading", "Will", "Lease"]);
   expect(documentTypes.map(({ label }) => label)).toEqual([
     "Pleading",

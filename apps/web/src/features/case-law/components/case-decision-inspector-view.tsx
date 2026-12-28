@@ -7,7 +7,6 @@ import { useTranslations } from "use-intl";
 
 import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
 import { visibleDecisionBlocks } from "@stll/legal-ast/case-law-reader";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -124,9 +123,6 @@ export const CaseDecisionInspectorView = ({
   const analysisContents = analysisReaderOutline(
     analysisTree === null ? null : tree,
   );
-  // No text is shown before the decision loads, so the default is moot then.
-  const caseNumberType =
-    decision?.caseNumberType ?? DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
   const {
     anchors: provisionAnchors,
     externalAnchors: externalProvisionAnchors,
@@ -134,13 +130,13 @@ export const CaseDecisionInspectorView = ({
     court: decision?.court ?? null,
     caseNumber: decision?.caseNumber ?? null,
     surface: "inspector",
-    blocks: visibleDecisionBlocks(ast, caseNumberType, decision?.fulltext),
+    blocks: visibleDecisionBlocks(ast, decision?.fulltext),
     country: decision?.country ?? null,
     decisionId,
     decisionDate,
   });
   const statuteCitationAnchors = useDecisionStatuteCitationAnchors(
-    visibleDecisionBlocks(ast, caseNumberType, decision?.fulltext),
+    visibleDecisionBlocks(ast, decision?.fulltext),
     decisionDate,
   );
   const panelRef = useRef<HTMLDivElement | null>(null);

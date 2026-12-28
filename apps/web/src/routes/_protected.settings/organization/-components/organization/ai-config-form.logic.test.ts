@@ -89,7 +89,12 @@ test("an organization without keys starts with no provider rows", () => {
       instanceProvisioned: true,
       decisionInstanceProvisioned: false,
       verificationDecisionModel: { enabled: false, available: false },
-      lawSuggestions: { enabled: false, available: false, usedUpToday: null },
+      lawSuggestions: {
+        enabled: false,
+        available: false,
+        writer: null,
+        usedUpToday: null,
+      },
     }).providers,
   ).toEqual([]);
 });

@@ -25,12 +25,16 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
+import { maskRunMessage } from "@/api/lib/desktop-runner/run-output-mask";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
 import { admitRunCall } from "@/api/lib/desktop-runner/tool-grants";
 import type { ShownCall } from "@/api/lib/desktop-runner/tool-grants";
+import { CREDENTIALS } from "@/api/tests/helpers/credential-fixtures";
 import {
   adoptedSource,
+  askingChunks,
   askingComputer,
+  createComputer,
   localSource,
   readTurn,
 } from "@/api/tests/helpers/fake-local-computer";
@@ -128,9 +132,18 @@ const ask = async (
   runId: string,
   call: ShownCall | null = SHOWN,
   requestId: string = Bun.randomUUIDv7(),
+  askedHash: string | null = null,
 ) => {
   if (call !== null) {
-    (await control.recordAskedCall({ runId, requestId, call })).unwrap();
+    (
+      await control.recordAskedCall({
+        organizationId: owner.organizationId,
+        runId,
+        requestId,
+        call,
+        askedHash,
+      })
+    ).unwrap();
   }
   eventSeq += 1;
   await db.insert(desktopRunnerEvents).values({
@@ -138,7 +151,14 @@ const ask = async (
     seq: eventSeq,
     type: "run.approval_request",
     requestId,
-    message: { type: "run.approval_request", runId, seq: eventSeq, requestId },
+    message: maskRunMessage({
+      type: "run.approval_request",
+      runId,
+      seq: eventSeq,
+      requestId,
+      kind: "mcp_tool",
+      summary: "Allow the call?",
+    }),
   });
   return requestId;
 };
@@ -203,6 +223,34 @@ describe("the member's approval of a stella call", () => {
     expect(await call(runId)).toBe("not_approved");
   });
 
+  test("holds for a call whose card shows a credential masked", async () => {
+    const runId = await seedRun();
+    const args = { ...ARGS, note: `Renew ${CREDENTIALS.gitlab} by Friday` };
+    const other = { ...ARGS, note: `Renew ${CREDENTIALS.github} by Friday` };
+    const { call: shown, askedHash } = await askedCall({
+      name: TOOL,
+      input: args,
+    });
+    expect(shown.shownArguments).toEqual({
+      ...ARGS,
+      note: "Renew [redacted-secret] by Friday",
+    });
+    await answer(runId, await ask(runId, shown, undefined, askedHash));
+    expect(await call(runId, { args: { ...args, title: "Other" } })).toBe(
+      "not_approved",
+    );
+    expect(await call(runId, { args: other })).toBe("not_approved");
+    expect(await call(runId, { args })).toBe("approved");
+  });
+
+  test("is asked for again when a masked call was stored without its hash", async () => {
+    const runId = await seedRun();
+    const args = { ...ARGS, note: `Renew ${CREDENTIALS.gitlab} by Friday` };
+    const { call: shown } = await askedCall({ name: TOOL, input: args });
+    await answer(runId, await ask(runId, shown));
+    expect(await call(runId, { args })).toBe("not_approved");
+  });
+
   test("counts each card on its own", async () => {
     const runId = await seedRun();
     await answer(runId, await ask(runId));
@@ -247,9 +295,11 @@ describe("the member's approval of a stella call", () => {
     const other = { ...ARGS, title: "Other" };
     (
       await control.recordAskedCall({
+        organizationId: owner.organizationId,
         runId,
         requestId,
         call: { toolName: TOOL, shownArguments: other },
+        askedHash: null,
       })
     ).unwrap();
     await answer(runId, requestId);
@@ -369,14 +419,22 @@ describe("the member's approval of a stella call", () => {
 });
 
 /** What the turn records when a harness asks about `toolCall`. */
-const askedCalls = async (
+const recordedCalls = async (
   toolCall: { name: string; input: unknown },
   options?: Parameters<typeof askingComputer>[1],
 ) => {
-  const { computer } = await askingComputer(toolCall, options);
+  const { computer } = await askingComputer(toolCall, { owner, ...options });
   await readTurn(localSource(computer)(new AbortController().signal));
-  return computer.askedCalls.map((recorded) => recorded.call);
+  return computer.askedCalls;
 };
+
+const askedCalls = async (...asked: Parameters<typeof recordedCalls>) =>
+  (await recordedCalls(...asked)).map((recorded) => recorded.call);
+
+/** The one stella call the turn records for `toolCall`. */
+const askedCall = async (...asked: Parameters<typeof recordedCalls>) =>
+  (await recordedCalls(...asked)).at(0) ??
+  panic("The card shows no stella call");
 
 /** The answers a run takes to its question about `toolCall`, as cards read them. */
 const answersOffered = async (name: string) => {
@@ -438,10 +496,13 @@ describe("the call a card shows", () => {
   test("is recorded by the task that adopts the turn, so its approval holds", async () => {
     const runId = await seedRun();
     const requestId = Bun.randomUUIDv7();
-    const { askedAt, computer } = await askingComputer({
-      name: "mcp__stella__remember",
-      input: { content: "Prefers short memos." },
-    });
+    const { askedAt, computer } = await askingComputer(
+      {
+        name: "mcp__stella__remember",
+        input: { content: "Prefers short memos." },
+      },
+      { owner },
+    );
     // The first task read past the question and could not record it.
     expect(askedAt).toBeGreaterThan(0);
     computer.releaseAt(askedAt);
@@ -459,6 +520,54 @@ describe("the call a card shows", () => {
     };
     expect(await call(runId, remembered)).toBe("approved");
     expect(await call(runId, remembered)).toBe("not_approved");
+  });
+
+  test("is the one the card shows when a message names its request twice", async () => {
+    const runId = await seedRun();
+    const requestId = Bun.randomUUIDv7();
+    const other = { ...ARGS, title: "Other" };
+    const chunks = await askingChunks(
+      { name: TOOL, input: ARGS },
+      { requestId },
+    );
+    const computer = createComputer();
+    computer.context.owner = owner;
+    await computer.gatewayEvents(
+      chunks.map((chunk) => {
+        if (
+          chunk.type !== EventType.RUN_FINISHED ||
+          chunk.outcome?.type !== "interrupt"
+        ) {
+          return chunk;
+        }
+        // The first names no call of the run, so no card can show it.
+        const unshown = chunk.outcome.interrupts.map(
+          ({ toolCallId: _toolCallId, ...interrupt }) => ({
+            ...interrupt,
+            metadata: { ...interrupt.metadata, input: other },
+          }),
+        );
+        return {
+          ...chunk,
+          outcome: {
+            ...chunk.outcome,
+            interrupts: [...unshown, ...chunk.outcome.interrupts],
+          },
+        };
+      }),
+    );
+    computer.finish();
+    await readTurn(localSource(computer)(new AbortController().signal));
+    const [recorded, ...rest] = computer.askedCalls;
+    expect(rest).toEqual([]);
+    expect(recorded?.call).toEqual(SHOWN);
+    await answer(
+      runId,
+      await ask(runId, recorded?.call, requestId, recorded?.askedHash),
+    );
+    expect(await call(runId, { args: other })).toBe("not_approved");
+    expect(await call(runId)).toBe("approved");
+    expect(await call(runId, { args: other })).toBe("not_approved");
   });
 
   test("is answered for that one call, whatever the harness would take", async () => {
@@ -509,11 +618,8 @@ describe("the call a card shows", () => {
           { name: "mcp__stella__remember", toolName: "remember" },
         ),
         async (input, { name, toolName }) => {
-          const [shown] = await askedCalls({ name, input });
-          await answer(
-            runId,
-            await ask(runId, shown ?? panic("The card shows no stella call")),
-          );
+          const { call: shown, askedHash } = await askedCall({ name, input });
+          await answer(runId, await ask(runId, shown, undefined, askedHash));
           const [first] = Object.keys(input);
           const changed = { ...input, [first ?? ""]: ["changed", input] };
           expect(await call(runId, { args: changed, toolName })).toBe(
@@ -525,6 +631,61 @@ describe("the call a card shows", () => {
               toolName,
               // SAFETY: the reordered copy of a generated record is a record
               args: asTestRaw<Record<string, unknown>>(received),
+            }),
+          ).toBe("approved");
+        },
+      ),
+      { numRuns: 40 },
+    );
+  }, 60_000);
+
+  // timeout: every generated call goes through the turn reader and the database
+  test("desktop-runner.tool-grant-tells-masked-text-apart", async () => {
+    const runId = await seedRun();
+    const plain = fc.constantFrom("", "Renew ", "\u202E", " by Friday\n", "é ");
+    const credentials = fc
+      .shuffledSubarray(Object.values(CREDENTIALS), {
+        minLength: 2,
+        maxLength: 2,
+      })
+      .map(([asked = "", other = ""]) => ({ asked, other }));
+    // Where the credential stands: beside text, in a list, in an object.
+    const place = fc.constantFrom(
+      (text: string): unknown => text,
+      (text: string): unknown => ["first", text],
+      (text: string): unknown => ({ inner: { text }, count: 2 }),
+    );
+    await assertProperty(
+      "desktop-runner.tool-grant-tells-masked-text-apart",
+      fc.asyncProperty(
+        credentials,
+        plain,
+        plain,
+        place,
+        async ({ asked, other }, before, after, at) => {
+          const withText = (credential: string) => ({
+            ...ARGS,
+            detail: at(`${before} ${credential} ${after}`),
+          });
+          const { call: shown, askedHash } = await askedCall({
+            name: TOOL,
+            input: withText(asked),
+          });
+          expect(JSON.stringify(shown)).not.toContain(
+            JSON.stringify(asked).slice(1, -1),
+          );
+          await answer(runId, await ask(runId, shown, undefined, askedHash));
+          for (const credential of [other, "[redacted-secret]"]) {
+            expect(await call(runId, { args: withText(credential) })).toBe(
+              "not_approved",
+            );
+          }
+          expect(
+            await call(runId, {
+              // SAFETY: the reordered copy of a record is a record
+              args: asTestRaw<Record<string, unknown>>(
+                reordered(withText(asked)),
+              ),
             }),
           ).toBe("approved");
         },

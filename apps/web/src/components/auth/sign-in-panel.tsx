@@ -93,6 +93,8 @@ type SignInPanelProps = {
   redirectTo: string;
   reserveInvitationHint?: boolean;
   showHeading?: boolean;
+  /** The quiet line under the title: why this page asks for a sign-in. */
+  reason?: string;
   /**
    * `offered`: the panel leads with the single sign-on entry and sends a work
    * email whose domain signs in through its organization to that provider.
@@ -918,6 +920,7 @@ export const SignInPanel = (props: SignInPanelProps) => {
           redirectTo={props.redirectTo}
           reserveInvitationHint={props.reserveInvitationHint}
           showHeading={props.showHeading ?? true}
+          reason={props.reason}
           singleSignOn={props.singleSignOn}
           professionalUse={props.professionalUse ?? "panel"}
         />
@@ -928,18 +931,16 @@ export const SignInPanel = (props: SignInPanelProps) => {
     return <QueryViewFeedback view={capabilitiesView} />;
   }
   const showInvitationHint = isAcceptInvitationRedirect(props.redirectTo);
-  const invitationState = showInvitationHint
-    ? "visible-reserved"
-    : "hidden-reserved";
+  const lineState = showInvitationHint ? "visible-reserved" : "hidden-reserved";
   const reserveInvitationHint = props.reserveInvitationHint ?? false;
   const heading = (props.showHeading ?? true) && (
     <SignInHeading
       title={t("session.signIn")}
-      invitationState={reserveInvitationHint ? invitationState : "visible"}
-      invitation={
+      lineState={reserveInvitationHint ? lineState : "visible"}
+      line={
         showInvitationHint || reserveInvitationHint
           ? t("auth.signInBeforeInvitation")
-          : undefined
+          : props.reason
       }
     />
   );

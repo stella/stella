@@ -5,7 +5,7 @@ import {
   separateOpinionStartAnchorId,
   visibleReaderAnchorPiecesOf,
 } from "./case-law-reader.js";
-import { DECISION_IDENTIFIER_TYPES } from "./decision-identifier.js";
+import { TABLE_ROLES } from "./document-ast.js";
 import type { Block, DocumentAst } from "./document-ast.js";
 
 const astOf = (blocks: Block[]): DocumentAst => ({
@@ -23,7 +23,24 @@ const astOf = (blocks: Block[]): DocumentAst => ({
   blocks,
 });
 
+const relatedProceedings: Block = {
+  type: "table",
+  id: "related",
+  anchorId: "related-1",
+  role: "related-proceedings",
+  rows: [
+    [
+      {
+        inlines: [{ type: "text", text: "21 Co 4/2018" }],
+        plainText: "21 Co 4/2018",
+      },
+    ],
+  ],
+  plainText: "21 Co 4/2018",
+};
+
 const ast = astOf([
+  relatedProceedings,
   {
     type: "paragraph",
     id: "docket",
@@ -69,21 +86,6 @@ const ast = astOf([
     plainText: "A B",
   },
   {
-    type: "table",
-    id: "related",
-    anchorId: "related-1",
-    role: "related-proceedings",
-    rows: [
-      [
-        {
-          inlines: [{ type: "text", text: "21 Co 4/2018" }],
-          plainText: "21 Co 4/2018",
-        },
-      ],
-    ],
-    plainText: "21 Co 4/2018",
-  },
-  {
     type: "image",
     id: "i",
     anchorId: "i-1",
@@ -94,9 +96,8 @@ const ast = astOf([
 
 describe("visibleReaderAnchorPiecesOf", () => {
   test("lists what the reader shows: headings, paragraphs and each cell of a shown table", () => {
-    expect(
-      visibleReaderAnchorPiecesOf(ast, DECISION_IDENTIFIER_TYPES.CASE_NUMBER),
-    ).toEqual([
+    expect(visibleReaderAnchorPiecesOf(ast)).toEqual([
+      { anchorId: "docket", text: "23 Cdo 1192/2019" },
       { anchorId: "h-1", text: "Odůvodnění" },
       { anchorId: "p-1", text: "Viz 23 Cdo 1192/2019\ndále" },
       { anchorId: "table:t:0:0", text: "A" },
@@ -104,27 +105,38 @@ describe("visibleReaderAnchorPiecesOf", () => {
     ]);
   });
 
-  test("keeps the case-number paragraph when the docket is not the reference line", () => {
-    expect(
-      visibleReaderAnchorPiecesOf(
-        ast,
-        DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION,
-      ).at(0),
-    ).toEqual({ anchorId: "docket", text: "23 Cdo 1192/2019" });
-  });
+  test.each([undefined, ...TABLE_ROLES])(
+    "shows a table after the first block, whatever its role: %s",
+    (role) => {
+      const table: Block = {
+        type: "table",
+        id: "later",
+        anchorId: "later-1",
+        role,
+        rows: [
+          [{ inlines: [{ type: "text", text: "Sum" }], plainText: "Sum" }],
+        ],
+        plainText: "Sum",
+      };
+      const { source, metadata, blocks } = ast;
+      expect(
+        visibleReaderAnchorPiecesOf({
+          version: 1,
+          source,
+          metadata,
+          blocks: [...blocks, table],
+        }),
+      ).toContainEqual({ anchorId: "table:later:0:0", text: "Sum" });
+    },
+  );
 
   test("has no pieces without an AST", () => {
-    expect(
-      visibleReaderAnchorPiecesOf(null, DECISION_IDENTIFIER_TYPES.CASE_NUMBER),
-    ).toEqual([]);
+    expect(visibleReaderAnchorPiecesOf(null)).toEqual([]);
   });
 });
 
 describe("readerSelectionMatches", () => {
-  const pieces = visibleReaderAnchorPiecesOf(
-    ast,
-    DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-  );
+  const pieces = visibleReaderAnchorPiecesOf(ast);
   const matches = (
     anchorId: string,
     [startOffset, endOffset]: [number, number],
@@ -135,6 +147,7 @@ describe("readerSelectionMatches", () => {
     ]);
 
   test("accepts exactly the text at a selection's offsets in its piece", () => {
+    expect(matches("docket", [0, 16], "23 Cdo 1192/2019")).toBe(true);
     expect(matches("h-1", [0, 10], "Odůvodnění")).toBe(true);
     expect(matches("p-1", [4, 20], "23 Cdo 1192/2019")).toBe(true);
     expect(matches("table:t:0:1", [0, 1], "B")).toBe(true);
@@ -142,7 +155,6 @@ describe("readerSelectionMatches", () => {
 
   test("refuses a hidden, container or textless piece and any offset or quote drift", () => {
     expect(matches("table:related:0:0", [0, 12], "21 Co 4/2018")).toBe(false);
-    expect(matches("docket", [0, 16], "23 Cdo 1192/2019")).toBe(false);
     expect(matches("t-1", [0, 1], "A")).toBe(false);
     expect(matches("i-1", [0, 0], "")).toBe(false);
     expect(matches("p-1", [4, 20], "23 Cdo 1192/2020")).toBe(false);
@@ -172,10 +184,10 @@ describe("readerSelectionMatches", () => {
       readerSelectionMatches(pieces, [
         heading,
         {
-          anchorId: "docket",
+          anchorId: "table:related:0:0",
           startOffset: 0,
-          endOffset: 16,
-          quote: "23 Cdo 1192/2019",
+          endOffset: 12,
+          quote: "21 Co 4/2018",
         },
       ]),
     ).toBe(false);

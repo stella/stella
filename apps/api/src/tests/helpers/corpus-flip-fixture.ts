@@ -14,6 +14,7 @@
 import { panic, Result } from "better-result";
 import { and, eq, isNull, sql } from "drizzle-orm";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import {
   caseLawDecisions,
   caseLawSources,
@@ -35,7 +36,6 @@ import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { lifecycleIs } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { advanceCorpusIndexRouteProof } from "@/api/lib/legal-search/corpus-index-route-proof";
 import { readCorpusIndexRouteProofsTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { advanceCorpusIndexGenerationSeedingTx } from "@/api/lib/legal-search/corpus-index-route-seeding";

@@ -1,10 +1,8 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import {
-  TimeoutError,
-  type WithTimeoutScheduler,
-} from "@stll/concurrency/with-timeout";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
+import { TimeoutError } from "@stll/concurrency/with-timeout";
 import { classifyFailure } from "@stll/errors";
 import { ParameterStoreError, readParameter } from "@stll/parameter-store";
 
@@ -50,7 +48,7 @@ type CreateFeatureAccessGrantsOwnerOptions = {
   initial: FeatureAccessGrantsState;
   onRefreshFailure: (failure: RefreshFailure) => void;
   source: FeatureAccessGrantSource;
-  scheduleTimeout?: WithTimeoutScheduler | undefined;
+  scheduleTimeout?: ScheduleTimeout | undefined;
 };
 
 /**
@@ -219,7 +217,7 @@ const createSsmGrantSource = (
 type StartFeatureAccessGrantsRefreshOptions = {
   parameterName?: string;
   source?: FeatureAccessGrantSource;
-  scheduleTimeout?: WithTimeoutScheduler;
+  scheduleTimeout?: ScheduleTimeout;
 };
 
 /** Loads configured grants before returning, then starts periodic refresh; null when off. */

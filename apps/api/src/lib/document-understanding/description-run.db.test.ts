@@ -277,6 +277,7 @@ const settingsAt =
       orgAIConfigStatus,
       managedAIResidency: "eu",
       desktopAIActions: "preferred",
+      lawSuggestions: "off",
       promptCachingEnabled: false,
     });
 

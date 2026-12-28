@@ -9,6 +9,7 @@ import { caseLawDecisions } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   pendingDocumentPredicate,
+  pendingDocumentPresenceQuery,
   remainingDocumentCandidateQuery,
   remainingDocumentOrder,
   remainingDocumentPredicate,
@@ -69,13 +70,14 @@ const examinedRows = (node: Record<string, unknown>) => {
 test("outstanding candidate pages bound cooldown-heavy first, middle and NULL-tail scans", async () => {
   const client = new PGlite();
   try {
-    // Only the queue's table is needed; derive column types from its owner.
+    // Derive the queue columns from their owner.
     // Avoid the full corpus/auth snapshot for this isolated physical plan.
     const columns = getTableConfig(caseLawDecisions).columns.map(
       (column) => `"${column.name}" ${column.getSQLType()}`,
     );
     await client.exec(
-      `CREATE TABLE case_law_decisions (${columns.join(", ")})`,
+      `CREATE TABLE case_law_decisions (${columns.join(", ")});
+       CREATE TABLE case_law_decision_aliases (retired_decision_id uuid PRIMARY KEY, canonical_decision_id uuid NOT NULL)`,
     );
     for (const index of [
       DOCUMENT_OPEN_OUTSTANDING_INDEX,
@@ -117,7 +119,9 @@ test("outstanding candidate pages bound cooldown-heavy first, middle and NULL-ta
             sql`EXPLAIN (ANALYZE, FORMAT JSON) ${query.getSQL()}`,
           ),
         );
-        const scans = scanOccurrences(plan);
+        const scans = scanOccurrences(plan).filter(
+          ({ relation }) => relation === "case_law_decisions",
+        );
         const accessPaths = indexedAccessPaths(plan, "case_law_decisions");
         expect(scans.length).toBeGreaterThan(0);
         expect(accessPaths).toHaveLength(scans.length);
@@ -189,6 +193,20 @@ test("outstanding candidate pages bound cooldown-heavy first, middle and NULL-ta
       expect(
         wrongScans.reduce((sum, node) => sum + examinedRows(node), 0),
       ).toBeGreaterThan(DOCUMENT_SCAN_ROW_BUDGET);
+      // An alias awaiting retirement backfill still removes the only
+      // ready document. The other rows are cooling down.
+      await tx.execute(sql`INSERT INTO case_law_decision_aliases
+        (retired_decision_id, canonical_decision_id)
+        VALUES (${idAt(ROWS)}, ${idAt(1)})`);
+      expect(await wrong).toEqual([]);
+      const legacySource = toSafeId<"caseLawSource">(
+        "00000000-0000-7000-8000-000000000002",
+      );
+      await tx.execute(sql`UPDATE case_law_decisions SET source_id = ${legacySource}
+        WHERE id = ${idAt(ROWS)}`);
+      expect(
+        await pendingDocumentPresenceQuery({ tx, sourceId: legacySource }),
+      ).toEqual([]);
       // Even without readiness filtering, a mixed-order OR can discard
       // every earlier date while restarting at the source's index prefix.
       const wrongCursor = tx

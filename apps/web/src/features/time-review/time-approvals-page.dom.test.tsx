@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -35,6 +36,12 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { TimeApprovalsPage } = await import("@/routes/-time-approvals.page");
 
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
+
+const BILLING_UNIT_MINUTES = 30;
 const ORGANIZATION_ID = "organization-1";
 const APPROVER_ID = "approver-1";
 const MONDAY = "2026-10-26";
@@ -78,6 +85,7 @@ const submitted = (
     returnedAt: null,
     returnedByUserId: null,
     returnComment: null,
+    updatedAt: null,
     ...overrides,
   }) satisfies TimeApprovalItem;
 
@@ -226,13 +234,33 @@ const mount = (member?: string, timezoneId = "UTC") => {
       activeOrganizationId: ORGANIZATION_ID,
     },
   });
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: ORGANIZATION_ID,
+      userId: APPROVER_ID,
+    }),
+    { timeMinimumUnitMinutes: BILLING_UNIT_MINUTES },
+  );
   render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en-GB" timeZone="UTC">
-          <Suspense fallback={null}>
-            <Harness member={member} timezoneId={timezoneId} />
-          </Suspense>
+          <AuthenticatedUserProvider
+            user={{
+              id: APPROVER_ID,
+              activeOrganizationId: ORGANIZATION_ID,
+              email: "approver@example.test",
+              image: null,
+              name: "Approver",
+              preferredName: null,
+              timezoneId: "UTC",
+              wordEditShortcut: null,
+            }}
+          >
+            <Suspense fallback={null}>
+              <Harness member={member} timezoneId={timezoneId} />
+            </Suspense>
+          </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -242,6 +270,11 @@ const mount = (member?: string, timezoneId = "UTC") => {
 
 const personSection = async (name: string) =>
   await screen.findByRole("region", { name });
+
+const SELECT_ENTRY = new RegExp(
+  `^${messages.billing.approval.selectEntry}: `,
+  "u",
+);
 
 describe("approving time by person", () => {
   test("groups the week's submitted time by person with their totals", async () => {
@@ -264,6 +297,43 @@ describe("approving time by person", () => {
     expect(
       within(await personSection("Beata Kral")).getAllByRole("listitem"),
     ).toHaveLength(1);
+  });
+
+  test("a person the API no longer names is a former member, also in the filter", async () => {
+    serveQueue([
+      submitted("adam-1"),
+      submitted("left-1", { userId: "user-left", timekeeperName: null }),
+    ]);
+    mount();
+
+    const formerMember = messages.avt.history.formerMember;
+    expect(
+      within(await personSection(formerMember)).getAllByRole("listitem"),
+    ).toHaveLength(1);
+    expect(screen.getByRole("button", { name: formerMember })).toBeTruthy();
+  });
+
+  test("a row says why it bills other time than was logged", async () => {
+    serveQueue([
+      submitted("rounded", { durationMinutes: 75, billedMinutes: 90 }),
+      submitted("changed", { durationMinutes: 75, billedMinutes: 60 }),
+      submitted("same", { durationMinutes: 60, billedMinutes: 60 }),
+    ]);
+    mount();
+
+    const adam = await personSection("Adam Novak");
+    expect(
+      within(adam)
+        .getAllByRole("listitem")
+        .map((row) => ({
+          rounded: row.textContent.includes("Rounded up from 1 hr 15 min"),
+          logged: row.textContent.includes("1 hr 15 min logged"),
+        })),
+    ).toEqual([
+      { rounded: true, logged: false },
+      { rounded: false, logged: true },
+      { rounded: false, logged: false },
+    ]);
   });
 
   test.each(decisionCases)(
@@ -299,7 +369,7 @@ describe("approving time by person", () => {
         const approval = calls.find(
           ({ path }) => path === "/time-entries/approve",
         );
-        expect(approval?.body).toEqual({ ids: ["adam-1", "adam-2"] });
+        expect(approval?.body).toMatchObject({ ids: ["adam-1", "adam-2"] });
         expect(await personSection("Beata Kral")).toBeTruthy();
         expect(calls.filter(({ method }) => method === "POST")).toHaveLength(1);
         if (reply === "lost") {
@@ -321,7 +391,7 @@ describe("approving time by person", () => {
 
     const adam = await personSection("Adam Novak");
     const [first] = within(adam).getAllByRole("checkbox", {
-      name: messages.billing.approval.selectEntry,
+      name: SELECT_ENTRY,
     });
     if (!first) {
       throw new Error("expected a selection checkbox");
@@ -338,7 +408,7 @@ describe("approving time by person", () => {
     await waitFor(() => {
       expect(
         calls.find(({ path }) => path === "/time-entries/approve")?.body,
-      ).toEqual({
+      ).toMatchObject({
         ids: ["adam-1"],
       });
     });
@@ -348,6 +418,216 @@ describe("approving time by person", () => {
         name: "Approve 1 entry",
       }),
     ).toBeTruthy();
+  });
+
+  test("an entry changed after it was checked is unchecked, says so and is not approved", async () => {
+    serveQueue([submitted("adam-1"), submitted("adam-2")]);
+    const client = mount();
+    const checkbox = async () => {
+      const [first] = within(await personSection("Adam Novak")).getAllByRole(
+        "checkbox",
+        {
+          name: SELECT_ENTRY,
+        },
+      );
+      return first ?? panic("expected a selection checkbox");
+    };
+    const box = await checkbox();
+    await act(async () => {
+      fireEvent.click(box);
+    });
+
+    const calls = serveQueue([
+      submitted("adam-1", {
+        billedMinutes: 480,
+        updatedAt: "2026-10-20T10:00:00.000Z",
+      }),
+      submitted("adam-2"),
+    ]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      messages.billing.quickEntry.changed,
+    );
+    expect((await checkbox()).getAttribute("aria-checked")).toBe("false");
+    // The choice stays narrow: the button does not turn to the whole list.
+    const adam = await personSection("Adam Novak");
+    expect(within(adam).queryByRole("button", { name: /Approve all/u })).toBe(
+      null,
+    );
+    await act(async () => {
+      fireEvent.click(
+        within(adam).getByRole("button", { name: /^Approve 0/u }),
+      );
+    });
+    expect(calls.filter(({ method }) => method === "POST")).toEqual([]);
+
+    const again = await checkbox();
+    await act(async () => {
+      fireEvent.click(again);
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(await personSection("Adam Novak")).getByRole("button", {
+          name: "Approve 1 selected entry",
+        }),
+      );
+    });
+    await waitFor(() =>
+      expect(
+        calls.find(({ path }) => path === "/time-entries/approve")?.body,
+      ).toMatchObject({
+        expectedVersions: [
+          { id: "adam-1", updatedAt: "2026-10-20T10:00:00.000Z" },
+        ],
+      }),
+    );
+  });
+
+  test("when the only checked entry leaves the list, nothing is approved until the person chooses again", async () => {
+    serveQueue([submitted("adam-1"), submitted("adam-2")]);
+    const client = mount();
+    const [first] = within(await personSection("Adam Novak")).getAllByRole(
+      "checkbox",
+      {
+        name: SELECT_ENTRY,
+      },
+    );
+    await act(async () => {
+      fireEvent.click(first ?? panic("expected a selection checkbox"));
+    });
+
+    const calls = serveQueue([submitted("adam-2")]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+
+    const adam = within(await personSection("Adam Novak"));
+    await waitFor(() =>
+      expect(adam.getAllByRole("listitem").length === 1).toBe(true),
+    );
+    await act(async () => {
+      fireEvent.click(adam.getByRole("button", { name: /^Approve /u }));
+    });
+    expect(calls.filter(({ method }) => method === "POST")).toEqual([]);
+    expect((await adam.findByRole("status")).textContent).toBe(
+      "The entries you selected are no longer in this list.",
+    );
+
+    await act(async () => {
+      fireEvent.click(
+        adam.getByRole("button", { name: messages.common.clearSelection }),
+      );
+    });
+    await act(async () => {
+      fireEvent.click(adam.getByRole("button", { name: "Approve 1 entry" }));
+    });
+    await waitFor(() =>
+      expect(
+        calls.find(({ path }) => path === "/time-entries/approve")?.body,
+      ).toMatchObject({
+        ids: ["adam-2"],
+      }),
+    );
+  });
+
+  test("a checked entry approved in another week does not turn this week's button to the whole list", async () => {
+    serveQueue([submitted("adam-1"), submitted("adam-2")]);
+    mount();
+    const press = async (name: string | RegExp) => {
+      const button = await screen.findByRole("button", { name });
+      await act(async () => {
+        fireEvent.click(button);
+      });
+    };
+    const [first] = within(await personSection("Adam Novak")).getAllByRole(
+      "checkbox",
+      {
+        name: SELECT_ENTRY,
+      },
+    );
+    await act(async () => {
+      fireEvent.click(first ?? panic("expected a selection checkbox"));
+    });
+
+    // Returned by someone else, moved to the next week and submitted again.
+    const calls = serveQueue([
+      submitted("adam-1", {
+        dateWorked: Temporal.PlainDate.from(MONDAY).add({ days: 7 }).toString(),
+        updatedAt: "2026-10-20T10:00:00.000Z",
+      }),
+      submitted("adam-2"),
+      submitted("adam-3"),
+    ]);
+    await press(messages.timesheets.week.nextWeek);
+    await press("Approve 1 entry");
+    await screen.findByText(messages.billing.approval.emptyWeek);
+    await press(messages.timesheets.week.previousWeek);
+
+    const adam = within(await personSection("Adam Novak"));
+    await act(async () => {
+      fireEvent.click(
+        adam.getByRole("button", { name: /^Approve (?:\d|all)/u }),
+      );
+    });
+    expect(calls.filter(({ method }) => method === "POST")).toHaveLength(1);
+  });
+
+  test("the main button stays busy until the list is read again", async () => {
+    const calls = serveQueue([
+      submitted("adam-1"),
+      submitted("adam-2"),
+      submitted("adam-3"),
+    ]);
+    mount();
+    const [first] = within(await personSection("Adam Novak")).getAllByRole(
+      "checkbox",
+      {
+        name: SELECT_ENTRY,
+      },
+    );
+    await act(async () => {
+      fireEvent.click(first ?? panic("expected a selection checkbox"));
+    });
+    const served = globalThis.fetch;
+    const reading = Promise.withResolvers<undefined>();
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (request.method === "GET") {
+          await reading.promise;
+        }
+        return await served(request);
+      },
+      { preconnect: () => undefined },
+    );
+    const main = async () =>
+      within(await personSection("Adam Novak")).getByRole("button", {
+        name: /^Approve (?:\d|all)/u,
+      });
+    const approve = await main();
+    await act(async () => {
+      fireEvent.click(approve);
+    });
+    const posts = () => calls.filter(({ method }) => method === "POST").length;
+    await waitFor(() => expect(posts()).toBe(1));
+    const busy = await main();
+    await act(async () => {
+      fireEvent.click(busy);
+    });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+
+    await act(async () => reading.resolve(undefined));
+    const next = await screen.findByRole("button", {
+      name: "Approve all 2 entries",
+    });
+    // The second click of a double click that began on the old label.
+    await act(async () => {
+      fireEvent.click(next, { detail: 2 });
+    });
+    expect(posts()).toBe(1);
   });
 
   test("a person filter reads that person's entries even when others fill the first page", async () => {
@@ -441,9 +721,20 @@ describe("approving time by person", () => {
         if (!(row instanceof HTMLElement)) {
           throw new TypeError("no row for adam-1");
         }
+        await act(async () => {
+          fireEvent.click(
+            within(row).getByRole("button", { name: /^Actions: /u }),
+          );
+        });
+        const returnEntry = await screen.findByRole("menuitem", {
+          name: messages.billing.approval.return,
+        });
+        await act(async () => {
+          fireEvent.click(returnEntry);
+        });
         const send = () =>
           within(row).getByRole("button", {
-            name: messages.billing.revertToDraft,
+            name: messages.billing.approval.return,
           });
         expect(send().getAttribute("aria-disabled")).toBe("true");
         await act(async () => {
@@ -467,6 +758,7 @@ describe("approving time by person", () => {
           )?.body,
         ).toEqual({
           ids: ["adam-1"],
+          expectedVersions: [{ id: "adam-1", updatedAt: null }],
           comment: "Split the call from the drafting",
         });
         expect(screen.getByText("Narrative adam-2")).toBeTruthy();
@@ -499,7 +791,7 @@ describe("approving time by person", () => {
       within(adam).queryByRole("button", { name: /^Return \d selected/u }),
     ).toBeNull();
     const [first, , third] = within(adam).getAllByRole("checkbox", {
-      name: messages.billing.approval.selectEntry,
+      name: SELECT_ENTRY,
     });
     if (!first || !third) {
       throw new Error("expected selection checkboxes");
@@ -542,7 +834,14 @@ describe("approving time by person", () => {
       ({ path }) => path === "/time-entries/approval-queue/return",
     );
     expect(returns.map(({ body }) => body)).toEqual([
-      { ids: ["adam-1", "adam-3"], comment: "Add the hearing reference" },
+      {
+        ids: ["adam-1", "adam-3"],
+        expectedVersions: [
+          { id: "adam-1", updatedAt: null },
+          { id: "adam-3", updatedAt: null },
+        ],
+        comment: "Add the hearing reference",
+      },
     ]);
     expect(calls.some(({ path }) => path === "/time-entries/approve")).toBe(
       false,
@@ -557,7 +856,7 @@ describe("approving time by person", () => {
 
     const adam = await personSection("Adam Novak");
     for (const checkbox of within(adam).getAllByRole("checkbox", {
-      name: messages.billing.approval.selectEntry,
+      name: SELECT_ENTRY,
     })) {
       await act(async () => {
         fireEvent.click(checkbox);

@@ -137,6 +137,17 @@ const pointedName = async (
     ? await read(tx, source.entityId)
     : undefined;
 
+const pointedChatTitle = async (
+  tx: Transaction,
+  source: NotificationDetailSource,
+) =>
+  await pointedName(
+    tx,
+    source,
+    NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
+    chatTitle,
+  );
+
 type DetailPlan = readonly [NotificationDetailField, string | undefined][];
 
 const detailPlan = async (
@@ -168,8 +179,41 @@ const detailPlan = async (
               entityName,
             )),
         ],
+        [NOTIFICATION_DETAIL_FIELD.CHAT, await pointedChatTitle(tx, source)],
         [
           NOTIFICATION_DETAIL_FIELD.MENTIONED_BY,
+          metadataText(metadata, "actorName"),
+        ],
+      ];
+    case NOTIFICATION_KIND.COMMENT:
+      return [
+        [
+          NOTIFICATION_DETAIL_FIELD.TASK,
+          await pointedName(
+            tx,
+            source,
+            NOTIFICATION_ENTITY_TYPE.TASK,
+            entityName,
+          ),
+        ],
+        [
+          NOTIFICATION_DETAIL_FIELD.COMMENT_BY,
+          metadataText(metadata, "actorName"),
+        ],
+      ];
+    case NOTIFICATION_KIND.CHAT_COMMENT:
+      return [
+        [NOTIFICATION_DETAIL_FIELD.CHAT, await pointedChatTitle(tx, source)],
+        [
+          NOTIFICATION_DETAIL_FIELD.COMMENT_BY,
+          metadataText(metadata, "actorName"),
+        ],
+      ];
+    case NOTIFICATION_KIND.CHAT_SHARED:
+      return [
+        [NOTIFICATION_DETAIL_FIELD.CHAT, await pointedChatTitle(tx, source)],
+        [
+          NOTIFICATION_DETAIL_FIELD.SHARED_BY,
           metadataText(metadata, "actorName"),
         ],
       ];
@@ -189,15 +233,12 @@ const detailPlan = async (
           metadataText(metadata, "actorName"),
         ],
       ];
-    case NOTIFICATION_KIND.FLOW_RUN_COMPLETED:
-    case NOTIFICATION_KIND.FLOW_RUN_FAILED:
-    case NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL:
-      return [
-        [
-          NOTIFICATION_DETAIL_FIELD.WORKFLOW,
-          metadataText(metadata, "flowName"),
-        ],
-      ];
+    // What an item of the Inbox says stays there.
+    case NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON:
+    case NOTIFICATION_KIND.REQUEST_ACCEPTED:
+    case NOTIFICATION_KIND.REQUEST_DECLINED:
+    case NOTIFICATION_KIND.REQUEST_REOPENED:
+      return [];
     case NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED:
     case NOTIFICATION_KIND.REPORT_EXPORT_FAILED:
       return [
@@ -213,15 +254,7 @@ const detailPlan = async (
       ];
     case NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET:
       return [
-        [
-          NOTIFICATION_DETAIL_FIELD.CHAT,
-          await pointedName(
-            tx,
-            source,
-            NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
-            chatTitle,
-          ),
-        ],
+        [NOTIFICATION_DETAIL_FIELD.CHAT, await pointedChatTitle(tx, source)],
       ];
     case NOTIFICATION_KIND.ANNOUNCEMENT:
       return [

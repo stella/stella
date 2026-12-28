@@ -205,7 +205,7 @@ test.each([
 test("an address no page answers says it was not found", async () => {
   await openApp("/no-such-page");
 
-  await screen.findByText("We could not find what you requested.");
+  await screen.findByText("This page is not available");
 });
 
 test("a root that fails to load shows the recovery view with a way to try again", async () => {

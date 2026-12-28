@@ -1,7 +1,7 @@
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
-import { apiGet } from "../helpers/api";
+import { apiGet, apiPost } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
@@ -21,9 +21,13 @@ test(
   async ({ page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 
-    // Law suggestions need the organization's own AI key: without one the
-    // switch says so and the server refuses to turn it on.
-    await page.goto("/settings/organization/ai", { waitUntil: "commit" });
+    // Law suggestions need the organization's own AI key, or members'
+    // computers: without either the switch says so and the server refuses to
+    // turn it on.
+    await apiPost(request, "/organization-settings/desktop-ai-actions", {
+      policy: "off",
+    });
+    await page.goto("/settings/organization/models", { waitUntil: "commit" });
     const lawSwitch = page.getByRole("switch", { name: lawSuggestions.title });
     await expect(lawSwitch).toBeVisible(ready);
     await expect(lawSwitch).toBeDisabled();
@@ -31,7 +35,7 @@ test(
       page.getByText(lawSuggestions.unavailable, { exact: true }),
     ).toBeVisible();
     expectRefused({
-      call: "turning on law suggestions without a key",
+      call: "turning on law suggestions without a key or computers",
       answer: await apiAnswer(request, {
         method: "POST",
         path: "/organization-settings/law-suggestions",
@@ -45,15 +49,14 @@ test(
     expect(aiConfig.lawSuggestions).toEqual({
       enabled: false,
       available: false,
+      writer: null,
       usedUpToday: null,
     });
 
     await page.goto("/settings/organization/anonymization", {
       waitUntil: "commit",
     });
-    const termInput = page.getByPlaceholder(
-      "Term to always mask (e.g. team name)",
-    );
+    const termInput = page.getByPlaceholder("Name or word", { exact: true });
     await expect(termInput).toBeVisible(ready);
     await termInput.fill(PROTECTED_TERM);
     await page.getByRole("button", { name: "Add", exact: true }).click(ready);

@@ -153,6 +153,7 @@ import {
 import type {
   LocalRunEditorText,
   LocalRunMatterScope,
+  LocalRunStellaTools,
 } from "@/api/handlers/chat/local-run-prompt";
 import type {
   LocalRunMcpTools,
@@ -176,6 +177,10 @@ import {
   scriptReadName,
   scriptReadRefParam,
 } from "@/api/handlers/chat/tools/execute/script-function-name";
+import {
+  SUGGEST_CHANGES_TOOL_NAME,
+  withoutTextRangeOperations,
+} from "@/api/handlers/chat/tools/folio-agent-tools";
 import type {
   RegistryReadToolName,
   RegistryWriteToolName,
@@ -2744,22 +2749,31 @@ const editableTextNotice = ({
 const editableBlockList = (label: string, { blocks }: EditableText): string =>
   [`${label}:`, "```json", promptJson(blocks), "```"].join("\n");
 
-/** The open document's text for a reader that has no edit operation to pin a
- *  block's hash, style or label to. */
-const localRunOpenText = ({ blockCount, blocks }: EditableText) => ({
-  blocks: blocks.map(({ blockId, kind, text }) => ({ blockId, kind, text })),
+/** The open document's text for a reader of it; what an edit operation pins a
+ *  block by is there only for a run that has one. */
+const localRunOpenText = (
+  { blockCount, blocks }: EditableText,
+  use: "read" | "suggest_changes" = "read",
+) => ({
+  blocks:
+    use === "suggest_changes"
+      ? blocks
+      : blocks.map(({ blockId, kind, text }) => ({ blockId, kind, text })),
   blockCount,
   blockTextMaxChars: ACTIVE_DOCX_EDIT_BLOCK_TEXT_MAX_CHARS,
 });
 
-const localRunEditorText = ({
-  docxEditSnapshot,
-  supportsDocxEdits,
-}: ActiveFilePromptContext): LocalRunEditorText => {
+const localRunEditorText = (
+  { docxEditSnapshot, supportsDocxEdits }: ActiveFilePromptContext,
+  tools: LocalRunStellaTools,
+): LocalRunEditorText => {
   if (docxEditSnapshot !== undefined) {
     return {
       type: "listed",
-      text: localRunOpenText(editableText(docxEditSnapshot)),
+      text: localRunOpenText(
+        editableText(docxEditSnapshot),
+        tools.has(SUGGEST_CHANGES_TOOL_NAME) ? "suggest_changes" : "read",
+      ),
     };
   }
   return { type: supportsDocxEdits === true ? "unseen" : "none" };
@@ -2875,12 +2889,6 @@ type BuildActiveDocxEditPromptProps = {
   toolAvailability: ChatToolAvailability;
 };
 
-/** They take a text range only the open file's `find_text` tool returns. */
-const TEXT_RANGE_OPERATION_TYPES: ReadonlySet<string> = new Set([
-  "replaceRange",
-  "commentOnRange",
-]);
-
 /** What `suggest_changes` queues, less the operations this turn cannot aim. */
 const describeQueuedDocxOperations = ({
   folioAgentDocTools,
@@ -2890,14 +2898,7 @@ const describeQueuedDocxOperations = ({
       DOCX_SUGGESTION_SURFACE.fileOverlay
     ];
   return describeSuggestChangesCapabilities(
-    folioAgentDocTools
-      ? options
-      : {
-          ...options,
-          operationTypes: options.operationTypes.filter(
-            (type) => !TEXT_RANGE_OPERATION_TYPES.has(type),
-          ),
-        },
+    folioAgentDocTools ? options : withoutTextRangeOperations(options),
   );
 };
 
@@ -3822,6 +3823,7 @@ type BuildActiveStatutePromptProps = {
   title: string;
   versionValidFrom: string | null;
   versionValidTo: string | null;
+  claimCutoff: string | null;
   expressionKind: LegislationExpressionKind;
   windowDisposition: LegislationWindowDisposition;
   windowDispositionBasis: LegislationWindowDispositionBasis | null;
@@ -3856,7 +3858,7 @@ const UNDATED_WINDOW_ENDS = {
   open: "no end",
   "not-stated": "an end on a day it does not state",
 } as const satisfies Record<
-  Exclude<LegislationWindowEnd["type"], "ended">,
+  Exclude<LegislationWindowEnd["type"], "ended" | "stated-until">,
   string
 >;
 
@@ -3870,6 +3872,7 @@ const describeStatuteWindow = ({
   expressionKind,
   versionValidFrom,
   versionValidTo,
+  claimCutoff,
   windowDisposition,
   windowDispositionBasis,
 }: Pick<
@@ -3877,11 +3880,26 @@ const describeStatuteWindow = ({
   | "expressionKind"
   | "versionValidFrom"
   | "versionValidTo"
+  | "claimCutoff"
   | "windowDisposition"
   | "windowDispositionBasis"
 >): string[] => {
-  const end = legislationWindowEnd({ versionValidTo, windowDispositionBasis });
-  return isEligibleLegislationExpression({ expressionKind, windowDisposition })
+  const end = legislationWindowEnd({
+    versionValidTo,
+    claimCutoff,
+    windowDispositionBasis,
+  });
+  const eligible = isEligibleLegislationExpression({
+    expressionKind,
+    windowDisposition,
+  });
+  if (end.type === "stated-until") {
+    return [
+      ...(eligible ? [] : [INELIGIBLE_WINDOW_LINES[windowDisposition]]),
+      `From ${versionValidFrom ?? "unknown"}, stated until ${end.on}. Force unknown from then on.`,
+    ];
+  }
+  return eligible
     ? [
         // The version the reader has open, not today's law: an answer about a
         // repealed or future wording is wrong unless it says which one it is.
@@ -3963,6 +3981,7 @@ export const buildActiveStatutePrompt = ({
   title,
   versionValidFrom,
   versionValidTo,
+  claimCutoff,
   expressionKind,
   windowDisposition,
   windowDispositionBasis,
@@ -3990,6 +4009,7 @@ export const buildActiveStatutePrompt = ({
         expressionKind,
         versionValidFrom,
         versionValidTo,
+        claimCutoff,
         windowDisposition,
         windowDispositionBasis,
       }),
@@ -4362,6 +4382,7 @@ export const buildActiveStatuteSection = async ({
                   title: legislationDocuments.title,
                   versionValidFrom: legislationDocuments.versionValidFrom,
                   versionValidTo: legislationDocuments.versionValidTo,
+                  claimCutoff: legislationDocuments.claimCutoff,
                   expressionKind: legislationDocuments.expressionKind,
                   windowDisposition: legislationDocuments.windowDisposition,
                   windowDispositionBasis:
@@ -4507,6 +4528,7 @@ export const buildActiveStatuteSection = async ({
               title: version.title,
               versionValidFrom: version.versionValidFrom,
               versionValidTo: version.versionValidTo,
+              claimCutoff: version.claimCutoff,
               expressionKind: version.expressionKind,
               windowDisposition: version.windowDisposition,
               windowDispositionBasis: version.windowDispositionBasis,
@@ -5145,7 +5167,7 @@ export const buildActiveFileSection = ({
     case "local_run":
       return buildLocalRunActiveFilePrompt({
         citationParts: activeFileCitationParts(activeFile, "reads_files"),
-        editor: localRunEditorText(activeFile),
+        editor: localRunEditorText(activeFile, promptTarget.stellaTools),
         entityId: activeFile.entityId,
         fileName: activeFile.fileName,
         maxChars,
