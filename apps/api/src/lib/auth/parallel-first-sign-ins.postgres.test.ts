@@ -180,6 +180,7 @@ const withTwoSignIns = async (
     held.resolve(row?.pid ?? panic("The person has no account"));
     await release.promise;
   });
+  holder.catch(held.reject);
   const reservation = await holdRefusedReservation(auth);
   try {
     const holderPid = await held.promise;
@@ -196,7 +197,10 @@ const withTwoSignIns = async (
       },
     });
     const second = signIn(await sendCode());
-    await reservation.refused;
+    await Promise.race([
+      reservation.refused,
+      second.then(() => panic("The second sign-in was never refused its turn")),
+    ]);
     await run({
       first,
       second,
@@ -296,7 +300,7 @@ if (!runPostgresTests || !databaseUrl) {
       });
     });
 
-    test("a single-use marker stays used when its row is gone by the time it is refused", async () => {
+    test("a single-use marker stays used when its row is gone by the time it is refused, and another failure is not a refusal", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const { db } = openClient();
         const auth = getAuth();
@@ -315,6 +319,15 @@ if (!runPostgresTests || !databaseUrl) {
         };
         try {
           expect(await use()).toBe(true);
+          const failure = new TypeError("Write failed");
+          await watchReservations(auth, { fail: failure });
+          const failed = await Result.tryPromise({
+            try: use,
+            catch: (cause) => cause,
+          });
+          expect(failed.isErr() && failed.error).toBe(failure);
+          mock.restore();
+
           await watchReservations(auth, { onRefused: remove });
           expect(await use()).toBe(false);
           expect(
