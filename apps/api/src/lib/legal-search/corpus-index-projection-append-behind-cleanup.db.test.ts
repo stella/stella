@@ -1584,11 +1584,13 @@ test("a refused stored-revision append is withdrawn with no delete, and its enti
         }),
     ),
   ).toEqual({ status: "withdrawn" });
-  expect(await intentOf(revision(97))).toMatchObject({
-    status: "withdrawn",
-    barrier: attemptedAt,
-    cleanupNotBefore: null,
-  });
+  expect(await intentOf(revision(97))).toEqual(
+    expect.objectContaining({
+      status: "withdrawn",
+      barrier: attemptedAt,
+      cleanupNotBefore: null,
+    }),
+  );
   // Nothing holds the entity: the next attempt is reserved at once, and the
   // cleanup queue has nothing of it.
   expect(
@@ -1755,8 +1757,10 @@ test("a census that finds documents of an unknown stored-revision append brings 
     (barrier ?? panic("An unknown append has no barrier")).getTime() + 1000,
   );
   await proveAt(6, censusAt);
-  expect(await intentOf(revision(100))).toMatchObject({
-    status: "cleanup_pending",
-    cleanupNotBefore: censusAt,
-  });
+  expect(await intentOf(revision(100))).toEqual(
+    expect.objectContaining({
+      status: "cleanup_pending",
+      cleanupNotBefore: censusAt,
+    }),
+  );
 });

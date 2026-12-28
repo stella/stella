@@ -439,11 +439,13 @@ describe("answering a stored or in-flight analysis", () => {
       panic(`expected a resolved decision, got ${resolution.kind}`);
     }
     expect(reads).toBe(4);
-    expect(resolution.decision).toMatchObject({
-      caseNumber: "new metadata",
-      contentHash: newContentHash,
-      updatedAt: newUpdatedAt,
-    });
+    expect(resolution.decision).toEqual(
+      expect.objectContaining({
+        caseNumber: "new metadata",
+        contentHash: newContentHash,
+        updatedAt: newUpdatedAt,
+      }),
+    );
     expect(resolution.anchorIds).toEqual(["new-version"]);
 
     // Keep the identity fixed while poisoning storage: the second resolution
@@ -465,11 +467,13 @@ describe("answering a stored or in-flight analysis", () => {
     if (cached.kind !== "resolved") {
       panic(`expected a cached decision, got ${cached.kind}`);
     }
-    expect(cached.decision).toMatchObject({
-      caseNumber: "new metadata",
-      contentHash: newContentHash,
-      updatedAt: newUpdatedAt,
-    });
+    expect(cached.decision).toEqual(
+      expect.objectContaining({
+        caseNumber: "new metadata",
+        contentHash: newContentHash,
+        updatedAt: newUpdatedAt,
+      }),
+    );
     expect(cached.anchorIds).toEqual(["new-version"]);
   });
 });

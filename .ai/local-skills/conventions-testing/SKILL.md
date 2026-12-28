@@ -82,7 +82,8 @@ second one beside them.
   Bun's `toMatchObject` accepts any `Date`, `Map`, `Set`, `RegExp`,
   `ArrayBuffer` or `Error` for another one (oven-sh/bun#44405): compare those
   with `toEqual`, and wrap each object that may have other fields in
-  `expect.objectContaining`. Seed
+  `expect.objectContaining`; compare a `DOMException` with `toBe`, because
+  `toEqual` ignores its name and message. Seed
   a neighbor that a missing condition would reach (another matter,
   organization or person) and pass its ID: an update or deletion fails when no
   neighbor has a row in that table. Use it for any handler that writes.

@@ -94,13 +94,15 @@ test("a measured Err rejects with the scenario and error tag", async () => {
         run: async () => await Promise.resolve(Result.err(failure)),
       }),
     ),
-  ).toMatchObject({
-    _tag: "Panic",
-    message: expect.stringContaining(
-      "coverage fixture: ExecutorSavepointError",
-    ),
-    cause: failure,
-  });
+  ).toEqual(
+    expect.objectContaining({
+      _tag: "Panic",
+      message: expect.stringContaining(
+        "coverage fixture: ExecutorSavepointError",
+      ),
+      cause: failure,
+    }),
+  );
 });
 
 test.each(["VACUUM fixture", "ROLLBACK"])(

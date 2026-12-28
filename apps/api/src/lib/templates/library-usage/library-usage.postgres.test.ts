@@ -611,11 +611,13 @@ describe.skipIf(!enabled)("library usage", () => {
       // A run judged at 29 October finds nothing inside its window, yet the
       // item stays due: the later use is not counted yet.
       await recount(orgA, NDA, NOW);
-      expect(await countsOf(orgA, NDA)).toMatchObject({
-        uses: 0,
-        windowEndOn: "2026-10-29",
-        refreshDueAt: at("2026-10-30T00:00:00Z"),
-      });
+      expect(await countsOf(orgA, NDA)).toEqual(
+        expect.objectContaining({
+          uses: 0,
+          windowEndOn: "2026-10-29",
+          refreshDueAt: at("2026-10-30T00:00:00Z"),
+        }),
+      );
 
       // The next run takes it and counts the later use.
       expect(

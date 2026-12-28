@@ -562,10 +562,12 @@ describe("regional recovery from a parked crawl", () => {
         );
       } else {
         expect(held).toBeUndefined();
-        expect(await day()).toMatchObject({
-          walkError: SLICE_LISTING_UNFINISHED,
-          checkedAt: SLICE_NEVER_READ_AT,
-        });
+        expect(await day()).toEqual(
+          expect.objectContaining({
+            walkError: SLICE_LISTING_UNFINISHED,
+            checkedAt: SLICE_NEVER_READ_AT,
+          }),
+        );
       }
 
       const retry = async () =>

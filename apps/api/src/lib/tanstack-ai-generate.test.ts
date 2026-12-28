@@ -1313,7 +1313,7 @@ describe("TanStack AI structured output generation", () => {
     );
 
     expect(caught).toBeInstanceOf(DispatchRefusedError);
-    expect(caught).toMatchObject({ refusal: gate.refusal });
+    expect(caught).toEqual(expect.objectContaining({ refusal: gate.refusal }));
     expect(gate.sentAtCheck).toEqual([0, 1]);
     expect(providerRequests).toHaveLength(1);
   });
@@ -2867,7 +2867,7 @@ describe("a structured answer its schema rejects gets one repair turn", () => {
 
     // The caller's own refusal, untouched, and no repair outcome recorded.
     expect(caught).toBeInstanceOf(DispatchRefusedError);
-    expect(caught).toMatchObject({ refusal });
+    expect(caught).toEqual(expect.objectContaining({ refusal }));
     expect(checks).toBe(2);
     expect(providerRequests).toHaveLength(1);
     expect(outcomeLogs()).toEqual([]);
@@ -3163,7 +3163,7 @@ describe("an unrepaired structured answer falls back once within the approved se
     );
 
     expect(caught).toBeInstanceOf(DispatchRefusedError);
-    expect(caught).toMatchObject({ refusal: gate.refusal });
+    expect(caught).toEqual(expect.objectContaining({ refusal: gate.refusal }));
     expect(gate.sentAtCheck).toEqual([0, 1, 2]);
     expect(providerRequests).toHaveLength(2);
     expect(fallbackOutcome()).toBeUndefined();

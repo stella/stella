@@ -29,6 +29,45 @@ const expandBraces = (pattern: string): string[] => {
 const matches = (file: string, pattern: string) =>
   new Bun.Glob(pattern).match(file);
 
+// A type-only import of scheduler/jobs from smoke-session used to pull the
+// ingestion registry into the browser contract. Workspace links can put
+// parser sources in installed even when contents has no entry for them.
+export const assertWebApiInputBoundary = (
+  stamp: CompilerInputStamp,
+  repoRoot: string,
+) => {
+  const check = (file: string) => {
+    if (
+      !file.includes("courtlistener") &&
+      !file.endsWith("adapter-registry.ts")
+    ) {
+      return;
+    }
+    const relative = repoRelativePath(repoRoot, file);
+    if (
+      relative.endsWith("/ingestion/adapters/adapter-registry.ts") ||
+      relative.split("/").includes("courtlistener")
+    ) {
+      panic(
+        `Web API types reached ${relative}. Keep scheduler job membership checks in apps/api/contracts/smoke-job-ids.ts and ingestion implementations outside the web contract.`,
+      );
+    }
+  };
+  for (const reads of [stamp.contents, stamp.installed]) {
+    for (const [file, value] of Object.entries(reads)) {
+      if (value !== null) {
+        check(file);
+      }
+    }
+  }
+  for (const file of stamp.files.present) {
+    check(file);
+  }
+  for (const file of Object.values(stamp.realpaths)) {
+    check(file);
+  }
+};
+
 /**
  * Repository files the compiler read that Turbo would not rehash. A file is
  * covered when an input includes it and no input excludes it, or when a task
