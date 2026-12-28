@@ -1264,6 +1264,22 @@ describe("work no matter claimed, as pieces of work", () => {
         );
         expect(claimed).toBe(Math.floor(recordedSeconds / 60));
       }),
+      {
+        examples: [
+          [
+            [
+              { gap: 0, seconds: 331, kind: "window", which: 0 },
+              { gap: 120, seconds: 593, kind: "window", which: 0 },
+              { gap: 74, seconds: 340, kind: "window", which: 0 },
+              { gap: 294, seconds: 882, kind: "window", which: 0 },
+              { gap: 198, seconds: 875, kind: "window", which: 0 },
+              { gap: 138, seconds: 656, kind: "window", which: 0 },
+              { gap: 0, seconds: 821, kind: "window", which: 0 },
+              { gap: 0, seconds: 1, kind: "window", which: 0 },
+            ],
+          ],
+        ],
+      },
     );
   });
 

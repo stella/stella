@@ -1077,7 +1077,31 @@ describe("streamed chunks keep what they do not change", () => {
           reached.add(path);
         }
       }),
-      { numRuns: 60 },
+      {
+        numRuns: 60,
+        examples: [
+          [
+            {
+              approved: false,
+              continuation: [],
+              first: {
+                end: "approval",
+                ops: [
+                  { kind: "reasoning", delta: " " },
+                  { kind: "snapshot" },
+                  { kind: "reasoning", delta: " " },
+                  { kind: "text", delta: "" },
+                  { kind: "reasoning", delta: "" },
+                  { kind: "tools", calls: [{ args: ['{"query":""}'] }] },
+                  { kind: "reasoning", delta: "" },
+                ],
+              },
+              history: [],
+              regenerate: null,
+            },
+          ],
+        ],
+      },
     );
     // A shrink path replays one session. Full batches, including pinned
     // regressions plus generated sessions, must still exercise every path.
