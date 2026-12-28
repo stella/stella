@@ -719,7 +719,7 @@
     "searchOptionsReset": "Restablecer opciones de búsqueda",
     "searchPlaceholder": "Buscar en el historial del portapapeles",
     "selectionCount": "{count, plural, one {# clip seleccionado} other {# clips seleccionados}}",
-    "shorterRetentionConfirmation": "Los elementos anteriores al nuevo periodo se eliminan ahora. Los que tienen nombre, están en un grupo o se conservaron de un grupo eliminado permanecen. Esta acción no se puede deshacer.",
+    "shorterRetentionConfirmation": "Los elementos anteriores al nuevo periodo se eliminan ahora. Se conservan los recortes que nombres, añadas a un grupo o guardes al eliminar un grupo. Esta acción no se puede deshacer.",
     "showInRecordings": "Mostrar en grabaciones",
     "strikethrough": "Tachado",
     "timeline": "Cronología del portapapeles",
@@ -753,7 +753,7 @@
     "moveGroupUp": "Mover arriba",
     "recordingsDescription": "Permite que las capturas de pantalla, las grabaciones y la pantalla compartida muestren el portapapeles.",
     "reorderGroup": "Reordenar {name}",
-    "retentionDescription": "Los recortes más antiguos se eliminan. Los recortes de un grupo se conservan."
+    "retentionDescription": "Los recortes más antiguos se eliminan. Se conservan los recortes que nombres, añadas a un grupo o guardes al eliminar un grupo."
   },
   "dialog": {
     "accountEmail": "Cuenta",

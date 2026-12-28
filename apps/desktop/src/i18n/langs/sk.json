@@ -719,7 +719,7 @@
     "searchOptionsReset": "Obnoviť možnosti vyhľadávania",
     "searchPlaceholder": "Hľadať v histórii schránky",
     "selectionCount": "{count, plural, one {# vybraný klip} few {# vybrané klipy} other {# vybraných klipov}}",
-    "shorterRetentionConfirmation": "Položky staršie ako nové obdobie sa hneď odstránia. Pomenované položky, položky v skupine a položky ponechané z odstránenej skupiny zostanú. Túto akciu nemožno vrátiť späť.",
+    "shorterRetentionConfirmation": "Položky staršie ako nové obdobie sa hneď odstránia. Zostanú výstrižky, ktoré pomenujete, zaradíte do skupiny alebo si ponecháte pri odstránení skupiny. Túto akciu nemožno vrátiť späť.",
     "showInRecordings": "Zobraziť v nahrávkach",
     "strikethrough": "Prečiarknuté",
     "timeline": "Časová os schránky",
@@ -753,7 +753,7 @@
     "moveGroupUp": "Posunúť nahor",
     "recordingsDescription": "Umožní zobraziť schránku na snímkach obrazovky, v nahrávkach a pri zdieľaní obrazovky.",
     "reorderGroup": "Zmeniť poradie skupiny {name}",
-    "retentionDescription": "Staršie výstrižky sa mažú. Výstrižky v skupine zostávajú."
+    "retentionDescription": "Staršie výstrižky sa mažú. Zostanú výstrižky, ktoré pomenujete, zaradíte do skupiny alebo si ponecháte pri odstránení skupiny."
   },
   "dialog": {
     "accountEmail": "Účet",

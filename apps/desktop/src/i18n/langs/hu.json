@@ -719,7 +719,7 @@
     "searchOptionsReset": "Keresési beállítások visszaállítása",
     "searchPlaceholder": "Keresés a vágólap előzményeiben",
     "selectionCount": "{count, plural, one {# vágólapelem kijelölve} other {# vágólapelem kijelölve}}",
-    "shorterRetentionConfirmation": "Az új időszaknál régebbi elemek most törlődnek. Az elnevezett, a csoportba sorolt és a törölt csoportból megtartott elemek megmaradnak. Ez nem vonható vissza.",
+    "shorterRetentionConfirmation": "Az új időszaknál régebbi elemek most törlődnek. Megmaradnak azok a klipek, amelyeket elnevez, csoportba helyez vagy egy csoport törlésekor megtart. Ez nem vonható vissza.",
     "showInRecordings": "Megjelenítés a felvételeken",
     "strikethrough": "Áthúzott",
     "timeline": "Vágólap idővonala",
@@ -753,7 +753,7 @@
     "moveGroupUp": "Mozgatás felfelé",
     "recordingsDescription": "A vágólap megjelenhet képernyőképeken, felvételeken és képernyőmegosztáskor.",
     "reorderGroup": "{name} áthelyezése",
-    "retentionDescription": "A régebbi klipek törlődnek. A csoportokban lévő klipek megmaradnak."
+    "retentionDescription": "A régebbi klipek törlődnek. Megmaradnak azok a klipek, amelyeket elnevez, csoportba helyez vagy egy csoport törlésekor megtart."
   },
   "dialog": {
     "accountEmail": "Fiók",

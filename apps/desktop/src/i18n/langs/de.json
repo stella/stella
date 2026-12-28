@@ -719,7 +719,7 @@
     "searchOptionsReset": "Suchoptionen zurücksetzen",
     "searchPlaceholder": "Zwischenablageverlauf durchsuchen",
     "selectionCount": "{count, plural, one {# Clip ausgewählt} other {# Clips ausgewählt}}",
-    "shorterRetentionConfirmation": "Einträge, die älter als der neue Zeitraum sind, werden sofort gelöscht. Einträge mit Namen, in einer Gruppe oder aus einer gelöschten Gruppe behaltene Einträge bleiben erhalten. Dies kann nicht rückgängig gemacht werden.",
+    "shorterRetentionConfirmation": "Einträge, die älter als der neue Zeitraum sind, werden sofort gelöscht. Ausschnitte, die Sie benennen, einer Gruppe zuordnen oder beim Löschen einer Gruppe behalten, bleiben erhalten. Dies kann nicht rückgängig gemacht werden.",
     "showInRecordings": "In Aufnahmen anzeigen",
     "strikethrough": "Durchgestrichen",
     "timeline": "Zwischenablage-Zeitleiste",
@@ -753,7 +753,7 @@
     "moveGroupUp": "Nach oben verschieben",
     "recordingsDescription": "Screenshots, Aufnahmen und Bildschirmfreigaben dürfen die Zwischenablage zeigen.",
     "reorderGroup": "{name} verschieben",
-    "retentionDescription": "Ältere Ausschnitte werden gelöscht. Ausschnitte in einer Gruppe bleiben erhalten."
+    "retentionDescription": "Ältere Ausschnitte werden gelöscht. Ausschnitte, die Sie benennen, einer Gruppe zuordnen oder beim Löschen einer Gruppe behalten, bleiben erhalten."
   },
   "dialog": {
     "accountEmail": "Konto",

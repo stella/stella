@@ -61,9 +61,12 @@ test.each([true, false])(
     await act(async () => {
       fireEvent.click(details);
     });
-    expect(
-      await view.findByText(clipboardSettings.retentionDescription),
-    ).toBeTruthy();
+    const explanation = await view.findByText(
+      clipboardSettings.retentionDescription,
+    );
+    expect(explanation.textContent).toContain(
+      "Clips you name, put in a group or keep when deleting a group stay.",
+    );
   },
 );
 

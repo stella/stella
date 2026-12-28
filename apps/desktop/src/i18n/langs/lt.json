@@ -719,7 +719,7 @@
     "searchOptionsReset": "Atkurti paieškos parinktis",
     "searchPlaceholder": "Ieškoti iškarpinės istorijoje",
     "selectionCount": "{count, plural, one {# pažymėta iškarpa} few {# pažymėtos iškarpos} other {# pažymėtų iškarpų}}",
-    "shorterRetentionConfirmation": "Už naują laikotarpį senesni elementai ištrinami dabar. Pavadinti, grupėje esantys ir iš ištrintos grupės palikti elementai lieka. Šio veiksmo atšaukti negalima.",
+    "shorterRetentionConfirmation": "Už naują laikotarpį senesni elementai ištrinami dabar. Išlieka iškarpos, kurias pavadinate, įtraukiate į grupę ar pasiliekate ištrindami grupę. Šio veiksmo atšaukti negalima.",
     "showInRecordings": "Rodyti įrašuose",
     "strikethrough": "Perbrauktas",
     "timeline": "Iškarpinės laiko juosta",
@@ -753,7 +753,7 @@
     "moveGroupUp": "Perkelti aukštyn",
     "recordingsDescription": "Leisti iškarpinę rodyti ekrano kopijose, įrašuose ir bendrinant ekraną.",
     "reorderGroup": "Perkelti grupę „{name}“",
-    "retentionDescription": "Senesnės iškarpos ištrinamos. Grupėse esančios iškarpos išlieka."
+    "retentionDescription": "Senesnės iškarpos ištrinamos. Išlieka iškarpos, kurias pavadinate, įtraukiate į grupę ar pasiliekate ištrindami grupę."
   },
   "dialog": {
     "accountEmail": "Paskyra",

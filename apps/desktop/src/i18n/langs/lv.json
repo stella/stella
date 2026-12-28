@@ -719,7 +719,7 @@
     "searchOptionsReset": "Atiestatīt meklēšanas opcijas",
     "searchPlaceholder": "Meklēt starpliktuves vēsturē",
     "selectionCount": "{count, plural, zero {# atlasītu izgriezumu} one {# atlasīts izgriezums} other {# atlasīti izgriezumi}}",
-    "shorterRetentionConfirmation": "Vienumi, kas vecāki par jauno periodu, tiek dzēsti tūlīt. Nosauktie, grupā esošie un no dzēstas grupas paturētie vienumi paliek. Šo darbību nevar atsaukt.",
+    "shorterRetentionConfirmation": "Vienumi, kas vecāki par jauno periodu, tiek dzēsti tūlīt. Paliek izgriezumi, kuriem piešķirat nosaukumu, kurus pievienojat grupai vai paturat, dzēšot grupu. Šo darbību nevar atsaukt.",
     "showInRecordings": "Rādīt ierakstos",
     "strikethrough": "Pārsvītrots",
     "timeline": "Starpliktuves laika skala",
@@ -753,7 +753,7 @@
     "moveGroupUp": "Pārvietot uz augšu",
     "recordingsDescription": "Ļaut ekrānuzņēmumos, ierakstos un ekrāna kopīgošanā rādīt starpliktuvi.",
     "reorderGroup": "Pārvietot grupu {name}",
-    "retentionDescription": "Vecāki izgriezumi tiek dzēsti. Grupās esošie izgriezumi tiek paturēti."
+    "retentionDescription": "Vecāki izgriezumi tiek dzēsti. Paliek izgriezumi, kuriem piešķirat nosaukumu, kurus pievienojat grupai vai paturat, dzēšot grupu."
   },
   "dialog": {
     "accountEmail": "Konts",

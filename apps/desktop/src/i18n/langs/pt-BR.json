@@ -719,7 +719,7 @@
     "searchOptionsReset": "Redefinir opções de pesquisa",
     "searchPlaceholder": "Pesquisar no histórico da área de transferência",
     "selectionCount": "{count, plural, one {# recorte selecionado} other {# recortes selecionados}}",
-    "shorterRetentionConfirmation": "Os itens mais antigos que o novo período são excluídos agora. Os que têm nome, estão em um grupo ou foram mantidos de um grupo excluído permanecem. Isso não pode ser desfeito.",
+    "shorterRetentionConfirmation": "Os itens mais antigos que o novo período são excluídos agora. Os recortes que você nomear, colocar em um grupo ou guardar ao excluir um grupo serão mantidos. Isso não pode ser desfeito.",
     "showInRecordings": "Mostrar em gravações de tela",
     "strikethrough": "Tachado",
     "timeline": "Linha do tempo da área de transferência",
@@ -753,7 +753,7 @@
     "moveGroupUp": "Mover para cima",
     "recordingsDescription": "Permite que capturas de tela, gravações e o compartilhamento de tela mostrem a área de transferência.",
     "reorderGroup": "Reordenar {name}",
-    "retentionDescription": "Recortes mais antigos são excluídos. Recortes em um grupo são mantidos."
+    "retentionDescription": "Recortes mais antigos são excluídos. Os recortes que você nomear, colocar em um grupo ou guardar ao excluir um grupo serão mantidos."
   },
   "dialog": {
     "accountEmail": "Conta",

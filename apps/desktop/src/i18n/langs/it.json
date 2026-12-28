@@ -719,7 +719,7 @@
     "searchOptionsReset": "Reimposta le opzioni di ricerca",
     "searchPlaceholder": "Cerca nella cronologia degli appunti",
     "selectionCount": "{count, plural, one {# elemento selezionato} other {# elementi selezionati}}",
-    "shorterRetentionConfirmation": "Gli elementi più vecchi del nuovo periodo vengono eliminati subito. Quelli con un nome, in un gruppo o conservati da un gruppo eliminato restano. L’operazione non può essere annullata.",
+    "shorterRetentionConfirmation": "Gli elementi più vecchi del nuovo periodo vengono eliminati subito. Restano gli elementi a cui dai un nome, che inserisci in un gruppo o che conservi quando elimini un gruppo. L’operazione non può essere annullata.",
     "showInRecordings": "Mostra nelle registrazioni",
     "strikethrough": "Barrato",
     "timeline": "Cronologia degli appunti",
@@ -753,7 +753,7 @@
     "moveGroupUp": "Sposta su",
     "recordingsDescription": "Consenti a schermate, registrazioni e condivisione dello schermo di mostrare gli appunti.",
     "reorderGroup": "Sposta {name}",
-    "retentionDescription": "Gli elementi meno recenti vengono eliminati. Gli elementi in un gruppo vengono conservati."
+    "retentionDescription": "Gli elementi meno recenti vengono eliminati. Restano gli elementi a cui dai un nome, che inserisci in un gruppo o che conservi quando elimini un gruppo."
   },
   "dialog": {
     "accountEmail": "Account",
