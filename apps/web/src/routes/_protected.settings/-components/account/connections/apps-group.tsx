@@ -223,9 +223,10 @@ const GrantRow = ({
         title: t("settings.connections.disconnectSuccess", { clientName }),
         type: "success",
       });
-      // Grants are account-wide. Also refresh lists cached under other firms.
+      // The resource mutation refreshes active lists. Grants also span cached firms.
       await queryClient.invalidateQueries({
         queryKey: connectedAppsKeys.all,
+        type: "inactive",
       });
       setIsOpen(false);
     },

@@ -184,11 +184,17 @@ test("OAuth consent keeps its decision in view on a laptop and a phone", async (
       name: "Not verified by stella",
     });
     await expect(warning).toBeVisible();
+    await expect(
+      page.getByText("oauth-client.example", { exact: true }),
+    ).toBeVisible();
     await warning.click();
     await expect(
       page.getByText("This app chose its own name.", { exact: false }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(
+      page.getByText("This app chose its own name.", { exact: false }),
+    ).toBeHidden();
     await expect(
       page.locator('[data-slot="verified-client-mark"]'),
     ).toHaveCount(0);
