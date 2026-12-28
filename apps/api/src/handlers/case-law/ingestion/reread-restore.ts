@@ -185,8 +185,11 @@ async function compareOutgoing(
       : sql`jsonb_build_object('reviewed_decision_id',null)`;
     const names = layout[kind].map((name) => sql.identifier(name));
     const values = names.map((name) => sql`(diff.wanted).${name}`);
+    const removal = citation
+      ? sql`delete from ${caseLawCitations}`
+      : sql`delete from ${caseLawDecisionReviews}`;
     const writes = sql`, removed as (
-      delete from ${table} where ${owner}=${decisionId} and ctid in (select live from diff where wanted is null)
+      ${removal} where ${owner}=${decisionId} and ctid in (select live from diff where wanted is null)
     ), changed as (
       update ${table} set (${sql.join(names, sql`,`)})=row(${sql.join(values, sql`,`)}) from diff
       where ${owner}=${decisionId} and ctid=diff.live and diff.changed
