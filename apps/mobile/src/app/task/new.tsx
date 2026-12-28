@@ -263,18 +263,12 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
                 expanded={where}
                 onPress={() => setWhere((open) => !open)}
                 disabled={adding}
+                onSelect={(id) => {
+                  setWhere(false);
+                  setMatterId(id);
+                  setPeople(peopleOf(id));
+                }}
               />
-              {where ? (
-                <MatterPicker
-                  matters={matters}
-                  onSelect={(id) => {
-                    setWhere(false);
-                    setMatterId(id);
-                    setPeople(peopleOf(id));
-                  }}
-                  selected={matterId}
-                />
-              ) : null}
             </Suspense>
           </View>
         </View>
@@ -315,6 +309,7 @@ const MatterChoice = ({
   selected,
   expanded,
   onRetry,
+  onSelect,
   onPress,
   disabled,
 }: {
@@ -322,6 +317,7 @@ const MatterChoice = ({
   selected: string | null;
   expanded: boolean;
   onRetry: () => void;
+  onSelect: (id: string | null) => void;
   onPress: () => void;
   disabled: boolean;
 }) => {
@@ -339,13 +335,22 @@ const MatterChoice = ({
   }
   const name = result.value.find((m) => m.id === selected)?.name;
   return (
-    <DetailFieldRow
-      label={t("matterTitle")}
-      value={name ?? t("chooseMatter")}
-      expanded={expanded}
-      onPress={onPress}
-      disabled={disabled}
-    />
+    <>
+      <DetailFieldRow
+        label={t("matterTitle")}
+        value={name ?? t("chooseMatter")}
+        expanded={expanded}
+        onPress={onPress}
+        disabled={disabled}
+      />
+      {expanded ? (
+        <MatterPicker
+          matters={matters}
+          onSelect={onSelect}
+          selected={selected}
+        />
+      ) : null}
+    </>
   );
 };
 

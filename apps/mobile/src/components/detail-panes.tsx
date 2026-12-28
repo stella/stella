@@ -2,6 +2,8 @@ import { useTransition } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { useIsMounted } from "@stll/ui/effects";
+
 import { ChatThreadView } from "@/components/chat-thread-view";
 import { EntityDetailSheet } from "@/components/entity-detail-sheet";
 import { KeyboardAvoidingPane } from "@/components/keyboard-avoiding-pane";
@@ -71,6 +73,7 @@ export const MatterPane = ({ matter }: { matter: MatterSelection }) => {
 export const TaskPane = ({ task }: { task: TaskSelection }) => {
   const { state } = useSession();
   const selection = useSelection();
+  const mounted = useIsMounted();
   const transition = useTransition();
 
   return state.status === "signed-in" ? (
@@ -80,7 +83,10 @@ export const TaskPane = ({ task }: { task: TaskSelection }) => {
         transition={transition}
         entityId={task.entityId}
         onDeleted={() => {
-          selection.select("task", null);
+          // The list may have opened another task during the request.
+          if (mounted()) {
+            selection.select("task", null);
+          }
         }}
         source={state.source}
         workspaceId={task.workspaceId}

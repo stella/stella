@@ -89,6 +89,7 @@ type TaskProps = {
   /** That comment is laid out. */
   readonly onCommentShown: (row: React.ComponentRef<typeof View>) => void;
   /** Close the sheet when leaving or after deletion. */
+  readonly fallbackHeader?: React.ReactNode;
   readonly inline: boolean;
   readonly transition: ReturnType<typeof useTransition>;
   readonly onClose: () => void;
@@ -117,7 +118,14 @@ export const TaskEditor = (props: TaskProps) => {
   });
 
   return (
-    <Suspense fallback={<Loader />}>
+    <Suspense
+      fallback={
+        <>
+          {props.fallbackHeader}
+          <Loader />
+        </>
+      }
+    >
       <LoadedTask load={load} draft={draft} setDraft={setDraft} {...props} />
     </Suspense>
   );
@@ -137,7 +145,10 @@ const LoadedTask = ({
   const loaded = use(load);
   if (Result.isError(loaded)) {
     return loaded.error._tag === "SignedOutError" ? null : (
-      <Text variant="caption">{t("loadOneFailed")}</Text>
+      <>
+        {props.fallbackHeader}
+        <Text variant="caption">{t("loadOneFailed")}</Text>
+      </>
     );
   }
   return <TaskFields task={loaded.value} {...props} />;
@@ -252,7 +263,7 @@ const TaskFields = ({
     }
   };
 
-  const remove = () => {
+  const remove = (onFailure?: () => void) => {
     Alert.alert(
       t("deleteTitle"),
       t("deleteMessage", { name: displayName.label }),
@@ -277,6 +288,7 @@ const TaskFields = ({
                 end(source);
                 return;
               }
+              onFailure?.();
               setFailure(writeFailure(deleted.error));
             });
           },
@@ -380,6 +392,7 @@ const TaskFields = ({
       </View>
       <View className="border-border border-y">
         <TaskDue
+          editable={editable}
           closed={isTaskClosed(values.status)}
           disabled={!editable || saving}
           dueDate={values.dueDate}
@@ -441,7 +454,7 @@ const TaskHeader = ({
   saving: boolean;
   deletable: boolean;
   onClose: () => void;
-  remove: () => void;
+  remove: (onFailure?: () => void) => void;
 }) => {
   const t = useTranslations("tasks");
   const matter = useTranslations("matter");
@@ -460,14 +473,32 @@ const TaskHeader = ({
       <BackIcon color={ui.foreground} size={20} />
     </Button>
   );
+  const openActions = () => {
+    if (Platform.OS !== "ios") {
+      setActions(true);
+      return;
+    }
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        options: [t("delete"), t("cancel")],
+        cancelButtonIndex: 1,
+        destructiveButtonIndex: 0,
+      },
+      (index) => {
+        if (index === 0) {
+          remove();
+        }
+      },
+    );
+  };
   const more = deletable ? (
     <Button
       variant="plain"
       className="size-11 items-center justify-center"
       accessibilityLabel={tabs("more")}
-      accessibilityState={{ expanded: actions }}
+      accessibilityState={Platform.OS === "ios" ? {} : { expanded: actions }}
       disabled={saving}
-      onPress={() => setActions(true)}
+      onPress={openActions}
     >
       <EllipsisIcon color={ui.foreground} size={22} />
     </Button>
@@ -496,23 +527,31 @@ const TaskHeader = ({
         />
       )}
       {deletable ? (
-        <Sheet open={actions} onOpenChange={setActions}>
+        <Sheet
+          open={actions}
+          onOpenChange={(open) => {
+            if (!saving) {
+              setActions(open);
+            }
+          }}
+        >
           <SheetPopup>
             <SheetPanel>
               <SheetHeader>
                 <SheetTitle>{matter("kind.task")}</SheetTitle>
-                <SheetClose>{tabs("close")}</SheetClose>
+                <SheetClose disabled={saving}>{tabs("close")}</SheetClose>
               </SheetHeader>
               <Button
                 disabled={saving}
                 onPress={() => {
-                  setActions(false);
-                  remove();
+                  // Keep the native menu over Android’s draggable detail sheet until deletion finishes.
+                  remove(() => setActions(false));
                 }}
                 variant="destructive-ghost"
               >
                 {t("delete")}
               </Button>
+              {saving ? <Loader /> : null}
             </SheetPanel>
           </SheetPopup>
         </Sheet>
@@ -628,11 +667,13 @@ const TaskChoiceRow = ({
  * calendar, as the new task sheet offers them. A choice saves at once.
  */
 const TaskDue = ({
+  editable,
   closed,
   disabled,
   dueDate,
   onChange,
 }: {
+  editable: boolean;
   disabled: boolean;
   closed: boolean;
   dueDate: string | null;
@@ -655,7 +696,7 @@ const TaskDue = ({
 
   const date =
     dueDate === null
-      ? t("addDate")
+      ? t(editable ? "addDate" : "dueChoice.none")
       : format.dateTime(pickerDate(dueDate, { timeZone, plainTime: "12:00" }), {
           day: "numeric",
           month: "short",

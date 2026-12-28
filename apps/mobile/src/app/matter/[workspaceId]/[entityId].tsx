@@ -26,17 +26,17 @@ const EntityScreen = () => {
   });
 
   return state.status === "signed-in" ? (
-    <>
-      <Stack.Screen options={{ ...screen.options, title: "" }} />
-      <EntityDetailSheet
-        transition={transition}
-        commentId={commentId}
-        entityId={entityId}
-        onDeleted={screen.completed}
-        source={state.source}
-        workspaceId={workspaceId}
-      />
-    </>
+    <EntityDetailSheet
+      fallbackHeader={
+        <Stack.Screen options={{ ...screen.options, title: "" }} />
+      }
+      transition={transition}
+      commentId={commentId}
+      entityId={entityId}
+      onDeleted={screen.completed}
+      source={state.source}
+      workspaceId={workspaceId}
+    />
   ) : null;
 };
 
