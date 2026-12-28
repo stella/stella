@@ -14,6 +14,7 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import { workspaceMembers, workspaces } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import {
@@ -123,7 +124,9 @@ const matterArbitrary = fc.record({
   visibility: fc.option(fc.constantFrom(...MATTER_VISIBILITIES), { nil: null }),
   client: fc.boolean(),
   status: fc.constantFrom(...WORKSPACE_STATUSES),
-  // Anyone: a member of this firm, of the other one, of both or of neither.
+  // The schema assigns members of the matter's firm only; the others are left
+  // out when the rows are written. A person of both firms may be assigned in
+  // either.
   assigned: fc.uniqueArray(fc.nat(PEOPLE - 1), { maxLength: PEOPLE }),
 });
 /** Each person's role in each firm, if any. */
@@ -209,6 +212,13 @@ describe.skipIf(!enabled)("the matter access function", () => {
                       email: `${id}@example.test`,
                     })),
                   );
+                  for (const { id } of firms) {
+                    // db-await-in-loop: the owner of the access state records one firm at a time.
+                    await recordNewOrganizationAccessState(tx, {
+                      organizationId: id,
+                      now: CREATED_AT,
+                    });
+                  }
                   const memberships = seats.flatMap((roles, person) =>
                     roles.flatMap((role, firm) =>
                       role === null
@@ -251,11 +261,15 @@ describe.skipIf(!enabled)("the matter access function", () => {
                       status,
                     })),
                   );
-                  const assignments = stored.flatMap(({ id, assigned }) =>
-                    assigned.map((person) => ({
-                      workspaceId: id,
-                      userId: personAt(person),
-                    })),
+                  const assignments = stored.flatMap(({ id, firm, assigned }) =>
+                    assigned
+                      .filter(
+                        (person) => (seats[person]?.[firm] ?? null) !== null,
+                      )
+                      .map((person) => ({
+                        workspaceId: id,
+                        userId: personAt(person),
+                      })),
                   );
                   if (assignments.length > 0) {
                     await tx.insert(workspaceMembers).values(assignments);
@@ -335,6 +349,10 @@ describe.skipIf(!enabled)("the matter access function", () => {
           SELECT ${firm} || suffix, 'Access fixture', ${firm} || suffix, ${CREATED_AT.toISOString()}::timestamptz
           FROM (SELECT '' AS suffix UNION ALL SELECT '-' || n FROM generate_series(1, 200) n) firms
         `);
+        await recordNewOrganizationAccessState(tx, {
+          organizationId: firm,
+          now: CREATED_AT,
+        });
         await tx.execute(sql`
           INSERT INTO "user" (id, name, email)
           SELECT ${firm} || '-p' || n, 'Access person', ${firm} || '-p' || n || '@example.test'
