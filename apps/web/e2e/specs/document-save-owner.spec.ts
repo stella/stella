@@ -18,6 +18,7 @@ import { test as memberTest } from "../helpers/own-organization-test";
 import { apiError, respond } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { signInWithEmailOtp } from "../helpers/sign-in";
+import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect } from "../helpers/test";
 import {
   activateOrganization,
@@ -153,7 +154,7 @@ memberTest(
       page.getByRole("button", { name: messages.folio.unsavedCopyStatus }),
     ).toBeVisible(ready);
     await page.close();
-    const returning = await browser.newContext({
+    const returning = await newWatchedContext(browser, {
       baseURL: e2eEnv.webOrigin,
       storageState: { cookies: [], origins: [] },
       extraHTTPHeaders: { origin: new URL(e2eEnv.webOrigin).origin },
