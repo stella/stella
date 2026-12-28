@@ -285,9 +285,12 @@ const useShareState = ({
       ? []
       : changedSkillAccess(changes, view.items.grants);
   const conflict = conflicts.length > 0;
+  // A background read leaves the current grants usable. Each change keeps
+  // its original level for comparison here and again when the server saves.
+  const accessAvailable = access.fetchStatus !== "paused";
   const ready =
     !conflict &&
-    access.fetchStatus === "idle" &&
+    accessAvailable &&
     admin &&
     (!reviewing || preview.fetchStatus === "idle") &&
     [view, organization, groups, ...(reviewing ? [review] : [])].every(
@@ -321,10 +324,7 @@ const useShareState = ({
   };
   const unresolved = new Set(conflicts.map((item) => item.change));
   const resolution =
-    conflict &&
-    !save.isPending &&
-    access.fetchStatus === "idle" &&
-    access.isSuccess
+    conflict && !save.isPending && accessAvailable && access.isSuccess
       ? {
           conflicts,
           projected: pendingSkillAccess(
