@@ -35,8 +35,11 @@ type DottedDetailProps = {
   children: ReactNode;
   /** The card's one bold line. */
   title: ReactNode;
-  /** One or two short lines under it. */
+  /** The content under the title. */
   detail: ReactNode;
+  /** Lists and other structured content are navigated item by item. Keep
+   * them out of the flat description read when the card opens. */
+  structured?: boolean;
   /** Names the kind of detail on the trigger, for styles and tests. */
   "data-slot"?: string | undefined;
 };
@@ -60,6 +63,7 @@ export const DottedDetail = ({
   children,
   title,
   detail,
+  structured = false,
   "data-slot": slot = "dotted-detail",
 }: DottedDetailProps) => (
   <Popover>
@@ -86,9 +90,15 @@ export const DottedDetail = ({
       sideOffset={6}
     >
       <PopoverTitle size="sm">{title}</PopoverTitle>
-      <PopoverDescription className="text-pretty" render={<div />}>
-        {detail}
-      </PopoverDescription>
+      {structured ? (
+        <div className="text-muted-foreground text-sm text-pretty">
+          {detail}
+        </div>
+      ) : (
+        <PopoverDescription className="text-pretty" render={<div />}>
+          {detail}
+        </PopoverDescription>
+      )}
     </PopoverPanel>
   </Popover>
 );

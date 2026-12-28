@@ -137,6 +137,7 @@ type InstallNativeBoundaryOptions = {
 };
 
 type DraftingFixture = {
+  earlierNarrative?: string;
   mode: "off" | "plain" | "guided";
   consent: "granted" | "revoked";
   generation: "write" | "fail";
@@ -267,7 +268,10 @@ const installNativeBoundary = async ({
       drafting,
       generatedNarrative: GENERATED_NARRATIVE,
       refinedNarrative: REFINED_NARRATIVE,
-      earlierEntry: EARLIER_ENTRY,
+      earlierEntry: {
+        ...EARLIER_ENTRY,
+        narrative: drafting.earlierNarrative ?? EARLIER_ENTRY.narrative,
+      },
       releaseDraftKey: RELEASE_DRAFT,
       candidates,
       releaseCandidatesKey: RELEASE_CANDIDATES,
@@ -3586,9 +3590,30 @@ test("a card asks for consent once, names what a draft sends, drafts only when a
     },
   });
   await expect(card.getByText(AI_DRAFT_CONSENT_TEXT)).toHaveCount(0);
+  const detail = page.locator("[data-slot=dotted-detail-card]");
+  const sent = sends.getByRole("button", {
+    name: enMessages.activity.aiDraftWhatIsSent,
+  });
+  await sent.press("Enter");
+  await expect(detail).toContainText("Example Editor");
+  await expect(
+    detail.getByRole("listitem").filter({ hasText: "Lease draft.docx" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(detail).toBeHidden();
+  await narrative.focus();
+  await sent.hover();
+  await expect(detail).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(detail).toBeHidden();
+  await expect(narrative).toBeFocused();
   // The English plural for one earlier entry.
   await card.getByRole("button", { name: "Follows 1 earlier entry" }).click();
-  await expect(card.getByText(EARLIER_ENTRY.narrative)).toBeVisible();
+  await expect(
+    detail.getByRole("listitem").filter({ hasText: EARLIER_ENTRY.narrative }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(detail).toBeHidden();
   // The next card opens on its template: consent is asked once, and a draft
   // still waits to be asked for.
   await pressCardShortcut(page, "Backspace");
@@ -3602,6 +3627,53 @@ test("a card asks for consent once, names what a draft sends, drafts only when a
   ).not.toHaveValue(GENERATED_NARRATIVE);
   await expect(page.getByText(AI_DRAFT_CONSENT_TEXT)).toHaveCount(0);
   expect(await draftInvocations(page)).toHaveLength(1);
+});
+
+test("the keyboard reaches the end of a long earlier entry", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: TRIAGE_SNAPSHOT,
+    drafting: {
+      ...DRAFTING,
+      consent: "granted",
+      earlierNarrative:
+        "Reviewed the lease. ".repeat(45) + "Appendix".repeat(20),
+    },
+  });
+  await openSuggestion(page, "Example matter");
+  const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
+  await card
+    .getByRole("button", { name: "Follows 1 earlier entry" })
+    .press("Enter");
+  const area = page.locator(
+    "[data-slot=dotted-detail-card] [data-slot=scroll-area-viewport]",
+  );
+  await expect(area).toBeVisible();
+  await expect(area).toHaveAttribute("tabindex", "0");
+  if (!(await area.evaluate((el) => el === document.activeElement))) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(area).toBeFocused();
+  expect(await area.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(
+    true,
+  );
+  await page.keyboard.press("End");
+  await expect
+    .poll(
+      async () =>
+        await area.evaluate(
+          (el) => el.scrollHeight - el.scrollTop - el.clientHeight,
+        ),
+    )
+    .toBeLessThanOrEqual(1);
+  expect(
+    await area.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await page.keyboard.press("Escape");
+  await expect(card).toBeVisible();
 });
 
 test("a long card keeps its actions in view in the activity window, its details scrolling inside", async ({
