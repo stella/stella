@@ -9,13 +9,15 @@
  */
 
 import { panic, Result } from "better-result";
-import { and, asc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
 import { DOCX_SUGGESTIONS_PENDING_MAX } from "@stll/api-contract";
+import type { FolioAIEditOperation } from "@stll/folio-core/ai-edits";
 
 import { allOf } from "@/api/db/predicates";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   desktopEditSessions,
   DOCX_SUGGESTION_APPLY_MODES,
@@ -33,13 +35,19 @@ import {
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
-import { resumableEditSession } from "@/api/lib/desktop-edit-session-predicates";
+import {
+  recoverableDocxDraft,
+  resumableEditSession,
+} from "@/api/lib/desktop-edit-session-predicates";
 import { syncReviewFindingsForSuggestions } from "@/api/lib/document-review/suggestion-finding-sync";
 import { moveSuggestion } from "@/api/lib/docx/suggestion-state";
 import type {
   DraftMention,
+  OwnDraftText,
   SuggestionState,
 } from "@/api/lib/docx/suggestion-state";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
@@ -189,6 +197,78 @@ export const holdOwnBrowserEditSession = async ({
       ...resumableEditSession(now),
     ]),
   )) !== undefined;
+
+/** The suggestions whose text stays in a document as a clause of its own. */
+const CLAUSE_OPERATION_TYPES = [
+  "insertAfterBlock",
+  "insertBeforeBlock",
+] as const satisfies FolioAIEditOperation["type"][];
+
+const OWN_DRAFT_TEXT_UNREAD = failureSink({
+  event: "docx_suggestions.own_draft_text_unread",
+  expected: [],
+});
+
+type OwnDraftTextOptions = {
+  safeDb: SafeDb;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  userId: SafeId<"user">;
+  rejectedIds: readonly SafeId<"docxSuggestion">[];
+};
+
+/**
+ * Asked once the rejection is stored, in a read of its own, so that it cannot
+ * undo it. Every stored draft counts, whatever its last save named: a save sent
+ * before the rejection can arrive after it. A colleague's draft is never
+ * looked at.
+ */
+export const readOwnDraftText = async ({
+  safeDb,
+  workspaceId,
+  entityId,
+  userId,
+  rejectedIds,
+}: OwnDraftTextOptions): Promise<OwnDraftText> => {
+  if (rejectedIds.length === 0) {
+    return "none";
+  }
+  const drafts = await safeDb(
+    async (tx) =>
+      await tx
+        .select({ id: desktopEditSessions.id })
+        .from(desktopEditSessions)
+        .where(
+          allOf([
+            eq(desktopEditSessions.workspaceId, workspaceId),
+            eq(desktopEditSessions.entityId, entityId),
+            eq(desktopEditSessions.createdBy, userId),
+            eq(desktopEditSessions.status, "open"),
+            recoverableDocxDraft(),
+            exists(
+              tx
+                .select({ id: docxSuggestions.id })
+                .from(docxSuggestions)
+                .where(
+                  and(
+                    inArray(docxSuggestions.id, [...rejectedIds]),
+                    inArray(
+                      sql<string>`${docxSuggestions.opPayload}->>'type'`,
+                      CLAUSE_OPERATION_TYPES,
+                    ),
+                  ),
+                ),
+            ),
+          ]),
+        )
+        .limit(1),
+  );
+  if (Result.isError(drafts)) {
+    observeFailure(drafts.error, { sink: OWN_DRAFT_TEXT_UNREAD });
+    return "unknown";
+  }
+  return drafts.value.length === 0 ? "none" : "possible";
+};
 
 /**
  * Room for every suggestion a document may have pending, at some 90

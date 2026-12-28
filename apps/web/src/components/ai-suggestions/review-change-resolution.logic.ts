@@ -20,6 +20,7 @@ import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store"
 import {
   isDraftOpen,
   noteDraftRevert,
+  readOpenDraft,
   refuseInApply,
 } from "@/components/docx/docx-draft-suggestions";
 import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
@@ -33,8 +34,25 @@ export type DocxWriteResult = Awaited<
   ReturnType<typeof revertDocxSuggestionRequest>
 >;
 
+/** The server took the decision. */
+export const isLanded = (
+  result: DocxWriteResult,
+): result is "synced" | "maybe-in-draft" =>
+  result === "synced" || result === "maybe-in-draft";
+
 const isRefusal = (result: DocxWriteResult): result is DocxSuggestionRefusal =>
-  result !== "synced" && result !== "failed" && result !== "pending-limit";
+  !isLanded(result) && result !== "failed" && result !== "pending-limit";
+
+/** Whether the document open here is the person's own unfinished draft, so that
+ *  the editor itself says what it contains. */
+export const isOwnDraftShown = (entityId: string, editor: object | null) =>
+  editor !== null && readOpenDraft(entityId) !== null;
+
+/** One click is told at most once what became of its text. */
+export const settleDraftNotice = <TResult extends DocxWriteResult>(
+  result: TResult,
+  notice: ReviewSuggestion["draftNotice"],
+) => (result === "maybe-in-draft" && notice === "settled" ? "synced" : result);
 
 export type MemberResolution = {
   member: ReviewSuggestion;
@@ -108,12 +126,16 @@ export const settleChangeResolutions = async ({
   }
   const undone = await Promise.all(
     settled
-      .filter(({ result }) => result === "synced")
+      .filter(({ result }) => isLanded(result))
       .map(
         async ({ resolution }) => await run(resolution.member, resolution.undo),
       ),
   );
-  return { results, undone };
+  // A rejection taken back has no text left to tell of.
+  return {
+    results: results.map((result) => settleDraftNotice(result, "settled")),
+    undone,
+  };
 };
 
 /** Where an acceptance the server did not confirm ends up. */
@@ -353,11 +375,12 @@ export const replayResolvedSuggestions = async ({
       const { results, undone } = await settleChangeResolutions({
         resolutions: group.map((row) => ({
           member: row,
-          resolve: async () => await resolve(row),
+          resolve: async () =>
+            settleDraftNotice(await resolve(row), row.draftNotice),
           undo: async () =>
             change.takenBack === "kept-in-draft" ? "synced" : await revert(row),
         })),
-        stands: (result) => result === "synced" || isRefusal(result),
+        stands: (result) => isLanded(result) || isRefusal(result),
         run,
         settleRefused: (refused) =>
           settleRefusedSuggestions(entityId, refused, draftApply),

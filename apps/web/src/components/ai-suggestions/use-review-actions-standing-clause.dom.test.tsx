@@ -38,13 +38,14 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { DocxEditor } = await import("@/components/docx/app-docx-editor");
-const { openDocxDraft, readDraftSuggestions } =
+const { closeDocxDraft, openDocxDraft, readDraftSuggestions } =
   await import("@/components/docx/docx-draft-suggestions");
 const { useDraftHistory } = await import("@/components/docx/use-draft-history");
 const { releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
 const { rejectPendingReview } = await import("./reject-pending-review");
 const { groupReviewChanges } = await import("./review-bar.logic");
+const { settleReviewSessionWrites } = await import("./review-session-writes");
 const { useReviewStore } = await import("./review-store");
 const { stageReviewSuggestions } = await import("./review-suggestion-staging");
 const { useReviewActions } = await import("./use-review-actions");
@@ -93,11 +94,15 @@ type Answer = "taken" | "lost";
 const openReview = async (mode: FolioAIEditApplyMode) => {
   const server: { answer: Answer } = { answer: "taken" };
   globalThis.fetch = Object.assign(
-    async () => {
+    async (input: RequestInfo | URL, init?: RequestInit) => {
       if (server.answer === "lost") {
         throw new TypeError("Failed to fetch");
       }
-      return await Promise.resolve(Response.json({ updated: true }));
+      const sent = await new Request(input, init).text();
+      return Response.json({
+        updated: true,
+        ...(sent.includes("rejected") && { ownDraftText: "possible" }),
+      });
     },
     { preconnect: originalFetch.preconnect },
   );
@@ -214,6 +219,30 @@ const openReview = async (mode: FolioAIEditApplyMode) => {
   };
   return {
     server,
+    /** Everything sent is answered, and said. */
+    settle: async () => {
+      await act(async () => await settleReviewSessionWrites(ENTITY_ID));
+    },
+    /** The document stays on the screen, read-only. */
+    closeDraft: () => closeDocxDraft(draft, "no_changes"),
+    propose: (text: string) =>
+      act(() =>
+        useReviewStore.setState({
+          sessions: {
+            [ENTITY_ID]: [
+              {
+                ...clause,
+                pendingOperation: {
+                  id: CLAUSE_ID,
+                  type: "insertAfterBlock",
+                  blockId,
+                  text,
+                },
+              },
+            ],
+          },
+        }),
+      ),
     editor,
     row,
     run,
@@ -225,7 +254,14 @@ const openReview = async (mode: FolioAIEditApplyMode) => {
     },
     dismissAll: async () => {
       globalThis.fetch = Object.assign(
-        async () => await Promise.resolve(Response.json({ refused: [] })),
+        async () =>
+          await Promise.resolve(
+            Response.json({
+              rejectedIds: [],
+              refused: [],
+              ownDraftText: "possible",
+            }),
+          ),
         { preconnect: originalFetch.preconnect },
       );
       await act(async () => {
@@ -320,10 +356,37 @@ for (const mode of [
   test(`rejecting a clause that stands there says that the text stays (${mode})`, async () => {
     const review = await openReview(mode);
     await review.run("rejectChange", "rejected");
+    await review.settle();
+    // The server cannot tell the draft that is open here from a closed one.
     expect(review.notices()).toEqual([STAYS]);
     expect(await review.paragraphs()).toEqual(STANDING);
   });
 }
+
+test("rejecting a clause the open draft is without says nothing", async () => {
+  const review = await openReview("direct");
+  review.propose(RATE);
+  await review.run("rejectChange", "rejected");
+  await review.settle();
+  expect(review.notices()).toEqual([]);
+});
+
+test("rejecting a clause the version shown here has says it once", async () => {
+  const review = await openReview("direct");
+  review.closeDraft();
+  await review.run("rejectChange", "rejected");
+  await review.settle();
+  expect(review.notices()).toEqual([STAYS]);
+});
+
+test("rejecting a clause the version shown here is without tells of the closed draft", async () => {
+  const review = await openReview("direct");
+  review.closeDraft();
+  review.propose(RATE);
+  await review.run("rejectChange", "rejected");
+  await review.settle();
+  expect(review.notices()).toEqual([messages.docxReview.draftMayContainText]);
+});
 
 test("a clause that stands there is accepted once although the page shows it as a suggestion", async () => {
   const review = await openReview("tracked-changes");

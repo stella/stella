@@ -1987,12 +1987,16 @@ const isolationCases: IsolationCase[] = [
       }),
     runBPositive: rejectDocxSuggestionB,
     expectDenied: expectStatus(404),
-    expectPositive: (result) => expect(result).toEqual({ updated: true }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ updated: true, ownDraftText: "none" }),
   },
   {
     name: "docx suggestion revert",
     arrange: async (context) =>
-      expect(await rejectDocxSuggestionB(context)).toEqual({ updated: true }),
+      expect(await rejectDocxSuggestionB(context)).toEqual({
+        updated: true,
+        ownDraftText: "none",
+      }),
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(revertDocxSuggestion, workspaceA, {
         params: {

@@ -48,6 +48,7 @@ import * as queue from "@/api/lib/document-processing-enqueue";
 import type {
   SuggestionDecision,
   SuggestionRefusal,
+  SuggestionRejection,
 } from "@/api/lib/docx/suggestion-state";
 import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { prepareEditSession } from "@/api/tests/helpers/desktop-edit-session";
@@ -85,6 +86,16 @@ const SUGGESTION_VALUES = {
   },
   severity: "medium",
   area: "payment",
+} as const;
+
+/** Its text stays in a document as a clause of its own. */
+const CLAUSE = {
+  opPayload: {
+    id: "interest",
+    type: "insertAfterBlock",
+    blockId: "block-1",
+    text: "Late payment bears interest.",
+  },
 } as const;
 
 const applied = (...ids: string[]) =>
@@ -1159,6 +1170,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
           { id: mine, reason: "applied_by_other" },
           { id: unknown, reason: "not_found" },
         ],
+        ownDraftText: "none",
       });
 
       const session = eq(desktopEditSessions.id, opened.sessionId);
@@ -1187,6 +1199,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
       });
       expect(await decide(mine, { status: "rejected" }, colleague)).toEqual({
         updated: true,
+        ownDraftText: "none",
       });
     },
   );
@@ -1320,9 +1333,11 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
     });
     expect(await decide(undone, { status: "rejected" }, colleague)).toEqual({
       updated: true,
+      ownDraftText: "none",
     });
     expect(await decide(rejected, { status: "rejected" })).toEqual({
       updated: true,
+      ownDraftText: "none",
     });
     await fixture.finish(opened, next.rotatedSessionToken);
     for (const id of [undone, rejected]) {
@@ -1374,7 +1389,8 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
           };
           pass(1000);
           const colleague = fixture.colleagueId;
-          const ids = [await propose(), await propose(), await propose()];
+          const clause = await propose(CLAUSE);
+          const ids = [await propose(), await propose(), clause];
           const at = (index: number) =>
             ids.at(index) ?? panic("A generated suggestion is missing");
           let opened = await openBrowser();
@@ -1418,10 +1434,8 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
           };
           const isDecided = (place: Place | undefined) =>
             place === "accepted" || place === "rejected";
-          const refusal = (reason: SuggestionRefusal): SuggestionDecision => ({
-            updated: false,
-            reason,
-          });
+          const refusal = (reason: SuggestionRefusal) =>
+            ({ updated: false, reason }) as const;
           const expectAccept = (
             id: SafeId<"docxSuggestion">,
           ): SuggestionDecision => {
@@ -1453,7 +1467,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
           const expectReject = (
             id: SafeId<"docxSuggestion">,
             by: Actor,
-          ): SuggestionDecision => {
+          ): SuggestionRejection => {
             const place = placeOf(id);
             if (isDecided(place)) {
               return refusal("decided");
@@ -1465,7 +1479,12 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
               return refusal("held_in_draft");
             }
             places.set(id, "rejected");
-            return { updated: true };
+            // The colleague never learns that somebody has a draft.
+            const mayContain = by === "self" && session.saved && id === clause;
+            return {
+              updated: true,
+              ownDraftText: mayContain ? "possible" : "none",
+            };
           };
           const expectRevert = (
             id: SafeId<"docxSuggestion">,

@@ -3,11 +3,14 @@ import type { useTranslations } from "use-intl";
 
 import { stellaToast } from "@stll/ui/toast";
 
+import { findActiveDocx } from "@/components/ai-suggestions/active-docx-store";
 import { ACCEPTED_IN_DRAFT_KEYS } from "@/components/ai-suggestions/review-bar.logic";
 import type {
   DocxWriteResult,
   SkippedApplyFeedback,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
+import { notifyEditModeBlocked } from "@/components/docx/docx-edit-mode-notice";
+import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 
 /** A clause stands in the document: found there by its accept, or left there by
@@ -22,10 +25,46 @@ type Translate = ReturnType<typeof useTranslations<never>>;
 /** One toast for a batch: the one with the lowest rank. */
 type ReviewNotice = { rank: number; show: () => void };
 
+type NotifyReviewFeedbackOptions = {
+  /** The document the results are about. */
+  entityId: string;
+  t: Translate;
+};
+
+/** Opens the draft where the document is open; elsewhere only says it. */
+const showDraftNotice = ({ entityId, t }: NotifyReviewFeedbackOptions) => {
+  const openDraft = async () => {
+    const docx = findActiveDocx(entityId);
+    if (docx === null) {
+      showDraftNotice({ entityId, t });
+      return;
+    }
+    const editMode = await docx.requestEditMode();
+    if (editMode.type === "blocked") {
+      notifyEditModeBlocked(editMode.reason, t);
+    }
+  };
+  const docx = findActiveDocx(entityId);
+  stellaToast.add({
+    title: t("docxReview.draftMayContainText"),
+    type: "warning",
+    action:
+      docx === null || docx.editable
+        ? undefined
+        : {
+            label: t("docxReview.openDraft"),
+            onClick: () => {
+              detached(openDraft(), "review-feedback.open-draft");
+            },
+          },
+  });
+};
+
 const noticeFor = (
   result: ReviewFeedback,
-  t: Translate,
+  options: NotifyReviewFeedbackOptions,
 ): ReviewNotice | null => {
+  const { t } = options;
   const warn = (title: string) => () => {
     stellaToast.add({ title, type: "warning" });
   };
@@ -47,21 +86,23 @@ const noticeFor = (
       };
     case "still-there":
       return { rank: 2, show: warn(t("docxReview.standingClauseStays")) };
+    case "maybe-in-draft":
+      return { rank: 3, show: () => showDraftNotice(options) };
     case "outdated":
-      return { rank: 3, show: warn(t("docxReview.suggestionOutOfDate")) };
+      return { rank: 4, show: warn(t("docxReview.suggestionOutOfDate")) };
     case "not-applied":
     case "session_ended":
-      return { rank: 4, show: warn(t("docxReview.notApplied")) };
+      return { rank: 5, show: warn(t("docxReview.notApplied")) };
     case "applied_by_other":
-      return { rank: 5, show: warn(t(ACCEPTED_IN_DRAFT_KEYS.other)) };
+      return { rank: 6, show: warn(t(ACCEPTED_IN_DRAFT_KEYS.other)) };
     case "held_in_draft":
-      return { rank: 5, show: warn(t(ACCEPTED_IN_DRAFT_KEYS.self)) };
+      return { rank: 6, show: warn(t(ACCEPTED_IN_DRAFT_KEYS.self)) };
     case "decided":
     case "not_found":
-      return { rank: 6, show: warn(t("docxReview.staleResolution")) };
+      return { rank: 7, show: warn(t("docxReview.staleResolution")) };
     case "already-there":
       return {
-        rank: 7,
+        rank: 8,
         show: () => {
           stellaToast.add({
             title: t("docxReview.standingClauseKept"),
@@ -78,10 +119,10 @@ const noticeFor = (
 /** Shows at most one toast for a batch of results, a failed write first. */
 export const notifyReviewFeedback = (
   results: readonly ReviewFeedback[],
-  t: Translate,
+  options: NotifyReviewFeedbackOptions,
 ) => {
   results
-    .map((result) => noticeFor(result, t))
+    .map((result) => noticeFor(result, options))
     .filter((notice) => notice !== null)
     .toSorted((a, b) => a.rank - b.rank)
     .at(0)

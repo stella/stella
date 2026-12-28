@@ -223,6 +223,10 @@ export type ReviewSuggestion = {
   publishedApply?: DraftApply | undefined;
   /** Accepted because this person's unfinished draft already holds the text. */
   resumedFromDraft?: true | undefined;
+  /** Whether its rejection still has to say that the person's own unfinished
+   *  draft may contain the text. Settled when they had that draft in front of
+   *  them, or were told that the text stands in the document. */
+  draftNotice?: "due" | "settled" | undefined;
 };
 
 /** A suggestion the server has a row for, so that a save can name it. */
