@@ -32,7 +32,7 @@ export const WORKER_REFUSAL = {
 } as const;
 
 /** Why a job waits for a person. The stored message stays on the server. */
-export const reviewReason = v.picklist([
+const reviewReason = v.picklist([
   "matters",
   "client",
   "account",
