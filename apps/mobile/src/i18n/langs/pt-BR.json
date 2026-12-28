@@ -44,7 +44,7 @@
     "answerSendFailed": "Não foi possível enviar sua resposta. Tente novamente.",
     "answerStopped": "Interrompido.",
     "answerWorking": "Trabalhando…",
-    "approvalAllowInConversation": "Permitir nesta conversa",
+    "approvalAllowInConversation": "Permitir neste chat",
     "approvalAllowOnce": "Permitir uma vez",
     "approvalAlwaysAllow": "Sempre permitir",
     "approvalBrowserNote": "Se permitida, a ação roda no navegador do seu computador, pela extensão da stella.",
@@ -138,12 +138,12 @@
       "refusedTargetMissing": "Esta mensagem não está mais no chat, então não pode ser editada.",
       "title": "Editar mensagem"
     },
-    "elsewhereBrowser": "Esta etapa roda no navegador do seu computador, pela extensão da stella. Abra esta conversa na stella lá para concluí-la.",
+    "elsewhereBrowser": "Esta etapa roda no navegador do seu computador, pela extensão da stella. Abra este chat na stella lá para concluí-la.",
     "elsewhereComputer": "Esta etapa veio de uma execução no seu computador que já terminou, por isso não pode mais ser respondida. Pare-a e envie uma nova mensagem.",
     "elsewhereConnector": "Esta etapa conecta um app. Por segurança, apps são conectados na stella no seu computador, não no app.",
-    "elsewhereReview": "Revise as alterações propostas no editor de documentos. Depois, volte aqui e atualize a conversa.",
+    "elsewhereReview": "Revise as alterações propostas no editor de documentos. Depois, volte aqui e atualize o chat.",
     "elsewhereSecret": "Esta etapa precisa de uma chave. Por segurança, chaves são adicionadas na stella no seu computador, não no app.",
-    "elsewhereUnreadable": "O aplicativo não conseguiu carregar a próxima etapa. Atualize a conversa ou abra-a na web para continuar.",
+    "elsewhereUnreadable": "O aplicativo não conseguiu carregar a próxima etapa. Atualize o chat ou abra-o na web para continuar.",
     "emptyDescription": "Pergunte sobre seus casos e documentos e volte a cada resposta mais tarde.",
     "failure": {
       "aiDeadlineExceeded": "A IA não respondeu a tempo. Tente novamente em instantes.",
@@ -191,7 +191,7 @@
     "inputEmpty": "Vazio",
     "inputRequest": "Entrada",
     "limitReminderFailed": "Não foi possível salvar a alteração. Tente novamente.",
-    "loadFailed": "Não foi possível carregar suas conversas.",
+    "loadFailed": "Não foi possível carregar seus chats.",
     "loadMoreFailed": "Carregar mais",
     "loadOlderFailed": "Carregar mensagens anteriores",
     "localRun": {
@@ -292,19 +292,19 @@
     },
     "lookupCount": "{count, plural, one {# consulta} many {# consultas} other {# consultas}}",
     "markRead": "Lido",
-    "markReadFailed": "Não foi possível marcar a conversa como lida.",
+    "markReadFailed": "Não foi possível marcar o chat como lido.",
     "markUnread": "Não lido",
-    "markUnreadFailed": "Não foi possível marcar a conversa como não lida.",
+    "markUnreadFailed": "Não foi possível marcar o chat como não lido.",
     "maxAttachmentsReached": "Máximo de arquivos {count} por mensagem",
-    "newChat": "Nova conversa",
-    "noMatchesDescription": "Nenhum título de conversa ou caso contém “{search}”.",
-    "noMatchesTitle": "Nenhuma conversa correspondente",
-    "openChatWeb": "Abrir conversa na web",
-    "pickDescription": "Escolha uma conversa da lista ou comece uma nova com +.",
+    "newChat": "Novo chat",
+    "noMatchesDescription": "Nenhum título de chat ou caso contém “{search}”.",
+    "noMatchesTitle": "Nenhum chat correspondente",
+    "openChatWeb": "Abrir chat na web",
+    "pickDescription": "Escolha um chat da lista ou comece um novo com +.",
     "pickFailed": "Não foi possível abrir o seletor de arquivos. Tente novamente.",
-    "pickTitle": "Escolha uma conversa",
+    "pickTitle": "Escolha um chat",
     "pin": "Fixar",
-    "pinFailed": "Não foi possível fixar a conversa.",
+    "pinFailed": "Não foi possível fixar o chat.",
     "processSummary": {
       "changesSaved": "{count, plural, one {# alteração salva} other {# alterações salvas} many {# alterações salvas}}",
       "checkedRegisters": "Registros públicos consultados",
@@ -357,10 +357,10 @@
       "sendNow": "Enviar agora"
     },
     "reasoning": "Raciocínio",
-    "refreshChat": "Atualizar conversa",
+    "refreshChat": "Atualizar chat",
     "removeAttachment": "Remover {name}",
     "replyKept": {
-      "answerUnconfirmed": "Sua resposta pode ter chegado. Confira a conversa antes de enviá-la de novo.",
+      "answerUnconfirmed": "Sua resposta pode ter chegado. Confira o chat antes de enviá-la de novo.",
       "notSent": "Sua resposta não foi enviada. Tente novamente.",
       "partialNotTaken": "Esta versão do stella desktop só aceita respostas a todas as perguntas de uma vez. Atualize o stella desktop ou responda a cada pergunta do cartão.",
       "questionClosed": "Esta pergunta não está mais aberta, então sua resposta não foi enviada.",
@@ -372,7 +372,7 @@
     "runBanner": {
       "finished": "Concluído",
       "needsYou": "Aguardando você",
-      "openHint": "Abre a conversa"
+      "openHint": "Abre o chat"
     },
     "runOn": {
       "checkFailed": "Não foi possível verificar seu computador",
@@ -382,9 +382,9 @@
       "startedInCloud": "Este novo chat começou na nuvem porque o {harness} não está disponível no seu computador ({state})",
       "startedInCloudCheckFailed": "Este novo chat começou na nuvem porque não foi possível verificar seu computador"
     },
-    "runsLoadFailed": "Não foi possível verificar quais conversas aguardam você.",
+    "runsLoadFailed": "Não foi possível verificar quais chats aguardam você.",
     "scanDocument": "Digitalizar um documento",
-    "search": "Pesquisar conversas",
+    "search": "Pesquisar chats",
     "secretAnswer": "Resposta oculta",
     "sections": {
       "earlier": "Anteriores",
@@ -398,9 +398,9 @@
     },
     "send": "Enviar",
     "sendFailed": "Não foi possível enviar sua mensagem. Tente novamente.",
-    "sendFileNotAnonymizable": "Esta conversa é anonimizada e a stella não conseguiu anonimizar um dos arquivos, então nada foi enviado. Remova o arquivo e tente novamente.",
+    "sendFileNotAnonymizable": "Este chat é anonimizado e a stella não conseguiu anonimizar um dos arquivos, então nada foi enviado. Remova o arquivo e tente novamente.",
     "sendFileRefused": "Não foi possível enviar um arquivo, então a mensagem não foi enviada. Remova o arquivo e tente novamente.",
-    "sendLocalRunNotAnonymizable": "Esta conversa é anonimizada e o agente de programação do seu computador lê seus documentos como estão, então nada foi enviado a ele.",
+    "sendLocalRunNotAnonymizable": "Este chat é anonimizado e o agente de programação do seu computador lê seus documentos como estão, então nada foi enviado a ele.",
     "sendWithoutAnonymization": "Enviar sem anonimização",
     "share": {
       "addPerson": "Adicionar uma pessoa",
@@ -481,8 +481,7 @@
     "stopFailed": "Não foi possível parar a resposta. Tente de novo.",
     "submitAnswers": "Enviar respostas",
     "takePhoto": "Tirar uma foto",
-    "threadLoadFailed": "Não foi possível carregar esta conversa.",
-    "threadTitle": "Conversa",
+    "threadLoadFailed": "Não foi possível carregar este chat.",
     "tool": {
       "add_comment": "Adicionando comentário",
       "add_matter_member": "Adicionar membro ao caso",
@@ -606,10 +605,10 @@
       "legislationAndCaseLaw": "Pesquisando legislação e jurisprudência"
     },
     "unpin": "Desafixar",
-    "unpinFailed": "Não foi possível desafixar a conversa.",
+    "unpinFailed": "Não foi possível desafixar o chat.",
     "unread": "Não lida",
     "unsupportedFileType": "Tipo de arquivo não suportado",
-    "untitled": "Conversa sem título",
+    "untitled": "Chat sem título",
     "uploadFailed": "Falha ao processar o arquivo",
     "waitingForYou": "{count, plural, one {# chat aguarda você} other {# chats aguardam você} many {# chats aguardam você}}"
   },
@@ -624,7 +623,7 @@
     "lockedHint": "Autentique-se para continuar.",
     "lockedTitle": "stella está bloqueado",
     "privacyBlur": "Desfocar no seletor de apps",
-    "privacyBlurHint": "Oculta seus casos e conversas nas prévias multitarefa.",
+    "privacyBlurHint": "Oculta seus casos e chats nas prévias multitarefa.",
     "sectionTitle": "Privacidade do dispositivo",
     "unlock": "Desbloquear",
     "unlockReason": "Desbloqueie stella para continuar."
@@ -1112,7 +1111,7 @@
       "chatShared": "<bdi>{actorName}</bdi> compartilhou um chat com você",
       "comment": "<bdi>{actorName}</bdi> comentou em uma tarefa",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> repassou um item a você",
-      "localRunLimitReset": "O agente de programação do seu computador pode continuar sua conversa",
+      "localRunLimitReset": "O agente de programação do seu computador pode continuar seu chat",
       "mention": "<bdi>{actorName}</bdi> mencionou você em um comentário",
       "reportExportFailed": "Falha ao exportar seu relatório",
       "reportExportSucceeded": "Seu relatório está pronto",
@@ -1201,7 +1200,7 @@
   },
   "palette": {
     "noResults": "Nada corresponde a “{query}”",
-    "placeholder": "Pesquise casos e conversas ou execute um comando"
+    "placeholder": "Pesquise casos e chats ou execute um comando"
   },
   "pane": {
     "hideList": "Ocultar a lista",
@@ -1279,7 +1278,7 @@
     "clear": "Limpar pesquisa",
     "clearRecent": "Limpar",
     "filters": "Filtros",
-    "hint": "Pesquise em casos, documentos, tarefas, conversas e jurisprudência.",
+    "hint": "Pesquise em casos, documentos, tarefas, chats e jurisprudência.",
     "loadFailed": "Não foi possível fazer a pesquisa.",
     "noResults": "Nada corresponde a “{query}”. Tente outras palavras ou remova um filtro.",
     "noResultsTitle": "Nenhum resultado",
@@ -1288,7 +1287,7 @@
     "retry": "Tentar novamente",
     "type": {
       "caseLaw": "Jurisprudência",
-      "chat": "Conversas",
+      "chat": "Chats",
       "document": "Documentos",
       "folder": "Pastas",
       "link": "Links",

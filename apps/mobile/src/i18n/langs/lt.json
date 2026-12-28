@@ -300,7 +300,7 @@
     "noMatchesDescription": "Nė vieno pokalbio pavadinime ar byloje nėra „{search}“.",
     "noMatchesTitle": "Atitinkančių pokalbių nėra",
     "openChatWeb": "Atverti pokalbį naršyklėje",
-    "pickDescription": "Pasirinkite giją iš sąrašo arba pradėkite naują mygtuku +.",
+    "pickDescription": "Pasirinkite pokalbį iš sąrašo arba pradėkite naują mygtuku +.",
     "pickFailed": "Nepavyko atidaryti failų parinkiklio. Bandykite dar kartą.",
     "pickTitle": "Pasirinkite pokalbį",
     "pin": "Prisegti",
@@ -482,7 +482,6 @@
     "submitAnswers": "Pateikti atsakymus",
     "takePhoto": "Nufotografuoti",
     "threadLoadFailed": "Nepavyko įkelti šio pokalbio.",
-    "threadTitle": "Pokalbis",
     "tool": {
       "add_comment": "Pridedamas komentaras",
       "add_matter_member": "Pridėti bylos narį",
