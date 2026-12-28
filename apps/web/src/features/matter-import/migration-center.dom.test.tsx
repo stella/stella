@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -36,6 +36,13 @@ const job: JobSummary = {
   rollback: null,
 };
 
+beforeAll(async () => {
+  // Start the lazy strings and wait for the same module, so a render only has
+  // to settle the resolved catalog.
+  matterImportCatalog.preload("en");
+  await import("./i18n/langs/en.json");
+});
+
 afterEach(() => {
   testing.cleanup();
   globalThis.fetch = previousFetch;
@@ -62,17 +69,22 @@ const openCenter = async (answer: (request: Request) => Response) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const ui = testing.render(
-    <IntlProvider locale="en" messages={messages} timeZone="UTC">
-      <FormattingProvider timeZone="UTC">
-        <QueryClientProvider client={client}>
-          <matterImportCatalog.Provider fallback={null}>
-            <MigrationCenter organizationId={organizationId} />
-          </matterImportCatalog.Provider>
-        </QueryClientProvider>
-      </FormattingProvider>
-    </IntlProvider>,
-  );
+  const ui = testing.within(document.body);
+  // React retries the suspended tree inside act once the catalog settles.
+  await testing.act(async () => {
+    testing.render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <QueryClientProvider client={client}>
+            <matterImportCatalog.Provider fallback={null}>
+              <MigrationCenter organizationId={organizationId} />
+            </matterImportCatalog.Provider>
+          </QueryClientProvider>
+        </FormattingProvider>
+      </IntlProvider>,
+    );
+    await Promise.resolve();
+  });
   testing.fireEvent.click(
     await ui.findByRole("button", { name: center.title }),
   );
