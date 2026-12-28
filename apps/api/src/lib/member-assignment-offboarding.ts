@@ -21,7 +21,6 @@ import { abortTransaction } from "@/api/db/safe-db";
 import {
   agentSkillGrants,
   agentSkillLawMemberSettings,
-  BILLING_STATUS,
   billingDraftUserSettings,
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
@@ -86,6 +85,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
 import { removeOrganizationMemberWithAuthArtifacts } from "@/api/lib/auth-artifacts";
+import { TIME_ENTRY_REVIEW_TRANSITIONS } from "@/api/lib/billing/time-entry-approval";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
@@ -905,7 +905,7 @@ const clearMemberContactAssignments = async ({
   }
 };
 
-const timeEntryApprovalScope = (tx: Transaction, scope: AssignmentScope) => {
+const timeEntryApprovalScope = (scope: AssignmentScope): SQL => {
   if (scope.type === "workspace") {
     return eq(timeEntries.workspaceId, scope.workspaceId);
   }
@@ -915,16 +915,38 @@ const timeEntryApprovalScope = (tx: Transaction, scope: AssignmentScope) => {
   // Account erasure clears every pending approval naming the user, including
   // ones in organizations the user already left. Probing the approval-queue
   // index once per organization keeps the read off a time-entry scan.
-  return inArray(
-    timeEntries.organizationId,
-    tx.select({ id: organization.id }).from(organization),
-  );
+  return sql`${timeEntries.organizationId} IN (SELECT ${organization.id} FROM ${organization})`;
+};
+
+/** The statuses in which an entry waits for its approver's decision. */
+const STATUSES_BEFORE_APPROVAL = TIME_ENTRY_REVIEW_TRANSITIONS.approve.from;
+
+type MemberOpenApprovalsOptions = {
+  scope: AssignmentScope;
+  userId: SafeId<"user">;
 };
 
 /**
- * Pending entries return to the approver pool. Approval locks an entry before
- * its matter, the reverse of offboarding, so a held entry is a typed busy
- * refusal instead of a wait.
+ * The entries that wait for this person's decision. Each status has an index
+ * of its own; PostgreSQL combines them for an OR, not for an IN list.
+ */
+export const memberOpenApprovals = ({
+  scope,
+  userId,
+}: MemberOpenApprovalsOptions) =>
+  and(
+    timeEntryApprovalScope(scope),
+    eq(timeEntries.approverUserId, userId),
+    sql`(${sql.join(
+      STATUSES_BEFORE_APPROVAL.map((status) => eq(timeEntries.status, status)),
+      sql` OR `,
+    )})`,
+  );
+
+/**
+ * Entries that wait for a decision return to the approver pool. Approval locks
+ * an entry before its matter, the reverse of offboarding, so a held entry is a
+ * typed busy refusal instead of a wait.
  */
 const clearMemberTimeEntryApprovals = async ({
   tx,
@@ -933,11 +955,7 @@ const clearMemberTimeEntryApprovals = async ({
   actor,
   recordAuditEvent,
 }: ClearMemberAssignmentsOptions) => {
-  const approvalScope = and(
-    timeEntryApprovalScope(tx, scope),
-    eq(timeEntries.approverUserId, userId),
-    eq(timeEntries.status, BILLING_STATUS.DRAFT),
-  );
+  const approvalScope = memberOpenApprovals({ scope, userId });
   const rowCount = await tx.$count(timeEntries, approvalScope);
   for (
     let remaining = rowCount;
@@ -1203,11 +1221,12 @@ export const selectMemberCleanupWorkspaceIds = async ({
         .from(timeEntries)
         .where(
           and(
-            organizationId
-              ? eq(timeEntries.organizationId, organizationId)
-              : undefined,
-            eq(timeEntries.approverUserId, userId),
-            eq(timeEntries.status, BILLING_STATUS.DRAFT),
+            memberOpenApprovals({
+              scope: organizationId
+                ? { type: "organization", organizationId }
+                : { type: "account" },
+              userId,
+            }),
             isNotNull(timeEntries.workspaceId),
           ),
         ),

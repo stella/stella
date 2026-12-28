@@ -19,6 +19,7 @@ import {
 } from "../../../../../scripts/ledger-membership.ts";
 import { accountExportDownloadScalingScenario } from "./account-exports";
 import apiLedger from "./api-scaling-ledger.json";
+import { approvalQueueCountScalingScenario } from "./approval-queue-count";
 import { asicPreviewScalingScenario } from "./asic-preview";
 import { businessRegistryFilingsScalingScenario } from "./business-registry-filings";
 import { cadesPreviewScalingScenario } from "./cades-preview";
@@ -259,6 +260,7 @@ const measuredApiScenarios = [
   ...dictationVocabularyScalingScenarios,
   suggestionRangeScalingScenario,
   timeEntryReportScalingScenario,
+  approvalQueueCountScalingScenario,
   mobileClientMetadataScalingScenario,
   memberRoleScalingScenario,
   outlookClientMetadataScalingScenario,

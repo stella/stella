@@ -22,7 +22,7 @@
       "GET /v1/organization-settings/deepl-config",
       "GET /v1/organization-settings/web-search-config",
       "GET /v1/signals/count",
-      "GET /v1/time-entries/approval-queue",
+      "GET /v1/time-entries/approval-queue/count",
       "GET /v1/time-timers",
       "GET /v1/workspaces/navigation",
       "POST /v1/organization-settings/ai-config/defaults-preview"
@@ -46,7 +46,7 @@
       "GET /v1/organization-settings/deepl-config": 1,
       "GET /v1/organization-settings/web-search-config": 1,
       "GET /v1/signals/count": 1,
-      "GET /v1/time-entries/approval-queue": 1,
+      "GET /v1/time-entries/approval-queue/count": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/workspaces/navigation": 1,
       "POST /v1/organization-settings/ai-config/defaults-preview": 1
@@ -69,7 +69,7 @@
       "GET /v1/organization-settings/deepl-config": 5,
       "GET /v1/organization-settings/web-search-config": 5,
       "GET /v1/signals/count": 5,
-      "GET /v1/time-entries/approval-queue": 6,
+      "GET /v1/time-entries/approval-queue/count": 5,
       "GET /v1/time-timers": 5,
       "GET /v1/workspaces/navigation": 5,
       "POST /v1/organization-settings/ai-config/defaults-preview": 3
@@ -91,7 +91,7 @@
       "GET /v1/organization-settings/deepl-config": 1024,
       "GET /v1/organization-settings/web-search-config": 1024,
       "GET /v1/signals/count": 1024,
-      "GET /v1/time-entries/approval-queue": 1024,
+      "GET /v1/time-entries/approval-queue/count": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/workspaces/navigation": 1024,
       "POST /v1/organization-settings/ai-config/defaults-preview": 1024

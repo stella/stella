@@ -1,6 +1,6 @@
 {
   "route": "/settings/organization/tools",
-  "reason": "Organization admin renders inside the app frame, which loads its shared chat, notification, timer and organization-settings data. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. The SharePoint and OneDrive card reads the organization's opt-in once through the member's connection status, warmed by the loader (answered 404 where the deployment does not offer it). The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
+  "reason": "Organization admin renders inside the app frame, which loads its shared chat, notification, timer and organization-settings data. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, the count alone); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. The SharePoint and OneDrive card reads the organization's opt-in once through the member's connection status, warmed by the loader (answered 404 where the deployment does not offer it). The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
   "budget": {
     "depth": 5,
     "requests": [
@@ -20,7 +20,7 @@
       "GET /v1/organization-settings/deployment-features",
       "GET /v1/sharepoint/connection",
       "GET /v1/signals/count",
-      "GET /v1/time-entries/approval-queue",
+      "GET /v1/time-entries/approval-queue/count",
       "GET /v1/time-timers",
       "GET /v1/workspaces/navigation"
     ],
@@ -41,7 +41,7 @@
       "GET /v1/organization-settings/deployment-features": 1,
       "GET /v1/sharepoint/connection": 1,
       "GET /v1/signals/count": 1,
-      "GET /v1/time-entries/approval-queue": 1,
+      "GET /v1/time-entries/approval-queue/count": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/workspaces/navigation": 1
     },
@@ -61,7 +61,7 @@
       "GET /v1/organization-settings/deployment-features": 5,
       "GET /v1/sharepoint/connection": 4,
       "GET /v1/signals/count": 5,
-      "GET /v1/time-entries/approval-queue": 10,
+      "GET /v1/time-entries/approval-queue/count": 9,
       "GET /v1/time-timers": 7,
       "GET /v1/workspaces/navigation": 7
     },
@@ -80,7 +80,7 @@
       "GET /v1/organization-settings/deployment-features": 1024,
       "GET /v1/sharepoint/connection": 1024,
       "GET /v1/signals/count": 1024,
-      "GET /v1/time-entries/approval-queue": 1024,
+      "GET /v1/time-entries/approval-queue/count": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/workspaces/navigation": 20480
     }

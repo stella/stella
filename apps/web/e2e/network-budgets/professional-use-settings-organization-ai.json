@@ -1,6 +1,6 @@
 {
   "route": "/settings/organization/models",
-  "reason": "Load professional-use acceptance before protected route data is requested; preview the resolved default models for the configured providers. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1). The AI drafts card reads the organization's billing draft settings and the knowledge files it can bind as guidelines (one request each); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The row of the member's own computers reads which of them are connected once.",
+  "reason": "Load professional-use acceptance before protected route data is requested; preview the resolved default models for the configured providers. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, the count alone). The AI drafts card reads the organization's billing draft settings and the knowledge files it can bind as guidelines (one request each); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The row of the member's own computers reads which of them are connected once.",
   "budget": {
     "depth": 5,
     "depthMethod": "round-barrier-v1",
@@ -26,7 +26,7 @@
       "GET /v1/organization-settings/deployment-features",
       "GET /v1/organization-settings/web-search-config",
       "GET /v1/signals/count",
-      "GET /v1/time-entries/approval-queue",
+      "GET /v1/time-entries/approval-queue/count",
       "GET /v1/time-timers",
       "GET /v1/workspaces/navigation",
       "POST /v1/organization-settings/ai-config/defaults-preview"
@@ -53,7 +53,7 @@
       "GET /v1/organization-settings/deployment-features": 1,
       "GET /v1/organization-settings/web-search-config": 1,
       "GET /v1/signals/count": 1,
-      "GET /v1/time-entries/approval-queue": 1,
+      "GET /v1/time-entries/approval-queue/count": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/workspaces/navigation": 1,
       "POST /v1/organization-settings/ai-config/defaults-preview": 1
@@ -80,7 +80,7 @@
       "GET /v1/organization-settings/deployment-features": 5,
       "GET /v1/organization-settings/web-search-config": 6,
       "GET /v1/signals/count": 5,
-      "GET /v1/time-entries/approval-queue": 10,
+      "GET /v1/time-entries/approval-queue/count": 9,
       "GET /v1/time-timers": 7,
       "GET /v1/workspaces/navigation": 7,
       "POST /v1/organization-settings/ai-config/defaults-preview": 3
@@ -104,7 +104,7 @@
       "GET /v1/organization-settings/deepl-config": 4,
       "GET /v1/organization-settings/web-search-config": 4,
       "GET /v1/signals/count": 4,
-      "GET /v1/time-entries/approval-queue": 4,
+      "GET /v1/time-entries/approval-queue/count": 4,
       "GET /v1/time-timers": 4,
       "GET /v1/workspaces/navigation": 4
     },
@@ -129,7 +129,7 @@
       "GET /v1/organization-settings/deployment-features": 1024,
       "GET /v1/organization-settings/web-search-config": 1024,
       "GET /v1/signals/count": 1024,
-      "GET /v1/time-entries/approval-queue": 1024,
+      "GET /v1/time-entries/approval-queue/count": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/workspaces/navigation": 20480,
       "POST /v1/organization-settings/ai-config/defaults-preview": 1024

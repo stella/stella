@@ -1,6 +1,6 @@
 {
   "route": "/workspaces/$workspaceId target",
-  "reason": "Load professional-use acceptance before protected route data is requested. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
+  "reason": "Load professional-use acceptance before protected route data is requested. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, the count alone); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
   "budget": {
     "depth": 9,
     "requests": [
@@ -23,7 +23,7 @@
       "GET /v1/signals/count",
       "GET /v1/time-entries/:id",
       "GET /v1/time-entries/:id/summary",
-      "GET /v1/time-entries/approval-queue",
+      "GET /v1/time-entries/approval-queue/count",
       "GET /v1/time-timers",
       "GET /v1/views/:id",
       "GET /v1/workspaces/:id",
@@ -56,7 +56,7 @@
       "GET /v1/signals/count": 1,
       "GET /v1/time-entries/:id": 2,
       "GET /v1/time-entries/:id/summary": 2,
-      "GET /v1/time-entries/approval-queue": 1,
+      "GET /v1/time-entries/approval-queue/count": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/views/:id": 1,
       "GET /v1/workspaces/:id": 1,
@@ -87,7 +87,7 @@
       "GET /v1/signals/count": 5,
       "GET /v1/time-entries/:id": 6,
       "GET /v1/time-entries/:id/summary": 9,
-      "GET /v1/time-entries/approval-queue": 10,
+      "GET /v1/time-entries/approval-queue/count": 9,
       "GET /v1/time-timers": 7,
       "GET /v1/views/:id": 9,
       "GET /v1/workspaces/:id": 6,
@@ -117,7 +117,7 @@
       "GET /v1/signals/count": 1024,
       "GET /v1/time-entries/:id": 1024,
       "GET /v1/time-entries/:id/summary": 1024,
-      "GET /v1/time-entries/approval-queue": 1024,
+      "GET /v1/time-entries/approval-queue/count": 1024,
       "GET /v1/time-timers": 1024,
       "GET /v1/views/:id": 2048,
       "GET /v1/workspaces/:id": 1024,

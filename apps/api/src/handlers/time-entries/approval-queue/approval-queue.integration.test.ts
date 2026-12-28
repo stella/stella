@@ -11,10 +11,12 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { boolean, integer, pgTable, text } from "drizzle-orm/pg-core";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
+import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
+import type { OrganizationRoleName } from "@stll/auth-model";
 import type { PermissionInput } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 
-import { user as authUser } from "@/api/db/auth-schema";
+import { member, user as authUser } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
@@ -23,14 +25,25 @@ import {
   organizationSettings,
   timeEntries,
   timeTimers,
+  workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import {
+  createMembershipScopedDb,
+  createSafeDb,
+  createScopedDb,
+} from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { DEFAULT_TIME_POLICY } from "@/api/lib/billing-time";
+import { approvalQueueScope } from "@/api/lib/billing/approval-queue";
+import {
+  canApproveAssignedTimeEntry,
+  namedApproverDecides,
+} from "@/api/lib/billing/time-entry-authorization";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { cents } from "@/api/lib/money";
 import {
   authorizedMemberRole,
@@ -39,8 +52,16 @@ import {
 } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { withTenantActionSizePolicy } from "@/api/lib/rate-limit/action-size-limits";
+import { isRecord } from "@/api/lib/type-guards";
+import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
+import { approvalQueueCountScalingScenario } from "@/api/tests/read-scaling/approval-queue-count";
+import { readScalingViolations } from "@/api/tests/read-scaling/measurement";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -48,22 +69,27 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+import batchUpdate from "../batch/update";
 import submit from "../me/submissions/create";
 import updateTimeEntry from "../update";
 import approve from "./approve";
+import count from "./count";
 import list from "./list";
 import returnEntry from "./return";
 
 setDefaultTimeout(120_000);
 type ApproveCtx = Parameters<typeof approve.handler>[0];
+type CountCtx = Parameters<typeof count.handler>[0];
 type ListCtx = Parameters<typeof list.handler>[0];
 type ReturnCtx = Parameters<typeof returnEntry.handler>[0];
+type BatchCtx = Parameters<typeof batchUpdate.handler>[0];
 type UpdateCtx = Parameters<typeof updateTimeEntry.handler>[0];
 type SubmitCtx = Parameters<typeof submit.handler>[0];
 let db: TestDatabase;
 let ids: TestIds;
 const entryIds: SafeId<"timeEntry">[] = [];
 const capWorkspaceIds: SafeId<"workspace">[] = [];
+const approverIds: SafeId<"user">[] = [];
 const timerIds: SafeId<"timeTimer">[] = [];
 const DAY = Temporal.Now.plainDateISO("UTC").subtract({ days: 1 }).toString();
 const START = new Date(`${DAY}T10:00:00Z`);
@@ -119,6 +145,11 @@ const cleanup = async () => {
       .delete(workspaces)
       .where(inArray(workspaces.id, capWorkspaceIds.splice(0)));
   }
+  if (approverIds.length) {
+    await db
+      .delete(authUser)
+      .where(inArray(authUser.id, approverIds.splice(0)));
+  }
   await db
     .update(organizationSettings)
     .set({ timeLockedThroughMonth: null })
@@ -158,7 +189,74 @@ const seedEntry = async (
   return id;
 };
 
-const context = (actor = ids.userA2, role: "member" | "owner" = "member") => {
+/**
+ * An approver of their own and a matter that lets them in, with the entry
+ * they decide: what a case takes from them touches no other test.
+ */
+const seedApprover = async ({
+  assigned = true,
+  role = "member",
+  visibility = "admins_and_assigned",
+}: {
+  assigned?: boolean;
+  role?: OrganizationRoleName;
+  visibility?: NonNullable<(typeof workspaces.$inferInsert)["visibility"]>;
+} = {}) => {
+  const approverId = mintAuthProviderId<"user">();
+  approverIds.push(approverId);
+  await db.insert(authUser).values({
+    id: approverId,
+    name: "Approver",
+    email: `${approverId}@example.test`,
+    emailVerified: true,
+  });
+  await db.insert(member).values({
+    id: mintAuthProviderIdValue(),
+    organizationId: ids.orgA,
+    userId: approverId,
+    role,
+    createdAt: START,
+  });
+  await db.insert(featureEnrolments).values({
+    organizationId: ids.orgA,
+    userId: approverId,
+    featureId: "time-billing",
+  });
+  const matterId = await seedMatter(
+    visibility,
+    assigned ? [ids.userA1, approverId] : [ids.userA1],
+  );
+  return { approverId, matterId };
+};
+
+const seedMatter = async (
+  visibility: NonNullable<(typeof workspaces.$inferInsert)["visibility"]>,
+  people: readonly SafeId<"user">[],
+) => {
+  const id = createSafeId<"workspace">();
+  // At commit an assigned-only matter needs someone assigned.
+  await db.transaction(async (tx) => {
+    await tx.insert(workspaces).values({
+      id,
+      organizationId: ids.orgA,
+      clientId: ids.contactA,
+      name: "Approval matter",
+      reference: id,
+      visibility,
+    });
+    await tx
+      .insert(workspaceMembers)
+      .values(people.map((userId) => ({ workspaceId: id, userId })));
+  });
+  capWorkspaceIds.push(id);
+  return id;
+};
+
+const context = (
+  actor = ids.userA2,
+  role: "member" | "owner" = "member",
+  matters = [ids.wsA2],
+) => {
   const request = new Request(
     "https://example.test/time-entries/approval-queue",
   );
@@ -176,9 +274,9 @@ const context = (actor = ids.userA2, role: "member" | "owner" = "member") => {
     session: { activeOrganizationId: ids.orgA },
     user: { id: actor },
     memberRole: sessionMemberRole(role),
-    safeDb: createSafeDb(db, [ids.wsA2], ids.orgA, actor),
-    scopedDb: createScopedDb(db, [ids.wsA2], ids.orgA, actor),
-    getActiveWorkspaceIds: async () => [ids.wsA2],
+    safeDb: createSafeDb(db, matters, ids.orgA, actor),
+    scopedDb: createScopedDb(db, matters, ids.orgA, actor),
+    getActiveWorkspaceIds: async () => matters,
     recordAuditEvent: recorder(null),
     createAuditRecorder: (options?: {
       workspaceId?: SafeId<"workspace"> | null;
@@ -189,19 +287,24 @@ const approveFor = async (
   selected: SafeId<"timeEntry">[],
   actor = ids.userA2,
   role: "member" | "owner" = "member",
+  matters = [ids.wsA2],
 ) =>
   await approve.handler(
-    asTestRaw<ApproveCtx>({ ...context(actor, role), body: { ids: selected } }),
+    asTestRaw<ApproveCtx>({
+      ...context(actor, role, matters),
+      body: { ids: selected },
+    }),
   );
 const returnFor = async (
   selected: SafeId<"timeEntry">[],
   comment: string,
   actor = ids.userA2,
   role: "member" | "owner" = "member",
+  matters = [ids.wsA2],
 ) =>
   await returnEntry.handler(
     asTestRaw<ReturnCtx>({
-      ...context(actor, role),
+      ...context(actor, role, matters),
       body: { ids: selected, comment },
     }),
   );
@@ -209,16 +312,535 @@ const listFor = async (
   query: ListCtx["query"] = {},
   actor = ids.userA2,
   role: "member" | "owner" = "member",
-) => await list.handler(asTestRaw<ListCtx>({ ...context(actor, role), query }));
-const submitFor = async (actor: SafeId<"user">, approveOwn = false) =>
+  matters = [ids.wsA2],
+) =>
+  await list.handler(
+    asTestRaw<ListCtx>({ ...context(actor, role, matters), query }),
+  );
+const countFor = async (
+  actor: SafeId<"user">,
+  role: "member" | "owner",
+  matters: SafeId<"workspace">[],
+) =>
+  await count.handler(
+    asTestRaw<CountCtx>({ ...context(actor, role, matters), query: {} }),
+  );
+const submitFor = async (
+  actor: SafeId<"user">,
+  approveOwn = false,
+  matters = [ids.wsA2],
+) =>
   await submit.handler(
     asTestRaw<SubmitCtx>({
-      ...context(actor),
+      ...context(actor, "member", matters),
       body: { startDate: DAY, endDate: DAY, approve: approveOwn },
     }),
   );
 const stored = async (id: SafeId<"timeEntry">) =>
   await db.query.timeEntries.findFirst({ where: { id: { eq: id } } });
+
+/** The matters a request of this person carries. */
+const mattersOf = async (userId: SafeId<"user">) => {
+  const rows = await db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(
+      memberReachesMatterSql(
+        { organizationId: ids.orgA, userId },
+        workspaces.id,
+      ),
+    );
+  return rows.map(({ id }) => id);
+};
+
+type Reviewed = {
+  approverId: SafeId<"user">;
+  matterId: SafeId<"workspace">;
+  entryId: SafeId<"timeEntry">;
+};
+
+const leaveMatter = async ({ approverId }: Reviewed) => {
+  await db
+    .delete(workspaceMembers)
+    .where(eq(workspaceMembers.userId, approverId));
+};
+const leaveOrganization = async (reviewed: Reviewed) => {
+  await leaveMatter(reviewed);
+  await db.delete(member).where(eq(member.userId, reviewed.approverId));
+};
+const becomeExternal = async ({ approverId }: Reviewed) => {
+  await db
+    .update(member)
+    .set({ role: "external" })
+    .where(eq(member.userId, approverId));
+};
+const setEntry = async (
+  { entryId }: Reviewed,
+  set: Partial<typeof timeEntries.$inferInsert>,
+) => {
+  await db.update(timeEntries).set(set).where(eq(timeEntries.id, entryId));
+};
+/** The entry goes back to its timekeeper, who submits it again. */
+const submitAgain = async (reviewed: Reviewed) => {
+  expect((await stored(reviewed.entryId))?.status).toBe("draft");
+  await setEntry(reviewed, { status: "submitted" });
+};
+
+/**
+ * Every way an approver ends up unable to decide an entry that names them.
+ * The access goes without the steps that also clear the name, so these hold
+ * for a write that forgets to.
+ */
+const ENDED_APPROVALS: {
+  way: string;
+  seat?: Parameters<typeof seedApprover>[0];
+  end: (reviewed: Reviewed) => Promise<SafeId<"workspace"> | undefined>;
+}[] = [
+  {
+    way: "left the matter",
+    end: async (reviewed) => {
+      await leaveMatter(reviewed);
+      return undefined;
+    },
+  },
+  {
+    way: "left the organization",
+    end: async (reviewed) => {
+      await leaveOrganization(reviewed);
+      return undefined;
+    },
+  },
+  {
+    way: "got a role that decides no time",
+    end: async (reviewed) => {
+      await becomeExternal(reviewed);
+      return undefined;
+    },
+  },
+  {
+    way: "deleted their account",
+    end: async (reviewed) => {
+      await leaveOrganization(reviewed);
+      await db
+        .update(authUser)
+        .set({ deletedAt: START })
+        .where(eq(authUser.id, reviewed.approverId));
+      return undefined;
+    },
+  },
+  {
+    way: "the entry moved to another matter",
+    end: async (reviewed) => {
+      const target = await seedMatter("admins_and_assigned", [ids.userA1]);
+      // Billable work moves only to a matter with a rate.
+      await setEntry(reviewed, { status: "draft", billable: false });
+      const response = await updateTimeEntry.handler(
+        asTestRaw<UpdateCtx>({
+          ...context(ids.userA1, "member", [reviewed.matterId, target]),
+          workspaceId: reviewed.matterId,
+          getWorkspaceAccess: async () => ({ id: target, status: "active" }),
+          body: { id: reviewed.entryId, moveToWorkspaceId: target },
+        }),
+      );
+      expect(response).not.toHaveProperty("code");
+      expect(await stored(reviewed.entryId)).toMatchObject({
+        workspaceId: target,
+        approverUserId: reviewed.approverId,
+      });
+      await submitAgain(reviewed);
+      return target;
+    },
+  },
+  {
+    way: "the matter was narrowed",
+    seat: { assigned: false, visibility: "all_members" },
+    end: async ({ matterId }) => {
+      await db
+        .update(workspaces)
+        .set({ visibility: "admins_and_assigned" })
+        .where(eq(workspaces.id, matterId));
+      return undefined;
+    },
+  },
+  {
+    way: "lost the admin role",
+    seat: { assigned: false, role: "admin" },
+    end: async ({ approverId }) => {
+      await db
+        .update(member)
+        .set({ role: "member" })
+        .where(eq(member.userId, approverId));
+      return undefined;
+    },
+  },
+  {
+    way: "approved work was reverted after they left",
+    end: async (reviewed) => {
+      await setEntry(reviewed, { status: "approved" });
+      await leaveMatter(reviewed);
+      await batchUpdate.handler(
+        asTestRaw<BatchCtx>({
+          ...context(ids.userAdmin, "owner", [reviewed.matterId]),
+          workspaceId: reviewed.matterId,
+          body: { ids: [reviewed.entryId], action: "revert_to_draft" },
+        }),
+      );
+      await submitAgain(reviewed);
+      return undefined;
+    },
+  },
+  {
+    way: "approved work was returned after they left",
+    end: async (reviewed) => {
+      await setEntry(reviewed, { status: "approved" });
+      await leaveMatter(reviewed);
+      await returnFor(
+        [reviewed.entryId],
+        "Which hearing?",
+        ids.userAdmin,
+        "owner",
+        [reviewed.matterId],
+      );
+      await submitAgain(reviewed);
+      return undefined;
+    },
+  },
+];
+
+/** Whether the entry is in the person's queue, and in its count. */
+const inQueueOf = async (
+  entryId: SafeId<"timeEntry">,
+  matterId: SafeId<"workspace">,
+  actor: SafeId<"user">,
+  role: "member" | "owner",
+) => {
+  const page = await listFor({ matter: matterId }, actor, role, [matterId]);
+  if (!("items" in page)) {
+    // Someone who left the organization has no queue at all.
+    expect(page).toMatchObject({ code: 404 });
+    return false;
+  }
+  const listed = page.items.some(({ id }) => id === entryId);
+  expect(page.pendingCount).toBe(listed ? 1 : 0);
+  return listed;
+};
+
+describe("who decides an entry", () => {
+  test.each(ENDED_APPROVALS)(
+    "owners, once its approver cannot: $way",
+    async ({ end, seat }) => {
+      const { approverId, matterId } = await seedApprover(seat);
+      const entryId = await seedEntry({
+        workspaceId: matterId,
+        approverUserId: approverId,
+      });
+      expect(await inQueueOf(entryId, matterId, approverId, "member")).toBe(
+        true,
+      );
+      expect(await inQueueOf(entryId, matterId, ids.userAdmin, "owner")).toBe(
+        false,
+      );
+
+      const moved = await end({ approverId, matterId, entryId });
+      const matter = moved ?? matterId;
+
+      expect(await inQueueOf(entryId, matter, approverId, "member")).toBe(
+        false,
+      );
+      await approveFor([entryId], approverId, "member", [matter]);
+      await returnFor([entryId], "Not mine", approverId, "member", [matter]);
+      expect((await stored(entryId))?.status).toBe("submitted");
+      expect(await inQueueOf(entryId, matter, ids.userAdmin, "owner")).toBe(
+        true,
+      );
+      expect(
+        await approveFor([entryId], ids.userAdmin, "owner", [matter]),
+      ).toEqual({ results: [{ id: entryId, status: "approved" }] });
+    },
+  );
+
+  test.each([
+    { way: "left the organization", end: leaveOrganization },
+    { way: "got a role that decides no time", end: becomeExternal },
+  ])("internal work: owners, once its approver $way", async ({ end }) => {
+    const seat = await seedApprover();
+    const internal = {
+      workspaceId: null,
+      activityGroup: TIME_ENTRY_ACTIVITY_GROUP.INTERNAL,
+      approverUserId: seat.approverId,
+      billable: false,
+      billedMinutes: 0,
+      currency: UNPRICED_TIME_ENTRY_CURRENCY,
+    } as const;
+    const entryId = await seedEntry(internal);
+    const listed = async (actor: SafeId<"user">, role: "member" | "owner") => {
+      const page = await listFor({}, actor, role, []);
+      return (
+        "items" in page && page.items.some((entry) => entry.id === entryId)
+      );
+    };
+    expect(await listed(seat.approverId, "member")).toBe(true);
+    expect(await listed(ids.userAdmin, "owner")).toBe(false);
+    await end({ ...seat, entryId });
+    expect(await listed(seat.approverId, "member")).toBe(false);
+    await approveFor([entryId], seat.approverId, "member", []);
+    expect((await stored(entryId))?.status).toBe("submitted");
+    expect(await listed(ids.userAdmin, "owner")).toBe(true);
+    expect(await approveFor([entryId], ids.userAdmin, "owner", [])).toEqual({
+      results: [{ id: entryId, status: "approved" }],
+    });
+  });
+
+  test.each(ORGANIZATION_ROLE_NAMES)(
+    "an approver counts as deciding when their role lets them decide: %s",
+    async (role) => {
+      const { approverId, matterId } = await seedApprover({ role });
+      const entry = { approverUserId: approverId, billable: false };
+      const entries = [
+        await seedEntry({ ...entry, workspaceId: matterId }),
+        await seedEntry({
+          ...entry,
+          workspaceId: null,
+          activityGroup: TIME_ENTRY_ACTIVITY_GROUP.INTERNAL,
+          billedMinutes: 0,
+          currency: UNPRICED_TIME_ENTRY_CURRENCY,
+        }),
+      ];
+      const decides = canApproveAssignedTimeEntry({
+        memberRole: sessionMemberRole(role),
+        currentUserId: approverId,
+        approverUserId: approverId,
+        approverDecides: true,
+      });
+      for (const approvers of [
+        { type: "submitted" },
+        { type: "selected", ids: entries },
+        { type: "person", userId: approverId },
+      ] as const) {
+        const rows = await db
+          .select({
+            id: timeEntries.id,
+            decides: namedApproverDecides({
+              organizationId: ids.orgA,
+              approvers,
+            }),
+          })
+          .from(timeEntries)
+          .where(inArray(timeEntries.id, entries));
+        expect(
+          new Map(rows.map((row) => [row.id, row.decides])),
+          approvers.type,
+        ).toEqual(new Map(entries.map((id) => [id, decides])));
+      }
+    },
+  );
+
+  test.each(["client", "internal"] as const)(
+    "an entry the statement does not ask about has no approver who decides: %s work",
+    async (work) => {
+      const { approverId, matterId } = await seedApprover();
+      const entry = {
+        approverUserId: approverId,
+        ...(work === "client"
+          ? { workspaceId: matterId }
+          : {
+              workspaceId: null,
+              activityGroup: TIME_ENTRY_ACTIVITY_GROUP.INTERNAL,
+              billable: false,
+              billedMinutes: 0,
+              currency: UNPRICED_TIME_ENTRY_CURRENCY,
+            }),
+      };
+      const submitted = await seedEntry(entry);
+      const draft = await seedEntry({ ...entry, status: "draft" });
+      for (const { approvers, asked } of [
+        { approvers: { type: "submitted" }, asked: [submitted] },
+        { approvers: { type: "selected", ids: [draft] }, asked: [draft] },
+        {
+          approvers: { type: "person", userId: approverId },
+          asked: [submitted, draft],
+        },
+        { approvers: { type: "person", userId: ids.userAdmin }, asked: [] },
+      ] as const) {
+        const rows = await db
+          .select({ id: timeEntries.id })
+          .from(timeEntries)
+          .where(
+            and(
+              inArray(timeEntries.id, [submitted, draft]),
+              namedApproverDecides({ organizationId: ids.orgA, approvers }),
+            ),
+          );
+        expect(
+          rows.map(({ id }) => id).toSorted(),
+          JSON.stringify(approvers),
+        ).toEqual([...asked].toSorted());
+      }
+    },
+  );
+
+  test("the count alone is the count of the queue", async () => {
+    const { approverId, matterId } = await seedApprover();
+    const entry = { workspaceId: matterId, approverUserId: approverId };
+    await seedEntry(entry);
+    await seedEntry(entry);
+    await seedEntry({ ...entry, status: "draft" });
+    await seedEntry({ ...entry, approverUserId: null });
+    expect(await countFor(approverId, "member", [matterId])).toEqual({
+      pendingCount: 2,
+    });
+    const page = await listFor({}, ids.userAdmin, "owner", [matterId]);
+    expect(await countFor(ids.userAdmin, "owner", [matterId])).toEqual({
+      pendingCount: "pendingCount" in page ? page.pendingCount : -1,
+    });
+  });
+
+  test("the count costs the same statements however many entries wait", async () => {
+    const { approverId, matterId } = await seedApprover();
+    const measure = async (size: number) => {
+      const added = size - entryIds.length;
+      for (let index = 0; index < added; index += 1) {
+        await seedEntry({ workspaceId: matterId, approverUserId: approverId });
+      }
+      return await approvalQueueCountScalingScenario.measure({
+        database: db,
+        organizationId: ids.orgA,
+        userId: approverId,
+        matters: [matterId],
+      });
+    };
+    const small = await measure(10);
+    const large = await measure(200);
+    expect([small.pendingCount, large.pendingCount]).toEqual([10, 200]);
+    expect(small.statements).toBeGreaterThan(0);
+    expect(
+      readScalingViolations({
+        small,
+        large,
+        budget: { maxStatements: 4, maxTransactionRoundTrips: 0 },
+      }),
+    ).toEqual([]);
+  });
+
+  test("an approver who reaches the matter decides, and an owner may step in", async () => {
+    const { approverId, matterId } = await seedApprover();
+    const seedOwn = async () =>
+      await seedEntry({ workspaceId: matterId, approverUserId: approverId });
+    const first = await seedOwn();
+    const second = await seedOwn();
+    const page = await listFor({ matter: matterId }, approverId, "member", [
+      matterId,
+    ]);
+    expect(
+      "items" in page && page.items.map(({ id }) => id).toSorted(),
+    ).toEqual([first, second].toSorted());
+    expect(
+      await listFor({ matter: matterId }, ids.userAdmin, "owner", [matterId]),
+    ).toMatchObject({ items: [], pendingCount: 0 });
+    expect(await approveFor([first], approverId, "member", [matterId])).toEqual(
+      { results: [{ id: first, status: "approved" }] },
+    );
+    expect(
+      await approveFor([second], ids.userAdmin, "owner", [matterId]),
+    ).toEqual({ results: [{ id: second, status: "approved" }] });
+  });
+
+  test("their own work: approved with the submission only while they reach the matter", async () => {
+    const { approverId, matterId } = await seedApprover();
+    const own = {
+      workspaceId: matterId,
+      userId: approverId,
+      approverUserId: approverId,
+      status: "draft",
+    } as const;
+    const reached = await seedEntry(own);
+    await submitFor(approverId, true, [matterId]);
+    expect((await stored(reached))?.status).toBe("approved");
+
+    const left = await seedEntry(own);
+    await leaveMatter({ approverId, matterId, entryId: left });
+    await submitFor(approverId, true, [matterId]);
+    expect((await stored(left))?.status).toBe("submitted");
+    expect(await inQueueOf(left, matterId, ids.userAdmin, "owner")).toBe(true);
+  });
+
+  test("nobody sees or decides an entry of a matter they cannot open, an owner included", async () => {
+    const { approverId, matterId } = await seedApprover({
+      visibility: "assigned_only",
+    });
+    const entryId = await seedEntry({
+      workspaceId: matterId,
+      approverUserId: approverId,
+    });
+    await leaveMatter({ approverId, matterId, entryId });
+    const ownerSees = async () => {
+      const page = await listFor(
+        {},
+        ids.userAdmin,
+        "owner",
+        await mattersOf(ids.userAdmin),
+      );
+      return (
+        "items" in page && page.items.some((entry) => entry.id === entryId)
+      );
+    };
+    expect(await ownerSees()).toBe(false);
+    expect(
+      await approveFor(
+        [entryId],
+        ids.userAdmin,
+        "owner",
+        await mattersOf(ids.userAdmin),
+      ),
+    ).toMatchObject({
+      results: [{ id: entryId, status: "refused", reason: "not_found" }],
+    });
+    await db
+      .insert(workspaceMembers)
+      .values({ workspaceId: matterId, userId: ids.userAdmin });
+    expect(await ownerSees()).toBe(true);
+  });
+});
+
+/** How often one owner's queue read resolves the matters of a member. */
+const matterReadsOfOwnerQueue = async (matterId: SafeId<"workspace">) =>
+  await createMembershipScopedDb(db, {
+    organizationId: ids.orgA,
+    userId: ids.userAdmin,
+    serverValidatedWorkspaceIds: [],
+  })(async (tx) => {
+    const queue = tx
+      .select({ id: timeEntries.id })
+      .from(timeEntries)
+      .leftJoin(workspaces, eq(timeEntries.workspaceId, workspaces.id))
+      .where(
+        approvalQueueScope({
+          organizationId: ids.orgA,
+          userId: ids.userAdmin,
+          memberRole: sessionMemberRole("owner"),
+          matter: matterId,
+        }),
+      );
+    const plan = executedRows(
+      await tx.execute(sql`EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ${queue}`),
+    ).map((row) => String(isRecord(row) ? row["QUERY PLAN"] : row));
+    const reads = plan
+      .filter((line) => line.includes("stella_authorized_workspace_ids"))
+      .map((line) => Number(/loops=(\d+)/u.exec(line)?.at(1) ?? 0));
+    expect(reads).not.toEqual([]);
+    return reads.reduce((total, loops) => total + loops, 0);
+  });
+
+test("the owner's queue reads matters for each approver, not for each entry", async () => {
+  const { approverId, matterId } = await seedApprover();
+  const entry = { workspaceId: matterId, approverUserId: approverId };
+  await seedEntry(entry);
+  const reads = await matterReadsOfOwnerQueue(matterId);
+  for (let index = 0; index < 20; index += 1) {
+    await seedEntry(entry);
+  }
+  expect(await matterReadsOfOwnerQueue(matterId)).toBe(reads);
+});
 
 describe("approval queue authorization", () => {
   test("an assigned member approves with server-bound actor, timestamp, and matter audit", async () => {

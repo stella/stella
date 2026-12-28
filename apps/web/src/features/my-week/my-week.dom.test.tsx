@@ -595,8 +595,11 @@ const serveWeek = ({
       ) {
         return writeResponse(submit(body));
       }
-      if (request.method === "GET" && path === "/time-entries/approval-queue") {
-        return json({ items: [], nextCursor: null, limit: 1, pendingCount });
+      if (
+        request.method === "GET" &&
+        path === "/time-entries/approval-queue/count"
+      ) {
+        return json({ pendingCount });
       }
       return new Response(JSON.stringify({ code: "not_found" }), {
         status: 404,
