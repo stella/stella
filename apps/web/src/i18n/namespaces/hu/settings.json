@@ -250,7 +250,7 @@
       "keyFormatHint": "Ez a kulcs a(z) {provider} esetében szokatlan formátumú. Mentse a szolgáltatónál történő ellenőrzéshez.",
       "keyNeed": {
         "builtIn": "Nem kötelező. Saját kulcs nélkül a szervezet AI-funkciói a stella által biztosított modelleket használják.",
-        "keyRequired": "Az MI működéséhez szolgáltatói kulcs szükséges.",
+        "keyRequired": "Az AI működéséhez szolgáltatói kulcs szükséges.",
         "ownKeys": "A szervezet AI-funkciói az alábbi kulcsokat használják."
       },
       "modelForRole": "{role} modellje",
@@ -333,7 +333,7 @@
       "selectModelForEachRole": "Adjon hozzá szolgáltatót, és válasszon modellt minden kategóriához.",
       "selectedProvider": "{provider}",
       "usingDefaults": "Alapértelmezett beállítások használatban",
-      "yourAI": "Az Ön MI-je"
+      "yourAI": "Az Ön AI-ja"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} karakter",
@@ -1024,7 +1024,7 @@
         "firm": "Irodai irányelvek",
         "ledes": "Elektronikus számlázás (LEDES)",
         "openSkills": "Készségek megnyitása",
-        "title": "Számlatervezetek készítése MI-vel",
+        "title": "Számlatervezetek készítése AI-jal",
         "toggle": "Vázlatok írása AI-jal"
       },
       "citationStyle": {

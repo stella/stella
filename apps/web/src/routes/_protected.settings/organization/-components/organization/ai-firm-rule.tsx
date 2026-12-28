@@ -42,8 +42,9 @@ export const AIFirmRule = ({
           <CollapsibleTrigger
             render={
               <Button
-                variant="plain"
-                className="group/rule max-w-1/2 shrink-0"
+                variant="ghost"
+                size="sm"
+                className="group/rule h-auto max-w-1/2 shrink-0 sm:h-auto"
               />
             }
             aria-labelledby={`${titleId} ${valueId}`}

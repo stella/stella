@@ -156,7 +156,7 @@ export const countCustomAIModels = ({
     decisionState.kind === "untouched"
       ? storedDecision !== null
       : decisionState.kind === "set";
-  return Object.keys(roleModels).length + Number(decisionChanged);
+  return Object.keys(roleModels).length + (decisionChanged ? 1 : 0);
 };
 
 /**

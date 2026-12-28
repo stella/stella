@@ -250,7 +250,7 @@
       "keyFormatHint": "Questa chiave ha un formato insolito per {provider}. Salva per verificarla con il provider.",
       "keyNeed": {
         "builtIn": "Facoltativo. Senza una chiave tua, l’AI in questa organizzazione usa i modelli forniti da stella.",
-        "keyRequired": "Per funzionare, l’IA richiede una chiave del fornitore.",
+        "keyRequired": "Per funzionare, l’AI richiede una chiave del fornitore.",
         "ownKeys": "L’AI in questa organizzazione usa le chiavi qui sotto."
       },
       "modelForRole": "Modello {role}",
@@ -333,7 +333,7 @@
       "selectModelForEachRole": "Aggiungi un provider e seleziona un modello per ogni categoria.",
       "selectedProvider": "{provider}",
       "usingDefaults": "Impostazioni predefinite in uso",
-      "yourAI": "La tua IA"
+      "yourAI": "La tua AI"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} caratteri",
@@ -1024,7 +1024,7 @@
         "firm": "Linee guida dello studio",
         "ledes": "Fatturazione elettronica (LEDES)",
         "openSkills": "Apri le skill",
-        "title": "Prepara bozze di fatture con l’IA",
+        "title": "Prepara bozze di fatture con l’AI",
         "toggle": "Scrivi le bozze con l'AI"
       },
       "citationStyle": {

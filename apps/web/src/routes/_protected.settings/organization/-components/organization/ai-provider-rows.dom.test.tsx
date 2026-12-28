@@ -133,7 +133,7 @@ describe("BYOK provider rows", () => {
     expect(changes.at(-1)?.at(0)?.provider).toBe("openrouter");
     expect(screen.getAllByLabelText(labels.apiKey)).toHaveLength(2);
     expect(document.activeElement).toBe(
-      screen.getAllByLabelText(labels.apiKey)[1],
+      screen.getAllByLabelText(labels.apiKey)[1] ?? null,
     );
   });
   test("removing an unsaved provider stages removal immediately", () => {

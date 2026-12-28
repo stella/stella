@@ -24,24 +24,24 @@ import {
 import { ListItem } from "@stll/ui/list";
 import { SettingsRow } from "@stll/ui/settings";
 
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { useProviderLabel } from "@/components/use-provider-label";
 
 import type { ProviderKeyNeed } from "./ai-config-form.logic";
 
 const providers = {
-  openai: OpenAILogoIcon,
-  anthropic: AnthropicLogoIcon,
-  google: GoogleIcon,
-  azure_foundry: MicrosoftIcon,
-  openrouter: OpenRouterLogoIcon,
-  mistral: MistralLogoIcon,
-  bedrock: BedrockLogoIcon,
-  openai_compatible: MonitorIcon,
-} satisfies Record<ProviderValue, unknown>;
+  openai: { mark: OpenAILogoIcon, vendor: null },
+  anthropic: { mark: AnthropicLogoIcon, vendor: null },
+  google: { mark: GoogleIcon, vendor: null },
+  azure_foundry: { mark: MicrosoftIcon, vendor: "Microsoft" },
+  openrouter: { mark: OpenRouterLogoIcon, vendor: null },
+  mistral: { mark: MistralLogoIcon, vendor: null },
+  bedrock: { mark: BedrockLogoIcon, vendor: null },
+  openai_compatible: { mark: MonitorIcon, vendor: null },
+} satisfies Record<ProviderValue, { mark: unknown; vendor: string | null }>;
 
 export const ProviderMark = ({ provider }: { provider: ProviderValue }) => {
-  const Mark = providers[provider];
+  const Mark = providers[provider].mark;
   return <Mark className="size-5 shrink-0" aria-hidden="true" />;
 };
 
@@ -125,7 +125,9 @@ export const ProviderChoices = ({
         className="min-h-14 text-start"
         render={
           <Button
-            variant="plain"
+            variant="ghost"
+            layout="wrap"
+            className="w-full items-center"
             type="button"
             aria-expanded={open}
             disabled={disabled || !ordered.length}
@@ -167,7 +169,9 @@ export const ProviderChoices = ({
             className="min-h-14 text-start"
             render={
               <Button
-                variant="plain"
+                variant="ghost"
+                layout="wrap"
+                className="w-full items-center"
                 type="button"
                 disabled={disabled}
                 disabledReason={common("saving")}
@@ -181,9 +185,9 @@ export const ProviderChoices = ({
             <span className="ms-4 flex min-w-0 items-center gap-3 text-sm font-medium">
               <ProviderMark provider={provider} />
               <bdi>
-                {provider === "azure_foundry"
-                  ? `Microsoft · ${label(provider)}`
-                  : label(provider)}
+                {[providers[provider].vendor, label(provider)]
+                  .filter(Boolean)
+                  .join(" · ")}
               </bdi>
             </span>
             <ChevronRightIcon
