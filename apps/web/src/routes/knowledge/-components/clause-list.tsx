@@ -168,7 +168,7 @@ export const ClauseList = ({
             render={
               <Button
                 aria-label={t("common.actions")}
-                size="sm"
+                size="xs"
                 variant="ghost"
               >
                 <EllipsisIcon />
@@ -204,7 +204,7 @@ export const ClauseList = ({
           <Button
             aria-label={t("clauses.createClause")}
             onClick={onNewClause}
-            size="sm"
+            size="xs"
             title={t("clauses.createClause")}
           >
             <PlusIcon />
@@ -217,7 +217,7 @@ export const ClauseList = ({
           <PopoverTrigger
             render={
               <Button
-                size="sm"
+                size="xs"
                 variant="ghost"
                 title={filterLabel}
                 aria-label={filterLabel}

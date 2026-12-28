@@ -82,13 +82,14 @@ export const ClauseRowBody = ({
 export const ClauseListPending = ({ canCreate }: { canCreate: boolean }) => (
   <ClauseListShell
     actions={
-      <ButtonFace size="sm" variant="ghost">
+      <ButtonFace size="xs" variant="ghost">
         <EllipsisIcon />
       </ButtonFace>
     }
     create={
       canCreate && (
         <ActionFace
+          size="xs"
           icon={<PlusIcon />}
           label="clauses.createClause"
           variant="default"
@@ -97,7 +98,7 @@ export const ClauseListPending = ({ canCreate }: { canCreate: boolean }) => (
       )
     }
     filters={
-      <ButtonFace size="sm" variant="ghost">
+      <ButtonFace size="xs" variant="ghost">
         <ListFilterIcon />
         <span className="hidden sm:inline">
           <PendingText barClassName="w-16" id="clauses.allCategories" />
