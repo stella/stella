@@ -920,6 +920,17 @@ if (!databaseUrl || !runPostgresTests) {
 
     test("a stranger's copy of a filed email is refused, not kept", async () => {
       const { forward, queue, drain } = await fileIncomplete();
+      // The filer's alias vouches for no other address.
+      await fixtureScoped()(
+        async (tx) =>
+          await tx.insert(correspondenceAllowedSenders).values({
+            organizationId,
+            address: "member-alias@example.test",
+            kind: "verified_alias",
+            scope: "organization",
+            ownerUserId: memberId,
+          }),
+      );
       forward("copy", "outsider@outside.test");
       expect((await drain()).unwrap()).toMatchObject({ dropped: 1, kept: 0 });
       expect(queue.remaining()).toHaveLength(1);

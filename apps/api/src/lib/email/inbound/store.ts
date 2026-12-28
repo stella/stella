@@ -97,8 +97,10 @@ type IsAmongFilersOptions = {
 };
 
 /**
- * Whether an address filed the record, first or again: a member's own, their
- * alias, or a shared mailbox. An approval revoked since still counts.
+ * Whether an address belongs to a filer of the record: a member's own, their
+ * alias, or a shared mailbox. A filing names the person, not the address used,
+ * so every address approved for them counts, also one revoked since: in doubt
+ * the email is kept.
  */
 const isAmongFilers = ({ tx, organizationId, sender }: IsAmongFilersOptions) =>
   exists(
