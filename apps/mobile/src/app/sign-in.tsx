@@ -5,7 +5,7 @@ import { panic, Result } from "better-result";
 import * as WebBrowser from "expo-web-browser";
 import { useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { publicSiteUrl } from "@stll/api-contract/public-site";
 import type { SignInOption } from "@stll/api-contract/sign-in-options";
@@ -22,7 +22,7 @@ import {
   SheetPopup,
   SheetTitle,
 } from "@stll/ui/sheet";
-import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { StellaWordmark } from "@stll/ui/stella-wordmark";
 import { Text } from "@stll/ui/text";
 
 import { AuthBackdrop } from "@/components/auth-backdrop-view";
@@ -73,6 +73,7 @@ const DIRECT_PROVIDERS = {
  * behind the options button.
  */
 const SignInScreen = () => {
+  const locale = useLocale();
   const t = useTranslations("signIn");
   const ui = useUiColors();
   const insets = useSafeAreaInsets();
@@ -143,7 +144,7 @@ const SignInScreen = () => {
         backdrop={<AuthBackdrop />}
         header={
           <View className="flex-row items-center justify-between">
-            <StellaWordmarkLatin height={24} />
+            <StellaWordmark locale={locale} height={24} />
             <Button
               accessibilityLabel={t("options")}
               hitSlop={8}

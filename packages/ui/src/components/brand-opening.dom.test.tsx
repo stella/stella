@@ -26,6 +26,29 @@ afterAll(async () => {
 
 const SENTENCE = "Whatever the app says first.";
 
+for (const [locale, paths, transforms] of [
+  ["ar", 9, 2],
+  ["ar-EG", 9, 2],
+  ["en", 8, 0],
+] as const) {
+  test(`the whole wordmark and each glass rib use the ${locale} artwork`, () => {
+    const { container } = render(
+      <BrandOpening
+        claim={SENTENCE}
+        leaving={false}
+        locale={locale}
+        onOpened={() => {}}
+      />,
+    );
+    const marks = container.querySelectorAll("[data-opening-mark] svg");
+    expect(marks.length).toBe(13);
+    for (const mark of marks) {
+      expect(mark.querySelectorAll("path").length).toBe(paths);
+      expect(mark.querySelectorAll("path[transform]").length).toBe(transforms);
+    }
+  });
+}
+
 const STYLES = await Bun.file(
   new URL("brand-opening.css", import.meta.url),
 ).text();

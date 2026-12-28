@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from "use-intl";
 import { BRAND_CLAIM } from "@stll/brand/claim";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
-import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { StellaWordmark } from "@stll/ui/stella-wordmark";
 import { Text } from "@stll/ui/text";
 
 import { FlutedBrandBackdrop } from "@/components/fluted-brand-backdrop";
@@ -175,7 +175,7 @@ export const DeviceLockGate = () => {
     >
       <FlutedBrandBackdrop />
       <View className="items-center gap-3">
-        <StellaWordmarkLatin height={36} />
+        <StellaWordmark locale={locale} height={36} />
         <Text className="text-center" variant="caption">
           {BRAND_CLAIM[locale]}
         </Text>

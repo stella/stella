@@ -31,6 +31,30 @@ test("the original artwork is only offered on the press page", async () => {
   expect(users.flat()).toEqual(["apps/landing/src/pages/press.astro"]);
 });
 
+test("localized screens leave the script to the shared wordmark", async () => {
+  const screens = trackedPaths(REPOSITORY).filter(
+    (file) =>
+      /^(?:apps\/(?:desktop|mobile|outlook|web)|packages\/ui)\/src\/.*\.tsx?$/u.test(
+        file,
+      ) &&
+      !/^packages\/ui\/src\/components\/stella-wordmark(?:\.native|\.shared)?\.tsx?$/u.test(
+        file,
+      ),
+  );
+  expect(screens.length).toBeGreaterThan(0);
+  const direct = await Promise.all(
+    screens.map(async (file) => {
+      const source = await Bun.file(path.join(REPOSITORY, file)).text();
+      return /\b(?:StellaWordmarkLatin|StellaWordmarkArabic|STELLA_WORDMARK)\b/u.test(
+        source,
+      )
+        ? [file]
+        : [];
+    }),
+  );
+  expect(direct.flat()).toEqual([]);
+});
+
 test("no app keeps a drawing of the glass of its own", async () => {
   const drawings = trackedPaths(REPOSITORY).filter((file) =>
     /\.(?:astro|css|html|svg)$/u.test(file),
