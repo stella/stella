@@ -118,7 +118,7 @@ import {
   type SsoSettingsRefusalCode,
 } from "@stll/api-contract/sso-entry";
 import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-contacts";
-import { formatMoneyCents } from "@stll/money";
+import { formatMoneyCents } from "@stll/money/display";
 
 import {
   getCoreTranslator,
