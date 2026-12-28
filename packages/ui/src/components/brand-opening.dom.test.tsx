@@ -26,14 +26,16 @@ afterAll(async () => {
 });
 
 test("the wordmark stays decorative unless named directly or by reference", () => {
-  const { container } = render(
+  const { container, getByRole } = render(
     <div>
-      <span id="brand">stella</span>
+      <span id="brand">Referenced name</span>
       <StellaWordmark locale="en" />
-      <StellaWordmark locale="ar" aria-label="stella" role="img" />
+      <StellaWordmark locale="ar" aria-label="Direct name" role="img" />
       <StellaWordmark locale="ar" aria-labelledby="brand" role="img" />
     </div>,
   );
+  expect(getByRole("img", { name: "Direct name" })).toBeTruthy();
+  expect(getByRole("img", { name: "Referenced name" })).toBeTruthy();
   expect(
     [...container.querySelectorAll("svg")].map((mark) =>
       mark.getAttribute("aria-hidden"),

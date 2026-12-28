@@ -5,7 +5,6 @@ import { AppState, StyleSheet, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 
 import { BRAND_CLAIM } from "@stll/brand/claim";
-import { getUiLocaleDirection } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { StellaWordmark } from "@stll/ui/stella-wordmark";
@@ -14,6 +13,7 @@ import { Text } from "@stll/ui/text";
 import { FlutedBrandBackdrop } from "@/components/fluted-brand-backdrop";
 import { epochMilliseconds } from "@/connection/clock";
 import { useSession } from "@/connection/session-provider";
+import { textStartingWithLatinName } from "@/i18n/latin-name-first";
 import { deviceAccountStore } from "@/native/account-store";
 import {
   authenticateDevice,
@@ -168,6 +168,7 @@ export const DeviceLockGate = () => {
     return null;
   }
 
+  const title = textStartingWithLatinName(locale, t("lockedTitle"));
   return (
     <View
       accessibilityViewIsModal
@@ -186,10 +187,10 @@ export const DeviceLockGate = () => {
           <View className="items-center gap-1.5">
             <Text
               accessibilityRole="header"
-              style={{ writingDirection: getUiLocaleDirection(locale) }}
+              accessibilityLabel={title.accessibilityLabel}
               variant="title"
             >
-              {t("lockedTitle")}
+              {title.display}
             </Text>
             <Text className="text-center" variant="caption">
               {t("lockedHint")}
