@@ -34,19 +34,12 @@ import {
   toTableEntities,
 } from "@/components/workspaces/entity-utils";
 import { useSyncJustificationChunks } from "@/components/workspaces/hooks/use-sync-justifications";
-import { UNCATEGORIZED_GROUP_LABEL_ID } from "@/components/workspaces/kanban/kanban-group-labels.logic";
-import {
-  isGroupableProperty,
-  resolveWorkspaceKanbanGrouping,
-} from "@/components/workspaces/kanban/kanban-view.logic";
-import { useWorkspaceKanbanSchema } from "@/components/workspaces/kanban/use-kanban-schema";
 import { FindHighlightScope } from "@/components/workspaces/table/find-highlight";
 import {
   buildDocTypeGateLabels,
   resolveDocumentTypeClassifier,
   selectGroupColumns,
 } from "@/components/workspaces/table/group-columns";
-import { TableGroupHeader } from "@/components/workspaces/table/group-header";
 import { workspaceTableFeatures } from "@/components/workspaces/table/table-features";
 import { DEFAULT_TABLE_COLUMN_MIN_SIZE } from "@/components/workspaces/table/table-schema";
 import type {
@@ -86,7 +79,14 @@ import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { workspaceTableAdapter } from "@/lib/workspaces/table-adapter";
 import { useTableStore } from "@/lib/workspaces/table-store";
 import { TableWithUploadFooter } from "@/routes/_protected.workspaces/$workspaceId/-components/bottom-row";
+import { UNCATEGORIZED_GROUP_LABEL_ID } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-group-labels.logic";
+import {
+  isGroupableProperty,
+  resolveWorkspaceKanbanGrouping,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.logic";
+import { useWorkspaceKanbanSchema } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/use-kanban-schema";
 import { useEntityRowHost } from "@/routes/_protected.workspaces/$workspaceId/-components/table/entity-row-host";
+import { TableGroupHeader } from "@/routes/_protected.workspaces/$workspaceId/-components/table/group-header";
 import { GroupScopeProvider } from "@/routes/_protected.workspaces/$workspaceId/-components/table/group-scope";
 import {
   getGroupSkeletonLayout,

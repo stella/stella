@@ -19,6 +19,7 @@
   "clauses": {
     "addVariant": "Pridėti variantą",
     "aiStructureChanged": "Redagavimas su DI pakeitė sąlygos struktūrą, todėl jo negalima parodyti kaip įterptųjų pakeitimų. Pakoreguokite nurodymą ir bandykite dar kartą.",
+    "allCategories": "Visos kategorijos",
     "allClauses": "Visos sąlygos",
     "backToList": "Grįžti į sąlygų sąrašą",
     "body": "Turinys",
@@ -402,6 +403,7 @@
     "compose": {
       "addHint": "Įkelkite vertikalų vieno skyriaus DOCX failą. Naudojamos tik jo antraštės, poraštės ir puslapio nuostatos.",
       "addLetterhead": "Pridėti firminį blanką",
+      "addStyle": "Pridėti stilių",
       "agreement": "Sutartis",
       "annex": "Priedas",
       "annexHeading": "Priedo pavadinimas",
@@ -427,6 +429,7 @@
       "none": "Be firminio blanko",
       "organizationDefault": "Naudoti kaip numatytąjį naujiems šios organizacijos dokumentams",
       "outline": "Numeruotas planas",
+      "paired": "Stiliai su firminiu blanku",
       "paragraph": "Įveskite tekstą čia.",
       "parties": "Sutarties šalys",
       "removeDesign": "Pašalinti šį išsaugotą maketą? Esami dokumentai išsaugos savo formatavimą.",
@@ -435,6 +438,8 @@
       "saveHint": "Bendrinamas tik formatavimas ir skyrių pasirinkimai.",
       "saved": "Išsaugoti maketai",
       "signature": "Parašai",
+      "standardFormatting": "Standartinis teisinių tekstų formatavimas",
+      "styleLabel": "Stilius · <value>{name}</value>",
       "subheading": "Paantraštė",
       "terms": "Nuostatos",
       "withoutDesign": "Pradėti be maketo"

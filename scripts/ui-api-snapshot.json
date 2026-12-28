@@ -1198,6 +1198,7 @@
     ],
     "./dialog-context": ["DialogProvider", "useDialogLabels"],
     "./directional-icon": ["DirectionalIcon"],
+    "./disabled-control": ["isDisabledControl"],
     "./document-identity-badge": [
       "DocumentIdentityBadge",
       "DocumentRailReference"
@@ -2557,7 +2558,14 @@
     "FormFace.role": ["search"],
     "FrameTitle.tone": ["default", "destructive"],
     "Heading.tone": ["default", "muted"],
-    "Heading.variant": ["display", "label", "note", "section", "title"],
+    "Heading.variant": [
+      "display",
+      "label",
+      "note",
+      "reader",
+      "section",
+      "title"
+    ],
     "HighlightedTextarea.dir": ["ltr", "rtl"],
     "InlineDropIndicator.position": ["after", "before"],
     "InputGroupAddon.align": [

@@ -334,7 +334,13 @@ test("a refused letterhead upload reports once and refreshes the revision before
   await upload();
   await settled({ toasts: 1, reads: 3 });
   expect(writes).toEqual(["1", "2"]);
-  await view.findByRole("button", { name: messages.common.letterhead.replace });
+  const actions = await view.findByRole("button", {
+    name: messages.common.actions,
+  });
+  fireEvent.keyDown(actions, { key: "ArrowDown", code: "ArrowDown" });
+  await view.findByRole("menuitem", {
+    name: messages.common.letterhead.replace,
+  });
 });
 
 const DENY_LIST_MESSAGES = messages.settings.organization.anonymization;

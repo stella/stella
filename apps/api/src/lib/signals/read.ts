@@ -41,8 +41,13 @@ export const canTriageSignals = (memberRole: AuthorizedMemberRole): boolean =>
  * first page, cursor lookups, badge counts and transition proofs. */
 export const signalVisibilityCondition = (
   memberRole: AuthorizedMemberRole,
+  // A caller already joined to workspaces under the same row policies
+  // can reuse that visible ID instead of performing a second workspace read.
+  joined?: { visibleWorkspaceId: SQL },
 ): SQL => {
-  const scopedVisible = sql`exists (select 1 from ${workspaces} w where w.id = ${signals.workspaceId})`;
+  const scopedVisible = joined
+    ? sql`${joined.visibleWorkspaceId} = ${signals.workspaceId}`
+    : sql`exists (select 1 from ${workspaces} w where w.id = ${signals.workspaceId})`;
   const ordinary = canTriageSignals(memberRole)
     ? sql`(${isNull(signals.workspaceId)} or ${scopedVisible})`
     : scopedVisible;

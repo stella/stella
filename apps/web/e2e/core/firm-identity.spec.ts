@@ -330,7 +330,10 @@ test(
     // 4. Removing the letterhead leaves the letter already written as it is.
     await openDocumentDesign();
     await letterhead
-      .getByRole("button", { name: "Remove", exact: true })
+      .getByRole("button", { name: "Actions", exact: true })
+      .click(ready);
+    await page
+      .getByRole("menuitem", { name: "Remove", exact: true })
       .click(ready);
     const question = page.getByRole("alertdialog", {
       name: "Are you sure?",

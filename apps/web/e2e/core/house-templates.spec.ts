@@ -29,7 +29,7 @@ test(
   async ({ page, request }) => {
     await page.goto("/knowledge/styles", { waitUntil: "commit" });
     await page
-      .getByRole("button", { name: "Add", exact: true })
+      .getByRole("button", { name: "Add style", exact: true })
       .first()
       .click(ready);
     await page

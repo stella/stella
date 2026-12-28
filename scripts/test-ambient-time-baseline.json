@@ -439,18 +439,8 @@
     "owner": "api",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
-  "apps/api/src/handlers/desktop-time-entries/batch.test.ts": {
-    "count": 1,
-    "owner": "api",
-    "reason": "pre-kit census; migrate to @stll/test-kit"
-  },
   "apps/api/src/handlers/desktop-time-entries/billing-drafts-context.postgres.test.ts": {
     "count": 8,
-    "owner": "api",
-    "reason": "pre-kit census; migrate to @stll/test-kit"
-  },
-  "apps/api/src/handlers/desktop-time-entries/routes.test.ts": {
-    "count": 1,
     "owner": "api",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
@@ -1376,11 +1366,6 @@
   },
   "apps/api/src/lib/files/pdf-signing/timestamp-authority.test.ts": {
     "count": 4,
-    "owner": "api",
-    "reason": "pre-kit census; migrate to @stll/test-kit"
-  },
-  "apps/api/src/lib/folio-collab-rooms.test.ts": {
-    "count": 9,
     "owner": "api",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },

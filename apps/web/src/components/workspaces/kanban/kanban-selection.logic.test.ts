@@ -11,8 +11,8 @@ import {
   readKanbanDraggedCards,
   readSourceSubgroupValue,
   rectsIntersect,
-} from "./kanban-selection.logic";
-import type { KanbanCardDragItem } from "./kanban-selection.logic";
+} from "../../../routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
+import type { KanbanCardDragItem } from "../../../routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 
 const card = (
   entityId: string,

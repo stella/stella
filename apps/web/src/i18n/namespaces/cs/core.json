@@ -887,10 +887,11 @@
     "starts_with": "začíná na"
   },
   "guidance": {
-    "notCaseLaw": "Metodický dokument vydaný regulátorem. Nejde o soudní rozhodnutí.",
+    "notCaseLaw": "Metodika regulátora, nikoli soudní rozhodnutí",
     "openAtPublisher": "Otevřít u vydavatele",
     "source": "Zdroj: {attribution}",
-    "textUnavailable": "Text tohoto dokumentu zde není k dispozici. Přečtěte si ho u vydavatele."
+    "textUnavailable": "Text tohoto dokumentu zde není k dispozici. Přečtěte si ho u vydavatele.",
+    "title": "Metodika"
   },
   "navigation": {
     "chat": "Chat",
@@ -1000,8 +1001,11 @@
     "registryCredentialUserAgentHint": "Zadejte název organizace a kontaktní e-mail. Údaje se bezpečně uloží pro všechny kolegy v organizaci.",
     "registryDetails": {
       "actingClause": "Způsob jednání",
+      "companyDetails": "Údaje o společnosti",
+      "copyWording": "Kopírovat znění",
       "courtFile": "Spisová značka",
       "dissolved": "Datum zániku",
+      "editFormat": "Upravit formát",
       "enrichmentUnavailable": "Podrobnosti z obchodního rejstříku jsou dočasně nedostupné",
       "entered": "Datum zápisu",
       "established": "Datum vzniku",

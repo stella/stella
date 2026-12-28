@@ -64,6 +64,12 @@ import { loadAnonymizationGazetteerEntries } from "@/api/lib/anonymization-black
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
+import {
+  type ExactValues,
+  exactValuesOf,
+  mappedValuesReplacer,
+  replaceExactValues,
+} from "@/api/lib/chat/exact-values";
 import { parseDataUrl, toDataUrl } from "@/api/lib/data-url";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
@@ -278,19 +284,44 @@ const parseIndexedPlaceholder = (
   return Number.isSafeInteger(index) && index > 0 ? { label, index } : null;
 };
 
-const hasMapValue = (
-  map: ReadonlyMap<string, string>,
-  target: string,
-): boolean => {
-  for (const value of map.values()) {
-    if (value === target) {
-      return true;
-    }
-  }
-  return false;
-};
-
 type ExistingPlaceholder = { original: string; placeholder: string };
+
+/** The placeholders of a map by the spelling of their values. A boundary's
+ *  maps only grow, and an iterator that has not ended goes on with the entries
+ *  added since: `rest` is where the first `entries` of them end. */
+const placeholdersBySpelling = new WeakMap<
+  ReadonlyMap<string, string>,
+  {
+    bySpelling: Map<string, ExistingPlaceholder[]>;
+    entries: number;
+    rest: MapIterator<[string, string]>;
+  }
+>();
+
+const placeholdersSpelledAs = (
+  entries: ReadonlyMap<string, string>,
+  spelling: string,
+): readonly ExistingPlaceholder[] => {
+  const index = placeholdersBySpelling.get(entries) ?? {
+    bySpelling: new Map<string, ExistingPlaceholder[]>(),
+    entries: 0,
+    rest: entries.entries(),
+  };
+  placeholdersBySpelling.set(entries, index);
+  // Asked for no more than there is: an iterator that has ended stays so.
+  for (; index.entries < entries.size; index.entries += 1) {
+    const next = index.rest.next();
+    if (next.done) {
+      return panic("A placeholder map lost an entry");
+    }
+    const [placeholder, original] = next.value;
+    const key = sharedSpellingOf(original);
+    const alike = arrayOrEmpty(index.bySpelling.get(key));
+    alike.push({ original, placeholder });
+    index.bySpelling.set(key, alike);
+  }
+  return arrayOrEmpty(index.bySpelling.get(spelling));
+};
 
 /** The placeholder a value has under `label`, with the spelling it stands for:
  *  the value's own, or one that shares the placeholder. */
@@ -305,15 +336,16 @@ const findExistingPlaceholderInMap = ({
   label: string;
   original: string;
 }): ExistingPlaceholder | null => {
-  const spelling = sharedSpellingOf(original);
   let shared: ExistingPlaceholder | null = null;
-  for (const [placeholder, mappedOriginal] of entries) {
-    if (sharedSpellingOf(mappedOriginal) !== spelling) {
-      continue;
-    }
+  for (const { original: mappedOriginal, placeholder } of placeholdersSpelledAs(
+    entries,
+    sharedSpellingOf(original),
+  )) {
     if (
       boundary.sourcePlaceholders.has(placeholder) &&
-      !hasMapValue(boundary.literalPlaceholderAliases, placeholder)
+      !boundary.literalPlaceholderAliases
+        .values()
+        .some((literal) => literal === placeholder)
     ) {
       continue;
     }
@@ -358,18 +390,27 @@ const reserveSourcePlaceholders = (
   }
 };
 
+const BRACKETED = /\[[^[\]]*\]/gu;
+const IS_BRACKETED = /^\[[^[\]]*\]$/u;
+
 const encodeLateLiteralPlaceholders = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   text: string,
 ): string => {
+  if (!text.includes("[")) {
+    return text;
+  }
   const replacements = new Map<string, string>();
   const restorableTokens = [
     ...boundary.redactionMap.keys(),
     ...boundary.historicalRedactionMap.keys(),
     ...boundary.literalPlaceholderAliases.keys(),
   ];
+  const bracketed = new Set(text.match(BRACKETED));
+  const isWritten = (token: string): boolean =>
+    IS_BRACKETED.test(token) ? bracketed.has(token) : text.includes(token);
   for (const token of restorableTokens) {
-    if (!text.includes(token)) {
+    if (!isWritten(token)) {
       continue;
     }
 
@@ -389,7 +430,7 @@ const encodeLateLiteralPlaceholders = (
     boundary.sourcePlaceholders.add(token);
     boundary.sourcePlaceholders.add(alias);
   }
-  return rewritePlaceholders(text, replacements);
+  return mappedValuesReplacer(replacements)(text);
 };
 
 type BoundarySources = {
@@ -495,26 +536,6 @@ const forcedSensitiveValuesForFields = (
   return [...values];
 };
 
-const rewritePlaceholders = (
-  text: string,
-  replacements: Map<string, string>,
-): string => {
-  if (replacements.size === 0) {
-    return text;
-  }
-  const pattern = new RegExp(
-    [...replacements.keys()]
-      .toSorted((a, b) => b.length - a.length)
-      .map(escapeRegex)
-      .join("|"),
-    "gu",
-  );
-  return text.replaceAll(pattern, (placeholder) => {
-    const replacement = replacements.get(placeholder);
-    return replacement ?? placeholder;
-  });
-};
-
 const protectBoundaryPlaceholders = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   fields: string[],
@@ -570,9 +591,7 @@ const rewriteBoundaryPlaceholders = (
 
   return {
     ...result,
-    fields: result.fields.map((field) =>
-      rewritePlaceholders(field, replacements),
-    ),
+    fields: result.fields.map(mappedValuesReplacer(replacements)),
     redactionMap,
   };
 };
@@ -601,34 +620,30 @@ type RestorableToken =
   | { type: "literal"; text: string };
 
 type PlaceholderReplacer = {
-  mode: RestorationMode;
+  /** The placeholders written without their brackets. */
+  bare: ReadonlySet<string>;
+  exact: ExactValues;
   lookup: ReadonlyMap<string, RestorableToken>;
-  pattern: RegExp;
 };
 
 const PLACEHOLDER_INNER_RE = /^[A-Z][A-Z0-9_]*$/u;
-const REGEX_SPECIALS = /[\\^$.*+?()[\]{}|]/gu;
-const escapeRegex = (value: string) => value.replaceAll(REGEX_SPECIALS, "\\$&");
+const WORD_UNIT = /^\w$/u;
 
 /**
- * The text `placeholder` is restored as, with the pair that lists it. The
- * replacer writes `original` and an answer stores the pair, so the text
+ * Reads the text a placeholder is restored as, with the pair that lists it.
+ * The replacer writes `original` and an answer stores the pair, so the text
  * written and the text listed are the same one.
  */
-export const boundaryRestorationOf = (
+export const boundaryRestorationReader = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
-  placeholder: string,
-): ChatAnonRestoration | undefined => {
-  const original = boundary.redactionMap.get(placeholder);
-  return original === undefined
-    ? undefined
-    : {
-        original: rewritePlaceholders(
-          original,
-          boundary.literalPlaceholderAliases,
-        ),
-        placeholder,
-      };
+): ((placeholder: string) => ChatAnonRestoration | undefined) => {
+  const withLiterals = mappedValuesReplacer(boundary.literalPlaceholderAliases);
+  return (placeholder) => {
+    const original = boundary.redactionMap.get(placeholder);
+    return original === undefined
+      ? undefined
+      : { original: withLiterals(original), placeholder };
+  };
 };
 
 const buildPlaceholderReplacer = (
@@ -636,14 +651,10 @@ const buildPlaceholderReplacer = (
   mode: RestorationMode,
 ): PlaceholderReplacer | null => {
   const lookup = new Map<string, RestorableToken>();
-  // Bracketed placeholders are token boundaries already. The bare form needs
-  // `\b` on both sides, so `PERSON_10` is not read as `PERSON_1` and a `0`.
-  const bracketed: string[] = [];
-  const bare: string[] = [];
+  const bare = new Set<string>();
   const add = (placeholder: string, token: RestorableToken) => {
     if (!lookup.has(placeholder)) {
       lookup.set(placeholder, token);
-      bracketed.push(escapeRegex(placeholder));
     }
     const inner = placeholder.slice(1, -1);
     if (
@@ -652,11 +663,12 @@ const buildPlaceholderReplacer = (
       !lookup.has(inner)
     ) {
       lookup.set(inner, token);
-      bare.push(escapeRegex(inner));
+      bare.add(inner);
     }
   };
+  const restorationOf = boundaryRestorationReader(boundary);
   for (const placeholder of boundary.redactionMap.keys()) {
-    const restoration = boundaryRestorationOf(boundary, placeholder);
+    const restoration = restorationOf(placeholder);
     if (restoration !== undefined) {
       add(placeholder, { type: "redaction", restoration });
     }
@@ -664,22 +676,9 @@ const buildPlaceholderReplacer = (
   for (const [alias, literal] of boundary.literalPlaceholderAliases) {
     add(alias, { type: "literal", text: literal });
   }
-  if (bracketed.length === 0) {
-    return null;
-  }
-  // Longest first, so `[PERSON_10]` wins over an overlapping `[PERSON_1]`.
-  const alternatives = (tokens: string[]) =>
-    tokens.toSorted((a, b) => b.length - a.length).join("|");
-  return {
-    lookup,
-    mode,
-    pattern: new RegExp(
-      bare.length === 0
-        ? alternatives(bracketed)
-        : `${alternatives(bracketed)}|\\b(?:${alternatives(bare)})\\b`,
-      "gu",
-    ),
-  };
+  return lookup.size === 0
+    ? null
+    : { bare, exact: exactValuesOf(lookup.keys()), lookup };
 };
 
 type CachedReplacer = {
@@ -720,14 +719,17 @@ const placeholderReplacerOf = (
  */
 const restorePlaceholders = (
   text: string,
-  { lookup, mode, pattern }: PlaceholderReplacer,
+  { bare, exact, lookup }: PlaceholderReplacer,
   onRestored: RestorationListener | undefined,
 ): string => {
-  // Strict placeholders all start with a bracket, which most deltas lack.
-  if (mode === "strict" && !text.includes("[")) {
-    return text;
-  }
-  return text.replaceAll(pattern, (match) => {
+  // Brackets are token boundaries already. The bare form is one only as a whole
+  // word, so `PERSON_10` is not read as `PERSON_1` and a `0`.
+  const fits = (value: string, start: number, end: number): boolean =>
+    !bare.has(value) ||
+    !(
+      WORD_UNIT.test(text.charAt(start - 1)) || WORD_UNIT.test(text.charAt(end))
+    );
+  const replace = (match: string): string => {
     const token = lookup.get(match);
     if (token === undefined) {
       return match;
@@ -737,7 +739,8 @@ const restorePlaceholders = (
     }
     onRestored?.(token.restoration);
     return token.restoration.original;
-  });
+  };
+  return replaceExactValues(text, { exact, fits, replace });
 };
 
 /**
@@ -1415,13 +1418,11 @@ const applyReplacements = async ({
     forced.fields[indexes[index] ?? panic("Missing field of a replacement")] ??
     "";
 
+  const withLiterals = mappedValuesReplacer(boundary.literalPlaceholderAliases);
   for (const [index, replacement] of replacements.entries()) {
     if (
       replacement.type === "reject-if-changed" &&
-      rewritePlaceholders(
-        restoredFieldOf(index),
-        boundary.literalPlaceholderAliases,
-      ) !== replacement.text
+      withLiterals(restoredFieldOf(index)) !== replacement.text
     ) {
       return Result.err(
         refuseAnonymizedCrossing({
@@ -1973,11 +1974,16 @@ const writeEntries = ({
   for (const { key } of entries) {
     times.set(key, (times.get(key) ?? 0) + 1);
   }
+  // Read before any of them takes a placeholder of its own.
+  const renamed = new Set(
+    entries.filter(
+      ({ key, source }) =>
+        times.get(key) !== 1 &&
+        deanonymizeFromBoundary({ boundary, text: key }) !== source,
+    ),
+  );
   for (const entry of entries) {
-    if (
-      times.get(entry.key) !== 1 &&
-      deanonymizeFromBoundary({ boundary, text: entry.key }) !== entry.source
-    ) {
+    if (renamed.has(entry)) {
       entry.key = ownPlaceholder({ boundary, entry, taken: times });
     }
     setOwnProperty(output, entry.key, entry.value);

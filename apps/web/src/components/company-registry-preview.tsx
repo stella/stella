@@ -36,6 +36,7 @@ import {
   TableHead,
   TableRow,
 } from "@stll/ui/table";
+import { cn } from "@stll/ui/utils";
 
 import {
   companyRecordHit,
@@ -187,10 +188,19 @@ export const CompanyRegistryPreview = ({
   }
 
   return (
-    <CompanyRegistryPreviewFrame className="overflow-y-auto overscroll-contain">
+    <CompanyRegistryPreviewFrame
+      className={cn(
+        "overflow-y-auto overscroll-contain",
+        placement === "page" && "px-4 py-6 sm:p-10",
+      )}
+    >
       <CompanyIdentity hit={hit} placement={placement} />
-      <CompanySpecification companyId={hit.id} registry={registry} />
-      <CompanyFacts hit={hit} registry={registry} />
+      <CompanySpecification
+        page={placement === "page"}
+        companyId={hit.id}
+        registry={registry}
+      />
+      <CompanyFacts page={placement === "page"} hit={hit} registry={registry} />
     </CompanyRegistryPreviewFrame>
   );
 };
@@ -202,14 +212,20 @@ const CompanyIdentity = ({
 }: {
   hit: RegistryHit;
   placement: CompanyRecordPlacement;
-}) => {
+}) => (
+  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+    <div className="min-w-0">
+      <CompanyRecordName placement={placement}>{hit.name}</CompanyRecordName>
+    </div>
+    {placement === "panel" && <RegisterLink hit={hit} />}
+  </div>
+);
+const RegisterLink = ({ hit }: { hit: RegistryHit }) => {
   const t = useTranslations();
   const sourceUrl = sanitizeHref(hit.registryUrl);
   return (
-    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-      <div className="min-w-0">
-        <CompanyRecordName placement={placement}>{hit.name}</CompanyRecordName>
-      </div>
+    <>
+      {" "}
       {sourceUrl ? (
         <Button
           className="shrink-0"
@@ -228,10 +244,9 @@ const CompanyIdentity = ({
           {t("search.registryDetails.openInRegister")}
         </Button>
       ) : null}
-    </div>
+    </>
   );
 };
-
 /** The number the list leads with, by the app's term or its register's own. */
 const RegistryIdLabel = ({
   registry,
@@ -351,9 +366,11 @@ const HIDDEN_DETAIL_KEYS: ReadonlySet<string> = new Set([
 
 /** What the register says about the company: one list, each fact once. */
 const CompanyFacts = ({
+  page,
   hit,
   registry,
 }: {
+  page: boolean;
   hit: RegistryHit;
   registry: LookupRegistryOption["slug"];
 }) => {
@@ -372,6 +389,14 @@ const CompanyFacts = ({
   });
   return (
     <section className="space-y-4">
+      {page && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+          <Heading level={2} variant="section">
+            {t("search.registryDetails.companyDetails")}
+          </Heading>
+          <RegisterLink hit={hit} />
+        </div>
+      )}
       <Table aria-label={t("common.details")} className="table-fixed">
         <TableBody>
           <FactRow label={<RegistryIdLabel registry={registry} />}>
