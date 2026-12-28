@@ -1014,6 +1014,7 @@
       "retainsData": "Saglabā jūsu audio",
       "retainsDataTitle": "{provider} saglabā to, ko diktējat",
       "retainsDataWarning": "Šis modelis darbojas kontā bez nulles datu glabāšanas. {provider} saskaņā ar saviem noteikumiem, ārpus stella kontroles, glabā visa diktētā audio un transkripciju. Nediktējiet ar to konfidenciālu informāciju vai klientu datus.",
+      "retentionSummary": "{provider} glabā audio. Nesūtiet klientu datus.",
       "title": "Pārvērst ar",
       "unavailable": "Pārvēršana ar stella AI pašlaik nav pieejama. Mēģiniet vēlāk.",
       "unavailableProvider": "Jūsu organizācijas AI pakalpojumu sniedzējs nepiedāvā runas pārvēršanu tekstā.",
@@ -1748,7 +1749,7 @@
       "localMissing": "Lai transkribētu šajā datorā, lejupielādējiet runas modeli sadaļā Iestatījumi, Diktēšana.",
       "localMissingCloud": "Lejupielādējiet runas modeli sadaļā Iestatījumi, Diktēšana, vai transkribējiet ar stella AI.",
       "modelFailed": "stella AI modeli neizdevās nolasīt, tāpēc stella AI pašlaik nevar transkribēt. Mēģiniet vēlreiz vai transkribējiet šajā datorā.",
-      "retainsData": "Lūdzu, ņemiet vērā {provider} apstrādes noteikumus.",
+      "retainsData": "{provider} glabā ierakstu un atšifrējumu saskaņā ar saviem noteikumiem ārpus stella kontroles. Nesūtiet konfidenciālu informāciju vai klientu datus.",
       "thisComputer": "Šo datoru",
       "title": "Transkribēt ar",
       "useLocal": "Izvēlieties šo datoru, lai transkribētu ierakstu."

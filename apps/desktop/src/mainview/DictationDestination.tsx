@@ -16,7 +16,8 @@ import {
 import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 
-import { SettingsWarning } from "./settings-layout";
+import { AudioRetentionWarning } from "../shared/AudioRetentionWarning";
+import { DictationDetail } from "./DictationDetail";
 
 export type DictationDestinationValue = "local" | "cloud";
 
@@ -211,29 +212,44 @@ export const DictationDestination = ({
   const destinationIds = settingsRowIds("dictation-destination");
   const modelIds = settingsRowIds("dictation-cloud-model");
 
-  const cloudDescription =
-    chosen === null || chosen.retainsData
-      ? t("audioLeaves")
-      : t("cloudDescription");
-
+  const retains = chosen?.retainsData === true;
+  const showDetail = destination === "local" || (chosen !== null && !retains);
+  const region = retains && chosen.outsideRegion ? t("outsideRegion") : null;
+  const warningId = "dictation-cloud-model-warning";
   return (
     <>
       <SettingsRow
-        description={
-          <>
-            {destination === "cloud" ? cloudDescription : t("localDescription")}
-            {reason === null ? null : (
-              <span className="mt-0.5 block" role="note">
-                {t(unavailableMessage(reason))}
-              </span>
-            )}
-          </>
+        description={destination === "cloud" ? t("audioLeaves") : undefined}
+        footer={
+          reason === null ? null : (
+            <span className="text-muted-foreground text-xs" role="note">
+              {t(unavailableMessage(reason))}
+            </span>
+          )
         }
         id="dictation-destination"
-        title={t("title")}
+        title={
+          showDetail ? (
+            <DictationDetail
+              title={t("title")}
+              detail={
+                destination === "cloud"
+                  ? t("cloudDescription")
+                  : t("localDescription")
+              }
+              descriptionId="dictation-destination-detail"
+            />
+          ) : (
+            t("title")
+          )
+        }
       >
         <ToggleGroup
-          aria-describedby={destinationIds.description}
+          aria-describedby={
+            showDetail
+              ? "dictation-destination-detail"
+              : destinationIds.description
+          }
           aria-labelledby={destinationIds.label}
           onValueChange={(values) => {
             // The pressed item can be clicked off; one is always chosen.
@@ -261,19 +277,28 @@ export const DictationDestination = ({
       {destination === "cloud" && offered !== null && (
         <SettingsRow
           description={
-            <ChosenModelNote chosen={chosen} cloudModel={cloudModel} />
+            retains ? (
+              region
+            ) : (
+              <ChosenModelNote chosen={chosen} cloudModel={cloudModel} />
+            )
           }
           footer={
-            chosen?.retainsData === true ? (
-              <RetentionWarning
-                provider={chosen.provider ?? chosen.displayName}
-              />
+            retains ? (
+              <AudioRetentionWarning model={chosen} id={warningId} />
             ) : null
           }
           id="dictation-cloud-model"
           title={t("model")}
         >
           <CloudModelSelect
+            describedBy={
+              retains
+                ? [region && modelIds.description, warningId]
+                    .filter(Boolean)
+                    .join(" ")
+                : modelIds.description
+            }
             chosen={chosen}
             cloudModel={cloudModel}
             labelledBy={modelIds.label}
@@ -309,6 +334,7 @@ export const ChosenModelNote = ({
 /** The stella AI model list: each named with who runs it, whether it
  *  leaves the region and whether its provider keeps the audio. */
 export const CloudModelSelect = ({
+  describedBy,
   chosen,
   cloudModel,
   labelledBy,
@@ -317,6 +343,7 @@ export const CloudModelSelect = ({
 }: {
   chosen: CloudModel | null;
   cloudModel: string | null;
+  describedBy?: string;
   labelledBy: string;
   models: readonly CloudModel[];
   onModelChange: (modelId: string) => void;
@@ -347,7 +374,11 @@ export const CloudModelSelect = ({
       }}
       value={chosen?.id ?? null}
     >
-      <SelectTrigger aria-labelledby={labelledBy} className="w-44">
+      <SelectTrigger
+        aria-describedby={describedBy}
+        aria-labelledby={labelledBy}
+        className="w-44"
+      >
         <SelectValue>
           {(value: unknown) =>
             models.find(({ id }) => id === value)?.displayName ??
@@ -366,34 +397,18 @@ export const CloudModelSelect = ({
   );
 };
 
-/** Who runs the chosen model, whether it leaves the region, and whether its
- *  provider keeps the audio. */
+/** A retention warning already names the provider. */
 const DictationModelTags = ({ model }: { model: CloudModel }) => {
   const t = useTranslations("dictation.destination");
+  if (model.retainsData) {
+    return model.outsideRegion ? <span>{t("outsideRegion")}</span> : null;
+  }
   return (
     <span className="mt-1 flex flex-wrap gap-1.5">
       {model.provider ? <Badge>{model.provider}</Badge> : null}
       {model.outsideRegion === true ? (
         <Badge>{t("outsideRegion")}</Badge>
       ) : null}
-      {model.retainsData === true ? (
-        <Badge dot tone="warning">
-          {t("retainsData")}
-        </Badge>
-      ) : null}
     </span>
-  );
-};
-
-/** The page's one accent: the chosen model's provider keeps what is
- *  dictated. */
-export const RetentionWarning = ({ provider }: { provider: string }) => {
-  const t = useTranslations("dictation.destination");
-  return (
-    <div role="alert">
-      <SettingsWarning title={t("retainsDataTitle", { provider })}>
-        {t("retainsDataWarning", { provider })}
-      </SettingsWarning>
-    </div>
   );
 };

@@ -1014,6 +1014,7 @@
       "retainsData": "Conserva il tuo audio",
       "retainsDataTitle": "{provider} conserva ciò che detti",
       "retainsDataWarning": "Questo modello è eseguito su un account senza zero data retention. {provider} conserva l’audio e la trascrizione di tutto ciò che detti secondo i propri termini, fuori dal controllo di stella. Non dettare con questo modello informazioni riservate o dei clienti.",
+      "retentionSummary": "{provider} salva l’audio. Non inviare dati dei clienti.",
       "title": "Trascrivi con",
       "unavailable": "La trascrizione di stella AI non è disponibile al momento. Riprova più tardi.",
       "unavailableProvider": "Il provider AI della tua organizzazione non offre la trascrizione.",
@@ -1748,7 +1749,7 @@
       "localMissing": "Scarica il modello vocale in Impostazioni, sotto Dettatura, per trascrivere su questo computer.",
       "localMissingCloud": "Scarica il modello vocale in Impostazioni, sotto Dettatura, oppure trascrivi con stella AI.",
       "modelFailed": "Non è stato possibile leggere il modello di stella AI, quindi al momento non è possibile trascrivere con stella AI. Riprova oppure trascrivi su questo computer.",
-      "retainsData": "Tieni presenti le condizioni di trattamento di {provider}.",
+      "retainsData": "{provider} conserva la registrazione e la trascrizione alle proprie condizioni, al di fuori del controllo di stella. Non inviare informazioni riservate o dati dei clienti.",
       "thisComputer": "Questo computer",
       "title": "Trascrivi con",
       "useLocal": "Scegli questo computer per trascrivere la registrazione."

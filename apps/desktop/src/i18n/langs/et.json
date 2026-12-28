@@ -1014,6 +1014,7 @@
       "retainsData": "Säilitab teie heli",
       "retainsDataTitle": "{provider} säilitab, mida dikteerite",
       "retainsDataWarning": "See mudel töötab kontol, millel puudub andmete nullsäilitus. {provider} talletab kõige dikteeritu heli ja transkriptsiooni oma tingimustel, väljaspool stella kontrolli. Ärge dikteerige sellega konfidentsiaalset teavet ega kliendiandmeid.",
+      "retentionSummary": "{provider} säilitab heli. Ärge saatke kliendiandmeid.",
       "title": "Teisenda kasutades",
       "unavailable": "stella AI teisendamine pole praegu saadaval. Proovige hiljem uuesti.",
       "unavailableProvider": "Teie organisatsiooni tehisintellekti teenusepakkuja ei paku kõne teisendamist.",
@@ -1748,7 +1749,7 @@
       "localMissing": "Selles arvutis transkribeerimiseks laadige seadetes jaotises Dikteerimine alla kõnemudel.",
       "localMissingCloud": "Laadige seadetes jaotises Dikteerimine alla kõnemudel või transkribeerige stella AI abil.",
       "modelFailed": "stella AI mudelit ei õnnestunud lugeda, seega ei saa stella AI praegu transkribeerida. Proovige uuesti või transkribeerige selles arvutis.",
-      "retainsData": "Palun arvestage {provider} töötlemistingimustega.",
+      "retainsData": "{provider} säilitab salvestise ja transkriptsiooni oma tingimustel, väljaspool stella kontrolli. Ärge saatke konfidentsiaalset teavet ega kliendiandmeid.",
       "thisComputer": "See arvuti",
       "title": "Transkribeeri kasutades",
       "useLocal": "Salvestise transkribeerimiseks valige see arvuti."

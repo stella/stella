@@ -13,7 +13,6 @@ import {
   ChosenModelNote,
   CloudModelSelect,
   needsDisclosure,
-  RetentionWarning,
   shownCloudModel,
   unavailableMessage,
 } from "../mainview/DictationDestination";
@@ -22,6 +21,7 @@ import { DictationInputFix } from "../mainview/DictationInputFix";
 import { DictationMicrophoneChoice } from "../mainview/DictationMicrophone";
 import { PermissionRowFrame } from "../mainview/PermissionRow";
 import { PermissionsSection } from "../mainview/PermissionsSection";
+import { AudioRetentionWarning } from "../shared/AudioRetentionWarning";
 import {
   dictationFailureText,
   namedDictationFailure,
@@ -343,6 +343,7 @@ const CloudModel = ({
 }: CloudModelProps) => {
   const destinationT = useTranslations("dictation.destination");
   const labelId = useId();
+  const warningId = useId();
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -354,6 +355,7 @@ const CloudModel = ({
         </div>
         <CloudModelSelect
           chosen={chosen}
+          {...(chosen?.retainsData ? { describedBy: warningId } : {})}
           cloudModel={storedModel}
           labelledBy={labelId}
           models={models}
@@ -363,7 +365,7 @@ const CloudModel = ({
         />
       </div>
       {chosen?.retainsData === true ? (
-        <RetentionWarning provider={chosen.provider ?? chosen.displayName} />
+        <AudioRetentionWarning id={warningId} model={chosen} />
       ) : null}
     </div>
   );

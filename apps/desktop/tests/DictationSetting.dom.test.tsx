@@ -1488,17 +1488,23 @@ test("a model whose provider keeps the audio is labeled and warned about when ch
       view.getByRole("combobox", { name: destination.model }).textContent,
     ).toBe("Scribe v3");
   });
-  expect(
-    view.container.querySelector("#dictation-cloud-model-description")
-      ?.textContent,
-  ).toContain(destination.retainsData);
   const warning = view.getByRole("alert");
-  expect(warning.textContent).toContain(
-    destination.retainsDataTitle.replace("{provider}", "ElevenLabs"),
+  const summary = destination.retentionSummary.replace(
+    "{provider}",
+    "ElevenLabs",
   );
-  expect(warning.textContent).toContain(
-    destination.retainsDataWarning.replace("{provider}", "ElevenLabs"),
-  );
+  expect(warning.textContent).toContain(summary);
+  expect(
+    view
+      .getByRole("combobox", { name: destination.model })
+      .getAttribute("aria-describedby"),
+  ).toBe(warning.id);
+  fireEvent.click(within(warning).getByRole("button", { name: summary }));
+  expect(
+    await view.findByText(
+      destination.retainsDataWarning.replace("{provider}", "ElevenLabs"),
+    ),
+  ).toBeTruthy();
 });
 
 test("a model whose provider keeps the audio is never shown as the fallback", async () => {
@@ -1633,7 +1639,7 @@ test("the retention warning shows only while the chosen model keeps the audio", 
   const { destination } = defaultMessages.dictation;
   await waitFor(() => {
     expect(view.getByRole("alert").textContent).toContain(
-      destination.retainsDataTitle.replace("{provider}", "ElevenLabs"),
+      destination.retentionSummary.replace("{provider}", "ElevenLabs"),
     );
   });
 
