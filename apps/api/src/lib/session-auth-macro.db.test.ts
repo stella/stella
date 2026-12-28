@@ -15,6 +15,10 @@ import { meRoute } from "@/api/handlers/me/routes";
 import { AUTH_REJECTION_BODY, getAuth } from "@/api/lib/auth";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
+import {
+  queryCountLogger,
+  runWithQueryCounter,
+} from "@/api/lib/db-query-counter";
 import { SESSION_ABSOLUTE_AGE_MS } from "@/api/lib/db/session-liveness";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
 import { signInHuman } from "@/api/tests/helpers/human-session";
@@ -37,7 +41,7 @@ setDefaultTimeout(120_000);
 let testDb: TestDatabase;
 
 beforeAll(async () => {
-  testDb = await initAgentAuthTestDb();
+  testDb = await initAgentAuthTestDb({ logger: queryCountLogger });
 });
 
 const requestAccountRoute = async (browser: HumanBrowser) =>
@@ -140,9 +144,10 @@ describe("account-route session liveness", () => {
 
   test("returns only the generic auth error when the liveness read fails", async () => {
     const browser = await signIn();
-    const lookup = spyOn(getAuth(), "hasLiveSession").mockRejectedValueOnce(
-      new Error("injected session liveness failure"),
-    );
+    const lookup = spyOn(
+      getAuth(),
+      "readLiveSessionScope",
+    ).mockRejectedValueOnce(new Error("injected session liveness failure"));
 
     try {
       const response = await requestAccountRoute(browser);
@@ -155,13 +160,23 @@ describe("account-route session liveness", () => {
 
   test("performs exactly one stored-session liveness read", async () => {
     const browser = await signIn();
-    const lookup = spyOn(getAuth(), "hasLiveSession");
+    const auth = getAuth();
+    const read = auth.readLiveSessionScope;
+    const counts: number[] = [];
+    const lookup = spyOn(auth, "readLiveSessionScope").mockImplementation(
+      async (input) =>
+        await runWithQueryCounter(async (counter) => {
+          const scope = await read(input);
+          counts.push(counter.count);
+          return scope;
+        }),
+    );
 
     try {
       const response = await requestAccountRoute(browser);
 
       expect(response.status).toBe(200);
-      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(counts).toEqual([1]);
     } finally {
       lookup.mockRestore();
     }

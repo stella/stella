@@ -13,6 +13,11 @@ export const readTwoFactorAccessOf = async (headers: Headers) => {
   return await readActiveOrganizationTwoFactorAccess({
     userId: toSafeId<"user">(user.id),
     scope: {
+      signInScope:
+        (await getAuth().readLiveSessionScope({
+          sessionId: session.id,
+          userId: toSafeId<"user">(user.id),
+        })) ?? panic("Expected a live session"),
       type: "active-organization",
       sessionId: session.id,
       organizationId: open ? brandPersistedOrganizationId(open) : null,

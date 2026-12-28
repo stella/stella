@@ -344,6 +344,10 @@ import {
   isSecondFactorAuthSessionPath,
   isSessionCreatingAuthPath,
 } from "@/api/lib/auth/session-path-classification";
+import {
+  type SessionScope,
+  sessionScope as storedSessionScope,
+} from "@/api/lib/auth/session-scope";
 import { createSessionSignInsPlugin } from "@/api/lib/auth/session-sign-ins-plugin";
 import { createSessionTokenRedactionPlugin } from "@/api/lib/auth/session-token-redaction";
 import {
@@ -445,6 +449,7 @@ import {
   liveSessionPredicate,
 } from "@/api/lib/db/session-liveness";
 import {
+  sessionScopeColumns,
   SSO_ACCESS_STATUS,
   ssoAccessColumn,
   ssoAccessOf,
@@ -2083,15 +2088,15 @@ export const createAuth = (
       liveSessionPredicate(new Date()),
     );
 
-  /** Whether the stored session a cached snapshot names still holds. */
-  const hasLiveSession = async (lookup: SessionLookup): Promise<boolean> => {
-    const rows = await rawAuthAdapter
+  /** Resolve the origin in the same indexed read that checks liveness. */
+  const readLiveSessionScope = async (lookup: SessionLookup) => {
+    const [row] = await rawAuthAdapter
       .reader()
-      .select({ id: authSession.id })
+      .select(sessionScopeColumns)
       .from(authSession)
       .where(liveSessionWhere(lookup))
       .limit(1);
-    return rows.length === 1;
+    return row ? storedSessionScope(row) : null;
   };
 
   const checkSessionForConsent =
@@ -3836,7 +3841,7 @@ export const createAuth = (
             ctx,
             hasLiveSession: consent
               ? checkSessionForConsent(consent)
-              : hasLiveSession,
+              : async (lookup) => (await readLiveSessionScope(lookup)) !== null,
           }),
         );
         valueOrThrow(await requirePageMember(ctx));
@@ -4082,7 +4087,7 @@ export const createAuth = (
     : auth;
   return {
     ...instrumentedAuth,
-    hasLiveSession,
+    readLiveSessionScope,
     organizationCreateEndpoint: organizationPlugin.endpoints.createOrganization,
     organizationUpdateEndpoint: organizationPlugin.endpoints.updateOrganization,
   };
@@ -4419,6 +4424,7 @@ export type CallerOutcome<TCaller> =
 
 /** The organization open in the session of an account route's caller. */
 export type ActiveOrganizationScope = {
+  readonly signInScope: SessionScope;
   readonly type: "active-organization";
   readonly sessionId: string;
   /** Null for an account outside any organization. */
@@ -4461,11 +4467,11 @@ const readLiveSession = async ({
   if (response === null) {
     return null;
   }
-  const live = await auth.hasLiveSession({
+  const signInScope = await auth.readLiveSessionScope({
     sessionId: response.session.id,
     userId: toSafeId<"user">(response.user.id),
   });
-  return live ? response : null;
+  return signInScope ? { ...response, signInScope } : null;
 };
 
 export const authenticateSession = async (
@@ -4490,6 +4496,7 @@ export const authenticateSession = async (
       ? undefined
       : {
           type: access.sessionScope,
+          signInScope: sessionResult.value.signInScope,
           sessionId: session.id,
           organizationId:
             activeOrganizationId === undefined
