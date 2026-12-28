@@ -57,7 +57,9 @@ const mount = ({
   implicitAdmin = false,
   organizationManager = false,
   currentUserId,
+  resolution,
 }: {
+  resolution?: Parameters<typeof SkillAccessList>[0]["resolution"];
   grants: (SkillGrant &
     Partial<Pick<ListedGrant, "granteeName" | "skillName">>)[];
   mode?: "group" | "skill";
@@ -72,6 +74,7 @@ const mount = ({
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <TooltipProvider>
         <SkillAccessList
+          resolution={resolution}
           mode={mode}
           {...(currentUserId ? { currentUserId } : {})}
           groups={[{ id: groupId, name: groupName, userIds: ["lucie"] }]}
@@ -234,6 +237,35 @@ test("the current person comes before a group with the same level", () => {
   expect(screen.getAllByRole("listitem").at(0)?.textContent).toContain(
     "Lucie Vlčková",
   );
+});
+
+test("each changed recipient has separate choices, including removal", () => {
+  const choices: string[] = [];
+  mount({
+    grants: [],
+    resolution: {
+      conflicts: [
+        {
+          change: { ...person, previous: "view", tier: null },
+          current: "edit",
+          name: null,
+        },
+        {
+          change: { ...group, previous: "admin", tier: "edit" },
+          current: "view",
+          name: null,
+        },
+      ],
+      choose: (item, choice) =>
+        choices.push(`${item.change.granteeType} ${choice}`),
+    },
+  });
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.removeAccess }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Leave Can see" }));
+  expect(choices).toEqual(["user mine", "group current"]);
 });
 
 test("matching direct and inherited levels need no explanation", () => {

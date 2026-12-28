@@ -41,6 +41,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { SharingRows, SkillAccessRow } from "@/components/skill-access-row";
+import type { AccessConflict } from "@/components/skill-access-selection.logic";
 import {
   type SkillAccessGroup,
   skillGrantLabels,
@@ -386,6 +387,60 @@ export const SkillAccessPending = ({ mode }: { mode: Mode }) => {
   );
 };
 
+type Resolution = {
+  conflicts: AccessConflict[];
+  choose: (item: AccessConflict, choice: "mine" | "current") => void;
+};
+
+const AccessDecision = ({
+  conflict,
+  choose,
+  name,
+}: {
+  conflict: AccessConflict;
+  choose: Resolution["choose"];
+  name: string;
+}) => {
+  const t = useTranslations();
+  const label = (tier: Tier | null) =>
+    tier === null
+      ? t("knowledge.agentSkills.share.noDirect")
+      : t(TIER_LABELS[tier]);
+  const { change, current } = conflict;
+  const choice =
+    change.tier === null ? t("common.removeAccess") : label(change.tier);
+  return (
+    <li className="flex flex-col gap-3 py-3 text-sm first:pt-0 last:pb-0">
+      <p role="alert" className="wrap-anywhere">
+        {t("knowledge.agentSkills.share.directChanged", {
+          name,
+          before: label(change.previous),
+          current: label(current),
+          choice,
+        })}
+      </p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => choose(conflict, "current")}
+        >
+          {t("knowledge.agentSkills.share.useCurrent", {
+            level: label(current),
+          })}
+        </Button>
+        {current !== change.tier && (
+          <Button size="sm" onClick={() => choose(conflict, "mine")}>
+            {change.tier === null
+              ? choice
+              : t("knowledge.agentSkills.share.keepChange", { level: choice })}
+          </Button>
+        )}
+      </div>
+    </li>
+  );
+};
+
 export const SkillAccessList = ({
   mode,
   grants,
@@ -393,7 +448,9 @@ export const SkillAccessList = ({
   options,
   management,
   currentUserId,
+  resolution,
 }: {
+  resolution?: Resolution | undefined;
   currentUserId?: string;
   mode: Mode;
   grants: readonly ListedGrant[];
@@ -405,6 +462,27 @@ export const SkillAccessList = ({
   const candidates = new Map(
     options.map((option) => [optionKey(option.target, mode), option]),
   );
+  if (resolution) {
+    return (
+      <SharingRows>
+        {resolution.conflicts.map((conflict) => {
+          const key = optionKey({ ...conflict.change, skillId: null }, mode);
+          return (
+            <AccessDecision
+              key={key}
+              conflict={conflict}
+              choose={resolution.choose}
+              name={
+                candidates.get(key)?.name ??
+                conflict.name ??
+                t("common.unknownUser")
+              }
+            />
+          );
+        })}
+      </SharingRows>
+    );
+  }
   // A grant covering every skill remains a separate, read-only row here.
   // A group can still receive a higher tier for this particular skill.
   const inherited = (grant: SkillGrant) =>
