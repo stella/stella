@@ -296,6 +296,13 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     retention: "kept-for-owner",
     legacy: { keys: "user-suffix", adopt: keepUnlessSet },
   },
+  {
+    area: "local",
+    prefix: "stella.search.preview:",
+    restoration: "layout",
+    owner: "scoped",
+    retention: "kept-for-owner",
+  },
   // Queries the user typed in workspace search: their own history.
   {
     area: "local",

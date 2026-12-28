@@ -1,9 +1,10 @@
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 import { Awareness } from "y-protocols/awareness";
 import type { Doc } from "yjs";
 
 import { FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE } from "@stll/api-contract/folio-collab";
+import { BatchRejection } from "@stll/docx-core/ops";
 import { CanonicalCollaborationError } from "@stll/folio-core/controller/canonicalCollaboration";
 import {
   registerDomEnvironment,
@@ -119,6 +120,7 @@ const { useRef } = await import("react");
 const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
+const { stellaToast } = await import("@stll/ui/toast");
 const { IntlProvider } = await import("use-intl");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
@@ -252,6 +254,28 @@ test("a stopped room is not joined again by a late generation retry or refusal",
   // A rejoin starts by disconnecting once more.
   expect(provider.disconnect).toHaveBeenCalledTimes(1);
   screen.getByText("unavailable");
+});
+
+test("an edit the room refuses is reported undone only when its text is gone", async () => {
+  const { room } = await openRoom();
+  const shown = spyOn(stellaToast, "add");
+  const refusal = {
+    type: "localEditRefused",
+    opId: "edit-1",
+    reason: new BatchRejection({ message: "Refused", reason: "blockConflict" }),
+    ops: [],
+  } as const;
+  try {
+    act(() => room.collaboration.onEvent?.({ ...refusal, textReturned: true }));
+    expect(shown).not.toHaveBeenCalled();
+    act(() => room.collaboration.onEvent?.(refusal));
+    expect(shown).toHaveBeenCalledTimes(1);
+    expect(shown.mock.calls.at(0)?.[0].title).toBe(
+      messages.folio.collaborationEditRefused,
+    );
+  } finally {
+    shown.mockRestore();
+  }
 });
 
 const BACKOFF_ROUNDS = 1000;

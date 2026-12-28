@@ -157,7 +157,44 @@ test("legal entities retain nested establishment identities and named directors"
           : null,
       });
     }),
-    { seed: propertySeed() },
+    {
+      seed: propertySeed(),
+      examples: [
+        [
+          {
+            siren: "9".repeat(1000),
+            nom_complet: "",
+            sigle: null,
+            nature_juridique: null,
+            etat_administratif: "A",
+            date_creation: null,
+            date_fermeture: null,
+            siege: null,
+            matching_etablissements: [
+              {
+                siret: "",
+                etat_administratif: null,
+                est_siege: null,
+                adresse: null,
+                numero_voie: null,
+                type_voie: null,
+                libelle_voie: null,
+                code_postal: null,
+                libelle_commune: null,
+                libelle_commune_etranger: null,
+                libelle_pays_etranger: null,
+                code_pays_etranger: null,
+                activite_principale: null,
+                date_creation: null,
+                date_fermeture: null,
+              },
+            ],
+            dirigeants: [],
+          },
+          "",
+        ],
+      ],
+    },
   );
 });
 

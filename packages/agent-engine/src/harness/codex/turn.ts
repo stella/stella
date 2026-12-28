@@ -993,14 +993,11 @@ export class CodexTurnSession {
   private async continueAfter(delayMs: number, error: CodexTurnError | null) {
     await this.capacityRetry.sleep(delayMs);
     const client = this.client;
-    if (
-      this.lifecycle.ended ||
-      this.lifecycle.interrupting ||
-      client === null
-    ) {
+    const wanted = () => !this.lifecycle.ended && !this.lifecycle.interrupting;
+    if (!wanted() || client === null) {
       return;
     }
-    const started = await client.request("turn/start", {
+    const started = await client.requestWhile(wanted, "turn/start", {
       threadId: this.threadId,
       input: [],
     });
@@ -1010,7 +1007,10 @@ export class CodexTurnSession {
       ? v.safeParse(TurnStartResponseSchema, started.value)
       : null;
     if (parsed === null || !parsed.success) {
-      this.failWith(error);
+      // An interrupt still settling ends the turn as interrupted itself.
+      if (wanted()) {
+        this.failWith(error);
+      }
       return;
     }
     this.release(parsed.output.turn.id, parsed.output.turn.startedAt ?? null);

@@ -1092,6 +1092,8 @@
         "description": "stella řadí dokumenty do těchto typů a podle nich se používají playbooky.",
         "empty": "Zatím žádné typy dokumentů",
         "labelAria": "Název typu dokumentu",
+        "orderChanged": "Seznam se změnil. Přesunutí se neuložilo.",
+        "orderFailed": "Přesunutí se neuložilo.",
         "reorder": "Změnit pořadí typu dokumentu",
         "title": "Typy dokumentů"
       },

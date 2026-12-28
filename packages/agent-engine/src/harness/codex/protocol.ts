@@ -21,7 +21,11 @@ export const JsonRpcMessageSchema = v.union([
   }),
   v.object({
     id: RequestId,
-    error: v.object({ code: v.number(), message: v.string() }),
+    error: v.object({
+      code: v.number(),
+      message: v.string(),
+      data: v.optional(v.unknown()),
+    }),
   }),
   v.object({ id: RequestId, result: v.unknown() }),
   v.object({ method: v.string(), params: v.optional(v.unknown()) }),

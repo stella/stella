@@ -419,6 +419,14 @@ backgrounds get a subtle `outline: 1px solid rgb(0 0 0 / 0.06)` edge.
 
 ## Interactions & Animations
 
+- **Reordering a list.** Use `ReorderList` and `ReorderHandle` from
+  `@stll/ui/reorder-handle`. Put six dots at the start of the row, before
+  any number. Drag by mouse or touch. A press opens Move up and Move down
+  for people who use a keyboard or prefer not to drag. Keep the active
+  row visible, announce its new position and hide the grip for a single
+  item. Do not draw separate arrow buttons.
+  [test: packages/ui/src/components/reorder-handle.dom.test.tsx]
+
 - **Right-click means the object's own actions.** An object the user
   can act on (a matter, document, message, row, card, sidebar item,
   tab) hands `EntityActions` (`@stll/ui/entity-actions`) one action

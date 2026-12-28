@@ -21,6 +21,7 @@ import type {
 import { createOpenaiChat } from "@tanstack/ai-openai";
 import { panic, Result } from "better-result";
 import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
+import fc from "fast-check";
 import * as v from "valibot";
 
 import { createPipelineContext } from "@stll/anonymize";
@@ -57,6 +58,7 @@ import {
   type VisualPreviewOutput,
   visualPreviewToolOutputSchema,
 } from "@stll/api-contract/visual-preview";
+import { assertProperty } from "@stll/property-testing";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
@@ -91,6 +93,7 @@ import {
 } from "@/api/handlers/chat/decision-passage-numbers";
 import { createDocumentPassageStamper } from "@/api/handlers/chat/document-passage-citations";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
+import { deanonymizeFromBoundary } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { createAutoApplySuggestChangesTools } from "@/api/handlers/chat/tools/auto-apply-suggest-changes-tools";
 import {
@@ -127,6 +130,7 @@ import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
 import { streamChatChunks } from "@/api/lib/chat/tanstack-chat-runtime";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
+import { storedOriginalOf } from "@/api/lib/chat/thread-placeholders";
 import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
 import {
   ChatEmptyCompletionError,
@@ -154,6 +158,7 @@ import { richChatParts } from "./__fixtures__/rich-chat-parts";
 import { buildGlobalPromptParts } from "./chat-prompt";
 import type { GuardedChatSurfaces, StreamedTurnEnd } from "./stream-chat";
 import {
+  attachRestorationMetadata,
   chatMessageUsageFromTokenUsage,
   chatTurnRejectsStreamingTools,
   collectInitialRestorationPlaceholders,
@@ -5941,6 +5946,7 @@ const createBoundary = (
   pipelineContext: createPipelineContext(),
   placeholderOffsets: new Map<string, number>(),
   literalPlaceholderAliases: new Map<string, string>(),
+  keeping: { type: "request" },
   historicalRedactionMap: new Map<string, string>(),
   redactionMap: new Map(pairs),
   sourcePlaceholders: new Set<string>(),
@@ -6854,6 +6860,25 @@ describe("anonymized outgoing chat stream", () => {
     });
 
     expect([...placeholders]).toEqual(["[PERSON_1]", "[PERSON_2]"]);
+  });
+
+  test("lists each value as the thread stores it", () => {
+    const original = "Klára\0Hollensteiner \uD83D";
+    const stored = attachRestorationMetadata({
+      message: {
+        id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+        parts: [],
+        role: "assistant",
+      },
+      restorationPairs: [{ original, placeholder: "[PERSON_1]" }],
+    });
+
+    expect(stored.metadata?.anonRestorations).toEqual({
+      pairs: [
+        { original: storedOriginalOf(original), placeholder: "[PERSON_1]" },
+      ],
+    });
+    expect(storedOriginalOf(original)).toBe("Klára\u2400Hollensteiner \uFFFD");
   });
 
   test("does not emit system-context-only restoration pairs", async () => {
@@ -7794,6 +7819,78 @@ describe("decision passage court numbers", () => {
     const expected = `[as held](${passage(OPEN_ID, "p-8:6")})Jan Novak agreed.`;
     expect(textOf(stored.parts)).toBe(expected);
     expect(live).toBe(expected);
+  });
+
+  test("an answer in pieces reads as the same answer in one", async () => {
+    const boundary = createBoundary([
+      ["[PERSON_1]", "Klára Hollensteiner"],
+      ["[PERSON_10]", "Tomáš Vrbický"],
+    ]);
+    boundary.literalPlaceholderAliases.set(
+      "[LITERAL_PLACEHOLDER_1]",
+      String.raw`\[PERSON\_1\]`,
+    );
+    await assertProperty(
+      "an answer in pieces reads as the same answer in one",
+      fc.asyncProperty(
+        fc.array(
+          fc.constantFrom(
+            "[PERSON_1]",
+            "[PERSON_10]",
+            "[PERSON_9]",
+            "[LITERAL_PLACEHOLDER_1]",
+            "PERSON_1",
+            "ŽPERSON_1č",
+            "[",
+            "]",
+            "[PERSON",
+            "\\",
+            " ",
+            "č",
+          ),
+          { minLength: 1, maxLength: 8 },
+        ),
+        fc.array(fc.integer({ min: 1, max: 6 }), {
+          minLength: 1,
+          maxLength: 6,
+        }),
+        async (words, sizes) => {
+          const text = words.join("");
+          const deltas: string[] = [];
+          for (let start = 0; start < text.length;) {
+            const size = sizes[deltas.length % sizes.length] ?? 1;
+            deltas.push(text.slice(start, start + size));
+            start += size;
+          }
+          const chunks = await collectChunks(
+            transformOutgoingStream({
+              boundary,
+              initialRestorationPlaceholders: new Set(),
+              restorationPairs: [],
+              source: streamChunks([
+                ...deltas.map((delta): StreamChunk => ({
+                  type: EventType.TEXT_MESSAGE_CONTENT,
+                  messageId: "answer",
+                  delta,
+                })),
+                { type: EventType.TEXT_MESSAGE_END, messageId: "answer" },
+              ]),
+            }),
+          );
+
+          expect(
+            chunks
+              .map((chunk) =>
+                chunk.type === EventType.TEXT_MESSAGE_CONTENT
+                  ? chunk.delta
+                  : "",
+              )
+              .join(""),
+          ).toBe(deanonymizeFromBoundary({ boundary, text }));
+        },
+      ),
+      { numRuns: 200 },
+    );
   });
 
   test("a href split across chunk events reaches the stamp whole", async () => {

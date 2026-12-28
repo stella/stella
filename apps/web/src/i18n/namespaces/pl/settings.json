@@ -1092,6 +1092,8 @@
         "description": "stella przypisuje dokumenty do tych typów, a playbooki odnoszą się do nich.",
         "empty": "Brak typów dokumentów",
         "labelAria": "Nazwa typu dokumentu",
+        "orderChanged": "Lista się zmieniła. Nie zapisano zmiany położenia.",
+        "orderFailed": "Nie zapisano zmiany położenia.",
         "reorder": "Zmień kolejność typu dokumentu",
         "title": "Typy dokumentów"
       },

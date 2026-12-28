@@ -32,18 +32,22 @@ export const OutstandingLead = ({
   if (outstanding.type === "unknown") {
     return null;
   }
-  const { amounts, bands, overdueAmounts, overdueCount } = outstanding;
+  const { amounts, bands, overdueAmounts, overdueCount, refunds } = outstanding;
   const formatAmounts = (entries: typeof amounts) =>
     format.list(
       entries.map(({ amountCents, currency }) =>
         formatCurrencyAmount(amountCents, currency),
       ),
     );
+  const refundDue =
+    refunds.length > 0
+      ? t("payments.refundAmount", { amount: formatAmounts(refunds) })
+      : undefined;
   return amounts.length === 0 ? (
-    <BillingLead>{t("nothingOutstanding")}</BillingLead>
+    <BillingLead>{refundDue ?? t("nothingOutstanding")}</BillingLead>
   ) : (
     <div>
-      <BillingLead>
+      <BillingLead detail={refundDue}>
         {t("payments.outstandingAmount", { amount: formatAmounts(amounts) })}
       </BillingLead>
       {overdueCount > 0 && (

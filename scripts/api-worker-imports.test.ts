@@ -1029,9 +1029,19 @@ test.each([
   [LOCAL_STACK_FETCH, LOCAL_STACK_FETCH_REFERENCES],
 ])("only the test stack names %s", (name, references) => {
   // Every tracked text file, so image builds, workflows, package scripts and
-  // source outside the API count as well.
+  // source outside the API count as well. The generated inventory lists each
+  // file that uses a package; nothing loads a module from it.
   const search = Bun.spawnSync({
-    cmd: ["git", "grep", "-l", "--fixed-strings", name],
+    cmd: [
+      "git",
+      "grep",
+      "-l",
+      "--fixed-strings",
+      name,
+      "--",
+      ".",
+      ":(exclude)provenance/projects/root/sbom.cdx.json",
+    ],
     cwd: root,
   });
   expect(search.exitCode).toBe(0);
