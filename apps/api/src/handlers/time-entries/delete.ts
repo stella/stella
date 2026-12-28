@@ -46,6 +46,7 @@ const deleteTimeEntryBodySchema = v.object({
 });
 
 export type DeleteTimeEntryHandlerProps = {
+  intent?: "activityUndo";
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace">;
   actor: {
@@ -56,8 +57,35 @@ export type DeleteTimeEntryHandlerProps = {
   body: v.InferOutput<typeof deleteTimeEntryBodySchema>;
 };
 
+const readEntryForDeletion = async (
+  safeDb: SafeDb,
+  workspaceId: SafeId<"workspace">,
+  entryId: SafeId<"timeEntry">,
+) =>
+  await safeDb((tx) =>
+    tx.query.timeEntries.findFirst({
+      where: {
+        id: { eq: entryId },
+        workspaceId: { eq: workspaceId },
+      },
+      columns: {
+        organizationId: true,
+        status: true,
+        workItemId: true,
+        userId: true,
+        dateWorked: true,
+        timezoneId: true,
+        durationMinutes: true,
+        billedMinutes: true,
+        rateAtEntry: true,
+        currency: true,
+        billable: true,
+      },
+    }),
+  );
+
 /** Also the answer for an entry the caller may not manage. */
-const timeEntryNotFound = () =>
+export const timeEntryNotFound = () =>
   new HandlerError({
     status: 404,
     code: "time_entry_not_found",
@@ -69,37 +97,19 @@ const timeEntryNotFound = () =>
 // entry is written off, and both paths emit the same audit event.
 export const deleteTimeEntryHandler = async function* ({
   safeDb,
+  intent,
   workspaceId,
   actor,
   recordAuditEvent,
   body,
 }: DeleteTimeEntryHandlerProps) {
   const existing = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.timeEntries.findFirst({
-        where: {
-          id: { eq: body.id },
-          workspaceId: { eq: workspaceId },
-        },
-        columns: {
-          organizationId: true,
-          status: true,
-          workItemId: true,
-          userId: true,
-          dateWorked: true,
-          timezoneId: true,
-          durationMinutes: true,
-          billedMinutes: true,
-          rateAtEntry: true,
-          currency: true,
-          billable: true,
-        },
-      }),
-    ),
+    readEntryForDeletion(safeDb, workspaceId, body.id),
   );
 
   if (
     !existing ||
+    (intent === "activityUndo" && existing.userId !== actor.userId) ||
     !canManageTimeEntry({
       memberRole: actor.memberRole,
       currentUserId: actor.userId,
@@ -182,6 +192,16 @@ export const deleteTimeEntryHandler = async function* ({
         if (versionError) {
           return versionError;
         }
+        if (intent === "activityUndo") {
+          // The running guard holds the same matter and source locks as invoicing.
+          const active = await tx.query.workspaces.findFirst({
+            where: { id: { eq: workspaceId }, status: { eq: "active" } },
+            columns: { id: true },
+          });
+          if (!active) {
+            return timeEntryNotFound();
+          }
+        }
         const rows = await tx
           .delete(timeEntries)
           .where(
@@ -189,7 +209,8 @@ export const deleteTimeEntryHandler = async function* ({
               eq(timeEntries.id, body.id),
               eq(timeEntries.workspaceId, workspaceId),
               lifecycleIs(timeEntries.status, BILLING_STATUS.DRAFT),
-              canApproveTimeEntries(actor.memberRole)
+              intent !== "activityUndo" &&
+                canApproveTimeEntries(actor.memberRole)
                 ? undefined
                 : eq(timeEntries.userId, actor.userId),
             ),
@@ -207,6 +228,9 @@ export const deleteTimeEntryHandler = async function* ({
           changes: {
             deleted: {
               old: {
+                ...(intent === "activityUndo"
+                  ? { reason: "activity_undo" }
+                  : {}),
                 workItemId: existing.workItemId,
                 dateWorked: existing.dateWorked,
                 durationMinutes: existing.durationMinutes,

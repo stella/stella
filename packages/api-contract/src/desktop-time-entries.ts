@@ -183,6 +183,8 @@ const receiptIds = v.strictObject({
 });
 const receiptEntry = v.strictObject({
   ...receiptIds.entries,
+  /** Undo is offered only for a receipt issued with server support. */
+  undo: v.optional(v.picklist(["available", "removed"])),
   /** Original version for a conditional undo. Older receipts have none. */
   updatedAt: v.optional(v.pipe(apiDateTimeSchema, v.maxLength(24))),
 });
@@ -201,6 +203,36 @@ export type DesktopTimeEntryBatchResponse = v.InferOutput<
   typeof desktopTimeEntryBatchResponseSchema
 >;
 
+const removedBatch = v.strictObject({
+  type: v.literal("removed"),
+  remaining: v.pipe(
+    v.array(
+      v.strictObject({
+        ...receiptEntry.entries,
+        index: v.pipe(
+          v.number(),
+          v.integer(),
+          v.minValue(0),
+          v.maxValue(DESKTOP_ACTIVITY_REVIEW_LIMIT - 1),
+        ),
+      }),
+    ),
+    v.maxLength(DESKTOP_ACTIVITY_REVIEW_LIMIT),
+  ),
+  removedEntryIds: v.pipe(
+    v.array(receiptIds.entries.id),
+    v.minLength(1),
+    v.maxLength(DESKTOP_ACTIVITY_REVIEW_LIMIT),
+  ),
+});
+export const desktopTimeEntryBatchReplySchema = v.union([
+  desktopTimeEntryBatchResponseSchema,
+  removedBatch,
+]);
+export const desktopTimeEntryBatchUndoResponseSchema = v.strictObject({
+  type: v.picklist(["removed", "already_removed"]),
+});
+
 export const desktopTimeEntryBatchStatusRequestSchema = v.strictObject({
   idempotencyKey: desktopTimeEntryBatchSchema.entries.idempotencyKey,
   entries: v.optional(desktopTimeEntryBatchSchema.entries.entries),
@@ -210,6 +242,7 @@ export const DESKTOP_TIME_ENTRY_BATCH_STATUSES = [
   "cancelled",
 ] as const;
 export const desktopTimeEntryBatchStatusSchema = v.variant("type", [
+  removedBatch,
   v.strictObject({
     type: v.literal(DESKTOP_TIME_ENTRY_BATCH_STATUSES[0]),
     entries: receiptEntries(receiptIds),

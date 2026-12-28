@@ -16,6 +16,7 @@ import { sha256Hex } from "@stll/sha256/node";
 import { createTestState } from "@stll/test-state";
 
 import {
+  BILLING_STATUS,
   contacts,
   desktopTimeEntryBatches,
   organizationSettings,
@@ -58,6 +59,7 @@ import {
   desktopBatchFingerprint,
 } from "./batch";
 import { createDesktopTimeEntryBatchStatusEndpoint } from "./batch-status";
+import { createDesktopBatchUndoEndpoint } from "./batch-undo";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -124,6 +126,7 @@ const batchOf = (...entries: Entry[]): DesktopTimeEntryBatch => ({
 const put = async (
   endpoint:
     | ReturnType<typeof createDesktopTimeEntryBatchEndpoint>
+    | ReturnType<typeof createDesktopBatchUndoEndpoint>
     | ReturnType<typeof createDesktopTimeEntryBatchStatusEndpoint>,
   body: unknown,
 ) => {
@@ -184,6 +187,23 @@ const recover = async (
       }),
     ),
     body,
+  );
+
+const undo = async (
+  entryId: string,
+  role: Role = "member",
+  idempotencyKey = "review",
+) =>
+  await put(
+    createDesktopBatchUndoEndpoint(
+      desktopTimeAccount({
+        database,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        memberRole: ROLES[role],
+      }),
+    ),
+    { idempotencyKey, entryId },
   );
 
 /** Sends a batch that must be refused, with every row it changed. */
@@ -365,6 +385,7 @@ test("status verifies the original entries and returns their insert version even
       id: created.id,
       matterId: matter,
       updatedAt: created.updatedAt.toISOString(),
+      undo: "available",
     },
   ];
   expect(sent.body).toEqual({ entries });
@@ -387,6 +408,87 @@ test("status verifies the original entries and returns their insert version even
     },
   });
   expect((await send(batch)).body).toEqual({ entries });
+});
+
+test("Undo is restricted to the original receipt, delete rights and the active matter", async () => {
+  const batch = batchOf(entryOf());
+  expect((await send(batch)).status).toBe(200);
+  const target = (await recorded())[0] ?? panic("Missing draft");
+  expect(await undo(target.id, "member", "another")).toMatchObject({
+    status: 404,
+    body: { code: "time_entry_not_found" },
+  });
+  expect((await undo(target.id, "reader")).status).toBe(403);
+  await database
+    .update(workspaces)
+    .set({ status: "archived" })
+    .where(eq(workspaces.id, matter));
+  expect(await undo(target.id)).toMatchObject({
+    status: 404,
+    body: { code: "time_entry_not_found" },
+  });
+  expect(await recorded()).toEqual([target]);
+});
+
+test.each([
+  BILLING_STATUS.SUBMITTED,
+  BILLING_STATUS.APPROVED,
+  BILLING_STATUS.BILLED,
+])("Undo preserves an entry now %s even for an approver", async (status) => {
+  const batch = batchOf(entryOf());
+  expect((await send(batch)).status).toBe(200);
+  const target = (await recorded())[0] ?? panic("Missing draft");
+  await database
+    .update(timeEntries)
+    .set({ status })
+    .where(eq(timeEntries.id, target.id));
+  expect(await undo(target.id, "owner")).toMatchObject({
+    status: 409,
+    body: { code: "version_conflict" },
+  });
+  expect(
+    await database
+      .select({ status: timeEntries.status })
+      .from(timeEntries)
+      .where(eq(timeEntries.id, target.id)),
+  ).toEqual([{ status }]);
+});
+
+test("even an approver cannot undo a reassigned draft", async () => {
+  const batch = batchOf(entryOf());
+  const sent = await send(batch);
+  const target = (await recorded())[0] ?? panic("Missing draft");
+  await database
+    .update(timeEntries)
+    .set({ userId: ids.userA2 })
+    .where(eq(timeEntries.id, target.id));
+  const before = await recorded();
+  expect(await undo(target.id, "owner")).toMatchObject({
+    status: 404,
+    body: { code: "time_entry_not_found" },
+  });
+  expect(await recorded()).toEqual(before);
+  expect((await send(batch)).body).toEqual(sent.body);
+});
+test("after Undo a replay and either status return only the removal", async () => {
+  const batch = batchOf(entryOf());
+  expect((await send(batch)).status).toBe(200);
+  const target = (await recorded())[0] ?? panic("Missing draft");
+  expect(await undo(target.id)).toEqual({
+    status: 200,
+    body: { type: "removed" },
+  });
+  const removed = {
+    type: "removed",
+    removedEntryIds: [target.id],
+    remaining: [],
+  };
+  expect((await send(batch)).body).toEqual(removed);
+  expect((await recover(batch)).body).toEqual(removed);
+  expect(
+    (await recover({ idempotencyKey: batch.idempotencyKey })).body,
+  ).toEqual(removed);
+  expect(await recorded()).toEqual([]);
 });
 
 test("status refuses different entries under the same key without echoing either narrative", async () => {
