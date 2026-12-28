@@ -24,11 +24,16 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  explainRoot,
+  scanOccurrences,
+} from "@/api/tests/query-plans/plan-walker";
 
 import { readMatterLinkDecisions } from "./matter-link-decisions";
 import {
   CaseLawWithdrawalReadError,
   readWithdrawnCopies,
+  withdrawnReferenceSql,
 } from "./withdrawn-copies";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -247,6 +252,34 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
     ).at(0);
     expect(stored?.quote).toBe("Judgment quotation");
     expect(stored?.body).toBe("My own note");
+  });
+
+  test("saved ids are looked up by key", async () => {
+    const plan = await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+      await tx.execute(sql`SET LOCAL ROLE stella_public_law_reader`);
+      return explainRoot(
+        await tx.execute(
+          sql`EXPLAIN (FORMAT JSON) SELECT saved.id
+            FROM unnest(string_to_array(${ids.join(",")}, ',')::uuid[]) AS saved(id)
+            WHERE ${withdrawnReferenceSql(sql`saved.id`)}`,
+          "objects",
+        ),
+      );
+    });
+    for (const relation of [
+      "case_law_decisions",
+      "case_law_removed_decisions",
+      "case_law_decision_aliases",
+    ]) {
+      const scans = scanOccurrences(plan).filter(
+        (scan) => scan.relation === relation,
+      );
+      expect(scans.length).toBeGreaterThan(0);
+      for (const scan of scans) {
+        expect(scan.indexCond).toContain("id = ");
+      }
+    }
   });
 
   test("a failed status read is a failure rather than an unknown verdict", async () => {

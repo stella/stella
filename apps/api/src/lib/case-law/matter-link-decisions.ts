@@ -23,7 +23,7 @@ export const readMatterLinkDecisions = async (
     const showSummary = and(
       redistributableCaseLawSource,
       decisionTextShownSql(publishedCaseLawDecisions),
-      sql`NOT ${withdrawnReferenceSql(tx, publishedCaseLawDecisions.id)}`,
+      sql`NOT ${withdrawnReferenceSql(publishedCaseLawDecisions.id)}`,
     );
     return tx
       .select({

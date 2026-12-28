@@ -1,18 +1,17 @@
 import { Result, TaggedError } from "better-result";
-import { type Column, exists, type SQL, sql } from "drizzle-orm";
+import { type Column, type SQL, sql } from "drizzle-orm";
 
 import type { UiLocale } from "@stll/locales";
 
+import {
+  caseLawDecisionAliases,
+  caseLawWithdrawalStatus,
+} from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
-import type {
-  CaseLawPublicReadDb,
-  CaseLawPublicReadTransaction,
-} from "@/api/lib/case-law-public-read-db";
+import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
-import { caseLawWithdrawalStatus } from "../../db/schema/case-law-withdrawal-status";
-import { canonicalDecisionIdSql } from "./decision-alias";
 import {
   decisionReferencesIn,
   WithdrawnCopyProjection,
@@ -37,19 +36,19 @@ type ReadWithdrawnCopiesOptions = {
   caseLawDb?: CaseLawPublicReadDb | undefined;
 };
 
-/** Keep the saved id as the lookup key, including for a removed copy. */
-export const withdrawnReferenceSql = (
-  tx: CaseLawPublicReadTransaction,
-  id: Column | SQL,
-) =>
-  exists(
-    tx
-      .select({ id: caseLawWithdrawalStatus.decisionId })
-      .from(caseLawWithdrawalStatus)
-      .where(
-        sql`${caseLawWithdrawalStatus.decisionId} IN (${id}, ${canonicalDecisionIdSql(id)})`,
-      ),
-  );
+const withdrawnIdSql = (id: Column | SQL) =>
+  sql`(SELECT true FROM ${caseLawWithdrawalStatus}
+    WHERE ${caseLawWithdrawalStatus.decisionId} = ${id} LIMIT 1)`;
+
+/**
+ * Whether the saved id, or the decision it was retired into, is withdrawn.
+ * Scalar subqueries keep each id a key lookup into the status view.
+ */
+export const withdrawnReferenceSql = (id: Column | SQL) =>
+  sql<boolean>`coalesce(${withdrawnIdSql(id)},
+    (SELECT ${withdrawnIdSql(caseLawDecisionAliases.canonicalDecisionId)}
+      FROM ${caseLawDecisionAliases}
+      WHERE ${caseLawDecisionAliases.retiredDecisionId} = ${id}), false)`;
 
 /** One bounded lookup, independent of tenant storage and publication filters. */
 export const readWithdrawnCopies = async ({
@@ -75,7 +74,7 @@ export const readWithdrawnCopies = async ({
           .from(
             sql`unnest(string_to_array(${ids.join(",")}, ',')::uuid[]) AS saved(id)`,
           )
-          .where(withdrawnReferenceSql(tx, savedId))
+          .where(withdrawnReferenceSql(savedId))
           .limit(ids.length),
       );
       return new WithdrawnCopyProjection(
