@@ -24,6 +24,11 @@ import {
   type JunitTestCase,
   parseJunitTestCases,
 } from "@stll/scripts/src/junit-test-cases";
+import {
+  type ApiBatchPeak,
+  OVER_MEMORY_EXIT_CODE,
+  readApiBatchPeak,
+} from "@stll/scripts/src/test-batch-output-markers";
 
 import apiManifest from "../apps/api/package.json" with { type: "json" };
 import { API_TEST_FILES_ENCODED_ENV } from "../apps/api/scripts/test-file-shards";
@@ -54,6 +59,10 @@ import {
   type RustTarget,
   selectRustTargets,
 } from "./flake-gate-rust";
+import {
+  FLAKE_REPORT_EVIDENCE,
+  type FlakeReportFile,
+} from "./flaky-test-evidence";
 import { guardEnforcesFile } from "./guard-rollouts";
 import {
   encodePlanFileList,
@@ -126,7 +135,10 @@ type TrialTarget = {
   env: Record<string, string>;
 };
 export type Target =
-  | (TrialTarget & { runner: "bun" | "api" | "web"; command: string[] })
+  | (TrialTarget & {
+      runner: "bun" | "api" | "postgres" | "web";
+      command: string[];
+    })
   | (TrialTarget & RustTarget & { runner: "rust" });
 export type Skipped = { file: string; reason: string };
 type SelectOptions = {
@@ -251,7 +263,11 @@ export const selectTargets = ({
         skipped.push({ file, reason: "not gated (needs DB)" });
         continue;
       }
+      let runner: "api" | "postgres" = "api";
+      let runnerScript = "scripts/run-tests.ts";
       if (gate) {
+        runner = "postgres";
+        runnerScript = gate[1].runner;
         env = {
           [gate[1].gate]: gate[1].gateValue,
           CI_POSTGRES_TEST_SELECTION_ENCODED: encodePostgresTestSelection({
@@ -271,13 +287,9 @@ export const selectTargets = ({
       targets.push({
         file,
         cwd,
-        command: [
-          process.execPath,
-          gate ? gate[1].runner : "scripts/run-tests.ts",
-          `./${relative}`,
-        ],
+        command: [process.execPath, runnerScript, `./${relative}`],
         env,
-        runner: "api",
+        runner,
       });
       continue;
     }
@@ -407,6 +419,12 @@ export type Measurement = {
   inconclusive?: { iteration: number; ranMs: number };
   // Changed tests that took more than their share of the limit in every run.
   slowTests?: SlowTest[];
+  /** The highest peak of a run that made one pass of the file. */
+  onePassPeakMb?: number;
+  /** One pass went over its budget and every test passed: a failure. */
+  onePassOverMemory?: ApiBatchPeak;
+  /** Two passes in one process went over the budget for one: reported only. */
+  twoPassesOverMemory?: ApiBatchPeak;
 };
 /** Why a failed trial of a file that a helper brought in does not count. */
 type Excuse =
@@ -445,6 +463,9 @@ export type Report = {
   firstSeed?: number;
   hasLoad?: boolean;
 };
+export const hasFailedTests = ({ results }: Report): boolean =>
+  results.some(({ failedTests }) => Object.keys(failedTests).length > 0);
+
 const NEVER_REPEATED_IN_PROCESS = "never run twice in one process";
 /** A changed Bun file the gate did not run missed the in-process check too. */
 const skippedCoverage = ({ file, reason }: Skipped) =>
@@ -515,6 +536,23 @@ const TRIAL_NAMES = {
   "under-load": "a run on a busy machine",
 } as const satisfies Record<TrialKind, string>;
 
+/** Growth from one pass to two is how memory kept between passes shows. */
+const memoryMessage = ({
+  file,
+  onePassPeakMb,
+  twoPassesOverMemory,
+}: Measurement): string[] => {
+  if (twoPassesOverMemory === undefined) {
+    return [];
+  }
+  const { peakMb, budgetMb } = twoPassesOverMemory;
+  return [
+    `${file} peaked at ${peakMb} MB in ${TRIAL_NAMES["repeated-in-process"]}, over the ${budgetMb} MB budget for one pass; ` +
+      `${onePassPeakMb === undefined ? "no run made one pass" : `one pass peaked at ${onePassPeakMb} MB`}. ` +
+      "Reported only: check what the file keeps between passes",
+  ];
+};
+
 /** A trial in words, with what it takes to run it again. */
 const describeTrial = (file: string, { kind, seed }: Trial) => {
   if (!file.endsWith(".rs")) {
@@ -544,7 +582,13 @@ export const renderReport = (report: Report) =>
         `| ${markdown(skipped.file)} | 0 | 0 | 0 | ${markdown(skippedCoverage(skipped))} |`,
     ),
     ...report.results.flatMap(
-      ({ file, failures, failureDetails = {}, unnamedFailureStatus }) => {
+      ({
+        file,
+        failures,
+        failureDetails = {},
+        onePassOverMemory,
+        unnamedFailureStatus,
+      }) => {
         if (failures === 0) {
           return [];
         }
@@ -552,6 +596,11 @@ export const renderReport = (report: Report) =>
           ([name, detail]) =>
             `- \`${markdown(file)}\` › ${markdown(name)}: ${markdown(detail || "no assertion line printed")}`,
         );
+        if (onePassOverMemory !== undefined) {
+          named.push(
+            `- \`${markdown(file)}\`: every test passed, but one pass of the file peaked at ${onePassOverMemory.peakMb} MB, over its ${onePassOverMemory.budgetMb} MB budget (docs/test-memory.md)`,
+          );
+        }
         return unnamedFailureStatus === undefined
           ? named
           : [
@@ -574,6 +623,9 @@ export const renderReport = (report: Report) =>
     ),
     ...report.results.flatMap(({ file, slowTests = [] }) =>
       slowTests.map((test) => `- ${markdown(slowTestMessage(file, test))}`),
+    ),
+    ...report.results.flatMap((result) =>
+      memoryMessage(result).map((message) => `- ${markdown(message)}`),
     ),
     ...report.errors.map((error) => `\nRunner error: ${markdown(error)}`),
     "",
@@ -626,12 +678,19 @@ export type RunOutcome =
       failureDetails?: readonly { name: string; detail: string }[];
       /** The report says that every failure was a test out of time. */
       onlyRanOutOfTime?: boolean;
+      /** The peak memory the API runner reported, and its budget for one pass. */
+      memory?: ApiBatchPeak | undefined;
+      /** Set when every test passed and nothing but that peak failed the run. */
+      onlyOverMemory?: ApiBatchPeak | undefined;
       /** The report's test times; absent when the trial left none. */
       passedTests?: readonly TestTime[] | undefined;
     }
   | { type: "no-tests"; reason: string };
 
-type BunTarget = Extract<Target, { runner: "bun" | "api" | "web" }>;
+type BunTarget = Extract<
+  Target,
+  { runner: "bun" | "api" | "postgres" | "web" }
+>;
 
 /**
  * What a trial changes about the run. A test that passes all of them does not
@@ -706,13 +765,41 @@ export const firstSeedOf = (commit: string): number =>
     ? Number.parseInt(commit.slice(0, 7), 16)
     : panic(`Not a commit: ${commit}`);
 
+type OnlyOverMemoryOptions = {
+  cases: readonly JunitTestCase[] | undefined;
+  memory: ApiBatchPeak | undefined;
+  status: number;
+};
+
+/**
+ * The runner's status counts only with a peak and a report that agree. The
+ * printed output does not: a passing test may print a failure line.
+ */
+const onlyOverMemory = ({
+  cases = [],
+  memory,
+  status,
+}: OnlyOverMemoryOptions): ApiBatchPeak | undefined =>
+  status === OVER_MEMORY_EXIT_CODE &&
+  memory !== undefined &&
+  memory.peakMb > memory.budgetMb &&
+  cases.some(({ skipped }) => !skipped) &&
+  cases.every(({ failure }) => failure === undefined)
+    ? memory
+    : undefined;
+
 type ExecutionOutcomeOptions = {
   runner: Target["runner"];
+  /** The tests in the trial's report; Rust trials and lost reports have none. */
+  cases?: readonly JunitTestCase[] | undefined;
+  kind: TrialKind;
   outcome: FlakeProcessOutcome;
 } & Pick<RunOptions, "onDeadline" | "onFailureOutput">;
 
 const executionOutcome = ({
   runner,
+  cases,
+  kind,
   outcome,
   onFailureOutput,
   onDeadline,
@@ -737,6 +824,7 @@ const executionOutcome = ({
   switch (runner) {
     case "bun":
     case "api":
+    case "postgres":
     case "web": {
       ranTests = /\b[1-9]\d* (?:pass|fail)\b/u.test(output);
       const failures = testFailures(output.split("\n"));
@@ -758,7 +846,19 @@ const executionOutcome = ({
       runner satisfies never;
       return panic("Unknown flake trial output");
   }
-  const passed = outcome.status === 0 && ranTests;
+  const memory =
+    runner === "api" ? readApiBatchPeak(outcome.stdout) : undefined;
+  const overMemory = onlyOverMemory({
+    cases,
+    memory,
+    status: outcome.status,
+  });
+  // The memory budget is for one pass of a file, and two passes in one process
+  // hold more. The other trials make one pass each and stay within it.
+  const passed =
+    ranTests &&
+    (outcome.status === 0 ||
+      (kind === "repeated-in-process" && overMemory !== undefined));
   if (!passed) {
     onFailureOutput?.(output);
   }
@@ -768,6 +868,8 @@ const executionOutcome = ({
     status: outcome.status,
     ranTests,
     failedTests,
+    memory,
+    onlyOverMemory: overMemory,
     ...(runner === "rust" ? {} : { failureDetails }),
   };
 };
@@ -779,6 +881,14 @@ const recordFailure = (
   outcome: Extract<RunOutcome, { type: "executed" }>,
 ) => {
   if (outcome.passed) {
+    return;
+  }
+  if (outcome.onlyOverMemory !== undefined) {
+    if (
+      outcome.onlyOverMemory.peakMb > (result.onePassOverMemory?.peakMb ?? 0)
+    ) {
+      result.onePassOverMemory = outcome.onlyOverMemory;
+    }
     return;
   }
   // Names without details (a runner that reports no detail lines) still
@@ -862,6 +972,7 @@ const runTrial = async ({
   switch (target.runner) {
     case "bun":
     case "api":
+    case "postgres":
     case "web": {
       // Fresh invocations reset setup and shuffle the entire file for each trial.
       // The report names each test's line and time; the output may hold
@@ -897,6 +1008,8 @@ const runTrial = async ({
       }
       const execution = executionOutcome({
         runner: target.runner,
+        cases,
+        kind: trial.kind,
         outcome,
         onFailureOutput,
         onDeadline,
@@ -919,6 +1032,7 @@ const runTrial = async ({
       if (discovery.type === "timeout" || discovery.status !== 0) {
         return executionOutcome({
           runner: "rust",
+          kind: trial.kind,
           outcome: discovery,
           onFailureOutput,
           onDeadline,
@@ -951,6 +1065,7 @@ const runTrial = async ({
         }
         const execution = executionOutcome({
           runner: "rust",
+          kind: trial.kind,
           outcome: completed,
           onFailureOutput,
           onDeadline,
@@ -982,7 +1097,7 @@ const runTrial = async ({
 
 /** The limit a runner sets for a test that names none. */
 const runnerLimitMs = (target: BunTarget): number => {
-  if (target.runner === "api") {
+  if (target.runner === "api" || target.runner === "postgres") {
     return API_TEST_TIMEOUT_MS;
   }
   const flag = target.command.findIndex((part) =>
@@ -1115,6 +1230,20 @@ const isJudged = (outcome: RunOutcome, excuse: Excuse | null) =>
   (outcome.passed || outcome.failedTests.length > 0) &&
   excuse?.type !== "limit-under-load";
 
+const recordMemory = (
+  result: Measurement,
+  { kind }: Trial,
+  { memory, onlyOverMemory: overMemory }: ExecutedOutcome,
+) => {
+  if (kind !== "repeated-in-process") {
+    if (memory !== undefined) {
+      result.onePassPeakMb = Math.max(result.onePassPeakMb ?? 0, memory.peakMb);
+    }
+  } else if (overMemory !== undefined) {
+    result.twoPassesOverMemory = overMemory;
+  }
+};
+
 /** Counts one trial that is not left out as inconclusive. */
 const recordTrial = (
   result: Measurement,
@@ -1142,6 +1271,7 @@ const recordTrial = (
     return;
   }
   recordFailure(result, outcome);
+  recordMemory(result, trial, outcome);
   if (!isJudged(outcome, excuse)) {
     return;
   }
@@ -1844,7 +1974,16 @@ if (import.meta.main && process.argv.includes("--limits-under-load")) {
     report.errors.push(outcome.error.message);
   }
   const finalReport = outcome.isOk() ? outcome.value : report;
-  writeFileSync("flake-gate-report.json", JSON.stringify(finalReport, null, 2));
+  writeFileSync(
+    FLAKE_REPORT_EVIDENCE.file,
+    JSON.stringify(finalReport satisfies FlakeReportFile, null, 2),
+  );
+  // The history reads one artifact per run, so a run without a failed test
+  // hands over none.
+  const outputPath = process.env["GITHUB_OUTPUT"];
+  if (outputPath && hasFailedTests(finalReport)) {
+    appendFileSync(outputPath, "failed-tests=true\n");
+  }
   const summary = renderReport(finalReport);
   console.log(summary);
   if (process.env["GITHUB_STEP_SUMMARY"]) {
@@ -1854,6 +1993,13 @@ if (import.meta.main && process.argv.includes("--limits-under-load")) {
     ({ failures }) => failures > 0,
   )) {
     console.log(failureAnnotation(result));
+  }
+  for (const result of finalReport.results) {
+    for (const message of memoryMessage(result)) {
+      console.log(
+        `::warning file=${annotationProperty(result.file)}::${annotationData(message)}`,
+      );
+    }
   }
   for (const { file, slowTests = [] } of finalReport.results) {
     for (const test of slowTests) {

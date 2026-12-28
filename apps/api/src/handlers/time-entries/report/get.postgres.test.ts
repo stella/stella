@@ -85,29 +85,47 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           const { db } = openClient({ max: 1 });
           const fixture = await seedTimeEntryReportScaling(db, 10);
           const other = await seedTimeEntryReportScaling(db, 10);
+          const approverId = mintAuthProviderId<"user">();
           try {
-            await db.insert(authMember).values({
-              id: mintAuthProviderIdValue(),
-              organizationId: fixture.organizationId,
-              userId: other.userId,
-              role: "member",
-              createdAt: new Date("2020-01-01"),
+            await db.insert(authUser).values({
+              id: approverId,
+              name: "Approver on the matter",
+              email: `${approverId}@example.test`,
+              emailVerified: true,
             });
-            await db.insert(timeEntries).values({
-              id: createSafeId<"timeEntry">(),
-              organizationId: fixture.organizationId,
-              workspaceId: fixture.workspaceId,
-              userId: other.userId,
-              approverUserId: other.userId,
-              dateWorked: "2020-01-15",
-              timezoneId: "UTC",
-              durationMinutes: 99,
-              billedMinutes: 99,
-              rateAtEntry: cents(1000),
-              currency: "USD",
-              narrative: "Colleague's time with another approver",
-              status: "submitted",
-            });
+            await db.insert(authMember).values(
+              [other.userId, approverId].map((userId) => ({
+                id: mintAuthProviderIdValue(),
+                organizationId: fixture.organizationId,
+                userId,
+                role: "member",
+                createdAt: new Date("2020-01-01"),
+              })),
+            );
+            // Only the approver is on the matter, so only they can decide it.
+            await db
+              .insert(workspaceMembers)
+              .values({ workspaceId: fixture.workspaceId, userId: approverId });
+            await db.insert(timeEntries).values(
+              [
+                { approverUserId: approverId, minutes: 99 },
+                { approverUserId: other.userId, minutes: 60 },
+              ].map(({ approverUserId, minutes }) => ({
+                id: createSafeId<"timeEntry">(),
+                organizationId: fixture.organizationId,
+                workspaceId: fixture.workspaceId,
+                userId: other.userId,
+                approverUserId,
+                dateWorked: "2020-01-15",
+                timezoneId: "UTC",
+                durationMinutes: minutes,
+                billedMinutes: minutes,
+                rateAtEntry: cents(1000),
+                currency: "USD",
+                narrative: "Colleague's time with another approver",
+                status: "submitted" as const,
+              })),
+            );
             // Without approval access a member reports only their own time.
             expect(
               (await read(fixture, {}, "member")).summary.current
@@ -116,11 +134,12 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             // An approver sees the colleague's time whoever approves it.
             const { current: owner, reviewableEntries } = (await read(fixture))
               .summary;
-            expect(owner.recordedMinutes).toBe(399);
-            // The colleague's entry waits, but for its own approver.
-            expect(owner.pendingEntries).toBe(11);
+            expect(owner.recordedMinutes).toBe(459);
+            // Both of the colleague's entries wait: one for its approver, the
+            // other, whose approver is not on the matter, for the owner.
+            expect(owner.pendingEntries).toBe(12);
             expect(owner.pendingWithOthers).toBe(1);
-            expect(reviewableEntries).toBe(10);
+            expect(reviewableEntries).toBe(11);
             const inaccessible = {
               ...fixture,
               context: {
@@ -148,6 +167,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           } finally {
             await other.cleanup();
             await fixture.cleanup();
+            await db.delete(authUser).where(eq(authUser.id, approverId));
           }
         },
       );

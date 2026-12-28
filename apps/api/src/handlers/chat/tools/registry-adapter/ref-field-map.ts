@@ -632,6 +632,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   },
   set_field_value: {
     chatProjectable: true,
+    directIds: ["expected_field_id"],
     // The only write tool with a `property` input ref (called out in
     // `ref-mediation.ts`'s dehydration core). `content` is a plain field value.
     inputRefs: [
@@ -808,6 +809,8 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   // Chat keeps website notes through its own tool beside the browser tool
   // (`browser-site-notes-tools.ts`), which carries the same name.
   save_site_notes: { chatProjectable: false },
+  // Cloud chat registers its own, run by the page (`folio-agent-tools.ts`).
+  suggest_changes: { chatProjectable: false },
   remember: {
     chatProjectable: true,
     // The `memoryId` a search returned.

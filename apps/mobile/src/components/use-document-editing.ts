@@ -89,25 +89,51 @@ const sendCheckpoint = async ({
 const SETTLE_RETRIES_MS = [0, 1000, 2000, 4000, 8000];
 
 /**
- * Why the working copy replaces the version on screen, as the message that
- * says so: it holds an earlier unfinished edit, or the lock is on a version
- * saved after the one on screen.
+ * Why the working copy replaces the version on screen: it holds an earlier
+ * unfinished edit, which may have started before the current version, or the
+ * lock is on a version saved after the one on screen.
  */
-type Replacement = "resumed" | "newerVersion";
+type Replacement =
+  | { readonly type: "resumed" }
+  | {
+      readonly type: "resumedBehind";
+      readonly baseVersion: number;
+      readonly currentVersion: number;
+    }
+  | { readonly type: "newerVersion" };
 
 const replacementFor = ({
   resumedFromCheckpoint,
   baseVersionNumber,
+  newerVersionNumber,
   viewedVersion,
 }: {
   readonly resumedFromCheckpoint: boolean;
   readonly baseVersionNumber: number;
+  readonly newerVersionNumber: number | null;
   readonly viewedVersion: number;
 }): Replacement | null => {
   if (resumedFromCheckpoint) {
-    return "resumed";
+    return newerVersionNumber === null
+      ? { type: "resumed" }
+      : {
+          type: "resumedBehind",
+          baseVersion: baseVersionNumber,
+          currentVersion: newerVersionNumber,
+        };
   }
-  return baseVersionNumber === viewedVersion ? null : "newerVersion";
+  return baseVersionNumber === viewedVersion ? null : { type: "newerVersion" };
+};
+
+const useReplacementMessage = () => {
+  const t = useTranslations("document.edit");
+  return (reason: Replacement) =>
+    reason.type === "resumedBehind"
+      ? t("resumedBehind", {
+          baseVersion: String(reason.baseVersion),
+          currentVersion: String(reason.currentVersion),
+        })
+      : t(reason.type);
 };
 
 type Opened =
@@ -151,10 +177,12 @@ const openForEditing = async ({
           : undefined,
     };
   }
-  const { downloadUrl, baseVersionNumber, ...session } = opened.value;
+  const { downloadUrl, baseVersionNumber, newerVersionNumber, ...session } =
+    opened.value;
   const reason = replacementFor({
     resumedFromCheckpoint: session.draft === "stored",
     baseVersionNumber,
+    newerVersionNumber,
     viewedVersion,
   });
   const copy =
@@ -395,6 +423,7 @@ const useDocumentSession = ({
   viewedVersion,
 }: Omit<DocumentEditingOptions, "onFinished">) => {
   const t = useTranslations("document.edit");
+  const replacementMessage = useReplacementMessage();
   const [phase, setPhase] = useState<EditingPhase>({ status: "viewing" });
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const dirty = useRef<number | null>(null);
@@ -479,7 +508,7 @@ const useDocumentSession = ({
     if (opened.replacement !== null) {
       saves.replace();
       saved();
-      Alert.alert(t(opened.replacement.reason));
+      Alert.alert(replacementMessage(opened.replacement.reason));
     }
     setPhase({ status: "editing", file });
   };
@@ -778,6 +807,8 @@ export const useDocumentEditing = ({
     phase,
     saveState,
     saveRequest,
+    /** The edit open now, which a comment written in the viewer belongs to. */
+    sessionId: () => editor.current()?.sessionId ?? null,
     /** Whether the viewer takes edits: a Word document not refused. */
     canEdit: canEdit && !paused,
     /** Part of the viewer's key: a change reloads it. */

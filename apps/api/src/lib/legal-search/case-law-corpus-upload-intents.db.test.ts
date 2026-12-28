@@ -8,7 +8,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, getColumnTable, getTableName, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -17,9 +17,13 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCorpusPackRefs,
+  caseLawCorpusTombstones,
   caseLawCorpusUploadIntents,
   caseLawDecisions,
+  caseLawDroppedCopies,
   caseLawIndexJobs,
+  caseLawRereadItems,
+  caseLawRereadRuns,
   caseLawSearchDocuments,
   caseLawSources,
   corpusAddressHolds,
@@ -28,6 +32,11 @@ import {
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  clearExpiredRereadPriorStates,
+  createSealedRereadRunTx,
+} from "@/api/lib/case-law/reread-store";
+import {
+  CORPUS_OBJECT_USE_COLUMNS,
   isCorpusObjectInUseTx,
   reconcileCaseLawCorpusUploadIntents,
   reserveCaseLawCorpusUploadIntents,
@@ -45,6 +54,7 @@ import {
   backfillCaseLawRedactionTombstones,
 } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
+import { rereadFixtureEntries } from "@/api/tests/helpers/decision-reread";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -93,10 +103,13 @@ beforeEach(async () => {
   const tables: PgTable[] = [
     corpusAddressHolds,
     caseLawCorpusPackRefs,
+    caseLawCorpusTombstones,
     caseLawCorpusUploadIntents,
     caseLawIndexJobs,
+    caseLawRereadRuns,
     schedulerJobs,
     caseLawDecisions,
+    caseLawDroppedCopies,
     caseLawSources,
   ];
   for (const table of tables) {
@@ -205,6 +218,149 @@ const deletedKeys = (): string[] =>
   fake.requests
     .flatMap(({ method, key }) => (method === "DELETE" ? [key] : []))
     .toSorted();
+
+const retain = async (written: WriteCorpusResult, expires: Date) => {
+  const { runId } = await scopedDb(
+    async (tx) =>
+      await createSealedRereadRunTx(tx, {
+        sourceId: SOURCE_ID,
+        parserVersion: 1,
+        entries: rereadFixtureEntries([DECISION_ID]),
+      }),
+  );
+  await db
+    .update(caseLawRereadItems)
+    .set({
+      state: "done",
+      completedAt: LONG_AGO,
+      priorExpiresAt: expires,
+      priorTextS3Key: written.textKey,
+      priorNormalizedS3Key: written.sectionsKey,
+      priorAstS3Key: written.astKey,
+      priorSnapshot: {
+        decisionState: JSON.stringify({
+          row: { contentHash: written.contentHash },
+        }),
+        textS3Key: written.textKey,
+        normalizedS3Key: written.sectionsKey,
+        astS3Key: written.astKey,
+        contentHash: written.contentHash,
+        sourceRawS3Key: null,
+        parsedSourceRawS3Key: null,
+        caseNumber: "4 As 1/2008",
+        caseNumberType: "docket",
+        court: "Nejvyšší správní soud",
+        courtId: null,
+        ecli: null,
+        decisionDate: null,
+        decisionType: null,
+        sourceDocumentId: null,
+        judge: null,
+        identifiers: [],
+        parserVersion: 1,
+        observationOrder: "1",
+        newObservationOrder: "2",
+      },
+    })
+    .where(eq(caseLawRereadItems.runId, runId));
+};
+
+test("cleanup consults every corpus owner before releasing standalone and packed reservations", async () => {
+  const standalone = objectsOf(DECISION_ID, "Návrh se zamítá.");
+  const packed = packMembers();
+  await retain(standalone, FAR_AHEAD);
+  await retain(packed, FAR_AHEAD);
+  await db.insert(caseLawCorpusUploadIntents).values([
+    intentRow(standalone, { status: "cleanup", nextCleanupAt: LONG_AGO }),
+    intentRow(packed, {
+      status: "cleanup",
+      nextCleanupAt: LONG_AGO,
+      packKey: PACK_KEY,
+    }),
+  ]);
+  const statements: string[] = [];
+  const observed = transactionScopedDb(
+    drizzle({
+      client,
+      logger: {
+        logQuery: (statement) => {
+          statements.push(statement);
+        },
+      },
+    }),
+  );
+  expect(await cleanUp(10, observed)).toEqual({ claimed: 2, cleaned: 2 });
+  expect(deletedKeys()).toEqual([]);
+  expect(await db.select().from(corpusAddressHolds)).toEqual([]);
+  const reads = statements.filter((statement) =>
+    /\bunion all\b/iu.test(statement),
+  );
+  for (const { columns, names } of CORPUS_OBJECT_USE_COLUMNS) {
+    for (const column of Object.values(columns)) {
+      const qualified = `"${getTableName(getColumnTable<PgTable>(column))}"."${column.name}"`;
+      const expected =
+        names.type === "document" && names.packs === "by-pointer" ? 2 : 1;
+      expect(reads.filter((query) => query.includes(qualified))).toHaveLength(
+        expected,
+      );
+    }
+  }
+});
+
+test.each([
+  { reason: "withdrawal", mark: { textWithdrawnAt: LONG_AGO } },
+  { reason: "redaction", mark: { redactedAt: LONG_AGO } },
+] as const)(
+  "$reason hands former standalone objects and individual pack members to removal",
+  async ({ reason, mark }) => {
+    const prior = objectsOf(DECISION_ID, "Kasační stížnost se odmítá.");
+    await retain(prior, FAR_AHEAD);
+    await retain(packMembers(), FAR_AHEAD);
+    await db
+      .update(caseLawDecisions)
+      .set(mark)
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+    const owed = await db
+      .select({ address: caseLawDroppedCopies.address })
+      .from(caseLawDroppedCopies)
+      .where(
+        sql`${caseLawDroppedCopies.owedSince} IS NOT NULL AND ${caseLawDroppedCopies.nextAttemptAt} IS NOT NULL`,
+      );
+    expect(owed.map(({ address }) => address).toSorted()).toEqual(
+      keysOf(prior),
+    );
+    const members = await db
+      .select({ location: caseLawCorpusTombstones.location })
+      .from(caseLawCorpusTombstones)
+      .where(eq(caseLawCorpusTombstones.reason, reason));
+    expect(members.map(({ location }) => location).toSorted()).toEqual(
+      keysOf(packMembers()),
+    );
+    expect(await db.select().from(corpusAddressHolds)).toEqual([]);
+    expect(await reservations()).toEqual([]);
+  },
+);
+
+test("expiry omits a shared pack, a malformed pointer and a live key while releasing the other objects", async () => {
+  const first = objectsOf(DECISION_ID, "Rozsudek se zrušuje.");
+  const packed = packMembers();
+  await retain(packed, FAR_AHEAD);
+  await retain(packed, LONG_AGO);
+  await retain({ ...first, astKey: "pack:unknown" }, LONG_AGO);
+  await db
+    .update(caseLawDecisions)
+    .set({ textS3Key: first.textKey })
+    .where(eq(caseLawDecisions.id, DECISION_ID));
+  expect(await clearExpiredRereadPriorStates({ scopedDb })).toMatchObject({
+    expired: 2,
+  });
+  expect(
+    await db
+      .select({ address: corpusAddressHolds.address })
+      .from(corpusAddressHolds),
+  ).toEqual([{ address: first.sectionsKey }]);
+  expect(await reservations()).toEqual([]);
+});
 
 describe("cleanup of copies no row came to use", () => {
   test("takes the longest overdue first, a page at a time, and never a live upload", async () => {

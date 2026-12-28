@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { useMatch } from "@tanstack/react-router";
+import { useMatch, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -21,7 +21,6 @@ import type { MatterChromeStyle } from "@stll/ui/matter-colors";
 import { Menu, MenuAnchor, MenuPopup } from "@stll/ui/menu";
 import { Separator } from "@stll/ui/separator";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "@stll/ui/sheet";
-import { Skeleton } from "@stll/ui/skeleton";
 import { TOAST_RIGHT_OFFSET_VAR } from "@stll/ui/toast";
 import { useViewportWidth } from "@stll/ui/use-viewport-width";
 import { cn } from "@stll/ui/utils";
@@ -32,12 +31,7 @@ import { ApiVersionMismatchReporter } from "@/components/api-version-mismatch-re
 import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
 import { AppSidebar } from "@/components/app-sidebar";
 import { appSidebarSurfaceOf } from "@/components/app-sidebar-surface";
-import "@/features/case-law/case-decision-details-inspector-registration";
-import "@/features/case-law/case-decision-inspector-registration";
-import "@/features/inbox/signal-inspector-registration";
-import "@/features/knowledge/playbook-editor/playbook-draft-view-registration";
-import "@/features/statutes/provision-inspector-registration";
-import "@/features/statutes/statute-inspector-registration";
+import "@/components/inspector/workspace-inspector-views";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { AppBreadcrumbs } from "@/components/breadcrumbs/app-breadcrumbs";
@@ -47,7 +41,6 @@ import { DocxEditorHost } from "@/components/docx/docx-editor-host";
 import { DragAndDropLiveRegion } from "@/components/drag-and-drop-live-region";
 import { resolveInspectorDockVisibility } from "@/components/inspector/inspector-dock-visibility";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
-import { InspectorTabHeaderPending } from "@/components/inspector/inspector-tab-header-frame";
 import { toggleInspectorPane } from "@/components/inspector/inspector-tab-selection";
 import { getInspectorTabWorkspaceId } from "@/components/inspector/inspector-tab-workspace";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -55,14 +48,22 @@ import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-draft-leave-confirmation";
 import { newChatMatterScope } from "@/components/inspector/new-chat-scope";
 import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-storage";
-import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
+import { InspectorPanelPending } from "@/components/inspector/registered-inspector-view";
+import {
+  DeclineInspectorPaneContext,
+  useRouteInspectorReservation,
+} from "@/components/inspector/route-inspector-entry";
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
+import { useInspectorScopeAttached } from "@/components/inspector/use-inspector-scope-attached";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
 import { NotificationBell } from "@/components/notification-bell";
 import { QuickEntry } from "@/components/quick-entry";
-import { AIAvailabilityProvider } from "@/components/require-ai-key";
+import {
+  AIAvailabilityProvider,
+  useMayChangeAISettings,
+} from "@/components/require-ai-key";
 import { SelfhostUpdateBanner } from "@/components/selfhost-update-banner";
 import { ShortcutEchoHud } from "@/components/shortcut-echo-hud";
 import {
@@ -79,6 +80,7 @@ import { DocumentReferenceUploadDialog } from "@/components/workspaces/document-
 import { useGlobalChatMentionRegistration } from "@/features/chat/hooks/use-global-chat-mention-registration";
 import { MakeSkillReviewDialog } from "@/features/chat/make-skill-review-dialog";
 import { PlaybookPaneLeaveConfirmation } from "@/features/knowledge/playbook-editor/playbook-pane-leave-confirmation";
+import { LawSuggestionRunNotice } from "@/features/law-suggestions/law-suggestion-run-notice";
 import { GlobalTimer } from "@/features/time-timers/global-timer";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
@@ -88,6 +90,7 @@ import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { ChromeHeaderActionsSlot } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { toAuthClientError } from "@/lib/errors/auth";
+import { setAISettingsWay } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -151,19 +154,6 @@ const InspectorRailFallback = () => {
     </div>
   );
 };
-
-// The phone sheet while the panel chunk loads. Its header is the tab header in
-// its pending phase, so the header does not move when the panel replaces it.
-const MobileInspectorFallback = () => (
-  <div className="bg-background flex h-full min-w-0 flex-col">
-    <InspectorTabHeaderPending />
-    <div className="space-y-3 px-4 py-4">
-      <Skeleton className="h-7 w-2/3" />
-      <Skeleton className="h-8 w-full" />
-      <Skeleton className="h-8 w-full" />
-    </div>
-  </div>
-);
 
 /**
  * The signed-in app chrome: sidebar, inspector dock, chat providers and the
@@ -259,12 +249,15 @@ const ProtectedAppFrameInner = ({
   // A page that opens the pane on entry has it reserved until the inspector
   // holds a tab (the page opens its own after mounting); from then on the
   // tabs, and the member minimizing them, decide as anywhere else.
-  const routeOpensInspector = useLeafRouteInspectorEntry() === "opens-page-tab";
-  const hasInspectorTabs = useInspectorTabsStore(
-    (state) => state.tabs.length > 0,
-  );
-  const reserveInspectorPane =
-    reserveRestoredPane || (routeOpensInspector && !hasInspectorTabs);
+  const inspectorTabsRestored = useInspectorScopeAttached({
+    organizationId: inspectorBroadcastOrganizationId,
+    userId: inspectorBroadcastUserId,
+  });
+  const holdsTabs = useInspectorTabsStore((state) => state.tabs.length > 0);
+  const hasInspectorTabs = inspectorTabsRestored && holdsTabs;
+  const { decline: declineInspectorPane, reserved: reservedForPage } =
+    useRouteInspectorReservation({ hasTabs: hasInspectorTabs });
+  const reserveInspectorPane = reserveRestoredPane || reservedForPage;
   const inspectorPaneOpen = useInspectorTabsStore(
     (state) => state.tabs.length > 0 && !state.minimized,
   );
@@ -313,6 +306,7 @@ const ProtectedAppFrameInner = ({
             <AIAvailabilityProvider>
               <ChatEditorProvider>
                 <GlobalChatMentionRegistration />
+                <AISettingsWay />
                 <PlaybookPaneLeaveConfirmation />
                 <MarkdownDraftLeaveConfirmation />
                 <DragAndDropLiveRegion />
@@ -336,7 +330,9 @@ const ProtectedAppFrameInner = ({
                   skipToContentLabel={t("common.skipToContent")}
                   topBar={() => <ProtectedContent />}
                 >
-                  {children}
+                  <DeclineInspectorPaneContext value={declineInspectorPane}>
+                    {children}
+                  </DeclineInspectorPaneContext>
                 </WorkspaceFrame>
                 {/* Above both the outlet and the inspector: the DOCX editor
                     moves between their two slots instead of being rebuilt
@@ -345,6 +341,9 @@ const ProtectedAppFrameInner = ({
                 <QuickEntry />
                 <CreateMatterDialog />
                 <MakeSkillReviewDialog />
+                {/* Not lazy: React holds the inspector's first requests back
+                    for 300 ms after another boundary was revealed. */}
+                <LawSuggestionRunNotice />
                 <AttachedTemplateUploadDialog />
                 <DocumentReferenceUploadDialog />
                 <ExactDuplicateUploadDialog />
@@ -361,6 +360,26 @@ const ProtectedAppFrameInner = ({
 
 function GlobalChatMentionRegistration() {
   useGlobalChatMentionRegistration();
+
+  return null;
+}
+
+/** Gives notices, which show outside this frame, the way to the AI settings. */
+function AISettingsWay() {
+  const navigate = useNavigate();
+  const mayChangeSettings = useMayChangeAISettings();
+  useExternalSyncEffect(() => {
+    if (!mayChangeSettings) {
+      return undefined;
+    }
+    setAISettingsWay(() =>
+      detached(
+        navigate({ to: "/settings/organization/ai" }),
+        "protected-app.open-ai-settings",
+      ),
+    );
+    return () => setAISettingsWay(null);
+  }, [mayChangeSettings, navigate]);
 
   return null;
 }
@@ -662,11 +681,8 @@ function WorkspaceInspectorSidePanel({
         }}
         open={sheetOpen}
       >
-        {/* The sheet's default edge width leaves the page peeking past the
-            backdrop, as the sidebar sheet does, so a tap outside dismisses
-            it from either edge. */}
         <SheetPopup
-          className="h-dvh md:hidden"
+          className="h-dvh w-full max-w-none md:hidden"
           showCloseButton={false}
           side="inline-end"
           style={routeMatterChromeStyle}
@@ -674,7 +690,7 @@ function WorkspaceInspectorSidePanel({
           <SheetHeader className="sr-only">
             <SheetTitle>{t("inspector.title")}</SheetTitle>
           </SheetHeader>
-          <Suspense fallback={<MobileInspectorFallback />}>
+          <Suspense fallback={<InspectorPanelPending />}>
             <LazyInspectorPanel
               routeMatterColor={routeMatterColor}
               workspaceId={activeWorkspaceId}

@@ -8,24 +8,32 @@ import { useTranslations } from "use-intl";
 import {
   NOTIFICATION_ENTITY_TYPE,
   NOTIFICATION_KIND,
+  NOTIFICATION_MUTE_STATE,
+  notificationItemKey,
 } from "@stll/api-contract/notifications";
 import type {
   NotificationEntityType,
   NotificationKind,
+  NotificationMuteState,
 } from "@stll/api-contract/notifications";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import {
   AtSignIcon,
-  CircleAlertIcon,
+  BellIcon,
+  BellOffIcon,
+  CircleCheckIcon,
+  CircleOffIcon,
   FileCheckIcon,
+  InboxIcon,
   LaptopIcon,
   MegaphoneIcon,
   MessageSquareIcon,
+  RotateCcwIcon,
   SquareCheckIcon,
   TriangleAlertIcon,
-  WorkflowIcon,
+  UsersIcon,
 } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
 import { notificationSnapshot } from "@stll/ui/notification-history";
@@ -35,11 +43,14 @@ import {
 } from "@stll/ui/notification-panel";
 import type { NotificationBellPlacement } from "@stll/ui/notification-panel";
 import { Popover, PopoverClose } from "@stll/ui/popover";
+import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { openEntityInInspector } from "@/components/chat/entity-open";
+import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { UserIdentityAvatar } from "@/components/user-avatar";
+import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -55,6 +66,7 @@ import {
   refetchFirstNotificationsPage,
 } from "@/lib/notifications/notification-queries";
 import type { Notification } from "@/lib/notifications/notification-queries";
+import { useSetTaskMuteState } from "@/lib/notifications/task-mute";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { toSafeId } from "@/lib/safe-id";
@@ -64,8 +76,7 @@ import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view
 
 /**
  * Unread awareness for the signed-in person: mentions, task assignments,
- * finished exports, flow-run outcomes and announcements, read or unread and
- * nothing else.
+ * finished exports and announcements, read or unread and nothing else.
  * Deliberately not a work surface — anything with a deadline or an owner
  * belongs to My Work, not here.
  */
@@ -93,7 +104,12 @@ export const NotificationBell = ({
   // right no matter how little history this client holds. A failed read is not
   // "nothing unread": the badge stays dark either way, so the error has to be
   // said out loud rather than rendered as the calm empty state.
-  const snapshot = data === undefined ? null : notificationSnapshot(data.pages);
+  const snapshot =
+    data === undefined
+      ? null
+      : notificationSnapshot(data.pages, (row) =>
+          row.kind === null ? row.groupKey : notificationItemKey(row),
+        );
   const unreadCount = snapshot?.unreadCount ?? 0;
 
   useUnreadFaviconDot(unreadCount > 0);
@@ -108,6 +124,8 @@ export const NotificationBell = ({
     });
     notifyUserError(listError, t("common.unexpectedError"));
   }, [analytics, listError, t]);
+
+  const setTaskMuteState = useSetTaskMuteState();
 
   const reportFailure = (error: unknown) => {
     notifyUserError(error, t("errors.actionFailed"));
@@ -174,6 +192,9 @@ export const NotificationBell = ({
         onMarkAllRead={() => {
           detached(markAllRead(), "notification-bell.mark-all-read");
         }}
+        onMute={(task) => {
+          setTaskMuteState.mutate(task);
+        }}
         onRead={(notification) => {
           detached(markRead(notification), "notification-bell.mark-read");
         }}
@@ -187,6 +208,13 @@ export const NotificationBell = ({
   );
 };
 
+/** What the bell's row asks for: one task's news on or off. */
+type TaskMuteRequest = {
+  muteState: NotificationMuteState;
+  taskId: string;
+  workspaceId: string;
+};
+
 type NotificationPanelProps = {
   hasOlder: boolean;
   isFetchingOlder: boolean;
@@ -194,6 +222,7 @@ type NotificationPanelProps = {
   listError: Error | null;
   onLoadOlder: () => void;
   onMarkAllRead: () => void;
+  onMute: (task: TaskMuteRequest) => void;
   onRead: (notification: Notification) => void;
   onRetry: () => void;
   placement: NotificationBellPlacement;
@@ -212,6 +241,7 @@ export const NotificationPanel = ({
   listError,
   onLoadOlder,
   onMarkAllRead,
+  onMute,
   onRead,
   onRetry,
   placement,
@@ -248,6 +278,7 @@ export const NotificationPanel = ({
       renderRow={(notification) => (
         <NotificationRow
           notification={notification}
+          onMute={onMute}
           onRead={() => onRead(notification)}
         />
       )}
@@ -258,62 +289,147 @@ export const NotificationPanel = ({
 
 type NotificationRowProps = {
   notification: Notification;
+  onMute: (task: TaskMuteRequest) => void;
   onRead: () => void;
 };
 
-const NotificationRow = ({ notification, onRead }: NotificationRowProps) => {
+/**
+ * One item with its newest news: the item's name leads and the news stands
+ * under it. An item without a name of its own is its news alone, and one that
+ * cannot be opened any more says only that, in place of a link.
+ */
+const NotificationRow = ({
+  notification,
+  onMute,
+  onRead,
+}: NotificationRowProps) => {
   const t = useTranslations();
   const relativeTime = useRelativeTime();
+  const { item, unreadEventCount } = notification;
   const unread = notification.readAt === null;
+  const message =
+    item.status === "unavailable" ? (
+      t("notifications.cannotOpen")
+    ) : (
+      <NotificationMessage notification={notification} />
+    );
+  const name = item.status === "available" ? item.name : null;
+  // The dot already says that one thing is new.
+  const hasMore = unreadEventCount > 1;
   const rowClassName =
-    "hover:bg-muted focus-visible:ring-ring mx-1.5 flex items-start gap-3 rounded-lg px-2.5 py-2.5 text-start text-sm outline-none focus-visible:ring-2";
+    "hover:bg-muted focus-visible:ring-ring ms-1.5 flex items-start gap-3 rounded-lg px-2.5 py-2.5 text-start text-sm outline-none focus-visible:ring-2";
   const body = (
     <>
       <NotificationAvatar notification={notification} />
-      <span
-        className={cn(
-          "min-w-0 flex-1 leading-snug",
-          unread ? "text-foreground" : "text-muted-foreground",
-        )}
-      >
-        <NotificationMessage notification={notification} />
-      </span>
-      <span className="flex shrink-0 items-center gap-2 pt-px">
-        <time
-          className="text-muted-foreground text-xs tabular-nums"
-          dateTime={notification.createdAt}
-        >
-          {relativeTime(notification.createdAt)}
-        </time>
-        <span
-          aria-label={unread ? t("common.unread") : undefined}
-          className={cn(
-            "size-2 rounded-full",
-            unread ? "bg-primary" : "bg-transparent",
+      <span className="min-w-0 flex-1 leading-snug">
+        <span className="flex items-start gap-2">
+          {name === null ? (
+            <span
+              className={cn(
+                "min-w-0 flex-1",
+                unread ? "text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {message}
+            </span>
+          ) : (
+            <TruncatedText
+              className={cn("min-w-0 flex-1", unread && "font-medium")}
+            >
+              <BidiText>{name}</BidiText>
+            </TruncatedText>
           )}
-          role={unread ? "img" : undefined}
-        />
+          <time
+            className="text-muted-foreground shrink-0 text-xs leading-5 tabular-nums"
+            dateTime={notification.createdAt}
+          >
+            {relativeTime(notification.createdAt)}
+          </time>
+          <span
+            aria-label={unread ? t("common.unread") : undefined}
+            className={cn(
+              "mt-1.5 size-2 shrink-0 rounded-full",
+              unread ? "bg-primary" : "bg-transparent",
+            )}
+            role={unread ? "img" : undefined}
+          />
+        </span>
+        {(name !== null || hasMore) && (
+          <span className="text-muted-foreground flex gap-2 pe-4 text-xs">
+            <span className="min-w-0 flex-1">
+              {name === null ? null : message}
+            </span>
+            {hasMore && (
+              <span className="shrink-0 tabular-nums">
+                {t("notifications.newCount", { count: unreadEventCount })}
+              </span>
+            )}
+          </span>
+        )}
       </span>
     </>
   );
   const target = notificationTarget(notification);
 
   return (
-    <li className="flex flex-col">
-      {target === null ? (
-        <Button className="block w-full" onClick={onRead} variant="plain">
-          <span className={rowClassName}>{body}</span>
-        </Button>
-      ) : (
-        <NotificationLink
-          className={rowClassName}
-          onRead={onRead}
-          target={target}
-        >
-          {body}
-        </NotificationLink>
-      )}
+    <li className="group/notification flex items-start">
+      <div className="flex min-w-0 flex-1 flex-col">
+        {target === null ? (
+          <MarkReadButton className={rowClassName} onRead={onRead}>
+            {body}
+          </MarkReadButton>
+        ) : (
+          <NotificationLink
+            className={rowClassName}
+            commentId={notification.commentId}
+            onRead={onRead}
+            target={target}
+          >
+            {body}
+          </NotificationLink>
+        )}
+      </div>
+      {/* Kept for every row, so their times line up. */}
+      <div className="me-1.5 flex w-7 shrink-0 justify-center pt-2">
+        <NotificationMuteButton notification={notification} onMute={onMute} />
+      </div>
     </li>
+  );
+};
+
+/** Beside the row it silences; nothing where the item cannot be muted. */
+const NotificationMuteButton = ({
+  notification: { entityId, muteState, workspaceId },
+  onMute,
+}: Pick<NotificationRowProps, "notification" | "onMute">) => {
+  const t = useTranslations();
+  if (muteState === null || entityId === null || workspaceId === null) {
+    return null;
+  }
+  const task = { taskId: entityId, workspaceId };
+  return muteState === NOTIFICATION_MUTE_STATE.muted ? (
+    <Button
+      aria-label={t("notifications.mute.unmute")}
+      onClick={() =>
+        onMute({ ...task, muteState: NOTIFICATION_MUTE_STATE.unmuted })
+      }
+      size="icon-xs"
+      variant="ghost"
+    >
+      <BellOffIcon />
+    </Button>
+  ) : (
+    <Button
+      aria-label={t("notifications.mute.mute")}
+      className="opacity-0 group-hover/notification:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+      onClick={() =>
+        onMute({ ...task, muteState: NOTIFICATION_MUTE_STATE.muted })
+      }
+      size="icon-xs"
+      variant="ghost"
+    >
+      <BellIcon />
+    </Button>
   );
 };
 
@@ -325,7 +441,13 @@ const NotificationRow = ({ notification, onRead }: NotificationRowProps) => {
 const NOTIFICATION_MARK = {
   [NOTIFICATION_KIND.MENTION]: { icon: AtSignIcon, tone: null },
   [NOTIFICATION_KIND.COMMENT]: { icon: MessageSquareIcon, tone: null },
+  [NOTIFICATION_KIND.CHAT_COMMENT]: { icon: MessageSquareIcon, tone: null },
+  [NOTIFICATION_KIND.CHAT_SHARED]: { icon: UsersIcon, tone: null },
   [NOTIFICATION_KIND.TASK_ASSIGNED]: { icon: SquareCheckIcon, tone: null },
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: { icon: InboxIcon, tone: null },
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: { icon: CircleCheckIcon, tone: null },
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: { icon: CircleOffIcon, tone: null },
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: { icon: RotateCcwIcon, tone: null },
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: {
     icon: FileCheckIcon,
     tone: null,
@@ -333,15 +455,6 @@ const NOTIFICATION_MARK = {
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: {
     icon: TriangleAlertIcon,
     tone: "text-destructive",
-  },
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: { icon: WorkflowIcon, tone: null },
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: {
-    icon: TriangleAlertIcon,
-    tone: "text-destructive",
-  },
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: {
-    icon: CircleAlertIcon,
-    tone: "text-warning-foreground",
   },
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: { icon: LaptopIcon, tone: null },
   [NOTIFICATION_KIND.ANNOUNCEMENT]: { icon: MegaphoneIcon, tone: null },
@@ -355,7 +468,13 @@ const notificationActor = ({ kind, metadata }: Notification): string | null => {
   if (
     kind !== NOTIFICATION_KIND.MENTION &&
     kind !== NOTIFICATION_KIND.COMMENT &&
-    kind !== NOTIFICATION_KIND.TASK_ASSIGNED
+    kind !== NOTIFICATION_KIND.CHAT_COMMENT &&
+    kind !== NOTIFICATION_KIND.CHAT_SHARED &&
+    kind !== NOTIFICATION_KIND.TASK_ASSIGNED &&
+    kind !== NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON &&
+    kind !== NOTIFICATION_KIND.REQUEST_ACCEPTED &&
+    kind !== NOTIFICATION_KIND.REQUEST_DECLINED &&
+    kind !== NOTIFICATION_KIND.REQUEST_REOPENED
   ) {
     return null;
   }
@@ -368,7 +487,10 @@ const NotificationAvatar = ({
 }: {
   notification: Notification;
 }) => {
-  const { icon: Icon, tone } = NOTIFICATION_MARK[notification.kind];
+  const { icon: Icon, tone } =
+    notification.kind === null
+      ? { icon: BellIcon, tone: null }
+      : NOTIFICATION_MARK[notification.kind];
   const actorName = notificationActor(notification);
   if (actorName === null) {
     return (
@@ -392,47 +514,78 @@ const NotificationAvatar = ({
 
 type NotificationTarget =
   | {
+      commentId: string | null;
       entityId: string;
       entityType: typeof NOTIFICATION_ENTITY_TYPE.CHAT_THREAD;
       workspaceId: string | null;
     }
+  | { entityType: typeof NOTIFICATION_ENTITY_TYPE.SIGNAL }
   | {
+      /** The comment to show, where a document was opened for one. */
+      documentComment: Notification["documentComment"];
       entityId: string;
       entityType: Exclude<
         NotificationEntityType,
-        typeof NOTIFICATION_ENTITY_TYPE.CHAT_THREAD
+        | typeof NOTIFICATION_ENTITY_TYPE.CHAT_THREAD
+        | typeof NOTIFICATION_ENTITY_TYPE.SIGNAL
       >;
       workspaceId: string;
     };
 
 /**
  * The deep link this row can offer, or `null` when it cannot: an announcement
- * points at nothing, and a pointer whose matter has been deleted keeps its
- * message but loses its workspace. Every matter target route is
+ * points at nothing, and what a pointer names may be deleted, alone or with
+ * its matter. Every matter target route is
  * `/workspaces/$workspaceId/...`, so all three parts are required — a row
  * missing any of them renders as text rather than as a link that dead-ends.
- * A chat opens by its id alone, inside or outside a matter.
+ * A chat opens by its id alone, inside or outside a matter, and an item of the
+ * Inbox opens there.
  */
 const notificationTarget = ({
+  commentId,
+  documentComment,
   entityId,
   entityType,
+  item,
   workspaceId,
 }: Notification): NotificationTarget | null => {
-  if (entityType === null || entityId === null) {
+  if (
+    entityType === null ||
+    entityId === null ||
+    item.status === "unavailable"
+  ) {
     return null;
   }
   if (entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
-    return { entityId, entityType, workspaceId };
+    return { commentId, entityId, entityType, workspaceId };
   }
-  return workspaceId === null ? null : { entityId, entityType, workspaceId };
+  if (entityType === NOTIFICATION_ENTITY_TYPE.SIGNAL) {
+    return { entityType };
+  }
+  return workspaceId === null
+    ? null
+    : { documentComment, entityId, entityType, workspaceId };
 };
 
 type NotificationLinkProps = {
   children: ReactNode;
   className: string;
+  /** The comment the row tells of; null opens the target itself. */
+  commentId: string | null;
   onRead: () => void;
   target: NotificationTarget;
 };
+
+/** A notification without an available destination can still be marked read. */
+const MarkReadButton = ({
+  children,
+  className,
+  onRead,
+}: Pick<NotificationLinkProps, "children" | "className" | "onRead">) => (
+  <Button className="block w-full" onClick={onRead} variant="plain">
+    <span className={className}>{children}</span>
+  </Button>
+);
 
 /**
  * Where each entity type opens. The switch is exhaustive over
@@ -446,14 +599,24 @@ type NotificationLinkProps = {
 const NotificationLink = ({
   children,
   className,
+  commentId,
   onRead,
   target,
 }: NotificationLinkProps) => {
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
+  const inboxEnabled = useInboxPreviewEnabled();
   const openTask = useInspectorTabsStore((state) => state.openTask);
+  const requestCommentFocus = useInspectorCommandStore(
+    (state) => state.requestCommentFocus,
+  );
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const router = useRouter();
+  const markRead = (
+    <MarkReadButton className={className} onRead={onRead}>
+      {children}
+    </MarkReadButton>
+  );
   if (target.entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
     return (
       <PopoverClose
@@ -462,6 +625,7 @@ const NotificationLink = ({
             className={className}
             onClick={onRead}
             {...chatThreadRoute({
+              commentId: target.commentId,
               threadId: target.entityId,
               workspaceId: target.workspaceId,
             })}
@@ -472,7 +636,19 @@ const NotificationLink = ({
       </PopoverClose>
     );
   }
-  const { entityId, entityType, workspaceId } = target;
+  if (target.entityType === NOTIFICATION_ENTITY_TYPE.SIGNAL) {
+    if (!inboxEnabled) {
+      return markRead;
+    }
+    return (
+      <PopoverClose
+        render={<Link className={className} onClick={onRead} to="/inbox" />}
+      >
+        {children}
+      </PopoverClose>
+    );
+  }
+  const { documentComment, entityId, entityType, workspaceId } = target;
   // The tree reveals the document first, so the inspector opens over its
   // matter, as a document found in search does.
   const openDocument = async () => {
@@ -488,6 +664,7 @@ const NotificationLink = ({
       return;
     }
     await openEntityInInspector({
+      comment: documentComment ?? undefined,
       documentOnScreen: getCurrentWorkspaceDocument(router.state.matches),
       entityId,
       // The pointer carries no name; the tab takes the one the entity read
@@ -513,7 +690,7 @@ const NotificationLink = ({
     // surface the comment lives on.
     case NOTIFICATION_ENTITY_TYPE.ENTITY:
       if (!legalListsEnabled) {
-        return <span className={className}>{children}</span>;
+        return markRead;
       }
       return (
         <PopoverClose
@@ -552,6 +729,9 @@ const NotificationLink = ({
           onClick={() => {
             onRead();
             openTask({ taskId: entityId, workspaceId });
+            if (commentId !== null) {
+              requestCommentFocus({ tabId: entityId, commentId });
+            }
             detached(
               navigate({
                 to: "/workspaces/$workspaceId",
@@ -562,22 +742,6 @@ const NotificationLink = ({
           }}
         >
           <span className={className}>{children}</span>
-        </PopoverClose>
-      );
-    case NOTIFICATION_ENTITY_TYPE.FLOW_RUN:
-      return (
-        <PopoverClose
-          render={
-            <Link
-              className={className}
-              onClick={onRead}
-              params={{ workspaceId }}
-              search={{ run: entityId }}
-              to="/workspaces/$workspaceId/workflows"
-            />
-          }
-        >
-          {children}
         </PopoverClose>
       );
     default:
@@ -598,15 +762,18 @@ const NotificationLink = ({
 const NOTIFICATION_MESSAGE_KEY = {
   [NOTIFICATION_KIND.MENTION]: "notifications.kind.mention",
   [NOTIFICATION_KIND.COMMENT]: "notifications.kind.comment",
+  [NOTIFICATION_KIND.CHAT_COMMENT]: "notifications.kind.chatComment",
+  [NOTIFICATION_KIND.CHAT_SHARED]: "notifications.kind.chatShared",
   [NOTIFICATION_KIND.TASK_ASSIGNED]: "notifications.kind.taskAssigned",
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]:
+    "notifications.kind.inboxItemPassedOn",
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: "notifications.kind.requestAccepted",
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: "notifications.kind.requestDeclined",
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: "notifications.kind.requestReopened",
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]:
     "notifications.kind.reportExportSucceeded",
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]:
     "notifications.kind.reportExportFailed",
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: "notifications.kind.flowRunCompleted",
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: "notifications.kind.flowRunFailed",
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]:
-    "notifications.kind.flowRunAwaitingApproval",
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]:
     "notifications.kind.localRunLimitReset",
   [NOTIFICATION_KIND.ANNOUNCEMENT]: "notifications.kind.announcement",
@@ -645,16 +812,18 @@ const NotificationMessage = ({
   notification: Notification;
 }): ReactNode => {
   const t = useTranslations();
-  // Every dynamic fragment below is somebody's name, a flow's name, or an
-  // operator's title: user-authored text of unknown direction dropped into a
-  // sentence whose direction comes from the UI locale. Without the isolate,
-  // a Latin name inside an Arabic sentence drags neighbouring punctuation
-  // across it. `bdi` is the tag the message declares; `BidiText` renders it.
+  // Every dynamic fragment below is somebody's name or an operator's title:
+  // user-authored text of unknown direction dropped into a sentence whose
+  // direction comes from the UI locale. Without the isolate, a Latin name
+  // inside an Arabic sentence drags neighbouring punctuation across it. `bdi`
+  // is the tag the message declares; `BidiText` renders it.
   // Names carry the row's weight; the verbs around them stay regular.
   const bdi = (chunks: ReactNode) => (
     <BidiText className="font-medium">{chunks}</BidiText>
   );
   switch (kind) {
+    case null:
+      return t("notifications.cannotOpen");
     case NOTIFICATION_KIND.MENTION:
       return t.rich("notifications.kind.mention", {
         actorName: parameter(metadata, "actorName"),
@@ -665,8 +834,38 @@ const NotificationMessage = ({
         actorName: parameter(metadata, "actorName"),
         bdi,
       });
+    case NOTIFICATION_KIND.CHAT_COMMENT:
+      return t.rich("notifications.kind.chatComment", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.CHAT_SHARED:
+      return t.rich("notifications.kind.chatShared", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
     case NOTIFICATION_KIND.TASK_ASSIGNED:
       return t.rich("notifications.kind.taskAssigned", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON:
+      return t.rich("notifications.kind.inboxItemPassedOn", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.REQUEST_ACCEPTED:
+      return t.rich("notifications.kind.requestAccepted", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.REQUEST_DECLINED:
+      return t.rich("notifications.kind.requestDeclined", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.REQUEST_REOPENED:
+      return t.rich("notifications.kind.requestReopened", {
         actorName: parameter(metadata, "actorName"),
         bdi,
       });
@@ -678,21 +877,6 @@ const NotificationMessage = ({
       return t(
         NOTIFICATION_MESSAGE_KEY[NOTIFICATION_KIND.REPORT_EXPORT_FAILED],
       );
-    case NOTIFICATION_KIND.FLOW_RUN_COMPLETED:
-      return t.rich("notifications.kind.flowRunCompleted", {
-        bdi,
-        flowName: parameter(metadata, "flowName"),
-      });
-    case NOTIFICATION_KIND.FLOW_RUN_FAILED:
-      return t.rich("notifications.kind.flowRunFailed", {
-        bdi,
-        flowName: parameter(metadata, "flowName"),
-      });
-    case NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL:
-      return t.rich("notifications.kind.flowRunAwaitingApproval", {
-        bdi,
-        flowName: parameter(metadata, "flowName"),
-      });
     case NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET:
       return t(
         NOTIFICATION_MESSAGE_KEY[NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET],

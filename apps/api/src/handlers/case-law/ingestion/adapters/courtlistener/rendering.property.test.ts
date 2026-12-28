@@ -227,7 +227,6 @@ test("other editions retain outside blocks and local citations without changing 
     "unresolved",
     "identified",
     "identified",
-    "identified",
   ]);
   expect(occurrences.at(2)?.target).toEqual(occurrences.at(3)?.target);
   expect(occurrences.at(0)?.target).not.toEqual(occurrences.at(3)?.target);

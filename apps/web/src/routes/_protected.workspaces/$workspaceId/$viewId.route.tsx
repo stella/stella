@@ -7,7 +7,6 @@ import {
   resolveKanbanGroupBy,
   toISODate,
 } from "@/components/workspaces/entity-utils";
-import { windowIncludesAssignees } from "@/components/workspaces/kanban/kanban-view.logic";
 import { resolveEntityFind } from "@/components/workspaces/table/entity-find.logic";
 import { UNRESTRICTED_FIND } from "@/components/workspaces/table/table-find.logic";
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
@@ -19,6 +18,7 @@ import { loadRouteResource } from "@/lib/errors/route-resource";
 import {
   ensureRouteInfiniteQueryData,
   ensureRouteQueryData,
+  prefetchRouteInfiniteQuery,
   prefetchRouteQuery,
 } from "@/lib/react-query";
 import type { EntityKind } from "@/lib/types";
@@ -54,6 +54,7 @@ import {
   routeSearchSchema,
 } from "@/route-search-params";
 import { VIEW_SWITCH_PENDING } from "@/routes/-pending-view.logic";
+import { windowIncludesAssignees } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.logic";
 import { includesListItems } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 
 import { ViewPage } from "./-$viewId.route.page";
@@ -236,27 +237,29 @@ export const Route = createFileRoute(
       if (isDocumentRoute) {
         return;
       }
-      // The list suspends on its first page; the address card reads its
-      // query without suspending, so a failed prefetch only reports.
+      // The view reads both without suspending and says itself what could
+      // not be read, so a failed prefetch only reports.
+      const report = (error: unknown) => {
+        getAnalytics().captureError(error, {
+          fingerprintKey:
+            "workspaces.workspaceId.viewId.route.loader:failure-4",
+          scope: {
+            type: "request",
+            method: "GET",
+            routeTemplate: "/_protected/workspaces/$workspaceId/$viewId",
+          },
+        });
+      };
       await Promise.all([
-        ensureRouteInfiniteQueryData(
+        prefetchRouteInfiniteQuery(
           queryClient,
           correspondenceInfiniteOptions(workspaceId, CORRESPONDENCE_PAGE_SIZE),
+          report,
         ),
         prefetchRouteQuery(
           queryClient,
           correspondenceAddressOptions(workspaceId),
-          (error: unknown) => {
-            getAnalytics().captureError(error, {
-              fingerprintKey:
-                "workspaces.workspaceId.viewId.route.loader:failure-4",
-              scope: {
-                type: "request",
-                method: "GET",
-                routeTemplate: "/_protected/workspaces/$workspaceId/$viewId",
-              },
-            });
-          },
+          report,
         ),
       ]);
       return;

@@ -7,6 +7,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -18,6 +19,7 @@ import {
   type HarnessEvent,
   harnessEventsToChunks,
   harnessSessionId,
+  type HarnessToolCall,
 } from "@stll/agent-engine";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
 import {
@@ -98,6 +100,7 @@ import {
   desktopRunnerFolderRestores,
   desktopRunnerRuns,
   desktopRunners,
+  desktopRunnerToolGrants,
   featureEnrolments,
   userFiles,
   workspaceMembers,
@@ -192,6 +195,7 @@ import {
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { normalizeChatMessageHtml } from "@/api/lib/markdown/chat-message";
+import { logger } from "@/api/lib/observability/logger";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { abortControllerFromSignal } from "@/api/lib/tanstack-ai-generate";
@@ -200,6 +204,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { unsafeFixture } from "@/api/tests/helpers/chat-fixtures";
 import { CREDENTIALS } from "@/api/tests/helpers/credential-fixtures";
 import { createDesktopDeviceSigner } from "@/api/tests/helpers/desktop-device-proof";
 import { unqueuedSteers } from "@/api/tests/helpers/steered-queue";
@@ -1311,6 +1316,75 @@ describe("run messages", () => {
     }
   });
 
+  test("a request named by a UUID that is not in lower case is refused unstored", async () => {
+    const requestId = Bun.randomUUIDv7();
+    const respelled = requestId.toUpperCase();
+    const asking = (...requestIds: string[]) => ({
+      type: "run.event",
+      chunk: {
+        type: "RUN_FINISHED",
+        runId: "desktop-run",
+        threadId: "desktop-thread",
+        outcome: {
+          type: "interrupt",
+          interrupts: requestIds.map((id) => ({
+            id,
+            reason: "approval",
+            toolCallId: "item_a",
+            metadata: { kind: "approval" },
+          })),
+        },
+      },
+    });
+    const desktopId = Bun.randomUUIDv7();
+    for (const message of [
+      asking(respelled),
+      asking(requestId, respelled),
+      {
+        type: "run.approval_request",
+        requestId: respelled,
+        kind: "command",
+        summary: "Run the test suite",
+      },
+    ]) {
+      // One installation throughout: the account holds few runners.
+      const desktop = await openDesktop(first, desktopId);
+      await desktop.hello();
+      const runId = await assignRun(desktopId);
+      await desktop.receive("run.start", ofRun(runId));
+      desktop.send({ type: "run.accepted", runId });
+      desktop.send({ ...message, runId, seq: 1 });
+      expect(await desktop.closed).toEqual({ code: 1008, reason: "invalid" });
+      expect(await storedSeqs(runId)).toEqual([]);
+    }
+  });
+
+  test("a chunk that asks no request is stored whatever ids it carries", async () => {
+    const { runId, desktop } = await acceptedRun(first);
+    const id = Bun.randomUUIDv7().toUpperCase();
+    const chunks = [
+      // The close of a request no card shows, under the harness's own id.
+      {
+        type: "CUSTOM",
+        name: DESKTOP_RUNNER_REQUEST_EVENT,
+        value: { requestId: id, status: "cancelled" },
+      },
+      {
+        type: "TEXT_MESSAGE_CONTENT",
+        messageId: "message",
+        delta: "text",
+        outcome: { type: "interrupt", interrupts: [{ id }] },
+      },
+    ];
+    for (const [index, chunk] of chunks.entries()) {
+      const seq = index + 1;
+      desktop.send({ type: "run.event", runId, seq, chunk });
+      expect(await desktop.receive("ack")).toEqual({ type: "ack", runId, seq });
+    }
+    expect(await storedSeqs(runId)).toHaveLength(chunks.length);
+    await desktop.close();
+  });
+
   test("a frame over the limit closes the socket with 1009", async () => {
     const desktop = await openDesktop(first, Bun.randomUUIDv7());
     await desktop.hello();
@@ -1581,7 +1655,9 @@ describe("approval modes and reasoning efforts", () => {
     for (const approvals of ["auto", "full_auto"] as const) {
       expect(
         (await control.startRun(startInput(desktopId, approvals))).unwrap(),
-      ).toEqual({ type: "approvals_unavailable" });
+      ).toEqual({
+        type: "approvals_unavailable",
+      });
     }
     const effortful = (
       await control.startRun({
@@ -2454,13 +2530,14 @@ describe("runs whose access ended", () => {
           reference: `RUN-${id}`,
           visibility,
         });
-        await tx
-          .insert(workspaceMembers)
-          .values(
-            [ids.userAdmin, ...members.map(({ userId }) => userId)].map(
-              (userId) => ({ workspaceId: id, userId }),
-            ),
-          );
+        await tx.insert(workspaceMembers).values(
+          [ids.userAdmin, ...members.map(({ userId }) => userId)].map(
+            (userId) => ({
+              workspaceId: id,
+              userId,
+            }),
+          ),
+        );
       });
       return id;
     };
@@ -3760,6 +3837,13 @@ describe("chat turns on a computer", () => {
     return await openTurn(chatThreadId, userMessageId);
   };
 
+  /**
+   * When a turn settles: the test clock, or the database's own time while no
+   * test has moved the clock past it. A turn's start is the database's.
+   */
+  const settledNow = () =>
+    sql<Date>`greatest(now(), ${new Date(clock.now).toISOString()}::timestamptz)`;
+
   /** End the thread's live turn as `reason` cancels it, with no message. */
   const cancelTurn = async (
     turnId: SafeId<"chatTurn">,
@@ -3772,7 +3856,7 @@ describe("chat turns on a computer", () => {
         cancellationReason: reason,
         executionId: null,
         leaseExpiresAt: null,
-        settledAt: new Date(clock.now),
+        settledAt: settledNow(),
       })
       .where(eq(chatTurns.id, turnId));
   };
@@ -3799,7 +3883,7 @@ describe("chat turns on a computer", () => {
         failureRetryable: true,
         executionId: null,
         leaseExpiresAt: null,
-        settledAt: new Date(clock.now),
+        settledAt: settledNow(),
       })
       .where(eq(chatTurns.id, turnId));
   };
@@ -3827,7 +3911,7 @@ describe("chat turns on a computer", () => {
         assistantMessageId,
         executionId: null,
         leaseExpiresAt: null,
-        settledAt: new Date(clock.now),
+        settledAt: settledNow(),
       })
       .where(eq(chatTurns.id, turnId));
   };
@@ -3935,7 +4019,12 @@ describe("chat turns on a computer", () => {
         });
       },
       finish: async (
-        outcome: "completed" | "interrupted" | "limit_reached" | "needs_login",
+        outcome:
+          | "completed"
+          | "failed"
+          | "interrupted"
+          | "limit_reached"
+          | "needs_login",
         sessionId: string | null,
         /** Where a completed turn ended in the session. */
         boundary: string | null = null,
@@ -4434,7 +4523,10 @@ describe("chat turns on a computer", () => {
             toolCallId,
             toolName: "search",
             input: {},
-            approval: { id: "forged", needsApproval: true },
+            approval: {
+              id: unsafeFixture("an approval a harness made up", "forged"),
+              needsApproval: true,
+            },
           },
         },
         { name: "tool-input-available", value: { toolCallId, input: {} } },
@@ -4510,7 +4602,9 @@ describe("chat turns on a computer", () => {
       // The adapter's own block is all that stays.
       expect(
         chunks.find(({ type }) => type === EventType.TEXT_MESSAGE_START),
-      ).toMatchObject({ metadata: { tanstack: { model: "gpt-test" } } });
+      ).toMatchObject({
+        metadata: { tanstack: { model: "gpt-test" } },
+      });
       expect(
         chunks.some(({ type }) => type === EventType.TEXT_MESSAGE_CONTENT),
       ).toBe(true);
@@ -5192,7 +5286,12 @@ describe("chat turns on a computer", () => {
       chatThreadId: SafeId<"chatThread">,
       turnId: SafeId<"chatTurn">,
       chunks: (runId: string) => Promise<unknown[]>,
-      outcome: "interrupted" | "needs_login",
+      outcome: "failed" | "interrupted" | "needs_login",
+      /** The session the finish names, or why it says it was lost. */
+      session?: {
+        id: string | null;
+        lost: DesktopRunnerSessionLossReason | null;
+      },
     ) => {
       const { desktop } = shared();
       const turn = collect(
@@ -5219,11 +5318,154 @@ describe("chat turns on a computer", () => {
       desktop.send({ type: "run.accepted", runId: start.runId });
       const run = desktopRun(desktop, start.runId);
       await run.events(await chunks(start.runId));
-      await run.finish(outcome, null);
+      await run.finish(
+        outcome,
+        session?.id ?? null,
+        null,
+        session?.lost ?? null,
+      );
       await turn.done;
       await failTurn(chatThreadId, turnId);
       return start.harnessSessionId;
     };
+
+    test("a turn after a failed run that names its session resumes it", async () => {
+      const { chatThreadId } = await answeredThread("codex-session-failed");
+      const failedTurnId = await startTurn(chatThreadId);
+      await failedRunTurn(
+        chatThreadId,
+        failedTurnId,
+        async () => [],
+        "failed",
+        { id: "codex-session-failed", lost: null },
+      );
+      const nextTurnId = await startTurn(chatThreadId);
+      expect(
+        await runTurn(chatThreadId, nextTurnId, "codex-session-failed"),
+      ).toBe("codex-session-failed");
+    });
+
+    test("a turn after a failed run that lost its session starts fresh, and so does the failed one sent again", async () => {
+      await whileForking(async () => {
+        const LOST = { id: null, lost: "session_not_saved" } as const;
+        const followed = await answeredThread("codex-session-refused");
+        const failedTurnId = await startTurn(followed.chatThreadId);
+        expect(
+          await failedRunTurn(
+            followed.chatThreadId,
+            failedTurnId,
+            async () => [],
+            "failed",
+            LOST,
+          ),
+        ).toBe("codex-session-refused");
+        const nextTurnId = await startTurn(followed.chatThreadId);
+        expect(
+          await runTurnStart(
+            followed.chatThreadId,
+            nextTurnId,
+            "codex-session-after",
+          ),
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: "session_not_saved",
+        });
+
+        const retried = await answeredThread("codex-session-refused-again");
+        const refusedTurnId = await startTurn(retried.chatThreadId);
+        await failedRunTurn(
+          retried.chatThreadId,
+          refusedTurnId,
+          async () => [],
+          "failed",
+          LOST,
+        );
+        // The answer before it is an earlier run's, at a recorded boundary of
+        // the session that was lost: not a point to continue from.
+        const again = await replayFrom(
+          retried.chatThreadId,
+          await askedBy(refusedTurnId),
+          "Work on the matter",
+        );
+        expect(
+          await runTurnStart(
+            retried.chatThreadId,
+            again,
+            "codex-session-retried",
+          ),
+        ).toEqual({ sessionId: null, forkBoundary: null, sessionLost: null });
+
+        // The session the retry opened is continued, and forked, as any.
+        const followUp = await startTurn(retried.chatThreadId);
+        expect(
+          await runTurn(
+            retried.chatThreadId,
+            followUp,
+            "codex-session-retried",
+          ),
+        ).toBe("codex-session-retried");
+        const edited = await replayFrom(
+          retried.chatThreadId,
+          await askedBy(followUp),
+          "Work on the other matter",
+        );
+        expect(
+          await runTurnStart(
+            retried.chatThreadId,
+            edited,
+            "codex-session-edited-after",
+          ),
+        ).toEqual({
+          sessionId: "codex-session-retried",
+          forkBoundary: boundaryOf(again),
+          sessionLost: null,
+        });
+      });
+    });
+
+    test("a session lost in another folder does not keep an earlier one from being forked", async () => {
+      await whileForking(async () => {
+        const { chatThreadId, firstTurnId } = await answeredThread(
+          "codex-session-this-folder",
+        );
+        const secondTurnId = await startTurn(chatThreadId);
+        expect(
+          await runTurn(
+            chatThreadId,
+            secondTurnId,
+            "codex-session-this-folder",
+          ),
+        ).toBe("codex-session-this-folder");
+        const elsewhereTurnId = await startTurn(chatThreadId);
+        await failedRunTurn(
+          chatThreadId,
+          elsewhereTurnId,
+          async () => [],
+          "failed",
+          { id: null, lost: "session_not_saved" },
+        );
+        // As if the chat had worked in another folder for that one turn.
+        await db
+          .update(desktopRunnerRuns)
+          .set({ linkedFolderId: Bun.randomUUIDv7() })
+          .where(eq(desktopRunnerRuns.chatTurnId, elsewhereTurnId));
+
+        // Back in the first folder, with its second message edited.
+        const edited = await replayFrom(
+          chatThreadId,
+          await askedBy(secondTurnId),
+          "Work on the other matter",
+        );
+        expect(
+          await runTurnStart(chatThreadId, edited, "codex-session-forked-back"),
+        ).toEqual({
+          sessionId: "codex-session-this-folder",
+          forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
+        });
+      });
+    });
 
     test("a run that never reached its prompt does not hide the session before it", async () => {
       const { chatThreadId } = await answeredThread("codex-session-kept");
@@ -5719,7 +5961,9 @@ describe("chat turns on a computer", () => {
 
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(await desktop.receive("run.approval", ofRun(runId))).toMatchObject({
       requestId,
       decision: "approve",
@@ -5748,7 +5992,9 @@ describe("chat turns on a computer", () => {
     // that the request is resolved; neither sends anything more.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, {
         type: "approval",
@@ -5815,7 +6061,10 @@ describe("chat turns on a computer", () => {
         await run.approvalRequest(requestId);
       }
       expect(await desktop.receive("run.approval", ofRun(runId))).toMatchObject(
-        { requestId, decision: "deny" },
+        {
+          requestId,
+          decision: "deny",
+        },
       );
       await run.events(sent.slice(askAt));
       await run.finish("completed", "codex-session-unshown");
@@ -5902,7 +6151,9 @@ describe("chat turns on a computer", () => {
         requestId,
         APPROVE,
       ),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     await desktop.receive("run.approval", ofRun(runId));
     await run.events([args, end, end, ...sent.slice(askAt)]);
     await run.finish("completed", "codex-session-split");
@@ -6145,7 +6396,9 @@ describe("chat turns on a computer", () => {
 
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     const answer = await desktop.receive("run.answer", ofRun(runId));
     expect(answer).toEqual({
       type: "run.answer",
@@ -6186,7 +6439,9 @@ describe("chat turns on a computer", () => {
     // answer, or its dismissal, is told that the question is resolved.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, {
         type: "question",
@@ -6234,7 +6489,9 @@ describe("chat turns on a computer", () => {
         requestId,
         ANSWERED,
       ),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     // The stored answers open to something that is not answers.
     await db
       .update(desktopRunnerCommands)
@@ -6337,7 +6594,9 @@ describe("chat turns on a computer", () => {
     // The member's answer still reaches it.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect((await desktop.receive("run.answer", ofRun(runId))).requestId).toBe(
       requestId,
     );
@@ -6379,7 +6638,9 @@ describe("chat turns on a computer", () => {
     // An answer after it is told so.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
-    ).toEqual({ type: "cancelled" });
+    ).toEqual({
+      type: "cancelled",
+    });
     expect(
       desktop.received.filter(
         (message) => message.type === "run.answer" && message.runId === runId,
@@ -6493,7 +6754,10 @@ describe("chat turns on a computer", () => {
     // is refused, and answers to a request nobody asked find none.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
-    ).toEqual({ type: "refused", reason: "invalid_answer" });
+    ).toEqual({
+      type: "refused",
+      reason: "invalid_answer",
+    });
     expect(
       await answerRequest(
         chatThreadId,
@@ -6505,6 +6769,112 @@ describe("chat turns on a computer", () => {
     expect(await commandsOf(runId, "run.approval")).toEqual([]);
     expect(await commandsOf(runId, "run.answer")).toEqual([]);
     await stopRead(asked);
+  });
+
+  test("an approval holds for the arguments the run asked about, and only its hash is kept of them", async () => {
+    const info = spyOn(logger, "info");
+    const warn = spyOn(logger, "warn");
+    const error = spyOn(logger, "error");
+    try {
+      const chatThreadId = await newThread();
+      const { desktop } = shared();
+      const requestId = Bun.randomUUIDv7();
+      const asked = CREDENTIALS.openai;
+      const other = `${asked.slice(0, -1)}X`;
+      const argsWith = (token: string) => ({
+        title: "Renew the key",
+        note: `It is ${token} until Friday`,
+      });
+      const toolCall: HarnessToolCall = {
+        id: "item_save",
+        name: "mcp__stella__save_task",
+        servedBy: "stella",
+        input: argsWith(asked),
+      };
+      const events: HarnessEvent[] = [
+        {
+          type: "session.started",
+          sessionId: harnessSessionId("codex-session-exact"),
+          continuation: { type: "fresh" },
+        },
+        { type: "tool.started", toolCall },
+        {
+          type: "approval.requested",
+          request: {
+            requestId,
+            kind: "mcp_tool",
+            toolCall,
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
+            reason: null,
+            options: [{ id: "accept", decision: "approve" }],
+          },
+        },
+      ];
+      const turn = collect(
+        createLocalChatRun(contextFor(chatThreadId), START_PLAN).stream({
+          chatRunId: "chat-run-exact",
+          chatTurnId: turnOf(chatThreadId),
+          messages: [{ role: "user", content: "Note the key" }],
+          instructions: "You are stella.",
+          resume: undefined,
+          abortSignal: new AbortController().signal,
+          handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
+        }),
+      );
+      const { runId } = await desktop.receive("run.start");
+      desktop.send({ type: "run.accepted", runId });
+      const run = desktopRun(desktop, runId);
+      await run.events(stillAsking(await harnessChunks(runId, events)));
+      await run.approvalRequest(requestId);
+      await turn.reached(restates(requestId, "pending"));
+
+      expect(requestsOf(turn.chunks)).toMatchObject([
+        { ask: { input: argsWith("[redacted-secret]") } },
+      ]);
+      const answered = await control.answerApproval({
+        owner,
+        runId,
+        requestId,
+        decision: "approve",
+      });
+      expect(answered.unwrap()).toEqual({ type: "queued" });
+      const callWith = async (token: string) =>
+        (
+          await control.admitRunCall({
+            owner,
+            runId,
+            toolName: "save_task",
+            args: argsWith(token),
+          })
+        ).unwrap().type;
+      expect(await callWith(other)).toBe("not_approved");
+      expect(await callWith("[redacted-secret]")).toBe("not_approved");
+      expect(await callWith(asked)).toBe("approved");
+      expect(await callWith(asked)).toBe("not_approved");
+
+      await run.finish("completed", "codex-session-exact");
+      const kept = JSON.stringify({
+        events: await storedSeqs(runId),
+        grants: await db
+          .select()
+          .from(desktopRunnerToolGrants)
+          .where(eq(desktopRunnerToolGrants.runId, runId)),
+        logs: [info, warn, error].map(({ mock }) => mock.calls),
+        shown: await turn.done,
+      });
+      expect(kept).toContain("[redacted-secret]");
+      expect(kept).not.toContain(asked);
+      expect(kept).not.toContain(other);
+    } finally {
+      info.mockRestore();
+      warn.mockRestore();
+      error.mockRestore();
+    }
   });
 
   test("stopping the turn interrupts the run on the computer", async () => {
@@ -6799,7 +7169,10 @@ describe("chat turns on a computer", () => {
     ).toEqual([]);
     expect(
       (await counted.readBackgroundTasks({ owner, threadId })).unwrap(),
-    ).toEqual({ count: 20, stop: "unavailable" });
+    ).toEqual({
+      count: 20,
+      stop: "unavailable",
+    });
   });
 
   describe("a stop of a chat's background work", () => {
@@ -6921,7 +7294,10 @@ describe("chat turns on a computer", () => {
         (
           await control.stopBackgroundTasks({ owner: stranger, threadId })
         ).unwrap(),
-      ).toEqual({ count: 0, stop: "unavailable" });
+      ).toEqual({
+        count: 0,
+        stop: "unavailable",
+      });
       expect(await stopsSent(machine)).toEqual([]);
       expect(await readBackground(threadId)).toEqual({
         count: 2,
@@ -7173,7 +7549,11 @@ describe("chat turns on a computer", () => {
       .where(eq(desktopRunnerRuns.desktopId, desktopId));
     expect(
       await runState(run?.runId ?? panic("the turn started no run")),
-    ).toMatchObject({ state: "lost", deliveredAt: null, acceptedAt: null });
+    ).toMatchObject({
+      state: "lost",
+      deliveredAt: null,
+      acceptedAt: null,
+    });
   });
 
   test.each([
@@ -7475,10 +7855,15 @@ describe("chat turns on a computer", () => {
     // run that asked, and the same turn reads on.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(
       await desktop.receive("run.approval", ofRun(start.runId)),
-    ).toMatchObject({ requestId, decision: "approve" });
+    ).toMatchObject({
+      requestId,
+      decision: "approve",
+    });
     await run.events(sent.slice(askAt));
     await run.finish("completed", "codex-session-d1");
     const turn = await served;
@@ -8759,7 +9144,10 @@ describe("chat turns on a computer", () => {
     ).toEqual({ type: "answered" });
     expect(
       await asked.desktop.receive("run.approval", ofRun(asked.runId)),
-    ).toMatchObject({ requestId: asked.requestId, decision: "approve" });
+    ).toMatchObject({
+      requestId: asked.requestId,
+      decision: "approve",
+    });
     await stopRead(asked);
   });
 
@@ -8941,7 +9329,9 @@ describe("chat turns on a computer", () => {
     for (let repeat = 0; repeat < 2; repeat += 1) {
       expect(
         await answerRequest(chatThreadId, chatTurnId, requestId, CZECH_LAW),
-      ).toEqual({ type: "answered" });
+      ).toEqual({
+        type: "answered",
+      });
     }
     expect(await asked.desktop.receive("run.answer", ofRun(runId))).toEqual({
       type: "run.answer",
@@ -8959,7 +9349,9 @@ describe("chat turns on a computer", () => {
     // that the question is resolved; neither sends anything more.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, CZECH_LAW),
-    ).toEqual({ type: "answered" });
+    ).toEqual({
+      type: "answered",
+    });
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, {
         type: "question",
@@ -10204,7 +10596,9 @@ describe("completion runs", () => {
     await plain.hello();
     expect(
       (await control.startCompletionRun(completionInput(plainId))).unwrap(),
-    ).toMatchObject({ type: "harness_unavailable" });
+    ).toMatchObject({
+      type: "harness_unavailable",
+    });
     await plain.close();
 
     const desktopId = Bun.randomUUIDv7();
@@ -10261,7 +10655,9 @@ describe("completion runs", () => {
     await plain.hello([], DESKTOP_RUNNER_PROTOCOL.current, COMPLETING);
     expect(
       (await control.startCompletionRun(withFiles(plainId))).unwrap(),
-    ).toMatchObject({ type: "harness_unavailable" });
+    ).toMatchObject({
+      type: "harness_unavailable",
+    });
     await plain.close();
 
     const desktopId = Bun.randomUUIDv7();

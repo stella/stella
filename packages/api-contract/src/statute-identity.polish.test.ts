@@ -135,7 +135,6 @@ describe("gazette citations", () => {
       " lub ",
       "; ",
       " i poz. ",
-      ", poz. ",
       " i Nr 17, poz. ",
       "–",
     ] as const;
@@ -168,6 +167,224 @@ describe("gazette citations", () => {
               position,
             ]),
           ).toEqual(positions.map((position) => [2024, position]));
+        },
+      ),
+    );
+  });
+
+  test.each([
+    ["Dz.U. 2024 poz. 725 – 2 pozwolenia na budowę", "unread", "DU/2024/725"],
+    [
+      "Prawo budowlane, Dz.U. 2024 poz. 725 – 2 pozwolenia na budowę",
+      "unread",
+      "DU/2024/725",
+    ],
+    ["Dz. U. z 2020 r. poz. 100, 202 poz. 50", "unread", "DU/2020/100"],
+    ["Dz. U. z 2010 r. Nr 10, poz. 50, 123 poz. 45", "unread", "DU/2010/50"],
+    [
+      "Dz. U. z 2010 r. Nr 10, poz. 50, 123 nr. 5, poz. 45",
+      "unread",
+      "DU/2010/50",
+    ],
+    [
+      "Dz. U. z 2004 r. Nr 54, poz. 535, Nr 96, poz. 959, 960, Nr 173, poz. 1808",
+      "several",
+      "DU/2004/535 DU/2004/959 DU/2004/960 DU/2004/1808",
+    ],
+    [
+      "Dz.U. 2008 Nr 3, poz. 1, 1237, Nr 8, poz. 56",
+      "several",
+      "DU/2008/1 DU/2008/1237 DU/2008/56",
+    ],
+    [
+      "M.P. z 1999 r. Nr 1, poz. 8, Nr 2, poz. 99, Nr 3, poz. 123",
+      "several",
+      "MP/1999/8 MP/1999/99 MP/1999/123",
+    ],
+    [
+      "Dz.U. z 2024 r. poz. 1061 i 1237, poz. 1717",
+      "several",
+      "DU/2024/1061 DU/2024/1237 DU/2024/1717",
+    ],
+    ["Dz.U. z 2024 r. poz. 1061 i 2019, poz. 1717", "unread", "DU/2024/1061"],
+    [
+      "Dz.U. z 2018 r. poz. 1000 oraz 2019, poz. 1061",
+      "unread",
+      "DU/2018/1000",
+    ],
+    ["Dz.U. 2018, poz. 1, 2, 1918, poz. 3", "unread", "DU/2018/1 DU/2018/2"],
+    ["M.P. 2020 poz. 7; 2100, poz. 8", "unread", "MP/2020/7"],
+    ["Dz.U.2020.7–1999,poz.8", "unread", "DU/2020/7"],
+    [
+      "Dz.U. 2020 poz. 7, poz. 2019, poz. 8",
+      "several",
+      "DU/2020/7 DU/2020/2019 DU/2020/8",
+    ],
+    [
+      "Dz.U. 2020 poz. 7, poz. 1237, poz. 8",
+      "several",
+      "DU/2020/7 DU/2020/1237 DU/2020/8",
+    ],
+    [
+      "M.P. 2020 poz. 9, 1917, poz. 10 z późn. zm.",
+      "several",
+      "MP/2020/9 MP/2020/1917 MP/2020/10",
+    ],
+    [
+      "Dz.U. 2020 poz. 9, 2101, poz. 12345",
+      "several",
+      "DU/2020/9 DU/2020/2101 DU/2020/12345",
+    ],
+    [
+      "Dz.U. 2020 poz. 9, 12345, poz. 10",
+      "several",
+      "DU/2020/9 DU/2020/12345 DU/2020/10",
+    ],
+    [
+      "Dz.U. 2020 poz. 9, 2019 z późn. zm.",
+      "several",
+      "DU/2020/9 DU/2020/2019",
+    ],
+    [
+      "Dz.U. 2018 poz. 9, 2019 poz. 10, 11",
+      "several",
+      "DU/2018/9 DU/2019/10 DU/2019/11",
+    ],
+    [
+      "Dz.U. 2018 poz. 9, z 2019, poz. 10, 2020 r., poz. 11",
+      "several",
+      "DU/2018/9 DU/2019/10 DU/2020/11",
+    ],
+    [
+      "Dz.U. 2000 poz. 1, 2001 Nr 2, poz. 3, Nr 4, poz. 5",
+      "several",
+      "DU/2000/1 DU/2001/3 DU/2001/5",
+    ],
+    ["M.P. 2000 poz. 1, 2001, Nr 2, poz. 3", "several", "MP/2000/1 MP/2001/3"],
+    ["Dz.U. 2000 poz. 1, 1237, poz. 4/2", "unread", "DU/2000/1 DU/2000/1237"],
+    ["Dz.U. 2000 poz. 1, 2019, poz. 4/2", "unread", "DU/2000/1"],
+    ["Dz.U. 2000 poz. 1, 1237, poz.", "unread", "DU/2000/1 DU/2000/1237"],
+    ["Dz.U. 2000 poz. 1, 1237 poza tym", "unread", "DU/2000/1"],
+    ["Dz.U. 2000 poz. 1, 2019, poza tym", "unread", "DU/2000/1 DU/2000/2019"],
+    ["Dz.U. 2000 poz. 1, 2019", "several", "DU/2000/1 DU/2000/2019"],
+  ])(
+    "%s names the listed acts up to the first uncertainty",
+    (text, type, paths) => {
+      const reading = readPolishActs(text);
+      expect(type).toBe(reading.type);
+      expect(
+        mentionsOf(reading).map(({ act }) => polishActWorkEli(act)),
+      ).toEqual(
+        paths.split(" ").map((path) => `https://eli.gov.pl/eli/${path}`),
+      );
+    },
+  );
+
+  test("every text keeps the acts named by main up to ambiguity and adds only numbers directly followed by “, poz.” or “, Nr”", () => {
+    const year = fc.integer({ min: 1918, max: 2100 });
+    const outside = fc.oneof(
+      fc.integer({ min: 1, max: 1917 }),
+      fc.integer({ min: 2101, max: 99_999 }),
+    );
+    const position = fc.oneof(year, outside);
+    const item = fc.oneof(
+      fc
+        .tuple(fc.constantFrom("poz. ", "Nr 17, poz. "), position)
+        .map(([prefix, n]) => ({
+          text: prefix + String(n),
+          positions: [n],
+        })),
+      outside.map((n) => ({ text: String(n), positions: [n] })),
+      fc
+        .tuple(
+          outside,
+          fc.constantFrom(", poz. ", ",POZ", ", Nr 2, poz. ", ",nr2,poz."),
+          position,
+        )
+        .map(([a, marker, b]) => ({
+          text: String(a) + marker + String(b),
+          positions: [a, b],
+        })),
+      fc.tuple(year, position).map(([a, b]) => ({
+        text: `${String(a)}, poz. ${String(b)}`,
+        positions: [a, b],
+        ambiguous: true,
+      })),
+      fc
+        .tuple(
+          year,
+          fc.constantFrom(" poz. ", " r. poz. ", " Nr 3, poz. "),
+          position,
+        )
+        .map(([y, marker, n]) => ({
+          text: String(y) + marker + String(n),
+          year: y,
+          positions: [n],
+        })),
+    );
+    assertProperty(
+      "every text keeps the acts named by main up to ambiguity and adds only numbers directly followed by “, poz.” or “, Nr”",
+      fc.property(
+        actArb,
+        fc.array(
+          fc.tuple(
+            fc.constantFrom(", ", "; ", " i ", " oraz ", ", albo ", "–"),
+            item,
+          ),
+          { minLength: 1, maxLength: 4 },
+        ),
+        outside,
+        fc.constantFrom(
+          { suffix: "", namesCount: true },
+          { suffix: " § 5", namesCount: true },
+          { suffix: " pozwolenia na budowę", namesCount: false },
+          { suffix: " poza tym", namesCount: false },
+          { suffix: " poz. 50", namesCount: false },
+          { suffix: " nr. 5, poz. 45", namesCount: false },
+          { suffix: " r.", namesCount: false },
+        ),
+        (first, rest, count, { suffix, namesCount }) => {
+          let text = polishActCitation(first);
+          let current = first.year;
+          const expected = new Map([[polishActWorkEli(first), first]]);
+          let stopped = false;
+          for (const [join, part] of rest) {
+            text += join + part.text;
+            if ("ambiguous" in part) {
+              stopped = true;
+            }
+            if (stopped) {
+              continue;
+            }
+            if ("year" in part) {
+              current = part.year;
+            }
+            for (const n of part.positions) {
+              const act = {
+                gazette: first.gazette,
+                year: current,
+                position: n,
+              };
+              expected.set(polishActWorkEli(act), act);
+            }
+          }
+          text += ` – ${String(count)}${suffix}`;
+          if (!stopped && namesCount) {
+            const act = {
+              gazette: first.gazette,
+              year: current,
+              position: count,
+            };
+            expected.set(polishActWorkEli(act), act);
+          }
+          const reading = readPolishActs(text);
+          const complete = expected.size === 1 ? "one" : "several";
+          expect(reading.type).toBe(
+            stopped || !namesCount ? "unread" : complete,
+          );
+          expect(mentionsOf(reading).map(({ act }) => act)).toEqual([
+            ...expected.values(),
+          ]);
         },
       ),
     );
@@ -280,7 +497,12 @@ describe("codes", () => {
 const POLISH_LETTERS = "aąbcćdeęfghijklłmnńoóprsśtuwyzźż".split("");
 
 describe("an act is selected only when all of the text is accounted for", () => {
-  type Reference = { eli: string; texts: readonly string[] };
+  type Reference = {
+    eli: string;
+    /** The act's number in the gazette; null when a code names the act. */
+    position: number | null;
+    texts: readonly string[];
+  };
 
   const gazetteReference = fc
     .tuple(
@@ -292,6 +514,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
       const n = String(position);
       return {
         eli: `https://eli.gov.pl/eli/DU/${at}/${n}`,
+        position,
         texts: [
           `Dz. U. z ${at} r. poz. ${n}`,
           `Dz.U. ${at} poz. ${n}`,
@@ -318,6 +541,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
       const n = String(article);
       return {
         eli: `https://eli.gov.pl/eli/${path}`,
+        position: null,
         texts: [
           `art. ${n} ${initials}`,
           `${initials} art. ${n}`,
@@ -338,11 +562,15 @@ describe("an act is selected only when all of the text is accounted for", () => 
     text.replace(/^Dz\. ?U\..*poz\. /u, "poz. "),
     text.replace(/^Dz\. ?U\..*poz\. /u, ""),
   ];
+  /** The last two forms: "poz. 6" and "6". */
+  const POSITION_FORM = 5;
+  const BARE_NUMBER_FORM = 6;
   const referenceArb = fc
     .oneof(gazetteReference, codeReference)
-    .chain(({ eli, texts }) =>
+    .chain(({ eli, position, texts }) =>
       fc.record({
         eli: fc.constant(eli),
+        position: fc.constant(position),
         text: fc.constantFrom(...texts),
         form: fc.nat({ max: 6 }),
       }),
@@ -560,11 +788,22 @@ describe("an act is selected only when all of the text is accounted for", () => 
         }),
         (references, separators) => {
           const text = references
-            .map((reference, index) =>
-              index === 0
-                ? reference.text
-                : `${separators[index - 1] ?? ""}${shortened(reference.text)[reference.form] ?? ""}`,
-            )
+            .map(({ form, position, text: full }, index) => {
+              const before = references[index - 1];
+              if (before === undefined) {
+                return full;
+              }
+              // Without its year a position names the same act again after a
+              // reference that has it, and a number alone after a code is
+              // another article ("KSH art. 5 i 6").
+              const isSameAct =
+                form >= POSITION_FORM && before.position === position;
+              const isArticle =
+                form === BARE_NUMBER_FORM && before.position === null;
+              const listed =
+                isSameAct || isArticle ? full : shortened(full)[form];
+              return `${separators[index - 1] ?? ""}${listed ?? ""}`;
+            })
             .join("");
           expect({ text, type: readPolishActs(text).type }).not.toEqual({
             text,

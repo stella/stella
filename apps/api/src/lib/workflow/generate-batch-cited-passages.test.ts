@@ -19,6 +19,7 @@ import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
 
@@ -38,6 +39,7 @@ const docxFile = {
   fileFieldId: docxFieldId,
   fileId: "docx",
   simplifiedName: "F0",
+  paragraphHashes: new Map(),
   blocks: [
     {
       id: "b1",
@@ -153,6 +155,14 @@ const gradedPassages = async ({
     batch: { id: "batch", inputs: [fileId, inputId], properties: [property] },
     entityVersionId: toSafeId<"entityVersion">("entity_version"),
     organizationId,
+    usageMetering: {
+      actionType: "chat",
+      serviceTier: "standard",
+      organizationId: toSafeId<"organization">("org_test"),
+      userId: toSafeId<"user">("user_test"),
+      workspaceId: toSafeId<"workspace">("workspace_test"),
+      safeDb: createScopedDbMock({}).safeDb,
+    },
     admission: testModelAdmission(organizationId),
     workspaceId,
     scopedDb: scopedDbDouble(async () => {

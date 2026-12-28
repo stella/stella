@@ -459,7 +459,6 @@
     "addCustom": "Añadir personalizado",
     "addCustomMcp": "Añadir integración",
     "addCustomSkill": "Añadir habilidad",
-    "by": "Por {author}",
     "configuration": "Configuración",
     "cost": {
       "free": "Gratis",
@@ -469,7 +468,6 @@
     "empty": "Ninguna entrada coincide con el filtro actual.",
     "filter": {
       "mcps": "Integraciones",
-      "nativeTools": "Herramientas integradas",
       "skills": "Habilidades"
     },
     "firstParty": "stella",
@@ -500,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "No se ofrece en el chat. Necesita una herramienta que allí no está disponible: {tools}",
     "toolDescriptions": {
-      "anonymize": "Oculta nombres de clientes, números de cuenta y direcciones antes de enviar nada a un proveedor de IA y después los restituye para ti.",
+      "anonymize": "Sustituye nombres, números de cuenta y direcciones antes de enviar nada a un proveedor de IA y después los restituye en la respuesta. Revisa el texto antes de enviarlo: la precisión no es del 100 %.",
       "ares": "Busca una empresa checa por su nombre o número (IČO) en el registro oficial.",
       "boe": "Encuentra legislación española vigente, el boletín de cada día y anuncios de empresas en el Boletín Oficial del Estado.",
       "brreg": "Busca una empresa noruega por su nombre o número (organisasjonsnummer) en el registro oficial.",
@@ -575,7 +573,7 @@
         "examplePrompt": "Resume las obligaciones clave de este contrato",
         "steps": {
           "anonymize": {
-            "body": "Oculta los datos personales antes del envío y vuelve a mostrarlos en la respuesta.",
+            "body": "Sustituye los datos personales antes del envío y los restituye en la respuesta. Revisa antes el texto: la precisión no es del 100 %.",
             "title": "Enviar anonimizado",
             "when": "Actívalo cuando el texto contenga datos personales y la pregunta no dependa de quiénes son las partes. Déjalo apagado cuando lo que importa es la identidad, por ejemplo en una comprobación de conflictos: los marcadores quitan justo aquello por lo que preguntas."
           },
@@ -687,35 +685,6 @@
           }
         },
         "title": "Revisa en una tabla"
-      },
-      "workflows": {
-        "description": "Encadena pasos en un flujo de trabajo repetible",
-        "steps": {
-          "create": {
-            "body": "«Crear» abre un borrador de flujo de trabajo sin guardar. Los pasos siguientes definen cuándo se inicia, qué hace y en qué punto una persona debe decidir si continúa.",
-            "title": "Empieza un borrador de flujo de trabajo"
-          },
-          "overview": {
-            "body": "Un flujo de trabajo conecta un desencadenante con una secuencia de acciones para que un proceso rutinario se ejecute siempre de la misma forma. Puede preparar el trabajo automáticamente y dejar las decisiones en manos de un revisor cuando sea necesario.",
-            "title": "Automatiza un proceso repetible",
-            "when": "Automatiza el trabajo que tenga un desencadenante estable, pasos repetibles y una persona claramente responsable de las excepciones. Mantén manual el trabajo cambiante o que dependa mucho del criterio profesional hasta que el propio proceso esté asentado."
-          },
-          "reviewGate": {
-            "body": "Un punto de revisión pausa la ejecución hasta que una persona la aprueba o rechaza. Colócalo antes de la primera acción que no deba realizarse basándose únicamente en un resultado automatizado.",
-            "title": "Deja la decisión en manos de un revisor",
-            "when": "Usa un punto de revisión antes de enviar, archivar, escalar o confirmar de cualquier otro modo un resultado importante. Omítelo solo cuando el paso siguiente pueda revertirse de forma segura y no requiera criterio humano."
-          },
-          "steps": {
-            "body": "Los pasos se ejecutan en este orden y transmiten su trabajo al siguiente. Haz que cada paso se encargue de una única acción clara para que los fallos sean comprensibles y la secuencia sea fácil de modificar.",
-            "title": "Construye la secuencia"
-          },
-          "trigger": {
-            "body": "El desencadenante determina cuándo empieza una ejecución: manualmente, según una programación o al subir archivos que cumplan las condiciones. Acota las condiciones del asunto y de los archivos para que ningún trabajo ajeno inicie el flujo.",
-            "title": "Elige qué inicia el flujo de trabajo",
-            "when": "Usa el inicio manual mientras el proceso sea nuevo, una programación para las rutinas basadas en el tiempo y la subida de archivos solo cuando la llegada de un documento sea una señal fiable para empezar."
-          }
-        },
-        "title": "Automatiza un flujo de trabajo"
       }
     },
     "unavailable": "Esta guía no está disponible en este momento",
@@ -734,6 +703,8 @@
     "bookTab": "Libro",
     "bookUnreadable": "No se puede leer este archivo. Quítalo, o corrígelo y vuelve a abrirlo.",
     "caseLawHeading": "Jurisprudencia",
+    "chapterProgress": "Capítulo {current} de {total}",
+    "chapters": "Capítulos",
     "checkOriginalText": "Algunos caracteres de esta sección pueden ser ilegibles. Compruebe el original antes de citarlo.",
     "chooseFiles": "Elegir archivos",
     "citationMissing": "Falta en los datos del libro: {details}",
@@ -813,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtrar colecciones…",
     "filterPrivate": "Privadas",
     "filterShared": "Compartidas",
-    "findAction": "Buscar",
+    "findInBook": "Buscar en el libro",
     "footnotesHeading": "Notas al pie",
     "frontMatterBlockUnread": "Línea {line}: no se pueden leer los campos del inicio del archivo, así que quedan en el libro como texto. Corrígelos en el archivo.",
     "frontMatterCommentsOnUnread": "Línea {line}: «comments-on» no es la dirección de una norma. Los títulos no se enlazan con ninguna norma hasta que corrijas el archivo.",
@@ -884,9 +855,7 @@
     "searchBooksPlaceholder": "Buscar libros, autores, normas…",
     "searchEmptyHint": "Escriba para buscar en todos los capítulos de esta edición.",
     "searchInBookPlaceholder": "Buscar en este libro…",
-    "searchTab": "Buscar",
     "searching": "Buscando…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Año de publicación",
     "sourceFileLabel": "Archivo de origen",
     "sourceFilesHeading": "Archivos de origen",
@@ -903,7 +872,6 @@
     "statedLinksImportHint": "Puedes importar el libro tal como está. Un enlace no encontrado queda como lo escribió el autor.",
     "statedLinksNotStored": "El libro se ha importado y su texto está guardado, pero no se han guardado sus enlaces a la legislación y la jurisprudencia.",
     "statedLinksSummary": "Enlaces: {stated}. Encontrados: {found}. No encontrados: {notFound}. Sin comprobar: {notChecked}.",
-    "statedLinksTruncated": "Solo se muestran los primeros {count}.",
     "statedLinksUnavailable": "Ahora no se han podido comprobar los enlaces. La importación los volverá a comprobar.",
     "statusLinkingFailed": "Faltan los enlaces a la legislación",
     "statusLinkingLaw": "Enlazando la legislación…",
@@ -932,15 +900,31 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Añadir personas o grupos",
+      "accessAdminHelp": "Gestiona el acceso y puede eliminar la habilidad.",
+      "accessAll": "Todas las habilidades",
+      "accessAsIs": "Compartir tal cual",
+      "accessChoose": "Elegir habilidades",
+      "accessEdit": "Puede editar",
+      "accessEditFirst": "Editar primero la habilidad",
+      "accessEditHelp": "Edita, acepta sugerencias y publica.",
+      "accessHelp": "Se aplica el nivel más alto que tenga cada persona. Quienes pueden ver pueden usar la habilidad y proponer cambios. Quienes pueden editar pueden modificarla y publicarla. Quienes administran gestionan el acceso. Los propietarios y administradores de la organización siempre tienen permisos de administración.",
+      "accessInherited": "Heredado de todas las habilidades",
+      "accessNotChanged": "No se pudo cambiar el acceso",
+      "accessOwners": "Propietarios y administradores de la organización",
+      "accessPendingDraft": "Los administradores y editores también pueden ver las versiones anteriores y el borrador sin publicar.",
+      "accessThrough": "A través de {source}. Acceso directo: {level}.",
+      "accessView": "Puede ver",
+      "accessViewHelp": "Lee los archivos y el texto y sugiere cambios.",
+      "accessWarning": "Los administradores y editores también ven versiones anteriores y borradores.",
       "availabilityClient": "Un cliente",
       "availabilityClientBadgeHelp": "Disponible solo en los asuntos de un cliente.",
       "availabilityClientHelp": "Solo se puede usar en los asuntos de este cliente. No se puede cambiar después.",
       "availabilityFixedHelp": "Se fijó al crear la habilidad. No se puede cambiar.",
-      "availabilityLabel": "Disponible en",
+      "availabilityLabel": "Se usa en",
       "availabilityMatter": "Un asunto",
       "availabilityMatterBadgeHelp": "Disponible solo en un asunto.",
       "availabilityMatterHelp": "Solo se puede usar en este asunto. No se puede cambiar después.",
-      "availabilityOrganization": "Toda la organización",
       "availabilityTeamNeedsMatter": "Para compartir una habilidad con el equipo, elija el asunto al que está destinada. No se puede cambiar después.",
       "blindTests": {
         "addPoint": "Añadir un punto",
@@ -1070,6 +1054,22 @@
         }
       },
       "builtInSection": "Habilidades integradas",
+      "citationReview": {
+        "breakdown": "{stella} por stella, {person} por {name}",
+        "by": "Revisada por {name}, {date}",
+        "count": "Revisión de stella: {stella}. Revisión de {name}: {person}. Por revisar: {open}.",
+        "done": "Se comprobaron todas las citas de esta revisión",
+        "edit": "Editar el texto",
+        "failed": "Vuelve a abrir la cita para revisar el texto actual.",
+        "mark": "Es correcto",
+        "missing": "stella no tiene una copia de esta fuente.",
+        "pending": "{count, plural, one {# cita por comprobar} many {# citas por comprobar} other {# citas por comprobar}}",
+        "scope": "Última revisión de citas",
+        "source": "En la fuente",
+        "title": "Revisar las citas",
+        "total": "Citas comprobadas: {count}",
+        "unmatched": "Algunas citas no corresponden a una sola frase. Compruébelas en el texto."
+      },
       "contextEmpty": "Adjunta documentos de referencia, listas de verificación o plantillas que el asistente pueda consultar.",
       "create": {
         "addBook": "Añadir un libro",
@@ -1110,6 +1110,16 @@
         "fromTemplate": "Empezar desde una plantilla",
         "fromYourLibrary": "De tu biblioteca",
         "haveFiles": "Ya tengo los archivos",
+        "interview": {
+          "check": "3. Revisión",
+          "choose": "Elige una respuesta o escribe la tuya.",
+          "colleagues": "4. Equipo",
+          "own": "Mi propia respuesta",
+          "ownHint": "Describe otro papel o enfoque.",
+          "sources": "2. Fuentes",
+          "task": "1. Tarea",
+          "write": "Primero escribe tu respuesta."
+        },
         "keptAsTheyAre": "Se conservan tal cual",
         "lawAsOf": "Legislación a {date}",
         "letStellaBuild": "Prefiero que la cree stella",
@@ -1163,6 +1173,81 @@
         "trigger": "Cambiar de archivo"
       },
       "howItRuns": "Cómo se ejecuta",
+      "icons": {
+        "change": "Cambiar icono: {name}",
+        "groups": {
+          "company": "Empresa y finanzas",
+          "contracts": "Contratos e inmuebles",
+          "disputes": "Tribunales y litigios",
+          "people": "Personas y familia",
+          "public": "Derecho público y regulación",
+          "work": "Tipos de trabajo"
+        },
+        "names": {
+          "accident": "Accidente",
+          "advertising": "Publicidad",
+          "agriculture": "Agricultura y alimentación",
+          "arbitration": "Arbitraje",
+          "argument": "Argumento",
+          "aviation": "Aviación",
+          "banking": "Banca",
+          "calculation": "Cálculo",
+          "cap": "Habilidad",
+          "checklist": "Lista de comprobación",
+          "company": "Sociedad",
+          "compare": "Comparación",
+          "construction": "Construcción",
+          "consumer": "Consumidor",
+          "contract": "Contrato",
+          "court": "Tribunal",
+          "criminal": "Derecho penal",
+          "deadline": "Plazo",
+          "education": "Educación",
+          "employment": "Empleo",
+          "energy": "Energía",
+          "enforcement": "Ejecución",
+          "environment": "Medio ambiente",
+          "evidence": "Pruebas",
+          "family": "Familia",
+          "health": "Salud",
+          "hearing": "Vista",
+          "immigration": "Inmigración",
+          "inheritance": "Herencia",
+          "insolvency": "Insolvencia",
+          "insurance": "Seguro",
+          "invention": "Invención",
+          "investment": "Inversión",
+          "lease": "Alquiler",
+          "letter": "Carta",
+          "media": "Medios y derechos de autor",
+          "medicine": "Medicamentos",
+          "meeting": "Notas de reunión",
+          "merger": "Fusiones y adquisiciones",
+          "money": "Dinero",
+          "negotiation": "Negociación",
+          "notary": "Notaría",
+          "planning": "Urbanismo",
+          "presentation": "Presentación",
+          "privacy": "Privacidad",
+          "procurement": "Compras",
+          "property": "Inmueble",
+          "redaction": "Ocultación de datos",
+          "research": "Investigación jurídica",
+          "risk": "Riesgo",
+          "security": "Seguridad",
+          "shipping": "Transporte marítimo",
+          "sport": "Deporte",
+          "strategy": "Estrategia",
+          "summary": "Resumen",
+          "tax": "Impuestos",
+          "technology": "Tecnología",
+          "timeline": "Cronología",
+          "trademark": "Marca",
+          "translation": "Traducción",
+          "transport": "Transporte"
+        },
+        "search": "Buscar iconos"
+      },
       "importFailureFetch": "No se pudo cargar la fuente de la habilidad.",
       "importFailureIntegrity": "La fuente de la habilidad cambió después de detectarla. Revísala de nuevo.",
       "importFailureLimit": "Se alcanzó el límite de habilidades.",
@@ -1175,7 +1260,7 @@
       "importedSkills": "{count, plural, one {Se importó # habilidad} other {Se importaron # habilidades} many {Se importaron # habilidades}}",
       "invalidPath": "Usa una ruta relativa. Los nombres de archivos y carpetas no pueden ser . ni .., empezar ni terminar con un espacio, terminar en punto ni contener \\ : * ? \" |, corchetes angulares ni caracteres de control.",
       "invocationAuto": "Automáticamente",
-      "invocationAutoHelp": "La IA puede usar esta habilidad por su cuenta cuando encaje con la solicitud.",
+      "invocationAutoHelp": "stella la usa por sí misma cuando encaja con tu solicitud.",
       "invocationManual": "Solo cuando se invoque",
       "invocationManualHelp": "Solo se usa cuando la invocas con / o la añades a tu mensaje.",
       "license": "Licencia: {license}",
@@ -1204,6 +1289,36 @@
       "newFilePathPlaceholder": "carpeta/notas.md",
       "newFolder": "Nueva carpeta",
       "newSkill": "Nueva habilidad",
+      "overview": {
+        "audienceClient": "Personas con acceso a la habilidad y a un asunto de este cliente",
+        "audienceMatter": "Personas con acceso a la habilidad y al asunto",
+        "audienceNone": "No está publicada, así que nadie más puede usarla",
+        "audiencePrivate": "Solo tú puedes usarla",
+        "audienceTeam": "Consulta quién tiene acceso en Configuración",
+        "byLine": "Comparar línea por línea",
+        "citationsAtBuild": "Las citas se comprobaron al crear la habilidad",
+        "citationsChanged": "Cambios desde la última comprobación",
+        "citationsNone": "No se comprobaron las citas",
+        "citationsRead": "Leer el texto",
+        "citationsSome": "Algunas citas siguen abiertas",
+        "citationsSomeBody": "stella no pudo encontrarlas. Revísalas antes de confiar en la habilidad.",
+        "firstSkill": "Cuenta cómo abordas una tarea y en qué fuentes te apoyas. Tú y tus compañeros podréis trabajar con ella de esa forma.",
+        "lastCheck": "Última comprobación el {date}",
+        "ownSkills": "Habilidades de tu despacho",
+        "sceneAsk": "¿Puede el arrendatario dejar antes este contrato?",
+        "sceneClause": "Cláusula 12.3 y nuestra carta del 4 de mayo",
+        "sceneFound": "Sí, si el aviso llega antes del 31 de marzo",
+        "seeTest": "Ver los puntos",
+        "stellaSkills": "Incluidas en stella",
+        "testNone": "Aún no se ha probado en un asunto terminado",
+        "testNoneBody": "Verás qué puntos encuentra, comparados con cómo terminó el asunto.",
+        "testScore": "Con tu habilidad, {found, number} de {total, number} puntos en un asunto terminado",
+        "testWithout": "Antes, {found, number} de {total, number}.",
+        "text": "Leer o cambiar el texto",
+        "tryIt": "Probar",
+        "usage": "{people, plural, one {# persona la usó} many {# personas la usaron} other {# personas la usaron}} {times, plural, one {una vez} many {# veces} other {# veces}} en los últimos {days, number} días.",
+        "usageNone": "Nadie la ha usado en los últimos {days, number} días."
+      },
       "packageUnavailable": "Aún no se pueden proponer cambios en los archivos de la habilidad.",
       "pdfPreviewSoon": "La vista previa de PDF estará disponible cuando se admitan recursos binarios en las habilidades.",
       "publishing": {
@@ -1257,10 +1372,49 @@
       },
       "reviewFiles": "Revisar cambios en archivos",
       "scopePrivate": "Solo yo",
-      "scopeTeam": "Todos en el equipo",
       "selectFiles": "Seleccionar archivos",
       "selectSkillToImport": "Seleccione al menos una habilidad.",
       "selectionLimit": "Selecciona hasta {count, plural, one {# habilidad} many {# habilidades} other {# habilidades}} a la vez.",
+      "settingsPage": {
+        "auto": "Cuando stella vea que encaja",
+        "command": "Comando de chat",
+        "downloadBody": "La habilidad con todos sus archivos.",
+        "icon": "Icono",
+        "manual": "Solo cuando la elijo",
+        "off": "Desactivada",
+        "offBody": "No se puede usar en el chat.",
+        "on": "Activada",
+        "onBody": "Se puede usar en el chat.",
+        "switchOff": "Desactivar",
+        "switchOn": "Activar",
+        "who": "Quién puede usarla",
+        "whoPrivate": "Solo yo",
+        "whoTeam": "Todo el despacho"
+      },
+      "share": {
+        "alternativeText": "descripciones de imágenes para lectores de pantalla",
+        "asIsWarning": "Se comparte el archivo completo.",
+        "authors": "nombre del autor",
+        "changes": "{count, plural, one {# cambio registrado} many {# cambios registrados} other {# cambios registrados}}",
+        "clean": "Sin comentarios ni contenido oculto",
+        "clientNames": "stella no busca nombres de clientes en el texto.",
+        "comments": "{count, plural, one {# comentario} many {# comentarios} other {# comentarios}}",
+        "directChanged": "El acceso de {name} se cambió en otro lugar de «{before}» a «{current}». Elegiste «{choice}».",
+        "embedded": "{count, plural, one {# archivo incrustado} many {# archivos incrustados} other {# archivos incrustados}}",
+        "failed": "Vuelve a revisar la habilidad y los archivos antes de compartir.",
+        "hidden": "texto oculto",
+        "keepChange": "Cambiar a «{level}»",
+        "noDirect": "Sin acceso directo",
+        "notes": "{count, plural, one {# nota} many {# notas} other {# notas}}",
+        "parallelAccess": "Aquí solo cambia el acceso directo. También se aplica «{level}» a través de «{source}».",
+        "properties": "propiedades del documento",
+        "reviewAgain": "Algo ha cambiado. Vuelve a revisar los archivos.",
+        "reviewCount": "Revisa primero {count, plural, one {# archivo} many {# de archivos} other {# archivos}}",
+        "reviewUpdated": "Se actualizó la revisión. No hay archivos que revisar.",
+        "title": "Compartir «{name}»",
+        "unchecked": "No se pudo comprobar el archivo.",
+        "useCurrent": "Mantener «{level}»"
+      },
       "skippedFiles": "{count, plural, one {# archivo no se importó} other {# archivos no se importaron} many {# archivos no se importaron}}",
       "skippedReasonNotUtf8Text": "No es texto UTF-8",
       "skippedReasonOutsideSkillFolder": "Fuera de la carpeta de la habilidad",
@@ -1656,9 +1810,6 @@
       "tools": {
         "description": "Habilidades, integraciones y herramientas siempre disponibles que la IA puede usar en el chat",
         "title": "Herramientas"
-      },
-      "workflows": {
-        "description": "Automatiza el trabajo con documentos mediante flujos de trabajo reutilizables de varios pasos."
       }
     },
     "skills": {
@@ -1689,6 +1840,7 @@
       "commandConflict": "Ya existe una habilidad con este comando /",
       "commandHelp": "Escríbelo en el chat para ejecutar esta habilidad.",
       "commandLabel": "Comando del chat (opcional)",
+      "commandName": "Comando del chat",
       "commandPlaceholder": "p. ej. resumir",
       "errors": {
         "commandInvalid": "Usa solo letras minúsculas, dígitos, guiones y guiones bajos"
@@ -1703,10 +1855,14 @@
   "lawHome": {
     "clearRecent": "Borrar recientes",
     "clearRecentConfirmation": "¿Eliminar todas sus búsquedas, resoluciones y normas recientes en esta organización? Esta acción no se puede deshacer.",
+    "courtsIn": "Tribunales ({country})",
+    "decisionsByYear": "Resoluciones disponibles por año",
+    "findCourt": "Buscar un tribunal",
     "importFailed": "No se ha podido importar el historial local. Sigue guardado en este dispositivo.",
     "inForceFrom": "En vigor desde el {date}",
+    "newAndChangedLaws": "Leyes nuevas y modificadas",
+    "newFromHighestCourts": "Novedades de los tribunales superiores",
     "noRecent": "No hay actividad reciente",
-    "prompt": "¿Qué busca?",
     "recent": "Recientes",
     "recentCasesFilter": "Resoluciones",
     "recentLoadFailed": "No se ha podido cargar la actividad reciente.",
@@ -1714,7 +1870,6 @@
     "recentUpdateFailed": "No se ha podido actualizar la actividad reciente.",
     "searchLabel": "Buscar en la base de datos jurídica",
     "searchPlaceholder": "Número de asunto, número de norma, ECLI o palabras clave",
-    "signals": "Señales",
     "topCourts": "De los tribunales superiores"
   },
   "legalReader": {
@@ -1834,46 +1989,9 @@
       "title": "Contribuir una herramienta"
     },
     "discovery": {
-      "allBody": "Explora flujos de trabajo reutilizables, fuentes de datos públicas de confianza y funciones incluidas en stella.",
-      "allTitle": "Todas las herramientas",
-      "aresBody": "Busca una organización checa por su nombre o IČO en el registro oficial ARES.",
-      "contractReviewBody": "Revisa contratos mercantiles cláusula por cláusula conforme a un playbook de negociación, con las desviaciones y propuestas de modificación claramente señaladas.",
-      "editorsPick": "Selección de los editores",
-      "exampleReview": "Revisión de ejemplo",
-      "featuredTitle": "Empieza con un flujo de trabajo",
-      "fromCommunity": "De la comunidad",
-      "groups": {
-        "dataSources": "Fuentes de datos e integraciones",
-        "dataSourcesBody": "Conecta registros oficiales y servicios especializados cuando un asunto requiera información externa.",
-        "included": "Incluido con stella",
-        "includedBody": "Funciones esenciales listas para usar sin añadir otra habilidad ni otra cuenta.",
-        "skillsBody": "Flujos de trabajo jurídicos reutilizables con instrucciones que puedes revisar antes de añadirlos."
-      },
-      "heroBody": "Busca por tarea, jurisdicción o fuente. Puedes revisar cada herramienta antes de añadirla a tu espacio de trabajo.",
-      "heroTitle": "¿En qué estás trabajando?",
-      "howBody": "Una habilidad reúne un método jurídico en instrucciones que puedes consultar. Añádela una vez y reutiliza el mismo enfoque cada vez que surja la tarea.",
-      "howTitle": "¿Qué es una habilidad?",
-      "includedBadge": "Incluido",
-      "jurisRankBody": "Evalúa la autoridad de los precedentes de la Corte Suprema argentina a través de su influencia en las citas y la evolución doctrinal.",
-      "noResults": "Todavía no hay herramientas que coincidan con esta búsqueda.",
-      "openSkill": "Ver cómo funciona",
       "review": {
-        "aligned": "Conforme",
-        "governingLaw": "Ley aplicable",
-        "liabilityCap": "Límite de responsabilidad",
-        "missing": "No indicado",
-        "outsidePlaybook": "Fuera del playbook",
-        "termination": "Extinción"
-      },
-      "searchPlaceholder": "¿Qué necesitas hacer?",
-      "tasks": {
-        "prepareDocuments": "Preparar documentos",
-        "protectClientData": "Proteger los datos del cliente",
-        "researchPrecedents": "Investigar precedentes",
-        "reviewAgreements": "Revisar contratos",
-        "verifyOrganizations": "Verificar una organización"
-      },
-      "tasksTitle": "O elige una tarea"
+        "liabilityCap": "Límite de responsabilidad"
+      }
     },
     "documentation": "Documentación",
     "downloadUpstream": "Descargar el archivo de origen",
@@ -1889,7 +2007,6 @@
     "missingFromCatalogue": "Esta herramienta no figura en el catálogo de su organización.",
     "nativeToolInfo": "Esta es una función incorporada de stella. Habilítala desde tu espacio de trabajo para usarla en el chat.",
     "notFound": "No se ha encontrado la herramienta.",
-    "practiceArea": "Área de práctica",
     "practiceAreas": {
       "bankingFinance": "Banca y finanzas",
       "capitalMarkets": "Mercados de capitales",
@@ -2044,6 +2161,7 @@
     "showFullProvision": "Mostrar la disposición completa",
     "showInText": "Ver en el texto",
     "sortNeedsYear": "Elija un año en los filtros para ordenar por esta columna.",
+    "statedUntil": "indicado hasta el {date}",
     "statedWindow": "Fechas indicadas por el editor: {range}",
     "status": {
       "current": "En vigor",
@@ -2082,6 +2200,7 @@
     "versionChangesNone": "Redacción sin cambios",
     "versionChangesRemoved": "{count, plural, one {# disposición suprimida} other {# disposiciones suprimidas} many {# disposiciones suprimidas}}",
     "versionChangesWords": "{inserted, plural, one {# palabra añadida} other {# palabras añadidas} many {# palabras añadidas}}, {deleted, plural, one {# palabra suprimida} other {# palabras suprimidas} many {# palabras suprimidas}}",
+    "wordingStatedUntil": "desde el {from}, indicado hasta el {date}",
     "wordingVersionUnknown": "No se conoce la fecha de la versión de la redacción"
   }
 }

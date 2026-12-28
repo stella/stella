@@ -1,5 +1,23 @@
 # @stll/business-registries
 
+## 0.19.2
+
+### Patch Changes
+
+- Updated dependencies [[`3dc88ff`](https://github.com/stella/stella/commit/3dc88ff40a71516fa55f829c5a47867e163b3886), [`2b57aee`](https://github.com/stella/stella/commit/2b57aee52ffe372f1e5238515e404cfe18966831), [`347d716`](https://github.com/stella/stella/commit/347d71630554b45e97832255d36fd016c2b6a857)]:
+  - @stll/html@0.4.0
+  - @stll/agent-input@0.9.0
+
+## 0.19.1
+
+### Patch Changes
+
+- [#12765](https://github.com/stella/stella/pull/12765) [`7985119`](https://github.com/stella/stella/commit/79851199ce78fc108e1f8fab83bd869ca3d47603) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the identifier validation dependency.
+
+- [#12750](https://github.com/stella/stella/pull/12750) [`624d8ec`](https://github.com/stella/stella/commit/624d8ec97a96b2523273c578ca0522a7741de4d0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the fuzzy matching, time and identifier validation dependencies.
+- Updated dependencies [[`624d8ec`](https://github.com/stella/stella/commit/624d8ec97a96b2523273c578ca0522a7741de4d0)]:
+  - @stll/agent-input@0.8.1
+
 ## 0.19.0
 
 ### Minor Changes

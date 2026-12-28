@@ -16,6 +16,7 @@ import type {
   ChatLocalRunToolNamedBy,
 } from "@stll/api-contract/chat-local-run-request";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
@@ -52,7 +53,7 @@ afterAll(async () => {
 });
 
 const pendingWebSearch = {
-  approval: { id: "pending-approval", needsApproval: true },
+  approval: { id: engineApprovalId("pending-tool-call"), needsApproval: true },
   arguments: JSON.stringify({ query: "court fees" }),
   id: "pending-tool-call",
   input: { query: "court fees" },
@@ -178,7 +179,7 @@ test("a grant the API confirms answers the card", async () => {
 
   await act(async () => {
     await waitFor(() => {
-      expect(approved).toEqual(["pending-approval"]);
+      expect(approved).toEqual(["approval_pending-tool-call"]);
     });
   });
   queryClient.clear();
@@ -191,7 +192,7 @@ test("a card already waiting when the thread opened waits for the user, whatever
       confirmations.push("asked");
       return await Promise.resolve(true);
     },
-    { approvalIdsAwaitedAtOpen: new Set(["pending-approval"]) },
+    { approvalIdsAwaitedAtOpen: new Set(["approval_pending-tool-call"]) },
   );
 
   // An automatic answer starts with the grant confirmation, which the card
@@ -210,7 +211,7 @@ test("a card already waiting when the thread opened waits for the user, whatever
       .click();
   });
   await waitFor(() => {
-    expect(approved).toEqual(["pending-approval"]);
+    expect(approved).toEqual(["approval_pending-tool-call"]);
   });
   queryClient.clear();
 });
@@ -247,7 +248,10 @@ test("a browser card that asked before the ceiling was read answers itself once 
             isAwaitingUser
             isTurnActive={false}
             part={{
-              approval: { id: "browser-approval", needsApproval: true },
+              approval: {
+                id: engineApprovalId("browser-call"),
+                needsApproval: true,
+              },
               arguments: JSON.stringify(input),
               id: "browser-call",
               input,
@@ -274,7 +278,7 @@ test("a browser card that asked before the ceiling was read answers itself once 
     await Promise.resolve();
   });
   await waitFor(() => {
-    expect(approved).toEqual(["browser-approval"]);
+    expect(approved).toEqual(["approval_browser-call"]);
   });
   queryClient.clear();
 });
@@ -294,7 +298,9 @@ test("a card that waits on the member comes fully into view above the composer",
   const revealed = spyOnReveals();
   const { queryClient, view } = renderPendingCard(
     async () => await Promise.resolve(true),
-    { approvalIdsAwaitedAtOpen: new Set(["pending-approval"]) },
+    {
+      approvalIdsAwaitedAtOpen: new Set(["approval_pending-tool-call"]),
+    },
   );
   await act(async () => {
     await Promise.resolve();
@@ -322,7 +328,7 @@ test("a card answered on its own never pulls the view to it", async () => {
 
   await act(async () => {
     await waitFor(() => {
-      expect(approved).toEqual(["pending-approval"]);
+      expect(approved).toEqual(["approval_pending-tool-call"]);
     });
   });
   expect(revealed).toEqual([]);
@@ -333,13 +339,13 @@ test("a blocked card waiting when the thread opened is still denied, so it never
   const { approved, denied, queryClient } = renderPendingCard(
     async () => await Promise.resolve(true),
     {
-      approvalIdsAwaitedAtOpen: new Set(["pending-approval"]),
+      approvalIdsAwaitedAtOpen: new Set(["approval_pending-tool-call"]),
       blockedApprovalTools: new Set(["web_search"]),
     },
   );
 
   await waitFor(() => {
-    expect(denied).toEqual(["pending-approval"]);
+    expect(denied).toEqual(["approval_pending-tool-call"]);
   });
   expect(approved).toEqual([]);
   queryClient.clear();
@@ -389,7 +395,7 @@ test("a denied approval restored as an SDK error shows only its denial status", 
             part={{
               approval: {
                 approved: false,
-                id: "denied-approval",
+                id: engineApprovalId("denied-tool-call"),
                 needsApproval: true,
               },
               arguments: JSON.stringify(input),
@@ -432,7 +438,7 @@ test("an approved call its turn ended before it started shows as stopped, as its
             part={{
               approval: {
                 approved: true,
-                id: "unstarted-approval",
+                id: engineApprovalId("unstarted-tool-call"),
                 needsApproval: true,
               },
               arguments: JSON.stringify(input),
@@ -472,7 +478,10 @@ const renderDocxEditApproval = (
             isTurnActive={false}
             asked={null}
             part={{
-              approval: { id: "pending-docx-edit", needsApproval: true },
+              approval: {
+                id: engineApprovalId("pending-docx-edit-call"),
+                needsApproval: true,
+              },
               arguments: JSON.stringify(input),
               id: "pending-docx-edit-call",
               input,
@@ -540,7 +549,10 @@ test("a document edit approval says what changes, never a block id", () => {
             isTurnActive={false}
             asked={null}
             part={{
-              approval: { id: "pending-docx-edit", needsApproval: true },
+              approval: {
+                id: engineApprovalId("pending-docx-edit-call"),
+                needsApproval: true,
+              },
               arguments: JSON.stringify(input),
               id: "pending-docx-edit-call",
               input,
@@ -621,7 +633,11 @@ test("every kind of tool's card lists all the files its action touches, the firs
     { name: "web_search", input: { query: "court fees" } },
     { name: "request_permissions", input: { network: { enabled: true } } },
   ] as const) {
-    const step = { ...pendingWebSearch, id: "paths-call" };
+    const step = {
+      ...pendingWebSearch,
+      approval: undefined,
+      id: "paths-call",
+    };
     const request: ChatLocalRunRequest = {
       requestId: "00000000-0000-7000-8000-0000000000a1",
       toolCallId: "paths-call",
@@ -729,7 +745,11 @@ const renderRunAsk = (first: RunAsk) => {
     allowed = [],
     reason = null,
   }: Omit<RunAsk, "reason"> & { reason?: string | null }) => {
-    const step = { ...pendingWebSearch, id: "scope-call" };
+    const step = {
+      ...pendingWebSearch,
+      approval: undefined,
+      id: "scope-call",
+    };
     const request: ChatLocalRunRequest = {
       requestId,
       toolCallId: "scope-call",
@@ -1001,12 +1021,12 @@ test("a card whose own answer did not go out asks, and answers itself no more", 
     { deliver: async () => await Promise.resolve("not_sent") },
   );
   await waitFor(() => {
-    expect(approved).toEqual(["pending-approval"]);
+    expect(approved).toEqual(["approval_pending-tool-call"]);
     expect(
       view.getByRole("button", { name: ANSWER_NAMES.approve }),
     ).toBeDefined();
   });
-  expect(approved).toEqual(["pending-approval"]);
+  expect(approved).toEqual(["approval_pending-tool-call"]);
   queryClient.clear();
 });
 
@@ -1022,7 +1042,7 @@ test("a blocked card whose denial did not go out offers a denial only", async ()
     expect(view.getByRole("button", { name: ANSWER_NAMES.deny })).toBeDefined();
   });
   expect(view.queryByRole("button", { name: ANSWER_NAMES.approve })).toBeNull();
-  expect(denied).toEqual(["pending-approval"]);
+  expect(denied).toEqual(["approval_pending-tool-call"]);
   queryClient.clear();
 });
 

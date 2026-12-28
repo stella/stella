@@ -13,6 +13,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type {
   DocxFolioCitation,
+  ReviewFixAnchor,
   ReviewWithheldSource,
 } from "@/api/lib/document-review/contract";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
@@ -48,7 +49,7 @@ import { normalizeJustification } from "@/api/lib/workflow/parse-justifications"
 
 export type { DocxFolioCitation };
 
-type ReviewDocxFolioCitation = DocxFolioCitation & {
+type ReviewDocxFolioCitation = ReviewFixAnchor & {
   kind: "docx-folio";
   fileFieldId: SafeId<"field">;
   statement: string;
@@ -117,7 +118,7 @@ export type ExtractAskContentsArgs = {
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   serviceTier: AIRequestServiceTier;
-  usageMetering?: AIUsageMetering | undefined;
+  usageMetering: AIUsageMetering;
   authorizeModelDispatch?: (() => Promise<void>) | undefined;
   /** External file and model boundaries; supplied by focused tests. */
   fetchAndPrepareFiles?: typeof fetchAndPrepareFiles | undefined;
@@ -147,10 +148,18 @@ const buildAiTool = (question: string): AIBatchProperty["tool"] => {
 
 export const collectReviewCitations = (
   content: JustificationContent | null,
+  preparedFiles: readonly PreparedInputFile[],
 ): ReviewCitation[] => {
   if (!content) {
     return [];
   }
+  const paragraphHashesByField = new Map(
+    preparedFiles.flatMap((file) =>
+      file.kind === "docx"
+        ? [[file.fileFieldId, file.paragraphHashes] as const]
+        : [],
+    ),
+  );
   const seen = new Set<string>();
   const citations: ReviewCitation[] = [];
   for (const block of content.blocks) {
@@ -186,6 +195,10 @@ export const collectReviewCitations = (
               fileFieldId: block.fileFieldId,
               blockId: cite.blockId,
               text: cite.text,
+              blockContentHash:
+                paragraphHashesByField
+                  .get(block.fileFieldId)
+                  ?.get(cite.blockId) ?? null,
               statement: statement.text,
             });
           }
@@ -396,7 +409,10 @@ export const extractAskContents = async ({
       });
       const citations = Result.isOk(justification)
         ? keepNavigableReviewCitations(
-            collectReviewCitations(justification.value?.content ?? null),
+            collectReviewCitations(
+              justification.value?.content ?? null,
+              preparedFiles,
+            ),
             preparedFiles,
           )
         : [];

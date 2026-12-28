@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Saņemtā piekļuve",
-    "accessReadSearch": "Lasīšanas un meklēšanas piekļuve",
     "approve": "Apstiprināt",
     "codeLabel": "Ievadiet kodu, ko rāda jūsu aģents",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lasīšana un meklēšana",
     "connectedDescription": "Lai turpinātu, atgriezieties pie sava aģenta.",
     "connectedTitle": "Jūsu aģents ir savienots",
-    "description": "Mākslīgā intelekta aģents jūsu vārdā pieprasa piekļuvi jūsu stella darbvietai. Apstipriniet tikai tad, ja to sākāt jūs.",
+    "description": "stella nezina šīs lietotnes nosaukumu. Apstipriniet tikai kodu, kuru pieprasījāt jūs.",
     "error": "Kaut kas nogāja greizi. Lūdzu, mēģiniet vēlreiz.",
     "errorExpired": "Šis pieprasījums ir beidzies. Sāciet savienojumu no jauna no sava aģenta.",
     "errorInvalid": "Šis kods neizskatās pareizs. Pārbaudiet to un mēģiniet vēlreiz.",
@@ -26,6 +24,10 @@
     "title": "Izmantojiet stella savā AI asistentā"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} ziņo par norēķinu problēmu. Pārbaudiet kredītu atlikumu un maksājumu datus pie pakalpojumu sniedzēja un mēģiniet vēlreiz.",
+      "key": "{provider} nepieņem API atslēgu. Nomainiet to AI iestatījumos."
+    },
     "chooseRewriteInstruction": "Pārrakstīšanas iespējas",
     "editWithAI": "Rediģēt ar AI",
     "enterRewriteInstruction": "Ievadiet pārformulēšanas norādījumus.",
@@ -84,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Ilze Bērziņa</person1> var prasīt, lai <person2>Jānis Kalniņš</person2> atmaksā parādu kopā ar nokavējuma procentiem.",
       "off": "Anonimizēts AI režīms ir izslēgts: AI saņem tekstu tādu, kādu to uzrakstījāt, kopā ar personas datiem.",
-      "on": "Anonimizēts AI režīms ir ieslēgts: pirms nosūtīšanas personas dati tiek aizstāti ar vietturiem un atbildē atjaunoti.",
+      "on": "Anonimizēts AI režīms ir ieslēgts: pirms nosūtīšanas personas dati tiek aizstāti ar vietturiem un atbildē atjaunoti. Precizitāte nav simtprocentīga.",
       "prompt": "Sagatavo atbildi <person1>Ilzei Bērziņai</person1> (personas kods <nationalId>121285-14219</nationalId>, <address>Liepu iela 14, Rīga</address>) par <person2>Jāņa Kalniņa</person2> parādu.",
       "steps": {
         "answered": "AI atbild",
@@ -200,7 +202,7 @@
       "externalMcpToolQuestion": "Vai stella drīkst palaist rīku “{tool}” pakalpojumā {provider}?",
       "memory": {
         "noMatter": "Netiks saglabāts: šai tērzēšanai nav lietas",
-        "onlyYou": "Manas piezīmes, redzamas tikai jums",
+        "onlyYou": "Jūsu atmiņa, redzama tikai jums",
         "replaces": "Aizstāj",
         "savedIn": "Saglabāšanas vieta"
       },
@@ -278,6 +280,14 @@
     "chatAbout": "Ievietot AI tērzēšanā",
     "choosePromptImprovementStrategy": "Uzvednes uzlabošanas iespējas",
     "commandsSection": "Komandas",
+    "comments": {
+      "cannotOpenYet": "{names}: vēl nav piekļuves šai tērzēšanai.",
+      "earlierVersion": "Komentāri par agrāku atbildes versiju",
+      "notSharedYet": "Vēl nav kopīgots",
+      "onlyPeople": "Jūsu komentāru var izlasīt ikviens, kam ir piekļuve šai tērzēšanai. Komentārs netiek nosūtīts AI.",
+      "shareAndComment": "Kopīgot skatīšanai un komentēt",
+      "shareExplained": "Kopīgojot būs redzama visa tērzēšana, arī vēlākie ziņojumi. AI šeit vairs neizmantos jūsu personīgo atmiņu un savienotājus."
+    },
     "composer": {
       "waitForChat": "Uzgaidiet, līdz sarunā varēs nosūtīt ziņojumu."
     },
@@ -907,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Aģenta izpildes šeit nav pieejamas. Sazinieties ar darba telpas administratoru.",
     "sendErrorAnonymizationBlocked": "stella nevarēja anonimizēt vienu pielikumu, tāpēc nekas netika nosūtīts. Noņemiet failu vai nosūtiet šo ziņu bez anonimizācijas.",
     "sendErrorAnonymizationFailed": "stella nevarēja anonimizēt šo ziņu, tāpēc nekas netika nosūtīts. Pēc brīža mēģiniet vēlreiz.",
+    "sendErrorAnonymizationLimit": "Šajā tērzēšanā vairs nevar anonimizēt citus vārdus un datus. Lūdzu, turpiniet jaunā tērzēšanā.",
     "sendErrorAnonymizedToolMedia": "Šajā tērzēšanā ir rīka attēls vai fails, ko stella nevar anonimizēt, tāpēc nekas netika nosūtīts. Sāciet jaunu tērzēšanu vai nosūtiet šo ziņu bez anonimizācijas.",
     "sendErrorAttachmentNoText": "Pievienotajā failā nav teksta, ko stella varētu izlasīt. Noņemiet to vai pievienojiet citu failu.",
     "sendErrorAttachmentUnreadable": "Vienu pielikumu neizdevās nolasīt. Iespējams, fails pēc pievienošanas tika pārvietots vai mainīts. Noņemiet failu, pievienojiet to vēlreiz un pēc tam nosūtiet ziņu.",
@@ -991,8 +1002,7 @@
       "sharedWithPerson": "Kopīgots: {name}",
       "sharing": "Kopīgo…",
       "stopSharingWithMatter": "Pārtraukt kopīgošanu ar visiem šajā lietā",
-      "title": "Kopīgot šo tērzēšanu",
-      "whoHasAccess": "Kam ir piekļuve"
+      "title": "Kopīgot šo tērzēšanu"
     },
     "signInToChat": "Piesakieties, lai tērzētu par šo dokumentu",
     "signInToChatAbout": "Piesakieties, lai tērzētu par",
@@ -1089,6 +1099,8 @@
     "threadFiles": {
       "title": "Šīs tērzēšanas faili"
     },
+    "threadGreeting": "Ko vēlaties jautāt?",
+    "threadPlaceholder": "Ierakstiet jautājumu",
     "tool": {
       "add_comment": "Komentāra pievienošana",
       "add_matter_member": "Pievienot lietas dalībnieku",
@@ -1291,7 +1303,7 @@
     "workedFor": "Apstrādes laiks: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Pievienojiet piezīmi, kas asistentam jāatceras…",
+    "addPlaceholder": "Pievienot atmiņai",
     "alreadyExistsToast": "Šī atmiņa jau ir saglabāta",
     "archivedEmpty": "Nav arhivētu atmiņu.",
     "archivedToast": "Atmiņa arhivēta",
@@ -1304,11 +1316,11 @@
     "enterMemory": "Ievadiet tekstu, ko vēlaties saglabāt atmiņā.",
     "everywhere": {
       "action": "Izmantot visās manās lietās",
-      "alreadySaved": "Tāda pati piezīme jau ir saglabāta visām jūsu lietām. Dzēsiet šo kopiju vai atjaunojiet otru, ja tā ir arhivēta.",
-      "changed": "Šī piezīme pa to laiku ir mainījusies. Pārbaudiet to un mēģiniet vēlreiz.",
-      "description": "Asistents varēs izmantot šo piezīmi katrā lietā, pie kuras strādājat. To redzat tikai jūs. Pārbaudiet, vai tajā nav konfidenciālas informācijas no vienas lietas.",
-      "doneToast": "Piezīme tagad attiecas uz visām jūsu lietām",
-      "title": "Vai izmantot šo piezīmi visās jūsu lietās?"
+      "alreadySaved": "Tāda pati informācija jau ir saglabāta visām jūsu lietām. Dzēsiet šo kopiju vai atjaunojiet otru, ja tā ir arhivēta.",
+      "changed": "Šī informācija pa to laiku ir mainījusies. Pārbaudiet to un mēģiniet vēlreiz.",
+      "description": "Asistents varēs izmantot šo informāciju katrā lietā, pie kuras strādājat. To redzat tikai jūs. Pārbaudiet, vai tajā nav konfidenciālas informācijas no vienas lietas.",
+      "doneToast": "Informācija tagad attiecas uz visām jūsu lietām",
+      "title": "Vai izmantot šo informāciju visās jūsu lietās?"
     },
     "kinds": {
       "decision": "Lēmums",
@@ -1337,8 +1349,7 @@
     "suggestionsTitle": "Ieteikumi",
     "tabs": {
       "firm": "Komandas bibliotēka",
-      "matter": "Šī lieta",
-      "mine": "Manas piezīmes"
+      "matter": "Šī lieta"
     },
     "useInAnswers": "Izmantot atmiņu atbildēs",
     "useInAnswersDescription": "Asistents balstās uz saglabāto atmiņu un var saglabāt vai ieteikt jaunus ierakstus. Izslēgts, tas nedara ne vienu, ne otru, bet joprojām ievēro jūsu biroja norādījumus.",
@@ -1400,7 +1411,9 @@
     "takeOverDraftChanged": "Melnrakstā ir citas izmaiņas",
     "takeOverDraftChangedDescription": "Vispirms publicējiet vai atmetiet tās. Priekšlikums tās pārrakstītu.",
     "takenOver": "Pārņemts melnrakstā",
-    "updateToCurrent": "Atjaunināt uz pašreizējo versiju"
+    "updateToCurrent": "Atjaunināt uz pašreizējo versiju",
+    "writtenInCloudInstead": "Uzrakstīts mākonī, jo to nepaveica neviena dalībnieka dators",
+    "writtenOnMemberComputer": "Uzrakstīts dalībnieka datorā · {harness}"
   },
   "webSearch": {
     "settings": {

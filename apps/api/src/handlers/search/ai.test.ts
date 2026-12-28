@@ -618,7 +618,7 @@ describe("search query validation", () => {
     });
     expect(validation).toMatchObject({ type });
     if (type === "failed") {
-      expect(validation).toMatchObject({ cause: failure });
+      expect(validation).toEqual(expect.objectContaining({ cause: failure }));
     }
   });
 });

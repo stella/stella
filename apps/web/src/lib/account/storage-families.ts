@@ -296,6 +296,13 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     retention: "kept-for-owner",
     legacy: { keys: "user-suffix", adopt: keepUnlessSet },
   },
+  {
+    area: "local",
+    prefix: "stella.search.preview:",
+    restoration: "layout",
+    owner: "scoped",
+    retention: "kept-for-owner",
+  },
   // Queries the user typed in workspace search: their own history.
   {
     area: "local",
@@ -331,6 +338,14 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     owner: "scoped",
     retention: "kept-for-owner",
     legacy: { keys: "bare", adopt: keepUnlessSet },
+  },
+  // Tables that always show the page an answer was read from: a layout choice.
+  {
+    area: "local",
+    prefix: "stella:page-numbers",
+    restoration: "layout",
+    owner: "scoped",
+    retention: "kept-for-owner",
   },
   // File tree column widths: layout choices.
   {

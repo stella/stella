@@ -107,7 +107,6 @@ import { openEntityInInspector } from "@/components/chat/entity-open";
 import { pendingLocalRunApprovalIds } from "@/components/chat/local-run-request.logic";
 import type { CreateDocumentDestination } from "@/components/chat/needs-matter-card";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
-import { buildEditedUserMessage } from "@/components/chat/user-message-edit.logic";
 import type {
   UserMessageEdit,
   UserMessageEditOutcome,
@@ -189,15 +188,14 @@ import type { ChatSendRefusalAction } from "@/features/chat/chat-send-notice";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   chatToolGrantsOptions,
+  confirmStoredChatToolGrant,
   projectChatToolGrants,
-  readChatToolGrantCoverage,
   storeChatToolGrant,
 } from "@/features/chat/chat-tool-grants";
 import { LazyChatTableChart } from "@/features/chat/components/lazy-chat-table-chart";
 import {
   answerAskUserAgain,
-  replayFromTruncation,
-  userMessageEditFailure,
+  replaceUserMessage,
 } from "@/features/chat/hooks/edit-user-message";
 import {
   invalidateCreatedDocumentQueries,
@@ -302,7 +300,8 @@ type UseChatSessionOptions = {
   getDocxEditRepresentation?:
     (() => DocxEditRepresentation | undefined) | undefined;
   getEditApplyMode?: (() => ChatEditApplyMode) | undefined;
-  getContextMatterIds?: (() => readonly string[]) | undefined;
+  /** The matters the surface shows; `undefined` where it shows none. */
+  getContextMatterIds: (() => readonly string[]) | undefined;
   /**
    * Whether a new chat's matters wait with its draft (`useDraftMatters`) from
    * its first message until the server has them: of a refused message it
@@ -1946,24 +1945,14 @@ export const useChatSession = ({
     ],
   );
   const confirmStoredApprovalGrant = useCallback(
-    async (toolName: ApprovalToolName): Promise<boolean> => {
-      // The API resolves the exact tool or connector; the cached grants only
-      // decide whether to ask.
-      const coverage = await Result.tryPromise(
-        async () =>
-          await readChatToolGrantCoverage({
-            threadId: conversationId,
-            toolName,
-          }),
-      );
-      if (Result.isError(coverage) || !coverage.value.covered) {
-        await queryClient.invalidateQueries({
-          queryKey: chatKeys.toolGrants(organizationId, userId, conversationId),
-        });
-        return false;
-      }
-      return true;
-    },
+    async (toolName: ApprovalToolName): Promise<boolean> =>
+      await confirmStoredChatToolGrant({
+        activeOrganizationId: organizationId,
+        queryClient,
+        threadId: conversationId,
+        toolName,
+        userId,
+      }),
     [conversationId, organizationId, queryClient, userId],
   );
   const handleAllowInConversation = useCallback(
@@ -2253,39 +2242,19 @@ export const useChatSession = ({
           return panic("Unknown send permission");
       }
       const sender = liveChat();
-      const replayed = await replayFromTruncation({
+      const outcome = await replaceUserMessage({
         chat: sender,
-        replay: async (
-          options,
-          rewoundFrom,
-        ): Promise<UserMessageEditOutcome> => {
-          const acceptance = await sendThreadChatMessageUntilAccepted(
-            sender,
-            buildEditedUserMessage({ edit, messageId }),
-            { ...options, timingSurface },
-          );
-          if (
-            acceptance.status === "accepted" ||
-            acceptance.status === "queued"
-          ) {
-            // The edit's acceptance released the queue: nothing to resume.
-            editPauseRef.current.paused = false;
-            return { type: "accepted" };
-          }
-          await showStoredChatThread(sender, rewoundFrom);
-          return userMessageEditFailure(acceptance.error);
-        },
+        edit,
+        messageId,
         runTarget: permission.runTarget,
         sendMode: getSendMode?.(),
-        target: { type: "user-message", messageId },
+        timingSurface,
       });
-      // A message the page no longer holds cannot be edited from it.
-      return (
-        replayed ?? {
-          type: "edit-refused",
-          code: CHAT_MESSAGE_EDIT_ERROR_CODE.targetMissing,
-        }
-      );
+      if (outcome.type === "accepted") {
+        // The edit's acceptance released the queue: nothing to resume.
+        editPauseRef.current.paused = false;
+      }
+      return outcome;
     },
     [askToSend, getSendMode, liveChat, timingSurface],
   );

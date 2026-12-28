@@ -60,6 +60,11 @@ import {
   sweepComputerAwayThreadsOnTx,
   sweepThreadsWithDueQueueOnTx,
 } from "@/api/lib/db/chat-queue-system";
+import { runReaderWriteOnLockedThreadOnTx } from "@/api/lib/db/chat-reader-write";
+import {
+  readChatThreadPeopleOnTx,
+  readChatThreadReadersOnTx,
+} from "@/api/lib/db/chat-thread-people";
 import { sweepHandedOverChatTurnsOnTx } from "@/api/lib/db/chat-turn-handover-system";
 import { recordLegalResolveAuditInTransaction } from "@/api/lib/db/legal-resolve-audit";
 import type { LegalResolveAudit } from "@/api/lib/db/legal-resolve-audit";
@@ -146,6 +151,7 @@ import {
   resetMemberTwoFactor,
   updateOrganizationTwoFactorRequirement,
 } from "@/api/lib/db/two-factor-policy";
+import { readRunStanding } from "@/api/lib/desktop-runner/run-standing";
 import {
   createSecurityEmailLogStore,
   type RecordSecurityEmailDispatchOptions,
@@ -381,6 +387,25 @@ export const readChatQueueAudience = async (
     rootDb,
     async (tx) => await readChatQueueAudienceOnTx({ ...options, tx }),
   );
+/**
+ * Whom a comment in a thread can name, for someone who reads the thread: a
+ * participant's own connection sees only the share that names them.
+ */
+export const readChatThreadPeople = async (
+  options: Omit<Parameters<typeof readChatThreadPeopleOnTx>[0], "tx">,
+) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await readChatThreadPeopleOnTx({ ...options, tx }),
+  );
+/** Everyone who reads a thread, whatever their role in it. Ids only. */
+export const readChatThreadReaders = async (
+  options: Omit<Parameters<typeof readChatThreadReadersOnTx>[0], "tx">,
+) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await readChatThreadReadersOnTx({ ...options, tx }),
+  );
 export const holdChatQueueOfUnavailableMember = async (
   options: Omit<Parameters<typeof holdQueueOfUnavailableMemberOnTx>[0], "tx">,
 ) =>
@@ -419,6 +444,28 @@ export const discardChatLimitResume = async (
  * (`endInFlightCoworkOnTx`), handed the thread and the person only.
  */
 export const endChatThreadCoworkAsSystem = async <T>(
+  run: (tx: Transaction) => Promise<T>,
+) => await withAggregateTransaction(rootDb, run);
+
+/** A reader's own write in a chat whose row they may not lock themselves. */
+export const runReaderWriteOnLockedThread = async <T>(
+  options: Omit<
+    Parameters<typeof runReaderWriteOnLockedThreadOnTx<T>>[0],
+    "tx"
+  >,
+): Promise<T> =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await runReaderWriteOnLockedThreadOnTx({ ...options, tx }),
+  );
+
+/**
+ * Ends a blind test whose author can no longer open its skill: they no longer
+ * pass the test's row policy, and neither does the run that acts for them. The
+ * work is the caller's routine (`stopUnreachableBlindTest`), handed the one
+ * test it runs.
+ */
+export const endSkillBlindTestAsSystem = async <T>(
   run: (tx: Transaction) => Promise<T>,
 ) => await withAggregateTransaction(rootDb, run);
 
@@ -753,6 +800,14 @@ export const readOAuthGrantAdmission = async ({
       )
       .limit(1)
   ).at(0);
+
+/** Where the run a token names stands, for the token's admission. */
+export const readAgentRunStanding = async ({
+  db = rootDb,
+  ...run
+}: Parameters<typeof readRunStanding>[1] & {
+  db?: Pick<RootDatabase, "select"> | undefined;
+}) => await readRunStanding(db, run);
 
 // Migrated databases use PostgreSQL's inline UNIQUE name; schema-sync databases
 // use Drizzle's name. Both also have the explicitly named unique index.
@@ -1168,12 +1223,9 @@ export const createOrganizationForAccount = async (
   });
 };
 
-export const provisionOrgSsoMemberByProviderRecord = async (params: {
-  ssoProviderRecordId: string;
-  userId: SafeId<"user">;
-  email: string;
-  name?: string | null;
-}) => await provisionSsoMemberByProviderRecord(rootDb, params);
+export const provisionOrgSsoMemberByProviderRecord = async (
+  params: Parameters<typeof provisionSsoMemberByProviderRecord>[1],
+) => await provisionSsoMemberByProviderRecord(rootDb, params);
 
 /**
  * Metadata-only security email dispatch log. Stored outside row security

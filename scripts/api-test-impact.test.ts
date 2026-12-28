@@ -1,12 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -26,49 +19,9 @@ import {
   selectApiTestImpact,
   SNAPSHOT_MODULES,
 } from "./api-test-impact";
+import { withRepository } from "./api-test-impact.test-support";
 import { API_TEST_SHARD_IDS } from "./api-test-shard-plan";
 import { workflowJobSteps } from "./workflow-steps";
-
-const withRepository = (
-  run: (root: string, write: (file: string, text: string) => void) => void,
-) => {
-  const root = mkdtempSync(path.join(tmpdir(), "api-impact-"));
-  const write = (file: string, text: string) => {
-    const target = path.join(root, file);
-    mkdirSync(path.dirname(target), { recursive: true });
-    writeFileSync(target, text);
-  };
-  try {
-    write(
-      "turbo.json",
-      JSON.stringify({
-        tasks: { "@stll/api#test": { inputs: ["$TURBO_DEFAULT$"] } },
-      }),
-    );
-    write("apps/api/package.json", JSON.stringify({ name: "@stll/api" }));
-    write("apps/web/x.tsx", "export const x = true;");
-    write("apps/landing/y.astro", "<main />");
-    write("apps/api/src/tests/setup-env.ts", 'import "./preload-helper";');
-    write("apps/api/src/tests/preload-helper.ts", "export const setup = true;");
-    write(
-      "apps/api/src/handler.ts",
-      'export { value } from "@stll/example/feature";',
-    );
-    write("apps/api/src/handler.test.ts", 'import "./handler";');
-    write("apps/api/src/unrelated.test.ts", "export const test = true;");
-    write(
-      "packages/example/package.json",
-      JSON.stringify({
-        name: "@stll/example",
-        exports: { "./*": { import: "./src/*.ts" } },
-      }),
-    );
-    write("packages/example/src/feature.ts", "export const value = true;");
-    run(root, write);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-};
 
 test("runtime imports select a handler test, a changed test itself and workspace package importers", () => {
   withRepository((root) => {
@@ -140,6 +93,7 @@ const ruleCases = {
   migrations: "apps/api/drizzle/next/migration.sql",
   database: "apps/api/src/db/schema/table.ts",
   runner: "apps/api/scripts/run-tests.ts",
+  models: "scripts/run-tear.ts",
   selector: "scripts/api-test-impact.ts",
   environment: "apps/api/.env.example",
   postgres: "docker/postgres/init.sql",

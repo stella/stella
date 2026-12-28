@@ -6,12 +6,14 @@ import {
   withoutChatStepLedger,
 } from "@stll/api-contract/chat-step-ledger";
 
+import { isRecord } from "@/api/lib/type-guards";
+
 // A step's ledger is for the person reading the step. The model wrote the
 // script and already has whatever it returned, so the provider copy of every
 // message reads each tool result without the ledger: the same bytes a run
 // without ledgers would send, and no matter document id on the way.
 
-const withoutLedgerContent = (content: string): string => {
+export const withoutLedgerContent = (content: string): string => {
   if (!content.includes(CHAT_STEP_LEDGER_JSON_KEY)) {
     return content;
   }
@@ -21,6 +23,52 @@ const withoutLedgerContent = (content: string): string => {
   }
   const stripped = withoutChatStepLedger(parsed.value);
   return stripped === parsed.value ? content : JSON.stringify(stripped);
+};
+
+/** `output` as a call holds it, or under `value` as a stored call does. */
+const withoutOutputLedger = (output: unknown): unknown => {
+  if (!isRecord(output)) {
+    return output;
+  }
+  const value = withoutChatStepLedger(output["value"]);
+  return value === output["value"]
+    ? withoutChatStepLedger(output)
+    : { ...output, value };
+};
+
+/** `content` as a result holds it, or as the text a stored result does. */
+const withoutResultLedger = (content: unknown): unknown => {
+  if (typeof content === "string") {
+    return withoutLedgerContent(content);
+  }
+  if (!isRecord(content) || typeof content["value"] !== "string") {
+    return content;
+  }
+  const value = withoutLedgerContent(content["value"]);
+  return value === content["value"] ? content : { ...content, value };
+};
+
+/**
+ * A `JSON.stringify` replacer: every tool result part, live or stored and at
+ * any depth (a sub-agent's calls nest inside its part), is written without
+ * its ledger.
+ */
+export const withoutPartLedgers = (_key: string, part: unknown): unknown => {
+  if (!isRecord(part)) {
+    return part;
+  }
+  switch (part["type"]) {
+    case "tool-call": {
+      const output = withoutOutputLedger(part["output"]);
+      return output === part["output"] ? part : { ...part, output };
+    }
+    case "tool-result": {
+      const content = withoutResultLedger(part["content"]);
+      return content === part["content"] ? part : { ...part, content };
+    }
+    default:
+      return part;
+  }
 };
 
 /**

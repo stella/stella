@@ -43,7 +43,7 @@ export type FakeStep =
   | {
       expect: string;
       result?: unknown;
-      error?: { code: number; message: string };
+      error?: { code: number; message: string; data?: unknown };
     }
   | { notify: string; params: unknown }
   /**
@@ -342,6 +342,17 @@ const agentMessage = (id: string, text: string, extra: object = {}) => ({
   delivery: null,
   questions: null,
   ...extra,
+});
+
+const finalReply = agentMessage("m-final", "The lease expires in May.", {
+  phase: "final_answer",
+});
+const summaryOf = (...items: object[]): FakeStep => ({
+  notify: "turn/completed",
+  params: {
+    threadId: FAKE_THREAD_ID,
+    turn: { ...turn("completed"), itemsView: "summary", items },
+  },
 });
 
 /** The selected model was at capacity: the turn ends and may continue. */
@@ -684,7 +695,30 @@ const ownTurn: FakeStep[] = [
   ...ownTurnStarts,
 ];
 
+const fullQueue = { code: -32_001, message: "Server overloaded; retry later." };
+
+const refusedStarts = (
+  ...errors: (typeof fullQueue & { data?: unknown })[]
+): FakeStep[] => [
+  ...handshake(),
+  { expect: "thread/start", result: { thread: { id: FAKE_THREAD_ID } } },
+  ...errors.map((error) => ({ expect: "turn/start", error }) as const),
+  ...startTurn(),
+  completed(),
+];
+
 export const FAKE_SCENARIOS = {
+  queue_closing: [{ expect: "initialize", error: fullQueue }],
+  queue_given_up: [
+    { expect: "initialize", error: fullQueue },
+    { expect: "initialize", result: {} },
+  ],
+  queue_full: refusedStarts(fullQueue),
+  queue_persistent: refusedStarts(fullQueue, fullQueue, fullQueue),
+  queue_null: refusedStarts({ ...fullQueue, data: null }),
+  queue_detail: refusedStarts({ ...fullQueue, data: { reason: "busy" } }),
+  queue_other: refusedStarts({ ...fullQueue, message: "Busy" }),
+  queue_code: refusedStarts({ ...fullQueue, code: -32_002 }),
   /**
    * A subagent still at work when the turn completes ends between turns;
    * then a turn that cannot have read its report, and one that has.
@@ -767,6 +801,39 @@ export const FAKE_SCENARIOS = {
     { expect: "model/list", result: { data: [], nextCursor: "more" } },
     ...ownTurnStarts,
     ...nextTurnOfTwoRequests,
+  ],
+  summary_no_answer: [
+    ...freshTurn(),
+    summaryOf(
+      agentMessage("m-note", "Checking.", { phase: "commentary" }),
+      agentMessage("m-question", "Which lease?", { delivery: "async" }),
+      agentMessage("m-blank", "  "),
+      command("m-tool", "completed"),
+    ),
+  ],
+  summary_only: [...freshTurn(), summaryOf(finalReply)],
+  summary_repeated: [
+    ...freshTurn(),
+    item("completed", finalReply),
+    summaryOf(finalReply),
+  ],
+  summary_partial: [
+    ...freshTurn(),
+    textDelta(finalReply.id, "The lease"),
+    summaryOf(finalReply),
+  ],
+  summary_mixed: [
+    ...freshTurn(),
+    summaryOf(
+      finalReply,
+      agentMessage("m-alt", "Another message."),
+      agentMessage("m-note", "Checking.", { phase: "commentary" }),
+      agentMessage("m-question", "Which lease?", { delivery: "async" }),
+    ),
+  ],
+  summary_unphased: [
+    ...freshTurn(),
+    summaryOf(agentMessage("m-legacy", finalReply.text)),
   ],
   /** A streamed answer and nothing else. */
   text: [
@@ -1671,6 +1738,46 @@ export const FAKE_SCENARIOS = {
     {
       notify: "turn/completed",
       params: { threadId: FAKE_RESUMED_THREAD_ID, turn: turn("completed") },
+    },
+  ],
+  /** The thread resumes, and its model refuses the history it holds. */
+  resume_history_refused: [
+    ...handshake(),
+    {
+      expect: "thread/resume",
+      result: { thread: { id: FAKE_RESUMED_THREAD_ID } },
+    },
+    ...startTurn(),
+    {
+      notify: "turn/completed",
+      params: {
+        threadId: FAKE_RESUMED_THREAD_ID,
+        turn: turn("failed", {
+          message: "invalid_encrypted_content: could not decrypt history",
+          codexErrorInfo: "other",
+          additionalDetails: null,
+        }),
+      },
+    },
+  ],
+  /** The thread resumes, and its turn fails for a reason stella does not know. */
+  resume_turn_failed: [
+    ...handshake(),
+    {
+      expect: "thread/resume",
+      result: { thread: { id: FAKE_RESUMED_THREAD_ID } },
+    },
+    ...startTurn(),
+    {
+      notify: "turn/completed",
+      params: {
+        threadId: FAKE_RESUMED_THREAD_ID,
+        turn: turn("failed", {
+          message: "The model could not answer.",
+          codexErrorInfo: "other",
+          additionalDetails: null,
+        }),
+      },
     },
   ],
   fork_ok: [

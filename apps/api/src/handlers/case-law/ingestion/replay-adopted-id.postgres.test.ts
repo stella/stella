@@ -873,7 +873,7 @@ if (!databaseUrl || !enabled) {
       expect(await readRowSnapshot(targetB)).toBe(targetBBefore);
     });
 
-    test("retired null-id stored row is refused on preview and write with nothing bound or claimed", async () => {
+    test("retired null-id stored row is skipped on preview and write with nothing bound or claimed", async () => {
       const sourceId = await createSource();
       const canonicalId = await seedRow({
         sourceId,
@@ -901,10 +901,7 @@ if (!databaseUrl || !enabled) {
           write,
           onlyIds: [retiredNullId],
         });
-        expect(report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
-        expect(
-          report.rejections[STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH],
-        ).toBe(1);
+        expect(report.visited).toBe(0);
       }
       expect(await readRowSnapshot(retiredNullId)).toBe(retiredBefore);
 
@@ -1476,8 +1473,10 @@ if (!databaseUrl || !enabled) {
           onlyIds: [targetId],
         });
 
-        const expectRejected = state.retired || state.conflict !== "none";
-        if (expectRejected) {
+        if (state.retired) {
+          expect(preview.visited).toBe(0);
+          expect(applied.visited).toBe(0);
+        } else if (state.conflict !== "none") {
           expect(preview.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
           expect(applied.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
         } else {

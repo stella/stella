@@ -28,9 +28,12 @@ import {
   analyzePlan,
   discardedRows,
   exceedsScaledTimeAllowance,
+  planPath,
   relationRowsVisited,
   scaledTimeViolations,
+  wholeTableReads,
 } from "./plan-analyzer";
+import type { PlanViolation } from "./plan-analyzer";
 import { PLAN_EXCEPTIONS } from "./plan-exceptions";
 import {
   confirmedExecutionTimes,
@@ -732,6 +735,20 @@ test("the cold warmup plan shapes findings but is not a timing sample", () => {
   expect(slow.planViolations.map(({ kind }) => kind)).toEqual(["scaled-time"]);
 });
 
+test("two runs share a path whatever the runner's clock says, and not when a plan differs", () => {
+  const run = (...kinds: PlanViolation["kind"][]) =>
+    planPath([
+      {
+        statement: "select 1",
+        planViolations: kinds.map((kind) => ({ kind })),
+      },
+    ]);
+  expect(run("spill", "scaled-time")).toEqual(run("spill"));
+  expect(run("scaled-time")).toEqual(run());
+  expect(run("large-scan")).not.toEqual(run());
+  expect(run("spill")).not.toEqual(run("large-scan"));
+});
+
 test("an owner without a statement deadline yields a typed finding", () => {
   expect(
     analyzePlan({
@@ -945,6 +962,26 @@ test("a whole read of a small table discards nothing, and of a larger one all it
   expect(discardedRows({ ...scan(1), "Node Type": "Bitmap Heap Scan" })).toBe(
     200,
   );
+});
+
+test("a whole read counts by the table's own pages, wherever it is in the plan", () => {
+  const scan = (relation: string, pages: number, plans: unknown[] = []) => ({
+    "Node Type": "Seq Scan",
+    "Relation Name": relation,
+    "Actual Loops": 2,
+    "Shared Hit Blocks": pages,
+    Plans: plans,
+  });
+  const lookup = {
+    "Node Type": "Index Scan",
+    "Relation Name": "looked_up",
+    "Actual Loops": 1,
+    "Shared Hit Blocks": 40,
+  };
+  expect(wholeTableReads(scan("small", 56, [lookup]))).toEqual([]);
+  expect(
+    wholeTableReads(scan("small", 73, [lookup, scan("large", 17)])),
+  ).toEqual(["large"]);
 });
 
 test("a join discards the rows its filter rejects, over all its loops", () => {

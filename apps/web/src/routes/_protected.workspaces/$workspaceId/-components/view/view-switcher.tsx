@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -51,6 +52,8 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { getLangDir, selectLang, useI18nStore } from "@/i18n/i18n-store";
 import type { ViewLayout, ViewLayoutType } from "@/lib/api-contract";
+import { detached } from "@/lib/detached";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
@@ -62,6 +65,7 @@ import {
   useReorderViews,
   useUpdateView,
 } from "@/lib/workspaces/mutations/views";
+import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import {
   useViewNamePlaceholder,
@@ -74,6 +78,8 @@ import { VIEW_LAYOUT_ICONS } from "@/routes/_protected.workspaces/$workspaceId/-
 import { unavailableViewLayouts } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-options.logic";
 import type { ViewLayoutPreviewKind } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-preview";
 import { ViewLayoutPreview } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-preview";
+
+import { standardFilesHiddenProperties } from "../filesystem/tree-view-columns.logic";
 
 const emptyLayout = (
   type: RequiredViewLayoutType | "correspondence",
@@ -180,7 +186,45 @@ export const ViewSwitcher = ({
     .filter((view) => !views.includes(view))
     .map((view) => view.id);
   const handleReorder = (reordered: string[]) => {
-    reorderViews.mutate({ viewIds: [...reordered, ...hiddenViewIds] });
+    reorderViews.mutate({
+      expectedOrder: allViews.map((view) => view.id).join(","),
+      viewIds: [...reordered, ...hiddenViewIds],
+    });
+  };
+
+  const queryClient = useQueryClient();
+  const [preparing, setPreparing] = useState(false);
+  const createBlankView = async (
+    layoutType: (typeof LAYOUT_OPTIONS)[number],
+  ) => {
+    let layout = defaultLayouts[layoutType];
+    // Capture visibility once, before the mutation records the request for retries.
+    if (layout.type === "filesystem") {
+      setPreparing(true);
+      const properties = await Result.tryPromise(
+        async () => await queryClient.query(propertiesOptions(workspaceId)),
+      );
+      setPreparing(false);
+      if (Result.isError(properties)) {
+        notifyUserError(properties.error, t("errors.failedToCreateView"));
+        return;
+      }
+      layout = {
+        ...layout,
+        hiddenProperties: standardFilesHiddenProperties(properties.value),
+      };
+    }
+    createView.mutate(
+      { name: "", layout },
+      {
+        onSuccess: (view) => {
+          onViewChange(view.id);
+          if (canUpdateView && !isSingleViewLayout(layoutType)) {
+            setRenamingViewId(view.id);
+          }
+        },
+      },
+    );
   };
 
   const addControl = canCreateView ? (
@@ -189,7 +233,7 @@ export const ViewSwitcher = ({
         aria-label={t("workspaces.views.addView")}
         render={
           <Button
-            disabled={createView.isPending}
+            disabled={preparing || createView.isPending}
             disabledReason={t("common.creating")}
             size="icon-xs"
             variant="ghost"
@@ -205,22 +249,11 @@ export const ViewSwitcher = ({
               kind: layoutType,
               icon: VIEW_LAYOUT_ICONS[layoutType],
               label: t(VIEW_LAYOUT_LABEL_KEYS[layoutType]),
-              onSelect: () => {
-                createView.mutate(
-                  {
-                    name: "",
-                    layout: defaultLayouts[layoutType],
-                  },
-                  {
-                    onSuccess: (view) => {
-                      onViewChange(view.id);
-                      if (canUpdateView && !isSingleViewLayout(layoutType)) {
-                        setRenamingViewId(view.id);
-                      }
-                    },
-                  },
-                );
-              },
+              onSelect: () =>
+                detached(
+                  createBlankView(layoutType),
+                  "view-switcher.create-blank",
+                ),
             })),
             {
               kind: "template",
@@ -368,6 +401,7 @@ type ViewLayoutMenuOption = {
   label: string;
   onSelect: () => void;
   separatorBefore?: boolean;
+  disabled?: boolean;
 };
 
 type ViewLayoutMenuContentProps = {
@@ -391,19 +425,22 @@ const ViewLayoutMenuContent = ({
         <ViewLayoutPreview kind={previewKind} workspaceId={workspaceId} />
       }
     >
-      {options.map(({ kind, icon: Icon, label, onSelect, separatorBefore }) => (
-        <Fragment key={kind}>
-          {separatorBefore && <MenuSeparator />}
-          <MenuItem
-            onClick={onSelect}
-            onFocus={() => setHighlightedKind(kind)}
-            onMouseEnter={() => setHighlightedKind(kind)}
-          >
-            <Icon />
-            {label}
-          </MenuItem>
-        </Fragment>
-      ))}
+      {options.map(
+        ({ kind, icon: Icon, label, onSelect, separatorBefore, disabled }) => (
+          <Fragment key={kind}>
+            {separatorBefore && <MenuSeparator />}
+            <MenuItem
+              disabled={disabled}
+              onClick={onSelect}
+              onFocus={() => setHighlightedKind(kind)}
+              onMouseEnter={() => setHighlightedKind(kind)}
+            >
+              <Icon />
+              {label}
+            </MenuItem>
+          </Fragment>
+        ),
+      )}
     </MenuPreviewLayout>
   );
 };

@@ -30,6 +30,7 @@ const { request: REQUEST, process: PROCESS } = CONTEXT_STORE_SCOPES;
 
 const CONTEXT_STORES = {
   "auth.adapter-transaction": REQUEST,
+  "auth.invitation-acceptance": REQUEST,
   "auth.organization-creation-transaction": REQUEST,
   "case-law-ingestion.document-window": PROCESS,
   "case-law-ingestion.publisher-limit": PROCESS,

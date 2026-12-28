@@ -11,6 +11,7 @@ import {
   toChatResourceHref,
 } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -94,6 +95,7 @@ const handedOf = async (
 ) => {
   const { forProvider, forRun } = (
     await prepareTurnHistory({
+      tools: {},
       boundary: createChatThirdPartyBoundary({
         anonymizationScopeId: "continued-answer",
         anonymizeFields: async ({ fields }) =>
@@ -114,6 +116,7 @@ const handedOf = async (
         ),
         scopedDb: createScopedDbMock({}).scopedDb,
         sendMode,
+        placeholderStore: { type: "none" },
         threadRestorations: [],
       }),
       continuedMessageId: stored.id,
@@ -322,16 +325,18 @@ const tellCall = (
         { call: unread(callOf({ id, name, state: "input-streaming", tool })) },
         () => answered({ call: callOf({ id, name, state: "complete", tool }) }),
       );
-    case "asked":
+    case "asked": {
+      const call = callOf({ id, name, state: "approval-requested", tool });
       return tell(
         {
           call: {
-            ...callOf({ id, name, state: "approval-requested", tool }),
-            approval: { id: `approval_${id}`, needsApproval: true },
+            ...call,
+            approval: { id: engineApprovalId(call.id), needsApproval: true },
           },
         },
         () => panic("No run answers an approval"),
       );
+    }
     case "open": {
       const call = callOf({ id, name, state: "input-complete", tool });
       return tell({ call }, answered, keepsArgumentsOf(call));

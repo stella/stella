@@ -159,6 +159,7 @@ mod presence;
 mod proxy_notice;
 mod recording_cleanup;
 mod registry;
+mod remote_refusal;
 mod runner_protocol;
 mod server_answer;
 mod session_manager;

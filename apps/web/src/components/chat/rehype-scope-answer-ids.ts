@@ -3,6 +3,7 @@ import type { Element, Root, RootContent } from "hast";
 import { defaultRehypePlugins } from "streamdown";
 import type { PluggableList } from "unified";
 
+import { rehypeCodeFirstLine } from "@/components/chat/rehype-code-first-line";
 import { rehypeMarkdownSourceOffsets } from "@/components/chat/rehype-markdown-source-offsets";
 
 /**
@@ -128,18 +129,20 @@ export function rehypeScopeAnswerIds(extent: AnswerTreeExtent) {
 }
 
 /**
- * Streamdown's raw HTML, sanitize, fragment rewrite and harden chain, then
- * answer id scoping. Every answer renderer starts its rehype plugins with this
- * list. Streamdown moves a `#fragment` link only when an answer element
- * declares that id, looked up across the whole answer while blocks stream in
- * (it substitutes that lookup for its own plugin, so the list keeps it), and
- * leaves the app's `#stella-…=` and `#folio:` links alone. Answer id scoping
- * then moves `name` anchors and ARIA references.
+ * The code block step the raw HTML parser needs, Streamdown's raw HTML,
+ * sanitize, fragment rewrite and harden chain, then answer id scoping. Every
+ * answer renderer starts its rehype plugins with this list. Streamdown moves a
+ * `#fragment` link only when an answer element declares that id, looked up
+ * across the whole answer while blocks stream in (it substitutes that lookup
+ * for its own plugin, so the list keeps it), and leaves the app's `#stella-…=`
+ * and `#folio:` links alone. Answer id scoping then moves `name` anchors and
+ * ARIA references.
  */
 export const answerBaseRehypePlugins = (
   extent: AnswerTreeExtent,
   sourceOffsets = false,
 ): PluggableList => [
+  rehypeCodeFirstLine,
   // Hardening rebuilds nodes without positions. Stamp only sanitized text
   // while source positions still exist, then harden the entire result.
   ...Object.entries(defaultRehypePlugins).flatMap(([name, plugin]) =>

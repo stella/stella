@@ -1,0 +1,5 @@
+--swiftversion 5.9
+--indent 2
+--maxwidth 100
+--commas always
+--disable redundantSelf

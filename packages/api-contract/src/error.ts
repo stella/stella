@@ -70,6 +70,9 @@ export const parseApiValidationIssues = (
 /** A member removal met concurrent work on the same rows; retry shortly. */
 export const MEMBER_REMOVAL_BUSY_CODE = "member_removal_busy" as const;
 
+/** A matter's deletion met a chat of it that is being written; retry shortly. */
+export const MATTER_DELETION_BUSY_CODE = "matter_deletion_busy" as const;
+
 /** Why a member cannot leave the organization yet. */
 export const ORGANIZATION_LEAVE_REFUSAL_CODE = {
   /** The auth server's own code for the same refusal of a removal. */
@@ -349,9 +352,6 @@ export const normalizeApiError = ({
 
 export const IDEMPOTENCY_IN_PROGRESS_CODE = "idempotency_in_progress" as const;
 
-/** The review step a decision names is not the one the run waits on. */
-export const FLOW_REVIEW_STEP_CHANGED_CODE =
-  "flow_review_step_changed" as const;
 export const IDEMPOTENCY_KEY_REUSED_CODE = "idempotency_key_reused" as const;
 
 export const SAVED_SEARCH_NOT_FOUND_ERROR_CODE =

@@ -6,6 +6,7 @@ import { test } from "../helpers/own-organization-test";
 import { apiAnswer, type ApiCall } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
+import { openSkillText } from "../helpers/skill-page";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
@@ -75,6 +76,7 @@ test(
       await page.goto(`/knowledge/tools/skills/${skillId}`, {
         waitUntil: "commit",
       });
+      await openSkillText(page);
       await expect(instructions).toContainText(PASSAGE, ready);
     };
     await open();
@@ -111,7 +113,29 @@ test(
     );
     await expect(field).toBeHidden(ready);
 
-    // 2. A colleague adds a second note; the owner settles it.
+    // 2. A colleague with edit access adds a second note; the owner settles it.
+    const { reviewId } = await apiGet<ApiOk<"v1/skills/:skillId/share", "get">>(
+      request,
+      `/skills/${skillId}/share`,
+    );
+    await apiWrite(request, {
+      method: "post",
+      path: "v1/skills/:skillId/share",
+      params: { skillId },
+      body: {
+        reviewId,
+        acknowledged: [],
+        changes: [
+          {
+            granteeType: "user",
+            granteeUserId: colleague.userId,
+            granteeGroupId: null,
+            previous: null,
+            tier: "edit",
+          },
+        ],
+      },
+    });
     const [ownNote] = await readNotes();
     const revisionId =
       ownNote?.revisionId ?? panic("The note names no published text");

@@ -23,7 +23,6 @@ const NOT_A_SETTING = {
     "common.documents",
     "navigation.chat",
     "organization.members.aiClients",
-    "settings.account.dangerZone",
     "settings.account.security.yourData",
     "settings.account.title",
     "settings.organization.aiPage.behaviour",

@@ -79,17 +79,21 @@ const computerAccessUnder = async (
  * that lets a computer connect, read again here because an open connection
  * outlives the switch.
  */
+export const readComputerAccessIn = async (
+  tx: Pick<Transaction, "select">,
+  owner: RunOwner,
+): Promise<Exclude<ComputerAccess, "unreadable">> =>
+  await computerAccessUnder(
+    await selectDesktopAIActionPolicy(tx, owner.organizationId),
+    async () => await runnerFeatureAccess({ db: tx })(owner),
+  );
+
+/** The same access in a transaction of its own. */
 export const readComputerAccess = async (
   safeDb: SafeDb,
   owner: RunOwner,
 ): Promise<Result<ComputerAccess, SafeDbError>> =>
-  await safeDb(
-    async (tx) =>
-      await computerAccessUnder(
-        await selectDesktopAIActionPolicy(tx, owner.organizationId),
-        async () => await runnerFeatureAccess({ db: tx })(owner),
-      ),
-  );
+  await safeDb(async (tx) => await readComputerAccessIn(tx, owner));
 
 /** What a member's request has read before its handler runs. */
 export type RequestComputerFacts = {

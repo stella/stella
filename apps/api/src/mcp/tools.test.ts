@@ -37,6 +37,10 @@ import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-t
 import { DECISION_TEXT_INCOMPLETE_REASONS } from "@stll/api-contract/case-law-text-field";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import {
+  LEGISLATION_DOCUMENT_STATUSES,
+  type LegislationDocumentStatus,
+} from "@stll/api-contract/legislation-status";
+import {
   DOCX_MIME_TYPE,
   PDF_MIME_TYPE,
   PPTX_MIME_TYPE,
@@ -135,11 +139,16 @@ import type { readDecisionReviews } from "@/api/lib/case-law/decision-reviews";
 import { readDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
 import { functionWordsWarning } from "@/api/lib/case-law/search-warnings";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/case-law-result-projections";
-import { deriveRefMediationEntry } from "@/api/lib/chat/projection-schema";
+import { READ_PROVISION_HISTORY_PROJECTION } from "@/api/lib/chat/legislation-result-projections";
+import {
+  deriveRefMediationEntry,
+  projectForChat,
+} from "@/api/lib/chat/projection-schema";
 import {
   READ_STATUTE_PROJECTION,
   RELEASED_DECISION_PROJECTION,
 } from "@/api/lib/chat/projections";
+import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
 import type { EncryptedContent } from "@/api/lib/content-encryption";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
@@ -1072,6 +1081,7 @@ const createProvisionVersionRow = ({
   id: toSafeId<"legislationDocument">(id),
   versionValidFrom,
   versionValidTo: null,
+  claimCutoff: null,
   ...PROVISION_LABEL,
 });
 
@@ -6769,6 +6779,8 @@ describe("OpenAI-compatible MCP tools", () => {
             wordingCheck: "dated_wording",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
+            claimCutoff: "2026-01-01",
+            windowDispositionBasis: null,
             eli: STATUTE_ELI,
             country: "CZE",
             documentType: "act",
@@ -6778,7 +6790,7 @@ describe("OpenAI-compatible MCP tools", () => {
             score: 1.5,
             slug: "89-2012-sb-obcansky-zakonik",
             sourceUrl: "https://example.test/89-2012",
-            status: "in_force",
+            status: "unknown",
             title: STATUTE_TITLE,
           },
         ],
@@ -6818,13 +6830,14 @@ describe("OpenAI-compatible MCP tools", () => {
             wordingCheck: "dated_wording",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
+            windowEnd: { type: "stated-until", on: "2026-01-01" },
             eli: STATUTE_ELI,
             language: "cs",
             match: { type: matchType },
             resourceName: `stella://resource/legislation_document/id=${STATUTE_ID}`,
             score: 1.5,
             snippet: "nahrada skody",
-            status: "in_force",
+            status: "unknown",
             title: STATUTE_TITLE,
           },
         ],
@@ -7431,6 +7444,7 @@ describe("OpenAI-compatible MCP tools", () => {
           language: "cs",
           versionValidFrom: "2017-01-01",
           versionValidTo: "2016-12-31",
+          claimCutoff: null,
         },
       ],
     });
@@ -7466,6 +7480,7 @@ describe("OpenAI-compatible MCP tools", () => {
                     language: "cs",
                     versionValidFrom: "2017-01-01",
                     versionValidTo: "2016-12-31",
+                    claimCutoff: null,
                   },
                 ],
               }
@@ -9443,7 +9458,7 @@ describe("OpenAI-compatible MCP tools", () => {
     ).not.toHaveLength(0);
   });
 
-  test("read_provision_history resolves the work, not a currently applicable version", async () => {
+  const checkHistory = async (documentStatus: LegislationDocumentStatus) => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
       type: "expression",
       asOf: null,
@@ -9463,7 +9478,8 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...PROVISION_LABEL,
+          ...EFFECTIVE_LABEL,
+          documentStatus,
         },
         {
           country: "CZE",
@@ -9477,7 +9493,8 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2012-03-22",
           versionValidTo: "2013-12-31",
-          ...PROVISION_LABEL,
+          ...EFFECTIVE_LABEL,
+          documentStatus,
         },
         {
           // A consolidation whose structure could not be read: leaving it out
@@ -9490,7 +9507,8 @@ describe("OpenAI-compatible MCP tools", () => {
           documentId: STATUTE_UNREADABLE_ID,
           versionValidFrom: "2010-01-01",
           versionValidTo: "2012-03-21",
-          ...PROVISION_LABEL,
+          ...EFFECTIVE_LABEL,
+          documentStatus,
         },
       ],
       nextCursor: "history_cursor_2",
@@ -9516,7 +9534,7 @@ describe("OpenAI-compatible MCP tools", () => {
       documentId: STATUTE_ID,
       query: { limit: LIMITS.legislationProvisionHistoryPageSizeDefault },
     });
-    expect(parseToolPayload(result)).toEqual({
+    const recorded = {
       anchor: PROVISION_ANCHOR,
       eli: STATUTE_ELI,
       items: [
@@ -9533,7 +9551,8 @@ describe("OpenAI-compatible MCP tools", () => {
           truncated: false,
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...PROVISION_LABEL,
+          ...EFFECTIVE_LABEL,
+          documentStatus,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2012-03-22#${PROVISION_ANCHOR}`,
@@ -9548,7 +9567,8 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidFrom: "2012-03-22",
           nextTextCursor: null,
           versionValidTo: "2013-12-31",
-          ...PROVISION_LABEL,
+          ...EFFECTIVE_LABEL,
+          documentStatus,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2010-01-01#${PROVISION_ANCHOR}`,
@@ -9557,15 +9577,55 @@ describe("OpenAI-compatible MCP tools", () => {
           documentId: STATUTE_UNREADABLE_ID,
           resourceName: `stella://resource/legislation_document/id=${STATUTE_UNREADABLE_ID}`,
           status: "unavailable",
-          message: expect.stringContaining("was not checked"),
+          message:
+            "This version has no readable structure, so it was not checked for the provision. Read its text with read_statute.",
           versionValidFrom: "2010-01-01",
           versionValidTo: "2012-03-21",
-          ...PROVISION_LABEL,
+          ...EFFECTIVE_LABEL,
+          documentStatus,
         },
       ],
       nextCursor: "history_cursor_2",
+    };
+    const payload = parseToolPayload(result);
+    expect(payload).toEqual(recorded);
+    const schema = READ_PROVISION_HISTORY_PROJECTION;
+    // The previous strict app contract has the same branches without the optional end.
+    const previous = v.strictObject({
+      ...schema.entries,
+      items: v.array(
+        v.variant(
+          "status",
+          schema.entries.items.item.options.map(
+            ({ entries: { windowEnd: _end, ...entries } }) =>
+              v.strictObject(entries),
+          ),
+        ),
+      ),
     });
-  });
+    deepStrictEqual(v.parse(previous, result.structuredContent), recorded);
+    deepStrictEqual(v.parse(schema, recorded), payload);
+    expect(
+      projectForChat({
+        schema,
+        payload,
+        refRegistry: createChatRefRegistry(),
+        dehydration: {
+          args: { anchor: PROVISION_ANCHOR, eli: STATUTE_ELI },
+          resolvedMatterParams: {},
+          resolvedEntityParams: {},
+          dehydratedEntityRefs: new Map(),
+          inputTargets: [],
+        },
+        source: "run-registry-tool",
+        toolName: "read_provision_history",
+      }),
+    ).toEqual(Result.ok(recorded));
+  };
+  test.each(LEGISLATION_DOCUMENT_STATUSES)(
+    "read_provision_history preserves the work and compatible %s answers",
+    checkHistory,
+  );
 
   test("read_provision_history withholds one barred version among readable ones", async () => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
@@ -16378,6 +16438,7 @@ describe("OpenAI-compatible MCP tools", () => {
         scopedDb: createScopedDb([
           {
             content: { type: "file", version: 1 },
+            updatedAt: new Date(0),
             createdAt: "2026-01-01T00:00:00.000000",
             id: FILE_PROPERTY_ID,
             name: "Documents",
@@ -16385,6 +16446,7 @@ describe("OpenAI-compatible MCP tools", () => {
           },
           {
             content: { type: "text", version: 1 },
+            updatedAt: new Date(0),
             createdAt: "2026-01-02T00:00:00.000000",
             id: TEXT_PROPERTY_ID,
             name: "Summary",
@@ -17182,7 +17244,10 @@ describe("OpenAI-compatible MCP tools", () => {
         from: (table: unknown) => {
           if (table === entities) {
             return createSelectQueryMock([
-              { id: "00000000-0000-4000-8000-00000007a001" },
+              {
+                id: "00000000-0000-4000-8000-00000007a001",
+                updatedAt: new Date(0),
+              },
             ]).from();
           }
           return createSelectQueryMock(
@@ -17231,7 +17296,11 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
     const result = await handleMcpToolCall({
-      args: { task_id: "00000000-0000-4000-8000-00000007a001", status: "done" },
+      args: {
+        task_id: "00000000-0000-4000-8000-00000007a001",
+        status: "done",
+        expected_updated_at: new Date(0).toISOString(),
+      },
       context: createContext({ scopedDb }),
       toolName: "save_task",
     }).finally(restoreRuntimeMode);

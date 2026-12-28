@@ -11,6 +11,7 @@ import {
 } from "@stll/ai-catalog";
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
+import type { SafeErrorBody } from "@stll/api-contract/handler-refusal";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import {
   ABSENT_AI_CONFIG_REVISION,
@@ -28,6 +29,10 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import {
+  REFUSED_GOOGLE_KEY,
+  refusedGoogleKeyText,
+} from "@/__fixtures__/provider-refusal";
 import { getModelOptionsForRole } from "@/components/ai-config-role-models.logic";
 import messages from "@/i18n/langs/en.json";
 import { testPageHost } from "@/lib/account/page-document.test-fixtures";
@@ -56,7 +61,9 @@ const requests: {
 }[] = [];
 /** The saved AI-config body; the assertions only read the model overrides. */
 type SettingsWrite = { overrideModels: unknown };
-let settingsFailure: { code: string; message: string } | undefined;
+let settingsFailure:
+  | (Pick<SafeErrorBody, "message" | "providerRefusals"> & { code: string })
+  | undefined;
 /** What another admin stores just before the next save arrives. */
 let storedMeanwhile: OrganizationAIConfig | undefined;
 let reflectProviderOrder = false;
@@ -139,7 +146,12 @@ const config = {
   instanceProvisioned: false,
   decisionInstanceProvisioned: false,
   verificationDecisionModel: { enabled: false, available: false },
-  lawSuggestions: { enabled: false, available: false, usedUpToday: null },
+  lawSuggestions: {
+    enabled: false,
+    available: false,
+    writer: null,
+    usedUpToday: null,
+  },
 } satisfies OrganizationAIConfig;
 const savedConfig = {
   revision: "saved-revision",
@@ -151,7 +163,12 @@ const savedConfig = {
   instanceProvisioned: false,
   decisionInstanceProvisioned: false,
   verificationDecisionModel: { enabled: false, available: false },
-  lawSuggestions: { enabled: false, available: false, usedUpToday: null },
+  lawSuggestions: {
+    enabled: false,
+    available: false,
+    writer: null,
+    usedUpToday: null,
+  },
   providers: [
     { provider: "google", apiKeyMasked: "AIza****1234", region: "global" },
   ],
@@ -523,6 +540,12 @@ const mount = async (
   }
   return appRouter;
 };
+const modelPickerQueries = () =>
+  within(
+    screen.getByRole("group", {
+      name: messages.organization.aiConfig.modelsPanel,
+    }),
+  );
 const providerQueries = () => {
   const section = screen
     .getByRole("heading", {
@@ -617,7 +640,9 @@ const savePage = () =>
 const dirtyKey = () =>
   fireEvent.change(
     providerQueries().getByLabelText(messages.organization.aiConfig.apiKey),
-    { target: { value: GOOGLE_KEY } },
+    {
+      target: { value: GOOGLE_KEY },
+    },
   );
 
 test("leaving AI provider settings with a dirty key prompts before navigation", async () => {
@@ -1007,6 +1032,33 @@ test("clearing a draft workspace ID back to absent clears row dirty state and th
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
+test("Advanced gives each role its own provider and model controls", async () => {
+  const defaults = {
+    ...savedConfig,
+    overrideModels: null,
+  } satisfies OrganizationAIConfig;
+  responseConfig = defaults;
+  await mount(defaults);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.advanced }),
+  );
+  const { roles, modelForRole, providerForRole } =
+    messages.organization.aiConfig;
+  const picker = modelPickerQueries();
+  const controls = [roles.chat, roles.fast].flatMap((role) => {
+    const row = within(picker.getByRole("group", { name: role }));
+    return [providerForRole, modelForRole].map((label) =>
+      row.getByRole("combobox", { name: label.replace("{role}", () => role) }),
+    );
+  });
+  const ids = controls.map((control) => control.id);
+  expect(ids).not.toContain("");
+  expect(new Set(ids).size).toBe(controls.length);
+  for (const control of controls) {
+    expect(document.querySelectorAll(`[id="${control.id}"]`)).toHaveLength(1);
+  }
+});
+
 test("Advanced shows catalog defaults, saves only explicit overrides and resets them", async () => {
   const defaults = {
     ...savedConfig,
@@ -1033,7 +1085,7 @@ test("Advanced shows catalog defaults, saves only explicit overrides and resets 
     BYOK_DEFAULT_MODELS.google.chat.modelId,
   );
   expect(
-    screen
+    modelPickerQueries()
       .getAllByRole("group")
       .filter((row) =>
         row.textContent.includes(messages.organization.aiConfig.usingDefaults),
@@ -1739,6 +1791,72 @@ test("leaving with an edited decision model prompts before navigation", async ()
   expect(appRouter.state.location.pathname).toBe("/settings/organization");
 });
 
+test("a refused save names the provider in its own words and points at the key", async () => {
+  await mount();
+  const key = providerQueries().getByLabelText(
+    messages.organization.aiConfig.apiKey,
+  );
+  fireEvent.change(key, { target: { value: GOOGLE_KEY } });
+  settingsFailure = REFUSED_GOOGLE_KEY;
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.saveChanges }),
+  );
+  const refusal = await screen.findByRole("alert");
+  expect(refusal.textContent).toBe(
+    refusedGoogleKeyText(messages.organization.aiConfig.providerKeyInvalid),
+  );
+  expect(key.getAttribute("aria-invalid")).toBe("true");
+  expect(key).toHaveProperty("value", GOOGLE_KEY);
+});
+
+test("each refused key is described by its own provider's refusal", async () => {
+  await mount();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.organization.aiConfig.addProvider,
+    }),
+  );
+  const keys = providerQueries().getAllByLabelText(
+    messages.organization.aiConfig.apiKey,
+  );
+  const refused = [
+    { provider: "google", key: GOOGLE_KEY, message: "Unknown Google key" },
+    {
+      provider: "anthropic",
+      key: `sk-ant-api03-${"b".repeat(32)}5678`,
+      message: "Unknown Anthropic key",
+    },
+  ];
+  expect(keys).toHaveLength(refused.length);
+  for (const [index, { key }] of refused.entries()) {
+    fireEvent.change(keys[index] ?? panic("A key field is missing"), {
+      target: { value: key },
+    });
+  }
+  settingsFailure = {
+    code: "provider_key_rejected",
+    message: "Both keys were refused",
+    providerRefusals: refused.map(({ message, provider }) => ({
+      provider,
+      code: null,
+      message,
+    })),
+  };
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.saveChanges }),
+  );
+  await waitFor(() =>
+    expect(screen.getAllByRole("alert").length).toBe(refused.length),
+  );
+  const descriptions = keys.map((key) => {
+    const id = key.getAttribute("aria-describedby") ?? "";
+    return document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? "";
+  });
+  for (const [index, { message }] of refused.entries()) {
+    expect(descriptions[index]).toContain(message);
+  }
+});
+
 test("page save reveals Anthropic workspace recovery and preserves the complete error", async () => {
   await mount();
   fireEvent.click(
@@ -1765,7 +1883,14 @@ test("page save reveals Anthropic workspace recovery and preserves the complete 
   const reason = `Anthropic requires a workspace. ${"Provider setup details. ".repeat(30)}Final workspace recovery instruction.`;
   settingsFailure = {
     code: "ai_config_anthropic_workspace_required",
-    message: reason,
+    message: `anthropic: ${reason}`,
+    providerRefusals: [
+      {
+        provider: "anthropic",
+        code: "ai_config_anthropic_workspace_required",
+        message: reason,
+      },
+    ],
   };
   fireEvent.click(
     screen.getByRole("button", { name: messages.common.saveChanges }),
@@ -1926,7 +2051,9 @@ test("one page Save commits both provider drafts and all auxiliary sections", as
     JSON.parse(
       writes().find(({ url }) => url.endsWith("/deepl"))?.body ?? "null",
     ),
-  ).toEqual({ apiKey: "fixture-deepl-key" });
+  ).toEqual({
+    apiKey: "fixture-deepl-key",
+  });
   expect(
     writes()
       .filter(({ url }) => url.endsWith("/web-search-key"))
@@ -2243,6 +2370,257 @@ test("a removal refused over another admin's provider keeps the removal and save
   await waitFor(() => expect(hasUnsavedWork()).toBe(false));
 });
 
+const removeOnlyProvider = async () => {
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.organization.aiConfig.removeProvider,
+    }),
+  );
+  fireEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: messages.organization.aiConfig.removeProvider,
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText("AIza****1234") === null).toBe(true),
+  );
+};
+
+const openCustomAdvanced = () =>
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: `${messages.common.advanced} ${messages.common.custom}`,
+    }),
+  );
+const expectDecisionShown = (modelId: string) =>
+  expect(
+    within(decisionRow()).getByLabelText(
+      messages.organization.aiConfig.modelForRole.replace(
+        "{role}",
+        () => messages.organization.aiConfig.decision.label,
+      ),
+    ),
+  ).toHaveProperty("value", modelId);
+
+test.each([null, "first-id"])(
+  "a removal refused over another admin's decision key gives way and shows it (key seen before: %s)",
+  async (seenKeyId) => {
+    const providers = savedConfig.providers.map((provider) => ({
+      ...provider,
+      apiKeyId: "first-id",
+    }));
+    const theirs = {
+      provider: "typesafe",
+      modelId: "their-model",
+      apiKeyMasked: "****",
+      apiKeyId: "their-id",
+    } as const;
+    const stored = { ...savedConfig, providers, overrideModels: null };
+    await mount({
+      ...stored,
+      decision:
+        seenKeyId === null
+          ? null
+          : { ...theirs, modelId: "first-model", apiKeyId: seenKeyId },
+    });
+    storedMeanwhile = {
+      ...stored,
+      revision: "other-admin-revision",
+      decision: theirs,
+    };
+    await removeOnlyProvider();
+    savePage();
+    expect(
+      await screen.findByText(messages.organization.aiConfig.changedMeanwhile),
+    ).toBeDefined();
+
+    // What the member did not know of is on the page, with nothing left to save.
+    expect(providerQueries().getByText("AIza****1234")).toBeDefined();
+    openCustomAdvanced();
+    expectDecisionShown(theirs.modelId);
+    expect(hasUnsavedWork()).toBe(false);
+    expect(pageSave()).toBeNull();
+    expect(writes().map(({ body }): unknown => JSON.parse(body))).toEqual([
+      { revision: "saved-revision" },
+    ]);
+
+    // Removing it again, now knowingly, names the configuration shown.
+    await removeOnlyProvider();
+    savePage();
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes().at(1)?.method).toBe("DELETE");
+    expect(JSON.parse(writes().at(1)?.body ?? "null")).toEqual({
+      revision: "other-admin-revision",
+    });
+  },
+);
+
+test("a removal that gives way takes the member's unsaved decision model with it", async () => {
+  const stored = {
+    ...savedConfig,
+    providers: savedConfig.providers.map((provider) => ({
+      ...provider,
+      apiKeyId: "first-id",
+    })),
+    overrideModels: null,
+  };
+  await mount(stored);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.advanced }),
+  );
+  // Another provider than theirs, so an edit left in place would replace it.
+  await selectDecisionProvider();
+  fireEvent.change(
+    within(decisionRow()).getByLabelText(messages.organization.aiConfig.apiKey),
+    {
+      target: { value: "fixture-decision-key" },
+    },
+  );
+  storedMeanwhile = {
+    ...stored,
+    revision: "other-admin-revision",
+    decision: {
+      provider: "openai",
+      modelId: "their-model",
+      region: "eu",
+      apiKeyMasked: "****",
+      apiKeyId: "their-id",
+    },
+  };
+  await removeOnlyProvider();
+  savePage();
+  expect(
+    await screen.findByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeDefined();
+  expect(providerQueries().getByText("AIza****1234")).toBeDefined();
+  openCustomAdvanced();
+  expectDecisionShown("their-model");
+  expect(hasUnsavedWork()).toBe(false);
+  expect(pageSave()).toBeNull();
+  expect(writes()).toHaveLength(1);
+});
+
+test("a member who removed only some providers keeps the typed decision model when the rest went meanwhile", async () => {
+  const google = {
+    provider: "google",
+    apiKeyMasked: "AIza****1234",
+    apiKeyId: "google-id",
+    region: "global",
+  } as const;
+  const anthropic = {
+    provider: "anthropic",
+    apiKeyMasked: "sk-ant-****5678",
+    apiKeyId: "anthropic-id",
+    region: "global",
+  } as const;
+  const stored = {
+    ...savedConfig,
+    providers: [google, anthropic],
+    providerDefaultModels: [
+      ...savedConfig.providerDefaultModels,
+      { provider: "anthropic", defaultModels: ANTHROPIC_DEFAULTS },
+    ],
+    overrideModels: null,
+  } satisfies OrganizationAIConfig;
+  await mount(stored);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.advanced }),
+  );
+  const provider = await selectDecisionProvider();
+  fireEvent.change(
+    within(decisionRow()).getByLabelText(messages.organization.aiConfig.apiKey),
+    {
+      target: { value: "fixture-decision-key" },
+    },
+  );
+  const removeAnthropic = screen
+    .getAllByRole("button", {
+      name: messages.organization.aiConfig.removeProvider,
+    })
+    .at(1);
+  if (removeAnthropic === undefined) {
+    panic("Second provider removal must be present");
+  }
+  fireEvent.click(removeAnthropic);
+  fireEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: messages.organization.aiConfig.removeProvider,
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText(anthropic.apiKeyMasked) === null).toBe(true),
+  );
+  storedMeanwhile = {
+    ...stored,
+    revision: "other-admin-revision",
+    providers: [anthropic],
+    decision: {
+      provider: "openai",
+      modelId: "their-model",
+      region: "eu",
+      apiKeyMasked: "****",
+      apiKeyId: "their-id",
+    },
+  };
+  savePage();
+  expect(
+    await screen.findByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeDefined();
+
+  // The one provider left is shown, so the next Save cannot remove everything.
+  expect(providerQueries().getByText(anthropic.apiKeyMasked)).toBeDefined();
+  expect(screen.queryByText(google.apiKeyMasked)).toBeNull();
+  const { defaultModelId } = DECISION_MODEL_CATALOG[provider];
+  expectDecisionShown(defaultModelId);
+  expect(hasUnsavedWork()).toBe(true);
+
+  savePage();
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(writes().map(({ method }) => method)).toEqual(["POST", "POST"]);
+  expect(JSON.parse(writes().at(1)?.body ?? "null")).toEqual({
+    revision: "other-admin-revision",
+    providers: [{ provider: "anthropic", region: "global" }],
+    overrideModels: null,
+    decision: {
+      provider,
+      modelId: defaultModelId,
+      apiKey: "fixture-decision-key",
+    },
+  });
+});
+
+test("a removal refused while the decision key stayed as seen is kept", async () => {
+  const stored = {
+    ...savedConfig,
+    providers: savedConfig.providers.map((provider) => ({
+      ...provider,
+      apiKeyId: "first-id",
+    })),
+    decision: {
+      provider: "typesafe",
+      modelId: "first-model",
+      apiKeyMasked: "****",
+      apiKeyId: "decision-id",
+    },
+  } as const;
+  await mount(stored);
+  storedMeanwhile = {
+    ...stored,
+    revision: "other-admin-revision",
+    overrideModels: null,
+  };
+  await removeOnlyProvider();
+  savePage();
+  expect(
+    await screen.findByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeDefined();
+  expect(screen.queryByText("AIza****1234")).toBeNull();
+  expect(hasUnsavedWork()).toBe(true);
+  savePage();
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(writes().map(({ method }) => method)).toEqual(["DELETE", "DELETE"]);
+});
+
 test("page Save refuses writes after the session organization changes and retains every draft", async () => {
   await mount();
   dirtyKey();
@@ -2305,7 +2683,9 @@ test.each([false, true])(
       JSON.parse(
         writes().find(({ url }) => url.endsWith("/deepl"))?.body ?? "null",
       ),
-    ).toEqual({ apiKey: "fixture-deepl-key" });
+    ).toEqual({
+      apiKey: "fixture-deepl-key",
+    });
     expect(hasUnsavedWork()).toBe(deleteFails);
     if (deleteFails) {
       expect((await screen.findByRole("alert")).textContent).toContain(
@@ -2423,7 +2803,12 @@ test("an Azure resource saved before validation lists its deployments, picks one
     instanceProvisioned: false,
     decisionInstanceProvisioned: false,
     verificationDecisionModel: { enabled: false, available: false },
-    lawSuggestions: { enabled: false, available: false, usedUpToday: null },
+    lawSuggestions: {
+      enabled: false,
+      available: false,
+      writer: null,
+      usedUpToday: null,
+    },
     providers: [
       {
         provider: "azure_foundry",

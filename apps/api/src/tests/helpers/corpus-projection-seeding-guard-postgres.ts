@@ -31,8 +31,8 @@ import { testTransaction } from "@/api/tests/helpers/test-transaction";
  * its states (or sets the off switch for its own transaction, with a reason).
  *
  * Call it where the suite opens its database. Installing it is DDL on the
- * canonical tables, so the suite is listed in
- * `EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS` and runs on a fresh clone.
+ * canonical tables and the generations stay registered, so the test plan gives
+ * every suite that imports this module a fresh clone (`exclusivePostgresTests`).
  */
 export const guardPostgresSuiteSeeding = (
   { db, sql, cleanUp }: GatedTestDatabase,

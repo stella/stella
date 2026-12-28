@@ -18,6 +18,8 @@ import {
 import type { ChatLocalFilesUndoRead } from "@stll/api-contract/chat-local-files-undo";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  CHAT_CLOUD_RUN_TARGET,
+  CHAT_RUN_TARGET_SOURCE,
   chatCloudRunTarget,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
@@ -313,6 +315,8 @@ const createServer = ({
         threadExists: true,
         threadRevision: `revision-${String(stored.length)}`,
         usedAnonymization: false,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
+        runTargetSource: CHAT_RUN_TARGET_SOURCE.chat,
         webSearchAvailable: false,
         webSearchEnabled: false,
       });
@@ -723,6 +727,16 @@ describe("a new answer to a question, in the place the composer shows", () => {
           }).queryKey,
           {
             participants: [],
+            requiredMatters: {
+              visible: [
+                {
+                  id: toSafeId<"workspace">("matter"),
+                  name: "Matter",
+                  color: null,
+                },
+              ],
+              unavailableCount: 0,
+            },
             matterShare: {
               workspaceId: toSafeId<"workspace">("matter"),
               role: matterRole,

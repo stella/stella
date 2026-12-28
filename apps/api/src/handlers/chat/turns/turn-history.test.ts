@@ -48,6 +48,7 @@ const answer = (id: string): ChatMessage => ({
 const historyOf = async (messages: ChatMessage[], continuedMessageId: string) =>
   (
     await prepareTurnHistory({
+      tools: {},
       boundary: createChatThirdPartyBoundary({
         anonymizationScopeId: "turn-history",
         organizationId: toSafeId<"organization">(
@@ -55,6 +56,7 @@ const historyOf = async (messages: ChatMessage[], continuedMessageId: string) =>
         ),
         scopedDb: createScopedDbMock({}).scopedDb,
         sendMode: CHAT_SEND_MODE.rawOverride,
+        placeholderStore: { type: "none" },
         threadRestorations: [],
       }),
       continuedMessageId,

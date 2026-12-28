@@ -59,6 +59,7 @@ import type { RequestBudget } from "@/api/lib/load/request-budget";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 export type OpenMemberActionOptions = {
   /** The request's time, which the answer has the rest of. */
@@ -191,7 +192,7 @@ export const openMemberAction = async ({
         safeDb,
         serviceTier,
         userId,
-        workspaceId,
+        workspaceId: workspaceId ?? noMatter("unscoped_request"),
       },
       feature,
       modelTask: task,
@@ -341,7 +342,7 @@ const COMPUTER_BEFORE_CLOUD_MS = 20_000;
 /** Less than this leaves a computer no time to answer. */
 const MIN_COMPUTER_ANSWER_MS = 3000;
 /** How long one call of background work may take on the computer that took it. */
-const BACKGROUND_ANSWER_MS = 5 * 60_000;
+export const BACKGROUND_ANSWER_MS = 5 * 60_000;
 
 /** How the calls of one action share the member's time and place. */
 type MemberCallsMode =

@@ -207,6 +207,18 @@ test(
           ready,
         )
         .toEqual(expect.arrayContaining([DOC_TYPE_OWNER, DOC_TYPE_ADMIN]));
+      const grip = page
+        .getByRole("button", { name: /^Reorder document type/u })
+        .first();
+      await grip.click(ready);
+      await expect(
+        page.getByRole("menuitem", { name: "Move down" }),
+      ).toBeVisible(ready);
+      await grip.click(ready);
+      await expect(
+        page.getByRole("menuitem", { name: "Move down" }),
+      ).toBeHidden(ready);
+      await expect(grip).toHaveAttribute("aria-expanded", "false", ready);
       await expect
         .poll(async () => {
           const types = await apiGet<DocumentTypes>(request, "/document-types");
@@ -274,7 +286,7 @@ test(
       waitUntil: "commit",
     });
     await expect(
-      page.getByRole("heading", { name: "Invoice detail", exact: true }),
+      page.getByRole("heading", { name: "Invoice", exact: true }),
     ).toBeVisible(ready);
     await expect(page.getByText("CZK 4,356.00").first()).toBeVisible(ready);
   },

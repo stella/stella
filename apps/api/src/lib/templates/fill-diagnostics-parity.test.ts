@@ -324,6 +324,7 @@ const anonymizedBoundary = () =>
     organizationId,
     scopedDb: createScopedDbMock({}).scopedDb,
     sendMode: CHAT_SEND_MODE.anonymized,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
 
@@ -337,6 +338,7 @@ const chatVerdict = async (
 }> => {
   const { rows, scopedDb } = recordingDb();
   const tools = createTemplateTools({
+    workspaceId: null,
     orgAIConfig: null,
     managedAIResidency: "eu",
     scopedDb,

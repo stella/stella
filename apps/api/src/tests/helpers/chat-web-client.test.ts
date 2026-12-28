@@ -1,6 +1,7 @@
 import type { ToolCallState, UIMessage } from "@tanstack/ai-client";
 import { describe, expect, test } from "bun:test";
 
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { nextMacrotask } from "@stll/concurrency/event-loop";
 import { TimeoutError } from "@stll/concurrency/with-timeout";
 
@@ -90,10 +91,12 @@ describe("what a wait for an idle page fails with", () => {
       error: ranOut,
       explainBusy: async () => await Promise.resolve("Turn 7 is running"),
     });
-    expect(failure).toMatchObject({
-      message: `${ranOut.message}. Turn 7 is running`,
-      cause: ranOut,
-    });
+    expect(failure).toEqual(
+      expect.objectContaining({
+        message: `${ranOut.message}. Turn 7 is running`,
+        cause: ranOut,
+      }),
+    );
   });
 
   test("keeps the time-out when there is no reason or it cannot be read", async () => {
@@ -141,7 +144,9 @@ const toolCall = ({
   state,
   type: "tool-call",
   ...(input === undefined ? {} : { input }),
-  ...(approval ? { approval: { id: "approval-1", needsApproval: true } } : {}),
+  ...(approval
+    ? { approval: { id: engineApprovalId("call-1"), needsApproval: true } }
+    : {}),
 });
 
 describe("the live view's cards", () => {

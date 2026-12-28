@@ -67,7 +67,7 @@
     "changeInSettings": "Přihlaste se do aplikace stella a změňte nastavení e-mailů.",
     "confirmAction": "Vypnout tyto e-maily",
     "confirmAllAction": "Vypnout všechny e-maily",
-    "confirmBody": "Vypněte e-maily pro tento druh oznámení, nebo všechny e-maily s oznámeními od aplikace stella. Znovu je můžete zapnout v nastavení.",
+    "confirmBody": "E-maily pro tento druh oznámení přestanou chodit. Znovu je můžete zapnout v nastavení.",
     "confirmTitle": "Přestat posílat tyto e-maily?",
     "doneAllBody": "Už vám nebudou chodit e-maily s oznámeními od aplikace stella. Znovu je můžete zapnout v nastavení.",
     "doneKindBody": "Už vám nebudou chodit e-maily pro: {kind}. Znovu je můžete zapnout v nastavení aplikace stella.",
@@ -75,23 +75,39 @@
     "expiredTitle": "Platnost odkazu vypršela",
     "invalidTitle": "Tento odkaz není platný"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Když se změní zákon citovaný v dovednosti, kterou můžete upravovat, napíše návrh Claude Code nebo Codex na vašem počítači a využije vaše vlastní předplatné. Dostane původní a nové znění ustanovení a dotčené řádky dovednosti.",
+    "running": "Na vašem počítači vzniká návrh při změně zákona",
+    "stopped": "Zastaveno do zítřka",
+    "title": "Psát na vašem počítači návrhy při změně zákona"
+  },
   "notifications": {
+    "cannotOpen": "Tuto položku už nelze otevřít",
     "empty": "Zatím žádná oznámení",
     "emptyUnread": "Žádná nepřečtená oznámení",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi>: nový komentář v chatu",
+      "chatShared": "<bdi>{actorName}</bdi>: sdílení chatu s vámi",
       "comment": "<bdi>{actorName}</bdi>: nový komentář k úkolu",
-      "flowRunAwaitingApproval": "Pracovní postup <bdi>{flowName}</bdi> čeká na vaše schválení",
-      "flowRunCompleted": "Pracovní postup <bdi>{flowName}</bdi> byl dokončen",
-      "flowRunFailed": "Pracovní postup <bdi>{flowName}</bdi> selhal",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi>: předaná položka pro vás",
       "localRunLimitReset": "Programovací agent ve vašem počítači může pokračovat ve vašem chatu",
       "mention": "<bdi>{actorName}</bdi>: zmínka o vás v komentáři",
       "reportExportFailed": "Export vaší zprávy se nezdařil",
       "reportExportSucceeded": "Vaše zpráva je připravena",
+      "requestAccepted": "<bdi>{actorName}</bdi>: vaše žádost byla přijata",
+      "requestDeclined": "<bdi>{actorName}</bdi>: vaše žádost byla zamítnuta",
+      "requestReopened": "<bdi>{actorName}</bdi>: vaše žádost byla znovu otevřena",
       "taskAssigned": "<bdi>{actorName}</bdi>: nový úkol pro vás"
     },
     "loadOlder": "Načíst starší",
     "markAllRead": "Označit vše jako přečtené",
+    "mute": {
+      "mute": "Ztlumit tento úkol. Zmínky o vás vám budeme dál oznamovat.",
+      "muted": "Ztlumeno",
+      "unmute": "Ztlumeno. Zrušit ztlumení tohoto úkolu"
+    },
+    "newCount": "{count, plural, one {# nové} few {# nová} many {# nového} other {# nových}}",
     "preferences": {
       "channel": {
         "inApp": "V aplikaci",
@@ -102,21 +118,21 @@
           "description": "Když vaše organizace zveřejní oznámení.",
           "title": "Oznámení organizace"
         },
+        "chatComment": {
+          "description": "Když někdo přidá komentář ve vašem chatu nebo pod váš komentář ve sdíleném chatu.",
+          "title": "Komentáře v chatech"
+        },
+        "chatShared": {
+          "description": "Když s vámi někdo jmenovitě začne sdílet chat.",
+          "title": "Chaty sdílené s vámi"
+        },
         "comment": {
           "description": "Když někdo okomentuje váš úkol nebo úkol, který jste komentovali.",
           "title": "Komentáře k úkolům"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Když workflow čeká na vaše schválení.",
-          "title": "Schvalování"
-        },
-        "flowRunCompleted": {
-          "description": "Když workflow, které jste spustili, skončí.",
-          "title": "Dokončená workflow"
-        },
-        "flowRunFailed": {
-          "description": "Když workflow, které jste spustili, selže.",
-          "title": "Neúspěšná workflow"
+        "inboxItemPassedOn": {
+          "description": "Když vám někdo předá položku.",
+          "title": "Položky předané vám"
         },
         "localRunLimitReset": {
           "description": "Když agent pro programování ve vašem počítači může pokračovat v chatu, na který jste se ptali.",
@@ -133,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Když je export reportu, který jste spustili, připravený.",
           "title": "Hotové exporty reportů"
+        },
+        "requestAccepted": {
+          "description": "Když někdo přijme vaši žádost.",
+          "title": "Přijaté žádosti"
+        },
+        "requestDeclined": {
+          "description": "Když někdo zamítne vaši žádost.",
+          "title": "Zamítnuté žádosti"
+        },
+        "requestReopened": {
+          "description": "Když někdo znovu otevře vaši žádost.",
+          "title": "Znovu otevřené žádosti"
         },
         "taskAssigned": {
           "description": "Když vám někdo přidělí úkol.",
@@ -329,25 +357,39 @@
       "tokenHelp": "Tokeny: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Token bez hodnoty se vynechá i s oddělovačem."
     },
     "invitations": {
+      "alreadyInvited": "Už pozván(a)",
+      "alreadyListed": "Už na seznamu: {value}",
+      "alreadyMember": "Už je členem",
       "cancelConfirmDescription": "Odkaz z pozvánky zaslané na {email} přestane fungovat. Pokud chcete tuto osobu pozvat znovu, pošlete novou pozvánku.",
       "cancelInvitation": "Zrušit pozvánku",
-      "emailAddressLabel": "E-mailová adresa",
-      "emailAddressPlaceholder": "uzivatel@example.com",
+      "checkThese": "Zkontrolujte tyto pozvánky",
+      "editAddress": "Upravit {email}",
+      "emailAddressesLabel": "E-mailové adresy",
       "expires": "Vyprší",
-      "inviteMember": "Pozvat člena",
-      "inviteMemberDescription": "Odeslat pozvánku do vaší organizace",
+      "external": "Externí",
+      "invitePeople": "Pozvat lidi",
+      "invitePeopleDescription": "Pozvěte kolegy nebo další osoby do své organizace.",
       "invited": "Pozváno",
       "keepInvitation": "Ponechat pozvánku",
       "noInvitationsFound": "Nebyly nalezeny žádné pozvánky",
+      "nobodyToInvite": "Zadejte adresu někoho, kdo ještě není členem.",
+      "outcomeInvited": "Pozváno",
+      "outcomeNotSent": "Zatím neodesláno",
+      "outcomeRefused": "Nepozváno",
+      "peopleInvited": "{count, plural, one {Pozvána # osoba} few {Pozvány # osoby} many {Pozváno # osoby} other {Pozváno # osob}}",
+      "removeAddress": "Odebrat {email}",
       "resendInvitation": "Znovu odeslat pozvánku",
-      "sendInvitation": "Odeslat pozvánku",
+      "retryAddresses": "{count, plural, one {Zkusit znovu # adresu} few {Zkusit znovu # adresy} many {Zkusit znovu # adresy} other {Zkusit znovu # adres}}",
+      "roleForAll": "Role pro všechny na seznamu",
+      "sendInvitations": "{count, plural, one {Odeslat pozvánku} few {Odeslat # pozvánky} many {Odeslat # pozvánky} other {Odeslat # pozvánek}}",
       "statuses": {
         "accepted": "Přijato",
         "canceled": "Zrušeno",
         "expired": "Platnost vypršela",
         "pending": "Čeká",
         "rejected": "Odmítnuto"
-      }
+      },
+      "unconfirmedReason": "Server neodpověděl. Opakováním se druhá pozvánka neodešle."
     },
     "matterNumber": {
       "nextPreview": "Další reference",
@@ -435,7 +477,7 @@
       "confirmDelete": "Potvrdit smazání účtu",
       "dangerZone": "Nebezpečná zóna",
       "deleteAccount": "Smazat účet",
-      "deleteAccountConfirmDescription": "Opravdu chcete smazat svůj účet? O přístup přijdete natrvalo.",
+      "deleteAccountConfirmDescription": "Přístup ztratíte natrvalo. Smažou se i neuložené změny dokumentů, pokud se na ně nevztahuje právní pozastavení. Nejdřív si stáhněte, co si chcete ponechat.",
       "deleteAccountConfirmationLabel": "Pro pokračování opište tuto frázi",
       "deleteAccountConfirmationPhrase": "Smazání je nezvratný krok.",
       "deleteAccountOtpDescription": "Na váš e-mail jsme odeslali 6místný ověřovací kód. Pro potvrzení smazání jej zadejte níže.",
@@ -640,7 +682,7 @@
       "integrationsOverLimit": "Je připojeno příliš mnoho služeb. AI používá nástroje jen prvních {max}; odpojte službu, kterou nepotřebujete, a uvolněte místo jiné.",
       "integrationsTitle": "Připojené služby",
       "mcpAnonymizedLabel": "Anonymizovaný koncový bod",
-      "mcpAnonymizedShortNote": "Stejné nástroje, osobní údaje jsou skryté.",
+      "mcpAnonymizedShortNote": "Stejné nástroje, osobní údaje jsou skryté. Přesnost není stoprocentní.",
       "mcpFullNote": "Plný přístup k vašim spisům a dokumentům.",
       "mcpLawLabel": "Koncový bod právního korpusu",
       "mcpLawShortNote": "Jen veřejná judikatura a legislativa, bez dat ze spisů.",
@@ -677,10 +719,15 @@
       "yourFirm": "Vaše kancelář"
     },
     "organization": {
+      "accessSummary": "Váš přístup",
+      "activityLog": "Záznam aktivit",
       "aiClientsAllMembers": "Všichni členové",
       "aiClientsAllMembersHint": "Členové, kterým to povolíte ve sloupci AI asistenti v tabulce výše, si připojení ponechají, až přístup omezíte.",
+      "aiClientsAllMembersMenuHint": "V nabídce … u člena výše vyberte „Může připojit AI asistenty“. Vybraným členům zůstanou připojení i po omezení přístupu.",
       "aiClientsAllowedMembers": "Jen členové, kterým to povolíte",
       "aiClientsAllowedMembersHint": "Členům to povolíte ve sloupci AI asistenti v tabulce výše. Členové bez povolení přijdou o AI asistenty, které připojili.",
+      "aiClientsAllowedMembersMenuHint": "V nabídce … u člena výše vyberte „Může připojit AI asistenty“. Zrušením zaškrtnutí odpojíte asistenty daného člena.",
+      "aiClientsCanConnect": "Může připojit AI asistenty",
       "aiClientsDisconnected": "{count, plural, one {Odpojeno # připojení AI asistenta.} few {Odpojena # připojení AI asistentů.} many {Odpojeno # připojení AI asistentů.} other {Odpojeno # připojení AI asistentů.}}",
       "aiClientsLimitConfirm": "Omezit přístup",
       "aiClientsLimitDescription": "{count, plural, =0 {Žádný člen nepřijde o připojení AI asistenta.} one {# člen bez povolení přijde o AI asistenty, které připojil.} few {# členové bez povolení přijdou o AI asistenty, které připojili.} many {# člena bez povolení přijde o AI asistenty, které připojil.} other {# členů bez povolení přijde o AI asistenty, které připojili.}} Noví členové povolení nemají, dokud jim ho nedáte.",
@@ -713,6 +760,7 @@
         "termAddedToast": "„{value}“ se teď bude vždy anonymizovat pro celý tým.",
         "title": "Anonymizace"
       },
+      "archiveSummary": "Smazáním se odstraní i záznamy. Nejdřív si do hodiny stáhněte export.",
       "auditLogs": "Záznam všech aktivit",
       "auditLogsActionCreate": "Vytvoření",
       "auditLogsActionDelete": "Smazání",
@@ -989,8 +1037,9 @@
         "description": "Zprávy odeslané z těchto schránek se zakládají jako odchozí, zprávy do nich jako příchozí. Změny se projeví i u již založených zpráv.",
         "invalid": "ID datové schránky má sedm písmen nebo číslic.",
         "remove": "Odebrat datovou schránku {address}",
-        "title": "Datové schránky organizace"
+        "title": "Datové schránky"
       },
+      "deleteSummary": "Trvale smaže všechna data kanceláře.",
       "desktopAIActions": {
         "adminOnly": "Toto nastavení může změnit pouze správce organizace.",
         "description": "Akce AI běží na připojeném počítači člena, když je může převzít, prostřednictvím předplatného Codex nebo Claude Code, které je v něm přihlášené, jinak v cloudu aplikace stella. Patří sem i chaty, které člen spouští na svém počítači. Na počítači se to, co akce potřebuje, posílá danému poskytovateli podle podmínek předplatného člena, nikoli podle podmínek aplikace stella. Po vypnutí nepoběží na počítačích členů žádná akce AI, ani chat.",
@@ -1047,19 +1096,26 @@
         "description": "stella řadí dokumenty do těchto typů a podle nich se používají playbooky.",
         "empty": "Zatím žádné typy dokumentů",
         "labelAria": "Název typu dokumentu",
+        "orderChanged": "Seznam se změnil. Přesunutí se neuložilo.",
+        "orderFailed": "Přesunutí se neuložilo.",
         "reorder": "Změnit pořadí typu dokumentu",
         "title": "Typy dokumentů"
       },
+      "handleAndId": "Krátký název a ID",
       "knowhowGroupNameTaken": "Skupina s tímto názvem už existuje.",
       "knowhowGroups": "Skupiny pro sdílení know-how",
       "knowhowGroupsEmpty": "Zatím tu nejsou žádné skupiny.",
       "lawSuggestions": {
-        "description": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění, nejvýše pětkrát denně. Nic se nezmění, dokud návrh někdo neschválí. Využívá se k tomu vlastní AI klíč vaší organizace.",
+        "description": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění, nejvýše pětkrát denně. Nic se nezmění, dokud návrh někdo neschválí. Návrh vzniká na počítači člena, který s tím souhlasil, jinak pomocí vlastního AI klíče vaší organizace.",
+        "nobodyAgreed": "Návrhy nevznikají: vaše organizace nemá vlastní AI klíč a žádný člen nesouhlasil s použitím svého počítače.",
         "summary": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění. Nic se nezmění, dokud návrh někdo neschválí.",
         "title": "Návrhy při změně zákona",
-        "unavailable": "Nejprve přidejte vlastní AI klíč vaší organizace.",
+        "unavailable": "Přidejte vlastní AI klíč vaší organizace, nebo povolte akce AI na počítačích členů.",
         "usedUpToday": "Dnešních {limit} návrhů je vyčerpáno. Další přijdou zítra."
       },
+      "leaveOnly": "Opustit organizaci",
+      "leaveOrDelete": "Opustit nebo smazat organizaci",
+      "leaveSummary": "Ztratíte přístup k datům kanceláře a vaše otevřené úkoly zůstanou bez řešitele.",
       "legalPractice": "Právní praxe",
       "localRuns": {
         "description": "Nejvíc, co smí chat udělat bez ptaní: programovací agent, který spouští chat v počítači člena, a kroky v prohlížeči člena. Nižší limit platí od další zprávy každého člena; běh, který už probíhá, si svá oprávnění ponechá.",
@@ -1076,13 +1132,15 @@
       },
       "notificationDetails": {
         "description": "E-maily a push oznámení uvedou jen, co se stalo, ne jakého úkolu, spisu nebo člověka se to týká.",
-        "title": "Bez podrobností v e-mailech"
+        "title": "Skrýt podrobnosti v oznámeních"
       },
+      "organizationData": "Data kanceláře",
       "organizationIdHint": "Nikdy se nemění. Slouží pro podporu a integrace.",
       "pastInvitations": "Dřívější pozvánky",
       "pendingInvitations": "Čekající pozvánky",
       "practiceJurisdictions": "Jurisdikce",
       "practiceJurisdictionsDescription": "Hlavní je uvedena první.",
+      "privacyAndDetails": "Soukromí a údaje",
       "promptCaching": {
         "description": "Technicky se tomu říká cachování promptů. Pokud je zapnuto, stella přidává cache značky tak, aby opakované AI dotazy nad stejným dokumentem nebo vláknem stály ~10× méně a byly rychlejší. Cachované prompty zůstávají u poskytovatele AI až 5 minut a jsou omezené na vaši organizaci. Vypnutí zastaví zasílání cache značek, ale poskytovatelé si mohou prompty stále cachovat oportunisticky; pouze smlouva Zero Data Retention s poskytovatelem zcela vypne cachování na straně serveru.",
         "summary": "Opakované dotazy k jednomu dokumentu stojí méně a jsou rychlejší. Poskytovatel AI kontext uchovává nejvýše 5 minut.",

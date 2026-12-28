@@ -65,7 +65,6 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   "chat_local_run_step_contents",
   // History written only by the record_agent_skill_revision trigger.
   "agent_skill_revisions",
-  "agent_skill_grants",
   // A collaboration room's record log: the collaboration service appends
   // through the owner transaction; a scoped request reads a visible room's log.
   "folio_collab_room_records",
@@ -200,6 +199,7 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
 const POST_BOOTSTRAP_APPEND_ONLY_TABLES = new Set([
   "account_audit_logs",
   "chat_thread_names",
+  "chat_thread_placeholders",
   "chat_message_revisions",
   "chat_message_rewrites",
   "document_review_finding_decisions",
@@ -244,19 +244,31 @@ const REPLACE_ONLY_TABLES = new Set([
 const REPLACE_ONLY_PRIVILEGES = new Set(["select", "insert", "delete"]);
 const MUTABLE_PROJECTION_PRIVILEGES = new Set(["select", "insert", "update"]);
 
-// The link identity and access stamp are outside request writers' authority.
+// Tables whose request-role updates are limited to named columns, beside the
+// table-wide privileges listed with them.
 const POST_BOOTSTRAP_COLUMN_MUTABLE_TABLES = new Map([
   [
+    // The link identity and access stamp are outside request writers' authority.
     "invoice_sends",
-    new Set([
-      "delivery_status",
-      "failed_recipients",
-      "revoked_at",
-      "revoked_by_user_id",
-    ]),
+    {
+      privileges: new Set(["select", "insert"]),
+      update: new Set([
+        "delivery_status",
+        "failed_recipients",
+        "revoked_at",
+        "revoked_by_user_id",
+      ]),
+    },
+  ],
+  [
+    // A grant changes its tier; one for somebody else is another grant.
+    "agent_skill_grants",
+    {
+      privileges: new Set(["select", "insert", "delete"]),
+      update: new Set(["tier"]),
+    },
   ],
 ]);
-const COLUMN_MUTABLE_TABLE_PRIVILEGES = new Set(["select", "insert"]);
 
 // Tables whose request-role writes are limited to named columns on both
 // INSERT and UPDATE. The counter row of a library item: the request role
@@ -310,6 +322,9 @@ const POST_BOOTSTRAP_COLUMN_SELECT_TABLES = new Map([
 // deliberately grant stella nothing, so the grant requirement does not
 // apply. Their migration must REVOKE ALL from stella instead.
 const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
+  // Whom stored comments name: the owed work alone writes and reads it, and a
+  // request only leaves the names with the draft.
+  "document_comment_mentions",
   "agent_skill_law_jobs",
   "organization_creation_requests",
   // Sign-in locations and review state: auth data read and written only by
@@ -440,6 +455,7 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "desktop_runner_events",
   "desktop_runner_app_calls",
   "desktop_runner_tool_grants",
+  "desktop_runner_document_calls",
   "desktop_runner_folder_restores",
   // Better Auth OAuth control-plane state. Request-role access would expose
   // resource policy or let tenant traffic change token authorization rules.
@@ -523,6 +539,8 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // Deleted matters a scheduler still finishes: the owner connection writes
   // and reads it, never the request role.
   "matter_deletion_remainders",
+  // The same for deleted accounts.
+  "account_deletion_remainders",
   // Provision extraction scopes: admission is read only through the owner-run
   // case_law_provision_extraction_in_scope, so no role reads the table.
   "case_law_provision_extraction_scopes",
@@ -666,15 +684,15 @@ const grantsRequiredPrivileges = ({
       columnUpdates.isSubsetOf(scopedWrites.update)
     );
   }
-  const mutableColumns = POST_BOOTSTRAP_COLUMN_MUTABLE_TABLES.get(table);
-  if (mutableColumns !== undefined) {
+  const mutable = POST_BOOTSTRAP_COLUMN_MUTABLE_TABLES.get(table);
+  if (mutable !== undefined) {
     return (
-      privileges.isSupersetOf(COLUMN_MUTABLE_TABLE_PRIVILEGES) &&
-      privileges.isSubsetOf(COLUMN_MUTABLE_TABLE_PRIVILEGES) &&
+      privileges.isSupersetOf(mutable.privileges) &&
+      privileges.isSubsetOf(mutable.privileges) &&
       columnInserts === undefined &&
       columnUpdates !== undefined &&
-      columnUpdates.isSupersetOf(mutableColumns) &&
-      columnUpdates.isSubsetOf(mutableColumns)
+      columnUpdates.isSupersetOf(mutable.update) &&
+      columnUpdates.isSubsetOf(mutable.update)
     );
   }
   // Column-scoped INSERT and UPDATE are stripped from `privileges` by the
@@ -971,7 +989,9 @@ const mutationPrivileges = (grant: StellaTableGrant) =>
 const columnMutableExcessGrantTargets = (grant: StellaTableGrant): string[] => {
   if (grant.type === "all_tables_in_schema") {
     return grant.schemas.includes("public") &&
-      !grant.privileges.isSubsetOf(COLUMN_MUTABLE_TABLE_PRIVILEGES)
+      [...POST_BOOTSTRAP_COLUMN_MUTABLE_TABLES.values()].some(
+        ({ privileges }) => !grant.privileges.isSubsetOf(privileges),
+      )
       ? ["all tables in schema public"]
       : [];
   }
@@ -979,9 +999,9 @@ const columnMutableExcessGrantTargets = (grant: StellaTableGrant): string[] => {
     const allowed = POST_BOOTSTRAP_COLUMN_MUTABLE_TABLES.get(table);
     return (
       allowed !== undefined &&
-      (!grant.privileges.isSubsetOf(COLUMN_MUTABLE_TABLE_PRIVILEGES) ||
+      (!grant.privileges.isSubsetOf(allowed.privileges) ||
         (grant.columnUpdates !== undefined &&
-          !grant.columnUpdates.isSubsetOf(allowed)))
+          !grant.columnUpdates.isSubsetOf(allowed.update)))
     );
   });
 };
@@ -1415,6 +1435,21 @@ describe("RLS table grants", () => {
           "invoice_sends",
         ]);
       }
+    }
+  });
+
+  test("a skill grant changes only its tier", () => {
+    const target = 'ON TABLE "agent_skill_grants" TO stella';
+    expect(
+      explicitStellaGrantTables(
+        `GRANT SELECT, INSERT, UPDATE ("tier"), DELETE ${target}`,
+      ),
+    ).toEqual(["agent_skill_grants"]);
+    for (const privileges of ["UPDATE", 'UPDATE ("grantee_user_id")', "ALL"]) {
+      const grant = stellaTableGrant(`GRANT ${privileges} ${target}`);
+      expect(
+        grant === null ? [] : columnMutableExcessGrantTargets(grant),
+      ).toEqual(["agent_skill_grants"]);
     }
   });
 

@@ -922,6 +922,10 @@ type EvaluateResultOptions = {
   cancellationEvidence?:
     "superseded" | "timeout" | "step-timeout" | "missing" | "wrong-group";
   apiFailure?: "current-run" | "runs" | "jobs" | "annotations";
+  /** Calls the fake gh without the retry wrapper, which starts several
+   *  processes per lookup. For loops over every job; the wrapper stays in the
+   *  tests of each kind of lookup and of failed lookups. */
+  directLookups?: boolean;
   newerRun?:
     | "same-group"
     | "none"
@@ -1131,6 +1135,13 @@ esac
 `,
   { mode: 0o755 },
 );
+// The evaluator runs its wrapper as `bash <script> <gh arguments>`.
+const directGhScript = nodePath.join(fakeGhDirectory, "direct-gh.sh");
+writeFileSync(directGhScript, 'exec gh "$@"\n');
+const lookupScript = (direct: boolean | undefined) =>
+  direct === true
+    ? directGhScript
+    : nodePath.resolve(import.meta.dir, "gh-retry.sh");
 afterAll(() => {
   rmSync(fakeGhDirectory, { force: true, recursive: true });
 });
@@ -1204,6 +1215,7 @@ const resultGateCase = ({
   suiteResults = {},
   cancellationEvidence = "timeout",
   apiFailure,
+  directLookups,
   missingJob = false,
   matrixTimeoutSibling = false,
   embeddedStepFailure = false,
@@ -1350,7 +1362,7 @@ const resultGateCase = ({
     }),
     args: [],
     env: {
-      GH_RETRY_SCRIPT: nodePath.resolve(import.meta.dir, "gh-retry.sh"),
+      GH_RETRY_SCRIPT: lookupScript(directLookups),
       EVENT: event,
       COVERAGE_PROFILE: "normal-v1",
       PILOT_FAST_JOBS: "[]",
@@ -1685,7 +1697,12 @@ test.each(resultJob.needs)(
         results[failedJob] = "failure";
         gates.push({
           label: `${event} ${failedJob} ${cancellationEvidence}`,
-          options: { event, results, cancellationEvidence },
+          options: {
+            event,
+            results,
+            cancellationEvidence,
+            directLookups: true,
+          },
           exitCode: 1,
         });
       }
@@ -1715,26 +1732,46 @@ test("a self-cancelled merge group fails even when GitHub marks the failing job 
 test.each(resultJob.needs)(
   "cancelled %s passes only with a newer run in the same group and no timeout",
   (job) => {
-    for (const event of FAST_DEPTH_EVENTS) {
-      for (const cancellationEvidence of [
-        "superseded",
-        "timeout",
-        "missing",
-        "wrong-group",
-      ] as const) {
-        expect(
-          evaluateResult({
-            event,
-            results: { [activeJobForEvent(job, event)]: "cancelled" },
-            suiteDepth: SUITE_DEPTH.fast,
-            cancellationEvidence,
+    expectResultGates(
+      FAST_DEPTH_EVENTS.flatMap((event) =>
+        (["superseded", "timeout", "missing", "wrong-group"] as const).map(
+          (cancellationEvidence) => ({
+            label: `${job} ${event} ${cancellationEvidence}`,
+            options: {
+              event,
+              results: { [activeJobForEvent(job, event)]: "cancelled" },
+              suiteDepth: SUITE_DEPTH.fast,
+              cancellationEvidence,
+              directLookups: true,
+            },
+            exitCode: cancellationEvidence === "timeout" ? 1 : 0,
           }),
-          `${job} ${event} ${cancellationEvidence}`,
-        ).toBe(cancellationEvidence === "timeout" ? 1 : 0);
-      }
-    }
+        ),
+      ),
+    );
   },
 );
+
+test("lookups without the retry wrapper give the same verdict and output", () => {
+  for (const { lookup, exitCode } of [
+    { lookup: {}, exitCode: 0 },
+    { lookup: { apiFailure: "annotations" }, exitCode: 1 },
+  ] as const) {
+    const [wrapped, direct] = evaluateResults(
+      [false, true],
+      (directLookups) => ({
+        event: EVENT.pullRequest,
+        results: { "ci-tests": "cancelled" },
+        cancellationEvidence: "superseded",
+        ...lookup,
+        directLookups,
+      }),
+    );
+    expect(wrapped?.exitCode).toBe(exitCode);
+    expect(direct?.exitCode).toBe(wrapped?.exitCode);
+    expect(direct?.stdout).toBe(wrapped?.stdout ?? "missing");
+  }
+});
 
 test("ci-result diagnoses timeouts before main-heavy cancellation or supersession", () => {
   const cases = [false, true].flatMap((heavyOnly) => [
@@ -1865,6 +1902,7 @@ test("a run that passes as superseded records no completion evidence", () => {
               },
         suiteDepth: SUITE_DEPTH.fast,
         cancellationEvidence: "superseded",
+        directLookups: true,
       });
       return {
         ...base,
@@ -5375,7 +5413,8 @@ test("Postgres service shards take their matrix and n from the plan", () => {
     shardWorkMinutes * 60 * 0.7,
   );
   expect(job.strategy["fail-fast"]).toBe(false);
-  expect(job["timeout-minutes"]).toBe(28);
+  // Reserve three more minutes for the first source checkout attempt.
+  expect(job["timeout-minutes"]).toBe(31);
   const steps = jobSteps(ciJobs["postgres-service-suites"]);
   const runner = steps.find(
     (step) => step.name === "Run Postgres-gated API suites",
@@ -5571,7 +5610,7 @@ test("split service suites preserve their scopes and independent verdicts", () =
     }
     // A suite runs after an earlier failure, once its checkout succeeded.
     expect(suite.if).toBe(
-      `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (${predicate} && ${nonCorpusGate}) }}`,
+      `\${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.test-services.outcome == 'success' && (${predicate} && ${nonCorpusGate}) }}`,
     );
   }
   const collab = suites.find(({ run }) => run?.includes("@stll/collab"));
@@ -6394,7 +6433,7 @@ test("each split service step follows its own dependency scope and execution dep
     ({ name }) => name === "Run cross-replica collaboration suite",
   );
   expect(collaboration?.if).toBe(
-    `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}`,
+    `\${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}`,
   );
   const planned = Object.fromEntries(
     scopes.map((scope, index) => [scope, packagePlan.at(index)]),
@@ -6413,6 +6452,7 @@ test("each split service step follows its own dependency scope and execution dep
         ),
         "github.event_name": EVENT.mergeGroup,
         "steps.checkout.outcome": "success",
+        "steps.checkout-retry.outcome": "skipped",
         "steps.test-services.outcome": "success",
         "vars.CI_POSTGRES_PR_SELECTION": "off",
         "needs.ci-plan.outputs.queue_depth": "full",
@@ -6479,6 +6519,7 @@ test("corpus bypasses non-corpus service depth and PR opt-in gates", () => {
   );
   const commonValues = {
     "steps.checkout.outcome": "success",
+    "steps.checkout-retry.outcome": "skipped",
     "steps.test-services.outcome": "success",
     "needs.ci-plan.outputs.postgres_suites_required": "true",
     "needs.ci-plan.outputs.corpus_suites_required": "true",
@@ -7317,7 +7358,11 @@ test("the exact docs-only README change plans only Markdown checks in PRs and me
         .steps.filter(({ name }) => name.startsWith(prefix))
         .map((step) =>
           evaluate(step.if ?? "true", {
-            values: { ...values, "steps.install.outcome": "success" },
+            values: {
+              ...values,
+              "steps.checkout.outcome": "success",
+              "steps.install.outcome": "success",
+            },
             status: {
               failure: false,
               cancelled: false,
@@ -7327,6 +7372,11 @@ test("the exact docs-only README change plans only Markdown checks in PRs and me
           }),
         );
     expect(partSelected("ci-checks-docs: ")).toEqual([true]);
+    expect(
+      partSelected(
+        "Check changed shell, Swift, SQL, Docker and Kotlin sources",
+      ),
+    ).toEqual([true]);
     expect(partSelected("parser-version-guard: ")).toEqual([false]);
     expect(partSelected("dated-waiver-expiry: ")).toEqual([true, true, true]);
     expect(
@@ -8124,9 +8174,21 @@ test("Postgres plans are visible on PRs while execution requires explicit opt-in
 });
 
 test("Postgres planning generates ignored runtime inputs and widens when any stage fails", () => {
-  const planner = jobSteps(ciJobs["ci-plan"]).find(
+  const steps = jobSteps(ciJobs["ci-plan"]);
+  const generator = steps.find(
+    (step) => step.name === "Generate API runtime sources for the planners",
+  );
+  const planner = steps.find(
     (step) => step.name === "Select affected Postgres test files",
   );
+  const apiPlanner = steps.find(
+    (step) => step.name === "Select affected API test files",
+  );
+  for (const step of [planner, apiPlanner]) {
+    expect(step?.env?.["RUNTIME_SOURCES_READY"], step?.name).toBe(
+      `\${{ steps.api-runtime-sources.outputs.ready }}`,
+    );
+  }
   const commands = [
     "--cwd=packages/cli run codegen:runtime",
     "--cwd=apps/api run generate:capability-runtime",
@@ -8154,6 +8216,8 @@ bun() {
     printf '%s\\n' 'postgres_test_selection_encoded=selected-fixture' >> "$GITHUB_OUTPUT"
   fi
 }
+${generator?.run ?? panic("Missing runtime source generation")}
+RUNTIME_SOURCES_READY=$(sed -n 's/^ready=//p' "$GITHUB_OUTPUT")
 ${planner?.run ?? panic("Missing Postgres planner")}`,
         ],
         env: {

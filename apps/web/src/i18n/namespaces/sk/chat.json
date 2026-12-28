@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Získa prístup",
-    "accessReadSearch": "Prístup na čítanie a vyhľadávanie",
     "approve": "Schváliť",
     "codeLabel": "Zadajte kód zobrazený vaším agentom",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Čítanie a vyhľadávanie",
     "connectedDescription": "Pokračujte vo svojom agentovi.",
     "connectedTitle": "Váš agent je pripojený",
-    "description": "Agent s umelou inteligenciou žiada o prístup do vášho pracovného priestoru stella vo vašom mene. Schváľte iba vtedy, ak ste to spustili vy.",
+    "description": "stella nepozná názov tejto aplikácie. Schváľte iba kód, ktorý ste si vyžiadali sami.",
     "error": "Niečo sa pokazilo. Skúste to znova.",
     "errorExpired": "Platnosť tejto požiadavky vypršala. Spustite pripojenie znova zo svojho agenta.",
     "errorInvalid": "Tento kód nevyzerá správne. Skontrolujte ho a skúste to znova.",
@@ -26,6 +24,10 @@
     "title": "Používajte aplikáciu stella vo svojom AI asistentovi"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} hlási problém s platbou. Skontrolujte u poskytovateľa kredit a platobné údaje a skúste to znova.",
+      "key": "{provider} neprijíma kľúč API. Vymeňte ho v nastaveniach AI."
+    },
     "chooseRewriteInstruction": "Možnosti úpravy",
     "editWithAI": "Upraviť pomocou AI",
     "enterRewriteInstruction": "Zadajte pokyny na preformulovanie.",
@@ -84,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Zuzana Kováčová</person1> môže od <person2>Mareka Horvátha</person2> žiadať zaplatenie dlhu aj s úrokmi z omeškania.",
       "off": "Anonymizovaný režim AI je vypnutý: AI dostane text tak, ako ste ho napísali, aj s osobnými údajmi.",
-      "on": "Anonymizovaný režim AI je zapnutý: osobné údaje sa pred odoslaním nahradia zástupnými hodnotami a v odpovedi sa zasa doplnia.",
+      "on": "Anonymizovaný režim AI je zapnutý: osobné údaje sa pred odoslaním nahradia zástupnými hodnotami a v odpovedi sa zasa doplnia. Presnosť nie je stopercentná.",
       "prompt": "Priprav odpoveď <person1>Zuzane Kováčovej</person1> (rod. č. <nationalId>856212/1234</nationalId>, <address>Hlavná 14, Košice</address>) vo veci dlhu <person2>Mareka Horvátha</person2>.",
       "steps": {
         "answered": "AI odpovie",
@@ -200,7 +202,7 @@
       "externalMcpToolQuestion": "Môže stella spustiť nástroj „{tool}“ v {provider}?",
       "memory": {
         "noMatter": "Neuloží sa: tento chat nemá spis",
-        "onlyYou": "Moje poznámky, vidíte ich len vy",
+        "onlyYou": "Vaša pamäť, vidíte ju len vy",
         "replaces": "Nahrádza",
         "savedIn": "Uloží sa do"
       },
@@ -278,6 +280,14 @@
     "chatAbout": "Vložiť do AI chatu",
     "choosePromptImprovementStrategy": "Možnosti vylepšenia zadania",
     "commandsSection": "Príkazy",
+    "comments": {
+      "cannotOpenYet": "{names}: zatiaľ bez prístupu k tomuto chatu.",
+      "earlierVersion": "Komentáre k staršej verzii odpovede",
+      "notSharedYet": "Zatiaľ nezdieľané",
+      "onlyPeople": "Váš komentár si môže prečítať každý, kto má prístup k tomuto chatu. AI ho neposielame.",
+      "shareAndComment": "Zdieľať na čítanie a okomentovať",
+      "shareExplained": "Zdieľaním sa sprístupní celý chat, aj neskoršie správy. AI tu potom prestane používať vašu osobnú pamäť a konektory."
+    },
     "composer": {
       "waitForChat": "Počkajte, kým bude možné správu odoslať."
     },
@@ -907,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Behy agenta tu nie sú k dispozícii. Obráťte sa na správcu pracovného priestoru.",
     "sendErrorAnonymizationBlocked": "stella nedokázala anonymizovať jednu prílohu, takže sa nič neodoslalo. Odstráňte súbor alebo odošlite správu bez anonymizácie.",
     "sendErrorAnonymizationFailed": "stella nedokázala túto správu anonymizovať, takže sa nič neodoslalo. Skúste to o chvíľu znova.",
+    "sendErrorAnonymizationLimit": "Tento chat už nedokáže anonymizovať ďalšie mená a údaje. Pokračujte, prosím, v novom chate.",
     "sendErrorAnonymizedToolMedia": "Tento chat obsahuje obrázok alebo súbor z nástroja, ktorý stella nedokáže anonymizovať, takže sa nič neodoslalo. Začnite nový chat alebo odošlite správu bez anonymizácie.",
     "sendErrorAttachmentNoText": "V priloženom súbore nie je text, ktorý by stella dokázala prečítať. Odstráňte ho alebo priložte iný súbor.",
     "sendErrorAttachmentUnreadable": "Jednu prílohu sa nepodarilo načítať. Súbor sa po priložení mohol presunúť alebo zmeniť. Odstráňte súbor, priložte ho znova a potom správu odošlite.",
@@ -991,8 +1002,7 @@
       "sharedWithPerson": "Zdieľané s používateľom {name}",
       "sharing": "Zdieľa sa…",
       "stopSharingWithMatter": "Prestať zdieľať so všetkými v tomto spise",
-      "title": "Zdieľať tento chat",
-      "whoHasAccess": "Kto má prístup"
+      "title": "Zdieľať tento chat"
     },
     "signInToChat": "Prihláste sa a chatujte o tomto dokumente",
     "signInToChatAbout": "Prihláste sa a chatujte o",
@@ -1089,6 +1099,8 @@
     "threadFiles": {
       "title": "Súbory v tomto chate"
     },
+    "threadGreeting": "Na čo sa chcete opýtať?",
+    "threadPlaceholder": "Napíšte svoju otázku",
     "tool": {
       "add_comment": "Pridávanie komentára",
       "add_matter_member": "Pridať člena spisu",
@@ -1291,7 +1303,7 @@
     "workedFor": "Čas spracovania: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Pridajte poznámku, ktorú si má asistent zapamätať…",
+    "addPlaceholder": "Pridať do pamäte",
     "alreadyExistsToast": "Táto pamäť je už uložená",
     "archivedEmpty": "Žiadne archivované pamäte.",
     "archivedToast": "Pamäť bola archivovaná",
@@ -1304,11 +1316,11 @@
     "enterMemory": "Zadajte text, ktorý chcete uložiť do pamäte.",
     "everywhere": {
       "action": "Používať vo všetkých mojich spisoch",
-      "alreadySaved": "Rovnaká poznámka je už uložená pre všetky vaše spisy. Vymažte túto kópiu alebo obnovte tú druhú, ak je archivovaná.",
-      "changed": "Poznámka sa medzitým zmenila. Skontrolujte ju a skúste to znova.",
-      "description": "Asistent bude môcť túto poznámku použiť vo všetkých spisoch, na ktorých pracujete. Uvidíte ju len vy. Skontrolujte, že neobsahuje nič dôverné z jedného spisu.",
-      "doneToast": "Poznámka teraz platí vo všetkých vašich spisoch",
-      "title": "Používať túto poznámku vo všetkých vašich spisoch?"
+      "alreadySaved": "Rovnaká informácia je už uložená pre všetky vaše spisy. Vymažte túto kópiu alebo obnovte tú druhú, ak je archivovaná.",
+      "changed": "Informácia sa medzitým zmenila. Skontrolujte ju a skúste to znova.",
+      "description": "Asistent bude môcť túto informáciu použiť vo všetkých spisoch, na ktorých pracujete. Uvidíte ju len vy. Skontrolujte, že neobsahuje nič dôverné z jedného spisu.",
+      "doneToast": "Informácia teraz platí vo všetkých vašich spisoch",
+      "title": "Používať túto informáciu vo všetkých vašich spisoch?"
     },
     "kinds": {
       "decision": "Rozhodnutie",
@@ -1337,8 +1349,7 @@
     "suggestionsTitle": "Návrhy",
     "tabs": {
       "firm": "Knižnica tímu",
-      "matter": "Tento spis",
-      "mine": "Moje poznámky"
+      "matter": "Tento spis"
     },
     "useInAnswers": "Používať pamäť v odpovediach",
     "useInAnswersDescription": "Asistent vychádza z uloženej pamäte a môže ukladať alebo navrhovať nové položky. Po vypnutí nerobí ani jedno, pokyny vašej kancelárie však dodržiava ďalej.",
@@ -1400,7 +1411,9 @@
     "takeOverDraftChanged": "Koncept obsahuje iné úpravy",
     "takeOverDraftChangedDescription": "Najprv ich zverejnite alebo zahoďte. Návrh by ich prepísal.",
     "takenOver": "Prevzaté do konceptu",
-    "updateToCurrent": "Aktualizovať základ na aktuálnu revíziu"
+    "updateToCurrent": "Aktualizovať základ na aktuálnu revíziu",
+    "writtenInCloudInstead": "Napísané v cloude, pretože to nezvládol počítač žiadneho člena",
+    "writtenOnMemberComputer": "Napísané na počítači člena · {harness}"
   },
   "webSearch": {
     "settings": {

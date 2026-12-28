@@ -1,13 +1,18 @@
 import { Result, TaggedError } from "better-result";
-import { inArray } from "drizzle-orm";
+import { type Column, isNotNull, type SQL, sql } from "drizzle-orm";
 
 import type { UiLocale } from "@stll/locales";
 
+import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
-import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
 import { caseLawWithdrawalStatus } from "../../db/schema/case-law-withdrawal-status";
+import { canonicalDecisionIdSql } from "./decision-alias";
 import {
   decisionReferencesIn,
   WithdrawnCopyProjection,
@@ -32,6 +37,24 @@ type ReadWithdrawnCopiesOptions = {
   caseLawDb?: CaseLawPublicReadDb | undefined;
 };
 
+/**
+ * Keep the saved id as the lookup key, including for a removed copy. A scalar
+ * subquery rather than `EXISTS`, so each id stays a lookup by key.
+ */
+export const withdrawnReferenceSql = (
+  tx: CaseLawPublicReadTransaction,
+  id: Column | SQL,
+) =>
+  isNotNull(
+    tx
+      .select({ id: caseLawWithdrawalStatus.decisionId })
+      .from(caseLawWithdrawalStatus)
+      .where(
+        sql`${caseLawWithdrawalStatus.decisionId} IN (${id}, ${canonicalDecisionIdSql(id)})`,
+      )
+      .limit(1),
+  );
+
 /** One bounded lookup, independent of tenant storage and publication filters. */
 export const readWithdrawnCopies = async ({
   values,
@@ -49,11 +72,14 @@ export const readWithdrawnCopies = async ({
   }
   return await Result.tryPromise({
     try: async () => {
+      const savedId = sql<SafeId<"caseLawDecision">>`saved.id`;
       const rows = await caseLawDb((tx) =>
         tx
-          .select({ decisionId: caseLawWithdrawalStatus.decisionId })
-          .from(caseLawWithdrawalStatus)
-          .where(inArray(caseLawWithdrawalStatus.decisionId, ids))
+          .select({ decisionId: savedId })
+          .from(
+            sql`unnest(string_to_array(${ids.join(",")}, ',')::uuid[]) AS saved(id)`,
+          )
+          .where(withdrawnReferenceSql(tx, savedId))
           .limit(ids.length),
       );
       return new WithdrawnCopyProjection(

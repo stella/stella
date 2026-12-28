@@ -15,6 +15,7 @@ import {
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
@@ -34,7 +35,6 @@ import {
   persistFailedChatTurn,
 } from "@/api/handlers/chat/chat-message-persistence";
 import {
-  canAcceptChatTurnOnTx,
   CHAT_METERED_PROVIDER_TIMEOUT_MS,
   CHAT_TURN_RUN_LEASE_MS,
   claimChatTurnForExecution,
@@ -42,6 +42,7 @@ import {
   insertChatTurnAcceptanceOnTx,
   readChatTurnTiming,
   renewChatTurnExecutionLease,
+  reserveChatTurnOnTx,
   settleChatTurnOnTx,
   stopChatTurnOnTx,
   withClaimedChatTurnExecution,
@@ -150,7 +151,7 @@ const awaitingAskUserContent = {
 const awaitingApprovalAndAskUserContent = {
   data: [
     {
-      approval: { id: "approval-1", needsApproval: true },
+      approval: { id: engineApprovalId("approval-1"), needsApproval: true },
       arguments: '{"query":"Draft"}',
       id: "approval-1",
       input: { query: "Draft" },
@@ -1569,12 +1570,12 @@ describe("durable chat turn persistence", () => {
       await withChatRunPings(
         async (pings) =>
           await safeDb(async (tx) => {
-            const reserved = await canAcceptChatTurnOnTx({
+            const reserved = await reserveChatTurnOnTx({
               pings,
               threadId,
               tx,
             });
-            if (reserved) {
+            if (reserved === "reserved") {
               await tx.insert(chatMessages).values({
                 content: toPersistedChatMessageContentV3({
                   data: [{ content: "Competing request", type: "text" }],
@@ -1590,7 +1591,7 @@ describe("durable chat turn persistence", () => {
           }),
       ),
     );
-    expect(canAccept).toBe(false);
+    expect(canAccept).toBe("turn-running");
     expect(
       await testDb.query.chatMessages.findFirst({
         where: { id: { eq: candidateId } },
@@ -1762,7 +1763,10 @@ describe("durable chat turn persistence", () => {
       withChatRunPings(
         async (pings) =>
           await safeDb(async (tx) => {
-            if (!(await canAcceptChatTurnOnTx({ pings, threadId, tx }))) {
+            if (
+              (await reserveChatTurnOnTx({ pings, threadId, tx })) !==
+              "reserved"
+            ) {
               return false;
             }
             await tx.insert(chatMessages).values({
@@ -1884,7 +1888,7 @@ describe("durable chat turn persistence", () => {
       {
         approval: {
           approved: false,
-          id: "approval-1",
+          id: engineApprovalId("approval-1"),
           needsApproval: true,
         },
         input: { query: "Draft" },
@@ -2289,7 +2293,10 @@ describe("durable chat turn persistence", () => {
     expect(
       clientMessageFromPageRow(failedAssistant, new Map()).metadata
         ?.turnOutcome,
-    ).toEqual({ error: "unknown", type: "failed" });
+    ).toEqual({
+      error: "unknown",
+      type: "failed",
+    });
   });
 
   test("settles through the database clock when the worker clock is behind", async () => {
@@ -2408,7 +2415,7 @@ describe("settling a continuation reports a stored message that breaks the rules
   const approvedCall = {
     approval: {
       approved: true,
-      id: "approval_continued-call",
+      id: engineApprovalId("continued-call"),
       needsApproval: true,
     },
     arguments: '{"name":"NDA"}',

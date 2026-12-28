@@ -36,11 +36,15 @@ export const ENUM_COLUMN_ROLES = {
   agent_skill_citations: {
     kind: ATTRIBUTE,
   },
+  agent_skill_law_member_settings: {
+    answer: ATTRIBUTE,
+  },
   agent_skill_grants: {
     grantee_type: ATTRIBUTE,
     tier: ATTRIBUTE,
   },
   agent_skills: {
+    icon: ATTRIBUTE,
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,
     // A library item takes no transitions; publish-draft.ts alone moves it.
@@ -82,6 +86,7 @@ export const ENUM_COLUMN_ROLES = {
   case_law_analysis_failures: {
     code: ATTRIBUTE,
     key_source: ATTRIBUTE,
+    settings_failure: ATTRIBUTE,
   },
   case_law_browse_facet_counts: {
     kind: ATTRIBUTE,
@@ -413,6 +418,9 @@ export const ENUM_COLUMN_ROLES = {
   desktop_runner_events: {
     type: ATTRIBUTE,
   },
+  desktop_runner_document_calls: {
+    decline_reason: ATTRIBUTE,
+  },
   desktop_runner_folder_restores: {
     reason: ATTRIBUTE,
   },
@@ -630,7 +638,16 @@ export const ENUM_COLUMN_ROLES = {
   comment_mentions: {
     entity_feature_gate: ATTRIBUTE,
   },
+  document_comment_mentions: {
+    entity_feature_gate: ATTRIBUTE,
+  },
+  inbox_item_marks: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   comments: {
+    entity_feature_gate: ATTRIBUTE,
+  },
+  notification_mutes: {
     entity_feature_gate: ATTRIBUTE,
   },
   legal_list_item_comments: {
@@ -740,6 +757,7 @@ export const ENUM_COLUMN_ROLES = {
     run_kind: ATTRIBUTE,
   },
   notifications: {
+    entity_feature_gate: ATTRIBUTE,
     entity_type: ATTRIBUTE,
     kind: ATTRIBUTE,
   },
@@ -768,6 +786,7 @@ export const ENUM_COLUMN_ROLES = {
     provisioning_mode: ATTRIBUTE,
   },
   organization_sso_pending_member: {
+    requested_through: ATTRIBUTE,
     reason: ATTRIBUTE,
   },
   // Either requirement may follow the other at any time.
@@ -943,6 +962,9 @@ export const ENUM_COLUMN_ROLES = {
   timer_activity_devices: {
     bundle_id: ATTRIBUTE,
     environment: ATTRIBUTE,
+  },
+  unsaved_document_copies: {
+    format: ATTRIBUTE,
   },
   usage_allocations: {
     reason: ATTRIBUTE,

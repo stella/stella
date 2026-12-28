@@ -1,129 +1,24 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import {
-  BPS_PER_PERCENTAGE_POINT,
-  INVOICE_LINE_INPUT_LIMITS,
-  MINUTES_PER_HOUR,
-  TIME_ENTRY_NARRATIVE_MAX_LENGTH,
-} from "@stll/api-contract/billing";
-import { currencyCodeSchema } from "@stll/api-contract/currency-code";
-import {
-  ENTITY_NAME_MAX_LENGTH,
-  ENTITY_PRIORITIES,
-  TASK_STATUSES,
-} from "@stll/api-contract/entity-options";
 import { UPLOAD_DOCUMENT_MAX_BYTES } from "@stll/api-contract/limits";
-import { CONTACT_TYPES } from "@stll/api-contract/workspace-contacts";
 import { sha256Hex } from "@stll/sha256/browser";
 
 import { APIError } from "@/lib/errors/api";
 import { finalizeFailureKeepsUpload } from "@/lib/workspaces/mutations/file-entity-upload.logic";
 
+import { id, manifest, text } from "./linked-schema";
+import type { SourceItem } from "./linked-schema";
 import type { LinkedRecord, UploadCheckpoint } from "./linked-writers";
 
-const MAX_SOURCE_ID_CHARS = 512;
-const MAX_LINKED_RECORDS = 10_000;
-const MIN_DURATION_MINUTES = 1;
-const MIN_VAT_BPS = 0;
-const id = v.pipe(
-  v.string(),
-  v.trim(),
-  v.nonEmpty(),
-  v.maxLength(MAX_SOURCE_ID_CHARS),
-);
-const text = v.pipe(v.string(), v.trim(), v.nonEmpty());
-const money = v.pipe(
-  v.number(),
-  v.safeInteger(),
-  v.minValue(INVOICE_LINE_INPUT_LIMITS.unitPriceMinMinor),
-);
-const date = v.pipe(v.string(), v.isoDate());
-const source = { id, matterId: id };
-const line = v.strictObject({
-  description: v.pipe(
-    text,
-    v.maxLength(INVOICE_LINE_INPUT_LIMITS.descriptionMaxChars),
-  ),
-  amountMinor: money,
-  vatRateBps: v.pipe(
-    v.number(),
-    v.integer(),
-    v.minValue(MIN_VAT_BPS),
-    v.maxValue(BPS_PER_PERCENTAGE_POINT * 100),
-  ),
-  vatTreatment: v.picklist([
-    "domestic_vat",
-    "not_vat_payer",
-    "outside_scope",
-    "reverse_charge",
-    "exempt",
-  ]),
-  exemptionReason: v.optional(
-    v.pipe(
-      text,
-      v.maxLength(INVOICE_LINE_INPUT_LIMITS.exemptionReasonMaxChars),
-    ),
-  ),
-});
-const item = v.variant("kind", [
-  v.strictObject({
-    ...source,
-    kind: v.literal("contact"),
-    type: v.picklist(CONTACT_TYPES),
-    displayName: text,
-    email: v.optional(v.pipe(v.string(), v.email())),
-    phone: v.optional(text),
-    notes: v.optional(text),
-  }),
-  v.strictObject({ ...source, kind: v.literal("document"), fileName: text }),
-  v.strictObject({
-    ...source,
-    kind: v.literal("task"),
-    name: v.pipe(text, v.maxLength(ENTITY_NAME_MAX_LENGTH)),
-    dueDate: v.optional(date),
-    priority: v.optional(v.picklist(ENTITY_PRIORITIES)),
-    status: v.optional(v.picklist(TASK_STATUSES)),
-  }),
-  v.strictObject({
-    ...source,
-    kind: v.literal("time"),
-    dateWorked: date,
-    timezoneId: text,
-    durationMinutes: v.pipe(
-      v.number(),
-      v.integer(),
-      v.minValue(MIN_DURATION_MINUTES),
-      v.maxValue(24 * MINUTES_PER_HOUR),
-    ),
-    narrative: v.pipe(text, v.maxLength(TIME_ENTRY_NARRATIVE_MAX_LENGTH)),
-    billable: v.optional(v.boolean()),
-  }),
-  v.strictObject({
-    ...source,
-    kind: v.literal("invoice"),
-    invoiceDate: date,
-    dueDate: v.optional(date),
-    currency: currencyCodeSchema,
-    invoiceNumber: v.optional(text),
-    reference: v.optional(text),
-    notes: v.optional(text),
-    line: v.optional(line),
-    timeEntryIds: v.optional(v.array(v.pipe(v.string(), v.uuid())), []),
-    expectedTotalAmount: v.optional(money),
-  }),
-]);
-const manifest = v.pipe(
-  v.array(item),
-  v.nonEmpty(),
-  v.maxLength(MAX_LINKED_RECORDS),
-);
 const report = v.array(
   v.object({
     organizationId: id,
     sourceId: id,
     status: text,
     workspaceId: v.nullish(id),
+    reused: v.optional(v.literal(true)),
+    inputFingerprint: v.optional(id),
   }),
 );
 const receipt = v.object({
@@ -139,7 +34,6 @@ const receipt = v.object({
   ),
 });
 type Entry = v.InferOutput<typeof receipt>["entries"][number];
-type SourceItem = v.InferOutput<typeof item>;
 export type LinkedStep = {
   source: SourceItem;
   destination: string;
@@ -151,6 +45,13 @@ export type LinkedPlan = {
   fingerprint: string;
   entries: Entry[];
 };
+
+export const hasLinkedProgress = (plan: LinkedPlan | null | undefined) =>
+  Boolean(
+    plan?.entries.some(
+      (entry) => entry.createdId || entry.uploadId || entry.partialId,
+    ),
+  );
 
 type Inputs = {
   manifest: unknown;
@@ -176,14 +77,6 @@ const resolveRecord = (
       return undefined;
     }
     return { kind: "document", file, workspaceId, documentsLabel };
-  }
-  if (
-    payload.kind === "invoice" &&
-    (Boolean(payload.line) === Boolean(payload.timeEntryIds.length) ||
-      (payload.line && payload.expectedTotalAmount !== undefined) ||
-      new Set(payload.timeEntryIds).size !== payload.timeEntryIds.length)
-  ) {
-    return undefined;
   }
   return { ...payload, workspaceId };
 };
@@ -224,6 +117,7 @@ export const planLinkedRecords = async (input: Inputs) => {
     return Result.err("invalid" as const);
   }
   const targets = new Map<string, string>();
+  const reused = new Map<string, string>();
   for (const row of links.output) {
     if (row.organizationId !== input.organizationId) {
       return Result.err("destination" as const);
@@ -233,6 +127,12 @@ export const planLinkedRecords = async (input: Inputs) => {
     }
     if (!row.workspaceId || targets.has(row.sourceId)) {
       return Result.err("destination" as const);
+    }
+    if (row.reused) {
+      if (!row.inputFingerprint) {
+        return Result.err("invalid" as const);
+      }
+      reused.set(row.sourceId, row.inputFingerprint);
     }
     targets.set(row.sourceId, row.workspaceId);
   }
@@ -258,9 +158,12 @@ export const planLinkedRecords = async (input: Inputs) => {
     if (record.kind === "document" && !fileDigests.has(record.file.name)) {
       fileDigests.set(record.file.name, await sha256Hex(record.file));
     }
+    // Previous reports only target newly created matters. Keep those keys
+    // stable while scoping merges to their source row and package.
+    const packageId = reused.get(row.matterId);
     const key = await sha256Hex(
       JSON.stringify([
-        "linked-v1",
+        packageId ? ["linked-merge-v2", packageId, row.matterId] : "linked-v1",
         input.organizationId,
         input.userId,
         workspaceId,

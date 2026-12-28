@@ -11,7 +11,6 @@ import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
-  bufferObjectCleanupIntents,
   cellMetadata,
   desktopEditSessions,
   entities,
@@ -33,6 +32,7 @@ import {
   cleanupObjectAfterWriter,
   lockObjectCleanupIntentsForWriter,
   reserveObjectCleanupIntent,
+  retireOwedObjectDeletionsInTransaction,
   retirePublishedObjectCleanupIntentsInTransaction,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -54,14 +54,20 @@ import {
   authorizeDesktopEditSession,
   authorizeExpiredDocxDraft,
   canSessionCreatorStillEdit,
+  DESKTOP_EDIT_SESSION_ENDED_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
   hashDesktopEditSessionToken,
+  isBrowserDraft,
+  missingDesktopEditSessionBody,
   readFinishedDesktopEditSession,
+  readLapsedDesktopEditSession,
   resolveEditVersionConflict,
 } from "@/api/lib/desktop-edit-sessions";
 import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { acceptHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
+import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
+import { oweDocumentCommentMentions } from "@/api/lib/entities/comments/document-mentions";
 import {
   finalizedReply,
   noChangesReply,
@@ -97,7 +103,7 @@ import {
   writeOrganizationFile,
 } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
-import { createFileKey } from "@/api/lib/files/utils";
+import { createFileKey, isDelayedByLegalHold } from "@/api/lib/files/utils";
 import {
   decideFolioCollabRoomsOnReplace,
   lockDocumentFolioCollabRooms,
@@ -113,7 +119,6 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import {
-  getS3,
   OBJECT_READ_TIMEOUT_MS,
   readS3ObjectBounded,
   S3_OBJECT_WRITE_CERTAINTY,
@@ -121,7 +126,7 @@ import {
 } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { buildDesktopEditCheckpointCleanupIntents } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
+import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import {
   processExtraction,
   requestNativeExtractionRun,
@@ -231,6 +236,12 @@ export const finalizeExpiredDocxDraft = async (
     authorizedSession: await authorizeExpiredDocxDraft(draft, db),
   });
 
+/** A closed session's checkpoint object and its recorded cleanup. */
+type ClosedCheckpoint = {
+  checkpointKey: string;
+  intentIds: readonly SafeId<"pendingUpload">[];
+};
+
 type FinalizeSessionOptions = {
   sessionId: SafeId<"desktopEditSession">;
   tokenHash: string;
@@ -277,13 +288,27 @@ const finalizationAudit = (
   return { recordAuditEvent, bindings };
 };
 
+const PERMISSION_REVOKED_BODY = {
+  code: "desktop_edit_session_permission_revoked",
+  message: "Desktop edit permission was revoked. Reopen the file from stella.",
+} as const;
+
+const PERMISSION_REVOKED = {
+  ...PERMISSION_REVOKED_BODY,
+  statusCode: 403,
+} as const;
+
+const TOKEN_EXPIRED_BODY = {
+  code: "desktop_edit_session_token_expired",
+  message:
+    "Desktop edit session token has expired. Reopen the file from stella.",
+} as const;
+
 const finalizeSession = async (options: FinalizeSessionOptions) => {
   const { sessionId, authorizedSession, tokenHash } = options;
 
   if (authorizedSession.status === "missing") {
-    return status(404, {
-      message: "Desktop edit session not found.",
-    });
+    return status(404, missingDesktopEditSessionBody(authorizedSession));
   }
 
   if (authorizedSession.status === "token-mismatch") {
@@ -294,19 +319,11 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
   }
 
   if (authorizedSession.status === "token-expired") {
-    return status(401, {
-      code: "desktop_edit_session_token_expired",
-      message:
-        "Desktop edit session token has expired. Reopen the file from stella.",
-    });
+    return status(401, TOKEN_EXPIRED_BODY);
   }
 
   if (authorizedSession.status === "permission-revoked") {
-    return status(403, {
-      code: "desktop_edit_session_permission_revoked",
-      message:
-        "Desktop edit permission was revoked. Reopen the file from stella.",
-    });
+    return status(403, PERMISSION_REVOKED_BODY);
   }
 
   const canonicalMimeType = desktopEditMimeTypeForFileType(
@@ -344,56 +361,61 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
   }
   const intentId = reservation.value;
   let writeState: S3ObjectWriteCertainty | "never-written" = "never-written";
-  let checkpointKeyToDelete: string | null = null;
+  let checkpointToDelete: ClosedCheckpoint | null = null;
   let shouldRollbackUploadedKeys = true;
 
-  const deleteCheckpointKey = async (checkpointKey: string) => {
+  const deleteCheckpoint = async ({
+    checkpointKey,
+    intentIds,
+  }: ClosedCheckpoint) => {
     const result = Result.flatten(
       await Result.tryPromise({
-        try: async () => {
-          if (isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
-            return await deleteOrganizationFileWithSignal(
-              checkpointKey,
-              AbortSignal.timeout(10_000),
-            );
-          }
-          await getS3().delete(checkpointKey);
-          return Result.ok(undefined);
-        },
+        try: async () =>
+          await deleteOrganizationFileWithSignal(
+            checkpointKey,
+            AbortSignal.timeout(10_000),
+          ),
         catch: (error: unknown) => error,
       }),
     );
     if (Result.isError(result)) {
-      captureError(
-        result.error,
-        handlerErrorContext("entities.deleteCheckpointKey.result_error", {
-          checkpointKey,
-          sessionId,
-        }),
-      );
+      // A hold only delays it: the intent the close left deletes it later.
+      if (!isDelayedByLegalHold(result.error)) {
+        captureError(
+          result.error,
+          handlerErrorContext("entities.deleteCheckpointKey.result_error", {
+            checkpointKey,
+            sessionId,
+          }),
+        );
+      }
+      return;
+    }
+    const retired = await safeDb(async (tx) => {
+      await retireOwedObjectDeletionsInTransaction({ tx, intentIds });
+    });
+    if (Result.isError(retired)) {
+      observeFailure(retired.error, { sink: cleanupFailure });
     }
   };
 
-  const deleteCheckpointKeyIfPresent = async (checkpointKey: string | null) => {
-    if (checkpointKey === null) {
+  const deleteCheckpointIfPresent = async (
+    checkpoint: ClosedCheckpoint | null,
+  ) => {
+    if (checkpoint === null) {
       return;
     }
-    await deleteCheckpointKey(checkpointKey);
+    await deleteCheckpoint(checkpoint);
   };
 
   const deleteUploadedKey = async (uploadedKey: string) => {
     const result = Result.flatten(
       await Result.tryPromise({
-        try: async () => {
-          if (isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
-            return await deleteOrganizationFileWithSignal(
-              uploadedKey,
-              AbortSignal.timeout(10_000),
-            );
-          }
-          await getS3().delete(uploadedKey);
-          return Result.ok(undefined);
-        },
+        try: async () =>
+          await deleteOrganizationFileWithSignal(
+            uploadedKey,
+            AbortSignal.timeout(10_000),
+          ),
         catch: (error: unknown) => error,
       }),
     );
@@ -428,15 +450,9 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       });
       if (
         access.type !== "held" ||
-        !access.workspaceIds.includes(bindings.workspaceId) ||
-        !(await canSessionCreatorStillEdit(tx, sessionId))
+        !access.workspaceIds.includes(bindings.workspaceId)
       ) {
-        return {
-          error: {
-            message: "Desktop edit permission was revoked.",
-            statusCode: 403,
-          },
-        } as const;
+        return { error: PERMISSION_REVOKED } as const;
       }
     }
     await lockWorkspaceLifecycle(tx, authorizedSession.value.workspaceId);
@@ -473,12 +489,34 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     );
 
     if (!editSession) {
+      const lapsed = await readLapsedDesktopEditSession(tx, sessionId);
       return {
-        error: {
-          message: "Desktop edit session not found.",
-          statusCode: 404,
-        },
-      } as const;
+        error:
+          lapsed.status === "token-expired"
+            ? { ...TOKEN_EXPIRED_BODY, statusCode: 401 as const }
+            : {
+                ...missingDesktopEditSessionBody(lapsed),
+                statusCode: 404 as const,
+              },
+      };
+    }
+    const lockedEntities = await tx
+      .select({
+        currentVersionId: entities.currentVersionId,
+        docSequence: entities.docSequence,
+        id: entities.id,
+      })
+      .from(entities)
+      .where(
+        and(
+          eq(entities.id, editSession.entityId),
+          eq(entities.workspaceId, authorizedSession.value.workspaceId),
+        ),
+      )
+      .for("update");
+    // Access may have ended while this step waited for the locks above.
+    if (!(await canSessionCreatorStillEdit(tx, sessionId))) {
+      return { error: PERMISSION_REVOKED } as const;
     }
 
     if (editSession.sessionTokenHash !== tokenHash) {
@@ -494,6 +532,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     if (editSession.status !== "open") {
       return {
         error: {
+          code: DESKTOP_EDIT_SESSION_ENDED_CODE,
           message: "Desktop edit session is already closed.",
           statusCode: 409,
         },
@@ -509,13 +548,17 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       } as const;
     }
 
-    return { editSession, rooms };
+    return { editSession, entity: lockedEntities.at(0), rooms };
   };
 
   type LockedEditSession = Extract<
     Awaited<ReturnType<typeof lockFinalization>>,
     { rooms: unknown }
   >["editSession"];
+  type ClosedCheckpointSession = Pick<
+    LockedEditSession,
+    "checkpointFileId" | "checkpointSizeBytes" | "fileType"
+  >;
 
   /** The version the draft was opened on, and its file in that version. */
   const readBase = async (
@@ -548,23 +591,43 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     return { baseVersion, baseFileTarget };
   };
 
-  /** Ends the locked session without a version, for the audited reason. */
+  /** The proof that deletes a closed session's checkpoint if nothing else can. */
+  const leaveCheckpointCleanup = async (
+    tx: Transaction,
+    session: ClosedCheckpointSession,
+    now: Date,
+  ) =>
+    await scheduleDesktopEditCheckpointCleanup(tx, {
+      now,
+      sessions: [
+        {
+          checkpointFileId: session.checkpointFileId,
+          checkpointSizeBytes: session.checkpointSizeBytes,
+          fileType: session.fileType,
+          organizationId: authorizedSession.value.organizationId,
+          workspaceId: authorizedSession.value.workspaceId,
+        },
+      ],
+    });
+
+  /**
+   * Ends the locked session without a version, for the audited reason; answers
+   * the cleanup records its checkpoint is left with.
+   */
   const cancelSession = async (
     tx: Transaction,
     {
       session,
       closedAt,
       reason,
-      cleanupIntents = [],
     }: {
-      session: Pick<LockedEditSession, "id" | "status">;
+      session: ClosedCheckpointSession &
+        Pick<LockedEditSession, "id" | "status">;
       closedAt: Date;
       reason: string;
-      cleanupIntents?: ReturnType<
-        typeof buildDesktopEditCheckpointCleanupIntents
-      >;
     },
-  ): Promise<void> => {
+  ): Promise<SafeId<"pendingUpload">[]> => {
+    let intentIds: SafeId<"pendingUpload">[] = [];
     const closed = await transition({
       tx,
       spec: TRANSITIONS.desktopEditSessions,
@@ -575,11 +638,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         set: { closedAt },
       },
       recordTransitionAuditEvent: async (auditTx) => {
-        if (cleanupIntents.length > 0) {
-          await auditTx
-            .insert(bufferObjectCleanupIntents)
-            .values(cleanupIntents);
-        }
+        intentIds = await leaveCheckpointCleanup(auditTx, session, closedAt);
         await recordAuditEvent(auditTx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
@@ -593,13 +652,33 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     });
     switch (closed.type) {
       case "transitioned":
-        return;
+        return intentIds;
       case "stale":
         return panic("Locked desktop edit session failed to close");
       default:
         closed satisfies never;
         return panic("Unhandled desktop edit session transition");
     }
+  };
+
+  /** Ends an edit that has a copy elsewhere; a browser draft stays open. */
+  const refuseWithoutBaseFile = async (
+    tx: Transaction,
+    session: LockedEditSession,
+  ) => {
+    const error = {
+      message: "Desktop edit session source file is no longer available.",
+      statusCode: 409,
+    } as const;
+    if (isBrowserDraft(session)) {
+      return error;
+    }
+    await cancelSession(tx, {
+      session,
+      closedAt: new Date(),
+      reason: "base_file_missing",
+    });
+    return { ...error, code: DESKTOP_EDIT_SESSION_ENDED_CODE } as const;
   };
 
   try {
@@ -618,7 +697,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       if (locked.error !== undefined) {
         return { error: locked.error } as const;
       }
-      const { editSession, rooms } = locked;
+      const { editSession, entity, rooms } = locked;
       if (
         editSession.checkpointSha256Hex === null ||
         editSession.checkpointSizeBytes === null ||
@@ -632,23 +711,6 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
 
         return noChangesReply();
       }
-
-      const lockedEntities = await tx
-        .select({
-          currentVersionId: entities.currentVersionId,
-          docSequence: entities.docSequence,
-          id: entities.id,
-        })
-        .from(entities)
-        .where(
-          and(
-            eq(entities.id, editSession.entityId),
-            eq(entities.workspaceId, authorizedSession.value.workspaceId),
-          ),
-        )
-        .for("update");
-
-      const entity = lockedEntities.at(0);
 
       if (!entity) {
         return {
@@ -702,65 +764,44 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       // Closing the session lets the shared edit be opened and saved again.
       if (conflict !== "continue") {
         const closedAt = new Date();
-        await cancelSession(tx, {
+        const intentIds = await cancelSession(tx, {
           session: editSession,
           closedAt,
           reason:
             conflict === "discard"
               ? "divergent_draft_discarded"
               : DIVERGED_BY[sharedEdit].closeReason,
-          cleanupIntents: buildDesktopEditCheckpointCleanupIntents({
-            now: closedAt,
-            sessions: [
-              {
-                checkpointFileId: editSession.checkpointFileId,
-                checkpointSizeBytes: editSession.checkpointSizeBytes,
-                fileType: editSession.fileType,
-                organizationId: authorizedSession.value.organizationId,
-                workspaceId: authorizedSession.value.workspaceId,
-              },
-            ],
-          }),
         });
         if (conflict === "discard") {
-          checkpointKeyToDelete = checkpointKey;
+          checkpointToDelete = { checkpointKey, intentIds };
           return noChangesReply();
         }
 
         return {
           error: {
+            code: DESKTOP_EDIT_SESSION_ENDED_CODE,
             message: DIVERGED_BY[sharedEdit].closed,
             statusCode: 409,
           },
         } as const;
       }
 
-      if (!baseVersion) {
-        return {
-          error: {
-            message: "Base entity version not found.",
-            statusCode: 409,
-          },
-        } as const;
-      }
-
-      if (!baseFileTarget || baseFileTarget.fileType !== editSession.fileType) {
-        return {
-          error: {
-            message: "Desktop edit session source file is no longer available.",
-            statusCode: 409,
-          },
-        } as const;
+      if (
+        !baseVersion ||
+        !baseFileTarget ||
+        baseFileTarget.fileType !== editSession.fileType
+      ) {
+        return { error: await refuseWithoutBaseFile(tx, editSession) } as const;
       }
 
       if (matchesBase) {
-        await cancelSession(tx, {
+        const intentIds = await cancelSession(tx, {
           session: editSession,
           closedAt: new Date(),
           reason: "checkpoint_matches_base",
         });
 
-        checkpointKeyToDelete = checkpointKey;
+        checkpointToDelete = { checkpointKey, intentIds };
 
         return noChangesReply();
       }
@@ -978,6 +1019,17 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
               userId: brandPersistedUserId(authorizedSession.value.userId),
             },
           });
+          await oweDocumentCommentMentions(auditTx, {
+            entityId: editSession.entityId,
+            propertyId: editSession.propertyId,
+            versionId: nextVersionId,
+            startedFromVersionId: editSession.baseVersionId,
+            workspaceId: authorizedSession.value.workspaceId,
+            organizationId: authorizedSession.value.organizationId,
+            roomId: null,
+            intents: editSession.commentMentionIntents,
+            sourceId: nextVersionId,
+          });
         }
 
         await recordAuditEvent(auditTx, [
@@ -1055,7 +1107,11 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         options: {
           from: ["open"],
           to: "finalized",
-          set: { closedAt: new Date(), finalizedVersionId: nextVersionId },
+          set: {
+            closedAt: new Date(),
+            finalizedVersionId: nextVersionId,
+            commentMentionIntents: null,
+          },
         },
         recordTransitionAuditEvent: async (auditTx) => {
           finalizedFieldId = await completeFinalization(auditTx);
@@ -1086,7 +1142,10 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         tx,
         intentIds: [intentId],
       });
-      checkpointKeyToDelete = checkpointKey;
+      checkpointToDelete = {
+        checkpointKey,
+        intentIds: await leaveCheckpointCleanup(tx, editSession, new Date()),
+      };
 
       return finalizedReply({
         entityId: editSession.entityId,
@@ -1098,7 +1157,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     });
 
     if ("error" in result) {
-      await deleteCheckpointKeyIfPresent(checkpointKeyToDelete);
+      await deleteCheckpointIfPresent(checkpointToDelete);
 
       return observedStatus(
         {
@@ -1115,7 +1174,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
 
     shouldRollbackUploadedKeys = result.outcome !== "finalized";
 
-    await deleteCheckpointKeyIfPresent(checkpointKeyToDelete);
+    await deleteCheckpointIfPresent(checkpointToDelete);
 
     broadcastWorkspaceResourceUpdated(
       authorizedSession.value.workspaceId,
@@ -1157,6 +1216,9 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
 
       if (result.fileType === "docx") {
         startOwedWork(versionDiffWork, { sourceId: result.versionId });
+        startOwedWork(documentCommentMentionWork, {
+          sourceId: result.versionId,
+        });
       }
     }
 

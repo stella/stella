@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 
 import { ClientOperationError } from "@/lib/errors/client";
 
-import { planLinkedRecords, runLinkedRecords } from "./linked-records";
+import {
+  hasLinkedProgress,
+  planLinkedRecords,
+  runLinkedRecords,
+} from "./linked-records";
 
 const scope = {
   organizationId: "org",
@@ -214,4 +218,51 @@ test("invoice text limits apply before the plan can create any draft", async () 
       true,
     );
   }
+});
+
+test("reopening a linked plan protects every restored checkpoint, including a partial write or reserved upload", async () => {
+  const plan = (await planLinkedRecords(input)).unwrap();
+  expect(hasLinkedProgress(plan)).toBe(false);
+  expect(hasLinkedProgress(null)).toBe(false);
+  const entries = plan.entries;
+  const checkpointed = (checkpoint: {
+    createdId?: string;
+    uploadId?: string;
+    partialId?: string;
+  }) => {
+    const resumed = {
+      ...plan,
+      entries: entries.map((entry, index) =>
+        index === 1 ? { ...entry, ...checkpoint } : entry,
+      ),
+    };
+    expect(hasLinkedProgress(resumed)).toBe(true);
+  };
+  checkpointed({ createdId: "created" });
+  checkpointed({ uploadId: "reserved" });
+  checkpointed({ partialId: "partial" });
+});
+
+test("linked IDs stay independent when multiple source matters join the same destination", async () => {
+  const plan = async (inputFingerprint: string) =>
+    (
+      await planLinkedRecords({
+        ...scope,
+        files: [],
+        report: ["one", "two"].map((sourceId) => ({
+          sourceId,
+          organizationId: "org",
+          status: "created",
+          reused: true,
+          workspaceId: "matter",
+          inputFingerprint,
+        })),
+        manifest: ["one", "two"].map((matterId) => ({ ...task, matterId })),
+      })
+    ).unwrap();
+  const first = await plan("a");
+  expect(first.steps).toHaveLength(2);
+  expect(first.steps[0]?.key).not.toBe(first.steps[1]?.key);
+  expect((await plan("a")).fingerprint).toBe(first.fingerprint);
+  expect((await plan("b")).fingerprint).not.toBe(first.fingerprint);
 });

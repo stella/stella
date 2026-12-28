@@ -91,6 +91,7 @@ export const withVisibleSignal = async <R, E>(
           return Result.err(
             new HandlerError({
               status: 409,
+              code: "signal_already_decided",
               message: "Signal is no longer in a state that allows this action",
             }),
           );

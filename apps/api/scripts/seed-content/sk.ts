@@ -1563,7 +1563,7 @@ export const SK_SEED_CONTENT = {
       firstCriticalCitation,
       secondCriticalCitation,
     }) =>
-      `Nižšie je prehľad dosahov podľa protistrán. Na ${counted(consentCount, COUNTERPARTY_ACCUSATIVE, "jednu")}, ${consentCount === 1 ? "ktorá si vyžaduje" : "ktoré si vyžadujú"} posúdenie súhlasu alebo ukončenia, pripadá ${share} hodnoty zmlúv v dátovej miestnosti (${consentValue} z ${totalValue}). Na čele ${isFew(criticalCount) ? "sú" : "je"} ${counted(criticalCount, ["kritická zmluva", "kritické zmluvy", "kritických zmlúv"])}: ${firstCriticalCitation} a ${secondCriticalCitation}.`,
+      `Na ${counted(consentCount, COUNTERPARTY_ACCUSATIVE, "jednu")}, ${consentCount === 1 ? "ktorá si vyžaduje" : "ktoré si vyžadujú"} posúdenie súhlasu alebo ukončenia, pripadá ${share} hodnoty zmlúv v dátovej miestnosti (${consentValue} z ${totalValue}). Na čele ${isFew(criticalCount) ? "sú" : "je"} ${counted(criticalCount, ["kritická zmluva", "kritické zmluvy", "kritických zmlúv"])}: ${firstCriticalCitation} a ${secondCriticalCitation}.`,
     thirdAnswerFollowUp: ({ confirmNames, consentCount }) =>
       `Ďalší krok: overiť otázku súhlasu so spoločnosťami ${confirmNames} a následne pripraviť žiadosti o súhlas pre ${counted(consentCount, ["preverovanú protistranu", "preverované protistrany", "preverovaných protistrán"], "jednu")}.`,
     recap: ({ consentNames, confirmNames }) =>

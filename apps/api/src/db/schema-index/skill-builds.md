@@ -21,6 +21,8 @@ skill_builds.book_use         varchar             null              skill-builds
 skill_builds.sources          jsonb               default,not null  skill-builds.ts:69
 skill_builds.folders          jsonb               default,not null  skill-builds.ts:70
 skill_builds.checks           jsonb               default,not null  skill-builds.ts:71
-skill_builds.created_at       timestamptz         default,not null  skill-builds.ts:72
-skill_builds.updated_at       timestamptz         default,not null  skill-builds.ts:73
+skill_builds.check_basis      varchar             null              skill-builds.ts:73  A check may precede the first save of the skill.
+skill_builds.checked_at       timestamptz         null              skill-builds.ts:74
+skill_builds.created_at       timestamptz         default,not null  skill-builds.ts:75
+skill_builds.updated_at       timestamptz         default,not null  skill-builds.ts:76
 ```

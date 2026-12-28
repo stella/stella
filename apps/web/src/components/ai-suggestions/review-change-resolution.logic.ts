@@ -121,12 +121,21 @@ export type TakenBack = "open-again" | "kept-in-draft";
 
 /** Whether a row still shows this very acceptance. The same suggestion can be
  *  accepted again meanwhile, in the editor that replaced this one. */
-const showsApply = (id: string, draftApply: DraftApply | undefined) =>
-  draftApply === undefined ||
-  findLiveSuggestion(
+const showsApply = (id: string, draftApply: DraftApply | undefined) => {
+  if (draftApply === undefined) {
+    return true;
+  }
+  const row = findLiveSuggestion(
     useReviewStore.getState().sessions[draftApply.draft.entityId],
     id,
-  )?.draftApply === draftApply;
+  );
+  return (
+    row?.draftApply === draftApply ||
+    (row?.status === "accepted" &&
+      row.draftApply === undefined &&
+      row.publishedApply === draftApply)
+  );
+};
 
 type TakeBackAcceptedOptions = {
   accepted: readonly ReviewSuggestion[];
@@ -157,7 +166,8 @@ export const takeBackAccepted = ({
   if (draftApply !== undefined && draftApply.takenOut !== null) {
     return "kept-in-draft";
   }
-  if (undo()) {
+  // Text that stood there before the acceptance stays there without it.
+  if (draftApply?.placement !== "already-there" && undo()) {
     noteDraftRevert([draftApply]);
   } else if (
     isShown &&
@@ -175,6 +185,7 @@ export const takeBackAccepted = ({
         readAppliedEditor: undefined,
         applyMode: null,
         draftApply: undefined,
+        publishedApply: undefined,
       });
     }
   }
@@ -219,6 +230,7 @@ const placeRefused = (
     undoHandle: null,
     readAppliedEditor: undefined,
     draftApply: undefined,
+    publishedApply: undefined,
     resumedFromDraft: undefined,
   };
   switch (reason) {
@@ -374,8 +386,11 @@ export const replayResolvedSuggestions = async ({
             isShown: editor !== null,
             updateSuggestion,
           });
-          for (const row of live) {
-            if (row.status === "rejected") {
+          for (const row of group) {
+            if (
+              row.status === "rejected" &&
+              readLive(row.id)?.status === "rejected"
+            ) {
               updateSuggestion(row.id, { status: "pending" });
             }
           }

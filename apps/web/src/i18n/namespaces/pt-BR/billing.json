@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, one {Aprovar # lançamento} other {Aprovar os # lançamentos} many {Aprovar os # lançamentos}}",
       "approveSelected": "Aprovar {count, plural, one {# registro selecionado} other {# registros selecionados} many {# registros selecionados}}",
       "billedTotal": "{duration} faturado",
+      "changedFrom": "{field}, antes: <bdi>{value}</bdi>",
+      "changedTo": "antes <bdi>{before}</bdi>, agora <bdi>{now}</bdi>",
       "choiceLeft": "Os registros selecionados não estão mais nesta lista.",
-      "empty": "Nada aguarda aprovação neste caso.",
+      "empty": "Nada aguarda aprovação neste caso",
       "emptyWeek": "Nada aguarda aprovação nesta semana. O tempo enviado aparece aqui.",
+      "entryChanged": "Este registro mudou",
       "everyone": "Todos",
-      "failed": "A alteração não foi salva. Tente novamente.",
+      "loggedDuration": "{duration} registrados",
       "myTime": "Meu tempo",
       "pending": "{count, plural, one {# lançamento para aprovar} other {# lançamentos para aprovar} many {# lançamentos para aprovar}}",
       "refusals": {
@@ -38,6 +41,7 @@
         "unpriced": "Este registro não tem taxa. Defina uma taxa para este caso e depois aprove o registro.",
         "wrongStatus": "Este registro não é mais um rascunho. Atualize a lista."
       },
+      "return": "Devolver",
       "returnComment": "Motivo da devolução",
       "returnCommentRequired": "Informe o motivo da devolução do registro de tempo.",
       "returnRefusals": {
@@ -51,6 +55,7 @@
         "wrongStatus": "Tempo faturado ou anulado não pode ser devolvido a quem o registrou."
       },
       "returnSelected": "Devolver {count, plural, one {# registro selecionado} other {# registros selecionados} many {# registros selecionados}}",
+      "roundedUpFrom": "Arredondado de {duration}",
       "selectEntry": "Selecionar registro",
       "timeEntries": "Registros de tempo",
       "title": "Aprovações"
@@ -98,14 +103,21 @@
       "teamCodes": "Códigos de faturamento da equipe",
       "teamCodesDescription": "Oferecidos em todos os casos junto aos códigos próprios de cada caso."
     },
-    "decimalHours": "({hours} h)",
     "deleteSelected": "Excluir selecionado",
     "duration": "Duração",
+    "durationField": {
+      "hint": "Por exemplo, 1:30, 1,5 ou 90 min",
+      "notWhole": "Isso não corresponde a minutos inteiros.",
+      "pick": "Escolher horas e minutos",
+      "tooLong": "Um lançamento pode ter no máximo 24 horas.",
+      "unclear": "Escreva uma duração como 1:30, 1,5 ou 90 min."
+    },
     "editEntry": "Editar entrada",
     "elapsed": "Decorrido",
     "enterNarrative": "Primeiro, insira uma descrição.",
     "enterNarrativeName": "Insira um nome para esta descrição.",
     "expenses": {
+      "addExpense": "Adicionar despesa",
       "categories": {
         "courier": "Serviço de entrega",
         "expert_witness": "Perito",
@@ -118,9 +130,9 @@
       "deleteConsequence": "A despesa de {amount} será excluída. Esta ação não pode ser desfeita.",
       "deleteExpense": "Excluir despesa",
       "descriptionPlaceholder": "Descreva a despesa…",
+      "editExpense": "Editar despesa",
       "invoiceDescription": "Descrição da fatura",
-      "markup": "Acréscimo (%)",
-      "noExpenses": "Sem despesas neste período"
+      "markup": "Acréscimo (%)"
     },
     "exportLEDES": "Exportar LEDES",
     "exportPDF": "Exportar PDF",
@@ -138,6 +150,7 @@
       "durationSummary": "Trabalhado {elapsed} · {billedMinutes} min faturados",
       "matterInaccessible": "Escolha um caso ao qual você tenha acesso.",
       "narrativeRequired": "Adicione uma descrição antes de confirmar o tempo.",
+      "originalEntryChanged": "O lançamento de tempo vinculado a este cronômetro foi alterado. Revise esse lançamento e depois descarte o cronômetro.",
       "pause": "Pausar",
       "periodLocked": "Este mês está bloqueado. Peça a um administrador para desbloqueá-lo.",
       "resume": "Retomar",
@@ -150,6 +163,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Adicione pelo menos um item à fatura.",
       "addSellerProfile": "Adicione um perfil de vendedor nas configurações de faturamento",
+      "aiNote": {
+        "anonymization": "anonimização",
+        "assistant": "tarefas do assistente",
+        "background": "tarefas em segundo plano",
+        "chat": "no chat",
+        "count": "{kind} {count, plural, one {# vez} many {# vezes} other {# vezes}}",
+        "privateLine": "Só você vê isto: {details} em {month}",
+        "research": "pesquisa",
+        "subtotal": "Subtotal antes dos impostos",
+        "title": "Nota sobre IA",
+        "transcription": "transcrição"
+      },
       "billedHours": "Horas faturadas",
       "buyer": "Cliente (comprador)",
       "continueToDetails": "Continuar para os dados",
@@ -167,11 +192,9 @@
       "issuedTitle": "Fatura {number} emitida",
       "issuedWithoutNumberTitle": "Fatura emitida",
       "lines": "Linhas da fatura",
-      "loggedHours": "{hours} h lançadas",
+      "loggedHours": "{hours} lançadas",
       "noCharge": "Sem cobrança",
       "noClient": "Este caso não tem cliente, então a fatura ainda não tem comprador.",
-      "noExpenses": "Não há despesas aprovadas e não faturadas neste caso.",
-      "noTime": "Não há tempo aprovado e não faturado neste caso.",
       "noVat": "Sem IVA",
       "notReadyDescription": "Você pode salvar um rascunho agora e emiti-lo quando isso estiver configurado.",
       "notReadyTitle": "Ainda não está pronta para emitir",
@@ -179,7 +202,7 @@
       "openInvoice": "Abrir fatura",
       "otherCurrency": "{count, plural, one {# item está registrado} other {# itens estão registrados} many {# itens estão registrados}} em outra moeda que não {currency} e ficam para uma fatura separada.",
       "outsideScope": "Fora do âmbito do IVA, 0 %",
-      "pendingApprovals": "{count, plural, one {# item aguarda} other {# itens aguardam} many {# itens aguardam}} aprovação. Revisar aprovações.",
+      "pendingApprovals": "Revisar {count, plural, one {# item pendente} other {# itens pendentes} many {# itens pendentes}}",
       "rate": "Valor/hora",
       "readyDescription": "Ao emitir, a fatura recebe o próximo número da sua série e fica bloqueada. Um rascunho ainda pode ser editado.",
       "readyTitle": "Pronta para emitir",
@@ -200,9 +223,8 @@
       "tax": "Impostos e moeda",
       "taxableSupplyDate": "Data do fato gerador",
       "timeEntries": "Lançamentos de tempo",
-      "timeSummary": "{count, plural, one {# lançamento} other {# lançamentos} many {# lançamentos}} · {hours} h",
+      "timeSummary": "{count, plural, one {# lançamento} other {# lançamentos} many {# lançamentos}} · {hours}",
       "title": "Nova fatura",
-      "totalsSummary": "Sem IVA {net} · IVA {vat} · Total {total}",
       "vat": "Tratamento do IVA",
       "vatRate": "IVA de {rate} %",
       "vatReasons": {
@@ -214,7 +236,8 @@
         "outsideScope": "O número de IVA do cliente está registrado fora da UE, por isso o local da prestação é no exterior",
         "reverseCharge": "O número de IVA do cliente está registrado em outro país",
         "sellerNotVatPayer": "O vendedor não é contribuinte de IVA"
-      }
+      },
+      "vatSummary": "Sem IVA {net} · IVA {vat}"
     },
     "invoiceNarrative": "Narrativa da fatura",
     "invoiceNarrativePlaceholder": "Descrição voltada para o cliente (opcional)",
@@ -226,8 +249,10 @@
         "fillIn": "Informe uma descrição e um valor"
       },
       "allDocuments": "Todos os tipos de documento",
-      "confirmDelete": "Esta ação excluirá permanentemente este rascunho de fatura e desvinculará todas as entradas. Esta ação não pode ser desfeita.",
-      "confirmVoid": "A anulação desta fatura desvinculará todos os lançamentos de tempo e despesas, revertendo-os ao status anterior.",
+      "amountInclVat": "Valor com IVA",
+      "changedMeanwhile": "Esta fatura mudou. Confira e tente novamente.",
+      "confirmDelete": "Esta ação excluirá permanentemente este rascunho de fatura. Esta ação não pode ser desfeita.",
+      "confirmVoid": "Uma fatura anulada não pode ser restaurada.",
       "createInvoice": "Criar fatura",
       "credit": {
         "amount": "Valor parcial",
@@ -238,14 +263,18 @@
         "full": "Integralmente",
         "none": "Não creditar"
       },
+      "creditExcess": "Pagamento a maior de {amount}",
       "creditFor": "Nota de crédito da {invoiceNumber}",
       "creditNotes": "Notas de crédito",
+      "creditPreview": "Fatura original agora · {current}. Após a emissão da nota de crédito · {projected}.",
+      "creditPreviewUnavailable": "Não é possível calcular o efeito deste rascunho na fatura original.",
       "creditedInFull": "Creditado integralmente",
       "deduction": {
         "advanceDeducted": "Uma fatura abate este adiantamento. Cancele primeiro essa fatura ou remova o abatimento do rascunho dela.",
         "advanceMeta": "Emitido em {date} · pago {paid} · abatido em outras faturas {deducted}",
         "amountDue": "A pagar após os adiantamentos: {amount}",
         "amountTooHigh": "É possível abater no máximo {amount}",
+        "checkOnVoid": "Esta tela não mostra todas as deduções. O servidor vai verificá-las antes de cancelar o pagamento.",
         "deduct": "Abater",
         "deductAdvance": "Abater adiantamento",
         "deductedAdvances": "Adiantamentos abatidos",
@@ -253,11 +282,14 @@
         "description": "Adiantamentos pagos emitidos a este cliente pelo mesmo vendedor em {currency}. Cada abatimento retira o imposto indicado no adiantamento.",
         "exportUnsupported": "Este formato não comporta abatimentos de adiantamentos. Exporte a fatura como ISDOC ou UBL ou baixe o PDF.",
         "none": "Não resta nenhum adiantamento pago para abater.",
+        "overTotal": "As deduções excedem o total da fatura em {amount}.",
+        "projected": "Valor a pagar se estas deduções forem aceitas: {amount}",
         "refused": "O abatimento do adiantamento foi recusado. Confira os valores e o vendedor e a moeda da fatura.",
         "save": "Salvar abatimentos",
         "skip": "Não abater",
         "title": "Abater adiantamentos pagos",
-        "tooMany": "Há mais adiantamentos pagos do que esta janela mostra."
+        "tooMany": "Há mais adiantamentos pagos do que esta janela mostra.",
+        "unlisted": "Ao salvar, as deduções existentes que não aparecem nesta lista serão removidas."
       },
       "deleteDraftTitle": "Excluir este rascunho de fatura?",
       "dueDate": "Data de vencimento",
@@ -273,11 +305,12 @@
         "peppolSk": "Peppol (Eslováquia)",
         "spreadsheets": "Planilhas",
         "xlsx": "Faturas (XLSX)",
-        "xlsxLines": "Itens de fatura (XLSX)"
+        "xlsxLines": "Itens de fatura (XLSX)",
+        "xlsxPayments": "Pagamentos e reembolsos (XLSX)"
       },
       "finalize": "Finalizar",
+      "finalizedHere": "A fatura {number} está finalizada. Se você a reverter para rascunho, ela mantém este número.",
       "invoiceDate": "Data da fatura",
-      "invoiceDetail": "Detalhe da fatura",
       "invoiceNumber": "Número da fatura",
       "issueCreditNote": "Emitir nota de crédito",
       "lineOverrides": {
@@ -288,14 +321,25 @@
       "linkedExpenses": "Despesas vinculadas",
       "linkedTimeEntries": "Entradas de tempo vinculadas",
       "markSent": "Marcar como enviada",
+      "markSentConsequence": "O stella não envia nada. Depois disso, a fatura não poderá mais voltar para rascunho.",
+      "markSentTitle": "Marcar esta fatura como enviada?",
       "newAdvance": "Nova fatura de adiantamento",
       "noEntries": "Nenhuma entrada vinculada a esta fatura",
+      "noNumberYet": "Ainda sem número",
+      "nothingOutstanding": "Nada em aberto",
+      "overdue": "Vencida",
+      "overdueByAge": {
+        "over90": "Mais de 90 dias em atraso",
+        "through30": "De 1 a 30 dias em atraso",
+        "through60": "De 31 a 60 dias em atraso",
+        "through90": "De 61 a 90 dias em atraso"
+      },
+      "overdueCount": "{count, plural, one {# fatura vencida} many {# de faturas vencidas} other {# faturas vencidas}}",
       "paidAt": "Pago em",
       "payments": {
         "amountTooHigh": "O valor é maior que o saldo em aberto de {amount}.",
         "confirmVoid": "O pagamento continua registrado como cancelado e deixa de ser abatido desta fatura.",
         "credited": "Creditada",
-        "empty": "Nenhum pagamento registrado ainda",
         "method": "Forma de pagamento",
         "methods": {
           "bank_transfer": "Transferência bancária",
@@ -304,15 +348,18 @@
           "other": "Outra forma"
         },
         "outstandingAmount": "Em aberto {amount}",
+        "outstandingOf": "Em aberto {amount} de {total}",
+        "paidAmount": "Pago {amount}",
         "paidOn": "Data do pagamento",
         "partiallyPaid": "Paga parcialmente",
         "record": "Registrar pagamento",
         "refundAmount": "Reembolso devido {amount}",
         "refundDue": "Reembolso devido",
-        "summary": "Pago {paid}, em aberto {outstanding}",
+        "remainingAfter": "Após este pagamento, ainda restariam {amount} a pagar.",
         "title": "Pagamentos",
         "unconfirmed": "Este pagamento pode já ter sido registrado. Confira os pagamentos desta fatura antes de tentar novamente.",
         "void": "Cancelar pagamento",
+        "voidPreview": "Após o cancelamento deste pagamento · {balance}.",
         "voidTitle": "Cancelar o pagamento de {amount}?",
         "voided": "Cancelado"
       },
@@ -323,10 +370,12 @@
         "correctInvoice": "Corrigir fatura",
         "correctTitle": "Corrigir a fatura {number}?",
         "correctsInvoice": "Corrige a fatura {number}",
+        "creditNoteLinesMixed": "Coloque as linhas escritas à mão, e aquelas cujo IVA você alterou, em uma nota de crédito separada. Uma nota de crédito para linhas inteiras não pode mais ser anulada.",
+        "creditedWorkKept": "O cliente não deve mais nada por parte do trabalho desta fatura, mas o tempo correspondente continua marcado como faturado aqui. Se esse trabalho ainda precisar ser faturado, insira-o manualmente em uma nova fatura.",
         "deleteInvoice": "Excluir fatura",
-        "deleteSentDescription": "A fatura {number} já foi enviada ao cliente. Excluí-la não a retira dele, então avise o cliente de que ela foi cancelada. Seus lançamentos de tempo e despesas voltam a ficar não faturados.",
+        "deleteSentDescription": "A fatura {number} já foi enviada ao cliente. Excluí-la não a retira dele, então avise o cliente de que ela foi cancelada.",
         "deleteSentTitle": "Excluir uma fatura que o cliente já tem?",
-        "deleteUnsentDescription": "Nenhum envio desta fatura está registrado no stella; se você a enviou de outra forma, o cliente ainda a tem. Ela é excluída com suas linhas, e seus lançamentos de tempo e despesas voltam a ficar não faturados.",
+        "deleteUnsentDescription": "Nenhum envio desta fatura está registrado no stella; se você a enviou de outra forma, o cliente ainda a tem. Ela é excluída com suas linhas.",
         "deleteUnsentTitle": "Excluir a fatura {number}?",
         "numberGap": "O número {number} não será emitido novamente, então a série fica com uma lacuna.",
         "numberManual": "O número {number} foi digitado manualmente, então nenhum número da série é liberado.",
@@ -334,7 +383,23 @@
         "reasonHint": "Fica registrado no histórico de atividades.",
         "reasonPlaceholder": "Por que esta fatura está sendo cancelada?",
         "reasonRequired": "Informe um motivo",
-        "sentAcknowledge": "Entendo que o cliente já recebeu esta fatura"
+        "replacementAfterCreditNote": "Emita primeiro a nota de crédito da fatura original.",
+        "replacementAfterRest": "A fatura original ainda não foi creditada por completo. Emita primeiro uma nota de crédito para o restante.",
+        "replacementAfterVat": "O IVA das notas de crédito não corresponde ao da fatura original. Corrija a que tem o IVA errado antes de emiti-la. Se já foi emitida, anule-a e emita uma correta.",
+        "replacementIssued": "A fatura corrigida já foi emitida. Anule-a primeiro.",
+        "replacementLive": "Outra fatura substitui esta. Exclua ou anule primeiro a outra fatura.",
+        "replacementNext": "Emita agora a fatura corrigida",
+        "replacementNumber": "Fatura corrigida {number}",
+        "replacementReopened": "A fatura corrigida já tinha sido emitida e voltou a ser rascunho. Emita-a novamente e depois anule-a.",
+        "replacementVoided": "A fatura corrigida foi anulada. Para faturar o trabalho novamente, emita uma nota de crédito para linhas inteiras e depois uma nova fatura.",
+        "replacementVoidedCreditNote": "A fatura corrigida foi anulada, mas o trabalho continua faturado aqui. Para faturá-lo novamente, anule a nota de crédito e emita uma nova para linhas inteiras. Se o cliente tiver a nota de crédito anulada, informe que a nova a substitui.",
+        "replacementVoidedCreditNoteNumber": "A fatura corrigida foi anulada, mas o trabalho continua faturado aqui. Para faturá-lo novamente, anule a nota de crédito {number} e emita uma nova para linhas inteiras. Se o cliente tiver a nota de crédito anulada, informe que a nova a substitui.",
+        "sentAcknowledge": "Entendo que o cliente já recebeu esta fatura",
+        "workFreed": "Os lançamentos de tempo e despesas desta fatura voltam a ficar não faturados.",
+        "workFreedWhenCredited": "Os lançamentos de tempo e despesas continuam faturados na fatura {number}. Eles voltam a ficar não faturados quando a nota de crédito dela for emitida.",
+        "workFreedWhenReissued": "A nota de crédito da fatura {number} voltou a ser rascunho. Emita-a antes de remover esta fatura, e os lançamentos de tempo e despesas que ela credita por completo voltam a ficar não faturados. Para mantê-los faturados na fatura {number}, emita a nota de crédito e depois anule-a.",
+        "workPartlyFreed": "Parte dos lançamentos de tempo e despesas continua faturada na fatura {number}. O restante volta a ficar não faturado quando for creditado por completo.",
+        "workStaysBilled": "Os lançamentos de tempo e despesas continuam faturados na fatura {number}."
       },
       "removeEntries": "Remover entradas",
       "removeEntryConsequence": "O tempo ou a despesa registrados são mantidos e podem ser faturados novamente.",
@@ -345,7 +410,6 @@
       "sendByEmail": "Enviar por e-mail",
       "sending": {
         "failed": "Não foi possível enviar a fatura",
-        "historyEmpty": "Esta fatura ainda não foi enviada por e-mail.",
         "historyTitle": "Enviada por e-mail",
         "linkInfo": "Os destinatários recebem um link seguro para ver e baixar a fatura. Nada é anexado ao e-mail.",
         "linkStatus": {
@@ -373,7 +437,6 @@
         "revokeConfirm": "Os destinatários não poderão mais abrir a fatura com este link. Envie a fatura novamente para dar a eles um novo link.",
         "revokeTitle": "Revogar este link?",
         "revoked": "O link foi revogado",
-        "sendAgain": "Enviar novamente",
         "sent": "Fatura enviada",
         "sentBy": "{date}, enviada por {name}",
         "sentPartial": "Fatura enviada, mas não foi possível entregar nestes endereços: {addresses}",
@@ -400,11 +463,25 @@
     "markNonBillableSelected": "Marcar como não faturável",
     "matterRequired": "Selecione um caso",
     "minutes": "Minutos",
+    "month": {
+      "addExpenseOn": "Adicionar despesa: {date}",
+      "closed": "Mês fechado",
+      "expensesDescription": "Registre o que você paga por este caso, como custas judiciais ou viagens, e repasse ao cliente",
+      "lastExpense": "Última despesa em {date}",
+      "lastLogged": "Último registro em {date}",
+      "logTimeOn": "Registrar tempo: {date}",
+      "loggedByYou": "Registrado por você",
+      "noExpenses": "Nenhuma despesa neste mês",
+      "noTime": "Nenhum tempo registrado neste mês",
+      "notBillable": "{amount} não faturável",
+      "timeDescription": "Registre o tempo dedicado a este caso para que nada falte na fatura",
+      "tooOld": "Antigo demais para alterar"
+    },
     "moveEntryHint": "Ao salvar, o registro passa para este caso e é precificado com as tarifas dele.",
     "narrative": "Narrativa",
     "narrativePlaceholder": "Descreva o trabalho realizado…",
     "noActiveTimer": "Nenhum temporizador ativo",
-    "noEntries": "Nenhuma entrada de tempo para este período",
+    "noEntries": "Nenhum tempo registrado neste dia",
     "nonBillable": "Não faturável",
     "numberSeries": {
       "add": "Adicionar série de numeração",
@@ -510,16 +587,18 @@
       "tableNamePlaceholder": "por exemplo Padrão 2025"
     },
     "refunds": {
-      "confirmVoid": "O valor voltará a ser devido.",
+      "confirmVoid": "O reembolso continuará registrado como cancelado. Nenhum valor será transferido.",
       "date": "Data do reembolso",
-      "empty": "Nenhum reembolso registrado",
+      "historical": "Para uma data anterior, o limite de reembolso depende do saldo naquele dia e dos reembolsos registrados desde então.",
       "record": "Registrar reembolso",
+      "remainingAfter": "Após este reembolso, seria possível reembolsar mais {amount} no máximo.",
       "summary": "Reembolsado {amount}",
       "title": "Reembolsos",
       "unavailable": "Confira se a data do reembolso não é anterior à emissão da nota de crédito e se o valor não excede o saldo reembolsável.",
       "unconfirmed": "Confira o histórico antes de tentar novamente. O reembolso já pode ter sido registrado.",
       "void": "Anular reembolso",
       "voidFirst": "Anule os registros de reembolso associados antes de anular este pagamento.",
+      "voidPreview": "Após o cancelamento, os reembolsos registrados nesta nota de crédito somarão {amount}.",
       "voidTitle": "Anular o reembolso de {amount}?"
     },
     "revertToDraft": "Reverter para rascunho",
@@ -595,13 +674,19 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# ação} many {# ações} other {# ações}}",
       "activeVsLogged": "{active} de atividade · {logged} lançados",
+      "activityTitle": "Sugestões a partir da <detail>sua atividade</detail>",
       "alreadyCovered": "Já coberto pelo tempo registrado",
       "engagedTime": "{duration} de atividade",
+      "engagedTimeRounded": "{duration} de atividade, arredondado para cima até {rounded}",
       "keyboardHint": "Enter aceita, E edita antes de aceitar, Delete descarta",
+      "noneThisDay": "Não há sugestões para este dia.",
+      "nothingRecorded": "Nada é registrado até você aceitar.",
+      "onlyYou": "Só você vê estas sugestões",
       "privacyNote": "Só você vê estas sugestões. Nada é registrado até você aceitar.",
       "title": "Sugestões a partir da sua atividade",
       "unnamedRecord": "Registro do caso"
     },
+    "timeAndExpenses": "Tempo e despesas",
     "timeEntry": {
       "checkRate": "Confira a taxa horária e a moeda."
     },
@@ -910,7 +995,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Esta fatura foi totalmente creditada; não há valor a pagar.",
+    "credited": "Esta fatura foi totalmente creditada",
+    "creditedDescription": "Não há valor a pagar.",
     "downloadEInvoice": {
       "isdoc": "Baixar ISDOC",
       "peppol_sk": "Baixar fatura eletrônica (Peppol)",
@@ -931,8 +1017,9 @@
         "title": "Este link não está mais disponível"
       }
     },
-    "overpaid": "Você pagou {amount} a mais do que o devido; o remetente lhe deve esse valor.",
-    "paid": "Esta fatura está paga.",
+    "overpaid": "Você pagou {amount} a mais do que o devido",
+    "overpaidDescription": "O remetente lhe deve esse valor.",
+    "paid": "Esta fatura está paga",
     "paymentQr": "QR code de pagamento",
     "validUntil": "Este link é válido até {date}."
   }

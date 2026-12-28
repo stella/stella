@@ -54,6 +54,9 @@ export const RevisionMenu = ({
 }: RevisionMenuProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  if (!canManage) {
+    return null;
+  }
 
   return (
     <Menu>
@@ -124,15 +127,13 @@ export const RevisionMenu = ({
             >
               {t("skillHistory.clearComparison")}
             </MenuItem>
-            {canManage ? (
-              <MenuItem
-                onClick={() => {
-                  restore(comparedRevisionId);
-                }}
-              >
-                {t("skillHistory.restoreRevision")}
-              </MenuItem>
-            ) : null}
+            <MenuItem
+              onClick={() => {
+                restore(comparedRevisionId);
+              }}
+            >
+              {t("skillHistory.restoreRevision")}
+            </MenuItem>
           </>
         )}
       </MenuPopup>

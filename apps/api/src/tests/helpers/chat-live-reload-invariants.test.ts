@@ -19,13 +19,11 @@ import {
   findUnservedSnapshotMessages,
   findUnstoredWireResults,
   findWireIdentityViolations,
-  TEXT_SEGMENT_SEPARATOR,
 } from "@/api/tests/helpers/chat-live-reload-invariants";
 import { CHAT_ORACLE } from "@/api/tests/helpers/chat-oracles";
 
-// The live/reload comparison allows exactly one difference, a message's text
-// ahead of its tool cards. These cases pin that it is the only one: every
-// change a user can see, or act on in a different order, still differs.
+// Every change a user can see, or act on in a different order, differs
+// between the live view and a reload. Each case changes one thing.
 
 type Part = UIMessage["parts"][number];
 
@@ -69,18 +67,13 @@ const reloaded = [
 ];
 
 describe("comparing the live view with a reload", () => {
-  test("allows the turn's text ahead of its tool cards", () => {
-    const live = [
-      assistant("turn", [
-        thinking("Look first"),
-        text(`Checking the drafts.${TEXT_SEGMENT_SEPARATOR}Now the second.`),
-        call("call-1", { deleted: "call-1" }),
-        call("call-2"),
-        result("call-1"),
-      ]),
-    ];
-
-    expect(diffLiveAgainstReload({ live, reload: reloaded })).toEqual([]);
+  test("passes the same parts in the same order", () => {
+    expect(
+      diffLiveAgainstReload({
+        live: structuredClone(reloaded),
+        reload: reloaded,
+      }),
+    ).toEqual([]);
   });
 
   test("compares activity payloads, type and ownership across reload", () => {
@@ -130,14 +123,41 @@ describe("comparing the live view with a reload", () => {
 
   const differing: [string, UIMessage[]][] = [
     [
+      "text on the other side of a tool card",
+      [
+        assistant("turn", [
+          thinking("Look first"),
+          text("Checking the drafts."),
+          call("call-1", { deleted: "call-1" }),
+          result("call-1"),
+          call("call-2"),
+          text("Now the second."),
+        ]),
+      ],
+    ],
+    [
+      "text ahead of an earlier call",
+      [
+        assistant("turn", [
+          thinking("Look first"),
+          text("Checking the drafts."),
+          text("Now the second."),
+          call("call-1", { deleted: "call-1" }),
+          result("call-1"),
+          call("call-2"),
+        ]),
+      ],
+    ],
+    [
       "tool cards in another order",
       [
         assistant("turn", [
           thinking("Look first"),
-          text("Checking the drafts.\n\nNow the second."),
+          text("Checking the drafts."),
           call("call-2"),
-          call("call-1", { deleted: "call-1" }),
           result("call-1"),
+          text("Now the second."),
+          call("call-1", { deleted: "call-1" }),
         ]),
       ],
     ],
@@ -146,10 +166,11 @@ describe("comparing the live view with a reload", () => {
       [
         assistant("turn", [
           thinking("Look first"),
-          text("Now the second.\n\nChecking the drafts."),
+          text("Now the second."),
           call("call-1", { deleted: "call-1" }),
-          call("call-2"),
           result("call-1"),
+          text("Checking the drafts."),
+          call("call-2"),
         ]),
       ],
     ],
@@ -158,10 +179,11 @@ describe("comparing the live view with a reload", () => {
       [
         assistant("reasoning", [thinking("Look first")]),
         assistant("turn", [
-          text("Checking the drafts.\n\nNow the second."),
+          text("Checking the drafts."),
           call("call-1", { deleted: "call-1" }),
-          call("call-2"),
           result("call-1"),
+          text("Now the second."),
+          call("call-2"),
         ]),
       ],
     ],
@@ -170,8 +192,9 @@ describe("comparing the live view with a reload", () => {
       [
         assistant("turn", [
           thinking("Look first"),
-          text("Checking the drafts.\n\nNow the second."),
+          text("Checking the drafts."),
           call("call-1", { deleted: "call-1" }),
+          text("Now the second."),
           call("call-2"),
         ]),
       ],
@@ -181,16 +204,17 @@ describe("comparing the live view with a reload", () => {
       [
         assistant("turn", [
           thinking("Look first"),
-          text("Checking the drafts.\n\nNow the second."),
+          text("Checking the drafts."),
           call("call-1"),
-          call("call-2"),
           result("call-1"),
+          text("Now the second."),
+          call("call-2"),
         ]),
       ],
     ],
   ];
 
-  test.each(differing)("still reports %s", (_label, live) => {
+  test.each(differing)("reports %s", (_label, live) => {
     expect(
       diffLiveAgainstReload({ live, reload: reloaded }).map(
         ({ oracle }) => oracle,

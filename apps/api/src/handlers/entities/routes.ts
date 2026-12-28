@@ -7,6 +7,7 @@ import createBlankDocument from "@/api/handlers/entities/blank-document/create";
 import checkpointFolioCollabRoom from "@/api/handlers/entities/checkpoint-folio-collab-room";
 import listEntityCitations from "@/api/handlers/entities/citations/list";
 import clipEndpoint from "@/api/handlers/entities/clip";
+import createDocumentCommentMentions from "@/api/handlers/entities/comment-mentions/create";
 import copyToWorkspace from "@/api/handlers/entities/copy";
 import createEntities from "@/api/handlers/entities/create";
 import createDocumentFromStyleSet from "@/api/handlers/entities/create-document-from-style-set";
@@ -49,6 +50,10 @@ import readSimilarDocuments from "@/api/handlers/entities/similar/list";
 import checkStamp from "@/api/handlers/entities/stamps/check";
 import readEntitySummariesCount from "@/api/handlers/entities/summaries/count";
 import readEntitySummaries from "@/api/handlers/entities/summaries/list";
+import deleteUnsavedCopy from "@/api/handlers/entities/unsaved-copies/delete";
+import downloadUnsavedCopy from "@/api/handlers/entities/unsaved-copies/download";
+import keepUnsavedCopy from "@/api/handlers/entities/unsaved-copies/keep";
+import listUnsavedCopies from "@/api/handlers/entities/unsaved-copies/list";
 import uploadEntity, {
   uploadGeneratedDocument,
 } from "@/api/handlers/entities/upload";
@@ -102,6 +107,7 @@ const entities = routes({
   "/folio-collab-rooms/join": { POST: joinFolioCollabRoom },
   "/folio-collab-rooms/checkpoint": { POST: checkpointFolioCollabRoom },
   "/folio-collab-rooms/publish-version": { POST: publishFolioCollabVersion },
+  "/comment-mentions": { POST: createDocumentCommentMentions },
   "/clip": { POST: clipEndpoint },
   "/create-from-legal-source": { POST: createFromLegalSource },
   "/query": { POST: readEntities },
@@ -129,6 +135,13 @@ const entities = routes({
   },
   "/entity/:entityId/recovery-drafts": { GET: listDrafts },
   "/entity/:entityId/recovery-drafts/:sessionId": { GET: downloadDraft },
+  "/entity/:entityId/unsaved-copies": { GET: listUnsavedCopies },
+  // Not under the upload budget: a rescue must not wait for one.
+  "/entity/:entityId/unsaved-copies/:copyId": {
+    GET: downloadUnsavedCopy,
+    PUT: keepUnsavedCopy,
+    DELETE: deleteUnsavedCopy,
+  },
   "/entity/:entityId/citations": { GET: listEntityCitations },
   "/entity/:entityId/versions": { GET: readVersions },
   "/entity/:entityId/similar": { GET: readSimilarDocuments },

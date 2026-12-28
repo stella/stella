@@ -56,7 +56,7 @@ const { toSafeId } = await import("@/lib/safe-id");
 const { selectColId, addPropertyColId, getWorkspaceGridColumnMetadata } =
   await import("./workspace-table/internals-helpers");
 const { CellMetadataFlags, useCellMetadataFlags } =
-  await import("@/components/workspaces/cell-metadata-flags");
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags");
 
 const wasOnline = onlineManager.isOnline();
 onlineManager.setOnline(false);

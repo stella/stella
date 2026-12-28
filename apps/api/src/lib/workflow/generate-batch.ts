@@ -75,6 +75,12 @@ export type PreparedDocxFile = {
   fileFieldId: SafeId<"field">;
   fileId: string;
   blocks: FolioAIBlock[];
+  /**
+   * Each editable paragraph's content hash, from the same snapshot as `blocks`.
+   * An edit derived from this reading carries it, so the editor can tell a
+   * paragraph that changed since. A read-only block has none.
+   */
+  paragraphHashes: ReadonlyMap<string, string>;
   simplifiedName: string;
 };
 
@@ -119,12 +125,18 @@ export const fetchAndPrepareFiles = async (
             ...reading,
           }),
         );
-        const blocks = reviewer.getContent();
+        const { anchors, blocks } = reviewer.snapshot();
         return {
           kind: "docx",
           fileFieldId: meta.fileFieldId,
           fileId: meta.fileId,
-          blocks,
+          blocks: [...blocks],
+          paragraphHashes: new Map(
+            Object.values(anchors).map(({ id, contentHash }) => [
+              id,
+              contentHash,
+            ]),
+          ),
           simplifiedName,
         };
       }
@@ -327,6 +339,7 @@ export const generateBatch = async (
       Result.tryPromise({
         try: async () =>
           await resolveTeamSkillRefs(scopedDb, {
+            workspaceId,
             organizationId,
             prompts: aiInputProperties.map((property) => property.tool.prompt),
           }),

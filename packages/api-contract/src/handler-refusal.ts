@@ -119,6 +119,30 @@ export type HandlerErrorAttachment = {
   fileName: string;
 };
 
+/**
+ * Stored text of a document that no version holds, so a client can say whose
+ * it is and what to do about it in its own language.
+ */
+export type HandlerErrorUnsavedText = {
+  entityId: string;
+  /** Names the document inside a folder the caller asked about. */
+  documentName: string;
+} & (
+  | { kind: "own-draft" | "own-desktop-edit" | "shared-edit" }
+  /** `editorName` is null when the editor is no longer a member. */
+  | { kind: "colleague-draft"; editorName: string | null }
+  /** `columnName` is the file column the other matter lacks. */
+  | { kind: "recovery-draft"; columnName: string }
+);
+
+/**
+ * The task links a move would remove. A client asks the person and repeats the
+ * move with this number.
+ */
+export type HandlerErrorTaskLinks = {
+  count: number;
+};
+
 /** A rejected input and its field path. */
 export type HandlerErrorValidationIssue = {
   path: string;
@@ -188,6 +212,15 @@ export type SafeErrorBody = {
   /** The files a request must choose between (see HandlerErrorAttachment).
    *  Optional everywhere. */
   attachments?: HandlerErrorAttachment[];
+  /** The text a request would have removed (see HandlerErrorUnsavedText).
+   *  Optional everywhere. */
+  unsavedText?: HandlerErrorUnsavedText;
+  /** The task links a move would remove (see HandlerErrorTaskLinks).
+   *  Optional everywhere. */
+  taskLinks?: HandlerErrorTaskLinks;
+  /** Why AI providers turned down the settings a save tried, one entry per
+   *  provider, without the credentials it was given. Optional everywhere. */
+  providerRefusals?: ProviderDiagnostic[];
 };
 
 export const safeHandlerErrorResponseSchema = v.looseObject({

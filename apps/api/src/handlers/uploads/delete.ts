@@ -6,7 +6,6 @@ import {
   authorizeUploadPurpose,
   uploadRoutePermission,
 } from "@/api/handlers/uploads/permissions";
-import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 /**
@@ -23,9 +22,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
  */
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { getS3 } from "@/api/lib/s3";
-import { tmpUploadKeys } from "@/api/lib/uploads/runtime";
+import { deleteStagedUpload } from "@/api/lib/uploads/staged-object-deletion";
 
 const abortParamsSchema = workspaceParams({
   uploadId: resourceIdSchema("pendingUpload"),
@@ -149,26 +146,14 @@ const abortUpload = createSafeHandler(
     }
 
     // Best-effort tmp cleanup. The client may have never actually
-    // PUT (so the object never existed) — `delete` on a missing key
+    // PUT (so the object never existed): deleting a missing key
     // is a no-op on S3 / RustFS.
-    for (const key of tmpUploadKeys({
+    await deleteStagedUpload({
       organizationId: session.activeOrganizationId,
       uploadId,
       workspaceId,
-    })) {
-      await getS3()
-        .delete(key)
-        .catch((error: unknown) =>
-          captureError(
-            error,
-            handlerErrorContext("uploads.abortUpload", {
-              key,
-              uploadId,
-              stage: "tmp-cleanup-after-abort",
-            }),
-          ),
-        );
-    }
+      safeDb,
+    });
 
     return Result.ok({ ok: true as const });
   },

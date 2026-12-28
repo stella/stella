@@ -1,9 +1,10 @@
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 import { Awareness } from "y-protocols/awareness";
 import type { Doc } from "yjs";
 
 import { FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE } from "@stll/api-contract/folio-collab";
+import { BatchRejection } from "@stll/docx-core/ops";
 import { CanonicalCollaborationError } from "@stll/folio-core/controller/canonicalCollaboration";
 import {
   registerDomEnvironment,
@@ -113,12 +114,13 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
-const { act, cleanup, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { useRef } = await import("react");
 const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
+const { stellaToast } = await import("@stll/ui/toast");
 const { IntlProvider } = await import("use-intl");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
@@ -144,13 +146,13 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-type RoomState = ReturnType<typeof useFolioCollaborationRoom>;
+type RoomState = ReturnType<typeof useFolioCollaborationRoom>["state"];
 
 const openRoom = async (openedAs: "readOnly" | "synced" = "synced") => {
   const seen: RoomState[] = [];
   const SharedDocument = () => {
     const hasSessionChangesRef = useRef(false);
-    const state = useFolioCollaborationRoom({
+    const { state } = useFolioCollaborationRoom({
       hasSessionChangesRef,
       enabled: true,
       entityId: "entity-1",
@@ -254,6 +256,28 @@ test("a stopped room is not joined again by a late generation retry or refusal",
   screen.getByText("unavailable");
 });
 
+test("an edit the room refuses is reported undone only when its text is gone", async () => {
+  const { room } = await openRoom();
+  const shown = spyOn(stellaToast, "add");
+  const refusal = {
+    type: "localEditRefused",
+    opId: "edit-1",
+    reason: new BatchRejection({ message: "Refused", reason: "blockConflict" }),
+    ops: [],
+  } as const;
+  try {
+    act(() => room.collaboration.onEvent?.({ ...refusal, textReturned: true }));
+    expect(shown).not.toHaveBeenCalled();
+    act(() => room.collaboration.onEvent?.(refusal));
+    expect(shown).toHaveBeenCalledTimes(1);
+    expect(shown.mock.calls.at(0)?.[0].title).toBe(
+      messages.folio.collaborationEditRefused,
+    );
+  } finally {
+    shown.mockRestore();
+  }
+});
+
 const BACKOFF_ROUNDS = 1000;
 
 /** Fires every backoff as it is set; the digest lets pending replies arrive. */
@@ -316,7 +340,7 @@ test("a room that stops while it is joined again gives the join up", async () =>
   screen.getByText("unavailable");
 });
 
-test("edits a stopped room never confirmed still hold a session change back", async () => {
+test("edits a stopped room never confirmed are asked about before the session changes", async () => {
   const { provider, report, room } = await openRoom();
   act(() => report(1));
   act(() => stopRoom(room));
@@ -324,9 +348,71 @@ test("edits a stopped room never confirmed still hold a session change back", as
 
   const change = mock(async () => await Promise.resolve("changed"));
   const outcome = settleBeforeSessionChange(change);
-  await screen.findByText(messages.common.saving);
+  await screen.findByText(messages.session.unfinishedWork);
+  expect(screen.queryByText(messages.common.saving)).toBeNull();
   expect(change).not.toHaveBeenCalled();
 
-  act(() => report(0));
-  expect(await outcome).toEqual({ type: "ran", result: "changed" });
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.goBackToEditing }),
+  );
+  expect(await outcome).toEqual({ type: "stayed" });
+  expect(change).not.toHaveBeenCalled();
+  screen.getByText("kept");
+});
+
+test("a session change waiting for a room that stops is asked about at once", async () => {
+  const { report, room } = await openRoom();
+  act(() => report(1));
+  const change = mock(async () => await Promise.resolve("changed"));
+  const outcome = settleBeforeSessionChange(change);
+  await screen.findByText(messages.common.saving);
+
+  act(() => stopRoom(room));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages.common.goBackToEditing,
+    }),
+  );
+  expect(await outcome).toEqual({ type: "stayed" });
+  expect(change).not.toHaveBeenCalled();
+  screen.getByText("kept");
+});
+
+test("an edit of a person the room refused is asked about before the session changes", async () => {
+  const { provider, report } = await openRoom();
+  act(() => report(1));
+  server.joinStatus = 403;
+  act(() => provider.deliverClose(FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE));
+  await screen.findByText("readOnly");
+
+  const change = mock(async () => await Promise.resolve("changed"));
+  const outcome = settleBeforeSessionChange(change);
+  await screen.findByText(messages.session.unfinishedWork);
+  expect(screen.queryByText(messages.common.saving)).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.goBackToEditing }),
+  );
+  expect(await outcome).toEqual({ type: "stayed" });
+  expect(change).not.toHaveBeenCalled();
+});
+
+test("a stopped room that never confirmed an edit keeps its document", async () => {
+  const { report, room } = await openRoom();
+  act(() => report(1));
+  act(() => stopRoom(room));
+  screen.getByText("kept");
+
+  // The person goes on from here; a new connection opens the room again.
+  await act(async () => await room.openCurrentVersion());
+  await screen.findByText("connecting");
+  expect(server.joins).toBe(2);
+});
+
+test("a room that failed to store its first state keeps an edit it never confirmed", async () => {
+  server.shouldSeed = true;
+  const { report, room } = await openRoom("readOnly");
+  jest.useFakeTimers();
+  act(() => report(1));
+  act(() => room.collaboration.onEvent?.({ type: "synced", rev: 0 }));
+  await passBackoffUntil("kept");
 });

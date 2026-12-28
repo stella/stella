@@ -1,11 +1,12 @@
 import { panic } from "better-result";
 import { Link } from "expo-router";
 import { View } from "react-native";
-import { useFormatter, useLocale, useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
 
 import { readerAccessOf } from "@stll/api-contract/chat-thread-seat";
 import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
 import {
+  CHAT_ACTIVE_RUN_STATE,
   CHAT_THREAD_PIN_STATE,
   CHAT_THREAD_READ_STATE,
 } from "@stll/api-contract/chat-thread-state";
@@ -14,32 +15,44 @@ import type {
   ChatThreadPinState,
   ChatThreadReadState,
 } from "@stll/api-contract/chat-thread-state";
-import { Button } from "@stll/ui/button";
-import { MatterIcon } from "@stll/ui/matter-icon";
+import {
+  ListItem,
+  ListItemContent,
+  ListItemMedia,
+  ListSurface,
+} from "@stll/ui/list";
+import type { ListPlace } from "@stll/ui/list";
 import { RunStateMark } from "@stll/ui/run-state-mark";
-import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
 import { ChatThreadSharedBy } from "@/components/chat-thread-person";
+import { MatterTile } from "@/components/matter-tile";
 import { useLayout, useSelection } from "@/components/selection";
 import { SwipeRow } from "@/components/swipe-row";
 import type { SwipeAccessibility, SwipeActions } from "@/components/swipe-row";
 import { useOptimisticWrite } from "@/components/use-optimistic-write";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
-import { CheckCheckIcon, MailIcon, PinIcon, PinOffIcon } from "@/icons.gen";
+import {
+  CheckCheckIcon,
+  MailIcon,
+  MessageSquareIcon,
+  PinIcon,
+  PinOffIcon,
+} from "@/icons.gen";
 import type { InboxThread } from "@/state/chat-runs";
 import {
   setChatThreadPinState,
   setChatThreadReadState,
 } from "@/state/chat-threads";
 import type { ChatThreadSummary } from "@/state/chat-threads";
+import { useUiColors } from "@/theme";
 
 /**
- * One thread: its title, then the matter it belongs to. Today's and
- * yesterday's threads show the time, older ones the date. A thread with an
- * unfinished run shows its mark before the time; the section it heads names
- * the state. A thread with an answer the reader has not read shows a dot
+ * One thread: its matter's tile, its title, then the matter's name. Today's
+ * and yesterday's threads show the time, older ones the date. A thread with an
+ * unfinished run shows its mark before the time; the section it heads names the
+ * state. A thread with an answer the reader has not read shows a dot
  * before its title. Tapping it opens the thread, beside the list where the
  * window has two columns, which marks it as the one open. Swiping it
  * towards its trailing edge marks it read or unread, as Mail's rows do; the
@@ -48,11 +61,23 @@ import type { ChatThreadSummary } from "@/state/chat-threads";
  * A chat a colleague shared with the reader says who shared it.
  */
 export const ChatThreadRow = ({
-  last = false,
+  place,
   row,
   source,
 }: {
-  last?: boolean;
+  place: ListPlace;
+  row: InboxThread;
+  source: AccessTokenSource;
+}) => (
+  <ListSurface place={place}>
+    <InboxRow row={row} source={source} />
+  </ListSurface>
+);
+
+const InboxRow = ({
+  row,
+  source,
+}: {
   row: InboxThread;
   source: AccessTokenSource;
 }) => {
@@ -61,7 +86,6 @@ export const ChatThreadRow = ({
       return (
         <MarkableRow
           day={row.day}
-          last={last}
           runState={row.runState}
           source={source}
           thread={row.thread}
@@ -72,7 +96,6 @@ export const ChatThreadRow = ({
         <ThreadPressable
           accessibility={undefined}
           day={row.day}
-          last={last}
           menu={undefined}
           runState={row.runState}
           sharedBy={undefined}
@@ -103,13 +126,11 @@ type ThreadMenuActions = {
 
 const MarkableRow = ({
   day,
-  last,
   runState,
   source,
   thread,
 }: {
   day: InboxThread["day"];
-  last: boolean;
   runState: ChatActiveRunState | undefined;
   source: AccessTokenSource;
   thread: ChatThreadSummary;
@@ -201,7 +222,6 @@ const MarkableRow = ({
         <ThreadPressable
           accessibility={accessibility}
           day={day}
-          last={last}
           menu={menu}
           runState={runState}
           sharedBy={readerAccessOf(thread.access)?.owner}
@@ -260,7 +280,6 @@ const ThreadPressable = ({
   accessibility,
   children,
   day,
-  last,
   menu,
   runState,
   sharedBy,
@@ -271,7 +290,6 @@ const ThreadPressable = ({
   accessibility: SwipeAccessibility | undefined;
   /** The day heading the thread's last activity falls under. */
   day: InboxThread["day"];
-  last: boolean;
   /** Context menu actions for listed rows; absent for run-only rows. */
   menu: ThreadMenuActions | undefined;
   runState: ChatActiveRunState | undefined;
@@ -281,7 +299,7 @@ const ThreadPressable = ({
   /** How the reader marked the thread; unknown for one the list did not read. */
   readState: ChatThreadReadState | undefined;
 }>) => {
-  const locale = useLocale();
+  const ui = useUiColors();
   const unread = readState === CHAT_THREAD_READ_STATE.unread;
   const format = useFormatter();
   const t = useTranslations("chat");
@@ -291,6 +309,12 @@ const ThreadPressable = ({
       ? format.dateTime(updatedAt, { hour: "numeric", minute: "2-digit" })
       : format.dateTime(updatedAt, { day: "numeric", month: "short" });
   const title = thread.title.trim() === "" ? t("untitled") : thread.title;
+  const waits = runState === CHAT_ACTIVE_RUN_STATE.needsYou;
+  // The group's heading already says that its chats wait for the reader.
+  const mark = waits ? undefined : runState;
+  const said = [waits && t("sections.needsYou"), unread && t("unread")]
+    .filter((state) => state !== false)
+    .join(", ");
   const layout = useLayout();
   const selection = useSelection();
   const open = layout.usesSplitView && selection.thread?.threadId === thread.id;
@@ -320,60 +344,46 @@ const ThreadPressable = ({
       }}
     >
       <Link.Trigger>
-        <Button
+        <ListItem
           {...accessibility}
           // Selected, the ghost row holds the accent fill while the thread is open.
           accessibilityState={{ selected: open }}
-          // Said after the title, so the dot is not the only sign of it.
-          accessibilityValue={unread ? { text: t("unread") } : undefined}
-          size="row"
-          variant="ghost"
+          // Said after the title, so neither the dot nor the group's heading
+          // is the only sign of it.
+          accessibilityValue={said === "" ? undefined : { text: said }}
+          media={
+            thread.matterName === undefined || thread.matterId === undefined ? (
+              <ListItemMedia>
+                <MessageSquareIcon color={ui.mutedForeground} size={16} />
+              </ListItemMedia>
+            ) : (
+              <MatterTile
+                matter={{
+                  id: thread.matterId,
+                  color: thread.matterColor,
+                  name: thread.matterName,
+                }}
+              />
+            )
+          }
         >
-          {last ? null : <Separator className="absolute inset-x-0 bottom-0" />}
-          <View className="flex-1 gap-0.5">
-            <View className="flex-row items-start gap-3">
-              <View className="flex-1 flex-row items-center gap-1.5">
-                {unread ? (
-                  <View className="bg-info size-2 rounded-full" />
-                ) : null}
-                <View className="flex-1">
-                  <Text numberOfLines={2} variant="rowTitle">
-                    {title}
-                  </Text>
-                </View>
-              </View>
+          <ListItemContent
+            description={thread.matterName}
+            title={title}
+            trailing={
               <View className="flex-row items-center gap-1.5">
-                {runState === undefined ? null : (
-                  <RunStateMark state={runState} />
-                )}
+                {mark === undefined ? null : <RunStateMark state={mark} />}
                 <Text variant="caption">{when}</Text>
               </View>
-            </View>
-            {thread.matterName === undefined ||
-            thread.matterId === undefined ? null : (
-              <View className="flex-row items-center gap-1.5">
-                <MatterIcon
-                  locale={locale}
-                  matter={{
-                    id: thread.matterId,
-                    color: thread.matterColor,
-                    name: thread.matterName,
-                  }}
-                  size={12}
-                />
-                <View className="flex-1">
-                  <Text numberOfLines={1} variant="caption">
-                    {thread.matterName}
-                  </Text>
-                </View>
-              </View>
-            )}
+            }
+            unread={unread}
+          >
             {sharedBy === undefined ? null : (
               <ChatThreadSharedBy owner={sharedBy} />
             )}
             {children}
-          </View>
-        </Button>
+          </ListItemContent>
+        </ListItem>
       </Link.Trigger>
       {menu === undefined ? null : (
         <Link.Menu>

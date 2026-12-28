@@ -34,7 +34,7 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
-const { InvoiceRemovalAction } =
+const { InvoiceRemovalDialogs } =
   await import("@/features/billing/invoice-removal-action");
 const { CreditNoteDialog } = await import("./credit-note-dialog");
 
@@ -97,16 +97,27 @@ const CreditNote = () => {
   );
 };
 
-const Correction = () => (
-  <InvoiceRemovalAction
-    invoice={{
-      id: INVOICE,
-      invoiceNumber: "2026-1",
-      removal: { type: "correct-only" },
-    }}
-    workspaceId={WORKSPACE}
-  />
-);
+const Correction = () => {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>
+        {messages.billing.invoices.removal.correctInvoice}
+      </Button>
+      <InvoiceRemovalDialogs
+        invoice={{
+          id: INVOICE,
+          invoiceNumber: "2026-1",
+          removal: { type: "correct-only" },
+          workOnRemoval: { type: "freed" },
+        }}
+        onClose={() => setOpen(false)}
+        open={open ? "correct" : null}
+        workspaceId={WORKSPACE}
+      />
+    </>
+  );
+};
 
 const FORMS = {
   credit: {

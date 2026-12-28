@@ -4,6 +4,8 @@ import { eq, inArray, sql } from "drizzle-orm";
 
 import { organization, user } from "@/api/db/auth-schema";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
+  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawIndexJobs,
   caseLawSources,
@@ -17,12 +19,20 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
-import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import {
+  openGatedTestDatabase,
+  withGatedTestClients,
+} from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  explainRoot,
+  scanOccurrences,
+} from "@/api/tests/query-plans/plan-walker";
 
+import { readMatterLinkDecisions } from "./matter-link-decisions";
 import {
   CaseLawWithdrawalReadError,
   readWithdrawnCopies,
@@ -63,6 +73,9 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
         .delete(legalReaderAnnotations)
         .where(eq(legalReaderAnnotations.id, annotationId)),
     );
+    await db
+      .delete(caseLawDecisionAliases)
+      .where(inArray(caseLawDecisionAliases.retiredDecisionId, ids));
     await db
       .delete(caseLawIndexJobs)
       .where(inArray(caseLawIndexJobs.decisionId, ids));
@@ -109,6 +122,7 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
         country: "POL",
         language: "pl",
         fulltext: "Judgment quotation",
+        metadata: { legalSentence: "Delivery terms", keywords: ["delivery"] },
         contentHash: "fixture-hash",
         textS3Key: id === standalone ? `corpus/${id}.txt` : null,
       })),
@@ -136,6 +150,52 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
       })
     ).unwrap();
     expect(before.marker(null, inline)).toBeNull();
+    const summary = async () =>
+      (await readMatterLinkDecisions(reader, [active])).at(0);
+    expect(await summary()).toMatchObject({
+      decisionId: active,
+      headnote: "Delivery terms",
+      keywords: ["delivery"],
+    });
+    await db.insert(caseLawDecisionAliases).values({
+      canonicalDecisionId: inline,
+      retiredDecisionId: active,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+    });
+    const hiddenSummary = {
+      decisionId: active,
+      headnote: null,
+      keywords: null,
+    };
+    expect(await summary()).toMatchObject(hiddenSummary);
+    const retired = (
+      await readWithdrawnCopies({
+        values: null,
+        decisionIds: [active],
+        caseLawDb: reader,
+      })
+    ).unwrap();
+    expect(retired.marker(null, active)).toBeNull();
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: new Date("2026-03-16") })
+      .where(eq(caseLawDecisions.id, inline));
+    const saved = (
+      await readWithdrawnCopies({
+        values: null,
+        decisionIds: [active],
+        caseLawDb: reader,
+      })
+    ).unwrap();
+    expect(saved.marker(null, active)).not.toBeNull();
+    expect(await summary()).toMatchObject(hiddenSummary);
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: null })
+      .where(eq(caseLawDecisions.id, inline));
+    await db
+      .delete(caseLawDecisionAliases)
+      .where(eq(caseLawDecisionAliases.retiredDecisionId, active));
     for (const decisionId of [inline, standalone]) {
       const redacted = await redactCaseLawDecision({
         reason: "takedown",
@@ -194,6 +254,46 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
     ).at(0);
     expect(stored?.quote).toBe("Judgment quotation");
     expect(stored?.body).toBe("My own note");
+  });
+
+  test("the status lookup reads decisions by key", async () => {
+    const statements: { query: string; params: unknown[] }[] = [];
+    await withGatedTestClients(url, async ({ openClient }) => {
+      const { db: planDb, sql: client } = openClient({
+        max: 1,
+        logger: {
+          logQuery: (query, params) => {
+            statements.push({ query, params });
+          },
+        },
+      });
+      const tx = asTestRaw<CaseLawPublicReadTransaction>(planDb);
+      (
+        await readWithdrawnCopies({
+          values: null,
+          decisionIds: ids,
+          caseLawDb: asTestRaw<CaseLawPublicReadDb>(
+            async <T>(
+              read: (reader: CaseLawPublicReadTransaction) => Promise<T>,
+            ) => await read(tx),
+          ),
+        })
+      ).unwrap();
+      expect(statements).toHaveLength(1);
+      const { query, params } =
+        statements.at(0) ?? panic("Status lookup was not captured");
+      // The fixture tables are small enough for a sequential scan to win.
+      await client.unsafe("SET enable_seqscan = off");
+      const root = explainRoot(
+        await client.unsafe(`EXPLAIN (FORMAT JSON) ${query}`, params),
+      );
+      // The view reads the table again as `decision`, per removed copy found.
+      const scans = scanOccurrences(root).filter(
+        ({ alias }) => alias === "case_law_decisions",
+      );
+      expect(scans).toHaveLength(1);
+      expect(scans.at(0)?.indexCond).toMatch(/^\(id = /u);
+    });
   });
 
   test("a failed status read is a failure rather than an unknown verdict", async () => {

@@ -6,7 +6,12 @@ import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { changedEditor, UNWATCHED } from "./editor-snapshot.test-fixtures";
+import type { UnwrittenText } from "./editor-snapshot";
+import {
+  changedEditor,
+  neverUnwritten,
+  UNWATCHED,
+} from "./editor-snapshot.test-fixtures";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import type { UseDocxSessionFinishOptions } from "./use-docx-session-finish";
 import type { EditSession } from "./use-edit-session";
@@ -62,6 +67,7 @@ const renderDesktopSession = (
     Partial<Pick<EditSession, "state">> &
     Pick<EditSession, "saveCheckpoint">,
   editorRef: UseDocxSessionFinishOptions["editorRef"],
+  keepUnwritten: () => Promise<UnwrittenText> = neverUnwritten,
 ) => {
   const editSession = { state: EDITING, ...session };
   const onClose = mock(() => {});
@@ -88,6 +94,7 @@ const renderDesktopSession = (
         hasSessionChangesRef,
         isCollaborativeEditing: false,
         isUnlocked: true,
+        keepUnwritten,
         record: UNWATCHED,
         saveCheckpoint: editSession.saveCheckpoint,
         draft: DRAFT,
@@ -241,7 +248,11 @@ test.each([
           actionsMapRef: { current: actions },
           actionsRef: undefined,
           hostActionsRef,
-          editSession: { state: { status: "idle" }, finalize },
+          editSession: {
+            state: { status: "idle" },
+            finalize,
+            record: UNWATCHED,
+          },
           editorRef: { current: null },
           flushPendingChanges: async () => {},
           ...finish,
@@ -540,6 +551,7 @@ test.each(["offline", "superseded"])(
         },
       },
       { current: changedEditor(async () => snapshots.shift() ?? null) },
+      async () => ({ type: "onScreen", error: new TypeError("offline") }),
     );
     await act(async () => {
       if (phase === "offline") {
@@ -558,5 +570,60 @@ test.each(["offline", "superseded"])(
     });
     expect(writes).toEqual([first, latest]);
     expect(finalize).not.toHaveBeenCalled();
+  },
+);
+
+/** Leaves a document the editor cannot write, whose text became `text`. */
+const leaveUnwritten = async (text: UnwrittenText) => {
+  const finalize = mock(async () => true);
+  const saveCheckpoint = mock(async () => ({ type: "saved" }) as const);
+  const toast = jest.spyOn(stellaToast, "add");
+  const { result, setAutosaveStatus } = renderDesktopSession(
+    { finalize, isDirty: true, saveCheckpoint },
+    { current: changedEditor(async () => null) },
+    async () => text,
+  );
+  const left = await act(async () => await result.current.handleFinalize());
+  const said = toast.mock.calls.map(([{ title }]): unknown => title);
+  toast.mockRestore();
+  expect(saveCheckpoint).not.toHaveBeenCalled();
+  return { finalize, left, said, setAutosaveStatus };
+};
+
+test("leaving with the text kept as a copy closes and says what happened", async () => {
+  const left = await leaveUnwritten({ type: "kept", end: null });
+  expect(left.left).toBe(true);
+  expect(left.finalize).toHaveBeenCalledTimes(1);
+  expect(left.setAutosaveStatus).toHaveBeenLastCalledWith("kept");
+  expect(left.said).toEqual([englishMessages.folio.unsavedCopyKeptTitle]);
+});
+
+test("a kept copy ends a session the server had given up without asking it", async () => {
+  const end = mock(() => {});
+  const left = await leaveUnwritten({ type: "kept", end });
+  expect(left.left).toBe(true);
+  expect(end).toHaveBeenCalledTimes(1);
+  expect(left.finalize).not.toHaveBeenCalled();
+});
+
+test("text that only this window has keeps the document open and says so", async () => {
+  const left = await leaveUnwritten({
+    type: "onScreen",
+    error: new Error("offline"),
+  });
+  expect(left.left).toBe(false);
+  expect(left.finalize).not.toHaveBeenCalled();
+  expect(left.setAutosaveStatus).toHaveBeenLastCalledWith("failed");
+  expect(left.said).toEqual([englishMessages.folio.unsavedCopyNotKeptTitle]);
+});
+
+test.each([true, false])(
+  "a copy the server refuses leaves only as the person decides (%s)",
+  async (decided) => {
+    const recover = mock(async () => decided);
+    const left = await leaveUnwritten({ type: "recover", recover });
+    expect(left.left).toBe(decided);
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(left.finalize).not.toHaveBeenCalled();
   },
 );

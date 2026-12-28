@@ -135,6 +135,7 @@ import {
   replayFailure,
   replayFailurePgLogFields,
 } from "./replay-failure";
+import { replayInputOpen } from "./replay-input";
 import {
   advanceStoredSharedTextRuleMetadata,
   sharedRuleMetadataAdmissible,
@@ -224,7 +225,7 @@ const readReplayDecisionInput = async (
         sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
         // Redacted or withdrawn: either way closed to a replay, which never
         // puts text back on it (a withdrawal ends only by its owner's rebuild).
-        closed: sql<boolean>`(${caseLawDecisions.redactedAt} IS NOT NULL OR ${caseLawDecisions.textWithdrawnAt} IS NOT NULL)`,
+        closed: sql<boolean>`NOT ${replayInputOpen()}`,
         corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
         parsedInputCurrent: parsedReplayInputPredicate(
           batch.targetParserVersion,
@@ -657,7 +658,7 @@ export const readSharedRuleReplayProgress = async (
           eq(caseLawReplayBlocked.sourceId, sourceId),
           eq(caseLawReplayBlocked.parserVersionTo, currentParserVersion),
           eq(caseLawReplayBlocked.outcome, REPLAY_ROW_OUTCOME.REJECTED),
-          isNull(caseLawDecisions.redactedAt),
+          replayInputOpen(),
         ),
       )
   ).at(0);

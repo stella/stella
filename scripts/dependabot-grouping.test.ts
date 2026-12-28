@@ -118,6 +118,11 @@ const ignorePolicies = {
       "2.11.11 re-runs cached API typecheck tasks whose inputs did not change.",
     type: "documented_policy",
   },
+  typescript: {
+    reason:
+      "`astro check` in apps/landing needs the compiler API, which TypeScript 7 does not ship.",
+    type: "documented_policy",
+  },
   "prosemirror-inputrules": {
     reason:
       "1.6.0 and 1.7.0 import prosemirror-model without declaring it; the isolated linker cannot resolve it.",
@@ -725,5 +730,69 @@ describe("Dependabot dependency groups", () => {
       );
       expect(majorIgnored).toEqual(expect.arrayContaining([...names]));
     }
+  });
+
+  // Every checked-in Android module manifest lives under
+  // apps/mobile/modules/*/android/build.gradle without requiring a generated
+  // android/ app directory.
+  test("watches every tracked mobile Android Gradle manifest", async () => {
+    const dependabot: unknown = Bun.YAML.parse(
+      await Bun.file(
+        new URL("../.github/dependabot.yml", import.meta.url),
+      ).text(),
+    );
+    if (!isRecord(dependabot) || !Array.isArray(dependabot["updates"])) {
+      throw new TypeError("Dependabot config must contain an updates array");
+    }
+    const updates = dependabot["updates"].filter(isRecord);
+    const gradleUpdates = updates.filter(
+      (update) => update["package-ecosystem"] === "gradle",
+    );
+    expect(gradleUpdates).toHaveLength(1);
+    const gradle = gradleUpdates[0];
+    expect(gradle).not.toHaveProperty("directory");
+
+    const watched = readStringArray(
+      gradle?.["directories"],
+      "gradle directories",
+    );
+    const tracked = trackedPaths(repositoryRoot, {
+      pathspecs: ["apps/mobile/modules"],
+    });
+    const moduleDirectories = [
+      ...new Set(
+        tracked
+          .filter((file) =>
+            /^apps\/mobile\/modules\/[^/]+\/android\/build\.gradle$/u.test(
+              file,
+            ),
+          )
+          .map((file) => `/${nodePath.posix.dirname(file)}`),
+      ),
+    ].toSorted();
+    expect(moduleDirectories.length).toBeGreaterThan(0);
+    expect(watched).toEqual(moduleDirectories);
+
+    const cargo = updates.find(
+      (update) => update["package-ecosystem"] === "cargo",
+    );
+    for (const setting of ["schedule", "cooldown", "labels"] as const) {
+      expect(gradle?.[setting], setting).toEqual(cargo?.[setting]);
+    }
+    // AndroidX is not on Maven Central, the only repository read by default.
+    expect(gradle).toHaveProperty("registries", ["google-maven"]);
+    expect(dependabot["registries"]).toEqual({
+      "google-maven": {
+        type: "maven-repository",
+        url: "https://dl.google.com/dl/android/maven2/",
+      },
+    });
+    expect(gradle).toHaveProperty("commit-message.prefix", "chore");
+    expect(gradle).toHaveProperty("groups.androidx-core-ktx.patterns", [
+      "androidx.core:core-ktx",
+    ]);
+    expect(gradle).toHaveProperty("groups.minor-and-patch.exclude-patterns", [
+      "androidx.core:core-ktx",
+    ]);
   });
 });

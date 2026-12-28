@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Gaunama prieiga",
-    "accessReadSearch": "Skaitymo ir paieškos prieiga",
     "approve": "Patvirtinti",
     "codeLabel": "Įveskite agento rodomą kodą",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Skaitymas ir paieška",
     "connectedDescription": "Norėdami tęsti, grįžkite prie savo agento.",
     "connectedTitle": "Jūsų agentas prijungtas",
-    "description": "Dirbtinio intelekto agentas jūsų vardu prašo prieigos prie jūsų stella darbo srities. Patvirtinkite tik tuo atveju, jei tai pradėjote jūs.",
+    "description": "stella nežino šios programėlės pavadinimo. Patvirtinkite tik kodą, kurio prašėte patys.",
     "error": "Kažkas nepavyko. Bandykite dar kartą.",
     "errorExpired": "Šios užklausos galiojimas baigėsi. Iš naujo pradėkite ryšį iš savo agento.",
     "errorInvalid": "Šis kodas atrodo neteisingas. Patikrinkite jį ir bandykite dar kartą.",
@@ -26,6 +24,10 @@
     "title": "Naudokite stella savo DI asistente"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} praneša apie atsiskaitymo problemą. Patikrinkite kreditų likutį ir mokėjimo duomenis teikėjo paskyroje ir bandykite dar kartą.",
+      "key": "{provider} nepriima API rakto. Pakeiskite jį DI nustatymuose."
+    },
     "chooseRewriteInstruction": "Perrašymo parinktys",
     "editWithAI": "Redaguoti su DI",
     "enterRewriteInstruction": "Įveskite teksto performulavimo nurodymus.",
@@ -84,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Rūta Kazlauskienė</person1> gali reikalauti, kad <person2>Jonas Petrauskas</person2> grąžintų skolą su delspinigiais.",
       "off": "Anonimizuotas DI režimas išjungtas: DI gauna tekstą tokį, kokį parašėte, su asmens duomenimis.",
-      "on": "Anonimizuotas DI režimas įjungtas: prieš siunčiant asmens duomenys pakeičiami vietaženkliais, o atsakyme atkuriami.",
+      "on": "Anonimizuotas DI režimas įjungtas: prieš siunčiant asmens duomenys pakeičiami vietaženkliais, o atsakyme atkuriami. Tikslumas nėra šimtaprocentinis.",
       "prompt": "Parenk atsakymą <person1>Rūtai Kazlauskienei</person1> (asmens kodas <nationalId>48512124219</nationalId>, <address>Liepų g. 14, Kaunas</address>) dėl <person2>Jono Petrausko</person2> skolos.",
       "steps": {
         "answered": "DI atsako",
@@ -200,7 +202,7 @@
       "externalMcpToolQuestion": "Ar stella gali paleisti įrankį „{tool}“ teikėjo {provider} sistemoje?",
       "memory": {
         "noMatter": "Nebus išsaugota: šis pokalbis neturi bylos",
-        "onlyYou": "Mano pastabos, matomos tik jums",
+        "onlyYou": "Jūsų atmintis, matoma tik jums",
         "replaces": "Pakeičia",
         "savedIn": "Išsaugoma skiltyje"
       },
@@ -278,6 +280,14 @@
     "chatAbout": "Įterpti į DI pokalbį",
     "choosePromptImprovementStrategy": "Užklausos tobulinimo parinktys",
     "commandsSection": "Komandos",
+    "comments": {
+      "cannotOpenYet": "{names}: dar nėra prieigos prie šio pokalbio.",
+      "earlierVersion": "Komentarai apie ankstesnę atsakymo versiją",
+      "notSharedYet": "Dar nebendrinama",
+      "onlyPeople": "Jūsų komentarą gali perskaityti visi, turintys prieigą prie šio pokalbio. Komentaras nesiunčiamas DI.",
+      "shareAndComment": "Bendrinti peržiūrai ir komentuoti",
+      "shareExplained": "Bendrinant matomas visas pokalbis, taip pat ir vėlesnės žinutės. DI čia nebenaudos jūsų asmeninės atminties ir jungčių."
+    },
     "composer": {
       "waitForChat": "Palaukite, kol pokalbyje bus galima išsiųsti žinutę."
     },
@@ -907,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Agento vykdymai čia nepasiekiami. Kreipkitės į darbo srities administratorių.",
     "sendErrorAnonymizationBlocked": "Programai stella nepavyko anonimizuoti vieno priedo, todėl niekas nebuvo išsiųsta. Pašalinkite failą arba siųskite šią žinutę be anonimizavimo.",
     "sendErrorAnonymizationFailed": "Programai stella nepavyko anonimizuoti šios žinutės, todėl niekas nebuvo išsiųsta. Po akimirkos bandykite dar kartą.",
+    "sendErrorAnonymizationLimit": "Šiame pokalbyje daugiau vardų ir duomenų anonimizuoti nebegalima. Tęskite naujame pokalbyje.",
     "sendErrorAnonymizedToolMedia": "Šiame pokalbyje yra įrankio pateiktas vaizdas arba failas, kurio stella negali anonimizuoti, todėl niekas nebuvo išsiųsta. Pradėkite naują pokalbį arba siųskite šią žinutę be anonimizavimo.",
     "sendErrorAttachmentNoText": "Pridėtame faile nėra teksto, kurį stella galėtų perskaityti. Pašalinkite jį arba pridėkite kitą failą.",
     "sendErrorAttachmentUnreadable": "Nepavyko nuskaityti vieno priedo. Galbūt failas buvo perkeltas arba pakeistas po pridėjimo. Pašalinkite failą, pridėkite jį iš naujo ir tada išsiųskite žinutę.",
@@ -991,8 +1002,7 @@
       "sharedWithPerson": "Bendrinama su: {name}",
       "sharing": "Bendrinama…",
       "stopSharingWithMatter": "Nebebendrinti su visais šioje byloje",
-      "title": "Bendrinti šį pokalbį",
-      "whoHasAccess": "Kas turi prieigą"
+      "title": "Bendrinti šį pokalbį"
     },
     "signInToChat": "Prisijunkite, kad galėtumėte kalbėtis apie šį dokumentą",
     "signInToChatAbout": "Prisijunkite, kad galėtumėte kalbėtis apie",
@@ -1089,6 +1099,8 @@
     "threadFiles": {
       "title": "Šio pokalbio failai"
     },
+    "threadGreeting": "Ko norėtumėte paklausti?",
+    "threadPlaceholder": "Įveskite klausimą",
     "tool": {
       "add_comment": "Pridedamas komentaras",
       "add_matter_member": "Pridėti bylos narį",
@@ -1291,7 +1303,7 @@
     "workedFor": "Apdorojimo trukmė: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Pridėkite pastabą, kurią asistentas turėtų įsiminti…",
+    "addPlaceholder": "Pridėti į atmintį",
     "alreadyExistsToast": "Ši atmintis jau išsaugota",
     "archivedEmpty": "Nėra archyvuotų įrašų.",
     "archivedToast": "Atmintis suarchyvuota",
@@ -1304,11 +1316,11 @@
     "enterMemory": "Įveskite tekstą, kurį norite išsaugoti atmintyje.",
     "everywhere": {
       "action": "Naudoti visose mano bylose",
-      "alreadySaved": "Ta pati pastaba jau išsaugota visoms jūsų byloms. Ištrinkite šią kopiją arba atkurkite kitą, jei ji suarchyvuota.",
-      "changed": "Ši pastaba tuo metu pasikeitė. Patikrinkite ją ir bandykite dar kartą.",
-      "description": "Asistentas galės naudoti šią pastabą kiekvienoje byloje, su kuria dirbate. Ją matote tik jūs. Patikrinkite, ar joje nėra konfidencialios vienos bylos informacijos.",
-      "doneToast": "Pastaba dabar taikoma visose jūsų bylose",
-      "title": "Naudoti šią pastabą visose jūsų bylose?"
+      "alreadySaved": "Ta pati informacija jau išsaugota visoms jūsų byloms. Ištrinkite šią kopiją arba atkurkite kitą, jei ji suarchyvuota.",
+      "changed": "Ši informacija tuo metu pasikeitė. Patikrinkite ją ir bandykite dar kartą.",
+      "description": "Asistentas galės naudoti šią informaciją kiekvienoje byloje, su kuria dirbate. Ją matote tik jūs. Patikrinkite, ar joje nėra konfidencialios vienos bylos informacijos.",
+      "doneToast": "Informacija dabar taikoma visose jūsų bylose",
+      "title": "Naudoti šią informaciją visose jūsų bylose?"
     },
     "kinds": {
       "decision": "Sprendimas",
@@ -1337,8 +1349,7 @@
     "suggestionsTitle": "Pasiūlymai",
     "tabs": {
       "firm": "Komandos biblioteka",
-      "matter": "Ši byla",
-      "mine": "Mano pastabos"
+      "matter": "Ši byla"
     },
     "useInAnswers": "Naudoti atmintį atsakymuose",
     "useInAnswersDescription": "Asistentas remiasi išsaugota atmintimi ir gali išsaugoti ar pasiūlyti naujų įrašų. Išjungus nedaro nė vieno iš jų, bet toliau laikosi jūsų kontoros nurodymų.",
@@ -1400,7 +1411,9 @@
     "takeOverDraftChanged": "Juodraštyje yra kitų pakeitimų",
     "takeOverDraftChangedDescription": "Pirmiausia juos paskelbkite arba atmeskite. Pasiūlymas juos perrašytų.",
     "takenOver": "Perkelta į juodraštį",
-    "updateToCurrent": "Atnaujinti iki dabartinės versijos"
+    "updateToCurrent": "Atnaujinti iki dabartinės versijos",
+    "writtenInCloudInstead": "Parašyta debesyje, nes to neatliko nė vieno nario kompiuteris",
+    "writtenOnMemberComputer": "Parašyta nario kompiuteryje · {harness}"
   },
   "webSearch": {
     "settings": {

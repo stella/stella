@@ -2,8 +2,7 @@ import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import { Result } from "better-result";
 
 import { SELLER_LOGO_INVALID_REASON } from "@stll/api-contract/seller-logo";
-
-import interRegularPath from "@/api/lib/billing/invoice-pdf/typst/fonts/Inter-Regular.ttf" with { type: "file" };
+import { interRegularPath } from "@stll/invoicing/fonts/inter-regular";
 
 import { SellerLogoInvalidError } from "./errors";
 import { SELLER_LOGO_PIXEL_BOX } from "./print-size";

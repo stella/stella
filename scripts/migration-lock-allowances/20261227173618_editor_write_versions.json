@@ -1,0 +1,4 @@
+{
+  "add-column": "properties.updated_at uses the stable now() default. PostgreSQL records one value in the catalog without rewriting existing rows. The ACCESS EXCLUSIVE lock is held until commit, with a 1s lock timeout and 5s statement timeout.",
+  "create-trigger": "Installing version triggers changes the catalog without scanning the editor tables. SHARE ROW EXCLUSIVE blocks writers until commit. The transaction contains only DDL, with each acquisition bounded by a 1s lock timeout and each statement by 5s."
+}

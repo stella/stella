@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Accès qu'il obtiendra",
-    "accessReadSearch": "Accès en lecture et recherche",
     "approve": "Approuver",
     "codeLabel": "Saisissez le code affiché par votre agent",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lecture et recherche",
     "connectedDescription": "Retournez à votre agent pour continuer.",
     "connectedTitle": "Votre agent est connecté",
-    "description": "Un agent IA demande l'accès à votre espace de travail stella en votre nom. N'approuvez que si vous en êtes à l'origine.",
+    "description": "stella ne connaît pas le nom de cette application. N’approuvez qu’un code que vous avez demandé vous-même.",
     "error": "Une erreur s'est produite. Veuillez réessayer.",
     "errorExpired": "Cette demande a expiré. Relancez la connexion depuis votre agent.",
     "errorInvalid": "Ce code ne semble pas correct. Vérifiez-le et réessayez.",
@@ -26,6 +24,10 @@
     "title": "Utilisez stella dans votre assistant IA"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} signale un problème de facturation. Vérifiez vos crédits et vos informations de paiement auprès du fournisseur, puis réessayez.",
+      "key": "{provider} n’accepte pas la clé API. Remplacez-la dans les paramètres IA."
+    },
     "chooseRewriteInstruction": "Options de réécriture",
     "editWithAI": "Modifier avec l’IA",
     "enterRewriteInstruction": "Saisissez les consignes de reformulation.",
@@ -84,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Hélène Lefèvre</person1> peut réclamer à <person2>François Dubois</person2> le paiement de la dette, intérêts de retard compris.",
       "off": "Le mode IA anonymisé est désactivé : l’IA reçoit votre texte tel que vous l’avez écrit, données personnelles comprises.",
-      "on": "Le mode IA anonymisé est activé : les données personnelles sont remplacées par des marqueurs avant l’envoi à l’IA, puis rétablies dans la réponse.",
+      "on": "Le mode IA anonymisé est activé : les données personnelles sont remplacées par des marqueurs avant l’envoi à l’IA, puis rétablies dans la réponse. La précision n’est pas de 100 %.",
       "prompt": "Rédige une réponse à <person1>Hélène Lefèvre</person1> (NIR <nationalId>2 85 12 69 114 027 63</nationalId>, <address>14 rue des Lilas, Lyon</address>) au sujet de la dette de <person2>François Dubois</person2>.",
       "steps": {
         "answered": "L’IA répond",
@@ -200,7 +202,7 @@
       "externalMcpToolQuestion": "stella peut-elle exécuter « {tool} » dans {provider} ?",
       "memory": {
         "noMatter": "Non enregistré : cette conversation n’est liée à aucun dossier",
-        "onlyYou": "Mes notes, visibles uniquement par vous",
+        "onlyYou": "Votre mémoire, visible uniquement par vous",
         "replaces": "Remplace",
         "savedIn": "Enregistré dans"
       },
@@ -278,6 +280,14 @@
     "chatAbout": "Insérer dans la conversation IA",
     "choosePromptImprovementStrategy": "Options d’amélioration du prompt",
     "commandsSection": "Commandes",
+    "comments": {
+      "cannotOpenYet": "{names} : pas encore d’accès à cette conversation.",
+      "earlierVersion": "Commentaires sur une version antérieure de la réponse",
+      "notSharedYet": "Pas encore partagé",
+      "onlyPeople": "Toute personne ayant accès à cette conversation peut lire votre commentaire. Il n’est pas envoyé à l’IA.",
+      "shareAndComment": "Partager en lecture et commenter",
+      "shareExplained": "Le partage montre toute la conversation, y compris les messages à venir. L’IA cesse alors d’utiliser ici votre mémoire personnelle et vos connecteurs."
+    },
     "composer": {
       "waitForChat": "Attendez que l’envoi soit de nouveau possible dans cette conversation."
     },
@@ -907,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Les exécutions de l’agent ne sont pas disponibles ici. Contactez l’administrateur de l’espace de travail.",
     "sendErrorAnonymizationBlocked": "stella n’a pas pu anonymiser une pièce jointe, donc rien n’a été envoyé. Retirez le fichier ou envoyez ce message sans anonymisation.",
     "sendErrorAnonymizationFailed": "stella n’a pas pu anonymiser ce message, donc rien n’a été envoyé. Réessayez dans un instant.",
+    "sendErrorAnonymizationLimit": "Cette conversation ne peut plus anonymiser d’autres noms ni données. Veuillez continuer dans une nouvelle conversation.",
     "sendErrorAnonymizedToolMedia": "Cette conversation contient une image ou un fichier provenant d’un outil que stella ne peut pas anonymiser, donc rien n’a été envoyé. Commencez une nouvelle conversation ou envoyez ce message sans anonymisation.",
     "sendErrorAttachmentNoText": "Un fichier joint ne contient aucun texte que stella puisse lire. Retirez-le ou joignez un autre fichier.",
     "sendErrorAttachmentUnreadable": "Une pièce jointe n’a pas pu être lue. Le fichier a peut-être été déplacé ou modifié après avoir été joint. Retirez le fichier, joignez-le à nouveau, puis envoyez le message.",
@@ -991,8 +1002,7 @@
       "sharedWithPerson": "Partagée avec {name}",
       "sharing": "Partage en cours…",
       "stopSharingWithMatter": "Ne plus partager avec toutes les personnes de ce dossier",
-      "title": "Partager cette conversation",
-      "whoHasAccess": "Qui a accès"
+      "title": "Partager cette conversation"
     },
     "signInToChat": "Connectez-vous pour discuter de ce document",
     "signInToChatAbout": "Connectez-vous pour discuter de",
@@ -1089,6 +1099,8 @@
     "threadFiles": {
       "title": "Fichiers de cette conversation"
     },
+    "threadGreeting": "Quelle question souhaitez-vous poser ?",
+    "threadPlaceholder": "Saisissez votre question",
     "tool": {
       "add_comment": "Ajout d’un commentaire",
       "add_matter_member": "Ajouter un membre au dossier",
@@ -1291,7 +1303,7 @@
     "workedFor": "Temps de traitement : {duration}"
   },
   "memory": {
-    "addPlaceholder": "Ajoutez une note dont l'assistant se souviendra…",
+    "addPlaceholder": "Ajouter à la mémoire",
     "alreadyExistsToast": "Cette mémoire est déjà enregistrée",
     "archivedEmpty": "Aucune mémoire archivée.",
     "archivedToast": "Mémoire archivée",
@@ -1304,11 +1316,11 @@
     "enterMemory": "Saisissez le texte à conserver en mémoire.",
     "everywhere": {
       "action": "Utiliser dans tous mes dossiers",
-      "alreadySaved": "La même note est déjà enregistrée pour tous vos dossiers. Supprimez cette copie, ou restaurez l'autre si elle est archivée.",
-      "changed": "Cette note a changé entre-temps. Vérifiez-la, puis réessayez.",
-      "description": "L'assistant pourra utiliser cette note dans tous les dossiers sur lesquels vous travaillez. Vous seul pouvez la voir. Vérifiez qu'elle ne contient rien de confidentiel propre à un dossier.",
-      "doneToast": "La note s'applique désormais à tous vos dossiers",
-      "title": "Utiliser cette note dans tous vos dossiers ?"
+      "alreadySaved": "La même information est déjà enregistrée pour tous vos dossiers. Supprimez cette copie, ou restaurez l'autre si elle est archivée.",
+      "changed": "Cette information a changé entre-temps. Vérifiez-la, puis réessayez.",
+      "description": "L'assistant pourra utiliser cette information dans tous les dossiers sur lesquels vous travaillez. Vous seul pouvez la voir. Vérifiez qu'elle ne contient rien de confidentiel propre à un dossier.",
+      "doneToast": "L’information s'applique désormais à tous vos dossiers",
+      "title": "Utiliser cette information dans tous vos dossiers ?"
     },
     "kinds": {
       "decision": "Décision",
@@ -1337,8 +1349,7 @@
     "suggestionsTitle": "Suggestions",
     "tabs": {
       "firm": "Bibliothèque de l'équipe",
-      "matter": "Ce dossier",
-      "mine": "Mes notes"
+      "matter": "Ce dossier"
     },
     "useInAnswers": "Utiliser la mémoire dans les réponses",
     "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre, mais suit toujours les instructions de votre cabinet.",
@@ -1400,7 +1411,9 @@
     "takeOverDraftChanged": "Le brouillon contient d’autres modifications",
     "takeOverDraftChangedDescription": "Publiez-les ou abandonnez-les d’abord. La proposition les écraserait.",
     "takenOver": "Reprise dans le brouillon",
-    "updateToCurrent": "Mettre à jour vers la version actuelle"
+    "updateToCurrent": "Mettre à jour vers la version actuelle",
+    "writtenInCloudInstead": "Rédigée dans le cloud, car aucun ordinateur d’un membre ne s’en est chargé",
+    "writtenOnMemberComputer": "Rédigée sur l’ordinateur d’un membre · {harness}"
   },
   "webSearch": {
     "settings": {

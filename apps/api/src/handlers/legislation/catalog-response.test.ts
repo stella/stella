@@ -82,6 +82,7 @@ test("statute listing bounds serialized Unicode metadata", () => {
           ...shelfItem(text),
           effectiveDate: text,
           versionValidTo: text,
+          claimCutoff: text,
           sourceUrl: text,
           documentUrl: text,
           citedBy: {
@@ -156,6 +157,7 @@ test("statute resolver bounds serialized Unicode matches and echoes", () => {
               status: "historical",
               versionValidFrom: text,
               versionValidTo: text,
+              claimCutoff: text,
               expressionKind: "consolidation",
               windowDisposition: "effective",
               windowDispositionBasis: null,
@@ -205,6 +207,7 @@ test("statute ELI gap response bounds serialized Unicode version metadata", () =
             language: text,
             versionValidFrom: text,
             versionValidTo: text,
+            claimCutoff: text,
             basis: "missing-start",
           }),
         ],
@@ -231,7 +234,7 @@ test("statute sitemap index bounds serialized Unicode shard metadata", () => {
         nextCursor: null,
       }),
     ),
-    { numRuns: 30 },
+    { numRuns: 30, examples: [["ě"]] },
   );
 });
 
@@ -252,6 +255,6 @@ test("statute sitemap shard bounds serialized Unicode URL segments", () => {
         nextCursor: null,
       }),
     ),
-    { numRuns: 30 },
+    { numRuns: 30, examples: [["ě"]] },
   );
 });

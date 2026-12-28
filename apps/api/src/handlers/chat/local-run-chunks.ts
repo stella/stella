@@ -24,6 +24,11 @@ import {
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
 } from "@stll/api-contract/chat";
 import {
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT,
+  type ChatLocalRunDocument,
+  type ChatLocalRunDocumentCallEvent,
+} from "@stll/api-contract/chat-local-run-document-call";
+import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
   CHAT_LOCAL_RUN_SILENCE_METADATA_KEY,
   CHAT_LOCAL_RUN_SILENT,
@@ -136,6 +141,10 @@ import type {
   PublicStreamChunk,
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import { appCallArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
+import {
+  type AskedHashes,
+  storedAskedHashes,
+} from "@/api/lib/desktop-runner/asked-calls";
 import { questionInterruptOf } from "@/api/lib/desktop-runner/chunk";
 import {
   type DesktopRunnerControl,
@@ -176,12 +185,14 @@ type LocalRunControl = Pick<
   DesktopRunnerControl,
   | "answerApproval"
   | "interruptRun"
+  | "listOpenDocumentCalls"
   | "pairAppCall"
   | "pickDesktop"
   | "readChatRunSession"
   | "readEvents"
   | "readHandedOverChatRun"
   | "readRun"
+  | "readRunDocument"
   | "readRunInputText"
   | "readRunOutputFile"
   | "readChatTurnSteering"
@@ -224,6 +235,8 @@ export type LocalRunContext = {
   /** Workspaces the run's MCP token may reach. */
   workspaceIds: readonly SafeId<"workspace">[];
   mcp: { serverName: string; url: string };
+  /** The document the turn's run may suggest changes to, if any. */
+  openDocument?: ChatLocalRunDocument | null;
   /** How long a reader waits for a ring before it reads again. */
   pollMs?: number;
   /**
@@ -235,6 +248,12 @@ export type LocalRunContext = {
 };
 
 type LocalRunStreamInput = {
+  /** The server-issued runner identity stays private to the usage ledger. */
+  onAnswer?: (
+    runnerRunId: string,
+    chunk:
+      Extract<PublicStreamChunk, { type: EventType.RUN_FINISHED }> | undefined,
+  ) => void;
   /** The chat run this attempt answers; every run event carries it. */
   chatRunId: string;
   /**
@@ -289,10 +308,15 @@ export const isChatTurnReleasedChunk = (chunk: StreamChunk): boolean =>
 
 /** A chat turn bound to a computer: started on a new turn, continued on a resume. */
 export type LocalChatRun = {
+  readonly requestedModel?: string | undefined;
   readonly harness: ChatLocalRunHarness;
   /** The same run, copying these files into its folder before it starts. */
   readonly withAttachments: (
     attachments: readonly LocalRunAttachment[],
+  ) => LocalChatRun;
+  /** The same run, able to suggest changes to this document. */
+  readonly withOpenDocument: (
+    document: ChatLocalRunDocument | null,
   ) => LocalChatRun;
   /** The same run, showing apps the turn's origin mints and accepts. */
   readonly withResourceOrigin: (origin: LocalRunAppIssuer) => LocalChatRun;
@@ -1102,9 +1126,10 @@ const ASKED_CALL_SINK = failureSink({
  * be recorded is still asked about; the MCP server then refuses it.
  */
 const recordAskedCalls = async (
-  { control, mcp }: LocalRunContext,
+  { control, mcp, owner }: LocalRunContext,
   runId: string,
   requests: readonly ChatLocalRunRequest[],
+  askedHashes: AskedHashes,
 ) => {
   for (const request of requests) {
     const call = shownStellaCall(request, mcp.serverName);
@@ -1112,9 +1137,11 @@ const recordAskedCalls = async (
       continue;
     }
     const recorded = await control.recordAskedCall({
+      organizationId: owner.organizationId,
       runId,
       requestId: request.requestId,
       call,
+      askedHash: askedHashes[request.requestId] ?? null,
     });
     if (Result.isError(recorded)) {
       observeFailure(recorded.error, { sink: ASKED_CALL_SINK });
@@ -1196,7 +1223,10 @@ const createRunRequests = (
      * Open what a pause's interrupts ask, with the stella calls their cards
      * show recorded; whether any is new.
      */
-    open: async (interrupts: readonly ChatInterrupt[]): Promise<boolean> => {
+    open: async (
+      interrupts: readonly ChatInterrupt[],
+      askedHashes: AskedHashes,
+    ): Promise<boolean> => {
       const opened: ChatLocalRunRequest[] = [];
       for (const interrupt of interrupts) {
         const request = requestOf(interrupt);
@@ -1227,7 +1257,7 @@ const createRunRequests = (
         requests.set(request.requestId, request);
         opened.push(request);
       }
-      await recordAskedCalls(context, rewrite.runnerRunId, opened);
+      await recordAskedCalls(context, rewrite.runnerRunId, opened, askedHashes);
       return opened.length > 0;
     },
     /**
@@ -1237,8 +1267,9 @@ const createRunRequests = (
      */
     async *show(
       interrupts: readonly ChatInterrupt[],
+      askedHashes: AskedHashes,
     ): AsyncGenerator<PublicStreamChunk> {
-      if (await tracker.open(interrupts)) {
+      if (await tracker.open(interrupts, askedHashes)) {
         yield* restated();
       }
     },
@@ -1780,6 +1811,7 @@ const createRunReports = (
 };
 
 type ReadRunOptions = {
+  onAnswer: LocalRunStreamInput["onAnswer"];
   context: LocalRunContext;
   runnerRunId: string;
   /** The chat turn reading the run, whose steering the read tells. */
@@ -1866,6 +1898,57 @@ const computerStatusChunks = (
       value: event,
       timestamp: nowMs(),
     };
+  };
+};
+
+const DOCUMENT_CALLS_SINK = failureSink({
+  event: "chat.local_run_document_calls_failed",
+  expected: [],
+});
+
+/**
+ * Tells the chat's pages of each change the run asks for in its open document,
+ * once per read of the run. The event names the call; what it asks for is
+ * given only to the page that claims it.
+ */
+const documentCallChunks = (
+  { control, owner }: LocalRunContext,
+  runId: string,
+  start: () => Generator<PublicStreamChunk>,
+) => {
+  const told = new Set<string>();
+  let document: ChatLocalRunDocument | null | undefined;
+  return async function* (): AsyncGenerator<PublicStreamChunk> {
+    if (document === undefined) {
+      const read = await control.readRunDocument({ owner, runId });
+      if (read.isErr()) {
+        // The next wait of this read asks again.
+        observeFailure(read.error, { sink: DOCUMENT_CALLS_SINK });
+        return;
+      }
+      document = read.value;
+    }
+    if (document === null) {
+      return;
+    }
+    const open = await control.listOpenDocumentCalls(runId);
+    if (open.isErr()) {
+      observeFailure(open.error, { sink: DOCUMENT_CALLS_SINK });
+      return;
+    }
+    for (const callId of open.value) {
+      if (told.has(callId)) {
+        continue;
+      }
+      told.add(callId);
+      yield* start();
+      yield {
+        type: EventType.CUSTOM,
+        name: CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT,
+        value: { callId, document } satisfies ChatLocalRunDocumentCallEvent,
+        timestamp: nowMs(),
+      };
+    }
   };
 };
 
@@ -2037,7 +2120,8 @@ const unshownOf = (
  */
 type AdoptedRead = {
   toolCalls: LocalRunToolCalls;
-  finished: boolean;
+  terminal:
+    Extract<PublicStreamChunk, { type: EventType.RUN_FINISHED }> | undefined;
   harnessError: HarnessError | null;
   runReports: ReturnType<typeof createRunReports>;
   runApps: ReturnType<typeof createRunApps>;
@@ -2067,7 +2151,7 @@ const foldAdoptedRead = async ({
   const rewrite = rewriteOf(context, runnerRunId, chatRunId);
   const read: AdoptedRead = {
     toolCalls: new Map(),
-    finished: false,
+    terminal: undefined,
     harnessError: null,
     runReports: createRunReports(context, rewrite),
     runApps: createRunApps(context, runnerRunId),
@@ -2135,13 +2219,16 @@ const foldAdoptedRead = async ({
         continue;
       }
       if (chunk.outcome?.type === "interrupt") {
-        await read.runRequests.open(chunk.outcome.interrupts);
+        await read.runRequests.open(
+          chunk.outcome.interrupts,
+          storedAskedHashes(item.message),
+        );
         if (unshownOf(read.runRequests, chunk.outcome.interrupts).length > 0) {
           read.runNotices.add(APPROVAL_NOT_SHOWN);
         }
         continue;
       }
-      read.finished = true;
+      read.terminal = chunk;
     }
     if (page.value.nextAfterSeq === null) {
       break;
@@ -2245,7 +2332,7 @@ const readStartOf = (
   adopted === undefined
     ? {
         started: false,
-        finished: false,
+        terminal: undefined,
         harnessError: null,
         runReports: createRunReports(context, rewrite),
         runApps: createRunApps(context, rewrite.runnerRunId),
@@ -2256,7 +2343,7 @@ const readStartOf = (
       }
     : {
         started: true,
-        finished: adopted.finished,
+        terminal: adopted.terminal,
         harnessError: adopted.harnessError,
         runReports: adopted.runReports,
         runApps: adopted.runApps,
@@ -2586,6 +2673,7 @@ async function* stepCaughtUpRun({
   abortSignal,
   computer,
   context,
+  documentCalls,
   handOverSignal,
   listener,
   lost,
@@ -2599,6 +2687,7 @@ async function* stepCaughtUpRun({
   abortSignal: AbortSignal;
   computer: ReturnType<typeof computerStatusChunks>;
   context: LocalRunContext;
+  documentCalls: ReturnType<typeof documentCallChunks>;
   handOverSignal: AbortSignal;
   listener: ReturnType<LocalRunContext["runBell"]["listen"]>;
   lost: () => Generator<PublicStreamChunk>;
@@ -2639,6 +2728,7 @@ async function* stepCaughtUpRun({
         yield* afterStart(start, runNotices.endSilence());
       }
       yield* computer(step.computer);
+      yield* documentCalls();
       await listener.wait({
         timeoutMs: context.pollMs ?? DEFAULT_POLL_MS,
         signal: waitWakers(abortSignal, handOverSignal),
@@ -2650,7 +2740,19 @@ async function* stepCaughtUpRun({
   }
 }
 
+const recordCompletedAnswer = (
+  onAnswer: LocalRunStreamInput["onAnswer"],
+  runnerRunId: string,
+  terminal:
+    Extract<PublicStreamChunk, { type: EventType.RUN_FINISHED }> | undefined,
+) => {
+  if (terminal?.outcome?.type !== "cancelled") {
+    onAnswer?.(runnerRunId, terminal);
+  }
+};
+
 async function* readRunChunks({
+  onAnswer,
   context,
   runnerRunId,
   chatTurnId,
@@ -2666,7 +2768,7 @@ async function* readRunChunks({
   const rewrite = rewriteOf(context, runnerRunId, chatRunId);
   let position = afterSeq;
   const initial = readStartOf(context, rewrite, adopted);
-  let { finished } = initial;
+  let { terminal } = initial;
   /** The harness's own run error, held for the outcome `run.finished` names. */
   let { harnessError } = initial;
   const start = runStartOnce({
@@ -2676,6 +2778,7 @@ async function* readRunChunks({
     threadId: context.chatThreadId,
   });
   const computer = computerStatusChunks(start, initial.told);
+  const documentCalls = documentCallChunks(context, runnerRunId, start);
   const { paragraphs, runApps, runReports, runRequests, runNotices } = initial;
   /**
    * The read ends without the run's own end: what the run asked can no
@@ -2712,7 +2815,7 @@ async function* readRunChunks({
         await held.endForCut();
         return;
       }
-      if (gate.open(finished)) {
+      if (gate.open(terminal !== undefined)) {
         yield* release();
         return;
       }
@@ -2736,7 +2839,7 @@ async function* readRunChunks({
         yield* computer({ status: "connected" });
       }
       for (const item of page.value.items) {
-        if (gate.open(finished)) {
+        if (gate.open(terminal !== undefined)) {
           yield* release();
           return;
         }
@@ -2797,15 +2900,18 @@ async function* readRunChunks({
               // its final answer reach the member while the request waits.
               // The answer comes beside the turn (`answer-request.ts`).
               gate.asked(chunk.outcome.interrupts);
-              yield* runRequests.show(chunk.outcome.interrupts);
+              yield* runRequests.show(
+                chunk.outcome.interrupts,
+                storedAskedHashes(item.message),
+              );
               yield* unshown.decline(chunk.outcome.interrupts);
               continue;
             }
             // The harness finished its turn: nothing is left to interrupt,
             // only the run's own end to read.
             releaseRun();
+            terminal = chunk;
             yield chunk;
-            finished = true;
             continue;
           }
           case DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest:
@@ -2814,11 +2920,14 @@ async function* readRunChunks({
             continue;
           case DESKTOP_RUNNER_DESKTOP_MESSAGE.runFinished:
             releaseRun();
+            if (message.outcome === "completed") {
+              recordCompletedAnswer(onAnswer, runnerRunId, terminal);
+            }
             yield* afterStart(
               start,
               endedRunChunks({
                 ending: message.outcome,
-                finishSent: finished,
+                finishSent: terminal !== undefined,
                 harnessError,
                 rewrite,
                 runRequests,
@@ -2832,7 +2941,7 @@ async function* readRunChunks({
           }
         }
       }
-      if (gate.open(finished)) {
+      if (gate.open(terminal !== undefined)) {
         yield* release();
         return;
       }
@@ -2844,6 +2953,7 @@ async function* readRunChunks({
           abortSignal,
           computer,
           context,
+          documentCalls,
           handOverSignal,
           listener,
           lost,
@@ -3021,6 +3131,7 @@ async function* startLocalRun({
     workspaceIds: context.workspaceIds,
     linkedFolderId: destination.linkedFolderId,
     chat: { threadId: context.chatThreadId, turnId: input.chatTurnId },
+    openDocument: context.openDocument ?? null,
   };
   const toWireMessages = (messages: readonly ModelMessage[]) =>
     // Copied to plain objects: the wire schema reads them as records.
@@ -3062,6 +3173,7 @@ async function* startLocalRun({
     input.onHistoryTrimmed?.();
   }
   yield* readRunChunks({
+    onAnswer: input.onAnswer,
     context,
     chatTurnId: input.chatTurnId,
     runnerRunId: outcome.runId,
@@ -3120,6 +3232,7 @@ async function* adoptLocalRun({
     return;
   }
   yield* readRunChunks({
+    onAnswer: input.onAnswer,
     context,
     chatTurnId: input.chatTurnId,
     runnerRunId: run.runId,
@@ -3196,8 +3309,11 @@ const localChatRun = (
   plan: LocalRunPlan,
   attachments: readonly LocalRunAttachment[],
 ): LocalChatRun => ({
+  requestedModel: plan.type === "start" ? plan.target.model : undefined,
   harness: plan.type === "start" ? plan.target.harness : plan.harness,
   withAttachments: (next) => localChatRun(context, plan, next),
+  withOpenDocument: (openDocument) =>
+    localChatRun({ ...context, openDocument }, plan, attachments),
   withResourceOrigin: (resourceOrigin) =>
     localChatRun({ ...context, resourceOrigin }, plan, attachments),
   stream: (input) => {

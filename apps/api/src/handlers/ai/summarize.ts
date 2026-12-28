@@ -17,6 +17,7 @@ import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 import {
   buildEmailSummaryMessage,
@@ -103,7 +104,7 @@ export const createSummarizeEmail = (completionDeps?: EmailCompletionDeps) =>
               safeDb,
               serviceTier: "standard",
               userId: user.id,
-              workspaceId: null,
+              workspaceId: noMatter("unscoped_request"),
             },
             feature: "email.summarize",
             modelTask: EMAIL_GENERATION_TASK,

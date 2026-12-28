@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 /**
  * The AI wiring every template-fill entry point hands to the fill service: a
  * usage preflight and a collaborator builder over one lazily-loaded org AI
@@ -7,8 +8,6 @@
  * lib-level fill logic each route wraps — can depend on it without an
  * endpoint-module-to-endpoint-module import.
  */
-
-import { Result } from "better-result";
 
 import type { PermissionInput } from "@stll/permissions";
 
@@ -46,6 +45,7 @@ import {
   modelActionRefusal,
 } from "@/api/lib/rate-limit/model-action-admission";
 import type { FillModelTimeOf } from "@/api/lib/templates/fill-request-time";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 import type {
   AiFillAdmission,
@@ -261,7 +261,7 @@ export const buildTemplateFillAiWiring = (
                 safeDb,
                 serviceTier: "standard",
                 userId,
-                workspaceId,
+                workspaceId: workspaceId ?? noMatter("organization"),
               },
               feature,
               modelTask: "short-text",

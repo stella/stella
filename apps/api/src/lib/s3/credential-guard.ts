@@ -12,7 +12,7 @@
  */
 import { Result } from "better-result";
 
-import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 
 import { errorTag } from "@/api/lib/errors/utils";
 import {
@@ -94,7 +94,7 @@ export type S3CredentialLifecycle = {
     signal: AbortSignal,
   ) => Promise<void>;
   /** Starts the shared deadline; tests fire it at a chosen point. */
-  scheduleTimeout?: WithTimeoutScheduler;
+  scheduleTimeout?: ScheduleTimeout;
 };
 
 export type S3CredentialGuard = {

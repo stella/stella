@@ -1,11 +1,13 @@
 import {
   isTaggedError,
   panic,
+  Result,
   TaggedError,
   UnhandledException,
 } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat/transport-error";
 import type { ChatTransportErrorCode } from "@stll/anonymize-chat/transport-error";
 import { ApiProtocolFailure, type ApiTransportError } from "@stll/api-client";
@@ -19,6 +21,12 @@ import {
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
 } from "@stll/api-contract/agent-skills";
+import {
+  AI_ERROR_KINDS,
+  AI_FAILURE_CODES,
+  isFixedInAISettings,
+} from "@stll/api-contract/ai-errors";
+import type { AISettingsFailureKind } from "@stll/api-contract/ai-errors";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
@@ -40,9 +48,9 @@ import {
   CLAUSE_LIMIT_ERROR_CODE,
   CLAUSE_VERSION_LIMIT_ERROR_CODE,
   ENCRYPTED_CONTENT_ERROR_CODE,
-  FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
+  MATTER_DELETION_BUSY_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
   normalizeApiError,
   parseApiErrorValue,
@@ -96,6 +104,10 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/sharepoint-access";
 import {
+  BILLING_GUIDELINE_RESTRICTED_SKILL_CODE,
+  SKILL_ACCESS_ERROR,
+} from "@stll/api-contract/skill-access";
+import {
   SSO_SETTINGS_REFUSAL_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
   type SsoSettingsRefusalCode,
@@ -105,7 +117,10 @@ import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-conta
 import { getCoreTranslator, getTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/ai-execution/chat-permission-levels";
-import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
+import {
+  AI_FAILURE_ERROR_KEYS,
+  aiErrorKindFromMessage,
+} from "@/lib/errors/ai-failure";
 import { API_ERROR_TAG } from "@/lib/errors/api-tag";
 import { ClientOperationError } from "@/lib/errors/client";
 import { INVOICE_ISSUE_ERROR_KEYS } from "@/lib/errors/invoice-issue";
@@ -263,6 +278,14 @@ const DEFAULT_RETRY_BASE_MS = 1000;
 const DEFAULT_RETRY_MAX_MS = 30_000;
 /** The body field a refusal's `Retry-After` is carried in. */
 export const RETRY_AFTER_MS_DETAIL = "retryAfterMs";
+
+/** A `Retry-After` in seconds as a delay, or nothing when it says no such thing. */
+export const retryAfterMsFrom = (headers: Headers): number | undefined => {
+  const seconds = parseIntegerToken(headers.get("retry-after"), {
+    sign: "unsigned",
+  });
+  return Result.isOk(seconds) ? seconds.value * 1000 : undefined;
+};
 
 /** How long a 503 said to wait before asking again, when it said. */
 export const serviceBusyRetryAfterMs = (error: unknown): number | undefined => {
@@ -642,6 +665,12 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.invalidConfig]: "errors.apiCodes.ssoInvalidConfig",
   [SSO_SETTINGS_REFUSAL_CODE.lastProviderWhileRequired]:
     "errors.apiCodes.ssoLastProviderWhileRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.providerInUseWhileRequired]:
+    "errors.apiCodes.ssoProviderInUseWhileRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.providerLimitReached]:
+    "errors.apiCodes.ssoProviderLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.domainLimitReached]:
+    "errors.apiCodes.ssoDomainLimitReached",
   [SSO_SETTINGS_REFUSAL_CODE.providerRequired]:
     "errors.apiCodes.ssoProviderRequired",
   [SSO_SETTINGS_REFUSAL_CODE.membersNotSignedIn]:
@@ -673,11 +702,16 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.pendingNotFound]: STATUS_ERROR_KEYS.notFound,
   [SSO_SETTINGS_REFUSAL_CODE.seatLimitReached]:
     "errors.apiCodes.ssoSeatLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.memberLimitReached]:
+    "errors.apiCodes.ssoMemberLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.requestProviderRemoved]:
+    "errors.apiCodes.ssoRequestProviderRemoved",
   [SSO_SETTINGS_REFUSAL_CODE.alreadyReviewed]:
     "errors.apiCodes.ssoAlreadyReviewed",
   [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotFound]: STATUS_ERROR_KEYS.notFound,
   [SSO_SETTINGS_REFUSAL_CODE.scimTokenLimitReached]:
     "errors.apiCodes.scimTokenLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotActive]: STATUS_ERROR_KEYS.conflict,
   [SSO_SETTINGS_REFUSAL_CODE.scimOperationFailed]:
     "errors.apiCodes.scimOperationFailed",
 } as const satisfies Record<SsoSettingsRefusalCode, TranslationKey>;
@@ -698,11 +732,12 @@ export const CHAT_TRANSPORT_ERROR_KEYS = {
     "errors.apiCodes.localRunAnonymizedRefusal",
   [CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed]:
     "chat.sendErrorAnonymizationFailed",
+  [CHAT_TRANSPORT_ERROR_CODE.anonymizationLimitReached]:
+    "chat.sendErrorAnonymizationLimit",
 } as const satisfies Record<ChatTransportErrorCode, TranslationKey>;
 
 const CODE_ERROR_KEYS = {
   [TIME_ENTRY_RATE_REQUIRED_CODE]: "billing.rates.effectiveRateRequired",
-  [FLOW_REVIEW_STEP_CHANGED_CODE]: "errors.apiCodes.flowReviewStepChanged",
   [IDEMPOTENCY_IN_PROGRESS_CODE]: "errors.apiCodes.idempotencyInProgress",
   [IDEMPOTENCY_KEY_REUSED_CODE]: "errors.apiCodes.idempotencyKeyReused",
   ...AI_FAILURE_ERROR_KEYS,
@@ -750,6 +785,7 @@ const CODE_ERROR_KEYS = {
     "internalLibrary.collectionLimitReached",
   [CATEGORY_NOT_FOUND_ERROR_CODE]: "templates.categoryMissing",
   [CLAUSE_VERSION_LIMIT_ERROR_CODE]: "clauses.versionLimitReached",
+  [MATTER_DELETION_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   [MEMBER_REMOVAL_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   access_denied: "errors.apiCodes.accessDenied",
   vat_rate_missing: "errors.apiCodes.vatRateMissing",
@@ -757,6 +793,13 @@ const CODE_ERROR_KEYS = {
   advance_deduction_refused: "billing.invoices.deduction.refused",
   invoice_transition_unavailable:
     "errors.apiCodes.invoiceTransitionUnavailable",
+  invoice_replacement_live: "billing.invoices.removal.replacementLive",
+  correction_credit_note_first:
+    "billing.invoices.removal.replacementAfterCreditNote",
+  credit_note_lines_mixed: "billing.invoices.removal.creditNoteLinesMixed",
+  credit_note_replacement_issued: "billing.invoices.removal.replacementIssued",
+  credit_note_replacement_reopened:
+    "billing.invoices.removal.replacementReopened",
   invoice_refund_unavailable: "billing.refunds.unavailable",
   invoice_receipt_refunded: "billing.refunds.voidFirst",
   invoice_export_advance_deduction_unsupported:
@@ -764,6 +807,11 @@ const CODE_ERROR_KEYS = {
   account_deletion_otp_expired: "errors.apiCodes.accountDeletionOtpExpired",
   account_deletion_otp_invalid: "errors.apiCodes.accountDeletionOtpInvalid",
   comment_mention_no_access: "errors.apiCodes.commentMentionNoAccess",
+  chat_comment_mention_not_reader:
+    "errors.apiCodes.chatCommentMentionNotReader",
+  chat_message_not_found: "errors.apiCodes.chatMessageNotFound",
+  comment_mention_document_closed:
+    "errors.apiCodes.commentMentionDocumentClosed",
   [LEGAL_HOLD_ACTIVE]: "errors.apiCodes.legalHoldActive",
   account_deletion_sole_owner: "errors.apiCodes.accountDeletionSoleOwner",
   account_deletion_task_reassignment_invalid:
@@ -824,6 +872,8 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.practiceJurisdictionLimitReached",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
+  signal_deadline_date_fixed: "errors.apiCodes.signalDeadlineDateFixed",
+  signal_due_date_not_applicable: "errors.apiCodes.signalDueDateNotApplicable",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:
     "errors.apiCodes.skillFromChatAnonymizedThread",
   [SKILL_FROM_CHAT_REFUSAL_CODE.emptyThread]:
@@ -842,6 +892,18 @@ const CODE_ERROR_KEYS = {
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,
   [API_VERSION_CONFLICT_ERROR_CODE]: "errors.apiCodes.versionConflict",
+  [BILLING_GUIDELINE_RESTRICTED_SKILL_CODE]:
+    "errors.apiCodes.billingGuidelineRestrictedSkill",
+  [SKILL_ACCESS_ERROR.billingGuideline]:
+    "errors.apiCodes.skillAccessBillingGuideline",
+  [SKILL_ACCESS_ERROR.forbidden]: "errors.apiCodes.skillAccessForbidden",
+  [SKILL_ACCESS_ERROR.invalidCursor]: STATUS_ERROR_KEYS.validation,
+  [SKILL_ACCESS_ERROR.reviewRequired]:
+    "knowledge.agentSkills.share.reviewAgain",
+  [SKILL_ACCESS_ERROR.pendingDraft]: "errors.apiCodes.skillAccessPendingDraft",
+  [SKILL_ACCESS_ERROR.lastAdmin]: "errors.apiCodes.skillAccessLastAdmin",
+  [SKILL_ACCESS_ERROR.notFound]: STATUS_ERROR_KEYS.notFound,
+  [SKILL_ACCESS_ERROR.privateSkill]: "errors.apiCodes.skillAccessPrivateSkill",
   [ORGANIZATION_GROUP_ERROR.notFound]: STATUS_ERROR_KEYS.notFound,
   [ORGANIZATION_GROUP_ERROR.memberNotFound]: STATUS_ERROR_KEYS.notFound,
   [ORGANIZATION_GROUP_ERROR.nameTaken]:
@@ -1005,6 +1067,21 @@ export const internalToolErrorMessage = (error: APIError): string => {
     return error.rawMessage;
   }
   return error.message;
+};
+
+/** What the organization fixes in its AI settings, or null for any other
+ *  failure: a refused request says so by its code, a failed chat turn by its
+ *  kind. */
+export const aiSettingsFailureKind = (
+  error: unknown,
+): AISettingsFailureKind | null => {
+  const code = chatRefusal(error)?.code;
+  const kind =
+    AI_ERROR_KINDS.find((known) => AI_FAILURE_CODES[known] === code) ??
+    (error instanceof Error
+      ? aiErrorKindFromMessage(error.message)
+      : undefined);
+  return isFixedInAISettings(kind) ? kind : null;
 };
 
 /** The names of the matters a refusal lists in its `matters` detail. */

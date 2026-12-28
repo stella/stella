@@ -338,7 +338,7 @@ const RESTRICTED_IMPORT_RULES = {
       owners: [ICON_MODULE, "packages/ui/src/icons.test.ts"],
     },
   ],
-  // Production modules of the API and the packages import no test source
+  // Production modules of the apps and the packages import no test source
   // (`isTestFile`: a test/, tests/ or __tests__/ directory, or a *.test.* or
   // *.spec.* file); the scope (production versus test files) is set by the
   // rule's override in oxlint.config.ts.

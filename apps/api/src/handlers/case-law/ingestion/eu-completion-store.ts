@@ -16,7 +16,7 @@ import {
   sql,
   type SQLWrapper,
 } from "drizzle-orm";
-import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
+import { alias, type PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import {
   OBSERVATION_DETAIL,
@@ -50,6 +50,7 @@ import {
 } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import {
   replayWrite,
@@ -121,7 +122,9 @@ const QUIESCENT = [
 ] as const;
 export class CompletionPayloadTooLarge extends TaggedError(
   "CompletionPayloadTooLarge",
-)<{ message: string }> {}
+)<{
+  message: string;
+}> {}
 export class CompletionApprovalError extends TaggedError(
   "CompletionApprovalError",
 )<{
@@ -134,6 +137,8 @@ export class CompletionApprovalError extends TaggedError(
     | "database";
   cause?: unknown;
 }> {}
+const marked = alias(caseLawDecisions, "marked");
+
 /**
  * Neither emptied by a corpus withdrawal nor withdrawn from publication: a
  * decision withdrawn from publication is rebuilt only by its withdrawal's
@@ -142,7 +147,7 @@ export class CompletionApprovalError extends TaggedError(
 export const euCompletionDecisionNotWithdrawn = (
   decisionId: SQLWrapper = sql`${caseLawDecisions}.${sql.identifier("id")}`,
 ) =>
-  sql<boolean>`(NOT EXISTS (SELECT 1 FROM ${caseLawIndexJobs} withdrawal JOIN ${caseLawDecisions} document ON document.id = withdrawal.decision_id WHERE withdrawal.decision_id = ${decisionId} AND withdrawal.operation = 'withdraw' AND withdrawal.status = 'succeeded' AND document.fulltext IS NULL AND document.document_ast IS NULL AND document.content_hash IS NULL AND document.text_s3_key IS NULL LIMIT 1) AND NOT EXISTS (SELECT 1 FROM ${caseLawDecisions} marked WHERE marked.id = ${decisionId} AND marked.text_withdrawn_at IS NOT NULL))`;
+  sql<boolean>`(NOT EXISTS (SELECT 1 FROM ${caseLawIndexJobs} withdrawal JOIN ${caseLawDecisions} document ON document.id = withdrawal.decision_id WHERE withdrawal.decision_id = ${decisionId} AND withdrawal.operation = 'withdraw' AND withdrawal.status = 'succeeded' AND document.fulltext IS NULL AND document.document_ast IS NULL AND document.content_hash IS NULL AND document.text_s3_key IS NULL LIMIT 1) AND NOT EXISTS (SELECT 1 FROM ${caseLawDecisions} marked WHERE marked.id = ${decisionId} AND (marked.text_withdrawn_at IS NOT NULL OR NOT ${loadableDecisionSql(marked)})))`;
 const MIRROR_REPAIR_REQUIRED = "canonical mirror repair required";
 const GLOBAL_CONTROL = "global";
 const sourceControl = (sourceId: EuCompletionReceipt["sourceId"]) =>

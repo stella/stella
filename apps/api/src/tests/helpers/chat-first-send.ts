@@ -71,6 +71,7 @@ import {
   asTestRaw,
 } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
@@ -215,6 +216,7 @@ export const createFirstSendHarness = async ({
     caseLawDb,
     compactMessagesForContext,
     createRefRegistry: createChatRefRegistry,
+    announceCommentsChange: () => undefined,
     flushSearchRepairs: async () => undefined,
     legislationDb,
     titleCompletionDeps: cloudOnlyCompletionDeps,
@@ -490,7 +492,7 @@ export const createFirstSendHarness = async ({
       ...carried,
       ...(consult === undefined ? {} : { consult }),
       message,
-      runId: `run-${message.id}`,
+      runId: webChatRunId(),
       sendMode: CHAT_SEND_MODE.rawOverride,
       threadId,
       ...(workspaceId === null ? {} : { workspaceId }),

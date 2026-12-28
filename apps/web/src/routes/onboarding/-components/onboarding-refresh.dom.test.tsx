@@ -1,10 +1,16 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import {
   drainReactScheduler,
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
+
+import {
+  REFUSED_GOOGLE_KEY,
+  refusedGoogleKeyText,
+} from "@/__fixtures__/provider-refusal";
 
 GlobalRegistrator.register({
   settings: {
@@ -49,6 +55,8 @@ const ENROLMENT_PATH = "/v1/organization-settings/feature-enrolments/";
 type OpenWizardOptions = {
   /** How the API answers the switch for one's own subscription. */
   enrolment?: "refused" | "saved";
+  /** How the API answers the save of the key as setup ends. */
+  keySave?: "refused" | "saved";
   /** What the provider says about a key. */
   validateKey?: () => Promise<{ error: string | null; valid: boolean }>;
 };
@@ -56,6 +64,7 @@ type OpenWizardOptions = {
 /** Opens the wizard for someone without an organization yet. */
 const openWizard = async ({
   enrolment = "saved",
+  keySave = "saved",
   validateKey = async () => await Promise.resolve({ error: null, valid: true }),
 }: OpenWizardOptions = {}) => {
   const writes: { path: string; body: unknown }[] = [];
@@ -78,7 +87,9 @@ const openWizard = async ({
         return Response.json(await validateKey());
       }
       if (url.pathname.endsWith("/organization-settings/ai-config")) {
-        return Response.json({ success: true });
+        return keySave === "refused"
+          ? Response.json(REFUSED_GOOGLE_KEY, { status: 400 })
+          : Response.json({ success: true });
       }
       if (
         url.pathname.endsWith("/organizations") &&
@@ -301,6 +312,29 @@ test("a subscription left for a key turns nothing on and saves the key", async (
     writes.find(({ path }) => path.endsWith("/organization-settings/ai-config"))
       ?.body,
   ).toMatchObject({ providers: [{ apiKey: "team-key", provider: "google" }] });
+});
+
+test("a key refused as setup ends is explained in the provider's words", async () => {
+  const notice = spyOn(stellaToast, "add").mockImplementation(() => "notice");
+  const { ui } = await openWizard({ keySave: "refused" });
+  await goToAI(ui);
+  chooseAI(ui, messages.organization.aiConfig.apiKey);
+  typeKey(ui, "team-key");
+  goOn(ui, messages.onboarding.continue);
+  await finish(ui);
+  const { description } =
+    notice.mock.calls
+      .flat()
+      .find(({ title }) => title === messages.onboarding.aiConfigFailed) ??
+    panic("a notice about the key");
+  const shown = render(
+    <IntlProvider locale="en" messages={messages}>
+      {description}
+    </IntlProvider>,
+  );
+  expect(shown.getByRole("alert").textContent).toBe(
+    refusedGoogleKeyText(messages.organization.aiConfig.providerKeyInvalid),
+  );
 });
 
 test("a switch that fails does not hold setup up and says where to find it", async () => {

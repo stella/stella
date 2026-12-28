@@ -53,6 +53,7 @@ testRlsWriteWorkflow(
       updatedAt: new Date(await skill.version(own)),
       baseRevisionId,
     });
+    await skill.grantLawyerEdit();
     await verify({
       read: skill.read,
       before,

@@ -2,7 +2,7 @@ import { Result, TaggedError } from "better-result";
 
 import { StoredRawReadError } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { StoredRawResultReader } from "@stll/case-law-ingestion-core/ingestion-types";
-import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 
 import { envBase } from "@/api/env-base";
 import {
@@ -56,7 +56,7 @@ type StoredRawReadPolicy = Pick<S3CredentialRefreshOptions, "mode"> & {
 export const createStoredRawS3Reader =
   (
     readObject: StoredRawObjectReader = readS3ObjectBounded,
-    scheduleTimeout?: WithTimeoutScheduler,
+    scheduleTimeout?: ScheduleTimeout,
     readTombstones = readCorpusTombstones,
   ) =>
   async (

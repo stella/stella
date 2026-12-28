@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { statedUntilFields } from "@stll/api-contract/legislation-expression";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import type { LegalToday } from "@stll/api-contract/public-country-legal-day";
 import { wordingDayOf } from "@stll/api-contract/statute-version";
@@ -159,6 +160,7 @@ const readPreviewAt = async (
 
   return projectProvisionPreview({
     ...preview,
+    ...statedUntilFields(version),
     // The publisher's anchor grammar is the country's: a client reads the
     // blocks' list nesting off their anchors through it.
     country: version.country,

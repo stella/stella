@@ -163,6 +163,9 @@ const TOOL_COVERAGE = {
   remember: excluded(
     "only a run the member approved the call for may make it; memory-recall.integration.test.ts runs it over the transport",
   ),
+  suggest_changes: excluded(
+    "only a run the member approved the call for may make it, and a page answers it; document-edit-tools.db.test.ts runs it over the transport",
+  ),
   search_memory: excluded(
     "the default surface serves it to an agent run only; memory-recall.integration.test.ts runs it over the transport",
   ),

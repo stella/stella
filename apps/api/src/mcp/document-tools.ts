@@ -109,6 +109,7 @@ import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limit
 import {
   brandPersistedEntityId,
   brandPersistedEntityVersionId,
+  brandPersistedFieldId,
   brandPersistedPropertyId,
 } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
@@ -2094,8 +2095,6 @@ const fileChatFileAsDocument = async ({
       safeDb: context.safeDb,
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
     },
-    // Only a member's own upload starts flows.
-    afterCreate: undefined,
     signal: context.request?.signal ?? AbortSignal.any([]),
     createEntity: context.testDependencies?.createEntityFromBufferOnce,
   });
@@ -2635,6 +2634,7 @@ const handleListPropertiesTool: TypedMcpToolHandler<
     tx
       .select({
         createdAt: propertyPageCursorCodec.cursorValue.as("created_at_cursor"),
+        updatedAt: properties.updatedAt,
         id: properties.id,
         name: properties.name,
         content: properties.content,
@@ -2658,6 +2658,7 @@ const handleListPropertiesTool: TypedMcpToolHandler<
     name: property.name,
     valueType: property.content.type,
     status: property.status,
+    updatedAt: property.updatedAt.toISOString(),
     writeMethod: PROPERTY_WRITE_METHODS[property.content.type],
   }));
 
@@ -2741,6 +2742,14 @@ const setFieldValueContentSchema = v.variant("type", [
 const setFieldValueArgsSchema = nullAsAbsent(
   v.strictObject({
     document_id: uuidInputSchema("Document ID whose cell to set"),
+    expected_field_id: v.optional(
+      v.pipe(
+        v.union([v.pipe(v.string(), v.uuid()), v.literal("empty")]),
+        v.description(
+          "Field ID from read_document or 'empty' for an unset cell.",
+        ),
+      ),
+    ),
     property_id: uuidInputSchema("Property ID, as returned by list_properties"),
     content: v.pipe(
       setFieldValueContentSchema,
@@ -2814,6 +2823,21 @@ const handleSetFieldValueTool: TypedMcpToolHandler<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
+  const expectedFieldId = parsed.output.expected_field_id;
+  if (expectedFieldId === undefined) {
+    return structuredErrorResult({
+      code: "validation_error",
+      message: "Pass expected_field_id from the version you read.",
+      hint: "Call read_document and copy the field id as expected_field_id, or pass 'empty' if there is no cell for this property.",
+      issues: [
+        {
+          path: "expected_field_id",
+          message: "Missing expected_field_id",
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
+    });
+  }
 
   const entityId = brandPersistedEntityId(parsed.output.document_id);
   const owner = await resolveEntityWorkspace({ context, entityId });
@@ -2837,6 +2861,10 @@ const handleSetFieldValueTool: TypedMcpToolHandler<
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
       entityId,
       propertyId: brandPersistedPropertyId(parsed.output.property_id),
+      expectedFieldId:
+        expectedFieldId === "empty"
+          ? "empty"
+          : brandPersistedFieldId(expectedFieldId),
       content: toFieldContent(parsed.output.content),
       // A null int clear still names its type, so it must match the property.
       expectedType: parsed.output.content.type,
@@ -3026,10 +3054,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Set a document property cell. Pass document_id, property_id from " +
-      "list_properties, and content matching the property's type: 'text' string; " +
-      "'single-select' string or null; 'multi-select' string array; 'date' ISO value " +
-      "or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+      "Set a document property with expected_field_id. Empty content clears the cell.",
     inputSchema: setFieldValueArgsSchema,
     // Not idempotent: writeFieldValue unconditionally deletes/reinserts and
     // reindexes the cell and records a fresh audit event + updatedAt bump on

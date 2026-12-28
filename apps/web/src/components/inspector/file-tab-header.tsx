@@ -7,6 +7,8 @@ import { Button } from "@stll/ui/button";
 import type { ContextMenuSurfaceOpenEvent } from "@stll/ui/entity-actions";
 import { Maximize2Icon, Minimize2Icon, PrinterIcon } from "@stll/ui/icons";
 
+import { DocxDocumentStatus } from "@/components/docx/docx-document-status";
+import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
 import { fileExtensionSuffix } from "@/components/file-extension-suffix";
 import { DesktopOpenButton } from "@/components/inspector/desktop-open-button";
 import { DownloadSplitButton } from "@/components/inspector/download-rendition-menu";
@@ -88,6 +90,16 @@ export const getFileTabHeaderProps = ({
       onCancel: () => setEditingTabId(null),
       suffix: fileExtensionSuffix(tab.label),
     },
+    status: (
+      <DocxDocumentStatus
+        document={{
+          entityId: tab.entityId,
+          fileFieldId: tab.id,
+          workspaceId: tab.workspaceId,
+        }}
+        header={DOCX_EDITOR_SLOT.inspector}
+      />
+    ),
   }) satisfies Omit<ComponentProps<typeof InspectorTabHeader>, "actions">;
 
 type FileTabHeaderActionsOptions = {

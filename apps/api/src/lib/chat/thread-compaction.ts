@@ -41,7 +41,7 @@ import type { ChatCompactionMemoryEligibility } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
-import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
+import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
@@ -58,7 +58,7 @@ import {
   MAX_TEXT_PART_CHARS,
   MESSAGE_OVERHEAD_TOKENS,
   renderTaggedValue,
-  safeStringify,
+  stringifyForModel,
   truncateForCompaction,
 } from "@/api/lib/chat/compaction-tokens";
 import { chatMessageCursorCodec } from "@/api/lib/chat/message-cursor";
@@ -71,10 +71,12 @@ import {
 import type { ThreadStoredContentSendMode } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import type { TimestampIdCursor } from "@/api/lib/db-pagination";
+import type { ChatStoredContentEgressHold } from "@/api/lib/db/aggregate-lock";
 import { ProviderCallError } from "@/api/lib/errors/provider-call-error";
 import { resolveThreadMemoryExtractionAccess } from "@/api/lib/memory/memory-access";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 /**
  * Rows one run may pull past the checkpoint cursor. The bound is what makes a
@@ -163,7 +165,12 @@ export type ChatCompactionOutcome =
    * The thread's turns ran on the member's computer by then, so neither
    * happened: a cloud model writes the summary, and none reads such a thread.
    */
-  | { type: "member-computer" };
+  | { type: "member-computer" }
+  /**
+   * A transaction waited for the owner's fence while the model was writing, so
+   * the call was stopped and nothing of it was kept.
+   */
+  | { type: "gave-way" };
 
 type RunChatThreadCompactionOptions = {
   abortSignal: AbortSignal;
@@ -192,12 +199,14 @@ type RunChatThreadCompactionOptions = {
   triggerTokens: number;
   userId: SafeId<"user">;
   withStoredContentEgress: WithThreadStoredContentEgress;
-  analytics?: ChatCompactionAnalytics | undefined;
+  usageDb?: SafeDb;
 };
 
 type ChatCompactionSummarize = (
   prompt: IncrementalSummaryPrompt,
   authority: ChatCompactionDispatchAuthority,
+  /** Ends the call: the run's own signal, or a waiter for the owner's fence. */
+  abortSignal: AbortSignal,
 ) => Promise<string>;
 
 /**
@@ -206,18 +215,10 @@ type ChatCompactionSummarize = (
  * claim's older scope to drive provider-bound redaction.
  */
 type ChatCompactionDispatchAuthority = {
+  workspaceId: SafeId<"workspace"> | null;
   dataWorkspaceIds: readonly SafeId<"workspace">[];
   type: "authorized";
 };
-
-type ChatCompactionAnalytics = Pick<
-  TanStackAIAnalyticsCallbacks,
-  | "captureError"
-  | "captureUnsentEnd"
-  | "forModel"
-  | "middlewareFor"
-  | "openRequest"
->;
 
 /**
  * Advance one thread's checkpoint chain by a single bounded step.
@@ -235,7 +236,8 @@ export const runChatThreadCompaction = async (
     signal: options.abortSignal,
     threadId: options.threadId,
     userId: options.userId,
-    work: async () => await runChatThreadCompactionUnderEgressFence(options),
+    work: async (hold) =>
+      await runChatThreadCompactionUnderEgressFence(options, hold),
   });
   if (fenced.isErr()) {
     return Result.err(
@@ -251,6 +253,7 @@ export const runChatThreadCompaction = async (
 
 const runChatThreadCompactionUnderEgressFence = async (
   options: RunChatThreadCompactionOptions,
+  hold: ChatStoredContentEgressHold,
 ): Promise<Result<ChatCompactionOutcome, ChatCompactionError | SafeDbError>> =>
   await Result.gen(async function* () {
     const { safeDb, threadId } = options;
@@ -326,7 +329,7 @@ const runChatThreadCompactionUnderEgressFence = async (
         return panic(`Unhandled compaction dispatch: ${String(dispatch)}`);
     }
 
-    const summaryMarkdown = yield* Result.await(
+    const summarized = yield* Result.await(
       summarizeDelta({
         authority: dispatch,
         availableMessages:
@@ -336,14 +339,16 @@ const runChatThreadCompactionUnderEgressFence = async (
                 ...deltaSnapshot.delta.messages,
                 deltaSnapshot.delta.nextMessage,
               ],
+        hold,
         options,
         plan,
         priorSummary: checkpoint,
       }),
     );
-    if (summaryMarkdown === null) {
-      return Result.ok<ChatCompactionOutcome>({ type: "no-summary" });
+    if (summarized.type !== "summary") {
+      return Result.ok<ChatCompactionOutcome>({ type: summarized.type });
     }
+    const { summaryMarkdown } = summarized;
 
     const advanced = yield* Result.await(
       safeDb(
@@ -427,6 +432,7 @@ const readActiveCheckpointOnTx = async ({
  * replaced.
  */
 type CompactionGate = {
+  workspaceId: SafeId<"workspace"> | null;
   dataWorkspaceIds: readonly SafeId<"workspace">[];
   epoch: number;
   sendMode: ThreadStoredContentSendMode;
@@ -451,6 +457,7 @@ const readCompactionGateOnTx = async ({
 }): Promise<CompactionGate> => {
   const query = tx
     .select({
+      workspaceId: chatThreads.workspaceId,
       compactionEpoch: chatThreads.compactionEpoch,
       dataWorkspaceIds: chatThreads.dataWorkspaceIds,
       usedAnonymization: chatThreads.usedAnonymization,
@@ -466,6 +473,7 @@ const readCompactionGateOnTx = async ({
   const rows = lock ? await query.for("update") : await query;
   const row = rows.at(0);
   return {
+    workspaceId: row?.workspaceId ?? null,
     dataWorkspaceIds: row === undefined ? [] : row.dataWorkspaceIds,
     // A missing thread cannot match any observed epoch, so the advance
     // declines.
@@ -514,6 +522,7 @@ const authorizeCompactionDispatchOnTx = async ({
     return { type: "superseded" };
   }
   return {
+    workspaceId: gate.workspaceId,
     dataWorkspaceIds,
     type: "authorized",
   };
@@ -826,40 +835,52 @@ const trimToUserTurn = (preserved: readonly DeltaMessage[]): DeltaMessage[] => {
 type SummarizeDeltaOptions = {
   authority: ChatCompactionDispatchAuthority;
   availableMessages: readonly DeltaMessage[];
+  hold: ChatStoredContentEgressHold;
   options: RunChatThreadCompactionOptions;
   plan: Extract<IncrementalCompactionPlan, { type: "compact" }>;
   priorSummary: ChatCompactionCheckpointRow | null;
 };
 
+type SummarizedDelta =
+  | { type: "summary"; summaryMarkdown: string }
+  | { type: "no-summary" }
+  | { type: "gave-way" };
+
 /**
- * Returns `null` rather than an error when the model produces nothing usable.
- * The stored checkpoint stays put and the delta stays intact; the caller turns
- * that into a `no-summary` outcome so the thread is retried rather than settled
- * as complete.
+ * Returns `no-summary` rather than an error when the model produces nothing
+ * usable, and `gave-way` when the call was stopped for a waiter. Either way
+ * the stored checkpoint stays put and the delta stays intact, so the thread is
+ * retried rather than settled as complete.
  */
 const summarizeDelta = async ({
   authority,
   availableMessages,
+  hold,
   options,
   plan,
   priorSummary,
 }: SummarizeDeltaOptions): Promise<
-  Result<string | null, ChatCompactionError>
+  Result<SummarizedDelta, ChatCompactionError>
 > => {
   const summarize = options.summarize ?? createModelSummarizer(options);
   const summaryResult = await Result.tryPromise({
     try: async () => {
       const availableParts = availableMessages.map(deltaMessageParts);
       const projection = createSkillSummaryProjection(availableParts);
-      return await summarize(
-        {
-          newMessages: renderDeltaTranscript(
-            plan.messagesToSummarize,
-            projection.parts,
+      const prompt = {
+        newMessages: renderDeltaTranscript(
+          plan.messagesToSummarize,
+          projection.parts,
+        ),
+        previousCheckpoint: priorSummary?.summaryMarkdown ?? null,
+      };
+      return await hold.giveWay(
+        async (stop) =>
+          await summarize(
+            prompt,
+            authority,
+            AbortSignal.any([options.abortSignal, stop]),
           ),
-          previousCheckpoint: priorSummary?.summaryMarkdown ?? null,
-        },
-        authority,
       );
     },
     catch: (cause) =>
@@ -873,18 +894,44 @@ const summarizeDelta = async ({
     return Result.err(summaryResult.error);
   }
 
-  const summaryMarkdown = summaryResult.value.trim();
-  return Result.ok(summaryMarkdown.length === 0 ? null : summaryMarkdown);
+  if (summaryResult.value.status === "gave-way") {
+    return Result.ok({ type: "gave-way" });
+  }
+  const summaryMarkdown = summaryResult.value.value.trim();
+  return Result.ok(
+    summaryMarkdown.length === 0
+      ? { type: "no-summary" }
+      : { type: "summary", summaryMarkdown },
+  );
 };
 
 const createModelSummarizer =
   (options: RunChatThreadCompactionOptions): ChatCompactionSummarize =>
-  async (prompt, authority) =>
+  async (prompt, authority, abortSignal) =>
     await generateTanStackTextForTask({
       userId: options.admission.userId,
       dataClass: "customer",
-      abortSignal: options.abortSignal,
-      analytics: options.analytics,
+      abortSignal,
+      analytics: createTanStackAIAnalyticsCallbacks({
+        dataClass: "customer",
+        feature: "chat.thread_compaction",
+        modelTask: "chat",
+        orgAIConfig: options.orgAIConfig,
+        modelTier: options.admission.modelTier,
+        properties: { organization_id: options.organizationId },
+        sessionId: options.threadId,
+        traceId: Bun.randomUUIDv7(),
+        usageMetering: {
+          actionType: "background",
+          organizationId: options.organizationId,
+          // Usage already incurred is recorded even if the owner has just
+          // left; reads and the checkpoint write hold the owner's access.
+          safeDb: options.usageDb ?? options.safeDb,
+          serviceTier: "batch",
+          userId: options.userId,
+          workspaceId: authority.workspaceId ?? noMatter("unscoped_chat"),
+        },
+      }),
       caching: resolveCaching({
         promptCachingEnabled: false,
         task: "chat",
@@ -1127,7 +1174,7 @@ const estimateDeltaPartTokens = (part: unknown): number => {
   if (isPersistedAttachmentPart(part)) {
     return FILE_PART_ESTIMATED_TOKENS;
   }
-  return estimateTextTokens(safeStringify(part));
+  return estimateTextTokens(stringifyForModel(part));
 };
 
 const deltaMessageParts = (message: DeltaMessage): unknown[] => {
@@ -1184,7 +1231,7 @@ const renderDeltaPart = (part: unknown): string => {
 
   return renderTaggedValue(
     partTypeTag(part),
-    truncateForCompaction(safeStringify(part), MAX_TEXT_PART_CHARS),
+    truncateForCompaction(stringifyForModel(part), MAX_TEXT_PART_CHARS),
   );
 };
 

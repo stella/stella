@@ -40,6 +40,7 @@ const RangeFixture = ({ noFuture }: { noFuture: boolean }) => {
 };
 
 const DatePickerFixture = () => {
+  const [formDate, setFormDate] = useState<string | null>("2026-03-05");
   const [single, setSingle] = useState<string | null>("2026-03-05");
   const [dateTime, setDateTime] = useState<string | null>("2026-03-05T09:15");
 
@@ -65,18 +66,22 @@ const DatePickerFixture = () => {
         <FieldLabel id="field-label">Date</FieldLabel>
         <DatePickerPopover
           id="field"
+          yearlessDate="next"
           labelledBy="field-label"
+          editable
           variant="field"
           locale="en-US"
-          onChange={noop}
-          value="2026-03-05"
+          onChange={setFormDate}
+          value={formDate}
         />
       </Field>
       <Field>
         <FieldLabel id="empty-field-label">Until</FieldLabel>
         <DatePickerPopover
           id="empty-field"
+          yearlessDate={formDate ? { onOrAfter: formDate } : "nearest"}
           labelledBy="empty-field-label"
+          editable
           variant="field"
           locale="en-US"
           onChange={noop}
@@ -121,6 +126,19 @@ const DatePickerFixture = () => {
         onChange={noop}
         size="touch"
         value="2026-03-05"
+      />
+      <DateRangeFilter
+        editable
+        variant="field"
+        locale="en-US"
+        yearlessDate="nearest"
+        getToday={() => "2026-01-10"}
+        from="2026-09-01"
+        fromLabel="Period start"
+        to={null}
+        toLabel="Period end"
+        onFromChange={noop}
+        onToChange={noop}
       />
     </main>
   );

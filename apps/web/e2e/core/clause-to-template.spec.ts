@@ -99,16 +99,21 @@ test(
     await expect(editor).toBeVisible(ready);
     await expect(editor).toContainText(ORIGINAL_TEXT, ready);
 
+    const opened = await apiGet<ApiOk<"v1/clauses/:clauseId", "get">>(
+      colleague.api,
+      `/clauses/${clause.id}`,
+    );
     // Edit locally, then a second editor saves a competing revision.
     await editor.click(ready);
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type(UPDATED_TEXT);
 
-    await apiWrite(colleague.api, {
+    const published = await apiWrite(colleague.api, {
       method: "post",
       path: "v1/clauses/:clauseId",
       params: { clauseId: clause.id },
       body: {
+        expectedUpdatedAt: opened.updatedAt,
         body: [{ text: COLLEAGUE_TEXT }],
         snapshotVersion: true,
       },
@@ -117,14 +122,48 @@ test(
     await expect(
       page
         .getByRole("alert")
-        .filter({ hasText: "This clause changed elsewhere" }),
+        .filter({ hasText: "This clause was changed elsewhere" }),
     ).toBeVisible(ready);
-    await page
-      .getByRole("button", { name: "Keep my text", exact: true })
-      .click(ready);
-    await expect(page.getByText("This clause changed elsewhere")).toHaveCount(
-      0,
-      ready,
+    const waitForClauseSave = async () =>
+      await page.waitForResponse(
+        (res) =>
+          res.request().method() === "POST" &&
+          new URL(res.url()).pathname.replace(/\/$/u, "") ===
+            `/v1/clauses/${clause.id}`,
+        ready,
+      );
+    const [kept] = await Promise.all([
+      waitForClauseSave(),
+      page
+        .getByRole("button", { name: "Keep my text", exact: true })
+        .click(ready),
+    ]);
+    expect(kept.ok()).toBe(true);
+    expect(kept.request().postDataJSON()).toMatchObject({
+      expectedUpdatedAt: published.updatedAt,
+    });
+    await expect(
+      page.getByText("This clause was changed elsewhere"),
+    ).toHaveCount(0, ready);
+
+    const afterKeep = await apiGet<ApiOk<"v1/clauses/:clauseId", "get">>(
+      request,
+      `/clauses/${clause.id}`,
+    );
+    expect(afterKeep.body.map(({ text }) => text).join(" ")).toContain(
+      UPDATED_TEXT,
+    );
+    const previous = afterKeep.versions.find(
+      ({ version }) => version === published.currentVersion,
+    );
+    if (!previous) {
+      throw new Error("The published clause version is missing");
+    }
+    const saved = await apiGet<
+      ApiOk<"v1/clauses/:clauseId/versions/:versionId", "get">
+    >(request, `/clauses/${clause.id}/versions/${previous.id}`);
+    expect(saved.body.map(({ text }) => text).join(" ")).toContain(
+      COLLEAGUE_TEXT,
     );
 
     const saveVersion = page.getByRole("button", {
@@ -133,13 +172,7 @@ test(
     });
     await expect(saveVersion).toBeEnabled(ready);
     const [savedClause] = await Promise.all([
-      page.waitForResponse(
-        (res) =>
-          res.request().method() === "POST" &&
-          new URL(res.url()).pathname.replace(/\/$/u, "") ===
-            `/v1/clauses/${clause.id}`,
-        ready,
-      ),
+      waitForClauseSave(),
       saveVersion.click(ready),
     ]);
     expect(savedClause.ok()).toBe(true);
@@ -163,6 +196,11 @@ test(
     });
     await expect(syncButton).toBeVisible(ready);
     await syncButton.click(ready);
+    // The loading indicator changes the button's accessible name before
+    // the sync finishes. Wait for the confirmation before leaving the page.
+    await expect(
+      page.getByText("Synced to latest version", { exact: true }),
+    ).toBeVisible(ready);
     await expect(
       syncButton,
       "syncing leaves the page nothing to sync",

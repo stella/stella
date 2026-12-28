@@ -34,6 +34,7 @@ import {
   withAggregateParentBatch,
 } from "@/api/lib/db/aggregate-lock";
 import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
+import { unsavedCopyObjectKeys } from "@/api/lib/entities/unsaved-document-copies";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -352,6 +353,13 @@ export const deleteEntitiesHandler = async function* ({
             }),
           ),
         ),
+      );
+      await recordCleanupRequest(
+        await unsavedCopyObjectKeys(tx, {
+          organizationId,
+          workspaceId,
+          entityIds: deletionEntityIds,
+        }),
       );
       await forEachOcrDerivativePage({
         readPage: async (cursor, limit) =>

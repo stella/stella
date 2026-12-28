@@ -104,6 +104,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/workspaces/:workspaceId",
     },
   ],
+  generateAnswerMarks: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/workspaces/:workspaceId/bounding-boxes",
+    },
+  ],
   importLinkedRecord: [
     {
       type: "handler-route",
@@ -248,6 +255,32 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/chat/threads/:threadId/shares/me",
     },
   ],
+  createThreadComment: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/threads/:threadId/messages/:messageId/comments",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/threads/:threadId/shares/messages/:messageId/comments",
+    },
+  ],
+  updateThreadComment: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/chat/threads/:threadId/comments/:commentId",
+    },
+  ],
+  deleteThreadComment: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/threads/:threadId/comments/:commentId",
+    },
+  ],
   changeChatLimitReminder: [
     {
       type: "handler-route",
@@ -371,6 +404,13 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "PATCH",
       route: "/work-obligations/:workspaceId/:entityId",
+    },
+  ],
+  acknowledgeWorkObligation: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/work-obligations/:workspaceId/:entityId/acknowledge",
     },
   ],
   advanceWorkObligation: [
@@ -583,6 +623,13 @@ export const RESOURCE_MUTATION_WRITES = {
       method: "PUT",
       route: "/organization-settings/members/:memberId/billing",
     },
+  ],
+  shareSkill: [
+    { type: "handler-route", method: "POST", route: "/skills/:skillId/share" },
+  ],
+  manageSkillAccess: [
+    { type: "handler-route", method: "POST", route: "/skills/access/set" },
+    { type: "handler-route", method: "POST", route: "/skills/access/remove" },
   ],
   manageOrganizationGroups: [
     {
@@ -883,6 +930,18 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/law-suggestions",
     },
   ],
+  changeLawSuggestionsOnComputer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/my-law-suggestions",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/my-law-suggestions/stop",
+    },
+  ],
   updateVerificationDecisionModel: [
     {
       type: "handler-route",
@@ -898,6 +957,13 @@ export const RESOURCE_MUTATION_WRITES = {
   ],
   createSkillBuild: [
     { type: "handler-route", method: "POST", route: "/skill-builds" },
+  ],
+  decideSkillCitation: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/skill-builds/skills/:skillId/citation-review",
+    },
   ],
   editSkillBuild: [
     { type: "handler-route", method: "POST", route: "/skill-builds" },
@@ -1278,6 +1344,15 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization/delete",
     } satisfies AuthPluginEndpointWrite<"deleteOrganization">,
     { type: "handler-route", method: "POST", route: "/organizations/leave" },
+  ],
+  inviteMembers: [
+    {
+      type: "auth-plugin-endpoint",
+      plugin: "organization",
+      endpoint: "createInvitation",
+      method: "POST",
+      route: "/organization/invite-member",
+    } satisfies AuthPluginEndpointWrite<"createInvitation">,
   ],
   addDictationVocabulary: [
     {

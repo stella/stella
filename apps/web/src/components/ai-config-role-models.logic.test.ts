@@ -37,7 +37,6 @@ import {
   openAICompatibleModelIdIssue,
   projectDefaultRoleModels,
   projectProviderDefaultRoleModels,
-  PROVIDER_KEYS,
   providerDraftsFromStoredProviders,
   rebaseAIConfigDrafts,
   rebaseDecisionModel,
@@ -55,7 +54,6 @@ import {
 } from "@/components/ai-config-role-models.logic";
 import type {
   AzureFoundryProviderDraft,
-  CatalogProviderValue,
   DecisionModelState,
   OpenAICompatibleProviderDraft,
   ProviderCredentialDraft,
@@ -64,6 +62,8 @@ import type {
   StoredDecisionModel,
   StoredProviderConfig,
 } from "@/components/ai-config-role-models.logic";
+import { PROVIDER_KEYS } from "@/components/ai-providers.logic";
+import type { CatalogProviderValue } from "@/components/ai-providers.logic";
 import { keysOf } from "@/lib/arrays";
 
 const sources = (...providers: CatalogProviderValue[]) =>
@@ -1754,11 +1754,15 @@ type ServerRow = {
 const readBack = (row: ServerRow): StoredProviderConfig => ({
   provider: row.provider,
   // The server's mask of every key as short as these.
-  apiKeyMasked: row.key === undefined ? undefined : "****",
-  apiKeyId: row.key === undefined ? undefined : row.keyId,
-  endpoint: row.endpoint,
-  region: row.region,
-  anthropicWorkspaceId: row.workspace,
+  ...(row.key === undefined ? {} : { apiKeyMasked: "****" }),
+  ...(row.key === undefined || row.keyId === undefined
+    ? {}
+    : { apiKeyId: row.keyId }),
+  ...(row.endpoint === undefined ? {} : { endpoint: row.endpoint }),
+  ...(row.region === undefined ? {} : { region: row.region }),
+  ...(row.workspace === undefined
+    ? {}
+    : { anthropicWorkspaceId: row.workspace }),
   ...(row.provider === "azure_foundry"
     ? {
         deployments: {

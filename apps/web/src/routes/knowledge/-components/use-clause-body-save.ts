@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Result } from "better-result";
 
+import { Temporal } from "@stll/time";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
@@ -14,6 +15,11 @@ import {
   bodyKey,
   type ClauseEditorReviewStatus,
 } from "./clause-ai-tracked-changes";
+import {
+  clauseFieldsScopeId,
+  type ClauseRevision,
+  type ClauseVersion,
+} from "./use-clause-mutations";
 
 const ERROR_CAPTURE = {
   report: {
@@ -32,15 +38,24 @@ const ERROR_CAPTURE = {
 export type ClauseBodyWrite = {
   body: ClauseParagraph[];
   expectedBody: ClauseParagraph[];
+  expectedUpdatedAt: string;
   snapshotVersion?: boolean;
 };
 
 type BodyConflict =
-  { status: "none" } | { status: "choice"; head: ClauseParagraph[] };
+  | { status: "none" }
+  | {
+      status: "choice";
+      head: ClauseRevision;
+      latest?: ClauseRevision;
+      busy?: boolean;
+    };
 type ClauseBodySaveOptions = {
-  initialBody: ClauseParagraph[];
-  persist: (write: ClauseBodyWrite) => Promise<unknown>;
-  readHead?: (() => Promise<ClauseParagraph[]>) | undefined;
+  clauseId: string;
+  initialHead: ClauseRevision;
+  version: ClauseVersion;
+  persist: (write: ClauseBodyWrite) => Promise<ClauseRevision>;
+  readHead?: (() => Promise<ClauseRevision>) | undefined;
   onError: (error: unknown) => void;
   onPersisted?: ((body: ClauseParagraph[]) => void) | undefined;
 };
@@ -97,24 +112,34 @@ const useClauseReviewGate = (getBodyKey: () => string) => {
 };
 
 type ClauseBodyQueueOptions = {
-  initialBody: ClauseParagraph[];
-  reconcile: (head: ClauseParagraph[]) => void;
+  clauseId: string;
+  initialHead: ClauseRevision;
+  reconcile: (head: ClauseRevision) => void;
   report: (error: unknown) => void;
 };
 const useClauseBodyQueue = ({
-  initialBody,
+  clauseId,
+  initialHead,
   reconcile,
   report,
 }: ClauseBodyQueueOptions) => {
-  const tail = useRef(Promise.resolve(true));
+  // Take the revision inside the same mutation scope as a rename or field
+  // save, and hold the turn until acknowledgement or conflict recovery.
+  const { mutateAsync: run } = useMutation({
+    scope: { id: clauseFieldsScopeId(clauseId) },
+    networkMode: "always",
+    retry: false,
+    mutationFn: async (operation: () => Promise<boolean>) => await operation(),
+  });
+  const lastBodySucceeded = useRef(true);
   const pending = useRef(0);
-  const observedKey = useRef(bodyKey(initialBody));
-  const deferredHead = useRef<ClauseParagraph[] | null>(null);
+  const observedKey = useRef(bodyKey(initialHead.body));
+  const deferredHead = useRef<ClauseRevision | null>(null);
   const queuedAcknowledgements = useRef(new Set<string>());
   // Query deliveries feed the imperative save owner; an active write retains
   // its precondition until acknowledgement before reconciling that delivery.
   useExternalSyncEffect(() => {
-    const key = bodyKey(initialBody);
+    const key = bodyKey(initialHead.body);
     if (key === observedKey.current) {
       return;
     }
@@ -123,43 +148,52 @@ const useClauseBodyQueue = ({
       if (queuedAcknowledgements.current.has(key)) {
         return;
       }
-      deferredHead.current = initialBody;
+      deferredHead.current = initialHead;
       return;
     }
-    reconcile(initialBody);
-  }, [initialBody, reconcile]);
+    reconcile(initialHead);
+  }, [initialHead, reconcile]);
 
   const enqueue = async (
     operation: (previousSucceeded: boolean) => Promise<boolean>,
   ) => {
     pending.current += 1;
-    const settled = tail.current.then(async (previousSucceeded) => {
+    return run(async () => {
       const result = await Result.tryPromise(async () =>
-        operation(previousSucceeded),
+        operation(lastBodySucceeded.current),
       );
       pending.current -= 1;
       if (pending.current === 0 && deferredHead.current !== null) {
         const head = deferredHead.current;
         deferredHead.current = null;
-        if (!queuedAcknowledgements.current.has(bodyKey(head))) {
+        if (!queuedAcknowledgements.current.has(bodyKey(head.body))) {
           reconcile(head);
         }
       }
       if (pending.current === 0) {
         queuedAcknowledgements.current.clear();
       }
+      lastBodySucceeded.current = result.isOk() && result.value;
       if (result.isErr()) {
         report(result.error.cause);
         return false;
       }
       return result.value;
     });
-    tail.current = settled;
-    return settled;
   };
   return {
     enqueue,
     hasPending: () => pending.current > 0,
+    // A successful conflict read supersedes earlier queued deliveries. A
+    // fresher delivery may also have arrived while that read was in flight.
+    recovered: (head: ClauseRevision) => {
+      const delivery = deferredHead.current;
+      deferredHead.current = null;
+      return delivery &&
+        Temporal.Instant.compare(delivery.updatedAt, head.updatedAt) > 0
+        ? delivery
+        : head;
+    },
     acknowledge: (next: ClauseParagraph[]) => {
       if (pending.current > 0) {
         queuedAcknowledgements.current.add(bodyKey(next));
@@ -173,11 +207,12 @@ type ClauseBodyTransportOptions = Pick<
   "persist" | "readHead"
 > & {
   getLive: () => ClauseParagraph[];
-  getPersisted: () => ClauseParagraph[];
+  getPersisted: () => ClauseRevision;
   hasConflict: () => boolean;
-  acknowledged: (head: ClauseParagraph[]) => void;
+  acknowledged: (head: ClauseRevision, external?: boolean) => void;
   clearConflict: () => void;
-  reconcile: (head: ClauseParagraph[]) => void;
+  choose: (head: ClauseRevision) => void;
+  reconcile: (head: ClauseRevision) => void;
   report: (error: unknown) => void;
 };
 const useClauseBodyTransport = ({
@@ -188,10 +223,10 @@ const useClauseBodyTransport = ({
   hasConflict,
   acknowledged,
   clearConflict,
+  choose,
   reconcile,
   report,
 }: ClauseBodyTransportOptions) => {
-  const mutation = useMutation({ mutationFn: persist, retry: false });
   const recoverConflict = useLatestCallback(async () => {
     if (!readHead) {
       return;
@@ -202,22 +237,32 @@ const useClauseBodyTransport = ({
       return;
     }
     const head = fetched.value;
-    if (bodyKey(head) === bodyKey(getLive())) {
-      acknowledged(head);
+    if (bodyKey(head.body) === bodyKey(getLive())) {
+      acknowledged(head, true);
       clearConflict();
+      return;
+    }
+    if (hasConflict()) {
+      choose(head);
       return;
     }
     reconcile(head);
   });
   const write = useLatestCallback(
-    async (next: ClauseParagraph[], snapshotVersion?: boolean) => {
-      if (hasConflict()) {
+    async (
+      next: ClauseParagraph[],
+      snapshotVersion?: boolean,
+      pinned?: ClauseRevision,
+    ) => {
+      if (hasConflict() && pinned === undefined) {
         return false;
       }
+      const base = pinned ?? getPersisted();
       const result = await Result.tryPromise(async () =>
-        mutation.mutateAsync({
+        persist({
           body: next,
-          expectedBody: getPersisted(),
+          expectedBody: base.body,
+          expectedUpdatedAt: base.updatedAt,
           ...(snapshotVersion ? { snapshotVersion: true } : {}),
         }),
       );
@@ -231,68 +276,130 @@ const useClauseBodyTransport = ({
         report(error);
         return false;
       }
-      acknowledged(next);
+      if (pinned) {
+        clearConflict();
+      }
+      acknowledged(result.value, pinned !== undefined);
       return true;
     },
   );
   return { write, recoverConflict };
 };
 
+const useClauseReconciliation = (
+  version: ClauseVersion,
+  getLive: () => ClauseParagraph[],
+) => {
+  const [conflict, setConflict] = useState<BodyConflict>({ status: "none" });
+  const conflictRef = useRef<BodyConflict>({ status: "none" });
+  const update = (next: BodyConflict) => {
+    conflictRef.current = next;
+    setConflict(next);
+  };
+  const clearConflict = () => update({ status: "none" });
+  const receive = (
+    head: ClauseRevision,
+    adopt: (head: ClauseRevision) => void,
+  ) => {
+    // Keep a pending choice bound to the revision that raised it.
+    if (conflictRef.current.status === "choice") {
+      update({ ...conflictRef.current, latest: head });
+      return;
+    }
+    const base = version.read();
+    if (
+      head.updatedAt === base.updatedAt &&
+      bodyKey(head.body) === bodyKey(base.body)
+    ) {
+      return;
+    }
+    if (bodyKey(getLive()) === bodyKey(base.body)) {
+      adopt(head);
+      return;
+    }
+    update({ status: "choice", head });
+  };
+  const choose = (head: ClauseRevision) => update({ status: "choice", head });
+  const keep = async (save: (revision: ClauseRevision) => Promise<boolean>) => {
+    const current = conflictRef.current;
+    if (current.status !== "choice" || current.busy) {
+      return false;
+    }
+    update({ ...current, busy: true });
+    return save(current.head).finally(() => {
+      const pending = conflictRef.current;
+      if (pending.status === "choice" && pending.busy) {
+        update({ ...pending, busy: false });
+      }
+    });
+  };
+  const take = (adopt: (head: ClauseRevision) => void) => {
+    if (conflictRef.current.status !== "choice" || conflictRef.current.busy) {
+      return;
+    }
+    const { head, latest } = conflictRef.current;
+    if (
+      latest &&
+      (latest.updatedAt !== head.updatedAt ||
+        bodyKey(latest.body) !== bodyKey(head.body))
+    ) {
+      update({ status: "choice", head: latest });
+      return;
+    }
+    adopt(head);
+  };
+  return { conflict, conflictRef, clearConflict, receive, take, choose, keep };
+};
+
 /** Head acknowledgements, version publication and review persistence share
  * one FIFO. External editor reseeds never count as local edits. */
 export const useClauseBodySave = ({
-  initialBody,
+  clauseId,
+  initialHead,
+  version,
   persist,
   readHead,
   onError,
   onPersisted,
 }: ClauseBodySaveOptions) => {
-  const [body, setBody] = useState(initialBody);
+  const [body, setBody] = useState(initialHead.body);
   const [dirty, setDirty] = useState(false);
-  const [conflict, setConflict] = useState<BodyConflict>({ status: "none" });
-  const live = useRef({ body: initialBody, revision: 0 });
-  const persisted = useRef(initialBody);
-  const versionKey = useRef(bodyKey(initialBody));
-  const conflictRef = useRef<BodyConflict>({ status: "none" });
+  const live = useRef({ body: initialHead.body, revision: 0 });
+  const versionKey = useRef(bodyKey(initialHead.body));
   const review = useClauseReviewGate(() => bodyKey(live.current.body));
-
-  const clearConflict = () => {
-    conflictRef.current = { status: "none" };
-    setConflict({ status: "none" });
-  };
-  const adopt = (head: ClauseParagraph[], published = false) => {
+  const { conflict, conflictRef, clearConflict, receive, take, choose, keep } =
+    useClauseReconciliation(version, () => live.current.body);
+  const adopt = (head: ClauseRevision, published = false) => {
     const wasDirty = bodyKey(live.current.body) !== versionKey.current;
-    persisted.current = head;
-    live.current = { body: head, revision: live.current.revision + 1 };
-    setBody(head);
+    version.acknowledge(head, true);
+    live.current = { body: head.body, revision: live.current.revision + 1 };
+    setBody(head.body);
     if (published || !wasDirty) {
-      versionKey.current = bodyKey(head);
+      versionKey.current = bodyKey(head.body);
     }
-    setDirty(bodyKey(head) !== versionKey.current);
+    setDirty(bodyKey(head.body) !== versionKey.current);
     review.adopt();
     clearConflict();
   };
-  const reconcile = useLatestCallback((head: ClauseParagraph[]) => {
-    if (bodyKey(head) === bodyKey(persisted.current)) {
-      return;
-    }
-    if (bodyKey(live.current.body) === bodyKey(persisted.current)) {
-      adopt(head);
-      return;
-    }
-    conflictRef.current = { status: "choice", head };
-    setConflict({ status: "choice", head });
-  });
+  const reconcile = useLatestCallback((head: ClauseRevision) =>
+    receive(head, adopt),
+  );
   const report = useLatestCallback((error: unknown) => {
     const notified = Result.try(() => onError(error));
     if (notified.isErr()) {
       getAnalytics().captureError(notified.error.cause, ERROR_CAPTURE.report);
     }
   });
-  const queue = useClauseBodyQueue({ initialBody, reconcile, report });
+  const queue = useClauseBodyQueue({
+    clauseId,
+    initialHead,
+    reconcile,
+    report,
+  });
   const { enqueue } = queue;
-  const acknowledged = (next: ClauseParagraph[]) => {
-    persisted.current = next;
+  const acknowledged = (head: ClauseRevision, external = false) => {
+    version.acknowledge(head, external);
+    const next = head.body;
     queue.acknowledge(next);
     review.acknowledge(next);
     const notified = Result.try(() => onPersisted?.(next));
@@ -302,12 +409,15 @@ export const useClauseBodySave = ({
   };
   const { write, recoverConflict } = useClauseBodyTransport({
     persist,
-    readHead,
+    readHead: readHead
+      ? async () => queue.recovered(await readHead())
+      : undefined,
     getLive: () => live.current.body,
-    getPersisted: () => persisted.current,
+    getPersisted: version.read,
     hasConflict: () => conflictRef.current.status === "choice",
     acknowledged,
     clearConflict,
+    choose,
     reconcile,
     report,
   });
@@ -317,8 +427,8 @@ export const useClauseBodySave = ({
       if (conflictRef.current.status === "choice") {
         return false;
       }
-      if (bodyKey(persisted.current) === bodyKey(captured)) {
-        acknowledged(captured);
+      if (bodyKey(version.read().body) === bodyKey(captured)) {
+        acknowledged(version.read());
         return true;
       }
       return write(captured);
@@ -326,10 +436,7 @@ export const useClauseBodySave = ({
       (saved) => saved && bodyKey(live.current.body) === bodyKey(captured),
     );
   });
-  const debouncedSave = useTimedSave({
-    save: flush,
-    waitMs: 1200,
-  });
+  const debouncedSave = useTimedSave({ save: flush, waitMs: 1200 });
   const change = (next: ClauseParagraph[]) => {
     if (bodyKey(next) === bodyKey(live.current.body)) {
       return;
@@ -364,7 +471,8 @@ export const useClauseBodySave = ({
     );
   };
   const sequenceHead = async (
-    operation: (expectedBody: ClauseParagraph[]) => Promise<ClauseParagraph[]>,
+    operation: (base: ClauseRevision) => Promise<ClauseRevision>,
+    source: "restore" | "promotion" = "restore",
   ) => {
     debouncedSave.cancel();
     const captured = live.current;
@@ -377,13 +485,13 @@ export const useClauseBodySave = ({
         return false;
       }
       if (
-        bodyKey(persisted.current) !== bodyKey(captured.body) &&
+        bodyKey(version.read().body) !== bodyKey(captured.body) &&
         !(await write(captured.body))
       ) {
         return false;
       }
       const result = await Result.tryPromise(async () =>
-        operation(persisted.current),
+        operation(version.read()),
       );
       if (result.isErr()) {
         const error = result.error.cause;
@@ -395,8 +503,8 @@ export const useClauseBodySave = ({
         }
         return false;
       }
-      acknowledged(result.value);
-      versionKey.current = bodyKey(result.value);
+      acknowledged(result.value, source === "restore");
+      versionKey.current = bodyKey(result.value.body);
       if (live.current.revision === captured.revision) {
         adopt(result.value, true);
       } else {
@@ -411,21 +519,23 @@ export const useClauseBodySave = ({
     debouncedSave.cancel();
     return flush();
   };
-  const keepMine = async () => {
-    if (conflictRef.current.status !== "choice") {
-      return true;
-    }
-    persisted.current = conflictRef.current.head;
-    clearConflict();
-    return flush();
-  };
-  const takeTheirs = () => {
-    if (conflictRef.current.status !== "choice") {
-      return;
-    }
-    debouncedSave.cancel();
-    adopt(conflictRef.current.head, true);
-  };
+  const keepMine = async () =>
+    keep(async (pinned) => {
+      debouncedSave.cancel();
+      const captured = live.current;
+      const saved = await enqueue(async () =>
+        write(captured.body, false, pinned),
+      );
+      if (saved && captured.revision !== live.current.revision) {
+        debouncedSave();
+      }
+      return saved;
+    });
+  const takeTheirs = () =>
+    take((head) => {
+      debouncedSave.cancel();
+      adopt(head, true);
+    });
   return {
     body,
     dirty,

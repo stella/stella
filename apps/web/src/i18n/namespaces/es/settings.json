@@ -67,7 +67,7 @@
     "changeInSettings": "Inicia sesión en stella para cambiar la configuración de correo.",
     "confirmAction": "Desactivar estos correos",
     "confirmAllAction": "Desactivar todos los correos",
-    "confirmBody": "Desactiva los correos de este tipo de notificación o todos los correos de notificaciones de stella. Puedes volver a activarlos en tu configuración.",
+    "confirmBody": "Dejarás de recibir correos de este tipo de notificación. Puedes volver a activarlos en tu configuración.",
     "confirmTitle": "¿Dejar de recibir estos correos?",
     "doneAllBody": "Ya no recibirás correos de notificaciones de stella. Puedes volver a activarlos en tu configuración.",
     "doneKindBody": "Ya no recibirás correos de: {kind}. Puedes volver a activarlos en tu configuración de stella.",
@@ -75,23 +75,39 @@
     "expiredTitle": "Este enlace ha caducado",
     "invalidTitle": "Este enlace no es válido"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Cuando cambia una ley citada en una habilidad que puedes editar, Claude Code o Codex redacta la sugerencia en tu ordenador con tu propia suscripción. Recibe la redacción anterior y la nueva de la disposición y las líneas afectadas de la habilidad.",
+    "running": "Redactando en tu ordenador una sugerencia por un cambio de la ley",
+    "stopped": "Detenido hasta mañana",
+    "title": "Redactar en tu ordenador sugerencias cuando cambia la ley"
+  },
   "notifications": {
+    "cannotOpen": "Este elemento ya no se puede abrir",
     "empty": "Aún no hay notificaciones",
     "emptyUnread": "No hay notificaciones sin leer",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> ha comentado en un chat",
+      "chatShared": "<bdi>{actorName}</bdi> ha compartido un chat contigo",
       "comment": "<bdi>{actorName}</bdi> ha comentado una tarea",
-      "flowRunAwaitingApproval": "El flujo de trabajo <bdi>{flowName}</bdi> espera tu aprobación",
-      "flowRunCompleted": "El flujo de trabajo <bdi>{flowName}</bdi> ha finalizado",
-      "flowRunFailed": "El flujo de trabajo <bdi>{flowName}</bdi> ha fallado",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> te ha pasado un elemento",
       "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
       "mention": "<bdi>{actorName}</bdi> te ha mencionado en un comentario",
       "reportExportFailed": "Error al exportar tu informe",
       "reportExportSucceeded": "Tu informe está listo",
+      "requestAccepted": "<bdi>{actorName}</bdi> ha aceptado tu solicitud",
+      "requestDeclined": "<bdi>{actorName}</bdi> ha rechazado tu solicitud",
+      "requestReopened": "<bdi>{actorName}</bdi> ha reabierto tu solicitud",
       "taskAssigned": "<bdi>{actorName}</bdi> te ha asignado una tarea"
     },
     "loadOlder": "Cargar anteriores",
     "markAllRead": "Marcar todo como leído",
+    "mute": {
+      "mute": "Silenciar esta tarea. Se le seguirá avisando de las menciones.",
+      "muted": "Silenciada",
+      "unmute": "Silenciada. Reactivar las notificaciones de esta tarea"
+    },
+    "newCount": "{count, plural, one {# nueva} many {# nuevas} other {# nuevas}}",
     "preferences": {
       "channel": {
         "inApp": "En la app",
@@ -102,21 +118,21 @@
           "description": "Cuando tu organización publica un anuncio.",
           "title": "Anuncios"
         },
+        "chatComment": {
+          "description": "Cuando alguien comenta en tu chat o después de tu comentario en uno compartido.",
+          "title": "Comentarios en chats"
+        },
+        "chatShared": {
+          "description": "Cuando alguien comparte un chat contigo por tu nombre.",
+          "title": "Chats compartidos contigo"
+        },
         "comment": {
           "description": "Cuando alguien comenta tu tarea o una que has comentado.",
           "title": "Comentarios en tareas"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Cuando un flujo de trabajo espera tu aprobación.",
-          "title": "Aprobaciones"
-        },
-        "flowRunCompleted": {
-          "description": "Cuando termina un flujo de trabajo que iniciaste.",
-          "title": "Flujos de trabajo finalizados"
-        },
-        "flowRunFailed": {
-          "description": "Cuando falla un flujo de trabajo que iniciaste.",
-          "title": "Flujos de trabajo fallidos"
+        "inboxItemPassedOn": {
+          "description": "Cuando alguien te pasa un elemento.",
+          "title": "Elementos que te han pasado"
         },
         "localRunLimitReset": {
           "description": "Cuando el agente de programación de tu computadora puede continuar un chat por el que preguntaste.",
@@ -133,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Cuando está lista una exportación de informe que iniciaste.",
           "title": "Exportaciones de informes listas"
+        },
+        "requestAccepted": {
+          "description": "Cuando alguien acepta una solicitud tuya.",
+          "title": "Solicitudes aceptadas"
+        },
+        "requestDeclined": {
+          "description": "Cuando alguien rechaza una solicitud tuya.",
+          "title": "Solicitudes rechazadas"
+        },
+        "requestReopened": {
+          "description": "Cuando alguien reabre una solicitud tuya.",
+          "title": "Solicitudes reabiertas"
         },
         "taskAssigned": {
           "description": "Cuando alguien te asigna una tarea.",
@@ -329,25 +357,39 @@
       "tokenHelp": "Marcadores: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Un marcador sin valor se omite junto con su separador."
     },
     "invitations": {
+      "alreadyInvited": "Ya tiene invitación",
+      "alreadyListed": "Ya en la lista: {value}",
+      "alreadyMember": "Ya es miembro",
       "cancelConfirmDescription": "El enlace de invitación enviado a {email} dejará de funcionar. Para volver a invitar a esta persona, envíe una nueva invitación.",
       "cancelInvitation": "Cancelar invitación",
-      "emailAddressLabel": "Dirección de correo electrónico",
-      "emailAddressPlaceholder": "usuario@example.com",
+      "checkThese": "Compruebe estas invitaciones",
+      "editAddress": "Editar {email}",
+      "emailAddressesLabel": "Direcciones de correo electrónico",
       "expires": "Expira",
-      "inviteMember": "Invitar miembro",
-      "inviteMemberDescription": "Enviar una invitación para unirse a su organización",
+      "external": "Externo",
+      "invitePeople": "Invitar a personas",
+      "invitePeopleDescription": "Invite a compañeros u otras personas a su organización.",
       "invited": "Invitado",
       "keepInvitation": "Mantener invitación",
       "noInvitationsFound": "No se encontraron invitaciones",
+      "nobodyToInvite": "Introduzca la dirección de alguien que aún no sea miembro.",
+      "outcomeInvited": "Invitación creada",
+      "outcomeNotSent": "Aún sin enviar",
+      "outcomeRefused": "Sin invitar",
+      "peopleInvited": "{count, plural, one {# persona invitada} many {# personas invitadas} other {# personas invitadas}}",
+      "removeAddress": "Quitar {email}",
       "resendInvitation": "Reenviar invitación",
-      "sendInvitation": "Enviar invitación",
+      "retryAddresses": "{count, plural, one {Reintentar # dirección} many {Reintentar # direcciones} other {Reintentar # direcciones}}",
+      "roleForAll": "Rol para todas las personas de la lista",
+      "sendInvitations": "{count, plural, one {Enviar invitación} many {Enviar # invitaciones} other {Enviar # invitaciones}}",
       "statuses": {
         "accepted": "Aceptada",
         "canceled": "Cancelada",
         "expired": "Caducada",
         "pending": "Pendiente",
         "rejected": "Rechazada"
-      }
+      },
+      "unconfirmedReason": "El servidor no respondió. Reintentar no enviará un segundo correo."
     },
     "matterNumber": {
       "nextPreview": "Siguiente referencia",
@@ -435,7 +477,7 @@
       "confirmDelete": "Confirmar eliminación de cuenta",
       "dangerZone": "Zona de peligro",
       "deleteAccount": "Eliminar cuenta",
-      "deleteAccountConfirmDescription": "¿Está seguro de que desea eliminar su cuenta? Perderá el acceso de forma permanente.",
+      "deleteAccountConfirmDescription": "Perderás el acceso para siempre. También se eliminarán los cambios sin guardar en los documentos, salvo si se aplica una retención legal. Descarga primero lo que quieras conservar.",
       "deleteAccountConfirmationLabel": "Escriba esta frase para continuar",
       "deleteAccountConfirmationPhrase": "La eliminación es irreversible.",
       "deleteAccountOtpDescription": "Hemos enviado un código de verificación de 6 dígitos a su correo electrónico. Ingréselo a continuación para confirmar la eliminación.",
@@ -640,7 +682,7 @@
       "integrationsOverLimit": "Hay demasiados servicios conectados. La IA solo usa las herramientas de los {max} primeros; desconecta uno que no necesites para dejar sitio a otro.",
       "integrationsTitle": "Servicios conectados",
       "mcpAnonymizedLabel": "Endpoint anonimizado",
-      "mcpAnonymizedShortNote": "Las mismas herramientas, con los datos personales enmascarados.",
+      "mcpAnonymizedShortNote": "Las mismas herramientas, con los datos personales enmascarados. La precisión no es del 100 %.",
       "mcpFullNote": "Acceso completo a tus asuntos y documentos.",
       "mcpLawLabel": "Endpoint del corpus jurídico",
       "mcpLawShortNote": "Solo jurisprudencia y legislación públicas, sin datos de asuntos.",
@@ -677,10 +719,15 @@
       "yourFirm": "Tu despacho"
     },
     "organization": {
+      "accessSummary": "Tu acceso",
+      "activityLog": "Registro de actividad",
       "aiClientsAllMembers": "Todos los miembros",
       "aiClientsAllMembersHint": "Los miembros a los que permitas en la columna Asistentes de IA de la tabla de arriba conservan sus conexiones cuando limites el acceso.",
+      "aiClientsAllMembersMenuHint": "Elige «Puede conectar asistentes de IA» en el menú … del miembro en la lista de arriba. Los miembros seleccionados conservarán sus conexiones al limitar el acceso.",
       "aiClientsAllowedMembers": "Solo los miembros que permitas",
       "aiClientsAllowedMembersHint": "Permite a los miembros en la columna Asistentes de IA de la tabla de arriba. Los miembros sin permiso pierden los asistentes de IA que conectaron.",
+      "aiClientsAllowedMembersMenuHint": "Elige «Puede conectar asistentes de IA» en el menú … del miembro en la lista de arriba. Si desmarcas la opción, se desconectarán los asistentes de ese miembro.",
+      "aiClientsCanConnect": "Puede conectar asistentes de IA",
       "aiClientsDisconnected": "{count, plural, one {Se desconectó # conexión de asistente de IA.} other {Se desconectaron # conexiones de asistentes de IA.} many {Se desconectaron # conexiones de asistentes de IA.}}",
       "aiClientsLimitConfirm": "Limitar el acceso",
       "aiClientsLimitDescription": "{count, plural, =0 {Ningún miembro pierde una conexión de asistente de IA.} one {# miembro sin permiso pierde los asistentes de IA que conectó.} many {# miembros sin permiso pierden los asistentes de IA que conectaron.} other {# miembros sin permiso pierden los asistentes de IA que conectaron.}} Los miembros nuevos no tienen permiso hasta que se lo des.",
@@ -713,6 +760,7 @@
         "termAddedToast": "«{value}» se anonimizará siempre para todo el equipo.",
         "title": "Anonimización"
       },
+      "archiveSummary": "También se borrará el registro. Descarga primero la exportación en el plazo de una hora.",
       "auditLogs": "Registro de actividad",
       "auditLogsActionCreate": "Crear",
       "auditLogsActionDelete": "Eliminar",
@@ -989,8 +1037,9 @@
         "description": "Los mensajes enviados desde estos buzones se archivan como salientes; los enviados a ellos, como entrantes. Los cambios también se aplican a los mensajes ya archivados.",
         "invalid": "Un ID de buzón de datos tiene siete letras o dígitos.",
         "remove": "Quitar el buzón de datos {address}",
-        "title": "Buzones de datos de la organización"
+        "title": "Buzones de datos"
       },
+      "deleteSummary": "Elimina definitivamente todos los datos del despacho.",
       "desktopAIActions": {
         "adminOnly": "Solo un administrador de la organización puede cambiar esta configuración.",
         "description": "Las acciones de IA se ejecutan en el ordenador conectado de un miembro cuando puede asumirlas, mediante la suscripción de Codex o Claude Code iniciada en él, y en la nube de stella en caso contrario. Esto incluye los chats que un miembro ejecuta en su ordenador. En el ordenador, lo que la acción necesita se envía a ese proveedor según las condiciones de la suscripción del miembro, no las de stella. Desactívalo para que ninguna acción de IA, tampoco los chats, se ejecute en los ordenadores de los miembros.",
@@ -1047,19 +1096,26 @@
         "description": "stella clasifica los documentos en estos tipos y los playbooks se aplican a ellos.",
         "empty": "Aún no hay tipos de documento",
         "labelAria": "Nombre del tipo de documento",
+        "orderChanged": "La lista cambió. No se guardó el cambio de posición.",
+        "orderFailed": "No se guardó el cambio de posición.",
         "reorder": "Reordenar tipo de documento",
         "title": "Tipos de documentos"
       },
+      "handleAndId": "Nombre corto e ID",
       "knowhowGroupNameTaken": "Ya existe un grupo con este nombre.",
       "knowhowGroups": "Grupos de conocimiento",
       "knowhowGroupsEmpty": "Todavía no hay grupos.",
       "lawSuggestions": {
-        "description": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción, como máximo 5 veces al día. Nada cambia hasta que alguien aprueba la sugerencia. Para ello se usa la clave de IA propia de tu organización.",
+        "description": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción, como máximo 5 veces al día. Nada cambia hasta que alguien aprueba la sugerencia. Se redacta en el ordenador de un miembro que haya aceptado; si no, con la clave de IA propia de tu organización.",
+        "nobodyAgreed": "No se redacta ninguna sugerencia: tu organización no tiene clave de IA propia y ningún miembro ha aceptado que se use su ordenador.",
         "summary": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción. Nada cambia hasta que alguien aprueba la sugerencia.",
         "title": "Sugerencias cuando cambia la ley",
-        "unavailable": "Añade primero la clave de IA propia de tu organización.",
+        "unavailable": "Añade la clave de IA propia de tu organización o permite las acciones de IA en los ordenadores de los miembros.",
         "usedUpToday": "Se han agotado las {limit} sugerencias de hoy. Las próximas llegarán mañana."
       },
+      "leaveOnly": "Salir de la organización",
+      "leaveOrDelete": "Salir de la organización o eliminarla",
+      "leaveSummary": "Perderás el acceso a los datos del despacho y tus tareas abiertas quedarán sin asignar.",
       "legalPractice": "Práctica jurídica",
       "localRuns": {
         "description": "Lo máximo que puede hacer el chat sin preguntar: un agente de programación que ejecuta un chat en el ordenador de un miembro y los pasos en el navegador de un miembro. Un límite más bajo se aplica a partir del siguiente mensaje de cada miembro; una ejecución ya en curso conserva sus permisos.",
@@ -1076,13 +1132,15 @@
       },
       "notificationDetails": {
         "description": "Los correos de notificación y las notificaciones push solo dicen qué pasó, no a qué tarea, asunto o persona se refiere.",
-        "title": "Sin detalles en los correos"
+        "title": "Ocultar detalles en las alertas"
       },
+      "organizationData": "Datos del despacho",
       "organizationIdHint": "Nunca cambia. Sirve para el soporte y las integraciones.",
       "pastInvitations": "Invitaciones anteriores",
       "pendingInvitations": "Invitaciones pendientes",
       "practiceJurisdictions": "Jurisdicciones",
       "practiceJurisdictionsDescription": "El principal aparece primero.",
+      "privacyAndDetails": "Privacidad y datos",
       "promptCaching": {
         "description": "Esto se conoce como caché de prompts. Cuando está activado, stella añade marcadores de caché para que las solicitudes de IA repetidas sobre el mismo documento o hilo cuesten ~10× menos y terminen más rápido. Los prompts en caché permanecen con el proveedor de IA hasta 5 minutos, limitados a tu organización. Al desactivarlo, stella deja de enviar marcadores de caché, pero los proveedores pueden seguir cacheando oportunísticamente; solo un contrato de Zero Data Retention con el proveedor desactiva por completo el cacheo del lado del servidor.",
         "summary": "Las preguntas repetidas sobre un mismo documento cuestan menos y terminan antes. Tu proveedor de IA conserva el contexto hasta 5 minutos.",

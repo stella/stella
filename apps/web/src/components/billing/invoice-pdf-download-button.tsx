@@ -20,7 +20,8 @@ type InvoicePdfDownloadButtonProps = {
   invoiceId: string;
 };
 
-export const InvoicePdfDownloadButton = ({
+/** Downloads the invoice's PDF; a failure says so in a toast. */
+export const useInvoicePdfDownload = ({
   workspaceId,
   invoiceId,
 }: InvoicePdfDownloadButtonProps) => {
@@ -49,7 +50,7 @@ export const InvoicePdfDownloadButton = ({
     );
     return unwrapApiResponse(response);
   };
-  const download = useMutation({
+  return useMutation({
     mutationFn: async () => {
       const { downloadUrl, fileName } = await requestPdf();
       const file = await fetchDeliveredFile(downloadUrl);
@@ -64,7 +65,13 @@ export const InvoicePdfDownloadButton = ({
       notifyUserError(error, t("workspaces.views.exportFailed"));
     },
   });
+};
 
+export const InvoicePdfDownloadButton = (
+  invoice: InvoicePdfDownloadButtonProps,
+) => {
+  const t = useTranslations();
+  const download = useInvoicePdfDownload(invoice);
   return (
     <Button
       aria-busy={download.isPending}

@@ -39,7 +39,7 @@ const exportInvoicesBody = v.object({
   format: v.pipe(
     v.picklist(INVOICE_EXPORT_FORMATS),
     v.description(
-      "xlsx: one row per invoice; xlsx_lines: one row per invoice line; pohoda, money_s3, flexibee: accounting import XML; isdoc: ISDOC 6.0.2; ubl: UBL 2.1 e-invoices per EN 16931; peppol_sk: Peppol BIS Billing 3.0 for Slovak sellers; ksef_fa3: Polish KSeF FA(3) e-invoices (isdoc, ubl, peppol_sk and ksef_fa3 are a zip for several invoices); eso9: ESO9 import sheet; ledes_1998b: LEDES 1998B e-billing file",
+      "xlsx: one row per invoice; xlsx_lines: one row per invoice line; xlsx_payments: active payments and refunds with legacy settlements identified; pohoda, money_s3, flexibee: accounting import XML; isdoc: ISDOC 6.0.2; ubl: UBL 2.1 e-invoices per EN 16931; peppol_sk: Peppol BIS Billing 3.0 for Slovak sellers; ksef_fa3: Polish KSeF FA(3) e-invoices (isdoc, ubl, peppol_sk and ksef_fa3 are a zip for several invoices); eso9: ESO9 import sheet; ledes_1998b: LEDES 1998B e-billing file",
     ),
   ),
   invoiceIds: v.optional(
@@ -109,6 +109,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
       const file = yield* Result.await(
         buildInvoiceExportFile({
           format: body.format,
+          ledger: loaded.ledger,
           records,
           lang: extractLangFromRequest(request) === "cs" ? "cs" : "en",
           packageId: `stella-${Bun.randomUUIDv7()}`,

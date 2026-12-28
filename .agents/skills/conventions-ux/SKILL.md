@@ -96,8 +96,13 @@ should recognise it without reading the name.
   coloured dot, a second wave or a new glyph in its place is a second
   language. A preview of stella is built from the parts stella is built from,
   such as `SidebarPreviewFrame`. An entry carries the icon of what it opens:
-  Matters shows `MatterIcon`, not a document. A thing keeps its word too: the
-  list of sections is "Contents" in a decision, a statute and a book. [review]
+  Matters shows `MatterIcon`, not a document.
+  **One thing, one word on every surface.** Different words must mean
+  different things. Before adding a noun, check the glossary and search
+  existing labels. The list of sections is "Contents" in a decision,
+  a statute and a book. [review]
+- **Use the page's own word.** Memory remembers. Its labels never call
+  what it remembers a note. [check: i18n:check]
 - **One glass on every surface.** `FlutedGlass` takes no artwork and no
   colour: a screen picks `calm` or `heavy`, and the dark theme shows the same
   blue rays. Where no component can draw it (a phone image, an
@@ -325,8 +330,14 @@ in doubt, simpler is better, or skip it.
 
 ## Icon Semantics
 
-- A skill or saved prompt is `SkillIcon` (the graduation cap) everywhere it
-  appears: menus, composer chip, sent message, landing. [review]
+- Skills as a kind (the Skills tab, a menu entry that opens them) are
+  `SkillIcon`, the graduation cap. One particular skill is drawn with
+  `SkillMark` from `@stll/ui/skill-mark` with its stored `icon` name everywhere it appears: list,
+  skill page, menus, composer chip, sent message. The names are the closed
+  set `SKILL_ICONS` in `@stll/ui/skill-icon`; the cap stands for
+  a skill nobody has picked one for. No uploads, emoji or colours, and
+  the set holds no icon that means a matter, a document or an AI action.
+  [review]
 - `AiActionIcon` (the magic wand) is for AI actions: rewrite, refine,
   redraft, search query refinement, prompt editing, AI rename. Do not
   use generic sparkles for this function, and never for a skill. [review]
@@ -412,6 +423,14 @@ padding between them. Depth comes from layered semi-transparent `box-shadow`;
 backgrounds get a subtle `outline: 1px solid rgb(0 0 0 / 0.06)` edge.
 
 ## Interactions & Animations
+
+- **Reordering a list.** Use `ReorderList` and `ReorderHandle` from
+  `@stll/ui/reorder-handle`. Put six dots at the start of the row, before
+  any number. Drag by mouse or touch. A press opens Move up and Move down
+  for people who use a keyboard or prefer not to drag. Keep the active
+  row visible, announce its new position and hide the grip for a single
+  item. Do not draw separate arrow buttons.
+  [test: packages/ui/src/components/reorder-handle.dom.test.tsx]
 
 - **Right-click means the object's own actions.** An object the user
   can act on (a matter, document, message, row, card, sidebar item,
@@ -702,29 +721,10 @@ the default desktop size and again with `--viewport 390x844`, then a
 not the code: you wrote the code, so you read your intentions into it.
 A problem visible in a screenshot is real whatever the code says.
 
-Make each pass on its own:
+1. **The layout.** Run the seven passes in “Review the rendered interface”
+   in `.ai/shared/modules/frontend.md`.
 
-1. **One second.** Glance and look away. You should have seen one
-   thing: the content the screen exists for. "A page" means nothing
-   leads.
-2. **Squint.** Text blurs into grey bars. The screen should reduce to
-   a few masses of clearly different weight, not many equal ones.
-3. **Edges.** Count the distinct left (inline-start) edges of text
-   blocks. Two or three, reused, is composed; more means things were
-   placed one at a time.
-4. **Space.** Related things sit close, unrelated things far. Any
-   empty region is either deliberate or a hole beside a short column
-   or a removed element.
-5. **Accent.** Name where the accent appears. On the primary action
-   and perhaps one other thing it means "here"; in ten places it means
-   nothing. Try removing each badge, repeated label or decorative icon.
-   If the next action and its consequences stay clear, leave it out.
-6. **States.** Empty, loading, error, long content and many items:
-   each one shot, each one designed (see Empty States, Loading States).
-7. **Collisions.** Nothing overlaps text or a control, nothing is
-   clipped, nothing scrolls sideways, at either width or direction.
-
-8. **The newcomer.** Give the picture alone, without its route or the
+2. **The newcomer.** Give the picture alone, without its route or the
    code, to a reviewer who plays a senior partner: excellent at law, no
    interest in software. They answer four questions in their own words.
    What is this page? What is it worth to me? What do I click next?

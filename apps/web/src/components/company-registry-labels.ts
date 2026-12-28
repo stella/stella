@@ -5,6 +5,116 @@ import type { TranslationKey } from "@/i18n/types";
 
 type Details = NonNullable<RegistryHit["details"]>;
 type Registry = Details["registry"];
+type CompaniesHouseRecord = Extract<
+  Details,
+  { registry: "companies-house" }
+>["company"];
+
+const COMPANIES_HOUSE_STATUS = {
+  active: "common.active",
+  dissolved: "search.registryDetails.companiesHouseStatus.dissolved",
+  liquidation: "search.registryDetails.companiesHouseStatus.liquidation",
+  administration: "search.registryDetails.companiesHouseStatus.administration",
+  receivership: "search.registryDetails.companiesHouseStatus.receivership",
+  "voluntary-arrangement":
+    "search.registryDetails.companiesHouseStatus.voluntaryArrangement",
+  "insolvency-proceedings":
+    "search.registryDetails.companiesHouseStatus.insolvencyProceedings",
+  "converted-closed":
+    "search.registryDetails.companiesHouseStatus.convertedClosed",
+  open: "tasks.statusValues.open",
+  closed: "search.registryDetails.companiesHouseStatus.closed",
+  registered: "search.registryDetails.companiesHouseStatus.registered",
+  removed: "search.registryDetails.companiesHouseStatus.removed",
+  unknown: "search.registryDetails.companiesHouseStatus.unknown",
+} as const satisfies Record<
+  CompaniesHouseRecord["status"]["type"],
+  TranslationKey
+>;
+
+// Companies House publishes company_type as open-ended codes. Preserve the
+// register's English legal terms and show any new code unchanged.
+// https://github.com/companieshouse/api-enumerations/blob/master/constants.yml#L54-L90
+const COMPANY_TYPES: Readonly<
+  Record<NonNullable<CompaniesHouseRecord["type"]>, string>
+> = {
+  "private-unlimited": "Private unlimited company",
+  ltd: "Private limited company",
+  plc: "Public limited company",
+  "old-public-company": "Old public company",
+  "private-limited-guarant-nsc-limited-exemption":
+    "Private Limited Company by guarantee without share capital, use of 'Limited' exemption",
+  "limited-partnership": "Limited partnership",
+  "private-limited-guarant-nsc":
+    "Private limited by guarantee without share capital",
+  "converted-or-closed": "Converted / closed",
+  "private-unlimited-nsc": "Private unlimited company without share capital",
+  "private-limited-shares-section-30-exemption":
+    "Private Limited Company, use of 'Limited' exemption",
+  "protected-cell-company": "Protected cell company",
+  "assurance-company": "Assurance company",
+  "oversea-company": "Overseas company",
+  "eeig-establishment":
+    "European Economic Interest Grouping Establishment (EEIG)",
+  "icvc-securities": "Investment company with variable capital",
+  "icvc-warrant": "Investment company with variable capital",
+  "icvc-umbrella": "Investment company with variable capital",
+  "registered-society-non-jurisdictional": "Registered society",
+  "industrial-and-provident-society": "Industrial and Provident society",
+  "northern-ireland": "Northern Ireland company",
+  "northern-ireland-other": "Credit union (Northern Ireland)",
+  llp: "Limited liability partnership",
+  "royal-charter": "Royal charter company",
+  "investment-company-with-variable-capital":
+    "Investment company with variable capital",
+  "unregistered-company": "Unregistered company",
+  other: "Other company type",
+  "european-public-limited-liability-company-se":
+    "European public limited liability company (SE)",
+  "united-kingdom-societas": "United Kingdom Societas",
+  "uk-establishment": "UK establishment company",
+  "scottish-partnership": "Scottish qualifying partnership",
+  "charitable-incorporated-organisation":
+    "Charitable incorporated organisation",
+  "scottish-charitable-incorporated-organisation":
+    "Scottish charitable incorporated organisation",
+  "further-education-or-sixth-form-college-corporation":
+    "Further education or sixth form college corporation",
+  eeig: "European Economic Interest Grouping (EEIG)",
+  ukeig: "United Kingdom Economic Interest Grouping",
+  "registered-overseas-entity": "Overseas entity",
+};
+
+type RegisterField =
+  | { kind: "status"; keys: Readonly<Record<string, TranslationKey>> }
+  | { kind: "legalForm"; names: Readonly<Record<string, string>> };
+
+type RegisterTerms = {
+  language: string;
+  fields: Readonly<Record<string, RegisterField>>;
+};
+
+// Opt in one field at a time. For Companies House, dissolution and closure
+// dates are already shown in dateOfCessation.
+const REGISTER_TERMS: Partial<Record<Registry, RegisterTerms>> = {
+  "companies-house": {
+    language: "en",
+    fields: {
+      status: { kind: "status", keys: COMPANIES_HOUSE_STATUS },
+      type: { kind: "legalForm", names: COMPANY_TYPES },
+    },
+  },
+};
+
+export const registerFieldTerms = (registry: Registry, field: string) => {
+  const terms = REGISTER_TERMS[registry];
+  if (!terms || !Object.hasOwn(terms.fields, field)) {
+    return null;
+  }
+  const mapping = terms.fields[field];
+  return mapping ? { language: terms.language, mapping } : null;
+};
+
 type RecordOf<D> = D extends unknown ? D[Exclude<keyof D, "registry">] : never;
 /** A key of any member of a union, where `keyof` gives only the shared ones. */
 type KeyOfEach<Value> = Value extends object ? keyof Value : never;

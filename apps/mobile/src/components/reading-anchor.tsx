@@ -25,6 +25,8 @@ const AWAY_FROM_START_OFFSET = 180;
 /** Controls exposed to a caller of `ReadingAnchoredList`. */
 export type ReadingAnchoredListHandle = {
   readonly scrollToStart: () => void;
+  /** Brings the end of a row nearest the list's start into view. */
+  readonly scrollToRow: (id: string) => void;
 };
 
 /** A row the list can find again: its key along the content. */
@@ -37,6 +39,7 @@ type AnchorHandled =
   | "onLayout"
   | "onMomentumScrollEnd"
   | "onScroll"
+  | "onScrollToIndexFailed"
   | "onScrollEndDrag";
 
 /**
@@ -68,11 +71,48 @@ export const ReadingAnchoredList = <T extends Keyed>({
   } | null>(null);
   const frame = useRef<number | null>(null);
 
+  const rowIndex = (id: string) =>
+    Array.from(props.data ?? []).findIndex((row) => row.id === id);
+
   useImperativeHandle(handle, () => ({
     scrollToStart: () => {
       list.current?.scrollToOffset({ animated: true, offset: 0 });
     },
+    scrollToRow: (id) => {
+      const index = rowIndex(id);
+      if (index !== -1) {
+        list.current?.scrollToIndex({ animated: true, index });
+      }
+    },
   }));
+
+  // A row the list has not drawn yet: move toward it, then ask again while
+  // each move draws rows further on.
+  const furthest = useRef(-1);
+  const seekRow = useLatestCallback(
+    ({
+      averageItemLength,
+      highestMeasuredFrameIndex,
+      index,
+    }: {
+      averageItemLength: number;
+      highestMeasuredFrameIndex: number;
+      index: number;
+    }) => {
+      if (highestMeasuredFrameIndex <= furthest.current) {
+        furthest.current = -1;
+        return;
+      }
+      furthest.current = highestMeasuredFrameIndex;
+      list.current?.scrollToOffset({
+        animated: false,
+        offset: averageItemLength * index,
+      });
+      requestAnimationFrame(() => {
+        list.current?.scrollToIndex({ animated: false, index });
+      });
+    },
+  );
 
   const reportAway = useLatestCallback(
     ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -155,6 +195,7 @@ export const ReadingAnchoredList = <T extends Keyed>({
         onMomentumScrollEnd={read}
         onScroll={onAwayFromStartChange === undefined ? undefined : reportAway}
         onScrollEndDrag={read}
+        onScrollToIndexFailed={seekRow}
         ref={list}
         scrollEventThrottle={16}
       />

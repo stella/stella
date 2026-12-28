@@ -67,7 +67,7 @@
     "changeInSettings": "Piesakieties lietotnē stella, lai mainītu e-pasta iestatījumus.",
     "confirmAction": "Izslēgt šos e-pastus",
     "confirmAllAction": "Izslēgt visus e-pastus",
-    "confirmBody": "Izslēdziet e-pastus šāda veida paziņojumiem vai visus stella paziņojumu e-pastus. Tos var atkal ieslēgt iestatījumos.",
+    "confirmBody": "Šāda veida paziņojumu e-pasti vairs netiks sūtīti. Tos var atkal ieslēgt iestatījumos.",
     "confirmTitle": "Pārtraukt šos e-pastus?",
     "doneAllBody": "Jūs vairs nesaņemsiet stella paziņojumu e-pastus. Tos var atkal ieslēgt iestatījumos.",
     "doneKindBody": "Jūs vairs nesaņemsiet e-pastus par: {kind}. Tos var atkal ieslēgt stella iestatījumos.",
@@ -75,23 +75,39 @@
     "expiredTitle": "Šīs saites derīguma termiņš ir beidzies",
     "invalidTitle": "Šī saite nav derīga"
   },
+  "lawSuggestionsOnComputer": {
+    "description": "Kad mainās likums, kas citēts prasmē, kuru varat rediģēt, ieteikumu jūsu datorā uzraksta Claude Code vai Codex, izmantojot jūsu abonementu. Tas saņem tiesību normas veco un jauno redakciju un skartās prasmes rindas.",
+    "running": "Jūsu datorā tiek rakstīts ieteikums par likuma izmaiņām",
+    "stopped": "Apturēts līdz rītdienai",
+    "title": "Rakstīt jūsu datorā ieteikumus, kad mainās likums"
+  },
   "notifications": {
+    "cannotOpen": "Šo vienumu vairs nevar atvērt",
     "empty": "Pagaidām nav paziņojumu",
     "emptyUnread": "Nav neizlasītu paziņojumu",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> komentēja tērzēšanā",
+      "chatShared": "<bdi>{actorName}</bdi> kopīgoja ar jums tērzēšanu",
       "comment": "<bdi>{actorName}</bdi> komentēja uzdevumu",
-      "flowRunAwaitingApproval": "Darbplūsma <bdi>{flowName}</bdi> gaida jūsu apstiprinājumu",
-      "flowRunCompleted": "Darbplūsma <bdi>{flowName}</bdi> ir pabeigta",
-      "flowRunFailed": "Darbplūsma <bdi>{flowName}</bdi> neizdevās",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> nodeva jums vienumu",
       "localRunLimitReset": "Programmēšanas aģents jūsu datorā var turpināt jūsu tērzēšanu",
       "mention": "<bdi>{actorName}</bdi> pieminēja jūs komentārā",
       "reportExportFailed": "Neizdevās eksportēt pārskatu",
       "reportExportSucceeded": "Jūsu pārskats ir gatavs",
+      "requestAccepted": "<bdi>{actorName}</bdi> pieņēma jūsu pieprasījumu",
+      "requestDeclined": "<bdi>{actorName}</bdi> noraidīja jūsu pieprasījumu",
+      "requestReopened": "<bdi>{actorName}</bdi> atkārtoti atvēra jūsu pieprasījumu",
       "taskAssigned": "<bdi>{actorName}</bdi> jums piešķīra uzdevumu"
     },
     "loadOlder": "Ielādēt vecākos",
     "markAllRead": "Atzīmēt visus kā izlasītus",
+    "mute": {
+      "mute": "Izslēgt šī uzdevuma paziņojumus. Par pieminējumiem joprojām saņemsiet ziņu.",
+      "muted": "Izslēgts",
+      "unmute": "Izslēgts. Ieslēgt šī uzdevuma paziņojumus"
+    },
+    "newCount": "{count, plural, zero {# jaunu} one {# jauns} other {# jauni}}",
     "preferences": {
       "channel": {
         "inApp": "Lietotnē",
@@ -102,21 +118,21 @@
           "description": "Kad jūsu organizācija publicē paziņojumu.",
           "title": "Paziņojumi organizācijai"
         },
+        "chatComment": {
+          "description": "Kad kāds komentē jūsu tērzēšanā vai pēc jūsu komentāra kopīgotā tērzēšanā.",
+          "title": "Komentāri tērzēšanās"
+        },
+        "chatShared": {
+          "description": "Kad kāds jums personīgi kopīgo tērzēšanu.",
+          "title": "Ar jums kopīgotās tērzēšanas"
+        },
         "comment": {
           "description": "Kad kāds komentē jūsu uzdevumu vai uzdevumu, kuru esat komentējis.",
           "title": "Uzdevumu komentāri"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Kad darbplūsma gaida jūsu apstiprinājumu.",
-          "title": "Apstiprinājumi"
-        },
-        "flowRunCompleted": {
-          "description": "Kad jūsu palaista darbplūsma tiek pabeigta.",
-          "title": "Pabeigtās darbplūsmas"
-        },
-        "flowRunFailed": {
-          "description": "Kad jūsu palaista darbplūsma neizdodas.",
-          "title": "Neizdevušās darbplūsmas"
+        "inboxItemPassedOn": {
+          "description": "Kad kāds jums nodod vienumu.",
+          "title": "Jums nodotie vienumi"
         },
         "localRunLimitReset": {
           "description": "Kad programmēšanas aģents jūsu datorā var turpināt tērzēšanu, par kuru jautājāt.",
@@ -133,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Kad jūsu sāktais pārskata eksports ir gatavs.",
           "title": "Gatavie pārskatu eksporti"
+        },
+        "requestAccepted": {
+          "description": "Kad kāds pieņem jūsu pieprasījumu.",
+          "title": "Pieņemtie pieprasījumi"
+        },
+        "requestDeclined": {
+          "description": "Kad kāds noraida jūsu pieprasījumu.",
+          "title": "Noraidītie pieprasījumi"
+        },
+        "requestReopened": {
+          "description": "Kad kāds atkārtoti atver jūsu pieprasījumu.",
+          "title": "Atkārtoti atvērtie pieprasījumi"
         },
         "taskAssigned": {
           "description": "Kad kāds jums piešķir uzdevumu.",
@@ -329,25 +357,39 @@
       "tokenHelp": "Marķieri: '{'date'}', '{'dateCompact'}', '{'matterNumber'}', '{'docType'}', '{'title'}'. Marķieris bez vērtības tiek izlaists kopā ar atdalītāju."
     },
     "invitations": {
+      "alreadyInvited": "Jau uzaicināts",
+      "alreadyListed": "Jau sarakstā: {value}",
+      "alreadyMember": "Jau ir dalībnieks",
       "cancelConfirmDescription": "Uz {email} nosūtītā uzaicinājuma saite vairs nedarbosies. Lai uzaicinātu šo personu vēlreiz, nosūtiet jaunu uzaicinājumu.",
       "cancelInvitation": "Atcelt uzaicinājumu",
-      "emailAddressLabel": "E-pasta adrese",
-      "emailAddressPlaceholder": "lietotajs@example.com",
+      "checkThese": "Pārbaudiet šos uzaicinājumus",
+      "editAddress": "Rediģēt {email}",
+      "emailAddressesLabel": "E-pasta adreses",
       "expires": "Derīgs līdz",
-      "inviteMember": "Uzaicināt dalībnieku",
-      "inviteMemberDescription": "Nosūtīt uzaicinājumu pievienoties jūsu organizācijai",
+      "external": "Ārējais",
+      "invitePeople": "Uzaicināt cilvēkus",
+      "invitePeopleDescription": "Uzaiciniet kolēģus vai citus cilvēkus savā organizācijā.",
       "invited": "Uzaicināts",
       "keepInvitation": "Paturēt uzaicinājumu",
       "noInvitationsFound": "Uzaicinājumi nav atrasti",
+      "nobodyToInvite": "Ievadiet adresi cilvēkam, kurš vēl nav dalībnieks.",
+      "outcomeInvited": "Uzaicināts",
+      "outcomeNotSent": "Vēl nav nosūtīts",
+      "outcomeRefused": "Nav uzaicināts",
+      "peopleInvited": "{count, plural, zero {Uzaicināti # cilvēki} one {Uzaicināts # cilvēks} other {Uzaicināti # cilvēki}}",
+      "removeAddress": "Noņemt {email}",
       "resendInvitation": "Nosūtīt uzaicinājumu atkārtoti",
-      "sendInvitation": "Nosūtīt uzaicinājumu",
+      "retryAddresses": "{count, plural, zero {Mēģināt vēlreiz # adreses} one {Mēģināt vēlreiz # adresi} other {Mēģināt vēlreiz # adreses}}",
+      "roleForAll": "Loma visiem sarakstā",
+      "sendInvitations": "{count, plural, zero {Sūtīt # uzaicinājumu} one {Sūtīt # uzaicinājumu} other {Sūtīt # uzaicinājumus}}",
       "statuses": {
         "accepted": "Pieņemts",
         "canceled": "Atcelts",
         "expired": "Derīguma termiņš beidzies",
         "pending": "Gaida",
         "rejected": "Noraidīts"
-      }
+      },
+      "unconfirmedReason": "Serveris neatbildēja. Mēģinot vēlreiz, otrs e-pasts netiks nosūtīts."
     },
     "matterNumber": {
       "nextPreview": "Nākamā atsauce",
@@ -435,7 +477,7 @@
       "confirmDelete": "Apstiprināt konta dzēšanu",
       "dangerZone": "Bīstamā zona",
       "deleteAccount": "Dzēst kontu",
-      "deleteAccountConfirmDescription": "Vai tiešām vēlaties dzēst savu kontu? Piekļuvi zaudēsiet neatgriezeniski.",
+      "deleteAccountConfirmDescription": "Jūs neatgriezeniski zaudēsiet piekļuvi. Tiks dzēstas arī nesaglabātās izmaiņas dokumentos, ja vien tām nav noteikta juridiskā saglabāšana. Vispirms lejupielādējiet to, ko vēlaties paturēt.",
       "deleteAccountConfirmationLabel": "Lai turpinātu, ievadiet šo frāzi",
       "deleteAccountConfirmationPhrase": "Dzēšana ir neatgriezeniska.",
       "deleteAccountOtpDescription": "Mēs nosūtījām 6 ciparu apstiprinājuma kodu uz jūsu e-pastu. Ievadiet to zemāk, lai apstiprinātu dzēšanu.",
@@ -640,7 +682,7 @@
       "integrationsOverLimit": "Ir pievienots pārāk daudz pakalpojumu. AI izmanto tikai pirmo {max} rīkus; atvienojiet nevajadzīgu pakalpojumu, lai atbrīvotu vietu citam.",
       "integrationsTitle": "Pievienotie pakalpojumi",
       "mcpAnonymizedLabel": "Anonimizēts galapunkts",
-      "mcpAnonymizedShortNote": "Tie paši rīki, personas dati maskēti.",
+      "mcpAnonymizedShortNote": "Tie paši rīki, personas dati maskēti. Precizitāte nav simtprocentīga.",
       "mcpFullNote": "Pilna piekļuve jūsu lietām un dokumentiem.",
       "mcpLawLabel": "Tiesību korpusa galapunkts",
       "mcpLawShortNote": "Tikai publiskā tiesu prakse un tiesību akti, bez lietu datiem.",
@@ -677,10 +719,15 @@
       "yourFirm": "Jūsu birojs"
     },
     "organization": {
+      "accessSummary": "Jūsu piekļuve",
+      "activityLog": "Darbību žurnāls",
       "aiClientsAllMembers": "Visi dalībnieki",
       "aiClientsAllMembersHint": "Dalībnieki, kuriem atļausiet kolonnā AI asistenti tabulā augstāk, saglabās savienojumus arī pēc piekļuves ierobežošanas.",
+      "aiClientsAllMembersMenuHint": "Dalībnieka izvēlnē … augstāk atlasiet “Var pievienot AI asistentus”. Ierobežojot piekļuvi, atlasītie dalībnieki saglabās savienojumus.",
       "aiClientsAllowedMembers": "Tikai dalībnieki, kuriem atļaujat",
       "aiClientsAllowedMembersHint": "Atļaujiet dalībniekiem kolonnā AI asistenti tabulā augstāk. Dalībnieki bez atļaujas zaudē savus pievienotos AI asistentus.",
+      "aiClientsAllowedMembersMenuHint": "Dalībnieka izvēlnē … augstāk atlasiet “Var pievienot AI asistentus”. Noņemot atzīmi, šī dalībnieka asistenti tiks atvienoti.",
+      "aiClientsCanConnect": "Var pievienot AI asistentus",
       "aiClientsDisconnected": "{count, plural, zero {Atvienoti # AI asistentu savienojumi.} one {Atvienots # AI asistenta savienojums.} other {Atvienoti # AI asistentu savienojumi.}}",
       "aiClientsLimitConfirm": "Ierobežot piekļuvi",
       "aiClientsLimitDescription": "{count, plural, =0 {Neviens dalībnieks nezaudēs AI asistenta savienojumu.} zero {# dalībnieki bez atļaujas zaudēs savus pievienotos AI asistentus.} one {# dalībnieks bez atļaujas zaudēs savus pievienotos AI asistentus.} other {# dalībnieki bez atļaujas zaudēs savus pievienotos AI asistentus.}} Jauniem dalībniekiem nav atļaujas, kamēr to nepiešķirat.",
@@ -713,6 +760,7 @@
         "termAddedToast": "„{value}” turpmāk vienmēr tiks anonimizēts visai komandai.",
         "title": "Anonimizācija"
       },
+      "archiveSummary": "Tiks dzēsts arī žurnāls. Vispirms stundas laikā lejupielādējiet eksportēto failu.",
       "auditLogs": "Darbību žurnāls",
       "auditLogsActionCreate": "Izveidot",
       "auditLogsActionDelete": "Dzēst",
@@ -989,8 +1037,9 @@
         "description": "Ziņas, kas nosūtītas no šīm pastkastēm, tiek reģistrētas kā izejošās, bet uz tām nosūtītās – kā ienākošās. Izmaiņas attiecas arī uz jau reģistrētajām ziņām.",
         "invalid": "Datu pastkastes ID ir septiņi burti vai cipari.",
         "remove": "Noņemt datu pastkasti {address}",
-        "title": "Organizācijas datu pastkastes"
+        "title": "Datu pastkastes"
       },
+      "deleteSummary": "Neatgriezeniski dzēš visus biroja datus.",
       "desktopAIActions": {
         "adminOnly": "Šo iestatījumu var mainīt tikai organizācijas administrators.",
         "description": "AI darbības tiek izpildītas dalībnieka pievienotajā datorā, ja tas var tās pārņemt, izmantojot tajā pierakstīto Codex vai Claude Code abonementu, citādi – stella mākonī. Tas attiecas arī uz tērzēšanām, ko dalībnieks palaiž savā datorā. Datorā darbībai nepieciešamais tiek nosūtīts šim pakalpojumu sniedzējam saskaņā ar dalībnieka abonementa noteikumiem, nevis stella noteikumiem. Izslēdziet, lai neviena AI darbība, arī tērzēšana, netiktu izpildīta dalībnieku datoros.",
@@ -1047,19 +1096,26 @@
         "description": "stella sašķiro dokumentus šajos tipos, un pārbaudes ceļveži attiecas uz tiem.",
         "empty": "Dokumentu tipu vēl nav",
         "labelAria": "Dokumenta tipa nosaukums",
+        "orderChanged": "Saraksts ir mainījies. Pārvietošana netika saglabāta.",
+        "orderFailed": "Pārvietošana netika saglabāta.",
         "reorder": "Pārkārtot dokumenta tipu",
         "title": "Dokumentu tipi"
       },
+      "handleAndId": "Īsais nosaukums un ID",
       "knowhowGroupNameTaken": "Grupa ar šādu nosaukumu jau pastāv.",
       "knowhowGroups": "Zināšanu apmaiņas grupas",
       "knowhowGroupsEmpty": "Vēl nav nevienas grupas.",
       "lawSuggestions": {
-        "description": "Kad mainās prasmē citēta tiesību norma, stella iesaka jaunu formulējumu, ne vairāk kā 5 reizes dienā. Nekas nemainās, kamēr kāds ieteikumu neapstiprina. Tam tiek izmantota jūsu organizācijas AI atslēga.",
+        "description": "Kad mainās prasmē citēta tiesību norma, stella iesaka jaunu formulējumu, ne vairāk kā 5 reizes dienā. Nekas nemainās, kamēr kāds ieteikumu neapstiprina. Tas tiek rakstīts tāda dalībnieka datorā, kurš tam piekritis, citādi – ar jūsu organizācijas AI atslēgu.",
+        "nobodyAgreed": "Ieteikumi netiek rakstīti: jūsu organizācijai nav savas AI atslēgas, un neviens dalībnieks nav piekritis sava datora izmantošanai.",
         "summary": "Kad mainās prasmē citēta tiesību norma, stella iesaka jaunu formulējumu. Nekas nemainās, kamēr kāds ieteikumu neapstiprina.",
         "title": "Ieteikumi, kad mainās likums",
-        "unavailable": "Vispirms pievienojiet savas organizācijas AI atslēgu.",
+        "unavailable": "Pievienojiet savas organizācijas AI atslēgu vai atļaujiet AI darbības dalībnieku datoros.",
         "usedUpToday": "Šodienas {limit} ieteikumi ir izmantoti. Nākamie būs rīt."
       },
+      "leaveOnly": "Pamest organizāciju",
+      "leaveOrDelete": "Izstāties no organizācijas vai dzēst to",
+      "leaveSummary": "Zaudēsiet piekļuvi biroja datiem, un jūsu atvērtie uzdevumi paliks bez atbildīgā.",
       "legalPractice": "Juridiskā prakse",
       "localRuns": {
         "description": "Visvairāk, ko tērzēšana drīkst darīt, nejautājot: programmēšanas aģents, kas palaiž tērzēšanu dalībnieka datorā, un darbības dalībnieka pārlūkā. Zemāks ierobežojums stājas spēkā ar katra dalībnieka nākamo ziņu; jau notiekoša palaišana saglabā savas atļaujas.",
@@ -1076,13 +1132,15 @@
       },
       "notificationDetails": {
         "description": "Paziņojumu e-pasti un push paziņojumi norāda tikai to, kas notika, nevis kuru uzdevumu, lietu vai personu tas skar.",
-        "title": "Bez detaļām e-pastos"
+        "title": "Slēpt informāciju paziņojumos"
       },
+      "organizationData": "Biroja dati",
       "organizationIdHint": "Nekad nemainās. Vajadzīgs atbalstam un integrācijām.",
       "pastInvitations": "Iepriekšējie uzaicinājumi",
       "pendingInvitations": "Gaidošie uzaicinājumi",
       "practiceJurisdictions": "Jurisdikcijas",
       "practiceJurisdictionsDescription": "Galvenā norādīta pirmā.",
+      "privacyAndDetails": "Privātums un informācija",
       "promptCaching": {
         "description": "Tehniskais nosaukums ir uzvedņu kešošana. Ja ieslēgts, stella pievieno kešatmiņas iezīmes, lai atkārtoti AI pieprasījumi par to pašu dokumentu vai sarunu izmaksātu ~10× lētāk un beigtos ātrāk. Kešotie pieprasījumi paliek pie AI pakalpojumu sniedzēja līdz 5 minūtēm un ir ierobežoti uz jūsu organizāciju. Izslēdzot stella vairs nesūta kešatmiņas iezīmes, taču pakalpojumu sniedzēji joprojām var kešot oportūnistiski; tikai Zero Data Retention līgums ar pakalpojumu sniedzēju pilnībā izslēdz servera puses kešošanu.",
         "summary": "Atkārtoti jautājumi par vienu dokumentu maksā mazāk un tiek atbildēti ātrāk. AI pakalpojumu sniedzējs glabā kontekstu līdz 5 minūtēm.",

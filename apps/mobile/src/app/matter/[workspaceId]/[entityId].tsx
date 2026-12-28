@@ -9,7 +9,9 @@ import { useSession } from "@/connection/session-provider";
  * deleted from it closes it.
  */
 const EntityScreen = () => {
-  const { workspaceId, entityId } = useLocalSearchParams<{
+  const { commentId, workspaceId, entityId } = useLocalSearchParams<{
+    /** The comment a notification tells of, which a task opens at. */
+    commentId?: string;
     workspaceId: string;
     entityId: string;
   }>();
@@ -23,6 +25,7 @@ const EntityScreen = () => {
     <>
       <Stack.Screen options={{ ...screen.options, title: "" }} />
       <EntityDetailSheet
+        commentId={commentId}
         entityId={entityId}
         onDeleted={screen.completed}
         source={state.source}

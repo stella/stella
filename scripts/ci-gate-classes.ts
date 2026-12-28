@@ -65,6 +65,11 @@ export const CORRECTNESS_GUARDS: Readonly<Record<string, string>> = {
     "Finds source files outside every TypeScript project; one change can add files while another changes project inclusion.",
 };
 
+// Only the first attempt can fail softly. Retry checkout must succeed.
+const checkoutAttempts: Readonly<Record<string, StepGate>> = {
+  Checkout: { class: "advisory", owner: "ci" },
+};
+
 export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-plan": {
     class: "correctness",
@@ -86,6 +91,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "docker-checks": {
     class: "correctness",
     steps: {
+      ...checkoutAttempts,
       "Log in to the CI image mirror": { class: "advisory", owner: "ci" },
     },
   },
@@ -134,7 +140,15 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
       },
     },
   },
-  "ci-tests": { class: "correctness" },
+  "ci-tests": {
+    class: "correctness",
+    steps: {
+      "Upload the repeats for the flaky-test history": {
+        class: "advisory",
+        owner: "ci",
+      },
+    },
+  },
   "api-test-durations": { class: "advisory" },
   "ci-browser": { class: "correctness" },
   "ci-browser-cancel": { class: "advisory" },
@@ -146,12 +160,14 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "postgres-service-suites": {
     class: "correctness",
     steps: {
+      ...checkoutAttempts,
       "Log in to the test service registry": { class: "advisory", owner: "ci" },
     },
   },
   "service-suites": {
     class: "correctness",
     steps: {
+      ...checkoutAttempts,
       "Log in to the test service registry": { class: "advisory", owner: "ci" },
       "Login to GHCR for corpus engine": { class: "advisory", owner: "ci" },
     },
@@ -160,11 +176,12 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "database-migrations-apply-fresh": {
     class: "correctness",
     steps: {
+      ...checkoutAttempts,
       "Log in to the test service registry": { class: "advisory", owner: "ci" },
     },
   },
   "migration-upgrade-rehearsal": { class: "correctness" },
-  "release-typecheck": { class: "correctness" },
+  "release-typecheck": { class: "correctness", steps: checkoutAttempts },
   "fix-tests-on-base": {
     class: "correctness",
     steps: {
@@ -174,16 +191,17 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
       },
     },
   },
-  "web-build": { class: "correctness" },
+  "web-build": { class: "correctness", steps: checkoutAttempts },
   "web-image-smoke": {
     class: "correctness",
     steps: {
+      ...checkoutAttempts,
       "Log in to the CI image mirror": { class: "advisory", owner: "ci" },
     },
   },
-  "mobile-build": { class: "correctness" },
-  "landing-build": { class: "correctness" },
-  "heavy-web-build": { class: "correctness" },
+  "mobile-build": { class: "correctness", steps: checkoutAttempts },
+  "landing-build": { class: "correctness", steps: checkoutAttempts },
+  "heavy-web-build": { class: "correctness", steps: checkoutAttempts },
   "route-smoke": {
     class: "correctness",
     steps: {
@@ -213,6 +231,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "stack-redaction-browsers": {
     class: "correctness",
     steps: {
+      ...checkoutAttempts,
       "Login to GitHub Container Registry for browser images": {
         class: "advisory",
         owner: "ci",
@@ -222,6 +241,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "e2e-vite-canary": {
     class: "correctness",
     steps: {
+      ...checkoutAttempts,
       "Login to GitHub Container Registry for browser images": {
         class: "advisory",
         owner: "ci",
@@ -231,6 +251,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "e2e-landing": {
     class: "correctness",
     steps: {
+      ...checkoutAttempts,
       "Login to GitHub Container Registry for browser images": {
         class: "advisory",
         owner: "ci",
@@ -239,7 +260,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   },
   "marketing-screenshots": { class: "correctness" },
   "marketing-screenshots-cancel": { class: "advisory" },
-  "e2e-report": { class: "advisory" },
+  "e2e-report": { class: "advisory", steps: checkoutAttempts },
   "api-image-smoke": {
     class: "correctness",
     steps: {
@@ -249,12 +270,14 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "legal-atlas-image": {
     class: "correctness",
     steps: {
+      ...checkoutAttempts,
       "Log in to the CI image mirror": { class: "advisory", owner: "ci" },
     },
   },
   "desktop-windows-dry-run": {
     class: "correctness",
     steps: {
+      ...checkoutAttempts,
       "Resolve Windows build toolchain": { class: "advisory", owner: "ci" },
       "Look up successful queue dry-run receipt": {
         class: "advisory",
@@ -266,13 +289,13 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
       },
     },
   },
-  "windows-scripts": { class: "correctness" },
-  "scan-engine-wasm-drift": { class: "correctness" },
-  "desktop-rust-tests": { class: "correctness" },
-  "desktop-rust-lint": { class: "correctness" },
+  "windows-scripts": { class: "correctness", steps: checkoutAttempts },
+  "scan-engine-wasm-drift": { class: "correctness", steps: checkoutAttempts },
+  "desktop-rust-tests": { class: "correctness", steps: checkoutAttempts },
+  "desktop-rust-lint": { class: "correctness", steps: checkoutAttempts },
   "dependency-audit": { class: "correctness" },
   "dependency-review": { class: "correctness" },
-  "dependency-malware": { class: "correctness" },
+  "dependency-malware": { class: "correctness", steps: checkoutAttempts },
   "ci-quick-checks": {
     class: "correctness",
     steps: {
@@ -287,6 +310,11 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-result": {
     class: "correctness",
     steps: {
+      "Report recurring tests": { class: "advisory", owner: "ci" },
+      "Index failed test for recurrence lookup": {
+        class: "advisory",
+        owner: "ci",
+      },
       "Write required-jobs record": { class: "advisory", owner: "ci" },
       "Upload required-jobs record": { class: "advisory", owner: "ci" },
     },

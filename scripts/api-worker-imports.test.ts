@@ -137,17 +137,22 @@ for (const line of [47, 81]) {
   );
 }
 launch(
+  "handlers/chat/tools/execute/sandbox/script-worker.ts:333",
+  "Bun.main restarts the script worker as its own watchdog: only the main thread starts it, once, and the watchdog thread starts nothing",
+  "handlers/chat/tools/execute/sandbox/script-worker.ts",
+);
+launch(
   "lib/auth/cimd-node-transport.test.ts:140",
   "Generated transport probe imports only external packages",
   "lib/auth/cimd-node-transport.test.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/session.ts:225",
+  "lib/billing/invoice-pdf/typst/renderer-host.ts:30",
   "Renderer resolves a source path or its image bundle",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/worker.ts:37",
+  "lib/billing/invoice-pdf/typst/worker.ts:20",
   "Bun.main restarts the renderer as its own watchdog",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
@@ -171,7 +176,7 @@ launch(
   "lib/ocr-local/ocr-local-worker.ts",
 );
 launch(
-  "scripts/image-smoke-workers.ts:72",
+  "scripts/image-smoke-workers.ts:75",
   "Image extraction probe resolves the bundled worker",
   "lib/search/extraction-worker.ts",
 );
@@ -186,19 +191,19 @@ launch(
   "lib/files/darkline.ts",
 );
 launch(
-  "scripts/image-smoke.ts:107",
+  "scripts/image-smoke.ts:95",
   "Image model ingress bundle",
   "scripts/image-smoke-model-ingress.ts",
 );
 launch(
-  "scripts/image-smoke.ts:152",
+  "scripts/image-smoke.ts:140",
   "Long-running image entrypoints",
   "server.ts",
   "scripts/document-processing-worker.ts",
   "/apps/legal-atlas-runner/src/index.ts",
 );
 launch(
-  "scripts/image-smoke.ts:219",
+  "scripts/image-smoke.ts:207",
   "Operator scripts emitted by the Docker split build",
   ...scripts.map((file) => `/${file}`),
 );
@@ -208,7 +213,7 @@ launch(
   "tests/helpers/body-resolution-oracle-worker.ts",
 );
 launch(
-  "tests/helpers/chat-thread-invariants.test.ts:162",
+  "tests/helpers/chat-thread-invariants.test.ts:163",
   "Generated mutation runner loads the assertion helper",
   "tests/helpers/chat-thread-invariants.ts",
 );
@@ -378,7 +383,7 @@ for (const [index, [file]] of launchSources.entries()) {
   }
 }
 launch(
-  "lib/subprocess.ts:485",
+  "lib/subprocess.ts:500",
   "Text and binary subprocess helper forwards workerPath from its callers",
   ...[...forwarded].map((file) => `/${file}`),
 );
@@ -643,6 +648,12 @@ const configuredTests = [
     configuration: "inherited",
   },
   {
+    module: "tests/fixtures/case-law-reread-interrupt.db.fixture.ts",
+    env: database,
+    site: "handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts:387",
+    configuration: "preload",
+  },
+  {
     module: "tests/case-law/update-adapter-fixtures.ts",
     env: database,
     site: "scripts/case-law-fleet-activation.test.ts:147",
@@ -709,6 +720,10 @@ review(
   "Capability generation enumerates handlers with the API test setup",
   [...processing, "env-public-corpus", "env-db-load-gate"],
   "apps/api/scripts/generate-capability-runtime.ts",
+);
+review(
+  "The tool registry export enumerates tools with the API test setup",
+  [...processing, "env-public-corpus"],
   "apps/api/scripts/export-mcp-tool-registry.ts",
 );
 review(
@@ -982,6 +997,8 @@ const LOCAL_MICROSOFT_REFERENCES = new Set([
   ".oxlint-plugins/README.md",
   ".oxlint-plugins/__tests__/public-read-transport-ownership.test.ts",
   ".oxlint-plugins/public-law-read-boundary.ts",
+  // Lists every API test file by path.
+  "apps/api/scripts/test-peak-rss.json",
   `${api}dev/${LOCAL_MICROSOFT}.test.ts`,
   "knip.json",
   "scripts/api-worker-imports.test.ts",
@@ -1012,9 +1029,19 @@ test.each([
   [LOCAL_STACK_FETCH, LOCAL_STACK_FETCH_REFERENCES],
 ])("only the test stack names %s", (name, references) => {
   // Every tracked text file, so image builds, workflows, package scripts and
-  // source outside the API count as well.
+  // source outside the API count as well. The generated inventory lists each
+  // file that uses a package; nothing loads a module from it.
   const search = Bun.spawnSync({
-    cmd: ["git", "grep", "-l", "--fixed-strings", name],
+    cmd: [
+      "git",
+      "grep",
+      "-l",
+      "--fixed-strings",
+      name,
+      "--",
+      ".",
+      ":(exclude)provenance/projects/root/sbom.cdx.json",
+    ],
     cwd: root,
   });
   expect(search.exitCode).toBe(0);

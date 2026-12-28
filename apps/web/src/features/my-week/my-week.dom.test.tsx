@@ -503,6 +503,7 @@ const serveWeek = ({
           entryCount: rows.length,
           totalMinutes: rows.reduce((sum, row) => sum + row.durationMinutes, 0),
           billedMinutes: rows.reduce((sum, row) => sum + row.billedMinutes, 0),
+          latestDateWorked: null,
         } satisfies TimeEntrySummary);
       }
       const start =
@@ -594,8 +595,11 @@ const serveWeek = ({
       ) {
         return writeResponse(submit(body));
       }
-      if (request.method === "GET" && path === "/time-entries/approval-queue") {
-        return json({ items: [], nextCursor: null, limit: 1, pendingCount });
+      if (
+        request.method === "GET" &&
+        path === "/time-entries/approval-queue/count"
+      ) {
+        return json({ pendingCount });
       }
       return new Response(JSON.stringify({ code: "not_found" }), {
         status: 404,
@@ -740,7 +744,7 @@ const submitCreateForm = (dialog: HTMLElement) => {
 
 const fillCreateEntry = async (dialog: HTMLElement) => {
   await act(async () => {
-    fireEvent.change(within(dialog).getByLabelText(messages.billing.minutes), {
+    fireEvent.change(within(dialog).getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
     fireEvent.change(
@@ -970,10 +974,10 @@ describe("my week", () => {
       );
     });
     expect(save().getAttribute("aria-disabled")).toBe("true");
-    for (const duration of ["0", "0.5", "0,5", "-1"]) {
+    for (const duration of ["0", "0.51", "soon", "-1"]) {
       await act(async () => {
         fireEvent.change(
-          within(dialog).getByLabelText(messages.billing.minutes),
+          within(dialog).getByLabelText(messages.billing.duration),
           {
             target: { value: duration },
           },
@@ -985,7 +989,7 @@ describe("my week", () => {
     }
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         {
           target: { value: "15" },
         },
@@ -1277,7 +1281,7 @@ describe("my week", () => {
       if (saves) {
         const form = within(await screen.findByRole("dialog"));
         await act(async () => {
-          fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+          fireEvent.change(form.getByLabelText(messages.billing.duration), {
             target: { value: "45" },
           });
         });
@@ -1299,6 +1303,61 @@ describe("my week", () => {
     }
   });
 
+  test("an unrecorded suggestion over a day needs a shorter duration before saving", async () => {
+    const calls = serveWeek({
+      entries: [],
+      suggestions: [
+        {
+          matter: SUPPLY_MATTER,
+          date: MONDAY,
+          items: [{ ...suggestion, durationMinutes: 1446 }],
+        },
+      ],
+    });
+    mount();
+    const edit = await findEnabledAction(
+      `${messages.common.edit}: ${THREAD_TITLE}`,
+    );
+    expect(
+      isDisabledControl(screen.getByRole("button", { name: acceptLabel })),
+    ).toBe(true);
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    const dialog = await screen.findByRole("dialog");
+    const form = within(dialog);
+    const duration = form.getByLabelText(messages.billing.duration);
+    expect(duration).toHaveProperty("value", "24:06");
+    expect(duration.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      form.getByRole("textbox", {
+        name: messages.billing.duration,
+        description: messages.billing.durationField.tooLong,
+      }) === duration,
+    ).toBe(true);
+    expect(
+      isDisabledControl(
+        form.getByRole("button", { name: messages.common.save }),
+      ),
+    ).toBe(true);
+    await act(async () => {
+      submitCreateForm(dialog);
+    });
+    expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
+    await act(async () => {
+      fireEvent.change(duration, { target: { value: "1:30" } });
+    });
+    const save = await findEnabledAction(messages.common.save);
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    await waitFor(() =>
+      expect(calls.filter(({ method }) => method === "POST")).toMatchObject([
+        { body: { decision: { type: "accept", durationMinutes: 90 } } },
+      ]),
+    );
+  });
+
   test("editing a draft entry saves it in its matter and updates the totals", async () => {
     const calls = serveWeek({
       entries: [draftEntry({ narrativeLanguage: "cs" })],
@@ -1315,7 +1374,7 @@ describe("my week", () => {
     const dialog = await screen.findByRole("dialog");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         {
           target: { value: "45" },
         },
@@ -1355,7 +1414,7 @@ describe("my week", () => {
     });
     const minutes = () =>
       within(screen.getByRole("dialog")).getByLabelText(
-        messages.billing.minutes,
+        messages.billing.duration,
       );
     await screen.findByRole("dialog");
     await act(async () => {
@@ -1371,7 +1430,7 @@ describe("my week", () => {
     });
 
     expect(await screen.findByDisplayValue("Review lease annex")).toBeTruthy();
-    expect(minutes()).toHaveProperty("value", "45");
+    expect(minutes()).toHaveProperty("value", "0:45");
     expect(entries.at(0)?.durationMinutes).toBe(30);
 
     await act(async () => {
@@ -1414,7 +1473,7 @@ describe("my week", () => {
       const dialog = await screen.findByRole("dialog");
       await act(async () => {
         fireEvent.change(
-          within(dialog).getByLabelText(messages.billing.minutes),
+          within(dialog).getByLabelText(messages.billing.duration),
           { target: { value: "45" } },
         );
       });
@@ -1435,9 +1494,9 @@ describe("my week", () => {
       ).toBeTruthy();
       expect(
         within(screen.getByRole("dialog")).getByLabelText(
-          messages.billing.minutes,
+          messages.billing.duration,
         ),
-      ).toHaveProperty("value", "45");
+      ).toHaveProperty("value", "0:45");
       await act(async () => {
         submitCreateForm(screen.getByRole("dialog"));
       });
@@ -1463,7 +1522,7 @@ describe("my week", () => {
     const dialog = await screen.findByRole("dialog");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         { target: { value: "45" } },
       );
     });
@@ -1496,13 +1555,15 @@ describe("my week", () => {
     const dialog = await screen.findByRole("dialog");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         { target: { value: "45" } },
       );
     });
   };
   const typedMinutes = () =>
-    within(screen.getByRole("dialog")).getByLabelText(messages.billing.minutes);
+    within(screen.getByRole("dialog")).getByLabelText(
+      messages.billing.duration,
+    );
 
   test("a changed draft that cannot be read again is said, and never edited from what was loaded before", async () => {
     const toasts = spyOn(stellaToast, "add");
@@ -1581,7 +1642,7 @@ describe("my week", () => {
     expect(billableBox(dialog).getAttribute("aria-checked")).toBe("false");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         {
           target: { value: "45" },
         },
@@ -1621,8 +1682,18 @@ describe("my week", () => {
         reader.subscribe(() => undefined),
       );
       const toasts = spyOn(stellaToast, "add");
-      const empty = { entryCount: 0, totalMinutes: 0, billedMinutes: 0 };
-      const draft = { entryCount: 1, totalMinutes: 30, billedMinutes: 30 };
+      const empty = {
+        entryCount: 0,
+        totalMinutes: 0,
+        billedMinutes: 0,
+        latestDateWorked: null,
+      };
+      const draft = {
+        ...empty,
+        entryCount: 1,
+        totalMinutes: 30,
+        billedMinutes: 30,
+      };
       try {
         await waitFor(() => {
           expect(source.getCurrentResult().data).toEqual(draft);

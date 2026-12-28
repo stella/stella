@@ -55,6 +55,10 @@ import {
 import { currentTestSnapshot } from "@/api/tests/pglite-current-snapshot";
 import { openTestDatabase } from "@/api/tests/pglite-direct-snapshot";
 import {
+  readCatalogPolicies,
+  restoreCatalogPolicies,
+} from "@/api/tests/pglite-policies";
+import {
   createSchemaPglite,
   installPgliteAccountAuditRls,
   installPgliteAgentSkillRevisionTrigger,
@@ -522,8 +526,10 @@ export const ROLE_GRANT_STATEMENTS = [
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_isir_attachment_raw" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_isir_attachment_raw_scans" TO stella_ingestion`,
   `GRANT UPDATE (${schema.INVOICE_SEND_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "invoice_sends" TO stella`,
+  `GRANT UPDATE (${schema.COMMENT_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "comments" TO stella`,
   `GRANT INSERT ("organization_id", "item_kind", "item_id", "skill_id", "template_id", "playbook_id", "style_set_id", "refresh_due_at") ON TABLE "library_usage_items" TO stella`,
   `GRANT UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella`,
+  `GRANT UPDATE ("tier") ON TABLE "agent_skill_grants" TO stella`,
   `GRANT SELECT (generation_provenance), UPDATE (generation_provenance), INSERT (generation_provenance) ON chat_threads TO stella`,
   `GRANT SELECT ON TABLE "soft_law_sources", "soft_law_documents", "soft_law_document_versions", "soft_law_document_locators", "soft_law_ingestion_attempts" TO stella_ingestion`,
   `GRANT INSERT, UPDATE ON TABLE "soft_law_documents", "soft_law_document_versions", "soft_law_document_locators", "soft_law_ingestion_attempts" TO stella_ingestion`,
@@ -1126,6 +1132,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   for (const statement of sqlStatements) {
     await db.execute(sql.raw(statement));
   }
+  const schemaPolicies = await readCatalogPolicies(client);
   await db.insert(schema.caseLawVisibilityRevision).values({
     id: schema.CASE_LAW_VISIBILITY_REVISION_ID,
     revision: 0n,
@@ -1221,6 +1228,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteLegalHoldDeleteBackstop(db);
   await installPgliteLegalHoldReads(db);
   await installPgliteClientContactsRead(db);
+  await restoreCatalogPolicies(client, schemaPolicies);
   // On by default: every suite that commits a canonical row is checked.
   await installCorpusProjectionSeedingGuard(client);
 

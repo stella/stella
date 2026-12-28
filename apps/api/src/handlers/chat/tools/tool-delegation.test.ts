@@ -12,8 +12,8 @@ import { getChatTools } from "@/api/handlers/chat/tools/chat-tools";
 import type { GetChatToolsProps } from "@/api/handlers/chat/tools/chat-tools";
 import { NATIVE_CHAT_TOOL_DELEGATIONS } from "@/api/handlers/chat/tools/tool-delegation";
 import type { ChatToolDelegation } from "@/api/handlers/chat/tools/tool-delegation";
-import { canEditActiveSkill } from "@/api/lib/agent-skills/access";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
+import { mayWriteSkill } from "@/api/lib/agent-skills/skill-tier";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
@@ -27,6 +27,7 @@ import {
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
 import { loadCapabilityEndpoint } from "@/api/mcp/capability-tools";
+import { callerTierOf } from "@/api/tests/helpers/caller-skill-tier";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const memberRoles = Object.keys(roles).map((role) => {
@@ -112,13 +113,10 @@ const registrationProps = (memberRole: MemberRole) =>
       documentedChatReads: [],
       excludedChatTools: [],
       // The active-skill resolver supplies this preauthorized field in production.
-      editable: canEditActiveSkill({
-        ...UNBOUND,
+      editable: mayWriteSkill({
         memberRole: sessionMemberRole(memberRole),
-        origin: "authored",
-        scope: "private",
-        skillUserId: userId,
-        userId,
+        skill: { tier: callerTierOf("admin") },
+        write: "edit",
       }),
     },
     recordAuditEvent,

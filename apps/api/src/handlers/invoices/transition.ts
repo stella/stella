@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import * as v from "valibot";
 
 import { INVOICE_ISSUE_BLOCKERS } from "@stll/api-contract/billing";
@@ -28,22 +28,26 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import {
-  recordBillingCapCrossings,
-  recordBillingCapCrossingsForMatters,
-} from "@/api/lib/billing/arrangements";
+import { recordBillingCapCrossings } from "@/api/lib/billing/arrangements";
 import {
   advanceDeductedError,
   liveDeductedAmount,
 } from "@/api/lib/billing/invoice-advance-deductions";
 import {
-  creditedWorkChanged,
-  readCreditedWork,
-} from "@/api/lib/billing/invoice-credit-release";
+  creditNoteReplacedRefusal,
+  mixedCreditNoteRefusal,
+  replacementIssueRefusal,
+} from "@/api/lib/billing/invoice-correction-order";
 import {
-  hasActiveInvoiceCredit,
-  invoiceHasCreditedLines,
-} from "@/api/lib/billing/invoice-document-type";
+  LIVE_REPLACEMENT_STEP,
+  readCreditNoteEntryIds,
+  readFinalCreditNotes,
+  readLiveReplacement,
+  readReplacedEntryIds,
+  releaseCreditedWork,
+  releaseReplacedWork,
+} from "@/api/lib/billing/invoice-credit-release";
+import { hasActiveInvoiceCredit } from "@/api/lib/billing/invoice-document-type";
 import {
   invoiceIssueRefusal,
   readInvoiceIssueBlockers,
@@ -89,6 +93,10 @@ import {
 } from "@/api/lib/db/transitions";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
+import {
+  assertUnchangedSince,
+  optionalExpectedUpdatedAtSchema,
+} from "@/api/lib/optimistic-concurrency";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import type { AssertNoExtraFields } from "@/api/lib/projection-totality";
 
@@ -119,103 +127,12 @@ const TRANSITIONS = {
 
 const transitionInvoiceBodySchema = v.object({
   action: v.picklist(["finalize", "send", "void", "revert_to_draft"]),
+  expectedUpdatedAt: optionalExpectedUpdatedAtSchema,
 });
 
 const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
 });
-
-type ReleaseCreditedWorkOptions = {
-  creditNote: {
-    id: SafeId<"invoice">;
-    originalInvoiceId: SafeId<"invoice"> | null;
-  };
-  matterLocks: AcquiredInvoiceMatterLocks;
-  /** The entries the running guard locked for this transition. */
-  lockedTimeEntryIds: ReadonlySet<SafeId<"timeEntry">>;
-  now: Date;
-  recordAuditEvent: AuditRecorder;
-};
-
-/**
- * Issuing a credit note takes back what its `credited_line` lines credit in
- * full: each original line is released (it stays on the issued document) and
- * the time entries and expenses it billed return to approved and unbilled.
- * Each write is conditional on the work still being billed there, so it is
- * released exactly once.
- */
-const releaseCreditedWork = async (
-  tx: Transaction,
-  {
-    creditNote,
-    matterLocks,
-    lockedTimeEntryIds,
-    now,
-    recordAuditEvent,
-  }: ReleaseCreditedWorkOptions,
-): Promise<Result<void, HandlerError>> => {
-  const work = await readCreditedWork(tx, creditNote.id);
-  if (work.lines.length === 0) {
-    return Result.ok(undefined);
-  }
-  const originalInvoiceId =
-    creditNote.originalInvoiceId ??
-    panic("A credit note with credited lines has no original");
-  if (work.timeEntryIds.some((id) => !lockedTimeEntryIds.has(id))) {
-    return Result.err(creditedWorkChanged());
-  }
-  const lineIds = work.lines.map((line) => line.id);
-  const released = await tx
-    .update(invoiceLines)
-    .set({ releasedAt: now, updatedAt: now })
-    .where(
-      and(
-        eq(invoiceLines.invoiceId, originalInvoiceId),
-        inArray(invoiceLines.id, lineIds),
-        isNull(invoiceLines.releasedAt),
-      ),
-    )
-    .returning({ id: invoiceLines.id });
-  const entries =
-    work.timeEntryIds.length === 0
-      ? []
-      : await releaseInvoiceTimeEntries(tx, {
-          matterLocks,
-          entries: {
-            type: "credited",
-            originalInvoiceId,
-            timeEntryIds: work.timeEntryIds,
-          },
-          recordAuditEvent,
-        });
-  const releasedExpenses =
-    work.expenseIds.length === 0
-      ? []
-      : await releaseInvoiceExpenses(tx, {
-          invoiceId: originalInvoiceId,
-          selection: { type: "credited", expenseIds: work.expenseIds },
-          recordAuditEvent,
-        });
-  if (
-    released.length !== lineIds.length ||
-    entries.length !== new Set(work.timeEntryIds).size ||
-    releasedExpenses.length !== new Set(work.expenseIds).size
-  ) {
-    return Result.err(creditedWorkChanged());
-  }
-  await recordAuditEvent(tx, {
-    action: AUDIT_ACTION.UPDATE,
-    resourceType: AUDIT_RESOURCE_TYPE.INVOICE,
-    resourceId: originalInvoiceId,
-    metadata: { creditNoteId: creditNote.id },
-    changes: { linesReleased: { old: null, new: lineIds } },
-  });
-  await recordBillingCapCrossingsForMatters(tx, {
-    workspaceIds: work.lines.map((line) => line.workspaceId),
-    recordAuditEvent,
-  });
-  return Result.ok(undefined);
-};
 
 type ReleaseInvoiceEntriesOptions = {
   matterLocks: AcquiredInvoiceMatterLocks;
@@ -280,19 +197,18 @@ const duplicateInvoiceNumberError = (
 
 type RefreshDraftInvoiceAmountsOptions = {
   scope: Parameters<typeof lockDraftInvoiceForLines>[1];
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 
 const refreshDraftInvoiceAmounts = async (
   tx: Transaction,
-  { scope, now, recordAuditEvent }: RefreshDraftInvoiceAmountsOptions,
+  { scope, recordAuditEvent }: RefreshDraftInvoiceAmountsOptions,
 ) => {
   const draft = await lockDraftInvoiceForLines(tx, scope, recordAuditEvent);
   if (draft.isErr()) {
     return Result.err(draft.error);
   }
-  return await recalculateInvoiceTotals(tx, scope, now, recordAuditEvent);
+  return await recalculateInvoiceTotals(tx, scope, recordAuditEvent);
 };
 
 type AllocateDefaultInvoiceNumberOptions = Pick<
@@ -583,22 +499,43 @@ const linkedRecordsRefusal = async (
   {
     action,
     invoiceId,
+    originalInvoiceId,
     workspaceId,
   }: {
     action: "void" | "revert_to_draft";
     invoiceId: SafeId<"invoice">;
+    originalInvoiceId: SafeId<"invoice"> | null;
     workspaceId: SafeId<"workspace">;
   },
 ): Promise<HandlerError | null> => {
-  if (await invoiceHasCreditedLines(tx, invoiceId, "full")) {
+  if ((await readFinalCreditNotes(tx, [invoiceId])).has(invoiceId)) {
     return new HandlerError({
       status: 409,
       code: "credit_note_released_work",
       message:
         action === "void"
-          ? "A credit note that made credited work billable again cannot be voided"
-          : "A credit note that made credited work billable again cannot be reverted to draft",
-      hint: "The released work may already be billed again. Bill it on a new invoice instead.",
+          ? "A credit note that credits whole lines, or whose work is billable again, cannot be voided"
+          : "A credit note that credits whole lines, or whose work is billable again, cannot be reverted to draft",
+      hint: "Bill the credited work on a new invoice instead. While an invoice replaces the original, the work is billable again once that invoice is deleted or voided.",
+    });
+  }
+  const replaced = await creditNoteReplacedRefusal(tx, {
+    action,
+    originalInvoiceId,
+  });
+  if (replaced !== null) {
+    return replaced;
+  }
+  const replacement = await readLiveReplacement(tx, invoiceId);
+  if (replacement !== null) {
+    return new HandlerError({
+      status: 409,
+      code: "invoice_replacement_live",
+      message:
+        action === "void"
+          ? `Invoice ${replacement} replaces this one, so it cannot be voided`
+          : `Invoice ${replacement} replaces this one, so it cannot be reverted to draft`,
+      hint: LIVE_REPLACEMENT_STEP,
     });
   }
   if ((await liveDeductedAmount(tx, invoiceId)) > 0) {
@@ -630,6 +567,8 @@ const linkedRecordsRefusal = async (
 type ApplyTransitionOptions = {
   action: TransitionAction;
   actorUserId: SafeId<"user">;
+  /** The `updatedAt` the caller read; undefined when it read none. */
+  expectedUpdatedAt: string | null | undefined;
   invoiceId: SafeId<"invoice">;
   now: Date;
   organizationId: SafeId<"organization">;
@@ -699,51 +638,77 @@ const prepareFirstIssue = async (
       organizationId: options.organizationId,
       matterLocks,
     },
-    now: options.now,
     recordAuditEvent: options.recordAuditEvent,
   });
 };
 
 /**
- * A credit note's first issue releases the work it credits in full. Later
- * finalizes cannot happen: such a credit note is never reverted to draft.
+ * Entries billed on another invoice that this transition may release, which
+ * the running guard locks with the invoice's own: issuing a credit note
+ * releases what it credits in full, voiding a replacement what nothing else
+ * charges any more.
  */
-const releaseWorkOnFirstCredit = async (
+const otherReleasedEntryIds = async (
+  tx: Transaction,
+  { action, invoiceId }: ApplyTransitionOptions,
+): Promise<SafeId<"timeEntry">[]> => {
+  switch (action) {
+    case "finalize":
+      return await readCreditNoteEntryIds(tx, invoiceId);
+    case "void":
+      return await readReplacedEntryIds(tx, invoiceId);
+    case "send":
+    case "revert_to_draft":
+      return [];
+    default:
+      action satisfies never;
+      return panic("Unknown invoice transition");
+  }
+};
+
+/**
+ * Releases work billed on another invoice. For a credit note only the first
+ * issue does: one that credits whole lines is never reverted to draft.
+ */
+const releaseOtherWork = async (
   tx: Transaction,
   {
     existing,
-    creditedEntryIds,
+    otherEntryIds,
     matterLocks,
     options,
   }: {
-    existing: {
-      id: SafeId<"invoice">;
-      documentType: string;
-      finalizedAt: Date | null;
-      originalInvoiceId: SafeId<"invoice"> | null;
-    };
-    creditedEntryIds: readonly SafeId<"timeEntry">[];
+    existing: NonNullable<Awaited<ReturnType<typeof lockInvoiceInStatus>>>;
+    otherEntryIds: readonly SafeId<"timeEntry">[];
     matterLocks: InvoiceMatterLocks;
     options: ApplyTransitionOptions;
   },
 ): Promise<Result<void, HandlerError>> => {
-  if (
-    options.action !== "finalize" ||
-    existing.finalizedAt !== null ||
-    existing.documentType !== "credit_note"
-  ) {
+  const issuesCredit =
+    options.action === "finalize" &&
+    existing.finalizedAt === null &&
+    existing.documentType === "credit_note";
+  const voidsReplacement =
+    options.action === "void" && existing.correctsInvoiceId !== null;
+  if (!issuesCredit && !voidsReplacement) {
     return Result.ok(undefined);
   }
   if (matterLocks.type !== "acquired") {
-    return panic("Credit release requires the running guard's acquired locks");
+    return panic("Work release requires the running guard's acquired locks");
   }
-  return await releaseCreditedWork(tx, {
-    creditNote: existing,
+  const scope = {
     matterLocks,
-    lockedTimeEntryIds: new Set(creditedEntryIds),
+    lockedTimeEntryIds: new Set(otherEntryIds),
     now: options.now,
     recordAuditEvent: options.recordAuditEvent,
-  });
+  };
+  return issuesCredit
+    ? await releaseCreditedWork(tx, { ...scope, creditNote: existing })
+    : await releaseReplacedWork(tx, {
+        ...scope,
+        replacement: existing,
+        workspaceId: options.workspaceId,
+      });
 };
 
 /** The invoice is not in a status the action starts from. */
@@ -759,12 +724,7 @@ const applyTransition = async (
   options: ApplyTransitionOptions,
 ): Promise<Result<{ id: SafeId<"invoice"> }, HandlerError>> => {
   let matterLocks: InvoiceMatterLocks = { type: "acquire" };
-  // A credit note's first issue releases the work it credits in full, so
-  // finalize locks those entries with the invoice's own.
-  const creditedEntryIds =
-    options.action === "finalize"
-      ? (await readCreditedWork(tx, options.invoiceId)).timeEntryIds
-      : [];
+  const otherEntryIds = await otherReleasedEntryIds(tx, options);
   if (options.action === "void" || options.action === "finalize") {
     const running = await guardRunningTimeEntries({
       tx,
@@ -774,7 +734,7 @@ const applyTransition = async (
       selection: {
         type: "invoice",
         invoiceId: options.invoiceId,
-        additionalIds: creditedEntryIds,
+        additionalIds: otherEntryIds,
       },
     });
     if (running.isErr()) {
@@ -791,19 +751,26 @@ const applyTransition = async (
   if (!existing) {
     return Result.err(transitionUnavailable(options.action));
   }
+  const conflict = assertUnchangedSince({
+    storedUpdatedAt: existing.updatedAt,
+    expectedUpdatedAt: options.expectedUpdatedAt,
+    resource: "Invoice",
+  });
+  if (conflict !== null) {
+    return Result.err(conflict);
+  }
   if (options.action === "void" || options.action === "revert_to_draft") {
     const linked = await linkedRecordsRefusal(tx, {
       action: options.action,
       invoiceId: existing.id,
+      originalInvoiceId: existing.originalInvoiceId,
       workspaceId: options.workspaceId,
     });
     if (linked !== null) {
       return Result.err(linked);
     }
   }
-  const set: Partial<Omit<typeof invoices.$inferInsert, "id" | "status">> = {
-    updatedAt: options.now,
-  };
+  const set: Partial<Omit<typeof invoices.$inferInsert, "id" | "status">> = {};
   if (options.action === "send") {
     set.sentAt = options.now;
   }
@@ -816,6 +783,12 @@ const applyTransition = async (
     set.finalizedAt = existing.finalizedAt ?? options.now;
   }
   if (options.action === "finalize") {
+    const early =
+      (await replacementIssueRefusal(tx, existing, options.workspaceId)) ??
+      (await mixedCreditNoteRefusal(tx, existing));
+    if (early !== null) {
+      return Result.err(early);
+    }
     const issue = await readInvoiceIssueBlockers(tx, existing, {
       organizationId: options.organizationId,
       workspaceId: options.workspaceId,
@@ -923,9 +896,9 @@ const applyTransition = async (
     return Result.err(transitionUnavailable(options.action));
   }
   const row = updated.row;
-  const released = await releaseWorkOnFirstCredit(tx, {
+  const released = await releaseOtherWork(tx, {
     existing,
-    creditedEntryIds,
+    otherEntryIds,
     matterLocks,
     options,
   });
@@ -974,6 +947,7 @@ export const sendFinalizedInvoice = async (
   await applyTransition(tx, {
     ...options,
     action: "send",
+    expectedUpdatedAt: undefined,
     resolvedVatRate: null,
     transition: TRANSITIONS.send,
   });
@@ -996,9 +970,17 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
         "blockers in advance as issueBlockers. Manual numbers " +
         "and numbers kept after reverting to draft are preserved. A credit note must " +
         "reference an eligible original and cannot exceed its total. Issuing a credit note " +
-        "makes the work its credited_line lines bill billable again (approved, unbilled); such " +
-        "a credit note can then be neither voided nor reverted (credit_note_released_work). Voiding releases " +
-        "attached entries; it and reverting are refused while unvoided payments remain. An advance " +
+        "makes the work its credited_line lines bill billable again (approved, unbilled), or, while " +
+        "an invoice replaces the original, once that one is deleted or voided; such a credit note " +
+        "can be neither voided nor reverted (credit_note_released_work), nor can an invoice " +
+        "that a live one replaces (invoice_replacement_live). After invoices.corrections.create, " +
+        "finalize the credit note first: the replacement is refused with correction_credit_note_first " +
+        "until issued credit notes credit its original in full or the original is voided; until then " +
+        "one with a credited_line may not also carry lines written by hand (credit_note_lines_mixed). Once " +
+        "the replacement was issued the credit note can be neither voided nor reverted " +
+        "(credit_note_replacement_issued) until the replacement is voided. Voiding releases " +
+        "attached entries; for a replacement, invoices.get workOnRemoval says what happens to the work " +
+        "billed on the invoice it corrects; voiding and reverting are refused while unvoided payments remain. An advance " +
         "a live invoice deducts can be neither voided nor reverted (advance_deducted); voiding the " +
         "final invoice frees its deductions. Finalizing a VAT invoice in a " +
         "currency other than its seller country's VAT currency (EUR for Slovakia, CZK " +
@@ -1074,6 +1056,7 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
           await applyTransition(tx, {
             action: body.action,
             actorUserId: user.id,
+            expectedUpdatedAt: body.expectedUpdatedAt,
             invoiceId: params.invoiceId,
             now,
             organizationId: session.activeOrganizationId,

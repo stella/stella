@@ -107,7 +107,7 @@ const send = async (session: Session, body: DesktopTimeEntryBatch) => {
 };
 
 /** Asks what became of the day, which calls it off unless it was recorded. */
-const recover = async (session: Session) => {
+const recover = async (session: Session, batch?: DesktopTimeEntryBatch) => {
   const route = "/v1/desktop/time-entries/batch/status";
   const request = requestTo(route);
   const endpoint = createDesktopTimeEntryBatchStatusEndpoint(
@@ -118,7 +118,7 @@ const recover = async (session: Session) => {
       asTestRaw<Parameters<typeof endpoint.handler>[0]>({
         request,
         route,
-        body: { idempotencyKey: "review-of-the-day" },
+        body: batch ?? { idempotencyKey: "review-of-the-day" },
         set: { headers: {} },
       }),
     ),
@@ -169,8 +169,16 @@ const minutesOf = (day: Awaited<ReturnType<typeof recorded>>) =>
 
 const COMMITTED_DAY = {
   entries: [
-    { id: expect.any(String), matterId: expect.any(String) },
-    { id: expect.any(String), matterId: expect.any(String) },
+    {
+      id: expect.any(String),
+      matterId: expect.any(String),
+      updatedAt: expect.any(String),
+    },
+    {
+      id: expect.any(String),
+      matterId: expect.any(String),
+      updatedAt: expect.any(String),
+    },
   ],
 };
 
@@ -239,7 +247,11 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                   db: holder.db,
                   beforeCommit: async () =>
                     await block(
-                      async () => await recover({ fixture, db: waiter.db }),
+                      async () =>
+                        await recover(
+                          { fixture, db: waiter.db },
+                          batchOf(fixture, [30, 45]),
+                        ),
                     ),
                 },
                 batchOf(fixture, [30, 45]),
@@ -247,6 +259,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             });
             expect(sent).toEqual(COMMITTED_DAY);
             expect(asked).toHaveProperty("type", "committed");
+            expect(asked).toHaveProperty("verification", "entries_matched");
             expect(asked).toMatchObject(sent ?? panic("The day was not sent"));
             expect(minutesOf(await recorded(fixture))).toEqual([30, 45]);
           } finally {
@@ -342,6 +355,16 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               ),
             );
           expect(await send({ fixture }, body)).toEqual({ refused: 404 });
+          expect(await recover({ fixture }, body)).toEqual({ refused: 404 });
+          const own = (await recorded(fixture)).filter(
+            ({ userId }) => userId === fixture.userId,
+          );
+          expect(await recover({ fixture })).toEqual({
+            type: "committed",
+            entries: own
+              .toSorted((a, b) => a.minutes - b.minutes)
+              .map(({ id }) => ({ id, matterId: fixture.workspaceId })),
+          });
           expect(await recorded(fixture)).toHaveLength(4);
         } finally {
           await fixture.cleanup();

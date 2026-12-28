@@ -256,11 +256,11 @@
           "title": "Töötab vestluses ja ülevaatuses"
         },
         "2": {
-          "body": "Lisa oma organisatsiooni terminid ja nimeloendid, et sulle olulised nimed alati kinni püütaks.",
+          "body": "Lisa nimed ja sõnad, mida stella peab alati otsima.",
           "title": "Koos sinu enda terminitega"
         },
         "3": {
-          "body": "Näitab anonüümitud dokumenti kontekstis, nii et kinnitad, mis toimikust välja läheb.",
+          "body": "Saad anonüümitud dokumendi enne saatmist üle vaadata. Täpsus ei ole sajaprotsendiline.",
           "title": "Ülevaadatav tulemus"
         }
       },

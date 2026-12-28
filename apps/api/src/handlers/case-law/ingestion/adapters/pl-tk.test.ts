@@ -484,11 +484,13 @@ describe("portal session outcomes", () => {
         if (outcome.status !== "error") {
           throw new TypeError("Expected the gate operation to fail");
         }
-        expect(outcome.error).toMatchObject({
-          stopKind: "internal_error",
-          cursor,
-          cause: { cause },
-        });
+        expect(outcome.error).toEqual(
+          expect.objectContaining({
+            stopKind: "internal_error",
+            cursor,
+            cause: expect.objectContaining({ cause }),
+          }),
+        );
       }
     });
   });

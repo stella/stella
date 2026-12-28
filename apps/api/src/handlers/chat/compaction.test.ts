@@ -5,6 +5,8 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { CONTEXT_WINDOW_TOKENS } from "@stll/ai-catalog";
+import { createPipelineContext } from "@stll/anonymize";
+import { CHAT_STEP_LEDGER_KEY } from "@stll/api-contract/chat-step-ledger";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { readFailureBrand } from "@stll/errors";
@@ -49,6 +51,7 @@ import { LIMITS } from "@/api/lib/limits";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import {
   SKILL_SUMMARY_SECRET,
@@ -449,6 +452,102 @@ describe("chat history compaction", () => {
     expect(transcript).not.toContain("JVBE");
   });
 
+  test("a step's ledger changes neither what a compaction keeps nor its transcript", () => {
+    // The page alone reads a ledger; no request to a model carries it.
+    const history = (extra: Record<string, unknown>): ChatMessage[] => {
+      const output = { success: true, result: "Two leases found", ...extra };
+      const call = {
+        type: "tool-call",
+        id: "call_1",
+        name: "execute_typescript",
+        arguments: "{}",
+        state: "complete",
+        output,
+      };
+      return [
+        textMessage({ id: "msg_1", role: "user", text: "Find the leases" }),
+        asTestRaw<ChatMessage>({
+          id: "msg_2",
+          role: "assistant",
+          parts: [
+            call,
+            {
+              type: "tool-result",
+              toolCallId: "call_1",
+              content: JSON.stringify(output),
+              state: "complete",
+            },
+            {
+              type: "subagent",
+              messages: [{ role: "assistant", parts: [call] }],
+            },
+          ],
+        }),
+        textMessage({ id: "msg_3", role: "user", text: "And the deposits?" }),
+      ];
+    };
+    const steps = (extra: Record<string, unknown>): ModelMessage[] => [
+      { role: "user", content: "Find the leases" },
+      {
+        role: "assistant",
+        content: null,
+        toolCalls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: { name: "execute_typescript", arguments: "{}" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        toolCallId: "call_1",
+        content: JSON.stringify({ result: "Two leases found", ...extra }),
+      },
+    ];
+    const keptOf = (messages: ChatMessage[]) => {
+      const plan = planChatCompaction({
+        messages,
+        preserveTokens: 1,
+        triggerTokens: 1,
+      });
+      return plan.type === "none"
+        ? plan
+        : { ...plan, messagesToSummarize: plan.messagesToSummarize.length };
+    };
+    const plain = history({});
+
+    assertProperty(
+      "a step's ledger changes neither what a compaction keeps nor its transcript",
+      fc.property(fc.jsonValue(), (ledger) => {
+        const extra = { [CHAT_STEP_LEDGER_KEY]: ledger };
+        const recorded = history(extra);
+        expect(renderChatMessagesForCompaction(recorded)).toBe(
+          renderChatMessagesForCompaction(plain),
+        );
+        expect(keptOf(recorded)).toEqual(keptOf(plain));
+        expect(
+          computeThreadContextUsage({ messages: recorded, summary: null }),
+        ).toEqual(
+          computeThreadContextUsage({ messages: plain, summary: null }),
+        );
+
+        expect(renderModelMessagesForCompaction(steps(extra))).toBe(
+          renderModelMessagesForCompaction(steps({})),
+        );
+        expect(
+          planModelCompaction({ messages: steps(extra) }).totalTokens,
+        ).toBe(planModelCompaction({ messages: steps({}) }).totalTokens);
+      }),
+    );
+    expect(renderChatMessagesForCompaction(plain)).toContain(
+      "Two leases found",
+    );
+    expect(renderModelMessagesForCompaction(steps({}))).toContain(
+      "Two leases found",
+    );
+  });
+
   test("omits anonymization restoration metadata from the transcript", () => {
     const transcript = renderChatMessagesForCompaction([
       {
@@ -809,7 +908,8 @@ Continue drafting the termination analysis.
     let transcriptSeenBySummarizer = "";
 
     const compacted = await compactModelMessagesForModel({
-      abortSignal: AbortSignal.timeout(1000),
+      aiAnalytics: testModelAnalytics(),
+      abortSignal: new AbortController().signal,
       messages: [
         { role: "user", content: "old request ".repeat(80) },
         { role: "assistant", content: "old response ".repeat(80) },
@@ -963,6 +1063,136 @@ Continue drafting the termination analysis.
     }
   }
 
+  test("an anonymized thread's summarizer reads no name a step's ledger or answer holds", async () => {
+    const inLedger = "Harbourline";
+    const inAnswer = "Tomáš Vrbický";
+    const output = {
+      success: true,
+      result: `Signed by ${inAnswer}`,
+      [CHAT_STEP_LEDGER_KEY]: {
+        calls: [
+          {
+            tool: "list_documents",
+            queries: [inLedger],
+            filters: [],
+            outcome: "nothingFound",
+            found: [],
+            foundOmitted: 0,
+          },
+        ],
+        callsOmitted: 0,
+      },
+    };
+    const placeholders = new Map([
+      ["[ORGANIZATION_1]", inLedger],
+      ["[PERSON_1]", inAnswer],
+    ]);
+    const mask = (field: string) =>
+      field
+        .replaceAll("Harbourline", "[ORGANIZATION_1]")
+        .replaceAll("Tomáš Vrbický", "[PERSON_1]");
+    const received: unknown[] = [];
+    const adapter = asTestRaw<AnyTextAdapter>({
+      async *chatStream({
+        messages,
+        systemPrompts,
+      }: {
+        messages: unknown;
+        systemPrompts: unknown;
+      }): AsyncIterable<StreamChunk> {
+        received.push({ messages, systemPrompts });
+        yield {
+          type: EventType.RUN_STARTED,
+          runId: "anonymized-compaction",
+          threadId: "compaction-thread",
+        };
+        yield {
+          type: EventType.TEXT_MESSAGE_CONTENT,
+          messageId: "summary",
+          delta: "summary",
+        };
+        yield {
+          type: EventType.RUN_FINISHED,
+          runId: "anonymized-compaction",
+          threadId: "compaction-thread",
+          finishReason: "stop",
+        };
+      },
+    });
+    const organizationId = toSafeId<"organization">("org_compaction");
+
+    const compacted = await compactChatMessagesForModel({
+      aiAnalytics: testModelAnalytics(),
+      abortSignal: new AbortController().signal,
+      admission: testModelAdmission(organizationId),
+      boundary: {
+        type: "anonymized",
+        anonymizationScopeId: "workspace-A",
+        anonymizeFields: async ({ fields }) =>
+          Result.ok({
+            entityCount: fields.filter((field) => mask(field) !== field).length,
+            fields: fields.map(mask),
+            redactionMap: placeholders,
+          }),
+        excludedCanonicals: Promise.resolve([]),
+        gazetteerEntries: Promise.resolve([]),
+        keeping: { type: "request" },
+        historicalRedactionMap: new Map(),
+        literalPlaceholderAliases: new Map(),
+        organizationId,
+        pipelineContext: createPipelineContext(),
+        placeholderOffsets: new Map(),
+        redactionMap: new Map(),
+        sourcePlaceholders: new Set(),
+      },
+      managedAIResidency: "eu",
+      messages: [
+        textMessage({ id: "ask", role: "user", text: "Who signed the lease?" }),
+        asTestRaw<ChatMessage>({
+          id: "answer",
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-call",
+              id: "call_step",
+              name: "execute_typescript",
+              arguments: "{}",
+              state: "complete",
+              output,
+            },
+            {
+              type: "tool-result",
+              toolCallId: "call_step",
+              content: JSON.stringify(output),
+              state: "complete",
+            },
+          ],
+        }),
+        textMessage({ id: "latest", role: "user", text: "And when?" }),
+      ],
+      organizationId,
+      orgAIConfig: null,
+      preserveTokens: 1,
+      resolveTextModel: async () =>
+        asTestRaw<ResolvedTanStackTextModel>({
+          adapter,
+          keySource: "instance",
+          modelId: "compaction-model",
+          modelOptions: {},
+          provider: "openai",
+        }),
+      tenantWorkspaceIds: [],
+      triggerTokens: 1,
+    });
+
+    expect(compacted.notice).toBeNull();
+    expect(received).toHaveLength(1);
+    const request = JSON.stringify(received);
+    expect(request).toContain("Signed by [PERSON_1]");
+    expect(request).not.toContain(inAnswer);
+    expect(request).not.toContain(inLedger);
+  });
+
   test("meters model compaction against the fallback model that answers", async () => {
     const requestedModelId = "requested-model";
     const answeringModelId = "answering-fallback-model";
@@ -1008,7 +1238,7 @@ Continue drafting the termination analysis.
     };
 
     const compacted = await compactModelMessagesForModel({
-      abortSignal: AbortSignal.timeout(1000),
+      abortSignal: new AbortController().signal,
       aiAnalytics: {
         captureError: () => undefined,
         captureUnsentEnd: () => undefined,
@@ -1883,6 +2113,7 @@ describe("historyWithoutSummary", () => {
       managedAIResidency: "eu",
       promptCachingEnabled: false,
       desktopAIActions: "off",
+      lawSuggestions: "off",
     });
     const cloudPlace: ChatTurnPlace = {
       type: "cloud",

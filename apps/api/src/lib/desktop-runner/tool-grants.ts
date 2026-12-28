@@ -1,14 +1,4 @@
-import {
-  and,
-  asc,
-  eq,
-  exists,
-  inArray,
-  isNotNull,
-  isNull,
-  notExists,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
@@ -32,8 +22,8 @@ import {
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withSkipLockedBatch } from "@/api/lib/db/aggregate-lock";
-import { appCallArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
-import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
+import { askedArgumentsHash } from "@/api/lib/desktop-runner/asked-calls";
+import { goingChatRun } from "@/api/lib/desktop-runner/run-standing";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
 import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 
@@ -59,9 +49,16 @@ export type ShownCall = {
 };
 
 type RecordAskedCallOptions = {
+  organizationId: SafeId<"organization">;
   runId: string;
   requestId: string;
   call: ShownCall;
+  /**
+   * The hash of the arguments as the computer sent them, taken before they
+   * were masked (`askedHashesOf`). Without one the shown arguments stand for
+   * themselves, so a call they show masked is not approved by them.
+   */
+  askedHash: string | null;
 };
 
 /**
@@ -70,10 +67,12 @@ type RecordAskedCallOptions = {
  */
 export const recordAskedCall = async (
   db: Pick<DesktopRunnerDb, "insert">,
-  { runId, requestId, call }: RecordAskedCallOptions,
+  { organizationId, runId, requestId, call, askedHash }: RecordAskedCallOptions,
 ): Promise<void> => {
   const { toolName } = call;
-  const argumentsHash = appCallArgumentsHash(call.shownArguments);
+  const argumentsHash =
+    askedHash ??
+    (await askedArgumentsHash(organizationId, call.shownArguments));
   // audit: skip - run bookkeeping; the MCP server audits the member's call
   await db
     .insert(grants)
@@ -149,32 +148,15 @@ export const admitRunCall = async (
   db: Pick<DesktopRunnerDb, "select" | "transaction">,
   { owner, runId, toolName, args }: AdmitRunCallOptions,
 ): Promise<RunCallAdmission> => {
-  // A run told to stop stays open until its computer reports the end.
-  const going = and(
-    eq(runs.runId, runId),
-    eq(runs.userId, owner.userId),
-    eq(runs.organizationId, owner.organizationId),
-    isNotNull(runs.chatThreadId),
-    inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
-    notExists(
-      db
-        .select({ id: commands.id })
-        .from(commands)
-        .where(
-          and(
-            eq(commands.runId, runs.runId),
-            inArray(commands.kind, [
-              DESKTOP_RUNNER_SERVER_MESSAGE.runInterrupt,
-              DESKTOP_RUNNER_SERVER_MESSAGE.runCancel,
-            ]),
-          ),
-        ),
-    ),
+  const going = goingChatRun(db, { owner, runId });
+  const argumentsHash = await askedArgumentsHash(
+    owner.organizationId,
+    spelledOutValue(args),
   );
   const free = and(
     eq(grants.runId, runId),
     eq(grants.toolName, toolName),
-    eq(grants.argumentsHash, appCallArgumentsHash(spelledOutValue(args))),
+    eq(grants.argumentsHash, argumentsHash),
     isNotNull(grants.approvedAt),
     isNull(grants.usedAt),
   );

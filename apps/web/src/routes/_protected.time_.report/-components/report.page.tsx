@@ -6,16 +6,12 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
-import { Button } from "@stll/ui/button";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { ChevronLeftIcon, ChevronRightIcon } from "@stll/ui/icons";
 import { Tabs, TabsList, TabsTrigger } from "@stll/ui/tabs";
 
-import {
-  plainDateEpoch,
-  SHORT_DATE,
-} from "@/components/billing/format-plain-date";
-import { WeekNavigatorFrame } from "@/components/billing/week-navigator.pending";
+import { plainDateEpoch } from "@/components/billing/format-plain-date";
+import { MONTH_AND_YEAR } from "@/components/billing/month.logic";
+import { PeriodNavigator } from "@/components/billing/period-navigator";
+import { useListDate } from "@/components/billing/use-list-date";
 import { todayIn } from "@/components/billing/work-week.logic";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { EmptyPeriod } from "@/components/empty-period";
@@ -47,7 +43,6 @@ import {
   shiftReportRange,
 } from "./report.logic";
 import {
-  REPORT_MONTH,
   ReportFiguresSkeleton,
   ReportShell,
   ReportSummaryFrame,
@@ -257,6 +252,7 @@ const ReportNavigator = ({
 }: ReportNavigatorProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const listDate = useListDate();
   if (period === "custom") {
     return (
       <div className="flex items-center gap-1">
@@ -302,61 +298,28 @@ const ReportNavigator = ({
       </div>
     );
   }
-  const shortDate = (date: string) =>
-    format.dateTime(plainDateEpoch(date), SHORT_DATE);
   return (
-    <WeekNavigatorFrame
-      today={
-        <Button
-          onClick={() => onChange(reportRange(period, day.today))}
-          size="sm"
-          variant="outline"
-        >
-          {t("common.today")}
-        </Button>
+    <PeriodNavigator
+      date={filter.from}
+      day={day}
+      label={
+        period === "month"
+          ? format.dateTime(plainDateEpoch(filter.from), MONTH_AND_YEAR)
+          : t("timesheets.week.range", {
+              start: listDate(filter.from),
+              end: listDate(filter.to),
+            })
       }
-      previous={
-        <Button
-          aria-label={t("common.previous")}
-          onClick={() => onChange(shiftReportRange(filter, period, -1))}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <DirectionalIcon className="size-4" icon={ChevronLeftIcon} />
-        </Button>
-      }
-      range={
-        <DatePickerPopover
-          day={day}
-          hideClear
-          onChange={(date) => {
-            if (date) {
-              onChange(reportRange(period, date));
-            }
-          }}
-          showIcon={false}
-          triggerLabel={
-            period === "month"
-              ? format.dateTime(plainDateEpoch(filter.from), REPORT_MONTH)
-              : t("timesheets.week.range", {
-                  start: shortDate(filter.from),
-                  end: shortDate(filter.to),
-                })
-          }
-          value={filter.from}
-          variant="toolbar"
-        />
-      }
-      next={
-        <Button
-          aria-label={t("common.next")}
-          onClick={() => onChange(shiftReportRange(filter, period, 1))}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <DirectionalIcon className="size-4" icon={ChevronRightIcon} />
-        </Button>
-      }
+      next={{
+        label: t("common.next"),
+        onSelect: () => onChange(shiftReportRange(filter, period, 1)),
+      }}
+      onSelectDate={(date) => onChange(reportRange(period, date))}
+      onToday={() => onChange(reportRange(period, day.today))}
+      previous={{
+        label: t("common.previous"),
+        onSelect: () => onChange(shiftReportRange(filter, period, -1)),
+      }}
     />
   );
 };

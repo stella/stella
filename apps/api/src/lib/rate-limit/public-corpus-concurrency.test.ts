@@ -16,6 +16,7 @@ import {
   setMetricLineSinkForTesting,
 } from "@/api/lib/observability/request-metrics";
 import { getPublicCorpusClassPolicy } from "@/api/public-corpus-policy";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 
@@ -238,10 +239,31 @@ describe("public corpus active request capacity", () => {
       { length: getPublicCorpusClassPolicy().classes.search.concurrency },
       async () => server.fetch(request(route)),
     );
+    const recording = installRecordingLogger();
     try {
       await server.fetch(request({ method: "GET", path: "/v1/law/statutes" }));
       expect(lines).toEqual([]);
       expect((await server.fetch(probeRequest(route))).status).toBe(503);
+      const { classes, totalConcurrency } = getPublicCorpusClassPolicy();
+      expect(
+        recording
+          .at("WARN")
+          .filter(
+            ({ message }) => message === "api.public_corpus.admission_refused",
+          ),
+      ).toMatchObject([
+        {
+          attributes: {
+            class: "search",
+            reason: "no_wait",
+            blockedBy: "class",
+            classActive: classes.search.concurrency,
+            totalActive: classes.search.concurrency,
+            capacity: classes.search.concurrency,
+            totalCapacity: totalConcurrency,
+          },
+        },
+      ]);
       // The refusal emits its admission line, and the 503 is observed from
       // its cause as a transient capacity failure.
       expect(lines.map((line): unknown => JSON.parse(line))).toEqual([
@@ -256,6 +278,7 @@ describe("public corpus active request capacity", () => {
         }),
       ]);
     } finally {
+      recording.restore();
       completion.resolve("done");
       await Promise.all(running);
       resetMetricLineSinkForTesting();

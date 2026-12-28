@@ -110,7 +110,10 @@ type CreatePath =
   | `/v1/workspaces/${string}/contacts`;
 
 /** A POST that creates, and takes a receipt key as the creating PUTs do. */
-type CreatePostPath = `/v1/tasks/${string}/${string}/comments`;
+export type CreatePostPath =
+  | `/v1/tasks/${string}/${string}/comments`
+  | `/v1/chat/threads/${string}/messages/${string}/comments`
+  | `/v1/chat/threads/${string}/shares/messages/${string}/comments`;
 
 /** One owner per open form. Failed attempts retain their keys even when
  * the user edits another field and then returns to the original values. */

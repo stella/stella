@@ -4,6 +4,7 @@ import type * as v from "valibot";
 import type { McpDefaultResourceScope } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 
+import { SUGGEST_CHANGES_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { unreachable } from "@/api/lib/errors/tagged-errors";
 import { BILLING_TOOL_SET } from "@/api/mcp/billing-tools";
 import { CAPABILITY_TOOL_SET } from "@/api/mcp/capability-tools";
@@ -16,6 +17,7 @@ import {
 } from "@/api/mcp/constants";
 import type { McpMode } from "@/api/mcp/constants";
 import { DECISION_READER_TOOL_SET } from "@/api/mcp/decision-reader-tools";
+import { DOCUMENT_EDIT_TOOL_SET } from "@/api/mcp/document-edit-tools";
 import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
 import { FEEDBACK_TOOL_SET } from "@/api/mcp/feedback-tools";
 import {
@@ -77,6 +79,7 @@ type DefaultMcpToolSets = readonly [
   typeof READER_ANNOTATION_TOOL_SET,
   typeof SITE_NOTES_TOOL_SET,
   typeof MEMORY_TOOL_SET,
+  typeof DOCUMENT_EDIT_TOOL_SET,
   typeof LIBRARY_TOOL_SET,
   typeof BILLING_TOOL_SET,
   typeof RESEARCH_ADMIN_TOOL_SET,
@@ -101,6 +104,7 @@ export const DEFAULT_MCP_TOOL_SETS: DefaultMcpToolSets = [
   READER_ANNOTATION_TOOL_SET,
   SITE_NOTES_TOOL_SET,
   MEMORY_TOOL_SET,
+  DOCUMENT_EDIT_TOOL_SET,
   LIBRARY_TOOL_SET,
   BILLING_TOOL_SET,
   RESEARCH_ADMIN_TOOL_SET,
@@ -148,6 +152,7 @@ export const DEFAULT_MCP_TOOL_DEFINITIONS: readonly RegisteredMcpToolDefinition[
     ...READER_ANNOTATION_TOOL_SET.definitions,
     ...SITE_NOTES_TOOL_SET.definitions,
     ...MEMORY_TOOL_SET.definitions,
+    ...DOCUMENT_EDIT_TOOL_SET.definitions,
     ...LIBRARY_TOOL_SET.definitions,
     ...BILLING_TOOL_SET.definitions,
     ...RESEARCH_ADMIN_TOOL_SET.definitions,
@@ -710,9 +715,15 @@ export const getStaticMcpToolDefinition = (
   mode: McpMode = "default",
 ) => getServedMcpToolDefinition(toolName, { mode, session: {} });
 
-/** Chat chooses its tools through its own projection and permission checks. */
+/**
+ * Chat chooses its tools through its own projection and permission checks.
+ * Its own `suggest_changes`, run by the page, is not this server's tool of the
+ * same name, so nothing of that one applies to it.
+ */
 export const getChatRegistryToolDefinition = (name: string) =>
-  REGISTERED_MCP_TOOL_DEFINITION_MAP.get(name);
+  name === SUGGEST_CHANGES_TOOL_NAME
+    ? undefined
+    : REGISTERED_MCP_TOOL_DEFINITION_MAP.get(name);
 
 export const getStaticMcpToolOutputContract = (
   toolName: string,

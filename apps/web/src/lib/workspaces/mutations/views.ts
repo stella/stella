@@ -213,6 +213,7 @@ export const useConvertView = (workspaceId: string) => {
 };
 
 type ReorderViewsVars = {
+  expectedOrder: string;
   viewIds: string[];
 };
 
@@ -222,13 +223,14 @@ export const useReorderViews = (workspaceId: string) => {
   const cache = viewOrderCache({ queryClient, workspaceId });
 
   return useMutation({
-    mutationFn: async ({ viewIds }: ReorderViewsVars) => {
+    mutationFn: async ({ viewIds, expectedOrder }: ReorderViewsVars) => {
       readQueryResult(
         ensureViewMutationAvailable({ queryClient, workspaceId, viewIds }),
       );
       const response = await api
         .views({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .reorder.post({
+          expectedOrder,
           viewIds: viewIds.map((viewId) => toSafeId<"workspaceView">(viewId)),
         });
       return unwrapApiResponse(response);

@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
+import { CHAT_MESSAGE_EDIT_ERROR_CODE } from "@stll/api-contract";
 import { partsUntilAnswered } from "@stll/api-contract/chat-answer-again";
 import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
@@ -13,12 +14,20 @@ import type {
   PersistedChatMessage,
 } from "@/components/chat/chat-ui-tools-types";
 import { chatMessageEditRefusalCode } from "@/components/chat/chat-user-actions";
-import type { UserMessageEditFailure } from "@/components/chat/user-message-edit.logic";
+import { buildEditedUserMessage } from "@/components/chat/user-message-edit.logic";
+import type {
+  UserMessageEdit,
+  UserMessageEditFailure,
+  UserMessageEditOutcome,
+} from "@/components/chat/user-message-edit.logic";
 import { takeChatMessageRow } from "@/features/chat/chat-message-row-keys";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import { snapshotChatRequestOptions } from "@/features/chat/chat-queue.logic";
 import { findChatRequestError } from "@/features/chat/chat-request-error";
-import { isChatMessageStartError } from "@/features/chat/chat-runtime";
+import {
+  isChatMessageStartError,
+  sendThreadChatMessageUntilAccepted,
+} from "@/features/chat/chat-runtime";
 import type {
   ChatContinuationRequestBody,
   ChatRuntime,
@@ -246,6 +255,56 @@ export const replayFromTruncation = async <TReplayed>({
       sendMode,
     }),
     rewoundFrom,
+  );
+};
+
+type ReplaceUserMessageOptions = {
+  chat: ChatRuntime;
+  edit: UserMessageEdit;
+  messageId: string;
+  runTarget: ChatRunTarget;
+  sendMode: ChatSendMode | undefined;
+  timingSurface?: ChatSendMessageOptions["timingSurface"];
+};
+
+/**
+ * Replace one of the user's own messages: the page rewinds to it, and the
+ * edited message is sent in its place under the same id. Resolves once the
+ * server accepted the edit's turn or did not; when it did not, the page shows
+ * the thread as the server stores it.
+ */
+export const replaceUserMessage = async ({
+  chat,
+  edit,
+  messageId,
+  runTarget,
+  sendMode,
+  timingSurface,
+}: ReplaceUserMessageOptions): Promise<UserMessageEditOutcome> => {
+  const replayed = await replayFromTruncation({
+    chat,
+    replay: async (options, rewoundFrom): Promise<UserMessageEditOutcome> => {
+      const acceptance = await sendThreadChatMessageUntilAccepted(
+        chat,
+        buildEditedUserMessage({ edit, messageId }),
+        { ...options, timingSurface },
+      );
+      if (acceptance.status === "accepted" || acceptance.status === "queued") {
+        return { type: "accepted" };
+      }
+      await showStoredChatThread(chat, rewoundFrom);
+      return userMessageEditFailure(acceptance.error);
+    },
+    runTarget,
+    sendMode,
+    target: { type: "user-message", messageId },
+  });
+  // A message the page no longer holds cannot be edited from it.
+  return (
+    replayed ?? {
+      type: "edit-refused",
+      code: CHAT_MESSAGE_EDIT_ERROR_CODE.targetMissing,
+    }
   );
 };
 

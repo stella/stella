@@ -76,7 +76,10 @@ import { collapseSpacedLetters } from "@stll/text-normalize";
 import { restoreHungarianLetters } from "@stll/text-normalize/hungarian-letters";
 import { parsePlainDate } from "@stll/time";
 
-import { readHuClosingDateFallback } from "./hu-bhgy-closing-date";
+import {
+  huDocketYearOf,
+  readHuClosingDateFallback,
+} from "./hu-bhgy-closing-date";
 import type { HuDecisionDateResolution } from "./hu-bhgy-closing-date";
 
 export type { HuDecisionDateResolution } from "./hu-bhgy-closing-date";
@@ -843,10 +846,30 @@ const CLOSING_LINE = new RegExp(
   "iu",
 );
 
-const closingDateFrom = (text: string): string | undefined => {
+/**
+ * A place-and-date line dated before the year the docket was opened is a date
+ * the decision mentions, not its own: a defendant's place and date of birth
+ * (`Budapesten, 1964. január 12. napján` above `született`) or a treaty's
+ * signing (`Rómában, 1950. november 4-én` above `kelt Egyezmény`). Without a
+ * docket year every date stands.
+ */
+const notBeforeDocketYear = (
+  date: string | undefined,
+  docketYear: number | null,
+): string | undefined =>
+  date === undefined ||
+  docketYear === null ||
+  parseIntegerToken(date.slice(0, 4)).unwrapOr(0) >= docketYear
+    ? date
+    : undefined;
+
+const closingDateFrom = (
+  text: string,
+  docketYear: number | null,
+): string | undefined => {
   const firstLine = text.split("\n").at(0)?.trim() ?? "";
   return CLOSING_LINE.test(firstLine)
-    ? huDecisionDateFrom(firstLine)
+    ? notBeforeDocketYear(huDecisionDateFrom(firstLine), docketYear)
     : undefined;
 };
 
@@ -864,7 +887,10 @@ const closingDateFrom = (text: string): string | undefined => {
  * bíróság Budapest, 2021. március 3. napján kelt ítéletét`), so here the line
  * has to be the formula and nothing more: it ends with the date.
  */
-const closingDateAfterSoftBreak = (text: string): string | undefined => {
+const closingDateAfterSoftBreak = (
+  text: string,
+  docketYear: number | null,
+): string | undefined => {
   const lines = text.split("\n");
   for (const [index, rawLine] of lines.entries()) {
     // The certification's own place and date follow its marker; a paragraph
@@ -875,7 +901,7 @@ const closingDateAfterSoftBreak = (text: string): string | undefined => {
     const trimmed = rawLine.trim();
     const date =
       index > 0 && CLOSING_LINE.test(trimmed)
-        ? huDecisionDateFrom(trimmed)
+        ? notBeforeDocketYear(huDecisionDateFrom(trimmed), docketYear)
         : undefined;
     if (date !== undefined) {
       return date;
@@ -886,7 +912,10 @@ const closingDateAfterSoftBreak = (text: string): string | undefined => {
       nextLine !== undefined &&
       SIGNED_IN_ORIGINAL.test(nextLine)
     ) {
-      const signedDate = huDecisionDateFrom(trimmed);
+      const signedDate = notBeforeDocketYear(
+        huDecisionDateFrom(trimmed),
+        docketYear,
+      );
       if (signedDate !== undefined) {
         return signedDate;
       }
@@ -1318,6 +1347,7 @@ type NextBodyLine = "numbered-paragraph" | "closing" | "other";
 const nextBodyLineAfter = (
   items: readonly DocItem[],
   index: number,
+  docketYear: number | null,
 ): NextBodyLine => {
   for (let next = index + 1; next < items.length; next += 1) {
     const item = items[next];
@@ -1334,7 +1364,9 @@ const nextBodyLineAfter = (
     if (COURT_PARAGRAPH_NUMBER.test(text)) {
       return "numbered-paragraph";
     }
-    return closingDateFrom(text) === undefined ? "other" : "closing";
+    return closingDateFrom(text, docketYear) === undefined
+      ? "other"
+      : "closing";
   }
   return "other";
 };
@@ -1563,6 +1595,7 @@ export const parseHuBhgyDecisionV34 = (
     createParagraphLineReader(input.document, lineOf),
   );
   const openingGlyph = openingGlyphBeforeTitle(items);
+  const docketYear = huDocketYearOf(input.listedCaseNumber);
 
   const builder = createBlockBuilder();
   const lineTexts: string[] = [];
@@ -1818,7 +1851,7 @@ export const parseHuBhgyDecisionV34 = (
     }
 
     // A closing formula ends even an unlabelled continuation of the header.
-    const closingDate = closingDateFrom(line.text);
+    const closingDate = closingDateFrom(line.text, docketYear);
     if (closingDate !== undefined) {
       decisionDate ??= closingDate;
       region = "closing";
@@ -1831,7 +1864,10 @@ export const parseHuBhgyDecisionV34 = (
       return;
     }
     if (DATE_ONLY.test(line.text.trim())) {
-      dateBeforeSignature = huDecisionDateFrom(line.text);
+      dateBeforeSignature = notBeforeDocketYear(
+        huDecisionDateFrom(line.text),
+        docketYear,
+      );
     }
 
     // ── Header labels ──
@@ -1878,7 +1914,7 @@ export const parseHuBhgyDecisionV34 = (
     //
     // A footnote returned above, so a note's date-shaped line never dates the
     // decision; nor does the kiadmány's, which opens the closing region first.
-    softBreakDate ??= closingDateAfterSoftBreak(line.text);
+    softBreakDate ??= closingDateAfterSoftBreak(line.text, docketYear);
     emitBodyText(line.runs, next);
   };
 
@@ -1914,7 +1950,7 @@ export const parseHuBhgyDecisionV34 = (
   for (const [index, item] of items.entries()) {
     currentItem = index;
     if (item.type === "line") {
-      emitLine(item.line, nextBodyLineAfter(items, index));
+      emitLine(item.line, nextBodyLineAfter(items, index, docketYear));
       continue;
     }
     dateBeforeSignature = undefined;

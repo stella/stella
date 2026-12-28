@@ -3,7 +3,6 @@ import { Result } from "better-result";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
-  CHAT_CLOUD_RUN_TARGET,
   CHAT_RUN_TARGET_SOURCE,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
@@ -85,27 +84,25 @@ export const readHandoffThread = async ({
     key: threadRef,
   });
   const data = await queryClient.query({ ...options, staleTime: "static" });
-  // A thread its read places nowhere runs on stella, as its page shows it.
   const runTarget =
     sentTo ??
     newChatRunTarget({
       ...data,
       anonymized: context.getSendMode?.() === CHAT_SEND_MODE.anonymized,
     }) ??
-    data.runTarget ??
-    CHAT_CLOUD_RUN_TARGET;
+    data.runTarget;
   const seeded = {
     ...data,
     runTarget,
     // Explains a start on stella; the member's own pick needs no reason.
     lastRunOn:
-      runTarget.kind === data.runTarget?.kind ? (data.lastRunOn ?? null) : null,
+      runTarget.kind === data.runTarget.kind ? (data.lastRunOn ?? null) : null,
   };
   queryClient.setQueryData(options.queryKey, seeded);
   if (data.runTargetSource !== CHAT_RUN_TARGET_SOURCE.chat) {
     useChatDraftStore.getState().holdDraftPlace(getChatThreadKey(threadRef), {
       runTarget,
-      runTargetSource: data.runTargetSource ?? CHAT_RUN_TARGET_SOURCE.available,
+      runTargetSource: data.runTargetSource,
       lastRunOn: seeded.lastRunOn,
     });
   }

@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Megkapott hozzáférés",
-    "accessReadSearch": "Olvasási és keresési hozzáférés",
     "approve": "Jóváhagyás",
     "codeLabel": "Adja meg az ügynöke által megjelenített kódot",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Olvasás és keresés",
     "connectedDescription": "A folytatáshoz térjen vissza az ügynökéhez.",
     "connectedTitle": "Az ügynöke csatlakozott",
-    "description": "Egy AI-ügynök az Ön nevében hozzáférést kér a stella munkaterületéhez. Csak akkor hagyja jóvá, ha Ön kezdeményezte.",
+    "description": "A stella nem ismeri az alkalmazás nevét. Csak olyan kódot hagyjon jóvá, amelyet Ön kért.",
     "error": "Valami hiba történt. Kérjük, próbálja újra.",
     "errorExpired": "Ez a kérés lejárt. Indítsa újra a csatlakozást az ügynökéből.",
     "errorInvalid": "Ez a kód nem tűnik helyesnek. Ellenőrizze, és próbálja újra.",
@@ -26,6 +24,10 @@
     "title": "Használd a stella alkalmazást az AI-asszisztensedben"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "A(z) {provider} számlázási problémát jelez. Ellenőrizze a szolgáltatónál az egyenleget és a fizetési adatokat, majd próbálja újra.",
+      "key": "A(z) {provider} nem fogadja el az API-kulcsot. Cserélje ki az AI-beállításokban."
+    },
     "chooseRewriteInstruction": "Átírási lehetőségek",
     "editWithAI": "Szerkesztés AI-val",
     "enterRewriteInstruction": "Adja meg az átfogalmazásra vonatkozó utasításokat.",
@@ -84,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Kovács Éva</person1> késedelmi kamattal együtt követelheti <person2>Szabó Gábortól</person2> a tartozást.",
       "off": "Az anonimizált AI mód ki van kapcsolva: az AI úgy kapja meg a szöveget, ahogy megírta, a személyes adatokkal együtt.",
-      "on": "Az anonimizált AI mód be van kapcsolva: a személyes adatok küldés előtt helyőrzőkre cserélődnek, a válaszban pedig visszaállnak.",
+      "on": "Az anonimizált AI mód be van kapcsolva: a személyes adatok küldés előtt helyőrzőkre cserélődnek, a válaszban pedig visszaállnak. A pontosság nem 100%-os.",
       "prompt": "Írj választ <person1>Kovács Évának</person1> (személyi azonosító <nationalId>2-851212-4219</nationalId>, <address>Fő utca 14., Debrecen</address>) a <person2>Szabó Gábortól</person2> követelt tartozásról.",
       "steps": {
         "answered": "Az AI válaszol",
@@ -200,7 +202,7 @@
       "externalMcpToolQuestion": "Futtathatja a stella a(z) „{tool}” eszközt itt: {provider}?",
       "memory": {
         "noMatter": "Nem lesz mentve: ehhez a csevegéshez nem tartozik ügy",
-        "onlyYou": "Saját megjegyzések, csak Ön látja",
+        "onlyYou": "Saját memória, csak Ön láthatja",
         "replaces": "Ezt váltja fel",
         "savedIn": "Mentés helye"
       },
@@ -278,6 +280,14 @@
     "chatAbout": "Beszúrás az AI-csevegésbe",
     "choosePromptImprovementStrategy": "Promptjavítási lehetőségek",
     "commandsSection": "Parancsok",
+    "comments": {
+      "cannotOpenYet": "{names}: még nincs hozzáférés ehhez a csevegéshez.",
+      "earlierVersion": "Megjegyzések a válasz egy korábbi verziójához",
+      "notSharedYet": "Még nincs megosztva",
+      "onlyPeople": "A megjegyzését mindenki elolvashatja, aki hozzáfér ehhez a csevegéshez. Az AI-nak nem küldjük el.",
+      "shareAndComment": "Megosztás megtekintésre és hozzászólás",
+      "shareExplained": "Megosztáskor a teljes csevegés láthatóvá válik, a későbbi üzenetek is. Az AI ezután itt nem használja az Ön személyes memóriáját és összekötőit."
+    },
     "composer": {
       "waitForChat": "Várja meg, amíg a csevegésben ismét lehet üzenetet küldeni."
     },
@@ -907,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Az ügynökfuttatások itt nem érhetők el. Forduljon a munkaterület adminisztrátorához.",
     "sendErrorAnonymizationBlocked": "A stella nem tudta anonimizálni az egyik mellékletet, ezért semmi sem lett elküldve. Távolítsa el a fájlt, vagy küldje el az üzenetet anonimizálás nélkül.",
     "sendErrorAnonymizationFailed": "A stella nem tudta anonimizálni ezt az üzenetet, ezért semmi sem lett elküldve. Próbálja újra kis idő múlva.",
+    "sendErrorAnonymizationLimit": "Ez a csevegés már nem tud több nevet és adatot anonimizálni. Kérjük, folytassa egy új csevegésben.",
     "sendErrorAnonymizedToolMedia": "Ez a csevegés egy eszközből származó képet vagy fájlt tartalmaz, amelyet a stella nem tud anonimizálni, ezért semmi sem lett elküldve. Kezdjen új csevegést, vagy küldje el az üzenetet anonimizálás nélkül.",
     "sendErrorAttachmentNoText": "Az egyik csatolt fájl nem tartalmaz olyan szöveget, amelyet a stella el tud olvasni. Távolítsa el, vagy csatoljon másik fájlt.",
     "sendErrorAttachmentUnreadable": "Az egyik mellékletet nem sikerült beolvasni. Lehet, hogy a fájlt a csatolás után áthelyezték vagy módosították. Távolítsa el a fájlt, csatolja újra, majd küldje el az üzenetet.",
@@ -991,8 +1002,7 @@
       "sharedWithPerson": "Megosztva vele: {name}",
       "sharing": "Megosztás…",
       "stopSharingWithMatter": "Megosztás megszüntetése mindenkivel ebben az ügyben",
-      "title": "Csevegés megosztása",
-      "whoHasAccess": "Kinek van hozzáférése"
+      "title": "Csevegés megosztása"
     },
     "signInToChat": "Jelentkezzen be, hogy erről a dokumentumról csevegjen",
     "signInToChatAbout": "Jelentkezzen be a csevegéshez:",
@@ -1089,6 +1099,8 @@
     "threadFiles": {
       "title": "Fájlok ebben a csevegésben"
     },
+    "threadGreeting": "Mit szeretne kérdezni?",
+    "threadPlaceholder": "Írja be a kérdését",
     "tool": {
       "add_comment": "Megjegyzés hozzáadása",
       "add_matter_member": "Ügytag hozzáadása",
@@ -1291,7 +1303,7 @@
     "workedFor": "Feldolgozási idő: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Adjon hozzá egy megjegyzést, amelyet az asszisztensnek meg kell jegyeznie…",
+    "addPlaceholder": "Hozzáadás a memóriához",
     "alreadyExistsToast": "Ez az emlék már el van mentve",
     "archivedEmpty": "Nincs archivált emlék.",
     "archivedToast": "Emlék archiválva",
@@ -1304,11 +1316,11 @@
     "enterMemory": "Adja meg a memóriába menteni kívánt szöveget.",
     "everywhere": {
       "action": "Használat az összes ügyemben",
-      "alreadySaved": "Ugyanez a megjegyzés már mentve van az összes ügyéhez. Törölje ezt a másolatot, vagy állítsa vissza a másikat, ha archiválva van.",
-      "changed": "Ez a megjegyzés időközben megváltozott. Ellenőrizze, majd próbálja újra.",
-      "description": "Az asszisztens ezt a megjegyzést minden olyan ügyben használhatja majd, amelyen dolgozik. Csak Ön láthatja. Ellenőrizze, hogy nem tartalmaz-e egyetlen ügyhöz tartozó bizalmas információt.",
-      "doneToast": "A megjegyzés mostantól az összes ügyében érvényes",
-      "title": "Használja ezt a megjegyzést az összes ügyében?"
+      "alreadySaved": "Ugyanez az információ már mentve van az összes ügyéhez. Törölje ezt a másolatot, vagy állítsa vissza a másikat, ha archiválva van.",
+      "changed": "Ez az információ időközben megváltozott. Ellenőrizze, majd próbálja újra.",
+      "description": "Az asszisztens ezt az információt minden olyan ügyben használhatja majd, amelyen dolgozik. Csak Ön láthatja. Ellenőrizze, hogy nem tartalmaz-e egyetlen ügyhöz tartozó bizalmas információt.",
+      "doneToast": "Az információ mostantól az összes ügyében érvényes",
+      "title": "Használja ezt az információt az összes ügyében?"
     },
     "kinds": {
       "decision": "Döntés",
@@ -1337,8 +1349,7 @@
     "suggestionsTitle": "Javaslatok",
     "tabs": {
       "firm": "Csapat könyvtára",
-      "matter": "Ez az ügy",
-      "mine": "Saját megjegyzések"
+      "matter": "Ez az ügy"
     },
     "useInAnswers": "Memória használata a válaszokban",
     "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi, de az iroda utasításait továbbra is követi.",
@@ -1400,7 +1411,9 @@
     "takeOverDraftChanged": "A piszkozat más módosításokat tartalmaz",
     "takeOverDraftChangedDescription": "Előbb tegye közzé vagy vesse el őket. A javaslat felülírná őket.",
     "takenOver": "Átvéve a piszkozatba",
-    "updateToCurrent": "Frissítés az aktuális változatra"
+    "updateToCurrent": "Frissítés az aktuális változatra",
+    "writtenInCloudInstead": "A felhőben készült, mert egyetlen tag számítógépe sem végezte el",
+    "writtenOnMemberComputer": "Egy tag számítógépén készült · {harness}"
   },
   "webSearch": {
     "settings": {

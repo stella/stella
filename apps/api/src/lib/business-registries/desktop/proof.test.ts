@@ -102,13 +102,13 @@ describe("desktop account request proofs", () => {
     expect(result.value).toMatchObject({
       thumbprint,
       jti: payload.jti,
-      expiresAt: new Date(NOW.getTime() + 61_000),
       binding: {
         type: "account",
         keyId: "fixture-key",
         credentialHash: await defaultKeyHasher(CREDENTIAL),
       },
     });
+    expect(result.value.expiresAt).toEqual(new Date(NOW.getTime() + 61_000));
   });
 
   test("a proof beyond the future-skew allowance is refused", async () => {

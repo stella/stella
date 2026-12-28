@@ -10,6 +10,7 @@
   "license": "Apache-2.0",
   "cost": "free",
   "setup": "none",
+  "skillIcon": "contract",
   "homepage": "https://github.com/lawve-ai/awesome-legal-skills/tree/main/skills/playbook-reviewer-anthropic",
   "tags": ["commercial", "corporate"],
   "repo": "lawve-ai/awesome-legal-skills",

@@ -30,7 +30,7 @@ export type MessageFile = {
   /** Files attached to the message; an inline image is part of its text. */
   readonly attachedFiles: number;
   readonly file: File;
-  /** Attachments a rebuilt message could not include, by reason. */
+  /** The names of the pictures in the text a rebuilt message leaves out. */
   readonly skippedAttachments: readonly string[];
   /** `mailbox`: the stored MIME; `rebuilt`: composed from the item's fields. */
   readonly source: "mailbox" | "rebuilt";
@@ -83,7 +83,7 @@ export const readMessageFile = async (
     attachedFiles,
     file: await buildEmlFile({ attachments, snapshot }),
     skippedAttachments: attachments.flatMap((attachment) =>
-      attachment.type === "skipped" ? [attachment.reason] : [],
+      attachment.type === "skipped" ? [attachment.name] : [],
     ),
     source: "rebuilt",
   };

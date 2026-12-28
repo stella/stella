@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useRef } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import type { Plugin } from "@tiptap/pm/state";
@@ -64,6 +64,7 @@ import { detached } from "@/lib/detached";
 import { findDocumentSearchResult } from "@/lib/document-search";
 import type { DocumentSearchResult } from "@/lib/document-search";
 import { isPreviewUnavailableError } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { fileOptions } from "@/lib/files/queries";
 import {
   PDF_COLOR_MODES,
@@ -135,6 +136,7 @@ type PeekPdfViewerProps = {
    * at the top of the scroll the bar covers none of it.
    */
   underOverlayBar: boolean;
+  filePending?: ReactElement | null | undefined;
   searchText?: SearchTextQuery | undefined;
   activeSearchMatchIndex?: number | undefined;
   onSearchMatchSummaryChange?:
@@ -208,6 +210,7 @@ const PeekPdfViewerContent = ({
   interactionMode = "with-ai",
   searchText = "",
   underOverlayBar,
+  filePending = null,
   activeSearchMatchIndex = 0,
   onSearchMatchSummaryChange,
   onPeekNavigate,
@@ -268,7 +271,7 @@ const PeekPdfViewerContent = ({
     throw fileQuery.error;
   }
   if (!file) {
-    return null;
+    return filePending;
   }
 
   if (file.mimeType === DOCX_MIME_TYPE) {
@@ -568,6 +571,7 @@ const PeekDocxViewer = ({
   searchText: SearchTextQuery | undefined;
   workspaceId: string;
 }) => {
+  const t = useTranslations();
   const analytics = useAnalytics();
   const editorRef = useRef<DocxEditorRef>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -721,6 +725,7 @@ const PeekDocxViewer = ({
                 handlerId: "PeekDocxViewer.print:failure",
               },
             });
+            notifyUserError(error, t("errors.printFailed"));
           }),
         "peek-pdf-viewer.fetch-print-pdf",
       );
@@ -732,7 +737,7 @@ const PeekDocxViewer = ({
         printActions.delete(fieldId);
       }
     };
-  }, [analytics, fieldId, printActionsRef, workspaceId]);
+  }, [analytics, fieldId, printActionsRef, t, workspaceId]);
 
   return (
     <div ref={composedContainerRef} className="h-full overflow-auto">

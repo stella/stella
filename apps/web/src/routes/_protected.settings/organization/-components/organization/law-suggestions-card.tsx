@@ -22,9 +22,9 @@ type LawSuggestionsCardProps = {
 
 /**
  * Whether skills get suggested wording when a provision they cite changes.
- * Saved as soon as it is flipped. It can be turned on only with the
- * organization's own AI key; one that was on stays switchable off after the
- * key is gone.
+ * Saved as soon as it is flipped. It can be turned on with the organization's
+ * own AI key, or while AI actions may run on members' computers; one that was
+ * on stays switchable off without either.
  */
 export const LawSuggestionsCard = ({ setting }: LawSuggestionsCardProps) => {
   const t = useTranslations();
@@ -80,25 +80,35 @@ type LawSuggestionsControlProps = LawSuggestionsCardProps & {
   onChange: (enabled: boolean) => void;
 };
 
-/** The switch, and that the day's suggestions are used up while it is on. */
+/**
+ * The switch, and while it is on what keeps suggestions from being written:
+ * nobody to write them, or the day's suggestions used up.
+ */
 export const LawSuggestionsControl = ({
   setting,
   ...control
 }: LawSuggestionsControlProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const notice = (): string | undefined => {
+    if (!setting.enabled) {
+      return undefined;
+    }
+    if (setting.writer === "nothing") {
+      return t("settings.organization.lawSuggestions.nobodyAgreed");
+    }
+    return setting.usedUpToday === null
+      ? undefined
+      : t("settings.organization.lawSuggestions.usedUpToday", {
+          limit: format.number(setting.usedUpToday),
+        });
+  };
   return (
     <AvailableSettingControl
       {...control}
       copy={LAW_SUGGESTIONS_COPY}
       setting={setting}
-      notice={
-        setting.enabled && setting.usedUpToday !== null
-          ? t("settings.organization.lawSuggestions.usedUpToday", {
-              limit: format.number(setting.usedUpToday),
-            })
-          : undefined
-      }
+      notice={notice()}
     />
   );
 };

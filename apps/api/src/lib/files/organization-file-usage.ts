@@ -177,6 +177,11 @@ export type FileUsageInput = {
   objectKey: string;
   sizeBytes: number;
   contentSha256Hex?: string | undefined;
+  /**
+   * `recorded` counts the bytes and never refuses them for a full plan: text
+   * that would otherwise be lost. Everything else is held to the capacity.
+   */
+  capacity?: "enforced" | "recorded" | undefined;
 };
 
 type PrepublicationWorkspaceScope = {
@@ -314,7 +319,13 @@ const lockOrganizationFileLedger = async ({
 
 /** The organization row is the lock for every object and byte transition. */
 export const reserveOrganizationFileBytes = async (
-  { organizationId, objectKey, sizeBytes, contentSha256Hex }: FileUsageInput,
+  {
+    organizationId,
+    objectKey,
+    sizeBytes,
+    contentSha256Hex,
+    capacity = "enforced",
+  }: FileUsageInput,
   db?: FileUsageDb,
   evidence: ReservedObjectEvidence = ownerObjectEvidence,
 ): Promise<Result<FileUsageReservation, OrganizationFileUsageError>> => {
@@ -360,7 +371,10 @@ export const reserveOrganizationFileBytes = async (
             ? positiveDifference(BigInt(sizeBytes), existing.sizeBytes)
             : BigInt(sizeBytes);
 
-          const cap = await readOrganizationStorageCapacity(tx, organizationId);
+          const cap =
+            capacity === "recorded"
+              ? null
+              : await readOrganizationStorageCapacity(tx, organizationId);
           if (cap !== null) {
             const nextBytes =
               counter.committedBytes + counter.reservedBytes + additionalBytes;
@@ -452,7 +466,7 @@ export const reserveOrganizationFileBytes = async (
       }
       if (recovered.value) {
         return await reserveOrganizationFileBytes(
-          { organizationId, objectKey, sizeBytes, contentSha256Hex },
+          { organizationId, objectKey, sizeBytes, contentSha256Hex, capacity },
           db,
           evidence,
         );

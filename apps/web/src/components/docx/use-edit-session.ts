@@ -8,7 +8,7 @@
 import { useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
@@ -22,7 +22,9 @@ import { stellaToast } from "@stll/ui/toast";
 import { refetchDocxSuggestionsList } from "@/components/ai-suggestions/docx-suggestion-cache";
 import { settleReviewSessionWrites } from "@/components/ai-suggestions/review-session-writes";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
+import { useFormatter } from "@/i18n/formatting-context";
 import { getTranslator } from "@/i18n/translator";
+import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -32,7 +34,9 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { selectStableArrayBuffer } from "@/lib/files/array-buffer-utils";
 import { filesKeys } from "@/lib/files/queries";
 import { toSafeId } from "@/lib/safe-id";
+import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
+import { unsavedCopiesKeys } from "@/lib/workspaces/queries/unsaved-copies";
 
 import {
   closeDocxDraft,
@@ -50,6 +54,10 @@ import {
   refuseInDraft,
 } from "./docx-draft-suggestions";
 import { createDocumentRecord } from "./editor-snapshot";
+import type { UnwrittenText } from "./editor-snapshot";
+import type { CopiedEditor } from "./unsaved-copy-file";
+import { createUnsavedCopyKeeper } from "./unsaved-copy-keeper";
+import type { HeldUnsavedCopy, UnsavedCopyKeeper } from "./unsaved-copy-keeper";
 import {
   resolveCheckpointFailure,
   resolveEditSessionFailure,
@@ -81,12 +89,27 @@ type UseEditSessionOptions = {
   onFinalized?: (result: FinalizeEditSessionResult) => void;
 };
 
+/** Text that only the open editor has. */
+class UnkeptTextError extends TaggedError("UnkeptTextError")<{
+  message: string;
+  cause?: unknown;
+}> {}
+
 const DIVERGED_DRAFT = "desktop_edit_session_draft_diverged";
 /** One save: the document, and the AI suggestions its bytes contain. */
-type Upload = { file: File; suggestions: readonly DraftSuggestion[] };
+type Upload = {
+  file: File;
+  suggestions: readonly DraftSuggestion[];
+  /** The kept text these bytes contain. A resend names the same state of it. */
+  held: HeldUnsavedCopy | null;
+};
 type SessionCredentials = { sessionId: string; sessionToken: string };
 /** The session this editor writes to, and the draft it shows. */
-type OpenSession = SessionCredentials & { draft: DocxDraft; fileName: string };
+type OpenSession = SessionCredentials & {
+  copies: UnsavedCopyKeeper;
+  draft: DocxDraft;
+  fileName: string;
+};
 
 type HeldSuggestions = Parameters<typeof openDocxDraft>[0]["held"];
 type RecordedSuggestions =
@@ -107,6 +130,28 @@ const recordedIn = ({
 }: {
   suggestions?: RecordedSuggestions;
 }) => suggestions;
+
+/** Saved edits go on from the version they began with, which may be old by now. */
+const tellNewerVersion = (
+  {
+    baseVersionNumber,
+    // A server of the release before this field may answer during a rollout.
+    newerVersionNumber = null,
+  }: { baseVersionNumber: number; newerVersionNumber?: number | null },
+  format: ReturnType<typeof useFormatter>,
+) => {
+  if (newerVersionNumber === null) {
+    return;
+  }
+  stellaToast.add({
+    title: getTranslator()("folio.resumedOlderVersion", {
+      baseVersion: format.number(baseVersionNumber),
+      currentVersion: format.number(newerVersionNumber),
+    }),
+    type: "info",
+    timeout: 10_000,
+  });
+};
 
 // Always settle the exact session that was opened. A release by entity and
 // property could cancel a newer session that another tab has already resumed.
@@ -157,6 +202,7 @@ export const useEditSession = ({
   onFinalized,
 }: UseEditSessionOptions) => {
   const queryClient = useQueryClient();
+  const format = useFormatter();
   const [state, setState] = useState<EditSessionState>({ status: "idle" });
   const [isDirty, setIsDirty] = useState(false);
   const sessionRef = useRef<OpenSession | null>(null);
@@ -170,6 +216,10 @@ export const useEditSession = ({
     file: File;
     resolve: (discard: boolean) => void;
   } | null>(null);
+  /** The copy the open session keeps: its editor shows that text already. */
+  const [copyInHand, setCopyInHand] = useState<HeldUnsavedCopy["id"] | null>(
+    null,
+  );
   const pendingDecision = useRef<((discard: boolean) => void) | null>(null);
   const pendingWrites = useRef(0);
   const finishing = useRef(false);
@@ -281,12 +331,21 @@ export const useEditSession = ({
       entityId,
       held,
     });
-    sessionRef.current = { draft, fileName, sessionId, sessionToken };
+    const copies = createUnsavedCopyKeeper({
+      sessionId,
+      workspaceId,
+      entityId,
+      propertyId,
+      fileName,
+    });
+    sessionRef.current = { copies, draft, fileName, sessionId, sessionToken };
+    setCopyInHand(copies.id);
     latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
     if (hasReleasedRows) {
       readSuggestionsAgain();
     }
     record.begin();
+    tellNewerVersion(response.data, format);
     setState({
       status: "editing",
       draft,
@@ -327,6 +386,99 @@ export const useEditSession = ({
     }
   };
 
+  const showKeptCopies = () => {
+    setCopyInHand(null);
+    detached(
+      queryClient.invalidateQueries({
+        queryKey: unsavedCopiesKeys.all({ workspaceId, entityId }),
+      }),
+      "use-edit-session.show-kept-copies",
+    );
+  };
+
+  /** Leaves without the server: it has the text elsewhere, or nobody wants it. */
+  const giveUpSession = () => {
+    localOnly.current = null;
+    unanswered.current = null;
+    endDraft(sessionRef.current, "no_changes");
+    sessionRef.current = null;
+    record.end();
+    showKeptCopies();
+    setState({ status: "idle" });
+    onFinalized?.({ outcome: "no_changes" });
+  };
+
+  const keepUnwritten = async (
+    editor: CopiedEditor | null,
+  ): Promise<UnwrittenText> => {
+    const session = sessionRef.current;
+    if (editor === null || session === null) {
+      return {
+        type: "onScreen",
+        error: new UnkeptTextError({ message: "No open session to keep" }),
+      };
+    }
+    const kept = await session.copies.keep(editor);
+    switch (kept.type) {
+      case "kept":
+        detached(
+          queryClient.invalidateQueries({
+            queryKey: entitiesKeys.detail(workspaceId, entityId),
+            exact: true,
+          }),
+          "use-edit-session.kept-copy",
+        );
+        return {
+          type: "kept",
+          end: localOnly.current === null ? null : giveUpSession,
+        };
+      case "refused": {
+        const { download } = kept.copy;
+        if (kept.copy.format === "editor-state") {
+          reportActionFailure("docx-editor");
+        }
+        if (!download) {
+          return {
+            type: "onScreen",
+            error: new UnkeptTextError({
+              message: "No text could be downloaded",
+            }),
+          };
+        }
+        const stillOpen = () =>
+          isMounted() && sessionRef.current?.draft === session.draft;
+        return {
+          type: "recover",
+          recover: async () => {
+            if (
+              !stillOpen() ||
+              !(await confirmDraftDiscard(download)) ||
+              // A text download cannot prove every edit was recovered.
+              kept.copy.format === "editor-state" ||
+              !stillOpen()
+            ) {
+              return false;
+            }
+            giveUpSession();
+            return true;
+          },
+        };
+      }
+      case "unreachable":
+      case "unreadable":
+        return {
+          type: "onScreen",
+          error: new UnkeptTextError({
+            message: "The text was not kept",
+            cause: kept.error,
+          }),
+        };
+      default:
+        kept satisfies never;
+        return panic("Unhandled keep outcome");
+    }
+  };
+
   const keepLocalDraft = (file: File): CheckpointOutcome => {
     // Continue serializing the live editor. An edit made during the refused
     // request may be newer than these bytes, so prompt only on locked leave.
@@ -345,13 +497,7 @@ export const useEditSession = ({
         ) {
           return false;
         }
-        localOnly.current = null;
-        unanswered.current = null;
-        endDraft(sessionRef.current, "no_changes");
-        sessionRef.current = null;
-        record.end();
-        setState({ status: "idle" });
-        onFinalized?.({ outcome: "no_changes" });
+        giveUpSession();
         return true;
       },
     };
@@ -385,9 +531,17 @@ export const useEditSession = ({
         file: upload.file,
         sessionToken: session.sessionToken,
         suggestions: JSON.stringify(upload.suggestions),
+        ...(upload.held !== null && {
+          unsavedCopyId: upload.held.id,
+          unsavedCopyRevision: upload.held.revision,
+        }),
       });
       return answered.error
-        ? ({ error: answered.error, data: null } as const)
+        ? ({
+            error: answered.error,
+            headers: answered.headers,
+            data: null,
+          } as const)
         : ({ error: null, data: answered.data } as const);
     });
     if (Result.isError(sent)) {
@@ -406,7 +560,10 @@ export const useEditSession = ({
       if (unanswered.current === null) {
         dropDraftCopy(draft, upload.suggestions);
       }
-      return resolveCheckpointFailure(toAPIError(response.error));
+      return resolveCheckpointFailure(
+        toAPIError(response.error),
+        response.headers,
+      );
     }
 
     unanswered.current = null;
@@ -430,7 +587,7 @@ export const useEditSession = ({
 
   const saveCheckpointNow = async (
     docxBuffer: ArrayBuffer,
-    suggestions: Upload["suggestions"],
+    { suggestions, held }: Omit<Upload, "file">,
   ): Promise<CheckpointOutcome> => {
     const session = sessionRef.current;
     if (!session) {
@@ -455,7 +612,7 @@ export const useEditSession = ({
       }
     }
     const current = sessionRef.current ?? session;
-    const upload = { file, suggestions };
+    const upload = { file, suggestions, held };
     const first = await sendCheckpoint(upload, current);
     // Asked again at once: the lease ends while an answer is outstanding,
     // because only the token it carries can renew it.
@@ -480,9 +637,11 @@ export const useEditSession = ({
   ) => {
     const queue = checkpointQueueRef.current ?? Promise.resolve();
     const draft = sessionRef.current?.draft;
+    // Read as the bytes arrive: a copy kept from now on is newer than they are.
+    const held = sessionRef.current?.copies.held() ?? null;
     pendingWrites.current++;
     const checkpoint = queue.then(
-      async () => await saveCheckpointNow(docxBuffer, suggestions),
+      async () => await saveCheckpointNow(docxBuffer, { suggestions, held }),
     );
     checkpointQueueRef.current = Promise.allSettled([checkpoint]).then(
       ([settled]) => {
@@ -579,6 +738,7 @@ export const useEditSession = ({
     endDraft(session, "no_changes");
     sessionRef.current = null;
     record.end();
+    showKeptCopies();
     setState({ status: "released", reason: "ended" });
     return true;
   };
@@ -646,6 +806,7 @@ export const useEditSession = ({
       if (released && error.code === "desktop_edit_session_taken_over") {
         endDraft(session, "no_changes");
         sessionRef.current = null;
+        showKeptCopies();
         setState(released);
       } else {
         notifyUserError(error, getTranslator()("folio.editSaveFailedTitle"));
@@ -656,6 +817,7 @@ export const useEditSession = ({
     sessionRef.current = null;
     endDraft(session, response.data.outcome);
     record.end();
+    showKeptCopies();
 
     const finalizedFieldId =
       response.data.outcome === "finalized" ? response.data.fieldId : fieldId;
@@ -731,6 +893,10 @@ export const useEditSession = ({
     open,
     /** Whether the server has the document the editor shows. */
     record,
+    /** Keep the text of a document the editor could not write. */
+    keepUnwritten,
+    /** The kept copy whose text this session already shows, if it has one. */
+    copyInHand,
     /** Upload these bytes; `record` learns what that means for the document. */
     saveCheckpoint,
     /** Finalize: flush checkpoint, create new version, release lock. */

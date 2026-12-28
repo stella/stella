@@ -6,6 +6,7 @@ import { test } from "../helpers/own-organization-test";
 import { apiAnswer, type ApiCall } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
+import { openSkillText } from "../helpers/skill-page";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
@@ -61,7 +62,7 @@ test(
 
     const readSkill = async (state: "" | "?state=draft" = "") =>
       await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
-        colleague.api,
+        state === "?state=draft" ? ownOrganization.api : colleague.api,
         `/skills/${skillId}${state}`,
       );
     const pathsOf = async (state: "" | "?state=draft" = "") =>
@@ -85,6 +86,7 @@ test(
         name: `What should change in ${path}?`,
         exact: true,
       });
+    await openSkillText(page);
     await page.getByRole("button", { name: "Add", exact: true }).click(ready);
     await page
       .getByRole("menuitem", { name: "New file", exact: true })
@@ -105,6 +107,7 @@ test(
       "the renamed file stands in the list",
     ).toBeVisible(ready);
     await page.goto(skillPath, { waitUntil: "commit" });
+    await openSkillText(page);
     await expect(file("approvals.md")).toBeVisible(ready);
 
     await file("checklist.md").click(ready);
@@ -124,6 +127,16 @@ test(
         MOVED_CHECKLIST,
       ].toSorted(),
     );
+    const reader = await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
+      colleague.api,
+      `/skills/${skillId}?state=draft`,
+    );
+    expect(reader.editAccess).toBe("none");
+    expect(reader.draft).toBeNull();
+    expect(reader.body).toBe(first.body);
+    expect(reader.resources.map(({ path }) => path).toSorted()).toEqual(
+      firstPaths,
+    );
     expect(await pathsOf(), "a draft leaves the published files alone").toEqual(
       firstPaths,
     );
@@ -136,6 +149,12 @@ test(
       new RegExp(`${skillPath}/changes$`, "u"),
       ready,
     );
+    await expect(page.getByText("Approvals", { exact: true })).toBeVisible(
+      ready,
+    );
+    await page
+      .getByRole("button", { name: "Compare line by line", exact: true })
+      .click(ready);
     await expect(
       page.getByRole("button", { name: /^approvals\.md\b/u }),
       "the review lists the new file",
@@ -164,6 +183,7 @@ test(
 
     // 4. A later draft without the new file is given up. The server does it,
     // but its answer is lost: asking again ends in the same published skill.
+    await openSkillText(page);
     await file("approvals.md").press("Delete", ready);
     await page
       .getByRole("alertdialog")
@@ -236,6 +256,7 @@ test(
     expect(discards, "the second press asks again").toHaveLength(2);
     await expect(file("approvals.md")).toBeVisible(ready);
     await page.goto(skillPath, { waitUntil: "commit" });
+    await openSkillText(page);
     await expect(file("approvals.md")).toBeVisible(ready);
     expect((await readSkill("?state=draft")).draft).toBeNull();
     expect(await pathsOf()).toEqual(secondPaths);

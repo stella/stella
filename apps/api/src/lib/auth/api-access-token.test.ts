@@ -19,6 +19,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 const admissionQuery = {
   from: () => admissionQuery,
   leftJoin: () => admissionQuery,
+  where: () => admissionQuery,
   limit: async () => [],
 };
 const admissionOptions = {
@@ -439,6 +440,8 @@ describe("which routes an API access token opens", () => {
       "GET /v1/chat/threads/:threadId/messages/older",
       "GET /v1/chat/threads/:threadId/local-run-steps/:callId/content",
       "POST /v1/chat",
+      "GET /v1/chat/threads/:threadId/background-tasks",
+      "POST /v1/chat/threads/:threadId/background-tasks/stop",
       "GET /v1/chat/threads/:threadId/turns/:turnId/resume",
       "GET /v1/chat/threads/:threadId/turns/:turnId/join",
       "POST /v1/chat/threads/:threadId/turns/:turnId/cancel",
@@ -449,6 +452,33 @@ describe("which routes an API access token opens", () => {
       "GET /v1/chat/runs/active",
       "POST /v1/chat/tool-grants",
     ]);
+  });
+
+  test("a chat's background work is read and stopped by the phone app's token alone", () => {
+    for (const [method, route] of [
+      ["GET", "/v1/chat/threads/:threadId/background-tasks"],
+      ["POST", "/v1/chat/threads/:threadId/background-tasks/stop"],
+    ] as const) {
+      expect(
+        admitApiAccessTokenRoute({
+          method,
+          route,
+          client: "mobile",
+          scopes: MOBILE_SCOPES,
+        }),
+      ).toEqual({ admitted: true });
+      expect(
+        admitApiAccessTokenRoute({ method, route, scopes: ["stella:chat"] }),
+      ).toEqual({ admitted: false, reason: "client" });
+      expect(
+        admitApiAccessTokenRoute({
+          method,
+          route,
+          client: "mobile",
+          scopes: MOBILE_SCOPES.filter((scope) => scope !== "stella:chat"),
+        }),
+      ).toEqual({ admitted: false, reason: "scope" });
+    }
   });
 
   test("undoing a computer's file changes opens for the phone app's token alone", () => {
@@ -503,6 +533,27 @@ describe("which routes an API access token opens", () => {
       // Any other app's token, even one holding every scope the phone has.
       expect(
         admitApiAccessTokenRoute({ ...preferences, scopes: MOBILE_SCOPES }),
+      ).toEqual({ admitted: false, reason: "client" });
+    }
+  });
+
+  test("whether the member's computer writes law suggestions opens for the phone app's token alone", () => {
+    for (const [method, route] of [
+      ["GET", "/v1/organization-settings/my-law-suggestions"],
+      ["POST", "/v1/organization-settings/my-law-suggestions"],
+      ["POST", "/v1/organization-settings/my-law-suggestions/stop"],
+    ] as const) {
+      expect(
+        admitApiAccessTokenRoute({
+          client: "mobile",
+          method,
+          route,
+          scopes: MOBILE_SCOPES,
+        }),
+      ).toEqual({ admitted: true });
+      // Any other app's token, even one holding every scope the phone has.
+      expect(
+        admitApiAccessTokenRoute({ method, route, scopes: MOBILE_SCOPES }),
       ).toEqual({ admitted: false, reason: "client" });
     }
   });

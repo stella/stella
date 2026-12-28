@@ -321,14 +321,23 @@ test("an explicit origin move preserves registrations, policies and client grant
         .returning();
       const before = await transaction.select().from(oauthResource);
       const grants = await transaction.select().from(oauthClientResource);
-      for (const invalid of [
-        { from: to, to: "https://other.invalid" },
-        { from, to: `${to}/path` },
-        { from, to: from },
+      for (const { move, refusal } of [
+        {
+          move: { from: to, to: "https://other.invalid" },
+          refusal: "Stored OAuth origin does not match the requested move",
+        },
+        {
+          move: { from, to: `${to}/path` },
+          refusal: "Expected a canonical HTTP(S) origin without a path",
+        },
+        {
+          move: { from, to: from },
+          refusal: "OAuth origins must differ",
+        },
       ]) {
         expect(
-          await rejectionOf(moveBetterAuthOAuthOrigin(connection, invalid)),
-        ).toBeInstanceOf(Error);
+          await rejectionOf(moveBetterAuthOAuthOrigin(connection, move)),
+        ).toMatchObject({ message: refusal });
       }
       expect(await transaction.select().from(oauthResource)).toEqual(before);
       await moveBetterAuthOAuthOrigin(connection, { from, to });

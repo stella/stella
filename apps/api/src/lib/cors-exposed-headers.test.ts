@@ -17,23 +17,27 @@ import {
 import { createHttpApp } from "@/api/http/app";
 import { cors } from "@/api/http/cors";
 import { routes } from "@/api/http/route";
+import {
+  InMemoryRateLimitContext,
+  rateLimit,
+} from "@/api/lib/rate-limit/rate-limit";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 
 import { CORS_EXPOSED_HEADERS } from "./security-headers";
 
 const ALLOWED_ORIGIN = "https://app.example";
 
+const apiCors = cors({
+  isAllowedOrigin: (origin) => origin === ALLOWED_ORIGIN,
+  methods: ["GET"],
+  allowedHeaders: ["Content-Type"],
+  exposedHeaders: CORS_EXPOSED_HEADERS,
+  maxAgeSeconds: 60,
+});
+
 const server = serveForTest(
   createHttpApp({
-    middleware: [
-      cors({
-        isAllowedOrigin: (origin) => origin === ALLOWED_ORIGIN,
-        methods: ["GET"],
-        allowedHeaders: ["Content-Type"],
-        exposedHeaders: CORS_EXPOSED_HEADERS,
-        maxAgeSeconds: 60,
-      }),
-    ],
+    middleware: [apiCors],
     routes: routes({
       "/download": {
         GET: {
@@ -135,6 +139,48 @@ test("cross-origin downloads expose undecided AI conditions", () => {
 
 test("a page on another origin reads that its session was refused", () => {
   expect(CORS_EXPOSED_HEADERS).toContain(SESSION_REFUSED_HEADER);
+});
+
+test("a page on another origin reads how long the rate limit asks it to wait", async () => {
+  const context = new InMemoryRateLimitContext();
+  await using limited = serveForTest(
+    createHttpApp({
+      middleware: [apiCors],
+      routes: routes(
+        {
+          "/save": {
+            GET: {
+              access: "public",
+              config: { effect: "read" },
+              run: async () => await Promise.resolve(new Response("saved")),
+            },
+          },
+        },
+        {
+          middleware: [
+            rateLimit({
+              context,
+              duration: 60_000,
+              generator: () => "page",
+              max: 0,
+            }),
+          ],
+        },
+      ),
+    }),
+  );
+  const refused = await limited.fetch(
+    new Request("http://localhost/save", {
+      headers: { Origin: ALLOWED_ORIGIN },
+    }),
+  );
+  context.kill();
+  expect(refused.status).toBe(429);
+  expect(refused.headers.get("Access-Control-Allow-Origin")).toBe(
+    ALLOWED_ORIGIN,
+  );
+  expect(exposedHeaders(refused)).toContain("retry-after");
+  expect(refused.headers.get("Retry-After")).toMatch(/^[1-9]\d*$/u);
 });
 
 test("a cross-origin answer keeps the headers its handler already exposed", async () => {

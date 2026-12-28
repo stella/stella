@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Access it will get",
-    "accessReadSearch": "Read and search access",
     "approve": "Approve",
     "codeLabel": "Enter the code shown by your agent",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Read and search",
     "connectedDescription": "Return to your agent to continue.",
     "connectedTitle": "Your agent is connected",
-    "description": "An AI agent is requesting access to your stella workspace on your behalf. Approve only if you started this.",
+    "description": "stella does not know the name of this app. Approve only a code you started yourself.",
     "error": "Something went wrong. Please try again.",
     "errorExpired": "This request has expired. Start the connection again from your agent.",
     "errorInvalid": "That code doesn't look right. Check it and try again.",
@@ -26,6 +24,10 @@
     "title": "Use stella in your AI assistant"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} reports a billing problem. Check your credit and payment details with the provider, then try again.",
+      "key": "{provider} doesn't accept the API key. Replace it in AI settings."
+    },
     "chooseRewriteInstruction": "Rewrite options",
     "editWithAI": "Edit with AI",
     "enterRewriteInstruction": "Enter instructions for the rewrite.",
@@ -84,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Zoë Hartley</person1> can claim the unpaid rent from <person2>Renée Okafor</person2>, with interest from the due date.",
       "off": "Anonymized AI mode is off: the AI sees your text as written, personal data included.",
-      "on": "Anonymized AI mode is on: personal data is replaced with placeholders before the AI sees it and restored in the answer.",
+      "on": "Anonymized AI mode is on: personal data is replaced with placeholders before the AI sees it and restored in the answer. Accuracy is not 100%.",
       "prompt": "Draft a reply to <person1>Zoë Hartley</person1> (NI number <nationalId>QQ 12 34 56 C</nationalId>, <address>14 Elm Row, Leeds</address>) about the rent <person2>Renée Okafor</person2> owes her.",
       "steps": {
         "answered": "The AI answers",
@@ -200,7 +202,7 @@
       "externalMcpToolQuestion": "Can stella run “{tool}” in {provider}?",
       "memory": {
         "noMatter": "Not saved: this chat has no matter",
-        "onlyYou": "My notes, visible only to you",
+        "onlyYou": "Your memory, visible only to you",
         "replaces": "Replaces",
         "savedIn": "Saved in"
       },
@@ -278,6 +280,14 @@
     "chatAbout": "Chat about this",
     "choosePromptImprovementStrategy": "Prompt improvement options",
     "commandsSection": "Commands",
+    "comments": {
+      "cannotOpenYet": "{names} can’t open this chat yet.",
+      "earlierVersion": "Comments on an earlier version of the answer",
+      "notSharedYet": "Not shared yet",
+      "onlyPeople": "Anyone with access to this chat can read your comment. It isn’t sent to AI.",
+      "shareAndComment": "Share to view and comment",
+      "shareExplained": "Sharing shows all of it, later messages too. The AI then stops using your personal memory and connectors here."
+    },
     "composer": {
       "waitForChat": "Wait until the chat is ready to send."
     },
@@ -907,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Agent runs are not available here. Contact your workspace admin.",
     "sendErrorAnonymizationBlocked": "stella could not anonymize one attachment, so nothing was sent. Remove the file or send this message without anonymization.",
     "sendErrorAnonymizationFailed": "stella could not anonymize this message, so nothing was sent. Try again in a moment.",
+    "sendErrorAnonymizationLimit": "This chat can't anonymize any more names and details. Please continue in a new chat.",
     "sendErrorAnonymizedToolMedia": "This chat contains an image or file from a tool that stella cannot anonymize, so nothing was sent. Start a new chat or send this message without anonymization.",
     "sendErrorAttachmentNoText": "An attached file has no text stella can read. Remove it or attach a different file.",
     "sendErrorAttachmentUnreadable": "One attachment could not be read. The file may have moved or changed after you attached it. Remove the file, attach it again, then send.",
@@ -991,8 +1002,7 @@
       "sharedWithPerson": "Shared with {name}",
       "sharing": "Sharing…",
       "stopSharingWithMatter": "Stop sharing with everyone in this matter",
-      "title": "Share this chat",
-      "whoHasAccess": "Who has access"
+      "title": "Share this chat"
     },
     "signInToChat": "Sign in to chat about this document",
     "signInToChatAbout": "Sign in to chat about",
@@ -1089,6 +1099,8 @@
     "threadFiles": {
       "title": "Files in this chat"
     },
+    "threadGreeting": "What would you like to ask?",
+    "threadPlaceholder": "Type your question",
     "tool": {
       "add_comment": "Adding comment",
       "add_matter_member": "Add matter member",
@@ -1291,7 +1303,7 @@
     "workedFor": "Processing time: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Add a note for the assistant to remember…",
+    "addPlaceholder": "Add to memory",
     "alreadyExistsToast": "This memory is already saved",
     "archivedEmpty": "No archived memory.",
     "archivedToast": "Memory archived",
@@ -1304,11 +1316,11 @@
     "enterMemory": "Enter the text you want to remember.",
     "everywhere": {
       "action": "Use in all my matters",
-      "alreadySaved": "The same note is already saved for all your matters. Delete this copy, or restore the other one if it is archived.",
-      "changed": "This note changed in the meantime. Check it and try again.",
-      "description": "The assistant will be able to use this note in every matter you work on. Only you can see it. Check that it contains nothing confidential to one matter.",
-      "doneToast": "The note now applies in all your matters",
-      "title": "Use this note in all your matters?"
+      "alreadySaved": "The same memory is already saved for all your matters. Delete this copy, or restore the other one if it is archived.",
+      "changed": "This memory changed in the meantime. Check it and try again.",
+      "description": "The assistant will be able to use this memory in every matter you work on. Only you can see it. Check that it contains nothing confidential to one matter.",
+      "doneToast": "This memory now applies in all your matters",
+      "title": "Use this memory in all your matters?"
     },
     "kinds": {
       "decision": "Decision",
@@ -1337,8 +1349,7 @@
     "suggestionsTitle": "Suggestions",
     "tabs": {
       "firm": "Firm library",
-      "matter": "This matter",
-      "mine": "My notes"
+      "matter": "This matter"
     },
     "useInAnswers": "Use memory in answers",
     "useInAnswersDescription": "The assistant draws on saved memory and may save or suggest new memories. When off, it does neither, but still follows your firm's instructions.",
@@ -1400,7 +1411,9 @@
     "takeOverDraftChanged": "The draft has other changes",
     "takeOverDraftChangedDescription": "Publish or discard them first. The proposal would overwrite them.",
     "takenOver": "Moved into draft",
-    "updateToCurrent": "Update to current version"
+    "updateToCurrent": "Update to current version",
+    "writtenInCloudInstead": "Written in the cloud, because no member's computer handled it",
+    "writtenOnMemberComputer": "Written on a member's computer · {harness}"
   },
   "webSearch": {
     "settings": {

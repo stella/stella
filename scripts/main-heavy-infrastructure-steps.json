@@ -19,6 +19,7 @@
       "Fetch GitHub API tooling",
       "Fetch comparison blobs",
       "Gate API test planners on installed dependencies",
+      "Generate API runtime sources for the planners",
       "Install planner dependencies",
       "Log out of GitHub Container Registry",
       "Login to GitHub Container Registry for image resolution",
@@ -112,6 +113,7 @@
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Check Python locks, lint, formatting and types",
+      "Check changed shell, Swift, SQL, Docker and Kotlin sources",
       "Check script test declarations",
       "Check workflow job classifications",
       "Checkout",
@@ -161,6 +163,7 @@
       "Log in to the CI image mirror",
       "Log out of GitHub Container Registry",
       "Pull sandbox base images",
+      "Retry checkout",
       "Run protocol and malformed-stream tests",
       "Setup Bun",
       "Start the only reachable network canary",
@@ -173,7 +176,9 @@
       "Post Checkout",
       "Post Checkout workflow tooling",
       "Post Install dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -323,6 +328,7 @@
       "Upload quarantined test outcomes",
       "Upload route effect proofs",
       "Upload test diagnostics",
+      "Upload the repeats for the flaky-test history",
       "Verify planned API test durations"
     ],
     "steps": [
@@ -491,6 +497,7 @@
       "Log out of the test service registry",
       "Prepare the dev seed database",
       "Replay the local dev seed",
+      "Retry checkout",
       "Run Postgres-gated API suites",
       "Setup Bun",
       "Start pinned test services",
@@ -504,7 +511,9 @@
       "Checkout workflow tooling",
       "Post Checkout",
       "Post Checkout workflow tooling",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -523,6 +532,7 @@
       "Log out of GitHub Container Registry",
       "Log out of the test service registry",
       "Login to GHCR for corpus engine",
+      "Retry checkout",
       "Run Valkey-gated API suites",
       "Run corpus engine suites",
       "Run cross-replica collaboration suite",
@@ -538,7 +548,9 @@
       "Post Checkout",
       "Post Checkout workflow tooling",
       "Post Install dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -571,6 +583,7 @@
       "Prepare API runtime sources",
       "Rehearse interrupted Better Auth constraints migration",
       "Reject inconsistent migration history",
+      "Retry checkout",
       "Setup Bun",
       "Start pinned test services",
       "Test Postgres owner replacement and helper replay",
@@ -578,7 +591,12 @@
       "Verify __drizzle_migrations recorded all migrations",
       "Verify schema parity with schema.ts"
     ],
-    "steps": ["Checkout", "Post Checkout"]
+    "steps": [
+      "Checkout",
+      "Post Checkout",
+      "Post Retry checkout",
+      "Retry checkout"
+    ]
   },
   "migration-upgrade-rehearsal": {
     "displayName": { "prefix": "migration-upgrade-rehearsal", "suffix": "" },
@@ -618,6 +636,7 @@
       "Full release typecheck",
       "Install dependencies",
       "Install the docs MCP server",
+      "Retry checkout",
       "Setup Bun"
     ],
     "steps": [
@@ -625,7 +644,9 @@
       "Install dependencies",
       "Post Checkout",
       "Post Install dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -662,6 +683,7 @@
       "Install dependencies",
       "Prepare environment",
       "Prod-deps web boot smoke",
+      "Retry checkout",
       "Setup Bun",
       "Startup bundle gates",
       "Supported browser API check",
@@ -673,7 +695,9 @@
       "Install dependencies",
       "Post Checkout",
       "Post Install dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -689,13 +713,16 @@
       "Log in to the CI image mirror",
       "Log out of GitHub Container Registry",
       "Pull web base images",
+      "Retry checkout",
       "Setup Bun"
     ],
     "steps": [
       "Checkout",
       "Checkout workflow tooling",
       "Post Checkout",
-      "Post Checkout workflow tooling"
+      "Post Checkout workflow tooling",
+      "Post Retry checkout",
+      "Retry checkout"
     ]
   },
   "mobile-build": {
@@ -706,7 +733,10 @@
       "Checkout",
       "Configure the Android project",
       "Install dependencies",
+      "Retry checkout",
       "Setup Bun",
+      "Start the phone bundles in the app's engine",
+      "Test the Android keyboard",
       "Validate Expo dependency graph"
     ],
     "steps": [
@@ -714,7 +744,9 @@
       "Install dependencies",
       "Post Checkout",
       "Post Install dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -725,6 +757,7 @@
       "Cancel merge group after failure in this job",
       "Checkout",
       "Install dependencies",
+      "Retry checkout",
       "Setup Bun"
     ],
     "steps": [
@@ -732,7 +765,9 @@
       "Install dependencies",
       "Post Checkout",
       "Post Install dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -743,6 +778,7 @@
       "Checkout",
       "Install dependencies",
       "Prepare environment",
+      "Retry checkout",
       "Setup Bun",
       "Upload production E2E web build"
     ],
@@ -751,7 +787,9 @@
       "Install dependencies",
       "Post Checkout",
       "Post Install dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -826,6 +864,7 @@
       "Configure flaky-test quarantine",
       "Install dependencies",
       "Login to GitHub Container Registry for browser images",
+      "Retry checkout",
       "Setup Bun",
       "Test browser stack redaction",
       "Upload browser test timings",
@@ -836,8 +875,10 @@
       "Install dependencies",
       "Post Checkout",
       "Post Install dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
       "Post Verify Firefox and WebKit in the pinned image",
+      "Retry checkout",
       "Setup Bun",
       "Verify Firefox and WebKit in the pinned image"
     ]
@@ -856,6 +897,7 @@
       "Prepare environment",
       "Prepare generated sources",
       "Pull the pinned browser image",
+      "Retry checkout",
       "Run Vite dependency canary",
       "Run lockless collaboration browser suite",
       "Setup Bun",
@@ -878,8 +920,10 @@
       "Post Checkout",
       "Post Install Playwright browsers",
       "Post Install dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
       "Pull the pinned browser image",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -894,6 +938,7 @@
       "Install Playwright browsers",
       "Install dependencies",
       "Login to GitHub Container Registry for browser images",
+      "Retry checkout",
       "Setup Bun",
       "Start landing preview server",
       "Stop landing preview server",
@@ -908,7 +953,9 @@
       "Post Checkout",
       "Post Install Playwright browsers",
       "Post Install dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -930,6 +977,7 @@
       "Download Playwright blob reports",
       "Install dependencies",
       "Merge Playwright reports",
+      "Retry checkout",
       "Setup Bun",
       "Upload merged Playwright report"
     ],
@@ -938,7 +986,9 @@
       "Install dependencies",
       "Post Checkout",
       "Post Install dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -976,6 +1026,7 @@
       "Log in to the CI image mirror",
       "Log out of GitHub Container Registry",
       "Resolve legal-atlas-runner base images",
+      "Retry checkout",
       "Set up Docker Buildx",
       "Setup Bun"
     ],
@@ -983,7 +1034,9 @@
       "Checkout",
       "Checkout workflow tooling",
       "Post Checkout",
-      "Post Checkout workflow tooling"
+      "Post Checkout workflow tooling",
+      "Post Retry checkout",
+      "Retry checkout"
     ]
   },
   "desktop-windows-dry-run": {
@@ -999,6 +1052,7 @@
       "Look up successful queue dry-run receipt",
       "Resolve Windows build toolchain",
       "Restore Rust dependencies and build artifacts",
+      "Retry checkout",
       "Save Rust dependencies and build artifacts",
       "Setup Bun with install cache",
       "Setup Rust",
@@ -1012,9 +1066,11 @@
       "Post Checkout",
       "Post Install dependencies",
       "Post Restore Rust dependencies and build artifacts",
+      "Post Retry checkout",
       "Post Save Rust dependencies and build artifacts",
       "Post Setup Bun with install cache",
       "Restore Rust dependencies and build artifacts",
+      "Retry checkout",
       "Save Rust dependencies and build artifacts",
       "Setup Bun with install cache"
     ]
@@ -1026,6 +1082,7 @@
       "Checkout",
       "Configure flaky-test quarantine",
       "Install scripts workspace dependencies",
+      "Retry checkout",
       "Setup Bun",
       "Test dev runner and process tree cleanup",
       "Upload failed Bun install logs"
@@ -1035,7 +1092,9 @@
       "Install scripts workspace dependencies",
       "Post Checkout",
       "Post Install scripts workspace dependencies",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -1043,6 +1102,7 @@
     "displayName": { "prefix": "scan-engine-wasm-drift", "suffix": "" },
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
+      "Check Rust formatting and Clippy on host and WebAssembly",
       "Check generated WebAssembly from a fresh Cargo cache",
       "Checkout",
       "Fetch Rust dependencies and wasm-bindgen",
@@ -1050,8 +1110,10 @@
       "Install cargo-deny",
       "Install dependencies",
       "License audit",
+      "Prepare WebAssembly crates and pinned PDF sources",
       "Record fresh WebAssembly checksums",
       "Restore Rust build cache",
+      "Retry checkout",
       "Save Rust build cache",
       "Setup Bun",
       "Setup Rust",
@@ -1064,9 +1126,11 @@
       "Post Checkout",
       "Post Install dependencies",
       "Post Restore Rust build cache",
+      "Post Retry checkout",
       "Post Save Rust build cache",
       "Post Setup Bun",
       "Restore Rust build cache",
+      "Retry checkout",
       "Save Rust build cache",
       "Setup Bun"
     ]
@@ -1088,6 +1152,7 @@
       "License audit",
       "Remove signing test certificates",
       "Restore Rust dependencies and build artifacts",
+      "Retry checkout",
       "Save Rust dependencies and build artifacts",
       "Setup Bun for the desktop transport smoke",
       "Setup Rust",
@@ -1104,9 +1169,11 @@
       "Post Checkout",
       "Post Install desktop transport smoke dependencies",
       "Post Restore Rust dependencies and build artifacts",
+      "Post Retry checkout",
       "Post Save Rust dependencies and build artifacts",
       "Post Setup Bun for the desktop transport smoke",
       "Restore Rust dependencies and build artifacts",
+      "Retry checkout",
       "Save Rust dependencies and build artifacts",
       "Setup Bun for the desktop transport smoke"
     ]
@@ -1115,18 +1182,22 @@
     "displayName": { "prefix": "Desktop Rust Lint (", "suffix": ")" },
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
+      "Check desktop workspace formatting",
       "Checkout",
       "Clippy",
       "Fetch Rust dependencies",
       "Install the Vulkan SDK",
       "Restore Rust dependencies and build artifacts",
+      "Retry checkout",
       "Setup Rust"
     ],
     "steps": [
       "Checkout",
       "Post Checkout",
       "Post Restore Rust dependencies and build artifacts",
-      "Restore Rust dependencies and build artifacts"
+      "Post Retry checkout",
+      "Restore Rust dependencies and build artifacts",
+      "Retry checkout"
     ]
   },
   "dependency-audit": {
@@ -1159,6 +1230,7 @@
       "Checkout",
       "Install OSV-Scanner",
       "Install Safe Chain",
+      "Retry checkout",
       "Scan dependency malware",
       "Setup Bun",
       "Verify malware scanner fixtures"
@@ -1168,7 +1240,9 @@
       "Install Safe Chain",
       "Post Checkout",
       "Post Install Safe Chain",
+      "Post Retry checkout",
       "Post Setup Bun",
+      "Retry checkout",
       "Setup Bun"
     ]
   },
@@ -1177,6 +1251,7 @@
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Check Python locks, lint, formatting and types",
+      "Check changed shell, Swift, SQL, Docker and Kotlin sources",
       "Check script test declarations",
       "Check workflow job classifications",
       "Checkout",
@@ -1214,9 +1289,11 @@
       "Digest failed steps",
       "Evaluate CI outcome",
       "Fetch GitHub API tooling",
+      "Index failed test for recurrence lookup",
       "Preserve GitHub API tooling across source checkouts",
       "Record completed suite depth",
       "Record the certified comparison base",
+      "Report recurring tests",
       "Setup Bun for the failure digest",
       "Upload failure digest",
       "Upload required-jobs record",

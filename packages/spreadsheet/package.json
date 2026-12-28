@@ -2,13 +2,15 @@
   "name": "@stll/spreadsheet",
   "version": "0.0.0",
   "private": true,
-  "description": "Write tables as XLSX workbooks and CSV files, and read CSV",
+  "description": "Write tables as XLSX workbooks and CSV files, and read XLSX and CSV",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
     "./csv": "./src/csv.ts",
+    "./import-rows": "./src/import-rows.ts",
     "./limits": "./src/limits.ts",
+    "./read-xlsx": "./src/read-xlsx.ts",
     "./table": "./src/table.ts",
     "./xlsx": "./src/xlsx.ts",
     "./xml-text": "./src/xml-text.ts"
@@ -30,6 +32,7 @@
     "ssf": "catalog:"
   },
   "dependencies": {
+    "@stll/agent-input": "workspace:^",
     "@stll/docx-core": "catalog:",
     "@stll/time": "0.5.3",
     "better-result": "catalog:"

@@ -73,6 +73,7 @@ import {
   createTestHandlerContext,
   createTestOrgAISettingsGetter,
 } from "@/api/tests/helpers/handler-context";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import {
   testModelAdmission,
   testOrganizationStateDb,
@@ -104,6 +105,7 @@ import type {
   ProviderWireReplay,
   ReplayedRequest,
 } from "@/api/tests/helpers/provider-wire-replay";
+import { withFreeStoredContentEgress } from "@/api/tests/helpers/stored-content-egress";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   applicationRoleDatabase,
@@ -203,6 +205,7 @@ const boundaryOf = (run: TaskRun) =>
     organizationId: ids.orgA,
     scopedDb: scopedDbOf(),
     sendMode: run.sendMode,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
 
@@ -394,6 +397,7 @@ const TASK_REQUESTS = {
     settings: { caching: true, sendMode: false },
     run: async (run) => {
       await generateThreadRecapText({
+        safeDb: safeDbOf(),
         completion: cloudOnlyCompletionDeps(),
         messages: chatMessagesOf(TRANSCRIPT),
         organizationId: ids.orgA,
@@ -434,6 +438,7 @@ const TASK_REQUESTS = {
     settings: { caching: false, sendMode: true },
     run: async (run) => {
       await compactChatMessagesForModel({
+        aiAnalytics: testModelAnalytics(),
         abortSignal: AbortSignal.timeout(TASK_REQUEST_TIMEOUT_MS),
         boundary: boundaryOf(run),
         messages: chatMessagesOf(TRANSCRIPT),
@@ -453,6 +458,7 @@ const TASK_REQUESTS = {
     settings: { caching: false, sendMode: false },
     run: async (run) => {
       await compactModelMessagesForModel({
+        aiAnalytics: testModelAnalytics(),
         abortSignal: AbortSignal.timeout(TASK_REQUEST_TIMEOUT_MS),
         messages: TRANSCRIPT.map((content, index): ModelMessage => ({
           content,
@@ -485,7 +491,7 @@ const TASK_REQUESTS = {
         threadId: await seedThread(),
         triggerTokens: 1,
         userId: ids.userA1,
-        withStoredContentEgress: async ({ work }) => Result.ok(await work()),
+        withStoredContentEgress: withFreeStoredContentEgress,
       });
     },
   },

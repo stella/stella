@@ -1,3 +1,4 @@
+import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import {
   isLegislationDocumentStatus,
   isLegislationWindowStatus,
@@ -27,7 +28,7 @@ export const STATUTE_STATUS_LABEL_KEYS = {
   unknown: "statutes.status.unknown",
 } as const satisfies Record<StatuteDisplayStatus, TranslationKey>;
 
-type ResolveStatuteDisplayStatusOptions = {
+type StatuteTemporalStatusOptions = {
   status: string;
   today?: string | undefined;
   validFrom: string | null;
@@ -38,11 +39,11 @@ type ResolveStatuteDisplayStatusOptions = {
  * temporal presentation derived from its validity window. Keeping the two
  * separate avoids persisting a state that changes merely because today did.
  */
-export const resolveStatuteDisplayStatus = ({
+export const resolveStatuteTemporalStatus = ({
   status,
   today = Temporal.Now.plainDateISO(Temporal.Now.timeZoneId()).toString(),
   validFrom,
-}: ResolveStatuteDisplayStatusOptions): StatuteDisplayStatus | null => {
+}: StatuteTemporalStatusOptions): StatuteDisplayStatus | null => {
   if (!isLegislationDocumentStatus(status)) {
     return null;
   }
@@ -64,4 +65,15 @@ export const resolveStatuteDisplayStatus = ({
   }
 
   return status;
+};
+
+/** A later opening can order versions without promising that one will take effect. */
+export const resolveStatuteDisplayStatus = ({
+  end,
+  ...version
+}: StatuteTemporalStatusOptions & { end: LegislationWindowEnd }) => {
+  const status = resolveStatuteTemporalStatus(version);
+  return status === "future" && end.type === "stated-until"
+    ? "unknown"
+    : status;
 };

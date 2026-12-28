@@ -9,6 +9,7 @@ import {
   createChatCommandLedger,
   shownInChatThread,
 } from "./chat-command-ledger";
+import { engineApprovalId } from "./tests/engine-approval-id";
 
 const SEND = "Summarize the lease";
 const TURN_ID = "turn-1";
@@ -294,7 +295,11 @@ test("a thread shows its messages, and the calls answered in them", () => {
     { type: "text", content: "Which lease?" },
     { type: "tool-call", id: "approved", approval: { approved: false } },
     { type: "tool-call", id: "asked", output: { answers: [] } },
-    { type: "tool-call", id: "waiting", approval: { id: "approval-1" } },
+    {
+      type: "tool-call",
+      id: "waiting",
+      approval: { id: engineApprovalId("waiting") },
+    },
     { type: "tool-call", id: "running" },
   ];
   expect(answeredChatCalls({ id: "message-2", parts })).toEqual([

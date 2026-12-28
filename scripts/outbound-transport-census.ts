@@ -750,7 +750,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
-    path: "apps/web/src/components/workspaces/row-actions.tsx",
+    path: "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
     class: "operator-configured-infrastructure",
     reason:
       "Downloads entity archives and OCR exports from the configured API.",
@@ -786,6 +786,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/features/knowledge/public/tools/tool-contribute-page.tsx",
     class: "third-party",
     reason: "Reads GitHub commit metadata for a public tool contribution.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
+    path: "apps/web/src/features/matter-import/migration-center.tsx",
+    class: "operator-configured-infrastructure",
+    reason:
+      "Reads and controls import jobs on the operator's same-origin migration worker.",
     transports: ["module:@stll/fetch"],
   },
   {

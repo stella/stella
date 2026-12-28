@@ -10,7 +10,12 @@ import type {
 } from "@/components/ai-suggestions/review-change-resolution.logic";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 
-export type ReviewFeedback = DocxWriteResult | SkippedApplyFeedback;
+/** A clause stands in the document: found there by its accept, or left there by
+ *  its rejection. */
+type StandingClauseFeedback = "already-there" | "still-there";
+
+export type ReviewFeedback =
+  DocxWriteResult | SkippedApplyFeedback | StandingClauseFeedback;
 
 type Translate = ReturnType<typeof useTranslations<never>>;
 
@@ -40,18 +45,30 @@ const noticeFor = (
         show: () =>
           notifyUserProblem("expected", t("docxReview.pendingLimitReached")),
       };
+    case "still-there":
+      return { rank: 2, show: warn(t("docxReview.standingClauseStays")) };
     case "outdated":
-      return { rank: 2, show: warn(t("docxReview.suggestionOutOfDate")) };
+      return { rank: 3, show: warn(t("docxReview.suggestionOutOfDate")) };
     case "not-applied":
     case "session_ended":
-      return { rank: 3, show: warn(t("docxReview.notApplied")) };
+      return { rank: 4, show: warn(t("docxReview.notApplied")) };
     case "applied_by_other":
-      return { rank: 4, show: warn(t(ACCEPTED_IN_DRAFT_KEYS.other)) };
+      return { rank: 5, show: warn(t(ACCEPTED_IN_DRAFT_KEYS.other)) };
     case "held_in_draft":
-      return { rank: 4, show: warn(t(ACCEPTED_IN_DRAFT_KEYS.self)) };
+      return { rank: 5, show: warn(t(ACCEPTED_IN_DRAFT_KEYS.self)) };
     case "decided":
     case "not_found":
-      return { rank: 5, show: warn(t("docxReview.staleResolution")) };
+      return { rank: 6, show: warn(t("docxReview.staleResolution")) };
+    case "already-there":
+      return {
+        rank: 7,
+        show: () => {
+          stellaToast.add({
+            title: t("docxReview.standingClauseKept"),
+            type: "info",
+          });
+        },
+      };
     default:
       result satisfies never;
       return panic(`Unhandled review result: ${String(result)}`);

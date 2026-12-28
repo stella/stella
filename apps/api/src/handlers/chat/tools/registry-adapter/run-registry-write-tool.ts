@@ -11,6 +11,7 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { BILLING_TOOL_HANDLERS } from "@/api/mcp/billing-tools";
 import { CAPABILITY_TOOL_HANDLERS } from "@/api/mcp/capability-tools";
 import type { McpRequestResources } from "@/api/mcp/context";
+import { DOCUMENT_EDIT_TOOL_HANDLERS } from "@/api/mcp/document-edit-tools";
 import { DOCUMENT_TOOL_HANDLERS } from "@/api/mcp/document-tools";
 import { finalizeToolEgress } from "@/api/mcp/egress";
 import {
@@ -122,6 +123,7 @@ export const REGISTRY_WRITE_TOOL_HANDLERS = {
   // the browser tool.
   save_site_notes: SITE_NOTES_TOOL_HANDLERS.save_site_notes,
   remember: MEMORY_TOOL_HANDLERS.remember,
+  suggest_changes: DOCUMENT_EDIT_TOOL_HANDLERS.suggest_changes,
   // Account-level creation is intentionally excluded from chat projection.
   create_organization: RESEARCH_ADMIN_TOOL_HANDLERS.create_organization,
 } satisfies Record<RegistryWriteToolName, McpToolHandler>;

@@ -59,81 +59,70 @@ const config = {
   body: v.object({ key: v.pipe(v.string(), v.minLength(1), v.maxLength(128)) }),
 } satisfies WorkspaceHandlerConfig;
 
-type CloneBuiltinReportTemplateDependencies = {
-  createStoredTemplate: typeof createStoredTemplate;
-};
-
-const defaultCloneBuiltinReportTemplateDependencies = {
-  createStoredTemplate,
-} satisfies CloneBuiltinReportTemplateDependencies;
-
 const clonedTemplate = ({ id }: Pick<CreatedTemplate, "id">) => ({
   templateId: id,
 });
 
-const createCloneBuiltinReportTemplate = (
-  dependencies: CloneBuiltinReportTemplateDependencies = defaultCloneBuiltinReportTemplateDependencies,
-) =>
-  createSafeHandler(
-    config,
-    async function* ({
-      safeDb,
-      session,
-      user,
-      body,
-      recordAuditEvent,
-      requestReceipt,
-    }) {
-      const builtin = getBuiltinReportTemplate(body.key);
-      if (!builtin) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: `Unknown built-in report template: ${body.key}`,
-          }),
-        );
-      }
-      // A spec built-in has no DOCX to copy into Template Studio.
-      if (!isCloneableBuiltin(builtin)) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: `Built-in report template "${body.key}" cannot be customized.`,
-          }),
-        );
-      }
-
-      const organizationId = session.activeOrganizationId;
-
-      // The built-in keeps its name in the same picker, so a copy never shares it.
-      const name = `${builtin.name} (copy)`;
-
-      const fileName = `${name}.docx`;
-      // The built-in's bytes are stored like any upload: scanned first.
-      const file = yield* Result.await(
-        scanUploadForHandler({
-          bytes: await builtin.loadBuffer(),
-          declaredMimeType: DOCX_MIME_TYPE,
-          fileName,
+const cloneBuiltinReportTemplate = createSafeHandler(
+  config,
+  async function* ({
+    safeDb,
+    session,
+    user,
+    body,
+    recordAuditEvent,
+    requestReceipt,
+  }) {
+    const builtin = getBuiltinReportTemplate(body.key);
+    if (!builtin) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "validation_error",
+          message: `Unknown built-in report template: ${body.key}`,
         }),
       );
+    }
+    // A spec built-in has no DOCX to copy into Template Studio.
+    if (!isCloneableBuiltin(builtin)) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "validation_error",
+          message: `Built-in report template "${body.key}" cannot be customized.`,
+        }),
+      );
+    }
 
-      const created = yield* dependencies.createStoredTemplate({
-        safeDb,
-        organizationId,
-        userId: user.id,
-        file,
-        name,
+    const organizationId = session.activeOrganizationId;
+
+    // The built-in keeps its name in the same picker, so a copy never shares it.
+    const name = `${builtin.name} (copy)`;
+
+    const fileName = `${name}.docx`;
+    // The built-in's bytes are stored like any upload: scanned first.
+    const file = yield* Result.await(
+      scanUploadForHandler({
+        bytes: await builtin.loadBuffer(),
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName,
-        kind: "report",
-        recordAuditEvent,
-        requestReceipt,
-        responseOf: clonedTemplate,
-      });
-      return created.map(clonedTemplate);
-    },
-  );
+      }),
+    );
 
-const cloneBuiltinReportTemplate = createCloneBuiltinReportTemplate();
+    const created = yield* createStoredTemplate({
+      safeDb,
+      organizationId,
+      userId: user.id,
+      file,
+      name,
+      fileName,
+      kind: "report",
+      recordAuditEvent,
+      requestReceipt,
+      responseOf: clonedTemplate,
+    });
+    return created.map(clonedTemplate);
+  },
+);
 
 export default cloneBuiltinReportTemplate;

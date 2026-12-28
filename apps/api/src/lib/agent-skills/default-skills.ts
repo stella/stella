@@ -1,23 +1,23 @@
 import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 
 import { agentSkills } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { hashSkillContent } from "@/api/lib/agent-skills/content-hash";
 import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   createBackgroundAuditRecorder,
-} from "@/api/lib/audit-log";
-import { createSafeId } from "@/api/lib/branded-types";
-import type { SafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/db/audit-recording";
+import type { AuditRecorder } from "@/api/lib/db/audit-recording";
 
 const DEFAULT_SKILL_SEED_SOURCE = "membership-created";
 
 type SeedDefaultSkillsOptions = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
-  tx: Transaction;
+  tx: Parameters<AuditRecorder>[0];
 };
 
 /**

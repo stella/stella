@@ -12,7 +12,7 @@ import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { agentSkillComments, agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
+import { loadSkillForCollaboration } from "@/api/lib/agent-skills/access";
 import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
 import { authorizeSkillWrite } from "@/api/lib/agent-skills/replay-authorization";
@@ -45,7 +45,9 @@ import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-erro
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
+import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 import { preservesFrontmatter } from "../frontmatter-guard";
 
@@ -179,18 +181,21 @@ const commentBatchRefusal = (
  * anchor for the batch.
  */
 const loadCommentSource = async (
-  tx: Parameters<typeof loadVisibleSkill>[0],
+  tx: Parameters<typeof loadSkillForCollaboration>[0],
   {
     skillId,
     organizationId,
     commentIds,
+    memberRole,
   }: {
+    memberRole: AuthorizedMemberRole;
     skillId: SafeId<"agentSkill">;
     organizationId: SafeId<"organization">;
     commentIds: readonly SafeId<"agentSkillComment">[] | undefined;
   },
 ) => {
-  const skill = await loadVisibleSkill(tx, {
+  const skill = await loadSkillForCollaboration(tx, {
+    memberRole,
     skillId,
     organizationId,
   });
@@ -273,7 +278,7 @@ const applyCommentsAnalytics = ({
       safeDb,
       serviceTier: "flex",
       userId,
-      workspaceId: null,
+      workspaceId: noMatter("organization"),
     },
     feature: "skills.apply_comments",
     modelTask: "short-text",
@@ -299,6 +304,7 @@ export const createCreateProposalFromComments = (
     config,
     async function* ({
       modelAdmission,
+      memberRole,
       body,
       params,
       recordAuditEvent,
@@ -320,6 +326,7 @@ export const createCreateProposalFromComments = (
           safeDb,
           async (tx) =>
             await loadCommentSource(tx, {
+              memberRole,
               skillId: params.skillId,
               organizationId: session.activeOrganizationId,
               commentIds: body.commentIds,

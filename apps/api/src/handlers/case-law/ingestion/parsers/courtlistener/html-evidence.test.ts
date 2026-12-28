@@ -92,22 +92,20 @@ test("leading layout captions remain readable outside the principal body", () =>
       ),
   ).toBe(true);
 });
-test("headmatter paragraphs appear once and remain outside principal and citation scopes", () => {
+test("only identical opening paragraphs move into headmatter, outside principal and citation scopes", () => {
   const headmatter = `<p>502 U.S. 959 (1991)</p><p>November 12, 1991.</p>`;
-  const text = compose(
-    `<div>${caption}<p>C. A. 9th Cir. Certiorari denied.</p></div>`,
-    headmatter,
-  );
-  for (const line of ["502 U.S. 959 (1991)", "November 12, 1991."]) {
-    const matches = text.blocks.filter((block) => block.plainText === line);
-    expect(matches).toHaveLength(1);
-    expect(
-      text.citationScopes.some((scope) =>
-        scope.blockIds.includes(matches[0]?.id ?? ""),
-      ),
-    ).toBe(false);
+  const order = "C. A. 9th Cir. Certiorari denied.";
+  // The citation in the fuller caption is bold and the date follows other lines.
+  for (const opening of [caption, headmatter]) {
+    const text = compose(`<div>${opening}<p>${order}</p></div>`, headmatter);
+    const scoped = new Set(text.citationScopes.flatMap((s) => s.blockIds));
+    for (const line of ["502 U.S. 959 (1991)", "November 12, 1991."]) {
+      const matches = text.blocks.filter((b) => b.plainText === line);
+      expect(matches).toHaveLength(opening === caption ? 2 : 1);
+      expect(matches.some((b) => scoped.has(b.id))).toBe(false);
+    }
+    expect(text.principal.body).toBe(order);
   }
-  expect(text.principal.body).toBe("C. A. 9th Cir. Certiorari denied.");
 });
 test("embedded HTML preformatted text keeps its line breaks", () => {
   const text = compose(

@@ -9,6 +9,7 @@ import messages from "@/i18n/langs/ar.json";
 
 const STICK_TO_BOTTOM = {
   contentRef: () => {},
+  holdAt: () => {},
   isAtBottom: false,
   isScrollable: true,
   scrollElementRef: { current: null },

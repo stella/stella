@@ -435,6 +435,7 @@ export const useRenameEntity = (
 };
 
 type UpsertFieldVars = {
+  expectedFieldId: string;
   workspaceId: string;
   propertyId: string;
   entityId: string;
@@ -446,6 +447,7 @@ type UpsertFieldVars = {
  * writes itself (one invalidation, one toast) instead of per write.
  */
 export const upsertFieldRequest = async ({
+  expectedFieldId,
   workspaceId,
   propertyId,
   entityId,
@@ -454,6 +456,10 @@ export const upsertFieldRequest = async ({
   const response = await api
     .fields({ workspaceId: toSafeId<"workspace">(workspaceId) })
     .post({
+      expectedFieldId:
+        expectedFieldId === "empty"
+          ? "empty"
+          : toSafeId<"field">(expectedFieldId),
       propertyId: toSafeId<"property">(propertyId),
       entityId: toSafeId<"entity">(entityId),
       content,
@@ -463,10 +469,12 @@ export const upsertFieldRequest = async ({
 };
 
 type UpdateKanbanPlacementVars = {
+  expectedUpdatedAt: string;
   workspaceId: string;
   entityId: string;
   status?: string | undefined;
   fields: {
+    expectedFieldId: string;
     propertyId: string;
     content: UpsertFieldContent;
   }[];
@@ -474,6 +482,7 @@ type UpdateKanbanPlacementVars = {
 
 /** Move one card to a subgroup cell: its column and lane in one request. */
 export const updateKanbanPlacementRequest = async ({
+  expectedUpdatedAt,
   workspaceId,
   entityId,
   status,
@@ -484,9 +493,14 @@ export const updateKanbanPlacementRequest = async ({
   });
 
   const response = await fieldsApi["kanban-placement"].patch({
+    expectedUpdatedAt,
     entityId: toSafeId<"entity">(entityId),
     ...(status !== undefined && { status }),
-    fields: fields.map(({ propertyId, content }) => ({
+    fields: fields.map(({ propertyId, content, expectedFieldId }) => ({
+      expectedFieldId:
+        expectedFieldId === "empty"
+          ? "empty"
+          : toSafeId<"field">(expectedFieldId),
       propertyId: toSafeId<"property">(propertyId),
       content,
     })),

@@ -1052,7 +1052,6 @@
         ],
         "hu": ["kellő gondosság", "kellő gondosságot", "kellő gondossági"]
       },
-      "keyTriggers": ["flows.examples.dueDiligence"],
       "sourceExempt": ["due diligence"],
       "translations": {
         "ar": "العناية الواجبة",
@@ -1267,6 +1266,68 @@
     }
   ],
   "nouns": [
+    {
+      "id": "memory",
+      "en": "Memory",
+      "note": "Use the established Memory page title (memory.pageTitle) in every locale. Memory remembers. Website notes and private notes are separate features that may be mentioned alongside memory outside its own keys.",
+      "guidance": "Use Memory or the verb remember. Follow the Memory page title in this language.",
+      "keyTriggers": [
+        "memory.",
+        "chat.memoryAttribution.",
+        "chat.tool.search-memory",
+        "consent.scopeMemoryWrite",
+        "consent.summaryMemoryWrite",
+        "settings.organization.auditResourceKinds.ai_memory",
+        "settings.organization.memoryExtraction.",
+        "success.memoryExtractionUpdated"
+      ],
+      "sourceExempt": ["memory"],
+      "forbiddenOnKey": {
+        "en": ["note"],
+        "ar": ["ملاحظة", "ملاحظات", "ملاحظاتي", "الملاحظة", "الملاحظات"],
+        "cs": [
+          "poznámka",
+          "poznámku",
+          "poznámky",
+          "poznámek",
+          "poznámce",
+          "poznámkou"
+        ],
+        "sk": [
+          "poznámka",
+          "poznámku",
+          "poznámky",
+          "poznámok",
+          "poznámke",
+          "poznámkou"
+        ],
+        "de": ["Notiz", "Notizen"],
+        "pl": ["notatka", "notatki", "notatkę", "notatek", "notatce"],
+        "es": ["nota", "notas"],
+        "fr": ["note", "notes"],
+        "it": ["nota", "note"],
+        "pt-BR": ["nota", "notas"],
+        "hu": ["megjegyzés", "megjegyzést", "megjegyzések"],
+        "lt": ["pastaba", "pastabą", "pastabos", "pastabų"],
+        "lv": ["piezīme", "piezīmi", "piezīmes", "piezīmju"],
+        "et": ["märkus", "märkust", "märkused", "märkusi"]
+      },
+      "translations": {
+        "ar": "الذاكرة",
+        "cs": "Paměť",
+        "sk": "Pamäť",
+        "pl": "Pamięć",
+        "de": "Gedächtnis",
+        "et": "Mälu",
+        "hu": "Memória",
+        "lt": "Atmintis",
+        "lv": "Atmiņa",
+        "es": "Memoria",
+        "fr": "Mémoire",
+        "it": "Memoria",
+        "pt-BR": "Memória"
+      }
+    },
     {
       "id": "activity-log",
       "en": "Activity log",

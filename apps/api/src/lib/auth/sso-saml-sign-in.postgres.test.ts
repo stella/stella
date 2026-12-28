@@ -30,6 +30,7 @@ import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
 import { updateOrganizationSsoRequirement } from "@/api/lib/db/sso-management";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   sendAuthRequest,
   testClientAddress,
@@ -61,6 +62,7 @@ import type {
 import {
   browserJar,
   createOrganization,
+  holdVerifiedDomain,
   sessionOf,
   unique,
 } from "@/api/tests/helpers/sso-identity-provider";
@@ -132,6 +134,7 @@ const samlFixture = async (
       organizationId,
       requirement: "optional",
       provisioningMode,
+      recordAuditEvent: auditRecorderDouble(),
     })
   ).unwrap();
   return { organizationId, domain, idp, provider };
@@ -1196,6 +1199,43 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           );
           expect(refused.current).toBeNull();
           expect(await userByEmail(email)).toBeNull();
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
+      test("a new SSO account follows the organization's verified domains", async () => {
+        const fixture = await samlFixture("follow", "jit_active");
+        try {
+          const known = entraSignIn(`known-${unique()}@${fixture.domain}`);
+          const first = await signInWithSaml(fixture, known);
+          const knownId = first.current?.user.id ?? panic("no session");
+          await rootDb
+            .delete(organizationSsoDomain)
+            .where(
+              eq(organizationSsoDomain.organizationId, fixture.organizationId),
+            );
+
+          const email = `ada-${unique()}@${fixture.domain}`;
+          const newcomer = entraSignIn(email);
+          const refused = await signInWithSaml(fixture, newcomer);
+          expect(refused.location.searchParams.get("error")).toBe(
+            "sso_email_domain_not_allowed",
+          );
+          expect(refused.current).toBeNull();
+          expect(await userByEmail(email)).toBeNull();
+          // People already bound to the provider keep signing in.
+          expect((await signInWithSaml(fixture, known)).current?.user.id).toBe(
+            knownId,
+          );
+
+          await holdVerifiedDomain(
+            rootDb,
+            fixture.organizationId,
+            fixture.domain,
+          );
+          const admitted = await signInWithSaml(fixture, newcomer);
+          expect(admitted.current?.user.email).toBe(email);
         } finally {
           await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
         }

@@ -1707,6 +1707,12 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
+    "source": "hu-bhgy",
+    "parserVersion": 40,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
     "source": "sk-courts",
     "parserVersion": 41,
     "type": "pending-enrolment-wave",
@@ -1781,6 +1787,12 @@
   {
     "source": "us-courtlistener",
     "parserVersion": 33,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 35,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
   },
@@ -1881,6 +1893,18 @@
   {
     "source": "sk-nss-index",
     "parserVersion": 3,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-ns",
+    "parserVersion": 40,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-ns",
+    "parserVersion": 41,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
   }

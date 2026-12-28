@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Acceso que obtendrá",
-    "accessReadSearch": "Acceso de lectura y búsqueda",
     "approve": "Aprobar",
     "codeLabel": "Introduce el código mostrado por tu agente",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lectura y búsqueda",
     "connectedDescription": "Vuelve a tu agente para continuar.",
     "connectedTitle": "Tu agente está conectado",
-    "description": "Un agente de IA está solicitando acceso a tu espacio de trabajo de stella en tu nombre. Apruébalo solo si lo iniciaste tú.",
+    "description": "stella no conoce el nombre de esta aplicación. Aprueba solo un código que hayas solicitado tú.",
     "error": "Algo salió mal. Inténtalo de nuevo.",
     "errorExpired": "Esta solicitud ha caducado. Inicia la conexión de nuevo desde tu agente.",
     "errorInvalid": "Ese código no parece correcto. Compruébalo e inténtalo de nuevo.",
@@ -26,6 +24,10 @@
     "title": "Usa stella en tu asistente de IA"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} informa de un problema de facturación. Revisa el saldo y los datos de pago en la cuenta del proveedor y vuelve a intentarlo.",
+      "key": "{provider} no acepta la clave de API. Cámbiala en los ajustes de IA."
+    },
     "chooseRewriteInstruction": "Opciones de reescritura",
     "editWithAI": "Editar con IA",
     "enterRewriteInstruction": "Introduzca las instrucciones para reformular el texto.",
@@ -84,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>María José Núñez</person1> puede reclamar a <person2>Íñigo Ibáñez</person2> la deuda más los intereses de demora.",
       "off": "El modo de IA anonimizado está desactivado: la IA recibe el texto tal como lo escribiste, con los datos personales.",
-      "on": "El modo de IA anonimizado está activado: los datos personales se sustituyen por marcadores antes de que la IA los vea y se restauran en la respuesta.",
+      "on": "El modo de IA anonimizado está activado: los datos personales se sustituyen por marcadores antes de que la IA los vea y se restauran en la respuesta. La precisión no es del 100 %.",
       "prompt": "Redacta una respuesta a <person1>María José Núñez</person1> (DNI <nationalId>48291736Q</nationalId>, <address>Calle Mayor 14, Sevilla</address>) sobre la deuda de <person2>Íñigo Ibáñez</person2>.",
       "steps": {
         "answered": "La IA responde",
@@ -200,7 +202,7 @@
       "externalMcpToolQuestion": "¿Puede stella ejecutar «{tool}» en {provider}?",
       "memory": {
         "noMatter": "No se guardará: este chat no tiene asunto",
-        "onlyYou": "Mis notas, solo visibles para ti",
+        "onlyYou": "Tu memoria, solo visible para ti",
         "replaces": "Sustituye a",
         "savedIn": "Se guarda en"
       },
@@ -278,6 +280,14 @@
     "chatAbout": "Insertar en chat de IA",
     "choosePromptImprovementStrategy": "Opciones para mejorar el prompt",
     "commandsSection": "Comandos",
+    "comments": {
+      "cannotOpenYet": "{names}: aún sin acceso a este chat.",
+      "earlierVersion": "Comentarios sobre una versión anterior de la respuesta",
+      "notSharedYet": "Aún sin compartir",
+      "onlyPeople": "Cualquier persona con acceso a este chat puede leer su comentario. No se envía a la IA.",
+      "shareAndComment": "Compartir para ver y comentar",
+      "shareExplained": "Al compartirlo se ve todo el chat, también los mensajes posteriores. La IA deja entonces de usar aquí tu memoria personal y tus conectores."
+    },
     "composer": {
       "waitForChat": "Espere a que el chat esté listo para enviar mensajes."
     },
@@ -907,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Las ejecuciones del agente no están disponibles aquí. Contacta con el administrador del espacio de trabajo.",
     "sendErrorAnonymizationBlocked": "stella no pudo anonimizar un archivo adjunto, así que no se envió nada. Quita el archivo o envía este mensaje sin anonimización.",
     "sendErrorAnonymizationFailed": "stella no pudo anonimizar este mensaje, así que no se envió nada. Inténtelo de nuevo en un momento.",
+    "sendErrorAnonymizationLimit": "Este chat ya no puede anonimizar más nombres ni datos. Continúe en un chat nuevo.",
     "sendErrorAnonymizedToolMedia": "Este chat contiene una imagen o un archivo de una herramienta que stella no puede anonimizar, así que no se envió nada. Inicie un chat nuevo o envíe este mensaje sin anonimización.",
     "sendErrorAttachmentNoText": "Un archivo adjunto no tiene texto que stella pueda leer. Quítalo o adjunta otro archivo.",
     "sendErrorAttachmentUnreadable": "No se pudo leer un archivo adjunto. Es posible que el archivo se haya movido o modificado después de adjuntarlo. Quita el archivo, vuelve a adjuntarlo y luego envía el mensaje.",
@@ -991,8 +1002,7 @@
       "sharedWithPerson": "Compartido con {name}",
       "sharing": "Compartiendo…",
       "stopSharingWithMatter": "Dejar de compartir con todas las personas de este asunto",
-      "title": "Compartir este chat",
-      "whoHasAccess": "Quién tiene acceso"
+      "title": "Compartir este chat"
     },
     "signInToChat": "Inicia sesión para chatear sobre este documento",
     "signInToChatAbout": "Inicia sesión para chatear sobre",
@@ -1089,6 +1099,8 @@
     "threadFiles": {
       "title": "Archivos de este chat"
     },
+    "threadGreeting": "¿Qué desea preguntar?",
+    "threadPlaceholder": "Escriba su pregunta",
     "tool": {
       "add_comment": "Añadiendo comentario",
       "add_matter_member": "Añadir un miembro al expediente",
@@ -1291,7 +1303,7 @@
     "workedFor": "Tiempo de procesamiento: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Añada una nota para que el asistente la recuerde…",
+    "addPlaceholder": "Añadir a la memoria",
     "alreadyExistsToast": "Este recuerdo ya está guardado",
     "archivedEmpty": "No hay recuerdos archivados.",
     "archivedToast": "Recuerdo archivado",
@@ -1304,11 +1316,11 @@
     "enterMemory": "Introduzca el texto que desea guardar en la memoria.",
     "everywhere": {
       "action": "Usar en todos mis asuntos",
-      "alreadySaved": "Ya tienes guardada la misma nota para todos tus asuntos. Elimina esta copia o restaura la otra si está archivada.",
-      "changed": "Esta nota ha cambiado entretanto. Revísala e inténtalo de nuevo.",
-      "description": "El asistente podrá usar esta nota en todos los asuntos en los que trabajes. Solo tú puedes verla. Comprueba que no contenga nada confidencial de un asunto concreto.",
-      "doneToast": "La nota ya se aplica en todos tus asuntos",
-      "title": "¿Usar esta nota en todos tus asuntos?"
+      "alreadySaved": "Ya tienes guardada la misma información para todos tus asuntos. Elimina esta copia o restaura la otra si está archivada.",
+      "changed": "Esta información ha cambiado entretanto. Revísala e inténtalo de nuevo.",
+      "description": "El asistente podrá usar esta información en todos los asuntos en los que trabajes. Solo tú puedes verla. Comprueba que no contenga nada confidencial de un asunto concreto.",
+      "doneToast": "La información ya se aplica en todos tus asuntos",
+      "title": "¿Usar esta información en todos tus asuntos?"
     },
     "kinds": {
       "decision": "Decisión",
@@ -1337,8 +1349,7 @@
     "suggestionsTitle": "Sugerencias",
     "tabs": {
       "firm": "Biblioteca del equipo",
-      "matter": "Este asunto",
-      "mine": "Mis notas"
+      "matter": "Este asunto"
     },
     "useInAnswers": "Usar la memoria en las respuestas",
     "useInAnswersDescription": "El asistente se apoya en la memoria guardada y puede guardar o sugerir recuerdos nuevos. Desactivado, no hace ninguna de las dos cosas, pero sigue cumpliendo las instrucciones de tu despacho.",
@@ -1400,7 +1411,9 @@
     "takeOverDraftChanged": "El borrador contiene otros cambios",
     "takeOverDraftChangedDescription": "Publíquelos o descártelos primero. La propuesta los sobrescribiría.",
     "takenOver": "Pasada al borrador",
-    "updateToCurrent": "Actualizar a la versión actual"
+    "updateToCurrent": "Actualizar a la versión actual",
+    "writtenInCloudInstead": "Redactada en la nube, porque ningún ordenador de un miembro se encargó de ella",
+    "writtenOnMemberComputer": "Redactada en el ordenador de un miembro · {harness}"
   },
   "webSearch": {
     "settings": {

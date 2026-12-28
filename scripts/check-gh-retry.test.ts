@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { repositoryGitEnv } from "../packages/scripts/src/git-tracked-paths";
 import {
   GITHUB_COMMAND_OWNERS,
   githubCommandFiles,
@@ -59,6 +62,37 @@ test("literal language data is independent of process commands", () => {
   expect(
     rawGithubCommands("scripts/fixture.ts", 'const lexicon = [["gh", 7]];'),
   ).toEqual([]);
+});
+
+test("the inventory holds tracked and new files, never ignored ones", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "gh-command-files-"));
+  try {
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(["git", ...args], {
+        cwd: root,
+        env: repositoryGitEnv(),
+      });
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+    };
+    const write = (file: string, source: string) => {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), source);
+    };
+    git("init", "-q", "--template=", "-b", "main");
+    write(".gitignore", ".cache/\n");
+    write("scripts/tracked.sh", "true\n");
+    write("scripts/removed.sh", "true\n");
+    git("add", ".");
+    rmSync(path.join(root, "scripts/removed.sh"));
+    write("apps/api/scripts/new.ts", "export {};\n");
+    write("apps/api/.cache/fixture/broken.ts", "export const broken = (;\n");
+    expect(githubCommandFiles(root)).toEqual([
+      "apps/api/scripts/new.ts",
+      "scripts/tracked.sh",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 const REPOSITORY_SCAN_TIMEOUT_MS = 30_000;

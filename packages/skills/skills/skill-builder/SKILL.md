@@ -73,8 +73,11 @@ skill here and stop; do not draft one only in the conversation.
 When this skill says "ask the user", use the `ask-user` tool if you have it,
 and do not end your reply with a question instead; without it, ask in your
 reply and wait. Batch the questions of one step into one ask, and offer your
-sensible default as the first option. An answer is not the end of your reply:
-act on it at once.
+recommended answer first, without preselecting it. For each single-choice
+option, write a short label on the first line and one sentence on the next
+line explaining what that choice changes. Leave space for the user's own
+words through the form, without adding an option for them. Act on the
+answers at once.
 
 ## 1. The work
 

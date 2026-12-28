@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { createDocx, createEmptyDocument } from "@stll/folio-core";
+import { FolioDocxReviewer } from "@stll/folio-core/server";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import type { FieldContent } from "@/api/db/schema-validators";
@@ -28,6 +30,7 @@ import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const fileFieldId = toSafeId<"field">("field_file");
 const propertyId = toSafeId<"property">("property_extract");
@@ -70,6 +73,14 @@ const props = {
   batch: { id: "batch_0", inputs: [propertyId], properties: [aiProperty] },
   entityVersionId: toSafeId<"entityVersion">("entity_version_test"),
   organizationId: toSafeId<"organization">("org_test"),
+  usageMetering: {
+    actionType: "chat",
+    serviceTier: "standard",
+    organizationId: toSafeId<"organization">("org_test"),
+    userId: toSafeId<"user">("user_test"),
+    workspaceId: toSafeId<"workspace">("workspace_test"),
+    safeDb: createScopedDbMock({}).safeDb,
+  },
   admission: testModelAdmission(toSafeId<"organization">("org_test")),
   workspaceId: toSafeId<"workspace">("workspace_test"),
   scopedDb: scopedDbDouble(async () => {
@@ -172,6 +183,50 @@ describe("an answer the batch request never returned", () => {
 
     expect([...result.settlements]).toEqual([[selectProperty.id, "notStated"]]);
   });
+});
+
+test("a DOCX's blocks and paragraph hashes come from one reading of it", async () => {
+  const resolved = {
+    fileFieldId,
+    fileId: fileContent.id,
+    mimeType: DOCX_MIME_TYPE,
+    sha256Hex: fileContent.sha256Hex,
+    encrypted: false,
+    pdfFileId: null,
+  };
+  const bytes = await createDocx(
+    createEmptyDocument({ initialText: "Payment is due in 60 days." }),
+  );
+  const { anchors, blocks } = (
+    await FolioDocxReviewer.fromBuffer(bytes)
+  ).snapshot();
+  const store = startFakeS3();
+  try {
+    store.put(
+      envBase.S3_BUCKET,
+      `org_test/workspace_test/${resolved.fileId}.docx`,
+      new Uint8Array(bytes),
+      DOCX_MIME_TYPE,
+    );
+    const [prepared] = await fetchAndPrepareFiles(
+      [resolved],
+      props.organizationId,
+      props.workspaceId,
+    );
+    if (prepared?.kind !== "docx") {
+      expect.unreachable("Expected a prepared DOCX");
+    }
+    expect(prepared.blocks).toEqual([...blocks]);
+    expect(prepared.blocks.map(({ text }) => text)).toContain(
+      "Payment is due in 60 days.",
+    );
+    expect(prepared.paragraphHashes).toEqual(
+      new Map(blocks.map(({ id }) => [id, anchors[id]?.contentHash ?? ""])),
+    );
+    expect(store.requests.map(({ method }) => method)).toEqual(["GET"]);
+  } finally {
+    store.stop();
+  }
 });
 
 const pdfSource = (source: "original" | "derived") => {

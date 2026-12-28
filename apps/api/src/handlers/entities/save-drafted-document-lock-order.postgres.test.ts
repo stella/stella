@@ -42,7 +42,6 @@ import {
 } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import { uploadEntityHandler } from "@/api/handlers/entities/upload";
-import { UPLOAD_ENTITY_ORIGIN } from "@/api/handlers/entities/upload-origin";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
@@ -274,7 +273,6 @@ const saveDraft = async (
         file: new File([DOCUMENT_TEXT], FILE_NAME, { type: "text/plain" }),
         name: FILE_NAME,
         propertyId: scene.propertyId,
-        origin: UPLOAD_ENTITY_ORIGIN.GENERATED_DOCUMENT,
       },
     }),
   );

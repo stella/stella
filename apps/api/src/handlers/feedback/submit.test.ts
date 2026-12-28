@@ -521,6 +521,10 @@ describe("generateFeedbackReceipt", () => {
     }
   });
 
+  test("two generated receipts differ", () => {
+    expect(generateFeedbackReceipt()).not.toBe(generateFeedbackReceipt());
+  });
+
   test("the ambiguous Crockford letters never appear", () => {
     const receipts = Array.from({ length: 500 }, generateFeedbackReceipt).join(
       "",

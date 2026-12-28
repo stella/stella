@@ -37,35 +37,7 @@ public class DocumentFilesModule: Module {
     }
 
     AsyncFunction("download") { (url: URL, fileName: String, promise: Promise) in
-      let folder = Self.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-      let destination = folder.appendingPathComponent(Self.safeName(fileName))
-      Self.session.downloadTask(with: url) { location, response, error in
-        if let error = error as? URLError {
-          promise.reject(
-            Self.isOffline(error) ? "ERR_DOCUMENT_OFFLINE" : "ERR_DOCUMENT_DOWNLOAD",
-            error.localizedDescription)
-          return
-        }
-        guard let location, error == nil,
-          let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status)
-        else {
-          promise.reject("ERR_DOCUMENT_DOWNLOAD", "The document could not be downloaded.")
-          return
-        }
-        do {
-          try FileManager.default.createDirectory(
-            at: folder, withIntermediateDirectories: true,
-            attributes: [.protectionKey: FileProtectionType.complete])
-          try FileManager.default.moveItem(at: location, to: destination)
-          try FileManager.default.setAttributes(
-            [.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
-          let size = try FileManager.default.attributesOfItem(atPath: destination.path)[.size]
-          promise.resolve(["uri": destination.absoluteString, "size": size as? Int ?? 0])
-        } catch {
-          try? FileManager.default.removeItem(at: folder)
-          promise.reject("ERR_DOCUMENT_DOWNLOAD", error.localizedDescription)
-        }
-      }.resume()
+      Self.download(url, named: fileName, promise: promise)
     }
 
     // The viewer asks for the file a slice at a time, so no single message to
@@ -77,31 +49,11 @@ public class DocumentFilesModule: Module {
       let handle = try FileHandle(forReadingFrom: uri)
       defer { try? handle.close() }
       try handle.seek(toOffset: UInt64(offset))
-      return (try handle.read(upToCount: length) ?? Data()).base64EncodedString()
+      return try (handle.read(upToCount: length) ?? Data()).base64EncodedString()
     }
 
-    AsyncFunction("preview") { (uri: URL, promise: Promise) in
-      guard Self.isOpened(uri) else {
-        promise.reject("ERR_DOCUMENT_READ", "Not an opened document.")
-        return
-      }
-      guard self.preview == nil else {
-        promise.reject("ERR_DOCUMENT_BUSY", "A preview is already open.")
-        return
-      }
-      guard let presenter = self.appContext?.utilities?.currentViewController() else {
-        promise.reject("ERR_DOCUMENT_NO_SCREEN", "There is no screen to preview on.")
-        return
-      }
-      let controller = QLPreviewController()
-      let session = PreviewSession(item: uri as NSURL) { [weak self] in
-        self?.preview = nil
-        promise.resolve(nil)
-      }
-      controller.dataSource = session
-      controller.delegate = session
-      self.preview = session
-      presenter.present(controller, animated: true)
+    AsyncFunction("preview") { [self] (uri: URL, promise: Promise) in
+      openPreview(of: uri, promise: promise)
     }.runOnQueue(.main)
 
     Function("discard") { (uri: URL) in
@@ -117,11 +69,77 @@ public class DocumentFilesModule: Module {
     }
   }
 
+  private static func download(_ url: URL, named fileName: String, promise: Promise) {
+    let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let destination = folder.appendingPathComponent(safeName(fileName))
+    session.downloadTask(with: url) { location, response, error in
+      if let error = error as? URLError {
+        promise.reject(
+          isOffline(error) ? "ERR_DOCUMENT_OFFLINE" : "ERR_DOCUMENT_DOWNLOAD",
+          error.localizedDescription
+        )
+        return
+      }
+      guard let location, error == nil,
+            let status = (response as? HTTPURLResponse)?.statusCode, (200 ..< 300).contains(status)
+      else {
+        promise.reject("ERR_DOCUMENT_DOWNLOAD", "The document could not be downloaded.")
+        return
+      }
+      store(location, at: destination, promise: promise)
+    }.resume()
+  }
+
+  /// Moves a finished download into its own folder, protected while the phone
+  /// is locked; one that fails leaves nothing behind.
+  private static func store(_ location: URL, at destination: URL, promise: Promise) {
+    let folder = destination.deletingLastPathComponent()
+    do {
+      try FileManager.default.createDirectory(
+        at: folder, withIntermediateDirectories: true,
+        attributes: [.protectionKey: FileProtectionType.complete]
+      )
+      try FileManager.default.moveItem(at: location, to: destination)
+      try FileManager.default.setAttributes(
+        [.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path
+      )
+      let size = try FileManager.default.attributesOfItem(atPath: destination.path)[.size]
+      promise.resolve(["uri": destination.absoluteString, "size": size as? Int ?? 0])
+    } catch {
+      try? FileManager.default.removeItem(at: folder)
+      promise.reject("ERR_DOCUMENT_DOWNLOAD", error.localizedDescription)
+    }
+  }
+
+  private func openPreview(of uri: URL, promise: Promise) {
+    guard Self.isOpened(uri) else {
+      promise.reject("ERR_DOCUMENT_READ", "Not an opened document.")
+      return
+    }
+    guard preview == nil else {
+      promise.reject("ERR_DOCUMENT_BUSY", "A preview is already open.")
+      return
+    }
+    guard let presenter = appContext?.utilities?.currentViewController() else {
+      promise.reject("ERR_DOCUMENT_NO_SCREEN", "There is no screen to preview on.")
+      return
+    }
+    let controller = QLPreviewController()
+    let session = PreviewSession(item: uri as NSURL) { [weak self] in
+      self?.preview = nil
+      promise.resolve(nil)
+    }
+    controller.dataSource = session
+    controller.delegate = session
+    preview = session
+    presenter.present(controller, animated: true)
+  }
+
   /// A file inside one of this module's folders, never anything else on disk.
   private static func isOpened(_ uri: URL) -> Bool {
     uri.isFileURL
       && uri.standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent()
-        .path == root.standardizedFileURL.path
+      .path == root.standardizedFileURL.path
   }
 
   /// The stored name, which Quick Look shows and reads the type from, as one
@@ -142,9 +160,7 @@ public class DocumentFilesModule: Module {
 }
 
 /// One open Quick Look preview of one file: it reports once, when it closes.
-private final class PreviewSession: NSObject, QLPreviewControllerDataSource,
-  QLPreviewControllerDelegate
-{
+private final class PreviewSession: NSObject {
   private let item: NSURL
   private let closed: () -> Void
 
@@ -152,18 +168,22 @@ private final class PreviewSession: NSObject, QLPreviewControllerDataSource,
     self.item = item
     self.closed = closed
   }
+}
 
-  func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+extension PreviewSession: QLPreviewControllerDataSource {
+  func numberOfPreviewItems(in _: QLPreviewController) -> Int {
     1
   }
 
-  func previewController(_ controller: QLPreviewController, previewItemAt index: Int)
-    -> QLPreviewItem
-  {
+  func previewController(
+    _: QLPreviewController, previewItemAt _: Int
+  ) -> QLPreviewItem {
     item
   }
+}
 
-  func previewControllerDidDismiss(_ controller: QLPreviewController) {
+extension PreviewSession: QLPreviewControllerDelegate {
+  func previewControllerDidDismiss(_: QLPreviewController) {
     closed()
   }
 }

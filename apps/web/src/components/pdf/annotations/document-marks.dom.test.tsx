@@ -9,6 +9,7 @@ import {
   resourceSetUpdatedRealtimeEvent,
 } from "@stll/api-contract";
 import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
+import { READER_ANNOTATION_VISIBILITIES } from "@stll/api-contract/legal-reader-annotations";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type {
@@ -199,7 +200,6 @@ const libpdfPage = (text: string) => ({
   ),
   sha256: "page-digest",
   text,
-  lineOrder: null,
 });
 
 test("a selection in the text layer becomes offsets into the page's extracted text", async () => {
@@ -421,6 +421,81 @@ test("a PDF comment keeps its panel and passage until the write succeeds", async
   });
   expect(closed).toBe(1);
 });
+
+test.each([...READER_ANNOTATION_VISIBILITIES])(
+  "a PDF draft can stay private after the other comment becomes %s",
+  async (visibility) => {
+    const mark = markOn({ groupId: "private-group" });
+    const detached = markOn({
+      id: toSafeId<"legalReaderAnnotation">("lost-page"),
+      pageNumber: 2,
+      groupId: mark.groupId,
+      body: null,
+      placement: { type: "detached", reason: DETACHED_REASON.textChanged },
+    });
+    const created: unknown[] = [];
+    const updates: unknown[] = [];
+    const panel = (current: DocumentMark) => (
+      <Providers>
+        <DocumentMarksPanel
+          activeId={null}
+          composing={null}
+          onActivate={() => undefined}
+          onClose={() => undefined}
+          onComposed={() => undefined}
+          marks={{
+            available: true,
+            marks: [current, detached],
+            create: async (input) => created.push(input),
+            update: async (input) => updates.push(input),
+            remove: async () => undefined,
+            locate: async () => ({ type: "located" as const, spans: [] }),
+          }}
+        />
+      </Providers>
+    );
+    const view = render(panel(mark));
+    fireEvent.click(
+      view.getByRole("button", {
+        name: messages.legalReader.annotations.editComment,
+      }),
+    );
+    fireEvent.change(
+      view.getByRole("textbox", { name: messages.folio.comment }),
+      { target: { value: "Private copy" } },
+    );
+    view.rerender(
+      panel({
+        ...mark,
+        visibility,
+        body: "Later",
+        updatedAt: "2026-10-20T09:05:00.000Z",
+      }),
+    );
+    expect(
+      view.queryByRole("button", { name: messages.clauses.keepMyText }),
+    ).toBeNull();
+    if (visibility === "shared") {
+      expect(view.getByRole("alert").textContent).toContain(
+        messages.clauses.commentNowMatter,
+      );
+      expect(
+        view.getByRole("button", { name: messages.clauses.keepAndShare }),
+      ).toBeTruthy();
+    }
+    fireEvent.click(
+      view.getByRole("button", { name: messages.clauses.savePrivateComment }),
+    );
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toMatchObject({
+      kind: "comment",
+      body: "Private copy",
+      visibility: "private",
+      spans: [{ pageNumber: mark.pageNumber, quote: mark.quote }],
+    });
+    expect(updates).toHaveLength(0);
+  },
+);
 
 test("a placed mark is drawn on its page, a detached one is listed with its quote, and the author removes a comment", async () => {
   const placed = markOn({});

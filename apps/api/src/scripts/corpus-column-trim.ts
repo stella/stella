@@ -61,7 +61,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
-  decisionTextShownSql,
+  decisionTextReadableSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import {
@@ -371,7 +371,7 @@ const trimColumnRow = async ({
         .where(
           and(
             eq(caseLawDecisions.id, row.id),
-            decisionTextShownSql(caseLawDecisions),
+            decisionTextReadableSql(caseLawDecisions),
             sql`${caseLawDecisions.contentHash} IS NOT DISTINCT FROM ${row.contentHash}`,
             timestampMatchesCasToken(
               caseLawDecisions.updatedAt,
@@ -481,7 +481,7 @@ const runCorpusColumnTrim = async (): Promise<void> => {
   // still populated. `contentHash` must be present too: it is the CAS token
   // the update below compares against.
   const candidateFilter = and(
-    decisionTextShownSql(caseLawDecisions),
+    decisionTextReadableSql(caseLawDecisions),
     isNotNull(caseLawDecisions.textS3Key),
     isNotNull(caseLawDecisions.contentHash),
     or(

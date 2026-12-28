@@ -34,6 +34,7 @@ testPostgresWriteWorkflow(
               ),
               params: { clauseId, variantId: id },
               body: v.parse(updateVariant.config.body, {
+                expectedUpdatedAt: target.updatedAt.toISOString(),
                 label: newLabel,
                 body: newBody,
               }),
@@ -91,6 +92,7 @@ testPostgresWriteWorkflow(
               clauseId,
               organizationId,
               label: "Original",
+              updatedAt: target.updatedAt,
               body,
             });
             const edit = async (
@@ -110,7 +112,10 @@ testPostgresWriteWorkflow(
                     ),
                   ),
                   params: { clauseId, variantId },
-                  body: v.parse(updateVariant.config.body, { label }),
+                  body: v.parse(updateVariant.config.body, {
+                    label,
+                    expectedUpdatedAt: target.updatedAt.toISOString(),
+                  }),
                 }),
               );
             await edit("First", async () => await edit("Second"));
@@ -123,7 +128,6 @@ testPostgresWriteWorkflow(
               new Set(events),
               new Set([
                 { changes: { label: { old: "Original", new: "First" } } },
-                { changes: { label: { old: "First", new: "Second" } } },
               ]),
             );
             deepStrictEqual(
@@ -134,7 +138,7 @@ testPostgresWriteWorkflow(
                 })
                 .from(clauseVariants)
                 .where(eq(clauseVariants.id, variantId)),
-              [{ label: "Second", body }],
+              [{ label: "First", body }],
             );
           },
         );

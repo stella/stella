@@ -140,7 +140,10 @@ export const useStatuteVersionLabel = () => {
     // An open end reads "until now", which a version not yet in force has
     // not reached: it is dated by the day it takes effect instead.
     return futureDate === null
-      ? validityRange({ validFrom: version.versionValidFrom, end })
+      ? validityRange({
+          validFrom: version.versionValidFrom,
+          end,
+        })
       : t("lawHome.inForceFrom", { date: futureDate });
   };
 };
@@ -196,6 +199,7 @@ export const StatuteVersionList = ({
   const versionLabel = useStatuteVersionLabel();
   const rows = versions.map((version) => {
     const displayStatus = resolveStatuteDisplayStatus({
+      end: legislationWindowEnd(version),
       status: version.status,
       validFrom: version.versionValidFrom,
     });
@@ -255,6 +259,7 @@ export const StatuteVersionList = ({
               >
                 <span className="bg-popover relative z-10 mt-1 flex size-2 items-center justify-center">
                   <StatuteStatusDot
+                    end={legislationWindowEnd(version)}
                     expression={version}
                     status={version.status}
                     validFrom={version.versionValidFrom}

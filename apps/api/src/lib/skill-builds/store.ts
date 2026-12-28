@@ -25,10 +25,9 @@ import {
   skillBuilds,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import {
-  canManageSkill,
-  loadVisibleSkill,
-} from "@/api/lib/agent-skills/access";
+import { readSkillFolder } from "@/api/lib/agent-skills/skill-folder";
+import { writeSkillCheckSummary } from "@/api/lib/agent-skills/skill-folder-write";
+import { mayWriteSkill } from "@/api/lib/agent-skills/skill-tier";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -40,7 +39,10 @@ import {
   type ReadWithdrawnCopies,
   readWithdrawnCopyProjection,
 } from "@/api/lib/case-law/withdrawn-copy-read";
-import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import {
+  lockSkillForPublication,
+  withAggregateRowQuery,
+} from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -301,6 +303,15 @@ const chatHasBuild = () =>
       "This chat already has a skill build. Read it and change that one.",
   });
 
+/** The chat's build made a skill its author may no longer open. */
+const chatSkillOutOfReach = () =>
+  new HandlerError({
+    status: 404,
+    code: "not_found",
+    message:
+      "The skill this chat made is no longer available to you. Start a new chat to build another one, or ask an administrator for access.",
+  });
+
 /** The author's record of files they brought, one per skill. */
 const findOwnFilesBuild = async (
   tx: Transaction,
@@ -330,21 +341,17 @@ const requireEditableSkill = async (
   }: Pick<CreateSkillBuildOptions, "memberRole" | "owner"> & {
     skillId: SafeId<"agentSkill">;
   },
-): Promise<Result<void, HandlerError>> => {
-  const skill = await loadVisibleSkill(tx, {
+): Promise<Result<string, HandlerError>> => {
+  const skill = await readSkillFolder(tx, {
+    state: "draft",
     organizationId: owner.organizationId,
     skillId,
   });
   if (Result.isError(skill)) {
     return Result.err(skill.error);
   }
-  return canManageSkill({
-    memberRole,
-    skill: skill.value,
-    spends: "update",
-    userId: owner.userId,
-  })
-    ? Result.ok()
+  return mayWriteSkill({ memberRole, skill: skill.value, write: "edit" })
+    ? Result.ok(skill.value.skill.contentHash)
     : Result.err(
         new HandlerError({
           status: 403,
@@ -367,6 +374,7 @@ export const createSkillBuild = async (
   const { build, interfaceLanguage, memberRole, owner, recordAuditEvent } =
     options;
   const skillId = build.mode === "own_files" ? build.skillId : null;
+  let checkBasis: string | null = null;
   if (skillId !== null) {
     const editable = await requireEditableSkill(tx, {
       memberRole,
@@ -376,6 +384,7 @@ export const createSkillBuild = async (
     if (Result.isError(editable)) {
       return Result.err(editable.error);
     }
+    checkBasis = editable.value;
     const recorded = await findOwnFilesBuild(tx, { owner, skillId });
     if (recorded !== null) {
       return await repeatOwnFilesBuild(tx, { ...options, recorded });
@@ -411,18 +420,34 @@ export const createSkillBuild = async (
       mode: build.mode,
       ...(await loadSkillBuildDefaults(tx, { interfaceLanguage, owner })),
       ...givenChanges(build.changes),
+      checkBasis,
+      ...checkDate(build.changes),
     })
     .onConflictDoNothing()
     .returning();
   if (created) {
-    await recordAuditEvent(tx, createdBuildEvent(created));
+    if (created.checkedAt === null) {
+      await recordAuditEvent(tx, createdBuildEvent(created));
+    } else {
+      await writeSkillCheckSummary(
+        tx,
+        created,
+        { editor: owner, event: createdBuildEvent(created) },
+        recordAuditEvent,
+      );
+    }
     return Result.ok(await toReadable(options, created));
   }
   const overtakenBy =
     skillId === null ? null : await findOwnFilesBuild(tx, { owner, skillId });
-  return overtakenBy === null
-    ? Result.err(chatHasBuild())
-    : await repeatOwnFilesBuild(tx, { ...options, recorded: overtakenBy });
+  if (overtakenBy !== null) {
+    return await repeatOwnFilesBuild(tx, { ...options, recorded: overtakenBy });
+  }
+  const stored =
+    build.threadId === null
+      ? null
+      : await findStoredThreadBuild(tx, { owner, threadId: build.threadId });
+  return Result.err(stored === null ? chatSkillOutOfReach() : chatHasBuild());
 };
 
 /** The fields a caller named; one left out must not overwrite a default. */
@@ -522,6 +547,7 @@ const RELOCATION_PROBLEM_MESSAGE = {
 } as const satisfies Record<SkillBuildRelocationProblem, string>;
 
 type SkillBuildWrite = SkillBuildReader & {
+  keepsEarlierChecks?: boolean;
   changes: SkillBuildChanges;
   recordAuditEvent: AuditRecorder;
   /** Applied to the stored proposal and its checks together. */
@@ -544,6 +570,31 @@ export const updateSkillBuild = async (
     owner: SkillBuildOwner;
   },
 ): Promise<Result<SkillBuildRow, HandlerError<404 | 409 | 422>>> => {
+  // The skill precedes its build in the aggregate lock order. A chat may
+  // link the build between the lookup and the lock without changing updatedAt.
+  const [linked] =
+    write.changes.checks === undefined
+      ? []
+      : await tx
+          .select({ skillId: skillBuilds.skillId })
+          .from(skillBuilds)
+          .where(and(eq(skillBuilds.id, id), ownedBy(owner)))
+          .limit(1);
+  if (linked?.skillId) {
+    const parent = await lockSkillForPublication(tx, {
+      id: linked.skillId,
+      organizationId: owner.organizationId,
+    });
+    if (!parent) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: "not_found",
+          message: "Skill not found",
+        }),
+      );
+    }
+  }
   const acquisition = await withAggregateRowQuery({
     aggregate: "skillBuild",
     id: { id, ...owner },
@@ -561,6 +612,18 @@ export const updateSkillBuild = async (
       }),
     );
   }
+  if (
+    write.changes.checks !== undefined &&
+    locked.skillId !== linked?.skillId
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: VERSION_CONFLICT_ERROR_CODE,
+        message: "Read the linked skill before updating its checks.",
+      }),
+    );
+  }
   const conflict = enforceWritePrecondition({
     type: "updatedAt",
     field: "expectedUpdatedAt",
@@ -574,11 +637,19 @@ export const updateSkillBuild = async (
   return await writeLockedSkillBuild(tx, { ...write, locked, owner });
 };
 
+const checkDate = (changes: SkillBuildChanges) =>
+  changes.checks === undefined
+    ? {}
+    : {
+        checkedAt: changes.checks.length === 0 ? null : sql`clock_timestamp()`,
+      };
+
 /** Store changes to a row the caller locked and compared with what it read. */
 export const writeLockedSkillBuild = async (
   tx: Transaction,
   {
     changes,
+    keepsEarlierChecks = false,
     locked,
     owner,
     recordAuditEvent,
@@ -617,6 +688,7 @@ export const writeLockedSkillBuild = async (
     .set({
       ...changes,
       ...relocated,
+      ...(keepsEarlierChecks ? {} : checkDate(changes)),
       ...(sources === null ? {} : { sources: sources.value }),
       ...(threadId === undefined ? {} : { threadId }),
       updatedAt: nextUpdatedAt,
@@ -626,13 +698,23 @@ export const writeLockedSkillBuild = async (
   if (!updated) {
     return panic("Locked skill build disappeared before update");
   }
-  await recordAuditEvent(tx, {
+  const event = {
     action: AUDIT_ACTION.UPDATE,
     ...auditTarget(updated),
     metadata: {
       skillBuild: { fields: Object.keys({ ...changes, ...relocated }) },
     },
-  });
+  } satisfies Parameters<AuditRecorder>[1];
+  if (changes.checks === undefined) {
+    await recordAuditEvent(tx, event);
+  } else {
+    await writeSkillCheckSummary(
+      tx,
+      updated,
+      { editor: owner, event, partial: keepsEarlierChecks },
+      recordAuditEvent,
+    );
+  }
   return Result.ok(await toReadable(reader, updated));
 };
 
@@ -649,6 +731,7 @@ const SKILL_LINK_SINK = failureSink({
  * The write base stays: neither the page nor the chat writes this field.
  */
 export const linkSavedSkillToBuild = async ({
+  copyVersion,
   interfaceLanguage,
   owner,
   recordAuditEvent,
@@ -660,6 +743,7 @@ export const linkSavedSkillToBuild = async ({
   owner: SkillBuildOwner;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
+  copyVersion?: string;
   skillId: SafeId<"agentSkill">;
   threadId: SafeId<"chatThread">;
 }): Promise<void> => {
@@ -667,10 +751,38 @@ export const linkSavedSkillToBuild = async ({
     if (!(await ensureOwnThread(tx, { owner, recordAuditEvent, threadId }))) {
       return Result.err(chatNotFound());
     }
+    // Take the same parent lock before linking a build and its summary.
+    const parent = await lockSkillForPublication(tx, {
+      id: skillId,
+      organizationId: owner.organizationId,
+    });
+    if (!parent) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: "not_found",
+          message: "Skill not found",
+        }),
+      );
+    }
+    // A concurrent save must not attach old checks to the newer text.
+    const folder = await readSkillFolder(tx, {
+      skillId,
+      organizationId: owner.organizationId,
+      state: "draft",
+    });
+    if (Result.isError(folder)) {
+      return Result.err(folder.error);
+    }
+    const checkBasis =
+      folder.value.copyVersion === copyVersion
+        ? folder.value.skill.contentHash
+        : null;
     const [build] = await tx
       .insert(skillBuilds)
       .values({
         ...owner,
+        checkBasis,
         threadId,
         skillId,
         mode: "stella",
@@ -678,12 +790,21 @@ export const linkSavedSkillToBuild = async ({
       })
       .onConflictDoUpdate({
         target: skillBuilds.threadId,
-        set: { skillId },
+        set: { skillId, checkBasis },
         setWhere: sql`${ownedBy(owner)} AND ${skillBuilds.skillId} IS NULL`,
       })
       .returning();
     if (build) {
-      await recordAuditEvent(tx, createdBuildEvent(build));
+      if (build.checkedAt === null) {
+        await recordAuditEvent(tx, createdBuildEvent(build));
+      } else {
+        await writeSkillCheckSummary(
+          tx,
+          build,
+          { editor: owner, event: createdBuildEvent(build) },
+          recordAuditEvent,
+        );
+      }
     }
     return Result.ok();
   });

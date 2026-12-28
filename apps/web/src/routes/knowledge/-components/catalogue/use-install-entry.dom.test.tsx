@@ -23,6 +23,9 @@ const client = new QueryClient({
 const skill = (slug: string): CatalogueSkill => ({
   author: "Example Author",
   binding: null,
+  editableSkillId: null,
+  ownSkill: null,
+  skillIcon: null,
   chatSkillId: null,
   cost: "free",
   description: "Reviews a notice.",

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
+import { OVER_MEMORY_EXIT_CODE } from "@stll/scripts/src/test-batch-output-markers";
 
 import { listApiTestPaths, planApiTestBatches } from "./api-test-plan";
 import { TEST_BATCH_KIND, type TestBatchKind } from "./test-batch-plan";
@@ -390,6 +391,41 @@ describe("orderBatchesForLanes", () => {
           expect(outcomes.every(({ exitCode }) => exitCode === 0)).toBe(true);
         },
       ),
+      {
+        examples: [
+          [
+            {
+              batches: [
+                {
+                  kind: TEST_BATCH_KIND.db,
+                  name: "batch-0",
+                  testFiles: ["0-0.test.ts"],
+                  seconds: 0,
+                },
+                {
+                  kind: TEST_BATCH_KIND.heavyDb,
+                  name: "batch-1",
+                  testFiles: ["1-0.test.ts"],
+                  seconds: 1,
+                },
+                {
+                  kind: TEST_BATCH_KIND.heavyDb,
+                  name: "batch-2",
+                  testFiles: ["2-0.test.ts"],
+                  seconds: 1,
+                },
+              ],
+              durations: {
+                "0-0.test.ts": 0,
+                "1-0.test.ts": 1,
+                "2-0.test.ts": 1,
+              },
+            },
+            2,
+            2,
+          ],
+        ],
+      },
     );
   });
 });
@@ -533,6 +569,17 @@ describe("runInLanes", () => {
     expect(run.started).toEqual(["a", "b"]);
     expect(outcomes.map(({ exitCode }) => exitCode)).toEqual([0, 0, null]);
     expect(laneRunExitCode(outcomes)).toBe(1);
+  });
+
+  test("a run says that only memory failed when nothing else did", () => {
+    const over = OVER_MEMORY_EXIT_CODE;
+    const exitCodeOf = (...exitCodes: (number | null)[]) =>
+      laneRunExitCode(exitCodes.map((exitCode) => ({ batch: "", exitCode })));
+    expect(over).not.toBe(0);
+    expect(exitCodeOf(0, over, 0)).toBe(over);
+    expect(exitCodeOf(over, 1)).toBe(1);
+    expect(exitCodeOf(4, over)).toBe(4);
+    expect(exitCodeOf(over, null)).toBe(1);
   });
 
   test("a clean run exits zero", async () => {

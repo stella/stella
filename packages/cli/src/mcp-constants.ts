@@ -11,6 +11,8 @@ import {
 
 export { MCP_HTTP_PATH } from "./generated/mcp-contract.js";
 
+export const MCP_REQUEST_TIMEOUT_MS = 45_000;
+
 /** `--all` cursor-following ceilings (spec 051 S4). Bounded, moved client-side. */
 export const MAX_ALL_PAGES = 50;
 export const MAX_ALL_ITEMS = 10_000;

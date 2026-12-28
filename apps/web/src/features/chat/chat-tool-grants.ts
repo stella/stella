@@ -1,4 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
@@ -57,7 +59,7 @@ export type ChatToolGrantsResponse = Awaited<
 >;
 
 /** Whether the API holds a grant covering `toolName` in this conversation now. */
-export const readChatToolGrantCoverage = async ({
+const readChatToolGrantCoverage = async ({
   threadId,
   toolName,
 }: {
@@ -69,6 +71,33 @@ export const readChatToolGrantCoverage = async ({
       query: { threadId: toSafeId<"chatThread">(threadId), toolName },
     }),
   );
+
+/**
+ * Whether a stored grant still covers a tool. The API resolves the exact tool
+ * or connector; the cached grants only decide whether to ask, and are read
+ * again when it says no.
+ */
+export const confirmStoredChatToolGrant = async ({
+  activeOrganizationId,
+  queryClient,
+  threadId,
+  toolName,
+  userId,
+}: ChatToolGrantsKey & {
+  queryClient: QueryClient;
+  toolName: ApprovalToolName;
+}): Promise<boolean> => {
+  const coverage = await Result.tryPromise(
+    async () => await readChatToolGrantCoverage({ threadId, toolName }),
+  );
+  if (Result.isError(coverage) || !coverage.value.covered) {
+    await queryClient.invalidateQueries({
+      queryKey: chatKeys.toolGrants(activeOrganizationId, userId, threadId),
+    });
+    return false;
+  }
+  return true;
+};
 
 export const storeChatToolGrant = async ({
   scope,

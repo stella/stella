@@ -8,8 +8,8 @@ import {
   type NotificationPreferenceUpdate,
 } from "@stll/api-contract/notification-preferences";
 import {
+  listedNotificationKinds,
   NOTIFICATION_KIND,
-  NOTIFICATION_KIND_ORDER,
   type NotificationKind,
 } from "@stll/api-contract/notifications";
 
@@ -37,8 +37,9 @@ export type NotificationPreferences = {
 // An older app meets a newer server: channels and kinds it does not know yet
 // are left out rather than failing the whole answer, since it could not
 // label them anyway. A newer app also meets an older self-hosted server, which
-// has no `comment` kind to answer with: that row is left out. Every other kind
-// must be there.
+// has no comment, chat-sharing or Inbox kinds to answer with: those rows are
+// left out.
+// Every other kind must be there.
 const channelSetSchema = v.object({
   [NOTIFICATION_CHANNEL.IN_APP]: v.boolean(),
   [NOTIFICATION_CHANNEL.PUSH]: v.boolean(),
@@ -48,12 +49,15 @@ const channelSetSchema = v.object({
 const kindEntries = {
   [NOTIFICATION_KIND.MENTION]: channelSetSchema,
   [NOTIFICATION_KIND.COMMENT]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.CHAT_COMMENT]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.CHAT_SHARED]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.TASK_ASSIGNED]: channelSetSchema,
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: channelSetSchema,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: channelSetSchema,
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: channelSetSchema,
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: channelSetSchema,
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: channelSetSchema,
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: channelSetSchema,
   [NOTIFICATION_KIND.ANNOUNCEMENT]: channelSetSchema,
 } as const satisfies Record<
@@ -64,7 +68,8 @@ const kindEntries = {
 const matrixSchema = v.pipe(
   v.object(kindEntries),
   v.transform((matrix): readonly NotificationPreferenceRow[] =>
-    NOTIFICATION_KIND_ORDER.flatMap((kind) => {
+    // The phone has no Inbox.
+    listedNotificationKinds({ inbox: false }).flatMap((kind) => {
       const channels = matrix[kind];
       return channels === undefined ? [] : [{ kind, channels }];
     }),

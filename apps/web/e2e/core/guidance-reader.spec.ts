@@ -44,12 +44,16 @@ test(
     );
     const heading = page.getByRole("heading", { name: title, exact: true });
     const text = page.getByText(sentence, { exact: true });
-    const expectSource = async (reader: Page, id: string, source: string) => {
+    const expectSource = async (
+      reader: Page,
+      id: string,
+      source: string,
+      issuer: string,
+    ) => {
       await expect(
-        reader.getByText(
-          "Guidance issued by a regulator. This is not a court decision.",
-          { exact: true },
-        ),
+        reader.getByText("Regulatory guidance, not a court decision", {
+          exact: true,
+        }),
       ).toBeVisible(ready);
       await expect(
         reader.getByText(`Source: ${source}`, { exact: true }),
@@ -57,7 +61,7 @@ test(
       ).toBeVisible(ready);
       await expect(
         reader.getByRole("link", {
-          name: "Open at the publisher",
+          name: `Open at the publisher · ${issuer}`,
           exact: true,
         }),
         "the link leads to the publisher's own page",
@@ -86,6 +90,7 @@ test(
         page,
         shown,
         "European Data Protection Board, edpb.europa.eu",
+        "European Data Protection Board",
       );
       await page.reload({ waitUntil: "commit" });
       await expect(text).toBeVisible(ready);
@@ -104,7 +109,12 @@ test(
         "the page says that the text stays with the publisher",
       ).toBeVisible(ready);
       await expect(text).toHaveCount(0);
-      await expectSource(page, atPublisher, "Ministerstvo vnitra, mv.gov.cz");
+      await expectSource(
+        page,
+        atPublisher,
+        "Ministerstvo vnitra, mv.gov.cz",
+        "Poradní sbor ministra vnitra ke správnímu řádu a správnímu trestání",
+      );
       const withheld = await apiGet<Guidance>(
         page.request,
         `/soft-law/${atPublisher}`,
@@ -119,7 +129,7 @@ test(
       await page.goto(`/guidance/${randomUUID()}`, { waitUntil: "commit" });
       await expect(
         page.getByRole("heading", {
-          name: "We could not find what you requested.",
+          name: "This page is not available",
           exact: true,
         }),
       ).toBeVisible(ready);

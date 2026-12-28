@@ -24,7 +24,7 @@ import {
   abortTransaction,
   safeDbFromScoped,
 } from "@/api/db/safe-db";
-import { desktopTimeEntryBatches } from "@/api/db/schema";
+import { BILLING_STATUS, desktopTimeEntryBatches } from "@/api/db/schema";
 import {
   ACCOUNT_ACCESS,
   createSafeBoundedPublicHandler,
@@ -176,7 +176,7 @@ const matterBilling = ({
  * The batch's active matters, each with its client's billing format. One
  * statement reads both, so the format cannot change between the two.
  */
-const loadBatchMatters = async (
+export const loadBatchMatters = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
   matterIds: readonly string[],
@@ -436,11 +436,16 @@ export const createDesktopTimeEntryBatchEndpoint = (
               workspaceId,
               userId: account.userId,
               source: TIME_ENTRY_SOURCE.ACTIVITY,
+              status: BILLING_STATUS.DRAFT,
               prepared,
               recordAuditEvent: bufferAuditEvent,
             });
             entries.push({
               id: String(entry.id),
+              // Keep the insert version, never a later edit read during recovery.
+              ...(entry.updatedAt
+                ? { updatedAt: entry.updatedAt.toISOString() }
+                : {}),
               matterId: String(workspaceId),
             });
           }

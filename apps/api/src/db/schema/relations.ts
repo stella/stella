@@ -39,6 +39,7 @@ import {
   chatMessageSearchDocuments,
   chatThreadCompactions,
   chatThreadNames,
+  chatThreadPlaceholders,
   chatThreads,
   chatThreadSearchDocuments,
   chatTurns,
@@ -140,6 +141,7 @@ import {
   templates,
   templateVersions,
 } from "./templates";
+import { unsavedDocumentCopies } from "./unsaved-document-copies";
 import { workObligationEvents, workObligations } from "./workflow";
 import {
   anonymizationAllowlistEntries,
@@ -261,6 +263,7 @@ export const relations = defineRelations(
     chatMessageSearchDocuments,
     chatThreadCompactions,
     chatThreadNames,
+    chatThreadPlaceholders,
     chatThreadSearchDocuments,
     fileChatThreads,
     templateChatThreads,
@@ -269,6 +272,7 @@ export const relations = defineRelations(
     mcpOAuthClients,
     mcpUserConnections,
     mcpOAuthState,
+    unsavedDocumentCopies,
     userFiles,
     workspaceViews,
     workspaceViewTemplates,
@@ -727,6 +731,10 @@ export const relations = defineRelations(
         from: r.entities.id,
         to: r.folioCollabRooms.entityId,
       }),
+      unsavedDocumentCopies: r.many.unsavedDocumentCopies({
+        from: r.entities.id,
+        to: r.unsavedDocumentCopies.entityId,
+      }),
       currentVersion: r.one.entityVersions({
         from: r.entities.currentVersionId,
         to: r.entityVersions.id,
@@ -879,6 +887,20 @@ export const relations = defineRelations(
       }),
       createdByUser: r.one.user({
         from: r.desktopEditSessions.createdBy,
+        to: r.user.id,
+      }),
+    },
+    unsavedDocumentCopies: {
+      workspace: r.one.workspaces({
+        from: r.unsavedDocumentCopies.workspaceId,
+        to: r.workspaces.id,
+      }),
+      entity: r.one.entities({
+        from: r.unsavedDocumentCopies.entityId,
+        to: r.entities.id,
+      }),
+      createdByUser: r.one.user({
+        from: r.unsavedDocumentCopies.createdBy,
         to: r.user.id,
       }),
     },

@@ -42,6 +42,7 @@ import {
   propertyDependencies,
   templates,
   timeEntries,
+  usageEvents,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
@@ -141,6 +142,7 @@ export const prepareEntityReadScalingTables = async (db: GatedTestDb) =>
     agentSkillResources,
     billingGuidelineFiles,
     timeEntries,
+    usageEvents,
     templates,
     fileComparisonUploads,
     workspaceMembers,

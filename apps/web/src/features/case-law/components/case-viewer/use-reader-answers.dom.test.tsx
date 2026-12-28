@@ -1573,7 +1573,7 @@ test("a dropped reader GET is a request failure and keeps its cause", async () =
         }),
       ),
     ),
-  ).toMatchObject({ kind: "request", cause: dropped });
+  ).toEqual(expect.objectContaining({ kind: "request", cause: dropped }));
 });
 
 test("a non-network reader GET rejection retains the original error", async () => {

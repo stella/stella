@@ -7,6 +7,7 @@ import type { PermissionInput } from "@stll/permissions";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   agentSkillComments,
+  agentSkillGrants,
   agentSkillProposals,
   agentSkillRevisions,
   agentSkills,
@@ -69,6 +70,17 @@ const memberScopedDb = () =>
 
 const memberSafeDb = (): SafeDb =>
   asTestRaw<SafeDb>(createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
+
+const grantMemberEdit = async (skillId: SafeId<"agentSkill">) => {
+  await testDb.insert(agentSkillGrants).values({
+    skillId,
+    organizationId: ids.orgA,
+    granteeType: "user",
+    granteeUserId: ids.userA1,
+    tier: "edit",
+    createdBy: ids.userAdmin,
+  });
+};
 
 const insertTeamSkillWithProposal = async () => {
   const skillId = toSafeId<"agentSkill">(Bun.randomUUIDv7());
@@ -393,9 +405,10 @@ describe("a member reviewing a team skill", () => {
     expect(events).toEqual([]);
   });
 
-  test("can comment on a revision", async () => {
+  test("can comment on a revision with edit access", async () => {
     const { skillId, revisionId } = await insertTeamSkillWithProposal();
 
+    await grantMemberEdit(skillId);
     await createSkillComment.handler(
       createTestHandlerContext<
         Parameters<typeof createSkillComment.handler>[0]
@@ -560,6 +573,7 @@ describe("an owner's credential managing another author's proposal or comment", 
     "removes a peer comment only with update (%s)",
     async (_name, permissions, allowed) => {
       const { skillId, revisionId } = await insertTeamSkillWithProposal();
+      await grantMemberEdit(skillId);
       await createSkillComment.handler(
         createTestHandlerContext<
           Parameters<typeof createSkillComment.handler>[0]

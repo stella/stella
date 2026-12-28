@@ -5,6 +5,7 @@ import type {
   InvoiceReportGroup,
   InvoiceReportQuery,
 } from "@stll/api-contract/invoice-report";
+import { signedInvoicePayment } from "@stll/invoicing/payment-amounts";
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
@@ -110,8 +111,7 @@ export const loadInvoiceReport = async (
       if (payment.voidedAt !== null || paidOn < first || paidOn > last) {
         continue;
       }
-      const amount =
-        documentType === "credit_note" ? 0 - payment.amount : payment.amount;
+      const amount = signedInvoicePayment(documentType, payment.amount);
       group.payments.push({
         id: payment.id,
         invoiceId: id,

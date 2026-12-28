@@ -254,6 +254,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "dialog focus context provider; native dialogs are the dialog rule's",
   ),
   "directional-icon": noNative("mirrors an icon under a right-to-left UI"),
+  "disabled-control": notComponent("a disabled-state check for DOM tests"),
   "dotted-detail": noNative(
     "words whose dotted rule opens a small card; its trigger is the popover's",
   ),
@@ -261,6 +262,9 @@ export const NO_NATIVE_UI_REGISTRY = {
   "document-mark": noNative("file format artwork drawn as SVG"),
   "document-mark-artwork": notComponent("the file marks' drawing"),
   "document-identity-badge.logic": notComponent("badge formatting helpers"),
+  "duration-field": noNative(
+    "no native control takes a duration; the text input inside is Input's",
+  ),
   "editable-target": notComponent("tells a field a person writes in"),
   effects: notComponent("the sanctioned React effect hooks"),
   "effects-dom": notComponent("hooks that keep state observed from the DOM"),
@@ -414,6 +418,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "narrative-prose-component/require-prose",
     "narrative paragraphs outside Prose are reported there",
   ),
+  "reorder-handle": noNative("a drag handle with keyboard and menu moves"),
   "review-author-avatar": owned(
     AVATAR_RULE,
     "author avatars render through the avatar owner",
@@ -488,6 +493,8 @@ export const NO_NATIVE_UI_REGISTRY = {
   "setup-stage": noNative("the parts a setup picture is drawn from"),
   "sidebar-preview-frame": noNative("a picture of the app's sidebar"),
   "sidebar-sizing": notComponent("shared sidebar width and cookie constants"),
+  "skill-icon": notComponent("the closed set of skill icon names"),
+  "skill-mark": noNative("a skill's glyph and tile have no HTML counterpart"),
   skeleton: owned(
     LOADER_RULE,
     "hand-rolled pulsing placeholders are reported there",
@@ -507,6 +514,9 @@ export const NO_NATIVE_UI_REGISTRY = {
   "step-progress": owned(
     "no-hand-built-step-marker/no-hand-built-step-marker",
     "hand-built step markers are reported there",
+  ),
+  "step-progress-face": noNative(
+    "the step progress without steps to open, for a loading view",
   ),
   steps: owned(
     "no-hand-built-step-marker/no-hand-built-step-marker",
@@ -597,6 +607,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   "use-latest": notComponent("a React hook"),
   "use-mobile": notComponent("a React hook"),
   "use-prefers-reduced-motion": notComponent("a React hook"),
+  "use-screen-height": notComponent("a React hook"),
   "use-viewport-width": notComponent("a React hook"),
   utils: notComponent("class name helpers"),
   "view-toolbar": noNative(
@@ -622,10 +633,8 @@ export const NO_NATIVE_UI_REGISTRY = {
       },
       {
         files: [
-          "apps/web/src/components/oauth-consent/consent-card-shell.pending.tsx",
           "apps/web/src/components/page-main.tsx",
           "apps/web/src/components/setup/onboarding-layout.pending.tsx",
-          "apps/web/src/routes/-agent-claim.pending.tsx",
           "apps/web/src/routes/-auth-frame.pending.tsx",
           "apps/web/src/routes/-invoice-link.pending.tsx",
           "apps/web/src/routes/dev/-dev.pending.tsx",
@@ -822,6 +831,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
     "a web review badge the app does not show",
   ),
   "document-mark": renderer("DocumentMark from @stll/ui/document-mark", []),
+  "duration-field": webOnly("the app has no form that takes a duration"),
   "entity-actions": webOnly(
     "a phone opens an object's actions through the platform (expo-router Link.Menu) or a swipe row",
   ),
@@ -873,11 +883,10 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   landing: webOnly("marketing sections for the website"),
   "landing-shell": webOnly("the landing layout of the web home screens"),
-  list: webOnly(
-    'the app\'s lists are FlatList rows of Button size="row" divided by Separator',
-  ),
+  // FlatList and SectionList still scroll and recycle the rows it draws.
+  list: renderer("ListSurface and ListItem from @stll/ui/list", []),
   "list-shell": webOnly(
-    "the web list's shell for loading views; the app's lists are FlatList rows",
+    "the web list's shell for loading views; the app's lists draw @stll/ui/list",
   ),
   loader: renderer("Loader from @stll/ui/loader", ["ActivityIndicator"]),
   "matter-icon": renderer("MatterIcon from @stll/ui/matter-icon", []),
@@ -919,6 +928,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "preview-pane": webOnly("a web menu preview layout"),
   prose: webOnly(
     "a web prose stylesheet; the app sets paragraphs with Text roles",
+  ),
+  "reorder-handle": webOnly(
+    "the handle uses DOM pointer capture and a row anchor",
   ),
   "resource-calendar": webOnly(
     "the web's resource grid; the app has no calendar view",
@@ -963,12 +975,16 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   sidebar: webOnly(
     "the web's navigation chrome; the app navigates with the platform's tab bar",
   ),
+  "skill-mark": webOnly("the web skill tile uses the shared icon names"),
   skeleton: webOnly("the app shows a Loader until content arrives"),
   sparkline: webOnly("the app draws no usage trends"),
   "sidebar-preview-frame": webOnly("a picture of the web app's sidebar"),
   "split-button": webOnly("the app has no split buttons"),
   "status-mark": webOnly("a web status glyph the app does not show"),
   "step-progress": webOnly("the app has no setup in steps"),
+  "step-progress-face": webOnly(
+    "the web's loading face of that progress; the app has no setup in steps",
+  ),
   "stella-mark": renderer("StellaMark from @stll/ui/stella-mark", []),
   "stella-wordmark": renderer(
     "StellaWordmarkLatin from @stll/ui/stella-wordmark",

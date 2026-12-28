@@ -18,6 +18,7 @@ import {
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { chatThreadNotFoundError } from "@/api/lib/chat/thread-access";
 
 const workspaceA = toSafeId<"workspace">(
   "0dc54d0c-10d7-501d-897e-e801dbd0998c",
@@ -126,6 +127,32 @@ describe("tool read scope", () => {
     );
 
     expect(rejection).toBeInstanceOf(Error);
+  });
+
+  test("a read in a chat that is gone fails as unavailable", async () => {
+    const refRegistry = createChatRefRegistry();
+    const recorder = createToolReadScopeRecorder({
+      accessibleWorkspaceIds: new Set([workspaceA]),
+      persist: async () => Result.err(chatThreadNotFoundError()),
+      refRegistry,
+    });
+    const read = toolDefinition({
+      name: "read-matter",
+      description: "Read a matter.",
+      inputSchema: toTanStackToolSchema(v.strictObject({})),
+    }).server(() => ({ matterRef: refRegistry.toMatterRef(workspaceA) }));
+    applyChatToolPolicy(read, CHAT_TOOL_POLICY_KIND.internal);
+    const tools = recordToolReadScope({ recorder, tools: { read } });
+    recorder.startTurn();
+
+    const rejection: unknown = await rejectionOf(
+      Promise.resolve(tools["read"]?.execute?.({}, undefined)),
+    );
+
+    expect(rejection).toMatchObject({
+      _tag: "ChatToolError",
+      kind: "unavailable",
+    });
   });
 
   test("a mutation keeps its committed result when the scope write fails", async () => {

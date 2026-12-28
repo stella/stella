@@ -29,6 +29,8 @@ import { allOf, anyOf } from "@/api/db/predicates";
 import { caseLawAnalysisFailures, caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { decisionTextReadableSql } from "@/api/lib/case-law/decision-text-availability";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { redactedProviderDiagnostic } from "@/api/lib/errors/redacted-provider-diagnostic";
 
@@ -85,6 +87,7 @@ type AnalysisOwnership =
   | { type: "revision"; expected: DecisionAnalysis };
 
 type AnalysisSave = {
+  onHidden?: () => Promise<void>;
   decisionId: SafeId<"caseLawDecision">;
   analysis: DecisionAnalysis;
   /** The row's content hash when the input was read. */
@@ -100,6 +103,7 @@ type AnalysisRelease = {
 };
 
 type AnalysisPartialSave = AnalysisRelease & {
+  onHidden?: () => Promise<void>;
   partialTree: DecisionAnalysis["tree"];
 };
 
@@ -202,13 +206,7 @@ const releaseRun = async (
       .update(caseLawDecisions)
       .set({ analysis: null })
       .where(
-        and(
-          eq(caseLawDecisions.id, decisionId),
-          // `::text::jsonb`, never a bare `::jsonb` (see `claimableAnalysisRow`).
-          sql`${caseLawDecisions.analysis}->>'status' = 'generating'`,
-          sql`${caseLawDecisions.analysis}->>'runId' = ${sentinel.runId}`,
-          sql`${storedAnalysisFingerprintFor(caseLawDecisions)} = ${sentinel.inputFingerprint}`,
-        ),
+        and(eq(caseLawDecisions.id, decisionId), ownedGenerationRow(sentinel)),
       );
     return;
   }
@@ -225,11 +223,12 @@ const releaseRun = async (
       RETURNING "id"
     )
     INSERT INTO "case_law_analysis_failures"
-      ("decision_id", "key_tag", "input_fingerprint", "code", "key_source", "provider", "recorded_at", "retry_after", "provider_diagnostic")
+      ("decision_id", "key_tag", "input_fingerprint", "code", "key_source", "provider", "recorded_at", "retry_after", "provider_diagnostic", "settings_failure")
     SELECT "id", ${keyTag}, ${record.inputFingerprint}, ${record.code},
       ${record.keySource}, ${record.provider}, ${recordedAt}::timestamptz,
       ${record.retryAfter === undefined ? null : record.retryAfter.toISOString()}::timestamptz,
-      ${record.providerDiagnostic === undefined ? null : JSON.stringify(record.providerDiagnostic)}::text::jsonb
+      ${record.providerDiagnostic === undefined ? null : JSON.stringify(record.providerDiagnostic)}::text::jsonb,
+      ${record.settingsFailure ?? null}
     FROM released
     ON CONFLICT ("decision_id", "key_tag") DO UPDATE SET
       "input_fingerprint" = EXCLUDED."input_fingerprint",
@@ -238,7 +237,8 @@ const releaseRun = async (
       "provider" = EXCLUDED."provider",
       "recorded_at" = EXCLUDED."recorded_at",
       "retry_after" = EXCLUDED."retry_after",
-      "provider_diagnostic" = EXCLUDED."provider_diagnostic"
+      "provider_diagnostic" = EXCLUDED."provider_diagnostic",
+      "settings_failure" = EXCLUDED."settings_failure"
   `);
   const expiredBefore = new Date(
     record.recordedAt.getTime() - ANALYSIS_FAILURE_HOLD_MS,
@@ -280,8 +280,9 @@ const swapAnalysisRow = async (
   return updated === undefined ? null : sentinel;
 };
 
-/** Test seams; never set outside tests. */
-type AnalysisStoreHooks = {
+type AnalysisStoreOptions = {
+  /** The offline writer can read redacted_at but has no grant on aliases. */
+  writer?: "application" | "restricted-script";
   /** Runs inside a plain claim, after its swap took the row lock and before the failure read. */
   afterClaimLock?: ((tx: AnalysisRowWriter) => Promise<void>) | undefined;
 };
@@ -300,6 +301,7 @@ type AnalysisWrite =
 const writeAnalysisRow = async (
   db: AnalysisRowWriter,
   write: AnalysisWrite,
+  writer: AnalysisStoreOptions["writer"],
 ) => {
   const update = (() => {
     switch (write.type) {
@@ -339,30 +341,41 @@ const writeAnalysisRow = async (
         return panic("Unknown analysis write phase");
     }
   })();
+  const visible =
+    writer === "restricted-script"
+      ? isNull(caseLawDecisions.redactedAt)
+      : sql<boolean>`(${decisionTextReadableSql(caseLawDecisions)} AND ${loadableDecisionSql()})`;
+  // Observe publication under the same row lock as ownership. Leave the
+  // sentinel for the fenced failure write when publication has ended.
+  const { onHidden } = write.save;
   // audit: skip - callers audit completed analyses; partial rows are ephemeral progress
-  const written = await db
+  const [written] = await db
     .update(caseLawDecisions)
-    .set({ analysis: update.analysis })
+    .set({
+      analysis: onHidden
+        ? sql`CASE WHEN ${visible} THEN ${JSON.stringify(update.analysis)}::text::jsonb ELSE ${caseLawDecisions.analysis} END`
+        : update.analysis,
+    })
     .where(
       allOf([
         eq(caseLawDecisions.id, write.save.decisionId),
-        isNull(caseLawDecisions.redactedAt),
+        ...(onHidden ? [] : [visible]),
         ...update.conditions,
       ]),
     )
-    .returning({ id: caseLawDecisions.id });
-  return written.length > 0;
+    .returning({ id: caseLawDecisions.id, ...(onHidden && { visible }) });
+  if (written?.visible === false) {
+    await onHidden?.();
+    return false;
+  }
+  return written !== undefined;
 };
 
-/**
- * The row-backed store. Its claim, save and release touch one column of one
- * table, which is exactly what the restricted analysis-writer role is
- * granted; only a failed run's record reaches a second table, which only the
- * owner connection that runs the analysis may write.
- */
+/** The application rechecks publication on the same UPDATE as the result.
+ * A retirement can leave both the content hash and the claim unchanged. */
 export const createDbAnalysisStore = (
   db: AnalysisClaimWriter,
-  hooks: AnalysisStoreHooks = {},
+  { writer = "application", afterClaimLock }: AnalysisStoreOptions = {},
 ): AnalysisStore => ({
   claim: async ({ decisionId, fingerprint, observed }) =>
     await swapAnalysisRow(db, {
@@ -398,7 +411,7 @@ export const createDbAnalysisStore = (
           if (claimed === null) {
             return null;
           }
-          await hooks.afterClaimLock?.(tx);
+          await afterClaimLock?.(tx);
           const [failure] = await tx
             .select({ keyTag: caseLawAnalysisFailures.keyTag })
             .from(caseLawAnalysisFailures)
@@ -436,9 +449,10 @@ export const createDbAnalysisStore = (
     }
     return outcome;
   },
-  save: async (save) => await writeAnalysisRow(db, { type: "complete", save }),
+  save: async (save) =>
+    await writeAnalysisRow(db, { type: "complete", save }, writer),
   savePartial: async (save) =>
-    await writeAnalysisRow(db, { type: "partial", save }),
+    await writeAnalysisRow(db, { type: "partial", save }, writer),
   clear: async ({ decisionId, sentinel }) => {
     await releaseRun(db, { decisionId, sentinel });
   },
@@ -462,6 +476,7 @@ export const createDbAnalysisStore = (
         recordedAt: caseLawAnalysisFailures.recordedAt,
         retryAfter: caseLawAnalysisFailures.retryAfter,
         providerDiagnostic: caseLawAnalysisFailures.providerDiagnostic,
+        settingsFailure: caseLawAnalysisFailures.settingsFailure,
       })
       .from(caseLawAnalysisFailures)
       .where(
@@ -474,10 +489,11 @@ export const createDbAnalysisStore = (
     if (row === undefined) {
       return null;
     }
-    const { providerDiagnostic, retryAfter, ...failure } = row;
+    const { providerDiagnostic, retryAfter, settingsFailure, ...failure } = row;
     return {
       ...failure,
       ...(retryAfter === null ? {} : { retryAfter }),
+      ...(settingsFailure === null ? {} : { settingsFailure }),
       ...(providerDiagnostic === null
         ? {}
         : {

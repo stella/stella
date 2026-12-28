@@ -53,4 +53,9 @@ export type ScheduledJobMeasurement = {
    * runs only.
    */
   flags?: readonly DeploymentFeatureFlag[];
+  /**
+   * "refused": a `measure` job whose fixture fills every table it reads, so a
+   * statement that reads one of them whole lacks an index.
+   */
+  wholeTableReads?: "refused";
 };

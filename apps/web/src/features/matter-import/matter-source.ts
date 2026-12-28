@@ -3,12 +3,18 @@ import * as v from "valibot";
 
 import { ClientOperationError } from "@/lib/errors/client";
 
+import { detectMatterExport, spreadsheetKey } from "./matter-export";
 import {
   hasColumnConflict,
   suggestMatterMapping,
   UNMAPPED,
 } from "./matter-import.logic";
-import type { MatterMapping, MatterResult } from "./matter-import.logic";
+import type {
+  MatterChoice,
+  MatterMapping,
+  MatterResult,
+} from "./matter-import.logic";
+import type { MigrationPackage } from "./migration-package";
 
 /**
  * A reader owns the source format. It can flatten linked records, supply
@@ -21,6 +27,7 @@ export type MatterSource<Input> = (input: Input) => Promise<
       headers: string[];
       records: { id: string; cells: string[]; row?: number }[];
       mapping?: MatterMapping;
+      linked?: Pick<MigrationPackage, "records" | "files">;
     },
     ClientOperationError
   >
@@ -65,6 +72,7 @@ export const prepareMatterSource = async <Input>(
   }
   return Result.ok({
     headers,
+    ...(source.value.linked && { linked: source.value.linked }),
     rows: records.map((record) => record.cells),
     mapping,
     sourceIds: [...ids],
@@ -82,15 +90,22 @@ const spreadsheet: MatterSource<File> = async (file) => {
     return Result.err(invalidRecords());
   }
   const { headers, rows, rowNumbers } = table.value.value;
-  // A spreadsheet has no guaranteed identifier. These keys refer only to
-  // this input, never to the same position in a subsequent export.
+  const layout = detectMatterExport(headers);
+  if (layout === "ambiguous") {
+    return Result.err(invalidRecords());
+  }
+  const key = spreadsheetKey(layout, rows);
   return Result.ok({
     headers,
-    records: rows.map((cells, index) => ({
-      id: String(rowNumbers[index]),
-      row: rowNumbers[index] ?? index + 2,
-      cells,
-    })),
+    ...(layout && { mapping: layout.mapping }),
+    records: rows.map((cells, index) => {
+      const row = rowNumbers[index] ?? index + 2;
+      return {
+        id: key === undefined ? String(row) : (cells[key] ?? ""),
+        row,
+        cells,
+      };
+    }),
   });
 };
 
@@ -154,11 +169,31 @@ const jsonRecords: MatterSource<File> = async (file) => {
   return Result.ok({ headers, records });
 };
 
+const archive: MatterSource<File> = async (file) => {
+  const loaded = await Result.tryPromise(async () => {
+    const { readMigrationPackage } = await import("./migration-package");
+    return await readMigrationPackage(file);
+  });
+  if (loaded.isErr() || loaded.value.isErr()) {
+    return Result.err(invalidRecords());
+  }
+  const { matters, records, files } = loaded.value.value;
+  return Result.ok({
+    headers: ["name", "reference", "client"],
+    records: matters.map(({ id, name, reference, client }) => ({
+      id,
+      cells: [name, reference ?? "", client ?? ""],
+    })),
+    ...(records.length > 0 && { linked: { records, files } }),
+  });
+};
+
 const readers: readonly (readonly [string, MatterSource<File>])[] = [
   [".csv", spreadsheet],
   [".tsv", spreadsheet],
   [".xlsx", spreadsheet],
   [".json", jsonRecords],
+  [".zip", archive],
 ];
 export const MATTER_SOURCE_ACCEPT = readers.map(([ext]) => ext).join(",");
 export const readMatterSource = async (file: File) => {
@@ -237,6 +272,13 @@ export const loadProfile = (input: unknown, headers: string[]) => {
   return { name, reference, client };
 };
 
+/** Profiles carry column choices only. Decisions about individual source IDs
+ * belong exclusively to the report for the reviewed file. */
+export const profileReview = (input: unknown, headers: string[]) => {
+  const mapping = loadProfile(input, headers);
+  return mapping && { mapping, choices: new Map<string, MatterChoice>() };
+};
+
 type ReportContext = {
   organizationId: string;
   inputFingerprint: string;
@@ -249,6 +291,11 @@ export const matterReport = (results: MatterResult[], context: ReportContext) =>
     sourceId: record.sourceId,
     row: record.row,
     status: record.status,
+    ...(record.status === "created" && record.reused && { reused: true }),
+    ...(record.status === "pending" &&
+      record.match?.kind === "incoming" && {
+        reuseSourceId: record.match.sourceId,
+      }),
     workspaceId: record.status === "created" ? record.workspaceId : null,
   }));
 
@@ -259,6 +306,8 @@ const reportSchema = v.array(
     row: v.number(),
     inputFingerprint: v.string(),
     status: v.string(),
+    reused: v.optional(v.literal(true)),
+    reuseSourceId: v.optional(v.string()),
     workspaceId: v.nullable(v.string()),
     mapping: mappingSchema,
   }),
@@ -269,6 +318,7 @@ type RestoreOptions = Omit<ReportContext, "mapping"> & {
   headers: string[];
   input: unknown;
   workspaceIds: Set<string>;
+  activeIds?: Set<string>;
 };
 export const restoreMatterReport = ({
   input,
@@ -277,6 +327,7 @@ export const restoreMatterReport = ({
   inputFingerprint,
   headers,
   workspaceIds,
+  activeIds,
 }: RestoreOptions) => {
   const checked = v.safeParse(reportSchema, input);
   if (!checked.success) {
@@ -286,9 +337,12 @@ export const restoreMatterReport = ({
   if (!mapping || !validMapping(mapping, headers.length)) {
     return null;
   }
-  const allowed = new Set(sourceIds);
+  const knownIds = new Set(sourceIds);
+  const allowed = new Set(knownIds);
   const imported = new Map<string, string>();
   const held = new Set<string>();
+  const reused = new Set<string>();
+  const choices = new Map<string, MatterChoice>();
   for (const record of checked.output) {
     if (
       record.organizationId !== organizationId ||
@@ -300,15 +354,41 @@ export const restoreMatterReport = ({
     ) {
       return null;
     }
+    if (record.reuseSourceId !== undefined) {
+      if (
+        record.status !== "pending" ||
+        record.sourceId === record.reuseSourceId ||
+        !knownIds.has(record.reuseSourceId)
+      ) {
+        return null;
+      }
+      choices.set(record.sourceId, {
+        kind: "reuse",
+        target: { kind: "incoming", sourceId: record.reuseSourceId },
+      });
+    }
     if (record.status === "unconfirmed") {
       held.add(record.sourceId);
     }
+    if (record.status === "excluded") {
+      choices.set(record.sourceId, { kind: "skip" });
+    }
     if (record.status === "created") {
-      if (!record.workspaceId || !workspaceIds.has(record.workspaceId)) {
+      if (!record.workspaceId) {
         return null;
+      }
+      if (record.reused && !activeIds?.has(record.workspaceId)) {
+        held.add(record.sourceId);
+        continue;
+      }
+      if (!workspaceIds.has(record.workspaceId)) {
+        return null;
+      }
+      if (record.reused) {
+        reused.add(record.sourceId);
       }
       imported.set(record.sourceId, record.workspaceId);
     }
   }
-  return { mapping, imported, held };
+  return { mapping, imported, held, reused, choices };
 };

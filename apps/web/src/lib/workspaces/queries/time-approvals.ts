@@ -35,12 +35,10 @@ export const timeApprovalsKeys = {
 
 const fetchApprovalQueuePage = async ({
   filters,
-  limit,
   cursor,
   signal,
 }: {
   filters: TimeApprovalFilters;
-  limit: number;
   cursor: string | undefined;
   signal: AbortSignal;
 }) =>
@@ -51,7 +49,7 @@ const fetchApprovalQueuePage = async ({
         ...(filters.matter === undefined ? {} : { matter: filters.matter }),
         ...(filters.from === undefined ? {} : { from: filters.from }),
         ...(filters.to === undefined ? {} : { to: filters.to }),
-        limit,
+        limit: TIME_APPROVALS_PAGE_SIZE,
         ...(cursor === undefined ? {} : { cursor }),
       },
       fetch: { signal },
@@ -74,7 +72,6 @@ export const timeApprovalQueueOptions = (
       queryFn: async ({ pageParam, signal }) =>
         await fetchApprovalQueuePage({
           filters,
-          limit: TIME_APPROVALS_PAGE_SIZE,
           cursor: pageParam,
           signal,
         }),
@@ -112,13 +109,11 @@ export const timeApprovalPendingOptions = (
     queryOptions({
       queryKey: timeApprovalsKeys.pending(organizationId, userId),
       queryFn: async ({ signal }) =>
-        (
-          await fetchApprovalQueuePage({
-            filters: {},
-            limit: 1,
-            cursor: undefined,
-            signal,
-          })
+        unwrapApiResponse(
+          await api["time-entries"]["approval-queue"].count.get({
+            query: {},
+            fetch: { signal },
+          }),
         ).pendingCount,
     }),
     {

@@ -1,11 +1,12 @@
 import { panic } from "better-result";
 
+import { scheduleTimeout } from "@stll/concurrency/schedule-timeout";
+
 import {
   createRenderReportLog,
   createSsrAdmission,
   createSsrRefusalLog,
   readSsrAdmissionLimits,
-  scheduleTimeout,
   SSR_SLOT_OVERDUE_MS,
 } from "./ssr-admission";
 import { createSharedRenderRefusalLog } from "./ssr-single-flight";

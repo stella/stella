@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { apiGet, apiPut, apiWrite } from "../helpers/api";
 import {
   BILLING_CURRENCY,
@@ -59,14 +61,15 @@ test(
       path: "v1/organization-settings/groups",
       body: { name: TAKEN_GROUP },
     });
-    const groups = async () => {
-      const stored = await apiGet<
-        ApiOk<"v1/organization-settings/groups", "get">
-      >(request, "/organization-settings/groups");
-      return stored.groups
+    const storedGroups = async () =>
+      await apiGet<ApiOk<"v1/organization-settings/groups", "get">>(
+        request,
+        "/organization-settings/groups",
+      );
+    const groups = async () =>
+      (await storedGroups()).groups
         .map(({ name, userIds }) => ({ name, userIds }))
         .toSorted((left, right) => left.name.localeCompare(right.name));
-    };
     const untouched = { name: TAKEN_GROUP, userIds: [] };
 
     const invoiceAnswer = async () =>
@@ -91,8 +94,7 @@ test(
     try {
       const invoicePath = `/workspaces/${matter.id}/invoices/${invoice.id}`;
       const theirInvoice = theirs.getByRole("heading", {
-        name: "Invoice detail",
-        exact: true,
+        name: /^\d{4}-0001$/u,
       });
       /** Without the right the address leads to the matter instead. */
       const expectSentToMatter = async () => {
@@ -212,6 +214,52 @@ test(
       );
       await chooseAction(FIRST_GROUP, "Members");
       await expect(associateChoice).toBeChecked(ready);
+
+      // A group can receive and give up a level on all skills.
+      const groupId =
+        (await storedGroups()).groups.find(
+          (group) => group.name === FIRST_GROUP,
+        )?.id ?? panic("The newly created group is missing");
+      const grants = async () =>
+        (
+          await apiGet<ApiOk<"v1/skills/access/list", "get">>(
+            request,
+            `/skills/access/list?groupId=${groupId}`,
+          )
+        ).grants;
+      await chooseAction(FIRST_GROUP, "Skills");
+      const chooseSkills = page.getByRole("combobox", {
+        name: "Choose skills",
+      });
+      await chooseSkills.fill("All skills", ready);
+      await page
+        .getByRole("option", { name: "All skills", exact: true })
+        .click(ready);
+      await page.getByRole("button", { name: "Add", exact: true }).click(ready);
+      const removeGrant = page.getByRole("button", {
+        name: "Remove All skills",
+        exact: true,
+      });
+      await expect(removeGrant).toBeVisible(ready);
+      await page.reload({ waitUntil: "commit" });
+      await chooseAction(FIRST_GROUP, "Skills");
+      await expect(removeGrant).toBeVisible(ready);
+      expect(await grants()).toMatchObject([
+        {
+          granteeType: "group",
+          granteeGroupId: groupId,
+          skillId: null,
+          tier: "view",
+        },
+      ]);
+      await removeGrant.click(ready);
+      await expect(removeGrant).toHaveCount(0, ready);
+      await page.reload({ waitUntil: "commit" });
+      await chooseAction(FIRST_GROUP, "Skills");
+      await expect(chooseSkills).toBeVisible(ready);
+      await expect(removeGrant).toHaveCount(0, ready);
+
+      expect(await grants()).toEqual([]);
 
       // 3. The group gets a new name, loses its member and is deleted.
       await chooseAction(FIRST_GROUP, "Rename");
