@@ -471,19 +471,20 @@ test("a duplicated folder holds the same tree under a free name, each part searc
     ["Schedule.docx", "Schedule.docx"],
   ]);
   expect(queued.searched.toSorted()).toEqual(copyIds.map(String).toSorted());
+  // A document keeps one text: its main file's.
   const runs = await database
-    .select({ id: documentProcessingRuns.id })
+    .select({
+      id: documentProcessingRuns.id,
+      fieldId: documentProcessingRuns.fieldId,
+    })
     .from(documentProcessingRuns)
-    .where(
-      inArray(
-        documentProcessingRuns.fieldId,
-        copiedFiles.map(({ fieldId }) => fieldId),
-      ),
-    );
-  expect(runs).toHaveLength(2);
-  expect(queued.runs.toSorted()).toEqual(
-    runs.map(({ id }) => String(id)).toSorted(),
+    .where(inArray(documentProcessingRuns.entityId, copyIds));
+  expect(runs.map(({ fieldId }) => fieldId)).toEqual(
+    copiedFiles
+      .filter(({ column }) => column === documentColumn)
+      .map(({ fieldId }) => fieldId),
   );
+  expect(queued.runs).toEqual(runs.map(({ id }) => String(id)));
   const recorded = await database
     .select({ resourceId: auditLogs.resourceId, userId: auditLogs.userId })
     .from(auditLogs)
