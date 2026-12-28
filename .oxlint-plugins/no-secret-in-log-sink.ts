@@ -232,8 +232,6 @@ const SECRET_ENV_NAME = /KEY|SECRET|TOKEN|PASSWORD/iu;
 // A call resolved to one of these renders its argument safe to serialize.
 const MASKING_HELPERS: ReadonlyMap<string, string> = new Map([
   ["maskApiKey", "apps/api/src/lib/ai-config-crypto"],
-  ["maskDeepLKey", "apps/api/src/lib/deepl/client"],
-  ["maskWebSearchKey", "apps/api/src/lib/web-search/keys"],
 ]);
 
 const CONSOLE_METHODS: ReadonlySet<string> = new Set([
