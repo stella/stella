@@ -11,6 +11,7 @@ import {
   openCorrectionJourneys,
   openInvoiceJourneys,
 } from "@/api/tests/helpers/invoice-journeys";
+import { ISSUABLE_BUYER_PARTICULARS } from "@/api/tests/helpers/issuing-seller";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // timeout: each journey runs about a dozen handler transactions
@@ -33,6 +34,8 @@ describe("a corrected invoice is credited before its replacement is issued", () 
     issuedEarlier,
     sentInvoice,
     sentLines,
+    writeLines,
+    vatSeller,
     creditByHand,
     tryChangeLine,
     changeLine,
@@ -585,6 +588,61 @@ describe("a corrected invoice is credited before its replacement is issued", () 
       nextStep: expect.stringContaining("write it by hand"),
     });
     expect(await owed([original, note, replacementInvoiceId])).toBe(0);
+  });
+
+  test("work of a stored credit note with a whole line and an amount without VAT is billed on a new invoice", async () => {
+    const { hour, other, original, replacementInvoiceId, hourLine, otherLine } =
+      await waitingReplacement();
+    // Such lines no longer stand together while a replacement waits, so the
+    // note is issued without one, as an earlier version stored it.
+    const replaces = async (correctsInvoiceId: SafeId<"invoice"> | null) =>
+      await testDb
+        .update(invoices)
+        .set({ correctsInvoiceId })
+        .where(eq(invoices.id, replacementInvoiceId));
+    await replaces(null);
+    const note = await creditByHand(
+      original,
+      [{ net: hourLine.netAmount * 1.19, vat: "exempt" }],
+      [{ type: "full", lineId: otherLine.id }],
+    );
+    await issue(note);
+    await replaces(original);
+    expect(await owed([original, note])).toBe(0);
+
+    await expectCreditFirst(replacementInvoiceId, "do not state its VAT");
+    expect(await act(note, "void")).toMatchObject({
+      code: 409,
+      response: {
+        code: "credit_note_released_work",
+        hint: expect.stringContaining("on a new invoice"),
+      },
+    });
+
+    expect(await remove(replacementInvoiceId)).not.toHaveProperty("code");
+    // The whole line's work is billable again; the hour is written by hand.
+    expect([await placeOf(hour), await placeOf(other)]).toEqual([
+      on(original),
+      FREE,
+    ]);
+    const next = await writeLines(
+      await invoice({
+        timeEntryIds: [other],
+        currency: "EUR",
+        invoiceNumber: undefined,
+        sellerProfileId: vatSeller(),
+        taxableSupplyDate: "2026-09-30",
+      }),
+      [{ net: hourLine.netAmount, vat: "standard" }],
+    );
+    await testDb
+      .update(invoices)
+      .set(ISSUABLE_BUYER_PARTICULARS)
+      .where(eq(invoices.id, next));
+    await issue(next);
+    expect(await placeOf(other)).toEqual(on(next));
+    expect(await owed([next])).toBe(INVOICE_GROSS);
+    expect(await owed([original, note, next])).toBe(INVOICE_GROSS);
   });
 
   // 19 % of 200.00 is exact. Rounded on each part it comes to a cent less for

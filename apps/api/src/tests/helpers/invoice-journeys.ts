@@ -622,6 +622,7 @@ export const openCorrectionJourneys = ({
     pay,
     sentInvoice,
     sentLines,
+    writeLines,
     creditByHand,
     tryChangeLine,
     changeLine,
