@@ -745,12 +745,14 @@
     "excludedDescription": "Nekas, ko kopējat šajās lietotnēs, netiek saglabāts.",
     "excludedEmpty": "Lai izslēgtu lietotni, starpliktuvē ar peles labo pogu noklikšķiniet uz kāda tās izgriezuma un izvēlieties vairs nesaglabāt no tās jaunus izgriezumus.",
     "groupActions": "Grupas {groupName} darbības",
+    "groupPosition": "{name}, {position} no {count}",
     "groupsDescription": "Velciet grupu, lai mainītu tās vietu starpliktuvē.",
     "groupsEmpty": "Izveidojiet grupu un starpliktuvē ievelciet tajā izgriezumus.",
     "history": "Vēsture",
     "moveGroupDown": "Pārvietot uz leju",
     "moveGroupUp": "Pārvietot uz augšu",
     "recordingsDescription": "Ļaut ekrānuzņēmumos, ierakstos un ekrāna kopīgošanā rādīt starpliktuvi.",
+    "reorderGroup": "Pārvietot grupu {name}",
     "retentionDescription": "Vecāki izgriezumi tiek dzēsti. Grupās esošie izgriezumi tiek paturēti."
   },
   "dialog": {

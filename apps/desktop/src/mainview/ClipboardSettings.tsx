@@ -1,13 +1,6 @@
 import { useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
-import { attachClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/attach-closest-edge";
-import { extractClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/extract-closest-edge";
-import {
-  draggable,
-  dropTargetForElements,
-} from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
-import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslations } from "use-intl";
 
@@ -23,21 +16,16 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { EntityActions } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import { Form } from "@stll/ui/form";
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
   EllipsisIcon,
-  GripVerticalIcon,
   PencilIcon,
   PlusIcon,
   Trash2Icon,
   XIcon,
 } from "@stll/ui/icons";
-import type { InlineDropPosition } from "@stll/ui/inline-reorder";
 import {
   ListEmpty,
   ListItem,
@@ -45,6 +33,7 @@ import {
   ListItemContent,
 } from "@stll/ui/list";
 import { Menu, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { ReorderHandle, ReorderList } from "@stll/ui/reorder-handle";
 import {
   Select,
   SelectItem,
@@ -60,17 +49,12 @@ import {
 } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import { cn } from "@stll/ui/utils";
 
-import { CLIPBOARD_GROUP_DRAG_TYPE } from "../clipboard/clipboard-logic";
 import {
   canCreateClipboardGroup,
   CLIPBOARD_RETENTION_LABEL_KEYS,
-  clipboardGroupDropIndex,
   clipboardGroupsMoved,
-  clipboardGroupStepIndex,
   clipboardSettingsCommands,
-  verticalDropPosition,
 } from "../clipboard/clipboard-settings";
 import type { ClipboardGroupDialogState } from "../clipboard/clipboard-settings";
 import {
@@ -171,6 +155,13 @@ const ClipboardSettingsShown = ({
     session: number;
     state: ClipboardGroupDialogState;
   } | null>(null);
+  const [confirmedMove, setConfirmedMove] = useState<{ itemId: string } | null>(
+    null,
+  );
+  // A second move may already be visible when the first is confirmed.
+  // Announce the last saved move once the whole sequence has settled.
+  const latestMove = useRef(0);
+  const lastSaved = useRef<string | null>(null);
   const sessions = useRef(0);
   const openDialog = (state: ClipboardGroupDialogState) => {
     sessions.current += 1;
@@ -200,18 +191,29 @@ const ClipboardSettingsShown = ({
 
   // Each group's place is its own control: a second move of the same group
   // waits for the first, and only the place it ends up in is saved.
-  const moveGroup = (id: string, index: number | null) => {
-    if (index !== null) {
-      change(
-        `group:${id}`,
-        (shown) => ({
-          ...shown,
-          groups: clipboardGroupsMoved(shown.groups, id, index),
-        }),
-        async () =>
-          save(async () => clipboardSettingsCommands.moveGroup({ id, index })),
-      );
-    }
+  const moveGroup = (id: string, index: number) => {
+    latestMove.current += 1;
+    const move = latestMove.current;
+    change(
+      `group:${id}`,
+      (shown) => ({
+        ...shown,
+        groups: clipboardGroupsMoved(shown.groups, id, index),
+      }),
+      async () => {
+        const saved = await save(async () =>
+          clipboardSettingsCommands.moveGroup({ id, index }),
+        );
+        if (saved) {
+          lastSaved.current = id;
+        }
+        if (move === latestMove.current && lastSaved.current !== null) {
+          setConfirmedMove({ itemId: lastSaved.current });
+          lastSaved.current = null;
+        }
+        return saved;
+      },
+    );
   };
   const groupsFailed = failed?.startsWith("group:") ?? false;
 
@@ -288,16 +290,12 @@ const ClipboardSettingsShown = ({
             type: "deleteGroup",
           });
         }}
-        onDrop={({ draggedId, position, targetId }) => {
-          moveGroup(
-            draggedId,
-            clipboardGroupDropIndex({
-              draggedId,
-              groups: values.groups,
-              position,
-              targetId,
-            }),
-          );
+        confirmedMove={confirmedMove}
+        onMove={(from, to) => {
+          const group = values.groups[from];
+          if (group) {
+            moveGroup(group.id, to);
+          }
         }}
         onEdit={(group) => {
           openDialog({
@@ -306,9 +304,6 @@ const ClipboardSettingsShown = ({
             name: group.name,
             type: "editGroup",
           });
-        }}
-        onStep={(id, step) => {
-          moveGroup(id, clipboardGroupStepIndex(values.groups, id, step));
         }}
         settings={values}
       />
@@ -585,27 +580,21 @@ const ClipboardHistorySection = ({
   );
 };
 
-type ClipboardGroupDrop = {
-  draggedId: string;
-  position: InlineDropPosition;
-  targetId: string;
-};
-
 const ClipboardGroupsSection = ({
   failed,
   onCreate,
   onDelete,
-  onDrop,
+  confirmedMove,
   onEdit,
-  onStep,
+  onMove,
   settings,
 }: {
   failed: boolean;
   onCreate: () => void;
   onDelete: (group: ClipboardGroup) => void;
-  onDrop: (drop: ClipboardGroupDrop) => void;
+  confirmedMove: { itemId: string } | null;
   onEdit: (group: ClipboardGroup) => void;
-  onStep: (id: string, step: -1 | 1) => void;
+  onMove: (from: number, to: number) => void;
   settings: ClipboardSettingsSnapshot;
 }) => {
   const t = useTranslations("clipboardSettings");
@@ -632,18 +621,27 @@ const ClipboardGroupsSection = ({
       title={tClipboard("groups")}
     >
       {groups.length === 0 ? <ListEmpty>{t("groupsEmpty")}</ListEmpty> : null}
-      {groups.map((group, index) => (
-        <ClipboardGroupRow
-          group={group}
-          isFirst={index === 0}
-          isLast={index === groups.length - 1}
-          key={group.id}
-          onDelete={() => onDelete(group)}
-          onDrop={onDrop}
-          onEdit={() => onEdit(group)}
-          onStep={(step) => onStep(group.id, step)}
-        />
-      ))}
+      <ReorderList
+        itemIds={groups.map((group) => group.id)}
+        confirmedMove={confirmedMove}
+        moveUpLabel={t("moveGroupUp")}
+        moveDownLabel={t("moveGroupDown")}
+        onMove={onMove}
+      >
+        {groups.map((group, index) => (
+          <ClipboardGroupRow
+            key={group.id}
+            group={group}
+            positionLabel={t("groupPosition", {
+              name: group.name,
+              position: index + 1,
+              count: groups.length,
+            })}
+            onDelete={() => onDelete(group)}
+            onEdit={() => onEdit(group)}
+          />
+        ))}
+      </ReorderList>
       <SettingsFailure failed={failed} />
     </SettingsSection>
   );
@@ -653,103 +651,26 @@ type ClipboardGroupAccentStyle = CSSProperties & {
   "--clipboard-group-accent": string;
 };
 
-const draggedGroupId = (data: Record<string | symbol, unknown>) =>
-  data["type"] === CLIPBOARD_GROUP_DRAG_TYPE &&
-  typeof data["groupId"] === "string"
-    ? data["groupId"]
-    : null;
-
-/** One group: its colour and name, and its actions, which also move it from
- *  the keyboard. The row itself drags. */
 const ClipboardGroupRow = ({
   group,
-  isFirst,
-  isLast,
-  onDelete,
-  onDrop,
+  positionLabel,
   onEdit,
-  onStep,
+  onDelete,
 }: {
   group: ClipboardGroup;
-  isFirst: boolean;
-  isLast: boolean;
-  onDelete: () => void;
-  onDrop: (drop: ClipboardGroupDrop) => void;
+  positionLabel: string;
   onEdit: () => void;
-  onStep: (step: -1 | 1) => void;
+  onDelete: () => void;
 }) => {
   const t = useTranslations("clipboardSettings");
   const tClipboard = useTranslations("clipboard");
   const rowRef = useRef<HTMLDivElement>(null);
-  const [dragging, setDragging] = useState(false);
-  const [over, setOver] = useState<InlineDropPosition | null>(null);
-  const drop = useLatestCallback(
-    (draggedId: string, position: InlineDropPosition) =>
-      onDrop({ draggedId, position, targetId: group.id }),
-  );
-
-  useExternalSyncEffect(() => {
-    const element = rowRef.current;
-    if (element === null) {
-      return undefined;
-    }
-    return combine(
-      draggable({
-        element,
-        getInitialData: () => ({
-          groupId: group.id,
-          type: CLIPBOARD_GROUP_DRAG_TYPE,
-        }),
-        onDragStart: () => setDragging(true),
-        onDrop: () => setDragging(false),
-      }),
-      dropTargetForElements({
-        canDrop: ({ source }) => {
-          const draggedId = draggedGroupId(source.data);
-          return draggedId !== null && draggedId !== group.id;
-        },
-        element,
-        getData: ({ input }) =>
-          attachClosestEdge(
-            {},
-            { allowedEdges: ["top", "bottom"], element, input },
-          ),
-        onDrag: ({ self }) => {
-          const position = verticalDropPosition(extractClosestEdge(self.data));
-          setOver((current) => (current === position ? current : position));
-        },
-        onDragLeave: () => setOver(null),
-        onDrop: ({ self, source }) => {
-          setOver(null);
-          const position = verticalDropPosition(extractClosestEdge(self.data));
-          const draggedId = draggedGroupId(source.data);
-          if (position !== null && draggedId !== null) {
-            drop(draggedId, position);
-          }
-        },
-      }),
-    );
-  }, [drop, group.id]);
-
   // One list for the right-click menu and the row's "…" button.
   const actions = [
     {
       icon: <PencilIcon aria-hidden="true" />,
       label: tClipboard("editGroup"),
       onClick: onEdit,
-    },
-    {
-      disabled: isFirst,
-      icon: <ArrowUpIcon aria-hidden="true" />,
-      label: t("moveGroupUp"),
-      onClick: () => onStep(-1),
-      separatorBefore: true,
-    },
-    {
-      disabled: isLast,
-      icon: <ArrowDownIcon aria-hidden="true" />,
-      label: t("moveGroupDown"),
-      onClick: () => onStep(1),
     },
     {
       icon: <Trash2Icon aria-hidden="true" />,
@@ -765,17 +686,12 @@ const ClipboardGroupRow = ({
   };
   return (
     <EntityActions actions={actions} label={actionsLabel}>
-      <ListItem
-        className={cn(
-          "group/clipboard-group relative cursor-grab",
-          dragging && "opacity-50",
-        )}
-        data-clipboard-settings-group-id={group.id}
-        ref={rowRef}
-      >
-        <GripVerticalIcon
-          aria-hidden="true"
-          className="text-muted-foreground size-4 shrink-0 opacity-50 transition-opacity group-hover/clipboard-group:opacity-100"
+      <ListItem data-clipboard-settings-group-id={group.id} ref={rowRef}>
+        <ReorderHandle
+          rowRef={rowRef}
+          itemId={group.id}
+          label={t("reorderGroup", { name: group.name })}
+          positionLabel={positionLabel}
         />
         <ListItemContent className="items-start">
           <span
@@ -809,15 +725,6 @@ const ClipboardGroupRow = ({
             </MenuPopup>
           </Menu>
         </ListItemActions>
-        {over === null ? null : (
-          <span
-            aria-hidden="true"
-            className={cn(
-              "bg-primary pointer-events-none absolute inset-x-3 z-20 h-0.5 rounded-full",
-              over === "before" ? "top-0" : "bottom-0",
-            )}
-          />
-        )}
       </ListItem>
     </EntityActions>
   );

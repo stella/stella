@@ -745,12 +745,14 @@
     "excludedDescription": "Nendes rakendustes kopeeritut ei salvestata.",
     "excludedEmpty": "Rakenduse välistamiseks paremklõpsa lõikelaual mõnel selle lõikel ja vali, et selle uusi lõikeid enam ei salvestataks.",
     "groupActions": "Rühma {groupName} toimingud",
+    "groupPosition": "{name}, {position}/{count}",
     "groupsDescription": "Lohista rühma, et muuta selle asukohta lõikelaual.",
     "groupsEmpty": "Loo rühm ja lohista sellesse lõikelaual lõikeid.",
     "history": "Ajalugu",
     "moveGroupDown": "Liiguta alla",
     "moveGroupUp": "Liiguta üles",
     "recordingsDescription": "Luba ekraanipiltidel, salvestistel ja ekraani jagamisel lõikelauda näidata.",
+    "reorderGroup": "Muuda rühma {name} asukohta",
     "retentionDescription": "Vanemad lõiked kustutatakse. Rühmades olevad lõiked säilivad."
   },
   "dialog": {

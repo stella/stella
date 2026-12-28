@@ -745,12 +745,14 @@
     "excludedDescription": "Nothing you copy in these apps is saved.",
     "excludedEmpty": "To exclude an app, right-click one of its clips in the clipboard and choose to stop saving new clips from it.",
     "groupActions": "Actions for {groupName}",
+    "groupPosition": "{name}, {position} of {count}",
     "groupsDescription": "Drag a group to change where it appears in the clipboard.",
     "groupsEmpty": "Create a group, then drag clips into it in the clipboard.",
     "history": "History",
     "moveGroupDown": "Move down",
     "moveGroupUp": "Move up",
     "recordingsDescription": "Let screenshots, recordings and screen sharing show the clipboard.",
+    "reorderGroup": "Reorder {name}",
     "retentionDescription": "Older clips are deleted. Clips in a group are kept."
   },
   "dialog": {

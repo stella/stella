@@ -745,12 +745,14 @@
     "excludedDescription": "Nič, čo v týchto aplikáciách skopírujete, sa neukladá.",
     "excludedEmpty": "Ak chcete aplikáciu vylúčiť, kliknite v schránke pravým tlačidlom na niektorý jej výstrižok a zvoľte, že sa z nej nové výstrižky nemajú ukladať.",
     "groupActions": "Akcie pre skupinu {groupName}",
+    "groupPosition": "{name}, {position} z {count}",
     "groupsDescription": "Presunutím skupiny zmeníte jej poradie v schránke.",
     "groupsEmpty": "Vytvorte skupinu a v schránke do nej presuňte výstrižky.",
     "history": "História",
     "moveGroupDown": "Posunúť nadol",
     "moveGroupUp": "Posunúť nahor",
     "recordingsDescription": "Umožní zobraziť schránku na snímkach obrazovky, v nahrávkach a pri zdieľaní obrazovky.",
+    "reorderGroup": "Zmeniť poradie skupiny {name}",
     "retentionDescription": "Staršie výstrižky sa mažú. Výstrižky v skupine zostávajú."
   },
   "dialog": {

@@ -745,12 +745,14 @@
     "excludedDescription": "Nic, co skopiujesz w tych aplikacjach, nie jest zapisywane.",
     "excludedEmpty": "Aby wykluczyć aplikację, kliknij prawym przyciskiem jeden z jej wycinków w schowku i wybierz, aby nie zapisywać z niej nowych wycinków.",
     "groupActions": "Działania dla grupy {groupName}",
+    "groupPosition": "{name}, {position} z {count}",
     "groupsDescription": "Przeciągnij grupę, aby zmienić jej miejsce w schowku.",
     "groupsEmpty": "Utwórz grupę, a następnie przeciągnij do niej wycinki w schowku.",
     "history": "Historia",
     "moveGroupDown": "Przesuń w dół",
     "moveGroupUp": "Przesuń w górę",
     "recordingsDescription": "Zezwala na pokazywanie schowka na zrzutach ekranu, w nagraniach i podczas udostępniania ekranu.",
+    "reorderGroup": "Przenieś grupę {name}",
     "retentionDescription": "Starsze wycinki są usuwane. Wycinki w grupie są zachowywane."
   },
   "dialog": {

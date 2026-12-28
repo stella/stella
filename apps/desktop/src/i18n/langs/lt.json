@@ -745,12 +745,14 @@
     "excludedDescription": "Tai, ką nukopijuojate šiose programose, neišsaugoma.",
     "excludedEmpty": "Norėdami neįtraukti programos, iškarpinėje dešiniuoju pelės mygtuku spustelėkite vieną jos iškarpą ir pasirinkite nebesaugoti naujų iš jos iškarpų.",
     "groupActions": "Grupės „{groupName}“ veiksmai",
+    "groupPosition": "{name}, {position} iš {count}",
     "groupsDescription": "Vilkite grupę, kad pakeistumėte jos vietą iškarpinėje.",
     "groupsEmpty": "Sukurkite grupę ir iškarpinėje nuvilkite į ją iškarpas.",
     "history": "Istorija",
     "moveGroupDown": "Perkelti žemyn",
     "moveGroupUp": "Perkelti aukštyn",
     "recordingsDescription": "Leisti iškarpinę rodyti ekrano kopijose, įrašuose ir bendrinant ekraną.",
+    "reorderGroup": "Perkelti grupę „{name}“",
     "retentionDescription": "Senesnės iškarpos ištrinamos. Grupėse esančios iškarpos išlieka."
   },
   "dialog": {
