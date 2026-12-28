@@ -111,6 +111,13 @@ export const prepareSnapshot = ({
       },
     });
     const result = await storing.finally(() => taken.copy?.dropUnsent());
+    if (
+      result.type === "answered" &&
+      result.checkpoint.type === "recover" &&
+      result.unsaved === "newer"
+    ) {
+      setAutosaveStatus("failed");
+    }
     if (result.type === "superseded") {
       setAutosaveStatus("pending");
     }
@@ -139,7 +146,6 @@ export const checkpointBeforeLeave = async (
   editorRef: { readonly current: SnapshotEditor | null },
   onEditorUnmounted: () => void,
 ): Promise<LeavingSnapshot | null> => {
-  let answered: Extract<SnapshotResult, { type: "answered" }> | null = null;
   for (let attempt = 0; attempt < FINAL_SNAPSHOT_LIMIT; attempt++) {
     const checkpointSnapshot = prepare();
     if (!checkpointSnapshot) {
@@ -159,10 +165,8 @@ export const checkpointBeforeLeave = async (
         ) {
           return result;
         }
-        answered = result;
         break;
       case "superseded":
-        answered = null;
         break;
       case "unwritten":
         return result;
@@ -173,5 +177,5 @@ export const checkpointBeforeLeave = async (
         return panic("Unhandled snapshot result");
     }
   }
-  return answered;
+  return null;
 };

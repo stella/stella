@@ -199,6 +199,8 @@ export const useDocxSessionFinish = ({
         }
         if (text.end === null) {
           if (!(await commit())) {
+            // Locking during finalization resets the status. The copy still holds the changes.
+            setAutosaveStatus("kept");
             return false;
           }
         } else {

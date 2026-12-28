@@ -71,7 +71,11 @@ const renderDesktopSession = (
 ) => {
   const editSession = { state: EDITING, ...session };
   const onClose = mock(() => {});
-  const setAutosaveStatus = mock(() => {});
+  const setAutosaveStatus = mock(
+    (
+      _status: Parameters<UseDocxSessionFinishOptions["setAutosaveStatus"]>[0],
+    ) => {},
+  );
   const hasSessionChangesRef = { current: editSession.isDirty };
   const finalizedBufferRef: UseDocxSessionFinishOptions["finalizedBufferRef"] =
     {
@@ -572,6 +576,26 @@ test.each(["offline", "superseded"])(
     expect(finalize).not.toHaveBeenCalled();
   },
 );
+
+test("a failed finish restores the private copy status after locking", async () => {
+  const finalize = async () => {
+    setAutosaveStatus("synced");
+    return false;
+  };
+  const { result, setAutosaveStatus } = renderDesktopSession(
+    {
+      finalize,
+      isDirty: true,
+      saveCheckpoint: mock(async () => ({ type: "saved" }) as const),
+    },
+    { current: changedEditor(async () => null) },
+    async () => ({ type: "kept", end: null }),
+  );
+  await act(async () => {
+    expect(await result.current.handleFinalize()).toBe(false);
+  });
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("kept");
+});
 
 /** Leaves a document the editor cannot write, whose text became `text`. */
 const leaveUnwritten = async (text: UnwrittenText) => {

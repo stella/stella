@@ -701,6 +701,48 @@ for (const phase of ["clean", "checkpointed", "pending", "cached"]) {
   });
 }
 
+test.each(["retry", "discard"])(
+  "a change of organization stops finalization before %s",
+  async (kind) => {
+    const server = mount(
+      kind === "discard" ? { outcome: "diverged" } : FINALIZED,
+    );
+    const session = await server.opened();
+    const switchOrganization = () =>
+      server.queryClient.setQueryData(sessionOptions.queryKey, {
+        ...MEMBER_SESSION,
+        session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_2" },
+      });
+    if (kind === "retry") {
+      const held = server.holdFinalizeAnswer();
+      server.finalizeFailures.push(lostReply());
+      await act(async () => {
+        const saving = session().finalize();
+        await held.sent();
+        switchOrganization();
+        held.answer();
+        expect(await saving).toBe(false);
+      });
+    } else {
+      await act(async () => {
+        await session().saveCheckpoint(new ArrayBuffer(17), []);
+      });
+      let saving = Promise.resolve(false);
+      act(() => {
+        saving = session().finalize();
+      });
+      await waitFor(() => expect(session().conflict).not.toBeNull());
+      await act(async () => {
+        switchOrganization();
+        session().conflict?.resolve(true);
+        expect(await saving).toBe(false);
+      });
+    }
+    expect(server.finalizedRequests).toHaveLength(1);
+    expect(session().state.status).toBe("editing");
+  },
+);
+
 for (const discard of [false, true]) {
   test(`a new base keeps the latest browser bytes until an explicit decision (discard: ${discard})`, async () => {
     const server = mount({ outcome: "diverged" });
