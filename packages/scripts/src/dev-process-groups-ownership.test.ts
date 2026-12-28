@@ -50,14 +50,14 @@ const source = readFileSync(new URL("dev-runner.ts", import.meta.url), "utf-8");
 test("dev runner services can only start through the recorded process-group owner", () => {
   expect(unownedSpawns(source)).toEqual([]);
 });
+const inNewService = (statement: string) =>
+  `const newService = () => { ${statement}; };`;
 for (const bypass of [
-  "Bun.spawn(['server'])",
-  "Bun['spawn'](['server'])",
-  "import { spawn } from 'node:child_process'",
+  inNewService("Bun.spawn(['server'])"),
+  inNewService("Bun['spawn'](['server'])"),
+  "import { spawn } from 'node:child_process';",
 ]) {
   test(`raw process-group bypass is rejected: ${bypass}`, () => {
-    expect(
-      unownedSpawns(`${source}\nconst newService = () => { ${bypass}; };`),
-    ).not.toEqual([]);
+    expect(unownedSpawns(`${source}\n${bypass}`)).not.toEqual([]);
   });
 }
