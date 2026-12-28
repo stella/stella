@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "A csevegésben nem jelenik meg. Olyan eszközt igényel, amely ott nem érhető el: {tools}",
     "toolDescriptions": {
-      "anonymize": "Elrejti az ügyfelek nevét, a számlaszámokat és a címeket, mielőtt bármi egy AI-szolgáltatóhoz kerülne, a válaszban pedig visszaállítja őket.",
+      "anonymize": "Lecseréli a neveket, a számlaszámokat és a címeket, mielőtt bármi egy AI-szolgáltatóhoz kerülne, a válaszban pedig visszaállítja őket. Küldés előtt ellenőrizze a szöveget: a pontosság nem 100%-os.",
       "ares": "Cseh cégek keresése név vagy azonosítószám (IČO) alapján az állami nyilvántartásban.",
       "boe": "Hatályos spanyol jogszabályok, a napi közlöny és céghirdetmények keresése a hivatalos állami közlönyben.",
       "brreg": "Norvég cégek keresése név vagy azonosítószám (organisasjonsnummer) alapján az állami nyilvántartásban.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Foglalja össze a szerződés legfontosabb kötelezettségeit",
         "steps": {
           "anonymize": {
-            "body": "Küldés előtt elrejti a személyes adatokat, majd visszaállítja őket a válaszban.",
+            "body": "Küldés előtt lecseréli a személyes adatokat, majd visszaállítja őket a válaszban. Előbb ellenőrizze a szöveget: a pontosság nem 100%-os.",
             "title": "Küldés anonimizálva",
             "when": "Akkor kapcsolja be, ha a szöveg személyes adatot tartalmaz, és a kérdés nem azon múlik, kik a felek. Hagyja kikapcsolva, ha éppen a személyazonosság a lényeg, például összeférhetetlenségi vizsgálatnál: a helyőrzők pontosan azt tüntetik el, amire rákérdez."
           },

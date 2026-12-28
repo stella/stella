@@ -682,7 +682,7 @@
       "integrationsOverLimit": "Połączono zbyt wiele usług. AI korzysta z narzędzi tylko pierwszych {max}; odłącz usługę, której nie potrzebujesz, aby zrobić miejsce na inną.",
       "integrationsTitle": "Połączone usługi",
       "mcpAnonymizedLabel": "Zanonimizowany punkt końcowy",
-      "mcpAnonymizedShortNote": "Te same narzędzia, dane osobowe zamaskowane.",
+      "mcpAnonymizedShortNote": "Te same narzędzia, dane osobowe zamaskowane. Dokładność nie wynosi 100%.",
       "mcpFullNote": "Pełny dostęp do Twoich spraw i dokumentów.",
       "mcpLawLabel": "Punkt końcowy korpusu prawnego",
       "mcpLawShortNote": "Tylko publiczne orzecznictwo i przepisy, bez danych spraw.",

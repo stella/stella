@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Non offerta in chat. Richiede uno strumento che lì non è disponibile: {tools}",
     "toolDescriptions": {
-      "anonymize": "Nasconde nomi dei clienti, numeri di conto e indirizzi prima di qualsiasi invio a un provider AI, poi li ripristina per te.",
+      "anonymize": "Sostituisce nomi, numeri di conto e indirizzi prima di qualsiasi invio a un provider AI, poi li ripristina nella risposta. Controlla il testo prima di inviarlo: la precisione non è del 100%.",
       "ares": "Cerca un’impresa ceca per nome o numero (IČO) nel registro ufficiale.",
       "boe": "Trova nella gazzetta ufficiale spagnola le leggi in vigore, le edizioni quotidiane e gli annunci sulle società.",
       "brreg": "Cerca un’impresa norvegese per nome o numero (organisasjonsnummer) nel registro ufficiale.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Riassumi gli obblighi principali di questo contratto",
         "steps": {
           "anonymize": {
-            "body": "Nasconde i dati personali prima dell’invio, poi li ripristina nella risposta.",
+            "body": "Sostituisce i dati personali prima dell’invio, poi li ripristina nella risposta. Controlla prima il testo: la precisione non è del 100%.",
             "title": "Invia in forma anonima",
             "when": "Attivalo quando il testo contiene dati personali e la domanda non dipende da chi sono le parti. Lascialo disattivato quando l’identità è il punto della domanda, come in una verifica dei conflitti, perché i segnaposto eliminano proprio ciò che stai chiedendo."
           },

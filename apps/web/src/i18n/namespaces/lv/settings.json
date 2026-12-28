@@ -682,7 +682,7 @@
       "integrationsOverLimit": "Ir pievienots pārāk daudz pakalpojumu. AI izmanto tikai pirmo {max} rīkus; atvienojiet nevajadzīgu pakalpojumu, lai atbrīvotu vietu citam.",
       "integrationsTitle": "Pievienotie pakalpojumi",
       "mcpAnonymizedLabel": "Anonimizēts galapunkts",
-      "mcpAnonymizedShortNote": "Tie paši rīki, personas dati maskēti.",
+      "mcpAnonymizedShortNote": "Tie paši rīki, personas dati maskēti. Precizitāte nav simtprocentīga.",
       "mcpFullNote": "Pilna piekļuve jūsu lietām un dokumentiem.",
       "mcpLawLabel": "Tiesību korpusa galapunkts",
       "mcpLawShortNote": "Tikai publiskā tiesu prakse un tiesību akti, bez lietu datiem.",

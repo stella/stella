@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Wird im Chat nicht angeboten. Benötigt ein Tool, das dort nicht verfügbar ist: {tools}",
     "toolDescriptions": {
-      "anonymize": "Verbirgt Mandantennamen, Kontonummern und Adressen, bevor etwas an einen KI-Anbieter geht, und setzt sie für Sie wieder ein.",
+      "anonymize": "Ersetzt Namen, Kontonummern und Adressen, bevor etwas an einen KI-Anbieter geht, und setzt sie in der Antwort wieder ein. Prüfen Sie Ihren Text vor dem Senden: Die Genauigkeit liegt nicht bei 100 %.",
       "ares": "Sucht tschechische Unternehmen nach Name oder Nummer (IČO) im amtlichen Register.",
       "boe": "Findet geltende Gesetze, die tägliche Ausgabe und Unternehmensbekanntmachungen im spanischen Staatsanzeiger.",
       "brreg": "Sucht norwegische Unternehmen nach Name oder Nummer (organisasjonsnummer) im amtlichen Register.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Fassen Sie die wichtigsten Pflichten in diesem Vertrag zusammen",
         "steps": {
           "anonymize": {
-            "body": "Verbirgt persönliche Daten vor dem Senden und zeigt sie in der Antwort wieder an.",
+            "body": "Ersetzt personenbezogene Daten vor dem Senden und setzt sie in der Antwort wieder ein. Prüfen Sie Ihren Text vorher: Die Genauigkeit liegt nicht bei 100 %.",
             "title": "Anonymisiert senden",
             "when": "Schalten Sie es an, wenn der Text personenbezogene Daten enthält und die Frage nicht davon abhängt, wer die Parteien sind. Lassen Sie es aus, wenn es gerade um die Identität geht, etwa bei einer Interessenkollisionsprüfung: Platzhalter nehmen genau das weg, wonach Sie fragen."
           },
