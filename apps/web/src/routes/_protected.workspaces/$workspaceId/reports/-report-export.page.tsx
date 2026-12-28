@@ -11,6 +11,7 @@ import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { DownloadIcon, FileTextIcon } from "@stll/ui/icons";
 
@@ -107,7 +108,7 @@ export function ReportExportRecoveryPage() {
             <DownloadReportButton
               refetch={report.refetch}
               format={
-                report.data.download?.contentType === "application/pdf"
+                report.data.download?.contentType === PDF_MIME_TYPE
                   ? t("workspaces.views.reportExport.formatPdf")
                   : t("workspaces.views.reportExport.formatDocx")
               }
