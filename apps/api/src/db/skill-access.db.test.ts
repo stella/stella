@@ -492,7 +492,7 @@ test("every policy on a skill or its rows asks for a tier, or says why not", asy
 });
 
 const DRIZZLE = nodePath.resolve(import.meta.dir, "../../drizzle");
-const SKILL_ACCESS = "20261227231003_skill_access";
+const SKILL_ACCESS = "20261228154041_skill_access";
 const migrationSql = (name: string) =>
   readFileSync(nodePath.join(DRIZZLE, name, "migration.sql"), "utf-8");
 

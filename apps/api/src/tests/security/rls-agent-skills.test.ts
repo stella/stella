@@ -197,7 +197,7 @@ describe("agent skill policy migrations", () => {
     await testDb.execute(sql`
       DROP POLICY agent_skill_private_membership ON agent_skills;
     `);
-    await applyMigration("20261227231003_skill_access");
+    await applyMigration("20261228154041_skill_access");
     const migrated = await readPolicies(policyNames);
 
     expect(fromSchema.rows).toHaveLength(policyNames.length);
