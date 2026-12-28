@@ -745,12 +745,14 @@
     "excludedDescription": "Az ezekben az alkalmazásokban másolt tartalom nem kerül mentésre.",
     "excludedEmpty": "Egy alkalmazás kizárásához kattintson jobb gombbal a vágólapon az egyik klipjére, és válassza, hogy ne mentse az onnan származó új klipeket.",
     "groupActions": "Műveletek: {groupName}",
+    "groupPosition": "{name}, {position}/{count}",
     "groupsDescription": "Húzzon el egy csoportot a vágólapon elfoglalt helyének módosításához.",
     "groupsEmpty": "Hozzon létre egy csoportot, majd húzzon bele klipeket a vágólapon.",
     "history": "Előzmények",
     "moveGroupDown": "Mozgatás lefelé",
     "moveGroupUp": "Mozgatás felfelé",
     "recordingsDescription": "A vágólap megjelenhet képernyőképeken, felvételeken és képernyőmegosztáskor.",
+    "reorderGroup": "{name} áthelyezése",
     "retentionDescription": "A régebbi klipek törlődnek. A csoportokban lévő klipek megmaradnak."
   },
   "dialog": {

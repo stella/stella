@@ -745,12 +745,14 @@
     "excludedDescription": "Nulla di ciò che copi in queste app viene salvato.",
     "excludedEmpty": "Per escludere un’app, fai clic con il tasto destro su uno dei suoi elementi negli appunti e scegli di smettere di salvarne di nuovi.",
     "groupActions": "Azioni per {groupName}",
+    "groupPosition": "{name}, {position} di {count}",
     "groupsDescription": "Trascina un gruppo per cambiare la posizione in cui compare negli appunti.",
     "groupsEmpty": "Crea un gruppo, poi trascina al suo interno gli elementi negli appunti.",
     "history": "Cronologia",
     "moveGroupDown": "Sposta giù",
     "moveGroupUp": "Sposta su",
     "recordingsDescription": "Consenti a schermate, registrazioni e condivisione dello schermo di mostrare gli appunti.",
+    "reorderGroup": "Sposta {name}",
     "retentionDescription": "Gli elementi meno recenti vengono eliminati. Gli elementi in un gruppo vengono conservati."
   },
   "dialog": {

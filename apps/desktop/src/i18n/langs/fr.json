@@ -745,12 +745,14 @@
     "excludedDescription": "Rien de ce que vous copiez dans ces applications n’est enregistré.",
     "excludedEmpty": "Pour exclure une application, faites un clic droit sur l’un de ses extraits dans le presse-papiers et choisissez de ne plus enregistrer ses nouveaux extraits.",
     "groupActions": "Actions pour {groupName}",
+    "groupPosition": "{name}, {position} sur {count}",
     "groupsDescription": "Faites glisser un groupe pour changer sa place dans le presse-papiers.",
     "groupsEmpty": "Créez un groupe, puis faites-y glisser des extraits dans le presse-papiers.",
     "history": "Historique",
     "moveGroupDown": "Déplacer vers le bas",
     "moveGroupUp": "Déplacer vers le haut",
     "recordingsDescription": "Autoriser les captures d’écran, les enregistrements et le partage d’écran à montrer le presse-papiers.",
+    "reorderGroup": "Déplacer {name}",
     "retentionDescription": "Les extraits plus anciens sont supprimés. Ceux d’un groupe sont conservés."
   },
   "dialog": {

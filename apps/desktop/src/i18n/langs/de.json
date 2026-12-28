@@ -745,12 +745,14 @@
     "excludedDescription": "Was Sie in diesen Apps kopieren, wird nicht gespeichert.",
     "excludedEmpty": "Um eine App auszuschließen, klicken Sie in der Zwischenablage mit der rechten Maustaste auf einen ihrer Ausschnitte und wählen Sie, dass neue Ausschnitte daraus nicht mehr gespeichert werden.",
     "groupActions": "Aktionen für {groupName}",
+    "groupPosition": "{name}, {position} von {count}",
     "groupsDescription": "Ziehen Sie eine Gruppe, um ihre Position in der Zwischenablage zu ändern.",
     "groupsEmpty": "Erstellen Sie eine Gruppe und ziehen Sie dann in der Zwischenablage Ausschnitte hinein.",
     "history": "Verlauf",
     "moveGroupDown": "Nach unten verschieben",
     "moveGroupUp": "Nach oben verschieben",
     "recordingsDescription": "Screenshots, Aufnahmen und Bildschirmfreigaben dürfen die Zwischenablage zeigen.",
+    "reorderGroup": "{name} verschieben",
     "retentionDescription": "Ältere Ausschnitte werden gelöscht. Ausschnitte in einer Gruppe bleiben erhalten."
   },
   "dialog": {
