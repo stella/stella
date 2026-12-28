@@ -908,7 +908,6 @@
       "accessEdit": "Var rediģēt",
       "accessEditFirst": "Vispirms rediģēt prasmi",
       "accessEditHelp": "Rediģē, pieņem ieteikumus un publicē.",
-      "accessHelp": "Ir spēkā augstākais līmenis, kas personai ir. Kas var skatīt, var izmantot prasmi un ierosināt izmaiņas. Kas var rediģēt, var to mainīt un publicēt. Administratori pārvalda piekļuvi. Organizācijas īpašniekiem un administratoriem vienmēr ir administratora tiesības.",
       "accessInherited": "Mantots no visām prasmēm",
       "accessNotChanged": "Piekļuvi neizdevās mainīt",
       "accessOwners": "Organizācijas īpašnieki un administratori",
@@ -917,6 +916,7 @@
       "accessView": "Var skatīt",
       "accessViewHelp": "Lasa failus un tekstu un iesaka izmaiņas.",
       "accessWarning": "Administratori un redaktori redz arī iepriekšējās versijas un melnrakstus.",
+      "addSkills": "Pievienot prasmes",
       "availabilityClient": "Viens klients",
       "availabilityClientBadgeHelp": "Pieejama tikai viena klienta lietās.",
       "availabilityClientHelp": "Izmantojama tikai šī klienta lietās. Vēlāk to nevarēs mainīt.",
@@ -1847,8 +1847,7 @@
       },
       "form": {
         "scope": "Redzamība",
-        "scopePrivate": "Tikai es",
-        "scopeTeam": "Visi komandā"
+        "scopePrivate": "Tikai es"
       }
     }
   },

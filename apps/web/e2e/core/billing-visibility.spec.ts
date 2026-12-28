@@ -238,22 +238,34 @@ test(
           )
         ).grants;
       await chooseAction(FIRST_GROUP, "Skills");
+      const addSkills = page.getByRole("button", {
+        name: "Add skills",
+        exact: true,
+      });
+      await addSkills.press("Enter");
       const chooseSkills = page.getByRole("combobox", {
         name: "Choose skills",
       });
+      await expect(chooseSkills).toBeFocused(ready);
+      await page
+        .getByRole("button", { name: "Cancel", exact: true })
+        .press("Enter");
+      await expect(addSkills).toBeFocused(ready);
+      await addSkills.press("Enter");
+      await expect(chooseSkills).toBeFocused(ready);
       await chooseSkills.fill("All skills", ready);
       await page
         .getByRole("option", { name: "All skills", exact: true })
         .click(ready);
       await page.getByRole("button", { name: "Add", exact: true }).click(ready);
-      const removeGrant = page.getByRole("button", {
-        name: "Remove All skills",
+      const grantMenu = page.getByRole("button", {
+        name: "All skills",
         exact: true,
       });
-      await expect(removeGrant).toBeVisible(ready);
+      await expect(grantMenu).toBeVisible(ready);
       await page.reload({ waitUntil: "commit" });
       await chooseAction(FIRST_GROUP, "Skills");
-      await expect(removeGrant).toBeVisible(ready);
+      await expect(grantMenu).toBeVisible(ready);
       expect(await grants()).toMatchObject([
         {
           granteeType: "group",
@@ -262,12 +274,49 @@ test(
           tier: "view",
         },
       ]);
-      await removeGrant.click(ready);
-      await expect(removeGrant).toHaveCount(0, ready);
+      const viewport = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(grantMenu).toBeVisible(ready);
+      const name = page.getByText("All skills", { exact: true });
+      await expect(name).toBeVisible(ready);
+      expect(
+        await name.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const box = range.getBoundingClientRect();
+          const face = element.closest('[data-slot="truncated-text"]');
+          return {
+            lines: new Set(
+              Array.from(range.getClientRects(), (rect) => rect.top),
+            ).size,
+            fits:
+              box.width > 0 &&
+              box.left >= 0 &&
+              box.right <= window.innerWidth &&
+              face !== null &&
+              face.scrollWidth <= face.clientWidth,
+            overflow: document.documentElement.scrollWidth > window.innerWidth,
+          };
+        }),
+      ).toEqual({ lines: 1, fits: true, overflow: false });
+      await grantMenu.press("Enter");
+      const remove = page.getByRole("menuitem", {
+        name: "Remove",
+        exact: true,
+      });
+      await expect(remove).toBeVisible(ready);
+      await page.keyboard.press("End");
+      await expect(remove).toBeFocused(ready);
+      await page.keyboard.press("Enter");
+      await expect(grantMenu).toHaveCount(0, ready);
+      if (viewport) {
+        await page.setViewportSize(viewport);
+      }
       await page.reload({ waitUntil: "commit" });
       await chooseAction(FIRST_GROUP, "Skills");
+      await addSkills.click(ready);
       await expect(chooseSkills).toBeVisible(ready);
-      await expect(removeGrant).toHaveCount(0, ready);
+      await expect(grantMenu).toHaveCount(0, ready);
 
       expect(await grants()).toEqual([]);
 

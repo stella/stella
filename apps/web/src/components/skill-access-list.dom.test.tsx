@@ -58,7 +58,9 @@ const mount = ({
   organizationManager = false,
   currentUserId,
   resolution,
+  slug,
 }: {
+  slug?: string;
   resolution?: Parameters<typeof SkillAccessList>[0]["resolution"];
   grants: (SkillGrant &
     Partial<Pick<ListedGrant, "granteeName" | "skillName">>)[];
@@ -88,7 +90,7 @@ const mount = ({
               ? [
                   {
                     target: organization,
-                    name: messages.knowledge.skills.form.scopeTeam,
+                    name: messages.knowledge.agentSkills.settingsPage.whoTeam,
                   },
                   { target: group, name: groupName },
                   {
@@ -100,7 +102,7 @@ const mount = ({
                 ]
               : [
                   { target: all, name: labels.accessAll },
-                  { target: group, name: skillName },
+                  { target: group, name: skillName, description: slug },
                 ]
           }
           management={
@@ -144,7 +146,7 @@ test("a stronger group grant is shown beside the person's direct level", () => {
       { ...group, tier: "admin" },
     ],
   });
-  const control = screen.getByRole("combobox", { name: "Lucie Vlčková" });
+  const control = screen.getByRole("button", { name: "Lucie Vlčková" });
   expect(control.textContent).toContain(messages.organization.roles.admin);
   expect(
     screen.getByText("Through Litigation committee. Own access: Can edit."),
@@ -159,24 +161,24 @@ test("an inherited tier stays read-only beside an editable direct grant", async 
     ],
   });
   expect(screen.getByText(labels.accessInherited)).toBeDefined();
-  const select = screen.getByRole("combobox", { name: groupName });
-  await act(async () => {
-    fireEvent.mouseDown(select, { button: 0 });
-  });
-  const option = await screen.findByRole("option", {
-    name: messages.organization.roles.admin,
-  });
-  await act(async () => {
-    fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
-    fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" });
-    fireEvent.click(option, { button: 0, detail: 1 });
-  });
-  fireEvent.click(screen.getByRole("button", { name: `Remove ${groupName}` }));
+  expect(screen.getAllByRole("button", { name: groupName })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: groupName }));
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: /^Admin/u }),
+  );
+  await removeGrant(groupName);
   expect(commands).toEqual([
     { type: "set", grant: { ...group, tier: "admin" } },
     { type: "remove", target: group },
   ]);
 });
+
+const removeGrant = async (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.remove }),
+  );
+};
 
 const pick = async (label: string, search: string) => {
   const field = screen.getByRole("combobox", { name: label });
@@ -221,7 +223,7 @@ test("the sharing menu shows effective access and edits the direct level", async
   });
   expect(option.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(
-    screen.getByRole("menuitem", { name: messages.common.removeAccess }),
+    screen.getByRole("menuitem", { name: messages.common.remove }),
   );
   expect(commands).toEqual([{ type: "remove", target: person }]);
 });
@@ -305,7 +307,7 @@ test("a manager keeps implicit Admin when the explicit grant is removed", async 
   });
   expect(option.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(
-    screen.getByRole("menuitem", { name: messages.common.removeAccess }),
+    screen.getByRole("menuitem", { name: messages.common.remove }),
   );
   expect(commands).toEqual([{ type: "remove", target: person }]);
 });
@@ -317,11 +319,7 @@ const add = async (label: string, search: string) => {
 test("a direct grant can be added by email and the organization grant can be removed", async () => {
   const commands = mount({ grants: [{ ...organization, tier: "view" }] });
   await add(labels.accessAdd, "@advokati");
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: `Remove ${messages.knowledge.skills.form.scopeTeam}`,
-    }),
-  );
+  await removeGrant(messages.knowledge.agentSkills.settingsPage.whoTeam);
   expect(commands).toEqual([
     { type: "set", grant: { ...person, tier: "view" } },
     { type: "remove", target: organization },
@@ -333,6 +331,10 @@ test("a group can have an all-skills tier and a higher tier for one chosen skill
     mode: "group",
     grants: [{ ...group, tier: "admin" }],
   });
+  expect(
+    screen.queryByRole("combobox", { name: labels.accessChoose }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: labels.addSkills }));
   await add(labels.accessChoose, labels.accessAll);
   expect(commands).toEqual([{ type: "set", grant: { ...all, tier: "view" } }]);
 });
@@ -353,7 +355,7 @@ test("a group lists its grant on all skills before those on single skills", () =
   expect(rows[1]).toContain(skillName);
 });
 
-test("a group grant remains manageable before its skill picker page loads", () => {
+test("a group grant remains manageable before its skill picker page loads", async () => {
   const other = {
     ...group,
     skillId: toSafeId<"agentSkill">("61da9413-02a6-44d8-9d36-244ed8aab223"),
@@ -362,11 +364,11 @@ test("a group grant remains manageable before its skill picker page loads", () =
     mode: "group",
     grants: [{ ...other, tier: "edit", skillName: "Later skill" }],
   });
-  fireEvent.click(screen.getByRole("button", { name: "Remove Later skill" }));
+  await removeGrant("Later skill");
   expect(commands).toEqual([{ type: "remove", target: other }]);
 });
 
-test("recipients beyond the first picker page keep their names and IDs stay out of labels and write metadata", () => {
+test("recipients beyond the first picker page keep their names and IDs stay out of labels and write metadata", async () => {
   const otherGroup = {
     ...group,
     granteeGroupId: toSafeId<"organizationGroup">(
@@ -384,7 +386,7 @@ test("recipients beyond the first picker page keep their names and IDs stay out 
   expect(screen.getByText("Pavla Nová")).toBeDefined();
   expect(document.body.textContent).not.toContain(otherGroup.granteeGroupId);
   expect(document.body.textContent).not.toContain(otherMember.granteeUserId);
-  fireEvent.click(screen.getByRole("button", { name: "Remove Pavla Nová" }));
+  await removeGrant("Pavla Nová");
   expect(commands).toEqual([{ type: "remove", target: otherMember }]);
 });
 
@@ -413,4 +415,63 @@ test("an organization manager may change the last direct Admin grant", () => {
   expect(
     screen.queryByText(messages.errors.apiCodes.skillAccessLastAdmin),
   ).toBeNull();
+});
+
+test("group changes target the selected skill and keep the existing tier on a repeated choice", async () => {
+  const commands = mount({
+    mode: "group",
+    grants: [{ ...group, tier: "edit" }],
+  });
+  const trigger = screen.getByRole("button", { name: skillName });
+  fireEvent.click(trigger);
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: /^Can edit/u }),
+  );
+  expect(commands).toEqual([]);
+  fireEvent.click(trigger);
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: /^Can see/u }),
+  );
+  expect(commands).toEqual([
+    { type: "set", grant: { ...group, tier: "view" } },
+  ]);
+});
+test("read-only groups have no picker or level menu", () => {
+  mount({
+    mode: "group",
+    canAdmin: false,
+    grants: [{ ...group, tier: "edit" }],
+  });
+  expect(screen.getByText(labels.accessEdit)).toBeDefined();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
+});
+
+test("a stronger all-skills grant is shown without changing the level edited for one skill", async () => {
+  const commands = mount({
+    mode: "group",
+    slug: "appeal-civil",
+    grants: [
+      { ...group, tier: "view" },
+      { ...all, tier: "admin" },
+    ],
+  });
+  const trigger = screen.getByRole("button", {
+    name: `${skillName} (appeal-civil)`,
+  });
+  expect(screen.getByText("appeal-civil")).toBeDefined();
+  expect(trigger.textContent).toContain(messages.organization.roles.admin);
+  expect(
+    screen.getByText(/Through All skills. Own access: Can see[.]/u),
+  ).toBeDefined();
+  fireEvent.click(trigger);
+  expect(
+    (
+      await screen.findByRole("menuitemradio", { name: /^Can see/u })
+    ).getAttribute("aria-checked"),
+  ).toBe("true");
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /^Can edit/u }));
+  expect(commands).toEqual([
+    { type: "set", grant: { ...group, tier: "edit" } },
+  ]);
 });

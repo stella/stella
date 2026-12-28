@@ -908,7 +908,6 @@
       "accessEdit": "Szerkesztés",
       "accessEditFirst": "Előbb a készség szerkesztése",
       "accessEditHelp": "Szerkeszt, javaslatokat fogad el és közzétesz.",
-      "accessHelp": "Mindenkinél a legmagasabb szintje érvényes. Az Olvasás a készség használatát és módosítások javaslását teszi lehetővé, a Szerkesztés a módosítását és közzétételét, az Admin pedig a hozzáférés kezelését. A szervezet tulajdonosainak és adminjainak mindig Admin szintjük van.",
       "accessInherited": "Az összes készségtől örökölve",
       "accessNotChanged": "A hozzáférést nem sikerült módosítani",
       "accessOwners": "A szervezet tulajdonosai és adminisztrátorai",
@@ -917,6 +916,7 @@
       "accessView": "Olvasás",
       "accessViewHelp": "Elolvassa a fájlokat és a szöveget, módosításokat javasol.",
       "accessWarning": "Az adminisztrátorok és a szerkesztők a korábbi verziókat és a piszkozatokat is látják.",
+      "addSkills": "Készségek hozzáadása",
       "availabilityClient": "Egy ügyfél",
       "availabilityClientBadgeHelp": "Csak egy ügyfél ügyeiben érhető el.",
       "availabilityClientHelp": "Csak ennek az ügyfélnek az ügyeiben használható. Ez később nem módosítható.",
@@ -1847,8 +1847,7 @@
       },
       "form": {
         "scope": "Láthatóság",
-        "scopePrivate": "Csak én",
-        "scopeTeam": "A csapat minden tagja"
+        "scopePrivate": "Csak én"
       }
     }
   },

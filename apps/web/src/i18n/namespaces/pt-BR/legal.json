@@ -908,7 +908,6 @@
       "accessEdit": "Pode editar",
       "accessEditFirst": "Editar a habilidade primeiro",
       "accessEditHelp": "Edita, aceita sugestões e publica.",
-      "accessHelp": "Vale o nível mais alto que a pessoa tem. Quem pode visualizar pode usar a habilidade e propor alterações. Quem pode editar pode alterá-la e publicá-la. Administradores gerenciam o acesso. Proprietários e administradores da organização sempre têm acesso de administrador.",
       "accessInherited": "Herdado de todas as habilidades",
       "accessNotChanged": "Não foi possível alterar o acesso",
       "accessOwners": "Proprietários e administradores da organização",
@@ -917,6 +916,7 @@
       "accessView": "Pode visualizar",
       "accessViewHelp": "Lê arquivos e texto e sugere alterações.",
       "accessWarning": "Administradores e editores também veem versões anteriores e rascunhos.",
+      "addSkills": "Adicionar habilidades",
       "availabilityClient": "Um cliente",
       "availabilityClientBadgeHelp": "Disponível apenas nos casos de um cliente.",
       "availabilityClientHelp": "Só pode ser usada nos casos deste cliente. Isso não poderá ser alterado depois.",
@@ -1847,8 +1847,7 @@
       },
       "form": {
         "scope": "Visibilidade",
-        "scopePrivate": "Só eu",
-        "scopeTeam": "Todos na equipe"
+        "scopePrivate": "Só eu"
       }
     }
   },
