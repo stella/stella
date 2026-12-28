@@ -3,7 +3,7 @@ import { use, useState, useTransition } from "react";
 import { Result } from "better-result";
 import * as WebBrowser from "expo-web-browser";
 import { AccessibilityInfo, Alert, View } from "react-native";
-import { useLocale, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 import {
@@ -45,7 +45,6 @@ import {
   getReadableInputRows,
 } from "@stll/api-contract/chat-tool-input-rows";
 import { createUnsentWords } from "@stll/api-contract/chat-unsent-words";
-import { getUiLocaleDirection } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
@@ -57,6 +56,7 @@ import {
 } from "@/components/local-run-subtitle";
 import { useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
+import { useTextStart } from "@/components/use-text-start";
 import { useToolGrant } from "@/components/use-tool-grant";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
@@ -901,7 +901,7 @@ const QuestionField = ({
   question: ChatLocalRunQuestion;
 }) => {
   const t = useTranslations("chat");
-  const rtl = getUiLocaleDirection(useLocale()) === "rtl";
+  const textAlign = useTextStart();
   const ownWords = answersInOwnWords(question, draft);
   return (
     <View className="gap-2">
@@ -914,7 +914,7 @@ const QuestionField = ({
         variant="label"
         accessibilityRole="header"
         className="text-xl"
-        style={{ textAlign: rtl ? "right" : "left" }}
+        style={{ textAlign }}
       >
         {question.prompt}
       </Text>
