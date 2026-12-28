@@ -74,6 +74,9 @@ test("text copied in another program is found again and copied back, also after 
     await expect(
       window.getByRole("button", { name: "Start copying" }),
     ).toBeHidden();
+    computer.copy(CLAUSE);
+    await expect(clips(window)).toHaveCount(1);
+    await expect(clips(window).first()).toContainText(CLAUSE);
     computer.pressClipsShortcut();
     await expect.poll(shown).not.toContain(CLIPS_TITLE);
   });
@@ -92,7 +95,6 @@ test("text copied in another program is found again and copied back, also after 
   });
 
   await test.step("both copies made elsewhere appear, newest first", async () => {
-    computer.copy(CLAUSE);
     await expect(clips(window)).toHaveCount(1);
     computer.copy(ADDRESS);
     await expect(clips(window)).toHaveCount(2);
