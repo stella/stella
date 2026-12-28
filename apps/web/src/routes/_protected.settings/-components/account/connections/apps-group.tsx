@@ -35,8 +35,8 @@ import {
 import { FULL_DATE_MEDIUM_TIME_FORMAT } from "@/lib/relative-time";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 import {
-  connectedAppsKeys,
   connectedAppsOptions,
+  staleInactiveConnections,
 } from "@/routes/_protected.settings/-queries/connections";
 
 import {
@@ -223,11 +223,7 @@ const GrantRow = ({
         title: t("settings.connections.disconnectSuccess", { clientName }),
         type: "success",
       });
-      // The resource mutation refreshes active lists. Grants also span cached firms.
-      await queryClient.invalidateQueries({
-        queryKey: connectedAppsKeys.all,
-        type: "inactive",
-      });
+      await queryClient.invalidateQueries(staleInactiveConnections);
       setIsOpen(false);
     },
     // On error the dialog stays open so the user keeps the per-app

@@ -13,6 +13,14 @@ export const connectedAppsKeys = {
     [...connectedAppsKeys.all, organizationId, userId] as const,
 };
 
+// The resource mutation refreshes active lists. Grants span firms, but the
+// session can only fetch the active firm's access decision.
+export const staleInactiveConnections = {
+  queryKey: connectedAppsKeys.all,
+  type: "inactive",
+  refetchType: "none",
+} as const;
+
 type ListConnectedAppsFn = (typeof api.me)["oauth-connections"]["get"];
 
 /** The session user's authorized OAuth clients ("connected apps"). */
