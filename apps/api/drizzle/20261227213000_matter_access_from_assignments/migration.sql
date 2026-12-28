@@ -4,7 +4,8 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
 -- The matter access rule is unchanged; only the order of its assignment
 -- branch is fixed. It reads the member's own assignments first and then
--- their matters, whichever plan the server picks, so its work follows the
+-- each of their matters by its key (`OFFSET 0` keeps that read per
+-- assignment), whichever plan the server picks, so its work follows the
 -- member's assignments. The plan mode stays pinned to the stored plan because
 -- that saves planning the statement on each call. Replacing the function
 -- keeps its owner and privileges and locks only the function's own catalogue
@@ -29,11 +30,15 @@ AS $$
     WHERE m.organization_id = p_organization_id
       AND m.user_id = p_user_id
   )
-  SELECT w.id, w.status::text
+  SELECT matter.id, matter.status
   FROM assigned
-  JOIN public.workspaces w
-    ON w.id = assigned.workspace_id
-   AND w.organization_id = assigned.organization_id
+  CROSS JOIN LATERAL (
+    SELECT w.id, w.status::text AS status
+    FROM public.workspaces w
+    WHERE w.id = assigned.workspace_id
+      AND w.organization_id = assigned.organization_id
+    OFFSET 0
+  ) matter
   UNION
   SELECT w.id, w.status::text
   FROM public.member m

@@ -156,17 +156,39 @@ const rowsOf = (name: string) =>
 const planNodeSchema = v.looseObject({
   "Relation Name": v.optional(v.string()),
   "Actual Loops": v.number(),
-  Plans: v.optional(v.array(v.unknown())),
+  "Actual Rows": v.number(),
+  "Rows Removed by Filter": v.optional(v.number(), 0),
+  Plans: v.optional(v.array(v.unknown()), []),
 });
+type PlanNode = v.InferOutput<typeof planNodeSchema>;
 
-/** How often a plan scans the assignments. */
-const assignmentScans = (node: unknown): number => {
+const planNodes = (node: unknown): PlanNode[] => {
   const plan = v.parse(planNodeSchema, node);
-  return (plan.Plans ?? []).reduce<number>(
-    (sum, child) => sum + assignmentScans(child),
-    plan["Relation Name"] === "workspace_members" ? plan["Actual Loops"] : 0,
-  );
+  return [plan, ...plan.Plans.flatMap(planNodes)];
 };
+
+/** How often a plan scans the assignments, and how many matters it reads. */
+const planWork = (root: unknown) => {
+  const nodes = planNodes(root);
+  const scansOf = (relation: string) =>
+    nodes.filter((node) => node["Relation Name"] === relation);
+  return {
+    assignmentScans: scansOf("workspace_members").reduce(
+      (sum, node) => sum + node["Actual Loops"],
+      0,
+    ),
+    mattersRead: scansOf("workspaces").reduce(
+      (sum, node) =>
+        sum +
+        node["Actual Loops"] *
+          (node["Actual Rows"] + node["Rows Removed by Filter"]),
+      0,
+    ),
+  };
+};
+
+/** Matters each person of the plan fixture is assigned to. */
+const ASSIGNED = 500;
 
 const requireDatabaseUrl = () =>
   process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
@@ -337,13 +359,14 @@ describe.skipIf(!enabled)("the matter access function", () => {
     PROPERTY_TIMEOUT_MS,
   );
 
-  test("reads the member's assignments once, under a stored and a fresh plan", async () => {
+  test("reads the member's assignments once and their matters alone, under a stored and a fresh plan", async () => {
     await withGatedTestClients(requireDatabaseUrl(), async ({ openClient }) => {
       const { db } = openClient({ max: 1 });
       await inRolledBackTransaction(db, async (tx) => {
         const firm = mintAuthProviderId<"organization">();
         // Many small firms beside one with many matters and long assignment
-        // lists: the averages then favour asking matter by matter.
+        // lists: the averages then favour asking matter by matter, or reading
+        // every matter there is.
         await tx.execute(sql`
           INSERT INTO organization (id, name, slug, created_at)
           SELECT ${firm} || suffix, 'Access fixture', ${firm} || suffix, ${CREATED_AT.toISOString()}::timestamptz
@@ -372,7 +395,7 @@ describe.skipIf(!enabled)("the matter access function", () => {
         await tx.execute(sql`
           INSERT INTO workspace_members (id, workspace_id, user_id)
           SELECT gen_random_uuid(), md5(${firm} || '-w' || (1 + (p * 97 + k) % 3000))::uuid, ${firm} || '-p' || p
-          FROM generate_series(1, 50) p, generate_series(1, 500) k
+          FROM generate_series(1, 50) p, generate_series(1, ${ASSIGNED}) k
         `);
         await tx.execute(sql`ANALYZE member, workspaces, workspace_members`);
 
@@ -392,7 +415,7 @@ describe.skipIf(!enabled)("the matter access function", () => {
               .replaceAll("p_user_id", () => "$2")}`,
           ),
         );
-        const scans = new Map<string, number>();
+        const work = new Map<string, ReturnType<typeof planWork>>();
         for (const mode of ["force_generic_plan", "force_custom_plan"]) {
           // db-await-in-loop: one plan mode after the other on the one connection.
           await tx.execute(
@@ -413,12 +436,13 @@ describe.skipIf(!enabled)("the matter access function", () => {
               ),
             ),
           );
-          scans.set(mode, assignmentScans(explained["QUERY PLAN"][0].Plan));
+          work.set(mode, planWork(explained["QUERY PLAN"][0].Plan));
         }
         await tx.execute(sql`DEALLOCATE member_matters`);
-        expect(Object.fromEntries(scans)).toEqual({
-          force_generic_plan: 1,
-          force_custom_plan: 1,
+        const expected = { assignmentScans: 1, mattersRead: ASSIGNED };
+        expect(Object.fromEntries(work)).toEqual({
+          force_generic_plan: expected,
+          force_custom_plan: expected,
         });
       });
     });
