@@ -709,6 +709,10 @@ const refusedStarts = (
 
 export const FAKE_SCENARIOS = {
   queue_closing: [{ expect: "initialize", error: fullQueue }],
+  queue_given_up: [
+    { expect: "initialize", error: fullQueue },
+    { expect: "initialize", result: {} },
+  ],
   queue_full: refusedStarts(fullQueue),
   queue_persistent: refusedStarts(fullQueue, fullQueue, fullQueue),
   queue_null: refusedStarts({ ...fullQueue, data: null }),

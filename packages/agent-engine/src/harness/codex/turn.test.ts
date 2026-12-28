@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
@@ -449,4 +450,65 @@ describe("what Codex says about the turn's setup", () => {
     ]);
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
+});
+
+test("a continuation stops being wanted once the member interrupts the turn", async () => {
+  const requested = Promise.withResolvers<() => boolean>();
+  const session = new CodexTurnSession({
+    workspaceDir: "/tmp/chat",
+    gracePeriodMs: 10,
+    detached: () => undefined,
+    stellaServer: "stella",
+    browserServers: new Set(),
+    capacityRetry: {
+      maxAttempts: 1,
+      baseDelayMs: 0,
+      maxDelayMs: 0,
+      sleep: async () => {
+        await Promise.resolve();
+      },
+    },
+    background: {
+      keep: async () => await Promise.resolve(null),
+      stopBackground: async () => {
+        await Promise.resolve();
+      },
+    },
+  });
+  session.attach({
+    request: async () => Result.ok({}),
+    requestWhile: async (wanted) => {
+      requested.resolve(wanted);
+      return await Promise.withResolvers<never>().promise;
+    },
+    notify: () => undefined,
+    respond: () => undefined,
+    respondError: () => undefined,
+    pid: 0,
+    exited: Promise.withResolvers<never>().promise,
+    missedDeadline: () => false,
+    closeInput: () => undefined,
+    kill: async () => ({ exitCode: 0, signal: null }),
+  });
+  session.begin({
+    threadId: MAIN_THREAD,
+    turnId: MAIN_TURN,
+    startedAt: 1,
+    continuation: { type: "fresh" },
+  });
+  session.handlers.notification("turn/completed", {
+    threadId: MAIN_THREAD,
+    turn: {
+      id: MAIN_TURN,
+      status: "failed",
+      error: {
+        message: "Selected model is at capacity.",
+        codexErrorInfo: "serverOverloaded",
+      },
+    },
+  });
+  const wanted = await requested.promise;
+  expect(wanted()).toBe(true);
+  await session.turn().interrupt();
+  expect(wanted()).toBe(false);
 });

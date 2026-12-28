@@ -1354,13 +1354,14 @@ describe("Codex adapter over a stdio app-server", () => {
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
-  test("closing input preserves a full queue refusal without sending again", async () => {
+  /** The app-server client alone, on a scripted server. */
+  const queueClient = (scenario: "queue_closing" | "queue_given_up") => {
     const root = mkdtempSync(path.join(tmpdir(), "stella-queue-"));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const started = startAppServer({
       launch: {
         executable: process.execPath,
-        args: [FAKE_SERVER, "queue_closing"],
+        args: [FAKE_SERVER, scenario],
       },
       protocolLog: PROTOCOL_LOG_OFF,
       detached: createDetached((error) => {
@@ -1382,11 +1383,25 @@ describe("Codex adapter over a stdio app-server", () => {
     if (Result.isError(started)) {
       throw started.error;
     }
-    const client = started.value;
+    return started.value;
+  };
+
+  test("closing input preserves a full queue refusal without sending again", async () => {
+    const client = queueClient("queue_closing");
     const pending = client.request("initialize", {});
     client.closeInput();
     const answered = await pending;
     await client.exited;
+    expect(Result.isError(answered) && answered.error.admission).toBe(
+      "queue_full",
+    );
+  });
+
+  test("a start its caller gave up during the wait is not sent again", async () => {
+    const client = queueClient("queue_given_up");
+    // The server admits a second request, so the refusal shows none was sent.
+    const answered = await client.requestWhile(() => false, "initialize", {});
+    await client.kill();
     expect(Result.isError(answered) && answered.error.admission).toBe(
       "queue_full",
     );

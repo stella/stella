@@ -81,6 +81,14 @@ export type AppServerClient = {
   request: (
     ...call: CodexClientRequestCall<(answer: AppServerAnswer) => void>
   ) => Promise<AppServerAnswer>;
+  /**
+   * As `request`, for a start its caller may give up: one the full queue
+   * refused is sent again only while `wanted` holds.
+   */
+  requestWhile: (
+    wanted: () => boolean,
+    ...call: CodexClientRequestCall<(answer: AppServerAnswer) => void>
+  ) => Promise<AppServerAnswer>;
   notify: (method: CodexClientNotificationMethod, params?: unknown) => void;
   respond: (id: CodexRequestId, result: unknown) => void;
   respondError: (id: CodexRequestId, code: number, message: string) => void;
@@ -199,37 +207,41 @@ export const startAppServer = ({
     return answer;
   };
 
+  const requestWhile: AppServerClient["requestWhile"] = async (
+    wanted,
+    ...call
+  ) => {
+    let answer = await send(...call);
+    const [method, , onAnswer] = call;
+    // A steer or interrupt can lose its target during backoff. An answer
+    // hook has already observed the rejection in wire order.
+    if (
+      onAnswer !== undefined ||
+      !(
+        STARTUP_REQUESTS.has(method) ||
+        method === "turn/start" ||
+        method === "account/read"
+      )
+    ) {
+      return answer;
+    }
+    for (const delay of QUEUE_RETRY_DELAYS_MS) {
+      if (Result.isOk(answer) || answer.error.admission !== "queue_full") {
+        break;
+      }
+      await Bun.sleep(delay);
+      if (state.stopping || server.missedDeadline() || !wanted()) {
+        break;
+      }
+      answer = await send(...call);
+    }
+    return answer;
+  };
+
   return Result.ok({
     pid: server.pid,
-    request: async (
-      ...call: CodexClientRequestCall<(answer: AppServerAnswer) => void>
-    ) => {
-      let answer = await send(...call);
-      const [method, , onAnswer] = call;
-      // A steer or interrupt can lose its target during backoff. An answer
-      // hook has already observed the rejection in wire order.
-      if (
-        onAnswer !== undefined ||
-        !(
-          STARTUP_REQUESTS.has(method) ||
-          method === "turn/start" ||
-          method === "account/read"
-        )
-      ) {
-        return answer;
-      }
-      for (const delay of QUEUE_RETRY_DELAYS_MS) {
-        if (Result.isOk(answer) || answer.error.admission !== "queue_full") {
-          break;
-        }
-        await Bun.sleep(delay);
-        if (state.stopping || server.missedDeadline()) {
-          break;
-        }
-        answer = await send(...call);
-      }
-      return answer;
-    },
+    request: async (...call) => await requestWhile(() => true, ...call),
+    requestWhile,
     notify: (method, params) => {
       server.write(params === undefined ? { method } : { method, params });
     },
