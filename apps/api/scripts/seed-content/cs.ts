@@ -1510,7 +1510,7 @@ export const CS_SEED_CONTENT = {
       firstCriticalCitation,
       secondCriticalCitation,
     }) =>
-      `Zde je přehled dopadů podle protistran. Na ${feminineAccusative(consentCount)} ${plural(consentCount, "protistranu", "protistrany", "protistran")}, ${plural(consentCount, "u níž", "u nichž", "u nichž")} je třeba posoudit souhlas nebo ukončení, připadá ${share} hodnoty smluv v datové místnosti (${consentValue} z ${totalValue}); v čele stojí ${
+      `Na ${feminineAccusative(consentCount)} ${plural(consentCount, "protistranu", "protistrany", "protistran")}, ${plural(consentCount, "u níž", "u nichž", "u nichž")} je třeba posoudit souhlas nebo ukončení, připadá ${share} hodnoty smluv v datové místnosti (${consentValue} z ${totalValue}); v čele stojí ${
         criticalCount === 1
           ? "smlouva"
           : `${feminineCount(criticalCount)} ${plural(criticalCount, "smlouva", "smlouvy", "smluv")}`
