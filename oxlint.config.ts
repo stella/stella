@@ -3479,7 +3479,7 @@ const config = {
         "apps/web/src/components/inspector/inspector-panel.tsx",
         "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.tsx",
-        "apps/web/src/components/workspaces/cell-metadata-flags.tsx",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags.tsx",
       ],
       rules: {
         "react/exhaustive-effect-dependencies": "off",
@@ -7267,7 +7267,7 @@ const config = {
       files: [
         "apps/web/src/components/inspector/entity-metadata-panel.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/table-column.tsx",
-        "apps/web/src/components/workspaces/kanban/kanban-card.tsx",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.tsx",
       ],
       rules: {
         "no-workspace-field-value-drift/no-workspace-field-value-drift":

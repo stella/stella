@@ -37,14 +37,7 @@ import { Label } from "@stll/ui/label";
 import { Loader } from "@stll/ui/loader";
 import { stellaToast } from "@stll/ui/toast";
 
-import { DocumentLanguagePicker } from "@/components/document-language-picker";
 import { DOCUMENT_TRANSLATION_TARGET_CODES } from "@/components/document-language-picker.logic";
-import {
-  documentTranslationPreparationOptions,
-  type DocumentTranslationRun,
-  documentTranslationRunOptions,
-  isDocumentTranslationRunActive,
-} from "@/components/document-translation-queries";
 import {
   activeTranslationChoice,
   canStartDocumentTranslation,
@@ -78,6 +71,13 @@ import { ensureRouteQueryData } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
+import { DocumentLanguagePicker } from "@/routes/_protected.workspaces/$workspaceId/-components/document-language-picker";
+import {
+  documentTranslationPreparationOptions,
+  type DocumentTranslationRun,
+  documentTranslationRunOptions,
+  isDocumentTranslationRunActive,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/document-translation-queries";
 
 type TranslateDocumentDialogCommonProps = {
   workspaceId: string;

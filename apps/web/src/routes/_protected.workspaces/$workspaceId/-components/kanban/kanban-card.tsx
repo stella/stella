@@ -21,8 +21,6 @@ import { InlineEdit } from "@/components/inline-edit";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { UserIdentity } from "@/components/user-avatar";
-import { ActiveEditBadge } from "@/components/workspaces/active-edit-badge";
-import { useCellMetadataFlags } from "@/components/workspaces/cell-metadata-flags";
 import { EditableField } from "@/components/workspaces/editable-field";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import {
@@ -30,22 +28,6 @@ import {
   getFirstFile,
   getInternalPropertyId,
 } from "@/components/workspaces/entity-utils";
-import { useInspectorFlash } from "@/components/workspaces/hooks/use-inspector-flash";
-import {
-  getKanbanCardMetadataVisibility,
-  getKanbanCardRenameInitialValue,
-  toKanbanCardDragItem,
-} from "@/components/workspaces/kanban/kanban-card.logic";
-import {
-  KANBAN_CARD_CONTENT_CLASS,
-  KANBAN_CARD_NAME_ROW_CLASS,
-} from "@/components/workspaces/kanban/kanban-card.pending";
-import { useIsKanbanCardSelected } from "@/components/workspaces/kanban/kanban-selection";
-import type { KanbanSelection } from "@/components/workspaces/kanban/kanban-selection";
-import { buildKanbanCardDragData } from "@/components/workspaces/kanban/kanban-selection.logic";
-import type { KanbanCardDragItem } from "@/components/workspaces/kanban/kanban-selection.logic";
-import { RowActions } from "@/components/workspaces/row-actions";
-import { TaskBadges } from "@/components/workspaces/tasks/task-badges";
 import {
   isTaskPriority,
   isTaskStatus,
@@ -69,6 +51,24 @@ import {
   SELECTION_GESTURE,
   selectionGestureForModifiers,
 } from "@/lib/workspaces/multi-selection.logic";
+import { ActiveEditBadge } from "@/routes/_protected.workspaces/$workspaceId/-components/active-edit-badge";
+import { useCellMetadataFlags } from "@/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags";
+import { useInspectorFlash } from "@/routes/_protected.workspaces/$workspaceId/-components/hooks/use-inspector-flash";
+import {
+  getKanbanCardMetadataVisibility,
+  getKanbanCardRenameInitialValue,
+  toKanbanCardDragItem,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.logic";
+import {
+  KANBAN_CARD_CONTENT_CLASS,
+  KANBAN_CARD_NAME_ROW_CLASS,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.pending";
+import { useIsKanbanCardSelected } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection";
+import type { KanbanSelection } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection";
+import { buildKanbanCardDragData } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
+import type { KanbanCardDragItem } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
+import { RowActions } from "@/routes/_protected.workspaces/$workspaceId/-components/row-actions";
+import { TaskBadges } from "@/routes/_protected.workspaces/$workspaceId/-components/tasks/task-badges";
 
 type KanbanCardProps = {
   context?: ReactNode;

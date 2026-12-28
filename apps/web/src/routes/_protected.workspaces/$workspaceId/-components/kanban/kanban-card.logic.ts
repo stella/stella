@@ -3,8 +3,8 @@ import {
   getFirstFile,
   getInternalPropertyId,
 } from "@/components/workspaces/entity-utils";
-import type { KanbanCardDragItem } from "@/components/workspaces/kanban/kanban-selection.logic";
 import type { WorkspaceEntity, WorkspaceField } from "@/lib/types";
+import type { KanbanCardDragItem } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 
 export type KanbanCardMetadataVisibility = {
   showStatus: boolean;

@@ -69,11 +69,6 @@ import {
 } from "@/components/inspector/pdf-sign-action";
 import { resolvePdfSignTarget } from "@/components/inspector/pdf-signing.logic";
 import Tooltip from "@/components/tooltip";
-import { TranslateDocumentDialog } from "@/components/translate-document-dialog";
-import {
-  CellLockMenuItem,
-  CellMetadataMenuSection,
-} from "@/components/workspaces/cell-metadata-flags";
 import { CopyToMatterDialog } from "@/components/workspaces/copy-to-matter-dialog";
 import {
   buildSelectionParentLookup,
@@ -85,12 +80,6 @@ import {
   getFirstFile,
 } from "@/components/workspaces/entity-utils";
 import { useEntitiesCountLimit } from "@/components/workspaces/hooks/use-limits";
-import { useRetryCell } from "@/components/workspaces/hooks/use-retry-cell";
-import { WithOcrBatchHelp } from "@/components/workspaces/ocr-batch-help";
-import {
-  manualOcrSuccessKey,
-  requestManualOcr,
-} from "@/components/workspaces/request-manual-ocr";
 import {
   canRunManualOcr,
   getDesktopEditLockState,
@@ -172,6 +161,17 @@ import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
 import { workflowActionsDisabled } from "@/lib/workspaces/queries/workspace.logic";
 import { useWorkspaceViewParams } from "@/lib/workspaces/use-workspace-view-params";
+import {
+  CellLockMenuItem,
+  CellMetadataMenuSection,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags";
+import { useRetryCell } from "@/routes/_protected.workspaces/$workspaceId/-components/hooks/use-retry-cell";
+import { WithOcrBatchHelp } from "@/routes/_protected.workspaces/$workspaceId/-components/ocr-batch-help";
+import {
+  manualOcrSuccessKey,
+  requestManualOcr,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/request-manual-ocr";
+import { TranslateDocumentDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog";
 
 export type VirtualAnchor = {
   getBoundingClientRect: () => DOMRect;

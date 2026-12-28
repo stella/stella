@@ -4,16 +4,6 @@ import { panic } from "better-result";
 import { createStore } from "zustand";
 
 import {
-  applyMarqueeSelection,
-  getDraggedItems,
-  rectsIntersect,
-} from "@/components/workspaces/kanban/kanban-selection.logic";
-import type {
-  KanbanCardDragItem,
-  MarqueeMode,
-  ViewportRect,
-} from "@/components/workspaces/kanban/kanban-selection.logic";
-import {
   applySelectionGesture,
   SELECTION_GESTURE,
 } from "@/lib/workspaces/multi-selection.logic";
@@ -21,6 +11,16 @@ import type {
   MultiSelection,
   SelectionGesture,
 } from "@/lib/workspaces/multi-selection.logic";
+import {
+  applyMarqueeSelection,
+  getDraggedItems,
+  rectsIntersect,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
+import type {
+  KanbanCardDragItem,
+  MarqueeMode,
+  ViewportRect,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 
 /**
  * The selected cards, each with the drag item it last rendered as, so a drag

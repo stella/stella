@@ -58,10 +58,7 @@ import { AiColumnSelectionAction } from "@/components/workspaces/ai-column-run-c
 import { BulkAddColumns } from "@/components/workspaces/bulk-add-columns";
 import { getInternalPropertyId } from "@/components/workspaces/entity-utils";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
-import { RowActions } from "@/components/workspaces/row-actions";
 import type { ColumnToggleGroup } from "@/components/workspaces/table/column-toggle";
-import { KanbanGroupingSettings } from "@/components/workspaces/view-grouping-controls";
-import { useFilterControls } from "@/components/workspaces/view-toolbar-filters";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { sessionFetch } from "@/lib/account/session-fetch";
@@ -101,6 +98,9 @@ import { isTableView } from "@/lib/workspaces/view-layout";
 import { ExistingFileOrganizerDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog";
 import { ExtractionRunProgress } from "@/routes/_protected.workspaces/$workspaceId/-components/extraction-run-progress";
 import { selectedColumnRun } from "@/routes/_protected.workspaces/$workspaceId/-components/property-popover.logic";
+import { RowActions } from "@/routes/_protected.workspaces/$workspaceId/-components/row-actions";
+import { KanbanGroupingSettings } from "@/routes/_protected.workspaces/$workspaceId/-components/view-grouping-controls";
+import { useFilterControls } from "@/routes/_protected.workspaces/$workspaceId/-components/view-toolbar-filters";
 import { ExportReportControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/export-report-dialog";
 import { TranslateAnswersControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/translate-answers-control";
 import {

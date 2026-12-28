@@ -29,16 +29,6 @@ import {
 } from "@/components/review-flags";
 import Tooltip from "@/components/tooltip";
 import { UserIdentityAvatar } from "@/components/user-avatar";
-import {
-  type CellChange,
-  type CellEdit,
-  cellOverrideKey,
-  type CellTarget,
-  cellValues,
-  requestedLock,
-  useCellMetadataOverridesStore,
-} from "@/components/workspaces/cell-metadata-overrides-store";
-import { retainUntilCellRead } from "@/components/workspaces/cell-metadata-refresh";
 import { useTimedSave } from "@/hooks/use-timed-save";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -49,6 +39,16 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceCellMetadata } from "@/lib/types";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
+import {
+  type CellChange,
+  type CellEdit,
+  cellOverrideKey,
+  type CellTarget,
+  cellValues,
+  requestedLock,
+  useCellMetadataOverridesStore,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-overrides-store";
+import { retainUntilCellRead } from "@/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-refresh";
 
 const NO_MANUAL_FLAGS: readonly ReviewFlag[] = Object.freeze([]);
 

@@ -16,17 +16,17 @@ import {
   getInternalPropertyId,
   resolveKanbanGroupBy,
 } from "@/components/workspaces/entity-utils";
-import { isGroupableProperty } from "@/components/workspaces/kanban/kanban-view.logic";
 import { resolveDocumentTypeClassifier } from "@/components/workspaces/table/group-columns";
+import type { WorkspaceProperty } from "@/lib/types";
+import { isPlaybookVerdictProperty } from "@/lib/workspaces/playbook-verdicts";
+import { isGroupableProperty } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.logic";
 import {
   GROUP_BY_NONE_VALUE,
   groupByChoiceLabelKey,
   GroupByControlRow,
   KANBAN_SETTINGS_BUTTON,
   KanbanSettingsTriggerContent,
-} from "@/components/workspaces/view-grouping-controls.pending";
-import type { WorkspaceProperty } from "@/lib/types";
-import { isPlaybookVerdictProperty } from "@/lib/workspaces/playbook-verdicts";
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view-grouping-controls.pending";
 
 type AdditionalViewGroup = { id: string; label: string };
 const EMPTY_ADDITIONAL_GROUPS: readonly AdditionalViewGroup[] = [];
