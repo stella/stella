@@ -3441,7 +3441,7 @@ const HEALTHY_INDEX_GATE: OnlineIndexGateOptions = {
 type PlainMigrateOptions = {
   session: ReservedSQL;
   observer: ReservedSQL;
-  /** Repairs of the test's own; without them the registered ones apply. */
+  /** Without `requiredRepairs`, the registered declarations apply. */
   online: Pick<
     NonNullable<Parameters<typeof runOnlineMigrations>[1]>,
     "repairs" | "requiredRepairs"
@@ -3581,19 +3581,27 @@ describe.skipIf(!enabled)("an index that waits for a repair", () => {
             "SELECT id, (to_jsonb(invoices) - 'number_duplicate')::text AS stored FROM invoices ORDER BY id",
           );
         const readState = async () => ({
-          marked: await owner.unsafe<{ id: string }[]>(
-            "SELECT id FROM invoices WHERE number_duplicate",
-          ),
-          index: await owner.unsafe<{ file: number; valid: boolean }[]>(
-            "SELECT c.relfilenode::int AS file, i.indisvalid AS valid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'invoices_seller_number_uidx'",
-          ),
+          marked: [
+            ...(await owner.unsafe<{ id: string }[]>(
+              "SELECT id FROM invoices WHERE number_duplicate",
+            )),
+          ],
+          index: [
+            ...(await owner.unsafe<{ file: number; valid: boolean }[]>(
+              "SELECT c.relfilenode::int AS file, i.indisvalid AS valid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'invoices_seller_number_uidx'",
+            )),
+          ],
         });
+        const migrate = async () =>
+          await runPlainMigrate({
+            session,
+            observer,
+            online: { repairs: ONLINE_MIGRATION_REPAIRS },
+          });
         const invoicesBefore = await readInvoices();
-        expect(await readState()).toMatchObject({ marked: [], index: [] });
+        expect(await readState()).toEqual({ marked: [], index: [] });
 
-        expect(await runPlainMigrate({ session, observer, online: {} })).toBe(
-          "applied",
-        );
+        expect(await migrate()).toBe("applied");
         const settled = await readState();
         expect(settled).toMatchObject({
           marked: [{ id: ID }],
@@ -3601,9 +3609,7 @@ describe.skipIf(!enabled)("an index that waits for a repair", () => {
         });
         expect(await readInvoices()).toEqual(invoicesBefore);
 
-        expect(await runPlainMigrate({ session, observer, online: {} })).toBe(
-          "applied",
-        );
+        expect(await migrate()).toBe("applied");
         expect(await readState()).toEqual(settled);
         expect(await readInvoices()).toEqual(invoicesBefore);
       } finally {
