@@ -761,8 +761,9 @@ export const RowActions = ({
     });
   };
 
-  const handleOpenInDesktop = () => openDesktopWithFeedback(false);
-  const forceTakeoverWithFeedback = () => openDesktopWithFeedback(true);
+  const handleOpenInDesktop = async () => await openDesktopWithFeedback(false);
+  const forceTakeoverWithFeedback = async () =>
+    await openDesktopWithFeedback(true);
 
   const handleReleaseLock = async () => {
     if (!file || desktopEditFileType === null) {
