@@ -23,6 +23,7 @@ import {
   type ExclusiveCitationGraphTransaction,
   runExclusiveCitationGraphTransactionAfter,
 } from "@/api/lib/case-law/citation-graph-transaction";
+import { citationIdentifierMatchKeySql } from "@/api/lib/case-law/citation-identifier-match-key";
 import { resolvableHolderSql } from "@/api/lib/case-law/citation-resolution";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
@@ -199,7 +200,17 @@ async function compareOutgoing(
       with pairs as (
         select l.ctid as live,to_jsonb(l)-'ctid' as actual,
           case when s is distinct from null then jsonb_populate_record(s,
-            ${citation ? sql`(${labels}::text::jsonb->s.id::text) ||` : sql``}
+            ${
+              // The trigger folds this key on every write, also for a row saved without one.
+              citation
+                ? sql`(${labels}::text::jsonb->s.id::text) || jsonb_build_object('identifier_match_key',${citationIdentifierMatchKeySql(
+                    {
+                      normalizedIdentifierValue: sql`s.normalized_identifier_value`,
+                      citationKey: sql`s.citation_key`,
+                    },
+                  )}) ||`
+                : sql``
+            }
             case when l.ctid is not null then ${keep}
             when ${target} is not null and not exists (
               select from ${d} holder where holder.id=${target}

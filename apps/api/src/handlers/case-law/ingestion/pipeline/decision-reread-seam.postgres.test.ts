@@ -2291,6 +2291,37 @@ if (!databaseUrl || !runPostgresTests) {
         reviewExtractionVersion: fixture.before.reviewExtractionVersion,
       });
     });
+    for (const missing of [false, true]) {
+      test(`restore folds the key of a citation saved without one, missing=${missing}`, async () => {
+        const fixture = await storedFixture();
+        const { id } = fixture.row;
+        await db.insert(caseLawCitations).values({
+          citingDecisionId: id,
+          citationText: citedNumber,
+          citationKey: citationFixtureKeyOf(citedNumber),
+        });
+        const folded = await readOutgoing(id);
+        await db.transaction(async (tx) => {
+          await tx.execute(
+            sql`ALTER TABLE case_law_citations DISABLE TRIGGER case_law_citations_identifier_match_key`,
+          );
+          await tx
+            .update(caseLawCitations)
+            .set({ identifierMatchKey: null })
+            .where(eq(caseLawCitations.citingDecisionId, id));
+          await tx.execute(
+            sql`ALTER TABLE case_law_citations ENABLE TRIGGER case_law_citations_identifier_match_key`,
+          );
+        });
+        expect(await readOutgoing(id)).not.toEqual(folded);
+        const { restore } = await reread(fixture);
+        if (missing) {
+          await removeOutgoing(id);
+        }
+        expect(await restore(true)).toBe(0);
+        expect(new Set(await readOutgoing(id))).toEqual(new Set(folded));
+      });
+    }
     test("restore puts back a missing generated review alone", async () => {
       const fixture = await storedFixture();
       const { id } = fixture.row;
