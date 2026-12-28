@@ -477,3 +477,46 @@ test("the new group form leaves the picture its size", async ({ page }) => {
     .evaluate((element) => element.getBoundingClientRect().height);
   expect(picture).toBeGreaterThan(150);
 });
+
+test("a preview shown while a tall picture loads stays in its frame", async ({
+  page,
+}, testInfo) => {
+  const size = { height: 1154, width: 868 };
+  await page.setViewportSize(size);
+  await page.setContent(INVOICE_HTML);
+  const png = await page.screenshot({ scale: "css" });
+  await page.setViewportSize({ height: 720, width: 1000 });
+  const context = imageContext(png.byteLength);
+  await installTauriIpc(page, {
+    windowLabel: "clipboard-editor",
+    unhandled: "resolveUndefined",
+    arg: {
+      context: { ...context, item: { ...context.item, ...size } },
+      png: png.toString("base64"),
+    },
+    handlers: ({ context: opened, png: base64 }) => ({
+      clipboard_get_editor_context: () => structuredClone(opened),
+      // The full-size picture never arrives.
+      clipboard_get_image: async () => {
+        await new Promise(() => {});
+      },
+      clipboard_get_image_preview: () => `data:image/png;base64,${base64}`,
+      get_desktop_appearance: () => "system",
+      get_desktop_language: () => "en",
+      registry_get_state: () => ({ status: "disconnected" }),
+    }),
+  });
+  await page.goto("/");
+  const picture = page.getByRole("img", { exact: true, name: "Image" });
+  await expect(picture).toHaveAttribute("src", /^data:/u);
+  await testInfo.attach("preview", { body: await page.screenshot() });
+
+  const shown = await picture.boundingBox();
+  const save = await page.getByRole("button", { name: "Save" }).boundingBox();
+  if (shown === null || save === null) {
+    throw new TypeError("The preview or the Save button has no size");
+  }
+  expect(shown.height).toBeGreaterThan(150);
+  expect(shown.y + shown.height).toBeLessThan(save.y);
+  expect(shown.width).toBeLessThanOrEqual(size.width);
+});
