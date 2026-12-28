@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        pair: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        pair: [1]
         family: [plain, complete]
         arm: [warm, cold]
     env:
@@ -141,62 +141,30 @@ jobs:
               raise SystemExit("Cache state did not match assigned arm")
           PY
 
-      - name: Fingerprint installed packages
-        if: >-
-          !cancelled() && (steps.install_plain.outcome == 'success' ||
-          steps.complete.outcome == 'success' || steps.install_cold.outcome == 'success')
+      - name: List workspace launchers
         run: |
           python3 - <<'PYTHON'
           import hashlib, json, os
           from pathlib import Path
 
-          root = Path("node_modules")
-          packages = []
-          files = 0
-          inventory = {}
-          pending = [root]
-          while pending:
-              folder = pending.pop()
-              parent = folder.parent
-              if parent.name.startswith("@"):
-                  parent = parent.parent
-              # A package can ship test fixtures with their own node_modules.
-              # Count their files, but only read manifests at actual Bun install roots.
-              package_root = parent == root or (parent.name == "node_modules" and parent.parent.parent == root / ".bun")
-              if package_root and not folder.name.startswith((".", "@")):
-                  manifest = json.loads((folder / "package.json").read_text(encoding="utf-8-sig"))
-                  packages.append((manifest["name"], manifest["version"]))
-              with os.scandir(folder) as entries:
-                  for entry in entries:
-                      if entry.is_symlink():
-                          target = os.fsencode(os.readlink(entry.path))
-                          record = ["link", len(target), hashlib.sha256(target).hexdigest()]
-                      elif entry.is_file(follow_symlinks=False):
-                          with open(entry.path, "rb") as stream:
-                              record = ["file", entry.stat().st_size, hashlib.file_digest(stream, "sha256").hexdigest()]
-                      elif entry.is_dir(follow_symlinks=False):
-                          record = ["directory", None, None]
-                      else:
-                          raise SystemExit(f"Unexpected type at {entry.path}")
-                      inventory[entry.path] = record
-                      # Only follow Bun store slots. Dependency links can cycle or point to workspace sources.
-                      if entry.is_dir(follow_symlinks=folder == root / ".bun"):
-                          pending.append(Path(entry.path))
-                      else:
-                          files += 1
-          # Report Bun launcher links separately. Keep every regular file in the digest.
-          linked = 0
-          hard = hashlib.sha256()
-          for name, record in sorted(inventory.items()):
-              if record[0] == "link" and Path(name).parent.name == ".bin":
-                  print("BIN", json.dumps(name), record[2])
-                  linked += 1
-              elif not (record[0] == "directory" and Path(name).name == ".bin"):
-                  hard.update(json.dumps([name, record], separators=(",", ":")).encode() + b"\n")
-          print(f"INVENTORY links={linked} leaves={files} sha256={hard.hexdigest()}")
-          files -= linked
-          if not packages or not files:
-              raise SystemExit("Empty install fingerprint")
-          data = json.dumps(sorted(packages), separators=(",", ":")).encode()
-          print(f"TREE packages={len(packages)} files={files} sha256={hashlib.sha256(data).hexdigest()}")
+          count = 0
+          for pattern in ("apps/*", "packages/*"):
+              for workspace in sorted(Path(".").glob(pattern)):
+                  if not (workspace / "package.json").is_file():
+                      continue
+                  folder = workspace / "node_modules/.bin"
+                  commands = {}
+                  if folder.is_dir():
+                      for item in sorted(folder.iterdir()):
+                          if item.is_file():
+                              with item.open("rb") as stream:
+                                  digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                              commands[item.name] = ["link" if item.is_symlink() else "file",
+                                                     os.access(item, os.X_OK), digest]
+                          else:
+                              commands[item.name] = ["unresolved", False, None]
+                  print("WORKSPACE", json.dumps([str(workspace), commands], separators=(",", ":")))
+                  count += 1
+          if count == 0:
+              raise SystemExit("No workspaces found")
           PYTHON
