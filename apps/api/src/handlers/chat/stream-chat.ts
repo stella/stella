@@ -3874,23 +3874,34 @@ const createStreamSettlement = ({
       refusal: actionAdmissionRefusal(abortSignal.reason),
     };
   };
+  /** What the source still holds back, under the turn's message ids: it has
+   *  not passed the read that gives them (`readSourceUntilCut`). */
+  const heldChunks = (): PublicStreamChunk[] =>
+    (flushPendingSource?.() ?? []).map((chunk) =>
+      "messageId" in chunk && typeof chunk.messageId === "string"
+        ? { ...chunk, messageId: mapMessageId(chunk.messageId) }
+        : chunk,
+    );
+  /** Stores how the turn ended. What comes back is stored text that viewers
+   *  have not been sent yet. */
   const terminalize = async ({
     flushProcessor = false,
     outcome,
   }: {
     flushProcessor?: boolean;
     outcome: ChatTurnOutcome;
-  }): Promise<void> => {
+  }): Promise<PublicStreamChunk[]> => {
     if (terminal.state === "settled") {
-      return;
+      return [];
     }
-    if (isStoppedOutcome(outcome) && flushPendingSource !== undefined) {
-      for (const chunk of flushPendingSource()) {
-        trackIncompleteToolCallInput(chunk, rawArgumentsByIncompleteToolCallId);
-        processor.processChunk(chunk);
-      }
+    // Text held back until it can be read whole is the answer's however the
+    // turn ends. A source that ends by itself has released its own.
+    const held = heldChunks();
+    for (const chunk of held) {
+      trackIncompleteToolCallInput(chunk, rawArgumentsByIncompleteToolCallId);
+      processor.processChunk(chunk);
     }
-    if (flushProcessor) {
+    if (flushProcessor || held.length > 0) {
       finalizeResponseProcessor(processor);
     }
     // An empty completion is a provider outcome: the model streamed no
@@ -3935,6 +3946,7 @@ const createStreamSettlement = ({
           });
     terminal.state = "settled";
     await onFinish({ outcome, responseMessage: terminalResponseMessage });
+    return checkpoint === undefined ? held : [];
   };
   const admissionFailureChunks = function* (
     outcome: ChatTurnOutcome,
@@ -3959,7 +3971,10 @@ const createStreamSettlement = ({
       const outcome = admissionCutByControl()
         ? cutShortOutcome()
         : admissionLossOutcome();
-      await terminalize({ flushProcessor: admissionCutByControl(), outcome });
+      yield* await terminalize({
+        flushProcessor: admissionCutByControl(),
+        outcome,
+      });
       yield* deferredRunFinishedChunks.splice(0);
       yield* admissionFailureChunks(outcome);
     };
@@ -4864,7 +4879,7 @@ export const processServerChatStream = async function* ({
       if (lifecycle === "failed") {
         const failure = failedRunDetails({ chunk, sourceChunk });
         runState.usage = failure.usage ?? runState.usage;
-        await terminalize({
+        yield* await terminalize({
           flushProcessor: true,
           outcome: failure.outcome,
         });
@@ -4896,7 +4911,7 @@ export const processServerChatStream = async function* ({
       runCancelled: runState.cancelled,
       toolCallsWithCompleteInput,
     });
-    await terminalize({
+    yield* await terminalize({
       // A stopped outcome flushes the pending source into the processor,
       // which has to be finalized again for that content to reach the message.
       flushProcessor: isStoppedOutcome(outcome),
@@ -4906,7 +4921,7 @@ export const processServerChatStream = async function* ({
   } catch (error) {
     if (admissionLost()) {
       const outcome = admissionLossOutcome();
-      await terminalize({ outcome });
+      yield* await terminalize({ outcome });
       yield* deferredRunFinishedChunks.splice(0);
       yield* admissionFailureChunks(outcome);
       return;
@@ -4914,7 +4929,7 @@ export const processServerChatStream = async function* ({
     const kind = classifyAIError(error);
     if (abortSignal.aborted) {
       reportCancelledStreamFailure(error, kind);
-      await terminalize({
+      yield* await terminalize({
         flushProcessor: true,
         outcome: cutShortOutcome(),
       });
@@ -4925,7 +4940,7 @@ export const processServerChatStream = async function* ({
       kind,
       fingerprintKey: "chat.streamRun",
     });
-    await terminalize({
+    yield* await terminalize({
       flushProcessor: true,
       outcome: { type: "failed", error: kind },
     });
@@ -5325,16 +5340,22 @@ export const transformOutgoingStream = async function* ({
   });
   // A cut-short turn flushes synchronously: its tail is stamped from what the
   // turn already resolved, and a decision it had not loses only its number.
-  registerPendingFlush?.(() =>
+  const flushNow = (): StreamChunk[] =>
     stamper === undefined
       ? transform.flush()
-      : transform.flush().map((chunk) => stampedChunk(chunk, stamper)),
-  );
+      : transform.flush().map((chunk) => stampedChunk(chunk, stamper));
+  registerPendingFlush?.(flushNow);
 
-  for await (const chunk of source) {
-    for (const transformed of transform(chunk)) {
-      yield await stampChunk(transformed, stamper);
+  try {
+    for await (const chunk of source) {
+      for (const transformed of transform(chunk)) {
+        yield await stampChunk(transformed, stamper);
+      }
     }
+  } catch (error) {
+    // The text before the failure is still the answer's.
+    yield* flushNow();
+    throw error;
   }
 
   for (const flushed of transform.flush()) {
@@ -5813,23 +5834,29 @@ const createOutgoingChunkTransformer = ({
     return [chunk];
   };
 
-  const transform = (chunk: PublicStreamChunk): StreamChunk[] =>
-    withRestorations(
+  const releaseAll = (): StreamChunk[] => {
+    const chunks: StreamChunk[] = [
+      ...closeChunkMessage(),
+      ...[...buffers.values()].flatMap((held) => releaseHeld(held)),
+    ];
+    buffers.clear();
+    return chunks;
+  };
+
+  const transform = (chunk: PublicStreamChunk): StreamChunk[] => {
+    if (chunk.type === EventType.RUN_ERROR) {
+      return withRestorations([...releaseAll(), chunk]);
+    }
+    return withRestorations(
       holdStellaHrefs &&
         (chunk.type === EventType.TEXT_MESSAGE_CHUNK ||
           chunk.type === EventType.REASONING_MESSAGE_CHUNK)
         ? holdChunkText(chunk)
         : [...closeChunkMessage(), ...transformChunk(chunk)],
     );
-
-  transform.flush = (): StreamChunk[] => {
-    const chunks: StreamChunk[] = [
-      ...closeChunkMessage(),
-      ...[...buffers.values()].flatMap((held) => releaseHeld(held)),
-    ];
-    buffers.clear();
-    return withRestorations(chunks);
   };
+
+  transform.flush = (): StreamChunk[] => withRestorations(releaseAll());
 
   return transform;
 };

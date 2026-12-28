@@ -5524,6 +5524,140 @@ describe("chat stream client-disconnect persistence", () => {
     });
   }
 
+  // Each text ends in what may still become a placeholder, so its end is held
+  // back when the turn ends.
+  for (const text of ["Path C:\\", "See [PERSON", "Ask [PERSON_1]["]) {
+    for (const ending of [
+      "completed",
+      "run-error",
+      "source-error",
+      "stopped",
+      "owner-lost",
+      "deadline",
+      "disconnected",
+    ] as const) {
+      test(`"${text}" is stored and streamed whole when the turn ends: ${ending}`, async () => {
+        const { getResponseMessage, processor } = accumulatingProcessor();
+        const control = new AbortController();
+        const deadline = new AbortController();
+        const stored: { outcome: string; text: string }[] = [];
+        const source = async function* (): AsyncIterable<PublicStreamChunk> {
+          yield* streamChunks([
+            {
+              type: EventType.RUN_STARTED,
+              runId: "run-1",
+              threadId: "thread-1",
+            },
+            {
+              type: EventType.TEXT_MESSAGE_START,
+              messageId: "provider-message",
+              role: "assistant",
+            },
+            {
+              type: EventType.TEXT_MESSAGE_CONTENT,
+              delta: "Read it. ",
+              messageId: "provider-message",
+            },
+            {
+              type: EventType.TEXT_MESSAGE_CONTENT,
+              delta: text,
+              messageId: "provider-message",
+            },
+          ]);
+          switch (ending) {
+            case "completed":
+              yield* normalizeStreamChunk({
+                type: EventType.RUN_FINISHED,
+                finishReason: "stop",
+                runId: "run-1",
+                threadId: "thread-1",
+              });
+              return;
+            case "run-error":
+              yield {
+                type: EventType.RUN_ERROR,
+                message: "provider_unavailable",
+                code: "provider_unavailable",
+              };
+              return;
+            case "source-error":
+              throw new TypeError("The source failed");
+            // The provider has more to say when the run is cut.
+            case "stopped":
+              control.abort(RUN_CANCEL_REASON);
+              await Promise.withResolvers<undefined>().promise;
+              return;
+            case "owner-lost":
+              control.abort(CHAT_TURN_OWNER_LOST_REASON);
+              await Promise.withResolvers<undefined>().promise;
+              return;
+            case "deadline":
+              deadline.abort();
+              control.abort();
+              await Promise.withResolvers<undefined>().promise;
+              return;
+            case "disconnected":
+              yield { type: EventType.CUSTOM, name: "last", value: null };
+              return;
+            default:
+              ending satisfies never;
+          }
+        };
+        const persistenceVisible = transformPersistenceVisibleStream({
+          boundary: createBoundary([["[PERSON_1]", "Klára Hollensteiner"]]),
+          initialRestorationPlaceholders: new Set(),
+          restorationPairs: [],
+          source: source(),
+        });
+        const stream = processServerChatStream({
+          abortSignal: control.signal,
+          deadlineSignal: deadline.signal,
+          flushPendingSource: persistenceVisible.flushPending,
+          getResponseMessage,
+          initialMessages: [],
+          mapMessageId: createChatMessageIdMapper(() => messageId),
+          onFinish: ({ outcome, responseMessage }) => {
+            stored.push({
+              outcome:
+                outcome.type === "interrupted"
+                  ? `interrupted: ${outcome.reason}`
+                  : outcome.type,
+              text: textOf(responseMessage),
+            });
+          },
+          processor,
+          source: persistenceVisible,
+        });
+
+        const live: StreamChunk[] = [];
+        for await (const chunk of stream) {
+          if (chunk.type === EventType.CUSTOM && chunk.name === "last") {
+            break;
+          }
+          live.push(chunk);
+        }
+
+        const whole = `Read it. ${text.replace("[PERSON_1]", "Klára Hollensteiner")}`;
+        expect(stored.map((end) => end.text)).toEqual([whole]);
+        expect(stored.map((end) => end.outcome)).toEqual([
+          {
+            completed: "completed",
+            deadline: "interrupted: timeout",
+            disconnected: "interrupted: client-disconnected",
+            "owner-lost": "interrupted: owner-lost",
+            "run-error": "failed",
+            "source-error": "failed",
+            stopped: "cancelled",
+          }[ending],
+        ]);
+        // Whoever left reads the stored answer.
+        if (ending !== "disconnected") {
+          expect(collectText(live)).toBe(whole);
+        }
+      });
+    }
+  }
+
   test("runs the finish callback exactly once on natural completion", async () => {
     const { getResponseMessage, processor } = accumulatingProcessor();
     let finishCount = 0;
