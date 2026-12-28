@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
+import { ORGANIZATION_SIGN_IN_HEADER } from "@stll/api-contract/sso-entry";
 import { BETTER_AUTH_ORGANIZATION_OPTIONS } from "@stll/auth-model";
 
 import { api } from "@/lib/api";
@@ -37,13 +38,24 @@ export const organizationListOptions = (userId: string) =>
       queryKey: organizationKeys.list(userId),
       queryFn: async () => {
         const { authClient } = await import("@/lib/auth-client");
-        const result = await authClient.organization.list();
+        let throughCompany = false;
+        const result = await authClient.organization.list({
+          fetchOptions: {
+            onSuccess: ({ response }) => {
+              throughCompany =
+                response.headers.get(ORGANIZATION_SIGN_IN_HEADER) === "company";
+            },
+          },
+        });
 
         if (result.error) {
           throw toAuthClientError(result.error);
         }
 
-        return result.data;
+        return result.data.map((organization) => ({
+          ...organization,
+          ...(throughCompany ? { signIn: "company" as const } : {}),
+        }));
       },
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),

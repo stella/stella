@@ -1113,9 +1113,18 @@
     "reauthenticationRequired": "Ak chcete pokračovať v tejto akcii, prihláste sa znova.",
     "signIn": "Prihlásiť sa",
     "sso": {
+      "appAccess": "Aplikácia môže pracovať s organizáciou {organization}. Ak chcete vytvoriť novú organizáciu, prihláste sa {method} a aplikáciu znova pripojte.",
+      "appOnly": "Aplikácia môže pracovať iba s organizáciou {organization}.",
       "continueWithSso": "Pokračovať cez SSO",
+      "emailMethod": "e-mailom",
+      "ended": "Platnosť prihlásenia sa skončila. Ak chcete pokračovať, prihláste sa znova.",
+      "onlyOpen": "Prihlásenie prebehlo cez organizáciu {organization}, preto máte prístup iba k nej.",
+      "openAnother": "Ak chcete otvoriť inú organizáciu, prihláste sa {method} alebo cez danú organizáciu.",
+      "passwordMethod": "heslom",
+      "providerMethod": "cez účet {provider}",
       "signInRequiredDescription": "Táto organizácia vyžaduje prihlásenie cez svojho poskytovateľa identity. Vaše relácie v iných organizáciách zostávajú aktívne.",
-      "signInRequiredTitle": "Vyžaduje sa prihlásenie cez SSO"
+      "signInRequiredTitle": "Vyžaduje sa prihlásenie cez SSO",
+      "throughAnother": "Ak chcete otvoriť inú organizáciu, prihláste sa cez ňu."
     },
     "twoFactor": {
       "setUp": "Nastaviť dvojfaktorové overovanie",

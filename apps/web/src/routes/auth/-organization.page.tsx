@@ -59,6 +59,10 @@ import { toAuthClientError } from "@/lib/errors/auth";
 import { transformUnknownError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
 import {
+  isOrganizationSignInRequired,
+  openAnotherSignIn,
+} from "@/lib/errors/session-expired";
+import {
   notifyAuthClientError,
   notifyUserError,
 } from "@/lib/errors/user-toast";
@@ -120,6 +124,7 @@ export function OrganizationPage() {
 }
 
 const OrganizationFlow = ({ hydrated }: { hydrated: boolean }) => {
+  const t = useTranslations();
   const userId = routeApi.useRouteContext({ select: (ctx) => ctx.userId });
   const organizationView = queryView(useQuery(organizationListOptions(userId)));
   const redirectTo = routeApi.useSearch({
@@ -142,6 +147,19 @@ const OrganizationFlow = ({ hydrated }: { hydrated: boolean }) => {
 
   if (!hydrated || organizationView.type === "pending") {
     return <OrganizationPending />;
+  }
+  if (
+    organizationView.type === "error" &&
+    isOrganizationSignInRequired(organizationView.error)
+  ) {
+    return (
+      <OrganizationPageShell>
+        <p>{t("session.sso.ended")}</p>
+        <Button onClick={() => openAnotherSignIn(redirectTo ?? "/")}>
+          {t("auth.sso.signInAnotherWay")}
+        </Button>
+      </OrganizationPageShell>
+    );
   }
 
   if (

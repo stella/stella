@@ -36,6 +36,7 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { OrganizationSignInNotice } from "@/components/auth/organization-sign-in-notice";
 import { CreateOrganizationDialog } from "@/components/create-organization-dialog";
 import { DevSidebarGroup } from "@/components/dev-sidebar-group";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -63,6 +64,7 @@ import type { Role } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { readQueryResult } from "@/lib/errors/query-result";
+import { openAnotherSignIn } from "@/lib/errors/session-expired";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { getDisplayName } from "@/lib/get-display-name";
 import { roleTranslationKeys } from "@/lib/organization/consts";
@@ -409,6 +411,25 @@ const OrganizationMenuSection = ({
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>
+        {activeOrganization.signIn === "company" && (
+          <>
+            <OrganizationSignInNotice
+              purpose="open"
+              organization={activeOrganization.name}
+            />
+            <MenuItem
+              onClick={() =>
+                openAnotherSignIn(
+                  window.location.pathname +
+                    window.location.search +
+                    window.location.hash,
+                )
+              }
+            >
+              {t("auth.sso.signInAnotherWay")}
+            </MenuItem>
+          </>
+        )}
       </MenuGroup>
       <MenuItem onClick={onCreate}>
         <PlusIcon />

@@ -1113,9 +1113,18 @@
     "reauthenticationRequired": "Norėdami tęsti šį veiksmą, prisijunkite iš naujo.",
     "signIn": "Prisijungti",
     "sso": {
+      "appAccess": "Ši programa gali pasiekti organizaciją „{organization}“. Norėdami sukurti naują organizaciją, prisijunkite {method} ir iš naujo prijunkite programą.",
+      "appOnly": "Ši programa gali pasiekti tik organizaciją „{organization}“.",
       "continueWithSso": "Tęsti per SSO",
+      "emailMethod": "naudodami el. pašto adresą",
+      "ended": "Jūsų seansas baigėsi. Norėdami tęsti, prisijunkite iš naujo.",
+      "onlyOpen": "Prisijungėte per organizaciją „{organization}“, todėl galite atverti tik ją.",
+      "openAnother": "Norėdami atverti kitą organizaciją, prisijunkite {method} arba per tą organizaciją.",
+      "passwordMethod": "naudodami slaptažodį",
+      "providerMethod": "naudodami „{provider}“ paskyrą",
       "signInRequiredDescription": "Ši organizacija reikalauja prisijungti per savo tapatybės teikėją. Jūsų sesijos kitose organizacijose išlieka aktyvios.",
-      "signInRequiredTitle": "Reikalingas prisijungimas per SSO"
+      "signInRequiredTitle": "Reikalingas prisijungimas per SSO",
+      "throughAnother": "Norėdami atverti kitą organizaciją, prisijunkite per ją."
     },
     "twoFactor": {
       "setUp": "Nustatyti dviejų veiksnių autentifikavimą",

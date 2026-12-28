@@ -36,6 +36,7 @@ const { SidebarUserMenu } = await import("@/components/sidebar-user-menu");
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { authCapabilitiesOptions } = await import("@/lib/auth-capabilities");
 const { organizationListOptions } = await import("@/lib/organization/queries");
 
 afterEach(cleanup);
@@ -80,6 +81,14 @@ const renderUserMenu = async (
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   queryClient.setQueryData(roleOptions.queryKey, role);
+  queryClient.setQueryData(authCapabilitiesOptions.queryKey, {
+    emailOtp: true,
+    localPassword: false,
+    reviewPasswordSignIn: false,
+    bootstrap: false,
+    transactionalEmail: true,
+    social: { apple: false, google: false, microsoft: false },
+  });
   queryClient.setQueryData(organizationListOptions(USER.id).queryKey, [
     ...organizations,
   ]);
@@ -113,6 +122,17 @@ const renderUserMenu = async (
   const menu = await screen.findByRole("menu");
   return { menu, router };
 };
+
+test("the company menu explains the one open organization and offers another sign-in", async () => {
+  const company = { ...ACTIVE_ORGANIZATION, signIn: "company" } as const;
+  const { menu } = await renderUserMenu("member", [company]);
+  expect(menu.textContent).toContain(
+    "sign in with your email or through that organization",
+  );
+  expect(
+    within(menu).getByText(messages.auth.sso.signInAnotherWay),
+  ).toBeDefined();
+});
 
 test.each<Role>(["member", "admin", "owner"])(
   "the %s user menu has one Settings destination and no admin destination",

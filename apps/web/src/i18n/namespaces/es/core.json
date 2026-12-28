@@ -1113,9 +1113,18 @@
     "reauthenticationRequired": "Vuelva a iniciar sesión para continuar con esta acción.",
     "signIn": "Iniciar sesión",
     "sso": {
+      "appAccess": "Esta aplicación puede acceder a {organization}. Para crear una organización, inicia sesión {method} y vuelve a conectar la aplicación.",
+      "appOnly": "Esta aplicación solo puede acceder a {organization}.",
       "continueWithSso": "Continuar con SSO",
+      "emailMethod": "con tu correo electrónico",
+      "ended": "Tu sesión ha terminado. Vuelve a iniciar sesión para continuar.",
+      "onlyOpen": "Has iniciado sesión a través de {organization}, por lo que solo tienes acceso a {organization}.",
+      "openAnother": "Para abrir otra organización, inicia sesión {method} o a través de esa organización.",
+      "passwordMethod": "con tu contraseña",
+      "providerMethod": "con {provider}",
       "signInRequiredDescription": "Esta organización requiere iniciar sesión mediante el proveedor de identidad correspondiente. Tus sesiones en otras organizaciones siguen activas.",
-      "signInRequiredTitle": "Se requiere inicio de sesión con SSO"
+      "signInRequiredTitle": "Se requiere inicio de sesión con SSO",
+      "throughAnother": "Para abrir otra organización, inicia sesión a través de ella."
     },
     "twoFactor": {
       "setUp": "Configurar la autenticación en dos pasos",

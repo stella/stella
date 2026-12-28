@@ -190,6 +190,26 @@ test("a save refused because the session ended is not sent again and keeps the f
   stopNotice();
 });
 
+test("returning through another sign-in leaves an unsaved form in its tab", async () => {
+  answer = () =>
+    Response.json(
+      { code: "organization_sign_in_required", message: "Sign in again" },
+      { status: 403 },
+    );
+  const open = spyOn(window, "open").mockReturnValue(null);
+  const { save, stopNotice, typeName, view } = renderForm({ signedIn: true });
+  typeName("Test contact");
+  await save();
+  fireEvent.click(view.getByText(englishMessages.session.signIn));
+  expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+    `/auth?reauth=1&redirectTo=${encodeURIComponent("/contacts?tab=people")}`,
+    "_blank",
+  ]);
+  expect(view.getByLabelText("Name")).toHaveProperty("value", "Test contact");
+  expect(requests).toBe(1);
+  stopNotice();
+});
+
 test("the sign-in action opens the way back in a new tab and runs nothing", async () => {
   const open = spyOn(window, "open").mockReturnValue(null);
   const { save, stopNotice, typeName, view } = renderForm({ signedIn: true });

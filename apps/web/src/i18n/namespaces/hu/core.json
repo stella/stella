@@ -1113,9 +1113,18 @@
     "reauthenticationRequired": "A művelet folytatásához jelentkezzen be újra.",
     "signIn": "Bejelentkezés",
     "sso": {
+      "appAccess": "Az alkalmazás hozzáfér a(z) {organization} szervezethez. Új szervezet létrehozásához jelentkezzen be {method}, majd csatlakoztassa újra az alkalmazást.",
+      "appOnly": "Az alkalmazás csak a(z) {organization} szervezethez fér hozzá.",
       "continueWithSso": "Folytatás SSO-val",
+      "emailMethod": "az e-mail-címével",
+      "ended": "A munkamenet véget ért. A folytatáshoz jelentkezzen be újra.",
+      "onlyOpen": "A bejelentkezés a(z) {organization} szervezeten keresztül történt, ezért csak ez a szervezet érhető el.",
+      "openAnother": "Másik szervezet megnyitásához jelentkezzen be {method} vagy az adott szervezeten keresztül.",
+      "passwordMethod": "a jelszavával",
+      "providerMethod": "a(z) {provider}-fiókjával",
       "signInRequiredDescription": "Ez a szervezet megköveteli a saját identitásszolgáltatóján keresztüli bejelentkezést. Más szervezetekben lévő munkamenetei aktívak maradnak.",
-      "signInRequiredTitle": "SSO bejelentkezés szükséges"
+      "signInRequiredTitle": "SSO bejelentkezés szükséges",
+      "throughAnother": "Másik szervezet megnyitásához jelentkezzen be az adott szervezeten keresztül."
     },
     "twoFactor": {
       "setUp": "Kétlépcsős hitelesítés beállítása",

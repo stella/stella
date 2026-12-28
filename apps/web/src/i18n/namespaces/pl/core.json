@@ -1113,9 +1113,18 @@
     "reauthenticationRequired": "Zaloguj się ponownie, aby kontynuować tę czynność.",
     "signIn": "Zaloguj się",
     "sso": {
+      "appAccess": "Aplikacja ma dostęp do organizacji {organization}. Aby utworzyć nową organizację, zaloguj się {method} i ponownie połącz aplikację.",
+      "appOnly": "Aplikacja ma dostęp tylko do organizacji {organization}.",
       "continueWithSso": "Kontynuuj przez SSO",
+      "emailMethod": "za pomocą adresu e-mail",
+      "ended": "Sesja wygasła. Zaloguj się ponownie, aby kontynuować.",
+      "onlyOpen": "Po zalogowaniu przez organizację {organization} masz dostęp tylko do niej.",
+      "openAnother": "Aby otworzyć inną organizację, zaloguj się {method} lub za pośrednictwem tej organizacji.",
+      "passwordMethod": "za pomocą hasła",
+      "providerMethod": "przez konto {provider}",
       "signInRequiredDescription": "Ta organizacja wymaga logowania przez własnego dostawcę tożsamości. Sesje w innych organizacjach pozostają aktywne.",
-      "signInRequiredTitle": "Wymagane logowanie SSO"
+      "signInRequiredTitle": "Wymagane logowanie SSO",
+      "throughAnother": "Aby otworzyć inną organizację, zaloguj się za jej pośrednictwem."
     },
     "twoFactor": {
       "setUp": "Skonfiguruj uwierzytelnianie dwuskładnikowe",

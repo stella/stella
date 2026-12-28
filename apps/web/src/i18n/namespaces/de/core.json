@@ -1113,9 +1113,18 @@
     "reauthenticationRequired": "Melden Sie sich erneut an, um diese Aktion fortzusetzen.",
     "signIn": "Anmelden",
     "sso": {
+      "appAccess": "Diese App kann auf {organization} zugreifen. Um eine neue Organisation zu erstellen, melden Sie sich {method} an und verbinden Sie die App erneut.",
+      "appOnly": "Diese App kann nur auf {organization} zugreifen.",
       "continueWithSso": "Mit SSO fortfahren",
+      "emailMethod": "mit Ihrer E-Mail-Adresse",
+      "ended": "Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an, um fortzufahren.",
+      "onlyOpen": "Sie haben sich über {organization} angemeldet. Daher steht Ihnen nur {organization} zur Verfügung.",
+      "openAnother": "Um eine andere Organisation zu öffnen, melden Sie sich {method} oder über diese Organisation an.",
+      "passwordMethod": "mit Ihrem Passwort",
+      "providerMethod": "über {provider}",
       "signInRequiredDescription": "Diese Organisation erfordert die Anmeldung über ihren Identitätsanbieter. Ihre Sitzungen in anderen Organisationen bleiben aktiv.",
-      "signInRequiredTitle": "SSO-Anmeldung erforderlich"
+      "signInRequiredTitle": "SSO-Anmeldung erforderlich",
+      "throughAnother": "Um eine andere Organisation zu öffnen, melden Sie sich über diese an."
     },
     "twoFactor": {
       "setUp": "Zwei-Faktor-Authentifizierung einrichten",

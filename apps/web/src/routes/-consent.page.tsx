@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import {
+  isAccountScope,
   isVerifiedOAuthConsentClient,
   keptOAuthScopes,
   oauthScopeSwitches,
@@ -16,6 +17,7 @@ import {
 import type { OAuthScopeSwitchId } from "@stll/api-contract/oauth-consent-scopes";
 import { Button } from "@stll/ui/button";
 
+import { OrganizationSignInNotice } from "@/components/auth/organization-sign-in-notice";
 import {
   ConsentClientOrigin,
   ConsentClientTitle,
@@ -211,6 +213,22 @@ export function ConsentPage() {
   return <ConsentRequest bridgedQuery={bridgedQuery} key={bridgedQuery} />;
 }
 
+const permissionsForSignIn = (
+  active: { name: string; signIn?: "company" | undefined } | undefined,
+  scope: string | undefined,
+) => {
+  const requested = scope ? scope.split(" ").filter(Boolean) : [];
+  if (active?.signIn !== "company" || !requested.some(isAccountScope)) {
+    return { scopes: requested, notice: null };
+  }
+  return {
+    scopes: requested.filter((permission) => !isAccountScope(permission)),
+    notice: (
+      <OrganizationSignInNotice purpose="connect" organization={active.name} />
+    ),
+  };
+};
+
 const ConsentRequest = ({
   bridgedQuery,
 }: {
@@ -274,7 +292,10 @@ const ConsentRequest = ({
   });
 
   const aiClientRefused = isConsentAiClientRefused(clientQuery.data);
-  const scopes = scope ? scope.split(" ").filter(Boolean) : [];
+  const active = organizations?.find(
+    (organization) => organization.id === activeOrganizationId,
+  );
+  const { scopes, notice } = permissionsForSignIn(active, scope);
   const { keptScopes, nothingOn, switches } = useConsentSwitches({
     info: clientQuery.data,
     organizationId: activeOrganizationId,
@@ -284,10 +305,7 @@ const ConsentRequest = ({
     clientQuery.data,
     t("consent.defaultClientName"),
   );
-  const organizationName =
-    organizations?.find(
-      (organization) => organization.id === activeOrganizationId,
-    )?.name ?? null;
+  const organizationName = active?.name ?? null;
 
   const switchOrganization = async (
     left: SettledWork,
@@ -469,6 +487,7 @@ const ConsentRequest = ({
         organizationName={organizationName}
         organizations={organizations}
       />
+      {notice}
       <ConsentPermissions
         scopes={scopes}
         switches={switches && { ...switches, disabled: isPending }}

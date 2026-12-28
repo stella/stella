@@ -1113,9 +1113,18 @@
     "reauthenticationRequired": "Lai turpinātu šo darbību, pierakstieties vēlreiz.",
     "signIn": "Pieslēgties",
     "sso": {
+      "appAccess": "Šī lietotne var piekļūt organizācijai “{organization}”. Lai izveidotu jaunu organizāciju, piesakieties {method} un vēlreiz savienojiet lietotni.",
+      "appOnly": "Šī lietotne var piekļūt tikai organizācijai “{organization}”.",
       "continueWithSso": "Turpināt ar SSO",
+      "emailMethod": "ar e-pasta adresi",
+      "ended": "Jūsu sesija ir beigusies. Lai turpinātu, piesakieties vēlreiz.",
+      "onlyOpen": "Jūs pieteicāties ar organizācijas “{organization}” starpniecību, tāpēc varat atvērt tikai šo organizāciju.",
+      "openAnother": "Lai atvērtu citu organizāciju, piesakieties {method} vai ar šīs organizācijas starpniecību.",
+      "passwordMethod": "ar paroli",
+      "providerMethod": "ar {provider} kontu",
       "signInRequiredDescription": "Šī organizācija pieprasa pieteikšanos ar tās identitātes nodrošinātāju. Jūsu sesijas citās organizācijās paliek aktīvas.",
-      "signInRequiredTitle": "Nepieciešama SSO pieteikšanās"
+      "signInRequiredTitle": "Nepieciešama SSO pieteikšanās",
+      "throughAnother": "Lai atvērtu citu organizāciju, piesakieties ar tās starpniecību."
     },
     "twoFactor": {
       "setUp": "Iestatīt divu faktoru autentifikāciju",

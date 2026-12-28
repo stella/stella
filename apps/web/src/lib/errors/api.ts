@@ -111,6 +111,7 @@ import {
   SKILL_ACCESS_ERROR,
 } from "@stll/api-contract/skill-access";
 import {
+  ORGANIZATION_SIGN_IN_REQUIRED_CODE,
   SSO_SETTINGS_REFUSAL_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
   type SsoSettingsRefusalCode,
@@ -905,6 +906,7 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.skillResourceLinksTooLarge",
   [SKILL_SOURCE_UNREACHABLE_CODE]: "errors.apiCodes.skillSourceUnreachable",
   [SSO_SIGN_IN_REQUIRED_CODE]: "session.sso.signInRequiredDescription",
+  [ORGANIZATION_SIGN_IN_REQUIRED_CODE]: "session.sso.ended",
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,
   [API_VERSION_CONFLICT_ERROR_CODE]: "errors.apiCodes.versionConflict",
