@@ -105,6 +105,7 @@ type SearchScopeInputProps = {
   children: ReactNode;
   scope: SearchScope;
   showPrompt: boolean;
+  compact: boolean;
   onOpenFilter: () => void;
 };
 
@@ -112,29 +113,34 @@ export const SearchScopeInput = ({
   children,
   scope,
   showPrompt,
+  compact,
   onOpenFilter,
 }: SearchScopeInputProps) => {
   const t = useTranslations();
+  const scopeButton = (label: ReactNode) => (
+    <Button
+      className="pointer-events-auto"
+      onClick={onOpenFilter}
+      size="inline"
+    >
+      {label}
+    </Button>
+  );
+
+  const compactPrompt =
+    scope === "all" ? t("common.search") : scopeButton(t(SCOPE_LABELS[scope]));
   return (
     <div className="relative min-w-0 flex-1">
       {children}
       {showPrompt && (
         <div className="text-muted-foreground pointer-events-none absolute inset-y-0 start-8 end-0 flex items-center overflow-hidden text-sm whitespace-nowrap">
-          <span>
-            {t.rich(SCOPE_PLACEHOLDERS[scope], {
-              scope: (chunks) => (
-                // An inline word in the placeholder sentence; on a touch
-                // screen the button's own 44px target makes it reachable.
-                <Button
-                  className="pointer-events-auto"
-                  onClick={onOpenFilter}
-                  size="inline"
-                >
-                  {chunks}
-                </Button>
-              ),
-            })}
-          </span>
+          {compact ? (
+            compactPrompt
+          ) : (
+            <span>
+              {t.rich(SCOPE_PLACEHOLDERS[scope], { scope: scopeButton })}
+            </span>
+          )}
         </div>
       )}
     </div>

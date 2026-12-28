@@ -20,6 +20,7 @@ import {
   XIcon,
 } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import {
   nativeToolDescriptionKey,
@@ -54,6 +55,7 @@ export const ToolDetailPanelView = ({
   children,
 }: ToolDetailPanelViewProps) => {
   const t = useTranslations();
+  const isPage = titleLevel === 1;
   const isFirstParty = tool.author === "stella";
   const homepageUrl = sanitizeHref(tool.homepage ?? tool.authorUrl);
   const labelKey = nativeToolLabelKey({ slug: tool.slug, kind: tool.kind });
@@ -103,7 +105,7 @@ export const ToolDetailPanelView = ({
 
           {body}
 
-          <div className="mt-auto flex flex-col gap-5">
+          <div className={cn("flex flex-col gap-5", !isPage && "mt-auto")}>
             <Divider />
             <ToolDetailSection title={t("common.details")}>
               <div className="grid grid-cols-2 gap-3">
@@ -141,10 +143,15 @@ export const ToolDetailPanelView = ({
               )}
             </ToolDetailSection>
           </div>
+          {isPage && footer !== undefined && (
+            <footer className="flex flex-wrap items-center gap-2">
+              {footer}
+            </footer>
+          )}
         </>
       }
       bodyClassName="overflow-y-auto"
-      footer={footer}
+      footer={isPage ? undefined : footer}
       header={
         <>
           <Heading

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { useParams, useSearch } from "@tanstack/react-router";
 
+import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
 
 import { DocxLoadingSheetPending } from "@/components/docx/docx-loading-sheet";
@@ -40,13 +41,10 @@ export const DocumentPageFrame = ({
 
 /** The toolbar row above a PDF: the page's viewer controls sit in it. */
 export const DocumentToolbarRow = ({ children }: { children: ReactNode }) => (
-  <div
-    className={cn(
-      "bg-background flex shrink-0 items-center justify-center gap-2 border-b px-4",
-      TOOLBAR_ROW_HEIGHT,
-    )}
-  >
-    {children}
+  <div className={cn("bg-background shrink-0 border-b", TOOLBAR_ROW_HEIGHT)}>
+    <ScrollArea>
+      <div className="flex h-full items-center gap-2 px-4">{children}</div>
+    </ScrollArea>
   </div>
 );
 
