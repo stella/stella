@@ -62,11 +62,6 @@ test("text copied in another program is found again and copied back, also after 
     await expect.poll(() => setup.isClosed()).toBe(true);
   });
 
-  await test.step("Settings saves group moves by drag, arrow and menu", async () => {
-    const settings = await app.settings();
-    await exerciseGroupOrder(settings);
-  });
-
   let window = await app.clips();
 
   await test.step("Clips opens with the shortcut and starts with one click", async () => {
@@ -100,6 +95,13 @@ test("text copied in another program is found again and copied back, also after 
       .getByRole("button", { name: "Copy item 1" })
       .click();
     await expect.poll(() => computer.clipboard()).toBe(CLAUSE);
+  });
+
+  // Make the last move the final write. A subsequent copy would save all
+  // groups again and could mask an order that only changed in memory.
+  await test.step("Settings saves group moves by drag, arrow and menu", async () => {
+    const settings = await app.settings();
+    await exerciseGroupOrder(settings);
   });
 
   await test.step("history survives a crash, and its files do not give the texts away", async () => {
