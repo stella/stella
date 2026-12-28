@@ -445,6 +445,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-organization-member-removal",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-rate-card-owner-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3805,6 +3810,11 @@
   {
     "id": "repairs-organization-ai-instructions-constraint-validations",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-organization-member-removal",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

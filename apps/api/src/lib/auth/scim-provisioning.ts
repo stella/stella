@@ -29,11 +29,9 @@ import { keepAddressInReplacement } from "@/api/lib/auth/scim-removal-address";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockAccountRow } from "@/api/lib/db/account-row";
 import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
-import {
-  admitMember,
-  lockAdmission,
-} from "@/api/lib/db/member-admission/admit-member";
+import { lockAdmission } from "@/api/lib/db/member-admission/admit-member";
 import type { AdmissionOutcome } from "@/api/lib/db/member-admission/admit-member";
+import { admitFromDirectory } from "@/api/lib/db/member-admission/join-request";
 import { isOrganizationVerifiedDomain } from "@/api/lib/db/sso-management";
 import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/access-ended";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
@@ -139,14 +137,22 @@ const scimUserRequestOf = (
   return authenticatedScimConnection(ctx.context);
 };
 
-/** What the directory reads when it cannot add a person. */
+/**
+ * What the directory reads when it cannot add a person. That an administrator
+ * removed them is no failure of its sync, and is not told it.
+ */
 const DIRECTORY_REFUSAL_MESSAGE = {
   account_deleted: "This person's account is being deleted.",
   seat_limit_reached: "Organization seat limit reached.",
+  plan_limit_reached:
+    "The organization's plan has no room for another member. Remove a member or add seats.",
   member_limit_reached:
     "The organization has as many members as it can have. Remove a member first.",
 } as const satisfies Record<
-  Extract<AdmissionOutcome, { status: "refused" }>["reason"],
+  Exclude<
+    Extract<AdmissionOutcome, { status: "refused" }>["reason"],
+    "removed_by_administrator"
+  >,
   string
 >;
 
@@ -430,15 +436,15 @@ export const createScimProvisioningPlugin = ({
             }),
         },
       });
-      const outcome = await admitMember(tx, {
+      const outcome = await admitFromDirectory(tx, {
         admission,
-        route: {
-          type: "directory",
-          connectionId: reconcilingScimConnection(organizationId),
-        },
+        connectionId: reconcilingScimConnection(organizationId),
         now: new Date(),
       });
-      if (outcome.status === "refused") {
+      if (
+        outcome.status === "refused" &&
+        outcome.reason !== "removed_by_administrator"
+      ) {
         throw new APIError("FORBIDDEN", {
           message: DIRECTORY_REFUSAL_MESSAGE[outcome.reason],
         });

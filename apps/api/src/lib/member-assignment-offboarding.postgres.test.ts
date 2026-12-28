@@ -80,6 +80,7 @@ import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { CREDENTIAL_AUTHENTICATION } from "@/api/tests/helpers/member-authorization";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
+import { letRemovedMemberReturn } from "@/api/tests/helpers/removed-member-return";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
@@ -555,6 +556,7 @@ if (!databaseUrl || !runPostgresTests) {
             { organizationId: otherOrganizationId, userId },
           ]),
         );
+        await letRemovedMemberReturn(db, { organizationId, userId });
         await db.insert(member).values({
           id: Bun.randomUUIDv7(),
           organizationId,
@@ -1380,6 +1382,10 @@ if (!databaseUrl || !runPostgresTests) {
         await auth.api.removeMember({
           body: { organizationId, memberIdOrEmail: membership.id },
           headers: owner.headers(),
+        });
+        await letRemovedMemberReturn(db, {
+          organizationId,
+          userId: leaver.userId,
         });
         await auth.api.addMember({
           body: { organizationId, userId: leaver.userId, role: "member" },

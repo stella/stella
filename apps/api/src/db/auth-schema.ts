@@ -8,6 +8,7 @@ import {
   integer,
   pgPolicy,
   pgTable,
+  primaryKey,
   text,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
@@ -529,11 +530,15 @@ export const ORGANIZATION_SSO_PROVISIONING_MODES = [
 ] as const;
 export const ORGANIZATION_SSO_PENDING_REASONS = [
   "admin_approval",
+  /** The seat limit an administrator set. */
   "seat_limit_reached",
+  /** The plan's member bound, or the most members any organization has. */
+  "member_limit_reached",
 ] as const;
 export const ORGANIZATION_SSO_PENDING_ROUTES = [
   "company_sign_in",
   "auto_connect",
+  "directory",
 ] as const;
 export const ORGANIZATION_SSO_PENDING_STATUSES = [
   "pending",
@@ -837,6 +842,41 @@ export const organizationSsoPendingMember = pgTable(
       sql`(${table.status} = 'pending' AND ${table.reviewedAt} IS NULL AND ${table.reviewedBy} IS NULL) OR (${table.status} IN ('approved', 'rejected') AND ${table.reviewedAt} IS NOT NULL)`,
     ),
     tableOwnerAccess("organization_sso_pending_member"),
+    ...denyStellaAccessPolicies(),
+  ],
+);
+
+/**
+ * People an administrator removed, who stay out until an administrator lets
+ * them back in. A trigger refuses the membership while the record exists.
+ */
+export const organizationMemberRemoval = pgTable(
+  "organization_member_removal",
+  {
+    organizationId: text("organization_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** The administrator; null once their account is deleted. */
+    removedBy: text("removed_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    /** When, by the database's clock, as an invitation's creation is. */
+    removedAt: timestamptz("removed_at").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "organization_member_removal_pk",
+      columns: [table.organizationId, table.userId],
+    }),
+    foreignKey({
+      name: "organization_member_removal_org_fk",
+      columns: [table.organizationId],
+      foreignColumns: [organization.id],
+    }).onDelete("cascade"),
+    index("organization_member_removal_user_id_idx").on(table.userId),
+    index("organization_member_removal_removed_by_idx").on(table.removedBy),
+    tableOwnerAccess("organization_member_removal"),
     ...denyStellaAccessPolicies(),
   ],
 );

@@ -1,18 +1,20 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, asc, eq } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import type {
   OrganizationSsoPendingMemberSummary,
   OrganizationSsoProvisioningMode,
-  SsoPendingMemberReason,
 } from "@stll/api-contract/sso";
 import { declareFingerprintFields } from "@stll/errors";
 
 import {
   member,
+  organizationMemberRemoval,
   organizationSsoPendingMember,
   organizationSsoPolicy,
   ssoProvider,
+  user,
 } from "@/api/db/auth-schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -33,9 +35,17 @@ import type {
   AdmissionTx,
   LockedAdmission,
 } from "@/api/lib/db/member-admission/admit-member";
+import {
+  noopTransitionAudit,
+  requestApproval,
+  requestReasonOf,
+} from "@/api/lib/db/member-admission/join-request";
+import type { JoinRequest } from "@/api/lib/db/member-admission/join-request";
+import { SSO_PENDING_MEMBER_TRANSITIONS } from "@/api/lib/db/member-admission/join-request-transitions";
+import type { ReachedMemberLimit } from "@/api/lib/db/member-admission/member-limits";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import type { SsoManagementDb } from "@/api/lib/db/sso-management";
-import { defineTransitions, transition } from "@/api/lib/db/transitions";
+import { transition } from "@/api/lib/db/transitions";
 import { isManagementRole } from "@/api/lib/permission-authorization";
 import {
   brandPersistedOrganizationId,
@@ -44,28 +54,13 @@ import {
 
 const MAX_PENDING_MEMBERS_PER_ORG = 200;
 
-export const SSO_PENDING_MEMBER_TRANSITIONS = defineTransitions(
-  organizationSsoPendingMember,
-  {
-    pending: ["approved", "rejected", "pending"],
-    approved: [],
-    rejected: ["pending"],
-  },
-  { terminal: ["approved"] },
-);
-
-const noopTransitionAudit = async () => {
-  await Promise.resolve();
-};
-
 export class SsoProvisioningError extends TaggedError(
   "sso_provisioning_error",
 )<{
   message: string;
   reason:
     | "pending_not_found"
-    | "seat_limit_reached"
-    | "member_limit_reached"
+    | ReachedMemberLimit
     | "provider_removed"
     | "reviewer_not_allowed"
     | "already_reviewed";
@@ -81,7 +76,10 @@ export type SsoProvisioningOutcome =
   /** The provider was removed between the sign-in and this answer. */
   | { status: "provider_removed" }
   | { status: "activated"; memberId: string }
-  | { status: "pending"; pendingId: string; reason: SsoPendingMemberReason };
+  | JoinRequest;
+
+// oxlint-disable-next-line security-guards/no-unscoped-user-query -- the administrator named by a removal record of the organization being read, who may have left it since
+const removedBy = alias(user, "removed_by_user");
 
 /** The requests waiting longest, up to the cap; reviewing them shows the next. */
 export const listOrganizationPendingSsoMembers = async (
@@ -98,8 +96,27 @@ export const listOrganizationPendingSsoMembers = async (
         reason: organizationSsoPendingMember.reason,
         status: organizationSsoPendingMember.status,
         createdAt: organizationSsoPendingMember.createdAt,
+        removedAt: organizationMemberRemoval.removedAt,
+        removedByName: removedBy.name,
       })
       .from(organizationSsoPendingMember)
+      .leftJoin(
+        organizationMemberRemoval,
+        and(
+          eq(
+            organizationMemberRemoval.organizationId,
+            organizationSsoPendingMember.organizationId,
+          ),
+          eq(
+            organizationMemberRemoval.userId,
+            organizationSsoPendingMember.userId,
+          ),
+        ),
+      )
+      .leftJoin(
+        removedBy,
+        eq(removedBy.id, organizationMemberRemoval.removedBy),
+      )
       .where(
         and(
           eq(organizationSsoPendingMember.organizationId, organizationId),
@@ -112,8 +129,8 @@ export const listOrganizationPendingSsoMembers = async (
 
 type PendingSsoMemberRow = Omit<
   OrganizationSsoPendingMemberSummary,
-  "createdAt"
-> & { createdAt: Date };
+  "createdAt" | "removal"
+> & { createdAt: Date; removedAt: Date | null; removedByName: string | null };
 
 export const toPendingMemberSummary = (
   row: PendingSsoMemberRow,
@@ -125,6 +142,13 @@ export const toPendingMemberSummary = (
   reason: row.reason,
   status: row.status,
   createdAt: row.createdAt.toISOString(),
+  removal:
+    row.removedAt === null
+      ? null
+      : {
+          removedAt: row.removedAt.toISOString(),
+          removedByName: row.removedByName,
+        },
 });
 
 /**
@@ -163,8 +187,9 @@ export const readOrganizationProvisioningPolicy = async (
  * - A provider removed meanwhile admits nobody and leaves no request.
  * - `invite_only`: no membership or pending request is created.
  * - `jit_active` with room for one more: the person becomes a member.
- * - `admin_approval`, or `jit_active` without room: records a `pending`
- *   request in `organization_sso_pending_member` with zero workspace access.
+ * - `admin_approval`, or `jit_active` without room or for somebody an
+ *   administrator removed: records a `pending` request in
+ *   `organization_sso_pending_member` with zero workspace access.
  */
 export const provisionSsoMemberOnSignIn = async (
   db: SsoManagementDb,
@@ -216,9 +241,6 @@ type SignInAdmission = {
   route: SignInRoute;
   now: Date;
 };
-
-const providerIdOf = (route: SignInRoute): string | null =>
-  route.type === "company_sign_in" ? route.ssoProviderId : null;
 
 const providerExists = async (
   db: AdmissionTx,
@@ -293,7 +315,7 @@ const provisionSsoMemberOnSignInLocked = async (
                 account,
                 route,
                 now,
-                reason: "seat_limit_reached",
+                reason: requestReasonOf(admitted.reason),
               });
         default:
           admitted satisfies never;
@@ -304,88 +326,6 @@ const provisionSsoMemberOnSignInLocked = async (
       provisioningMode satisfies never;
       return panic("Unhandled provisioning mode");
   }
-};
-
-type RequestApprovalOptions = SignInAdmission & {
-  account: NonNullable<LockedAdmission["account"]>;
-  reason: SsoPendingMemberReason;
-};
-
-/** Leaves one open request for an administrator, or renews the one there is. */
-const requestApproval = async (
-  db: AdmissionTx,
-  {
-    admission: { organizationId, userId },
-    account,
-    route,
-    now,
-    reason,
-  }: RequestApprovalOptions,
-): Promise<SsoProvisioningOutcome> => {
-  const existingRequest = await db
-    .select({
-      id: organizationSsoPendingMember.id,
-      status: organizationSsoPendingMember.status,
-    })
-    .from(organizationSsoPendingMember)
-    .where(
-      and(
-        eq(organizationSsoPendingMember.organizationId, organizationId),
-        eq(organizationSsoPendingMember.userId, userId),
-      ),
-    )
-    .limit(1);
-
-  const existing = existingRequest.at(0);
-  if (existing?.status === "approved") {
-    // An approved request is settled. Whoever is no longer a member asks with
-    // a new one, so a late review of the old request finds nothing to act on.
-    // audit: skip - SSO sign-in lifecycle event recorded at auth boundary
-    await db
-      .delete(organizationSsoPendingMember)
-      .where(eq(organizationSsoPendingMember.id, existing.id));
-  } else if (existing !== undefined) {
-    const changed = await transition({
-      tx: db,
-      spec: SSO_PENDING_MEMBER_TRANSITIONS,
-      id: existing.id,
-      options: {
-        from: ["pending", "rejected"],
-        to: "pending",
-        set: {
-          reason,
-          requestedThrough: route.type,
-          ssoProviderId: providerIdOf(route),
-          reviewedBy: null,
-          reviewedAt: null,
-          updatedAt: now,
-        },
-      },
-      recordTransitionAuditEvent: noopTransitionAudit,
-    });
-    if (changed.type === "stale") {
-      return panic("A join request changed under the locks its writers take");
-    }
-    return { status: "pending", pendingId: existing.id, reason };
-  }
-
-  const pendingId = Bun.randomUUIDv7();
-  // audit: skip - SSO sign-in lifecycle event recorded at auth boundary
-  await db.insert(organizationSsoPendingMember).values({
-    id: pendingId,
-    organizationId,
-    userId,
-    email: account.email,
-    name: account.name,
-    requestedThrough: route.type,
-    ssoProviderId: providerIdOf(route),
-    reason,
-    status: "pending",
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  return { status: "pending", pendingId, reason };
 };
 
 export const approveOrganizationSsoPendingMember = async (
@@ -526,7 +466,7 @@ const approveOrganizationSsoPendingMemberLocked = async (
     return Result.err(
       new SsoProvisioningError({
         message:
-          "The sign-in provider this person used was removed. Decline the request and invite them instead.",
+          "The sign-in provider this person used was removed. Ask them to sign in again through the current one, which renews the request.",
         reason: "provider_removed",
       }),
     );
@@ -550,6 +490,16 @@ const approveOrganizationSsoPendingMemberLocked = async (
             reason: "seat_limit_reached",
           }),
         );
+      case "plan_limit_reached":
+        return Result.err(
+          new SsoProvisioningError({
+            message:
+              "The organization's plan has no room for another member. Remove a member or add seats before approving.",
+            reason: "plan_limit_reached",
+          }),
+        );
+      case "removed_by_administrator":
+        return panic("An approval lets a removed person back in");
       case "member_limit_reached":
         return Result.err(
           new SsoProvisioningError({

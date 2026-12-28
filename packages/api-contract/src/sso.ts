@@ -126,6 +126,7 @@ export type OrganizationSsoProvisioningMode =
 export const SSO_PENDING_MEMBER_REASONS = [
   "admin_approval",
   "seat_limit_reached",
+  "member_limit_reached",
 ] as const;
 
 export type SsoPendingMemberReason =
@@ -323,6 +324,14 @@ export const organizationSsoPendingMemberSummarySchema = v.object({
   reason: v.picklist(SSO_PENDING_MEMBER_REASONS),
   status: v.picklist(SSO_PENDING_MEMBER_STATUSES),
   createdAt: v.string(),
+  /** An administrator removed the person before; approving lets them back in. */
+  removal: v.nullable(
+    v.object({
+      removedAt: v.string(),
+      /** Null once that administrator's account is deleted. */
+      removedByName: v.nullable(v.string()),
+    }),
+  ),
 });
 
 export type OrganizationSsoPendingMemberSummary = v.InferOutput<

@@ -2279,8 +2279,8 @@ const ORGANIZATION_MEMBER_CAPACITY_STATEMENT_PREFIXES = [
 ] as const;
 
 /**
- * Install membership capacity, ownership, matter-membership reference and
- * effective-policy functions omitted by schema push.
+ * Install membership capacity, ownership, removal, matter-membership reference
+ * and effective-policy functions omitted by schema push.
  */
 export const installPgliteOrganizationMemberCapacity = async (
   db: PgliteSchemaDb,
@@ -2327,6 +2327,13 @@ export const installPgliteOrganizationMemberCapacity = async (
     ),
     latestMigrationStatementContaining(
       'CREATE OR REPLACE FUNCTION "organization_member_capacity"(',
+    ),
+    ...readMigrationStatements(
+      nodePath.join(
+        DRIZZLE_DIR,
+        "20261228081016_organization_member_removal",
+        "migration.sql",
+      ),
     ),
   ].filter((statement) =>
     ORGANIZATION_MEMBER_CAPACITY_STATEMENT_PREFIXES.some((prefix) =>

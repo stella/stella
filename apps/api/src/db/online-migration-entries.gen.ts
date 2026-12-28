@@ -87,6 +87,7 @@ export { default as constraints_notification_comment } from "./online-migration-
 export { default as constraints_notification_task_assigned_constraints } from "./online-migration-entries/constraints-notification-task-assigned-constraints";
 export { default as constraints_organization_access_state_constraints } from "./online-migration-entries/constraints-organization-access-state-constraints";
 export { default as constraints_organization_ai_instructions_constraints } from "./online-migration-entries/constraints-organization-ai-instructions-constraints";
+export { default as constraints_organization_member_removal } from "./online-migration-entries/constraints-organization-member-removal";
 export { default as constraints_rate_card_owner_constraints } from "./online-migration-entries/constraints-rate-card-owner-constraints";
 export { default as constraints_reader_annotation_constraints } from "./online-migration-entries/constraints-reader-annotation-constraints";
 export { default as constraints_reader_answer_constraints } from "./online-migration-entries/constraints-reader-answer-constraints";
@@ -408,6 +409,7 @@ export { default as repairs_number_allocation_owner_backfill } from "./online-mi
 export { default as repairs_oauth_granting_session_backfill } from "./online-migration-entries/repairs-oauth-granting-session-backfill";
 export { default as repairs_organization_access_state_constraint_validations } from "./online-migration-entries/repairs-organization-access-state-constraint-validations";
 export { default as repairs_organization_ai_instructions_constraint_validations } from "./online-migration-entries/repairs-organization-ai-instructions-constraint-validations";
+export { default as repairs_organization_member_removal } from "./online-migration-entries/repairs-organization-member-removal";
 export { default as repairs_rate_card_owner_constraint_validations } from "./online-migration-entries/repairs-rate-card-owner-constraint-validations";
 export { default as repairs_reader_annotation_constraint_validations } from "./online-migration-entries/repairs-reader-annotation-constraint-validations";
 export { default as repairs_reader_answer_constraint_validation } from "./online-migration-entries/repairs-reader-answer-constraint-validation";

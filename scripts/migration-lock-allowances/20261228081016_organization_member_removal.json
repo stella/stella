@@ -1,0 +1,7 @@
+{
+  "add-constraint": "Both checks on organization_sso_pending_member are re-added NOT VALID, so no row is scanned and the statements change only the catalog; an online constraint entry validates them after deploy. Each lock is awaited up to 1s and each statement runs up to 5s.",
+  "create-table-references": "organization_member_removal is created empty in this migration, so its organization and user foreign keys validate no existing rows, under 1s lock_timeout and 5s statement_timeout.",
+  "row-level-security": "Row security is enabled and forced on the new empty organization_member_removal table before any row or reader exists, under 1s lock_timeout.",
+  "create-policy": "Owner-only and deny-stella policies are catalog additions on the new empty organization_member_removal table, under 1s lock_timeout.",
+  "create-trigger": "The insert trigger on member is a catalog change that reads no row. It is the last statement, so SHARE ROW EXCLUSIVE holds back writes to member, never reads, for that statement and the commit; the wait for it is bounded by 1s lock_timeout, after which the migration runner retries."
+}

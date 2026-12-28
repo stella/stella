@@ -108,6 +108,7 @@ import {
   tryLockDepartingTimerOwner,
   withAggregateLock,
 } from "@/api/lib/db/aggregate-lock";
+import { recordAdministratorRemoval } from "@/api/lib/db/member-admission/administrator-removal";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
@@ -2385,6 +2386,17 @@ export const removeOrganizationMemberInTransaction = async (
           eq(session.activeOrganizationId, organizationId),
         ),
       );
+  }
+  // Whoever leaves, or is removed by the directory, may come back by any way
+  // the organization allows; an administrator's removal stands until an
+  // administrator lets the person back in.
+  if (actor.type === "user" && actor.userId !== userId) {
+    await recordAdministratorRemoval(tx, {
+      organizationId,
+      userId,
+      memberId,
+      removedBy: actor.userId,
+    });
   }
   await removeOrganizationMemberWithAuthArtifacts(tx, {
     memberId,

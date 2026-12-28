@@ -58,8 +58,8 @@ import {
   FLOW_RUN_TRANSITIONS_V1,
 } from "@/api/lib/db/flow-run-transition-spec";
 import { FOLIO_COLLAB_TRANSITION_IDENTITIES } from "@/api/lib/db/folio-collab-transition-identities";
+import { SSO_PENDING_MEMBER_TRANSITIONS } from "@/api/lib/db/member-admission/join-request-transitions";
 import { READER_ANSWER_TRANSITION_IDENTITIES } from "@/api/lib/db/reader-answer-transition-identities";
-import { SSO_PENDING_MEMBER_TRANSITIONS } from "@/api/lib/db/sso-provisioning";
 import type {
   StatusTable,
   WRITABLE_STATUS_COLUMNS,

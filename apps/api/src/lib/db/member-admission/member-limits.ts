@@ -46,7 +46,9 @@ export const readOrganizationMemberCapacity = async (
 export type ReachedMemberLimit =
   /** The seat limit an administrator set, and can raise. */
   | "seat_limit_reached"
-  /** The plan's member bound, or the most members any organization has. */
+  /** The plan's member bound, which more seats raise. */
+  | "plan_limit_reached"
+  /** The most members any organization has. */
   | "member_limit_reached";
 
 /**
@@ -59,10 +61,10 @@ export const readReachedMemberLimit = async (
 ): Promise<ReachedMemberLimit | null> => {
   const capacity = await readOrganizationMemberCapacity(db, organizationId);
   const members = await countOrganizationActiveSeats(db, organizationId);
-  if (
-    members < LIMITS.organizationMembersCount &&
-    (capacity === null || members < capacity)
-  ) {
+  if (members >= LIMITS.organizationMembersCount) {
+    return "member_limit_reached";
+  }
+  if (capacity === null || members < capacity) {
     return null;
   }
   const policy = (
@@ -75,10 +77,7 @@ export const readReachedMemberLimit = async (
   // The seat limit is named while it is the tightest bound, also when the plan
   // bounds the organization at the same number: raising it then answers with
   // the plan's bound.
-  const seatLimit = policy?.seatLimit ?? null;
-  return seatLimit !== null &&
-    seatLimit === capacity &&
-    members < LIMITS.organizationMembersCount
+  return policy?.seatLimit === capacity
     ? "seat_limit_reached"
-    : "member_limit_reached";
+    : "plan_limit_reached";
 };

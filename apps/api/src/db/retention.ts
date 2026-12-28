@@ -503,6 +503,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "Organization-owned SCIM directory provisioning state managed by @better-auth/scim.",
   },
+  organization_member_removal: {
+    boundedBy:
+      "At most one row per removed person and organization; ends when an administrator lets them back in, and with either owner.",
+  },
   organization_sso_pending_member: {
     boundedBy:
       "Organization and account lifecycle; cascade-deleted with either owner and cleared on account deletion.",
