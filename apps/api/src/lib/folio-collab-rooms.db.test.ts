@@ -21,6 +21,7 @@ import {
 import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { releaseObjectCleanupIntentsForLifecycle } from "@/api/lib/buffer-intent-reconciliation";
 import { createFileKey } from "@/api/lib/file-key";
 import {
   authorizeFolioCollabRoom,
@@ -370,7 +371,49 @@ test("a stored snapshot is what the room loads next, and the one before it stays
   );
 });
 
-test("a snapshot storage refuses leaves the room as it was and its file marked for clean-up", async () => {
+test("a snapshot whose file clean-up has claimed is never published", async () => {
+  await storeNext(snapshotOf("first draft"));
+  const before = await storedRoom();
+  const room = await serviceRoom();
+
+  const stored = await storeFolioCollabSnapshot({
+    authority: { type: "collab-service" },
+    expectedGeneration: GENERATION,
+    expectedSnapshotRevision: 1,
+    snapshotBytes: snapshotOf("second draft"),
+    value: {
+      ...room,
+      // The file is reserved in the first transaction and published in the second.
+      scopedDb: interruptedScopedDb(room.scopedDb, {
+        nth: 2,
+        between: async () =>
+          await room.scopedDb(
+            async (tx) =>
+              await releaseObjectCleanupIntentsForLifecycle(tx, {
+                type: "workspace",
+                organizationId: ids.orgA,
+                workspaceId: ids.wsA1,
+              }),
+          ),
+      }),
+    },
+  });
+
+  expect(stored).toMatchObject({
+    status: "error",
+    error: {
+      cause: {
+        message: "Object cleanup ownership was lost before publication",
+      },
+    },
+  });
+  expect(await storedRoom()).toEqual(before);
+  expect([...fake.objects.keys()]).toEqual([
+    `${envBase.S3_BUCKET}/${before.key}`,
+  ]);
+});
+
+test("a refused upload leaves the room as it was and its file marked for clean-up", async () => {
   await storeNext(snapshotOf("first draft"));
   const before = await storedRoom();
   fake.failNext({ method: "PUT", code: "AccessDenied", status: 403 });
@@ -391,6 +434,11 @@ test("a snapshot storage refuses leaves the room as it was and its file marked f
   const refusedKey = fake.requests.findLast(
     ({ method }) => method === "PUT",
   )?.key;
+  expect(
+    fake.requests.flatMap(({ key, method }) =>
+      method === "DELETE" ? [key] : [],
+    ),
+  ).toEqual([refusedKey ?? panic("The upload was tried")]);
   // The answer does not prove the file is absent, so a later pass looks again.
   expect(await awaitingCleanUp()).toMatchObject([{ key: refusedKey }]);
   expect([...fake.objects.keys()]).toEqual([
@@ -398,7 +446,7 @@ test("a snapshot storage refuses leaves the room as it was and its file marked f
   ]);
 });
 
-test("a snapshot that is no room state fails the load and leaves the room as it was", async () => {
+test("an unreadable snapshot fails to load and does not start the room over", async () => {
   await storeNext(new Uint8Array());
   const before = await storedRoom();
 
@@ -526,7 +574,7 @@ test("a snapshot stored while the room is about to start over is loaded instead"
   expect(await awaitingCleanUp()).toEqual(orphaned(first));
 });
 
-test("a successor that cannot be continued either starts the room over once", async () => {
+test("two snapshots in a row that cannot be continued start the room over once", async () => {
   const first = await storeNext(earlierSnapshot("clean"));
 
   const { keys, loaded } = await loadAgainst([earlierSnapshot("dirty")]);
@@ -538,17 +586,28 @@ test("a successor that cannot be continued either starts the room over once", as
   );
 });
 
-test("a room that keeps changing asks the caller to try again and loses no snapshot", async () => {
+test("a room that keeps changing asks the caller to try again, which loads the latest snapshot", async () => {
   await storeNext(earlierSnapshot("clean"));
+  const latest = snapshotOf("third draft");
 
   const { keys, loaded } = await loadAgainst([
     earlierSnapshot("dirty"),
-    snapshotOf("third draft"),
+    latest,
   ]);
 
   expect(loaded).toMatchObject({
     status: "error",
-    error: { status: 503, code: "folio_collab_snapshot_recovery_conflict" },
+    error: {
+      status: 503,
+      code: "folio_collab_snapshot_recovery_conflict",
+      retryable: true,
+    },
+  });
+  expect(
+    (await loadFolioCollabSnapshot(await serviceRoom())).unwrap()?.snapshot,
+  ).toMatchObject({
+    loadOutcome: "loaded",
+    snapshotBase64: Buffer.from(latest).toBase64(),
   });
   expect(await restarts()).toEqual([]);
   expect(await storedRoom()).toEqual({

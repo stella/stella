@@ -3,6 +3,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { LIST_ITEM_TYPES } from "@stll/api-contract/entity-options";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
@@ -114,6 +115,7 @@ const created = async (result: Awaited<ReturnType<typeof create>>) => {
   const { entityId } = result.unwrap();
   const [task] = await database
     .select({
+      listItemType: entities.listItemType,
       name: entities.name,
       status: entities.status,
       priority: entities.priority,
@@ -243,7 +245,12 @@ test("a task without a name is open, has no priority and goes to its creator, wh
     await create({ name: "" }, { features: DISABLED }),
   );
 
-  expect(task).toEqual({ name: "", status: "open", priority: "none" });
+  expect(task).toEqual({
+    listItemType: "task",
+    name: "",
+    status: "open",
+    priority: "none",
+  });
   expect(assignees).toMatchObject([{ userId: ids.userA1 }]);
   expect(news).toEqual([]);
   expect(obligations).toEqual([]);
@@ -304,18 +311,29 @@ test("governed work goes to its creator, or to nobody when the creator cannot op
   ]);
 });
 
-test("a fact needs Lists for the organization, and carries no governed work", async () => {
+test("every list item type needs Lists for the organization, and only a task carries governed work", async () => {
   await database
     .update(user)
     .set({ emailVerified: true })
     .where(eq(user.id, ids.userA1));
-  const fact = { name: "The goods arrived late", listItemType: "fact" };
-  expect((await created(await create(fact))).obligations).toEqual([]);
+  const items = LIST_ITEM_TYPES.map((listItemType) => ({
+    name: "The goods arrived late",
+    listItemType,
+  }));
+  for (const item of items) {
+    const { obligations, task } = await created(await create(item));
+    expect(task.listItemType).toBe(item.listItemType);
+    expect(obligations).toHaveLength(item.listItemType === "task" ? 1 : 0);
+  }
 
   testState.setConfig("API_FEATURE_ACCESS_GRANTS", {});
-  const { changes, result } = await changedRows(database, {
-    act: async () => await create(fact),
-  });
-  expect(result).toMatchObject({ status: "error", error: { status: 404 } });
-  expect(changes).toEqual({});
+  for (const item of items.filter(
+    ({ listItemType }) => listItemType !== "task",
+  )) {
+    const { changes, result } = await changedRows(database, {
+      act: async () => await create(item),
+    });
+    expect(result).toMatchObject({ status: "error", error: { status: 404 } });
+    expect(changes).toEqual({});
+  }
 });
