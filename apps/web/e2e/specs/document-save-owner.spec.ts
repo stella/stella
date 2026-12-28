@@ -31,7 +31,11 @@ import { apiError, respond } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { signInWithEmailOtp } from "../helpers/sign-in";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
-import { type BrowserErrorCollector, expect } from "../helpers/test";
+import {
+  type BrowserErrorCollector,
+  createBrowserErrorCollector,
+  expect,
+} from "../helpers/test";
 import {
   activateOrganization,
   otherOrganizationNotice,
@@ -95,8 +99,14 @@ const watchSwitch = (
     `POST ${workspace}/justifications/query`,
     `POST ${entities}/query-window`,
   ]);
+  const unexpected: string[] = [];
   let switches = 0;
   other.on("response", (response) => {
+    if (response.status() === 412) {
+      unexpected.push(
+        `other tab: ${response.request().method()} ${new URL(response.url()).pathname}`,
+      );
+    }
     if (
       response.request().method() === "POST" &&
       response.url() === `${E2E_API_ORIGIN}/api/auth/organization/set-active` &&
@@ -107,13 +117,15 @@ const watchSwitch = (
   });
   const pending = new Set<Request>();
   const refused: Response[] = [];
-  const unexpected: string[] = [];
   const posted: string[] = [];
   const writes: [string, number][] = [];
   page.on("request", (request) => {
     const prefix = `${E2E_API_ORIGIN}/v1/`;
     const url = request.url();
-    if (request.method() === "POST" && url.endsWith("/checkpoint")) {
+    if (
+      request.method() === "POST" &&
+      new URL(url).pathname.endsWith("/checkpoint")
+    ) {
       posted.push(url);
     }
     if (
@@ -189,6 +201,8 @@ test("a document resumes saving when the other tab switches back", async ({
     document.documentElement.dataset["openEdit"] = "";
   });
   const other = await page.context().newPage();
+  const otherErrors = createBrowserErrorCollector();
+  const detach = otherErrors.trackPage(other);
   await other.goto("/chat", { waitUntil: "commit" });
   browserErrors.assertEmpty("before switching organizations");
   const watch = watchSwitch(page, other, opened);
@@ -226,6 +240,8 @@ test("a document resumes saving when the other tab switches back", async ({
   ).toBeVisible(ready);
   await expect(line).toContainText(typed);
   await other.close();
+  detach();
+  otherErrors.assertEmpty("unexpected errors in the switching tab");
   await page
     .locator('[data-slot="inspector-panel-header"]')
     .getByRole("button", { exact: true, name: "Close" })
