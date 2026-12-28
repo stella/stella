@@ -164,6 +164,8 @@
     "severityUnspecified": "Non specificata",
     "skipped": "Impossibile applicare: {reason}",
     "staleResolution": "Questo suggerimento è già stato risolto altrove.",
+    "standingClauseKept": "Questa clausola è già presente nel documento, quindi non è stata inserita di nuovo.",
+    "standingClauseStays": "Il testo di questo suggerimento è ancora nel documento. Se non lo vuoi, eliminalo da lì.",
     "suggestionOutOfDate": "Il testo è cambiato dopo la creazione di questo suggerimento.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Commento a un paragrafo} other {Commento al paragrafo {label}}}",

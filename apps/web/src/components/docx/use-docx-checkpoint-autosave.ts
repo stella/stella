@@ -559,6 +559,23 @@ export const useDocxCheckpointAutosave = (
     }
   }, [draftRevision, saveNames]);
 
+  // The save that names text for the first time does not wait for the typing to
+  // stop. It follows the effect above, which has marked the change.
+  const namedLate = useDocxDraftStore((state) =>
+    draft === null ? 0 : (state.drafts.get(draft)?.namedLate ?? 0),
+  );
+  const saveLateNames = useLatestCallback(() => {
+    if (isUnlocked && !isCollaborativeEditing) {
+      clearQueuedChangeCheckpoint();
+      saveChangeCheckpoint();
+    }
+  });
+  useExternalSyncEffect(() => {
+    if (namedLate > 0) {
+      saveLateNames();
+    }
+  }, [namedLate, saveLateNames]);
+
   return {
     finishAfterCheckpoints: async (
       ...[finish, decisions]: Parameters<FinishAfterCheckpoints>

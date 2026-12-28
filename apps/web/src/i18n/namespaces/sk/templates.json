@@ -164,6 +164,8 @@
     "severityUnspecified": "Neurčená",
     "skipped": "Nepodarilo sa použiť: {reason}",
     "staleResolution": "Tento návrh už bol vyriešený inde.",
+    "standingClauseKept": "Toto ustanovenie už v dokumente je, preto nebolo vložené znova.",
+    "standingClauseStays": "Text tohto návrhu je stále v dokumente. Ak ho nechcete, odstráňte ho tam.",
     "suggestionOutOfDate": "Text sa od vytvorenia návrhu zmenil.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Okomentovať odsek} other {Okomentovať odsek {label}}}",

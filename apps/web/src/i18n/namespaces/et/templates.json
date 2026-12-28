@@ -164,6 +164,8 @@
     "severityUnspecified": "Määramata",
     "skipped": "Ei saanud rakendada: {reason}",
     "staleResolution": "See ettepanek on juba mujal lahendatud.",
+    "standingClauseKept": "See säte on dokumendis juba olemas, seetõttu seda uuesti ei lisatud.",
+    "standingClauseStays": "Selle ettepaneku tekst on endiselt dokumendis. Kui te seda ei soovi, kustutage see sealt.",
     "suggestionOutOfDate": "Tekst muutus pärast soovituse koostamist.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Lisa kommentaar lõigule} other {Lisa kommentaar lõigule {label}}}",

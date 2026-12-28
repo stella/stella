@@ -164,6 +164,8 @@
     "severityUnspecified": "Nenurodyta",
     "skipped": "Nepavyko pritaikyti: {reason}",
     "staleResolution": "Šis pasiūlymas jau išspręstas kitur.",
+    "standingClauseKept": "Ši sąlyga jau yra dokumente, todėl ji nebuvo įterpta dar kartą.",
+    "standingClauseStays": "Šio pasiūlymo tekstas vis dar yra dokumente. Jei jo nenorite, ištrinkite jį ten.",
     "suggestionOutOfDate": "Tekstas pasikeitė po to, kai buvo pateiktas šis pasiūlymas.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Pridėti komentarą prie pastraipos} other {Pridėti komentarą prie pastraipos {label}}}",

@@ -164,6 +164,8 @@
     "severityUnspecified": "Nicht angegeben",
     "skipped": "Konnte nicht angewendet werden: {reason}",
     "staleResolution": "Dieser Vorschlag wurde bereits an anderer Stelle bearbeitet.",
+    "standingClauseKept": "Diese Klausel steht bereits im Dokument und wurde daher nicht noch einmal eingefügt.",
+    "standingClauseStays": "Der Text dieses Vorschlags steht weiterhin im Dokument. Löschen Sie ihn dort, wenn Sie ihn nicht möchten.",
     "suggestionOutOfDate": "Der Text wurde geändert, nachdem dieser Vorschlag erstellt wurde.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Einen Absatz kommentieren} other {Absatz {label} kommentieren}}",

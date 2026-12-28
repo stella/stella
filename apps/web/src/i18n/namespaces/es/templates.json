@@ -164,6 +164,8 @@
     "severityUnspecified": "Sin especificar",
     "skipped": "No se pudo aplicar: {reason}",
     "staleResolution": "Esta sugerencia ya se resolvió en otro lugar.",
+    "standingClauseKept": "Esta cláusula ya está en el documento, por lo que no se ha insertado de nuevo.",
+    "standingClauseStays": "El texto de esta sugerencia sigue en el documento. Elimínelo allí si no lo quiere.",
     "suggestionOutOfDate": "El texto cambió después de que se hiciera esta sugerencia.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Comentar un párrafo} other {Comentar el párrafo {label}}}",
