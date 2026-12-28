@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   calculateDocumentTotals,
@@ -42,8 +42,8 @@ const noteArb = fc
   );
 
 describe("the largest amount another credit can have", () => {
-  test("credit limit: the named net amount fits and one unit more does not", () => {
-    assertProperty(
+  test("credit limit: the named net amount fits and one unit more does not", async () => {
+    await assertProperty(
       "credit limit: the named net amount fits and one unit more does not",
       fc.property(
         noteArb,
