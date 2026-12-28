@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { ORGANIZATION_SIGN_IN_HEADER } from "@stll/api-contract/sso-entry";
+
 import {
   account,
   session as sessions,
@@ -104,11 +106,13 @@ test("picking an organization during an authorization moves on to consent", asyn
           .parse(v.array(v.object({ id: v.string() })), await response.json())
           .map(({ id }) => id),
         statements: counter.count,
+        signIn: response.headers.get(ORGANIZATION_SIGN_IN_HEADER),
       };
     });
   const independent = await list();
   expect(independent.organizations).toHaveLength(2);
   expect(independent.statements).toBe(5);
+  expect(independent.signIn).toBeNull();
   const client = await registerOAuthClient(undefined, "none");
   const { redirect } = await authorizeOAuthClient(session.browser, client);
   expect(redirect.pathname).toBe(OAUTH_ORGANIZATION_PAGE_PATH);
@@ -144,7 +148,11 @@ test("picking an organization during an authorization moves on to consent", asyn
     .update(sessions)
     .set({ ssoProviderId: generation })
     .where(eq(sessions.userId, session.browser.userId));
-  expect(await list()).toEqual({ organizations: [second.id], statements: 5 });
+  expect(await list()).toEqual({
+    organizations: [second.id],
+    statements: 5,
+    signIn: "company",
+  });
   const company = await authorizeOAuthClient(session.browser, client);
   expect(company.redirect.pathname).toBe(OAUTH_CONSENT_PAGE_PATH);
 });

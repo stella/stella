@@ -6,6 +6,7 @@ import { getSessionFromCtx } from "better-auth/api";
 import { panic } from "better-result";
 
 import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
+import { ORGANIZATION_SIGN_IN_HEADER } from "@stll/api-contract/sso-entry";
 import { TWO_FACTOR_SETUP_REQUIRED_CODE } from "@stll/api-contract/two-factor-policy";
 
 import {
@@ -332,6 +333,9 @@ export const createSsoOrganizationGuardPlugin = () =>
             }
             const key =
               ctx.path === "/organization/list" ? "id" : "organizationId";
+            if (ctx.path === "/organization/list") {
+              ctx.setHeader(ORGANIZATION_SIGN_IN_HEADER, scope.kind);
+            }
             return ctx.json(
               result.filter(
                 (row: unknown) =>

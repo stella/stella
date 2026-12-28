@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { ORGANIZATION_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
 import { AUTH_SOCIAL_PROVIDER_IDS } from "@stll/auth-model";
 import type { AuthSocialProviderId } from "@stll/auth-model";
 
@@ -10,7 +11,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { isRecord } from "@/api/lib/type-guards";
 
 export const ORGANIZATION_SCOPE_REFUSAL = {
-  code: "organization_sign_in_required",
+  code: ORGANIZATION_SIGN_IN_REQUIRED_CODE,
   message: "Sign in again to open this organization.",
 } as const;
 
