@@ -4,6 +4,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { maskWebSearchKey } from "@/api/lib/web-search/keys";
 import {
+  hasWebSearchCapability,
   resolveWebSearchProvidersFromOrgSettingsRow,
   webResearchMode,
 } from "@/api/lib/web-search/load-org-keys";
@@ -176,6 +177,10 @@ test("reading requires permitted, configured search while retaining its selectio
     ...savedSettings,
     nativeToolOverrides: { "web-search": false },
   };
+  expect(await hasWebSearchCapability(firm, disabled, shared)).toBe(true);
+  expect(
+    (await toolServiceSettings(shared, disabled, firm)).search.available,
+  ).toBe(false);
   expect(
     (await toolServiceSettings(shared, disabled, firm)).read.available,
   ).toBe(false);

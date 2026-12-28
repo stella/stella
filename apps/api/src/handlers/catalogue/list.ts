@@ -47,8 +47,8 @@ import { LIMITS } from "@/api/lib/limits";
 import { NATIVE_TOOL_SLUGS } from "@/api/lib/mcp-connectors/catalog-metadata";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import {
+  hasWebSearchCapability,
   loadOrgWebSearchRow,
-  resolveWebSearchProvidersFromOrgSettingsRow,
 } from "@/api/lib/web-search/load-org-keys";
 
 import { ownSkillOf, resolveCatalogueSkillHandleMaps } from "./skill-handles";
@@ -383,12 +383,10 @@ const listCatalogue = createSafeRootHandler(
     // Org-aware: available when the deploy supplies a key or the org
     // has its own BYOK key (org-level enable/disable is applied
     // separately below via nativeToolOverrides).
-    const { webSearchProvider } =
-      await resolveWebSearchProvidersFromOrgSettingsRow(
-        session.activeOrganizationId,
-        settings,
-      );
-    const webSearchDeployAvailable = webSearchProvider !== null;
+    const webSearchDeployAvailable = await hasWebSearchCapability(
+      session.activeOrganizationId,
+      settings,
+    );
 
     const response: CatalogueEntryResponse[] = [];
     for (const entry of entries) {

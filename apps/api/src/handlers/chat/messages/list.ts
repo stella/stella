@@ -519,7 +519,7 @@ const getMessages = createSafeRootHandler(
                 workspaceId: parent.workspaceId,
               };
         return {
-          kind: "ok" as const,
+          kind: "ok",
           access,
           unplaced,
           attachedFiles,
@@ -533,7 +533,7 @@ const getMessages = createSafeRootHandler(
           checkpoint,
           windowedMessages,
           revisionNoteTokens: estimateChatRevisionNoteTokens(revisionChanges),
-        };
+        } as const;
       }),
     );
 

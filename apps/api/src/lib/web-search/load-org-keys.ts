@@ -94,22 +94,6 @@ export const loadOrgWebSearchRow = async (
 export type OrgWebSearchKeyRow = NonNullable<
   Awaited<ReturnType<typeof loadOrgWebSearchRow>>
 >;
-export const hasReadableTranslationKey = async (
-  organizationId: SafeId<"organization">,
-  row: Awaited<ReturnType<typeof loadToolServiceRow>>,
-) =>
-  Boolean(
-    (
-      await decryptOptional(
-        organizationId,
-        row?.deeplApiKeyEncrypted,
-        row?.deeplApiKeyIv,
-      )
-    )
-      .unwrapOr(null)
-      ?.trim(),
-  );
-
 // Decrypt only eligible suppliers. A damaged key makes its job unavailable
 // even if the deployment has a shared key or the supplier accepts no key.
 const resolveWebSearchKeysFromRow = async (
@@ -180,6 +164,16 @@ const resolveWebSearchKeysFromRow = async (
     }
   }
   return keys;
+};
+
+/** Catalogue installation is independent of the current toggle. */
+export const hasWebSearchCapability = async (
+  organizationId: SafeId<"organization">,
+  row: OrgWebSearchKeyRow | null | undefined,
+  deploy = webSearchDeployConfigFromEnv(),
+) => {
+  const keys = await resolveWebSearchKeysFromRow(organizationId, row, deploy);
+  return resolveWebSearchProviders(deploy, keys).webSearchProvider !== null;
 };
 
 export const loadWebSearchKeys = async (

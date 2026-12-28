@@ -1,10 +1,8 @@
 import * as v from "valibot";
 
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  hasReadableTranslationKey,
-  resolveWebSearchProvidersFromOrgSettingsRow,
-} from "@/api/lib/web-search/load-org-keys";
+import { hasReadableTranslationKey } from "@/api/lib/document-translation/deepl-credential";
+import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
 import type { loadToolServiceRow } from "@/api/lib/web-search/load-org-keys";
 import type { WebSearchDeployConfig } from "@/api/lib/web-search/select-provider";
 import {
