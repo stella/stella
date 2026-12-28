@@ -2950,14 +2950,18 @@ test("every file the Windows script job runs selects it", () => {
   }
 });
 
-test("every tracked PowerShell script selects the Windows script job", () => {
+test("PowerShell analysis inputs select the Windows script job", () => {
   const files = trackedPaths(nodePath.resolve(import.meta.dir, ".."), {
     pathspecs: ["*.ps1"],
   });
   expect(files).toContain("scripts/ci/check-powershell-scripts.ps1");
   expect(files).toContain("scripts/ci/test-windows-scripts.ps1");
   expect(files.length).toBeGreaterThan(0);
-  for (const file of [...files, "future/component/setup.ps1"]) {
+  for (const file of [
+    ...files,
+    "scripts/ci/check-powershell-scripts.ts",
+    "future/component/setup.ps1",
+  ]) {
     expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
       "true",
     ]);

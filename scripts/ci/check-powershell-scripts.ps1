@@ -23,19 +23,8 @@ if ($scriptPaths.Count -eq 0) {
 $findings = @(
     foreach ($scriptPath in $scriptPaths) {
         $literalPath = [System.Management.Automation.WildcardPattern]::Escape($scriptPath)
-        Invoke-ScriptAnalyzer -Path $literalPath -Severity @('ParseError', 'Warning', 'Error') -ErrorAction Stop
+        Invoke-ScriptAnalyzer -Path $literalPath -Severity @('ParseError', 'Warning', 'Error') -ErrorAction Stop |
+            Select-Object ScriptName, Line, RuleName, Severity, Message
     }
 )
-if ($findings.Count -gt 0) {
-    foreach ($finding in $findings) {
-        [Console]::Error.WriteLine(
-            '{0}:{1}: {2}: {3}',
-            $finding.ScriptName,
-            $finding.Line,
-            $finding.RuleName,
-            $finding.Message
-        )
-    }
-    throw "PSScriptAnalyzer found $($findings.Count) warning or error(s)."
-}
-Write-Output "PSScriptAnalyzer $analyzerVersion passed on $($scriptPaths.Count) tracked PowerShell scripts."
+ConvertTo-Json -InputObject $findings -Depth 4 -Compress

@@ -1872,6 +1872,7 @@ export const OUTPUT_RULES = {
       bool(
         p([
           "*.ps1",
+          "scripts/ci/check-powershell-scripts.ts",
           "packages/scripts/*",
           // The agent's process tree on Windows, which only runs there.
           "packages/agent-engine/src/harness/process-tree.ts",

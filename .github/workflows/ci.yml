@@ -6644,7 +6644,7 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 6
         shell: bash
-        run: bash scripts/retry.sh pwsh -NoProfile -File scripts/ci/check-powershell-scripts.ps1
+        run: bash scripts/retry.sh bun scripts/ci/check-powershell-scripts.ts
 
       - name: Test dev runner and process tree cleanup
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}

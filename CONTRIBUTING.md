@@ -155,14 +155,17 @@ dated-waiver inventory and healing checks enforce its seven-day deadline.
 Run the static analyzer locally:
 
 ```powershell
-pwsh -NoProfile -File ./scripts/ci/check-powershell-scripts.ps1
+bun ./scripts/ci/check-powershell-scripts.ts
 ```
 
-The script installs PSScriptAnalyzer 1.25.0 from PowerShell Gallery when that
+The check installs PSScriptAnalyzer 1.25.0 from PowerShell Gallery when that
 version is not already available, analyzes every tracked `.ps1` file without
 executing it, and reports parse errors, warnings, and errors with their file,
-line, rule, and message. The first run needs network access to PowerShell
-Gallery. CI also runs the existing Bun smoke tests through
+line, rule, and message. During its first-week rollout CI fails only for
+findings on changed lines; unchanged findings are reported as existing debt.
+Set `STELLA_GUARD_SCOPE=psscriptanalyzer` to run the full gate before that
+rollout ends. The first run needs network access to PowerShell Gallery. CI also
+runs the existing Bun smoke tests through
 `scripts/ci/test-windows-scripts.ps1`.
 
 ### Reading a CI failure
