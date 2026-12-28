@@ -369,7 +369,7 @@ const ClipboardSettingsGroupDialog = ({
       }}
       open
     >
-      <DialogPopup showCloseButton={false} size="sm">
+      <DialogPopup showCloseButton={false}>
         <Form
           onSubmit={(event) => {
             event.preventDefault();
