@@ -499,7 +499,10 @@ const DictationPage = ({
         description={
           <span id="dictation-description">
             <span hidden id="dictation-switch-description">
-              {t.rich("lede", { key: (chunks) => chunks, shortcut })}
+              {t.rich("lede", {
+                key: (chunks) => <span>{chunks}</span>,
+                shortcut,
+              })}
             </span>
             {t.rich("holdToSpeak", {
               key: (chunks) => <Kbd className="mx-0.5">{chunks}</Kbd>,
@@ -869,11 +872,7 @@ const DictationShortcutSection = ({
           holdKey={snapshot.holdKey}
           holdKeys={snapshot.holdKeys}
           caps={holdKeyCapsOf}
-          note={
-            snapshot.systemRespondsToHoldKey && (
-              <DictationSystemKeyNote shortcut={holdKeyLabel} />
-            )
-          }
+          systemResponds={snapshot.systemRespondsToHoldKey}
           onChange={(holdKey) => {
             change("dictation_set_hold_key", { holdKey });
           }}
@@ -1019,15 +1018,14 @@ const DictationHoldKeyRow = ({
   caps,
   holdKey,
   holdKeys,
-  note,
+  systemResponds,
   onChange,
 }: {
   shortcut: string;
   caps: (holdKey: HoldKey) => Keycap[];
   holdKey: HoldKey;
   holdKeys: readonly HoldKey[];
-  /** What to know about the chosen key, under the row. */
-  note: React.ReactNode;
+  systemResponds: boolean;
   onChange: (holdKey: HoldKey) => void;
 }) => {
   const t = useTranslations("dictation.holdKey");
@@ -1036,12 +1034,12 @@ const DictationHoldKeyRow = ({
   const ids = settingsRowIds("dictation-hold-key");
   return (
     <SettingsRow
-      footer={note}
+      footer={systemResponds && <DictationSystemKeyNote shortcut={shortcut} />}
       id="dictation-hold-key"
       title={
         <DictationDetail
           detail={
-            note
+            systemResponds
               ? `${t("description")} ${t("systemRespondsMac", { shortcut })}`
               : t("description")
           }
