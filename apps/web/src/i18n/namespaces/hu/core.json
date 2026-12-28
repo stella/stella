@@ -779,6 +779,7 @@
       "signalDeadlineDateFixed": "Használja a javasolt határidőt.",
       "signalDueDateNotApplicable": "Törölje az esedékesség dátumát. Ez a művelet nem hoz létre feladatot és nem állít be határidőt.",
       "skillAccessBillingGuideline": "Ez a készség számlázási irányelveket tartalmaz, ezért a szervezetben mindenkinek hozzá kell férnie. Előbb válasszon más fájlokat a szervezet beállításaiban, az „AI számlázási vázlatok” résznél.",
+      "skillAccessDraftFiles": "A készség megosztása előtt tegye közzé vagy vesse el a piszkozatot.",
       "skillAccessForbidden": "A készség hozzáférését csak az adminja módosíthatja. Forduljon hozzá, vagy a szervezet tulajdonosához vagy adminjához.",
       "skillAccessLastAdmin": "Ez a készség utolsó adminja. Előbb adjon adminjogot valaki másnak, vagy forduljon a szervezet tulajdonosához vagy adminjához.",
       "skillAccessPrivateSkill": "A privát készséghez csak a szerzője fér hozzá.",

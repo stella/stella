@@ -779,6 +779,7 @@
       "signalDeadlineDateFixed": "Kasuta pakutud tähtpäeva.",
       "signalDueDateNotApplicable": "Eemalda tähtaeg. Selle toiminguga ei looda ülesannet ega määrata tähtaega.",
       "skillAccessBillingGuideline": "See oskus sisaldab arveldusjuhiseid, seega vajavad sellele juurdepääsu kõik organisatsiooni liikmed. Valige enne organisatsiooni seadete jaotises „Tehisintellekti arveldusmustandid” teised failid.",
+      "skillAccessDraftFiles": "Enne oskuse jagamist avaldage mustand või loobuge sellest.",
       "skillAccessForbidden": "Juurdepääsu sellele oskusele saab muuta ainult selle haldur. Pöörduge tema või organisatsiooni omaniku või halduri poole.",
       "skillAccessLastAdmin": "See on oskuse viimane haldur. Andke enne haldusõigus kellelegi teisele või pöörduge organisatsiooni omaniku või halduri poole.",
       "skillAccessPrivateSkill": "Privaatsele oskusele on juurdepääs ainult selle autoril.",

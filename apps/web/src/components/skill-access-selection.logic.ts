@@ -1,3 +1,5 @@
+import { reducesSkillAccess } from "@stll/api-contract/skill-access";
+
 import type {
   GrantCommand,
   GrantTarget,
@@ -38,6 +40,21 @@ export const stageSkillAccess = (
     kept.push({ granteeType, granteeGroupId, granteeUserId, previous, tier });
   }
   return kept;
+};
+
+/** Group settings list many skills for one recipient. Review only the
+ * selected skill, using its own grant even when the group inherits more. */
+export const groupSkillReview = (
+  saved: readonly ListedGrant[],
+  command: GrantCommand,
+) => {
+  if (command.type !== "set" || command.grant.skillId === null) {
+    return null;
+  }
+  const { skillId } = command.grant;
+  const direct = saved.filter((row) => row.skillId === skillId);
+  const changes = stageSkillAccess([], direct, command);
+  return changes.every(reducesSkillAccess) ? null : { skillId, changes };
 };
 
 export const pendingSkillAccess = (

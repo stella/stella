@@ -779,6 +779,7 @@
       "signalDeadlineDateFixed": "Izmantojiet ieteikto termiņa datumu.",
       "signalDueDateNotApplicable": "Noņemiet izpildes datumu. Šī darbība neveido uzdevumu un nenosaka termiņu.",
       "skillAccessBillingGuideline": "Šajā prasmē ir norēķinu vadlīnijas, tāpēc piekļuve tai ir vajadzīga visiem organizācijā. Vispirms izvēlieties citus failus organizācijas iestatījumu sadaļā “AI norēķinu melnraksti”.",
+      "skillAccessDraftFiles": "Pirms prasmes kopīgošanas publicējiet vai atmetiet melnrakstu.",
       "skillAccessForbidden": "Piekļuvi šai prasmei var mainīt tikai tās administrators. Vērsieties pie viņa vai pie organizācijas īpašnieka vai administratora.",
       "skillAccessLastAdmin": "Šis ir pēdējais prasmes administrators. Vispirms piešķiriet administratora tiesības kādam citam vai vērsieties pie organizācijas īpašnieka vai administratora.",
       "skillAccessPrivateSkill": "Privātai prasmei var piekļūt tikai tās autors.",

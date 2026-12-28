@@ -779,6 +779,7 @@
       "signalDeadlineDateFixed": "Usa la fecha límite propuesta.",
       "signalDueDateNotApplicable": "Quita la fecha de vencimiento. Esta acción no crea ninguna tarea ni fija ningún plazo.",
       "skillAccessBillingGuideline": "Esta habilidad contiene directrices de facturación, así que todos en la organización necesitan acceso. Elige antes otros archivos en la configuración de la organización, en «Borradores de facturación con IA».",
+      "skillAccessDraftFiles": "Publica o descarta el borrador antes de compartir esta habilidad.",
       "skillAccessForbidden": "Solo quien administra esta habilidad puede cambiar quién tiene acceso. Pídeselo, o contacta con un propietario o administrador de la organización.",
       "skillAccessLastAdmin": "Es la última persona o grupo que administra esta habilidad. Da antes permisos de administración a alguien más, o contacta con un propietario o administrador de la organización.",
       "skillAccessPrivateSkill": "Solo su autor tiene acceso a una habilidad privada.",

@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { resultTx } from "@/api/db/safe-db";
@@ -46,7 +46,7 @@ const config = {
 
 const getSkillProposal = createSafeRootHandler(
   config,
-  async function* ({ params, safeDb, session, memberRole }) {
+  async function* ({ params, safeDb, session, user, memberRole }) {
     const proposal = yield* Result.await(
       resultTx(safeDb, async (tx) => {
         const skill = await loadVisibleSkill(tx, {
@@ -57,6 +57,15 @@ const getSkillProposal = createSafeRootHandler(
           return Result.err(skill.error);
         }
 
+        const latest = await loadLatestSkillRevision(tx, {
+          skillId: params.skillId,
+          organizationId: session.activeOrganizationId,
+        });
+        const canReview = mayWriteSkill({
+          memberRole,
+          skill: skill.value,
+          write: "edit",
+        });
         const rows = await tx
           .select({
             id: agentSkillProposals.id,
@@ -84,6 +93,14 @@ const getSkillProposal = createSafeRootHandler(
           .where(
             and(
               eq(agentSkillProposals.id, params.proposalId),
+              canReview
+                ? undefined
+                : and(
+                    eq(agentSkillProposals.authorId, user.id),
+                    latest
+                      ? eq(agentSkillProposals.baseRevisionId, latest.id)
+                      : sql`false`,
+                  ),
               eq(agentSkillProposals.skillId, params.skillId),
               eq(
                 agentSkillProposals.organizationId,
@@ -103,10 +120,6 @@ const getSkillProposal = createSafeRootHandler(
           );
         }
 
-        const latest = await loadLatestSkillRevision(tx, {
-          skillId: params.skillId,
-          organizationId: session.activeOrganizationId,
-        });
         const baseIsCurrent = latest?.id === row.baseRevisionId;
         const writtenOn =
           row.lawSignalId === null
@@ -115,11 +128,6 @@ const getSkillProposal = createSafeRootHandler(
                 organizationId: session.activeOrganizationId,
                 proposalId: row.id,
               });
-        const canReview = mayWriteSkill({
-          memberRole,
-          skill: skill.value,
-          write: "edit",
-        });
         const canSchedule =
           canReview &&
           baseIsCurrent &&

@@ -779,6 +779,7 @@
       "signalDeadlineDateFixed": "Naudokite siūlomą termino datą.",
       "signalDueDateNotApplicable": "Pašalinkite įvykdymo datą. Šiuo veiksmu nesukuriama užduotis ir nenustatomas terminas.",
       "skillAccessBillingGuideline": "Šiame įgūdyje yra atsiskaitymo gairės, todėl prieiga prie jo reikalinga visiems organizacijos nariams. Pirmiausia organizacijos nustatymų dalyje „DI atsiskaitymo juodraščiai“ pasirinkite kitus failus.",
+      "skillAccessDraftFiles": "Prieš bendrindami įgūdį, paskelbkite arba atmeskite juodraštį.",
       "skillAccessForbidden": "Prieigą prie šio įgūdžio gali keisti tik jo administratorius. Kreipkitės į jį arba į organizacijos savininką ar administratorių.",
       "skillAccessLastAdmin": "Tai paskutinis šio įgūdžio administratorius. Pirmiausia suteikite administratoriaus teises kitam asmeniui arba kreipkitės į organizacijos savininką ar administratorių.",
       "skillAccessPrivateSkill": "Prieigą prie privataus įgūdžio turi tik jo autorius.",

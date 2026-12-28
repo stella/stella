@@ -114,15 +114,26 @@ test(
     await expect(field).toBeHidden(ready);
 
     // 2. A colleague with edit access adds a second note; the owner settles it.
+    const { reviewId } = await apiGet<ApiOk<"v1/skills/:skillId/share", "get">>(
+      request,
+      `/skills/${skillId}/share`,
+    );
     await apiWrite(request, {
       method: "post",
-      path: "v1/skills/access/set",
+      path: "v1/skills/:skillId/share",
+      params: { skillId },
       body: {
-        skillId,
-        granteeType: "user",
-        granteeUserId: colleague.userId,
-        granteeGroupId: null,
-        tier: "edit",
+        reviewId,
+        acknowledged: [],
+        changes: [
+          {
+            granteeType: "user",
+            granteeUserId: colleague.userId,
+            granteeGroupId: null,
+            previous: null,
+            tier: "edit",
+          },
+        ],
       },
     });
     const [ownNote] = await readNotes();

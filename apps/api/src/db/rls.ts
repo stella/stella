@@ -2706,7 +2706,18 @@ export const skillBlindTestPolicies = () => [
   }),
 ];
 
+// Child policies read the parent under this same rule. A scoped connection
+// can outlive membership, including for a private skill without a matter.
+const privateSkillMembership = sql`(scope <> 'private' OR (${organizationMemberCheck}))`;
+
 export const agentSkillPolicies = () => [
+  p.pgPolicy("agent_skill_private_membership", {
+    as: "restrictive",
+    for: "all",
+    to: stella,
+    using: privateSkillMembership,
+    withCheck: privateSkillMembership,
+  }),
   p.pgPolicy("agent_skill_select", {
     for: "select",
     to: stella,

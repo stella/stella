@@ -13,7 +13,7 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   updateAccess,
-  "a member who administers a skill lets a colleague edit it once, one who only reads it cannot, and the last Admin stays",
+  "a member who administers a skill lowers a colleague to edit once, one who only reads it cannot, and the last Admin stays",
   async (verify, databaseUrl) => {
     await withSkillAccessWorkflow(
       databaseUrl,
@@ -27,6 +27,7 @@ testPostgresWriteWorkflow(
         readerId,
         colleagueId,
         personal,
+        give: share,
         context,
         read,
         grant,
@@ -43,12 +44,14 @@ testPostgresWriteWorkflow(
             ...context(userId, safeDb),
             body: { ...personal(granteeUserId), tier: "edit" },
           });
+        await share(colleagueId, "admin");
         const before = await read();
         expect(before).toEqual({
           grants: new Set([
             everyone,
             grant(firstAdminId, "admin"),
             grant(secondAdminId, "admin"),
+            grant(colleagueId, "admin"),
           ]),
           events: [],
         });
@@ -68,13 +71,18 @@ testPostgresWriteWorkflow(
           replay: "same-success",
           success: { success: true },
           after: {
-            grants: new Set([...before.grants, grant(colleagueId, "edit")]),
+            grants: new Set([
+              everyone,
+              grant(firstAdminId, "admin"),
+              grant(secondAdminId, "admin"),
+              grant(colleagueId, "edit"),
+            ]),
             events: [
               {
                 userId: firstAdminId,
                 action: AUDIT_ACTION.UPDATE,
                 resourceId: skillId,
-                changes: { skillAccess: { old: null, new: "edit" } },
+                changes: { skillAccess: { old: "admin", new: "edit" } },
                 metadata: {
                   ipAddress: null,
                   forwardedFor: null,

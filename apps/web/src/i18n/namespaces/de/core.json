@@ -779,6 +779,7 @@
       "signalDeadlineDateFixed": "Übernehmen Sie das vorgeschlagene Fristdatum.",
       "signalDueDateNotApplicable": "Entfernen Sie das Fälligkeitsdatum. Diese Aktion erstellt weder eine Aufgabe noch eine Frist.",
       "skillAccessBillingGuideline": "Dieser Skill enthält Abrechnungsrichtlinien, daher brauchen alle in der Organisation Zugriff. Wählen Sie zuerst in den Organisationseinstellungen unter „KI-Abrechnungsentwürfe“ andere Dateien aus.",
+      "skillAccessDraftFiles": "Veröffentlichen oder verwerfen Sie den Entwurf, bevor Sie den Skill teilen.",
       "skillAccessForbidden": "Nur Admins dieses Skills können den Zugriff ändern. Wenden Sie sich an sie oder an Inhaber oder Admins der Organisation.",
       "skillAccessLastAdmin": "Das ist der letzte Admin dieses Skills. Geben Sie zuerst einer anderen Person Adminrechte oder wenden Sie sich an Inhaber oder Admins der Organisation.",
       "skillAccessPrivateSkill": "Auf einen privaten Skill hat nur sein Autor Zugriff.",

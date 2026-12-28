@@ -779,6 +779,7 @@
       "signalDeadlineDateFixed": "Použite navrhovaný dátum lehoty.",
       "signalDueDateNotApplicable": "Odstráňte dátum splnenia. Touto akciou nevytvoríte úlohu ani lehotu.",
       "skillAccessBillingGuideline": "Táto zručnosť obsahuje pravidlá pre výkazy práce, preto k nej musia mať prístup všetci. Najprv vyberte iné súbory v nastaveniach organizácie v časti AI návrhy výkazov práce.",
+      "skillAccessDraftFiles": "Pred zdieľaním zručnosti koncept zverejnite alebo zahoďte.",
       "skillAccessForbidden": "Prístupy k tejto zručnosti mení len jej admin. Obráťte sa naňho, prípadne na vlastníka alebo správcu organizácie.",
       "skillAccessLastAdmin": "Je to posledný admin tejto zručnosti. Najprv dajte úroveň Admin niekomu ďalšiemu, alebo sa obráťte na vlastníka či správcu organizácie.",
       "skillAccessPrivateSkill": "K súkromnej zručnosti má prístup len jej autor.",

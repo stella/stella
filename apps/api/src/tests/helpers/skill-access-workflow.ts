@@ -4,15 +4,21 @@ import { and, eq } from "drizzle-orm";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillGrants, agentSkills, auditLogs } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import previewShare from "@/api/handlers/skills/preview-share";
+import shareSkill from "@/api/handlers/skills/share";
 import { AUDIT_RESOURCE_TYPE, createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   type ContendingWriters,
   withContendingWriters,
 } from "@/api/tests/helpers/contending-writers";
-import { NO_DB } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { seedMemberBillingScaling } from "@/api/tests/read-scaling/member-billing-access";
 
 const seedAccess = async ({ holder, waiter, race }: ContendingWriters) => {
@@ -86,6 +92,45 @@ const seedAccess = async ({ holder, waiter, race }: ContendingWriters) => {
     user: { id: userId },
     memberRole: sessionMemberRole(userId === ownerId ? "owner" : "member"),
   });
+  const give = async (
+    granteeUserId: typeof readerId,
+    tier: "edit" | "admin",
+  ) => {
+    const caller = {
+      ...context(secondAdminId),
+      audit: auditRecorderDouble(),
+      params: { skillId },
+    };
+    const preview = await previewShare.handler(
+      createTestHandlerContext<Parameters<typeof previewShare.handler>[0]>(
+        caller,
+      ),
+    );
+    if (!("reviewId" in preview)) {
+      return panic("Expected a published skill");
+    }
+    const result = await shareSkill.handler(
+      createTestHandlerContext<Parameters<typeof shareSkill.handler>[0]>({
+        ...caller,
+        body: {
+          reviewId: preview.reviewId,
+          acknowledged: [],
+          changes: [
+            {
+              granteeType: "user",
+              granteeUserId,
+              granteeGroupId: null,
+              previous: null,
+              tier,
+            },
+          ],
+        },
+      }),
+    );
+    if (!("success" in result)) {
+      return panic("Expected a reviewed grant");
+    }
+  };
   const read = async () => ({
     grants: new Set(
       await db
@@ -133,6 +178,7 @@ const seedAccess = async ({ holder, waiter, race }: ContendingWriters) => {
       readerId,
       colleagueId,
       personal,
+      give,
       context,
       read,
       grant,

@@ -5,10 +5,8 @@ import { SKILL_ACCESS_ERROR } from "@stll/api-contract/skill-access";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import removeAccess from "@/api/handlers/skills/access/remove";
-import updateAccess from "@/api/handlers/skills/access/update";
 import { unwrapStatus } from "@/api/http/status";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
-import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withSkillAccessWorkflow } from "@/api/tests/helpers/skill-access-workflow";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
@@ -29,24 +27,12 @@ testPostgresWriteWorkflow(
         readerId,
         colleagueId,
         personal,
+        give,
         context,
         read,
         grant,
         everyone,
       }) => {
-        const give = async (
-          granteeUserId: typeof readerId,
-          tier: "edit" | "admin",
-        ) =>
-          await updateAccess.handler(
-            createTestHandlerContext<
-              Parameters<typeof updateAccess.handler>[0]
-            >({
-              ...context(secondAdminId),
-              audit: auditRecorderDouble(),
-              body: { ...personal(granteeUserId), tier },
-            }),
-          );
         const take = (
           ...[userId, granteeUserId, safeDb]: [
             typeof readerId,

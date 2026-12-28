@@ -779,6 +779,7 @@
       "signalDeadlineDateFixed": "Utilisez la date d’échéance proposée.",
       "signalDueDateNotApplicable": "Retirez la date d’échéance. Cette action ne crée ni tâche ni échéance.",
       "skillAccessBillingGuideline": "Cette compétence contient des directives de facturation : toute l’organisation doit donc y avoir accès. Choisissez d’abord d’autres fichiers dans les paramètres de l’organisation, sous « Brouillons de facturation par IA ».",
+      "skillAccessDraftFiles": "Publiez ou supprimez le brouillon avant de partager cette compétence.",
       "skillAccessForbidden": "Seules les personnes qui administrent cette compétence peuvent modifier les accès. Adressez-vous à elles, ou à un propriétaire ou admin de l’organisation.",
       "skillAccessLastAdmin": "C’est le dernier admin de cette compétence. Donnez d’abord les droits d’administration à quelqu’un d’autre, ou adressez-vous à un propriétaire ou admin de l’organisation.",
       "skillAccessPrivateSkill": "Seul son auteur a accès à une compétence privée.",

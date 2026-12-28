@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import {
   BILLING_GUIDELINE_RESTRICTED_SKILL_CODE,
+  reducesSkillAccess,
   SKILL_ACCESS_ERROR,
 } from "@stll/api-contract/skill-access";
 
@@ -70,6 +71,8 @@ import {
 import getDraft from "../draft/get";
 import getSkill from "../get";
 import previewShare from "../preview-share";
+import getProposal from "../proposals/get";
+import listProposals from "../proposals/list";
 import reviewProposal from "../proposals/review";
 import shareSkill from "../share";
 import listAccess from "./list";
@@ -170,7 +173,7 @@ type Target = (typeof organization | typeof committee | typeof person) & {
   skillId: SkillId | null;
 };
 
-const set = async (actor: Actor, target: Target, tier: SkillTier) =>
+const setAccessDirect = async (actor: Actor, target: Target, tier: SkillTier) =>
   await setAccess.handler(
     createTestHandlerContext<Parameters<typeof setAccess.handler>[0]>({
       ...context(actor),
@@ -178,6 +181,33 @@ const set = async (actor: Actor, target: Target, tier: SkillTier) =>
     }),
   );
 
+const set = async (actor: Actor, target: Target, tier: SkillTier) => {
+  const { skillId: id, ...recipient } = target;
+  if (id === null) {
+    return await setAccessDirect(actor, target, tier);
+  }
+  const access = await list(actor, { skillId: id });
+  if (!("grants" in access) || !access.canAdmin) {
+    return await setAccessDirect(actor, target, tier);
+  }
+  const previous =
+    access.grants.find(
+      (g) =>
+        g.skillId === id &&
+        g.granteeType === target.granteeType &&
+        g.granteeUserId === target.granteeUserId &&
+        g.granteeGroupId === target.granteeGroupId,
+    )?.tier ?? null;
+  if (previous === tier || reducesSkillAccess({ previous, tier })) {
+    return await setAccessDirect(actor, target, tier);
+  }
+  const { reviewId, files } = await review(id, actor);
+  return await share(actor, id, {
+    reviewId,
+    acknowledged: files.map((file) => file.path),
+    changes: [{ ...recipient, tier, previous }],
+  });
+};
 const remove = async (actor: Actor, target: Target) =>
   await removeAccess.handler(
     createTestHandlerContext<Parameters<typeof removeAccess.handler>[0]>({
@@ -1359,4 +1389,166 @@ test("a chat-only credential reads the publication without the owner's draft", a
       ),
     )?.code,
   ).toBe(404);
+});
+
+test("first sharing rechecks draft files when an inherited group can edit", async () => {
+  expect(
+    handlerFailure(await set(owner, { ...committee, skillId: null }, "edit")),
+  ).toBeNull();
+  const id = await insertTestSkill(db, {
+    organizationId,
+    userId: owner.userId,
+  });
+  const { reviewId } = await review(id);
+  await db.insert(agentSkillDrafts).values({
+    organizationId,
+    skillId: id,
+    fields: { description: "New terms" },
+  });
+  await db.insert(agentSkillDraftFiles).values({
+    organizationId,
+    skillId: id,
+    path: "references/draft.md",
+    content: "Draft",
+    sizeBytes: 5,
+  });
+  const result = await share(owner, id, {
+    reviewId,
+    acknowledged: [],
+    changes: [{ ...organization, tier: "view", previous: null }],
+  });
+  expect(handlerFailure(result)).toMatchObject(
+    refused409(SKILL_ACCESS_ERROR.draftFiles),
+  );
+  expect(handlerFailure(await preview(owner, id))).toMatchObject(
+    refused409(SKILL_ACCESS_ERROR.draftFiles),
+  );
+  expect(
+    await db
+      .select({ scope: agentSkills.scope })
+      .from(agentSkills)
+      .where(eq(agentSkills.id, id)),
+  ).toEqual([{ scope: "private" }]);
+});
+
+test.each(["get", "list"] as const)(
+  "a chat-only owner can only %s personal proposals on the current publication",
+  async (method) => {
+    const restricted = {
+      ...owner,
+      memberRole: authorizedMemberRole({
+        role: "owner",
+        credential: { type: "attenuated", permissions: { chat: ["create"] } },
+      }),
+    };
+    const previous = await latestTestSkillRevisionId(db, skillId);
+    await db
+      .update(agentSkills)
+      .set({ body: "Read the notice.", contentHash: "a".repeat(64) })
+      .where(eq(agentSkills.id, skillId));
+    const current = await latestTestSkillRevisionId(db, skillId);
+    expect(current).not.toBe(previous);
+    const propose = async (
+      authorId: Actor["userId"],
+      baseRevisionId: typeof current,
+    ) => {
+      const [row] = await db
+        .insert(agentSkillProposals)
+        .values({
+          organizationId,
+          skillId,
+          authorId,
+          baseRevisionId,
+          body: "Consider this.",
+        })
+        .returning({ id: agentSkillProposals.id });
+      if (!row) {
+        throw new TypeError("Expected a proposal");
+      }
+      return row.id;
+    };
+    const old = await propose(owner.userId, previous);
+    const other = await propose(reviewer.userId, current);
+    const own = await propose(owner.userId, current);
+    if (method === "list") {
+      const response = await listProposals.handler(
+        createTestHandlerContext<Parameters<typeof listProposals.handler>[0]>({
+          ...context(restricted),
+          params: { skillId },
+        }),
+      );
+      expect(response).toMatchObject({ items: [{ id: own }] });
+      return;
+    }
+    const get = async (proposalId: typeof own) =>
+      await getProposal.handler(
+        createTestHandlerContext<Parameters<typeof getProposal.handler>[0]>({
+          ...context(restricted),
+          params: { skillId, proposalId },
+        }),
+      );
+    expect(await get(own)).toMatchObject({ id: own });
+    expect([
+      handlerFailure(await get(old))?.code,
+      handlerFailure(await get(other))?.code,
+    ]).toEqual([404, 404]);
+  },
+);
+
+test("per-skill grants require review to add or raise access", async () => {
+  const target = { ...committee, skillId };
+  expect(
+    handlerFailure(await setAccessDirect(owner, target, "edit"))?.code,
+  ).toBe(409);
+  expect(
+    handlerFailure(
+      await setAccessDirect(owner, { ...organization, skillId }, "admin"),
+    )?.code,
+  ).toBe(409);
+  expect(handlerFailure(await set(owner, target, "edit"))).toBeNull();
+  expect(
+    handlerFailure(await setAccessDirect(owner, target, "admin"))?.code,
+  ).toBe(409);
+  expect(
+    handlerFailure(await setAccessDirect(owner, target, "view")),
+  ).toBeNull();
+  expect(handlerFailure(await remove(owner, target))).toBeNull();
+});
+
+test("an existing scope loses private skills and their children upon departure", async () => {
+  const id = await insertTestSkill(db, {
+    organizationId,
+    userId: reviewer.userId,
+  });
+  await db.insert(agentSkillResources).values({
+    organizationId,
+    skillId: id,
+    path: "references/terms.md",
+    content: "Terms",
+    sizeBytes: 5,
+  });
+  const scoped = reviewerDb();
+  const visible = async () =>
+    await scoped(async (tx) => [
+      await tx.$count(agentSkills, eq(agentSkills.id, id)),
+      await tx.$count(agentSkillResources, eq(agentSkillResources.skillId, id)),
+      await tx.$count(agentSkillRevisions, eq(agentSkillRevisions.skillId, id)),
+      (
+        await tx
+          .update(agentSkills)
+          .set({ enabled: false })
+          .where(eq(agentSkills.id, id))
+          .returning({ id: agentSkills.id })
+      ).length,
+    ]);
+  expect(await visible()).toEqual([1, 1, 1, 1]);
+  const departed = await db
+    .delete(member)
+    .where(eq(member.id, ids.memberA1org))
+    .returning();
+  try {
+    expect(await visible()).toEqual([0, 0, 0, 0]);
+  } finally {
+    await db.insert(member).values(departed);
+  }
 });

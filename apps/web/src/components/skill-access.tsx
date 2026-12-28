@@ -42,6 +42,7 @@ import { type SafeId, toSafeId } from "@/lib/safe-id";
 import { SkillAccessFiles } from "./skill-access-files";
 import { SkillAccessRow } from "./skill-access-row";
 import {
+  groupSkillReview,
   pendingSkillAccess,
   stageSkillAccess,
 } from "./skill-access-selection.logic";
@@ -76,8 +77,16 @@ type AccessProps = {
   first: boolean;
   changes: Changes;
   setChanges: (next: Changes) => void;
-  edit: (path: string) => void;
+  edit: ((path: string) => void) | string;
 };
+
+const fileEditor = (edit: AccessProps["edit"], close: () => void) =>
+  typeof edit === "string"
+    ? edit
+    : (path: string) => {
+        close();
+        edit(path);
+      };
 
 const ShareContent = ({
   skillId,
@@ -87,7 +96,8 @@ const ShareContent = ({
   setChanges,
   edit,
   close,
-}: AccessProps & { close: () => void }) => {
+  onSaved,
+}: AccessProps & { close: () => void; onSaved?: (() => void) | undefined }) => {
   const t = useTranslations();
   const { activeOrganizationId: organizationId, id: userId } =
     useAuthenticatedUser();
@@ -143,6 +153,7 @@ const ShareContent = ({
       { reviewId, acknowledged: accepted, changes },
       {
         onSuccess: () => {
+          onSaved?.();
           setChanges([]);
           close();
         },
@@ -279,10 +290,7 @@ const ShareContent = ({
                 paths: [...new Set([...accepted, path])],
               })
             }
-            edit={(path) => {
-              close();
-              edit(path);
-            }}
+            edit={fileEditor(edit, close)}
           />
         )}
         <p className="text-muted-foreground text-sm">
@@ -351,6 +359,12 @@ export const GroupSkillAccess = ({
     type: "group",
     groupId,
   });
+  const [review, setReview] = useState<{
+    skillId: string;
+    name: string;
+    changes: Changes;
+    onSaved: (() => void) | undefined;
+  }>();
   const skills = useInfiniteQuery(librarySkillsOptions(organizationId, userId));
   const directory = queryView(skills);
   const teamSkills =
@@ -386,7 +400,34 @@ export const GroupSkillAccess = ({
           key={groupId}
           mode="group"
           grants={view.items.grants}
-          management={directory.refetchError === undefined ? management : null}
+          management={
+            directory.refetchError === undefined && management
+              ? {
+                  pending: management.pending,
+                  write: (command, onSaved) => {
+                    const staged = groupSkillReview(view.items.grants, command);
+                    if (!staged) {
+                      management.write(command, onSaved);
+                      return;
+                    }
+                    const name =
+                      teamSkills.find((skill) => skill.id === staged.skillId)
+                        ?.name ??
+                      view.items.grants.find(
+                        (row) => row.skillId === staged.skillId,
+                      )?.skillName;
+                    if (!name) {
+                      notifyUserError(
+                        new Error("Skill unavailable"),
+                        t("knowledge.agentSkills.accessNotChanged"),
+                      );
+                      return;
+                    }
+                    setReview({ ...staged, name, onSaved });
+                  },
+                }
+              : null
+          }
           options={[
             {
               target: { ...target, skillId: null },
@@ -401,6 +442,26 @@ export const GroupSkillAccess = ({
             })),
           ]}
         />
+      )}
+      {review && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setReview(undefined);
+            }
+          }}
+        >
+          <DialogPopup size="lg">
+            <ShareContent
+              {...review}
+              first={false}
+              setChanges={(changes) => setReview({ ...review, changes })}
+              close={() => setReview(undefined)}
+              edit={review.skillId}
+            />
+          </DialogPopup>
+        </Dialog>
       )}
       {skills.hasNextPage && (
         <Button

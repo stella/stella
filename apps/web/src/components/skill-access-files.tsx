@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -23,7 +24,7 @@ const ReviewRow = ({
   file: FileReview;
   accepted: boolean;
   onAccept: () => void;
-  onEdit: () => void;
+  onEdit: (() => void) | string;
 }) => {
   const t = useTranslations("knowledge.agentSkills.share");
   const labels = useTranslations();
@@ -86,9 +87,28 @@ const ReviewRow = ({
         <div className="flex flex-col gap-2 px-4 pt-1 pb-3">
           <p className="text-sm">{t("asIsWarning")}</p>
           <div className="flex flex-wrap justify-end gap-2">
-            <Button size="sm" variant="outline" onClick={onEdit}>
-              {labels("knowledge.agentSkills.accessEditFirst")}
-            </Button>
+            {typeof onEdit === "string" ? (
+              <Button
+                size="sm"
+                variant="outline"
+                nativeButton={false}
+                render={
+                  <Link
+                    to="/knowledge/tools/skills/$skillId"
+                    params={{ skillId: onEdit }}
+                    search={{ file: file.path }}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
+                }
+              >
+                {labels("knowledge.agentSkills.accessEditFirst")}
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={onEdit}>
+                {labels("knowledge.agentSkills.accessEditFirst")}
+              </Button>
+            )}
             <Button
               size="sm"
               onClick={() => {
@@ -114,7 +134,7 @@ export const SkillAccessFiles = ({
   review: Review;
   accepted: readonly string[];
   accept: (path: string) => void;
-  edit: (path: string) => void;
+  edit: ((path: string) => void) | string;
 }) => {
   const t = useTranslations("knowledge.agentSkills.share");
   const flagged = review.files.filter((file) => file.status !== "clean");
@@ -130,7 +150,7 @@ export const SkillAccessFiles = ({
             file={file}
             accepted={accepted.includes(file.path)}
             onAccept={() => accept(file.path)}
-            onEdit={() => edit(file.path)}
+            onEdit={typeof edit === "string" ? edit : () => edit(file.path)}
           />
         ))}
       </List>

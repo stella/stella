@@ -25,7 +25,7 @@ const updateAccess = createSafeRootHandler(
       aggregates: ["agentSkill"],
     },
     description:
-      "Give a person, a knowhow group or the whole organization a tier on a team skill you administer, or change the tier they have. Take the target from skills.access.list, or set the ID matching granteeType and use null for the unused IDs; for organization both are null. Only organization owners and admins may pass a null skillId, which covers all team skills. A member cannot lower the last admin grant of a skill.",
+      "Lower an existing tier on a team skill you administer. To add or raise access to one skill, review its files in Share. For all team skills, set or change a tier. Take the target from skills.access.list, or set the ID matching granteeType and use null for the unused IDs; for organization both are null. Only organization owners and admins may pass a null skillId, which covers all team skills. A member cannot lower the last admin grant of a skill.",
     body: setAccessBody,
   },
   async function* ({

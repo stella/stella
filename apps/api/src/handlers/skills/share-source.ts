@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { SKILL_ACCESS_ERROR } from "@stll/api-contract/skill-access";
 import { sha256Hex } from "@stll/sha256/bun";
 import { SKILL_PACKAGE_LIMITS } from "@stll/skills/format";
 
@@ -21,6 +22,7 @@ import {
 } from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
 export const shareParams = v.strictObject({
@@ -30,6 +32,7 @@ type Access = { userId: SafeId<"user">; memberRole: AuthorizedMemberRole };
 export const maySharePublication = (
   { published: skill, tier }: Pick<SkillFolder, "published" | "tier">,
   access: Access,
+  changedFiles: boolean,
 ) => {
   if (
     skill.publication !== "published" ||
@@ -42,6 +45,15 @@ export const maySharePublication = (
     action: "share",
     ...access,
   });
+  if (manager.isOk() && skill.scope === "private" && changedFiles) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: SKILL_ACCESS_ERROR.draftFiles,
+        message: "Publish or discard the draft before sharing this skill.",
+      }),
+    );
+  }
   return manager.isErr() || skill.scope === "team"
     ? manager
     : requireEditableSkillOrigin(skill.origin);
@@ -79,7 +91,11 @@ export const reviewSource = async ({
             tx,
             { skillId, organizationId, state },
             async (folder) => {
-              const allowed = maySharePublication(folder, access);
+              const allowed = maySharePublication(
+                folder,
+                access,
+                folder.changedFiles,
+              );
               if (allowed.isErr()) {
                 return allowed;
               }

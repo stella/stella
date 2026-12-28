@@ -162,7 +162,11 @@ export default createSafeRootHandler(
         if (locked.isErr()) {
           return Result.err(locked.error);
         }
-        const allowed = maySharePublication(locked.value, caller);
+        const allowed = maySharePublication(
+          locked.value,
+          caller,
+          locked.value.draftFiles.length > 0,
+        );
         if (allowed.isErr()) {
           return allowed;
         }

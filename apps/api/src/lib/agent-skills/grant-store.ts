@@ -1,7 +1,10 @@
 import { Result } from "better-result";
 import { and, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 
-import { SKILL_ACCESS_ERROR } from "@stll/api-contract/skill-access";
+import {
+  reducesSkillAccess,
+  SKILL_ACCESS_ERROR,
+} from "@stll/api-contract/skill-access";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
@@ -723,6 +726,20 @@ const writeTiers = async (
   return ok;
 };
 
+// Only the sharing transaction supplies the previous tier. Direct changes
+// to one skill may remove or lower a grant under the same row lock.
+const matchesReview = (
+  skillId: Target["skillId"],
+  held: Grant["tier"] | null,
+  previous: GrantEdit["previous"],
+  tier: GrantEdit["tier"],
+) =>
+  previous !== undefined
+    ? previous === held
+    : skillId === null ||
+      tier === null ||
+      reducesSkillAccess({ previous: held, tier });
+
 const changeLockedGrants = async (
   tx: Transaction,
   caller: GrantWriter,
@@ -764,7 +781,7 @@ const changeLockedGrants = async (
       }
       continue;
     }
-    if (previous !== undefined && previous !== held) {
+    if (!matchesReview(skillId, held, previous, tier)) {
       return Result.err(shareRefusal());
     }
     if (held === "admin") {

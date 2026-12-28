@@ -141,9 +141,9 @@ export const skillAccessScalingScenarios = [
     },
   },
   {
-    name: "set skill access for a group",
+    name: "raise group access across all skills",
     definition: updateAccess,
-    measure: async ({ context, inherited, skillId }: Fixture) =>
+    measure: async ({ context, inherited }: Fixture) =>
       await measureWrite(
         async () =>
           await updateAccess.handler(
@@ -153,7 +153,6 @@ export const skillAccessScalingScenarios = [
               ...context,
               body: v.parse(updateAccess.config.body, {
                 ...inherited,
-                skillId,
                 tier: "edit",
               }),
             }),

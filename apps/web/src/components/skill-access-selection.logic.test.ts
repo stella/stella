@@ -8,6 +8,7 @@ import type {
 import { toSafeId } from "@/lib/safe-id";
 
 import {
+  groupSkillReview,
   pendingSkillAccess,
   stageSkillAccess,
 } from "./skill-access-selection.logic";
@@ -35,6 +36,31 @@ const inherited = {
 const set = (tier: SkillGrant["tier"]) =>
   ({ type: "set", grant: { ...group, tier } }) as const;
 const remove = { type: "remove", target: group } as const;
+
+test("group settings review additions and increases on just the selected skill", () => {
+  const other = {
+    ...direct,
+    skillId: toSafeId<"agentSkill">("3b079a27-6b80-40ea-b731-2246737e37bc"),
+    tier: "admin" as const,
+  };
+  const grants = [inherited, other, direct];
+  expect(groupSkillReview(grants, set("edit"))?.changes).toMatchObject([
+    { previous: "view", tier: "edit" },
+  ]);
+  expect(groupSkillReview([other], set("view"))?.changes).toMatchObject([
+    { previous: null, tier: "view" },
+  ]);
+  expect(groupSkillReview(grants, remove)).toBeNull();
+  expect(
+    groupSkillReview([{ ...direct, tier: "admin" }], set("edit")),
+  ).toBeNull();
+  expect(
+    groupSkillReview(grants, {
+      type: "set",
+      grant: { ...inherited, tier: "edit" },
+    }),
+  ).toBeNull();
+});
 
 test("changing a direct grant keeps the original comparison after returning from a file", () => {
   const edits = stageSkillAccess([], [direct], set("edit"));

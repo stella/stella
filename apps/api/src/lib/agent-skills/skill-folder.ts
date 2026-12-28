@@ -93,6 +93,7 @@ type SkillFolderFile = Pick<
 >;
 
 export type SkillFolder = {
+  changedFiles: boolean;
   draft: SkillDraftRow | null;
   /** Names the copy read; see `copy-version.ts`. */
   copyVersion: string;
@@ -194,6 +195,7 @@ export const readSkillFolder = async (
   return Result.ok(
     state === "draft"
       ? {
+          changedFiles,
           copyVersion: workingCopyVersion(counts),
           draft: pending ? draft : null,
           published: skill,
@@ -207,6 +209,7 @@ export const readSkillFolder = async (
           tier,
         }
       : {
+          changedFiles,
           copyVersion: publishedCopyVersion({ ...counts, pending }),
           draft: pending ? draft : null,
           published: skill,
