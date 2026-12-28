@@ -2193,25 +2193,29 @@ test.each(["account", "organization"])(
       await act(async () => {
         expect(await session().handleFinalize()).toBe(false);
       });
-      expect(toast).toHaveBeenCalledTimes(change === "organization" ? 1 : 0);
+      const expectLeaveFeedback = () => {
+        if (change === "organization") {
+          expect(toast).toHaveBeenCalledTimes(1);
+          expect(toast).toHaveBeenCalledWith(
+            expect.objectContaining({
+              title: "Your changes are not saved yet",
+              description:
+                "You are now signed in to a different account or organization. Switch back to save them.",
+            }),
+          );
+        } else {
+          expect(toast).not.toHaveBeenCalled();
+        }
+      };
+      expectLeaveFeedback();
+      toast.mockClear();
       await act(async () => {
         expect(await session().finalize()).toBe(false);
       });
-      expect(toast).toHaveBeenCalledTimes(change === "organization" ? 2 : 0);
       expect(server.checkpoints).toHaveLength(0);
       expect(server.finalizedRequests).toHaveLength(0);
       expect(server.copies).toHaveLength(0);
-      if (change === "organization") {
-        expect(toast).toHaveBeenCalledWith(
-          expect.objectContaining({
-            title: "Your changes are not saved yet",
-            description:
-              "You are now signed in to a different account or organization. Switch back to save them.",
-          }),
-        );
-      } else {
-        expect(toast).not.toHaveBeenCalled();
-      }
+      expectLeaveFeedback();
       await act(async () => {
         server.queryClient.setQueryData(
           sessionOptions.queryKey,
