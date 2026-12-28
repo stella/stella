@@ -1001,6 +1001,21 @@
     "registryCredentialUserAgentHint": "Inserisci il nome di un’organizzazione e un’email di contatto. I dati vengono salvati in modo sicuro per tutti nella tua organizzazione.",
     "registryDetails": {
       "actingClause": "Poteri di rappresentanza",
+      "companiesHouseStatus": {
+        "active": "Attiva",
+        "administration": "In amministrazione giudiziaria",
+        "closed": "Chiusa",
+        "convertedClosed": "Trasformata o chiusa",
+        "dissolved": "Sciolta",
+        "insolvencyProceedings": "In procedura di insolvenza",
+        "liquidation": "In liquidazione",
+        "open": "Aperta",
+        "receivership": "Sotto amministrazione di un curatore",
+        "registered": "Registrata",
+        "removed": "Cancellata dal registro",
+        "unknown": "Sconosciuto",
+        "voluntaryArrangement": "Accordo volontario"
+      },
       "companyDetails": "Dati della società",
       "copyWording": "Copia testo",
       "courtFile": "Numero di fascicolo",

@@ -1001,6 +1001,21 @@
     "registryCredentialUserAgentHint": "Sisestage organisatsiooni nimi ja kontaktmeil. Andmed salvestatakse turvaliselt kõigile teie organisatsioonis.",
     "registryDetails": {
       "actingClause": "Esindusõigus",
+      "companiesHouseStatus": {
+        "active": "Aktiivne",
+        "administration": "Halduri juhtimisel",
+        "closed": "Suletud",
+        "convertedClosed": "Ümber kujundatud või suletud",
+        "dissolved": "Lõpetatud",
+        "insolvencyProceedings": "Maksejõuetusmenetluses",
+        "liquidation": "Likvideerimisel",
+        "open": "Avatud",
+        "receivership": "Võlausaldaja esindaja juhtimisel",
+        "registered": "Registreeritud",
+        "removed": "Registrist kustutatud",
+        "unknown": "Teadmata",
+        "voluntaryArrangement": "Vabatahtlik kokkulepe"
+      },
       "companyDetails": "Ettevõtte andmed",
       "copyWording": "Kopeeri tekst",
       "courtFile": "Toimiku number",

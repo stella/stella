@@ -1001,6 +1001,21 @@
     "registryCredentialUserAgentHint": "Saisissez le nom de votre organisation et une adresse e-mail de contact. Ces informations seront enregistrées de manière sécurisée pour toute votre organisation.",
     "registryDetails": {
       "actingClause": "Pouvoir de représentation",
+      "companiesHouseStatus": {
+        "active": "Active",
+        "administration": "Sous administration judiciaire",
+        "closed": "Fermée",
+        "convertedClosed": "Transformée ou fermée",
+        "dissolved": "Dissoute",
+        "insolvencyProceedings": "En procédure d’insolvabilité",
+        "liquidation": "En liquidation",
+        "open": "Ouverte",
+        "receivership": "Sous séquestre",
+        "registered": "Immatriculée",
+        "removed": "Radiée du registre",
+        "unknown": "Inconnu",
+        "voluntaryArrangement": "Accord volontaire"
+      },
       "companyDetails": "Informations sur la société",
       "copyWording": "Copier le texte",
       "courtFile": "Numéro de dossier",

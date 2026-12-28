@@ -43,6 +43,7 @@ import {
   companyRecordQueryOptions,
 } from "@/components/company-record-query";
 import {
+  registerFieldTerms,
   REGISTRY_ID_FIELDS,
   registryDetailLabel,
   registryTermKey,
@@ -473,6 +474,27 @@ const FactValue = ({
   details: RegistryDetailsValue;
   value: unknown;
 }) => {
+  const t = useTranslations();
+  const terms = registerFieldTerms(details.registry, detailKey);
+  if (terms) {
+    const { mapping, language } = terms;
+    if (mapping.kind === "legalForm" && typeof value === "string") {
+      const name = Object.hasOwn(mapping.names, value)
+        ? mapping.names[value]
+        : undefined;
+      return <bdi lang={language}>{name ?? value}</bdi>;
+    }
+    const code =
+      typeof value === "object" && value !== null && "type" in value
+        ? value.type
+        : value;
+    if (mapping.kind === "status" && typeof code === "string") {
+      const key = Object.hasOwn(mapping.keys, code)
+        ? mapping.keys[code]
+        : undefined;
+      return <bdi>{key ? t(key) : code}</bdi>;
+    }
+  }
   if (
     details.registry === "orsr" &&
     detailKey === "courtFile" &&
@@ -824,7 +846,11 @@ const RegistryDetailLabel = ({
 }: {
   detailKey: string;
   registry: RegistryDetailsValue["registry"];
-}) => <bdi>{useRegistryDetailLabel()({ registry, key: detailKey })}</bdi>;
+}) => (
+  <bdi lang={registerFieldTerms(registry, detailKey)?.language}>
+    {useRegistryDetailLabel()({ registry, key: detailKey })}
+  </bdi>
+);
 
 const registryDetailEntries = (value: object): [string, unknown][] =>
   Object.entries(value);

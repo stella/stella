@@ -1001,6 +1001,21 @@
     "registryCredentialUserAgentHint": "Ievadiet organizācijas nosaukumu un saziņas e-pasta adresi. Dati tiks droši saglabāti visiem jūsu organizācijā.",
     "registryDetails": {
       "actingClause": "Pārstāvības kārtība",
+      "companiesHouseStatus": {
+        "active": "Aktīva",
+        "administration": "Administratora pārvaldībā",
+        "closed": "Slēgta",
+        "convertedClosed": "Pārveidota vai slēgta",
+        "dissolved": "Likvidēta",
+        "insolvencyProceedings": "Maksātnespējas procesā",
+        "liquidation": "Likvidācijas procesā",
+        "open": "Atvērta",
+        "receivership": "Kreditora iecelta pārvaldnieka pārvaldībā",
+        "registered": "Reģistrēta",
+        "removed": "Izslēgta no reģistra",
+        "unknown": "Nav zināms",
+        "voluntaryArrangement": "Brīvprātīga vienošanās"
+      },
       "companyDetails": "Uzņēmuma dati",
       "copyWording": "Kopēt tekstu",
       "courtFile": "Lietas numurs",
