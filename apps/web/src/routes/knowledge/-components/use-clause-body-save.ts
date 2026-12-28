@@ -44,7 +44,12 @@ export type ClauseBodyWrite = {
 
 type BodyConflict =
   | { status: "none" }
-  | { status: "choice"; head: ClauseRevision; latest?: ClauseRevision };
+  | {
+      status: "choice";
+      head: ClauseRevision;
+      latest?: ClauseRevision;
+      busy?: boolean;
+    };
 type ClauseBodySaveOptions = {
   clauseId: string;
   initialHead: ClauseRevision;
@@ -206,6 +211,7 @@ type ClauseBodyTransportOptions = Pick<
   hasConflict: () => boolean;
   acknowledged: (head: ClauseRevision, external?: boolean) => void;
   clearConflict: () => void;
+  choose: (head: ClauseRevision) => void;
   reconcile: (head: ClauseRevision) => void;
   report: (error: unknown) => void;
 };
@@ -217,6 +223,7 @@ const useClauseBodyTransport = ({
   hasConflict,
   acknowledged,
   clearConflict,
+  choose,
   reconcile,
   report,
 }: ClauseBodyTransportOptions) => {
@@ -235,6 +242,10 @@ const useClauseBodyTransport = ({
       clearConflict();
       return;
     }
+    if (hasConflict()) {
+      choose(head);
+      return;
+    }
     reconcile(head);
   });
   const write = useLatestCallback(
@@ -243,7 +254,7 @@ const useClauseBodyTransport = ({
       snapshotVersion?: boolean,
       pinned?: ClauseRevision,
     ) => {
-      if (hasConflict()) {
+      if (hasConflict() && pinned === undefined) {
         return false;
       }
       const base = pinned ?? getPersisted();
@@ -264,6 +275,9 @@ const useClauseBodyTransport = ({
         }
         report(error);
         return false;
+      }
+      if (pinned) {
+        clearConflict();
       }
       acknowledged(result.value, pinned !== undefined);
       return true;
@@ -305,7 +319,36 @@ const useClauseReconciliation = (
     }
     update({ status: "choice", head });
   };
-  return { conflict, conflictRef, clearConflict, receive };
+  const choose = (head: ClauseRevision) => update({ status: "choice", head });
+  const keep = async (save: (revision: ClauseRevision) => Promise<boolean>) => {
+    const current = conflictRef.current;
+    if (current.status !== "choice" || current.busy) {
+      return false;
+    }
+    update({ ...current, busy: true });
+    return save(current.head).finally(() => {
+      const pending = conflictRef.current;
+      if (pending.status === "choice" && pending.busy) {
+        update({ ...pending, busy: false });
+      }
+    });
+  };
+  const take = (adopt: (head: ClauseRevision) => void) => {
+    if (conflictRef.current.status !== "choice" || conflictRef.current.busy) {
+      return;
+    }
+    const { head, latest } = conflictRef.current;
+    if (
+      latest &&
+      (latest.updatedAt !== head.updatedAt ||
+        bodyKey(latest.body) !== bodyKey(head.body))
+    ) {
+      update({ status: "choice", head: latest });
+      return;
+    }
+    adopt(head);
+  };
+  return { conflict, conflictRef, clearConflict, receive, take, choose, keep };
 };
 
 /** Head acknowledgements, version publication and review persistence share
@@ -324,7 +367,7 @@ export const useClauseBodySave = ({
   const live = useRef({ body: initialHead.body, revision: 0 });
   const versionKey = useRef(bodyKey(initialHead.body));
   const review = useClauseReviewGate(() => bodyKey(live.current.body));
-  const { conflict, conflictRef, clearConflict, receive } =
+  const { conflict, conflictRef, clearConflict, receive, take, choose, keep } =
     useClauseReconciliation(version, () => live.current.body);
   const adopt = (head: ClauseRevision, published = false) => {
     const wasDirty = bodyKey(live.current.body) !== versionKey.current;
@@ -374,6 +417,7 @@ export const useClauseBodySave = ({
     hasConflict: () => conflictRef.current.status === "choice",
     acknowledged,
     clearConflict,
+    choose,
     reconcile,
     report,
   });
@@ -392,10 +436,7 @@ export const useClauseBodySave = ({
       (saved) => saved && bodyKey(live.current.body) === bodyKey(captured),
     );
   });
-  const debouncedSave = useTimedSave({
-    save: flush,
-    waitMs: 1200,
-  });
+  const debouncedSave = useTimedSave({ save: flush, waitMs: 1200 });
   const change = (next: ClauseParagraph[]) => {
     if (bodyKey(next) === bodyKey(live.current.body)) {
       return;
@@ -478,24 +519,23 @@ export const useClauseBodySave = ({
     debouncedSave.cancel();
     return flush();
   };
-  const keepMine = async () => {
-    if (conflictRef.current.status !== "choice") {
-      return true;
-    }
-    const pinned = conflictRef.current.head;
-    debouncedSave.cancel();
-    clearConflict();
-    // Even identical text must check that this is still the chosen revision.
-    const captured = live.current.body;
-    return enqueue(async () => write(captured, false, pinned));
-  };
-  const takeTheirs = () => {
-    if (conflictRef.current.status !== "choice") {
-      return;
-    }
-    debouncedSave.cancel();
-    adopt(conflictRef.current.latest ?? conflictRef.current.head, true);
-  };
+  const keepMine = async () =>
+    keep(async (pinned) => {
+      debouncedSave.cancel();
+      const captured = live.current;
+      const saved = await enqueue(async () =>
+        write(captured.body, false, pinned),
+      );
+      if (saved && captured.revision !== live.current.revision) {
+        debouncedSave();
+      }
+      return saved;
+    });
+  const takeTheirs = () =>
+    take((head) => {
+      debouncedSave.cancel();
+      adopt(head, true);
+    });
   return {
     body,
     dirty,
