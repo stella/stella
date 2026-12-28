@@ -1249,14 +1249,35 @@ const applyEarlierMappings = (
   };
 };
 
-/** A uuid names a record, not a person, whatever it is called, unless the
- *  boundary hides it. Any other id is text: its shape does not tell it from a
- *  name. */
-const isRecordId = (
+/** The ids the organization or the matter lists as always hidden, by key. */
+const listedIdsOf = async (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
-  text: string,
-): boolean =>
-  isUuid(text) && boundarySensitiveSurfaces(boundary, text).length === 0;
+): Promise<Result<ReadonlySet<string>, BoundaryRefusal>> =>
+  await Result.tryPromise({
+    try: async () =>
+      new Set(
+        (await boundary.gazetteerEntries)
+          .flatMap(({ canonical, variants }) => [canonical, ...variants])
+          .map((term) => term.trim())
+          .filter((term) => isUuid(term))
+          .map((term) => valueKey(term)),
+      ),
+    catch: (cause) => anonymizationFailure("pipeline_error", cause),
+  });
+
+type RecordIdOptions = {
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
+  listedIds: ReadonlySet<string>;
+  text: string;
+};
+
+/** A uuid names a record, not a person, whatever it is called, unless the
+ *  boundary or a list of always hidden terms names it. Any other id is text:
+ *  its shape does not tell it from a name. */
+const isRecordId = ({ boundary, listedIds, text }: RecordIdOptions): boolean =>
+  isUuid(text) &&
+  !listedIds.has(valueKey(text)) &&
+  boundarySensitiveSurfaces(boundary, text).length === 0;
 
 /** The position of `text` in `indexes`, which gets it at its end if new. */
 const indexIn = (indexes: Map<string, number>, text: string): number => {
@@ -1280,15 +1301,18 @@ type BatchFields = {
  * ids are read once each: rows repeat them, and short fields between the
  * values would only split their text.
  */
-const batchFieldsOf = (
-  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
-  replacements: readonly TextReplacement[],
-): BatchFields => {
+const batchFieldsOf = ({
+  boundary,
+  listedIds,
+  replacements,
+}: Omit<RecordIdOptions, "text"> & {
+  replacements: readonly TextReplacement[];
+}): BatchFields => {
   const values: string[] = [];
   const keys = new Map<string, number>();
   const recordIds = new Map<string, number>();
   const places = replacements.map(({ text, type }) => {
-    if (isRecordId(boundary, text)) {
+    if (isRecordId({ boundary, listedIds, text })) {
       return { index: indexIn(recordIds, text), of: "recordIds" } as const;
     }
     return type === "replace-key"
@@ -1339,10 +1363,15 @@ const applyReplacements = async ({
 }: Omit<TextBatchOptions, "steps"> & {
   replacements: readonly TextReplacement[];
 }): Promise<Result<void, BoundaryRefusal>> => {
-  const { detected, indexes, recordIds } = batchFieldsOf(
+  const listedIds = await listedIdsOf(boundary);
+  if (Result.isError(listedIds)) {
+    return Result.err(listedIds.error);
+  }
+  const { detected, indexes, recordIds } = batchFieldsOf({
     boundary,
+    listedIds: listedIds.value,
     replacements,
-  );
+  });
   const isRead = detected.some((field) => field.length > 0);
   if (!isRead && recordIds.length === 0) {
     return Result.ok(undefined);

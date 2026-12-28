@@ -183,6 +183,54 @@ describe("a value inside a tool's input or output", () => {
     ).toEqual({ "[PERSON_1]": "[PERSON_1]", [RECORD_V7]: RECORD_V7 });
   });
 
+  test("is hidden as a uuid the organization lists, as a value and as a key", async () => {
+    const request = {
+      ...requestOf([]),
+      gazetteerEntries: Promise.resolve([
+        {
+          canonical: RECORD_V4,
+          createdAt: 0,
+          id: "listed",
+          label: "misc",
+          source: "manual" as const,
+          variants: [RECORD_V7],
+          workspaceId: ORGANIZATION_ID,
+        },
+      ]),
+    };
+    const value = {
+      id: RECORD_V4,
+      note: RECORD_V4.toUpperCase(),
+      [RECORD_V7]: KNOWN_RECORD,
+    };
+
+    const prepared = Result.unwrap(
+      await prepareUnknownForThirdParty({ boundary: request, value }),
+    );
+    const sent = JSON.stringify(prepared).toLowerCase();
+
+    expect(sent).not.toContain(RECORD_V4);
+    expect(sent).not.toContain(RECORD_V7);
+    expect(sent).toContain(KNOWN_RECORD);
+    // The detector gives the spellings of a listed term one placeholder.
+    expect(
+      JSON.stringify(
+        deanonymizeUnknownStringsFromBoundary(request, prepared),
+      ).toLowerCase(),
+    ).toBe(JSON.stringify(value).toLowerCase());
+  });
+
+  test("is refused while the list cannot be read", async () => {
+    const unread = Promise.withResolvers<never>();
+    unread.reject(new TypeError("unread"));
+    const prepared = await prepareUnknownForThirdParty({
+      boundary: { ...requestOf([]), gazetteerEntries: unread.promise },
+      value: { id: RECORD_V4 },
+    });
+
+    expect(Result.isError(prepared)).toBe(true);
+  });
+
   test("is one value as a uuid, whatever its groups spell", async () => {
     const request = requestOf([
       { original: "8000", placeholder: "[MISC_1]" },
