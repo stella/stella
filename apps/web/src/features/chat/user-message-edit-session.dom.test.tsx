@@ -727,6 +727,16 @@ describe("a new answer to a question, in the place the composer shows", () => {
           }).queryKey,
           {
             participants: [],
+            requiredMatters: {
+              visible: [
+                {
+                  id: toSafeId<"workspace">("matter"),
+                  name: "Matter",
+                  color: null,
+                },
+              ],
+              unavailableCount: 0,
+            },
             matterShare: {
               workspaceId: toSafeId<"workspace">("matter"),
               role: matterRole,
