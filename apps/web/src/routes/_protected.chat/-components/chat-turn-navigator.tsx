@@ -34,10 +34,16 @@ export const ChatTurnNavigator = ({ messages }: ChatTurnNavigatorProps) => {
   const [active, setActive] = useState<string>();
   const nav = useRef<HTMLDivElement>(null);
   const last = navigationItems.at(-1)?.id;
+  // Paging can prepend questions without changing the last 40 links.
+  // Refresh the section snapshot on membership changes, not streamed text.
+  const questionIds = messages
+    .filter(({ role }) => role === "user")
+    .map(({ id }) => id)
+    .join(" ");
   useExternalSyncEffect(() => {
     const viewport = scrollElementRef.current;
     const list = nav.current;
-    if (!viewport || !list) {
+    if (!questionIds || !viewport || !list) {
       return undefined;
     }
     const turns = [
@@ -94,7 +100,7 @@ export const ChatTurnNavigator = ({ messages }: ChatTurnNavigatorProps) => {
       viewport.removeEventListener("scroll", update);
       observer.disconnect();
     };
-  }, [last, navigationItems.length, scrollElementRef]);
+  }, [last, navigationItems.length, questionIds, scrollElementRef]);
 
   if (navigationItems.length < 2) {
     return null;
