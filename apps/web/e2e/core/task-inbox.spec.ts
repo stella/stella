@@ -154,14 +154,25 @@ test(
       const inspectorTitle = colleaguePage.locator(
         '[data-slot="inspector-title"]:visible',
       );
-      for (const viewport of [
-        { width: 390, height: 844 },
-        { width: 1440, height: 900 },
+      for (const { width, height, overflow } of [
+        { width: 390, height: 844, overflow: false },
+        { width: 240, height: 844, overflow: true },
+        { width: 1440, height: 900, overflow: false },
       ]) {
-        await colleaguePage.setViewportSize(viewport);
-        await colleaguePane
-          .getByRole("button", { name: "Open task", exact: true })
-          .press("Enter", ready);
+        await colleaguePage.setViewportSize({ width, height });
+        const openTask = { name: "Open task", exact: true };
+        if (overflow) {
+          await colleaguePane
+            .getByRole("button", { name: "Actions", exact: true })
+            .press("Enter", ready);
+          await colleaguePage
+            .getByRole("menuitem", openTask)
+            .press("Enter", ready);
+        } else {
+          await colleaguePane
+            .getByRole("button", openTask)
+            .press("Enter", ready);
+        }
         await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
         await expect(colleaguePane).toBeHidden(ready);
         await colleaguePage
