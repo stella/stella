@@ -43,7 +43,7 @@ export const useInboxActions = (row: InboxItem) => {
   const flight = useSharedFlight(key);
   const submit = useIdempotentSubmit(key);
   const acknowledge = resourceMutation({
-    mutation: "advanceWorkObligation",
+    mutation: "acknowledgeWorkObligation",
     queryClient,
     mutationFn: async (
       { workspaceId, entityId }: { workspaceId: string; entityId: string },
