@@ -117,6 +117,7 @@ import {
   installPgliteLegalHoldReads,
   installPgliteLegislationExpressionIdentity,
   installPgliteLegislationPayloadRevision,
+  installPgliteMatterActivity,
   installPgliteMatterTimerPresence,
   installPgliteModelRunBudgets,
   installPgliteOrganizationDeleteOwnerGuard,
@@ -1142,6 +1143,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   );
   await installPgliteDocumentProcessingPreference(db);
   await installPgliteEditorRevisions(db);
+  await installPgliteMatterActivity(db);
   await installPgliteFlowTransitions(db);
   await installPgliteWorkspaceAccessObjects(db);
   await installPgliteInvoiceObjects(db);

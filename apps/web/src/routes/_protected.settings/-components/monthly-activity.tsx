@@ -5,7 +5,6 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
-import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
 import { Popover, PopoverPanel, PopoverTrigger } from "@stll/ui/popover";
 import {
@@ -50,12 +49,7 @@ function Withheld() {
             setOpen(true);
           }
         }}
-        render={
-          <Button
-            variant="plain"
-            className="mb-2 w-max max-w-[calc(100%+0.5rem)]"
-          />
-        }
+        className="mb-2 w-max max-w-[calc(100%+0.5rem)] cursor-pointer"
       >
         <span className="text-muted-foreground text-xs wrap-anywhere whitespace-normal">
           {a("hidden")}

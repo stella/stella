@@ -750,7 +750,7 @@
         "reason": "O grupo é pequeno demais para mostrar os dados sem identificar alguém.",
         "shared": "Conta o uso de IA em casos. Conversas sem caso não são incluídas.",
         "times": "{count, plural, one {# vez} many {# vezes} other {# vezes}}",
-        "tokens": "Tokens · {count}",
+        "tokens": "Total de tokens · {count}",
         "transcription": "Transcrição",
         "unavailable": "Detalhes indisponíveis",
         "under": "Menos de {amount}",

@@ -577,35 +577,34 @@ export const updateOrganizationSettingsHandler = async function* ({
   const documentNamingUpdate = pickDefined(body, ["documentNamePattern"]);
   const citationStyleUpdate = pickDefined(body, ["citationStyle"]);
 
+  // Only touch optional settings when the body carries them; omission
+  // keeps a concurrent toggle request from being clobbered by a stale read.
+  const wantsManagedAIResidencyUpdate = body.managedAIResidency !== undefined;
+  const wantsAIInstructionsUpdate = body.aiInstructions !== undefined;
+  const wantsPromptCachingUpdate = body.promptCachingEnabled !== undefined;
+  const wantsDocumentProcessingUpdate =
+    body.documentProcessingMode !== undefined;
+  const wantsMemoryExtractionUpdate =
+    body.memoryExtractionEnabled !== undefined;
+  const wantsTimeZoneUpdate = body.timeZone !== undefined;
+  const needsSerializedSettingsRead = [
+    wantsManagedAIResidencyUpdate,
+    wantsPromptCachingUpdate,
+    wantsAIInstructionsUpdate,
+    wantsDocumentProcessingUpdate,
+    wantsMemoryExtractionUpdate,
+    wantsTimeZoneUpdate,
+    Object.keys({
+      ...timePolicyUpdate,
+      ...matterNumberingUpdate,
+      ...privacyUpdate,
+      ...documentNamingUpdate,
+      ...citationStyleUpdate,
+    }).length > 0,
+  ].some(Boolean);
+
   const updateOutcome = yield* Result.await(
     safeDb(async (tx) => {
-      // Only touch optional settings when the body carries them; omission
-      // keeps a concurrent toggle request from being clobbered by a stale read.
-      const wantsManagedAIResidencyUpdate =
-        body.managedAIResidency !== undefined;
-      const wantsAIInstructionsUpdate = body.aiInstructions !== undefined;
-      const wantsPromptCachingUpdate = body.promptCachingEnabled !== undefined;
-      const wantsDocumentProcessingUpdate =
-        body.documentProcessingMode !== undefined;
-      const wantsMemoryExtractionUpdate =
-        body.memoryExtractionEnabled !== undefined;
-      const wantsTimeZoneUpdate = body.timeZone !== undefined;
-      const needsSerializedSettingsRead = [
-        wantsManagedAIResidencyUpdate,
-        wantsPromptCachingUpdate,
-        wantsAIInstructionsUpdate,
-        wantsDocumentProcessingUpdate,
-        wantsMemoryExtractionUpdate,
-        wantsTimeZoneUpdate,
-        Object.keys({
-          ...timePolicyUpdate,
-          ...matterNumberingUpdate,
-          ...privacyUpdate,
-          ...documentNamingUpdate,
-          ...citationStyleUpdate,
-        }).length > 0,
-      ].some(Boolean);
-
       // Coordinate extraction consent changes with the background worker's
       // persistence transaction as well as concurrent settings requests.
       if (wantsMemoryExtractionUpdate) {

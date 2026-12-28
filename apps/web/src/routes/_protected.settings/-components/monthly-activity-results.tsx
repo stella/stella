@@ -2,8 +2,10 @@ import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import { Button } from "@stll/ui/button";
 import { CappedItems } from "@stll/ui/capped-items";
+import { Collapsible, CollapsibleTrigger } from "@stll/ui/collapsible";
 import { ListItem } from "@stll/ui/list";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { SettingsRow, SettingsSection } from "@stll/ui/settings";
@@ -19,10 +21,16 @@ import type { ActivityReport } from "./monthly-activity-query";
 type Line = { label: string; value: string; detail?: string };
 type Section = { title: string; rows: Line[] };
 
+const readEstimate = (usd: string) =>
+  parseDecimalToken(usd, { sign: "unsigned" }).unwrapOr(null);
+
 function useEstimate() {
   const a = useTranslations("settings.organization.activity");
   const f = useFormatter();
-  return (amount: number) => {
+  return (amount: number | null) => {
+    if (amount === null) {
+      return a("unpriced");
+    }
     const currency = { style: "currency", currency: "USD" } as const;
     if (amount < 0.01) {
       return a("under", { amount: f.number(0.01, currency) });
@@ -97,7 +105,7 @@ function useSections(report: ActivityReport): Section[] {
       } else if (row.cost.type === "no_price") {
         value = a("unpriced");
       } else {
-        value = formatEstimate(Number(row.cost.usd));
+        value = formatEstimate(readEstimate(row.cost.usd));
       }
       rows.push({
         label:
@@ -172,11 +180,13 @@ export function ActivityResults({
   let amount = 0;
   let priced = true;
   for (const row of direct) {
-    if (row.cost.type !== "estimated") {
+    const cost =
+      row.cost.type === "estimated" ? readEstimate(row.cost.usd) : null;
+    if (cost === null) {
       priced = false;
       break;
     }
-    amount += Number(row.cost.usd);
+    amount += cost;
   }
   const estimate = priced ? formatEstimate(amount) : a("unpriced");
   const personalScope = report.protectIndividuals
@@ -253,47 +263,41 @@ export function ActivityResults({
         <p className="text-muted-foreground text-sm">{a("before")}</p>
       ) : null}
       {models.type === "recorded" && modelRows ? (
-        <SettingsSection
-          title={a("costs")}
-          description={models.partial ? a("partial") : undefined}
-        >
-          {included.length > 0 ? (
-            <SettingsRow title={a("included")}>
-              <bdi className="text-sm">{tokens(included)}</bdi>
-            </SettingsRow>
-          ) : null}
-          {direct.length > 0 ? (
-            <SettingsRow title={a("direct")} description={tokens(direct)}>
-              <bdi className="text-sm tabular-nums">{estimate}</bdi>
-            </SettingsRow>
-          ) : null}
-          <ListItem
-            render={
-              <Button
-                variant="plain"
-                aria-expanded={showModels}
-                onClick={() => setShowModels(!showModels)}
-              />
-            }
+        <Collapsible open={showModels} onOpenChange={setShowModels}>
+          <SettingsSection
+            title={a("costs")}
+            description={models.partial ? a("partial") : undefined}
           >
-            <span className="text-muted-foreground text-sm">
-              {showModels ? t("common.hideDetails") : a("byModel")}
-            </span>
-          </ListItem>
-          {showModels
-            ? distinctRows(modelRows.rows)
-                .filter((row) => row.value !== "")
-                .map((row) => (
-                  <SettingsRow
-                    key={row.key}
-                    title={<bdi>{row.label}</bdi>}
-                    description={row.detail}
-                  >
-                    <bdi className="text-sm tabular-nums">{row.value}</bdi>
-                  </SettingsRow>
-                ))
-            : null}
-        </SettingsSection>
+            {included.length > 0 ? (
+              <SettingsRow title={a("included")}>
+                <bdi className="text-sm">{tokens(included)}</bdi>
+              </SettingsRow>
+            ) : null}
+            {direct.length > 0 ? (
+              <SettingsRow title={a("direct")} description={tokens(direct)}>
+                <bdi className="text-sm tabular-nums">{estimate}</bdi>
+              </SettingsRow>
+            ) : null}
+            <ListItem render={<CollapsibleTrigger />}>
+              <span className="text-muted-foreground text-sm">
+                {showModels ? t("common.hideDetails") : a("byModel")}
+              </span>
+            </ListItem>
+            {showModels
+              ? distinctRows(modelRows.rows)
+                  .filter((row) => row.value !== "")
+                  .map((row) => (
+                    <SettingsRow
+                      key={row.key}
+                      title={<bdi>{row.label}</bdi>}
+                      description={row.detail}
+                    >
+                      <bdi className="text-sm tabular-nums">{row.value}</bdi>
+                    </SettingsRow>
+                  ))
+              : null}
+          </SettingsSection>
+        </Collapsible>
       ) : null}
       {models.type === "withheld" || models.type === "too_many_models" ? (
         <p className="text-muted-foreground text-sm">{a("unavailable")}</p>

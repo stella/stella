@@ -751,7 +751,7 @@
         "shared": "Seule l’utilisation de l’IA dans les dossiers est comptée. Les discussions sans dossier sont exclues.",
         "times": "{count, plural, one {# fois} many {# fois} other {# fois}}",
         "tokens": "Jetons · {count}",
-        "transcription": "Transcription",
+        "transcription": "Transcription audio",
         "unavailable": "Détail indisponible",
         "under": "Moins de {amount}",
         "unpriced": "Prix indisponible",
