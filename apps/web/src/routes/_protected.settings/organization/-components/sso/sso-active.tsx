@@ -888,13 +888,13 @@ const SsoScim = ({
           </Button>
         ) : (
           <Button
+            aria-label={t("settings.organization.sso.active.scimSetupLabel")}
             onClick={() => setOpen(true)}
             size="sm"
             type="button"
             variant="outline"
           >
-            {t("settings.organization.sso.active.scimSetUp")}{" "}
-            <span className="sr-only">{title}</span>
+            {t("settings.organization.sso.active.scimSetUp")}
           </Button>
         )}
       </SettingsRow>

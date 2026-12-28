@@ -1195,6 +1195,7 @@
           "scimRevokeTokenNamed": "Atšaukti raktą",
           "scimRevokeTokenTitle": "Atšaukti SCIM raktą {token}?",
           "scimSetUp": "Nustatyti",
+          "scimSetupLabel": "Nustatyti SCIM",
           "scimTitle": "Automatinis narių valdymas (SCIM)",
           "scimTokenCreated": "SCIM raktas sukurtas",
           "scimTokenExpires": "Galioja iki {date}",

@@ -7400,6 +7400,7 @@
   "settings.organization.sso.active.scimRevokeTokenNamed": "Revoke token",
   "settings.organization.sso.active.scimRevokeTokenTitle": "Revoke the SCIM token {token}?",
   "settings.organization.sso.active.scimSetUp": "Set up",
+  "settings.organization.sso.active.scimSetupLabel": "Set up SCIM",
   "settings.organization.sso.active.scimTitle": "Automatic member management (SCIM)",
   "settings.organization.sso.active.scimTokenCreated": "SCIM token created",
   "settings.organization.sso.active.scimTokenExpires": "Expires {date}",

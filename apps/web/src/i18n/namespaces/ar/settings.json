@@ -1195,6 +1195,7 @@
           "scimRevokeTokenNamed": "إلغاء الرمز",
           "scimRevokeTokenTitle": "إلغاء رمز SCIM ‏{token}؟",
           "scimSetUp": "إعداد",
+          "scimSetupLabel": "إعداد SCIM",
           "scimTitle": "الإدارة التلقائية للأعضاء (SCIM)",
           "scimTokenCreated": "تم إنشاء رمز SCIM",
           "scimTokenExpires": "تنتهي صلاحيته في {date}",

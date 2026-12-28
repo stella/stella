@@ -1195,6 +1195,7 @@
           "scimRevokeTokenNamed": "Tühista tõend",
           "scimRevokeTokenTitle": "Kas tühistada SCIM-i tõend {token}?",
           "scimSetUp": "Seadista",
+          "scimSetupLabel": "Seadista SCIM",
           "scimTitle": "Liikmete automaatne haldus (SCIM)",
           "scimTokenCreated": "SCIM-i tõend loodud",
           "scimTokenExpires": "Aegub {date}",

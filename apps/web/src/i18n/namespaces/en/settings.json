@@ -1195,6 +1195,7 @@
           "scimRevokeTokenNamed": "Revoke token",
           "scimRevokeTokenTitle": "Revoke the SCIM token {token}?",
           "scimSetUp": "Set up",
+          "scimSetupLabel": "Set up SCIM",
           "scimTitle": "Automatic member management (SCIM)",
           "scimTokenCreated": "SCIM token created",
           "scimTokenExpires": "Expires {date}",

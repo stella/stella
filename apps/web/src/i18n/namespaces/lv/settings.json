@@ -1195,6 +1195,7 @@
           "scimRevokeTokenNamed": "Atsaukt pilnvaru",
           "scimRevokeTokenTitle": "Vai atsaukt SCIM pilnvaru {token}?",
           "scimSetUp": "Iestatīt",
+          "scimSetupLabel": "Iestatīt SCIM",
           "scimTitle": "Automātiska dalībnieku pārvaldība (SCIM)",
           "scimTokenCreated": "SCIM pilnvara izveidota",
           "scimTokenExpires": "Derīga līdz {date}",

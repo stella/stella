@@ -1195,6 +1195,7 @@
           "scimRevokeTokenNamed": "Unieważnij token",
           "scimRevokeTokenTitle": "Unieważnić token SCIM {token}?",
           "scimSetUp": "Skonfiguruj",
+          "scimSetupLabel": "Skonfiguruj SCIM",
           "scimTitle": "Automatyczne zarządzanie członkami (SCIM)",
           "scimTokenCreated": "Utworzono token SCIM",
           "scimTokenExpires": "Wygasa {date}",

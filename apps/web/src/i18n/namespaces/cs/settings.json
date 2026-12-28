@@ -1195,6 +1195,7 @@
           "scimRevokeTokenNamed": "Zneplatnit token",
           "scimRevokeTokenTitle": "Zneplatnit token SCIM {token}?",
           "scimSetUp": "Nastavit",
+          "scimSetupLabel": "Nastavit SCIM",
           "scimTitle": "Automatická správa členů (SCIM)",
           "scimTokenCreated": "Token SCIM byl vytvořen",
           "scimTokenExpires": "Platnost do {date}",

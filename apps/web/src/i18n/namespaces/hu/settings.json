@@ -1195,6 +1195,7 @@
           "scimRevokeTokenNamed": "Token visszavonása",
           "scimRevokeTokenTitle": "Visszavonja a(z) {token} SCIM-tokent?",
           "scimSetUp": "Beállítás",
+          "scimSetupLabel": "SCIM beállítása",
           "scimTitle": "Automatikus tagkezelés (SCIM)",
           "scimTokenCreated": "SCIM-token létrehozva",
           "scimTokenExpires": "Lejárat: {date}",

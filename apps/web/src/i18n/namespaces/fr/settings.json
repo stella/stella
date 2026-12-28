@@ -1195,6 +1195,7 @@
           "scimRevokeTokenNamed": "Révoquer le jeton",
           "scimRevokeTokenTitle": "Révoquer le jeton SCIM {token} ?",
           "scimSetUp": "Configurer",
+          "scimSetupLabel": "Configurer SCIM",
           "scimTitle": "Gestion automatique des membres (SCIM)",
           "scimTokenCreated": "Jeton SCIM créé",
           "scimTokenExpires": "Expire le {date}",

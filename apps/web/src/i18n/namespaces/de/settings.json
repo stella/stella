@@ -1195,6 +1195,7 @@
           "scimRevokeTokenNamed": "Token widerrufen",
           "scimRevokeTokenTitle": "SCIM-Token {token} widerrufen?",
           "scimSetUp": "Einrichten",
+          "scimSetupLabel": "SCIM einrichten",
           "scimTitle": "Automatische Mitgliederverwaltung (SCIM)",
           "scimTokenCreated": "SCIM-Token erstellt",
           "scimTokenExpires": "Gültig bis {date}",

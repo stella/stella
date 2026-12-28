@@ -22,6 +22,7 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { SsoActive } = await import("./sso-active");
 
+const { SsoOverview } = await import("./sso-overview");
 const copy = messages.settings.organization.sso.active;
 const t = createTranslator({ locale: "en", messages });
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -115,14 +116,23 @@ const mount = async (settings = SETTINGS) => {
   const page = router.createRoute({
     getParentRoute: () => root,
     path: "/settings/organization/sso",
-    component: () => (
-      <SsoActive
-        onChanged={async () => {
-          changed.push("refreshed");
-        }}
-        settings={settings}
-      />
-    ),
+    component: () =>
+      settings.providers.length === 0 ? (
+        <SsoOverview
+          domains={settings.domains}
+          domainsTruncated={false}
+          onChanged={async () => {
+            changed.push("refreshed");
+          }}
+        />
+      ) : (
+        <SsoActive
+          onChanged={async () => {
+            changed.push("refreshed");
+          }}
+          settings={settings}
+        />
+      ),
   });
   const appRouter = router.createRouter({
     history: router.createMemoryHistory({
@@ -220,13 +230,16 @@ test("technical details stay searchable and the setup action names SCIM", async 
   await mount();
   expect(
     await screen.findByRole("button", {
-      name: `${copy.scimSetUp} ${copy.scimTitle}`,
+      name: copy.scimSetupLabel,
     }),
   ).toBeDefined();
   const provider = SETTINGS.providers.at(0) ?? panic("no provider");
-  expect(
-    screen.getByText(provider.issuer).closest('[hidden="until-found"]'),
-  ).not.toBeNull();
+  const issuer = screen.getByText(provider.issuer);
+  const panel =
+    issuer.closest('[hidden="until-found"]') ??
+    panic("missing searchable technical details");
+  fireEvent(panel, new Event("beforematch", { bubbles: true }));
+  await waitFor(() => expect(issuer.closest("[hidden]") === null).toBe(true));
 });
 
 test("the full sign-in requirement is visible and describes the choice before confirmation", async () => {
@@ -260,6 +273,44 @@ test("SSO only stays closed, with how many members still have to sign in, until 
     ),
   ).toBe(false);
 });
+
+for (const verified of [false, true]) {
+  test(`setup reads all four numbers and reports completion only after verification (verified=${verified})`, async () => {
+    const domain = "example.test";
+    await mount({
+      ...SETTINGS,
+      providers: [],
+      domains: [
+        {
+          id: domain,
+          domain,
+          status: verified ? "verified" : "pending",
+          txtHost: "_stella-verification.example.test",
+          txtValue: "stella-sso-verify=x",
+          verifiedAt: verified ? "2026-11-30T10:00:00.000Z" : null,
+          lastCheckedAt: null,
+          createdAt: "2026-11-30T10:00:00.000Z",
+        },
+      ],
+    });
+    const steps = messages.settings.organization.sso.overview;
+    for (const [index, title] of [
+      steps.domainTitle,
+      steps.providerTitle,
+      steps.testTitle,
+      steps.rulesTitle,
+    ].entries()) {
+      const row =
+        (await screen.findByText(title)).parentElement ?? panic("no step");
+      expect(
+        within(row)
+          .getByText(`${index + 1}.`)
+          .closest('[aria-hidden="true"]'),
+      ).toBeNull();
+    }
+    expect(screen.queryByText(steps.stepDone) !== null).toBe(verified);
+  });
+}
 
 describe("a settings list with more entries than the page shows", () => {
   const LISTS: OrganizationSsoSettingsResponse = {
