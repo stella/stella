@@ -263,10 +263,14 @@ test("citations that cannot be read in time hide the statement and allow no refr
 });
 
 test("a stored none is shown as no statement and never counts as current", async () => {
-  const read = await readAnalysisSignificance(NONE, decisionId, async () =>
-    panic("A stored none needs no citations"),
-  );
+  let reads = 0;
+  const read = await readAnalysisSignificance(NONE, decisionId, async () => {
+    reads += 1;
+    return await Promise.resolve(uncited());
+  });
   expect(read.analysis).toEqual(ANALYSIS);
+  // Counted, because a read that fails is answered the same way.
+  expect(reads).toBe(0);
   expect(
     isSignificanceCurrent({
       analysis: NONE,
