@@ -16,6 +16,7 @@ import * as v from "valibot";
 import { DOCX_SUGGESTIONS_PENDING_MAX } from "@stll/api-contract";
 import type { FolioAIEditOperation } from "@stll/folio-core/ai-edits";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
@@ -250,7 +251,7 @@ export const readOwnDraftText = async ({
             eq(desktopEditSessions.workspaceId, workspaceId),
             eq(desktopEditSessions.entityId, entityId),
             eq(desktopEditSessions.createdBy, userId),
-            eq(desktopEditSessions.status, "open"),
+            lifecycleIs(desktopEditSessions.status, "open"),
             recoverableDocxDraft(),
             // No rejected clause means no earliest one, and so no draft.
             sql`${desktopEditSessions.checkpointUpdatedAt} >= (select min(${docxSuggestions.createdAt}) - ${ROW_AFTER_SAVE_MAX} from ${docxSuggestions} where ${allOf(
