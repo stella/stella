@@ -2189,8 +2189,15 @@ test.each(["account", "organization"])(
           exact: true,
         });
         await session().flushPendingChanges();
+      });
+      await act(async () => {
+        expect(await session().handleFinalize()).toBe(false);
+      });
+      expect(toast).toHaveBeenCalledTimes(change === "organization" ? 1 : 0);
+      await act(async () => {
         expect(await session().finalize()).toBe(false);
       });
+      expect(toast).toHaveBeenCalledTimes(change === "organization" ? 2 : 0);
       expect(server.checkpoints).toHaveLength(0);
       expect(server.finalizedRequests).toHaveLength(0);
       expect(server.copies).toHaveLength(0);

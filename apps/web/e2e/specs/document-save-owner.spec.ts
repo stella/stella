@@ -1,4 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
+import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -6,11 +7,16 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { PAGE_ORGANIZATION_HEADER } from "@stll/api-contract/page-member";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
-import { apiUploadDocx } from "../helpers/api";
-import { plainDocumentText, readDocumentXml } from "../helpers/docx";
+import { apiDownloadFileField, apiUploadDocx } from "../helpers/api";
+import {
+  plainDocumentText,
+  readDocumentHistory,
+  readDocumentXml,
+} from "../helpers/docx";
 import { e2eEnv } from "../helpers/env";
 import { test as memberTest } from "../helpers/own-organization-test";
 import { apiError, respond } from "../helpers/route-mock";
+import { openSavedView } from "../helpers/saved-views";
 import { signInWithEmailOtp } from "../helpers/sign-in";
 import { expect } from "../helpers/test";
 import {
@@ -39,22 +45,29 @@ const openDocument = async (page: Page, request: APIRequestContext) => {
     },
   );
   const url = `/workspaces/${matter.id}/${matter.viewId}/document?entity=${entityId}&field=${fieldId}`;
-  await page.goto(`${url}&editing=true`, { waitUntil: "commit" });
+  await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await openSavedView(page, "Table", ready);
+  await page
+    .getByRole("grid")
+    .getByRole("button", { exact: true, name: "Annex.docx" })
+    .click(ready);
   const line = page.locator(".layout-paragraph").first();
   await expect(line).toBeVisible(ready);
   await line.click();
   await expect(
     page.locator('[aria-label="Document content"][contenteditable="true"]'),
   ).toBeVisible(ready);
-  return { line, url };
+  return { line, url, workspaceId: matter.id, entityId };
 };
 
 test("a document resumes saving when the other tab switches back", async ({
   page,
   request,
-  organizations: { first, second, email },
+  organizations: { first, second, email, outside },
 }) => {
-  const { line } = await openDocument(page, request);
+  const { line, workspaceId, entityId } = await openDocument(page, request);
   await page.evaluate(() => {
     document.documentElement.dataset["openEdit"] = "";
   });
@@ -96,12 +109,29 @@ test("a document resumes saving when the other tab switches back", async ({
   await expect(page.locator("html[data-open-edit]")).toHaveCount(1);
   await expect(
     page
-      .getByRole("navigation", { name: "Breadcrumb" })
+      .locator('[data-slot="inspector-dock-pane"]')
       .getByRole("status")
       .filter({ hasText: messages.common.saved }),
   ).toBeVisible(ready);
   await expect(line).toContainText(typed);
   await other.close();
+  await page
+    .locator('[data-slot="inspector-panel-header"]')
+    .getByRole("button", { exact: true, name: "Close" })
+    .click(ready);
+  await expect(line).toBeHidden(ready);
+  const api = await outside(first);
+  const history = async () =>
+    (
+      await readDocumentHistory(
+        api,
+        `/entities/${workspaceId}/entity/${entityId}`,
+      )
+    ).versions;
+  await expect.poll(history, ready).toHaveLength(2);
+  const file = (await history()).at(0)?.file ?? panic("Missing saved document");
+  const bytes = await apiDownloadFileField(api, workspaceId, file.fieldId);
+  expect(plainDocumentText(await readDocumentXml(bytes))).toContain(typed);
 });
 
 memberTest(

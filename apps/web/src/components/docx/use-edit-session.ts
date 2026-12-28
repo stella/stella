@@ -1042,6 +1042,10 @@ export const useEditSession = ({
     saveCheckpoint,
     /** Finalize: flush checkpoint, create new version, release lock. */
     finalize,
+    explainBlockedSave: () => {
+      const session = sessionRef.current;
+      return session !== null && !stillOwns(session, true);
+    },
     /** Leave a session the server ended, once the server has all of its text. */
     releaseEnded,
     /** Return to preview after a recoverable open/download failure. */

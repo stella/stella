@@ -130,7 +130,10 @@ export type UseDocxSessionFinishOptions = {
     | "isCollaborativeEditing"
     | "publishCollaborationVersion"
   >;
-  editSession: Pick<EditSession, "finalize" | "isDirty" | "state">;
+  editSession: Pick<
+    EditSession,
+    "finalize" | "isDirty" | "state" | "explainBlockedSave"
+  >;
   editorRef: RefObject<SnapshotEditor | null>;
   entityId: string;
   fieldId: string;
@@ -219,6 +222,9 @@ export const useDocxSessionFinish = ({
         return await text.recover();
       case "onScreen":
         setAutosaveStatus("failed");
+        if (editSession.explainBlockedSave()) {
+          return false;
+        }
         notifyUserError(text.error, t("folio.unsavedCopyNotKeptTitle"), {
           description: t("folio.unsavedCopyNotKeptDescription"),
         });
@@ -297,6 +303,9 @@ export const useDocxSessionFinish = ({
         return false;
       case "report":
         setAutosaveStatus("failed");
+        if (editSession.explainBlockedSave()) {
+          return false;
+        }
         notifyUserError(leave.error, t("folio.saveCheckpointFailedTitle"), {
           description: t("folio.saveCheckpointFailedDescription"),
         });

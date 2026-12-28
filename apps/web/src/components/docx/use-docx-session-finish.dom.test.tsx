@@ -63,13 +63,20 @@ const EDITING = {
 } as const;
 
 const renderDesktopSession = (
-  session: Omit<UseDocxSessionFinishOptions["editSession"], "state"> &
+  session: Omit<
+    UseDocxSessionFinishOptions["editSession"],
+    "state" | "explainBlockedSave"
+  > &
     Partial<Pick<EditSession, "state">> &
     Pick<EditSession, "saveCheckpoint">,
   editorRef: UseDocxSessionFinishOptions["editorRef"],
   keepUnwritten: () => Promise<UnwrittenText> = neverUnwritten,
 ) => {
-  const editSession = { state: EDITING, ...session };
+  const editSession = {
+    state: EDITING,
+    explainBlockedSave: () => false,
+    ...session,
+  };
   const onClose = mock(() => {});
   const setAutosaveStatus = mock(
     (
@@ -233,6 +240,7 @@ test.each([
           editSession: {
             finalize,
             isDirty: changed,
+            explainBlockedSave: () => false,
             state: { status: "idle" },
           },
           editorRef: { current: null },
