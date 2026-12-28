@@ -1034,7 +1034,7 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
       let resolvedVatRate: ResolvedVatRate | null = null;
       if (body.action === "finalize") {
         const preflight = yield* Result.await(
-          resultTx(safeDb, async (tx) => {
+          safeDb(async (tx) => {
             const row = (
               await tx
                 .select({
@@ -1061,18 +1061,15 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
                 )
                 .limit(1)
             ).at(0);
-            if (row === undefined) {
-              return Result.ok(undefined);
-            }
-            // The rate follows the seller's country, so a wrong seller is
-            // named before a rate is refused or fetched for it.
-            const seller = await firstIssueSellerRefusal(tx, row, workspaceId);
-            return seller === null
-              ? Result.ok({
+            // The rate follows the seller's country: none is refused or fetched
+            // for a wrong seller, which the transition itself refuses.
+            return row === undefined ||
+              (await firstIssueSellerRefusal(tx, row, workspaceId)) !== null
+              ? undefined
+              : {
                   ...row,
                   statesVat: await invoiceStatesVat(tx, params.invoiceId),
-                })
-              : Result.err(seller);
+                };
           }),
         );
         resolvedVatRate = yield* Result.await(

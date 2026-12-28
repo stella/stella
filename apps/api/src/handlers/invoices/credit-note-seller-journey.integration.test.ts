@@ -10,6 +10,7 @@ import {
 import { eq } from "drizzle-orm";
 
 import { invoices, sellerProfiles } from "@/api/db/schema";
+import transitionInvoice from "@/api/handlers/invoices/transition";
 import updateInvoice from "@/api/handlers/invoices/update";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -209,6 +210,27 @@ describe("a credit note has the seller of its original", () => {
     expect(await act(creditNoteId, "finalize")).toMatchObject(
       refusedFor(sellerId),
     );
+  });
+
+  test("a changed or no longer issuable draft is refused for that, not for its seller", async () => {
+    const { creditNoteId } = await draftCreditNote();
+    await storeSeller(creditNoteId, czechSellerId);
+    expect(
+      await transitionInvoice.handler(
+        contextFor(
+          transitionInvoice.handler,
+          { action: "finalize", expectedUpdatedAt: "2026-01-01T00:00:00.000Z" },
+          { invoiceId: creditNoteId },
+        ),
+      ),
+    ).toMatchObject({ code: 409, response: { code: "version_conflict" } });
+    await testDb
+      .update(invoices)
+      .set({ status: "void" })
+      .where(eq(invoices.id, creditNoteId));
+    expect(await act(creditNoteId, "finalize")).toMatchObject({
+      response: { code: "invoice_transition_unavailable" },
+    });
   });
 
   test("an original without a seller binds no credit note", async () => {
