@@ -71,10 +71,11 @@ test.describe("joining on a phone", () => {
     page,
   }) => {
     await page.goto("/auth/joined", { waitUntil: "commit" });
-    await expect(
-      page.getByRole("button", { name: "Open stella", exact: true }),
-    ).toBeInViewport({ ratio: 1, ...ready });
+    const open = page.getByRole("button", { name: "Open stella", exact: true });
+    await expect(open).toBeInViewport({ ratio: 1, ...ready });
     await expect(page.locator('[data-step-action="secondary"]')).toHaveCount(0);
+    await open.click();
+    await expect(page).toHaveURL(/\/workspaces\/?$/u, ready);
   });
 });
 
@@ -95,32 +96,50 @@ test("empty search shows its complete prompt beside the controls", async ({
   ).toBe(true);
 });
 
-test("the public tool's details and action follow its short description", async ({
-  page,
-  context,
-}) => {
-  await context.clearCookies();
-  await page.goto("/knowledge/tools/ares", { waitUntil: "commit" });
-  const add = page.getByRole("button", { name: "Add to stella", exact: true });
-  await expect(add).toBeEnabled(ready);
-  const description = page.getByText("This is a built-in stella capability.", {
-    exact: false,
+for (const width of [viewport.width, 1440]) {
+  test(`tool details and action follow the description at ${String(width)}px`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width, height: viewport.height });
+    await context.clearCookies();
+    await page.goto("/knowledge/tools/ares", { waitUntil: "commit" });
+    const add = page.getByRole("button", {
+      name: "Add to stella",
+      exact: true,
+    });
+    await expect(add).toBeEnabled(ready);
+    const description = page.getByText(
+      "This is a built-in stella capability.",
+      {
+        exact: false,
+      },
+    );
+    const details = page.getByRole("heading", { name: "Details", exact: true });
+    const descriptionEnd = await description.evaluate(
+      (node) => node.getBoundingClientRect().bottom,
+    );
+    const detailsStart = await details.evaluate(
+      (node) => node.getBoundingClientRect().top,
+    );
+    const detailsEnd = await page
+      .locator("section")
+      .filter({ has: details })
+      .evaluate((node) => node.getBoundingClientRect().bottom);
+    await expect(add).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("footer").filter({ has: add })).toHaveCSS(
+      "border-top-width",
+      "0px",
+    );
+    const actionStart = await add.evaluate(
+      (node) => node.getBoundingClientRect().top,
+    );
+    expect(detailsStart).toBeGreaterThan(descriptionEnd);
+    expect(detailsStart - descriptionEnd).toBeLessThan(80);
+    expect(actionStart).toBeGreaterThan(detailsEnd);
+    expect(actionStart - detailsEnd).toBeLessThan(80);
   });
-  const details = page.getByRole("heading", { name: "Details", exact: true });
-  const descriptionEnd = await description.evaluate(
-    (node) => node.getBoundingClientRect().bottom,
-  );
-  const detailsStart = await details.evaluate(
-    (node) => node.getBoundingClientRect().top,
-  );
-  const actionStart = await add.evaluate(
-    (node) => node.getBoundingClientRect().top,
-  );
-  expect(detailsStart).toBeGreaterThan(descriptionEnd);
-  expect(detailsStart - descriptionEnd).toBeLessThan(80);
-  expect(actionStart).toBeGreaterThan(detailsStart);
-  expect(actionStart - detailsStart).toBeLessThan(220);
-});
+}
 
 test("a catalogue template names its legal area in the list", async ({
   page,
