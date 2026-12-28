@@ -55,7 +55,7 @@
     "exportAsCsv": "Exportálás CSV-formátumban",
     "exportAsJson": "Exportálás JSON-formátumban",
     "exportFailed": "A záradékok exportálása nem sikerült",
-    "formattingPreviewHint": "A számozás és a formázás itt csak előnézet. A létrehozott dokumentum saját listaformázást alkalmaz, ezért ne írja be kézzel a számokat.",
+    "formattingPreviewHint": "A dokumentum automatikusan számozza a listát. A számok beírása helyett használja a Számozott lista gombot.",
     "importFailed": "A záradékok importálása nem sikerült",
     "importResult": "{created, plural, one {# létrehozva} other {# létrehozva}}, {skipped, plural, one {# kihagyva} other {# kihagyva}}",
     "importSuccess": "{count, plural, one {# záradék importálva} other {# záradék importálva}}",

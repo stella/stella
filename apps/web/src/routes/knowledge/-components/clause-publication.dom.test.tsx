@@ -513,11 +513,6 @@ describe("clause detail with the real editor", () => {
         }
         await save.click(
           within(variantRow).getByRole("button", {
-            name: englishMessages.common.actions,
-          }),
-        );
-        await save.click(
-          save.view.getByRole("menuitem", {
             name: englishMessages.clauses.useAsMainBody,
           }),
         );
@@ -938,11 +933,6 @@ describe("clause detail with the real editor", () => {
         }
         await save.click(
           within(row).getByRole("button", {
-            name: englishMessages.common.actions,
-          }),
-        );
-        await save.click(
-          save.view.getByRole("menuitem", {
             name: englishMessages.clauses.useAsMainBody,
           }),
         );

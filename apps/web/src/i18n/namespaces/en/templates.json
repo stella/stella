@@ -55,7 +55,7 @@
     "exportAsCsv": "Export as CSV",
     "exportAsJson": "Export as JSON",
     "exportFailed": "Failed to export clauses",
-    "formattingPreviewHint": "Numbering and styling here is a preview. The generated document applies its own list formatting, so don't type numbers by hand.",
+    "formattingPreviewHint": "The document numbers the list itself. Use the list button instead of typing numbers.",
     "importFailed": "Failed to import clauses",
     "importResult": "{created, plural, one {# created} other {# created}}, {skipped, plural, one {# skipped} other {# skipped}}",
     "importSuccess": "{count, plural, one {# clause imported} other {# clauses imported}}",

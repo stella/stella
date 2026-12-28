@@ -55,7 +55,7 @@
     "exportAsCsv": "Eksportuj jako CSV",
     "exportAsJson": "Eksportuj jako JSON",
     "exportFailed": "Nie udało się wyeksportować klauzul",
-    "formattingPreviewHint": "Numeracja i formatowanie są tutaj tylko podglądem. Wygenerowany dokument stosuje własne formatowanie list, dlatego nie wpisuj numerów ręcznie.",
+    "formattingPreviewHint": "Dokument automatycznie numeruje listę. Zamiast wpisywać numery, użyj przycisku listy numerowanej.",
     "importFailed": "Nie udało się zaimportować klauzul",
     "importResult": "{created, plural, one {# utworzono} few {# utworzono} many {# utworzono} other {# utworzono}}, {skipped, plural, one {# pominięto} few {# pominięto} many {# pominięto} other {# pominięto}}",
     "importSuccess": "{count, plural, one {# klauzula zaimportowana} few {# klauzule zaimportowane} many {# klauzul zaimportowanych} other {# klauzuli zaimportowanej}}",

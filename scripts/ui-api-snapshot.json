@@ -2749,7 +2749,7 @@
     "TableRow.tone": ["default", "muted"],
     "TabsFace.size": ["default", "sm"],
     "TabsList.size": ["default", "sm"],
-    "TabsList.variant": ["default", "underline"],
+    "TabsList.variant": ["default", "flush", "underline"],
     "TaskName.variant": [
       "badge",
       "body",

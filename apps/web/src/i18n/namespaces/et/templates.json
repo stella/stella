@@ -55,7 +55,7 @@
     "exportAsCsv": "Ekspordi CSV-vormingus",
     "exportAsJson": "Ekspordi JSON-vormingus",
     "exportFailed": "Klauslite eksportimine ebaõnnestus",
-    "formattingPreviewHint": "Nummerdus ja vormindus on siin eelvaade. Loodud dokument rakendab oma loendivormingu, seega ära sisesta numbreid käsitsi.",
+    "formattingPreviewHint": "Dokumendis nummerdatakse loend automaatselt. Numbrite sisestamise asemel kasuta loendi nuppu.",
     "importFailed": "Klauslite importimine ebaõnnestus",
     "importResult": "{created, plural, one {# loodud} other {# loodud}}, {skipped, plural, one {# vahele jäetud} other {# vahele jäetud}}",
     "importSuccess": "{count, plural, one {# klausel imporditud} other {# klauslit imporditud}}",

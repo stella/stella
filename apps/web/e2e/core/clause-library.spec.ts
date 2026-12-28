@@ -142,10 +142,7 @@ test(
     await page
       .getByRole("listitem")
       .filter({ hasText: VARIANT_LABEL })
-      .getByRole("button", { name: "Actions", exact: true })
-      .click(ready);
-    await page
-      .getByRole("menuitem", { name: "Use as main body", exact: true })
+      .getByRole("button", { name: "Use as main body", exact: true })
       .click(ready);
     await page
       .getByRole("alertdialog", { name: "Use as main body" })

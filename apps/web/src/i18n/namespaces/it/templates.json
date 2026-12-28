@@ -55,7 +55,7 @@
     "exportAsCsv": "Esporta come CSV",
     "exportAsJson": "Esporta come JSON",
     "exportFailed": "Impossibile esportare le clausole",
-    "formattingPreviewHint": "Numerazione e stile qui sono solo un’anteprima. Il documento generato applica la propria formattazione degli elenchi, quindi non digitare i numeri a mano.",
+    "formattingPreviewHint": "Il documento numera automaticamente l’elenco. Usa il pulsante Elenco numerato invece di digitare i numeri.",
     "importFailed": "Impossibile importare le clausole",
     "importResult": "{created, plural, one {# creata} many {# create} other {# create}}, {skipped, plural, one {# saltata} many {# saltate} other {# saltate}}",
     "importSuccess": "{count, plural, one {# clausola importata} many {# clausole importate} other {# clausole importate}}",

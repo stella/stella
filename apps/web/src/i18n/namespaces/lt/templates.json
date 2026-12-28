@@ -55,7 +55,7 @@
     "exportAsCsv": "Eksportuoti CSV formatu",
     "exportAsJson": "Eksportuoti JSON formatu",
     "exportFailed": "Nepavyko eksportuoti sąlygų",
-    "formattingPreviewHint": "Numeracija ir formatavimas čia yra peržiūra. Sugeneruotas dokumentas taiko savo sąrašų formatavimą, todėl nerašykite numerių ranka.",
+    "formattingPreviewHint": "Dokumente sąrašas numeruojamas automatiškai. Užuot rašę numerius, naudokite sąrašo mygtuką.",
     "importFailed": "Nepavyko importuoti sąlygų",
     "importResult": "{created, plural, one {# sukurta} few {# sukurtos} many {# sukurtos} other {# sukurtų}}, {skipped, plural, one {# praleista} few {# praleistos} many {# praleistos} other {# praleistų}}",
     "importSuccess": "{count, plural, one {# sąlyga importuota} few {# sąlygos importuotos} many {# sąlygos importuotos} other {# sąlygų importuota}}",
