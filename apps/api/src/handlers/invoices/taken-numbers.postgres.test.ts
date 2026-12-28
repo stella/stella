@@ -423,6 +423,8 @@ if (!databaseUrl || !runPostgres) {
         }),
         originalInvoiceId: original.id,
       };
+      // The repair takes ids in order, so it reaches the original first.
+      expect(original.id < creditNote.id).toBe(true);
       await db.insert(invoices).values(original);
       await db.insert(invoices).values(creditNote);
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
@@ -455,6 +457,68 @@ if (!databaseUrl || !runPostgres) {
       expect(
         await Promise.all([original.id, creditNote.id].map(stored)),
       ).toMatchObject([{ numberDuplicate: true }, { numberDuplicate: true }]);
+    });
+
+    test("an invoice that becomes the only one of its number while the repair waits stays unmarked, and the next is still marked", async () => {
+      const firm = await seedFirm();
+      const day = (date: number) => new Date(Date.UTC(2026, 8, date));
+      const seedPair = async (number: string) => ({
+        earlier: await seedInvoice(firm, {
+          number,
+          matter: firm.secondMatter,
+          issuedAt: day(1),
+        }),
+        later: await seedInvoice(firm, { number, issuedAt: day(2) }),
+      });
+      const settled = await seedPair("SETTLED-1");
+      const alone = await seedPair("ALONE-1");
+      const repeated = await seedPair("REPEATED-1");
+      const inOrder = [settled.later, alone.later, repeated.later];
+      expect(inOrder.toSorted()).toEqual(inOrder);
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient().sql;
+        const firstHolder = openClient();
+        const firstHoldingPid = await pidOf(firstHolder.sql);
+        const holder = openClient();
+        const holdingPid = await pidOf(holder.sql);
+        await withRepairSession(async ({ connection, pid: waitingPid }) => {
+          const pending: Promise<unknown>[] = [];
+          try {
+            await holder.db.transaction(async (tx) => {
+              await tx
+                .select({ id: invoices.id })
+                .from(invoices)
+                .where(eq(invoices.id, alone.later))
+                .for("update");
+              // The first candidate is no longer one when its lock is free.
+              await firstHolder.db.transaction(async (firstTx) => {
+                await firstTx
+                  .update(invoices)
+                  .set({ numberDuplicate: true })
+                  .where(eq(invoices.id, settled.later));
+                pending.push(
+                  INVOICE_NUMBER_DUPLICATE_REPAIR.repair(connection),
+                );
+                await waitForBlockedPid(observer, {
+                  waitingPid,
+                  holdingPid: firstHoldingPid,
+                });
+              });
+              // The second loses its earlier one while its lock is awaited.
+              await waitForBlockedPid(observer, { waitingPid, holdingPid });
+              await db.delete(invoices).where(eq(invoices.id, alone.earlier));
+            });
+            expect(await Promise.all(pending)).toEqual([{ type: "complete" }]);
+          } finally {
+            await Promise.allSettled(pending);
+          }
+        });
+      });
+      expect(
+        (await Promise.all(inOrder.map(stored))).map(
+          (row) => row?.numberDuplicate,
+        ),
+      ).toEqual([true, false, true]);
     });
 
     test("one number typed in two matters is issued once, however close the two issues are", async () => {

@@ -3,6 +3,7 @@ import * as v from "valibot";
 import type { OnlineRepair } from "@/api/db/online-migration-connection";
 import { INVOICE_STATUS } from "@/api/db/schema";
 import {
+  boundedRepairTransaction,
   lockedBackfillBatch,
   pendingWhileAny,
   untilEmpty,
@@ -73,17 +74,23 @@ export const INVOICE_NUMBER_DUPLICATE_REPAIR = {
       if (candidates.length === 0) {
         candidates = v.parse(
           candidateRows,
-          await connection.query(
-            `SELECT i.id FROM public.invoices i WHERE ${UNMARKED_DUPLICATE} LIMIT $1`,
-            [CANDIDATES_PER_READ],
+          await boundedRepairTransaction(
+            connection,
+            async () =>
+              await connection.query(
+                `SELECT i.id FROM public.invoices i WHERE ${UNMARKED_DUPLICATE} ORDER BY i.id LIMIT $1`,
+                [CANDIDATES_PER_READ],
+              ),
           ),
         );
       }
-      const next = candidates.pop();
+      const next = candidates.shift();
       if (next === undefined) {
         return [];
       }
       await markOne(next.id);
+      // Not what was marked: a candidate that stopped being one says nothing
+      // about the others.
       return [next];
     });
     // The migrate task's log is its stderr. The count alone: no number,

@@ -31,6 +31,25 @@ export const pendingWhileAny = (query: string, reason: string) =>
 
 export type RepairConnection = Parameters<OnlineRepair["repair"]>[0];
 
+/** One committed transaction whose statements each end within the timeout. */
+export const boundedRepairTransaction = async <T>(
+  connection: RepairConnection,
+  work: () => Promise<T>,
+): Promise<T> => {
+  const outcome = await runRawTransaction(
+    connection,
+    READ_COMMITTED_BEGIN,
+    async () => {
+      await setDedicatedStatementTimeout(
+        connection.execute,
+        BATCH_STATEMENT_TIMEOUT_MS,
+      );
+      return { end: "commit", value: await work() };
+    },
+  );
+  return outcome.isOk() ? outcome.value : abortTransaction(outcome.error);
+};
+
 type LockedBackfillBatchOptions = {
   predicate: string;
   repair: (lockedIds: string) => Promise<void>;
@@ -44,33 +63,23 @@ type LockedBackfillBatchOptions = {
 export const lockedBackfillBatch = async (
   connection: RepairConnection,
   { predicate, repair }: LockedBackfillBatchOptions,
-) => {
-  const outcome = await runRawTransaction(
-    connection,
-    READ_COMMITTED_BEGIN,
-    async () => {
-      await setDedicatedStatementTimeout(
-        connection.execute,
-        BATCH_STATEMENT_TIMEOUT_MS,
-      );
-      const candidates = v.parse(
-        v.array(v.object({ id: v.string() })),
-        await lockInvoiceRepairBatch({
-          connection,
-          predicate,
-          limit: BATCH_SIZE,
-        }),
-      );
-      if (candidates.length > 0) {
-        await repair(candidates.map(({ id }) => id).join(","));
-      }
-      // Candidates invalidated while waiting on their locks still require a
-      // fresh pending read, even when this batch changed nothing.
-      return { end: "commit", value: candidates };
-    },
-  );
-  return outcome.isOk() ? outcome.value : abortTransaction(outcome.error);
-};
+) =>
+  await boundedRepairTransaction(connection, async () => {
+    const candidates = v.parse(
+      v.array(v.object({ id: v.string() })),
+      await lockInvoiceRepairBatch({
+        connection,
+        predicate,
+        limit: BATCH_SIZE,
+      }),
+    );
+    if (candidates.length > 0) {
+      await repair(candidates.map(({ id }) => id).join(","));
+    }
+    // Candidates invalidated while waiting on their locks still require a
+    // fresh pending read, even when this batch changed nothing.
+    return candidates;
+  });
 
 /** Repeats bounded, separately committed batches until no candidate remains. */
 export const untilEmpty = async (
