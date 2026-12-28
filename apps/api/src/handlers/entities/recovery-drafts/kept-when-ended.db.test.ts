@@ -779,14 +779,14 @@ describe("a removal that is due while an edit may need its file", () => {
   };
 
   /** Runs the cleanup once, and names what it removed of this matter. */
-  const cleanUp = async ({ workspaceId }: Seeded) => {
+  const cleanUp = async ({ workspaceId }: Seeded, limit = 100) => {
     const removed: string[] = [];
     await reconcileBufferObjectCleanupIntents({
       safeDb: asTestRaw<SafeDb>(
         async (run: (tx: unknown) => Promise<unknown>) =>
           Result.ok(await db.transaction(async (tx) => await run(tx))),
       ),
-      limit: 100,
+      limit,
       deleteObject: async (key) => {
         removed.push(key);
         return await Promise.resolve(Result.ok(undefined));
@@ -887,6 +887,74 @@ describe("a removal that is due while an edit may need its file", () => {
       BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
     );
     expect(await cleanUp(matter)).toEqual([unsaved.objectKey]);
+  });
+
+  test("a file kept through many rounds goes within a day of the edit's end", async () => {
+    const matter = await seed();
+    const edit = await matter.edit("saved");
+    const { id, objectKey } = await oweRemoval(
+      matter,
+      edit.checkpointFileId,
+      BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+    );
+    await db
+      .update(bufferObjectCleanupIntents)
+      .set({ attemptCount: 10_000 })
+      .where(eq(bufferObjectCleanupIntents.id, id));
+
+    expect(await cleanUp(matter)).toEqual([]);
+    const [owed] = await db
+      .select({
+        status: bufferObjectCleanupIntents.status,
+        isWithinADay: sql<boolean>`${bufferObjectCleanupIntents.nextAttemptAt} <= now() + interval '24 hours'`,
+      })
+      .from(bufferObjectCleanupIntents)
+      .where(eq(bufferObjectCleanupIntents.id, id));
+    expect(owed).toEqual({
+      status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+      isWithinADay: true,
+    });
+
+    await db
+      .update(desktopEditSessions)
+      .set({ status: "finalized", closedAt: dbClock.now() })
+      .where(eq(desktopEditSessions.id, edit.id));
+    await makeDue(id);
+    expect(await cleanUp(matter)).toEqual([objectKey]);
+    expect(await isOwed(id)).toBe(false);
+  });
+
+  test("kept files that fill a round let the others through in the next", async () => {
+    const matter = await seed();
+    const { checkpointFileId } = await matter.edit("saved");
+    const round = 3;
+    const kept = [];
+    for (let index = 0; index < round; index += 1) {
+      kept.push(
+        // db-await-in-loop: a handful of seeded rows
+        await oweRemoval(
+          matter,
+          checkpointFileId,
+          BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+        ),
+      );
+    }
+    const other = await oweRemoval(
+      matter,
+      createSafeId<"userFile">(),
+      BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+    );
+    // Due after all of the kept ones.
+    await db
+      .update(bufferObjectCleanupIntents)
+      .set({ nextAttemptAt: new Date(1) })
+      .where(eq(bufferObjectCleanupIntents.id, other.id));
+
+    expect(await cleanUp(matter, round)).toEqual([]);
+    expect(await cleanUp(matter, round)).toEqual([other.objectKey]);
+    expect(
+      await Promise.all(kept.map(async ({ id }) => await isOwed(id))),
+    ).toEqual(kept.map(() => true));
   });
 
   test("another matter's edit keeps nothing here", async () => {
