@@ -54,13 +54,13 @@ let storage: FakeS3;
 // timeout: migrates and seeds the shared test database on a first run.
 beforeAll(async () => {
   database = await getTestDb();
+}, 120_000);
+
+beforeEach(async () => {
   // By default a test process deletes files as if nothing were held.
   installHermeticOrganizationFileDeletionDb(
     asTestRaw<OrganizationFileDeletionDb>(database),
   );
-}, 120_000);
-
-beforeEach(async () => {
   storage = startFakeS3();
   ids = createTestIds();
   await setupRlsTestData(database, ids);
@@ -213,6 +213,9 @@ test("a file the storage does not delete stays owed, and goes after the waiting 
 
 test("a storage that does not answer in time leaves the files owed", async () => {
   const { first, keys, requestId } = await deleteDocuments();
+  // The open deletion would keep the test's only connection, which the job
+  // needs to record the failure.
+  installHermeticOrganizationFileDeletionDb(holdFreeFileDeletionDb);
   const stalled = storage.holdNext({ method: "DELETE", keyIncludes: first });
 
   expect(await rejectionOf(cleanUp(requestId, 50))).toBeInstanceOf(
