@@ -7,6 +7,7 @@ import {
   expect,
   mock,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
 import { and, eq } from "drizzle-orm";
@@ -15,11 +16,14 @@ import * as v from "valibot";
 import { createTestClock } from "@stll/test-kit";
 
 import {
+  member,
   oauthAccessToken,
   oauthConsent,
   oauthRefreshToken,
+  organizationAiClientPolicy,
   session,
 } from "@/api/db/auth-schema";
+import * as root from "@/api/db/root";
 import { accountAuditLogs, oauthGrantRevocations } from "@/api/db/schema";
 import { authenticateLegalResolveToken } from "@/api/handlers/legal-resolve/authentication";
 import { meRoute } from "@/api/handlers/me/routes";
@@ -55,6 +59,11 @@ import type {
 } from "@/api/tests/helpers/oauth-grant";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
+import {
+  addMember,
+  createOrganization,
+  unique,
+} from "@/api/tests/helpers/sso-identity-provider";
 import { startChatRun } from "@/api/tests/helpers/start-chat-run";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -83,7 +92,8 @@ afterEach(() => {
 
 const BASE = "http://localhost";
 
-const connectionsSchema = v.looseObject({
+const connectionsSchema = v.strictObject({
+  aiClientAccess: v.picklist(["allowed", "not_allowed"]),
   connections: v.array(
     v.looseObject({
       id: v.string(),
@@ -94,15 +104,20 @@ const connectionsSchema = v.looseObject({
   ),
 });
 
-const listConnections = async (browser: HumanBrowser) => {
-  const response = await routeServer.fetch(
+const requestConnections = async (browser: HumanBrowser) =>
+  await routeServer.fetch(
     new Request(`${BASE}/me/oauth-connections`, {
       headers: { cookie: browser.cookieHeader() },
     }),
   );
+const readConnections = async (browser: HumanBrowser) => {
+  const response = await requestConnections(browser);
   expect(response.status).toBe(200);
-  return v.parse(connectionsSchema, await response.json()).connections;
+  return v.parse(connectionsSchema, await response.json());
 };
+
+const listConnections = async (browser: HumanBrowser) =>
+  (await readConnections(browser)).connections;
 
 const disconnect = async (browser: HumanBrowser, consentId: string) =>
   await routeServer.fetch(
@@ -286,6 +301,52 @@ describe("resource-bound OAuth refresh", () => {
       refreshToken = tokens.refresh_token;
     }
   });
+});
+
+test("reports only the current member’s assistant access in the active organization", async () => {
+  const owner = await signInHuman(`connections-owner-${unique()}@stella.dev`);
+  const restricted = await createOrganization(owner, "restricted");
+  const other = await createOrganization(owner, "other");
+  const person = await signInHuman(`connections-member-${unique()}@stella.dev`);
+  const admin = await signInHuman(`connections-admin-${unique()}@stella.dev`);
+  await addMember(testDb, restricted.id, person.userId);
+  await addMember(testDb, other.id, person.userId);
+  await addMember(testDb, restricted.id, admin.userId);
+  await testDb
+    .update(member)
+    .set({ role: "admin" })
+    .where(
+      and(
+        eq(member.organizationId, restricted.id),
+        eq(member.userId, admin.userId),
+      ),
+    );
+  await testDb
+    .insert(organizationAiClientPolicy)
+    .values({ organizationId: restricted.id, mode: "allowed_members" });
+
+  expect((await readConnections(person)).aiClientAccess).toBe("allowed");
+  await person.setActiveOrganization(restricted.id);
+  expect((await readConnections(person)).aiClientAccess).toBe("not_allowed");
+  await admin.setActiveOrganization(restricted.id);
+  expect((await readConnections(admin)).aiClientAccess).toBe("allowed");
+  await person.setActiveOrganization(other.id);
+  expect((await readConnections(person)).aiClientAccess).toBe("allowed");
+});
+
+test("returns an error without a decision when the assistant policy cannot be read", async () => {
+  const person = await signInHuman(`connections-read-${unique()}@stella.dev`);
+  const organization = await createOrganization(person, "unreadable");
+  await person.setActiveOrganization(organization.id);
+  const read = spyOn(root, "readGrantAiClientAccess").mockRejectedValueOnce(
+    new Error("Unavailable"),
+  );
+  const response = await requestConnections(person);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(response.status).toBe(500);
+  const body: unknown = await response.json();
+  expect(body).not.toHaveProperty("aiClientAccess");
+  expect(body).not.toHaveProperty("connections");
 });
 
 describe("disconnecting a connected app", () => {
