@@ -943,6 +943,7 @@
     "caseLawEmptyState": "Sāciet rakstīt, lai meklētu tiesu nolēmumus.",
     "chatCoveragePartial": "Ne visas tērzēšanas sarunas tika pārmeklētas pilnībā.",
     "clearRecent": "Notīrīt nesenos meklējumus",
+    "clearRecentFailed": "Neizdevās dzēst pēdējos meklējumus.",
     "continueInChat": "Turpināt tērzēšanā",
     "dateFrom": "No",
     "dateTo": "Līdz",

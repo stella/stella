@@ -943,6 +943,7 @@
     "caseLawEmptyState": "Kezdjen el gépelni a bírósági határozatok közötti kereséshez.",
     "chatCoveragePartial": "Nem minden csevegésben történt teljes keresés.",
     "clearRecent": "Legutóbbi keresések törlése",
+    "clearRecentFailed": "Nem sikerült törölni a legutóbbi kereséseket.",
     "continueInChat": "Folytatás a csevegésben",
     "dateFrom": "Mettől",
     "dateTo": "Meddig",

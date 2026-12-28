@@ -184,7 +184,7 @@ import { createChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { FILE_OPEN_TARGET, resolveFileOpenTarget } from "@/lib/file-open.logic";
 import { writesText } from "@/lib/hotkeys";
 import {
@@ -999,11 +999,9 @@ export const SearchDialog = ({
   const [filters, setFilterState] = useState<SearchFilters>(() =>
     initialFiltersForMode(mode, initialWorkspaceId),
   );
-  // Autocomplete returns to the first option when the search changes.
-  const [highlightedHitId, setHighlightedHitId] = useKeyedState<string | null>(
-    [query, filters],
-    null,
-  );
+  // The command owns the active option. Typing can reset it while a
+  // saved query or a filter can retain it, even when the input changes.
+  const [highlightedHitId, setHighlightedHitId] = useState<string | null>(null);
   const setFilters = (update: SearchFiltersUpdate) => {
     setFilterState((current) =>
       filtersForMode(
@@ -1956,7 +1954,9 @@ export const SearchDialog = ({
   const renderedPreviewWidth = useLayoutMeasurement(
     contentArea,
     (area) =>
-      area.lastElementChild?.clientWidth ?? SEARCH_PREVIEW_DEFAULT_WIDTH,
+      area.lastElementChild instanceof HTMLElement
+        ? area.lastElementChild.offsetWidth
+        : SEARCH_PREVIEW_DEFAULT_WIDTH,
     [previewWidth, showPreview],
     SEARCH_PREVIEW_DEFAULT_WIDTH,
   );
@@ -1966,7 +1966,6 @@ export const SearchDialog = ({
     setRegistryExpanded(false);
     setCaseLawExpansion(null);
     setSupplementalPreview({ type: "internal" });
-    setHighlightedHitId(null);
     const savedFilters = toSearchFilters(criteria);
     debouncedSetQuery.cancel();
     setQuery(criteria.query);
@@ -2051,6 +2050,7 @@ export const SearchDialog = ({
               mode="none"
               onItemHighlighted={(_, eventDetails) => {
                 if (eventDetails.index < 0) {
+                  setHighlightedHitId(null);
                   return;
                 }
                 const highlightedHit = commandHits.at(eventDetails.index);
@@ -2068,13 +2068,15 @@ export const SearchDialog = ({
                   }
                   return;
                 }
-                if (highlightedHit && eventDetails.reason !== "none") {
-                  setSupplementalPreview((previous) =>
-                    previous.type === "internal"
-                      ? previous
-                      : { type: "internal" },
-                  );
+                if (highlightedHit) {
                   setHighlightedHitId(highlightedHit.id);
+                  if (eventDetails.reason !== "none") {
+                    setSupplementalPreview((previous) =>
+                      previous.type === "internal"
+                        ? previous
+                        : { type: "internal" },
+                    );
+                  }
                 }
                 if (eventDetails.reason === "keyboard") {
                   hitVirtualizer.scrollToIndex(
@@ -2231,7 +2233,6 @@ export const SearchDialog = ({
                   onChange={(scope) => {
                     setSearchScope(scope);
                     setFilters(initialFiltersForMode(mode, initialWorkspaceId));
-                    setHighlightedHitId(null);
                     setRegistryExpanded(false);
                     setSupplementalPreview({ type: "internal" });
                   }}
@@ -2339,9 +2340,14 @@ export const SearchDialog = ({
                         <SearchRecents
                           onFileClick={openRecentFile}
                           onClear={() => {
-                            setRecentSearches(
-                              clearRecentSearches(searchRecentsScope),
-                            );
+                            if (clearRecentSearches(searchRecentsScope)) {
+                              setRecentSearches([]);
+                            } else {
+                              notifyUserProblem(
+                                "missing-cause",
+                                t("search.clearRecentFailed"),
+                              );
+                            }
                             searchInputRef.current?.focus();
                           }}
                           onSearchClick={applyRecentSearch}

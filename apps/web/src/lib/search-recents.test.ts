@@ -68,10 +68,17 @@ describe("search recents", () => {
   test("clear keeps showing the saved searches if storage declines the removal", () => {
     const storage = new MemoryStorage();
     recordRecentSearch("still present", scope, storage);
-    storage.removeItem = () => undefined;
+    storage.setItem = () => undefined;
+    expect(clearRecentSearches(scope, storage)).toBe(false);
     expect(
-      clearRecentSearches(scope, storage).map((item) => item.query),
+      readRecentSearches(scope, storage).map((item) => item.query),
     ).toEqual(["still present"]);
+    storage.getItem = () => null;
+    expect(clearRecentSearches(scope, storage)).toBe(false);
+    storage.getItem = () => {
+      throw new Error("Storage unavailable");
+    };
+    expect(clearRecentSearches(scope, storage)).toBe(false);
   });
   test("clear removes only the current person's searches in this organization", () => {
     const storage = new MemoryStorage();
@@ -80,7 +87,7 @@ describe("search recents", () => {
     recordRecentSearch("second", other, storage);
     clearRecentSearches({ ...scope, userId: "user-2" }, storage);
     expect(readRecentSearches(scope, storage)).toHaveLength(1);
-    clearRecentSearches(scope, storage);
+    expect(clearRecentSearches(scope, storage)).toBe(true);
     expect(readRecentSearches(scope, storage)).toEqual([]);
     expect(
       readRecentSearches(other, storage).map((item) => item.query),

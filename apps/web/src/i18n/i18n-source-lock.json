@@ -6511,6 +6511,7 @@
   "search.caseLawEmptyState": "Start typing to search court decisions.",
   "search.chatCoveragePartial": "Not every chat was searched in full.",
   "search.clearRecent": "Clear recent searches",
+  "search.clearRecentFailed": "Recent searches could not be cleared.",
   "search.continueInChat": "Continue in chat",
   "search.dateFrom": "From",
   "search.dateTo": "To",

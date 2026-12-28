@@ -943,6 +943,7 @@
     "caseLawEmptyState": "Start typing to search court decisions.",
     "chatCoveragePartial": "Not every chat was searched in full.",
     "clearRecent": "Clear recent searches",
+    "clearRecentFailed": "Recent searches could not be cleared.",
     "continueInChat": "Continue in chat",
     "dateFrom": "From",
     "dateTo": "To",

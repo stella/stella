@@ -943,6 +943,7 @@
     "caseLawEmptyState": "Inizia a scrivere per cercare tra le decisioni giudiziarie.",
     "chatCoveragePartial": "Non tutte le chat sono state cercate per intero.",
     "clearRecent": "Cancella ricerche recenti",
+    "clearRecentFailed": "Impossibile cancellare le ricerche recenti.",
     "continueInChat": "Continua in chat",
     "dateFrom": "Da",
     "dateTo": "A",

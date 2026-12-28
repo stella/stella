@@ -943,6 +943,7 @@
     "caseLawEmptyState": "Začnite písať a vyhľadajte v súdnych rozhodnutiach.",
     "chatCoveragePartial": "Nie všetky chaty boli prehľadané celé.",
     "clearRecent": "Vymazať nedávne vyhľadávania",
+    "clearRecentFailed": "Posledné vyhľadávania sa nepodarilo vymazať.",
     "continueInChat": "Pokračovať v chate",
     "dateFrom": "Od",
     "dateTo": "Do",

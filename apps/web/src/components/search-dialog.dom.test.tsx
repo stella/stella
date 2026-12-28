@@ -181,7 +181,28 @@ globalThis.fetch = Object.assign(
     const request = new Request(input, init);
     const url = new URL(request.url);
     if (url.pathname.endsWith("/saved-searches") && request.method === "GET") {
-      return Response.json({ items: [], nextCursor: null, limit: 25 });
+      return Response.json({
+        items: [
+          {
+            id: "00000000-0000-7000-8000-000000000043",
+            name: "Saved letters",
+            criteria: {
+              version: 1,
+              query: "letter",
+              workspaceIds: [],
+              types: [],
+              kinds: [],
+              editedByUserIds: [],
+              mimeTypes: [],
+              sort: "relevance",
+            },
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.001Z",
+          },
+        ],
+        nextCursor: null,
+        limit: 25,
+      });
     }
     if (url.pathname === `/v1/workspaces/${TEST_MATTER_ID}/workflow`) {
       return Response.json({ status: "idle" });
@@ -905,6 +926,93 @@ test("partial chat coverage keeps every result and names what was not searched",
   expect(testing.screen.getAllByText(hit.title).length).toBeGreaterThan(0);
 });
 
+test("applying a saved search with the same trimmed query keeps the active preview", async () => {
+  searchHits = [hit, folderHit];
+  await mount();
+  const input = await typeQuery(hit.title, "letter ");
+  await testing.act(async () => {
+    testing.fireEvent.keyDown(input, { key: "Home", code: "Home" });
+    testing.fireEvent.keyDown(input, { key: "ArrowDown", code: "ArrowDown" });
+  });
+  const preview = () =>
+    testing.screen.getByRole("complementary", {
+      name: messages.common.preview,
+    });
+  await testing.waitFor(() =>
+    expect(preview().textContent).toContain(folderHit.title),
+  );
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: messages.search.savedSearches,
+      }),
+    );
+  });
+  const saved = await testing.screen.findByRole("button", {
+    name: "Saved letters",
+  });
+  await testing.act(async () => {
+    testing.fireEvent.click(saved);
+  });
+  expect(input.value).toBe("letter");
+  const option = testing.screen.getByRole("option", { name: /Pleadings/u });
+  expect(input.getAttribute("aria-activedescendant")).toBe(option.id);
+  expect(preview().textContent).toContain(folderHit.title);
+});
+
+test("reselecting the scope and applying a filter keep preview and Enter aligned", async () => {
+  searchHits = [hit, folderHit];
+  await mount();
+  const input = await typeQuery(hit.title, "letter");
+  const preview = () =>
+    testing.screen.getByRole("complementary", {
+      name: messages.common.preview,
+    });
+  await testing.act(async () => {
+    testing.fireEvent.keyDown(input, { key: "Home", code: "Home" });
+    testing.fireEvent.keyDown(input, { key: "ArrowDown", code: "ArrowDown" });
+  });
+  await testing.waitFor(() =>
+    expect(preview().textContent).toContain(folderHit.title),
+  );
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: `${messages.search.scopeFilter} · ${messages.common.all}`,
+      }),
+    );
+  });
+  const currentScope = await testing.screen.findByRole("button", {
+    name: messages.common.all,
+    pressed: true,
+  });
+  await testing.act(async () => {
+    testing.fireEvent.click(currentScope);
+  });
+  expect(preview().textContent).toContain(folderHit.title);
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: messages.common.filters }),
+    );
+  });
+  const requests = searchRequestBodies.length;
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("checkbox", {
+        name: messages.search.updatedWithinOptions.day,
+      }),
+    );
+  });
+  await testing.waitFor(() =>
+    expect(searchRequestBodies.length).toBeGreaterThan(requests),
+  );
+  await testing.waitFor(() => {
+    const option = testing.screen.getByRole("option", { name: /Pleadings/u });
+    expect(input.getAttribute("aria-activedescendant")).toBe(option.id);
+    expect(preview().textContent).toContain(folderHit.title);
+  });
+});
+
 test("refining a search returns the preview to the first option even when both hits survive", async () => {
   searchHits = [hit, folderHit];
   await mount();
@@ -921,7 +1029,10 @@ test("refining a search returns the preview to the first option even when both h
     expect(preview().textContent).toContain(folderHit.title),
   );
   await testing.act(async () => {
-    testing.fireEvent.input(input, { target: { value: "letter review" } });
+    testing.fireEvent.input(input, {
+      inputType: "insertText",
+      target: { value: "letter review" },
+    });
   });
   await testing.waitFor(() =>
     expect(preview().textContent).toContain(hit.title),

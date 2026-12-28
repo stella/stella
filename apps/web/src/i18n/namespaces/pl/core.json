@@ -943,6 +943,7 @@
     "caseLawEmptyState": "Zacznij pisać, aby przeszukać orzeczenia sądowe.",
     "chatCoveragePartial": "Nie wszystkie czaty przeszukano w całości.",
     "clearRecent": "Wyczyść ostatnie wyszukiwania",
+    "clearRecentFailed": "Nie udało się wyczyścić ostatnich wyszukiwań.",
     "continueInChat": "Kontynuuj na czacie",
     "dateFrom": "Od",
     "dateTo": "Do",

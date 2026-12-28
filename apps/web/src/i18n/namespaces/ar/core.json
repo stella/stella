@@ -943,6 +943,7 @@
     "caseLawEmptyState": "ابدأ الكتابة للبحث في الأحكام القضائية.",
     "chatCoveragePartial": "لم يتم البحث في كل الدردشات بالكامل.",
     "clearRecent": "مسح عمليات البحث الأخيرة",
+    "clearRecentFailed": "تعذّر مسح عمليات البحث الأخيرة.",
     "continueInChat": "المتابعة في الدردشة",
     "dateFrom": "من",
     "dateTo": "إلى",

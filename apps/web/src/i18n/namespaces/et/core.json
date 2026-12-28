@@ -943,6 +943,7 @@
     "caseLawEmptyState": "Alustage tippimist, et otsida kohtulahendeid.",
     "chatCoveragePartial": "Kõiki vestlusi ei otsitud täielikult.",
     "clearRecent": "Kustuta hiljutised otsingud",
+    "clearRecentFailed": "Hiljutisi otsinguid ei saanud kustutada.",
     "continueInChat": "Jätka vestluses",
     "dateFrom": "Alates",
     "dateTo": "Kuni",

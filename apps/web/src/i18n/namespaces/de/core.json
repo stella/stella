@@ -943,6 +943,7 @@
     "caseLawEmptyState": "Tippen Sie, um Gerichtsentscheidungen zu durchsuchen.",
     "chatCoveragePartial": "Nicht alle Chats wurden vollständig durchsucht.",
     "clearRecent": "Letzte Suchen löschen",
+    "clearRecentFailed": "Die letzten Suchanfragen konnten nicht gelöscht werden.",
     "continueInChat": "Im Chat fortsetzen",
     "dateFrom": "Von",
     "dateTo": "Bis",
