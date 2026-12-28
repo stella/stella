@@ -25817,14 +25817,6 @@
         "job": "measure-outdated"
       }
     },
-    "src/lib/folio-collab-service-room.test.ts": {
-      "peakMb": 229,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
-      }
-    },
     "src/lib/folio-operation-validation.test.ts": {
       "peakMb": 233,
       "baselineMb": 233,
