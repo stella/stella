@@ -16,6 +16,7 @@ import {
   organization,
   session,
 } from "@/api/db/auth-schema";
+import { lifecycleIn, lifecycleIs } from "@/api/db/literal-comparison";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { abortTransaction } from "@/api/db/safe-db";
 import {
@@ -648,7 +649,7 @@ const closeMemberExchanges = async ({
       and(
         inArray(desktopEditSessions.workspaceId, scopedWorkspaces),
         eq(desktopEditSessions.takeoverRequestedBy, userId),
-        eq(desktopEditSessions.status, "open"),
+        lifecycleIs(desktopEditSessions.status, "open"),
       ),
     );
   // A removal from the organization ends the handoffs with the member's other
@@ -944,7 +945,9 @@ export const memberOpenApprovals = ({
     timeEntryApprovalScope(scope),
     eq(timeEntries.approverUserId, userId),
     sql`(${sql.join(
-      STATUSES_BEFORE_APPROVAL.map((status) => eq(timeEntries.status, status)),
+      STATUSES_BEFORE_APPROVAL.map((status) =>
+        lifecycleIs(timeEntries.status, status),
+      ),
       sql` OR `,
     )})`,
   );
@@ -1315,7 +1318,7 @@ export const selectMemberCleanupWorkspaceIds = async ({
               eq(desktopEditSessions.createdBy, userId),
               eq(desktopEditSessions.takeoverRequestedBy, userId),
             ),
-            eq(desktopEditSessions.status, "open"),
+            lifecycleIs(desktopEditSessions.status, "open"),
             inOrganization(desktopEditSessions.workspaceId),
           ),
         ),
@@ -1820,7 +1823,7 @@ const cancelMemberDesktopSessions = async ({
   const desktopScope = and(
     inArray(desktopEditSessions.workspaceId, affectedWorkspaceIds),
     eq(desktopEditSessions.createdBy, userId),
-    eq(desktopEditSessions.status, "open"),
+    lifecycleIs(desktopEditSessions.status, "open"),
   );
   const closure = memberEditClosure({
     tx,
@@ -2027,7 +2030,7 @@ const endMemberCoworkOnTx = async ({
           and(
             eq(chatTurns.organizationId, organizationId),
             eq(chatTurns.userId, userId),
-            inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
+            lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
             othersThread(chatTurns.threadId),
           ),
         ),

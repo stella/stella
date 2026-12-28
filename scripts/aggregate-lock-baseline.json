@@ -1013,9 +1013,9 @@
   },
   {
     "file": "apps/api/src/handlers/invoices/lines/create.ts",
-    "fingerprint": "3966aea5af7239eec9ed02e516d5a2d40af867f55c3b2164061e09b3070acdbf",
+    "fingerprint": "4bf8da508c803f93f404bb492f2c72db0a805aa43e61b52bb7ba82fbe7082099",
     "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/invoices/lines/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+    "reason": "The row lock is unchanged; its filter compares the state column through a literal helper instead of a bound value."
   },
   {
     "file": "apps/api/src/handlers/legislation/ingestion.ts",
@@ -1201,9 +1201,9 @@
   },
   {
     "file": "apps/api/src/handlers/time-entries/batch/delete.ts",
-    "fingerprint": "eb0bc1dee5e8f4c59b2b8de62488286e8302e0cb1267973ca0b904981edca781",
+    "fingerprint": "94adbe59a1504878d05d76c8fc7a120efd133309bc0742ba65cf5d7d5435d62b",
     "count": 1,
-    "reason": "Batch delete locks the same unbilled entries through lockRowsForWrite, so its delete and write-off name only the locked ids."
+    "reason": "The row lock is unchanged; its filter compares the state column through a literal helper instead of a bound value."
   },
   {
     "file": "apps/api/src/handlers/time-entries/batch/update.ts",
@@ -1552,21 +1552,21 @@
   },
   {
     "file": "apps/api/src/lib/chat/run-log.ts",
-    "fingerprint": "53fd273f2d00819104b7a879c4d4c0e4d8b6fbe58d04b98a1d123d540e0998e4",
+    "fingerprint": "245b325880d349abbc6a44dff3f11a7dad790da9d5b212f659d5c9f125c2d72a",
     "count": 1,
-    "reason": "The lock and its ordering stay unchanged. The update uses the same keys through the array predicate owner."
+    "reason": "The row lock is unchanged; its filter compares the state column through a literal helper instead of a bound value."
   },
   {
     "file": "apps/api/src/lib/chat/run-log.ts",
-    "fingerprint": "5418d07926b673fcafdd8099fd69be64d7f47a41df405066e9092e9d62ee29c5",
+    "fingerprint": "6a43415657236846359628578433052d186f001dd1d88ef9229eeff3f1059ca4",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/chat/run-log.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+    "reason": "The row lock is unchanged; its filter compares the state column through a literal helper instead of a bound value."
   },
   {
     "file": "apps/api/src/lib/chat/run-log.ts",
-    "fingerprint": "7c296f0c33c1be86a77cf86c90d74ad6be5df9a4e706df18ee6db14717e4f413",
+    "fingerprint": "db6f46d488e4ddf1ffc5305c4b7017aaf636ce5c8fe4ced83795c9705caaeec1",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/chat/run-log.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+    "reason": "The row lock is unchanged; its filter compares the state column through a literal helper instead of a bound value."
   },
   {
     "file": "apps/api/src/lib/chat/run-log.ts",
