@@ -13,7 +13,7 @@ export const measureGroupRow = async (container: Locator) => {
         .filter(
           (animation) => animation.effect?.getTiming().iterations !== Infinity,
         )
-        .map((animation) => animation.finished),
+        .map(async (animation) => await animation.finished),
     );
     const input = element.querySelector("input");
     const context = document.createElement("canvas").getContext("2d");
