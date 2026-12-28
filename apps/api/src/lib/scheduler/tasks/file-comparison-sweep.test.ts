@@ -284,6 +284,20 @@ describe("comparison sweep replay and runner capture", () => {
       expect(
         rowWarnings.every(({ severityText }) => severityText === "WARN"),
       ).toBe(true);
+      const counts = {
+        read: { scanned: 0, swept: 0, failed: 0 },
+        remove: { scanned: 3, swept: 0, failed: 3 },
+      }[stage] ?? { scanned: 3, swept: 1, failed: 2 };
+      expect(
+        logs.records.find(
+          ({ message }) =>
+            message === "scheduler.file_comparison_uploads_swept",
+        )?.attributes,
+      ).toMatchObject({
+        "fileComparisonUploads.failed": counts.failed,
+        "fileComparisonUploads.scanned": counts.scanned,
+        "fileComparisonUploads.swept": counts.swept,
+      });
       const retained =
         stage === "objects" || stage === "ledger" ? failedIds : uploadIds;
       expect(await remainingIds()).toEqual(retained.toSorted());

@@ -90,7 +90,7 @@ const changeTask = async (change: { listItemType?: string; name?: string }) =>
 
 const storedTask = async () =>
   await database.query.entities.findFirst({
-    columns: { listItemType: true, name: true },
+    columns: { listItemType: true, name: true, updatedAt: true },
     where: { id: { eq: taskId } },
   });
 
@@ -126,10 +126,9 @@ test("without legal lists a task cannot become another kind of item", async () =
 });
 
 test("without legal lists a task can still be saved as a task", async () => {
-  (await changeTask({ listItemType: "task", name: "File the reply" })).unwrap();
+  (await changeTask({ listItemType: "task" })).unwrap();
 
-  expect(await storedTask()).toEqual({
-    listItemType: "task",
-    name: "File the reply",
-  });
+  const saved = await storedTask();
+  expect(saved).toMatchObject({ listItemType: "task", name: "Prepare filing" });
+  expect(saved?.updatedAt).not.toEqual(CREATED_AT);
 });
