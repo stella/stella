@@ -1,5 +1,5 @@
 ---
-"@stll/ai-catalog": patch
+"@stll/ai-catalog": minor
 ---
 
 Refresh generated benchmark ratings.
