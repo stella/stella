@@ -1240,6 +1240,7 @@ export const streamChat = async ({
 
   const waitingInputs = createWaitingCallInputs({
     execution: run.execution,
+    organizationId,
     safeDb,
     threadId,
   });

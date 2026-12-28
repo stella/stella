@@ -6793,6 +6793,7 @@ function waitingCallInputIsolationCases(): IsolationCase[] {
   const shared = {
     arrange: async () => {
       await testDb.insert(chatWaitingCallInputs).values({
+        id: createSafeId<"chatWaitingCallInput">(),
         inputJson: JSON.stringify(input),
         sourceKey: "source",
         threadId: chatTurnThreadB,

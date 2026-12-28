@@ -758,24 +758,27 @@ export const installPgliteWakeMemoryExtractionOnCloudReturn = async (
   });
 };
 
-/** Install the end of a turn's waiting call inputs, omitted by schema push. */
-export const installPgliteWaitingCallInputsEnd = async (
+/** Install how what a connected service is sent and returned ends, omitted by
+ *  schema push. */
+export const installPgliteConnectorCallsEnd = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
-  const statements = readFileSync(
+  const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
       "20261228160000_chat_connector_calls",
       "migration.sql",
     ),
-    "utf-8",
-  ).match(
-    /CREATE FUNCTION public\."stella_end_chat_waiting_call_inputs"\(\)[\s\S]*?\n\$\$;|REVOKE ALL ON FUNCTION public\."stella_end_chat_waiting_call_inputs"[^;]*;|CREATE TRIGGER "chat_turns_end_waiting_call_inputs"[\s\S]*?;/gu,
+  ).filter((statement) =>
+    /^(?:CREATE FUNCTION|REVOKE ALL ON FUNCTION|CREATE TRIGGER)\s/u.test(
+      executableSql(statement),
+    ),
   );
-  if (statements?.length !== 3) {
-    panic("Expected the waiting call inputs function, its revoke and trigger");
+  if (statements.length !== 9) {
+    panic("Expected three functions, their revokes and three triggers");
   }
   for (const statement of statements) {
+    // db-await-in-loop: a trigger needs the function before it.
     await db.execute(sql.raw(statement));
   }
 };

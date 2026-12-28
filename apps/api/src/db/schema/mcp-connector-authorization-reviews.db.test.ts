@@ -1213,9 +1213,20 @@ describe("MCP connector authorization reviews", () => {
     const retryAfter = new Date(now.getTime() + 120_000);
     Result.unwrap(
       await releaseMcpRefreshLease({
+        accountRevision: 1,
         safeDb,
         connectionId,
         leaseExpiresAt: new Date(firstLease.getTime() - 1),
+        retryAfter,
+      }),
+    );
+    // The same moment, for the account the connection held before.
+    Result.unwrap(
+      await releaseMcpRefreshLease({
+        accountRevision: 0,
+        safeDb,
+        connectionId,
+        leaseExpiresAt: firstLease,
         retryAfter,
       }),
     );
@@ -1233,6 +1244,7 @@ describe("MCP connector authorization reviews", () => {
 
     Result.unwrap(
       await releaseMcpRefreshLease({
+        accountRevision: 1,
         safeDb,
         connectionId,
         leaseExpiresAt: firstLease,

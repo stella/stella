@@ -1,7 +1,7 @@
 import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -447,7 +447,9 @@ describe("a call to a connected service that asks first", () => {
       await seedConnection(),
     );
     expect(received).toHaveLength(1);
-    const waiting = await waitingInputsOf(threadId);
+    const waiting = (await waitingInputsOf(threadId)).filter(
+      ({ settledAt }) => settledAt === null,
+    );
     expect(
       waiting.map(({ inputJson, toolCallId }) => ({
         input: JSON.parse(inputJson ?? "null") as unknown,
@@ -506,7 +508,7 @@ describe("a call to a connected service that asks first", () => {
     page.dispose();
     await fixture.testDb
       .update(chatWaitingCallInputs)
-      .set({ inputJson: null })
+      .set({ inputJson: null, settledAt: sql`now()` })
       .where(eq(chatWaitingCallInputs.threadId, threadId));
     await allowIn(CHAT_SEND_MODE.rawOverride, write);
 

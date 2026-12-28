@@ -1,12 +1,18 @@
-import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { chatThreads, chatWaitingCallInputs } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockRunningChatTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import {
+  chatThreadHeld,
+  lockChatThreadForHistoryRewrite,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 /** What a call to a service will send once its member allows it. */
 export type WaitingCallInput = {
@@ -19,7 +25,7 @@ export type WaitingCallInput = {
 /** What was kept for an answered call. */
 type TakenCallInput =
   | { type: "kept"; input: unknown }
-  /** Nothing: the call was asked with what the conversation shows. */
+  /** Nothing yet: the call was asked with what the conversation shows. */
   | { type: "none" }
   /** What was kept is not for this call to send: it was given out before, or
    *  belongs to another service or account, or the turn has ended. */
@@ -70,6 +76,7 @@ export const readWaitingCallInput = async (
           and(
             eq(chatWaitingCallInputs.threadId, threadId),
             eq(chatWaitingCallInputs.toolCallId, toolCallId),
+            isNull(chatWaitingCallInputs.settledAt),
             eq(chatThreads.organizationId, organizationId),
             eq(chatThreads.userId, userId),
           ),
@@ -91,17 +98,47 @@ export const readWaitingCallInput = async (
 
 export const createWaitingCallInputs = ({
   execution,
+  organizationId,
   safeDb,
   threadId,
 }: {
   execution: TurnExecution;
+  organizationId: SafeId<"organization">;
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
 }): WaitingCallInputs => {
-  const turn = { executionId: execution.executionId, turnId: execution.id };
+  const ofTurn = and(
+    eq(chatWaitingCallInputs.threadId, threadId),
+    eq(chatWaitingCallInputs.turnId, execution.id),
+  );
+  /** Holds the turn as it runs, after the hold fence and the thread, as every
+   *  writer of a turn does; `retained` says what a call settles stays. */
+  const holdTurnOnTx = async (
+    tx: Transaction,
+  ): Promise<{ type: "ended" } | { type: "running"; retained: boolean }> => {
+    await lockChatThreadForHistoryRewrite({ tx, organizationId, threadId });
+    const running = await lockRunningChatTurnOnTx({
+      executionId: execution.executionId,
+      turnId: execution.id,
+      tx,
+    });
+    if (!running) {
+      return { type: "ended" };
+    }
+    const [thread] = await tx
+      .select({ retained: chatThreadHeld })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, threadId))
+      .limit(1);
+    return thread === undefined
+      ? panic("A running turn has no thread")
+      : { type: "running", retained: thread.retained };
+  };
+
   return {
     replace: async (waiting) => {
       const rows = waiting.map(({ input, sourceKey, toolCallId }) => ({
+        id: createSafeId<"chatWaitingCallInput">(),
         inputJson: JSON.stringify(input),
         sourceKey,
         threadId,
@@ -123,54 +160,69 @@ export const createWaitingCallInputs = ({
         );
       }
       return await safeDb(async (tx) => {
-        // The end of a turn deletes what its calls would send.
-        if (!(await lockRunningChatTurnOnTx({ ...turn, tx }))) {
+        const turn = await holdTurnOnTx(tx);
+        if (turn.type === "ended") {
           return "ended" as const;
         }
         // audit: skip — internal turn coordination; the call's execution is audited when it runs
-        await tx
+        const former = await tx
           .delete(chatWaitingCallInputs)
-          .where(eq(chatWaitingCallInputs.turnId, execution.id));
-        if (rows.length > 0) {
+          .where(ofTurn)
+          .returning();
+        // A call made in this turn stays marked as made.
+        const kept = former
+          .filter(({ settledAt }) => turn.retained || settledAt !== null)
+          .map((row) => ({ ...row, settledAt: row.settledAt ?? sql`now()` }));
+        const next = [...kept, ...rows];
+        if (next.length > 0) {
           // audit: skip — internal turn coordination; the call's execution is audited when it runs
-          await tx.insert(chatWaitingCallInputs).values(rows);
+          await tx.insert(chatWaitingCallInputs).values(next);
         }
         return "kept" as const;
       });
     },
     take: async ({ sourceKey, toolCallId }) =>
       await safeDb(async (tx): Promise<TakenCallInput> => {
-        if (!(await lockRunningChatTurnOnTx({ ...turn, tx }))) {
+        const turn = await holdTurnOnTx(tx);
+        if (turn.type === "ended") {
           return { type: "refused" };
         }
         // audit: skip — internal turn coordination; the call's execution is audited when it runs
-        const [row] = await tx
+        const rows = await tx
           .delete(chatWaitingCallInputs)
-          .where(
-            and(
-              eq(chatWaitingCallInputs.turnId, execution.id),
-              eq(chatWaitingCallInputs.toolCallId, toolCallId),
-            ),
-          )
-          .returning({
-            inputJson: chatWaitingCallInputs.inputJson,
-            sourceKey: chatWaitingCallInputs.sourceKey,
+          .where(and(ofTurn, eq(chatWaitingCallInputs.toolCallId, toolCallId)))
+          .returning();
+        if (rows.length === 0) {
+          // Marks the call as made, so that a repeated one is refused.
+          // audit: skip — internal turn coordination; the call's execution is audited when it runs
+          await tx.insert(chatWaitingCallInputs).values({
+            id: createSafeId<"chatWaitingCallInput">(),
+            settledAt: sql`now()`,
+            sourceKey,
+            threadId,
+            toolCallId,
+            turnId: execution.id,
           });
-        if (row === undefined) {
           return { type: "none" };
         }
+        const waiting = rows.find(({ settledAt }) => settledAt === null);
         // audit: skip — internal turn coordination; the call's execution is audited when it runs
-        await tx.insert(chatWaitingCallInputs).values({
-          inputJson: null,
-          sourceKey: row.sourceKey,
-          threadId,
-          toolCallId,
-          turnId: execution.id,
-        });
-        if (row.inputJson === null || row.sourceKey !== sourceKey) {
+        await tx.insert(chatWaitingCallInputs).values(
+          rows.map((row) =>
+            row === waiting
+              ? {
+                  ...row,
+                  inputJson: turn.retained ? row.inputJson : null,
+                  settledAt: sql`now()`,
+                }
+              : row,
+          ),
+        );
+        const inputJson = waiting?.inputJson ?? null;
+        if (inputJson === null || waiting?.sourceKey !== sourceKey) {
           return { type: "refused" };
         }
-        const input: unknown = JSON.parse(row.inputJson);
+        const input: unknown = JSON.parse(inputJson);
         return { type: "kept", input };
       }),
   };

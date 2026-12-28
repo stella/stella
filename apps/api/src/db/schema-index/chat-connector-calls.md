@@ -4,29 +4,31 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## chat_placeholder_origins · `chatPlaceholderOrigins` · chat-connector-calls.ts:20 · rls
+## chat_placeholder_origins · `chatPlaceholderOrigins` · chat-connector-calls.ts:26 · rls
 
 A thread's placeholders whose value a connected service returned itself, in the service's own spelling.
 
 ```text
-chat_placeholder_origins.thread_id      safeUuid     fk,not null       chat-connector-calls.ts:23
-chat_placeholder_origins.label          varchar      fk,not null       chat-connector-calls.ts:24
-chat_placeholder_origins.number         bigint       fk,not null       chat-connector-calls.ts:25
-chat_placeholder_origins.source_key     varchar      not null          chat-connector-calls.ts:26
-chat_placeholder_origins.connection_id  safeUuid     fk,not null       chat-connector-calls.ts:27
-chat_placeholder_origins.value          text         not null          chat-connector-calls.ts:30
-chat_placeholder_origins.created_at     timestamptz  default,not null  chat-connector-calls.ts:31
+chat_placeholder_origins.thread_id      safeUuid     fk,not null       chat-connector-calls.ts:29
+chat_placeholder_origins.label          varchar      fk,not null       chat-connector-calls.ts:30
+chat_placeholder_origins.number         bigint       fk,not null       chat-connector-calls.ts:31
+chat_placeholder_origins.source_key     varchar      not null          chat-connector-calls.ts:32
+chat_placeholder_origins.connection_id  safeUuid     fk,null           chat-connector-calls.ts:34  Null once the connection is removed.
+chat_placeholder_origins.value          text         not null          chat-connector-calls.ts:38
+chat_placeholder_origins.created_at     timestamptz  default,not null  chat-connector-calls.ts:39
 ```
 
-## chat_waiting_call_inputs · `chatWaitingCallInputs` · chat-connector-calls.ts:63 · rls
+## chat_waiting_call_inputs · `chatWaitingCallInputs` · chat-connector-calls.ts:71 · rls
 
 What a call to a connected service that waits for its member's answer will send, as the approval window shows it.
 
 ```text
-chat_waiting_call_inputs.turn_id       safeUuid     fk,not null       chat-connector-calls.ts:66
-chat_waiting_call_inputs.tool_call_id  text         not null          chat-connector-calls.ts:69
-chat_waiting_call_inputs.thread_id     safeUuid     fk,not null       chat-connector-calls.ts:70
-chat_waiting_call_inputs.source_key    varchar      not null          chat-connector-calls.ts:74  The service as it was when the call was shown, as in the origins.
-chat_waiting_call_inputs.input_json    text         null              chat-connector-calls.ts:77  The arguments as JSON text, which keeps what `jsonb` refuses; null once the call took them.
-chat_waiting_call_inputs.created_at    timestamptz  default,not null  chat-connector-calls.ts:78
+chat_waiting_call_inputs.id            pUuid        pk,not null       chat-connector-calls.ts:74
+chat_waiting_call_inputs.turn_id       safeUuid     not null          chat-connector-calls.ts:76  Its turn, without a key: under a hold the row outlives it.
+chat_waiting_call_inputs.tool_call_id  text         not null          chat-connector-calls.ts:77
+chat_waiting_call_inputs.thread_id     safeUuid     fk,not null       chat-connector-calls.ts:78
+chat_waiting_call_inputs.source_key    varchar      not null          chat-connector-calls.ts:82  The service as it was when the call was shown, as in the origins.
+chat_waiting_call_inputs.input_json    text         null              chat-connector-calls.ts:85  The arguments as JSON text, which keeps what `jsonb` refuses; null once the call took them.
+chat_waiting_call_inputs.settled_at    timestamptz  null              chat-connector-calls.ts:87  When the call stopped waiting: sent, refused or replaced.
+chat_waiting_call_inputs.created_at    timestamptz  default,not null  chat-connector-calls.ts:88
 ```

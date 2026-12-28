@@ -1,5 +1,5 @@
 {
   "metric": "audit-skip-directives",
-  "delta": 6,
+  "delta": 7,
   "reason": "What a connected service returned, and what a waiting call to it will send, are kept as part of a turn and copied as part of a fork. The turn, the fork and the call each record their own audit event, which holds no value of either, and the rows change nothing a member asked for apart from them."
 }

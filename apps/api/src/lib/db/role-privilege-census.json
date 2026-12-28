@@ -3418,7 +3418,7 @@
         "table:public.chat_placeholder_origins:POLICY:chat_placeholder_origin_insert",
         "table:public.chat_placeholder_origins:POLICY:chat_placeholder_origin_select",
         "table:public.chat_placeholder_origins:RLS_ENABLED:true",
-        "table:public.chat_placeholder_origins:RLS_FORCED:true",
+        "table:public.chat_placeholder_origins:RLS_FORCED:false",
         "table:public.chat_placeholder_origins:SELECT:EFFECTIVE",
         "table:public.chat_placeholder_origins:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "table:public.chat_queue_holds:DELETE:EFFECTIVE",

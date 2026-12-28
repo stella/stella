@@ -1106,7 +1106,7 @@ type RefreshLeaseFence =
       userId: SafeId<"user">;
       now: Date;
     }
-  | { type: "held"; leaseExpiresAt: Date };
+  | { type: "held"; accountRevision: number; leaseExpiresAt: Date };
 
 // An update sets only the columns its write changes: a lease claim or release
 // leaves the connection status as it is.
@@ -1160,10 +1160,13 @@ const refreshLeaseCondition = (fence: RefreshLeaseFence) => {
     }
     case "held": {
       // Leases are stored from a Date, so both sides hold whole milliseconds.
-      const { leaseExpiresAt } = fence;
-      return eq(
-        mcpUserConnections.refreshLeaseExpiresAt,
-        sql`${leaseExpiresAt.toISOString()}::timestamptz`,
+      const { accountRevision, leaseExpiresAt } = fence;
+      return and(
+        eq(mcpUserConnections.accountRevision, accountRevision),
+        eq(
+          mcpUserConnections.refreshLeaseExpiresAt,
+          sql`${leaseExpiresAt.toISOString()}::timestamptz`,
+        ),
       );
     }
     default: {
@@ -1238,6 +1241,7 @@ export const claimMcpRefreshLease = async ({
   ).map((rows) => rows.at(0)?.expiresAt ?? null);
 
 type ReleaseMcpRefreshLeaseOptions = {
+  accountRevision: number;
   safeDb: SafeDb;
   connectionId: SafeId<"mcpUserConnection">;
   leaseExpiresAt: Date;
@@ -1245,6 +1249,7 @@ type ReleaseMcpRefreshLeaseOptions = {
 };
 
 export const releaseMcpRefreshLease = async ({
+  accountRevision,
   safeDb,
   connectionId,
   leaseExpiresAt,
@@ -1253,11 +1258,12 @@ export const releaseMcpRefreshLease = async ({
   await writeUnderRefreshLease({
     safeDb,
     connectionId,
-    fence: { type: "held", leaseExpiresAt },
+    fence: { type: "held", accountRevision, leaseExpiresAt },
     values: { refreshLeaseExpiresAt: null, refreshRetryAfter: retryAfter },
   });
 
 type DeferMcpRefreshOptions = {
+  accountRevision: number;
   safeDb: SafeDb;
   connectionId: SafeId<"mcpUserConnection">;
   leaseExpiresAt: Date;
@@ -1265,12 +1271,14 @@ type DeferMcpRefreshOptions = {
 };
 
 const deferMcpRefresh = async ({
+  accountRevision,
   safeDb,
   connectionId,
   leaseExpiresAt,
   now,
 }: DeferMcpRefreshOptions) => {
   const released = await releaseMcpRefreshLease({
+    accountRevision,
     safeDb,
     connectionId,
     leaseExpiresAt,
@@ -1685,6 +1693,7 @@ const resolveOAuthAuthorizationToken = async ({
   const leaseExpiresAt = lease.value;
   const deferRefresh = async () =>
     await deferMcpRefresh({
+      accountRevision: row.accountRevision,
       safeDb,
       connectionId: row.userConnectionId,
       leaseExpiresAt,
@@ -1741,7 +1750,7 @@ const resolveOAuthAuthorizationToken = async ({
         organizationId,
         safeDb,
         userId,
-        leaseExpiresAt,
+        lease: { accountRevision: row.accountRevision, leaseExpiresAt },
       });
     } else {
       observeFailure(refreshed.error, { sink: TOKEN_REFRESH_FAILED });
@@ -1770,7 +1779,11 @@ const resolveOAuthAuthorizationToken = async ({
   const persistResult = await writeUnderRefreshLease({
     safeDb,
     connectionId: row.userConnectionId,
-    fence: { type: "held", leaseExpiresAt },
+    fence: {
+      type: "held",
+      accountRevision: row.accountRevision,
+      leaseExpiresAt,
+    },
     values: {
       accessTokenEncrypted: encryptedAccess.ciphertext,
       accessTokenIv: encryptedAccess.iv,
@@ -1891,7 +1904,8 @@ type MarkNeedsReauthOptions = {
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
   userId: SafeId<"user">;
-  leaseExpiresAt?: Date;
+  /** The refresh lease the caller holds, and for which account. */
+  lease?: { accountRevision: number; leaseExpiresAt: Date };
 };
 
 const markNeedsReauth = async ({
@@ -1899,9 +1913,9 @@ const markNeedsReauth = async ({
   organizationId,
   safeDb,
   userId,
-  leaseExpiresAt,
+  lease,
 }: MarkNeedsReauthOptions) => {
-  if (!leaseExpiresAt) {
+  if (!lease) {
     await markConnectionsStatus({
       connectionIds: [connectionId],
       organizationId,
@@ -1914,7 +1928,7 @@ const markNeedsReauth = async ({
   const result = await writeUnderRefreshLease({
     safeDb,
     connectionId,
-    fence: { type: "held", leaseExpiresAt },
+    fence: { type: "held", ...lease },
     values: {
       status: "needs_reauth",
       refreshLeaseExpiresAt: null,

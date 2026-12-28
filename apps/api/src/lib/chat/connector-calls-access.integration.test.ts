@@ -132,6 +132,7 @@ const seedWaitingCall = async () => {
   const owner = scopedAs(ids.userA1);
   const inputs = createWaitingCallInputs({
     execution,
+    organizationId: ids.orgA,
     safeDb: owner,
     threadId,
   });
@@ -273,6 +274,7 @@ describe("what a waiting call to a connected service will send", () => {
     const { execution, owner, threadId } = await seedWaitingCall();
     const former = createWaitingCallInputs({
       execution: { ...execution, executionId: Bun.randomUUIDv7() },
+      organizationId: fixture.ids.orgA,
       safeDb: owner,
       threadId,
     });

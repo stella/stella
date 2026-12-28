@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -101,7 +101,8 @@ export const readPlaceholderOriginsOnTx = async ({
     : panic("A service has more than one value under a placeholder");
 };
 
-/** Gives a member's copy of their own thread what its services returned. */
+/** Gives a member's copy of their own thread what its services returned. What
+ *  came through a connection removed since goes back to none. */
 export const copyPlaceholderOriginsOnTx = async ({
   from,
   to,
@@ -124,6 +125,11 @@ export const copyPlaceholderOriginsOnTx = async ({
         createdAt: chatPlaceholderOrigins.createdAt,
       })
       .from(chatPlaceholderOrigins)
-      .where(eq(chatPlaceholderOrigins.threadId, from)),
+      .where(
+        and(
+          eq(chatPlaceholderOrigins.threadId, from),
+          isNotNull(chatPlaceholderOrigins.connectionId),
+        ),
+      ),
   );
 };
