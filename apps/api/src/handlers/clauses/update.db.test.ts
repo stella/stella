@@ -130,7 +130,8 @@ describe("clause body preconditions", () => {
       .where(eq(clauses.id, clauseId));
     const first = await save(ids.userA1, {
       body: nextBody,
-      expectedUpdatedAt: opened.toISOString(),
+      expectedUpdatedAt:
+        (await read())?.updatedAt.toISOString() ?? panic("Missing clause"),
     });
     expect(await read()).toMatchObject({
       body: nextBody,
@@ -145,7 +146,8 @@ describe("clause body preconditions", () => {
       .where(eq(clauses.id, clauseId));
     await save(ids.userA2, {
       title: "New title",
-      expectedUpdatedAt: olderEdit.toISOString(),
+      expectedUpdatedAt:
+        (await read())?.updatedAt.toISOString() ?? panic("Missing clause"),
     });
     expect(await read()).toMatchObject({
       body: initialBody,
@@ -681,16 +683,18 @@ describe("clause body preconditions", () => {
       }),
     );
     await testDb.insert(clauseVersions).values([...versions, ...saved]);
-    await testDb
+    const [head] = await testDb
       .update(clauses)
-      .set({ currentVersion: published, updatedAt: opened })
-      .where(eq(clauses.id, clauseId));
+      .set({ currentVersion: published })
+      .where(eq(clauses.id, clauseId))
+      .returning({ updatedAt: clauses.updatedAt });
     const publish = await Result.gen(() =>
       updateClauseHandler({
         ...context,
         editorId: ids.userA1,
         body: {
-          expectedUpdatedAt: opened.toISOString(),
+          expectedUpdatedAt:
+            head?.updatedAt.toISOString() ?? panic("Missing clause"),
           body: nextBody,
           snapshotVersion: true,
         },
