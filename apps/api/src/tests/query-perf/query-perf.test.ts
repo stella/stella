@@ -80,6 +80,7 @@ import {
   withDedicatedMeasurementSession,
   writeScaleViolations,
 } from "./measurement";
+import { planPath } from "./plan-analyzer";
 import { QUERY_PERF_PROFILES } from "./profiles";
 import { seedRedactionTombstoneScenario } from "./redaction-tombstone-seed";
 import {
@@ -1226,13 +1227,6 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
               await release?.();
             }
           };
-          const coverageShape = (
-            run: Awaited<ReturnType<typeof measureCoverageInPlace>>,
-          ) =>
-            run.statements.map(({ statement, planViolations }) => ({
-              statement,
-              violations: planViolations.map(({ kind }) => kind),
-            }));
           await deadline.run("measure the coverage refresh twice", async () => {
             const found = await readCoverageRefreshState(db);
             const first = await measureCoverageInPlace();
@@ -1241,8 +1235,10 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
             expect(await readCoverageRefreshState(db)).toEqual(found);
             expect(first.computed).toBe(true);
             expect(second.computed).toBe(true);
-            expect(coverageShape(first).length).toBeGreaterThan(0);
-            expect(coverageShape(second)).toEqual(coverageShape(first));
+            expect(first.statements.length).toBeGreaterThan(0);
+            expect(planPath(second.statements)).toEqual(
+              planPath(first.statements),
+            );
             // The check above is what a busy-window hold would fail.
             const held = await measureCoverageInPlace({
               kind: "stop",

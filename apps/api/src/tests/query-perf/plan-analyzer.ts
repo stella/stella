@@ -109,6 +109,25 @@ export const scaledTimeViolations = ({
   ].filter((violation) => !isExceptedPlanViolation(violation));
 };
 
+/**
+ * What two runs of the same work must have in common: each statement and the
+ * findings its plan decides. Wall time decides `scaled-time`, so a statement
+ * near its allowance gets it in one run and not in the next; each job's own
+ * measurement judges that one.
+ */
+export const planPath = (
+  statements: readonly {
+    statement: string;
+    planViolations: readonly Pick<PlanViolation, "kind">[];
+  }[],
+) =>
+  statements.map(({ statement, planViolations }) => ({
+    statement,
+    violations: planViolations.flatMap(({ kind }) =>
+      kind === "scaled-time" ? [] : [kind],
+    ),
+  }));
+
 const children = (node: Record<string, unknown>) => {
   const plans = node["Plans"];
   return Array.isArray(plans) ? plans.filter(isRecord) : [];
