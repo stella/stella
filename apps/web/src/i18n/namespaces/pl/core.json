@@ -895,10 +895,11 @@
     "starts_with": "zaczyna się od"
   },
   "guidance": {
-    "notCaseLaw": "Wytyczne wydane przez organ regulacyjny. To nie jest orzeczenie sądu.",
+    "notCaseLaw": "Wytyczne organu regulacyjnego, nie orzeczenie sądu",
     "openAtPublisher": "Otwórz u wydawcy",
     "source": "Źródło: {attribution}",
-    "textUnavailable": "Tekst tego dokumentu nie jest tu dostępny. Przeczytaj go u wydawcy."
+    "textUnavailable": "Tekst tego dokumentu nie jest tu dostępny. Przeczytaj go u wydawcy.",
+    "title": "Wytyczne"
   },
   "navigation": {
     "chat": "Czat",
@@ -949,6 +950,8 @@
     "aiRefine": "Ulepsz zapytanie z AI",
     "caseLawEmptyState": "Zacznij pisać, aby przeszukać orzeczenia sądowe.",
     "chatCoveragePartial": "Nie wszystkie czaty przeszukano w całości.",
+    "clearRecent": "Wyczyść ostatnie wyszukiwania",
+    "clearRecentFailed": "Nie udało się wyczyścić ostatnich wyszukiwań.",
     "continueInChat": "Kontynuuj na czacie",
     "dateFrom": "Od",
     "dateTo": "Do",
@@ -959,11 +962,11 @@
     "enterQueryToRefine": "Wprowadź zapytanie, aby je doprecyzować.",
     "enterRegistryCredential": "Wprowadź dane uwierzytelniające rejestru.",
     "estimatedResultCount": "{count, plural, one {Szacunkowo # wynik} few {Szacunkowo # wyniki} many {Szacunkowo # wyników} other {Szacunkowo # wyniku}}",
-    "hintAskAI": "<kbd>Tab</kbd> zapytaj AI",
-    "hintClear": "<kbd>Esc</kbd> wyczyść",
-    "hintClose": "<kbd>Esc</kbd> zamknij",
-    "hintNavigate": "<kbd>↑↓</kbd> nawigacja",
-    "hintOpen": "<kbd>↵</kbd> otwórz",
+    "hidePreview": "Ukryj podgląd",
+    "hintAskAI": "<kbd>Tab</kbd> Zapytaj AI",
+    "hintClose": "<kbd>Esc</kbd> Zamknij",
+    "hintNavigate": "<kbd>↑↓</kbd> Wybierz",
+    "hintOpen": "<kbd>↵</kbd> Otwórz",
     "kinds": {
       "caseLaw": "Orzecznictwo",
       "chat": "Czat",
@@ -973,6 +976,7 @@
       "message": "Wiadomość",
       "task": "Zadanie"
     },
+    "matchPosition": "Wynik {current} z {total}",
     "mimeType": "Typ pliku",
     "miss": {
       "failed": "Nie udało się przeszukać reszty stella.",
@@ -1007,8 +1011,24 @@
     "registryCredentialUserAgentHint": "Podaj nazwę organizacji i kontaktowy adres e-mail. Dane zostaną bezpiecznie zapisane dla wszystkich osób w organizacji.",
     "registryDetails": {
       "actingClause": "Sposób reprezentacji",
+      "companiesHouseStatus": {
+        "administration": "Pod zarządem administratora",
+        "closed": "Zamknięta",
+        "convertedClosed": "Przekształcona lub zamknięta",
+        "dissolved": "Rozwiązana",
+        "insolvencyProceedings": "W postępowaniu upadłościowym",
+        "liquidation": "W likwidacji",
+        "receivership": "Pod zarządem przymusowym",
+        "registered": "Zarejestrowana",
+        "removed": "Wykreślona z rejestru",
+        "unknown": "Status nieznany",
+        "voluntaryArrangement": "Dobrowolny układ"
+      },
+      "companyDetails": "Dane spółki",
+      "copyWording": "Kopiuj treść",
       "courtFile": "Sygnatura akt",
       "dissolved": "Data ustania",
+      "editFormat": "Edytuj format",
       "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne",
       "entered": "Data wpisu",
       "established": "Data powstania",
@@ -1031,7 +1051,6 @@
     "registryVatHint": "VIES sprawdza numery VAT, a nie nazwy firm. Wpisz numer VAT z prefiksem kraju (np. CZ27082440); format zależy od kraju.",
     "renameSearchTitle": "Zmień nazwę zapisanego wyszukiwania",
     "requestCountry": "Poproś o dodanie nowego kraju",
-    "resizeFilters": "Zmień szerokość kolumny filtrów",
     "resizePreview": "Zmień szerokość kolumny podglądu",
     "resultCount": "{count, plural, one {# wynik} few {# wyniki} many {# wyników} other {# wyników}}",
     "saveSearch": "Zapisz wyszukiwanie",
@@ -1050,7 +1069,8 @@
     "scopePlaceholderRegistries": "Przeszukaj <scope>rejestry</scope>…",
     "scopeRegistries": "Rejestry",
     "searchRegistries": "Szukaj w rejestrach",
-    "summaryAction": "Podsumuj najlepsze wyniki",
+    "showPreview": "Pokaż podgląd",
+    "summaryAction": "Podsumuj wyniki",
     "summaryError": "Podsumowanie niedostępne",
     "summaryLoading": "Podsumowywanie wyników…",
     "summaryPrompt": "Używa najlepszych wyników i ich treści, aby przygotować krótką odpowiedź.",

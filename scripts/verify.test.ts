@@ -793,6 +793,7 @@ const copyVerifySources = (fixture: string) => {
     "packages/scripts/src/child-exit-status.ts",
     "packages/scripts/src/code-quality-partition.ts",
     "packages/scripts/src/git-tracked-paths.ts",
+    "packages/scripts/src/generated-files.ts",
   ]) {
     const destination = path.join(fixture, file);
     mkdirSync(path.dirname(destination), { recursive: true });
@@ -1185,7 +1186,6 @@ exit 0
             "scripts/autofix-protected-paths.ts",
             "scripts/baseline-paths.ts",
             "scripts/generated-files.ts",
-            "packages/scripts/src/generated-files.ts",
           ]) {
             copyFileSync(path.join(root, file), path.join(fixture, file));
           }

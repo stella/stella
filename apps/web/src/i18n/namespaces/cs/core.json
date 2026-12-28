@@ -895,10 +895,11 @@
     "starts_with": "začíná na"
   },
   "guidance": {
-    "notCaseLaw": "Metodický dokument vydaný regulátorem. Nejde o soudní rozhodnutí.",
+    "notCaseLaw": "Metodika regulátora, nikoli soudní rozhodnutí",
     "openAtPublisher": "Otevřít u vydavatele",
     "source": "Zdroj: {attribution}",
-    "textUnavailable": "Text tohoto dokumentu zde není k dispozici. Přečtěte si ho u vydavatele."
+    "textUnavailable": "Text tohoto dokumentu zde není k dispozici. Přečtěte si ho u vydavatele.",
+    "title": "Metodika"
   },
   "navigation": {
     "chat": "Chat",
@@ -949,6 +950,8 @@
     "aiRefine": "Vylepšit dotaz pomocí AI",
     "caseLawEmptyState": "Začněte psát pro vyhledávání v soudních rozhodnutích.",
     "chatCoveragePartial": "Ne všechny chaty byly prohledány celé.",
+    "clearRecent": "Vymazat nedávná hledání",
+    "clearRecentFailed": "Poslední vyhledávání se nepodařilo vymazat.",
     "continueInChat": "Pokračovat v chatu",
     "dateFrom": "Od",
     "dateTo": "Do",
@@ -959,11 +962,11 @@
     "enterQueryToRefine": "Zadejte dotaz, který chcete upřesnit.",
     "enterRegistryCredential": "Zadejte přihlašovací údaj k rejstříku.",
     "estimatedResultCount": "{count, plural, one {Přibližně # výsledek} few {Přibližně # výsledky} other {Přibližně # výsledků} many {Přibližně # výsledku}}",
-    "hintAskAI": "<kbd>Tab</kbd> zeptat se AI",
-    "hintClear": "<kbd>Esc</kbd> vymazat",
-    "hintClose": "<kbd>Esc</kbd> zavřít",
-    "hintNavigate": "<kbd>↑↓</kbd> procházení",
-    "hintOpen": "<kbd>↵</kbd> otevřít",
+    "hidePreview": "Skrýt náhled",
+    "hintAskAI": "<kbd>Tab</kbd> Zeptat se AI",
+    "hintClose": "<kbd>Esc</kbd> Zavřít",
+    "hintNavigate": "<kbd>↑↓</kbd> Vybrat",
+    "hintOpen": "<kbd>↵</kbd> Otevřít",
     "kinds": {
       "caseLaw": "Judikatura",
       "chat": "Chat",
@@ -973,6 +976,7 @@
       "message": "Zpráva",
       "task": "Úkol"
     },
+    "matchPosition": "Shoda {current} z {total}",
     "mimeType": "Typ souboru",
     "miss": {
       "failed": "Zbytek aplikace stella se nepodařilo prohledat.",
@@ -1007,8 +1011,24 @@
     "registryCredentialUserAgentHint": "Zadejte název organizace a kontaktní e-mail. Údaje se bezpečně uloží pro všechny kolegy v organizaci.",
     "registryDetails": {
       "actingClause": "Způsob jednání",
+      "companiesHouseStatus": {
+        "administration": "Pod správou insolvenčního správce",
+        "closed": "Uzavřená",
+        "convertedClosed": "Přeměněná nebo uzavřená",
+        "dissolved": "Zaniklá",
+        "insolvencyProceedings": "V insolvenčním řízení",
+        "liquidation": "V likvidaci",
+        "receivership": "Pod nucenou správou",
+        "registered": "Zapsaná",
+        "removed": "Vymazaná z rejstříku",
+        "unknown": "Neznámý stav",
+        "voluntaryArrangement": "Dobrovolné vyrovnání"
+      },
+      "companyDetails": "Údaje o společnosti",
+      "copyWording": "Kopírovat znění",
       "courtFile": "Spisová značka",
       "dissolved": "Datum zániku",
+      "editFormat": "Upravit formát",
       "enrichmentUnavailable": "Podrobnosti z obchodního rejstříku jsou dočasně nedostupné",
       "entered": "Datum zápisu",
       "established": "Datum vzniku",
@@ -1031,7 +1051,6 @@
     "registryVatHint": "VIES ověřuje DIČ, ne názvy společností. Zadejte DIČ včetně kódu země (např. CZ27082440); formát závisí na zemi.",
     "renameSearchTitle": "Přejmenovat uložené hledání",
     "requestCountry": "Požádat o přidání nové země",
-    "resizeFilters": "Změnit šířku sloupce filtrů",
     "resizePreview": "Změnit šířku sloupce náhledu",
     "resultCount": "{count, plural, one {# výsledek} few {# výsledky} other {# výsledků} many {# výsledku}}",
     "saveSearch": "Uložit hledání",
@@ -1050,7 +1069,8 @@
     "scopePlaceholderRegistries": "Hledat v <scope>rejstřících</scope>…",
     "scopeRegistries": "Rejstříky",
     "searchRegistries": "Prohledat rejstříky",
-    "summaryAction": "Shrnout nejlepší výsledky",
+    "showPreview": "Zobrazit náhled",
+    "summaryAction": "Shrnout výsledky",
     "summaryError": "Shrnutí není dostupné",
     "summaryLoading": "Shrnuji výsledky…",
     "summaryPrompt": "Použije nejlepší výsledky a jejich obsah pro krátkou odpověď.",

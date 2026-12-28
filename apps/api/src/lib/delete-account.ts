@@ -238,16 +238,21 @@ export const verifyAndDeleteUser = async (
           },
         },
         beforeConsume: async (tx) => {
-          // Directory rows, the account, then its organizations' hold fences.
+          // Directory rows, the account, then its organizations and their hold
+          // fences.
           await lockAccountDirectoryRows(tx, currentUserId);
           await lockAccountRow(tx, currentUserId);
           const { organizationIds } =
             await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);
-          await lockAccountHoldFences({
-            tx,
-            organizationIds,
-            userId: currentUserId,
-          });
+          if (
+            (await lockAccountHoldFences({
+              tx,
+              organizationIds,
+              userId: currentUserId,
+            })) === "busy"
+          ) {
+            abortTransaction(memberCleanupBusy());
+          }
           // Ownership check with SELECT FOR UPDATE locks on owner rows.
           await assertUserIsNotSoleOrgOwner(tx, currentUserId);
           // Organization membership -> the chats with the account's content ->

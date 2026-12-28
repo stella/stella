@@ -895,10 +895,11 @@
     "starts_with": "يبدأ بـ"
   },
   "guidance": {
-    "notCaseLaw": "إرشادات صادرة عن جهة تنظيمية. هذا ليس حكمًا قضائيًا.",
+    "notCaseLaw": "إرشادات تنظيمية وليست حكماً قضائياً",
     "openAtPublisher": "فتح لدى الناشر",
     "source": "المصدر: {attribution}",
-    "textUnavailable": "نص هذا المستند غير متاح هنا. اقرأه لدى الناشر."
+    "textUnavailable": "نص هذا المستند غير متاح هنا. اقرأه لدى الناشر.",
+    "title": "إرشادات"
   },
   "navigation": {
     "chat": "الدردشة",
@@ -949,6 +950,8 @@
     "aiRefine": "تحسين الاستعلام بالذكاء الاصطناعي",
     "caseLawEmptyState": "ابدأ الكتابة للبحث في الأحكام القضائية.",
     "chatCoveragePartial": "لم يتم البحث في كل الدردشات بالكامل.",
+    "clearRecent": "مسح عمليات البحث الأخيرة",
+    "clearRecentFailed": "تعذّر مسح عمليات البحث الأخيرة.",
     "continueInChat": "المتابعة في الدردشة",
     "dateFrom": "من",
     "dateTo": "إلى",
@@ -959,11 +962,11 @@
     "enterQueryToRefine": "أدخل عبارة بحث لتحسينها.",
     "enterRegistryCredential": "أدخل بيانات اعتماد السجل.",
     "estimatedResultCount": "{count, plural, zero {نحو صفر نتيجة} one {نحو نتيجة واحدة} two {نحو نتيجتين} few {نحو # نتائج} many {نحو # نتيجة} other {نحو # نتيجة}}",
-    "hintAskAI": "<kbd>Tab</kbd> لسؤال الذكاء الاصطناعي",
-    "hintClear": "<kbd>Esc</kbd> للمسح",
-    "hintClose": "<kbd>Esc</kbd> للإغلاق",
-    "hintNavigate": "<kbd>↑↓</kbd> للتنقل",
-    "hintOpen": "<kbd>↵</kbd> للفتح",
+    "hidePreview": "إخفاء المعاينة",
+    "hintAskAI": "<kbd>Tab</kbd> اسأل الذكاء الاصطناعي",
+    "hintClose": "<kbd>Esc</kbd> إغلاق",
+    "hintNavigate": "<kbd>↑↓</kbd> تحديد",
+    "hintOpen": "<kbd>↵</kbd> فتح",
     "kinds": {
       "caseLaw": "الاجتهاد القضائي",
       "chat": "دردشة",
@@ -973,6 +976,7 @@
       "message": "رسالة",
       "task": "مهمة"
     },
+    "matchPosition": "التطابق {current} من {total}",
     "mimeType": "نوع الملف",
     "miss": {
       "failed": "تعذّر البحث في بقية stella.",
@@ -1007,8 +1011,24 @@
     "registryCredentialUserAgentHint": "أدخل اسم المؤسسة وبريدًا إلكترونيًا للتواصل. ستُحفظ البيانات بأمان لجميع أعضاء مؤسستك.",
     "registryDetails": {
       "actingClause": "صلاحية التمثيل",
+      "companiesHouseStatus": {
+        "administration": "تحت إدارة مسؤول الإعسار",
+        "closed": "مغلقة",
+        "convertedClosed": "تحوّلت أو أُغلقت",
+        "dissolved": "منحلّة",
+        "insolvencyProceedings": "قيد إجراءات الإعسار",
+        "liquidation": "قيد التصفية",
+        "receivership": "تحت الحراسة القضائية",
+        "registered": "مسجّلة",
+        "removed": "شُطبت من السجل",
+        "unknown": "الحالة غير معروفة",
+        "voluntaryArrangement": "تسوية طوعية"
+      },
+      "companyDetails": "بيانات الشركة",
+      "copyWording": "نسخ النص",
       "courtFile": "رقم الملف",
       "dissolved": "تاريخ الانقضاء",
+      "editFormat": "تعديل الصيغة",
       "enrichmentUnavailable": "تفاصيل السجل التجاري غير متاحة مؤقتًا",
       "entered": "تاريخ القيد",
       "established": "تاريخ التأسيس",
@@ -1031,7 +1051,6 @@
     "registryVatHint": "يتحقق VIES من أرقام ضريبة القيمة المضافة، وليس أسماء الشركات. أدخل الرقم مع رمز البلد (مثل CZ27082440)؛ تختلف الصيغة حسب البلد.",
     "renameSearchTitle": "إعادة تسمية البحث المحفوظ",
     "requestCountry": "طلب إضافة بلد جديد",
-    "resizeFilters": "تغيير عرض عمود عوامل التصفية",
     "resizePreview": "تغيير عرض عمود المعاينة",
     "resultCount": "{count, plural, zero {لا نتائج} one {نتيجة واحدة} two {نتيجتان} few {# نتائج} many {# نتيجة} other {# نتيجة}}",
     "saveSearch": "حفظ البحث",
@@ -1050,7 +1069,8 @@
     "scopePlaceholderRegistries": "البحث في <scope>السجلات</scope>…",
     "scopeRegistries": "السجلات",
     "searchRegistries": "البحث في السجلات",
-    "summaryAction": "تلخيص أفضل النتائج",
+    "showPreview": "إظهار المعاينة",
+    "summaryAction": "تلخيص النتائج",
     "summaryError": "الملخص غير متاح",
     "summaryLoading": "جارٍ تلخيص النتائج…",
     "summaryPrompt": "استخدم أفضل النتائج ومحتواها لصياغة إجابة قصيرة.",

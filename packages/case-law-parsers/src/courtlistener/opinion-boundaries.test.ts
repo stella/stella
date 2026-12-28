@@ -105,14 +105,15 @@ test("a quotation of markup never proves a wrapped opinion", () => {
 
 test("extra text inside a return form cannot be discarded", () => {
   const form = nav.replace("</form>", "Keep this finding.</form>");
-  const value = parse(wrap(`<partyblock><p>Order.</p>${form}</partyblock>`));
-  if (value.status === "parsed") {
-    expect(value.text.validationParagraphs.join(" ")).toContain(
-      "Keep this finding.",
-    );
-  } else {
-    expect(value.status).toBe("unusable");
-  }
+  expect(prose(wrap(`<partyblock><p>Order.</p>${nav}</partyblock>`))).toBe(
+    "Order.",
+  );
+  const source = wrap(`<partyblock><p>Order.</p>${form}</partyblock>`);
+  expect(prose(source)).toContain("Keep this finding.");
+  const value = parse(source);
+  expect(
+    value.status === "parsed" ? value.text.validationParagraphs.join(" ") : "",
+  ).toContain("Keep this finding.");
 });
 
 test("encoded entities do not authorize an extra decoding pass", () => {

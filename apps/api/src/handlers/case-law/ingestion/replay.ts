@@ -151,7 +151,6 @@ import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
-  decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import {
   bindAdmittedCaseLawEnvelopeObjects,
@@ -194,6 +193,25 @@ import {
 } from "@/api/lib/legal-search/decision-language-identity";
 import { decisionSections } from "@/api/lib/legal-search/decision-payload";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
+
+import {
+  addCitationComparison,
+  addLawLinks,
+  citationsRewritten,
+  compareReplayCitations,
+  emptyCitationTotals,
+  emptyLawLinkTotals,
+  plannedReplayCitations,
+  readReplayLawLinks,
+  REPLAY_CITATION_LOSS_POLICY,
+  type ReplayCitationComparison,
+  type ReplayCitationLossPolicy,
+  type ReplayCitationTotals,
+  type ReplayLawLinks,
+  type ReplayLawLinkTotals,
+  type ReplayPlannedCitations,
+  storedPlanCitations,
+} from "./replay-citations";
 /**
  * Re-parse decisions a source already ingested, from the raw payload stored
  * with them, without asking the publisher for anything.
@@ -239,25 +257,6 @@ import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
  * shared text rule refused keeps its document under either policy: the
  * refusal says nothing about whether the source holds one.
  */
-
-import {
-  addCitationComparison,
-  addLawLinks,
-  citationsRewritten,
-  compareReplayCitations,
-  emptyCitationTotals,
-  emptyLawLinkTotals,
-  plannedReplayCitations,
-  readReplayLawLinks,
-  REPLAY_CITATION_LOSS_POLICY,
-  type ReplayCitationComparison,
-  type ReplayCitationLossPolicy,
-  type ReplayCitationTotals,
-  type ReplayLawLinks,
-  type ReplayLawLinkTotals,
-  type ReplayPlannedCitations,
-  storedPlanCitations,
-} from "./replay-citations";
 import {
   classifyReplayFailure,
   REPLAY_PREVIEW_FAILURE,
@@ -266,6 +265,7 @@ import {
   ReplayStageError,
   ReplayWriteError,
 } from "./replay-failure";
+import { replayInputOpen, replayRawAvailable } from "./replay-input";
 
 export { REPLAY_ROW_OUTCOME, REPLAY_UNWRITTEN };
 export type { ReplayRowOutcome, ReplayUnwritten };
@@ -438,8 +438,7 @@ const replayableRows = (
   and(
     eq(caseLawDecisions.sourceId, sourceId),
     replayScopePredicate(scope),
-    isNotNull(caseLawDecisions.sourceRawS3Key),
-    decisionTextShownSql(caseLawDecisions),
+    replayRawAvailable(),
   );
 
 /** The rows an operator walk visits after `after`, in its `(created_at, id)` order. */
@@ -571,8 +570,7 @@ export const replayReadmissionInputPredicate = (
   }: ReplayReadmissionTarget = DEFAULT_REPLAY_READMISSION_TARGET,
 ) =>
   sql<boolean>`coalesce((${and(
-    isNotNull(caseLawDecisions.sourceRawS3Key),
-    decisionTextShownSql(caseLawDecisions),
+    replayRawAvailable(),
     eq(
       caseLawDecisions.corpusMirrorStatus,
       CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
@@ -1210,7 +1208,7 @@ export const countReplayability = async ({
           eq(caseLawDecisions.sourceId, sourceId),
           replayScopePredicate(scope),
           isNull(caseLawDecisions.sourceRawS3Key),
-          decisionTextShownSql(caseLawDecisions),
+          replayInputOpen(),
           operatorAfter(after),
           sql`(${caseLawDecisions.createdAt}, ${caseLawDecisions.id}) < (select e.created_at, e.id from case_law_decisions e where e.id = ${last})`,
         ),
@@ -2791,7 +2789,7 @@ const readHeldDocument = async ({
           eq(caseLawDecisions.id, row.id),
           timestampMatchesCasToken(caseLawDecisions.updatedAt, row.updateToken),
           // Read only while shown, not by the update time's precision alone.
-          decisionTextShownSql(caseLawDecisions),
+          replayInputOpen(),
         ),
       )
       .limit(1);
@@ -2969,7 +2967,7 @@ const readStoredRederivation = async ({
       asPlanned: sql<boolean>`(${timestampMatchesCasToken(
         caseLawDecisions.updatedAt,
         row.updateToken,
-      )} AND ${decisionTextShownSql(caseLawDecisions)})`,
+      )} AND ${replayInputOpen()})`,
       behind: (versions) => derivationsBehind(versions, completeDerives),
       write: async (tx, { observedAt }) =>
         await writeStoredDerivationsTx(tx, plan, { observedAt }),
@@ -3200,7 +3198,7 @@ const replayInputProof = async ({
             caseLawDecisions.corpusMirrorStatus,
             CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
           ),
-          decisionTextShownSql(caseLawDecisions),
+          replayInputOpen(),
         )}, false)`,
         derivationCurrent: sql<boolean>`coalesce(${derivationCurrent}, false)`,
       })

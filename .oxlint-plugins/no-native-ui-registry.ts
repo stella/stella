@@ -254,6 +254,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "dialog focus context provider; native dialogs are the dialog rule's",
   ),
   "directional-icon": noNative("mirrors an icon under a right-to-left UI"),
+  "disabled-control": notComponent("a disabled-state check for DOM tests"),
   "dotted-detail": noNative(
     "words whose dotted rule opens a small card; its trigger is the popover's",
   ),
@@ -417,6 +418,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "narrative-prose-component/require-prose",
     "narrative paragraphs outside Prose are reported there",
   ),
+  "reorder-handle": noNative("a drag handle with keyboard and menu moves"),
   "review-author-avatar": owned(
     AVATAR_RULE,
     "author avatars render through the avatar owner",
@@ -926,6 +928,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "preview-pane": webOnly("a web menu preview layout"),
   prose: webOnly(
     "a web prose stylesheet; the app sets paragraphs with Text roles",
+  ),
+  "reorder-handle": webOnly(
+    "the handle uses DOM pointer capture and a row anchor",
   ),
   "resource-calendar": webOnly(
     "the web's resource grid; the app has no calendar view",

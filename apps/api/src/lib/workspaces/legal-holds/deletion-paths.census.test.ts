@@ -177,6 +177,7 @@ const CHAT_OWNED_BY_TYPE = {
   chatSubagentRuns: true,
   chatThreadCompactions: true,
   chatThreadNames: true,
+  chatThreadPlaceholders: true,
   chatThreadReaderStates: true,
   chatThreadSearchDocuments: true,
   chatThreadSearchPreviewPassages: true,
@@ -326,6 +327,7 @@ const HOLD_FENCES = new Set([
   "lockAccountHoldFences",
   "lockLegalHoldOrganization",
   "lockOrganizationForWholeOrganizationWork",
+  "shareDepartingOrganizationFence",
   "shareLegalHoldFences",
 ]);
 /**
@@ -561,11 +563,11 @@ const CALLER_FENCED = new Map([
   ],
   [
     "lib/auth-artifacts.ts",
-    "The member removal shares its organization's fence as its first statement; the account deletion takes every fence in lockAccountHoldFences.",
+    "The member removal shares its organization's fence before its first delete; the account deletion takes every fence in lockAccountHoldFences.",
   ],
   [
     "lib/member-assignment-offboarding.ts",
-    "The member removal shares its organization's fence as its first statement.",
+    "The member removal shares its organization's fence before its first delete.",
   ],
   [
     "lib/workspaces/legal-holds/matter-derived-records.ts",

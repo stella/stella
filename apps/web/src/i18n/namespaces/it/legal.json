@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Non offerta in chat. Richiede uno strumento che lì non è disponibile: {tools}",
     "toolDescriptions": {
-      "anonymize": "Nasconde nomi dei clienti, numeri di conto e indirizzi prima di qualsiasi invio a un provider AI, poi li ripristina per te.",
+      "anonymize": "Sostituisce nomi, numeri di conto e indirizzi prima di qualsiasi invio a un provider AI, poi li ripristina nella risposta. Controlla il testo prima di inviarlo: la precisione non è del 100%.",
       "ares": "Cerca un’impresa ceca per nome o numero (IČO) nel registro ufficiale.",
       "boe": "Trova nella gazzetta ufficiale spagnola le leggi in vigore, le edizioni quotidiane e gli annunci sulle società.",
       "brreg": "Cerca un’impresa norvegese per nome o numero (organisasjonsnummer) nel registro ufficiale.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Riassumi gli obblighi principali di questo contratto",
         "steps": {
           "anonymize": {
-            "body": "Nasconde i dati personali prima dell’invio, poi li ripristina nella risposta.",
+            "body": "Sostituisce i dati personali prima dell’invio, poi li ripristina nella risposta. Controlla prima il testo: la precisione non è del 100%.",
             "title": "Invia in forma anonima",
             "when": "Attivalo quando il testo contiene dati personali e la domanda non dipende da chi sono le parti. Lascialo disattivato quando l’identità è il punto della domanda, come in una verifica dei conflitti, perché i segnaposto eliminano proprio ciò che stai chiedendo."
           },
@@ -703,6 +703,8 @@
     "bookTab": "Libro",
     "bookUnreadable": "Questo file non è leggibile. Rimuovilo, oppure correggilo e aprilo di nuovo.",
     "caseLawHeading": "Giurisprudenza",
+    "chapterProgress": "Capitolo {current} di {total}",
+    "chapters": "Capitoli",
     "checkOriginalText": "Alcuni caratteri di questa sezione potrebbero essere illeggibili. Verifica l’originale prima di citarlo.",
     "chooseFiles": "Scegli file",
     "citationMissing": "Manca nei dati del libro: {details}",
@@ -782,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtra raccolte…",
     "filterPrivate": "Private",
     "filterShared": "Condivise",
-    "findAction": "Trova",
+    "findInBook": "Cerca nel libro",
     "footnotesHeading": "Note a piè di pagina",
     "frontMatterBlockUnread": "Riga {line}: i campi all’inizio del file non sono leggibili e restano quindi nel libro come testo. Correggili nel file.",
     "frontMatterCommentsOnUnread": "Riga {line}: “comments-on” non è l’indirizzo di un atto. I titoli non vengono collegati ad alcun atto finché non correggi il file.",
@@ -853,9 +855,7 @@
     "searchBooksPlaceholder": "Cerca libri, autori, norme…",
     "searchEmptyHint": "Digita per cercare in tutti i capitoli di questa edizione.",
     "searchInBookPlaceholder": "Cerca in questo libro…",
-    "searchTab": "Cerca",
     "searching": "Ricerca…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Anno di pubblicazione",
     "sourceFileLabel": "File sorgente",
     "sourceFilesHeading": "File sorgente",
@@ -1847,10 +1847,14 @@
   "lawHome": {
     "clearRecent": "Cancella recenti",
     "clearRecentConfirmation": "Eliminare tutte le tue ricerche, decisioni e norme recenti in questa organizzazione? Questa azione non può essere annullata.",
+    "courtsIn": "Tribunali ({country})",
+    "decisionsByYear": "Decisioni disponibili per anno",
+    "findCourt": "Cerca un tribunale",
     "importFailed": "Impossibile importare la cronologia locale. È ancora salvata su questo dispositivo.",
     "inForceFrom": "In vigore dal {date}",
+    "newAndChangedLaws": "Leggi nuove e modificate",
+    "newFromHighestCourts": "Ultime decisioni delle corti supreme",
     "noRecent": "Nessuna attività recente",
-    "prompt": "Che cosa stai cercando?",
     "recent": "Recenti",
     "recentCasesFilter": "Decisioni",
     "recentLoadFailed": "Non è stato possibile caricare le attività recenti.",
@@ -1858,7 +1862,6 @@
     "recentUpdateFailed": "Non è stato possibile aggiornare le attività recenti.",
     "searchLabel": "Cerca nella banca dati giuridica",
     "searchPlaceholder": "Numero di causa, numero dell’atto, ECLI o parole chiave",
-    "signals": "Segnalazioni",
     "topCourts": "Dalle corti superiori"
   },
   "legalReader": {

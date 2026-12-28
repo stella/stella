@@ -274,6 +274,7 @@
         "advanceMeta": "Kiállítva: {date} · kifizetve: {paid} · máshol levonva: {deducted}",
         "amountDue": "Fizetendő az előlegek után: {amount}",
         "amountTooHigh": "Legfeljebb {amount} vonható le",
+        "checkOnVoid": "Ebben a nézetben nem jeleníthető meg az összes levonás. A kiszolgáló a fizetés érvénytelenítése előtt ellenőrzi őket.",
         "deduct": "Levonás",
         "deductAdvance": "Előleg levonása",
         "deductedAdvances": "Levont előlegek",
@@ -281,11 +282,14 @@
         "description": "Az ugyanazon eladó által ennek az ügyfélnek {currency} pénznemben kiállított, kifizetett előlegek. Minden levonás az előlegen feltüntetett áfát vonja le.",
         "exportUnsupported": "Ez a formátum nem tudja rögzíteni az előleglevonásokat. Exportálja a számlát ISDOC vagy UBL formátumban, vagy töltse le a PDF-et.",
         "none": "Nem maradt levonható kifizetett előleg.",
+        "overTotal": "A levonások {amount} összeggel meghaladják a számla végösszegét.",
+        "projected": "A levonások elfogadása esetén fizetendő: {amount}",
         "refused": "Az előleg levonását elutasították. Ellenőrizze az összegeket, valamint a számla eladóját és pénznemét.",
         "save": "Levonások mentése",
         "skip": "Nincs levonás",
         "title": "Kifizetett előlegek levonása",
-        "tooMany": "Több kifizetett előleg van, mint amennyit ez az ablak megjelenít."
+        "tooMany": "Több kifizetett előleg van, mint amennyit ez az ablak megjelenít.",
+        "unlisted": "A mentés eltávolítja a listán nem szereplő meglévő levonásokat."
       },
       "deleteDraftTitle": "Törli ezt a számlatervezetet?",
       "dueDate": "Fizetési határidő",
@@ -323,6 +327,12 @@
       "noNumberYet": "Még nincs száma",
       "nothingOutstanding": "Nincs hátralék",
       "overdue": "Lejárt",
+      "overdueByAge": {
+        "over90": "Több mint 90 napos késés",
+        "through30": "1–30 napos késés",
+        "through60": "31–60 napos késés",
+        "through90": "61–90 napos késés"
+      },
       "overdueCount": "{count, plural, one {# lejárt számla} other {# lejárt számla}}",
       "paidAt": "Fizetve",
       "payments": {
@@ -344,9 +354,11 @@
         "record": "Kifizetés rögzítése",
         "refundAmount": "Visszatérítendő {amount}",
         "refundDue": "Visszatérítendő",
+        "remainingAfter": "A fizetés után még {amount} maradna hátra.",
         "title": "Kifizetések",
         "unconfirmed": "Lehet, hogy a fizetést már rögzítettük. Újabb próbálkozás előtt ellenőrizze a számlához tartozó fizetéseket.",
         "void": "Kifizetés sztornózása",
+        "voidPreview": "A fizetés érvénytelenítése után · {balance}.",
         "voidTitle": "Sztornózza a(z) {amount} összegű kifizetést?",
         "voided": "Sztornózva"
       },
@@ -562,15 +574,18 @@
       "tableNamePlaceholder": "pl. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Az összeg ismét esedékes lesz.",
+      "confirmVoid": "A visszatérítés érvénytelenítve marad a nyilvántartásban. Pénzmozgás nem történik.",
       "date": "Visszatérítés dátuma",
+      "historical": "Korábbi dátum esetén a visszatérítés felső határa az aznapi egyenlegtől és az azóta rögzített visszatérítésektől függ.",
       "record": "Visszatérítés rögzítése",
+      "remainingAfter": "A visszatérítés után még legfeljebb {amount} lenne visszatéríthető.",
       "summary": "Visszatérítve {amount}",
       "title": "Visszatérítések",
       "unavailable": "Ellenőrizze, hogy a visszatérítés dátuma nem előzi meg a jóváíró számla keltét, és az összeg nem haladja meg a visszatéríthető egyenleget.",
       "unconfirmed": "Újabb próbálkozás előtt ellenőrizze az előzményeket. Lehet, hogy a visszatérítést már rögzítették.",
       "void": "Visszatérítés érvénytelenítése",
       "voidFirst": "A befizetés érvénytelenítése előtt érvénytelenítse a kapcsolódó visszatérítési bejegyzéseket.",
+      "voidPreview": "Az érvénytelenítés után az ezen a jóváíráson rögzített visszatérítések összege {amount} lesz.",
       "voidTitle": "Érvényteleníti a(z) {amount} összegű visszatérítést?"
     },
     "revertToDraft": "Visszaállítás tervezetre",

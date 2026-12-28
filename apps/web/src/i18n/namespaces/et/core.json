@@ -895,10 +895,11 @@
     "starts_with": "algab"
   },
   "guidance": {
-    "notCaseLaw": "Järelevalveasutuse välja antud juhend. See ei ole kohtulahend.",
+    "notCaseLaw": "Reguleeriva asutuse juhised, mitte kohtulahend",
     "openAtPublisher": "Ava väljaandja juures",
     "source": "Allikas: {attribution}",
-    "textUnavailable": "Selle dokumendi tekst ei ole siin saadaval. Lugege seda väljaandja juures."
+    "textUnavailable": "Selle dokumendi tekst ei ole siin saadaval. Lugege seda väljaandja juures.",
+    "title": "Juhised"
   },
   "navigation": {
     "chat": "Vestlus",
@@ -949,6 +950,8 @@
     "aiRefine": "Täpsusta päringut AI-ga",
     "caseLawEmptyState": "Alustage tippimist, et otsida kohtulahendeid.",
     "chatCoveragePartial": "Kõiki vestlusi ei otsitud täielikult.",
+    "clearRecent": "Kustuta hiljutised otsingud",
+    "clearRecentFailed": "Hiljutisi otsinguid ei saanud kustutada.",
     "continueInChat": "Jätka vestluses",
     "dateFrom": "Alates",
     "dateTo": "Kuni",
@@ -959,11 +962,11 @@
     "enterQueryToRefine": "Sisestage täpsustatav otsingupäring.",
     "enterRegistryCredential": "Sisestage registri juurdepääsuandmed.",
     "estimatedResultCount": "{count, plural, one {Ligikaudu # tulemus} other {Ligikaudu # tulemust}}",
-    "hintAskAI": "<kbd>Tab</kbd> küsi AI-lt",
-    "hintClear": "<kbd>Esc</kbd> tühjenda",
-    "hintClose": "<kbd>Esc</kbd> sulge",
-    "hintNavigate": "<kbd>↑↓</kbd> liikumine",
-    "hintOpen": "<kbd>↵</kbd> ava",
+    "hidePreview": "Peida eelvaade",
+    "hintAskAI": "<kbd>Tab</kbd> Küsi tehisarult",
+    "hintClose": "<kbd>Esc</kbd> Sulge",
+    "hintNavigate": "<kbd>↑↓</kbd> Vali",
+    "hintOpen": "<kbd>↵</kbd> Ava",
     "kinds": {
       "caseLaw": "Kohtupraktika",
       "chat": "Vestlus",
@@ -973,6 +976,7 @@
       "message": "Sõnum",
       "task": "Ülesanne"
     },
+    "matchPosition": "Vaste {current}/{total}",
     "mimeType": "Failitüüp",
     "miss": {
       "failed": "Mujal rakenduses stella ei õnnestunud otsida.",
@@ -1007,8 +1011,24 @@
     "registryCredentialUserAgentHint": "Sisestage organisatsiooni nimi ja kontaktmeil. Andmed salvestatakse turvaliselt kõigile teie organisatsioonis.",
     "registryDetails": {
       "actingClause": "Esindusõigus",
+      "companiesHouseStatus": {
+        "administration": "Halduri juhtimisel",
+        "closed": "Suletud",
+        "convertedClosed": "Ümber kujundatud või suletud",
+        "dissolved": "Lõpetatud",
+        "insolvencyProceedings": "Maksejõuetusmenetluses",
+        "liquidation": "Likvideerimisel",
+        "receivership": "Võlausaldaja esindaja juhtimisel",
+        "registered": "Registreeritud",
+        "removed": "Registrist kustutatud",
+        "unknown": "Staatus teadmata",
+        "voluntaryArrangement": "Vabatahtlik kokkulepe"
+      },
+      "companyDetails": "Ettevõtte andmed",
+      "copyWording": "Kopeeri tekst",
       "courtFile": "Toimiku number",
       "dissolved": "Lõpetatud",
+      "editFormat": "Muuda vormingut",
       "enrichmentUnavailable": "Äriregistri andmed pole ajutiselt saadaval",
       "entered": "Registrisse kantud",
       "established": "Asutatud",
@@ -1031,7 +1051,6 @@
     "registryVatHint": "VIES kontrollib käibemaksukohustuslasena registreerimise numbreid, mitte ettevõtete nimesid. Sisestage number koos riigikoodiga (nt CZ27082440); vorming sõltub riigist.",
     "renameSearchTitle": "Nimeta salvestatud otsing ümber",
     "requestCountry": "Taotle uue riigi lisamist",
-    "resizeFilters": "Muuda filtriveeru laiust",
     "resizePreview": "Muuda eelvaateveeru laiust",
     "resultCount": "{count, plural, one {# tulemus} other {# tulemust}}",
     "saveSearch": "Salvesta otsing",
@@ -1050,7 +1069,8 @@
     "scopePlaceholderRegistries": "Otsi <scope>registritest</scope>…",
     "scopeRegistries": "Registrid",
     "searchRegistries": "Otsi registritest",
-    "summaryAction": "Võta parimad tulemused kokku",
+    "showPreview": "Näita eelvaadet",
+    "summaryAction": "Võta tulemused kokku",
     "summaryError": "Kokkuvõte pole saadaval",
     "summaryLoading": "Tulemuste kokkuvõtmine…",
     "summaryPrompt": "Kasutab parimaid tulemusi ja nende sisu lühikese vastuse koostamiseks.",

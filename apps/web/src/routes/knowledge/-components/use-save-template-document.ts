@@ -1,8 +1,9 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 
+import { templateFieldsScopeId } from "@/features/knowledge/member/use-update-template";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
@@ -15,7 +16,7 @@ const LINK_GONE_CODE =
 
 type DocumentSave = {
   file: File;
-  expectedUpdatedAt: string;
+  version: { current: string };
   slotRenames: readonly PendingSlotRename[];
 };
 
@@ -27,23 +28,26 @@ type DocumentSave = {
  */
 export const useSaveTemplateDocument = (templateId: string) => {
   const queryClient = useQueryClient();
-  return resourceMutation({
+  const save = resourceMutation({
     mutation: "saveTemplateDocument",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async ({
-      file,
-      slotRenames,
-      expectedUpdatedAt,
-    }: DocumentSave) => {
+    mutationFn: async ({ file, slotRenames, version }: DocumentSave) => {
       const template = api.templates({
         templateId: toSafeId<"template">(templateId),
       });
       const { updatedAt } = unwrapApiResponse(
         await invokeCapability("templates.document.update", async (request) =>
-          template.document.post({ file, expectedUpdatedAt }, request),
+          template.document.post(
+            { file, expectedUpdatedAt: version.current },
+            request,
+          ),
         ),
       );
+
+      // Even if a slot rename fails, the document already advanced the
+      // revision used by the inspector's next field save.
+      version.current = updatedAt;
 
       // Flush SEQUENTIALLY by replaying the ordered step log in recorded (edit)
       // order. A chained or cyclic reuse of a freed slot name — e.g. a swap
@@ -93,4 +97,10 @@ export const useSaveTemplateDocument = (templateId: string) => {
       return { updatedAt, resolved, refusal: null };
     },
   });
+  return useMutation({
+    scope: { id: templateFieldsScopeId(templateId) },
+    networkMode: "always",
+    retry: false,
+    mutationFn: save,
+  }).mutateAsync;
 };

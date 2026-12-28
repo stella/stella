@@ -817,6 +817,12 @@ test("an empty chat without a skill keeps the general prompts", async () => {
 
   expect(await ui.findByText(installedSkill.name)).toBeDefined();
   expect(ui.queryByRole("heading", { name: builderCopy.name })).toBeNull();
+  expect(
+    ui.getByRole("heading", { name: messages.chat.threadGreeting }),
+  ).toBeDefined();
+  expect(
+    ui.getByRole("textbox", { name: messages.chat.placeholder }),
+  ).toBeDefined();
   for (const prompt of openingPrompts) {
     expect(ui.queryByText(prompt.name)).toBeNull();
   }
@@ -1849,7 +1855,7 @@ test("a chat no longer shared draws on personal context again and still names wh
       testing.fireEvent.click(loadEarlier);
     });
   }
-  await ui.findByText(OLDER_QUESTION);
+  await ui.findByText(OLDER_QUESTION, { selector: "[data-chat-turn-id] *" });
 
   expect(
     [...ui.container.querySelectorAll("[data-chat-message-sender]")].map(
@@ -3243,7 +3249,7 @@ test("a chat read again keeps the text being typed, the older page and the place
       testing.fireEvent.click(loadEarlier);
     });
   }
-  await ui.findByText(OLDER_QUESTION);
+  await ui.findByText(OLDER_QUESTION, { selector: "[data-chat-turn-id] *" });
   const textbox = ui.getByRole("textbox");
   const viewport = ui
     .getByRole("log")
@@ -3257,7 +3263,7 @@ test("a chat read again keeps the text being typed, the older page and the place
 
   expect(ui.getByRole("textbox")).toBe(textbox);
   expect(textbox.textContent).toBe(prompt);
-  ui.getByText(OLDER_QUESTION);
+  ui.getByText(OLDER_QUESTION, { selector: "[data-chat-turn-id] *" });
   ui.getByText(ANSWER);
   expect(viewport.isConnected).toBe(true);
   expect(viewport.scrollTop).toBe(40);

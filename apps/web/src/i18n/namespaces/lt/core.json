@@ -895,10 +895,11 @@
     "starts_with": "prasideda"
   },
   "guidance": {
-    "notCaseLaw": "Reguliavimo institucijos paskelbtos gairės. Tai nėra teismo sprendimas.",
+    "notCaseLaw": "Reguliavimo institucijos gairės, ne teismo sprendimas",
     "openAtPublisher": "Atidaryti leidėjo svetainėje",
     "source": "Šaltinis: {attribution}",
-    "textUnavailable": "Šio dokumento teksto čia nėra. Perskaitykite jį leidėjo svetainėje."
+    "textUnavailable": "Šio dokumento teksto čia nėra. Perskaitykite jį leidėjo svetainėje.",
+    "title": "Gairės"
   },
   "navigation": {
     "chat": "Pokalbis",
@@ -949,6 +950,8 @@
     "aiRefine": "Patobulinti užklausą su DI",
     "caseLawEmptyState": "Pradėkite rašyti, kad ieškotumėte teismų sprendimų.",
     "chatCoveragePartial": "Ne visi pokalbiai išnagrinėti iki galo.",
+    "clearRecent": "Išvalyti naujausias paieškas",
+    "clearRecentFailed": "Nepavyko išvalyti naujausių paieškų.",
     "continueInChat": "Tęsti pokalbyje",
     "dateFrom": "Nuo",
     "dateTo": "Iki",
@@ -959,11 +962,11 @@
     "enterQueryToRefine": "Įveskite paieškos užklausą, kurią norite patikslinti.",
     "enterRegistryCredential": "Įveskite registro prisijungimo duomenis.",
     "estimatedResultCount": "{count, plural, one {Apytiksliai # rezultatas} few {Apytiksliai # rezultatai} many {Apytiksliai # rezultato} other {Apytiksliai # rezultatų}}",
-    "hintAskAI": "<kbd>Tab</kbd> klausti DI",
-    "hintClear": "<kbd>Esc</kbd> išvalyti",
-    "hintClose": "<kbd>Esc</kbd> uždaryti",
-    "hintNavigate": "<kbd>↑↓</kbd> naršyti",
-    "hintOpen": "<kbd>↵</kbd> atidaryti",
+    "hidePreview": "Slėpti peržiūrą",
+    "hintAskAI": "<kbd>Tab</kbd> Klausti DI",
+    "hintClose": "<kbd>Esc</kbd> Užverti",
+    "hintNavigate": "<kbd>↑↓</kbd> Pasirinkti",
+    "hintOpen": "<kbd>↵</kbd> Atverti",
     "kinds": {
       "caseLaw": "Teismų praktika",
       "chat": "Pokalbis",
@@ -973,6 +976,7 @@
       "message": "Žinutė",
       "task": "Užduotis"
     },
+    "matchPosition": "Atitiktis {current} iš {total}",
     "mimeType": "Failo tipas",
     "miss": {
       "failed": "Nepavyko ieškoti likusioje stella dalyje.",
@@ -1007,8 +1011,24 @@
     "registryCredentialUserAgentHint": "Įveskite organizacijos pavadinimą ir kontaktinį el. paštą. Duomenys bus saugiai išsaugoti visiems jūsų organizacijoje.",
     "registryDetails": {
       "actingClause": "Atstovavimo tvarka",
+      "companiesHouseStatus": {
+        "administration": "Valdoma administratoriaus",
+        "closed": "Uždaryta",
+        "convertedClosed": "Pertvarkyta arba uždaryta",
+        "dissolved": "Pasibaigusi",
+        "insolvencyProceedings": "Vyksta nemokumo procesas",
+        "liquidation": "Likviduojama",
+        "receivership": "Valdoma kreditoriaus paskirto administratoriaus",
+        "registered": "Įregistruota",
+        "removed": "Išregistruota",
+        "unknown": "Būsena nežinoma",
+        "voluntaryArrangement": "Savanoriškas susitarimas"
+      },
+      "companyDetails": "Įmonės duomenys",
+      "copyWording": "Kopijuoti tekstą",
       "courtFile": "Bylos numeris",
       "dissolved": "Pasibaigimo data",
+      "editFormat": "Keisti formatą",
       "enrichmentUnavailable": "Įmonių registro duomenys laikinai nepasiekiami",
       "entered": "Įregistravimo data",
       "established": "Įsteigimo data",
@@ -1031,7 +1051,6 @@
     "registryVatHint": "VIES tikrina PVM mokėtojų kodus, o ne įmonių pavadinimus. Įveskite PVM mokėtojo kodą su šalies prefiksu (pvz., CZ27082440); formatas priklauso nuo šalies.",
     "renameSearchTitle": "Pervadinti išsaugotą paiešką",
     "requestCountry": "Prašyti pridėti naują šalį",
-    "resizeFilters": "Keisti filtrų stulpelio plotį",
     "resizePreview": "Keisti peržiūros stulpelio plotį",
     "resultCount": "{count, plural, one {# rezultatas} few {# rezultatai} many {# rezultato} other {# rezultatų}}",
     "saveSearch": "Išsaugoti paiešką",
@@ -1050,7 +1069,8 @@
     "scopePlaceholderRegistries": "Ieškoti <scope>registruose</scope>…",
     "scopeRegistries": "Registrai",
     "searchRegistries": "Ieškoti registruose",
-    "summaryAction": "Apibendrinti geriausius rezultatus",
+    "showPreview": "Rodyti peržiūrą",
+    "summaryAction": "Apibendrinti rezultatus",
     "summaryError": "Santrauka nepasiekiama",
     "summaryLoading": "Apibendrinami rezultatai…",
     "summaryPrompt": "Naudoja geriausius rezultatus ir jų turinį trumpam atsakymui parengti.",

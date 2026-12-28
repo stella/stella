@@ -27,14 +27,14 @@ import { SortChipsFace } from "@stll/workspace-ui/sorts-face";
 
 import { PendingText } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
-import {
-  groupByChoiceLabelKey,
-  KanbanGroupingSettingsFace,
-} from "@/components/workspaces/view-grouping-controls.pending";
-import { FilterChipsFace } from "@/components/workspaces/view-toolbar-filters.pending";
 import type { TranslationKey } from "@/i18n/types";
 import type { ViewLayout, WorkspaceView } from "@/lib/types";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
+import {
+  groupByChoiceLabelKey,
+  KanbanGroupingSettingsFace,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view-grouping-controls.pending";
+import { FilterChipsFace } from "@/routes/_protected.workspaces/$workspaceId/-components/view-toolbar-filters.pending";
 import { unreachableViewLayout } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-unreachable.logic";
 
 /*

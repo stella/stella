@@ -24,6 +24,10 @@
     "title": "Používajte aplikáciu stella vo svojom AI asistentovi"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} hlási problém s platbou. Skontrolujte u poskytovateľa kredit a platobné údaje a skúste to znova.",
+      "key": "{provider} neprijíma kľúč API. Vymeňte ho v nastaveniach AI."
+    },
     "chooseRewriteInstruction": "Možnosti úpravy",
     "editWithAI": "Upraviť pomocou AI",
     "enterRewriteInstruction": "Zadajte pokyny na preformulovanie.",
@@ -82,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Zuzana Kováčová</person1> môže od <person2>Mareka Horvátha</person2> žiadať zaplatenie dlhu aj s úrokmi z omeškania.",
       "off": "Anonymizovaný režim AI je vypnutý: AI dostane text tak, ako ste ho napísali, aj s osobnými údajmi.",
-      "on": "Anonymizovaný režim AI je zapnutý: osobné údaje sa pred odoslaním nahradia zástupnými hodnotami a v odpovedi sa zasa doplnia.",
+      "on": "Anonymizovaný režim AI je zapnutý: osobné údaje sa pred odoslaním nahradia zástupnými hodnotami a v odpovedi sa zasa doplnia. Presnosť nie je stopercentná.",
       "prompt": "Priprav odpoveď <person1>Zuzane Kováčovej</person1> (rod. č. <nationalId>856212/1234</nationalId>, <address>Hlavná 14, Košice</address>) vo veci dlhu <person2>Mareka Horvátha</person2>.",
       "steps": {
         "answered": "AI odpovie",
@@ -280,7 +284,7 @@
       "cannotOpenYet": "{names}: zatiaľ bez prístupu k tomuto chatu.",
       "earlierVersion": "Komentáre k staršej verzii odpovede",
       "notSharedYet": "Zatiaľ nezdieľané",
-      "onlyPeople": "Vidia to iba ľudia.",
+      "onlyPeople": "Váš komentár si môže prečítať každý, kto má prístup k tomuto chatu. AI ho neposielame.",
       "shareAndComment": "Zdieľať na čítanie a okomentovať",
       "shareExplained": "Zdieľaním sa sprístupní celý chat, aj neskoršie správy. AI tu potom prestane používať vašu osobnú pamäť a konektory."
     },
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Behy agenta tu nie sú k dispozícii. Obráťte sa na správcu pracovného priestoru.",
     "sendErrorAnonymizationBlocked": "stella nedokázala anonymizovať jednu prílohu, takže sa nič neodoslalo. Odstráňte súbor alebo odošlite správu bez anonymizácie.",
     "sendErrorAnonymizationFailed": "stella nedokázala túto správu anonymizovať, takže sa nič neodoslalo. Skúste to o chvíľu znova.",
+    "sendErrorAnonymizationLimit": "Tento chat už nedokáže anonymizovať ďalšie mená a údaje. Pokračujte, prosím, v novom chate.",
     "sendErrorAnonymizedToolMedia": "Tento chat obsahuje obrázok alebo súbor z nástroja, ktorý stella nedokáže anonymizovať, takže sa nič neodoslalo. Začnite nový chat alebo odošlite správu bez anonymizácie.",
     "sendErrorAttachmentNoText": "V priloženom súbore nie je text, ktorý by stella dokázala prečítať. Odstráňte ho alebo priložte iný súbor.",
     "sendErrorAttachmentUnreadable": "Jednu prílohu sa nepodarilo načítať. Súbor sa po priložení mohol presunúť alebo zmeniť. Odstráňte súbor, priložte ho znova a potom správu odošlite.",
@@ -1094,6 +1099,8 @@
     "threadFiles": {
       "title": "Súbory v tomto chate"
     },
+    "threadGreeting": "Na čo sa chcete opýtať?",
+    "threadPlaceholder": "Napíšte svoju otázku",
     "tool": {
       "add_comment": "Pridávanie komentára",
       "add_matter_member": "Pridať člena spisu",

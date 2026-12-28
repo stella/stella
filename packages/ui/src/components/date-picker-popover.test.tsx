@@ -41,6 +41,7 @@ describe("DatePickerPopover trigger", () => {
     const field = renderToStaticMarkup(
       <DatePickerPopover
         editable
+        yearlessDate="nearest"
         onChange={noop}
         value={null}
         variant="field"

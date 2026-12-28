@@ -32,7 +32,7 @@ import {
 import { publisherDetailsMatch } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { DecisionWritePlan } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
-import { sweepRawWriteLostToErasureTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
+import { sweepLostRawWriteTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import {
   reconcileStableProjection,
@@ -68,6 +68,7 @@ import type { CountedInputsWrite } from "@/api/lib/case-law/decision-resolution-
 import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-identity";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import {
@@ -418,7 +419,10 @@ export const lostRowWriteStatus = async (
       sharedTextRuleEpoch: true,
       parserVersion: true,
     },
-    extras: { hasStoredDocument: rowHoldsDocumentFor },
+    extras: {
+      hasStoredDocument: rowHoldsDocumentFor,
+      loadable: loadableDecisionSql,
+    },
   });
   if (winner !== undefined && winner.sourceId !== sourceId) {
     // The update's source predicate turned it away: neither this
@@ -427,15 +431,25 @@ export const lostRowWriteStatus = async (
     return DECISION_ROW_WRITE_STATUS.FOREIGN_OWNER;
   }
   if (winner?.redactedAt) {
-    await sweepRawWriteLostToErasureTx(tx, { rawWrites, id, sourceId });
+    await sweepLostRawWriteTx(tx, { rawWrites, id, sourceId });
     return DECISION_ROW_WRITE_STATUS.WINNER_REDACTED;
   }
+  if (winner?.loadable === false && inputProvenance.type === "observation") {
+    // As for an absorbed identity, only the canonical document's own
+    // listing can refresh it. The retired mirror has no work to resume.
+    await sweepLostRawWriteTx(tx, { rawWrites, id, sourceId });
+    return DECISION_ROW_WRITE_STATUS.WINNER_SETTLED;
+  }
+  const publisherRefresh =
+    inputProvenance.type === "observation" ||
+    (inputProvenance.type === "recovery" &&
+      inputProvenance.fence.scope === "formex");
   const winnerEpoch =
     winner?.sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH;
   if (winner !== undefined && observationStillOwns(winner, observationOrder)) {
     if (
       winnerEpoch > SHARED_TEXT_RULE_CURRENT_EPOCH &&
-      inputProvenance.type === "observation" &&
+      publisherRefresh &&
       publisherInputChanged(write, winner)
     ) {
       return DECISION_ROW_WRITE_STATUS.NEWER_RULE_EPOCH;
@@ -454,7 +468,7 @@ export const lostRowWriteStatus = async (
       winner.parserVersion > fenced;
     if (
       observedByOlderParser &&
-      inputProvenance.type === "observation" &&
+      publisherRefresh &&
       (publisherInputChanged(write, winner) ||
         winner.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING)
     ) {
@@ -713,6 +727,20 @@ const withoutGraphKeys = ({
   ...columns
 }: PgUpdateSetSource<typeof caseLawDecisions>) => columns;
 
+const pendingMirrorFence = (
+  pendingMirrorPayload: DecisionWritePlan["pendingMirrorPayload"],
+) =>
+  pendingMirrorPayload === null
+    ? undefined
+    : and(
+        eq(
+          caseLawDecisions.corpusMirrorStatus,
+          CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
+        ),
+        sql`${caseLawDecisions.sourceObservationOrder} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationOrder}`,
+        sql`${caseLawDecisions.sourceObservationHash} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationHash}`,
+      );
+
 export const describeRowUpdateTx = async (
   tx: CitationGraphTransaction<Transaction>,
   write: DecisionRowWrite,
@@ -872,8 +900,12 @@ export const describeRowUpdateTx = async (
     write.inputProvenance.type === "recovery"
       ? and(
           eq(caseLawDecisions.id, write.inputProvenance.fence.decisionId),
-          write.inputProvenance.fence.quarantineCaseNumber === undefined
+          write.inputProvenance.fence.scope !== "formex" &&
+            write.inputProvenance.fence.quarantineCaseNumber === undefined
             ? publishedCaseLawDecisionFor(caseLawDecisions)
+            : undefined,
+          write.inputProvenance.fence.quarantineCaseNumber === undefined
+            ? undefined
             : and(
                 eq(
                   caseLawDecisions.caseNumber,
@@ -897,6 +929,7 @@ export const describeRowUpdateTx = async (
       : undefined,
     storedObservationPrecedes({ order: observationOrder }),
     isNull(caseLawDecisions.redactedAt),
+    loadableDecisionSql(),
     withdrawalGuard(write.inputProvenance, withdrawalEnd),
     corpusPlan.type === "preserve-stored"
       ? eq(
@@ -910,16 +943,7 @@ export const describeRowUpdateTx = async (
       storedPayloadUnchanged,
       withdrawalEnd,
     }),
-    pendingMirrorPayload === null
-      ? undefined
-      : and(
-          eq(
-            caseLawDecisions.corpusMirrorStatus,
-            CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
-          ),
-          sql`${caseLawDecisions.sourceObservationOrder} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationOrder}`,
-          sql`${caseLawDecisions.sourceObservationHash} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationHash}`,
-        ),
+    pendingMirrorFence(pendingMirrorPayload),
   );
 
   return {

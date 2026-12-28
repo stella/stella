@@ -274,6 +274,7 @@
         "advanceMeta": "Väljastatud {date} · tasutud {paid} · mujal maha arvatud {deducted}",
         "amountDue": "Tasuda pärast ettemakse: {amount}",
         "amountTooHigh": "Maha saab arvata kuni {amount}",
+        "checkOnVoid": "Siin ei saa kuvada kõiki mahaarvamisi. Server kontrollib neid enne makse tühistamist.",
         "deduct": "Arvesta maha",
         "deductAdvance": "Arvesta ettemaks maha",
         "deductedAdvances": "Mahaarvatud ettemaksud",
@@ -281,11 +282,14 @@
         "description": "Tasutud ettemaksud, mille sama müüja on sellele kliendile väljastanud valuutas {currency}. Iga mahaarvamine arvab maha ettemaksul näidatud käibemaksu.",
         "exportUnsupported": "See vorming ei saa ettemaksude mahaarvamisi edasi anda. Ekspordi arve ISDOC- või UBL-vormingus või laadi alla PDF.",
         "none": "Mahaarvamiseks ei ole jäänud ühtegi tasutud ettemaksu.",
+        "overTotal": "Mahaarvamised ületavad arve kogusummat {amount} võrra.",
+        "projected": "Tasuda nende mahaarvamiste kinnitamisel: {amount}",
         "refused": "Ettemaksu mahaarvamine lükati tagasi. Kontrolli summasid ning arve müüjat ja valuutat.",
         "save": "Salvesta mahaarvamised",
         "skip": "Ära arvesta maha",
         "title": "Arvesta tasutud ettemaksud maha",
-        "tooMany": "Tasutud ettemakse on rohkem, kui see aken näitab."
+        "tooMany": "Tasutud ettemakse on rohkem, kui see aken näitab.",
+        "unlisted": "Salvestamine eemaldab olemasolevad mahaarvamised, mis selles loendis puuduvad."
       },
       "deleteDraftTitle": "Kas kustutada see arvemustand?",
       "dueDate": "Tähtaeg",
@@ -323,6 +327,12 @@
       "noNumberYet": "Number veel puudub",
       "nothingOutstanding": "Tasumata arveid ei ole",
       "overdue": "Tähtaja ületanud",
+      "overdueByAge": {
+        "over90": "Tähtaeg ületatud üle 90 päeva",
+        "through30": "Tähtaeg ületatud 1–30 päeva",
+        "through60": "Tähtaeg ületatud 31–60 päeva",
+        "through90": "Tähtaeg ületatud 61–90 päeva"
+      },
       "overdueCount": "{count, plural, one {# arve on üle tähtaja} other {# arvet on üle tähtaja}}",
       "paidAt": "Tasutud",
       "payments": {
@@ -344,9 +354,11 @@
         "record": "Registreeri makse",
         "refundAmount": "Tagastamisele {amount}",
         "refundDue": "Tagastamisele",
+        "remainingAfter": "Pärast seda makset jääks tasuda {amount}.",
         "title": "Maksed",
         "unconfirmed": "Makse võib olla juba registreeritud. Enne uuesti proovimist kontrollige selle arve makseid.",
         "void": "Tühista makse",
+        "voidPreview": "Pärast makse tühistamist · {balance}.",
         "voidTitle": "Kas tühistada makse summas {amount}?",
         "voided": "Tühistatud"
       },
@@ -562,15 +574,18 @@
       "tableNamePlaceholder": "nt Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Summa märgitakse taas tagastamata summaks.",
+      "confirmVoid": "Tagasimakse jääb kirja tühistatuna. Raha ei kanta üle.",
       "date": "Tagasimakse kuupäev",
+      "historical": "Varasema kuupäeva korral sõltub tagasimakse ülempiir selle päeva saldost ja hiljem registreeritud tagasimaksetest.",
       "record": "Registreeri tagasimakse",
+      "remainingAfter": "Pärast seda tagasimakset saaks veel tagasi maksta kuni {amount}.",
       "summary": "Tagastatud {amount}",
       "title": "Tagasimaksed",
       "unavailable": "Kontrollige, et tagasimakse kuupäev ei oleks kreeditarve väljastamise kuupäevast varasem ja summa ei ületaks tagastatavat jääki.",
       "unconfirmed": "Kontrollige enne uuesti proovimist ajalugu. Tagasimakse võib juba kirjas olla.",
       "void": "Tühista tagasimakse",
       "voidFirst": "Enne selle makse tühistamist tühistage seotud tagasimaksete kirjed.",
+      "voidPreview": "Pärast tühistamist on sellel kreeditarvel registreeritud tagasimaksete kogusumma {amount}.",
       "voidTitle": "Kas tühistada tagasimakse summas {amount}?"
     },
     "revertToDraft": "Tagasta mustandiks",

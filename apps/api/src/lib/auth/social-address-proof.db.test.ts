@@ -314,6 +314,22 @@ describe("address confirmation by email code", () => {
     },
   );
 
+  test("a code starts an account with a session, and a later code adds another", async () => {
+    const auth = configure();
+    const email = newEmail();
+    await signInWithCode(auth, email);
+    const first = await readAccount(email);
+    expect(first?.emailVerified).toBe(true);
+    expect(first?.sessionTokens).toHaveLength(1);
+
+    await signInWithCode(auth, email);
+    const second = await readAccount(email);
+    expect(second?.sessionTokens).toHaveLength(2);
+    expect(second?.sessionTokens).toEqual(
+      expect.arrayContaining(first?.sessionTokens ?? []),
+    );
+  });
+
   test("outside self-hosted passwords, only the sign-in code confirms an address", async () => {
     const hosted = configure(false);
     const selfHosted = configure(true);

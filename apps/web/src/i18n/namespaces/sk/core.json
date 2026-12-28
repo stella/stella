@@ -895,10 +895,11 @@
     "starts_with": "začína na"
   },
   "guidance": {
-    "notCaseLaw": "Metodický dokument vydaný regulátorom. Nejde o súdne rozhodnutie.",
+    "notCaseLaw": "Usmernenie regulátora, nie súdne rozhodnutie",
     "openAtPublisher": "Otvoriť u vydavateľa",
     "source": "Zdroj: {attribution}",
-    "textUnavailable": "Text tohto dokumentu tu nie je k dispozícii. Prečítajte si ho u vydavateľa."
+    "textUnavailable": "Text tohto dokumentu tu nie je k dispozícii. Prečítajte si ho u vydavateľa.",
+    "title": "Usmernenie"
   },
   "navigation": {
     "chat": "Chat",
@@ -949,6 +950,8 @@
     "aiRefine": "Vylepšiť dotaz pomocou AI",
     "caseLawEmptyState": "Začnite písať a vyhľadajte v súdnych rozhodnutiach.",
     "chatCoveragePartial": "Nie všetky chaty boli prehľadané celé.",
+    "clearRecent": "Vymazať nedávne vyhľadávania",
+    "clearRecentFailed": "Posledné vyhľadávania sa nepodarilo vymazať.",
     "continueInChat": "Pokračovať v chate",
     "dateFrom": "Od",
     "dateTo": "Do",
@@ -959,11 +962,11 @@
     "enterQueryToRefine": "Zadajte dopyt, ktorý chcete spresniť.",
     "enterRegistryCredential": "Zadajte prihlasovací údaj k registru.",
     "estimatedResultCount": "{count, plural, one {Približne # výsledok} few {Približne # výsledky} other {Približne # výsledkov} many {Približne # výsledku}}",
-    "hintAskAI": "<kbd>Tab</kbd> opýtať sa AI",
-    "hintClear": "<kbd>Esc</kbd> vymazať",
-    "hintClose": "<kbd>Esc</kbd> zavrieť",
-    "hintNavigate": "<kbd>↑↓</kbd> prechádzať",
-    "hintOpen": "<kbd>↵</kbd> otvoriť",
+    "hidePreview": "Skryť náhľad",
+    "hintAskAI": "<kbd>Tab</kbd> Opýtať sa AI",
+    "hintClose": "<kbd>Esc</kbd> Zavrieť",
+    "hintNavigate": "<kbd>↑↓</kbd> Vybrať",
+    "hintOpen": "<kbd>↵</kbd> Otvoriť",
     "kinds": {
       "caseLaw": "Judikatúra",
       "chat": "Chat",
@@ -973,6 +976,7 @@
       "message": "Správa",
       "task": "Úloha"
     },
+    "matchPosition": "Zhoda {current} z {total}",
     "mimeType": "Typ súboru",
     "miss": {
       "failed": "Zvyšok aplikácie stella sa nepodarilo prehľadať.",
@@ -1007,8 +1011,24 @@
     "registryCredentialUserAgentHint": "Zadajte názov organizácie a kontaktný e-mail. Údaje sa bezpečne uložia pre všetkých kolegov v organizácii.",
     "registryDetails": {
       "actingClause": "Spôsob konania",
+      "companiesHouseStatus": {
+        "administration": "Pod správou insolvenčného správcu",
+        "closed": "Uzavretá",
+        "convertedClosed": "Premenená alebo uzavretá",
+        "dissolved": "Zaniknutá",
+        "insolvencyProceedings": "V insolvenčnom konaní",
+        "liquidation": "V likvidácii",
+        "receivership": "Pod nútenou správou",
+        "registered": "Zapísaná",
+        "removed": "Vymazaná z registra",
+        "unknown": "Neznámy stav",
+        "voluntaryArrangement": "Dobrovoľné vyrovnanie"
+      },
+      "companyDetails": "Údaje o spoločnosti",
+      "copyWording": "Kopírovať znenie",
       "courtFile": "Spisová značka",
       "dissolved": "Dátum zániku",
+      "editFormat": "Upraviť formát",
       "enrichmentUnavailable": "Údaje z obchodného registra sú dočasne nedostupné",
       "entered": "Dátum zápisu",
       "established": "Dátum vzniku",
@@ -1031,7 +1051,6 @@
     "registryVatHint": "VIES overuje IČ DPH, nie názvy spoločností. Zadajte IČ DPH vrátane kódu krajiny (napr. CZ27082440); formát závisí od krajiny.",
     "renameSearchTitle": "Premenovať uložené vyhľadávanie",
     "requestCountry": "Požiadať o pridanie novej krajiny",
-    "resizeFilters": "Zmeniť šírku stĺpca filtrov",
     "resizePreview": "Zmeniť šírku stĺpca náhľadu",
     "resultCount": "{count, plural, one {# výsledok} few {# výsledky} other {# výsledkov} many {# výsledku}}",
     "saveSearch": "Uložiť vyhľadávanie",
@@ -1050,7 +1069,8 @@
     "scopePlaceholderRegistries": "Vyhľadávať v <scope>registroch</scope>…",
     "scopeRegistries": "Registre",
     "searchRegistries": "Prehľadať registre",
-    "summaryAction": "Zhrnúť najlepšie výsledky",
+    "showPreview": "Zobraziť náhľad",
+    "summaryAction": "Zhrnúť výsledky",
     "summaryError": "Zhrnutie nie je dostupné",
     "summaryLoading": "Zhŕňam výsledky…",
     "summaryPrompt": "Použije najlepšie výsledky a ich obsah na krátku odpoveď.",

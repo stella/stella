@@ -274,6 +274,7 @@
         "advanceMeta": "Vystavené {date} · uhradené {paid} · odpočítané inde {deducted}",
         "amountDue": "Na úhradu po odpočte záloh: {amount}",
         "amountTooHigh": "Odpočítať možno najviac {amount}",
+        "checkOnVoid": "V tomto prehľade sa nedajú zobraziť všetky odpočty. Server ich pred stornovaním platby skontroluje.",
         "deduct": "Odpočítať",
         "deductAdvance": "Odpočítať zálohu",
         "deductedAdvances": "Odpočítané zálohy",
@@ -281,11 +282,14 @@
         "description": "Uhradené zálohy vystavené tomuto klientovi rovnakým dodávateľom v mene {currency}. Každý odpočet odpočíta DPH uvedenú na zálohe.",
         "exportUnsupported": "Tento formát odpočty záloh nevie zapísať. Exportujte faktúru ako ISDOC alebo UBL, alebo si stiahnite PDF.",
         "none": "Žiadna uhradená záloha už na odpočet nezostáva.",
+        "overTotal": "Odpočty presahujú sumu faktúry o {amount}.",
+        "projected": "Na úhradu po prijatí odpočtov: {amount}",
         "refused": "Odpočet zálohy bol odmietnutý. Skontrolujte sumy, dodávateľa a menu faktúry.",
         "save": "Uložiť odpočty",
         "skip": "Neodpočítať",
         "title": "Odpočítať uhradené zálohy",
-        "tooMany": "Uhradených záloh je viac, než tento dialóg zobrazí."
+        "tooMany": "Uhradených záloh je viac, než tento dialóg zobrazí.",
+        "unlisted": "Uložením odstránite existujúce odpočty, ktoré v tomto zozname chýbajú."
       },
       "deleteDraftTitle": "Odstrániť tento koncept faktúry?",
       "dueDate": "Dátum splatnosti",
@@ -323,6 +327,12 @@
       "noNumberYet": "Zatiaľ bez čísla",
       "nothingOutstanding": "Nič na úhradu",
       "overdue": "Po splatnosti",
+      "overdueByAge": {
+        "over90": "Viac ako 90 dní po splatnosti",
+        "through30": "1 až 30 dní po splatnosti",
+        "through60": "31 až 60 dní po splatnosti",
+        "through90": "61 až 90 dní po splatnosti"
+      },
       "overdueCount": "{count, plural, one {# faktúra po splatnosti} few {# faktúry po splatnosti} many {# faktúry po splatnosti} other {# faktúr po splatnosti}}",
       "paidAt": "Uhradená",
       "payments": {
@@ -344,9 +354,11 @@
         "record": "Zaznamenať platbu",
         "refundAmount": "Na vrátenie {amount}",
         "refundDue": "Na vrátenie",
+        "remainingAfter": "Po tejto platbe by zostalo uhradiť {amount}.",
         "title": "Platby",
         "unconfirmed": "Platba už môže byť zaevidovaná. Pred opätovným zadaním skontrolujte platby na tejto faktúre.",
         "void": "Zrušiť platbu",
+        "voidPreview": "Po stornovaní tejto platby · {balance}.",
         "voidTitle": "Zrušiť platbu {amount}?",
         "voided": "Zrušená"
       },
@@ -562,15 +574,18 @@
       "tableNamePlaceholder": "napr. Štandard 2025"
     },
     "refunds": {
-      "confirmVoid": "Suma bude opäť vedená ako nevrátená.",
+      "confirmVoid": "Vratka zostane v evidencii ako stornovaná. Peniaze sa neprevedú.",
       "date": "Dátum vrátenia",
+      "historical": "Pri skoršom dátume závisí limit vratky od vtedajšieho zostatku a všetkých neskôr zaznamenaných vratiek.",
       "record": "Zaznamenať vratku",
+      "remainingAfter": "Po tejto vratke by bolo možné vrátiť ešte najviac {amount}.",
       "summary": "Vrátené {amount}",
       "title": "Vratky",
       "unavailable": "Skontrolujte, či dátum vratky nepredchádza vystaveniu dobropisu a suma nepresahuje zostatok na vrátenie.",
       "unconfirmed": "Pred ďalším pokusom skontrolujte históriu vratiek. Vratka už môže byť zaznamenaná.",
       "void": "Stornovať vratku",
       "voidFirst": "Pred stornovaním platby stornujte súvisiace záznamy o vratkách.",
+      "voidPreview": "Po stornovaní budú na tomto dobropise evidované vratky v celkovej výške {amount}.",
       "voidTitle": "Stornovať vratku {amount}?"
     },
     "revertToDraft": "Vrátiť do konceptu",

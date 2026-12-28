@@ -663,8 +663,13 @@ const suite = (
         model.held = false;
         return;
       case "member-send": {
-        // A turn that runs refuses it before admission (`turn-running`).
-        if (model.turn === "accepted" || model.turn === "running") {
+        // A turn that runs, or is handed over to go on, refuses it before
+        // admission (`turn-running`).
+        if (
+          model.turn === "accepted" ||
+          model.turn === "running" ||
+          model.turn === "handed-over"
+        ) {
           return;
         }
         // A member's new message never replaces a turn waiting on them and

@@ -24,6 +24,10 @@
     "title": "Naudokite stella savo DI asistente"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} praneša apie atsiskaitymo problemą. Patikrinkite kreditų likutį ir mokėjimo duomenis teikėjo paskyroje ir bandykite dar kartą.",
+      "key": "{provider} nepriima API rakto. Pakeiskite jį DI nustatymuose."
+    },
     "chooseRewriteInstruction": "Perrašymo parinktys",
     "editWithAI": "Redaguoti su DI",
     "enterRewriteInstruction": "Įveskite teksto performulavimo nurodymus.",
@@ -82,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Rūta Kazlauskienė</person1> gali reikalauti, kad <person2>Jonas Petrauskas</person2> grąžintų skolą su delspinigiais.",
       "off": "Anonimizuotas DI režimas išjungtas: DI gauna tekstą tokį, kokį parašėte, su asmens duomenimis.",
-      "on": "Anonimizuotas DI režimas įjungtas: prieš siunčiant asmens duomenys pakeičiami vietaženkliais, o atsakyme atkuriami.",
+      "on": "Anonimizuotas DI režimas įjungtas: prieš siunčiant asmens duomenys pakeičiami vietaženkliais, o atsakyme atkuriami. Tikslumas nėra šimtaprocentinis.",
       "prompt": "Parenk atsakymą <person1>Rūtai Kazlauskienei</person1> (asmens kodas <nationalId>48512124219</nationalId>, <address>Liepų g. 14, Kaunas</address>) dėl <person2>Jono Petrausko</person2> skolos.",
       "steps": {
         "answered": "DI atsako",
@@ -280,7 +284,7 @@
       "cannotOpenYet": "{names}: dar nėra prieigos prie šio pokalbio.",
       "earlierVersion": "Komentarai apie ankstesnę atsakymo versiją",
       "notSharedYet": "Dar nebendrinama",
-      "onlyPeople": "Tai mato tik žmonės.",
+      "onlyPeople": "Jūsų komentarą gali perskaityti visi, turintys prieigą prie šio pokalbio. Komentaras nesiunčiamas DI.",
       "shareAndComment": "Bendrinti peržiūrai ir komentuoti",
       "shareExplained": "Bendrinant matomas visas pokalbis, taip pat ir vėlesnės žinutės. DI čia nebenaudos jūsų asmeninės atminties ir jungčių."
     },
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Agento vykdymai čia nepasiekiami. Kreipkitės į darbo srities administratorių.",
     "sendErrorAnonymizationBlocked": "Programai stella nepavyko anonimizuoti vieno priedo, todėl niekas nebuvo išsiųsta. Pašalinkite failą arba siųskite šią žinutę be anonimizavimo.",
     "sendErrorAnonymizationFailed": "Programai stella nepavyko anonimizuoti šios žinutės, todėl niekas nebuvo išsiųsta. Po akimirkos bandykite dar kartą.",
+    "sendErrorAnonymizationLimit": "Šiame pokalbyje daugiau vardų ir duomenų anonimizuoti nebegalima. Tęskite naujame pokalbyje.",
     "sendErrorAnonymizedToolMedia": "Šiame pokalbyje yra įrankio pateiktas vaizdas arba failas, kurio stella negali anonimizuoti, todėl niekas nebuvo išsiųsta. Pradėkite naują pokalbį arba siųskite šią žinutę be anonimizavimo.",
     "sendErrorAttachmentNoText": "Pridėtame faile nėra teksto, kurį stella galėtų perskaityti. Pašalinkite jį arba pridėkite kitą failą.",
     "sendErrorAttachmentUnreadable": "Nepavyko nuskaityti vieno priedo. Galbūt failas buvo perkeltas arba pakeistas po pridėjimo. Pašalinkite failą, pridėkite jį iš naujo ir tada išsiųskite žinutę.",
@@ -1094,6 +1099,8 @@
     "threadFiles": {
       "title": "Šio pokalbio failai"
     },
+    "threadGreeting": "Ko norėtumėte paklausti?",
+    "threadPlaceholder": "Įveskite klausimą",
     "tool": {
       "add_comment": "Pridedamas komentaras",
       "add_matter_member": "Pridėti bylos narį",

@@ -24,6 +24,10 @@
     "title": "Korzystaj z aplikacji stella w swoim asystencie AI"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} zgłasza problem z płatnością. Sprawdź u dostawcy saldo i dane płatności, a potem spróbuj ponownie.",
+      "key": "{provider} nie przyjmuje klucza API. Zmień go w ustawieniach AI."
+    },
     "chooseRewriteInstruction": "Opcje przeredagowania",
     "editWithAI": "Edytuj z AI",
     "enterRewriteInstruction": "Wprowadź instrukcje dotyczące przeredagowania.",
@@ -82,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Małgorzata Wójcik</person1> może żądać od <person2>Łukasza Nowaka</person2> spłaty długu wraz z odsetkami za opóźnienie.",
       "off": "Zanonimizowany tryb AI jest wyłączony: AI otrzymuje tekst w takiej postaci, w jakiej go napisano, razem z danymi osobowymi.",
-      "on": "Zanonimizowany tryb AI jest włączony: dane osobowe są zastępowane symbolami zastępczymi przed wysłaniem do AI i przywracane w odpowiedzi.",
+      "on": "Zanonimizowany tryb AI jest włączony: dane osobowe są zastępowane symbolami zastępczymi przed wysłaniem do AI i przywracane w odpowiedzi. Dokładność nie wynosi 100%.",
       "prompt": "Przygotuj odpowiedź dla <person1>Małgorzaty Wójcik</person1> (PESEL <nationalId>85121214219</nationalId>, <address>ul. Lipowa 14, Kraków</address>) w sprawie długu <person2>Łukasza Nowaka</person2>.",
       "steps": {
         "answered": "AI odpowiada",
@@ -280,7 +284,7 @@
       "cannotOpenYet": "{names}: jeszcze bez dostępu do tego czatu.",
       "earlierVersion": "Komentarze do wcześniejszej wersji odpowiedzi",
       "notSharedYet": "Jeszcze nie udostępniono",
-      "onlyPeople": "Widzą to tylko ludzie.",
+      "onlyPeople": "Każdy, kto ma dostęp do tego czatu, może przeczytać Twój komentarz. Nie wysyłamy go do AI.",
       "shareAndComment": "Udostępnij do odczytu i skomentuj",
       "shareExplained": "Udostępnienie pokazuje cały czat, także późniejsze wiadomości. AI przestaje wtedy używać tutaj Twojej pamięci osobistej i konektorów."
     },
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Uruchomienia agenta nie są tu dostępne. Skontaktuj się z administratorem obszaru roboczego.",
     "sendErrorAnonymizationBlocked": "stella nie mogła zanonimizować jednego załącznika, więc nic nie wysłano. Usuń plik albo wyślij tę wiadomość bez anonimizacji.",
     "sendErrorAnonymizationFailed": "stella nie mogła zanonimizować tej wiadomości, więc nic nie wysłano. Spróbuj ponownie za chwilę.",
+    "sendErrorAnonymizationLimit": "Ten czat nie może już zanonimizować kolejnych nazwisk i danych. Kontynuuj w nowym czacie.",
     "sendErrorAnonymizedToolMedia": "Ten czat zawiera obraz lub plik z narzędzia, którego stella nie może zanonimizować, więc nic nie wysłano. Rozpocznij nowy czat albo wyślij tę wiadomość bez anonimizacji.",
     "sendErrorAttachmentNoText": "Załączony plik nie zawiera tekstu, który stella potrafi odczytać. Usuń go lub załącz inny plik.",
     "sendErrorAttachmentUnreadable": "Nie udało się odczytać jednego załącznika. Plik mógł zostać przeniesiony lub zmieniony po załączeniu. Usuń plik, załącz go ponownie, a następnie wyślij wiadomość.",
@@ -1094,6 +1099,8 @@
     "threadFiles": {
       "title": "Pliki w tym czacie"
     },
+    "threadGreeting": "O co chcesz zapytać?",
+    "threadPlaceholder": "Wpisz pytanie",
     "tool": {
       "add_comment": "Dodawanie komentarza",
       "add_matter_member": "Dodaj członka sprawy",

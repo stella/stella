@@ -196,10 +196,7 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { censusScope } from "@/api/lib/case-law/completeness-census";
 import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
 import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
-import {
-  decisionTextAvailabilitySelection,
-  decisionTextShownSql,
-} from "@/api/lib/case-law/decision-text-availability";
+import { decisionTextAvailabilitySelection } from "@/api/lib/case-law/decision-text-availability";
 import { selectAttachmentDocumentIds } from "@/api/lib/case-law/held-attachment-reads";
 import {
   bindAdmittedCaseLawEnvelopeObjects,
@@ -287,6 +284,8 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { pgErrorFields } from "@/api/lib/pg-error";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 import { isRecord } from "@/api/lib/type-guards";
+
+import { replayInputOpen } from "./replay-input";
 
 const PUBLISHER_REFUSAL_REASON = "publisher-refusal";
 /** Initial listing items checked for a shared internal failure. */
@@ -664,7 +663,7 @@ const textlessHeldDueWhere = ({
     // A withdrawn row is rebuilt only by the owner of its withdrawal
     // (`OwnWithdrawalEnd`); a recheck would only store a document no one
     // is served.
-    decisionTextShownSql(caseLawDecisions),
+    replayInputOpen(),
     sql`${decisionAbsorptionSql(caseLawDecisions.metadata)} IS NULL`,
     lt(
       sql<Date>`coalesce(${caseLawDecisions.textlessDetailRecheckedAt}, ${caseLawDecisions.updatedAt})`,

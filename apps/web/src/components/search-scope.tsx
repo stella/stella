@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { CheckIcon, ListFilterIcon } from "@stll/ui/icons";
+import { CheckIcon, ChevronDownIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { cn } from "@stll/ui/utils";
 
@@ -23,7 +23,7 @@ export type SearchScope = (typeof SEARCH_SCOPE)[keyof typeof SEARCH_SCOPE];
 const SCOPE_LABELS = {
   all: "common.all",
   matters: "common.matters",
-  "case-law": "common.caseLaw",
+  "case-law": "search.kinds.caseLaw",
   registries: "search.scopeRegistries",
 } as const satisfies Record<SearchScope, TranslationKey>;
 
@@ -60,19 +60,19 @@ export const SearchScopeFilter = ({
       <PopoverTrigger
         render={
           <Button
-            aria-label={t("search.scopeFilter")}
+            aria-label={`${t("search.scopeFilter")} · ${t(SCOPE_LABELS[scope])}`}
             title={t("search.scopeFilter")}
-            size="icon-sm"
+            size="sm"
             variant={scope === "all" ? "ghost" : "secondary"}
-            className="size-11 shrink-0"
+            className="shrink-0"
           />
         }
       >
-        <ListFilterIcon className="size-4" />
+        {t(SCOPE_LABELS[scope])} <ChevronDownIcon className="size-3.5" />
       </PopoverTrigger>
       <PopoverPopup
         layer="search-child"
-        align="end"
+        align="start"
         className="w-56"
         padding="xs"
       >
@@ -105,6 +105,7 @@ type SearchScopeInputProps = {
   children: ReactNode;
   scope: SearchScope;
   showPrompt: boolean;
+  compact: boolean;
   onOpenFilter: () => void;
 };
 
@@ -112,29 +113,34 @@ export const SearchScopeInput = ({
   children,
   scope,
   showPrompt,
+  compact,
   onOpenFilter,
 }: SearchScopeInputProps) => {
   const t = useTranslations();
+  const scopeButton = (label: ReactNode) => (
+    <Button
+      className="pointer-events-auto"
+      onClick={onOpenFilter}
+      size="inline"
+    >
+      {label}
+    </Button>
+  );
+
+  const compactPrompt =
+    scope === "all" ? t("common.search") : scopeButton(t(SCOPE_LABELS[scope]));
   return (
     <div className="relative min-w-0 flex-1">
       {children}
       {showPrompt && (
         <div className="text-muted-foreground pointer-events-none absolute inset-y-0 start-8 end-0 flex items-center overflow-hidden text-sm whitespace-nowrap">
-          <span>
-            {t.rich(SCOPE_PLACEHOLDERS[scope], {
-              scope: (chunks) => (
-                // An inline word in the placeholder sentence; on a touch
-                // screen the button's own 44px target makes it reachable.
-                <Button
-                  className="pointer-events-auto"
-                  onClick={onOpenFilter}
-                  size="inline"
-                >
-                  {chunks}
-                </Button>
-              ),
-            })}
-          </span>
+          {compact ? (
+            compactPrompt
+          ) : (
+            <span>
+              {t.rich(SCOPE_PLACEHOLDERS[scope], { scope: scopeButton })}
+            </span>
+          )}
         </div>
       )}
     </div>

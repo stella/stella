@@ -24,6 +24,10 @@
     "title": "Izmantojiet stella savā AI asistentā"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} ziņo par norēķinu problēmu. Pārbaudiet kredītu atlikumu un maksājumu datus pie pakalpojumu sniedzēja un mēģiniet vēlreiz.",
+      "key": "{provider} nepieņem API atslēgu. Nomainiet to AI iestatījumos."
+    },
     "chooseRewriteInstruction": "Pārrakstīšanas iespējas",
     "editWithAI": "Rediģēt ar AI",
     "enterRewriteInstruction": "Ievadiet pārformulēšanas norādījumus.",
@@ -82,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Ilze Bērziņa</person1> var prasīt, lai <person2>Jānis Kalniņš</person2> atmaksā parādu kopā ar nokavējuma procentiem.",
       "off": "Anonimizēts AI režīms ir izslēgts: AI saņem tekstu tādu, kādu to uzrakstījāt, kopā ar personas datiem.",
-      "on": "Anonimizēts AI režīms ir ieslēgts: pirms nosūtīšanas personas dati tiek aizstāti ar vietturiem un atbildē atjaunoti.",
+      "on": "Anonimizēts AI režīms ir ieslēgts: pirms nosūtīšanas personas dati tiek aizstāti ar vietturiem un atbildē atjaunoti. Precizitāte nav simtprocentīga.",
       "prompt": "Sagatavo atbildi <person1>Ilzei Bērziņai</person1> (personas kods <nationalId>121285-14219</nationalId>, <address>Liepu iela 14, Rīga</address>) par <person2>Jāņa Kalniņa</person2> parādu.",
       "steps": {
         "answered": "AI atbild",
@@ -280,7 +284,7 @@
       "cannotOpenYet": "{names}: vēl nav piekļuves šai tērzēšanai.",
       "earlierVersion": "Komentāri par agrāku atbildes versiju",
       "notSharedYet": "Vēl nav kopīgots",
-      "onlyPeople": "To redz tikai cilvēki.",
+      "onlyPeople": "Jūsu komentāru var izlasīt ikviens, kam ir piekļuve šai tērzēšanai. Komentārs netiek nosūtīts AI.",
       "shareAndComment": "Kopīgot skatīšanai un komentēt",
       "shareExplained": "Kopīgojot būs redzama visa tērzēšana, arī vēlākie ziņojumi. AI šeit vairs neizmantos jūsu personīgo atmiņu un savienotājus."
     },
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Aģenta izpildes šeit nav pieejamas. Sazinieties ar darba telpas administratoru.",
     "sendErrorAnonymizationBlocked": "stella nevarēja anonimizēt vienu pielikumu, tāpēc nekas netika nosūtīts. Noņemiet failu vai nosūtiet šo ziņu bez anonimizācijas.",
     "sendErrorAnonymizationFailed": "stella nevarēja anonimizēt šo ziņu, tāpēc nekas netika nosūtīts. Pēc brīža mēģiniet vēlreiz.",
+    "sendErrorAnonymizationLimit": "Šajā tērzēšanā vairs nevar anonimizēt citus vārdus un datus. Lūdzu, turpiniet jaunā tērzēšanā.",
     "sendErrorAnonymizedToolMedia": "Šajā tērzēšanā ir rīka attēls vai fails, ko stella nevar anonimizēt, tāpēc nekas netika nosūtīts. Sāciet jaunu tērzēšanu vai nosūtiet šo ziņu bez anonimizācijas.",
     "sendErrorAttachmentNoText": "Pievienotajā failā nav teksta, ko stella varētu izlasīt. Noņemiet to vai pievienojiet citu failu.",
     "sendErrorAttachmentUnreadable": "Vienu pielikumu neizdevās nolasīt. Iespējams, fails pēc pievienošanas tika pārvietots vai mainīts. Noņemiet failu, pievienojiet to vēlreiz un pēc tam nosūtiet ziņu.",
@@ -1094,6 +1099,8 @@
     "threadFiles": {
       "title": "Šīs tērzēšanas faili"
     },
+    "threadGreeting": "Ko vēlaties jautāt?",
+    "threadPlaceholder": "Ierakstiet jautājumu",
     "tool": {
       "add_comment": "Komentāra pievienošana",
       "add_matter_member": "Pievienot lietas dalībnieku",

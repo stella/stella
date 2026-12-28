@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 8,
-  "reason": "Seven are bookkeeping of runs and of when a waiting draft is tried; each call, proposal, cancelled draft, member's answer and switch change records its own event. One is account deletion, which records the erasure of a member's answer with its request, as for every other table in that step."
-}

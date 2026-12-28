@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -11,6 +11,7 @@ import {
   type ChatThreadParticipantRole,
 } from "@stll/api-contract/chat-thread-shares";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import { abortTransaction } from "@/api/db/safe-db";
 import {
   chatQueuedMessages,
@@ -73,6 +74,18 @@ export type OwnedThread = {
   /** Where its turns run: a member's computer allows `view` shares only. */
   runsOn: "cloud" | "computer";
 };
+
+/** A reader needs the primary matter, every source of data still in the
+ * conversation (including past sources) and every current pin. */
+export const requiredShareMatterIds = (owned: OwnedThread) => [
+  ...new Set(
+    [
+      owned.workspaceId,
+      ...owned.dataWorkspaceIds,
+      ...owned.contextMatterIds,
+    ].filter((id) => id !== null),
+  ),
+];
 
 type ThreadOwnerScope = {
   tx: Transaction;
@@ -286,7 +299,7 @@ export const endInFlightCoworkOnTx = async ({
       .where(
         and(
           eq(chatTurns.threadId, threadId),
-          inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
+          lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
           ends(chatTurns.userId),
         ),
       )
@@ -392,7 +405,7 @@ export const refuseFirstShareWhileTurnRunsOnTx = async ({
       running: sql<boolean>`EXISTS (
         SELECT 1 FROM ${chatTurns}
         WHERE ${chatTurns.threadId} = ${threadId}
-          AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)}
+          AND ${lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)}
       ) AND NOT EXISTS (
         SELECT 1 FROM ${chatThreadShares}
         WHERE ${chatThreadShares.threadId} = ${threadId}

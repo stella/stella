@@ -5,6 +5,7 @@ import { SubmissionFingerprint } from "@/lib/idempotency/submission-fingerprint"
 export const createSubmitIntent = (createKey: () => string) => {
   const keys = new Map<string, string>();
   return {
+    has: (fingerprint: string) => keys.has(fingerprint),
     request: (fingerprint = "") => {
       let key = keys.get(fingerprint);
       if (key === undefined) {
@@ -200,6 +201,30 @@ export const runSubmit = async <TBody, TResult>({
   });
 };
 
+/** Inspect the same day and identity as a send without allocating a key. */
+export const datedRequest = ({
+  state,
+  fingerprint,
+  operation,
+  day,
+  sentDays = state.sentDays.getState(),
+}: FingerprintedSubmit & {
+  state: SubmitState;
+  day: SubmitDay;
+  sentDays?: ReadonlyMap<string, SentDay>;
+}) => {
+  const undated = state.undatedRequest({ fingerprint, operation });
+  const sentDay =
+    day.type === "picked" ? day.day : (sentDays.get(undated)?.day ?? day.today);
+  const dated = fingerprint.onDay(sentDay);
+  return {
+    undated,
+    sentDay,
+    fingerprint: dated,
+    unconfirmed: state.intentOf(operation)?.has(dated.value) ?? false,
+  };
+};
+
 export const runDatedSubmit = async <TBody, TResult>({
   state,
   body,
@@ -209,15 +234,15 @@ export const runDatedSubmit = async <TBody, TResult>({
 }: DatedSubmitRunOptions<TBody, TResult> & { state: SubmitState }) => {
   const read = SubmissionFingerprint.of(body);
   const fingerprint = read instanceof Promise ? await read : read;
-  const undated = state.undatedRequest({ fingerprint, operation });
-  const sentDay =
-    day.type === "picked"
-      ? day.day
-      : (state.sentDays.getState().get(undated)?.day ?? day.today);
+  const {
+    undated,
+    sentDay,
+    fingerprint: dated,
+  } = datedRequest({ state, fingerprint, operation, day });
   // The key belongs to the whole request, so picking the day an automatic
   // request was sent with repeats that request.
   const { intent, request } = state.prepare({
-    fingerprint: fingerprint.onDay(sentDay),
+    fingerprint: dated,
     operation,
   });
   const key = request.headers["Idempotency-Key"];

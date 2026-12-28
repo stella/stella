@@ -69,6 +69,7 @@ const mountSave = ({
   const hook = renderHook(
     ({ initialBody, stamp = updatedAt }) =>
       useClauseBodySave({
+        clauseId: "test-clause",
         initialHead: { body: initialBody, updatedAt: stamp },
         version,
         readHead: readHead ? async () => revision(await readHead()) : undefined,
@@ -147,6 +148,7 @@ const mountSave = ({
     });
   return {
     ...hook,
+    version,
     requests,
     errors,
     whenStarted,
@@ -338,6 +340,36 @@ describe("clause body publication", () => {
     expect(await outcome).toBe(true);
     expect(save.result.current.dirty).toBe(true);
   });
+  test.each(["restore", "promotion"])(
+    "two queued fields follow only a version-checked %s",
+    async (source) => {
+      const save = mountSave();
+      const first = save.version.pin();
+      const second = save.version.pin();
+      const confirmed = { body: HISTORY, updatedAt: "2026-01-01T00:01:00Z" };
+      const { outcome } = await save.start(async () =>
+        save.result.current.sequenceHead(
+          async () => confirmed,
+          source === "promotion" ? "promotion" : "restore",
+        ),
+      );
+      await act(async () => {
+        await outcome;
+      });
+      expect(await outcome).toBe(true);
+      expect(save.version.read()).toEqual(confirmed);
+      if (source === "restore") {
+        expect(first.head).toEqual(revision(A));
+        expect(second.head).toEqual(revision(A));
+        return;
+      }
+      expect(first.head).toEqual(confirmed);
+      const renamed = { ...first.head, updatedAt: "2026-01-01T00:02:00Z" };
+      save.version.acknowledge(renamed);
+      expect(second.head).toEqual(renamed);
+    },
+  );
+
   test("a head endpoint follows the flush and retains later typing while reporting success", async () => {
     const save = mountSave();
     const restored = Promise.withResolvers<ClauseParagraph[]>();
@@ -443,6 +475,24 @@ describe("clause body publication", () => {
       expect(save.result.current.body).toEqual(B);
     },
   );
+  test("typing while Keep is in flight gets its own autosave", async () => {
+    const save = mountSave();
+    await save.change(B);
+    act(() => save.rerender({ initialBody: REMOTE }));
+    const { outcome } = await save.start(async () =>
+      save.result.current.keepMine(),
+    );
+    await save.change(C);
+    await save.tick();
+    expect(save.requests).toHaveLength(1);
+    await save.settle(0, outcome);
+    await save.tick();
+    expect(save.requests.at(1)?.write).toMatchObject({
+      body: C,
+      expectedBody: B,
+    });
+    await save.settle(1);
+  });
   test("Keep checks the pinned revision even when both writers chose the same words", async () => {
     const save = mountSave({ readHead: async () => C });
     await save.change(B);
@@ -467,11 +517,52 @@ describe("clause body publication", () => {
     await save.tick();
     expect(save.requests).toHaveLength(1);
   });
-  test("Use the saved text adopts the latest delivery during a choice", async () => {
+  test.each(["write", "read", "revert"])(
+    "Keep waits for a decision after %s",
+    async (scenario) => {
+      const save = mountSave({
+        readHead: async () => {
+          if (scenario === "read") {
+            throw WRITE_FAILED;
+          }
+          return C;
+        },
+      });
+      await save.change(B);
+      act(() => save.rerender({ initialBody: REMOTE }));
+      if (scenario === "revert") {
+        await save.change(A);
+      }
+      const { outcome } = await save.start(async () =>
+        save.result.current.keepMine(),
+      );
+      await save.settle(
+        0,
+        outcome,
+        scenario === "write" ? WRITE_FAILED : CONFLICT,
+      );
+      expect(await outcome).toBe(false);
+      expect(save.result.current.body).toEqual(scenario === "revert" ? A : B);
+      expect(save.result.current.conflict).toMatchObject({
+        status: "choice",
+        head: revision(scenario === "revert" ? C : REMOTE),
+      });
+      await save.change(B);
+      await save.tick();
+      expect(save.requests).toHaveLength(1);
+    },
+  );
+  test("Use the saved text asks again for a later delivery during a choice", async () => {
     const save = mountSave();
     await save.change(B);
     act(() => save.rerender({ initialBody: REMOTE }));
     act(() => save.rerender({ initialBody: C }));
+    act(() => save.result.current.takeTheirs());
+    expect(save.result.current.body).toEqual(B);
+    expect(save.result.current.conflict).toMatchObject({
+      status: "choice",
+      head: revision(C),
+    });
     act(() => save.result.current.takeTheirs());
     expect(save.result.current.body).toEqual(C);
     expect(save.result.current.dirty).toBe(false);

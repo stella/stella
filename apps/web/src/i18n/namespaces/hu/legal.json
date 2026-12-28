@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "A csevegésben nem jelenik meg. Olyan eszközt igényel, amely ott nem érhető el: {tools}",
     "toolDescriptions": {
-      "anonymize": "Elrejti az ügyfelek nevét, a számlaszámokat és a címeket, mielőtt bármi egy AI-szolgáltatóhoz kerülne, a válaszban pedig visszaállítja őket.",
+      "anonymize": "Lecseréli a neveket, a számlaszámokat és a címeket, mielőtt bármi egy AI-szolgáltatóhoz kerülne, a válaszban pedig visszaállítja őket. Küldés előtt ellenőrizze a szöveget: a pontosság nem 100%-os.",
       "ares": "Cseh cégek keresése név vagy azonosítószám (IČO) alapján az állami nyilvántartásban.",
       "boe": "Hatályos spanyol jogszabályok, a napi közlöny és céghirdetmények keresése a hivatalos állami közlönyben.",
       "brreg": "Norvég cégek keresése név vagy azonosítószám (organisasjonsnummer) alapján az állami nyilvántartásban.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Foglalja össze a szerződés legfontosabb kötelezettségeit",
         "steps": {
           "anonymize": {
-            "body": "Küldés előtt elrejti a személyes adatokat, majd visszaállítja őket a válaszban.",
+            "body": "Küldés előtt lecseréli a személyes adatokat, majd visszaállítja őket a válaszban. Előbb ellenőrizze a szöveget: a pontosság nem 100%-os.",
             "title": "Küldés anonimizálva",
             "when": "Akkor kapcsolja be, ha a szöveg személyes adatot tartalmaz, és a kérdés nem azon múlik, kik a felek. Hagyja kikapcsolva, ha éppen a személyazonosság a lényeg, például összeférhetetlenségi vizsgálatnál: a helyőrzők pontosan azt tüntetik el, amire rákérdez."
           },
@@ -703,6 +703,8 @@
     "bookTab": "Könyv",
     "bookUnreadable": "Ez a fájl nem olvasható. Távolítsa el, vagy javítsa ki, és nyissa meg újra.",
     "caseLawHeading": "Ítélkezési gyakorlat",
+    "chapterProgress": "{current}. fejezet, összesen {total}",
+    "chapters": "Fejezetek",
     "checkOriginalText": "Előfordulhat, hogy a szakasz egyes karakterei olvashatatlanok. Idézés előtt ellenőrizze az eredetit.",
     "chooseFiles": "Fájlok kiválasztása",
     "citationMissing": "Hiányzik a könyv adataiból: {details}",
@@ -782,7 +784,7 @@
     "filterCollectionsPlaceholder": "Gyűjtemények szűrése…",
     "filterPrivate": "Privát",
     "filterShared": "Megosztott",
-    "findAction": "Keresés",
+    "findInBook": "Keresés a könyvben",
     "footnotesHeading": "Lábjegyzetek",
     "frontMatterBlockUnread": "{line}. sor: a fájl elején álló mezők nem olvashatók, ezért szövegként maradnak a könyvben. Javítsa ki őket a fájlban.",
     "frontMatterCommentsOnUnread": "{line}. sor: a „comments-on” nem egy jogszabály címe. A címsorok nem kapcsolódnak jogszabályhoz, amíg ki nem javítja a fájlt.",
@@ -853,9 +855,7 @@
     "searchBooksPlaceholder": "Könyvek, szerzők, jogszabályok keresése…",
     "searchEmptyHint": "Írjon be szöveget a kiadás összes fejezetében való kereséshez.",
     "searchInBookPlaceholder": "Keresés ebben a könyvben…",
-    "searchTab": "Keresés",
     "searching": "Keresés folyamatban…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Megjelenés éve",
     "sourceFileLabel": "Forrásfájl",
     "sourceFilesHeading": "Forrásfájlok",
@@ -1847,10 +1847,14 @@
   "lawHome": {
     "clearRecent": "Előzmények törlése",
     "clearRecentConfirmation": "Törli az összes legutóbbi keresését, határozatát és jogszabályát ebben a szervezetben? Ez a művelet nem vonható vissza.",
+    "courtsIn": "Bíróságok ({country})",
+    "decisionsByYear": "Elérhető határozatok évenként",
+    "findCourt": "Bíróság keresése",
     "importFailed": "A helyi előzményeket nem sikerült importálni. Továbbra is ezen az eszközön vannak mentve.",
     "inForceFrom": "Hatálybalépés: {date}",
+    "newAndChangedLaws": "Új és módosított törvények",
+    "newFromHighestCourts": "A legfelsőbb bíróságok legújabb határozatai",
     "noRecent": "Még nincs legutóbbi tevékenység",
-    "prompt": "Mit keres?",
     "recent": "Legutóbbiak",
     "recentCasesFilter": "Határozatok",
     "recentLoadFailed": "A legutóbbi tevékenységet nem sikerült betölteni.",
@@ -1858,7 +1862,6 @@
     "recentUpdateFailed": "A legutóbbi tevékenységet nem sikerült frissíteni.",
     "searchLabel": "Keresés a jogi adatbázisban",
     "searchPlaceholder": "Ügyszám, jogszabályszám, ECLI vagy kulcsszavak",
-    "signals": "Jelzések",
     "topCourts": "A legfelsőbb bíróságoktól"
   },
   "legalReader": {

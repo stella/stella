@@ -9,8 +9,12 @@ const { cleanup, render, waitFor } = await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const messages = (await import("@/i18n/langs/en.json")).default;
-const { CaseLawBrowseLink, CaseLawBrowsePager, PublicLawHubHeader } =
-  await import("./public-law-hub");
+const {
+  CaseLawBrowseLink,
+  CaseLawBrowsePager,
+  PublicLawHubHeader,
+  PublicLawHubSection,
+} = await import("./public-law-hub");
 const { PublicLawHubLayout } = await import("./public-law-hub.pending");
 
 const COURT_LABEL = "court";
@@ -87,6 +91,25 @@ describe("public law hub links", () => {
       "/law/cze/courts/nejvyssi-soud/2023",
       "/law/cze/courts/nejvyssi-soud/2023/05/07",
     ]);
+  });
+
+  test("every court remains linked beyond the first twelve rows", async () => {
+    const courts = Array.from({ length: 14 }, (_, index) => `court-${index}`);
+    const hrefs = await renderHrefs(
+      <PublicLawHubSection>
+        {courts.map((court) => (
+          <li key={court}>
+            <CaseLawBrowseLink
+              countryParam="cze"
+              target={{ level: "court", court }}
+            >
+              {court}
+            </CaseLawBrowseLink>
+          </li>
+        ))}
+      </PublicLawHubSection>,
+    );
+    expect(hrefs).toEqual(courts.map((court) => `/law/cze/courts/${court}`));
   });
 
   test("the pager links every earlier page and the next one", async () => {

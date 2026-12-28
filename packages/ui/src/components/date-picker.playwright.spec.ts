@@ -234,3 +234,32 @@ test("Alt+Down starts on the typed day after browsing another month", async ({
   await page.keyboard.press("Enter");
   await expect(input).toHaveValue("March 7, 2028");
 });
+
+test("the preview and saved date agree across New Year", async ({ page }) => {
+  await installBrowserClock(page, new Date("2026-12-28T12:00:00Z"));
+  await openFixture(page);
+  const input = page.locator("#field");
+  await input.fill("1/3");
+  await expect(
+    page.getByText("January 3, 2027", { exact: true }),
+  ).toBeVisible();
+  await input.press("Enter");
+  await expect(input).toHaveValue("January 3, 2027");
+  await input.fill("12/28/2020");
+  await input.press("Enter");
+  await page.locator("#empty-field").fill("1/3");
+  await expect(
+    page.getByText("January 3, 2021", { exact: true }),
+  ).toBeVisible();
+});
+
+test("an editable filter end follows its start even when last October is closer", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const end = page.getByRole("textbox", { name: "Period end" });
+  await end.fill("10/1");
+  await expect(
+    page.getByText("October 1, 2026", { exact: true }),
+  ).toBeVisible();
+});

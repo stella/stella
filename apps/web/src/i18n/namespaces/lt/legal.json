@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Pokalbyje nesiūloma. Reikia įrankio, kuris ten nepasiekiamas: {tools}",
     "toolDescriptions": {
-      "anonymize": "Prieš ką nors išsiunčiant DI paslaugų teikėjui, paslepia klientų vardus, sąskaitų numerius ir adresus, o jums juos atkuria.",
+      "anonymize": "Prieš ką nors išsiunčiant DI paslaugų teikėjui, pakeičia vardus, sąskaitų numerius ir adresus, o atsakyme juos atkuria. Prieš siųsdami patikrinkite tekstą: tikslumas nėra šimtaprocentinis.",
       "ares": "Raskite Čekijos įmonę valstybės registre pagal pavadinimą arba kodą (IČO).",
       "boe": "Raskite galiojančius Ispanijos įstatymus, kasdienius oficialaus valstybės leidinio numerius ir jame skelbiamus įmonių pranešimus.",
       "brreg": "Raskite Norvegijos įmonę valstybės registre pagal pavadinimą arba kodą (organisasjonsnummer).",
@@ -573,7 +573,7 @@
         "examplePrompt": "Apibendrinkite pagrindines šios sutarties prievoles",
         "steps": {
           "anonymize": {
-            "body": "Prieš siunčiant paslepia asmens duomenis, o atsakyme juos atkuria.",
+            "body": "Prieš siunčiant pakeičia asmens duomenis, o atsakyme juos atkuria. Pirmiausia patikrinkite tekstą: tikslumas nėra šimtaprocentinis.",
             "title": "Siųsti nuasmenintai",
             "when": "Įjunkite, kai tekste yra asmens duomenų, o klausimas nepriklauso nuo to, kas yra šalys. Palikite išjungtą, kai svarbiausia būtent tapatybė, pavyzdžiui, tikrinant interesų konfliktą: vietaženkliai pašalina būtent tai, ko klausiate."
           },
@@ -703,6 +703,8 @@
     "bookTab": "Knyga",
     "bookUnreadable": "Šio failo perskaityti nepavyksta. Pašalinkite jį arba pataisykite ir atverkite iš naujo.",
     "caseLawHeading": "Teismų praktika",
+    "chapterProgress": "{current} skyrius iš {total}",
+    "chapters": "Skyriai",
     "checkOriginalText": "Kai kurie šio skyriaus ženklai gali būti neįskaitomi. Prieš cituodami patikrinkite originalą.",
     "chooseFiles": "Pasirinkti failus",
     "citationMissing": "Knygos duomenyse trūksta: {details}",
@@ -782,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtruoti kolekcijas…",
     "filterPrivate": "Privačios",
     "filterShared": "Bendrinamos",
-    "findAction": "Ieškoti",
+    "findInBook": "Ieškoti knygoje",
     "footnotesHeading": "Išnašos",
     "frontMatterBlockUnread": "{line} eilutė: failo pradžioje esančių laukų perskaityti nepavyksta, todėl jie lieka knygoje kaip tekstas. Pataisykite juos faile.",
     "frontMatterCommentsOnUnread": "{line} eilutė: „comments-on“ nėra teisės akto adresas. Antraštės nebus susietos su jokiu teisės aktu, kol nepataisysite failo.",
@@ -853,9 +855,7 @@
     "searchBooksPlaceholder": "Ieškoti knygų, autorių, teisės aktų…",
     "searchEmptyHint": "Įveskite tekstą, kad ieškotumėte visuose šio leidimo skyriuose.",
     "searchInBookPlaceholder": "Ieškoti šioje knygoje…",
-    "searchTab": "Ieškoti",
     "searching": "Ieškoma…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Išleidimo metai",
     "sourceFileLabel": "Šaltinio failas",
     "sourceFilesHeading": "Šaltinio failai",
@@ -1847,10 +1847,14 @@
   "lawHome": {
     "clearRecent": "Išvalyti naujausius",
     "clearRecentConfirmation": "Ištrinti visas jūsų naujausias paieškas, teismų sprendimus ir teisės aktus šioje organizacijoje? Šio veiksmo negalima atšaukti.",
+    "courtsIn": "Teismai ({country})",
+    "decisionsByYear": "Prieinami sprendimai pagal metus",
+    "findCourt": "Rasti teismą",
     "importFailed": "Vietinės istorijos nepavyko importuoti. Ji vis dar išsaugota šiame įrenginyje.",
     "inForceFrom": "Įsigalioja {date}",
+    "newAndChangedLaws": "Nauji ir pakeisti įstatymai",
+    "newFromHighestCourts": "Naujausi aukščiausiųjų teismų sprendimai",
     "noRecent": "Naujausios veiklos dar nėra",
-    "prompt": "Ko ieškote?",
     "recent": "Naujausi",
     "recentCasesFilter": "Sprendimai",
     "recentLoadFailed": "Naujausios veiklos nepavyko įkelti.",
@@ -1858,7 +1862,6 @@
     "recentUpdateFailed": "Naujausios veiklos nepavyko atnaujinti.",
     "searchLabel": "Ieškoti teisės duomenų bazėje",
     "searchPlaceholder": "Bylos numeris, akto numeris, ECLI arba raktažodžiai",
-    "signals": "Signalai",
     "topCourts": "Iš aukščiausiųjų teismų"
   },
   "legalReader": {

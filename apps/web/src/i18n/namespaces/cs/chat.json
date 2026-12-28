@@ -24,6 +24,10 @@
     "title": "Používejte aplikaci stella ve svém AI asistentovi"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} hlásí problém s platbou. Zkontrolujte u poskytovatele kredit a platební údaje a zkuste to znovu.",
+      "key": "{provider} nepřijímá klíč API. Vyměňte ho v nastavení AI."
+    },
     "chooseRewriteInstruction": "Možnosti úpravy",
     "editWithAI": "Upravit pomocí AI",
     "enterRewriteInstruction": "Zadejte pokyny k přeformulování.",
@@ -82,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Jana Dvořáková</person1> může po <person2>Petru Svobodovi</person2> požadovat zaplacení dluhu i s úroky z prodlení.",
       "off": "Anonymizovaný režim AI je vypnutý: AI dostane text tak, jak jste ho napsali, i s osobními údaji.",
-      "on": "Anonymizovaný režim AI je zapnutý: osobní údaje se před odesláním nahradí zástupnými hodnotami a v odpovědi se zase doplní.",
+      "on": "Anonymizovaný režim AI je zapnutý: osobní údaje se před odesláním nahradí zástupnými hodnotami a v odpovědi se zase doplní. Přesnost není stoprocentní.",
       "prompt": "Připrav odpověď <person1>Janě Dvořákové</person1> (r. č. <nationalId>856212/1234</nationalId>, <address>Lipová 14, Brno</address>) ohledně dluhu <person2>Petra Svobody</person2>.",
       "steps": {
         "answered": "AI odpoví",
@@ -280,7 +284,7 @@
       "cannotOpenYet": "{names}: zatím bez přístupu k tomuto chatu.",
       "earlierVersion": "Komentáře ke starší verzi odpovědi",
       "notSharedYet": "Zatím nesdíleno",
-      "onlyPeople": "Vidí jen lidé.",
+      "onlyPeople": "Váš komentář si může přečíst každý, kdo má přístup k tomuto chatu. AI ho neposíláme.",
       "shareAndComment": "Sdílet ke čtení a okomentovat",
       "shareExplained": "Sdílením se zpřístupní celý chat, i pozdější zprávy. AI tu pak přestane používat vaši osobní paměť a konektory."
     },
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Běhy agenta tu nejsou k dispozici. Obraťte se na správce pracovního prostoru.",
     "sendErrorAnonymizationBlocked": "stella nedokázala anonymizovat jednu přílohu, takže se nic neodeslalo. Odeberte soubor, nebo odešlete zprávu bez anonymizace.",
     "sendErrorAnonymizationFailed": "stella nedokázala tuto zprávu anonymizovat, takže se nic neodeslalo. Zkuste to za chvíli znovu.",
+    "sendErrorAnonymizationLimit": "Tento chat už nedokáže anonymizovat další jména a údaje. Pokračujte prosím v novém chatu.",
     "sendErrorAnonymizedToolMedia": "Tento chat obsahuje obrázek nebo soubor z nástroje, který stella neumí anonymizovat, takže se nic neodeslalo. Začněte nový chat, nebo odešlete zprávu bez anonymizace.",
     "sendErrorAttachmentNoText": "V přiloženém souboru není text, který by stella dokázala přečíst. Odeberte ho, nebo přiložte jiný soubor.",
     "sendErrorAttachmentUnreadable": "Jednu přílohu se nepodařilo načíst. Soubor se po přiložení mohl přesunout nebo změnit. Odeberte soubor, přiložte ho znovu a pak zprávu odešlete.",
@@ -1094,6 +1099,8 @@
     "threadFiles": {
       "title": "Soubory v tomto chatu"
     },
+    "threadGreeting": "Na co se chcete zeptat?",
+    "threadPlaceholder": "Napište svůj dotaz",
     "tool": {
       "add_comment": "Přidávání komentáře",
       "add_matter_member": "Přidat člena spisu",

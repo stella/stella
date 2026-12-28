@@ -21,6 +21,7 @@ import { sleep } from "@stll/concurrency/sleep";
 import { Temporal } from "@stll/time";
 
 import { CORPUS_SCHEMA_LANE_SHARED_PG_LOCK_SQL } from "@/api/db/corpus-schema-lane";
+import { lifecycleIn, lifecycleIs } from "@/api/db/literal-comparison";
 import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
@@ -106,11 +107,7 @@ import {
   settleRejectedCorpusProjectionMaterials,
   validateCorpusProjectionPayloadPolicy,
 } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
-import {
-  corpusIndexProjectionAppendRequestIsFull,
-  lifecycleIn,
-  lifecycleIs,
-} from "@/api/lib/legal-search/corpus-index-projection-sql";
+import { corpusIndexProjectionAppendRequestIsFull } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import {
   CORPUS_PROJECTION_APPEND_RETRY_BASE_MS,
   CORPUS_PROJECTION_APPEND_RETRY_CAP_MS,

@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Set up incoming correspondence before creating an address.",
     "addressTitle": "Matter email address",
+    "allMessages": "All messages",
     "attachmentCountMismatch": "Attachments in the original message: {expected, number}. Filed here: {linked, number}. Check the original message.",
     "authResults": {
       "fail": "Fail",
@@ -300,7 +301,29 @@
       "model": "AI",
       "source": "External source"
     },
-    "proposalView": "Suggestions: {view}",
+    "personal": {
+      "asks": "{name} asks you",
+      "bringBack": "Bring back",
+      "empty": "Nothing needs you right now.",
+      "finished": "Nothing finished in the last 30 days.",
+      "later": "Later",
+      "markSeen": "Mark as seen",
+      "needsYou": "Needs you",
+      "newHearing": "New hearing notice",
+      "nextDays": "Next 7 days",
+      "noDate": "No date",
+      "openTask": "Open task",
+      "optionalDate": "Due date (optional)",
+      "passOn": "Pass on",
+      "passedBy": "Passed on by {name}",
+      "taskChanged": "The task has changed since you last saw it.",
+      "updateFailed": "The Inbox item could not be updated. Try again.",
+      "waiting": "Nothing is waiting on someone else.",
+      "withOthers": "With others",
+      "yesterday": "Yesterday",
+      "yourDeadline": "Your deadline",
+      "yourTask": "Your task"
+    },
     "scout": {
       "documentDeadlines": "Document deadlines",
       "documentReview": "Playbook review",
@@ -325,9 +348,7 @@
       "safe": "Safe"
     },
     "view": {
-      "new": "New",
-      "resolved": "Resolved",
-      "snoozed": "Snoozed"
+      "new": "New"
     }
   },
   "lists": {
@@ -851,8 +872,10 @@
       },
       "emptyFile": "The file is empty.",
       "fileTooLarge": "The file is larger than {limit, number} MB.",
+      "firstRow": "First row",
       "includeReferenceNumber": "Include reference number",
       "itemLimitReached": "This matter has reached its item limit.",
+      "lastRow": "Last row",
       "ocrAlreadyProcessed": "Text recognition has already completed",
       "ocrBatchHelp": "Queued documents are processed in the next OCR batch.",
       "ocrQueueFailed": "Couldn't queue text recognition",
@@ -925,7 +948,10 @@
       "removeMetadata": "Remove document metadata",
       "renamedToAvoidConflicts": "{count, plural, one {# file renamed to avoid conflicts} other {# files renamed to avoid conflicts}}",
       "retryFailed": "Retry {count, plural, one {# file} other {# files}}",
+      "rowDetails": "Row details",
+      "rowNumber": "Row {number}",
       "scrubFailed": "This file's metadata could not be removed, so nothing was downloaded",
+      "sheet": "Sheet",
       "unscannedContent": {
         "encrypted": "Some files inside are password-protected, so they weren’t checked for threats.",
         "unsupportedCompression": "Some files inside are compressed in a format stella can’t read, so they weren’t checked for threats."
@@ -1659,7 +1685,6 @@
         "table": "Table",
         "timeline": "Timeline"
       },
-      "newView": "{layoutType, select, other {New {layout}}}",
       "noFilterResults": "No items match these filters",
       "noFilterResultsHint": "They would show up here if you removed some filters.",
       "noFindResultsHint": "Try a shorter term, or search in more columns.",
@@ -1682,6 +1707,7 @@
           "exportAgain": "Export it again from the matter.",
           "failed": "The report could not be made",
           "gone": "This report is no longer available",
+          "matterReport": "Matter report",
           "preparing": "Preparing your report",
           "preparingDetail": "You can leave this page. The report is made in the background.",
           "title": "Report export"

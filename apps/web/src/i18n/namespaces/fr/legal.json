@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Non proposée dans les conversations. Elle nécessite un outil qui n'y est pas disponible : {tools}",
     "toolDescriptions": {
-      "anonymize": "Masque les noms de clients, les numéros de compte et les adresses avant tout envoi à un fournisseur d’IA, puis les rétablit pour vous.",
+      "anonymize": "Remplace les noms, les numéros de compte et les adresses avant tout envoi à un fournisseur d’IA, puis les rétablit dans la réponse. Vérifiez votre texte avant de l’envoyer : la précision n’est pas de 100 %.",
       "ares": "Recherche une entreprise tchèque par nom ou numéro (IČO) dans le registre officiel.",
       "boe": "Trouve dans le journal officiel espagnol les lois en vigueur, les éditions quotidiennes et les annonces relatives aux sociétés.",
       "brreg": "Recherche une entreprise norvégienne par nom ou numéro (organisasjonsnummer) dans le registre officiel.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Résumez les principales obligations de ce contrat",
         "steps": {
           "anonymize": {
-            "body": "Masque les données personnelles avant l’envoi, puis les réaffiche dans la réponse.",
+            "body": "Remplace les données personnelles avant l’envoi, puis les rétablit dans la réponse. Vérifiez d’abord votre texte : la précision n’est pas de 100 %.",
             "title": "Envoyer en mode anonymisé",
             "when": "Activez-le quand le texte contient des données personnelles et que la question ne dépend pas de l'identité des parties. Laissez-le désactivé quand l'identité est précisément l'objet, par exemple un contrôle de conflits d'intérêts : les marqueurs retirent exactement ce sur quoi vous interrogez."
           },
@@ -703,6 +703,8 @@
     "bookTab": "Ouvrage",
     "bookUnreadable": "Ce fichier est illisible. Retirez-le, ou corrigez-le puis ouvrez-le à nouveau.",
     "caseLawHeading": "Jurisprudence",
+    "chapterProgress": "Chapitre {current} sur {total}",
+    "chapters": "Chapitres",
     "checkOriginalText": "Certains caractères de cette section peuvent être illisibles. Vérifiez le texte original avant de le citer.",
     "chooseFiles": "Choisir des fichiers",
     "citationMissing": "Manque dans les informations du livre : {details}",
@@ -782,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtrer les collections…",
     "filterPrivate": "Privées",
     "filterShared": "Partagées",
-    "findAction": "Rechercher",
+    "findInBook": "Rechercher dans le livre",
     "footnotesHeading": "Notes de bas de page",
     "frontMatterBlockUnread": "Ligne {line} : les champs au début du fichier sont illisibles et restent donc dans le livre sous forme de texte. Corrigez-les dans le fichier.",
     "frontMatterCommentsOnUnread": "Ligne {line} : « comments-on » n’est pas l’adresse d’un texte. Les titres ne sont liés à aucun texte tant que vous ne corrigez pas le fichier.",
@@ -853,9 +855,7 @@
     "searchBooksPlaceholder": "Rechercher des ouvrages, auteurs, textes de loi…",
     "searchEmptyHint": "Saisissez un texte pour rechercher dans tous les chapitres de cette édition.",
     "searchInBookPlaceholder": "Rechercher dans cet ouvrage…",
-    "searchTab": "Rechercher",
     "searching": "Recherche en cours…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Année de publication",
     "sourceFileLabel": "Fichier source",
     "sourceFilesHeading": "Fichiers sources",
@@ -1847,10 +1847,14 @@
   "lawHome": {
     "clearRecent": "Effacer les éléments récents",
     "clearRecentConfirmation": "Supprimer toutes vos recherches, décisions et textes législatifs récents dans cette organisation ? Cette action est irréversible.",
+    "courtsIn": "Juridictions ({country})",
+    "decisionsByYear": "Décisions disponibles par année",
+    "findCourt": "Rechercher une juridiction",
     "importFailed": "L’historique local n’a pas pu être importé. Il est toujours enregistré sur cet appareil.",
     "inForceFrom": "En vigueur à partir du {date}",
+    "newAndChangedLaws": "Lois nouvelles et modifiées",
+    "newFromHighestCourts": "Dernières décisions des plus hautes juridictions",
     "noRecent": "Aucune activité récente",
-    "prompt": "Que cherchez-vous ?",
     "recent": "Récents",
     "recentCasesFilter": "Décisions",
     "recentLoadFailed": "L’activité récente n’a pas pu être chargée.",
@@ -1858,7 +1862,6 @@
     "recentUpdateFailed": "L’activité récente n’a pas pu être mise à jour.",
     "searchLabel": "Rechercher dans la base juridique",
     "searchPlaceholder": "Numéro d'affaire, numéro de texte, ECLI ou mots-clés",
-    "signals": "Signaux",
     "topCourts": "Des juridictions suprêmes"
   },
   "legalReader": {

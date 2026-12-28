@@ -43,7 +43,6 @@ export default createSafeRootHandler(
   config,
   async function* ({ safeDb, session, user, params, body, recordAuditEvent }) {
     const name = yield* normalizeStyleSetName(body.name);
-    const fileName = styleSetExportFileName(name);
     const row = yield* Result.await(
       safeDb(async (tx) => {
         await lockStyleSetForEdit(tx, params.styleSetId);
@@ -60,14 +59,19 @@ export default createSafeRootHandler(
         if (!existing) {
           return null;
         }
-        if (existing.name === name && existing.fileName === fileName) {
+        if (existing.name === name) {
           return existing;
         }
 
         const { updatedAt, updatedBy } = libraryEdit(user.id);
         const [updated] = await tx
           .update(styleSets)
-          .set({ name, fileName, updatedAt, updatedBy })
+          .set({
+            name,
+            fileName: styleSetExportFileName(name),
+            updatedAt,
+            updatedBy,
+          })
           .where(active)
           .returning(styleSetColumns);
 

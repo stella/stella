@@ -895,10 +895,11 @@
     "starts_with": "commence par"
   },
   "guidance": {
-    "notCaseLaw": "Lignes directrices émises par un régulateur. Il ne s’agit pas d’une décision de justice.",
+    "notCaseLaw": "Orientations réglementaires et non décision de justice",
     "openAtPublisher": "Ouvrir chez l’éditeur",
     "source": "Source : {attribution}",
-    "textUnavailable": "Le texte de ce document n’est pas disponible ici. Consultez-le chez l’éditeur."
+    "textUnavailable": "Le texte de ce document n’est pas disponible ici. Consultez-le chez l’éditeur.",
+    "title": "Orientations"
   },
   "navigation": {
     "chat": "Conversation",
@@ -949,6 +950,8 @@
     "aiRefine": "Améliorer la requête avec l’IA",
     "caseLawEmptyState": "Commencez à saisir pour rechercher des décisions de justice.",
     "chatCoveragePartial": "Les conversations n’ont pas toutes été parcourues en entier.",
+    "clearRecent": "Effacer les recherches récentes",
+    "clearRecentFailed": "Impossible d’effacer les recherches récentes.",
     "continueInChat": "Continuer dans une conversation",
     "dateFrom": "Du",
     "dateTo": "Au",
@@ -959,11 +962,11 @@
     "enterQueryToRefine": "Saisissez une requête pour l’affiner.",
     "enterRegistryCredential": "Saisissez l’identifiant du registre.",
     "estimatedResultCount": "{count, plural, one {Environ # résultat} other {Environ # résultats} many {Environ # résultats}}",
-    "hintAskAI": "<kbd>Tab</kbd> demander à l’IA",
-    "hintClear": "<kbd>Esc</kbd> effacer",
-    "hintClose": "<kbd>Esc</kbd> fermer",
-    "hintNavigate": "<kbd>↑↓</kbd> naviguer",
-    "hintOpen": "<kbd>↵</kbd> ouvrir",
+    "hidePreview": "Masquer l’aperçu",
+    "hintAskAI": "<kbd>Tab</kbd> Demander à l’IA",
+    "hintClose": "<kbd>Esc</kbd> Fermer",
+    "hintNavigate": "<kbd>↑↓</kbd> Sélectionner",
+    "hintOpen": "<kbd>↵</kbd> Ouvrir",
     "kinds": {
       "caseLaw": "Jurisprudence",
       "chat": "Conversation",
@@ -973,6 +976,7 @@
       "message": "Message",
       "task": "Tâche"
     },
+    "matchPosition": "Occurrence {current} sur {total}",
     "mimeType": "Type de fichier",
     "miss": {
       "failed": "Impossible de rechercher dans le reste de stella.",
@@ -1007,8 +1011,24 @@
     "registryCredentialUserAgentHint": "Saisissez le nom de votre organisation et une adresse e-mail de contact. Ces informations seront enregistrées de manière sécurisée pour toute votre organisation.",
     "registryDetails": {
       "actingClause": "Pouvoir de représentation",
+      "companiesHouseStatus": {
+        "administration": "Sous administration judiciaire",
+        "closed": "Fermée",
+        "convertedClosed": "Transformée ou fermée",
+        "dissolved": "Dissoute",
+        "insolvencyProceedings": "En procédure d’insolvabilité",
+        "liquidation": "En liquidation",
+        "receivership": "Sous séquestre",
+        "registered": "Immatriculée",
+        "removed": "Radiée du registre",
+        "unknown": "Statut inconnu",
+        "voluntaryArrangement": "Accord volontaire"
+      },
+      "companyDetails": "Informations sur la société",
+      "copyWording": "Copier le texte",
       "courtFile": "Numéro de dossier",
       "dissolved": "Dissolution",
+      "editFormat": "Modifier le format",
       "enrichmentUnavailable": "Les informations du registre du commerce sont temporairement indisponibles",
       "entered": "Immatriculation",
       "established": "Constitution",
@@ -1031,7 +1051,6 @@
     "registryVatHint": "VIES vérifie les numéros de TVA, pas les noms de sociétés. Saisissez un numéro de TVA avec son préfixe pays (p. ex. CZ27082440) ; le format dépend du pays.",
     "renameSearchTitle": "Renommer la recherche enregistrée",
     "requestCountry": "Demander l’ajout d’un pays",
-    "resizeFilters": "Redimensionner la colonne des filtres",
     "resizePreview": "Redimensionner la colonne d’aperçu",
     "resultCount": "{count, plural, one {# résultat} other {# résultats} many {# résultats}}",
     "saveSearch": "Enregistrer la recherche",
@@ -1050,7 +1069,8 @@
     "scopePlaceholderRegistries": "Rechercher dans les <scope>registres</scope>…",
     "scopeRegistries": "Registres",
     "searchRegistries": "Rechercher dans les registres",
-    "summaryAction": "Résumer les meilleurs résultats",
+    "showPreview": "Afficher l’aperçu",
+    "summaryAction": "Résumer les résultats",
     "summaryError": "Résumé indisponible",
     "summaryLoading": "Résumé des résultats…",
     "summaryPrompt": "Utilise les meilleurs résultats et leur contenu pour rédiger une réponse courte.",

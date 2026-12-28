@@ -447,7 +447,12 @@ const handleListClausesTool: TypedMcpToolHandler<
     );
   }
   let clauses: ListedClause[] = listed.value.items.map((item) => {
-    const { createdAt, updatedAt, ...clause } = withoutLibraryEditor(item);
+    const {
+      createdAt,
+      updatedAt,
+      preview: _preview,
+      ...clause
+    } = withoutLibraryEditor(item);
     return {
       ...clause,
       createdAt: createdAt.toISOString(),

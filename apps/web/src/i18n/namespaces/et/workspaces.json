@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Seadistage enne aadressi loomist sissetulev kirjavahetus.",
     "addressTitle": "Toimiku e-posti aadress",
+    "allMessages": "Kõik sõnumid",
     "attachmentCountMismatch": "Algse sõnumi manuseid: {expected, number}. Siin salvestatud: {linked, number}. Kontrollige algset sõnumit.",
     "authResults": {
       "fail": "Ebaõnnestunud",
@@ -300,7 +301,29 @@
       "model": "AI",
       "source": "Väline allikas"
     },
-    "proposalView": "Soovitused: {view}",
+    "personal": {
+      "asks": "{name} palub Teil seda teha",
+      "bringBack": "Tooge tagasi",
+      "empty": "Praegu pole Teil midagi teha.",
+      "finished": "Viimase 30 päeva jooksul pole midagi lõpetatud.",
+      "later": "Hiljem",
+      "markSeen": "Märkige vaadatuks",
+      "needsYou": "Teie teha",
+      "newHearing": "Uus istungiteade",
+      "nextDays": "Järgmised 7 päeva",
+      "noDate": "Kuupäevata",
+      "openTask": "Ava ülesanne",
+      "optionalDate": "Tähtaeg (valikuline)",
+      "passOn": "Andke edasi",
+      "passedBy": "Edastas {name}",
+      "taskChanged": "Ülesanne on pärast viimast vaatamist muutunud.",
+      "updateFailed": "Postkasti kirjet ei saanud uuendada. Proovige uuesti.",
+      "waiting": "Teiste järel pole vaja oodata.",
+      "withOthers": "Teiste käes",
+      "yesterday": "Eile",
+      "yourDeadline": "Teie tähtaeg",
+      "yourTask": "Teie ülesanne"
+    },
     "scout": {
       "documentDeadlines": "Dokumendi tähtajad",
       "documentReview": "Playbooki ülevaatus",
@@ -325,9 +348,7 @@
       "safe": "Ohutu"
     },
     "view": {
-      "new": "Uued",
-      "resolved": "Lahendatud",
-      "snoozed": "Edasi lükatud"
+      "new": "Uued"
     }
   },
   "lists": {
@@ -851,8 +872,10 @@
       },
       "emptyFile": "Fail on tühi.",
       "fileTooLarge": "Fail on suurem kui {limit, number} MB.",
+      "firstRow": "Esimene rida",
       "includeReferenceNumber": "Lisa viitenumber",
       "itemLimitReached": "See toimik on jõudnud üksuste piirini.",
+      "lastRow": "Viimane rida",
       "ocrAlreadyProcessed": "Tekstituvastus on juba lõpetatud",
       "ocrBatchHelp": "Järjekorras olevad dokumendid töödeldakse järgmises OCR-i paketis.",
       "ocrQueueFailed": "Tekstituvastust ei õnnestunud järjekorda lisada",
@@ -925,7 +948,10 @@
       "removeMetadata": "Eemalda dokumendi metaandmed",
       "renamedToAvoidConflicts": "{count, plural, one {# fail nimetati konfliktide vältimiseks ümber} other {# faili nimetati konfliktide vältimiseks ümber}}",
       "retryFailed": "Proovi uuesti {count, plural, one {# faili} other {# faili}}",
+      "rowDetails": "Rea andmed",
+      "rowNumber": "Rida {number}",
       "scrubFailed": "Selle faili metaandmeid ei õnnestunud eemaldada, seega ei laaditud midagi alla",
+      "sheet": "Leht",
       "unscannedContent": {
         "encrypted": "Mõned sees olevad failid on parooliga kaitstud, seega ei kontrollitud neid ohtude suhtes.",
         "unsupportedCompression": "Mõned sees olevad failid on tihendatud vormingus, mida stella lugeda ei oska, seega ei kontrollitud neid ohtude suhtes."
@@ -1659,7 +1685,6 @@
         "table": "Tabel",
         "timeline": "Ajajoon"
       },
-      "newView": "{layoutType, select, other {Uus {layout}}}",
       "noFilterResults": "Ükski üksus ei vasta nendele filtritele",
       "noFilterResultsHint": "Nende eemaldamisel kuvataks üksused siin.",
       "noFindResultsHint": "Proovi lühemat otsingusõna või otsi rohkematest veergudest.",
@@ -1682,6 +1707,7 @@
           "exportAgain": "Eksportige see toimikust uuesti.",
           "failed": "Aruannet ei õnnestunud koostada",
           "gone": "See aruanne ei ole enam saadaval",
+          "matterReport": "Toimiku aruanne",
           "preparing": "Aruannet koostatakse",
           "preparingDetail": "Võite sellelt lehelt lahkuda. Aruanne koostatakse taustal.",
           "title": "Aruande eksport"

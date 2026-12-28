@@ -164,7 +164,14 @@ export const chatArea = {
       "navigation",
       "messages",
     ],
-    [tags.chatAboutDocument]: ["send", "navigation", "messages"],
+    [tags.chatAboutDocument]: [
+      "send",
+      "navigation",
+      "messages",
+      "comment-on-answer",
+      "navigation",
+      "chat-comments",
+    ],
     [tags.chatCreatesDocument]: [
       "send",
       "create-document",
@@ -308,6 +315,11 @@ export const chatArea = {
     },
     "share-chat": {
       pattern: /^POST \/v1\/chat\/threads\/(?<threadId>[^/]+)\/shares$/u,
+      domain: "chat",
+    },
+    "comment-on-answer": {
+      pattern:
+        /^POST \/v1\/chat\/threads\/(?<threadId>[^/]+)\/messages\/[^/]+\/comments$/u,
       domain: "chat",
     },
     "unshare-chat": {
@@ -505,6 +517,9 @@ export const chatArea = {
     template: { pattern: /^GET \/v1\/templates\/(?<templateId>[^/]+)$/u },
     title: {
       pattern: /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u,
+    },
+    "chat-comments": {
+      pattern: /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/comments$/u,
     },
     "chat-shares": {
       pattern: /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/shares$/u,

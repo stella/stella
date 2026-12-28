@@ -895,10 +895,11 @@
     "starts_with": "ezzel kezdődik"
   },
   "guidance": {
-    "notCaseLaw": "Szabályozó hatóság által kiadott iránymutatás. Ez nem bírósági határozat.",
+    "notCaseLaw": "Hatósági útmutató, nem bírósági határozat",
     "openAtPublisher": "Megnyitás a kiadónál",
     "source": "Forrás: {attribution}",
-    "textUnavailable": "A dokumentum szövege itt nem érhető el. Olvassa el a kiadónál."
+    "textUnavailable": "A dokumentum szövege itt nem érhető el. Olvassa el a kiadónál.",
+    "title": "Útmutató"
   },
   "navigation": {
     "chat": "Csevegés",
@@ -949,6 +950,8 @@
     "aiRefine": "Keresés javítása AI-val",
     "caseLawEmptyState": "Kezdjen el gépelni a bírósági határozatok közötti kereséshez.",
     "chatCoveragePartial": "Nem minden csevegésben történt teljes keresés.",
+    "clearRecent": "Legutóbbi keresések törlése",
+    "clearRecentFailed": "Nem sikerült törölni a legutóbbi kereséseket.",
     "continueInChat": "Folytatás a csevegésben",
     "dateFrom": "Mettől",
     "dateTo": "Meddig",
@@ -959,11 +962,11 @@
     "enterQueryToRefine": "Adja meg a pontosítani kívánt keresőkifejezést.",
     "enterRegistryCredential": "Adja meg a nyilvántartás hitelesítési adatát.",
     "estimatedResultCount": "{count, plural, one {Körülbelül # találat} other {Körülbelül # találat}}",
+    "hidePreview": "Előnézet elrejtése",
     "hintAskAI": "<kbd>Tab</kbd> AI megkérdezése",
-    "hintClear": "<kbd>Esc</kbd> törlés",
-    "hintClose": "<kbd>Esc</kbd> bezárás",
-    "hintNavigate": "<kbd>↑↓</kbd> navigálás",
-    "hintOpen": "<kbd>↵</kbd> megnyitás",
+    "hintClose": "<kbd>Esc</kbd> Bezárás",
+    "hintNavigate": "<kbd>↑↓</kbd> Kijelölés",
+    "hintOpen": "<kbd>↵</kbd> Megnyitás",
     "kinds": {
       "caseLaw": "Ítélkezési gyakorlat",
       "chat": "Csevegés",
@@ -973,6 +976,7 @@
       "message": "Üzenet",
       "task": "Feladat"
     },
+    "matchPosition": "Találat: {current}/{total}",
     "mimeType": "Fájltípus",
     "miss": {
       "failed": "A stella többi részében nem sikerült keresni.",
@@ -1007,8 +1011,24 @@
     "registryCredentialUserAgentHint": "Adja meg a szervezet nevét és egy kapcsolattartási e-mail-címet. Az adatokat biztonságosan mentjük a szervezet minden tagja számára.",
     "registryDetails": {
       "actingClause": "Képviselet módja",
+      "companiesHouseStatus": {
+        "administration": "Vagyonfelügyelő irányítása alatt",
+        "closed": "Bezárt",
+        "convertedClosed": "Átalakult vagy bezárt",
+        "dissolved": "Megszűnt",
+        "insolvencyProceedings": "Fizetésképtelenségi eljárás alatt",
+        "liquidation": "Felszámolás alatt",
+        "receivership": "Gondnoki kezelés alatt",
+        "registered": "Bejegyezve",
+        "removed": "Törölve a nyilvántartásból",
+        "unknown": "Ismeretlen állapot",
+        "voluntaryArrangement": "Önkéntes egyezség"
+      },
+      "companyDetails": "Cégadatok",
+      "copyWording": "Szöveg másolása",
       "courtFile": "Ügyszám",
       "dissolved": "Megszűnés",
+      "editFormat": "Formátum szerkesztése",
       "enrichmentUnavailable": "A cégnyilvántartás adatai átmenetileg nem érhetők el",
       "entered": "Bejegyzés",
       "established": "Alapítás",
@@ -1031,7 +1051,6 @@
     "registryVatHint": "A VIES adószámokat ellenőriz, nem cégneveket. Adja meg a közösségi adószámot az országkóddal együtt (pl. CZ27082440); a formátum országonként eltér.",
     "renameSearchTitle": "Mentett keresés átnevezése",
     "requestCountry": "Új ország hozzáadásának kérése",
-    "resizeFilters": "Szűrőoszlop átméretezése",
     "resizePreview": "Előnézeti oszlop átméretezése",
     "resultCount": "{count, plural, one {# találat} other {# találat}}",
     "saveSearch": "Keresés mentése",
@@ -1050,7 +1069,8 @@
     "scopePlaceholderRegistries": "Keresés a <scope>nyilvántartásokban</scope>…",
     "scopeRegistries": "Nyilvántartások",
     "searchRegistries": "Keresés a nyilvántartásokban",
-    "summaryAction": "Legjobb találatok összefoglalása",
+    "showPreview": "Előnézet megjelenítése",
+    "summaryAction": "Találatok összefoglalása",
     "summaryError": "Az összefoglaló nem érhető el",
     "summaryLoading": "Találatok összefoglalása…",
     "summaryPrompt": "A legjobb találatok és tartalmuk alapján rövid választ készít.",

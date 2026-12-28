@@ -13,6 +13,7 @@
     "./print-worker": "./src/print-layout/worker.ts",
     "./fonts/inter-regular": "./src/print-layout/inter-regular.ts",
     "./payment-amounts": "./src/invoice-payment-amounts.ts",
+    "./receivable-aging": "./src/receivable-aging.ts",
     "./pay-by-square": "./src/pay-by-square.ts",
     "./ksef": "./src/ksef/client.ts"
   },
@@ -31,6 +32,7 @@
     "@stll/money": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/text-normalize": "workspace:*",
+    "@stll/time": "0.5.3",
     "better-result": "catalog:",
     "lzma1": "catalog:",
     "valibot": "catalog:"

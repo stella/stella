@@ -40,8 +40,13 @@ import type {
   ReviewablePolarity,
 } from "@/api/lib/case-law/polarity/consts";
 import type { ConstantMap } from "@/api/lib/constant-map";
-import { lockUnredactedCitingDecisions } from "@/api/lib/db/aggregate-lock";
+import {
+  lockUnredactedCitingDecisions,
+  withExecutorSavepoint,
+} from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 import type { ReviewedCitationDoctrineEntry } from "@/api/scripts/apply-reviewed-citation-labels-doctrine";
@@ -1143,7 +1148,29 @@ const applyReviewedLabelsTx = async ({
     domain,
     lock: true,
   });
-  const toStore = planned.accepted
+  const written = await writeAdmittedReviews(tx, planned.accepted, domain);
+  const rows = inInputOrder([
+    ...settled,
+    ...planned.refused,
+    ...written.refused,
+    ...written.accepted.map(acceptedRow),
+  ]);
+  return {
+    type: "applied",
+    rows,
+    summary: summarize(rows, sumChangedRows(written.accepted)),
+    relabelled: written.relabelled,
+  };
+};
+
+type ReviewTransaction = CitationGraphTransaction<ExecutingTransaction>;
+
+const writeReviews = async (
+  tx: ReviewTransaction,
+  candidates: AcceptedLabel[],
+  domain: CitationLabelDomain,
+) => {
+  const toStore = candidates
     .filter(({ storesReview }) => storesReview)
     .map(({ label }) => label);
   const written = new Set<string>();
@@ -1165,8 +1192,8 @@ const applyReviewedLabelsTx = async ({
     }
   }
   const accepted: AcceptedLabel[] = [];
-  const refused = [...planned.refused];
-  for (const candidate of planned.accepted) {
+  const refused: ReviewedLabelRowResult[] = [];
+  for (const candidate of candidates) {
     const { label } = candidate;
     if (
       candidate.storesReview &&
@@ -1178,15 +1205,6 @@ const applyReviewedLabelsTx = async ({
     } else {
       accepted.push(candidate);
     }
-  }
-  const rows = inInputOrder([
-    ...settled,
-    ...refused,
-    ...accepted.map(acceptedRow),
-  ]);
-  const summary = summarize(rows, sumChangedRows(accepted));
-  if (accepted.length === 0) {
-    return { type: "applied", rows, summary, relabelled: 0 };
   }
   let relabelled = 0;
   for (const currentDomain of domainsOf(domain)) {
@@ -1200,7 +1218,59 @@ const applyReviewedLabelsTx = async ({
     const executed = await relabelCitationsTx(tx, labels, currentDomain);
     relabelled += executedRows(executed).length;
   }
-  return { type: "applied", rows, summary, relabelled };
+  return { accepted, refused, relabelled };
+};
+
+// A single decision can admit a human review and refuse a quote. Split only
+// after the savepoint has rolled back both domains and their citation updates.
+const writeAdmittedReviews = async (
+  tx: ReviewTransaction,
+  candidates: AcceptedLabel[],
+  domain: CitationLabelDomain,
+): Promise<PlannedLabels & { relabelled: number }> => {
+  if (candidates.length === 0) {
+    return { accepted: [], refused: [], relabelled: 0 };
+  }
+  const attempt = async () =>
+    await withExecutorSavepoint(tx, async () => ({
+      type: "commit",
+      value: await writeReviews(tx, candidates, domain),
+    }));
+  const first = await attempt();
+  const result =
+    first.isErr() &&
+    first.error.phase === "callback" &&
+    isPgError(first.error, PG_ERROR.LOCK_NOT_AVAILABLE)
+      ? await attempt()
+      : first;
+  if (result.isOk()) {
+    return result.value;
+  }
+  if (
+    result.error.phase !== "callback" ||
+    !isPgError(result.error, PG_ERROR.CASE_LAW_MARKED_DECISION)
+  ) {
+    return abortTransaction(result.error);
+  }
+  if (candidates.length === 1) {
+    return {
+      accepted: [],
+      relabelled: 0,
+      refused: candidates.map(({ label }) => ({
+        ...label.ids,
+        index: label.index,
+        outcome: REVIEWED_LABEL_OUTCOME.STALE,
+      })),
+    };
+  }
+  const mid = Math.floor(candidates.length / 2);
+  const left = await writeAdmittedReviews(tx, candidates.slice(0, mid), domain);
+  const right = await writeAdmittedReviews(tx, candidates.slice(mid), domain);
+  return {
+    accepted: [...left.accepted, ...right.accepted],
+    refused: [...left.refused, ...right.refused],
+    relabelled: left.relabelled + right.relabelled,
+  };
 };
 
 const REVIEWED_LABEL_APPLY_FAILURES = [

@@ -16,6 +16,7 @@ import {
   session as sessionTable,
   verification,
 } from "@/api/db/auth-schema";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import {
   desktopEditHandoffs,
@@ -319,7 +320,7 @@ const MEMBER_CREDENTIAL_REVOCATION = {
       .where(
         and(
           eq(desktopEditSessions.createdBy, userId),
-          eq(desktopEditSessions.status, "open"),
+          lifecycleIs(desktopEditSessions.status, "open"),
           inArray(
             desktopEditSessions.workspaceId,
             workspaceIdsForOrganization(organizationId),

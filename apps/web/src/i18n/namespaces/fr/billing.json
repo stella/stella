@@ -274,6 +274,7 @@
         "advanceMeta": "Émis le {date} · payé {paid} · déduit ailleurs {deducted}",
         "amountDue": "Reste dû après acomptes : {amount}",
         "amountTooHigh": "Au plus {amount} peut être déduit",
+        "checkOnVoid": "Cette vue ne peut pas afficher toutes les déductions. Le serveur les vérifiera avant d’annuler le paiement.",
         "deduct": "Déduire",
         "deductAdvance": "Déduire un acompte",
         "deductedAdvances": "Acomptes déduits",
@@ -281,11 +282,14 @@
         "description": "Acomptes payés, émis pour ce client par le même vendeur en {currency}. Chaque déduction retire la TVA indiquée sur l’acompte.",
         "exportUnsupported": "Ce format ne peut pas indiquer les déductions d’acomptes. Exportez la facture en ISDOC ou UBL, ou téléchargez le PDF.",
         "none": "Aucun acompte payé ne reste à déduire.",
+        "overTotal": "Les déductions dépassent le total de la facture de {amount}.",
+        "projected": "Montant dû si ces déductions sont acceptées : {amount}",
         "refused": "La déduction de l’acompte a été refusée. Vérifiez les montants ainsi que le vendeur et la devise de la facture.",
         "save": "Enregistrer les déductions",
         "skip": "Ne pas déduire",
         "title": "Déduire les acomptes payés",
-        "tooMany": "Il existe plus d’acomptes payés que cette fenêtre n’en affiche."
+        "tooMany": "Il existe plus d’acomptes payés que cette fenêtre n’en affiche.",
+        "unlisted": "L’enregistrement supprime les déductions existantes qui ne figurent pas dans cette liste."
       },
       "deleteDraftTitle": "Supprimer ce brouillon de facture ?",
       "dueDate": "Date d'échéance",
@@ -323,6 +327,12 @@
       "noNumberYet": "Pas encore de numéro",
       "nothingOutstanding": "Aucun montant dû",
       "overdue": "En retard",
+      "overdueByAge": {
+        "over90": "Plus de 90 jours de retard",
+        "through30": "1 à 30 jours de retard",
+        "through60": "31 à 60 jours de retard",
+        "through90": "61 à 90 jours de retard"
+      },
       "overdueCount": "{count, plural, one {# facture en retard} many {# de factures en retard} other {# factures en retard}}",
       "paidAt": "Payée le",
       "payments": {
@@ -344,9 +354,11 @@
         "record": "Enregistrer un paiement",
         "refundAmount": "Remboursement dû {amount}",
         "refundDue": "Remboursement dû",
+        "remainingAfter": "Après ce paiement, il resterait {amount} à régler.",
         "title": "Paiements",
         "unconfirmed": "Ce paiement a peut-être déjà été enregistré. Vérifiez les paiements de cette facture avant de réessayer.",
         "void": "Annuler le paiement",
+        "voidPreview": "Après annulation de ce paiement · {balance}.",
         "voidTitle": "Annuler le paiement de {amount} ?",
         "voided": "Annulé"
       },
@@ -562,15 +574,18 @@
       "tableNamePlaceholder": "p. ex. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Le montant sera de nouveau dû.",
+      "confirmVoid": "Ce remboursement restera enregistré comme annulé. Aucun transfert d’argent ne sera effectué.",
       "date": "Date du remboursement",
+      "historical": "Pour une date antérieure, le plafond de remboursement dépend du solde à cette date et des remboursements enregistrés depuis.",
       "record": "Enregistrer un remboursement",
+      "remainingAfter": "Après ce remboursement, il serait encore possible de rembourser jusqu’à {amount}.",
       "summary": "Montant remboursé : {amount}",
       "title": "Remboursements",
       "unavailable": "Vérifiez que la date du remboursement ne précède pas celle de l’émission de l’avoir et que le montant ne dépasse pas le solde remboursable.",
       "unconfirmed": "Vérifiez l’historique avant de réessayer. Ce remboursement est peut-être déjà enregistré.",
       "void": "Annuler le remboursement",
       "voidFirst": "Annulez les écritures de remboursement liées avant d’annuler ce paiement.",
+      "voidPreview": "Après l’annulation, les remboursements enregistrés sur cet avoir s’élèveront à {amount}.",
       "voidTitle": "Annuler le remboursement de {amount} ?"
     },
     "revertToDraft": "Repasser en brouillon",

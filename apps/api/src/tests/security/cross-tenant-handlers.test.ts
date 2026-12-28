@@ -309,6 +309,7 @@ import searchResults from "@/api/handlers/search/results/list";
 import { searchBodySchema } from "@/api/handlers/search/search";
 import getSellerProfile from "@/api/handlers/seller-profiles/get";
 import listSellerProfiles from "@/api/handlers/seller-profiles/list";
+import updateSellerProfile from "@/api/handlers/seller-profiles/update";
 import listSignals from "@/api/handlers/signals/list";
 import confirmSkillBlindTestPoints from "@/api/handlers/skill-blind-tests/confirm-points";
 import startSkillBlindTest from "@/api/handlers/skill-blind-tests/create";
@@ -2268,6 +2269,22 @@ const isolationCases: IsolationCase[] = [
     runBPositive: async ({ workspaceB }) =>
       await runHandler(getSellerProfile, workspaceB, {
         params: { sellerProfileId: sellerProfileB },
+      }),
+    expectDenied: expectStatus(404),
+    expectPositive: (result) =>
+      expectRecordFieldEquals(result, "id", sellerProfileB),
+  },
+  {
+    name: "seller profile update",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(updateSellerProfile, workspaceA, {
+        params: { sellerProfileId: sellerProfileB },
+        body: { city: "Dresden" },
+      }),
+    runBPositive: async ({ workspaceB }) =>
+      await runHandler(updateSellerProfile, workspaceB, {
+        params: { sellerProfileId: sellerProfileB },
+        body: { city: "Dresden" },
       }),
     expectDenied: expectStatus(404),
     expectPositive: (result) =>

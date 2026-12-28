@@ -1,13 +1,8 @@
 import { panic } from "better-result";
 
-// A `Button` is disabled in one of two forms: natively (`disabled`), or, when
-// it carries a tooltip or must keep focus, accessibly (`aria-disabled`), which
-// stays hoverable while its activation is blocked. A test that reads only one
-// of the two misses the other form, and a "not disabled" wait on it passes
-// before the control is usable.
-export const isDisabledControl = (control: Element): boolean =>
-  control.hasAttribute("disabled") ||
-  control.getAttribute("aria-disabled") === "true";
+import { isDisabledControl } from "@stll/ui/disabled-control";
+
+export { isDisabledControl };
 
 /**
  * Presses a control once it can be pressed. `find` looks for it again on every

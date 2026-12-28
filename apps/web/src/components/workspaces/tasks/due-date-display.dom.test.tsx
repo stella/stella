@@ -35,7 +35,8 @@ const { AuthenticatedUserProvider } =
 const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
 const { DueDateDisplay } = await import("./due-date-display");
-const { TaskBadges } = await import("./task-badges");
+const { TaskBadges } =
+  await import("../../../routes/_protected.workspaces/$workspaceId/-components/tasks/task-badges");
 
 beforeEach(() => {
   setSystemTime(new Date(`${today}T12:00:00Z`));

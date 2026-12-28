@@ -3480,7 +3480,7 @@ const config = {
         "apps/web/src/components/inspector/inspector-panel.tsx",
         "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.tsx",
-        "apps/web/src/components/workspaces/cell-metadata-flags.tsx",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags.tsx",
       ],
       rules: {
         "react/exhaustive-effect-dependencies": "off",
@@ -4950,9 +4950,9 @@ const config = {
       },
     },
     {
-      // The projection tables' lifecycle columns key partial indexes, which a
-      // generic plan matches only from literals: compare them through the
-      // owner's literal helpers, never a binding Drizzle comparison.
+      // These lifecycle columns key partial indexes, which a generic plan
+      // matches only from literals: compare them through the owner's literal
+      // helpers, never a binding Drizzle comparison or relational filter.
       files: [
         "apps/api/src/**/*.ts",
         ".oxlint-plugins/__fixtures__/partial-index-literal.fixture.ts",
@@ -4963,8 +4963,12 @@ const config = {
           "error",
           {
             owner:
-              "the literal comparisons in apps/api/src/lib/legal-search/corpus-index-projection-sql.ts",
+              "the literal comparisons in apps/api/src/db/literal-comparison.ts",
             columns: {
+              chatTurns: ["status"],
+              desktopEditSessions: ["status"],
+              timeEntries: ["status"],
+              timeTimers: ["state"],
               corpusIndexProjectionIntents: [
                 "status",
                 "appendDelivery",
@@ -7276,7 +7280,7 @@ const config = {
       files: [
         "apps/web/src/components/inspector/entity-metadata-panel.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/table-column.tsx",
-        "apps/web/src/components/workspaces/kanban/kanban-card.tsx",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.tsx",
       ],
       rules: {
         "no-workspace-field-value-drift/no-workspace-field-value-drift":

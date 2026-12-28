@@ -895,10 +895,11 @@
     "starts_with": "beginnt mit"
   },
   "guidance": {
-    "notCaseLaw": "Von einer Aufsichtsbehörde herausgegebene Leitlinie. Dies ist keine Gerichtsentscheidung.",
+    "notCaseLaw": "Behördliche Leitlinien, keine Gerichtsentscheidung",
     "openAtPublisher": "Beim Herausgeber öffnen",
     "source": "Quelle: {attribution}",
-    "textUnavailable": "Der Text dieses Dokuments ist hier nicht verfügbar. Lesen Sie ihn beim Herausgeber."
+    "textUnavailable": "Der Text dieses Dokuments ist hier nicht verfügbar. Lesen Sie ihn beim Herausgeber.",
+    "title": "Leitlinien"
   },
   "navigation": {
     "chat": "Chat",
@@ -949,6 +950,8 @@
     "aiRefine": "Suchanfrage mit KI verbessern",
     "caseLawEmptyState": "Tippen Sie, um Gerichtsentscheidungen zu durchsuchen.",
     "chatCoveragePartial": "Nicht alle Chats wurden vollständig durchsucht.",
+    "clearRecent": "Letzte Suchen löschen",
+    "clearRecentFailed": "Die letzten Suchanfragen konnten nicht gelöscht werden.",
     "continueInChat": "Im Chat fortsetzen",
     "dateFrom": "Von",
     "dateTo": "Bis",
@@ -959,11 +962,11 @@
     "enterQueryToRefine": "Geben Sie eine Suchanfrage ein, die Sie verfeinern möchten.",
     "enterRegistryCredential": "Geben Sie die Zugangsdaten für das Register ein.",
     "estimatedResultCount": "{count, plural, one {Etwa # Ergebnis} other {Etwa # Ergebnisse}}",
+    "hidePreview": "Vorschau ausblenden",
     "hintAskAI": "<kbd>Tab</kbd> KI fragen",
-    "hintClear": "<kbd>Esc</kbd> leeren",
-    "hintClose": "<kbd>Esc</kbd> schließen",
-    "hintNavigate": "<kbd>↑↓</kbd> navigieren",
-    "hintOpen": "<kbd>↵</kbd> öffnen",
+    "hintClose": "<kbd>Esc</kbd> Schließen",
+    "hintNavigate": "<kbd>↑↓</kbd> Auswählen",
+    "hintOpen": "<kbd>↵</kbd> Öffnen",
     "kinds": {
       "caseLaw": "Rechtsprechung",
       "chat": "Chat",
@@ -973,6 +976,7 @@
       "message": "Nachricht",
       "task": "Aufgabe"
     },
+    "matchPosition": "Treffer {current} von {total}",
     "mimeType": "Dateityp",
     "miss": {
       "failed": "Der Rest von stella konnte nicht durchsucht werden.",
@@ -1007,8 +1011,24 @@
     "registryCredentialUserAgentHint": "Geben Sie den Organisationsnamen und eine Kontakt-E-Mail-Adresse ein. Die Angaben werden für alle in Ihrer Organisation sicher gespeichert.",
     "registryDetails": {
       "actingClause": "Vertretungsregelung",
+      "companiesHouseStatus": {
+        "administration": "Unter Insolvenzverwaltung",
+        "closed": "Geschlossen",
+        "convertedClosed": "Umgewandelt oder geschlossen",
+        "dissolved": "Aufgelöst",
+        "insolvencyProceedings": "Im Insolvenzverfahren",
+        "liquidation": "In Liquidation",
+        "receivership": "Unter Zwangsverwaltung",
+        "registered": "Eingetragen",
+        "removed": "Aus dem Register gelöscht",
+        "unknown": "Status unbekannt",
+        "voluntaryArrangement": "Freiwilliger Vergleich"
+      },
+      "companyDetails": "Unternehmensdaten",
+      "copyWording": "Wortlaut kopieren",
       "courtFile": "Aktenzeichen",
       "dissolved": "Aufgelöst",
+      "editFormat": "Format bearbeiten",
       "enrichmentUnavailable": "Details aus dem Unternehmensregister sind vorübergehend nicht verfügbar",
       "entered": "Eingetragen",
       "established": "Gegründet",
@@ -1031,7 +1051,6 @@
     "registryVatHint": "VIES prüft Umsatzsteuer-Identifikationsnummern, keine Unternehmensnamen. Geben Sie die Nummer mit Länderpräfix ein (z. B. CZ27082440); das Format hängt vom Land ab.",
     "renameSearchTitle": "Gespeicherte Suche umbenennen",
     "requestCountry": "Neues Land anfragen",
-    "resizeFilters": "Filterspalte anpassen",
     "resizePreview": "Vorschauspalte anpassen",
     "resultCount": "{count, plural, one {# Ergebnis} other {# Ergebnisse}}",
     "saveSearch": "Suche speichern",
@@ -1050,7 +1069,8 @@
     "scopePlaceholderRegistries": "In <scope>Registern</scope> suchen …",
     "scopeRegistries": "Register",
     "searchRegistries": "In Registern suchen",
-    "summaryAction": "Top-Ergebnisse zusammenfassen",
+    "showPreview": "Vorschau einblenden",
+    "summaryAction": "Ergebnisse zusammenfassen",
     "summaryError": "Zusammenfassung nicht verfügbar",
     "summaryLoading": "Ergebnisse werden zusammengefasst…",
     "summaryPrompt": "Nutzt die Top-Ergebnisse und deren Inhalt für eine kurze Antwort.",

@@ -2,6 +2,9 @@ import { Temporal } from "temporal-polyfill/full";
 
 import { createDigits, digitValue, withPlainDigits } from "./field-digits";
 
+export type YearlessDate =
+  "next" | "latest" | "nearest" | { onOrAfter: string };
+
 type DateReading =
   | { type: "date"; value: string }
   | { type: "empty" }
@@ -21,6 +24,49 @@ const dateReading = (day: Temporal.PlainDate): DateReading => ({
   type: "date",
   value: day.toString(),
 });
+
+/** Resolve only the omitted year. Explicit dates and the field's bounds
+ * keep their usual validation. A skipped century can separate leap days
+ * by eight years. Never let a short month clamp the day the person typed. */
+const inferredYear = (
+  today: Temporal.PlainDate,
+  month: number,
+  day: number,
+  choice: YearlessDate,
+) => {
+  const anchor =
+    typeof choice === "object"
+      ? Temporal.PlainDate.from(choice.onOrAfter)
+      : today;
+  const occurrence = (step: 1 | -1) => {
+    for (let offset = 0; offset <= 8; offset++) {
+      const candidate = Temporal.PlainDate.from({
+        year: anchor.year + step * offset,
+        month,
+        day,
+      });
+      if (
+        candidate.day === day &&
+        Temporal.PlainDate.compare(candidate, anchor) * step >= 0
+      ) {
+        return candidate;
+      }
+    }
+    return undefined;
+  };
+  if (choice === "latest") {
+    return occurrence(-1)?.year;
+  }
+  const next = occurrence(1);
+  if (choice !== "nearest" || !next) {
+    return next?.year;
+  }
+  const previous = occurrence(-1);
+  // On an exact tie prefer the upcoming day.
+  return previous && previous.until(anchor).days < anchor.until(next).days
+    ? previous.year
+    : next.year;
+};
 
 /** The app's language supplies words. The person's region supplies the order
  * of the numbers, even when those two preferences differ. */
@@ -74,7 +120,11 @@ export const dateReader = (locale: string, language: string) => {
     }
     return dateReading(start.with({ day }));
   };
-  const read = (input: string, today: string): DateReading => {
+  const read = (
+    input: string,
+    today: string,
+    yearlessDate: YearlessDate = "nearest",
+  ): DateReading => {
     const text = normalize(input);
     if (!text) {
       return { type: "empty" };
@@ -107,10 +157,18 @@ export const dateReader = (locale: string, language: string) => {
       ) {
         return { type: "invalid" };
       }
+      const m = digitValue(month);
+      const d = digitValue(day);
+      if (pieces[4] !== undefined) {
+        return date(digitValue(year), m, d);
+      }
+      if (m < 1 || m > 12 || d < 1 || d > 31) {
+        return date(current.year, m, d);
+      }
       return date(
-        pieces[4] === undefined ? current.year : digitValue(year),
-        digitValue(month),
-        digitValue(day),
+        inferredYear(current, m, d, yearlessDate) ?? current.year,
+        m,
+        d,
       );
     }
     // A formatted value can be pasted back, or edited in place. Compare

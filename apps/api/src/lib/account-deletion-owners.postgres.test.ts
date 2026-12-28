@@ -275,7 +275,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    test("completes when the organization's deletion came first", async () => {
+    test("asks for a retry while the organization is deleted, and then completes", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const { db } = openClient();
         const { db: fenceDb } = openClient();
@@ -304,17 +304,18 @@ if (!databaseUrl || !runPostgresTests) {
             headers: colleague.headers(),
             asResponse: true,
           });
-          const organizationPid = await backendWaitingFor(db, fencePid);
-          const accountDeletion = deleteOwner();
-          await backendWaitingFor(db, organizationPid);
+          await backendWaitingFor(db, fencePid);
+          const refused = await deleteOwner();
+          expect(Result.isError(refused) ? refused.error : null).toMatchObject({
+            status: 409,
+            retryable: true,
+          });
+          expect(await isDeleted(db, owner)).toBe(false);
           releaseFence.resolve(undefined);
+          expect((await organizationDeletion).status).toBe(200);
 
-          const [deleted, response] = await Promise.all([
-            accountDeletion,
-            organizationDeletion,
-          ]);
-          expect(Result.isOk(deleted)).toBe(true);
-          expect(response.status).toBe(200);
+          // The refusal left the code as it was.
+          expect(Result.isOk(await deleteOwner())).toBe(true);
           expect(await isDeleted(db, owner)).toBe(true);
         } finally {
           releaseFence.resolve(undefined);

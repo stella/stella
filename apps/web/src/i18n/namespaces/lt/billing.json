@@ -274,6 +274,7 @@
         "advanceMeta": "Išrašyta {date} · apmokėta {paid} · įskaityta kitur {deducted}",
         "amountDue": "Mokėtina atskaičius avansus: {amount}",
         "amountTooHigh": "Galima įskaityti ne daugiau kaip {amount}",
+        "checkOnVoid": "Čia negalima parodyti visų išskaitų. Prieš anuliuodamas mokėjimą serveris jas patikrins.",
         "deduct": "Įskaityti",
         "deductAdvance": "Įskaityti avansą",
         "deductedAdvances": "Įskaityti avansai",
@@ -281,11 +282,14 @@
         "description": "Apmokėti avansai, kuriuos tas pats pardavėjas išrašė šiam klientui valiuta {currency}. Kiekvienas įskaitymas atima avanse nurodytą PVM.",
         "exportUnsupported": "Šis formatas negali perteikti avansų įskaitymų. Eksportuokite sąskaitą ISDOC arba UBL formatu arba atsisiųskite PDF.",
         "none": "Neliko nė vieno apmokėto avanso, kurį būtų galima įskaityti.",
+        "overTotal": "Išskaitos viršija sąskaitos sumą per {amount}.",
+        "projected": "Patvirtinus šias išskaitas mokėtina suma: {amount}",
         "refused": "Avanso įskaitymas atmestas. Patikrinkite sumas, sąskaitos pardavėją ir valiutą.",
         "save": "Išsaugoti įskaitymus",
         "skip": "Neįskaityti",
         "title": "Įskaityti apmokėtus avansus",
-        "tooMany": "Apmokėtų avansų yra daugiau, nei rodo šis langas."
+        "tooMany": "Apmokėtų avansų yra daugiau, nei rodo šis langas.",
+        "unlisted": "Įrašant bus pašalintos esamos išskaitos, kurių nėra šiame sąraše."
       },
       "deleteDraftTitle": "Ištrinti šį sąskaitos juodraštį?",
       "dueDate": "Mokėjimo terminas",
@@ -323,6 +327,12 @@
       "noNumberYet": "Dar be numerio",
       "nothingOutstanding": "Neapmokėtų sumų nėra",
       "overdue": "Pradelsta",
+      "overdueByAge": {
+        "over90": "Vėluojama daugiau nei 90 dienų",
+        "through30": "Vėluojama 1–30 dienų",
+        "through60": "Vėluojama 31–60 dienų",
+        "through90": "Vėluojama 61–90 dienų"
+      },
       "overdueCount": "{count, plural, one {# pradelsta sąskaita} few {# pradelstos sąskaitos} many {# pradelstos sąskaitos} other {# pradelstų sąskaitų}}",
       "paidAt": "Apmokėta",
       "payments": {
@@ -344,9 +354,11 @@
         "record": "Užregistruoti mokėjimą",
         "refundAmount": "Grąžintina {amount}",
         "refundDue": "Grąžintina",
+        "remainingAfter": "Po šio mokėjimo liktų sumokėti {amount}.",
         "title": "Mokėjimai",
         "unconfirmed": "Šis mokėjimas jau gali būti užregistruotas. Prieš bandydami dar kartą patikrinkite šios sąskaitos mokėjimus.",
         "void": "Anuliuoti mokėjimą",
+        "voidPreview": "Anuliavus šį mokėjimą · {balance}.",
         "voidTitle": "Anuliuoti {amount} mokėjimą?",
         "voided": "Anuliuotas"
       },
@@ -562,15 +574,18 @@
       "tableNamePlaceholder": "pvz. Standartinis 2025"
     },
     "refunds": {
-      "confirmVoid": "Suma vėl bus rodoma kaip negrąžinta.",
+      "confirmVoid": "Grąžinimas liks pažymėtas kaip anuliuotas. Pinigai nebus pervesti.",
       "date": "Grąžinimo data",
+      "historical": "Pasirinkus ankstesnę datą, grąžinimo limitas priklauso nuo tos dienos likučio ir vėliau užregistruotų grąžinimų.",
       "record": "Registruoti grąžinimą",
+      "remainingAfter": "Po šio grąžinimo dar būtų galima grąžinti iki {amount}.",
       "summary": "Grąžinta {amount}",
       "title": "Grąžinimai",
       "unavailable": "Patikrinkite, ar grąžinimo data nėra ankstesnė už kreditinės sąskaitos išrašymo datą ir ar suma neviršija grąžintino likučio.",
       "unconfirmed": "Prieš bandydami dar kartą patikrinkite istoriją. Grąžinimas jau gali būti užregistruotas.",
       "void": "Anuliuoti grąžinimą",
       "voidFirst": "Prieš anuliuodami šį mokėjimą anuliuokite susijusius grąžinimo įrašus.",
+      "voidPreview": "Anuliavus šioje kreditinėje sąskaitoje užregistruotų grąžinimų suma bus {amount}.",
       "voidTitle": "Anuliuoti {amount} grąžinimą?"
     },
     "revertToDraft": "Grąžinti į juodraštį",

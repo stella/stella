@@ -24,6 +24,10 @@
     "title": "Use stella in your AI assistant"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} reports a billing problem. Check your credit and payment details with the provider, then try again.",
+      "key": "{provider} doesn't accept the API key. Replace it in AI settings."
+    },
     "chooseRewriteInstruction": "Rewrite options",
     "editWithAI": "Edit with AI",
     "enterRewriteInstruction": "Enter instructions for the rewrite.",
@@ -82,7 +86,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Zoë Hartley</person1> can claim the unpaid rent from <person2>Renée Okafor</person2>, with interest from the due date.",
       "off": "Anonymized AI mode is off: the AI sees your text as written, personal data included.",
-      "on": "Anonymized AI mode is on: personal data is replaced with placeholders before the AI sees it and restored in the answer.",
+      "on": "Anonymized AI mode is on: personal data is replaced with placeholders before the AI sees it and restored in the answer. Accuracy is not 100%.",
       "prompt": "Draft a reply to <person1>Zoë Hartley</person1> (NI number <nationalId>QQ 12 34 56 C</nationalId>, <address>14 Elm Row, Leeds</address>) about the rent <person2>Renée Okafor</person2> owes her.",
       "steps": {
         "answered": "The AI answers",
@@ -280,7 +284,7 @@
       "cannotOpenYet": "{names} can’t open this chat yet.",
       "earlierVersion": "Comments on an earlier version of the answer",
       "notSharedYet": "Not shared yet",
-      "onlyPeople": "Only people see this.",
+      "onlyPeople": "Anyone with access to this chat can read your comment. It isn’t sent to AI.",
       "shareAndComment": "Share to view and comment",
       "shareExplained": "Sharing shows all of it, later messages too. The AI then stops using your personal memory and connectors here."
     },
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Agent runs are not available here. Contact your workspace admin.",
     "sendErrorAnonymizationBlocked": "stella could not anonymize one attachment, so nothing was sent. Remove the file or send this message without anonymization.",
     "sendErrorAnonymizationFailed": "stella could not anonymize this message, so nothing was sent. Try again in a moment.",
+    "sendErrorAnonymizationLimit": "This chat can't anonymize any more names and details. Please continue in a new chat.",
     "sendErrorAnonymizedToolMedia": "This chat contains an image or file from a tool that stella cannot anonymize, so nothing was sent. Start a new chat or send this message without anonymization.",
     "sendErrorAttachmentNoText": "An attached file has no text stella can read. Remove it or attach a different file.",
     "sendErrorAttachmentUnreadable": "One attachment could not be read. The file may have moved or changed after you attached it. Remove the file, attach it again, then send.",
@@ -1094,6 +1099,8 @@
     "threadFiles": {
       "title": "Files in this chat"
     },
+    "threadGreeting": "What would you like to ask?",
+    "threadPlaceholder": "Type your question",
     "tool": {
       "add_comment": "Adding comment",
       "add_matter_member": "Add matter member",

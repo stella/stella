@@ -32,19 +32,23 @@ import {
   getAvailableProviderKeys,
   getNextAvailableProvider,
   hasProviderCredentialChanges,
-  isProviderValue,
   isStoredProviderDraft,
   needsKeyRetyped,
-  ORGANIZATION_PROVIDER_KEYS,
   withSavedKey,
 } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
-  ProviderValue,
   RoleModelSelections,
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
 import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
+import { keyRefusalId } from "@/components/ai-provider-refusal.logic";
+import type { ProviderRefusal } from "@/components/ai-provider-refusal.logic";
+import {
+  isProviderValue,
+  ORGANIZATION_PROVIDER_KEYS,
+} from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { SecretInput } from "@/components/secret-input";
 import { useProviderLabel } from "@/components/use-provider-label";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -70,7 +74,8 @@ export const AIProviderRows = ({
   onChange,
   onRemove,
   storedProviders = EMPTY_PROVIDERS,
-  setupErrorCode,
+  formId,
+  refusals = NO_REFUSALS,
 }: AIProviderRowsProps) => {
   const t = useTranslations("organization.aiConfig");
   const common = useTranslations("common");
@@ -127,7 +132,12 @@ export const AIProviderRows = ({
               ? null
               : providerModes(roleSelections, draft.provider)
           }
-          setupErrorCode={setupErrorCode}
+          refusal={refusals.find(({ provider }) => provider === draft.provider)}
+          refusalId={keyRefusalId({
+            formId,
+            provider: draft.provider,
+            refusals,
+          })}
           removalImpact={
             // Counted among the rows left, so one removed before the save no
             // longer hides that the next is the last.
@@ -174,6 +184,7 @@ export const AIProviderRows = ({
 };
 
 const EMPTY_PROVIDERS = [] as const;
+const NO_REFUSALS = [] as const;
 
 /** The row back on its saved key, with its other unsaved edits kept. The
  *  workspace is entered with the key only, so it goes back too. */
@@ -228,7 +239,10 @@ type AIProviderRowsProps = {
   keyNeed: ProviderKeyNeed;
   /** The effective model per mode; null while that cannot be told. */
   roleSelections: RoleModelSelections | null;
-  setupErrorCode?: string | undefined;
+  /** The providers that turned the last save down. */
+  refusals?: readonly ProviderRefusal[] | undefined;
+  /** The form that shows the refusals under `providerRefusalId`. */
+  formId: string;
   onChange: (providers: ProviderCredentialDraft[]) => void;
   onRemove: (provider: ProviderCredentialDraft) => void;
 };
@@ -240,7 +254,9 @@ type AIProviderRowProps = {
   disabled: boolean;
   modes: readonly RoleValue[] | null;
   options: ProviderValue[];
-  setupErrorCode?: string | undefined;
+  refusal: ProviderRefusal | undefined;
+  /** The element that says why the provider turned the key down, if it did. */
+  refusalId: string | undefined;
   onChange: (draft: ProviderCredentialDraft) => void;
   onCancelReplace: () => void;
   onRemove: AIProviderRowsProps["onRemove"];
@@ -253,7 +269,8 @@ function AIProviderRow({
   disabled,
   modes,
   options,
-  setupErrorCode,
+  refusal,
+  refusalId,
   onChange,
   onCancelReplace,
   onRemove,
@@ -270,7 +287,8 @@ function AIProviderRow({
     workspaceDraft !== null &&
     (draft.apiKey.startsWith("sk-ant-usr-") ||
       workspaceDraft.anthropicWorkspaceId !== undefined ||
-      providerSetupGuidance(setupErrorCode)?.field === "anthropicWorkspaceId");
+      providerSetupGuidance(refusal?.code ?? undefined)?.field ===
+        "anthropicWorkspaceId");
   const remove = () => {
     setRemovalState("idle");
     onRemove(draft);
@@ -302,7 +320,8 @@ function AIProviderRow({
             </Select>
             <div className="min-w-36 flex-1">
               <SecretInput
-                aria-invalid={needsKeyRetyped(draft)}
+                aria-describedby={refusalId}
+                aria-invalid={refusalId !== undefined || needsKeyRetyped(draft)}
                 aria-label={t("apiKey")}
                 autoComplete="off"
                 disabled={disabled}

@@ -137,6 +137,12 @@ describe("a value", () => {
     expect(
       foundIn("info@harbourline.example", "Info@Harbourline.example"),
     ).toEqual(["info@harbourline.example"]);
+    expect(
+      foundIn(
+        "3f2b8c1e-9a4d-4c7b-8e21-5d6f7a8b9c0d",
+        "3F2B8C1E-9A4D-4C7B-8E21-5D6F7A8B9C0D",
+      ),
+    ).toEqual(["3f2b8c1e-9a4d-4c7b-8e21-5d6f7a8b9c0d"]);
   });
 
   test("is found whole where a shorter one is written in it", () => {
@@ -342,6 +348,12 @@ describe("a text", () => {
           }
         },
       ),
+      {
+        examples: [
+          ["\u1112\u1161\u11AB\u2019\u0301", ["\u0301", ""]],
+          ["a\u00AD\u0301", ["a"]],
+        ],
+      },
     );
   });
 
@@ -434,4 +446,20 @@ test("the spellings an edit finds by one another share a placeholder", async () 
       placeholder === "shared" ? [name] : [],
     ),
   );
+});
+
+test("a value is found among any number of others", () => {
+  const values = Array.from(
+    { length: 150_000 },
+    (_, index) => `Harbourline Vrbický ${String(index + 1)}`,
+  );
+  const spellings = valueSpellingsOf(values);
+  const text = "Smlouva: HARBOURLINE  VRBICKÝ 149999, podpis.";
+
+  expect(
+    spellings &&
+      spelledRangesIn(readingsOf(text), spellings).map(({ end, start }) =>
+        text.slice(start, end),
+      ),
+  ).toEqual(["HARBOURLINE  VRBICKÝ 149999"]);
 });

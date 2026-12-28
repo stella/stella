@@ -1,8 +1,9 @@
 import type { InvoiceStatus } from "@stll/api-contract";
 import {
+  invoiceOverpaymentTotals,
   invoicePastDue,
-  invoiceReceivableTotals,
 } from "@stll/invoicing/payment-amounts";
+import { invoiceReceivableAging } from "@stll/invoicing/receivable-aging";
 
 import type { InvoiceDocumentType } from "@/components/billing/invoice-document-type";
 
@@ -17,6 +18,10 @@ type InvoiceBalance = {
    *  invoice. */
   matterShare: number;
   outstandingAmount: number;
+  paidAmount: number;
+  settlement:
+    | { kind: "open" | "paid" | "credited" }
+    | { kind: "overpaid"; refundAmount: number };
   status: InvoiceStatus;
   totalAmount: number;
 };
@@ -42,9 +47,10 @@ export const isOverdue = (
   isOwed(invoice) && invoicePastDue({ dueDate: invoice.dueDate, today });
 
 type MatterOutstanding =
-  | ({ type: "known" } & NonNullable<
-      ReturnType<typeof invoiceReceivableTotals>
-    >)
+  | ({
+      type: "known";
+      refunds: NonNullable<ReturnType<typeof invoiceOverpaymentTotals>>;
+    } & NonNullable<ReturnType<typeof invoiceReceivableAging<InvoiceBalance>>>)
   | { type: "unknown" };
 
 /**
@@ -70,6 +76,38 @@ export const matterOutstanding = (
   if (owed.some((invoice) => invoice.matterShare !== invoice.totalAmount)) {
     return { type: "unknown" };
   }
-  const totals = invoiceReceivableTotals(owed, today);
-  return totals ? { type: "known", ...totals } : { type: "unknown" };
+  // The original already accounts for credits and recorded refunds. The
+  // open amount on an individual credit note is not a second balance.
+  const excesses = [];
+  for (const invoice of invoices) {
+    const { documentType, status, settlement } = invoice;
+    if (
+      (!invoiceTakesPayments(status) && status !== "paid") ||
+      documentType === "credit_note" ||
+      settlement.kind !== "overpaid"
+    ) {
+      continue;
+    }
+    const { paidAmount, currency, totalAmount } = invoice;
+    if (
+      documentType !== "invoice" ||
+      !Number.isSafeInteger(totalAmount) ||
+      totalAmount <= 0 ||
+      invoice.matterShare !== totalAmount ||
+      invoice.outstandingAmount !== 0 ||
+      paidAmount - settlement.refundAmount > totalAmount
+    ) {
+      return { type: "unknown" };
+    }
+    excesses.push({
+      currency,
+      paidAmount,
+      refundAmount: settlement.refundAmount,
+    });
+  }
+  const refunds = invoiceOverpaymentTotals(excesses);
+  const totals = invoiceReceivableAging(owed, today);
+  return totals && refunds
+    ? { type: "known", ...totals, refunds }
+    : { type: "unknown" };
 };

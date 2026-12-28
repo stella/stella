@@ -9,7 +9,6 @@ import { useLatestCallback } from "@stll/ui/effects";
 import { Popover, PopoverPopup } from "@stll/ui/popover";
 import { stellaToast } from "@stll/ui/toast";
 
-import { DocumentLanguagePicker } from "@/components/document-language-picker";
 import { isDocumentTranslationTargetCode } from "@/components/document-language-picker.logic";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -22,6 +21,7 @@ import {
   type ChangedEntities,
   useResourceMutation,
 } from "@/lib/workspace-realtime";
+import { DocumentLanguagePicker } from "@/routes/_protected.workspaces/$workspaceId/-components/document-language-picker";
 
 /** The most row ids one request names; a longer selection goes in slices. */
 const ROW_IDS_PER_REQUEST = 500;

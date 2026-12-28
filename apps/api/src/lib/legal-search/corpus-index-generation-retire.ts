@@ -29,6 +29,7 @@ import { and, eq, or, sql } from "drizzle-orm";
 
 import { declareFingerprintFields } from "@stll/errors";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import {
   corpusIndexGenerationFlips,
   corpusIndexGenerations,
@@ -54,7 +55,6 @@ import {
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { lockCorpusIndexProjectionFlipTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
-import { lifecycleIn } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 

@@ -895,10 +895,11 @@
     "starts_with": "sākas ar"
   },
   "guidance": {
-    "notCaseLaw": "Regulatora izdotas vadlīnijas. Tas nav tiesas nolēmums.",
+    "notCaseLaw": "Regulatora vadlīnijas, nevis tiesas nolēmums",
     "openAtPublisher": "Atvērt izdevēja vietnē",
     "source": "Avots: {attribution}",
-    "textUnavailable": "Šī dokumenta teksts šeit nav pieejams. Izlasiet to izdevēja vietnē."
+    "textUnavailable": "Šī dokumenta teksts šeit nav pieejams. Izlasiet to izdevēja vietnē.",
+    "title": "Vadlīnijas"
   },
   "navigation": {
     "chat": "Tērzēšana",
@@ -949,6 +950,8 @@
     "aiRefine": "Uzlabot vaicājumu ar AI",
     "caseLawEmptyState": "Sāciet rakstīt, lai meklētu tiesu nolēmumus.",
     "chatCoveragePartial": "Ne visas tērzēšanas sarunas tika pārmeklētas pilnībā.",
+    "clearRecent": "Notīrīt nesenos meklējumus",
+    "clearRecentFailed": "Neizdevās dzēst pēdējos meklējumus.",
     "continueInChat": "Turpināt tērzēšanā",
     "dateFrom": "No",
     "dateTo": "Līdz",
@@ -959,11 +962,11 @@
     "enterQueryToRefine": "Ievadiet precizējamo meklēšanas vaicājumu.",
     "enterRegistryCredential": "Ievadiet reģistra piekļuves datus.",
     "estimatedResultCount": "{count, plural, zero {Aptuveni # rezultātu} one {Aptuveni # rezultāts} other {Aptuveni # rezultāti}}",
-    "hintAskAI": "<kbd>Tab</kbd> jautāt AI",
-    "hintClear": "<kbd>Esc</kbd> notīrīt",
-    "hintClose": "<kbd>Esc</kbd> aizvērt",
-    "hintNavigate": "<kbd>↑↓</kbd> pārvietoties",
-    "hintOpen": "<kbd>↵</kbd> atvērt",
+    "hidePreview": "Paslēpt priekšskatījumu",
+    "hintAskAI": "<kbd>Tab</kbd> Jautāt AI",
+    "hintClose": "<kbd>Esc</kbd> Aizvērt",
+    "hintNavigate": "<kbd>↑↓</kbd> Atlasīt",
+    "hintOpen": "<kbd>↵</kbd> Atvērt",
     "kinds": {
       "caseLaw": "Judikatūra",
       "chat": "Tērzēšana",
@@ -973,6 +976,7 @@
       "message": "Ziņa",
       "task": "Uzdevums"
     },
+    "matchPosition": "Atbilstība {current} no {total}",
     "mimeType": "Faila tips",
     "miss": {
       "failed": "Neizdevās meklēt pārējā stella daļā.",
@@ -1007,8 +1011,24 @@
     "registryCredentialUserAgentHint": "Ievadiet organizācijas nosaukumu un saziņas e-pasta adresi. Dati tiks droši saglabāti visiem jūsu organizācijā.",
     "registryDetails": {
       "actingClause": "Pārstāvības kārtība",
+      "companiesHouseStatus": {
+        "administration": "Administratora pārvaldībā",
+        "closed": "Slēgta",
+        "convertedClosed": "Pārveidota vai slēgta",
+        "dissolved": "Likvidēta",
+        "insolvencyProceedings": "Maksātnespējas procesā",
+        "liquidation": "Likvidācijas procesā",
+        "receivership": "Kreditora iecelta pārvaldnieka pārvaldībā",
+        "registered": "Reģistrēta",
+        "removed": "Izslēgta no reģistra",
+        "unknown": "Statuss nav zināms",
+        "voluntaryArrangement": "Brīvprātīga vienošanās"
+      },
+      "companyDetails": "Uzņēmuma dati",
+      "copyWording": "Kopēt tekstu",
       "courtFile": "Lietas numurs",
       "dissolved": "Izbeigšanas datums",
+      "editFormat": "Rediģēt formātu",
       "enrichmentUnavailable": "Uzņēmumu reģistra informācija īslaicīgi nav pieejama",
       "entered": "Reģistrācijas datums",
       "established": "Dibināšanas datums",
@@ -1031,7 +1051,6 @@
     "registryVatHint": "VIES pārbauda PVN numurus, nevis uzņēmumu nosaukumus. Ievadiet PVN numuru ar valsts prefiksu (piem., CZ27082440); formāts ir atkarīgs no valsts.",
     "renameSearchTitle": "Pārdēvēt saglabāto meklējumu",
     "requestCountry": "Pieprasīt jaunas valsts pievienošanu",
-    "resizeFilters": "Mainīt filtru kolonnas platumu",
     "resizePreview": "Mainīt priekšskatījuma kolonnas platumu",
     "resultCount": "{count, plural, zero {# rezultātu} one {# rezultāts} other {# rezultāti}}",
     "saveSearch": "Saglabāt meklējumu",
@@ -1050,7 +1069,8 @@
     "scopePlaceholderRegistries": "Meklēt <scope>reģistros</scope>…",
     "scopeRegistries": "Reģistri",
     "searchRegistries": "Meklēt reģistros",
-    "summaryAction": "Apkopot labākos rezultātus",
+    "showPreview": "Rādīt priekšskatījumu",
+    "summaryAction": "Apkopot rezultātus",
     "summaryError": "Kopsavilkums nav pieejams",
     "summaryLoading": "Rezultātu apkopošana…",
     "summaryPrompt": "Izmanto labākos rezultātus un to saturu īsai atbildei.",

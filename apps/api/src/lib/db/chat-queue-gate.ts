@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -11,6 +11,7 @@ import {
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import { SETTING_USER_ID } from "@/api/db/rls";
 import {
   chatMessages,
@@ -641,7 +642,7 @@ export const readActiveChatTurnStatusOnTx = async ({
       .where(
         and(
           eq(chatTurns.threadId, threadId),
-          inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
+          lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
         ),
       )
       .limit(1)

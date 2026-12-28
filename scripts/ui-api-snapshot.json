@@ -1198,6 +1198,7 @@
     ],
     "./dialog-context": ["DialogProvider", "useDialogLabels"],
     "./directional-icon": ["DirectionalIcon"],
+    "./disabled-control": ["isDisabledControl"],
     "./document-identity-badge": [
       "DocumentIdentityBadge",
       "DocumentRailReference"
@@ -1977,6 +1978,7 @@
     ],
     "./preview-pane": ["MenuPreviewLayout", "PreviewPane"],
     "./prose": ["LEGAL_TEXT_CLASS_NAME", "Prose"],
+    "./reorder-handle": ["ReorderHandle", "ReorderList"],
     "./resource-calendar": ["ResourceCalendar"],
     "./resource-calendar.logic": [
       "assertConsecutiveCalendarDates",
@@ -2557,7 +2559,14 @@
     "FormFace.role": ["search"],
     "FrameTitle.tone": ["default", "destructive"],
     "Heading.tone": ["default", "muted"],
-    "Heading.variant": ["display", "label", "note", "section", "title"],
+    "Heading.variant": [
+      "display",
+      "label",
+      "note",
+      "reader",
+      "section",
+      "title"
+    ],
     "HighlightedTextarea.dir": ["ltr", "rtl"],
     "InlineDropIndicator.position": ["after", "before"],
     "InputGroupAddon.align": [

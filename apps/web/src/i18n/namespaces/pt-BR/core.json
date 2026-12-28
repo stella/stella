@@ -895,10 +895,11 @@
     "starts_with": "começa com"
   },
   "guidance": {
-    "notCaseLaw": "Orientação emitida por um órgão regulador. Não é uma decisão judicial.",
+    "notCaseLaw": "Orientação regulatória, não uma decisão judicial",
     "openAtPublisher": "Abrir no site do editor",
     "source": "Fonte: {attribution}",
-    "textUnavailable": "O texto deste documento não está disponível aqui. Leia-o no site do editor."
+    "textUnavailable": "O texto deste documento não está disponível aqui. Leia-o no site do editor.",
+    "title": "Orientações"
   },
   "navigation": {
     "chat": "Chat",
@@ -949,6 +950,8 @@
     "aiRefine": "Melhore a consulta com IA",
     "caseLawEmptyState": "Comece a digitar para pesquisar decisões judiciais.",
     "chatCoveragePartial": "Nem todas as conversas foram pesquisadas por completo.",
+    "clearRecent": "Limpar pesquisas recentes",
+    "clearRecentFailed": "Não foi possível limpar as pesquisas recentes.",
     "continueInChat": "Continuar no chat",
     "dateFrom": "De",
     "dateTo": "Para",
@@ -959,11 +962,11 @@
     "enterQueryToRefine": "Insira uma consulta de pesquisa para refiná-la.",
     "enterRegistryCredential": "Insira a credencial de acesso ao registro.",
     "estimatedResultCount": "{count, plural, =0 {Cerca de # resultados} one {Cerca de # resultado} many {Cerca de # resultados} other {Cerca de # resultados}}",
-    "hintAskAI": "<kbd>Tab</kbd> perguntar à IA",
-    "hintClear": "<kbd>Esc</kbd> limpar",
-    "hintClose": "<kbd>Esc</kbd> fechar",
-    "hintNavigate": "<kbd>↑↓</kbd> navegar",
-    "hintOpen": "<kbd>↵</kbd> abrir",
+    "hidePreview": "Ocultar prévia",
+    "hintAskAI": "<kbd>Tab</kbd> Perguntar à IA",
+    "hintClose": "<kbd>Esc</kbd> Fechar",
+    "hintNavigate": "<kbd>↑↓</kbd> Selecionar",
+    "hintOpen": "<kbd>↵</kbd> Abrir",
     "kinds": {
       "caseLaw": "Jurisprudência",
       "chat": "Chat",
@@ -973,6 +976,7 @@
       "message": "Mensagem",
       "task": "Tarefa"
     },
+    "matchPosition": "Ocorrência {current} de {total}",
     "mimeType": "Tipo de arquivo",
     "miss": {
       "failed": "Não foi possível pesquisar o restante do stella.",
@@ -1007,8 +1011,24 @@
     "registryCredentialUserAgentHint": "Informe o nome da organização e um e-mail de contato. Os dados serão salvos com segurança para todos na sua organização.",
     "registryDetails": {
       "actingClause": "Forma de representação",
+      "companiesHouseStatus": {
+        "administration": "Sob administração judicial",
+        "closed": "Encerrada",
+        "convertedClosed": "Transformada ou encerrada",
+        "dissolved": "Dissolvida",
+        "insolvencyProceedings": "Em processo de insolvência",
+        "liquidation": "Em liquidação",
+        "receivership": "Sob intervenção de um administrador",
+        "registered": "Registrada",
+        "removed": "Excluída do registro",
+        "unknown": "Situação desconhecida",
+        "voluntaryArrangement": "Acordo voluntário"
+      },
+      "companyDetails": "Dados da empresa",
+      "copyWording": "Copiar texto",
       "courtFile": "Número do processo",
       "dissolved": "Dissolução",
+      "editFormat": "Editar formato",
       "enrichmentUnavailable": "Os dados do registro comercial estão temporariamente indisponíveis",
       "entered": "Inscrição",
       "established": "Constituição",
@@ -1031,7 +1051,6 @@
     "registryVatHint": "O VIES verifica números de IVA, não nomes de empresas. Insira o número de IVA com o prefixo do país (por exemplo, CZ27082440); o formato depende do país.",
     "renameSearchTitle": "Renomear pesquisa salva",
     "requestCountry": "Solicitar um novo país",
-    "resizeFilters": "Redimensionar coluna de filtros",
     "resizePreview": "Redimensionar coluna de pré-visualização",
     "resultCount": "{count, plural, one {# resultado} many {# resultados} other {# resultados}}",
     "saveSearch": "Salvar pesquisa",
@@ -1050,7 +1069,8 @@
     "scopePlaceholderRegistries": "Pesquisar em <scope>registros</scope>…",
     "scopeRegistries": "Registros",
     "searchRegistries": "Pesquisar nos registros",
-    "summaryAction": "Resuma os principais resultados",
+    "showPreview": "Mostrar prévia",
+    "summaryAction": "Resumir resultados",
     "summaryError": "Resumo indisponível",
     "summaryLoading": "Resumindo os resultados…",
     "summaryPrompt": "Use os principais resultados e seu conteúdo para redigir uma resposta curta.",

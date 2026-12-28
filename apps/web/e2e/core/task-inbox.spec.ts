@@ -1,3 +1,5 @@
+import { todayFor } from "@stll/time";
+
 import { CORE_WORKFLOW } from "../core/workflows";
 import { answered } from "../helpers/answered";
 import {
@@ -13,6 +15,7 @@ import { matterAgenda, matterAgendaHeading } from "../helpers/matter-page";
 import { readOrganizationSession } from "../helpers/member-test";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
+import { nameSignedInUser } from "../helpers/sign-in";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -38,6 +41,7 @@ test(
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const colleagueSession = await readOrganizationSession(member.api);
     const secondColleagueApi = await ownOrganization.addMember("reviewer");
+    await nameSignedInUser(secondColleagueApi, "Alex Reviewer");
     const secondColleague = await readOrganizationSession(secondColleagueApi);
 
     const matter = await createTestWorkspace(request, "litigation-prep", {
@@ -48,7 +52,7 @@ test(
     const createdTask = await apiPut<ApiOk<"v1/tasks/:workspaceId", "put">>(
       member.api,
       `/tasks/${matter.id}`,
-      { name: TASK_NAME },
+      { name: TASK_NAME, dueDate: todayFor("UTC").toString() },
     );
 
     const readTask = async (api = request) =>
@@ -130,19 +134,72 @@ test(
 
     try {
       await colleaguePage.goto("/inbox", { waitUntil: "commit" });
-      await colleaguePage
-        .getByText(TASK_NAME, { exact: true })
-        .first()
-        .click(ready);
-
-      const colleaguePane = colleaguePage.locator(
-        '[data-slot="inspector-dock-pane"]',
+      const row = colleaguePage.getByRole("button", {
+        name: TASK_NAME,
+        exact: true,
+      });
+      const colleaguePane = colleaguePage.getByRole("complementary", {
+        name: TASK_NAME,
+      });
+      await row.press("Enter", ready);
+      await expect(colleaguePane).toBeFocused(ready);
+      await colleaguePage.keyboard.press("Escape");
+      await expect(row).toBeFocused(ready);
+      await row.press("Space", ready);
+      const finish = colleaguePane.getByRole("button", {
+        name: "Done",
+        exact: true,
+      });
+      await expect(finish).toBeVisible(ready);
+      const inspectorTitle = colleaguePage.locator(
+        '[data-slot="inspector-title"]:visible',
       );
-      const statusTrigger = colleaguePane
-        .getByRole("combobox")
-        .filter({ hasText: "Open" })
-        .first();
-      await expect(statusTrigger).toBeVisible(ready);
+      for (const { width, height, overflow } of [
+        { width: 390, height: 844, overflow: false },
+        { width: 240, height: 844, overflow: true },
+        { width: 1440, height: 900, overflow: false },
+      ]) {
+        await colleaguePage.setViewportSize({ width, height });
+        const openTask = { name: "Open task", exact: true };
+        if (overflow) {
+          await colleaguePane
+            .getByRole("button", { name: "Actions", exact: true })
+            .press("ArrowDown", ready);
+          await expect(
+            colleaguePage.getByRole("menuitem", openTask),
+          ).toBeFocused(ready);
+          await colleaguePage.keyboard.press("Enter");
+        } else {
+          await colleaguePane
+            .getByRole("button", openTask)
+            .press("Enter", ready);
+        }
+        await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
+        await expect(colleaguePane).toBeHidden(ready);
+        await colleaguePage
+          .getByRole("button", { name: "Close", exact: true })
+          .click(ready);
+        await expect(inspectorTitle).toBeHidden(ready);
+        await row.press("Enter", ready);
+        await expect(finish).toBeVisible(ready);
+      }
+      await colleaguePane
+        .getByRole("button", { name: "Pass on", exact: true })
+        .click(ready);
+      await expect(
+        colleaguePage.getByRole("menuitem", {
+          name: secondColleague.user.name,
+          exact: true,
+        }),
+      ).toBeVisible(ready);
+      await expect(
+        colleaguePage.getByRole("menuitem", {
+          name: colleagueSession.user.name,
+          exact: true,
+        }),
+      ).toHaveCount(0);
+      await colleaguePage.keyboard.press("Escape");
+      await expect(finish).toBeVisible(ready);
 
       // Interruption: owner reassigns the task to a second colleague while the
       // first colleague has it open in their inbox.
@@ -160,17 +217,17 @@ test(
       });
 
       // The colleague completes the task from the inbox.
-      await statusTrigger.click(ready);
       await answered(
         colleaguePage,
         { ...ready, method: "PATCH", path: `/v1/tasks/${matter.id}` },
-        async () =>
-          await colleaguePage
-            .getByRole("option", { name: "Done", exact: true })
-            .click(ready),
+        async () => await finish.click(ready),
       );
+      await expect(colleaguePane).toHaveCount(0, ready);
+      await colleaguePage
+        .getByRole("tab", { name: "Done", exact: true })
+        .click(ready);
       await expect(
-        colleaguePane.getByRole("combobox").filter({ hasText: "Done" }).first(),
+        colleaguePage.getByRole("button", { name: TASK_NAME, exact: true }),
       ).toBeVisible(ready);
 
       // Reload both browsers and verify completion plus preserved reassignment.
@@ -182,7 +239,7 @@ test(
 
       const openWork = await answered(
         colleaguePage,
-        { ...ready, method: "POST", path: "/v1/entity-views/query-window" },
+        { ...ready, method: "GET", path: "/v1/inbox" },
         async () => await colleaguePage.reload({ waitUntil: "commit" }),
       );
       expect(
@@ -190,8 +247,6 @@ test(
         "the inbox is read without the finished task",
       ).not.toContain(createdTask.entityId);
       await expect(colleaguePage.getByRole("tab").first()).toBeVisible(ready);
-      // The side panel keeps the task open across the reload, so only the
-      // inbox itself is asked.
       await expect(
         colleaguePage.getByRole("main").getByText(TASK_NAME, { exact: true }),
       ).toHaveCount(0);

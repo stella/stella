@@ -308,6 +308,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },
+  acknowledgeWorkObligation: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
   advanceWorkObligation: {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",

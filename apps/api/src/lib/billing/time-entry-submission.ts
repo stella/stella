@@ -4,6 +4,7 @@ import { and, asc, eq, gt, gte, inArray, lte, not, or, sql } from "drizzle-orm";
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import type { TimeSubmitRefusal } from "@stll/api-contract/time-entries";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { BILLING_STATUS, timeEntries, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -149,7 +150,7 @@ const readOwnDrafts = async (
         and(
           eq(timeEntries.organizationId, organizationId),
           eq(timeEntries.userId, userId),
-          eq(timeEntries.status, BILLING_STATUS.DRAFT),
+          lifecycleIs(timeEntries.status, BILLING_STATUS.DRAFT),
           gte(timeEntries.dateWorked, startDate),
           lte(timeEntries.dateWorked, endDate),
           or(

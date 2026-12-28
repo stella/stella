@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Não é oferecida no chat. Precisa de uma ferramenta que não está disponível lá: {tools}",
     "toolDescriptions": {
-      "anonymize": "Oculta nomes de clientes, números de conta e endereços antes de qualquer envio a um provedor de IA e depois os restaura para você.",
+      "anonymize": "Substitui nomes, números de conta e endereços antes de qualquer envio a um provedor de IA e depois os restaura na resposta. Confira o texto antes de enviar: a precisão não é de 100%.",
       "ares": "Busca uma empresa tcheca pelo nome ou número (IČO) no registro oficial.",
       "boe": "Encontra no diário oficial da Espanha as leis em vigor, as edições diárias e os avisos sobre empresas.",
       "brreg": "Busca uma empresa norueguesa pelo nome ou número (organisasjonsnummer) no registro oficial.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Resuma as principais obrigações deste contrato",
         "steps": {
           "anonymize": {
-            "body": "Oculta os dados pessoais antes do envio e volta a exibi-los na resposta.",
+            "body": "Substitui os dados pessoais antes do envio e os restaura na resposta. Confira o texto antes: a precisão não é de 100%.",
             "title": "Enviar anonimizado",
             "when": "Ligue quando o texto trouxer dados pessoais e a pergunta não depender de quem são as partes. Deixe desligado quando a identidade for justamente o ponto, como em uma checagem de conflito: os marcadores tiram exatamente aquilo que você está perguntando."
           },
@@ -703,6 +703,8 @@
     "bookTab": "Livro",
     "bookUnreadable": "Não é possível ler este arquivo. Remova-o ou corrija-o e abra-o novamente.",
     "caseLawHeading": "Jurisprudência",
+    "chapterProgress": "Capítulo {current} de {total}",
+    "chapters": "Capítulos",
     "checkOriginalText": "Alguns caracteres desta seção podem estar ilegíveis. Confira o original antes de citar.",
     "chooseFiles": "Escolher arquivos",
     "citationMissing": "Falta nos dados do livro: {details}",
@@ -782,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtrar coleções…",
     "filterPrivate": "Privadas",
     "filterShared": "Compartilhadas",
-    "findAction": "Localizar",
+    "findInBook": "Buscar no livro",
     "footnotesHeading": "Notas de rodapé",
     "frontMatterBlockUnread": "Linha {line}: não é possível ler os campos do início do arquivo, então eles ficam no livro como texto. Corrija-os no arquivo.",
     "frontMatterCommentsOnUnread": "Linha {line}: “comments-on” não é o endereço de um ato. Os títulos não são vinculados a nenhum ato até você corrigir o arquivo.",
@@ -853,9 +855,7 @@
     "searchBooksPlaceholder": "Pesquisar livros, autores, normas…",
     "searchEmptyHint": "Digite para pesquisar em todos os capítulos desta edição.",
     "searchInBookPlaceholder": "Pesquisar neste livro…",
-    "searchTab": "Pesquisar",
     "searching": "Pesquisando…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Ano de publicação",
     "sourceFileLabel": "Arquivo de origem",
     "sourceFilesHeading": "Arquivos de origem",
@@ -1847,10 +1847,14 @@
   "lawHome": {
     "clearRecent": "Limpar recentes",
     "clearRecentConfirmation": "Excluir todas as suas pesquisas, decisões e normas recentes nesta organização? Esta ação não pode ser desfeita.",
+    "courtsIn": "Tribunais ({country})",
+    "decisionsByYear": "Decisões disponíveis por ano",
+    "findCourt": "Buscar tribunal",
     "importFailed": "Não foi possível importar o histórico local. Ele continua salvo neste dispositivo.",
     "inForceFrom": "Em vigor a partir de {date}",
+    "newAndChangedLaws": "Leis novas e alteradas",
+    "newFromHighestCourts": "Novidades dos tribunais superiores",
     "noRecent": "Nenhuma atividade recente",
-    "prompt": "O que você procura?",
     "recent": "Recentes",
     "recentCasesFilter": "Decisões",
     "recentLoadFailed": "Não foi possível carregar a atividade recente.",
@@ -1858,7 +1862,6 @@
     "recentUpdateFailed": "Não foi possível atualizar a atividade recente.",
     "searchLabel": "Pesquisar na base jurídica",
     "searchPlaceholder": "Número do processo, número da norma, ECLI ou palavras-chave",
-    "signals": "Sinais",
     "topCourts": "Dos tribunais superiores"
   },
   "legalReader": {

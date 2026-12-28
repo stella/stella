@@ -274,6 +274,7 @@
         "advanceMeta": "Wystawiona {date} · zapłacono {paid} · rozliczono gdzie indziej {deducted}",
         "amountDue": "Do zapłaty po rozliczeniu zaliczek: {amount}",
         "amountTooHigh": "Można rozliczyć najwyżej {amount}",
+        "checkOnVoid": "W tym widoku nie można wyświetlić wszystkich odliczeń. Serwer sprawdzi je przed anulowaniem płatności.",
         "deduct": "Rozlicz",
         "deductAdvance": "Rozlicz zaliczkę",
         "deductedAdvances": "Rozliczone zaliczki",
@@ -281,11 +282,14 @@
         "description": "Opłacone zaliczki wystawione temu klientowi przez tego samego sprzedawcę w walucie {currency}. Każde rozliczenie pomniejsza VAT o kwotę wykazaną na zaliczce.",
         "exportUnsupported": "Ten format nie obsługuje rozliczenia zaliczek. Wyeksportuj fakturę jako ISDOC lub UBL albo pobierz PDF.",
         "none": "Nie została żadna opłacona zaliczka do rozliczenia.",
+        "overTotal": "Odliczenia przekraczają kwotę faktury o {amount}.",
+        "projected": "Do zapłaty po przyjęciu tych odliczeń: {amount}",
         "refused": "Rozliczenie zaliczki zostało odrzucone. Sprawdź kwoty oraz sprzedawcę i walutę faktury.",
         "save": "Zapisz rozliczenia",
         "skip": "Nie rozliczaj",
         "title": "Rozlicz otrzymane zaliczki",
-        "tooMany": "Opłaconych zaliczek jest więcej, niż pokazuje to okno."
+        "tooMany": "Opłaconych zaliczek jest więcej, niż pokazuje to okno.",
+        "unlisted": "Zapisanie usunie istniejące odliczenia, których nie ma na tej liście."
       },
       "deleteDraftTitle": "Usunąć tę wersję roboczą faktury?",
       "dueDate": "Termin płatności",
@@ -323,6 +327,12 @@
       "noNumberYet": "Jeszcze bez numeru",
       "nothingOutstanding": "Brak kwot do zapłaty",
       "overdue": "Po terminie",
+      "overdueByAge": {
+        "over90": "Ponad 90 dni po terminie",
+        "through30": "Od 1 do 30 dni po terminie",
+        "through60": "Od 31 do 60 dni po terminie",
+        "through90": "Od 61 do 90 dni po terminie"
+      },
       "overdueCount": "{count, plural, one {# faktura po terminie} few {# faktury po terminie} many {# faktur po terminie} other {# faktury po terminie}}",
       "paidAt": "Zapłacono",
       "payments": {
@@ -344,9 +354,11 @@
         "record": "Zarejestruj płatność",
         "refundAmount": "Do zwrotu {amount}",
         "refundDue": "Do zwrotu",
+        "remainingAfter": "Po tej płatności do zapłaty pozostałoby {amount}.",
         "title": "Płatności",
         "unconfirmed": "Płatność mogła już zostać zarejestrowana. Przed ponowną próbą sprawdź płatności za tę fakturę.",
         "void": "Anuluj płatność",
+        "voidPreview": "Po anulowaniu tej płatności · {balance}.",
         "voidTitle": "Anulować płatność w kwocie {amount}?",
         "voided": "Anulowana"
       },
@@ -562,15 +574,18 @@
       "tableNamePlaceholder": "np. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Kwota będzie ponownie należna.",
+      "confirmVoid": "Zwrot pozostanie w ewidencji jako anulowany. Środki nie zostaną przelane.",
       "date": "Data zwrotu",
+      "historical": "Dla wcześniejszej daty limit zwrotu zależy od salda z tego dnia i wszystkich późniejszych zwrotów.",
       "record": "Zarejestruj zwrot",
+      "remainingAfter": "Po tym zwrocie można by jeszcze zwrócić maksymalnie {amount}.",
       "summary": "Zwrócono {amount}",
       "title": "Zwroty",
       "unavailable": "Sprawdź, czy data zwrotu nie jest wcześniejsza niż data wystawienia faktury korygującej, a kwota nie przekracza salda do zwrotu.",
       "unconfirmed": "Sprawdź historię przed ponowną próbą. Zwrot mógł już zostać zarejestrowany.",
       "void": "Anuluj zwrot",
       "voidFirst": "Przed anulowaniem tej płatności anuluj powiązane zapisy zwrotów.",
+      "voidPreview": "Po anulowaniu suma zwrotów zarejestrowanych na tej fakturze korygującej wyniesie {amount}.",
       "voidTitle": "Anulować zwrot w kwocie {amount}?"
     },
     "revertToDraft": "Przywróć do wersji roboczej",
