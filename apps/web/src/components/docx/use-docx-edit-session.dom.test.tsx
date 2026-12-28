@@ -1586,6 +1586,23 @@ describe("a save turned away for too many requests", () => {
     expect(server.autosaveStatuses.at(-1)).toBe("synced");
   });
 
+  test("leaves no wait behind for a later save that fails otherwise", async () => {
+    const { sentTexts, server, session, type } = await openLateEditor();
+    type(EARLIER);
+    jest.useFakeTimers();
+    server.checkpointAnswers.push(tooMany("300"), serverError(), serverError());
+    await act(async () => await session().flushPendingChanges());
+    await act(async () => await session().flushPendingChanges());
+    expect(server.checkpoints).toHaveLength(3);
+    expect(server.autosaveStatuses.at(-1)).toBe("failed");
+
+    // The second failure in a row waits four seconds, a quarter more at most.
+    await passTime(5000);
+    expect(new Set(await sentTexts())).toEqual(new Set([EARLIER]));
+    expect(server.checkpoints.length).toBeGreaterThan(3);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+  });
+
   // Up to five seconds later than asked, and never earlier.
   test.each([
     { retryAfter: "40", quietMs: 39_000, spreadMs: 6000 },
