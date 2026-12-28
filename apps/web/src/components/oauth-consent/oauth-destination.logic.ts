@@ -23,6 +23,22 @@ export const isLoopbackRedirectUri = (redirectUri: string): boolean => {
   );
 };
 
+/** Where the app gets its answer: the requested address, else the registered ones. */
+export const oauthReturnAddresses = (
+  info: OAuthConsentInfo,
+  redirectUri: string | null,
+): readonly string[] => {
+  const requested = redirectUri === null ? null : URL.parse(redirectUri);
+  if (requested === null) {
+    return info.redirectTargets;
+  }
+  // The same words the server uses for a registered address: the host, or the
+  // scheme (with its authority, if any) an app on the device answers to.
+  return requested.protocol === "https:" || requested.protocol === "http:"
+    ? [requested.host]
+    : [`${requested.protocol}${requested.host ? `//${requested.host}` : ""}`];
+};
+
 /** Prefer the requested redirect; a client may register both local and hosted destinations. */
 export const classifyOAuthDestination = (
   info: OAuthConsentInfo,

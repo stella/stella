@@ -830,6 +830,7 @@
       "@stll/case-law-parsers"
     ],
     "Test dead-columns reference matching": [
+      "packages/ui/src/skill-icon.ts",
       "@stll/api",
       "scripts/**",
       "@stll/api-contract",
@@ -863,6 +864,7 @@
       "@stll/collections"
     ],
     "Test projection-totality classification": [
+      "packages/ui/src/skill-icon.ts",
       "@stll/api",
       "@stll/agent-input",
       "@stll/ai-catalog",

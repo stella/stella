@@ -148,14 +148,6 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
       reason:
         "Standalone onboarding shell; it does not render app breadcrumbs.",
     },
-    "/tools/contribute": {
-      reason: "The public tools shell owns its breadcrumb.",
-    },
-    "/tools/": { reason: "The public tools shell owns its breadcrumb." },
-    "/tools/$slug": {
-      reason: "The public tools shell owns its detail breadcrumb.",
-      fields: ["breadcrumb"],
-    },
     "/_protected/chat/workspaces/$workspaceId/$threadId": {
       reason: "The live chat name supplies the document title.",
       fields: ["title"],
@@ -194,10 +186,6 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
     "/_protected/workspaces/$workspaceId/timesheets": {
       reason: "The matter layout owns the document title.",
       fields: ["title"],
-    },
-    "/_protected/workspaces/$workspaceId/workflows": {
-      reason:
-        "The matter view shell owns this legacy nested screen's presentation.",
     },
     "/knowledge/company-formats/$registry/$companyId": {
       reason: "The company's register supplies its name, once it answers.",
@@ -238,7 +226,6 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
     "/knowledge/tools_/$entry_/download": {
       reason: "File download endpoint.",
     },
-    "/tools/$slug_/download": { reason: "File download endpoint." },
   };
 
 test("every user-facing leaf route declares a title and breadcrumb decision", async () => {

@@ -169,6 +169,15 @@ type FileFieldRow = {
   propertyId?: SafeId<"property"> | undefined;
 };
 
+/** The field that holds the file, among fields whose stored cell may be null. */
+export const findFieldOfFile = <T extends FileFieldRow>(
+  fields: readonly T[],
+  fileId: string,
+): T | undefined =>
+  fields.find(
+    ({ content }) => content?.type === "file" && content.id === fileId,
+  );
+
 const findOnlyFileField = <T extends FileFieldRow>(
   fields: readonly T[],
 ): T | null => {

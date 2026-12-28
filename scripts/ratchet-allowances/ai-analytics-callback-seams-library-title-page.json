@@ -1,5 +1,0 @@
-{
-  "metric": "ai-analytics-callback-seams",
-  "delta": 1,
-  "reason": "Reading a title page reports a failed structured generation through the analytics callbacks that also meter it, as every generateCustomerObject caller does."
-}

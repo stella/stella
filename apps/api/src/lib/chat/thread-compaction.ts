@@ -41,7 +41,7 @@ import type { ChatCompactionMemoryEligibility } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
-import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
+import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
@@ -58,7 +58,7 @@ import {
   MAX_TEXT_PART_CHARS,
   MESSAGE_OVERHEAD_TOKENS,
   renderTaggedValue,
-  safeStringify,
+  stringifyForModel,
   truncateForCompaction,
 } from "@/api/lib/chat/compaction-tokens";
 import { chatMessageCursorCodec } from "@/api/lib/chat/message-cursor";
@@ -75,6 +75,7 @@ import { ProviderCallError } from "@/api/lib/errors/provider-call-error";
 import { resolveThreadMemoryExtractionAccess } from "@/api/lib/memory/memory-access";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 /**
  * Rows one run may pull past the checkpoint cursor. The bound is what makes a
@@ -192,7 +193,7 @@ type RunChatThreadCompactionOptions = {
   triggerTokens: number;
   userId: SafeId<"user">;
   withStoredContentEgress: WithThreadStoredContentEgress;
-  analytics?: ChatCompactionAnalytics | undefined;
+  usageDb?: SafeDb;
 };
 
 type ChatCompactionSummarize = (
@@ -206,18 +207,10 @@ type ChatCompactionSummarize = (
  * claim's older scope to drive provider-bound redaction.
  */
 type ChatCompactionDispatchAuthority = {
+  workspaceId: SafeId<"workspace"> | null;
   dataWorkspaceIds: readonly SafeId<"workspace">[];
   type: "authorized";
 };
-
-type ChatCompactionAnalytics = Pick<
-  TanStackAIAnalyticsCallbacks,
-  | "captureError"
-  | "captureUnsentEnd"
-  | "forModel"
-  | "middlewareFor"
-  | "openRequest"
->;
 
 /**
  * Advance one thread's checkpoint chain by a single bounded step.
@@ -427,6 +420,7 @@ const readActiveCheckpointOnTx = async ({
  * replaced.
  */
 type CompactionGate = {
+  workspaceId: SafeId<"workspace"> | null;
   dataWorkspaceIds: readonly SafeId<"workspace">[];
   epoch: number;
   sendMode: ThreadStoredContentSendMode;
@@ -451,6 +445,7 @@ const readCompactionGateOnTx = async ({
 }): Promise<CompactionGate> => {
   const query = tx
     .select({
+      workspaceId: chatThreads.workspaceId,
       compactionEpoch: chatThreads.compactionEpoch,
       dataWorkspaceIds: chatThreads.dataWorkspaceIds,
       usedAnonymization: chatThreads.usedAnonymization,
@@ -466,6 +461,7 @@ const readCompactionGateOnTx = async ({
   const rows = lock ? await query.for("update") : await query;
   const row = rows.at(0);
   return {
+    workspaceId: row?.workspaceId ?? null,
     dataWorkspaceIds: row === undefined ? [] : row.dataWorkspaceIds,
     // A missing thread cannot match any observed epoch, so the advance
     // declines.
@@ -514,6 +510,7 @@ const authorizeCompactionDispatchOnTx = async ({
     return { type: "superseded" };
   }
   return {
+    workspaceId: gate.workspaceId,
     dataWorkspaceIds,
     type: "authorized",
   };
@@ -884,7 +881,26 @@ const createModelSummarizer =
       userId: options.admission.userId,
       dataClass: "customer",
       abortSignal: options.abortSignal,
-      analytics: options.analytics,
+      analytics: createTanStackAIAnalyticsCallbacks({
+        dataClass: "customer",
+        feature: "chat.thread_compaction",
+        modelTask: "chat",
+        orgAIConfig: options.orgAIConfig,
+        modelTier: options.admission.modelTier,
+        properties: { organization_id: options.organizationId },
+        sessionId: options.threadId,
+        traceId: Bun.randomUUIDv7(),
+        usageMetering: {
+          actionType: "background",
+          organizationId: options.organizationId,
+          // Usage already incurred is recorded even if the owner has just
+          // left; reads and the checkpoint write hold the owner's access.
+          safeDb: options.usageDb ?? options.safeDb,
+          serviceTier: "batch",
+          userId: options.userId,
+          workspaceId: authority.workspaceId ?? noMatter("unscoped_chat"),
+        },
+      }),
       caching: resolveCaching({
         promptCachingEnabled: false,
         task: "chat",
@@ -1127,7 +1143,7 @@ const estimateDeltaPartTokens = (part: unknown): number => {
   if (isPersistedAttachmentPart(part)) {
     return FILE_PART_ESTIMATED_TOKENS;
   }
-  return estimateTextTokens(safeStringify(part));
+  return estimateTextTokens(stringifyForModel(part));
 };
 
 const deltaMessageParts = (message: DeltaMessage): unknown[] => {
@@ -1184,7 +1200,7 @@ const renderDeltaPart = (part: unknown): string => {
 
   return renderTaggedValue(
     partTypeTag(part),
-    truncateForCompaction(safeStringify(part), MAX_TEXT_PART_CHARS),
+    truncateForCompaction(stringifyForModel(part), MAX_TEXT_PART_CHARS),
   );
 };
 

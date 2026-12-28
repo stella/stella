@@ -2,7 +2,6 @@ import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -10,13 +9,12 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
-import { PgAsyncTransaction } from "drizzle-orm/pg-core";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@stll/api-contract/billing";
 import { createTestClock } from "@stll/test-kit";
+import { createTestState } from "@stll/test-state";
 
 import { member, user } from "@/api/db/auth-schema";
 import {
@@ -28,20 +26,36 @@ import {
   chatToolGrants,
   chatTurns,
   desktopPresence,
+  legalHolds,
   organizationSettings,
+  rateEntries,
+  rateTables,
   timeEntries,
+  timeTimerConfirmations,
   timeTimers,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { createScopedDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import type { Transaction } from "@/api/db/types";
+import { env } from "@/api/env";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import approveTimeEntries from "@/api/handlers/time-entries/approval-queue/approve";
+import listApprovalQueue from "@/api/handlers/time-entries/approval-queue/list";
+import readTimeEntries from "@/api/handlers/time-entries/list";
+import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
-import { executedRows } from "@/api/lib/db/executed-rows";
+import { lockDepartingTimePolicies } from "@/api/lib/db/aggregate-lock";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
+import {
+  removeOrganizationMemberInTransaction,
+  selectMemberCleanupWorkspaceIds,
+} from "@/api/lib/member-assignment-offboarding";
 import { cents } from "@/api/lib/money";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
 import {
   mintAuthProviderId,
@@ -50,9 +64,11 @@ import {
 import {
   connectOwner,
   disconnectOwner,
+  ownerDatabaseOf,
 } from "@/api/tests/helpers/owner-connection";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import { withTimeBillingEnrolment } from "@/api/tests/helpers/time-billing-enrolment";
 import {
   createTestIds,
   setupRlsTestData,
@@ -65,8 +81,11 @@ setDefaultTimeout(120_000);
 
 const ids = createTestIds();
 let db: TestDatabase;
+const testState = createTestState({ file: import.meta.path, config: env });
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
+  // The approval queue answers only where time billing is on.
+  testState.setConfig("FEATURE_TIME_BILLING", true);
   db = await getTestDb();
   await setupRlsTestData(db, ids);
 });
@@ -75,32 +94,9 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
-/** The test database, answering `execute` with its rows as production does. */
-const ownerDatabase = () =>
-  new Proxy(db, {
-    get: (target, property): unknown => {
-      if (property !== "transaction") {
-        const value: unknown = Reflect.get(target, property, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      }
-      return async (run: (tx: object) => Promise<unknown>) =>
-        await target.transaction(
-          async (tx) =>
-            await run(
-              Object.assign(tx, {
-                execute: async (query: SQL) =>
-                  executedRows(
-                    await PgAsyncTransaction.prototype.execute.call(tx, query),
-                  ),
-              }),
-            ),
-        );
-    },
-  });
-
 beforeEach(() => {
   setSystemTime(NOW);
-  connectOwner(asTestRaw(ownerDatabase()));
+  connectOwner(ownerDatabaseOf(db));
 });
 
 afterEach(() => {
@@ -114,6 +110,8 @@ const WORKED_MINUTES = 90;
 const NOW = new Date(clock.now() + WORKED_MINUTES * 60_000);
 const WORKED_ON = STARTED_AT.toISOString().slice(0, 10);
 
+const PERSON_NAME = "Quentin Departing";
+
 /** A person in two organizations, assigned to a matter of their own in the
  *  first: a clock one test leaves running counts in no other test's matter. */
 const createPerson = async () => {
@@ -121,7 +119,7 @@ const createPerson = async () => {
   const email = `${userId.toLowerCase()}@offboarding.test`;
   await db
     .insert(user)
-    .values({ id: userId, name: "Departing", email, emailVerified: true });
+    .values({ id: userId, name: PERSON_NAME, email, emailVerified: true });
   await db.insert(member).values(
     [ids.orgA, ids.orgB].map((organizationId) => ({
       id: mintAuthProviderIdValue(),
@@ -162,14 +160,33 @@ const deleteAccount = async ({ email, userId }: Person) => {
   return await verifyAndDeleteUser(userId, email, code.value);
 };
 
+/** The timers' part of a removal, with the policy it takes before them. */
+const closeTimersOf = async (tx: Transaction, userId: SafeId<"user">) => {
+  await lockDepartingTimePolicies({
+    tx,
+    organizationIds: [ids.orgA],
+    wait: "block",
+  });
+  return await closeRemovedMemberActiveTimer({
+    organizationId: ids.orgA,
+    tx,
+    userId,
+  });
+};
+
 const startTimer = async ({
+  description = "Research",
   legacyTimeEntryId = null,
+  pausedAfterSeconds,
   organizationId,
   startedAt,
   userId,
   workspaceId,
 }: {
+  description?: string | null;
   legacyTimeEntryId?: SafeId<"timeEntry"> | null;
+  /** Left out, the timer still runs. */
+  pausedAfterSeconds?: number;
   organizationId: SafeId<"organization">;
   startedAt: Date;
   userId: SafeId<"user">;
@@ -187,11 +204,12 @@ const startTimer = async ({
       organizationId,
       userId,
       workspaceId,
-      description: "Research",
+      description,
       legacyTimeEntryId,
-      state: "running",
       startedAt,
-      lastResumedAt: startedAt,
+      ...(pausedAfterSeconds === undefined
+        ? { state: "running", lastResumedAt: startedAt }
+        : { state: "paused", accumulatedSeconds: pausedAfterSeconds }),
     });
   });
   return id;
@@ -245,8 +263,512 @@ const matterHasRunningTimers = async ({ matterId }: Person) =>
     return row?.running;
   });
 
+const timersOf = async ({ userId }: Person) =>
+  await db.select().from(timeTimers).where(eq(timeTimers.userId, userId));
+
+const entriesOf = async ({ userId }: Person) =>
+  await db.select().from(timeEntries).where(eq(timeEntries.userId, userId));
+
+/** What a timer of `WORKED_MINUTES` without a rate leaves. */
+const SUBMITTED = {
+  status: "submitted",
+  source: "timer",
+  dateWorked: WORKED_ON,
+  durationMinutes: WORKED_MINUTES,
+  narrative: "Research",
+  billable: false,
+  rateAtEntry: 0,
+  invoiceId: null,
+};
+
+const requestOf = async (
+  actor: SafeId<"user">,
+  matterIds: SafeId<"workspace">[],
+) => {
+  const [membership] = await db
+    .select({ role: member.role })
+    .from(member)
+    .where(and(eq(member.userId, actor), eq(member.organizationId, ids.orgA)));
+  const request = new Request(
+    "https://example.test/time-entries/approval-queue",
+  );
+  const recorder = (workspaceId: SafeId<"workspace"> | null) =>
+    createAuditRecorder({
+      organizationId: ids.orgA,
+      workspaceId,
+      userId: actor,
+      request,
+      server: null,
+    });
+  return withTimeBillingEnrolment({
+    request,
+    route: "/v1/time-entries/approval-queue" satisfies ApiRoutePath,
+    session: { activeOrganizationId: ids.orgA },
+    user: { id: actor },
+    memberRole: sessionMemberRole(
+      membership?.role === "owner" ? "owner" : "member",
+    ),
+    safeDb: createSafeDb(db, matterIds, ids.orgA, actor),
+    recordAuditEvent: recorder(null),
+    createAuditRecorder: (options?: {
+      workspaceId?: SafeId<"workspace"> | null;
+    }) => recorder(options?.workspaceId ?? null),
+  });
+};
+
+/** The person's entries in the approver's queue, as the whole queue lists them. */
+const queueOf = async (
+  approver: SafeId<"user">,
+  person: Person,
+  query: Parameters<typeof listApprovalQueue.handler>[0]["query"] = {},
+) => {
+  const listed = await listApprovalQueue.handler(
+    asTestRaw<Parameters<typeof listApprovalQueue.handler>[0]>({
+      ...(await requestOf(approver, [person.matterId])),
+      query,
+    }),
+  );
+  return "items" in listed
+    ? listed.items
+        .filter(({ userId }) => userId === person.userId)
+        .map(({ id }) => id)
+    : panic("The queue did not answer");
+};
+
+/** Approves what the approver's queue shows of the person's time. */
+const approveTimeOf = async (approver: SafeId<"user">, person: Person) => {
+  const shown = await queueOf(approver, person);
+  if (shown.length > 0) {
+    await approveTimeEntries.handler(
+      asTestRaw<Parameters<typeof approveTimeEntries.handler>[0]>({
+        ...(await requestOf(approver, [person.matterId])),
+        body: { ids: shown },
+      }),
+    );
+  }
+  return shown;
+};
+
+/** The colleague sees none of the person's time; an owner sees and approves it. */
+const expectOwnersDecide = async (person: Person) => {
+  expect(await approveTimeOf(ids.userA1, person)).toEqual([]);
+  const entries = await entriesOf(person);
+  // The queue can still be narrowed to the person who left.
+  expect(
+    (
+      await queueOf(ids.userAdmin, person, { member: person.userId })
+    ).toSorted(),
+  ).toEqual(entries.map(({ id }) => id).toSorted());
+  expect((await approveTimeOf(ids.userAdmin, person)).toSorted()).toEqual(
+    entries.map(({ id }) => id).toSorted(),
+  );
+  for (const entry of await entriesOf(person)) {
+    expect(entry).toMatchObject({
+      status: "approved",
+      approvedByUserId: ids.userAdmin,
+    });
+  }
+};
+
+const removeMember = async ({ userId }: Person) => {
+  const [membership] = await db
+    .select({ id: member.id })
+    .from(member)
+    .where(and(eq(member.userId, userId), eq(member.organizationId, ids.orgA)));
+  if (!membership) {
+    return panic("The person is not a member");
+  }
+  return await Result.tryPromise(
+    async () =>
+      await db.transaction(
+        async (tx) =>
+          await removeOrganizationMemberInTransaction(testTransaction(tx), {
+            organizationId: ids.orgA,
+            memberId: membership.id,
+            userId,
+            actor: { type: "user", userId: ids.userA1 },
+          }),
+      ),
+  );
+};
+
+/** Both ways out of the organization. */
+const DEPARTURES = [
+  [
+    "an account deletion",
+    async (person: Person) => Result.isOk(await deleteAccount(person)),
+  ],
+  [
+    "a member removal",
+    async (person: Person) => Result.isOk(await removeMember(person)),
+  ],
+] as const;
+
+type OrganizationBilling = Pick<
+  typeof organizationSettings.$inferSelect,
+  "invoiceLanguage" | "timeLockedThroughMonth"
+>;
+
+const withBilling = async (
+  billing: Partial<OrganizationBilling>,
+  run: () => Promise<void>,
+) => {
+  const set = async (values: Partial<OrganizationBilling>) =>
+    await db
+      .update(organizationSettings)
+      .set(values)
+      .where(eq(organizationSettings.organizationId, ids.orgA));
+  await set(billing);
+  try {
+    await run();
+  } finally {
+    await set({ invoiceLanguage: null, timeLockedThroughMonth: null });
+  }
+};
+
+describe.each(DEPARTURES)("timers after %s", (_name, depart) => {
+  test("a paused one keeps its matter, rate and approver, without access to the matter", async () => {
+    const person = await createPerson();
+    await startTimer({
+      organizationId: ids.orgA,
+      pausedAfterSeconds: 45 * 60,
+      startedAt: STARTED_AT,
+      userId: person.userId,
+      workspaceId: person.matterId,
+    });
+    await db
+      .update(workspaces)
+      .set({ leadUserId: ids.userA1 })
+      .where(eq(workspaces.id, person.matterId));
+    await db
+      .delete(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, person.matterId),
+          eq(workspaceMembers.userId, person.userId),
+        ),
+      );
+    const rateTableId = createSafeId<"rateTable">();
+    await db.insert(rateTables).values({
+      id: rateTableId,
+      organizationId: ids.orgA,
+      name: "Matter rates",
+      scope: "matter",
+      workspaceId: person.matterId,
+      currency: "EUR",
+      isDefault: true,
+    });
+    await db.insert(rateEntries).values({
+      id: createSafeId<"rateEntry">(),
+      workspaceId: person.matterId,
+      rateTableId,
+      userId: person.userId,
+      hourlyRate: cents(12_000),
+      effectiveFrom: "2020-01-01",
+    });
+
+    expect(await depart(person)).toBe(true);
+
+    expect(await timersOf(person)).toEqual([]);
+    const entries = await entriesOf(person);
+    expect(entries).toEqual([
+      expect.objectContaining({
+        ...SUBMITTED,
+        approverUserId: ids.userA1,
+        billable: true,
+        currency: "EUR",
+        durationMinutes: 45,
+        rateAtEntry: 12_000,
+        workspaceId: person.matterId,
+      }),
+    ]);
+    // The colleague of the matter reads it.
+    const seen = await createScopedDb(
+      db,
+      [person.matterId],
+      ids.orgA,
+      ids.userA1,
+    )(
+      async (tx) =>
+        await tx
+          .select({ id: timeEntries.id })
+          .from(timeEntries)
+          .where(eq(timeEntries.userId, person.userId)),
+    );
+    expect(seen).toEqual(entries.map(({ id }) => ({ id })));
+    // Nobody can submit it any more, and the lead decides it as it stands.
+    expect(await approveTimeOf(ids.userA1, person)).toEqual(
+      entries.map(({ id }) => id),
+    );
+    expect(await entriesOf(person)).toEqual([
+      expect.objectContaining({
+        status: "approved",
+        approvedByUserId: ids.userA1,
+      }),
+    ]);
+  });
+
+  test("one from a locked month stands on the first open day and names its own", async () => {
+    const person = await createPerson();
+    await startTimer({
+      organizationId: ids.orgA,
+      pausedAfterSeconds: 45 * 60,
+      startedAt: new Date("2025-12-15T10:00:00.000Z"),
+      userId: person.userId,
+      workspaceId: person.matterId,
+    });
+
+    await withBilling(
+      { invoiceLanguage: "cs", timeLockedThroughMonth: "2025-12-31" },
+      async () => {
+        expect(await depart(person)).toBe(true);
+
+        expect(await entriesOf(person)).toEqual([
+          expect.objectContaining({
+            ...SUBMITTED,
+            dateWorked: "2026-01-01",
+            durationMinutes: 45,
+            narrative: "Research\nDatum práce: 15. prosince 2025",
+          }),
+        ]);
+        await expectOwnersDecide(person);
+      },
+    );
+  });
+
+  test("its date is written day first in English, as on the invoice", async () => {
+    const person = await createPerson();
+    await startTimer({
+      organizationId: ids.orgA,
+      pausedAfterSeconds: 45 * 60,
+      startedAt: new Date("2025-12-15T10:00:00.000Z"),
+      userId: person.userId,
+      workspaceId: person.matterId,
+    });
+
+    await withBilling(
+      { invoiceLanguage: "en", timeLockedThroughMonth: "2025-12-31" },
+      async () => {
+        expect(await depart(person)).toBe(true);
+      },
+    );
+
+    expect(await entriesOf(person)).toEqual([
+      expect.objectContaining({
+        narrative: "Research\nDate worked: 15 December 2025",
+      }),
+    ]);
+  });
+
+  test("one without a text says so in the organization's language", async () => {
+    const person = await createPerson();
+    await startTimer({
+      description: "  ",
+      organizationId: ids.orgA,
+      startedAt: STARTED_AT,
+      userId: person.userId,
+      workspaceId: person.matterId,
+    });
+
+    await withBilling({ invoiceLanguage: "de" }, async () => {
+      expect(await depart(person)).toBe(true);
+    });
+
+    expect(await entriesOf(person)).toEqual([
+      expect.objectContaining({ ...SUBMITTED, narrative: "Erfasste Zeit" }),
+    ]);
+  });
+
+  test("the time of a matter's lead waits for the owners once the lead has left", async () => {
+    const person = await createPerson();
+    await db
+      .update(workspaces)
+      .set({ leadUserId: person.userId })
+      .where(eq(workspaces.id, person.matterId));
+    await startTimer({
+      organizationId: ids.orgA,
+      startedAt: STARTED_AT,
+      userId: person.userId,
+      workspaceId: person.matterId,
+    });
+
+    expect(await depart(person)).toBe(true);
+
+    expect(await entriesOf(person)).toEqual([
+      expect.objectContaining({ ...SUBMITTED, approverUserId: null }),
+    ]);
+    await expectOwnersDecide(person);
+  });
+
+  test("internal time waits for the owners", async () => {
+    const person = await createPerson();
+    await startTimer({
+      organizationId: ids.orgA,
+      startedAt: STARTED_AT,
+      userId: person.userId,
+      workspaceId: null,
+    });
+
+    expect(await depart(person)).toBe(true);
+
+    expect(await entriesOf(person)).toEqual([
+      expect.objectContaining({
+        ...SUBMITTED,
+        activityGroup: TIME_ENTRY_ACTIVITY_GROUP.INTERNAL,
+        workspaceId: null,
+      }),
+    ]);
+    await expectOwnersDecide(person);
+  });
+
+  test("a time zone that does not exist leaves an entry the owners can decide", async () => {
+    const person = await createPerson();
+    await db
+      .update(user)
+      .set({ timezoneId: "Nowhere/Unknown" })
+      .where(eq(user.id, person.userId));
+    await startTimer({
+      organizationId: ids.orgA,
+      startedAt: STARTED_AT,
+      userId: person.userId,
+      workspaceId: person.matterId,
+    });
+
+    expect(await depart(person)).toBe(true);
+
+    expect(await entriesOf(person)).toEqual([
+      expect.objectContaining({ ...SUBMITTED, timezoneId: "UTC" }),
+    ]);
+    await expectOwnersDecide(person);
+  });
+
+  test("a paused one of a matter under a legal hold still becomes an entry the owners can decide", async () => {
+    const person = await createPerson();
+    await startTimer({
+      organizationId: ids.orgA,
+      pausedAfterSeconds: WORKED_MINUTES * 60,
+      startedAt: STARTED_AT,
+      userId: person.userId,
+      workspaceId: person.matterId,
+    });
+    const holdId = createSafeId<"legalHold">();
+    await db.insert(legalHolds).values({
+      id: holdId,
+      organizationId: ids.orgA,
+      scopeType: "matter",
+      workspaceId: person.matterId,
+      reason: "Preserve matter evidence",
+      placedBy: ids.userAdmin,
+    });
+
+    expect(await depart(person)).toBe(true);
+
+    expect(await timersOf(person)).toEqual([]);
+    expect(await entriesOf(person)).toEqual([
+      expect.objectContaining(SUBMITTED),
+    ]);
+    await expectOwnersDecide(person);
+    await db.delete(legalHolds).where(eq(legalHolds.id, holdId));
+  });
+
+  test("a paused one of an archived matter still becomes an entry the owners can decide", async () => {
+    const person = await createPerson();
+    await startTimer({
+      organizationId: ids.orgA,
+      pausedAfterSeconds: WORKED_MINUTES * 60,
+      startedAt: STARTED_AT,
+      userId: person.userId,
+      workspaceId: person.matterId,
+    });
+    await db
+      .update(workspaces)
+      .set({ status: "archived" })
+      .where(eq(workspaces.id, person.matterId));
+
+    expect(await depart(person)).toBe(true);
+
+    expect(await entriesOf(person)).toEqual([
+      expect.objectContaining(SUBMITTED),
+    ]);
+    await expectOwnersDecide(person);
+  });
+});
+
+test("a matter's time can be listed for a person who left, and for no unknown person", async () => {
+  const person = await createPerson();
+  await startTimer({
+    organizationId: ids.orgA,
+    startedAt: STARTED_AT,
+    userId: person.userId,
+    workspaceId: person.matterId,
+  });
+  expect(Result.isOk(await removeMember(person))).toBe(true);
+  const listFor = async (userId: SafeId<"user">) =>
+    await readTimeEntries.handler(
+      asTestRaw<Parameters<typeof readTimeEntries.handler>[0]>({
+        ...(await requestOf(ids.userAdmin, [person.matterId])),
+        workspaceId: person.matterId,
+        query: { userId },
+      }),
+    );
+
+  expect(await listFor(person.userId)).toMatchObject({
+    items: (await entriesOf(person)).map(({ id }) => ({ id })),
+  });
+  expect(await listFor(mintAuthProviderId<"user">())).toMatchObject({
+    code: 404,
+  });
+});
+
+test("a second departure writes no second entry", async () => {
+  const person = await createPerson();
+  await startTimer({
+    organizationId: ids.orgA,
+    startedAt: STARTED_AT,
+    userId: person.userId,
+    workspaceId: person.matterId,
+  });
+  const close = async () =>
+    await db.transaction(
+      async (tx) => await closeTimersOf(testTransaction(tx), person.userId),
+    );
+
+  expect(Result.isOk(await close())).toBe(true);
+  expect(Result.isOk(await close())).toBe(true);
+
+  expect(await entriesOf(person)).toHaveLength(1);
+});
+
+test("a departure locks the matters of all timers", async () => {
+  const person = await createPerson();
+  await startTimer({
+    organizationId: ids.orgA,
+    pausedAfterSeconds: 60,
+    startedAt: STARTED_AT,
+    userId: person.userId,
+    workspaceId: person.matterId,
+  });
+  await db
+    .delete(workspaceMembers)
+    .where(eq(workspaceMembers.userId, person.userId));
+
+  const { userId } = person;
+  for (const scope of [{}, { organizationId: ids.orgA }]) {
+    expect(
+      await db.transaction(
+        async (tx) =>
+          await selectMemberCleanupWorkspaceIds({
+            tx: testTransaction(tx),
+            userId,
+            ...scope,
+          }),
+      ),
+    ).toEqual([person.matterId]);
+  }
+});
+
 describe("account deletion ends what member removal ends", () => {
-  test("stops the running timer in every organization and keeps its time", async () => {
+  test("turns the timers of every organization into submitted entries", async () => {
     const person = await createPerson();
     const timerIds = [
       await startTimer({
@@ -266,21 +788,77 @@ describe("account deletion ends what member removal ends", () => {
 
     expect(Result.isOk(await deleteAccount(person))).toBe(true);
 
-    const timers = await db
-      .select({
-        id: timeTimers.id,
-        state: timeTimers.state,
-        seconds: timeTimers.accumulatedSeconds,
-      })
-      .from(timeTimers)
-      .where(eq(timeTimers.userId, person.userId));
-    expect(timers.map(({ id }) => id).toSorted()).toEqual(timerIds.toSorted());
-    for (const timer of timers) {
-      expect(timer.state).toBe("paused");
-      expect(timer.seconds).toBe(WORKED_MINUTES * 60);
-    }
+    expect(await timersOf(person)).toEqual([]);
     // A clock that no one can stop would keep the matter from being archived.
     expect(await matterHasRunningTimers(person)).toBe(false);
+    const entries = await entriesOf(person);
+    expect(entries).toHaveLength(2);
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        ...SUBMITTED,
+        organizationId: ids.orgA,
+        activityGroup: TIME_ENTRY_ACTIVITY_GROUP.CLIENT,
+        workspaceId: person.matterId,
+      }),
+    );
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        ...SUBMITTED,
+        organizationId: ids.orgB,
+        activityGroup: TIME_ENTRY_ACTIVITY_GROUP.INTERNAL,
+        workspaceId: null,
+        billedMinutes: 0,
+      }),
+    );
+    const receipts = await db
+      .select({
+        timerId: timeTimerConfirmations.timerId,
+        entryId: timeTimerConfirmations.timeEntryId,
+      })
+      .from(timeTimerConfirmations)
+      .where(eq(timeTimerConfirmations.userId, person.userId));
+    expect(new Set(receipts.map(({ timerId }) => timerId))).toEqual(
+      new Set(timerIds),
+    );
+    expect(new Set(receipts.map(({ entryId }) => entryId))).toEqual(
+      new Set(entries.map(({ id }) => id)),
+    );
+  });
+
+  test("writes no name or address of the person into the entry or its audit", async () => {
+    const person = await createPerson();
+    const timerId = await startTimer({
+      organizationId: ids.orgA,
+      startedAt: STARTED_AT,
+      userId: person.userId,
+      workspaceId: person.matterId,
+    });
+
+    expect(Result.isOk(await deleteAccount(person))).toBe(true);
+
+    const entries = await entriesOf(person);
+    const events = await db
+      .select()
+      .from(auditLogs)
+      .where(
+        inArray(auditLogs.resourceId, [
+          timerId,
+          ...entries.map(({ id }) => id),
+        ]),
+      );
+    expect(events.map(({ action }) => action).toSorted()).toEqual([
+      "create",
+      "delete",
+    ]);
+    const written = JSON.stringify([entries, events]).toLowerCase();
+    expect(written).toContain("research");
+    expect(written).not.toContain(PERSON_NAME.toLowerCase());
+    expect(written).not.toContain(person.email.toLowerCase());
+    const [account] = await db
+      .select({ name: user.name })
+      .from(user)
+      .where(eq(user.id, person.userId));
+    expect(account).toEqual({ name: "Deleted account" });
   });
 
   test("ends an entry's timer into the same draft entry", async () => {
@@ -387,12 +965,7 @@ describe("account deletion ends what member removal ends", () => {
       .where(eq(organizationSettings.organizationId, ids.orgA));
     try {
       const closed = await db.transaction(
-        async (tx) =>
-          await closeRemovedMemberActiveTimer({
-            organizationId: ids.orgA,
-            tx: testTransaction(tx),
-            userId: person.userId,
-          }),
+        async (tx) => await closeTimersOf(testTransaction(tx), person.userId),
       );
       expect(Result.isError(closed) ? closed.error.body : null).toMatchObject({
         error: "time_period_locked",

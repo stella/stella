@@ -23,6 +23,7 @@ import { lockInboxItem } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   INBOX_ITEM_COLUMNS,
+  reopenedSince,
   waitingInboxItems,
 } from "@/api/lib/signals/inbox/items";
 import type { InboxReader } from "@/api/lib/signals/inbox/items";
@@ -112,25 +113,25 @@ export const markedAt = sql<Date>`clock_timestamp()`;
 
 const handedOver = alias(inboxItemMarks, "handed_over");
 
-/** Whether the item was passed on to the reader after a stored moment. */
-const beforeHandOver = (
+/** A handover or reopening supersedes the earlier mark. */
+const markExpired = (
   moment: SQLWrapper,
   reader: InboxReader,
   item: InboxItemRef,
 ) =>
-  sql`${moment} <= (SELECT max(${handedOver.passedOnAt}) FROM ${inboxItemMarks} "handed_over" WHERE ${and(
+  sql`(${reopenedSince(inboxItemMarks.signalId, moment)} OR ${moment} <= (SELECT max(${handedOver.passedOnAt}) FROM ${inboxItemMarks} "handed_over" WHERE ${and(
     eq(handedOver.passedOnTo, reader.userId),
     item.type === INBOX_ITEM_TYPE.TASK
       ? eq(handedOver.entityId, item.taskId)
       : eq(handedOver.signalId, item.signalId),
-  )})`;
+  )}))`;
 
 /**
  * A day chosen before a hand-over is over for good: the write that moves
  * `updatedAt` past the hand-over must not bring it back.
  */
 const standing = (reader: InboxReader, item: InboxItemRef) => ({
-  laterUntil: sql`CASE WHEN ${beforeHandOver(inboxItemMarks.updatedAt, reader, item)}
+  laterUntil: sql`CASE WHEN ${markExpired(inboxItemMarks.updatedAt, reader, item)}
     THEN NULL ELSE ${inboxItemMarks.laterUntil} END`,
 });
 
@@ -163,8 +164,8 @@ const upsertMark = async (
       set: { ...standing(reader, item), ...change, updatedAt: markedAt },
       setWhere:
         "seenAt" in change
-          ? sql`(${inboxItemMarks.seenAt} IS NULL OR ${beforeHandOver(inboxItemMarks.seenAt, reader, item)})`
-          : sql`(${inboxItemMarks.laterUntil} IS DISTINCT FROM ${change.laterUntil}::date OR ${beforeHandOver(inboxItemMarks.updatedAt, reader, item)})`,
+          ? sql`(${inboxItemMarks.seenAt} IS NULL OR ${markExpired(inboxItemMarks.seenAt, reader, item)})`
+          : sql`(${inboxItemMarks.laterUntil} IS DISTINCT FROM ${change.laterUntil}::date OR ${markExpired(inboxItemMarks.updatedAt, reader, item)})`,
     })
     .returning({ id: inboxItemMarks.id });
   if (written.length > 0) {
@@ -255,7 +256,13 @@ const alreadySeen = async (
   const [mark] = await tx
     .select({ id: inboxItemMarks.id })
     .from(inboxItemMarks)
-    .where(and(readersMark(reader, item), isNotNull(inboxItemMarks.seenAt)))
+    .where(
+      and(
+        readersMark(reader, item),
+        isNotNull(inboxItemMarks.seenAt),
+        sql`NOT ${reopenedSince(inboxItemMarks.signalId, inboxItemMarks.seenAt)}`,
+      ),
+    )
     .limit(1);
   return mark !== undefined;
 };

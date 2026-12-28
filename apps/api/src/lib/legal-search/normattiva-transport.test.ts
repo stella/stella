@@ -93,7 +93,12 @@ test("reports a failed outbound request as unavailable, with its cause", async (
     method: "GET",
     url: new URL(`${API}/tipologiche/denominazione-atto`),
   });
-  expect(answer).toMatchObject({
-    error: { _tag: "NormattivaUnavailableError", cause },
-  });
+  expect(answer).toEqual(
+    expect.objectContaining({
+      error: expect.objectContaining({
+        _tag: "NormattivaUnavailableError",
+        cause,
+      }),
+    }),
+  );
 });

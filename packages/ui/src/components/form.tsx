@@ -72,6 +72,14 @@ const Form = (props: FormProps) => {
       className={cn(formBoxClassName(props), className)}
       data-slot="form"
       {...rest}
+      onSubmitCapture={(event) => {
+        if (focusDateDraft(event.currentTarget)) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        rest.onSubmitCapture?.(event);
+      }}
       render={undefined}
       style={undefined}
     >
@@ -79,6 +87,19 @@ const Form = (props: FormProps) => {
       {children}
     </FormPrimitive>
   );
+};
+
+/** A date draft has not replaced the saved value yet. A separate action
+ * button must not submit the old day behind the text still in the box. */
+export const focusDateDraft = (scope: HTMLElement | null | undefined) => {
+  const input = scope?.querySelector<HTMLInputElement>(
+    "input[data-date-draft]:not([disabled])",
+  );
+  if (!input) {
+    return false;
+  }
+  input.focus();
+  return true;
 };
 
 export { Form };

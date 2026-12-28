@@ -24,20 +24,20 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { UserIdentity } from "@/components/user-avatar";
-import { KanbanCard } from "@/components/workspaces/kanban/kanban-card";
-import type { KanbanSelection } from "@/components/workspaces/kanban/kanban-selection";
-import type { KanbanDraggedCard } from "@/components/workspaces/kanban/kanban-selection.logic";
-import {
-  useKanbanColumnDrag,
-  useKanbanEntityDropTarget,
-} from "@/components/workspaces/kanban/use-kanban-drop-targets";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { WorkspaceEntity, WorkspaceProperty } from "@/lib/types";
+import { KanbanCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card";
 import {
   KanbanColumnActions,
   KanbanColumnSwatch,
   KanbanColumnTitle,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column";
+import type { KanbanSelection } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection";
+import type { KanbanDraggedCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
+import {
+  useKanbanColumnDrag,
+  useKanbanEntityDropTarget,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/use-kanban-drop-targets";
 
 type KanbanSubgroupBoardProps = {
   cardFields: string[];

@@ -18,6 +18,7 @@ import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 /**
  * Drafting a column's prompt with the model, for either set of columns that
@@ -371,7 +372,7 @@ export const suggestColumnPrompt = async ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId: scope.workspaceId,
+      workspaceId: scope.workspaceId ?? noMatter("unscoped_request"),
     },
     feature: scope.feature,
     modelTask: "short-text",

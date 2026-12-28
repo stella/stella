@@ -84,6 +84,7 @@ import {
   gradeTierMatch,
 } from "@/api/lib/workflow/verdict-engine";
 import type { VerdictTier } from "@/api/lib/workflow/verdict-tiers";
+import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 import { testModelActionAdmitter } from "@/api/tests/helpers/model-dispatch-admission";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
@@ -495,6 +496,11 @@ const extractContract = async ({
   const startedAt = performance.now();
   const usageBefore = generationUsageNow();
   const generated = await generateWorkflowData({
+    usageMetering: {
+      ...testUsageMetering(),
+      organizationId: EVAL_ORGANIZATION_ID,
+      workspaceId: EVAL_WORKSPACE_ID,
+    },
     files: [file],
     properties,
     filenames,
@@ -588,6 +594,11 @@ const gradePosition = async ({
         return { verdict: "missing", rationale: null };
       }
       const graded = await gradeTierMatch({
+        usageMetering: {
+          ...testUsageMetering(),
+          organizationId: EVAL_ORGANIZATION_ID,
+          workspaceId: EVAL_WORKSPACE_ID,
+        },
         askValue,
         tiers: resolveTiers(position, new Map()),
         passages,
@@ -724,6 +735,7 @@ const runOnce = async ({
   const derived = await deriveAutoAsks(
     { version: 3, items: cases.map(({ position }) => position) },
     {
+      safeDb: testUsageMetering().safeDb,
       admitModelAction: testModelActionAdmitter(EVAL_ORGANIZATION_ID),
       organizationId: EVAL_ORGANIZATION_ID,
       orgAIConfig,

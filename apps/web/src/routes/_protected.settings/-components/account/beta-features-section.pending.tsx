@@ -9,10 +9,6 @@ import type { PendingTextKey } from "@/components/pending-text";
 
 /** The previews in order, by name and line; the toggles are the page's. */
 export const BETA_FEATURES = {
-  workflows: {
-    title: "common.workflows",
-    description: "knowledge.sections.workflows.description",
-  },
   timeBilling: {
     title: "common.timeBilling",
     description: "settings.account.betaTimeBillingDescription",
@@ -68,8 +64,7 @@ export const SelfServeFeaturePanelsPending = () => (
 );
 
 type BetaFeaturesSectionShellProps = {
-  /** The browser-held previews: workflows, then the inbox. */
-  workflows: ReactNode;
+  /** The browser-held preview. */
   inbox: ReactNode;
   /** The previews this deployment offers for self-serve enrolment. */
   selfServe: ReactNode;
@@ -79,12 +74,10 @@ type BetaFeaturesSectionShellProps = {
 export const BetaFeaturesSectionShell = ({
   inbox,
   selfServe,
-  workflows,
 }: BetaFeaturesSectionShellProps) => {
   const label = useRowsLabel();
   return (
     <RowsSection title={label("settings.account.beta")}>
-      {workflows}
       {selfServe}
       {inbox}
     </RowsSection>
@@ -96,6 +89,5 @@ export const BetaFeaturesSectionPending = () => (
   <BetaFeaturesSectionShell
     inbox={<BetaFeatureRowPending feature="inbox" />}
     selfServe={<SelfServeFeaturePanelsPending />}
-    workflows={<BetaFeatureRowPending feature="workflows" />}
   />
 );

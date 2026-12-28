@@ -193,7 +193,7 @@ type DecideBaseOptions = {
   timeoutMs?: number | undefined;
   /** Injected by tests and comparison runs; the org's resolved model otherwise. */
   client?: DecisionModel | null | undefined;
-  usageMetering?: DecisionUsageMetering | undefined;
+  usageMetering: DecisionUsageMetering | "no_organization";
 };
 
 type DecisionGenerationOptionsFor<TOptions> = TOptions extends unknown
@@ -462,7 +462,9 @@ const askDecisionModel = async <TQuestions extends SystemOneQuestions>({
     Object.keys(questions).length === 0 ||
     (model.keySource === "instance" &&
       !isManagedProviderAvailable(model.provider, dataClass)) ||
-    (usageMetering && orgAIConfig && model.keySource === "instance")
+    (usageMetering !== "no_organization" &&
+      orgAIConfig &&
+      model.keySource === "instance")
   ) {
     return { decisions: undecidedAll(questions, NO_BACKEND), model: null };
   }
@@ -532,13 +534,15 @@ const askDecisionModel = async <TQuestions extends SystemOneQuestions>({
     };
   }
 
-  if (usageMetering) {
+  if (usageMetering !== "no_organization") {
     await recordDecisionUsage({
       metering: usageMetering,
       keySource: model.keySource,
       provider: model.provider,
       region: model.region,
-      inputTokens: asked.value.usage.inputTokens,
+      requestedModelId: model.model,
+      answeredModelId: asked.value.model,
+      usage: asked.value.usage,
     });
   }
 
@@ -741,6 +745,8 @@ const generateDecisionChunk = async ({
     analytics: TanStackAIAnalyticsCallbacks | undefined,
   ): TanStackAIAnalyticsCallbacks => ({
     usageMetering: analytics?.usageMetering,
+    captureDesktopGeneration: (answer) =>
+      analytics?.captureDesktopGeneration?.(answer),
     captureError:
       analytics?.captureError ??
       createErrorCapture(handlerErrorContext("workflow.generateDecisionChunk")),

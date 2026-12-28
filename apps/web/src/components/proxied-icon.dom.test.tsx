@@ -112,6 +112,10 @@ test("an entry without an icon of its own shows the mark of its kind", () => {
   expect(
     skill.container.querySelector("svg.lucide-graduation-cap"),
   ).not.toBeNull();
+  // A skill's icon never stands without the tile all skills share.
+  expect(
+    skill.container.querySelector('[data-slot="skill-mark"] > svg'),
+  ).not.toBeNull();
   skill.unmount();
 
   const server = renderWithQuery(<CatalogueEntryIcon kind="mcp" />);

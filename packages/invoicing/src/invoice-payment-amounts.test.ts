@@ -4,7 +4,9 @@ import { INVOICE_STATUSES } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
 
 import {
+  invoicePaymentBreakdown,
   invoicePaymentState,
+  invoiceReceivableTotals,
   type InvoiceSettlement,
   invoiceSettlement,
   isInvoiceSettled,
@@ -214,4 +216,60 @@ describe("how an issued invoice stands", () => {
       invoicePaymentState({ ...creditNote(0), documentType: "credit_note" }),
     ).toEqual({ status: "not_payable" });
   });
+});
+
+test("receivables refuse invalid amounts and protect each currency at the safe integer limit", () => {
+  const today = "2026-12-10";
+  const high = {
+    currency: "CZK",
+    dueDate: "2026-12-09",
+    outstandingAmount: Number.MAX_SAFE_INTEGER,
+  };
+  const last = { ...high, outstandingAmount: 1 };
+  expect(invoiceReceivableTotals([high, last], today)).toBeNull();
+  expect(invoiceReceivableTotals([last, high], today)).toBeNull();
+  const full = invoiceReceivableTotals(
+    [high, { ...high, currency: "EUR" }],
+    today,
+  );
+  expect(full?.overdueCount).toBe(2);
+  expect(full?.overdueAmounts).toEqual([
+    { currency: "CZK", amountCents: cents(Number.MAX_SAFE_INTEGER) },
+    { currency: "EUR", amountCents: cents(Number.MAX_SAFE_INTEGER) },
+  ]);
+  expect(full?.amounts).toEqual(full?.overdueAmounts);
+  for (const outstandingAmount of [
+    0,
+    -1,
+    0.1,
+    Number.NaN,
+    Number.MAX_SAFE_INTEGER + 1,
+  ]) {
+    expect(
+      invoiceReceivableTotals([{ ...high, outstandingAmount }], today),
+    ).toBeNull();
+  }
+  expect(
+    invoiceReceivableTotals([{ ...last, currency: "" }], today),
+  ).toBeNull();
+});
+
+test("payment method totals reject duplicate rows and unsafe gross amounts even when the net is zero", () => {
+  const max = Number.MAX_SAFE_INTEGER;
+  const receipt = { id: "p1", method: "card", amount: max } as const;
+  const refund = { id: "p2", method: "cash", amount: -max } as const;
+  expect(invoicePaymentBreakdown([receipt, refund])).toMatchObject({
+    received: max,
+    refunded: max,
+  });
+  for (const extra of [
+    { ...receipt, id: "p3", amount: -1 },
+    { ...refund, id: "p4", amount: 1 },
+    { ...refund, amount: -1 },
+  ]) {
+    expect(invoicePaymentBreakdown([receipt, refund, extra])).toBeNull();
+  }
+  for (const amount of [0, 0.1, max + 1, -max - 1]) {
+    expect(invoicePaymentBreakdown([{ ...receipt, amount }])).toBeNull();
+  }
 });

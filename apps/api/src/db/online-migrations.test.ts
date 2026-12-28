@@ -4236,11 +4236,13 @@ describe("online repair observations", () => {
     );
     // The failure names the repair whose read failed and keeps its cause.
     expect(rejection).toBeInstanceOf(OnlineCompletionReadError);
-    expect(rejection).toMatchObject({
-      repair: "unreadable",
-      code: null,
-      cause: failure,
-    });
+    expect(rejection).toEqual(
+      expect.objectContaining({
+        repair: "unreadable",
+        code: null,
+        cause: failure,
+      }),
+    );
     expect(records).toEqual([]);
     expect(harness.released()).toBe(true);
   });

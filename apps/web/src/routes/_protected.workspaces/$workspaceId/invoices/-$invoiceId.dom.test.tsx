@@ -31,7 +31,7 @@ const { QueryClient, QueryClientProvider } =
 const { cleanup, render, waitFor, fireEvent, act, within } =
   await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
-const { IntlProvider } = await import("use-intl");
+const { createTranslator, IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
@@ -121,6 +121,7 @@ const invoice = {
   deductibleAdvances: { type: "complete", rows: [] },
   deductedBy: { type: "complete", rows: [] },
   removal: { type: "correct-only" },
+  workOnRemoval: { type: "freed" },
   sentAt: "2026-01-15T10:00:00.000Z",
   paidAt: null,
   finalizedAt: "2026-01-15T10:00:00.000Z",
@@ -180,6 +181,12 @@ class InvoiceStatusServer {
   /** Whether opening the page first reads the invoice, as the route does. */
   routeReads = false;
   status: InvoiceStatus;
+  updatedAt = invoice.updatedAt;
+  buyerName: string = invoice.buyerName;
+  /** Holds back the answer to every read until it settles. */
+  held: Promise<undefined> | undefined;
+  /** The version each transition was decided on. */
+  readonly versions: unknown[] = [];
 
   constructor(status: InvoiceStatus) {
     this.status = status;
@@ -190,7 +197,13 @@ class InvoiceStatusServer {
       if (!this.readable) {
         throw new TypeError("Connection lost while reading the invoice");
       }
-      return Response.json({ ...invoice, status: this.status });
+      await this.held;
+      return Response.json({
+        ...invoice,
+        status: this.status,
+        buyerName: this.buyerName,
+        updatedAt: this.updatedAt,
+      });
     }
     const body: unknown = await request.json();
     const action =
@@ -198,6 +211,11 @@ class InvoiceStatusServer {
         ? String(body.action)
         : panic("A transition names its action");
     this.actions.push(action);
+    const version =
+      typeof body === "object" && body !== null && "expectedUpdatedAt" in body
+        ? body.expectedUpdatedAt
+        : undefined;
+    this.versions.push(version);
     const lost = this.lostReply;
     this.lostReply = null;
     if (lost === "before_commit") {
@@ -211,6 +229,12 @@ class InvoiceStatusServer {
           code: "invoice_transition_unavailable",
           message: `Cannot ${action} invoice from its current status`,
         },
+        { status: 409 },
+      );
+    }
+    if (version !== undefined && version !== this.updatedAt) {
+      return Response.json(
+        { code: "version_conflict", message: "Invoice changed" },
         { status: 409 },
       );
     }
@@ -380,28 +404,30 @@ const mountInvoice = async (
     isServer: false,
   });
   await appRouter.load();
-  const view = render(
-    <QueryClientProvider client={client}>
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider
-            user={{
-              activeOrganizationId: invoice.organizationId,
-              email: "member@example.test",
-              id: "member-1",
-              image: null,
-              name: "Member",
-              preferredName: null,
-              timezoneId: "UTC",
-              wordEditShortcut: null,
-            }}
-          >
-            <router.RouterProvider router={appRouter} />
-          </AuthenticatedUserProvider>
-        </FormattingProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
-  );
+  const renderInvoice = () =>
+    render(
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <AuthenticatedUserProvider
+              user={{
+                activeOrganizationId: invoice.organizationId,
+                email: "member@example.test",
+                id: "member-1",
+                image: null,
+                name: "Member",
+                preferredName: null,
+                timezoneId: "UTC",
+                wordEditShortcut: null,
+              }}
+            >
+              <router.RouterProvider router={appRouter} />
+            </AuthenticatedUserProvider>
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+  const view = await act(async () => renderInvoice());
   return { client, view, history: appRouter.history };
 };
 
@@ -441,6 +467,67 @@ const draftInvoice = {
   sentAt: null,
   finalizedAt: null,
 } satisfies Invoice;
+
+test.each([true, false])(
+  "a draft credit separates the original's balance from its potential excess (preview available %s)",
+  async (available) => {
+    const { formatCurrencyAmount } =
+      await import("@/components/billing/format-currency");
+    const id = toSafeId<"invoice">("019a0000-0000-7000-8000-000000000009");
+    const { client, view } = await mountInvoice("external", true, true, [], {
+      ...draftInvoice,
+      documentType: "credit_note",
+      originalInvoiceId: id,
+      totalAmount: cents(-3000),
+      netAmount: cents(-3000),
+      totals: {
+        ...draftInvoice.totals,
+        netAmountMinor: cents(-3000),
+        grossAmountMinor: cents(-3000),
+      },
+      outstandingAmount: cents(3000),
+      refundLimit: cents(0),
+      originalInvoice: {
+        id,
+        invoiceNumber: "INV-2025-012",
+        status: "sent",
+        creditPreview: available
+          ? {
+              current: {
+                outstandingAmount: cents(2500),
+                excessAmount: cents(0),
+              },
+              projected: {
+                outstandingAmount: cents(0),
+                excessAmount: cents(500),
+              },
+            }
+          : null,
+      },
+    });
+    const t = createTranslator({
+      locale: "en",
+      messages,
+      namespace: "billing.invoices",
+    });
+    const expected = available
+      ? t("creditPreview", {
+          current: t("payments.outstandingAmount", {
+            amount: formatCurrencyAmount(2500, invoice.currency),
+          }),
+          projected: t("creditExcess", {
+            amount: formatCurrencyAmount(500, invoice.currency),
+          }),
+        })
+      : t("creditPreviewUnavailable");
+    expect(
+      await view.findByText(expected, { normalizer: (value) => value }),
+    ).toBeDefined();
+    expect(view.queryByText(t("payments.refundDue"))).toBeNull();
+    view.unmount();
+    client.clear();
+  },
+);
 
 const openEditForm = async () => {
   const mounted = await mountInvoice("member", true, true, [], draftInvoice);
@@ -1050,6 +1137,125 @@ test("an action someone else already took shows the new status without a failure
   }
 });
 
+const EDITED_AT = "2026-01-16T09:00:00.000Z";
+
+test("finalizing an invoice someone edited meanwhile issues nothing until the edit was shown", async () => {
+  const page = await mountStatusActions("draft");
+  page.server.updatedAt = EDITED_AT;
+  try {
+    await page.press(messages.billing.invoices.finalize);
+    await page.settled();
+
+    expect(page.server.status).toBe("draft");
+    expect(page.toast).toHaveBeenCalledTimes(1);
+    expect(page.toast.mock.calls.at(0)?.at(0)).toMatchObject({
+      title: messages.billing.invoices.changedMeanwhile,
+    });
+
+    await page.press(messages.billing.invoices.finalize);
+
+    expect(
+      await page.findButton(messages.billing.invoices.markSent),
+    ).toBeDefined();
+    expect(page.server.versions).toEqual([invoice.updatedAt, EDITED_AT]);
+  } finally {
+    page.close();
+  }
+});
+
+test("voiding an invoice someone edited meanwhile says so in the question", async () => {
+  const page = await mountStatusActions("finalized");
+  page.server.updatedAt = EDITED_AT;
+  try {
+    await pressAction(page, VOID);
+
+    const question = await page.view.findByRole("alertdialog");
+    expect(
+      await within(question).findByText(
+        messages.billing.invoices.changedMeanwhile,
+      ),
+    ).toBeDefined();
+    // Pressing again answers the same question, about the invoice not seen.
+    await act(async () => {
+      fireEvent.click(
+        within(question).getByRole("button", {
+          name: messages.billing.invoices.voidInvoice,
+        }),
+      );
+    });
+    await page.settled();
+    expect(page.server.versions).toEqual([
+      invoice.updatedAt,
+      invoice.updatedAt,
+    ]);
+    expect(page.server.status).toBe("finalized");
+    expect(page.toast).not.toHaveBeenCalled();
+  } finally {
+    page.close();
+  }
+});
+
+test("a question answers for the invoice it was asked about, not one read behind it", async () => {
+  const page = await mountStatusActions("finalized");
+  try {
+    await page.choose(messages.billing.invoices.voidInvoice);
+    const question = await page.view.findByRole("alertdialog");
+    page.server.updatedAt = EDITED_AT;
+    page.server.buyerName = "Edited buyer";
+    await act(async () => {
+      await page.client.invalidateQueries();
+    });
+    // The page behind the question shows the newer invoice.
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("Edited buyer"),
+    );
+    await act(async () => {
+      fireEvent.click(
+        within(question).getByRole("button", {
+          name: messages.billing.invoices.voidInvoice,
+        }),
+      );
+    });
+    await page.settled();
+
+    expect(page.server.versions).toEqual([invoice.updatedAt]);
+    expect(page.server.status).toBe("finalized");
+  } finally {
+    page.close();
+  }
+});
+
+test("finalize waits while the page reads an invoice it knows is old", async () => {
+  const page = await mountStatusActions("draft");
+  const reading = Promise.withResolvers<undefined>();
+  page.server.held = reading.promise;
+  page.server.updatedAt = EDITED_AT;
+  try {
+    await act(async () => {
+      void page.client.invalidateQueries();
+    });
+    await page.press(messages.billing.invoices.finalize);
+    expect(page.server.actions).toEqual([]);
+
+    await act(async () => {
+      reading.resolve(undefined);
+      await reading.promise;
+    });
+    await waitFor(async () => {
+      const finalize = await page.findButton(
+        messages.billing.invoices.finalize,
+      );
+      expect(isDisabledControl(finalize)).toBe(false);
+    });
+    await page.press(messages.billing.invoices.finalize);
+    await page.settled();
+    expect(page.server.versions).toEqual([EDITED_AT]);
+    expect(page.toast).not.toHaveBeenCalled();
+  } finally {
+    page.close();
+  }
+});
+
 test("an action the current status no longer allows says so and shows that status", async () => {
   const page = await mountStatusActions("finalized");
   page.server.status = "sent";
@@ -1367,6 +1573,87 @@ test.each([
       }
     } finally {
       page.close();
+    }
+  },
+);
+
+test.each([
+  {
+    asks: "deleting a draft",
+    from: "draft",
+    action: messages.billing.invoices.removal.deleteInvoice,
+    removal: { type: "deletable-draft" },
+  },
+  {
+    asks: "deleting an issued invoice",
+    from: "finalized",
+    action: messages.billing.invoices.removal.deleteInvoice,
+    removal: {
+      type: "deletable-unsent",
+      invoiceNumber: "2026-002",
+      numberRelease: "next_reuses",
+    },
+  },
+  {
+    asks: "voiding",
+    from: "finalized",
+    action: messages.billing.invoices.voidInvoice,
+    removal: { type: "correct-only" },
+  },
+] satisfies readonly {
+  asks: string;
+  from: InvoiceStatus;
+  action: string;
+  removal: Invoice["removal"];
+}[])(
+  "$asks says where the billed work goes",
+  async ({ from, action, removal }) => {
+    const {
+      workFreed: freed,
+      workFreedWhenCredited,
+      workFreedWhenReissued,
+      workPartlyFreed,
+      workStaysBilled,
+    } = messages.billing.invoices.removal;
+    const original = { invoiceId: FOLLOW_UP_ID, invoiceNumber: "2026-001" };
+    const outcomes = [
+      { work: { type: "freed" }, says: freed },
+      {
+        work: {
+          type: "freed_when_credited",
+          creditNoteId: "019a0000-0000-7000-8000-000000000009",
+          ...original,
+        },
+        says: workFreedWhenCredited.replace("{number}", "2026-001"),
+      },
+      {
+        work: { type: "freed_when_reissued", ...original },
+        says: workFreedWhenReissued.replaceAll("{number}", "2026-001"),
+      },
+      {
+        work: { type: "partly_freed", ...original },
+        says: workPartlyFreed.replace("{number}", "2026-001"),
+      },
+      {
+        work: { type: "stays_billed", ...original },
+        says: workStaysBilled.replace("{number}", "2026-001"),
+      },
+    ] satisfies { work: Invoice["workOnRemoval"]; says: string }[];
+    for (const { work, says } of outcomes) {
+      const page = await mountStatusActions(from, {
+        shown: { removal, workOnRemoval: work },
+      });
+      try {
+        await page.choose(action);
+        expect(await page.view.findByText(says)).toBeDefined();
+        for (const other of outcomes) {
+          if (other.says !== says) {
+            expect(page.view.queryByText(other.says)).toBeNull();
+          }
+        }
+      } finally {
+        page.close();
+      }
     }
   },
 );

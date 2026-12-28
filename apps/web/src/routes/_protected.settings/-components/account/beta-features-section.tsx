@@ -167,8 +167,6 @@ function SelfServeFeaturePanels() {
 
 /** The beta features (`BetaFeaturesSectionShell`) with their live toggles. */
 export function BetaFeaturesSection() {
-  const workflowsPreview = useDevStore((s) => s.workflowsPreview);
-  const setWorkflowsPreview = useDevStore((s) => s.setWorkflowsPreview);
   const inboxPreview = useDevStore((s) => s.inboxPreview);
   const setInboxPreview = useDevStore((s) => s.setInboxPreview);
 
@@ -182,13 +180,6 @@ export function BetaFeaturesSection() {
         />
       }
       selfServe={<SelfServeFeaturePanels />}
-      workflows={
-        <BetaFeatureToggle
-          checked={workflowsPreview}
-          feature="workflows"
-          onChange={setWorkflowsPreview}
-        />
-      }
     />
   );
 }

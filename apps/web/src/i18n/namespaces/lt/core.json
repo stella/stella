@@ -135,7 +135,10 @@
     "customize": "Tinkinti",
     "date": "Data",
     "datePicker": {
+      "hint": "Pavyzdžiui, 4-3 arba rytoj",
+      "invalid": "Įveskite tinkamą datą.",
       "label": "Datos parinkiklis",
+      "monthLimit": "{year} m. {month} turi {days} d.",
       "nextDecade": "Kitas dešimtmetis",
       "nextMonth": "Kitas mėnuo",
       "nextYear": "Kiti metai",
@@ -271,13 +274,6 @@
           "hourly": "Klientas moka <amount></amount> už kiekvieną darbo valandą.",
           "parties": "Ši sutartis sudaryta su klientu <client></client>.",
           "title": "Paslaugų sutartis"
-        },
-        "workflows": {
-          "approve": "Patvirtinti",
-          "compare": "3 sąlygos skiriasi nuo jūsų standarto",
-          "read": "Konfidencialumo susitarimas perskaitytas",
-          "saved": "Išsaugota byloje",
-          "yourTurn": "Jūsų patvirtinimas"
         }
       }
     },
@@ -391,6 +387,7 @@
       "title": "Organizacijos firminis blankas",
       "use": "Naudoti organizacijos firminį blanką"
     },
+    "listTruncated": "Rodomi tik pirmieji įrašai ({count}).",
     "loadFailed": "Nepavyko įkelti.",
     "loadMore": "Įkelti daugiau",
     "loading": "Įkeliama",
@@ -588,7 +585,6 @@
     "website": "Svetainė",
     "whenToUse": "Kada naudoti",
     "workflow": "Darbo eiga",
-    "workflows": "Darbo eigos",
     "you": "Jūs",
     "zoomIn": "Priartinti",
     "zoomOut": "Nutolinti"
@@ -684,7 +680,6 @@
       "encryptedContent": "Užšifruoto dokumento turinio išgauti negalima. Pašalinkite failo slaptažodį ir bandykite dar kartą.",
       "filePropertyTypeImmutable": "Failo savybės tipo keisti negalima. Palikite esamą tipą; kitoms reikšmėms sukurkite pasirinktinę savybę.",
       "fileSecurityRejected": "Saugumo patikra atmetė failą. Pašalinkite pažymėtą turinį ir įkelkite išvalytą kopiją.",
-      "flowReviewStepChanged": "Šis peržiūros žingsnis nebeatviras. Prieš spręsdami peržiūrėkite dabartinį darbo eigos žingsnį.",
       "forbidden": "Neturite teisės atlikti šio veiksmo.",
       "hostedCheckoutOpen": "Šiai organizacijai jau atidarytas apmokėjimas. Užbaikite jį arba pradėkite naują, kai jis baigs galioti.",
       "hostedSubscriptionLive": "Ši organizacija jau turi prenumeratą. Pakeiskite ją skiltyje „Tvarkyti prieglobos naudojimą“.",
@@ -778,6 +773,8 @@
       "sharepointSyncUnavailable": "Failų atnaujinimas iš SharePoint ir OneDrive nepasiekiamas.",
       "sharepointThrottled": "Microsoft riboja užklausas. Netrukus bandykite dar kartą.",
       "sharepointWriteNotGranted": "Įrašyti į SharePoint ir OneDrive neleidžiama jūsų Microsoft paskyrai arba organizacijai.",
+      "signalDeadlineDateFixed": "Naudokite siūlomą termino datą.",
+      "signalDueDateNotApplicable": "Pašalinkite įvykdymo datą. Šiuo veiksmu nesukuriama užduotis ir nenustatomas terminas.",
       "skillFromChatAnonymizedThread": "Iš anonimizuoto pokalbio įgūdžio kol kas sukurti negalima.",
       "skillFromChatEmptyThread": "Šiame pokalbyje dar nėra nieko, iš ko būtų galima sukurti įgūdį.",
       "skillFromChatLocalRunThread": "Šis pokalbis vyksta jūsų kompiuteryje, todėl iš jo įgūdis debesyje nekuriamas.",
@@ -789,18 +786,24 @@
       "ssoAlreadyReviewed": "Šis prašymas jau patvirtintas arba atmestas.",
       "ssoDomainAlreadyExists": "Šis domenas jau pridėtas.",
       "ssoDomainDnsFailed": "DNS užklausa nepavyko. Bandykite dar kartą po kelių minučių.",
+      "ssoDomainLimitReached": "Pasiektas domenų limitas. Pirmiausia pašalinkite nebenaudojamą domeną.",
       "ssoDomainVerifiedElsewhere": "Šį domeną jau patvirtino kita organizacija.",
       "ssoInvalidConfig": "Ryšio nustatymai netinkami. Patikrinkite tapatybės teikėjo reikšmes.",
       "ssoInvalidUrl": "Įveskite galiojantį https adresą.",
       "ssoLastProviderWhileRequired": "Tai paskutinis tapatybės teikėjas, o SSO yra privalomas. Pirmiausia padarykite SSO pasirenkamą.",
+      "ssoMemberLimitReached": "Jūsų organizacijoje jau yra didžiausias galimas narių skaičius. Kad patvirtintumėte dar vieną žmogų, ką nors pašalinkite.",
       "ssoMembersNotSignedIn": "Kai kurie nariai dar neprisijungė per SSO. Kad SSO būtų galima reikalauti, kiekvienas turi bent kartą per jį prisijungti.",
       "ssoOidcInvalidDocument": "Adresas negrąžino galiojančios OpenID Connect konfigūracijos.",
       "ssoOidcIssuerMismatch": "Teikėjo konfigūracijoje nurodytas išdavėjas nesutampa su įvestu adresu.",
       "ssoOidcUnsupportedIssuer": "Šis tapatybės teikėjas nepalaikomas.",
+      "ssoProviderInUseWhileRequired": "Kai kurie nariai gali prisijungti tik per šį teikėją, o SSO yra privalomas. Pirmiausia padarykite SSO pasirenkamą.",
+      "ssoProviderLimitReached": "Pasiektas tapatybės teikėjų limitas. Pirmiausia pašalinkite nebenaudojamą teikėją.",
       "ssoProviderRequired": "Prieš reikalaudami SSO, prijunkite tapatybės teikėją.",
       "ssoProviderUnreachable": "Nepavyko susisiekti su tapatybės teikėju. Netrukus bandykite dar kartą.",
+      "ssoRequestProviderRemoved": "Tapatybės teikėjas, per kurį šis žmogus prisijungė, pašalintas. Atmeskite prašymą ir išsiųskite kvietimą.",
       "ssoSamlMetadataInvalidDocument": "Faile arba adresu nėra galiojančių SAML metaduomenų.",
       "ssoSeatLimitReached": "Pasiektas vietų limitas. Padidinkite jį, kad patvirtintumėte daugiau žmonių.",
+      "ssoSignInMethodRequired": "Jūsų organizacijoje SSO yra privalomas, ir tai vienintelis jūsų būdas prie jos prisijungti. Pirmiausia paprašykite administratoriaus padaryti SSO pasirenkamą.",
       "usageLimitExceeded": "Pasiektas naudojimo limitas.",
       "validationInvalid": "Lauke yra reikšmė, kurios negalima išsaugoti.",
       "validationRequired": "Privalomas laukas tuščias.",
@@ -884,10 +887,11 @@
     "starts_with": "prasideda"
   },
   "guidance": {
-    "notCaseLaw": "Reguliavimo institucijos paskelbtos gairės. Tai nėra teismo sprendimas.",
+    "notCaseLaw": "Reguliavimo institucijos gairės, ne teismo sprendimas",
     "openAtPublisher": "Atidaryti leidėjo svetainėje",
     "source": "Šaltinis: {attribution}",
-    "textUnavailable": "Šio dokumento teksto čia nėra. Perskaitykite jį leidėjo svetainėje."
+    "textUnavailable": "Šio dokumento teksto čia nėra. Perskaitykite jį leidėjo svetainėje.",
+    "title": "Gairės"
   },
   "navigation": {
     "chat": "Pokalbis",
@@ -997,8 +1001,24 @@
     "registryCredentialUserAgentHint": "Įveskite organizacijos pavadinimą ir kontaktinį el. paštą. Duomenys bus saugiai išsaugoti visiems jūsų organizacijoje.",
     "registryDetails": {
       "actingClause": "Atstovavimo tvarka",
+      "companiesHouseStatus": {
+        "administration": "Valdoma administratoriaus",
+        "closed": "Uždaryta",
+        "convertedClosed": "Pertvarkyta arba uždaryta",
+        "dissolved": "Pasibaigusi",
+        "insolvencyProceedings": "Vyksta nemokumo procesas",
+        "liquidation": "Likviduojama",
+        "receivership": "Valdoma kreditoriaus paskirto administratoriaus",
+        "registered": "Įregistruota",
+        "removed": "Išregistruota",
+        "unknown": "Būsena nežinoma",
+        "voluntaryArrangement": "Savanoriškas susitarimas"
+      },
+      "companyDetails": "Įmonės duomenys",
+      "copyWording": "Kopijuoti tekstą",
       "courtFile": "Bylos numeris",
       "dissolved": "Pasibaigimo data",
+      "editFormat": "Keisti formatą",
       "enrichmentUnavailable": "Įmonių registro duomenys laikinai nepasiekiami",
       "entered": "Įregistravimo data",
       "established": "Įsteigimo data",

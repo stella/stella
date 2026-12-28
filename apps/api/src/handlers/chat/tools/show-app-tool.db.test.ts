@@ -71,7 +71,10 @@ const citationsRead = {
  */
 const streamShowApp = async () => {
   const origin = createVisualResourceOrigin();
-  const ledger = createTurnAppLedger();
+  const ledger = createTurnAppLedger({
+    stored: [],
+    readAgain: () => panic("A first request holds its reads"),
+  });
   const appId = ledger.record(citationsRead) ?? panic("Read not kept");
   const tool = createShowAppTool({ ledger, origin });
   const execute =

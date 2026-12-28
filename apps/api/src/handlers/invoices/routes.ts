@@ -1,3 +1,4 @@
+import invoiceAiActivity from "@/api/handlers/invoices/ai-activity";
 import createInvoiceCorrection from "@/api/handlers/invoices/corrections/create";
 import createInvoice from "@/api/handlers/invoices/create";
 import deleteInvoice from "@/api/handlers/invoices/delete";
@@ -25,6 +26,7 @@ import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
 const gatedInvoicesRoute = routes(
   {
     "/": { GET: readInvoices, PUT: createInvoice },
+    "/ai-activity": { POST: invoiceAiActivity },
     "/prefill": { GET: prefillInvoice },
     "/export": { POST: exportInvoices },
     "/:invoiceId": {

@@ -6,6 +6,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { parsePlainDate } from "@stll/time";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
   BILLING_STATUS,
@@ -472,7 +473,7 @@ const applyEntryAdjustments = async (
           timeEntries.id,
           adjustments.map((entry) => entry.timeEntryId),
         ),
-        eq(timeEntries.status, BILLING_STATUS.APPROVED),
+        lifecycleIs(timeEntries.status, BILLING_STATUS.APPROVED),
         isNull(timeEntries.invoiceId),
       ),
     );
@@ -697,7 +698,6 @@ type CreateDraftInvoiceOptions = {
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
   body: CreateInvoiceInput;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 type CreationMatterLocks =
@@ -907,7 +907,6 @@ type BillCreatedDraftOptions = {
   billing: DraftBilling;
   documentType: InvoiceDocumentType;
   originalInvoiceId: SafeId<"invoice"> | null;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 /**
@@ -927,7 +926,6 @@ export const billCreatedDraft = async (
     billing,
     documentType,
     originalInvoiceId,
-    now,
     recordAuditEvent,
   }: BillCreatedDraftOptions,
 ): Promise<Result<CreateInvoiceResult, HandlerError>> => {
@@ -1034,12 +1032,7 @@ export const billCreatedDraft = async (
       return Result.err(inserted.error);
     }
   }
-  const totals = await recalculateInvoiceTotals(
-    tx,
-    scope,
-    now,
-    recordAuditEvent,
-  );
+  const totals = await recalculateInvoiceTotals(tx, scope, recordAuditEvent);
   if (totals.isErr()) {
     return Result.err(totals.error);
   }
@@ -1076,7 +1069,6 @@ export const createDraftInvoice = async (
     workspaceId,
     clientId,
     body,
-    now,
     recordAuditEvent,
   }: CreateDraftInvoiceOptions,
 ): Promise<Result<CreateInvoiceResult, HandlerError>> => {
@@ -1213,7 +1205,6 @@ export const createDraftInvoice = async (
     billing: billing.value,
     documentType,
     originalInvoiceId,
-    now,
     recordAuditEvent,
   });
 };

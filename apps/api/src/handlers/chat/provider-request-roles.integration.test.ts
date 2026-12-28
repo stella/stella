@@ -73,6 +73,7 @@ import {
   createTestHandlerContext,
   createTestOrgAISettingsGetter,
 } from "@/api/tests/helpers/handler-context";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import {
   testModelAdmission,
   testOrganizationStateDb,
@@ -394,6 +395,7 @@ const TASK_REQUESTS = {
     settings: { caching: true, sendMode: false },
     run: async (run) => {
       await generateThreadRecapText({
+        safeDb: safeDbOf(),
         completion: cloudOnlyCompletionDeps(),
         messages: chatMessagesOf(TRANSCRIPT),
         organizationId: ids.orgA,
@@ -434,6 +436,7 @@ const TASK_REQUESTS = {
     settings: { caching: false, sendMode: true },
     run: async (run) => {
       await compactChatMessagesForModel({
+        aiAnalytics: testModelAnalytics(),
         abortSignal: AbortSignal.timeout(TASK_REQUEST_TIMEOUT_MS),
         boundary: boundaryOf(run),
         messages: chatMessagesOf(TRANSCRIPT),
@@ -453,6 +456,7 @@ const TASK_REQUESTS = {
     settings: { caching: false, sendMode: false },
     run: async (run) => {
       await compactModelMessagesForModel({
+        aiAnalytics: testModelAnalytics(),
         abortSignal: AbortSignal.timeout(TASK_REQUEST_TIMEOUT_MS),
         messages: TRANSCRIPT.map((content, index): ModelMessage => ({
           content,

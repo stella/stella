@@ -1,5 +1,11 @@
 import { panic, Result } from "better-result";
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  describe,
+  expect,
+  setDefaultTimeout,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
@@ -8,6 +14,7 @@ import {
   member,
   organization,
   organizationSsoPendingMember,
+  ssoProvider,
   user,
   verification,
 } from "@/api/db/auth-schema";
@@ -17,15 +24,16 @@ import {
   organizationAccessStates,
 } from "@/api/db/schema";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
-import { updateOrganizationSsoRequirement } from "@/api/lib/db/sso-management";
+import type { AdmissionTx } from "@/api/lib/db/member-admission/admit-member";
+import {
+  deleteOrganizationSsoProvider,
+  updateOrganizationSsoRequirement,
+} from "@/api/lib/db/sso-management";
 import {
   approveOrganizationSsoPendingMember,
   provisionSsoMemberOnSignIn,
 } from "@/api/lib/db/sso-provisioning";
-import type {
-  SsoProvisioningOutcome,
-  SsoProvisioningTx,
-} from "@/api/lib/db/sso-provisioning";
+import type { SsoProvisioningOutcome } from "@/api/lib/db/sso-provisioning";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
 import {
   type GatedTestDb,
@@ -37,6 +45,10 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import {
+  fixtureOidcConfig,
+  IDP_ORIGIN,
+} from "@/api/tests/helpers/sso-identity-provider";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -79,7 +91,7 @@ const waitsOrSettles = async (
     },
   });
 
-const backendPid = async (tx: Pick<SsoProvisioningTx, "select">) => {
+const backendPid = async (tx: Pick<AdmissionTx, "select">) => {
   const [row] = await tx
     .select({ pid: sql<number>`pg_backend_pid()` })
     .from(user)
@@ -91,6 +103,7 @@ const seed = async (db: GatedTestDb) => {
   const organizationId = mintAuthProviderId<"organization">();
   const userId = mintAuthProviderId<"user">();
   const ownerId = mintAuthProviderId<"user">();
+  const colleagueId = mintAuthProviderId<"user">();
   const suffix = Bun.randomUUIDv7().replaceAll("-", "");
   const email = `person-${suffix}@example.test`;
   await db.insert(organization).values({
@@ -106,6 +119,11 @@ const seed = async (db: GatedTestDb) => {
   await db.insert(user).values([
     { id: userId, name: "Person", email, emailVerified: true },
     { id: ownerId, name: "Owner", email: `owner-${suffix}@example.test` },
+    {
+      id: colleagueId,
+      name: "Colleague",
+      email: `colleague-${suffix}@example.test`,
+    },
   ]);
   await db.insert(member).values({
     id: mintAuthProviderIdValue(),
@@ -114,32 +132,41 @@ const seed = async (db: GatedTestDb) => {
     role: "owner",
     createdAt: new Date(0),
   });
-  const setMode = async (provisioningMode: "admin_approval" | "jit_active") =>
+  const setMode = async (
+    provisioningMode: "admin_approval" | "jit_active",
+    seatLimit: number | null = null,
+  ) =>
     (
       await updateOrganizationSsoRequirement(db, {
         organizationId,
         requirement: "optional",
         provisioningMode,
-        seatLimit: null,
+        seatLimit,
         recordAuditEvent: auditRecorderDouble(),
       })
     ).unwrap();
   const signIn = async (
     signInDb: GatedTestDb,
     recordOutcome?: (
-      tx: SsoProvisioningTx,
+      tx: AdmissionTx,
       outcome: SsoProvisioningOutcome,
     ) => Promise<void>,
   ) =>
     await provisionSsoMemberOnSignIn(signInDb, {
       organizationId,
       userId,
-      email,
-      name: "Person",
-      ssoProviderId: null,
+      route: { type: "auto_connect" },
       ...(recordOutcome === undefined ? {} : { recordOutcome }),
     });
-  return { email, organizationId, ownerId, setMode, signIn, userId };
+  return {
+    colleagueId,
+    email,
+    organizationId,
+    ownerId,
+    setMode,
+    signIn,
+    userId,
+  };
 };
 
 type Seeded = Awaited<ReturnType<typeof seed>>;
@@ -192,7 +219,7 @@ const confirmationCode = async (email: string) =>
 
 /** What the person holds in the organization, as this handle sees it. */
 const standingOf = async (
-  db: Pick<SsoProvisioningTx, "select">,
+  db: Pick<AdmissionTx, "select">,
   { userId }: Seeded,
 ) => ({
   requests: await db
@@ -226,15 +253,216 @@ const expectNothingLeft = async (db: GatedTestDb, seeded: Seeded) => {
 
 const cleanUp = async (
   db: GatedTestDb,
-  { organizationId, ownerId, userId }: Seeded,
+  { colleagueId, organizationId, ownerId, userId }: Seeded,
 ) => {
   await deleteOrganizationsForTest(db, [organizationId]);
   await db
     .delete(accountDeletionRequests)
     .where(eq(accountDeletionRequests.userId, userId));
   await db.delete(user).where(eq(user.id, userId));
+  await db.delete(user).where(eq(user.id, colleagueId));
   await db.delete(user).where(eq(user.id, ownerId));
 };
+
+/** Called inside the first transaction, after its writes and before its commit. */
+type Pause = (tx: Pick<AdmissionTx, "select">) => Promise<void>;
+
+type ContestOptions<First, Second> = {
+  run: (firstDb: GatedTestDb, pause: Pause) => Promise<First>;
+  meanwhile: () => Promise<Second>;
+};
+
+type Contest = {
+  db: GatedTestDb;
+  second: GatedTestDb;
+  seeded: Seeded;
+  /** Holds `run` before its commit until `meanwhile` waits for it. */
+  first: <First, Second>(
+    options: ContestOptions<First, Second>,
+  ) => Promise<{ firstResult: First; secondResult: Second }>;
+};
+
+const withContest = async (
+  url: string,
+  contest: (options: Contest) => Promise<void>,
+) => {
+  await withGatedTestClients(url, async ({ openClient }) => {
+    const { db } = openClient();
+    const { db: firstDb } = openClient();
+    const { db: second } = openClient();
+    const seeded = await seed(db);
+    const first: Contest["first"] = async ({ run, meanwhile }) => {
+      const reached = Promise.withResolvers<number | null>();
+      const commit = Promise.withResolvers<undefined>();
+      const { work: running } = track(async () => {
+        try {
+          return await run(firstDb, async (tx) => {
+            reached.resolve(await backendPid(tx));
+            await commit.promise;
+          });
+        } finally {
+          // Only a run that ended before its pause gets here first.
+          reached.resolve(null);
+        }
+      });
+      try {
+        const pid = await reached.promise;
+        if (pid === null) {
+          await running;
+          panic("the first change finished without its pause");
+        }
+        const { work: contending, settled } = track(meanwhile);
+        const { pid: waitingPid } = await waitsOrSettles(db, pid, settled);
+        commit.resolve(undefined);
+        const [firstResult, secondResult] = await Promise.all([
+          running,
+          contending,
+        ]);
+        expect(waitingPid).not.toBeNull();
+        return { firstResult, secondResult };
+      } finally {
+        commit.resolve(undefined);
+        await Promise.allSettled([running]);
+      }
+    };
+    try {
+      await contest({ db, second, seeded, first });
+    } finally {
+      await cleanUp(db, seeded);
+    }
+  });
+};
+
+type Provider = { id: string; providerId: string };
+
+const connectProvider = async (
+  db: GatedTestDb,
+  { organizationId }: Seeded,
+): Promise<Provider> => {
+  const provider = {
+    id: Bun.randomUUIDv7(),
+    providerId: `sso_${Bun.randomUUIDv7().replaceAll("-", "")}`,
+  };
+  await db.insert(ssoProvider).values({
+    ...provider,
+    organizationId,
+    issuer: IDP_ORIGIN,
+    domain: "example.test",
+    oidcConfig: fixtureOidcConfig(),
+  });
+  return provider;
+};
+
+const providerSignIn = async (
+  db: GatedTestDb,
+  { organizationId, userId }: Seeded,
+  { id }: Provider,
+  pause?: Pause,
+) =>
+  await provisionSsoMemberOnSignIn(db, {
+    organizationId,
+    userId,
+    route: { type: "company_sign_in", ssoProviderId: id },
+    ...(pause === undefined ? {} : { recordOutcome: pause }),
+  });
+
+const removeProvider = async (
+  db: GatedTestDb,
+  { organizationId }: Seeded,
+  { providerId }: Provider,
+  pause?: Pause,
+) =>
+  await deleteOrganizationSsoProvider(db, {
+    organizationId,
+    providerId,
+    recordAuditEvent: pause ?? auditRecorderDouble(),
+  });
+
+const requestFrom = async (
+  db: GatedTestDb,
+  { organizationId, setMode }: Seeded,
+  userId: Seeded["userId"],
+) => {
+  await setMode("admin_approval");
+  const asked = await provisionSsoMemberOnSignIn(db, {
+    organizationId,
+    userId,
+    route: { type: "auto_connect" },
+  });
+  return asked.status === "pending"
+    ? asked.pendingId
+    : panic("the sign-in left no request");
+};
+
+type DuringDeletionOptions<Value> = {
+  db: GatedTestDb;
+  codeDb: GatedTestDb;
+  seeded: Seeded;
+  meanwhile: () => Promise<Value>;
+};
+
+/** Starts `meanwhile` while the seeded person's account is being deleted. */
+const duringDeletion = async <Value>({
+  db,
+  codeDb,
+  seeded,
+  meanwhile,
+}: DuringDeletionOptions<Value>) => {
+  const code = await confirmationCode(seeded.email);
+  // A lock on the code's row pauses the deletion once it holds every lock it
+  // takes before reading the code.
+  const codeHeld = Promise.withResolvers<number>();
+  const releaseCode = Promise.withResolvers<undefined>();
+  const codeHolder = codeDb.transaction(async (tx) => {
+    await tx
+      .select({ id: verification.id })
+      .from(verification)
+      .where(eq(verification.identifier, `delete-account:${seeded.email}`))
+      .for("share");
+    codeHeld.resolve(await backendPid(tx));
+    await releaseCode.promise;
+  });
+  codeHolder.catch(codeHeld.reject);
+  try {
+    const holderPid = await codeHeld.promise;
+    const { work: deleting, settled: deletionSettled } = track(
+      async () => await verifyAndDeleteUser(seeded.userId, seeded.email, code),
+    );
+    const { pid: deletionPid } = await waitsOrSettles(
+      db,
+      holderPid,
+      deletionSettled,
+    );
+    if (deletionPid === null) {
+      panic("the deletion did not wait for its code");
+    }
+    const { work: contending, settled } = track(meanwhile);
+    await waitsOrSettles(db, deletionPid, settled);
+    releaseCode.resolve(undefined);
+    await codeHolder;
+    const [deletion, result] = await Promise.all([deleting, contending]);
+    return { deletion, result };
+  } finally {
+    releaseCode.resolve(undefined);
+    await Promise.allSettled([codeHolder]);
+  }
+};
+
+const approve = async (
+  db: GatedTestDb,
+  { organizationId, ownerId }: Seeded,
+  pendingId: string,
+  pause?: Pause,
+) =>
+  await approveOrganizationSsoPendingMember(db, {
+    organizationId,
+    pendingId,
+    reviewedBy: ownerId,
+    recordAuditEvent: pause ?? auditRecorderDouble(),
+  });
+
+const memberCount = async (db: GatedTestDb, { organizationId }: Seeded) =>
+  await db.$count(member, eq(member.organizationId, organizationId));
 
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("an SSO sign-in and the account's deletion (postgres)", () => {
@@ -310,55 +538,169 @@ if (!databaseUrl || !runPostgresTests) {
           const { db: codeDb } = openClient();
           const seeded = await seed(db);
           await prepare(db, seeded);
-          const code = await confirmationCode(seeded.email);
-
-          // A lock on the code's row pauses the deletion once it holds every
-          // lock it takes before reading the code.
-          const codeHeld = Promise.withResolvers<number>();
-          const releaseCode = Promise.withResolvers<undefined>();
-          const codeHolder = codeDb.transaction(async (tx) => {
-            await tx
-              .select({ id: verification.id })
-              .from(verification)
-              .where(
-                eq(verification.identifier, `delete-account:${seeded.email}`),
-              )
-              .for("share");
-            codeHeld.resolve(await backendPid(tx));
-            await releaseCode.promise;
-          });
-          codeHolder.catch(codeHeld.reject);
           try {
-            const holderPid = await codeHeld.promise;
-            const { work: deletion, settled: deletionSettled } = track(
-              async () =>
-                await verifyAndDeleteUser(seeded.userId, seeded.email, code),
-            );
-            const { pid: deletionPid } = await waitsOrSettles(
+            const { deletion, result } = await duringDeletion({
               db,
-              holderPid,
-              deletionSettled,
-            );
-            if (deletionPid === null) {
-              panic("the deletion did not wait for its code");
-            }
-            const { work: signingIn, settled } = track(
-              async () => await seeded.signIn(signInDb),
-            );
-            await waitsOrSettles(db, deletionPid, settled);
-            releaseCode.resolve(undefined);
-            await codeHolder;
+              codeDb,
+              seeded,
+              meanwhile: async () => await seeded.signIn(signInDb),
+            });
 
-            expect(Result.isOk(await deletion)).toBe(true);
-            expect(await signingIn).toEqual({ status: "invite_only" });
+            expect(Result.isOk(deletion)).toBe(true);
+            expect(result).toEqual({ status: "invite_only" });
             await expectNothingLeft(db, seeded);
           } finally {
-            releaseCode.resolve(undefined);
-            await Promise.allSettled([codeHolder]);
             await cleanUp(db, seeded);
           }
         });
       },
     );
+
+    test("a deletion that starts during the person's approval leaves nothing", async () => {
+      await withContest(databaseUrl, async ({ db, seeded, first }) => {
+        const pendingId = await requestFrom(db, seeded, seeded.userId);
+        const code = await confirmationCode(seeded.email);
+
+        const { firstResult, secondResult } = await first({
+          run: async (firstDb, pause) =>
+            await approve(firstDb, seeded, pendingId, pause),
+          meanwhile: async () =>
+            await verifyAndDeleteUser(seeded.userId, seeded.email, code),
+        });
+
+        expect(firstResult.isOk()).toBe(true);
+        expect(Result.isOk(secondResult)).toBe(true);
+        await expectNothingLeft(db, seeded);
+      });
+    });
+
+    test("an approval that starts during the person's deletion admits nobody", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const { db: approvalDb } = openClient();
+        const { db: codeDb } = openClient();
+        const seeded = await seed(db);
+        const pendingId = await requestFrom(db, seeded, seeded.userId);
+        try {
+          const { deletion, result } = await duringDeletion({
+            db,
+            codeDb,
+            seeded,
+            meanwhile: async () => await approve(approvalDb, seeded, pendingId),
+          });
+
+          expect(Result.isOk(deletion)).toBe(true);
+          expect(result.isErr() && result.error.reason).toBe(
+            "pending_not_found",
+          );
+          await expectNothingLeft(db, seeded);
+        } finally {
+          await cleanUp(db, seeded);
+        }
+      });
+    });
+  });
+
+  describe("a sign-in and another change to the organization (postgres)", () => {
+    test("a provider removed during the sign-in keeps the new member", async () => {
+      await withContest(databaseUrl, async ({ db, second, seeded, first }) => {
+        await seeded.setMode("jit_active");
+        const provider = await connectProvider(db, seeded);
+
+        const { firstResult, secondResult } = await first({
+          run: async (firstDb, pause) =>
+            await providerSignIn(firstDb, seeded, provider, pause),
+          meanwhile: async () => await removeProvider(second, seeded, provider),
+        });
+
+        expect(firstResult.status).toBe("activated");
+        expect(secondResult.isOk()).toBe(true);
+        expect(await standingOf(db, seeded)).toEqual(WRITTEN.activated);
+      });
+    });
+
+    test("a sign-in during the provider's removal writes nothing", async () => {
+      await withContest(databaseUrl, async ({ db, second, seeded, first }) => {
+        await seeded.setMode("jit_active");
+        const provider = await connectProvider(db, seeded);
+
+        const { firstResult, secondResult } = await first({
+          run: async (firstDb, pause) =>
+            await removeProvider(firstDb, seeded, provider, pause),
+          meanwhile: async () => await providerSignIn(second, seeded, provider),
+        });
+
+        expect(firstResult.isOk()).toBe(true);
+        expect(secondResult).toEqual({ status: "provider_removed" });
+        expect(await standingOf(db, seeded)).toEqual({
+          requests: [],
+          memberships: [],
+        });
+      });
+    });
+
+    test("a request carries the time after its sign-in's wait", async () => {
+      await withContest(databaseUrl, async ({ db, second, seeded, first }) => {
+        await seeded.setMode("admin_approval");
+        const provider = await connectProvider(db, seeded);
+        const afterWait = new Date("2100-01-01T00:00:00.000Z");
+        try {
+          const { secondResult } = await first({
+            run: async (firstDb, pause) =>
+              await removeProvider(firstDb, seeded, provider, async (tx) => {
+                await pause(tx);
+                setSystemTime(afterWait);
+              }),
+            meanwhile: async () => await seeded.signIn(second),
+          });
+          expect(secondResult.status).toBe("pending");
+        } finally {
+          setSystemTime();
+        }
+
+        const [request] = await db
+          .select({ createdAt: organizationSsoPendingMember.createdAt })
+          .from(organizationSsoPendingMember)
+          .where(eq(organizationSsoPendingMember.userId, seeded.userId));
+        expect(request?.createdAt.getTime()).toBeGreaterThanOrEqual(
+          afterWait.getTime(),
+        );
+      });
+    });
+
+    test("the last place goes to the sign-in that came first", async () => {
+      await withContest(databaseUrl, async ({ db, second, seeded, first }) => {
+        const waiting = await requestFrom(db, seeded, seeded.colleagueId);
+        await seeded.setMode("jit_active", 2);
+
+        const { firstResult, secondResult } = await first({
+          run: async (firstDb, pause) => await seeded.signIn(firstDb, pause),
+          meanwhile: async () => await approve(second, seeded, waiting),
+        });
+
+        expect(firstResult.status).toBe("activated");
+        expect(secondResult.isErr() && secondResult.error.reason).toBe(
+          "seat_limit_reached",
+        );
+        expect(await memberCount(db, seeded)).toBe(2);
+      });
+    });
+
+    test("the last place goes to the approval that came first", async () => {
+      await withContest(databaseUrl, async ({ db, second, seeded, first }) => {
+        const waiting = await requestFrom(db, seeded, seeded.colleagueId);
+        await seeded.setMode("jit_active", 2);
+
+        const { firstResult, secondResult } = await first({
+          run: async (firstDb, pause) =>
+            await approve(firstDb, seeded, waiting, pause),
+          meanwhile: async () => await seeded.signIn(second),
+        });
+
+        expect(firstResult.isOk()).toBe(true);
+        expect(secondResult.status).toBe("pending");
+        expect(await memberCount(db, seeded)).toBe(2);
+      });
+    });
   });
 }

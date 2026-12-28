@@ -34,6 +34,8 @@ const { resetUserErrorReportDedupeForTests } =
 const { formatCurrencyAmount } =
   await import("@/components/billing/format-currency");
 const { toSafeId } = await import("@/lib/safe-id");
+const { INVOICE_PREFILL_PERMISSION } =
+  await import("@/lib/organization/permissions/permission-grant");
 const { ownerGrant } =
   await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { invoiceByIdOptions } =
@@ -127,6 +129,11 @@ const prefill = (issueBlockers: InvoiceIssueBlocker[]) =>
 
 /** A fixed answer to the issue request; without one the server issues it. */
 let transitionAnswer: Response | null = null;
+/** What the stored invoice is worth when it is read. */
+let storedAmount = 20_000;
+/** Holds back every read of the invoice after the first. */
+let holdLaterReads: Promise<undefined> | undefined;
+let invoiceReads = 0;
 /** When the issue request loses its reply. */
 let lostReply: "before_commit" | "after_commit" | null = null;
 /** What the person gets in place of the lost reply. */
@@ -152,11 +159,27 @@ const loseReply = (): Response => {
   );
 };
 
+let activity: { month: string; purpose: string; uses: number }[] = [];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
+    if (path.endsWith(`/invoices/${WORKSPACE_ID}/ai-activity`)) {
+      const body: unknown = await request.json();
+      if (
+        !body ||
+        typeof body !== "object" ||
+        !("months" in body) ||
+        !Array.isArray(body.months)
+      ) {
+        return panic("Expected selected invoice months");
+      }
+      const { months } = body;
+      return Response.json(
+        activity.filter((row) => months.includes(row.month)),
+      );
+    }
     requests.push(`${request.method} ${path}`);
     if (
       request.method === "PUT" &&
@@ -202,11 +225,15 @@ globalThis.fetch = Object.assign(
       if (!invoiceReadable) {
         throw new TypeError("Connection lost while reading the invoice");
       }
+      invoiceReads += 1;
+      if (invoiceReads > 1) {
+        await holdLaterReads;
+      }
       return Response.json({
         id: INVOICE_ID,
         status: invoiceStatus,
         invoiceNumber: invoiceStatus === "draft" ? null : INVOICE_NUMBER,
-        totalAmount: 20_000,
+        totalAmount: storedAmount,
         currency: "EUR",
         dueDate: "2026-11-13",
       });
@@ -223,6 +250,7 @@ const { InvoiceComposer } = await import("./invoice-composer");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
+  activity = [];
   await act(async () => {
     stellaToast.dismiss();
     cleanup();
@@ -234,6 +262,9 @@ afterEach(async () => {
   holdDraft = undefined;
   transitionAnswer = null;
   lostReply = null;
+  storedAmount = 20_000;
+  holdLaterReads = undefined;
+  invoiceReads = 0;
   lostAs = "connection";
   voidedOnceIssued = false;
   invoiceStatus = "draft";
@@ -554,6 +585,26 @@ test.each([{ kind: "connection" }, { kind: "crash" }] as const)(
   },
 );
 
+test("a draft read back after a lost issue shows what it is worth now", async () => {
+  lostReply = "before_commit";
+  storedAmount = 45_600;
+  const laterReads = Promise.withResolvers<undefined>();
+  holdLaterReads = laterReads.promise;
+  await mountAtIssueStep([]);
+
+  await click(messages.billing.invoiceComposer.issueInvoice);
+
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  expect(document.body.textContent).toContain("456.00");
+  expect(document.body.textContent).not.toContain("200.00");
+  await act(async () => {
+    laterReads.resolve(undefined);
+    await laterReads.promise;
+  });
+});
+
 test("an issue nobody can confirm says so until the invoice can be read", async () => {
   lostReply = "after_commit";
   invoiceReadable = false;
@@ -776,6 +827,7 @@ const mountRefreshable = async (initial: InvoicePrefill) => {
       <InvoiceComposer
         grant={GRANT}
         pendingApprovalCount={0}
+        activityGrant={ownerGrant(INVOICE_PREFILL_PERMISSION)}
         prefill={current}
         workspaceId={WORKSPACE_ID}
       />
@@ -1043,3 +1095,154 @@ test("the composer keeps its currency while work in it is offered", async () => 
     expenseIds: [],
   });
 });
+
+const withActivity = async () => {
+  activity = [
+    { month: "2026-10", purpose: "doc_review", uses: 20 },
+    { month: "2026-10", purpose: "chat", uses: 12 },
+  ];
+  await mountRefreshable(opened());
+  await screen.findByRole("switch", { name: "Note about AI" });
+};
+const aiSwitch = () => screen.getByRole("switch", { name: "Note about AI" });
+const toggleAi = async () => {
+  await act(async () => {
+    fireEvent.click(aiSwitch());
+  });
+};
+
+test("the private line is limited to selected months and the draft starts without a note", async () => {
+  await withActivity();
+  expect(aiSwitch().getAttribute("aria-checked")).toBe("false");
+  expect(
+    screen.getByText(
+      "Only you see this: document review 20 times, chat 12 times in October",
+    ),
+  ).toBeDefined();
+  expect(await savedDraft()).not.toHaveProperty("notes");
+});
+
+test("only the edited sentence goes on the draft and the amount stays the same", async () => {
+  await withActivity();
+  await toggleAi();
+  expect(
+    screen.getByText("We used AI to help with document review on this matter."),
+  ).toBeDefined();
+  await click(messages.common.edit);
+  const text = "We used AI to review the documents.";
+  await act(async () => {
+    fireEvent.change(screen.getByRole("textbox", { name: "Note about AI" }), {
+      target: { value: text },
+    });
+  });
+  await click(messages.common.save);
+  expectTotal(20_000);
+  const draft = await savedDraft();
+  expect(draft).toMatchObject({ notes: text, expectedTotalAmount: 20_000 });
+  expect(JSON.stringify(draft)).not.toMatch(
+    /chat|aiActivity|Only you see this/u,
+  );
+});
+
+test("chat gives a general sentence which can be removed before saving", async () => {
+  activity = [{ month: "2026-10", purpose: "chat", uses: 1 }];
+  await mountRefreshable(opened());
+  await screen.findByRole("switch", { name: "Note about AI" });
+  await toggleAi();
+  expect(
+    screen.getByText("We used AI to help with work on this matter."),
+  ).toBeDefined();
+  await toggleAi();
+  expect(await savedDraft()).not.toHaveProperty("notes");
+});
+
+test("returning to an earlier month does not restore an opted-in note", async () => {
+  activity = [{ month: "2026-10", purpose: "chat", uses: 1 }];
+  const refresh = await mountRefreshable(opened());
+  await screen.findByRole("switch", { name: "Note about AI" });
+  await toggleAi();
+  await refresh({
+    ...opened(),
+    timeEntries: [{ ...openedEntry(), dateWorked: "2026-09-10" }],
+  });
+  expect(screen.queryByRole("switch", { name: "Note about AI" })).toBeNull();
+  await refresh(opened());
+  await screen.findByRole("switch", { name: "Note about AI" });
+  expect(aiSwitch().getAttribute("aria-checked")).toBe("false");
+});
+
+test("the selected note cannot change while the draft is being saved", async () => {
+  await withActivity();
+  await toggleAi();
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  expect(aiSwitch().getAttribute("aria-checked")).toBe("true");
+  const gate = Promise.withResolvers<undefined>();
+  holdDraft = gate.promise;
+  try {
+    await click(messages.billing.invoiceComposer.saveDraft);
+    await waitFor(() => expect(drafts).toHaveLength(1));
+    expect(screen.queryByRole("switch", { name: "Note about AI" })).toBeNull();
+    expect(drafts.at(0)).toMatchObject({
+      notes: "We used AI to help with document review on this matter.",
+    });
+  } finally {
+    gate.resolve(undefined);
+    await waitFor(() => expect(clients.at(0)?.isMutating()).toBe(0));
+  }
+});
+
+test("an invoice field cannot take an open note editor away from the review step", async () => {
+  activity = [{ month: "2026-10", purpose: "chat", uses: 1 }];
+  await mountRefreshable(
+    prefill([
+      {
+        code: "invoice_exemption_reason_missing",
+        ...INVOICE_ISSUE_BLOCKERS.invoice_exemption_reason_missing,
+        rule: "cz_vat_act_s29",
+      },
+    ]),
+  );
+  await screen.findByRole("switch", { name: "Note about AI" });
+  await toggleAi();
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.common.edit);
+  expect(
+    screen.queryByRole("button", { name: messages.common.details }),
+  ).toBeNull();
+  await click(messages.common.cancel);
+  expect(button(messages.billing.invoiceComposer.saveDraft)).toBeDefined();
+});
+
+test.each(["31/31", ""])(
+  "a refused invoice date (%s) blocks the issue step until corrected",
+  async (draft) => {
+    await mountAtDetailsStep([]);
+    const field = screen.getByRole("textbox", {
+      name: messages.billing.invoices.invoiceDate,
+    });
+    await act(async () => {
+      fireEvent.change(field, { target: { value: draft } });
+    });
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+    await click(messages.billing.invoiceComposer.continueToIssue);
+    expect(field).toHaveProperty("value", draft);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      screen.queryByRole("button", {
+        name: messages.billing.invoiceComposer.issueInvoice,
+      }),
+    ).toBeNull();
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "2026-10-30" } });
+    });
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+    await click(messages.billing.invoiceComposer.continueToIssue);
+    expect(button(messages.billing.invoiceComposer.issueInvoice)).toBeDefined();
+  },
+);

@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import type { SQL } from "drizzle-orm";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
@@ -143,10 +144,22 @@ const ownerStays = async (
   return reached.has(ownerUserId);
 };
 
+/** The picker and the locked write use the same membership predicates.
+ * A firm-wide request additionally requires triage to open it. */
+export const canTriageRequest = () =>
+  inArray(member.role, rolesGranting({ signal: ["triage"] }));
+export const canFinishItem = (item: InboxItemRef) =>
+  inArray(
+    member.role,
+    item.type === INBOX_ITEM_TYPE.TASK
+      ? rolesGranting({ entity: ["update"] })
+      : rolesGranting({ signal: ["resolve"] }),
+  );
+
 /** Whether the colleague's role holds what the item asks of them. */
 const roleAllows = async (
   { tx, reader, toUserId }: PassOnOptions,
-  permissions: Parameters<typeof rolesGranting>[0],
+  condition: SQL,
 ) => {
   const [found] = await tx
     .select({ userId: member.userId })
@@ -155,7 +168,7 @@ const roleAllows = async (
       and(
         eq(member.organizationId, reader.organizationId),
         eq(member.userId, toUserId),
-        inArray(member.role, rolesGranting(permissions)),
+        condition,
       ),
     )
     .limit(1);
@@ -208,7 +221,7 @@ const passTaskOn = async (
     return Result.err(cannotOpen());
   }
   // Whoever gets the task has to be able to confirm and finish it.
-  if (!(await roleAllows(options, { entity: ["update"] }))) {
+  if (!(await roleAllows(options, canFinishItem(item)))) {
     return Result.err(cannotFinish());
   }
   if (
@@ -281,7 +294,7 @@ const mayOpenRequest = async (
     userIds: [toUserId],
     organizationId: reader.organizationId,
   });
-  return held !== null && (await roleAllows(options, { signal: ["triage"] }));
+  return held !== null && (await roleAllows(options, canTriageRequest()));
 };
 
 const passSignalOn = async (
@@ -317,7 +330,7 @@ const passSignalOn = async (
       if (!mayOpen || existing.workspaceId !== workspaceId) {
         return Result.err(cannotOpen());
       }
-      if (!(await roleAllows(options, { signal: ["resolve"] }))) {
+      if (!(await roleAllows(options, canFinishItem(item)))) {
         return Result.err(cannotFinish());
       }
       const moved = await transitionSignal({

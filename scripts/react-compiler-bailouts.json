@@ -93,10 +93,9 @@
       "Cannot access refs during render"
     ]
   },
-  "apps/web/src/components/workspaces/row-actions.tsx::RowActions": {
+  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx::RowActions": {
     "memos": 0,
     "reasons": [
-      "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
       "`try`/`finally` without `catch` is not supported by React Compiler"
     ]
   },

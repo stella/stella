@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -10,6 +17,7 @@ import {
   parseApiTestShard,
   partitionTestFiles,
 } from "../apps/api/scripts/test-file-shards";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { allApiTests } from "./api-test-impact";
 import {
   API_TEST_SHARD_IDS,
@@ -19,6 +27,8 @@ import {
 import { planCiApiTests } from "./ci-api-test-plan";
 import {
   apiShardValue,
+  apiTearModels,
+  assertApiModelsExecuted,
   assertApiShardExecuted,
   shardFilters,
   shardPackages,
@@ -294,6 +304,175 @@ test("an in-scope API leg rejects help, empty or another shard's output", () => 
   });
   assertApiShardExecuted({ shard: "api-1", taskIds: [], output: "" });
   assertApiShardExecuted({ shard: "rest", taskIds, output: "" });
+});
+
+/** A log in which each of `models` ran and passed. */
+const modelLog = (models: readonly string[]) =>
+  models
+    .map(
+      (file) =>
+        `@stll/api:test:tear: PASS test some-model (${file}) — 100/100 passed, 0 failed (1600 steps)`,
+    )
+    .join("\n");
+
+test("the first API shard expects every tracked Tear model", () => {
+  const tracked = trackedPaths(path.join(import.meta.dirname, "../apps/api"), {
+    pathspecs: ["*.tear.ts", "*.tear.tsx", "*.system.ts"],
+  });
+  expect(tracked.length).toBeGreaterThan(1);
+  expect(apiTearModels().toSorted()).toEqual(tracked.toSorted());
+});
+
+test("the first API shard shows that every Tear model ran", () => {
+  const taskIds = ["@stll/api#test"];
+  const models = apiTearModels();
+  const verify = (
+    output: string,
+    shard: "api-1" | "api-2" | "rest" = "api-1",
+  ) => assertApiModelsExecuted({ shard, taskIds, output, models });
+
+  verify(modelLog(models));
+  for (const omitted of models) {
+    expect(() =>
+      verify(modelLog(models.filter((model) => model !== omitted))),
+    ).toThrow(omitted);
+  }
+  for (const output of [
+    "@stll/api:test:tear: The Tear models run in the first API shard.",
+    modelLog(models).replaceAll("100/100", "0/0"),
+    modelLog(models).replaceAll("100/100", "99/100"),
+    modelLog(models).replaceAll("@stll/api:", "@stll/web:"),
+  ]) {
+    expect(() => verify(output)).toThrow("did not run every API Tear model");
+  }
+  expect(() =>
+    assertApiModelsExecuted({
+      shard: "api-1",
+      taskIds,
+      output: "",
+      models: [],
+    }),
+  ).toThrow("none was found");
+
+  verify("", "api-2");
+  verify("", "rest");
+  assertApiModelsExecuted({ shard: "api-1", taskIds: [], output: "", models });
+});
+
+test("the shard check fails a job whose log lacks the Tear models", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "shard-output-"));
+  const verify = (output: string) => {
+    const plan = path.join(directory, "plan.json");
+    const log = path.join(directory, "output.log");
+    writeFileSync(
+      plan,
+      JSON.stringify({ tasks: [{ taskId: "@stll/api#test" }] }),
+    );
+    writeFileSync(log, output);
+    return Bun.spawnSync(
+      [
+        process.execPath,
+        path.join(import.meta.dirname, "test-shards.ts"),
+        "--verify-output",
+        "api-1",
+        plan,
+        log,
+      ],
+      { env: { ...process.env, API_TEST_SHARD_COUNT: "12" }, stderr: "pipe" },
+    );
+  };
+  try {
+    const tests = "@stll/api:test: API test shard 1/12: 5/10 files";
+    const refused = verify(tests);
+    expect(refused.exitCode).not.toBe(0);
+    expect(refused.stderr.toString()).toContain(
+      "did not run every API Tear model",
+    );
+    expect(verify(`${modelLog(apiTearModels())}\n${tests}`).exitCode).toBe(0);
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+test("only a job beside api-1 leaves the Tear models to another shard", () => {
+  const settings = readdirSync(
+    path.join(import.meta.dirname, "../.github/workflows"),
+  ).flatMap((filename) =>
+    readFileSync(
+      path.join(import.meta.dirname, "../.github/workflows", filename),
+      "utf-8",
+    )
+      .split("\n")
+      .filter((line) => line.includes("API_TEAR_MODELS"))
+      .map((line) => `${filename}: ${line.trim()}`),
+  );
+  expect(settings).toEqual([
+    `ci.yml: API_TEAR_MODELS: \${{ startsWith(matrix.shard, 'api-') && matrix.shard != 'api-1' && 'other-shard' || '' }}`,
+  ]);
+  // Every plan with an API shard has the first one.
+  for (let shards = 1; shards <= API_TEST_SHARD_IDS.length; shards += 1) {
+    const plan = planCiApiTests({
+      event: "pull_request",
+      scopeUnknown: false,
+      testJobs: FULL_TEST_JOB_SHARDS,
+      select: () => ({
+        mode: "selected",
+        files: Array.from(
+          { length: shards },
+          (_, index) => `src/file-${index}.test.ts`,
+        ),
+        shards,
+      }),
+    });
+    expect(plan).toMatchObject({ type: "run", impact: { shards } });
+    expect(plan.type === "run" && plan.matrix.shard).toContain("api-1");
+  }
+});
+
+test("a pass without the Tear models has a cache key of its own", () => {
+  const { tasks } = v.parse(
+    v.object({
+      tasks: v.record(
+        v.string(),
+        v.object({
+          env: v.optional(v.array(v.string()), []),
+          passThroughEnv: v.optional(v.array(v.string()), []),
+        }),
+      ),
+    }),
+    Bun.JSONC.parse(
+      readFileSync(path.join(import.meta.dirname, "../turbo.json"), "utf-8"),
+    ),
+  );
+  expect(
+    Object.entries(tasks).flatMap(([task, { env, passThroughEnv }]) => [
+      ...(env.includes("API_TEAR_MODELS") ? [`${task} keyed`] : []),
+      ...(passThroughEnv.includes("API_TEAR_MODELS")
+        ? [`${task} unkeyed`]
+        : []),
+    ]),
+  ).toEqual(["@stll/api#test:tear keyed"]);
+});
+
+test("the Tear runner skips only for the value it knows", () => {
+  const run = (models: string) => {
+    const { exitCode, stdout, stderr } = Bun.spawnSync(
+      [
+        process.execPath,
+        path.join(import.meta.dirname, "run-tear.ts"),
+        "--help",
+      ],
+      { env: { ...process.env, API_TEAR_MODELS: models }, stderr: "pipe" },
+    );
+    return { exitCode, text: `${stdout.toString()}${stderr.toString()}` };
+  };
+  expect(run("other-shard")).toEqual({
+    exitCode: 0,
+    text: "The Tear models run in the first API shard.\n",
+  });
+  const unknown = run("elsewhere");
+  expect(unknown.exitCode).not.toBe(0);
+  expect(unknown.text).toContain('Unknown API_TEAR_MODELS "elsewhere"');
 });
 
 test("dynamic API shard counts certify the selected partition and allow zero API work in rest", () => {

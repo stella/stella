@@ -499,18 +499,6 @@
       }
     },
     {
-      "id": "GET /v1/flows",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/flows/:flowId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/invoices/:workspaceId",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1387,18 +1375,6 @@
       }
     },
     {
-      "id": "GET /v1/workspaces/:workspaceId/flows/runs",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/workspaces/:workspaceId/flows/runs/:runId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/workspaces/:workspaceId/infosoud/courts",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1824,12 +1800,6 @@
     },
     {
       "id": "DELETE /v1/firm-billing-codes",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "DELETE /v1/flows/:flowId",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -2843,14 +2813,14 @@
       "id": "POST /v1/ai/ask-email",
       "reason": {
         "type": "awaits-write-harness",
-        "note": "Model-backed surface over a bounded request; it reads organization AI settings and, when a matter is named, that matter's ranked search results under the caller's access, and persists nothing beyond usage rows, awaiting the write harness for statements and emitted response bytes."
+        "note": "Model-backed surface over a bounded request; it reads organization AI settings and, when a matter is named, that matter's ranked search results under the caller's access, and, when a skill is named, that one skill; it persists nothing beyond usage rows and that skill's recorded read, awaiting the write harness for statements and emitted response bytes."
       }
     },
     {
       "id": "POST /v1/ai/draft-email",
       "reason": {
         "type": "awaits-write-harness",
-        "note": "Model-backed surface over a bounded request; it reads only organization AI settings and persists nothing beyond usage rows, awaiting the write harness for statements and emitted response bytes."
+        "note": "Model-backed surface over a bounded request; it reads organization AI settings and checks access to the optional matter and skill. It records usage and any skill read, awaiting the write harness for statements and emitted response bytes."
       }
     },
     {
@@ -3624,12 +3594,6 @@
     },
     {
       "id": "POST /v1/files/:workspaceId/part/:fieldId/save",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "POST /v1/flows",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4430,6 +4394,12 @@
       }
     },
     {
+      "id": "POST /v1/signals/:signalId/reopenings",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/signals/:signalId/snoozes",
       "reason": {
         "type": "awaits-write-harness"
@@ -5002,24 +4972,6 @@
       }
     },
     {
-      "id": "POST /v1/workspaces/:workspaceId/flows/runs",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "POST /v1/workspaces/:workspaceId/flows/runs/:runId/cancel",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "POST /v1/workspaces/:workspaceId/flows/runs/:runId/review",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
       "id": "POST /v1/workspaces/:workspaceId/infosoud/import-agenda",
       "reason": {
         "type": "awaits-write-harness"
@@ -5227,12 +5179,6 @@
     },
     {
       "id": "PUT /v1/firm-billing-codes",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "PUT /v1/flows/:flowId",
       "reason": {
         "type": "awaits-write-harness"
       }

@@ -49,11 +49,12 @@ import {
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { detached } from "@/lib/detached";
 import {
   draggable,
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { isVersionConflict, unwrapApiResponse } from "@/lib/errors/api";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { documentTypesOptions } from "@/lib/knowledge/queries";
 import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
@@ -131,10 +132,10 @@ export const DocumentTypesCard = () => {
     mutation: "reorderDocumentTypes",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async (orderedIds: SafeId<"documentType">[]) =>
-      unwrapApiResponse(
-        await api["document-types"].reorder.post({ orderedIds }),
-      ),
+    mutationFn: async (body: {
+      orderedIds: SafeId<"documentType">[];
+      expectedOrder: string;
+    }) => unwrapApiResponse(await api["document-types"].reorder.post(body)),
   });
   const reorderMutation = useSettingsMutation({
     exceptionScope: {
@@ -144,8 +145,16 @@ export const DocumentTypesCard = () => {
     mutationFn: reorderDocumentTypes,
     saveOrder: SETTINGS_SAVE_ORDER.documentTypes,
     errorToast: { title: t("errors.actionFailed") },
+    onError: (error) => {
+      if (isVersionConflict(error)) {
+        detached(
+          queryClient.invalidateQueries(options),
+          "document-types.refresh-order",
+        );
+      }
+    },
     // Shown until the refreshed list arrives.
-    onSuccess: (_data, orderedIds) => {
+    onSuccess: (_data, { orderedIds }) => {
       queryClient.setQueryData(options.queryKey, (current) =>
         current === undefined
           ? current
@@ -160,7 +169,7 @@ export const DocumentTypesCard = () => {
   // The order last submitted shows at once and is what the next move changes.
   // A refusal leaves the stored order, which shows again.
   const items = reorderMutation.isPending
-    ? inDocumentTypeOrder(storedItems, reorderMutation.variables)
+    ? inDocumentTypeOrder(storedItems, reorderMutation.variables.orderedIds)
     : storedItems;
 
   const deleteDocumentType = resourceMutation({
@@ -200,7 +209,10 @@ export const DocumentTypesCard = () => {
     if (from === -1 || to === -1) {
       return;
     }
-    reorderMutation.mutate(ids.toSpliced(from, 1).toSpliced(to, 0, draggedId));
+    reorderMutation.mutate({
+      expectedOrder: ids.join(","),
+      orderedIds: ids.toSpliced(from, 1).toSpliced(to, 0, draggedId),
+    });
   };
 
   const handleMove = (index: number, delta: -1 | 1) => {

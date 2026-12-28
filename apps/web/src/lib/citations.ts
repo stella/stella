@@ -82,6 +82,48 @@ export const citationFileFieldId = (citation: Citation): string | null => {
   }
 };
 
+/** Where in a file an answer was read: a page, or a passage of a Word file. */
+export type CitedPlace =
+  { kind: "page"; pageNumber: number } | { kind: "passage" };
+
+/**
+ * The place in `fileFieldId` its viewer opens for an answer, or null when the
+ * answer cites none there. An answer read from several pages opens at the
+ * first of them. A Word file has no fixed pages, so its answer opens at the
+ * quoted passage; a quote that was not found in the file is not a place.
+ */
+export const answerSourceIn = ({
+  content,
+  fileFieldId,
+}: {
+  content: JustificationContent;
+  fileFieldId: string;
+}): CitedPlace | null => {
+  let pageNumber: number | null = null;
+  let hasPassage = false;
+  for (const citation of iterateJustificationCitations(content)) {
+    if (citationFileFieldId(citation) !== fileFieldId) {
+      continue;
+    }
+    if (citation.kind === "pdf-bates") {
+      pageNumber = Math.min(
+        pageNumber ?? citation.pageNumber,
+        citation.pageNumber,
+      );
+    }
+    if (
+      citation.kind === "docx-folio" &&
+      citation.citationStatus === "verified"
+    ) {
+      hasPassage = true;
+    }
+  }
+  if (pageNumber !== null) {
+    return { kind: "page", pageNumber };
+  }
+  return hasPassage ? { kind: "passage" } : null;
+};
+
 // Walk a justification content and yield every Citation in document
 // order. `JustificationContent` already groups by `fileFieldId`, so
 // we only flatten statements + cites.

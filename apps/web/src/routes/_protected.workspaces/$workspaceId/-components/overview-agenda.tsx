@@ -6,19 +6,13 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import { HEADING_VARIANT_CLASS_NAMES } from "@stll/ui/heading";
-import {
-  CheckCircle2Icon,
-  PlusIcon,
-  SquareCheckIcon,
-  WorkflowIcon,
-} from "@stll/ui/icons";
+import { CheckCircle2Icon, PlusIcon, SquareCheckIcon } from "@stll/ui/icons";
 import {
   ListEmpty,
   ListGroupCount,
   ListItem,
   ListItemActions,
   ListItemContent,
-  ListItemTitle,
 } from "@stll/ui/list";
 import {
   List,
@@ -27,7 +21,6 @@ import {
   ListGroupHeader,
   ListGroupHeading,
   ListGroupTitle,
-  ListItemMedia,
 } from "@stll/ui/list-shell";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -51,6 +44,7 @@ import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
 import { useCreateTask } from "@/lib/workspaces/mutations/tasks";
 
 type AgendaTask = {
+  updatedAt: string;
   assignedTo: string | null;
   assignedToDeletedAt: string | null;
   assignedToImage: string | null;
@@ -71,7 +65,6 @@ const toDateTimeEpoch = (value: string): number => {
 };
 
 type OverviewAgendaProps = {
-  runningWorkflowCount: number;
   tasks: readonly AgendaTask[];
   /** The matter's Tasks view; absent when the matter has none. */
   tasksViewId: string | undefined;
@@ -80,7 +73,6 @@ type OverviewAgendaProps = {
 };
 
 export const OverviewAgenda = ({
-  runningWorkflowCount,
   tasks,
   tasksViewId,
   totalCount,
@@ -168,27 +160,6 @@ export const OverviewAgenda = ({
             workspaceId={workspaceId}
           />
         ))}
-        {runningWorkflowCount > 0 && (
-          <ListItem
-            render={
-              <Link
-                params={{ workspaceId }}
-                to="/workspaces/$workspaceId/workflows"
-              />
-            }
-          >
-            <ListItemMedia>
-              <WorkflowIcon />
-            </ListItemMedia>
-            <ListItemContent>
-              <ListItemTitle>
-                {t("workspaces.overview.runningWorkflows", {
-                  count: runningWorkflowCount,
-                })}
-              </ListItemTitle>
-            </ListItemContent>
-          </ListItem>
-        )}
       </List>
     </EntityActions>
   );
@@ -226,12 +197,17 @@ const AgendaRow = ({
     detached(
       completing.run(
         async () =>
-          await changeStatus(task.entityId, TASK_STATUS.DONE, shownStatus),
+          await changeStatus(
+            task.entityId,
+            TASK_STATUS.DONE,
+            shownStatus,
+            task.updatedAt,
+          ),
       ),
       "overview-agenda.complete-task",
     );
   const isOverdue = task.dueDate !== null && isPast(task.dueDate);
-  const status = statusAction(task.entityId, shownStatus);
+  const status = statusAction(task.entityId, shownStatus, task.updatedAt);
   const due = task.dueDate !== null && (
     <span
       className={cn(

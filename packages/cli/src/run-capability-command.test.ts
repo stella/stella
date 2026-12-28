@@ -13,6 +13,8 @@ import {
   deriveCapabilityLeaf,
 } from "./generate-capability-tree.js";
 import { MCP_CAPABILITY_CATALOG } from "./generated/mcp-contract.js";
+import registry from "./generated/registry-snapshot.json";
+import { validateAgainstSchema } from "./json-schema-validate.js";
 import { EXIT_CODES } from "./mcp-constants.js";
 import type { CapabilityFlagSpec, CapabilityLeafSpec } from "./route-types.js";
 import { runCapabilityCommand } from "./run-capability-command.js";
@@ -968,6 +970,60 @@ describe("runCapabilityCommand: output contract", () => {
     expect(tty.stderrText()).toContain(refusal.hint);
     expect(tty.exitCode()).toBe(EXIT_CODES.notFound);
     server.stop();
+  });
+
+  test("legislation search accepts and prints the recorded wording windows", async () => {
+    const schema =
+      registry.find(({ name }) => name === "search_legislation")
+        ?.outputSchema ?? panic("Missing search output");
+    const payload = {
+      results: [
+        "current",
+        "historical",
+        "draft",
+        "repealed",
+        "unknown",
+      ].flatMap((status) =>
+        [null, "2024-12-01"].map((versionValidTo) => ({
+          status,
+          versionValidTo,
+          versionValidFrom: "2024-01-01",
+          url: null,
+          country: "CZE",
+          documentId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          documentType: null,
+          effectiveDate: null,
+          wordingCheck: "date_unchecked",
+          eli: "CZ/2024/15",
+          language: "cs",
+          match: { type: "strict" },
+          resourceName: "statute:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          score: 1,
+          snippet: null,
+          title: "Řád přístavu",
+        })),
+      ),
+      nextCursor: null,
+      paginationOutcome: { type: "complete" },
+      total: { type: "not_counted" },
+    };
+    expect(validateAgainstSchema(schema, payload)).toEqual({ valid: true });
+    const server = startServer({ kind: "pages", pages: [payload] });
+    const tty = makeTtyContext({
+      serverUrl: server.url,
+      stdinData: "",
+      isTTY: false,
+    });
+    await runCapabilityCommand({
+      context: tty.context,
+      flags: { output: "json" },
+      spec: capSpec({
+        capabilityId: "legislation.search",
+        itemsKey: "results",
+      }),
+    });
+    server.stop();
+    expect(JSON.parse(tty.stdoutText())).toStrictEqual(payload);
   });
 
   test("JSON output preserves full and partial case-law matches and their warning", async () => {

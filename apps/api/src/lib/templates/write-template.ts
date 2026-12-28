@@ -22,6 +22,7 @@ import {
   retirePublishedObjectCleanupIntentsInTransaction,
   settleObjectCleanupIntentsAfterWriterInTransaction,
 } from "@/api/lib/buffer-intent-reconciliation";
+import { lockTemplateForMetadataEdit } from "@/api/lib/db/aggregate-lock";
 import { deriveManifestFromDocx } from "@/api/lib/docx/derived-manifest";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -32,10 +33,15 @@ import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
 import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import {
+  VERSION_CONFLICT_ERROR_CODE,
+  versionConflictMessage,
+} from "@/api/lib/optimistic-concurrency";
+import {
   S3_OBJECT_WRITE_CERTAINTY,
   writeS3ObjectWithRetry,
 } from "@/api/lib/s3";
 import { buildTemplateWriteS3Key } from "@/api/lib/templates/storage-keys";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const MAX_WRITE_ATTEMPTS = 3;
 
@@ -63,7 +69,9 @@ type WriteStoredTemplateOptions = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   templateId: SafeId<"template">;
-  mode: { type: "new-version" } | { type: "current-version" };
+  mode:
+    | { type: "new-version"; expectedUpdatedAt: string }
+    | { type: "current-version" };
   /** The person making the change: the template's last editor, and the
    *  author of the version a new-version write records. */
   editorId: SafeId<"user">;
@@ -103,7 +111,12 @@ const writeTemplateAttempt = async function* ({
             id: { eq: templateId },
             organizationId: { eq: organizationId },
           },
-          columns: { s3Key: true, scanState: true, currentVersion: true },
+          columns: {
+            s3Key: true,
+            scanState: true,
+            currentVersion: true,
+            updatedAt: true,
+          },
         }),
     );
 
@@ -112,6 +125,20 @@ const writeTemplateAttempt = async function* ({
     return Result.err(
       new HandlerError({ status: 404, message: "Template not found" }),
     );
+  }
+
+  if (mode.type === "new-version") {
+    const conflict = enforceWritePrecondition({
+      type: "updatedAt",
+      field: "expectedUpdatedAt",
+      resource: "Template",
+      expectedUpdatedAt: mode.expectedUpdatedAt,
+      storedUpdatedAt: snapshot.updatedAt,
+      recovery: "editor",
+    });
+    if (conflict) {
+      return Result.err(conflict);
+    }
   }
 
   const prepared = (
@@ -205,14 +232,24 @@ const writeTemplateAttempt = async function* ({
         sql`SELECT pg_advisory_xact_lock(hashtext(${templateId}))`,
       );
       await lockObjectCleanupIntentsForWriter(tx, intentIds);
-      const locked = await tx.query.templates.findFirst({
-        where: {
-          id: { eq: templateId },
-          organizationId: { eq: organizationId },
-        },
-        columns: { s3Key: true, currentVersion: true },
+      const publication = await lockTemplateForMetadataEdit(tx, {
+        organizationId,
+        templateId,
       });
+      const locked = publication.rows.at(0);
+      const conflict =
+        locked && mode.type === "new-version"
+          ? enforceWritePrecondition({
+              type: "updatedAt",
+              field: "expectedUpdatedAt",
+              resource: "Template",
+              expectedUpdatedAt: mode.expectedUpdatedAt,
+              storedUpdatedAt: locked.updatedAt,
+              recovery: "editor",
+            })
+          : null;
       if (
+        conflict ||
         !locked ||
         locked.s3Key !== snapshot.s3Key ||
         locked.currentVersion !== snapshot.currentVersion
@@ -222,6 +259,9 @@ const writeTemplateAttempt = async function* ({
           tx,
           objectState: "cleanup-required",
         });
+        if (conflict) {
+          return { type: "conflict" as const, conflict };
+        }
         return { type: "retry" as const };
       }
 
@@ -264,14 +304,7 @@ const writeTemplateAttempt = async function* ({
           currentVersion: version,
           ...libraryEdit(editorId),
         })
-        .where(
-          and(
-            eq(templates.organizationId, organizationId),
-            eq(templates.id, templateId),
-            eq(templates.currentVersion, snapshot.currentVersion),
-            eq(templates.s3Key, snapshot.s3Key),
-          ),
-        )
+        .where(publication.where())
         .returning({
           id: templates.id,
           name: templates.name,
@@ -370,6 +403,8 @@ const writeTemplateAttempt = async function* ({
     }),
   );
   switch (outcome.type) {
+    case "conflict":
+      return Result.err(outcome.conflict);
     case "published":
       return Result.ok({ type: "published", row: outcome.row, manifest });
     case "retry":
@@ -404,6 +439,20 @@ export const writeStoredTemplate = async function* (
     );
     if (outcome.type === "published") {
       return Result.ok({ row: outcome.row, manifest: outcome.manifest });
+    }
+    // A replacement carries the editor's bytes. Only a transformation
+    // prepared from the live snapshot can be replayed over a moved pointer.
+    if (options.mode.type === "new-version") {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: VERSION_CONFLICT_ERROR_CODE,
+          message: versionConflictMessage({
+            resource: "Template",
+            recovery: "editor",
+          }),
+        }),
+      );
     }
   }
   return Result.err(

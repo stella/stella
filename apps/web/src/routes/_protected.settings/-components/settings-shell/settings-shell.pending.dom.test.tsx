@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
+import type { NotificationKind } from "@stll/api-contract/notifications";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -37,7 +38,8 @@ const { ProfilePending } =
   await import("@/routes/_protected.settings/-account.profile.pending");
 const { NotificationsPending } =
   await import("@/routes/_protected.settings/-account.notifications.pending");
-const { NOTIFICATION_KIND_ORDER, NOTIFICATION_KINDS } =
+const { env } = await import("@/env");
+const { listedNotificationKinds, NOTIFICATION_KINDS } =
   await import("@stll/api-contract/notifications");
 const { NOTIFICATION_CHANNEL_LABELS, NOTIFICATION_KIND_LABELS } =
   await import("@/lib/notifications/notification-kind-labels.logic");
@@ -123,7 +125,6 @@ test("what the sidebar has a row for keeps the sidebar's icon in the menu", () =
   const sidebar = getWorkspacePrimaryNavItems({
     includeInbox: true,
     includePublicLaw: true,
-    includePublicTools: true,
     includeTimesheets: true,
     publicKnowledge: false,
   });
@@ -262,7 +263,8 @@ describe("the account pages' pending views", () => {
     expect(chatRows).toEqual([messages.settings.account.chatTechnicalDetails]);
   });
 
-  test("notifications: every kind once, in order, with its three channels, then this browser", () => {
+  test("notifications: every listed kind once, in order, with its three channels, then this browser", () => {
+    const listed = listedNotificationKinds({ inbox: env.VITE_FEATURE_INBOX });
     const view = testing.render(
       withIntl(
         <SettingsChromeScope>
@@ -271,10 +273,12 @@ describe("the account pages' pending views", () => {
       ),
     );
     const text = view.container.textContent;
-    expect(NOTIFICATION_KIND_ORDER.toSorted()).toEqual(
-      NOTIFICATION_KINDS.toSorted(),
+    const labelled = (kind: NotificationKind) =>
+      text.includes(messageAt(NOTIFICATION_KIND_LABELS[kind].title));
+    expect(NOTIFICATION_KINDS.filter(labelled).toSorted()).toEqual(
+      listed.toSorted(),
     );
-    const positions = NOTIFICATION_KIND_ORDER.map((kind) =>
+    const positions = listed.map((kind) =>
       text.indexOf(messageAt(NOTIFICATION_KIND_LABELS[kind].title)),
     );
     expect(positions.every((position) => position >= 0)).toBe(true);
@@ -287,10 +291,7 @@ describe("the account pages' pending views", () => {
     ).toBe(messages.notifications.preferences.thisBrowser);
     expect(
       view.container.querySelectorAll('[data-slot="checkbox-face"]').length,
-    ).toBe(
-      NOTIFICATION_KINDS.length *
-        Object.keys(NOTIFICATION_CHANNEL_LABELS).length,
-    );
+    ).toBe(listed.length * Object.keys(NOTIFICATION_CHANNEL_LABELS).length);
   });
 });
 

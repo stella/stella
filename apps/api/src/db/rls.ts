@@ -843,6 +843,14 @@ const authorOnlyWritePolicies = (tableName: string, author: SQL) => [
 export const commentAuthorPolicies = () =>
   authorOnlyWritePolicies("comments", commentAuthorCheck);
 
+/** Kept text is written, replaced and deleted only by the person it is from. */
+export const unsavedDocumentCopyAuthorPolicies = () =>
+  authorOnlyWritePolicies(
+    "unsaved_document_copies",
+    sql`created_by =
+  (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))`,
+  );
+
 export const commentMentionAuthorPolicies = () =>
   authorOnlyWritePolicies("comment_mentions", commentMentionAuthorCheck);
 

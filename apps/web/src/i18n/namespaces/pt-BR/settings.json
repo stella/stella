@@ -67,7 +67,7 @@
     "changeInSettings": "Entre na stella para alterar suas configurações de e-mail.",
     "confirmAction": "Desativar estes e-mails",
     "confirmAllAction": "Desativar todos os e-mails",
-    "confirmBody": "Desative os e-mails deste tipo de notificação ou todos os e-mails de notificação do stella. Você pode reativá-los nas suas configurações.",
+    "confirmBody": "Os e-mails deste tipo de notificação serão interrompidos. Você pode reativá-los nas suas configurações.",
     "confirmTitle": "Parar de receber estes e-mails?",
     "doneAllBody": "Você não receberá mais e-mails de notificação do stella. Você pode reativá-los nas suas configurações.",
     "doneKindBody": "Você não receberá mais e-mails de: {kind}. Você pode reativá-los nas configurações do stella.",
@@ -90,13 +90,14 @@
       "chatComment": "<bdi>{actorName}</bdi> comentou em um chat",
       "chatShared": "<bdi>{actorName}</bdi> compartilhou um chat com você",
       "comment": "<bdi>{actorName}</bdi> comentou em uma tarefa",
-      "flowRunAwaitingApproval": "O fluxo de trabalho <bdi>{flowName}</bdi> aguarda sua aprovação",
-      "flowRunCompleted": "O fluxo de trabalho <bdi>{flowName}</bdi> foi concluído",
-      "flowRunFailed": "O fluxo de trabalho <bdi>{flowName}</bdi> falhou",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> repassou um item a você",
       "localRunLimitReset": "O agente de programação do seu computador pode continuar sua conversa",
       "mention": "<bdi>{actorName}</bdi> mencionou você em um comentário",
       "reportExportFailed": "Falha ao exportar seu relatório",
       "reportExportSucceeded": "Seu relatório está pronto",
+      "requestAccepted": "<bdi>{actorName}</bdi> aceitou sua solicitação",
+      "requestDeclined": "<bdi>{actorName}</bdi> recusou sua solicitação",
+      "requestReopened": "<bdi>{actorName}</bdi> reabriu sua solicitação",
       "taskAssigned": "<bdi>{actorName}</bdi> atribuiu uma tarefa a você"
     },
     "loadOlder": "Carregar mais antigas",
@@ -129,17 +130,9 @@
           "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",
           "title": "Comentários em tarefas"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Quando um fluxo de trabalho aguarda sua aprovação.",
-          "title": "Aprovações"
-        },
-        "flowRunCompleted": {
-          "description": "Quando um fluxo de trabalho que você iniciou termina.",
-          "title": "Fluxos de trabalho concluídos"
-        },
-        "flowRunFailed": {
-          "description": "Quando um fluxo de trabalho que você iniciou falha.",
-          "title": "Fluxos de trabalho com falha"
+        "inboxItemPassedOn": {
+          "description": "Quando alguém repassa um item a você.",
+          "title": "Itens repassados a você"
         },
         "localRunLimitReset": {
           "description": "Quando o agente de programação no seu computador pode continuar um chat sobre o qual você perguntou.",
@@ -156,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Quando uma exportação de relatório que você iniciou fica pronta.",
           "title": "Exportações de relatório prontas"
+        },
+        "requestAccepted": {
+          "description": "Quando alguém aceita uma solicitação sua.",
+          "title": "Solicitações aceitas"
+        },
+        "requestDeclined": {
+          "description": "Quando alguém recusa uma solicitação sua.",
+          "title": "Solicitações recusadas"
+        },
+        "requestReopened": {
+          "description": "Quando alguém reabre uma solicitação sua.",
+          "title": "Solicitações reabertas"
         },
         "taskAssigned": {
           "description": "Quando alguém atribui uma tarefa a você.",
@@ -472,7 +477,7 @@
       "confirmDelete": "Confirmar exclusão de conta",
       "dangerZone": "Zona de perigo",
       "deleteAccount": "Excluir conta",
-      "deleteAccountConfirmDescription": "Tem certeza de que deseja excluir sua conta? Você perderá o acesso permanentemente.",
+      "deleteAccountConfirmDescription": "Você perderá o acesso de forma permanente. As alterações não salvas nos documentos também serão excluídas, exceto em caso de retenção legal. Baixe primeiro o que quiser manter.",
       "deleteAccountConfirmationLabel": "Digite esta frase para continuar",
       "deleteAccountConfirmationPhrase": "A exclusão é irreversível.",
       "deleteAccountOtpDescription": "Enviamos um código de verificação de 6 dígitos para o seu e-mail. Insira-o abaixo para confirmar a exclusão.",
@@ -716,8 +721,11 @@
     "organization": {
       "aiClientsAllMembers": "Todos os membros",
       "aiClientsAllMembersHint": "Os membros que você permitir na coluna Assistentes de IA da tabela acima mantêm as conexões quando você limitar o acesso.",
+      "aiClientsAllMembersMenuHint": "Escolha “Pode conectar assistentes de IA” no menu … do membro acima. Ao limitar o acesso, os membros selecionados manterão suas conexões.",
       "aiClientsAllowedMembers": "Somente os membros que você permitir",
       "aiClientsAllowedMembersHint": "Permita membros na coluna Assistentes de IA da tabela acima. Membros sem permissão perdem os assistentes de IA que conectaram.",
+      "aiClientsAllowedMembersMenuHint": "Escolha “Pode conectar assistentes de IA” no menu … do membro acima. Se você desmarcar essa opção, os assistentes desse membro serão desconectados.",
+      "aiClientsCanConnect": "Pode conectar assistentes de IA",
       "aiClientsDisconnected": "{count, plural, one {# conexão de assistente de IA desconectada.} other {# conexões de assistentes de IA desconectadas.} many {# conexões de assistentes de IA desconectadas.}}",
       "aiClientsLimitConfirm": "Limitar acesso",
       "aiClientsLimitDescription": "{count, plural, =0 {Nenhum membro perde uma conexão de assistente de IA.} one {# membro sem permissão perde os assistentes de IA que conectou.} many {# membros sem permissão perdem os assistentes de IA que conectaram.} other {# membros sem permissão perdem os assistentes de IA que conectaram.}} Novos membros não têm permissão até que você a conceda.",

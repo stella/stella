@@ -26,6 +26,7 @@ import type { TextInput } from "@/api/lib/workflow/generate-batch-shared";
 import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import { requestBudgetBytesForTask } from "@/api/lib/workflow/request-budget";
 import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
+import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 
 const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
@@ -127,6 +128,7 @@ test.each([
       modelOptions: {},
     } as const satisfies ResolvedTanStackTextModel;
     const result = await generateWorkflowData({
+      usageMetering: testUsageMetering(),
       files: [],
       properties: [property],
       filenames: [],
@@ -347,6 +349,7 @@ describe("a request over its model's budget", () => {
           structuredOutput: record,
         };
     const result = await generateWorkflowData({
+      usageMetering: testUsageMetering(),
       files: [file],
       properties: [property],
       filenames: buildJustificationFilenames([file]),
@@ -452,6 +455,7 @@ describe("a request over its model's budget", () => {
       },
     } satisfies AnyTextAdapter;
     const result = await generateWorkflowData({
+      usageMetering: testUsageMetering(),
       files: [],
       properties: requested,
       filenames: [],

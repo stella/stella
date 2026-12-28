@@ -10,7 +10,10 @@ import {
   test,
 } from "bun:test";
 
-import type { TimeEntry } from "@stll/api-contract/time-entry-types";
+import type {
+  TimeEntry,
+  TimeEntrySuggestion,
+} from "@stll/api-contract/time-entry-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
@@ -95,24 +98,25 @@ type MountOptions = Partial<Parameters<typeof serveTimeEntries>[0]> & {
   role?: "owner" | "member";
 };
 
-const mountTimesheet = (
+const mountWithClient = (
   entries: TimeEntry[],
   { canLog = true, date = today, role = "owner", ...serve }: MountOptions = {},
 ) => {
   const writes = serveTimeEntries({ entries, ...serve });
+  const client = seedTimeEntryForms(
+    new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+    { role },
+  );
   render(
-    <TimeEntryFormsHost
-      client={seedTimeEntryForms(
-        new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
-        { role },
-      )}
-      messages={messages}
-    >
+    <TimeEntryFormsHost client={client} messages={messages}>
       <Timesheet canLog={canLog} date={date} />
     </TimeEntryFormsHost>,
   );
-  return writes;
+  return { client, writes };
 };
+
+const mountTimesheet = (...args: Parameters<typeof mountWithClient>) =>
+  mountWithClient(...args).writes;
 
 const press = async (element: HTMLElement) => {
   await act(async () => {
@@ -160,7 +164,7 @@ describe("the billable flag on the matter's time", () => {
     const form = await openDialog(messages.common.logTime);
     expect(billable(form)).toBe("true");
     await act(async () => {
-      fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+      fireEvent.change(form.getByLabelText(messages.billing.duration), {
         target: { value: "45" },
       });
       fireEvent.change(form.getByLabelText(messages.common.description), {
@@ -183,7 +187,7 @@ describe("the billable flag on the matter's time", () => {
     const form = await openEditor("Review lease schedule");
     expect(billable(form)).toBe("false");
     await act(async () => {
-      fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+      fireEvent.change(form.getByLabelText(messages.billing.duration), {
         target: { value: "45" },
       });
     });
@@ -202,7 +206,7 @@ test("saving an entry deleted or moved to another matter says so once and keeps 
   const writes = mountTimesheet(entries);
   const form = await openEditor("Review lease schedule");
   await act(async () => {
-    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+    fireEvent.change(form.getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
   });
@@ -215,7 +219,7 @@ test("saving an entry deleted or moved to another matter says so once and keeps 
       "This entry was deleted or moved elsewhere. What you typed is still here to copy.",
     );
     expect(toasts).toHaveBeenCalledTimes(1);
-    expect(form.getByLabelText(messages.billing.minutes)).toHaveProperty(
+    expect(form.getByLabelText(messages.billing.duration)).toHaveProperty(
       "value",
       "45",
     );
@@ -231,7 +235,7 @@ test("an entry changed under the form comes back with its new values and what wa
   const writes = mountTimesheet(entries);
   const form = await openEditor("Review lease schedule");
   await act(async () => {
-    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+    fireEvent.change(form.getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
   });
@@ -258,9 +262,9 @@ test("an entry changed under the form comes back with its new values and what wa
   }
   expect(entries.at(0)?.durationMinutes).toBe(30);
   const reopened = within(screen.getByRole("dialog"));
-  expect(reopened.getByLabelText(messages.billing.minutes)).toHaveProperty(
+  expect(reopened.getByLabelText(messages.billing.duration)).toHaveProperty(
     "value",
-    "45",
+    "0:45",
   );
 
   await save(reopened);
@@ -278,7 +282,7 @@ const saveOver = async (meanwhile: Partial<TimeEntry>) => {
   const writes = mountTimesheet(entries);
   const form = await openEditor("Review lease schedule");
   await act(async () => {
-    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+    fireEvent.change(form.getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
   });
@@ -293,7 +297,7 @@ const saveOver = async (meanwhile: Partial<TimeEntry>) => {
 };
 
 const minutesTyped = () =>
-  within(screen.getByRole("dialog")).getByLabelText(messages.billing.minutes);
+  within(screen.getByRole("dialog")).getByLabelText(messages.billing.duration);
 
 const TAKE_TWO_HOURS = {
   name: messages.billing.quickEntry.useStored,
@@ -308,20 +312,20 @@ test("the value someone else stored can be taken over, and is said no more", asy
   });
 
   const form = within(screen.getByRole("dialog"));
-  expect(form.getByLabelText(messages.billing.hours)).toHaveProperty(
+  expect(form.getByLabelText(messages.billing.duration)).toHaveProperty(
     "value",
-    "2",
+    "2:00",
   );
   expect(screen.queryByRole("button", TAKE_TWO_HOURS) === null).toBe(true);
   // Typed over once more, it is said again.
   await act(async () => {
-    fireEvent.change(form.getByLabelText(messages.billing.hours), {
+    fireEvent.change(form.getByLabelText(messages.billing.duration), {
       target: { value: "3" },
     });
   });
   expect(screen.getByRole("button", TAKE_TWO_HOURS)).toBeTruthy();
   await act(async () => {
-    fireEvent.change(form.getByLabelText(messages.billing.hours), {
+    fireEvent.change(form.getByLabelText(messages.billing.duration), {
       target: { value: "2" },
     });
   });
@@ -335,7 +339,7 @@ test("a field changed by both says what is stored before it is replaced", async 
   const { entries, writes } = await saveOver({ durationMinutes: 120 });
 
   expect(await screen.findByRole("button", TAKE_TWO_HOURS)).toBeTruthy();
-  expect(minutesTyped()).toHaveProperty("value", "45");
+  expect(minutesTyped()).toHaveProperty("value", "0:45");
   expect(entries.at(0)?.durationMinutes).toBe(120);
 
   await save(within(screen.getByRole("dialog")));
@@ -354,7 +358,7 @@ test("an entry moved to another month keeps what was typed and is saved there", 
       }) === null,
     ).toBe(true),
   );
-  expect(minutesTyped()).toHaveProperty("value", "45");
+  expect(minutesTyped()).toHaveProperty("value", "0:45");
   await save(within(screen.getByRole("dialog")));
   await waitFor(() =>
     expect(entries.at(0)).toMatchObject({
@@ -386,7 +390,7 @@ test("a form cannot be closed while the entry is read again", async () => {
   );
   const form = await openEditor("Review lease schedule");
   await act(async () => {
-    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+    fireEvent.change(form.getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
   });
@@ -406,13 +410,15 @@ test("a form cannot be closed while the entry is read again", async () => {
   await waitFor(() =>
     expect(
       within(screen.getByRole("dialog"))
-        .getByLabelText(messages.billing.minutes)
+        .getByLabelText(messages.billing.duration)
         .closest("[inert]") === null,
     ).toBe(true),
   );
   expect(
-    within(screen.getByRole("dialog")).getByLabelText(messages.billing.minutes),
-  ).toHaveProperty("value", "45");
+    within(screen.getByRole("dialog")).getByLabelText(
+      messages.billing.duration,
+    ),
+  ).toHaveProperty("value", "0:45");
 });
 
 test("an entry handed in under the form keeps what was typed, to copy", async () => {
@@ -457,6 +463,21 @@ test("an entry handed in meanwhile is not deleted, and the question about it clo
   ).toBeTruthy();
 });
 
+const suggestionOf = (
+  date: string,
+  fingerprint: string,
+): TimeEntrySuggestion => ({
+  fingerprint,
+  startedAt: `${date}T09:00:00.000Z`,
+  endedAt: `${date}T09:30:00.000Z`,
+  durationMinutes: 30,
+  engagedMinutes: 30,
+  alreadyCovered: false,
+  billableByDefault: true,
+  signalCount: 1,
+  evidence: [],
+});
+
 test("a suggestion opened before midnight is logged on the day it showed", async () => {
   setSystemTime(new Date("2026-10-24T12:00:00.000Z"));
   try {
@@ -464,21 +485,7 @@ test("a suggestion opened before midnight is logged on the day it showed", async
     const writes = mountTimesheet([draftTimeEntry({ dateWorked: opened })], {
       date: opened,
       suggestionsOf: (date) =>
-        date === opened
-          ? [
-              {
-                fingerprint: "suggestion",
-                startedAt: "2026-10-24T09:00:00.000Z",
-                endedAt: "2026-10-24T09:30:00.000Z",
-                durationMinutes: 30,
-                engagedMinutes: 30,
-                alreadyCovered: false,
-                billableByDefault: true,
-                signalCount: 1,
-                evidence: [],
-              },
-            ]
-          : [],
+        date === opened ? [suggestionOf(opened, "suggestion")] : [],
     });
     const form = await openDialog(new RegExp(`^${messages.common.edit}`, "u"));
     setSystemTime(new Date("2026-10-25T12:00:00.000Z"));
@@ -561,13 +568,54 @@ test.each(CLOSED_DAYS)(
       role,
       settings: () => Response.json(settings),
     });
-    expect(await screen.findByText(says)).toBeTruthy();
+    // It holds for the whole month: said once, under its total.
+    expect(await screen.findByText(`Logged by you · ${says}`)).toBeTruthy();
     const row =
       screen.getByText("Review lease schedule").closest("li") ??
       panic("No row for the entry");
     expect(within(row).queryAllByRole("button")).toEqual([]);
+    expect(within(row).queryByText(says)).toBeNull();
   },
 );
+
+test("a month that is open in part says which of its entries are too old", async () => {
+  setSystemTime(new Date("2026-10-31T12:00:00.000Z"));
+  try {
+    mountTimesheet(
+      [
+        draftTimeEntry({ id: "a", dateWorked: "2026-10-01", narrative: "Old" }),
+        draftTimeEntry({ id: "b", dateWorked: "2026-10-30", narrative: "New" }),
+        // Fixed by its status, which says so by itself.
+        draftTimeEntry({
+          id: "c",
+          dateWorked: "2026-10-01",
+          narrative: "Billed",
+          status: "billed",
+        }),
+      ],
+      {
+        date: "2026-10-31",
+        role: "member",
+        settings: () =>
+          Response.json({
+            ...citationCheckSettings("hidden"),
+            timeEditWindowDays: 14,
+            timeLockedThroughMonth: null,
+          }),
+      },
+    );
+    expect(await screen.findByText(messages.billing.month.tooOld)).toBeTruthy();
+    expect(
+      screen
+        .getAllByRole("listitem")
+        .map(({ textContent }) => textContent)
+        .filter((text) => text.includes(messages.billing.month.tooOld)),
+    ).toEqual(["OldToo old to change30 min"]);
+    expect(screen.getByText(messages.billing.month.loggedByYou)).toBeTruthy();
+  } finally {
+    setSystemTime();
+  }
+});
 
 test("an entry on an open day keeps its actions while an earlier month is closed", async () => {
   const settings = {
@@ -648,52 +696,161 @@ describe("the month", () => {
     ).toHaveLength(1);
   });
 
-  test("of a matter without any time still reaches what an earlier day suggests", async () => {
-    setSystemTime(new Date("2026-10-24T12:00:00.000Z"));
-    try {
-      mountTimesheet([], {
-        date: "2026-10-24",
-        suggestionsOf: (date) =>
-          date === "2026-10-23"
-            ? [
-                {
-                  fingerprint: "yesterday",
-                  startedAt: "2026-10-23T09:00:00.000Z",
-                  endedAt: "2026-10-23T09:30:00.000Z",
-                  durationMinutes: 30,
-                  engagedMinutes: 30,
-                  alreadyCovered: false,
-                  billableByDefault: true,
-                  signalCount: 1,
-                  evidence: [],
-                },
-              ]
-            : [],
-      });
+  test("of a matter without any time has no part for suggestions that are not there", async () => {
+    mountTimesheet([]);
+    expect(
+      await screen.findByText(messages.billing.month.timeDescription),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", {
+        name: new RegExp(`^${messages.common.today}`, "u"),
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByText(messages.billing.suggestions.noneThisDay),
+    ).toBeNull();
+  });
+
+  /** A matter without any time, with two suggestions on one earlier day. */
+  const mountSuggestedBefore = (days: number) => {
+    const date = Temporal.PlainDate.from(today).subtract({ days }).toString();
+    const writes = mountTimesheet([], {
+      suggestionsOf: (asked) =>
+        asked === date
+          ? [suggestionOf(date, "first"), suggestionOf(date, "second")]
+          : [],
+    });
+    const answer = globalThis.fetch;
+    const rangesRead: string[] = [];
+    globalThis.fetch = Object.assign(
+      async (...args: Parameters<typeof fetch>) => {
+        const { url } = new Request(...args);
+        if (url.includes("/me/suggestions")) {
+          rangesRead.push(url);
+        }
+        return await answer(...args);
+      },
+      { preconnect: () => undefined },
+    );
+    return { date, rangesRead, writes };
+  };
+  const findAccepts = async () =>
+    await screen.findAllByRole("button", {
+      name: new RegExp(`^${messages.common.accept}`, "u"),
+    });
+
+  test.each([
+    { days: 1, reads: 1 },
+    { days: 7, reads: 1 },
+    { days: 8, reads: 2 },
+    { days: 14, reads: 2 },
+  ])(
+    "of a matter without any time opens on what was suggested $days days ago",
+    async ({ days, reads }) => {
+      const { rangesRead } = mountSuggestedBefore(days);
+      expect(await findAccepts()).toHaveLength(2);
       expect(
-        await screen.findByText(messages.billing.month.timeDescription),
-      ).toBeTruthy();
-      await press(
-        screen.getByRole("button", {
-          name: new RegExp(messages.common.today, "u"),
-        }),
-      );
-      // The floating calendar is not laid out here, so it has no visible roles.
-      const day = await waitFor(
-        () =>
-          document.querySelector<HTMLElement>(
-            'button[data-date="2026-10-23"]',
-          ) ?? panic("The calendar shows no such day"),
-      );
-      await press(day);
+        screen.queryByText(messages.billing.month.timeDescription),
+      ).toBeNull();
+      expect(rangesRead).toHaveLength(reads);
+    },
+  );
+
+  test("of a matter without any time looks no further back than two weeks", async () => {
+    const { rangesRead } = mountSuggestedBefore(15);
+    expect(
+      await screen.findByText(messages.billing.month.timeDescription),
+    ).toBeTruthy();
+    expect(rangesRead).toHaveLength(2);
+    expect(
+      screen.queryByText(messages.billing.suggestions.noneThisDay),
+    ).toBeNull();
+  });
+
+  test("keeps the earlier day open once one of its suggestions is accepted", async () => {
+    const { date, writes } = mountSuggestedBefore(3);
+    const [first] = await findAccepts();
+    await press(first ?? panic("The day has no suggestion to accept"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes.at(0)).toMatchObject({ method: "DECIDE", body: { date } });
+    // The entry is there, so only the kept day can still show the other one.
+    await waitFor(() =>
       expect(
-        await screen.findByRole("button", {
-          name: new RegExp(`^${messages.common.edit}`, "u"),
-        }),
-      ).toBeTruthy();
-    } finally {
-      setSystemTime();
-    }
+        screen.getAllByRole("button", {
+          name: new RegExp(`^${messages.common.accept}`, "u"),
+        }).length,
+      ).toBe(1),
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: new RegExp(`^${messages.common.today}`, "u"),
+      }),
+    ).toBeNull();
+  });
+
+  test("of a matter without any time stays a month in another month than today's", async () => {
+    mountTimesheet([], {
+      date: Temporal.PlainDate.from(today).subtract({ months: 1 }).toString(),
+    });
+    expect(await screen.findByText(messages.billing.month.noTime)).toBeTruthy();
+    expect(
+      screen.queryByText(messages.billing.month.timeDescription),
+    ).toBeNull();
+  });
+
+  test("says that earlier suggestions could not be read again", async () => {
+    const { client } = mountWithClient([]);
+    expect(
+      await screen.findByText(messages.billing.month.timeDescription),
+    ).toBeTruthy();
+    const answer = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (...args: Parameters<typeof fetch>) =>
+        new Request(...args).url.includes("/me/suggestions")
+          ? new Response(null, { status: 503 })
+          : await answer(...args),
+      { preconnect: () => undefined },
+    );
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(
+      await screen.findByRole("button", { name: messages.common.retry }),
+    ).toBeTruthy();
+  });
+
+  test("names the earlier day it opened on, not today", async () => {
+    const { date } = mountSuggestedBefore(3);
+    await findAccepts();
+    const dayOfMonth = Temporal.PlainDate.from(date).day;
+    expect(
+      screen.getByRole("button", {
+        name: new RegExp(`(^|\\D)${dayOfMonth}(\\D|$)`, "u"),
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", {
+        name: new RegExp(`^${messages.common.today}`, "u"),
+      }),
+    ).toBeNull();
+  });
+
+  test("says that earlier suggestions could not be read", async () => {
+    mountTimesheet([]);
+    const answer = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (...args: Parameters<typeof fetch>) =>
+        new Request(...args).url.includes("/me/suggestions")
+          ? new Response(null, { status: 503 })
+          : await answer(...args),
+      { preconnect: () => undefined },
+    );
+    expect(
+      await screen.findByText(messages.billing.month.timeDescription),
+    ).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: messages.common.retry }),
+    ).toBeTruthy();
   });
 
   test("without any time asks no one to log it who may not", async () => {

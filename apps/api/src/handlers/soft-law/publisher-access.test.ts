@@ -89,7 +89,7 @@ test("network failures return a classified access error without rejecting the fe
   const result = await fetch("https://uoou.gov.cz/document");
   const error = fetchError(result);
   expect(error).toBeInstanceOf(SoftLawAccessError);
-  expect(error).toMatchObject({ cause });
+  expect(error).toEqual(expect.objectContaining({ cause }));
   expect(fetch.getBlockReason()).toBeNull();
 });
 

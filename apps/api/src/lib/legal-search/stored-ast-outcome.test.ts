@@ -1,7 +1,8 @@
 import { panic, Result } from "better-result";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { isUnreadBlock } from "@stll/legal-ast/document-ast";
+import { Temporal } from "@stll/time";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { caseLawPayloadOwnerFromSelection } from "@/api/lib/case-law/payload-read-admission";
@@ -10,7 +11,13 @@ import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-mani
 import { buildCaseLawProjectionDocuments } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import type { CaseLawProjectionInput } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import type { CorpusProjectionMaterial } from "@/api/lib/legal-search/corpus-index-projection-materials";
-import { loadCorpusProjectionRevisionBlock } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
+import {
+  loadCorpusProjectionPayload,
+  loadCorpusProjectionRevisionBlock,
+  projectionReadWindows,
+} from "@/api/lib/legal-search/corpus-index-projection-revision-block";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import * as reads from "@/api/lib/legal-search/corpus-reads";
 import {
   parsePersistedCorpusAst,
   parseStoredCorpusAst,
@@ -21,7 +28,9 @@ import {
   emptyStoredAstReadCounts,
   type StoredAstOutcome,
 } from "@/api/lib/legal-search/stored-ast-outcome";
+import * as lawReader from "@/api/lib/public-law-read-db";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 /**
  * Synthetic rows in the shapes stored ASTs take. The Slovak ones mirror real
@@ -346,6 +355,96 @@ const materialOf = (entityId: string): CorpusProjectionMaterial => ({
   },
 });
 
+const packedKey = (index: number) =>
+  formatCorpusLocation({
+    type: "packed",
+    packKey: "legal-corpus/packs/jurisdiction=SVK/deadbeef.stlpack",
+    offset: index * 64,
+    length: 64,
+    sha256: "a".repeat(64),
+  });
+
+test.each(["rejected", "malformed"])(
+  "isolates a %s window input",
+  async (failure) => {
+    const bad = failure === "malformed" ? "pack:bad" : packedKey(1);
+    const base = { ...materialOf(SK_DOCUMENT_ID), astS3Key: null };
+    const keys = [packedKey(0), bad, packedKey(2)];
+    const page = keys.map((textS3Key) => ({ ...base, textS3Key }));
+    const read = spyOn(reads, "readCorpusTombstones");
+    read.mockImplementation(async (locations) => {
+      if (locations.includes(bad)) {
+        throw new DOMException("deadline", "TimeoutError");
+      }
+      return new Set(locations);
+    });
+    try {
+      const item = projectionReadWindows(page, 3).at(0) ?? panic("No item");
+      const ask = async (key: string) => await item.readTombstones([key]);
+      const results = await Promise.allSettled(keys.slice(0, 2).map(ask));
+      expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+      expect((await ask(packedKey(2))).has(packedKey(2))).toBe(true);
+      expect(read.mock.calls.map(([locations]) => locations.length)).toEqual(
+        failure === "rejected" ? [3, 1, 1, 1] : [2],
+      );
+    } finally {
+      read.mockRestore();
+    }
+  },
+);
+
+test("a full packed projection page asks at most once per fresh read window", async () => {
+  const page = Array.from({ length: 512 }, (_, index) => ({
+    ...materialOf(`0198e331-e578-7000-8000-${String(index).padStart(12, "0")}`),
+    textS3Key: packedKey(index * 2),
+    astS3Key: packedKey(index * 2 + 1),
+  }));
+  const denied = page.flatMap(({ textS3Key, astS3Key }) => [
+    { location: textS3Key },
+    { location: astS3Key },
+  ]);
+  let queries = 0;
+  const tx = transactionDouble({
+    select: () => ({
+      from: () => ({
+        where: async () => {
+          queries += 1;
+          return await Promise.resolve(denied);
+        },
+      }),
+    }),
+  });
+  const reader = spyOn(lawReader, "publicLawReadDb").mockImplementation(
+    async (work) => await work(tx),
+  );
+  const now = Temporal.Now.instant();
+  const clock = spyOn(Temporal.Now, "instant").mockReturnValue(now);
+  try {
+    const items = projectionReadWindows(page, 32);
+    expect(queries).toBe(0);
+    const blocks = await Promise.all(
+      items.map(
+        async (item) =>
+          await loadCorpusProjectionRevisionBlock({
+            ...item,
+            payloadReader: loadCorpusProjectionPayload,
+            runInTransaction: async () => panic("Unexpected pointer recovery"),
+            nowMs: () => 0,
+            recordBuildMs: () => panic("Removed payload reached the builder"),
+          }),
+      ),
+    );
+    expect(blocks.every((block) => block.isErr())).toBe(true);
+    expect(queries).toBe(16);
+    const first = items.at(0) ?? panic("Empty page");
+    await first.readTombstones([packedKey(1024)]);
+    expect(queries).toBe(17);
+  } finally {
+    clock.mockRestore();
+    reader.mockRestore();
+  }
+});
+
 describe("a batch counts the documents it read per outcome", () => {
   test("each built revision carries its outcome and the counters add them per kind", async () => {
     const outcomes: readonly StoredAstOutcome[] = [
@@ -368,6 +467,7 @@ describe("a batch counts the documents it read per outcome", () => {
       const built = await loadCorpusProjectionRevisionBlock({
         runInTransaction: async () =>
           await Promise.resolve(panic("The fake payload reads no rows")),
+        readTombstones: async () => panic("The fake payload reads no members"),
         material: materialOf(`0198e331-e578-7000-8000-00000000c00${index}`),
         nowMs: () => 0,
         recordBuildMs: () => undefined,

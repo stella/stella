@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteEliParts } from "@stll/api-contract/statute-act-number";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
@@ -55,6 +56,7 @@ import {
   ReaderSectionProvider,
   ReaderSectionRail,
 } from "@/components/legal-reader/reader-section-provider";
+import { ReaderTextMenu } from "@/components/legal-reader/reader-text-menu";
 import { useReaderElement } from "@/components/legal-reader/use-reader-element";
 import { useWebReaderTextScale as useReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { useRecordOpenedLawDocument } from "@/features/law-search-history/law-search-history-query";
@@ -86,7 +88,6 @@ import { usePublicAudience } from "@/hooks/use-public-audience";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { ReaderContentsSlot } from "@/routes/law/-components/reader-contents-slot";
-import { ReaderTextMenu } from "@/routes/law/-components/reader-text-menu";
 import { statuteVersionRouteParams } from "@/routes/law/-statute-detail.logic";
 import type { PublicStatuteRouteData } from "@/routes/law/-statute-detail.logic";
 
@@ -135,7 +136,12 @@ const StatuteDayPicker = ({
         className="text-muted-foreground sr-only text-xs xl:not-sr-only xl:shrink-0"
         id={labelId}
       >
-        {t("statutes.asOf")}
+        {t(
+          statute !== null &&
+            legislationWindowEnd(statute).type === "stated-until"
+            ? "common.date"
+            : "statutes.asOf",
+        )}
       </span>
       <DatePickerPopover
         day="personal"

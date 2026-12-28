@@ -101,6 +101,7 @@ export const effectiveGeneratorInputs = (generator: Generator) => [
 
 const TRANSITIVE_GENERATOR_INPUTS = {
   "account-export-tables": [
+    "packages/ui/src/skill-icon.ts",
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
@@ -403,7 +404,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/files/*",
     "apps/api/src/lib/files/pdf-signing/session-predicates.ts",
     "apps/api/src/lib/files/pdf-signing/timestamp-authority-urls.ts",
-    "apps/api/src/lib/flows/*",
+    "apps/api/src/lib/flows/flow-types.ts",
     "apps/api/src/lib/hosted-usage-provider/replay-audit.ts",
     "apps/api/src/lib/legal-search/*",
     "apps/api/src/lib/library/last-editor.ts",
@@ -757,6 +758,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/generated-source-hash.ts",
   ],
   "status-tables": [
+    "packages/ui/src/skill-icon.ts",
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
@@ -894,6 +896,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/oxlint-presets/*",
   ],
   "transition-triggers": [
+    "packages/ui/src/skill-icon.ts",
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
@@ -1584,6 +1587,9 @@ const GENERATOR_DECLARATIONS = [
       "scripts/api-test-impact.ts",
       // The import graph's module loads these with it.
       "scripts/api-test-shard-plan.ts",
+      "scripts/derived-output-changes.ts",
+      "scripts/generated-files.ts",
+      "scripts/mcp-app-build-inputs.ts",
       "scripts/plan-output-codec.ts",
       "scripts/offline-check-startup.ts",
       "scripts/valkey-acl-manifest.ts",
@@ -2062,6 +2068,7 @@ const GENERATOR_DECLARATIONS = [
         "scripts/generated-files.ts",
         "scripts/api-test-impact.ts",
         "scripts/api-test-shard-plan.ts",
+        "scripts/derived-output-changes.ts",
         "scripts/plan-output-codec.ts",
         "apps/api/src/tests/helpers/*.ts",
         "apps/api/src/tests/module-mock-batching.ts",

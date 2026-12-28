@@ -56,8 +56,7 @@
     "mentionedBy": "Mencionado por",
     "report": "Informe",
     "sharedBy": "Compartido por",
-    "task": "Tarea",
-    "workflow": "Flujo de trabajo"
+    "task": "Tarea"
   },
   "notificationEmail": {
     "action": "Abrir en stella",
@@ -65,9 +64,7 @@
     "line": {
       "announcement": "Abra stella para leerlo.",
       "chatShared": "Abra stella para leer el chat.",
-      "flowRunAwaitingApproval": "Abra stella para revisar el paso y aprobarlo.",
-      "flowRunCompleted": "Abra stella para ver el resultado.",
-      "flowRunFailed": "Abra stella para ver qué salió mal.",
+      "inboxItem": "Abra stella para ver los detalles.",
       "localRunLimitReset": "Abra stella para continuar el chat.",
       "mention": "Abra stella para leer el comentario.",
       "taskAssigned": "Abra stella para ver la tarea."
@@ -98,11 +95,12 @@
     "chatComment": "Hay un comentario nuevo en un chat",
     "chatShared": "Se ha compartido un chat contigo",
     "comment": "Hay un comentario nuevo en una tarea",
-    "flowRunAwaitingApproval": "Un flujo de trabajo espera tu aprobación",
-    "flowRunCompleted": "Un flujo de trabajo ha finalizado",
-    "flowRunFailed": "Un flujo de trabajo ha fallado",
+    "inboxItemPassedOn": "Se te ha pasado un elemento",
     "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
     "mention": "Te han mencionado en un comentario",
+    "requestAccepted": "Se ha aceptado tu solicitud",
+    "requestDeclined": "Se ha rechazado tu solicitud",
+    "requestReopened": "Tu solicitud vuelve a estar abierta",
     "taskAssigned": "Se te ha asignado una tarea"
   },
   "reportExportStatus": {

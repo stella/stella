@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_NS",
   "key": "cz-ns",
-  "parserVersion": 40,
+  "parserVersion": 41,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Keep body tables without a hidden role while preserving role related-proceedings on the publisher metadata table."
+    "reason": "End a docket number where a caption title is set directly behind it, and keep the space between inline elements."
   }
 }

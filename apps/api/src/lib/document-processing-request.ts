@@ -40,7 +40,7 @@ const MANUAL_OCR_COLLISION_ACTION = {
 
 type ManualOcrProjectionState = "absent" | "different" | "matching";
 
-export const classifyManualOcrCollision = ({
+const classifyManualOcrCollision = ({
   attemptCount,
   errorCode,
   projectionState,

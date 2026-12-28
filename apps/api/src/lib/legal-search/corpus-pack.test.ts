@@ -242,13 +242,13 @@ describe("corpus pack round-trip", () => {
   });
 
   test("an empty member list is refused", async () => {
-    let captured: unknown;
-    try {
-      await encodePack({ jurisdiction: JURISDICTION, members: [] });
-    } catch (error) {
-      captured = error;
-    }
-    expect(captured).toBeInstanceOf(Error);
+    expect(
+      await rejectionOf(
+        encodePack({ jurisdiction: JURISDICTION, members: [] }),
+      ),
+    ).toMatchObject({
+      message: "A corpus pack must carry at least one member",
+    });
   });
 
   test("a zero-byte member is refused before any entry is generated", async () => {

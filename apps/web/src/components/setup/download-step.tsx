@@ -111,6 +111,7 @@ export const DownloadStep = ({
         />
       ) : (
         <SetupFooter
+          className="flex-wrap max-sm:flex-col max-sm:items-stretch"
           primary={
             isLinked
               ? {

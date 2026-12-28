@@ -43,6 +43,11 @@ const MODE_HINTS = {
   allowed_members: "settings.organization.aiClientsAllowedMembersHint",
 } as const satisfies Record<OrganizationAiClientAccessMode, TranslationKey>;
 
+const COMPACT_MODE_HINTS = {
+  all_members: "settings.organization.aiClientsAllMembersMenuHint",
+  allowed_members: "settings.organization.aiClientsAllowedMembersMenuHint",
+} as const satisfies Record<OrganizationAiClientAccessMode, TranslationKey>;
+
 const isMode = (value: unknown): value is OrganizationAiClientAccessMode =>
   ORGANIZATION_AI_CLIENT_ACCESS_MODES.some((mode) => mode === value);
 
@@ -56,7 +61,9 @@ const isMode = (value: unknown): value is OrganizationAiClientAccessMode =>
  */
 export const AiClientPolicySection = ({
   settings,
+  compact,
 }: {
+  compact: boolean;
   settings: {
     mode: OrganizationAiClientAccessMode;
     membersToDisconnect: number;
@@ -93,7 +100,7 @@ export const AiClientPolicySection = ({
         description={t("settings.organization.aiClientsPolicyDescription")}
         footer={
           <p className="text-muted-foreground text-xs text-pretty">
-            {t(MODE_HINTS[settings.mode])}
+            {t((compact ? COMPACT_MODE_HINTS : MODE_HINTS)[settings.mode])}
           </p>
         }
         id={ROW_ID}

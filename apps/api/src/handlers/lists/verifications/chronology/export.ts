@@ -27,7 +27,7 @@ import {
 import type { ChronologyRow } from "@/api/lib/lists/verification/chronology-export";
 import { VERIFICATION_LIMITS } from "@/api/lib/lists/verification/contract";
 import { recordVerificationReads } from "@/api/lib/lists/verification/read-audit";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import { fileNameWithExtension } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import {
   buildCsvExport,
@@ -204,9 +204,10 @@ const exportVerificationChronology = createSafeHandler(
             body,
             contentType: CONTENT_TYPE[format],
             disposition: "attachment",
-            fileName: sanitizeFilename(
-              `${outcome.listName}${FILE_SUFFIX}.${format}`,
-            ),
+            fileName: fileNameWithExtension({
+              name: `${outcome.listName}${FILE_SUFFIX}`,
+              extension: `.${format}`,
+            }),
           }),
         );
       }

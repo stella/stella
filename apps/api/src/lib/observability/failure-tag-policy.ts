@@ -327,8 +327,6 @@ export const TAGGED_FAILURE_REASON = {
   FileScanFailedError: "tagged_failure",
   FileScanRejectedError: "tagged_failure",
   FindokResponseError: "tagged_failure",
-  FlowRunCompletionNoticeError: "tagged_failure",
-  FlowRunStartError: "tagged_failure",
   FlowStepError: "tagged_failure",
   FolioCollabSnapshotStoreError: "tagged_failure",
   FolioRoomSnapshotError: "tagged_failure",
@@ -386,6 +384,7 @@ export const TAGGED_FAILURE_REASON = {
   InvalidNumericTokenError: "request_invalid",
   InvalidParentError: "tagged_failure",
   InvalidScopeInputError: "tagged_failure",
+  InvalidStatuteMove: "tagged_failure",
   InvalidUuidError: "tagged_failure",
   InvoiceExportUnsupportedError: "conflict",
   InvoicingInputError: "tagged_failure",
@@ -410,12 +409,15 @@ export const TAGGED_FAILURE_REASON = {
   LegacyWordParseError: "tagged_failure",
   LegalBrowseFacetsError: "tagged_failure",
   LegalHoldActiveError: "conflict",
+  // A work list that names an active account is a defect: nothing may be deleted.
+  ListedAccountNotDeletedError: "tagged_failure",
   LegalSearchUnavailableError: "tagged_failure",
   LegalSourceCompileError: "tagged_failure",
   LetterheadApplicationError: "tagged_failure",
   LegislationAmendmentObservationError: "tagged_failure",
   LegislationCorpusReadError: "tagged_failure",
   LegislationCountryChangeRefused: "tagged_failure",
+  LegislationCutoffRefused: "request_invalid",
   LegislationFacetsError: "tagged_failure",
   LegislationShelfError: "tagged_failure",
   LinkRecallPayloadError: "tagged_failure",
@@ -707,6 +709,7 @@ export const TAGGED_FAILURE_REASON = {
   TranscriptInputError: "tagged_failure",
   TypstRendererExitError: "tagged_failure",
   UncommittedSideEffectError: "tagged_failure",
+  UnknownObjectKeyError: "tagged_failure",
   UnknownSkillPromptError: "tagged_failure",
   UnpersistableDecisionFieldError: "tagged_failure",
   Unreachable: "tagged_failure",
@@ -805,6 +808,7 @@ export const TAGGED_FAILURE_REASON = {
   ActProvisionsReadError: "tagged_failure",
   // A second primary practice jurisdiction is the caller's input to correct.
   MultiplePrimaryJurisdictionsError: "request_invalid",
+  XlsxReadError: "tagged_failure",
   XlsxRefusedError: "tagged_failure",
   EnvValidationError: "tagged_failure",
   ErasedCopyAddressUnknownError: "tagged_failure",
@@ -814,7 +818,6 @@ export const TAGGED_FAILURE_REASON = {
   OwedWorkAbandonedError: "tagged_failure",
   OwedWorkUnreadableError: "tagged_failure",
   TokenRevocationError: "upstream_unavailable",
-  UploadFlowsStartError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

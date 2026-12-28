@@ -3,6 +3,7 @@
 export const USER_OWNED_TABLE_NAMES = [
   "account",
   "account_audit_logs",
+  "account_deletion_remainders",
   "account_deletion_requests",
   "account_exports",
   "action_cost_records",
@@ -177,6 +178,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "time_timers",
   "timer_activity_devices",
   "two_factor",
+  "unsaved_document_copies",
   "usage_allocations",
   "usage_events",
   "usage_lane_counters",

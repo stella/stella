@@ -51,6 +51,7 @@ import {
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const REWRITE_PROMPT_MAX_CHARS = 2000;
 const REWRITE_MAX_OUTPUT_TOKENS = 8192;
@@ -219,7 +220,7 @@ export const createRewriteSkillResource = (
           safeDb,
           serviceTier: "standard",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("organization"),
         },
         feature: "skills.rewrite_resource",
         modelTask: "short-text",

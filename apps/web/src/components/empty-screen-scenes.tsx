@@ -9,7 +9,7 @@ import { Checkbox } from "@stll/ui/checkbox";
 import { DocumentMark } from "@stll/ui/document-mark";
 import type { DocumentMarkKind } from "@stll/ui/document-mark";
 import { FlutedGlass } from "@stll/ui/fluted-glass";
-import { CheckIcon, SearchIcon } from "@stll/ui/icons";
+import { SearchIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import {
@@ -49,9 +49,9 @@ const GLASS_PLACEMENT = {
   invoices: 4,
   mail: 10,
   matters: 1,
+  skills: 10,
   templates: 2,
-  time: 9,
-  workflows: 5,
+  time: 5,
 } as const;
 
 const SCENE_COUNT = Object.keys(GLASS_PLACEMENT).length;
@@ -147,11 +147,14 @@ const Swap = <Choice extends string>({
 
 /** The one question a scene lets the reader answer. */
 const Choice = <Value extends string>({
+  isOneRow = false,
   label,
   onChange,
   options,
   value,
 }: {
+  /** Labels short enough to stand side by side on a phone too. */
+  isOneRow?: boolean;
   label: string;
   onChange: (value: Value) => void;
   options: readonly { label: ReactNode; value: Value }[];
@@ -159,7 +162,10 @@ const Choice = <Value extends string>({
 }) => (
   <ToggleGroup<Value>
     aria-label={label}
-    className="h-auto max-w-full max-sm:grid max-sm:grid-cols-2"
+    className={cn(
+      "h-auto max-w-full",
+      !isOneRow && "max-sm:grid max-sm:grid-cols-2",
+    )}
     onValueChange={([next]) => {
       if (next !== undefined) {
         onChange(next);
@@ -639,12 +645,13 @@ export const TimePreview = () => {
           </span>
         </div>
       </SetupSurface>
-      <SetupSurface className="absolute inset-x-8 bottom-8 sm:inset-x-auto sm:end-10 sm:bottom-10 sm:w-80">
+      <SetupSurface className="absolute inset-x-8 bottom-8 sm:inset-x-auto sm:end-10 sm:bottom-10 sm:w-64">
         <div className="flex flex-col gap-3 p-4">
           <PictureText className="text-sm font-medium">
             {t("invoices.call")}
           </PictureText>
           <Choice
+            isOneRow
             label={words("duration")}
             onChange={setLength}
             options={CALL_LENGTHS.map((value) => ({
@@ -721,84 +728,25 @@ export const ExpensesPreview = () => {
   );
 };
 
-type WorkflowState = "approved" | "waiting";
-const WORKFLOW_STEPS = [{ id: "read" }, { id: "compare" }] as const;
-
-const StepMark = ({ done }: { done: boolean }) => (
-  <span
-    className={cn(
-      "bg-background relative grid size-8 shrink-0 place-items-center rounded-full border shadow-xs",
-      done && "border-success/40",
-    )}
-  >
-    <SetupFocus className="size-full" focus={done ? "shown" : "gone"}>
-      <span className="bg-success/16 text-success-foreground grid size-full place-items-center rounded-full">
-        <CheckIcon className="size-4" />
-      </span>
-    </SetupFocus>
-  </span>
-);
-
-/** A document goes in at the top; the steps run down to the one that is the
- *  reader's: the approval. */
-export const WorkflowsPreview = () => {
-  const t = useSceneText();
-  const words = useTranslations();
-  const [state, setState] = useState<WorkflowState>("waiting");
-  const approved = state === "approved";
+/** A lease goes in, and the skill finds what the firm would have found. */
+export const SkillsPreview = () => {
+  const t = useTranslations("knowledge.agentSkills.overview");
   return (
-    <Stage answer={approved ? 1 : 0} name="workflows">
-      <SetupSurface className="absolute inset-x-0 top-10 mx-auto w-fit">
-        <File
-          className="px-5 py-3.5 text-sm font-medium"
-          kind="pdf"
-          name="Incoming NDA.pdf"
-        />
+    <Stage answer={0} name="skills">
+      <SetupSurface className="absolute end-4 top-14 w-fit max-w-[80%] sm:end-16">
+        <span className="flex flex-col gap-2.5 px-5 py-3.5 text-sm">
+          <File kind="word" name="Commercial lease.docx" />
+          {t("sceneAsk")}
+        </span>
       </SetupSurface>
-      <div className="absolute inset-x-4 top-28 mx-auto flex max-w-sm flex-col">
-        <ol className="before:bg-border relative flex flex-col gap-5 before:absolute before:inset-y-4 before:start-4 before:w-px">
-          {WORKFLOW_STEPS.map(({ id }) => (
-            <li className="flex items-center gap-4" key={id}>
-              <StepMark done />
-              <SetupSurface className="min-w-0 flex-1">
-                <span className="block px-4 py-2.5 text-sm">
-                  {t(`workflows.${id}`)}
-                </span>
-              </SetupSurface>
-            </li>
-          ))}
-          <li className="flex items-center gap-4">
-            <StepMark done={approved} />
-            <SetupSurface className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-3 py-3 ps-4 pe-3">
-                <span aria-hidden="true">
-                  <Swap
-                    chosen={state}
-                    className="text-base font-medium"
-                    versions={[
-                      { content: t("workflows.yourTurn"), id: "waiting" },
-                      { content: t("workflows.saved"), id: "approved" },
-                    ]}
-                  />
-                </span>
-                {/* The focus stays on the button, so the answer is spoken. */}
-                <span className="sr-only" role="status">
-                  {approved ? t("workflows.saved") : t("workflows.yourTurn")}
-                </span>
-                <Button
-                  onClick={() => setState(approved ? "waiting" : "approved")}
-                  size="sm"
-                  variant={approved ? "ghost" : "outline"}
-                >
-                  {approved
-                    ? words("guides.action.replay")
-                    : t("workflows.approve")}
-                </Button>
-              </div>
-            </SetupSurface>
-          </li>
-        </ol>
-      </div>
+      <SetupSurface className="absolute start-4 top-48 w-[calc(100%-2rem)] max-w-sm sm:start-16">
+        <div className="flex flex-col gap-2 px-5 py-4">
+          <span className="text-base font-medium">{t("sceneFound")}</span>
+          <span className="text-muted-foreground text-sm">
+            {t("sceneClause")}
+          </span>
+        </div>
+      </SetupSurface>
     </Stage>
   );
 };

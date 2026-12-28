@@ -56,6 +56,9 @@ test(
     await page
       .getByRole("button", { name: "Create address", exact: true })
       .click(ready);
+    await page
+      .getByRole("button", { name: "Matter email address", exact: true })
+      .click(ready);
     const shownAddress = page.getByText(
       /^[\da-f]{64}@inbound\.example\.test$/u,
     );
@@ -67,6 +70,8 @@ test(
         ApiOk<"v1/workspaces/:workspaceId/correspondence/address", "get">
       >(request, `/workspaces/${matter.id}/correspondence/address`),
     ).toMatchObject({ address: recipient });
+    await page.keyboard.press("Escape");
+    await expect(shownAddress).toBeHidden(ready);
 
     // Both senders use the same mail server, so only who they are differs.
     const dns = await startMailDns({
@@ -132,13 +137,20 @@ test(
       await expect(message).toHaveCount(1, ready);
 
       await message.click(ready);
-      const filing = page.locator("section").filter({
-        has: page.getByRole("heading", { name: "How it was filed" }),
-      });
-      await expect(filing).toContainText(MEMBER, ready);
-      await expect(filing).toContainText(
-        `Forwarded by ${member} · authenticated`,
-      );
+      await page
+        .getByRole("main")
+        .getByRole("button", { name: "Details", exact: true })
+        .click(ready);
+      const main = page.getByRole("main");
+      await expect(
+        main.getByText(`Forwarded by ${member} · authenticated`, {
+          exact: true,
+        }),
+      ).toBeVisible(ready);
+      await expect(
+        main.getByRole("listitem").getByText(MEMBER, { exact: true }),
+        "the message names who filed it",
+      ).toBeVisible(ready);
       await expect(page.getByText(BODY)).toBeVisible(ready);
       await expect(
         page.getByRole("button", { name: ATTACHMENT, exact: true }),

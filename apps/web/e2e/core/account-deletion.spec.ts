@@ -208,6 +208,11 @@ test(
       };
       const sendCode = async () => {
         const { dialog, send } = await beginDeletion(theirs);
+        await expect(
+          dialog.getByText(
+            "Unsaved changes to documents are deleted too, unless a legal hold applies. Download what you want to keep first.",
+          ),
+        ).toBeVisible(ready);
         await chooseSuccessor(dialog);
         await send.click(ready);
         const code = dialog.getByRole("textbox", { name: "Verification code" });
@@ -244,7 +249,7 @@ test(
       await second.code.fill(second.otp);
       // The page of an account that is gone asks these once more.
       browserErrors.expectCaptured(
-        /status of 401 \(Unauthorized\).*\/(?:v1\/(?:workspaces\/navigation|signals\/count|organization-settings(?:\/ai-availability)?)|api\/auth\/organization\/get-active-member(?:-role)?)(?=[?/)\s]|$)/u,
+        /status of 401 \(Unauthorized\)(?: \(https?:\/\/[^/()\s]+\/v1\/inbox\/count\)$|.*\/(?:v1\/(?:workspaces\/navigation|organization-settings(?:\/ai-availability)?)|api\/auth\/organization\/get-active-member(?:-role)?)(?=[?/)\s]|$))/u,
       );
       await second.confirm.click(ready);
       await expect(

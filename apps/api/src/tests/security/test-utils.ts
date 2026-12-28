@@ -12,6 +12,7 @@ import {
   instrumentQueryOrigins,
   queryCountLogger,
 } from "@/api/lib/db-query-counter";
+import { testQueryLogger } from "@/api/tests/helpers/test-query-logger";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 export const allRelations = {
@@ -49,14 +50,7 @@ export const withQueryLogger = (
       drizzle({
         client: database.$client,
         relations: allRelations,
-        logger: {
-          logQuery: (query, params) => {
-            queryCountLogger.logQuery(query, params);
-            if (logger !== queryCountLogger) {
-              logger.logQuery(query, params);
-            }
-          },
-        },
+        logger: testQueryLogger(logger),
       }),
     ),
   );

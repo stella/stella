@@ -375,7 +375,6 @@ if (!databaseUrl || !runPostgres) {
       const totals = await recalculateInvoiceTotals(
         tx,
         scope,
-        new Date("2026-10-16T12:00:00Z"),
         recordAuditEvent,
       );
       if (totals.isErr()) {
@@ -2132,7 +2131,6 @@ if (!databaseUrl || !runPostgres) {
           memberRole: sessionMemberRole("owner"),
           organizationId: scenario.orgId,
           workspaceId: scenario.firstMatterId,
-          now: new Date("2026-10-16T12:00:00Z"),
           recordAuditEvent: async () => {},
           body: createInvoiceInput({
             documentType: "credit_note",

@@ -56,14 +56,16 @@ describe("legacy work obligation mapping", () => {
     const replay = legacyWorkObligationValues(task);
 
     expect(replay).toEqual(first);
-    expect(first).toMatchObject({
-      type: WORK_OBLIGATION_TYPE.DEADLINE,
-      status: WORK_OBLIGATION_STATUS.COMPLETED,
-      sourceType: WORK_OBLIGATION_SOURCE.CALENDAR,
-      workingTargetDate: "2026-02-01",
-      hardDeadlineDate: "2026-02-01",
-      updatedAt: createdAt,
-    });
+    expect(first).toEqual(
+      expect.objectContaining({
+        type: WORK_OBLIGATION_TYPE.DEADLINE,
+        status: WORK_OBLIGATION_STATUS.COMPLETED,
+        sourceType: WORK_OBLIGATION_SOURCE.CALENDAR,
+        workingTargetDate: "2026-02-01",
+        hardDeadlineDate: "2026-02-01",
+        updatedAt: createdAt,
+      }),
+    );
   });
 
   test("derives ownership only from one unambiguous assignee", () => {
@@ -138,19 +140,19 @@ describe("legacy work obligation mapping", () => {
         ],
         occurredAt,
       ),
-    ).toMatchObject([
-      {
+    ).toEqual([
+      expect.objectContaining({
         workspaceId,
         obligationEntityId: entityId,
         actorUserId: createdByUserId,
         type: WORK_OBLIGATION_EVENT_TYPE.CREATED,
         details: { type: "created", cause: "legacy_backfill" },
         occurredAt,
-      },
-      {
+      }),
+      expect.objectContaining({
         actorUserId: null,
         details: { type: "created", cause: "legacy_backfill" },
-      },
+      }),
     ]);
   });
 });

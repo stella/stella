@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Erhält Zugriff",
-    "accessReadSearch": "Lese- und Suchzugriff",
     "approve": "Genehmigen",
     "codeLabel": "Geben Sie den von Ihrem Agenten angezeigten Code ein",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lesen und Suchen",
     "connectedDescription": "Kehren Sie zu Ihrem Agenten zurück, um fortzufahren.",
     "connectedTitle": "Ihr Agent ist verbunden",
-    "description": "Ein KI-Agent fordert in Ihrem Namen Zugriff auf Ihren stella-Arbeitsbereich an. Genehmigen Sie nur, wenn Sie dies veranlasst haben.",
+    "description": "stella kennt den Namen dieser App nicht. Genehmigen Sie nur einen Code, den Sie selbst angefordert haben.",
     "error": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
     "errorExpired": "Diese Anfrage ist abgelaufen. Starten Sie die Verbindung erneut über Ihren Agenten.",
     "errorInvalid": "Dieser Code sieht nicht richtig aus. Überprüfen Sie ihn und versuchen Sie es erneut.",
@@ -282,7 +280,7 @@
       "cannotOpenYet": "{names}: noch kein Zugriff auf diesen Chat.",
       "earlierVersion": "Kommentare zu einer früheren Version der Antwort",
       "notSharedYet": "Noch nicht geteilt",
-      "onlyPeople": "Nur Menschen sehen das.",
+      "onlyPeople": "Alle, die Zugriff auf diesen Chat haben, können Ihren Kommentar lesen. Er wird nicht an die KI gesendet.",
       "shareAndComment": "Zum Lesen teilen und kommentieren",
       "shareExplained": "Beim Teilen wird der ganze Chat sichtbar, auch spätere Nachrichten. Die KI nutzt hier dann Ihr persönliches Gedächtnis und Ihre Konnektoren nicht mehr."
     },
@@ -1097,6 +1095,8 @@
     "threadFiles": {
       "title": "Dateien in diesem Chat"
     },
+    "threadGreeting": "Was möchten Sie fragen?",
+    "threadPlaceholder": "Geben Sie Ihre Frage ein",
     "tool": {
       "add_comment": "Kommentar hinzufügen",
       "add_matter_member": "Aktenmitglied hinzufügen",

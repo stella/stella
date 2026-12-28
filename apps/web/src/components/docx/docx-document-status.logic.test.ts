@@ -16,6 +16,7 @@ import {
 } from "./use-docx-editor-viewport";
 
 const STATUSES = keysOf({
+  copyKept: true,
   loading: true,
   reconnecting: true,
   saved: true,
@@ -60,8 +61,9 @@ describe("where the status of a document stands", () => {
     },
   );
 
-  test("a failed save and a lost connection ask for something", () => {
+  test("a failed save, a kept copy and a lost connection ask for something", () => {
     expect(STATUSES.filter(docxStatusNeedsAttention)).toEqual([
+      "copyKept",
       "reconnecting",
       "saveFailed",
     ]);
@@ -90,6 +92,9 @@ describe("what the document says", () => {
     expect(
       resolveDocxDocumentStatus({ ...solo, autosaveStatus: "failed" }),
     ).toBe("saveFailed");
+    expect(resolveDocxDocumentStatus({ ...solo, autosaveStatus: "kept" })).toBe(
+      "copyKept",
+    );
   });
 
   test("a draft that is still opening says so", () => {

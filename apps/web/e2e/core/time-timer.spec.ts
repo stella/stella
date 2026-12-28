@@ -173,7 +173,9 @@ test(
         .getByRole("button", { name: "Log time", exact: true })
         .first()
         .click(ready);
-      await form.getByRole("spinbutton", { name: "Hours" }).fill("1", ready);
+      await form
+        .getByRole("textbox", { name: "Duration", exact: true })
+        .fill("1", ready);
     };
     const saveForm = async () => {
       await form

@@ -2,11 +2,12 @@ import { Result } from "better-result";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as v from "valibot";
 
-import { NOTIFICATION_KINDS } from "@stll/api-contract/notifications";
+import { STORED_NOTIFICATION_KINDS } from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
 import { DAY_IN_MS } from "@stll/time";
 
 import type { SafeId } from "@/api/lib/branded-types";
+import { toLiveKind } from "@/api/lib/notifications/live-notifications";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 /**
@@ -26,7 +27,9 @@ const PAYLOAD_MAX_LENGTH = Math.ceil(
   (Buffer.byteLength(
     JSON.stringify({
       expiresAt: Number.MAX_SAFE_INTEGER,
-      kind: NOTIFICATION_KINDS.toSorted((a, b) => b.length - a.length).at(0),
+      kind: STORED_NOTIFICATION_KINDS.toSorted(
+        (a, b) => b.length - a.length,
+      ).at(0),
       userId: "0".repeat(USER_ID_MAX_CHARS),
     }),
   ) *
@@ -51,7 +54,8 @@ export const emailUnsubscribeTokenParam = v.pipe(
 
 const payloadSchema = v.strictObject({
   expiresAt: v.pipe(v.number(), v.safeInteger()),
-  kind: v.picklist(NOTIFICATION_KINDS),
+  // A link outlives its kind: an email sent before the kind was retired.
+  kind: v.picklist(STORED_NOTIFICATION_KINDS),
   userId: v.pipe(v.string(), v.minLength(1), v.maxLength(USER_ID_MAX_CHARS)),
 });
 
@@ -87,7 +91,8 @@ export const createEmailUnsubscribeToken = ({
 export type EmailUnsubscribeTokenCheck =
   | {
       status: "valid";
-      kind: NotificationKind;
+      /** Null for a retired kind, of which no email is sent any more. */
+      kind: NotificationKind | null;
       userId: SafeId<"user">;
     }
   | { status: "expired" }
@@ -139,7 +144,7 @@ export const checkEmailUnsubscribeToken = ({
   }
   return {
     status: "valid",
-    kind: parsed.output.kind,
+    kind: toLiveKind(parsed.output.kind) ?? null,
     userId: brandPersistedUserId(parsed.output.userId),
   };
 };

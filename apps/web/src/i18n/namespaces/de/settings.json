@@ -67,7 +67,7 @@
     "changeInSettings": "Melden Sie sich bei stella an, um Ihre E-Mail-Einstellungen zu ändern.",
     "confirmAction": "Diese E-Mails deaktivieren",
     "confirmAllAction": "Alle E-Mails deaktivieren",
-    "confirmBody": "Deaktivieren Sie E-Mails für diese Art von Benachrichtigung oder alle Benachrichtigungs-E-Mails von stella. Sie können sie in Ihren Einstellungen wieder aktivieren.",
+    "confirmBody": "E-Mails für diese Art von Benachrichtigung werden beendet. Sie können sie in Ihren Einstellungen wieder aktivieren.",
     "confirmTitle": "Diese E-Mails abbestellen?",
     "doneAllBody": "Sie erhalten keine Benachrichtigungs-E-Mails von stella mehr. Sie können sie in Ihren Einstellungen wieder aktivieren.",
     "doneKindBody": "Sie erhalten keine E-Mails mehr für: {kind}. Sie können sie in Ihren stella-Einstellungen wieder aktivieren.",
@@ -90,13 +90,14 @@
       "chatComment": "<bdi>{actorName}</bdi> hat in einem Chat kommentiert",
       "chatShared": "<bdi>{actorName}</bdi> hat einen Chat mit Ihnen geteilt",
       "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
-      "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> wartet auf Ihre Freigabe",
-      "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> abgeschlossen",
-      "flowRunFailed": "Workflow <bdi>{flowName}</bdi> fehlgeschlagen",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> hat Ihnen einen Eintrag weitergegeben",
       "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
       "mention": "<bdi>{actorName}</bdi> hat Sie in einem Kommentar erwähnt",
       "reportExportFailed": "Ihr Berichtsexport ist fehlgeschlagen",
       "reportExportSucceeded": "Ihr Bericht ist bereit",
+      "requestAccepted": "<bdi>{actorName}</bdi> hat Ihre Anfrage angenommen",
+      "requestDeclined": "<bdi>{actorName}</bdi> hat Ihre Anfrage abgelehnt",
+      "requestReopened": "<bdi>{actorName}</bdi> hat Ihre Anfrage wieder geöffnet",
       "taskAssigned": "<bdi>{actorName}</bdi> hat Ihnen eine Aufgabe zugewiesen"
     },
     "loadOlder": "Ältere laden",
@@ -129,17 +130,9 @@
           "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
           "title": "Kommentare zu Aufgaben"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Wenn ein Workflow auf Ihre Freigabe wartet.",
-          "title": "Freigaben"
-        },
-        "flowRunCompleted": {
-          "description": "Wenn ein von Ihnen gestarteter Workflow abgeschlossen ist.",
-          "title": "Abgeschlossene Workflows"
-        },
-        "flowRunFailed": {
-          "description": "Wenn ein von Ihnen gestarteter Workflow fehlschlägt.",
-          "title": "Fehlgeschlagene Workflows"
+        "inboxItemPassedOn": {
+          "description": "Wenn Ihnen jemand einen Eintrag weitergibt.",
+          "title": "An Sie weitergegebene Einträge"
         },
         "localRunLimitReset": {
           "description": "Wenn der Coding-Agent auf Ihrem Computer einen Chat fortsetzen kann, nach dem Sie gefragt haben.",
@@ -156,6 +149,18 @@
         "reportExportSucceeded": {
           "description": "Wenn ein von Ihnen gestarteter Berichtsexport fertig ist.",
           "title": "Fertige Berichtsexporte"
+        },
+        "requestAccepted": {
+          "description": "Wenn jemand Ihre Anfrage annimmt.",
+          "title": "Angenommene Anfragen"
+        },
+        "requestDeclined": {
+          "description": "Wenn jemand Ihre Anfrage ablehnt.",
+          "title": "Abgelehnte Anfragen"
+        },
+        "requestReopened": {
+          "description": "Wenn jemand Ihre Anfrage wieder öffnet.",
+          "title": "Wieder geöffnete Anfragen"
         },
         "taskAssigned": {
           "description": "Wenn Ihnen jemand eine Aufgabe zuweist.",
@@ -472,7 +477,7 @@
       "confirmDelete": "Konto löschen bestätigen",
       "dangerZone": "Gefahrenbereich",
       "deleteAccount": "Konto löschen",
-      "deleteAccountConfirmDescription": "Sind Sie sicher, dass Sie Ihr Konto löschen möchten? Sie verlieren den Zugriff dauerhaft.",
+      "deleteAccountConfirmDescription": "Sie verlieren dauerhaft den Zugriff. Auch ungespeicherte Änderungen an Dokumenten werden gelöscht, sofern keine rechtliche Aufbewahrung angeordnet ist. Laden Sie zuerst herunter, was Sie behalten möchten.",
       "deleteAccountConfirmationLabel": "Geben Sie diesen Satz ein, um fortzufahren",
       "deleteAccountConfirmationPhrase": "Die Löschung ist endgültig.",
       "deleteAccountOtpDescription": "Wir haben einen 6-stelligen Bestätigungscode an Ihre E-Mail-Adresse gesendet. Geben Sie ihn unten ein, um die Löschung zu bestätigen.",
@@ -716,8 +721,11 @@
     "organization": {
       "aiClientsAllMembers": "Alle Mitglieder",
       "aiClientsAllMembersHint": "Mitglieder, denen Sie es in der Spalte KI-Assistenten der Tabelle oben erlauben, behalten ihre Verbindungen, wenn Sie den Zugriff beschränken.",
+      "aiClientsAllMembersMenuHint": "Wählen Sie oben im Menü … des Mitglieds „Darf KI-Assistenten verbinden“. Ausgewählte Mitglieder behalten ihre Verbindungen, wenn Sie den Zugriff einschränken.",
       "aiClientsAllowedMembers": "Nur Mitglieder, denen Sie es erlauben",
       "aiClientsAllowedMembersHint": "Erlauben Sie es Mitgliedern in der Spalte KI-Assistenten der Tabelle oben. Mitglieder ohne Erlaubnis verlieren die KI-Assistenten, die sie verbunden haben.",
+      "aiClientsAllowedMembersMenuHint": "Wählen Sie oben im Menü … des Mitglieds „Darf KI-Assistenten verbinden“. Wenn Sie das Häkchen entfernen, werden die Assistenten dieses Mitglieds getrennt.",
+      "aiClientsCanConnect": "Darf KI-Assistenten verbinden",
       "aiClientsDisconnected": "{count, plural, one {# Verbindung eines KI-Assistenten getrennt.} other {# Verbindungen von KI-Assistenten getrennt.}}",
       "aiClientsLimitConfirm": "Zugriff beschränken",
       "aiClientsLimitDescription": "{count, plural, =0 {Kein Mitglied verliert eine Verbindung eines KI-Assistenten.} one {# Mitglied ohne Erlaubnis verliert die KI-Assistenten, die es verbunden hat.} other {# Mitglieder ohne Erlaubnis verlieren die KI-Assistenten, die sie verbunden haben.}} Neue Mitglieder haben keine Erlaubnis, bis Sie sie erteilen.",

@@ -35,9 +35,12 @@ export const editContactRow = async ({
   const input = row.getByRole("textbox");
   await expect(input).toBeVisible(ready);
   await input.fill(value);
-  const [saved] = await Promise.all([
+  // A colleague's change to another field refuses the first try; the page reads
+  // the contact again and repeats the save, so only the accepted one counts.
+  await Promise.all([
     page.waitForResponse(
       (response) =>
+        response.ok() &&
         response.request().method() === "POST" &&
         new URL(response.url()).pathname.replace(/\/$/u, "") ===
           `/v1/contacts/${contactId}`,
@@ -45,7 +48,6 @@ export const editContactRow = async ({
     ),
     input.press("Enter"),
   ]);
-  expect(saved.ok()).toBe(true);
   await expect(row.getByRole("button")).toContainText(value, ready);
 };
 

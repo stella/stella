@@ -5,9 +5,7 @@ import { useRouteContext } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { BILLING_STATUS } from "@stll/api-contract";
-import { BidiText } from "@stll/ui/bidi-text";
 import { UndoIcon } from "@stll/ui/icons";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { EntryRow } from "@/components/billing/entry-row";
 import { EntryRows } from "@/components/billing/entry-row.pending";
@@ -27,6 +25,7 @@ import {
   usePendingRows,
   useTimeReview,
 } from "@/features/time-review/use-time-review";
+import { useTimekeeperName } from "@/features/time-review/use-timekeeper-name";
 import { usePermissions } from "@/hooks/use-permissions";
 import { detached } from "@/lib/detached";
 import { isVersionConflict } from "@/lib/errors/api";
@@ -151,6 +150,7 @@ const ApprovalLists = ({
   });
   // Above the sections, which come and go with their entries: what was chosen
   // stays known when the last of them leaves and new ones arrive.
+  const nameTimekeeper = useTimekeeperName();
   const reviews = useTimeReview();
   const [submittedRead, approvedRead] = useQueries({
     queries: [
@@ -185,7 +185,9 @@ const ApprovalLists = ({
   const waitingExpenses = expenses.filter(
     ({ status }) => status === BILLING_STATUS.DRAFT,
   );
-  const submitted = submittedEntries.map(reviewRowOf(workspaceId));
+  const submitted = submittedEntries.map(
+    reviewRowOf(workspaceId, nameTimekeeper),
+  );
   const review = reviews.of(workspaceId, submitted);
   const showsTime =
     submitted.length + approvedEntries.length > 0 ||
@@ -201,7 +203,9 @@ const ApprovalLists = ({
       <ApprovalLead waiting={submitted.length + waitingExpenses.length} />
       {showsTime && (
         <TimeApprovals
-          approved={approvedEntries.map(reviewRowOf(workspaceId))}
+          approved={approvedEntries.map(
+            reviewRowOf(workspaceId, nameTimekeeper),
+          )}
           key="time"
           review={review}
           submitted={submitted}
@@ -223,12 +227,15 @@ type TimeEntryItem = Awaited<
 >[number];
 
 const reviewRowOf =
-  (workspaceId: string) =>
+  (workspaceId: string, nameTimekeeper: ReturnType<typeof useTimekeeperName>) =>
   (entry: TimeEntryItem): TimeReviewRowData => ({
     id: entry.id,
     updatedAt: entry.updatedAt,
     workspaceId,
-    timekeeperName: entry.userName,
+    timekeeperName: nameTimekeeper({
+      userId: entry.userId,
+      name: entry.userName,
+    }),
     matterName: null,
     dateWorked: entry.dateWorked,
     durationMinutes: entry.durationMinutes,
@@ -386,13 +393,9 @@ const ExpenseApprovals = ({
         figure={formatCurrencyAmount(expense.amount, expense.currency)}
         frame="plain"
         key={expense.id}
-        name={title}
+        lines={3}
         note={<ItemError message={itemErrors.errors[expense.id]} />}
-        title={
-          <TruncatedText lines={3} render={<BidiText as="p" />}>
-            {title}
-          </TruncatedText>
-        }
+        title={title}
       />
     );
   };

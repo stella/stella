@@ -25,6 +25,7 @@ import type {
 import { toMajorUnits } from "@stll/money";
 
 import { exportAmountText } from "@/api/lib/billing/export-amount";
+import type { loadInvoiceExport } from "@/api/lib/billing/invoice-export-records";
 import { buildXlsxExport } from "@/api/lib/views/table-export";
 import type { ExportTableInput } from "@/api/lib/views/table-export";
 
@@ -108,25 +109,29 @@ const textFile = (
 });
 
 type BuildInvoiceExportOptions = {
-  format: InvoiceExportFormat;
   records: readonly InvoiceExportRecord[];
   lang: InvoiceTableLanguage;
   packageId: string;
-};
+} & (
+  | {
+      format: InvoiceExportFormat;
+      ledger: Awaited<ReturnType<typeof loadInvoiceExport>>["ledger"];
+    }
+  | { format: Exclude<InvoiceExportFormat, "xlsx">; ledger?: never }
+);
 
 /** The export file for issued invoices in one of the supported formats. */
-export const buildInvoiceExportFile = async ({
-  format,
-  records,
-  lang,
-  packageId,
-}: BuildInvoiceExportOptions): Promise<
-  Result<InvoiceExportFile, InvoiceExportError>
-> => {
+export const buildInvoiceExportFile = async (
+  options: BuildInvoiceExportOptions,
+): Promise<Result<InvoiceExportFile, InvoiceExportError>> => {
+  const { format, records, lang, packageId } = options;
   switch (format) {
     case "xlsx":
       return Result.ok(
-        await xlsx(buildInvoiceSummaryTable(records, lang), "Invoices"),
+        await xlsx(
+          buildInvoiceSummaryTable({ records, ledger: options.ledger }, lang),
+          "Invoices",
+        ),
       );
     case "xlsx_lines":
       return Result.ok(

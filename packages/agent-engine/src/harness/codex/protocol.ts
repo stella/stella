@@ -178,6 +178,45 @@ const FileChangeSchema = v.object({
   diff: v.nullish(v.string()),
 });
 
+const AgentMessageSchema = v.object({
+  type: v.literal("agentMessage"),
+  id: v.string(),
+  text: v.string(),
+  phase: v.nullish(v.string()),
+  delivery: v.nullish(v.literal("async")),
+  questions: v.nullish(
+    v.array(
+      v.object({
+        title: v.string(),
+        options: v.nullable(v.array(v.string())),
+      }),
+    ),
+  ),
+});
+
+/** A summary can repeat a streamed item. The turn lifecycle deduplicates by id. */
+export const summaryAnswer = (items: readonly unknown[]) => {
+  let unphased: v.InferOutput<typeof AgentMessageSchema> | undefined;
+  for (const raw of items.toReversed()) {
+    const parsed = v.safeParse(AgentMessageSchema, raw);
+    if (
+      !parsed.success ||
+      parsed.output.delivery === "async" ||
+      parsed.output.text.trim() === ""
+    ) {
+      continue;
+    }
+    const message = parsed.output;
+    if (message.phase === "final_answer") {
+      return message;
+    }
+    if (message.phase === null || message.phase === undefined) {
+      unphased ??= message;
+    }
+  }
+  return unphased;
+};
+
 export const CodexItemSchema = v.variant("type", [
   v.object({
     type: v.literal("userMessage"),
@@ -185,20 +224,7 @@ export const CodexItemSchema = v.variant("type", [
     /** The `clientUserMessageId` the message was sent with, if any. */
     clientId: v.nullish(v.string()),
   }),
-  v.object({
-    type: v.literal("agentMessage"),
-    id: v.string(),
-    text: v.string(),
-    delivery: v.nullish(v.literal("async")),
-    questions: v.nullish(
-      v.array(
-        v.object({
-          title: v.string(),
-          options: v.nullable(v.array(v.string())),
-        }),
-      ),
-    ),
-  }),
+  AgentMessageSchema,
   v.object({
     type: v.literal("reasoning"),
     id: v.string(),
@@ -357,7 +383,13 @@ export const GetAccountRateLimitsResponseSchema = v.object({
 /** Notifications this adapter consumes; every other method is ignored. */
 export const CODEX_NOTIFICATIONS = {
   "turn/started": v.object({ threadId: v.string(), turn: TurnSchema }),
-  "turn/completed": v.object({ threadId: v.string(), turn: TurnSchema }),
+  "turn/completed": v.object({
+    threadId: v.string(),
+    turn: v.object({
+      ...TurnSchema.entries,
+      items: v.optional(v.array(v.unknown())),
+    }),
+  }),
   "item/started": ItemEnvelopeSchema,
   "item/completed": ItemEnvelopeSchema,
   /** A file change's files as they now are, which may differ from its start. */

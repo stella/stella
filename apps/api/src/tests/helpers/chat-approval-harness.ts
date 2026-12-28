@@ -1,17 +1,20 @@
 import { toolDefinition } from "@tanstack/ai";
 import type { UIMessage } from "@tanstack/ai-client";
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatSendMode } from "@stll/anonymize-chat";
 import { BROWSE_WEB_TOOL_NAME } from "@stll/api-contract/browser-control";
 import type { BrowserExtensionCapability } from "@stll/api-contract/browser-control";
 import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnBudget } from "@stll/chat-limits";
+import { withTimeout } from "@stll/concurrency/with-timeout";
 
+import { lifecycleIn, lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatMessages, chatTurns } from "@/api/db/schema";
 import {
@@ -26,7 +29,10 @@ import type {
   IncomingUserContext,
 } from "@/api/handlers/chat/chat-schema";
 import { reapOwnerlessChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
-import { relinquishChatTurnRuns } from "@/api/handlers/chat/chat-turn-run";
+import {
+  processChatTurnOwnership,
+  relinquishChatTurnRuns,
+} from "@/api/handlers/chat/chat-turn-run";
 import type { LocalChatRun } from "@/api/handlers/chat/local-run-chunks";
 import { decodeMessagePageCursor } from "@/api/handlers/chat/message-page";
 import type { ChatMessagePage } from "@/api/handlers/chat/message-page";
@@ -100,6 +106,7 @@ import type {
   OracleViolation,
 } from "@/api/tests/helpers/chat-oracles";
 import { createRefStabilityLedger } from "@/api/tests/helpers/chat-ref-stability";
+import { dispatchChatRequest } from "@/api/tests/helpers/chat-request";
 import { createTornDownRequest } from "@/api/tests/helpers/chat-request-teardown";
 import type { TornDownRequest } from "@/api/tests/helpers/chat-request-teardown";
 import { drainResponse } from "@/api/tests/helpers/chat-round-trip";
@@ -840,7 +847,10 @@ export const createApprovalHarness = ({
       const body =
         bodyByContext.get(ctx) ??
         panic("Send contexts come from this harness's contextFromBody");
-      const result = await sendMessageOf(body.threadId).handler(ctx);
+      const result = await dispatchChatRequest(
+        sendMessageOf(body.threadId),
+        ctx,
+      );
       requestOf(ctx).tearDown();
       notifyTurnSettlement(body.threadId);
       return result;
@@ -910,6 +920,7 @@ export const createApprovalHarness = ({
     resume,
     runId,
     runTarget,
+    sendMode = CHAT_SEND_MODE.rawOverride,
     threadId,
   }: {
     activeFile?: IncomingActiveFile | undefined;
@@ -925,6 +936,8 @@ export const createApprovalHarness = ({
     regenerates?: boolean | undefined;
     /** A continuation names the interrupted run it resumes. */
     resume?: { interruptedRunId: string; items: InterruptResume } | undefined;
+    /** Raw by default. */
+    sendMode?: ChatSendMode | undefined;
     runId: string;
     /** Where the turn runs; where its thread runs when not named. */
     runTarget?: ChatSendRequest["runTarget"];
@@ -952,7 +965,7 @@ export const createApprovalHarness = ({
       contextMatterIds,
       message,
       runId,
-      sendMode: CHAT_SEND_MODE.rawOverride,
+      sendMode,
       threadId,
       ...continuation,
     };
@@ -981,7 +994,7 @@ export const createApprovalHarness = ({
       .where(
         and(
           eq(chatTurns.threadId, threadId),
-          inArray(chatTurns.status, [...LIVE_TURN_STATUSES]),
+          lifecycleIn(chatTurns.status, LIVE_TURN_STATUSES),
         ),
       );
 
@@ -1059,7 +1072,8 @@ export const createApprovalHarness = ({
     turnId: string;
   }): Promise<Response> => {
     const set = { headers: {}, status: 200 };
-    const answer: unknown = await cancelTurn.handler(
+    const answer: unknown = await dispatchChatRequest(
+      cancelTurn,
       asTestRaw<CancelTurnCtx>({
         memberRole: sessionMemberRole("owner"),
         params: {
@@ -1423,7 +1437,10 @@ export const createApprovalHarness = ({
         leaseExpiresAt: sql`${chatTurns.createdAt} + interval '1 millisecond'`,
       })
       .where(
-        and(eq(chatTurns.threadId, threadId), eq(chatTurns.status, "running")),
+        and(
+          eq(chatTurns.threadId, threadId),
+          lifecycleIs(chatTurns.status, "running"),
+        ),
       )
       .returning({ executionId: chatTurns.executionId });
     const crashedExecution = expired.at(0)?.executionId;
@@ -1808,7 +1825,8 @@ export const createApprovalHarness = ({
     try {
       const answer: unknown =
         setting === undefined
-          ? await updateThreadModel.handler(
+          ? await dispatchChatRequest(
+              updateThreadModel,
               asTestRaw<Parameters<typeof updateThreadModel.handler>[0]>({
                 ...context,
                 body: v.parse(updateThreadModel.config.body, body),
@@ -1816,7 +1834,8 @@ export const createApprovalHarness = ({
                   "/v1/chat/threads/:threadId/model" satisfies ApiRoutePath,
               }),
             )
-          : await updateThread.handler(
+          : await dispatchChatRequest(
+              updateThread,
               asTestRaw<Parameters<typeof updateThread.handler>[0]>({
                 ...context,
                 body: v.parse(updateThread.config.body, body),
@@ -1865,7 +1884,8 @@ export const createApprovalHarness = ({
       const delivery = resume["delivery"] === "join" ? "join" : "resume";
       const handler = delivery === "join" ? joinChatTurn : probeChatTurn;
       const set = { headers: {}, status: 200 };
-      const answer: unknown = await handler.handler(
+      const answer: unknown = await dispatchChatRequest(
+        handler,
         asTestRaw<Parameters<typeof handler.handler>[0]>({
           memberRole: sessionMemberRole("owner"),
           getWorkspaceAccess: async () => await Promise.resolve(null),
@@ -1895,7 +1915,8 @@ export const createApprovalHarness = ({
     const read = CHAT_THREAD_MESSAGES_PATH.exec(url.pathname)?.groups;
     if (read?.["threadId"] !== undefined && (init?.method ?? "GET") === "GET") {
       const set = { headers: {}, status: 200 };
-      const answer: unknown = await getMessages.handler(
+      const answer: unknown = await dispatchChatRequest(
+        getMessages,
         asTestRaw<Parameters<typeof getMessages.handler>[0]>({
           getWorkspaceAccess: async () => await Promise.resolve(null),
           getOrgAISettings: createTestOrgAISettingsGetter({
@@ -1922,7 +1943,8 @@ export const createApprovalHarness = ({
       (init?.method ?? "GET") === "GET"
     ) {
       const set = { headers: {}, status: 200 };
-      const answer: unknown = await readToolGrantCoverage.handler(
+      const answer: unknown = await dispatchChatRequest(
+        readToolGrantCoverage,
         asTestRaw<Parameters<typeof readToolGrantCoverage.handler>[0]>({
           memberRole: sessionMemberRole("owner"),
           query: v.parse(
@@ -2276,7 +2298,23 @@ export const createApprovalHarness = ({
     close: async () =>
       await measure("close", async () => {
         try {
-          await relinquishChatTurnRuns({ type: "end" });
+          // A run another file of this process left open never ends.
+          const ended = await Result.tryPromise(
+            async () =>
+              await withTimeout(
+                async () => await relinquishChatTurnRuns({ type: "end" }),
+                {
+                  label: "chat-harness-end-runs",
+                  timeoutMs: API_TEST_WAIT_TIMEOUT_MS,
+                },
+              ),
+          );
+          if (Result.isError(ended)) {
+            panic(
+              `Chat runs did not end; still open in threads: ${processChatTurnOwnership.runThreadIds().join(", ")}`,
+              ended.error,
+            );
+          }
           await Promise.all(abandonedReads);
         } finally {
           fetchInstallation.restore();

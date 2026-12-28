@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Saadav juurdepääs",
-    "accessReadSearch": "Lugemis- ja otsingujuurdepääs",
     "approve": "Kinnita",
     "codeLabel": "Sisestage oma agendi kuvatud kood",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lugemine ja otsing",
     "connectedDescription": "Jätkamiseks naaske oma agendi juurde.",
     "connectedTitle": "Teie agent on ühendatud",
-    "description": "Tehisintellekti agent taotleb teie nimel juurdepääsu teie stella tööruumile. Kinnitage ainult juhul, kui alustasite seda ise.",
+    "description": "stella ei tea selle rakenduse nime. Kinnitage ainult kood, mille küsisite ise.",
     "error": "Midagi läks valesti. Palun proovige uuesti.",
     "errorExpired": "See päring on aegunud. Alustage ühendust oma agendist uuesti.",
     "errorInvalid": "See kood ei tundu õige. Kontrollige seda ja proovige uuesti.",
@@ -282,7 +280,7 @@
       "cannotOpenYet": "{names}: sellele vestlusele veel ligipääsu pole.",
       "earlierVersion": "Kommentaarid vastuse varasema versiooni kohta",
       "notSharedYet": "Pole veel jagatud",
-      "onlyPeople": "Seda näevad ainult inimesed.",
+      "onlyPeople": "Teie kommentaari saavad lugeda kõik, kellel on sellele vestlusele juurdepääs. Kommentaari ei saadeta AI-le.",
       "shareAndComment": "Jaga vaatamiseks ja kommenteeri",
       "shareExplained": "Jagamisel on näha kogu vestlus, ka hilisemad sõnumid. Tehisaru ei kasuta siin siis enam teie isiklikku mälu ega konnektoreid."
     },
@@ -1097,6 +1095,8 @@
     "threadFiles": {
       "title": "Selle vestluse failid"
     },
+    "threadGreeting": "Mida soovite küsida?",
+    "threadPlaceholder": "Kirjutage oma küsimus",
     "tool": {
       "add_comment": "Kommentaari lisamine",
       "add_matter_member": "Lisa toimiku liige",
