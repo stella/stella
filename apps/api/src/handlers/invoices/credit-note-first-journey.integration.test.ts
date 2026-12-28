@@ -310,6 +310,32 @@ describe("a corrected invoice is credited before its replacement is issued", () 
     );
   });
 
+  test("a credit note over the whole total without VAT is voided and issued again with it", async () => {
+    // 100.00 and 19.00 VAT, credited as 119.00 without VAT.
+    const original = await sentLines([{ net: 10_000, vat: "standard" }]);
+    const { creditNoteId, replacementInvoiceId } = await correct(original);
+    expect(await remove(creditNoteId)).not.toHaveProperty("code");
+    const exempt = await creditByHand(original, [
+      { net: 11_900, vat: "exempt" },
+    ]);
+    await issue(exempt);
+    await expectCreditFirst(replacementInvoiceId, "do not state its VAT");
+    expect((await read(replacementInvoiceId)).replacementIssue).toEqual({
+      type: "correct_the_vat",
+      invoiceId: original,
+    });
+
+    expect(await act(exempt, "void")).toEqual({ id: exempt });
+    const right = await creditByHand(original, [
+      { net: 10_000, vat: "standard" },
+    ]);
+    await issue(right);
+    await issue(replacementInvoiceId);
+    expect(await owed([original, exempt, right, replacementInvoiceId])).toBe(
+      11_900,
+    );
+  });
+
   test("a credit note written by hand over the whole amount is voided before whole lines are credited", async () => {
     const { hour, other, original } = await sentInvoice();
     const { creditNoteId, replacementInvoiceId } = await correct(original);
