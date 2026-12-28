@@ -358,7 +358,7 @@ test("status verifies the original entries and returns their insert version even
   const sent = await send(batch);
   const [created] = await recorded();
   if (!created?.updatedAt) {
-    return panic("Expected a version on the new entry");
+    panic("Expected a version on the new entry");
   }
   const entries = [
     {
