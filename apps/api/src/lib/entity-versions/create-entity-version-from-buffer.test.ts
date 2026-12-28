@@ -14,8 +14,10 @@ import {
   documentProcessingRuns,
   entities,
   entityVersions,
+  fields,
   owedWork,
   pendingUploads,
+  properties,
   searchProjectionRepairQueue,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
@@ -66,7 +68,7 @@ let database: TestDatabase;
 let ids: TestIds;
 let fake: FakeS3;
 /** What the version handed to the background after its commit. */
-let started: { work: string; encrypted?: boolean }[] = [];
+let started: { work: string; [detail: string]: unknown }[] = [];
 
 // timeout: migrates and seeds the shared test database on a first run.
 testState.beforeAll(async () => {
@@ -95,32 +97,32 @@ afterEach(() => {
 
 const dependencies: CreateEntityVersionFromBufferDependencies = {
   allocateFileObject,
-  broadcast: () => {
-    started.push({ work: "announce" });
+  broadcast: (workspaceId, message) => {
+    started.push({ message, work: "announce", workspaceId });
   },
   createFileKey,
   enqueueEntitySearchRepairs,
-  enqueueImageThumbnailOrMarkFailed: async ({ encrypted }) => {
-    started.push({ encrypted, work: "thumbnail" });
+  enqueueImageThumbnailOrMarkFailed: async (file) => {
+    started.push({ ...file, work: "thumbnail" });
     await Promise.resolve();
   },
-  enqueuePdfDerivativeOrMarkFailed: async ({ encrypted }) => {
-    started.push({ encrypted, work: "pdf" });
+  enqueuePdfDerivativeOrMarkFailed: async (file) => {
+    started.push({ ...file, work: "pdf" });
     await Promise.resolve();
   },
-  flushEntitySearchRepairs: async () => {
-    started.push({ work: "search" });
+  flushEntitySearchRepairs: async (entityIds) => {
+    started.push({ entityIds, work: "search" });
     return await Promise.resolve({ failed: 0, repaired: 0 });
   },
   oweWork,
-  processExtraction: async () => {
-    started.push({ work: "extraction" });
+  processExtraction: async (entityId, options) => {
+    started.push({ entityId, ...options, work: "extraction" });
     await Promise.resolve();
   },
   readSavedFolioCollabRooms,
   requestNativeExtractionRun,
-  startOwedWork: () => {
-    started.push({ work: "comparison" });
+  startOwedWork: (_work, { sourceId }) => {
+    started.push({ sourceId, work: "comparison" });
   },
   writeFileVersion,
 };
@@ -156,14 +158,18 @@ const createVersion = async (input: Partial<VersionInput> = {}) =>
     ...input,
   });
 
-/** The answer, or the failure it was thrown as. */
-const outcomeOf = async (creating: ReturnType<typeof createVersion>) =>
-  Result.flatten(
-    await Result.tryPromise({
-      try: async () => await creating,
-      catch: (cause) => cause,
-    }),
-  );
+/** What the call threw; a refusal it answered with is not a throw. */
+const thrownBy = async (
+  creating: ReturnType<typeof createVersion>,
+): Promise<unknown> => {
+  const outcome = await Result.tryPromise({
+    try: async () => await creating,
+    catch: (cause) => cause,
+  });
+  return Result.isError(outcome)
+    ? outcome.error
+    : panic("The version answered instead of failing");
+};
 
 const requestedKeys = (method: "DELETE" | "PUT"): string[] =>
   fake.requests
@@ -173,16 +179,31 @@ const requestedKeys = (method: "DELETE" | "PUT"): string[] =>
 const uploadedKey = (): string =>
   requestedKeys("PUT").at(-1) ?? panic("No file was uploaded");
 
+const fileIdOf = (key: string): string =>
+  key.split("/").at(-1)?.split(".").at(0) ?? panic("No file id");
+
 const storedKeys = (): string[] => [...fake.objects.keys()];
 
-const claims = async (): Promise<string[]> =>
-  (
-    await database
-      .select({ status: pendingUploads.status })
-      .from(pendingUploads)
-      .where(eq(pendingUploads.workspaceId, ids.wsA1))
-      .orderBy(pendingUploads.id)
-  ).map(({ status }) => status);
+/** The state of every claim, by the file it names. */
+const claimsByFile = async () =>
+  new Map(
+    (
+      await database
+        .select({
+          purposeData: pendingUploads.purposeData,
+          status: pendingUploads.status,
+        })
+        .from(pendingUploads)
+        .where(eq(pendingUploads.workspaceId, ids.wsA1))
+    ).map(({ purposeData, status }) => [
+      purposeData.type === "entity_version" && purposeData.reservedFileId,
+      status,
+    ]),
+  );
+
+const claims = async (): Promise<string[]> => [
+  ...(await claimsByFile()).values(),
+];
 
 const currentVersionId = async () =>
   (
@@ -256,7 +277,10 @@ test("a new version claims its file, stores it and becomes the current one", asy
   const put = fake.holdNext({ method: "PUT", keyIncludes: ids.wsA1 });
   const creating = createVersion();
   await put.reached;
-  expect(await claims()).toEqual(["scanning"]);
+  // The clean-up removes what the claim names, so it names this upload.
+  expect([...(await claimsByFile())]).toEqual([
+    [fileIdOf(uploadedKey()), "scanning"],
+  ]);
   expect(await currentVersionId()).toBe(ids.entityVersionA1);
   put.release();
 
@@ -277,13 +301,78 @@ test("a new version claims its file, stores it and becomes the current one", asy
     sizeBytes: BYTES.byteLength,
   });
   // What the version names is what the store holds.
-  expect(content?.type === "file" && content.id).toBe(
-    uploadedKey().split("/").at(-1)?.split(".").at(0) ?? "",
-  );
+  expect(content?.type === "file" && content.id).toBe(fileIdOf(uploadedKey()));
   expect([...fake.objects.values()]).toEqual([
     { bytes: BYTES, contentType: DOCX_MIME_TYPE },
   ]);
   expect(requestedKeys("DELETE")).toEqual([]);
+});
+
+test("a version of a document's second file is read from that file", async () => {
+  const propertyId = createSafeId<"property">();
+  const openedFieldId = createSafeId<"field">();
+  await database.insert(properties).values({
+    id: propertyId,
+    workspaceId: ids.wsA1,
+    name: "Exhibit",
+    content: { version: 1, type: "file" },
+    tool: { version: 1, type: "manual-input" },
+    status: "fresh",
+  });
+  await database.insert(fields).values({
+    id: openedFieldId,
+    workspaceId: ids.wsA1,
+    propertyId,
+    entityVersionId: ids.entityVersionA1,
+    content: {
+      version: 1,
+      type: "file",
+      id: allocateFileObject(),
+      fileName: "exhibit.docx",
+      mimeType: DOCX_MIME_TYPE,
+      sizeBytes: 1024,
+      encrypted: false,
+      sha256Hex: "b".repeat(64),
+      pdfFileId: null,
+    },
+  });
+
+  const { entityVersionId, fieldId } = (
+    await createVersion({
+      writePolicy: { type: "replace-opened-file", openedFieldId },
+    })
+  ).unwrap();
+
+  expect(
+    await database
+      .select({ fieldId: documentProcessingRuns.fieldId })
+      .from(documentProcessingRuns)
+      .where(eq(documentProcessingRuns.entityVersionId, entityVersionId)),
+  ).toEqual([{ fieldId }]);
+  const file = {
+    encrypted: false,
+    entityId: ids.entityA1,
+    fieldId,
+    mimeType: DOCX_MIME_TYPE,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    workspaceId: ids.wsA1,
+  };
+  expect(started).toEqual([
+    { entityId: ids.entityA1, filePropertyId: propertyId, work: "extraction" },
+    { entityIds: [ids.entityA1], work: "search" },
+    { ...file, work: "pdf" },
+    { ...file, work: "thumbnail" },
+    { sourceId: entityVersionId, work: "comparison" },
+    {
+      message: {
+        resource: { id: ids.entityA1, type: "entity" },
+        type: "resource.updated",
+      },
+      work: "announce",
+      workspaceId: ids.wsA1,
+    },
+  ]);
 });
 
 test.each([
@@ -297,7 +386,11 @@ test.each([
     fake.failNext({ method: "PUT", code: "AccessDenied", status: 403 });
 
     const { changes, result } = await changedRows(database, {
-      act: async () => await outcomeOf(createVersion()),
+      // With limits the refusal is an answer, without them it is thrown.
+      act: async () =>
+        limits
+          ? await createVersion()
+          : Result.err(await thrownBy(createVersion())),
     });
 
     expect(result).toMatchObject({ status: "error", error: failure });
@@ -314,9 +407,8 @@ test("a removal refused after a failed upload is reported with its file", async 
   fake.failNext({ method: "DELETE", code: "AccessDenied", status: 403 });
 
   // The person hears why the version failed, not why the removal did.
-  expect(await outcomeOf(createVersion())).toMatchObject({
-    status: "error",
-    error: { name: "EntityTooLarge" },
+  expect(await thrownBy(createVersion())).toMatchObject({
+    name: "EntityTooLarge",
   });
 
   expect(await claims()).toEqual(["scanning"]);
@@ -343,17 +435,13 @@ test("a protected file is recorded as protected, for its previews too", async ()
   ).unwrap();
 
   expect(await fileOf(version.fieldId)).toMatchObject({ encrypted: true });
-  expect(started).toEqual([
-    { work: "extraction" },
-    { work: "search" },
-    { encrypted: true, work: "pdf" },
-    { encrypted: true, work: "thumbnail" },
-    { work: "comparison" },
-    { work: "announce" },
+  expect(started.filter(({ encrypted }) => encrypted === true)).toMatchObject([
+    { work: "pdf" },
+    { work: "thumbnail" },
   ]);
 });
 
-test("a stamped DOCX is stored without its reference, whatever type it is sent as", async () => {
+test("a stamped DOCX sent without its type is stored without its reference", async () => {
   const submitted = await stampedDocxBytes();
 
   const version = (
@@ -366,6 +454,10 @@ test("a stamped DOCX is stored without its reference, whatever type it is sent a
   const stored = [...fake.objects.values()].at(0)?.bytes ?? panic("No file");
   expect(stored).not.toEqual(submitted);
   expect(await stripStamp(stored)).toBeNull();
+  // The rest of the document is still there to be opened.
+  expect(
+    await (await ZipArchive.read(stored)).entry("word/document.xml")?.text(),
+  ).toContain("Smlouva");
   // Size and hash describe the stored bytes, not the submitted ones.
   expect(await fileOf(version.fieldId)).toMatchObject({
     sha256Hex: sha256Hex(stored),
@@ -421,8 +513,11 @@ test("a comparison saved twice keeps its first file and removes the second", asy
 
   expect(result.unwrap()).toEqual(first);
   expect(Object.keys(changes)).toEqual(["pending_uploads"]);
-  expect(await claims()).toEqual(["finalized", "rejected"]);
   expect(uploadedKey()).not.toBe(firstKey);
+  const byFile = await claimsByFile();
+  expect(byFile.size).toBe(2);
+  expect(byFile.get(fileIdOf(firstKey))).toBe("finalized");
+  expect(byFile.get(fileIdOf(uploadedKey()))).toBe("rejected");
   expect(requestedKeys("DELETE")).toEqual([uploadedKey()]);
   expect(storedKeys()).toEqual([`${envBase.S3_BUCKET}/${firstKey}`]);
   expect(started).toEqual([]);
@@ -431,7 +526,7 @@ test("a comparison saved twice keeps its first file and removes the second", asy
 test("a failure after the version was written takes all of it back", async () => {
   const { changes, result } = await changedRows(database, {
     act: async () =>
-      await outcomeOf(
+      await thrownBy(
         createVersion({
           afterWrite: async () =>
             await Promise.reject(new TypeError("The history is refused")),
@@ -440,8 +535,7 @@ test("a failure after the version was written takes all of it back", async () =>
   });
 
   expect(result).toMatchObject({
-    status: "error",
-    error: { cause: { message: "The history is refused" } },
+    cause: { message: "The history is refused" },
   });
   expect(Object.keys(changes)).toEqual(["pending_uploads"]);
   expect(await claims()).toEqual(["rejected"]);
@@ -455,7 +549,7 @@ test("a lost answer to the commit keeps the version and its file", async () => {
   let written = false;
 
   expect(
-    await outcomeOf(
+    await thrownBy(
       createVersion({
         afterWrite: async () => {
           written = true;
@@ -470,10 +564,7 @@ test("a lost answer to the commit keeps the version and its file", async () => {
         }),
       }),
     ),
-  ).toMatchObject({
-    status: "error",
-    error: { cause: { message: "The connection closed" } },
-  });
+  ).toMatchObject({ cause: { message: "The connection closed" } });
 
   const versionId = (await currentVersionId()) ?? panic("No current version");
   expect(versionId).not.toBe(ids.entityVersionA1);

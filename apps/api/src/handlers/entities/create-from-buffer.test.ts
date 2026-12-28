@@ -71,7 +71,7 @@ let database: TestDatabase;
 let ids: TestIds;
 let fake: FakeS3;
 /** What the creation handed to the background after its commit. */
-let started: { work: string; encrypted?: boolean }[] = [];
+let started: { work: string; [detail: string]: unknown }[] = [];
 
 // timeout: migrates and seeds the shared test database on a first run.
 testState.beforeAll(async () => {
@@ -97,24 +97,24 @@ afterEach(() => {
 });
 
 const dependencies: CreateEntityFromBufferDependencies = {
-  broadcastWorkspaceResourceUpdated: (_workspaceId, resource) => {
-    started.push({ work: `announce ${resource.type}` });
+  broadcastWorkspaceResourceUpdated: (workspaceId, resource) => {
+    started.push({ resource, work: "announce", workspaceId });
   },
   enqueueEntitySearchRepairs,
-  enqueueImageThumbnailOrMarkFailed: async ({ encrypted }) => {
-    started.push({ encrypted, work: "thumbnail" });
+  enqueueImageThumbnailOrMarkFailed: async (file) => {
+    started.push({ ...file, work: "thumbnail" });
     await Promise.resolve();
   },
-  enqueuePdfDerivativeOrMarkFailed: async ({ encrypted }) => {
-    started.push({ encrypted, work: "pdf" });
+  enqueuePdfDerivativeOrMarkFailed: async (file) => {
+    started.push({ ...file, work: "pdf" });
     await Promise.resolve();
   },
-  flushEntitySearchRepairs: async () => {
-    started.push({ work: "search" });
+  flushEntitySearchRepairs: async (entityIds) => {
+    started.push({ entityIds, work: "search" });
     return await Promise.resolve({ failed: 0, repaired: 0 });
   },
-  processExtraction: async () => {
-    started.push({ work: "extraction" });
+  processExtraction: async (entityId) => {
+    started.push({ entityId, work: "extraction" });
     await Promise.resolve();
   },
   requestNativeExtractionRun,
@@ -173,7 +173,23 @@ const requestedKeys = (method: "DELETE" | "PUT"): string[] =>
 const uploadedKey = (): string =>
   requestedKeys("PUT").at(0) ?? panic("No file was uploaded");
 
+const uploadedFileId = (): string =>
+  uploadedKey().split("/").at(-1)?.split(".").at(0) ?? panic("No file id");
+
 const storedKeys = (): string[] => [...fake.objects.keys()];
+
+/** The files the matter's claims name: by id for a member, else by key. */
+const claimedFiles = async () => {
+  const uploads = await database
+    .select({ purposeData: pendingUploads.purposeData })
+    .from(pendingUploads)
+    .where(eq(pendingUploads.workspaceId, ids.wsA1));
+  const objects = await database
+    .select({ objectKey: bufferObjectCleanupIntents.objectKey })
+    .from(bufferObjectCleanupIntents)
+    .where(eq(bufferObjectCleanupIntents.workspaceId, ids.wsA1));
+  return [...uploads, ...objects];
+};
 
 /** Every open or settled claim on a file of the matter. */
 const reservations = async (): Promise<string[]> => {
@@ -226,6 +242,12 @@ describe.each(CREATORS)("a document created for the %s", (creator) => {
     expect(await reservations()).toEqual([
       creator === "member" ? "scanning" : "writing",
     ]);
+    // The clean-up removes what the claim names, so it names this upload.
+    expect(await claimedFiles()).toMatchObject([
+      creator === "member"
+        ? { purposeData: { reservedFileId: uploadedFileId() } }
+        : { objectKey: uploadedKey() },
+    ]);
     put.release();
 
     const { entityId, entityVersionId, fieldId } = (await creating).unwrap();
@@ -256,12 +278,37 @@ describe.each(CREATORS)("a document created for the %s", (creator) => {
     });
     // What the document names is what the store holds.
     expect(field?.content.type === "file" && field.content.id).toBe(
-      uploadedKey().split("/").at(-1)?.split(".").at(0) ?? "",
+      uploadedFileId(),
     );
     expect([...fake.objects.values()]).toEqual([
       { bytes: BYTES, contentType: "text/plain" },
     ]);
     expect(requestedKeys("DELETE")).toEqual([]);
+  });
+
+  test("what follows the commit is started for the document and its creator", async () => {
+    const { entityId, fieldId } = (await createAs(creator)).unwrap();
+
+    const file = {
+      encrypted: false,
+      entityId,
+      fieldId,
+      mimeType: "text/plain",
+      organizationId: ids.orgA,
+      userId: creator === "member" ? ids.userA1 : null,
+      workspaceId: ids.wsA1,
+    };
+    expect(started).toEqual([
+      { entityId, work: "extraction" },
+      { entityIds: [entityId], work: "search" },
+      { ...file, work: "pdf" },
+      { ...file, work: "thumbnail" },
+      {
+        resource: { id: entityId, type: "entity" },
+        work: "announce",
+        workspaceId: ids.wsA1,
+      },
+    ]);
   });
 
   test.each([
@@ -275,13 +322,11 @@ describe.each(CREATORS)("a document created for the %s", (creator) => {
       fake.failNext({ method: "PUT", code: "AccessDenied", status: 403 });
 
       const { changes, result } = await changedRows(database, {
-        act: async () => {
-          const outcome = await Result.tryPromise({
-            try: async () => await createAs(creator),
-            catch: (cause) => cause,
-          });
-          return Result.flatten(outcome);
-        },
+        // With limits the refusal is an answer, without them it is thrown.
+        act: async () =>
+          limits
+            ? await createAs(creator)
+            : Result.err(await failureOf(createAs(creator))),
       });
 
       expect(result).toMatchObject({ status: "error", error: failure });
@@ -490,12 +535,9 @@ test("a protected file filed into a folder records where it came from", async ()
       userId: ids.userA1,
     },
   ]);
-  expect(started).toEqual([
-    { work: "extraction" },
-    { work: "search" },
-    { encrypted: true, work: "pdf" },
-    { encrypted: true, work: "thumbnail" },
-    { work: "announce entity" },
+  expect(started.filter(({ encrypted }) => encrypted === true)).toMatchObject([
+    { work: "pdf" },
+    { work: "thumbnail" },
   ]);
 });
 
