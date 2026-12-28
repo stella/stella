@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -27,7 +28,7 @@ export const useRetryCell = (workspaceId: WorkspaceId) => {
   const t = useTranslations();
 
   return async ({ entityId, propertyId }: RetryCellArgs) => {
-    try {
+    const retried = await Result.tryPromise(async () => {
       const workspaceApi = api.workspaces({ workspaceId });
 
       const response = await workspaceApi["cell-retry"].post({
@@ -80,13 +81,16 @@ export const useRetryCell = (workspaceId: WorkspaceId) => {
       ]);
 
       return response.data;
-    } catch (error) {
-      analytics.captureError(error, {
-        fingerprintKey: "useRetryCell:failure",
-        scope: { type: "handler", handlerId: "useRetryCell:failure" },
-      });
-      notifyUserError(error, t("errors.actionFailed"));
-      return undefined;
+    });
+    if (Result.isOk(retried)) {
+      return retried.value;
     }
+    const error = retried.error.cause;
+    analytics.captureError(error, {
+      fingerprintKey: "useRetryCell:failure",
+      scope: { type: "handler", handlerId: "useRetryCell:failure" },
+    });
+    notifyUserError(error, t("errors.actionFailed"));
+    return undefined;
   };
 };
