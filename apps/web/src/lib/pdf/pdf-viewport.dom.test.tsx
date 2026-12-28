@@ -119,6 +119,7 @@ const { destroyPDFDocument } = await import("@/lib/pdf/pdf-cleanup");
 const { loadPDF } = await import("@/lib/pdf/pdf-loader");
 const { PDFLayout } = await import("@/lib/pdf/pdf-layout.logic");
 const { PDFPage } = await import("@/lib/pdf/pdf-page");
+const { renderPage } = await import("@/lib/pdf/pdf-renderer");
 const { PDFViewport } = await import("@/lib/pdf/pdf-viewport");
 const { getPageId } = await import("@/lib/pdf/utils");
 
@@ -458,6 +459,42 @@ test("a page drawn at another size keeps its text layer, and lets it go with the
       expect(layerOf() === layer).toBe(false);
     },
   });
+});
+
+test("a text layer that failed half way is made anew by the next drawing", async () => {
+  documents.push(fakeDocument(1));
+  const pdf = (
+    await loadPDF({
+      buffer: new ArrayBuffer(8),
+      fileId: FILE_ID,
+      pageSource: "document",
+    })
+  ).unwrap();
+  try {
+    const { proxy, viewport } =
+      [...pdf.pages.values()].at(0) ?? panic("Missing first page");
+    const line = { text: "Whole", x: 1, y: 1, width: 1, height: 1, angle: 0 };
+    const broken = {
+      ...line,
+      get angle(): number {
+        return panic("Unreadable line");
+      },
+    };
+    const lines = spyOn(proxy, "lines")
+      .mockResolvedValueOnce([line, broken])
+      .mockResolvedValue([line, line]);
+    const shown = { proxy, text: { layer: null }, viewport };
+    const { signal } = new AbortController();
+
+    expect((await renderPage(shown, signal)).isErr()).toBe(true);
+    const drawn = (await renderPage(shown, signal)).unwrap();
+    expect(drawn.textLayerDiv.textContent).toBe("WholeWhole");
+    const again = (await renderPage(shown, signal)).unwrap();
+    expect(again.textLayerDiv === drawn.textLayerDiv).toBe(true);
+    expect(lines).toHaveBeenCalledTimes(2);
+  } finally {
+    await destroyPDFDocument(pdf);
+  }
 });
 
 test("materialization returns logical order after loading the last page first", async () => {

@@ -119,21 +119,20 @@ export const renderPage = async (
           text.layer ? [] : proxy.lines(),
         ]);
         signal.throwIfAborted();
-        if (!text.layer) {
-          text.layer = createTextLayerElement(viewport);
+        let textLayerDiv = text.layer;
+        if (!textLayerDiv) {
+          textLayerDiv = createTextLayerElement(viewport);
           mountText({
-            layer: text.layer,
+            layer: textLayerDiv,
             lines,
             page: proxy,
             viewport,
             detached,
           });
+          // Kept only once it holds every line: later redraws never refill it.
+          text.layer = textLayerDiv;
         }
-        return Result.ok({
-          canvas,
-          textLayerDiv: text.layer,
-          viewport,
-        });
+        return Result.ok({ canvas, textLayerDiv, viewport });
       } finally {
         signal.removeEventListener("abort", onAbort);
       }
