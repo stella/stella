@@ -8,6 +8,7 @@ import {
   type DesktopTimeEntryBatch,
 } from "@stll/api-contract/desktop-time-entries";
 import {
+  MEMBER_ACCESS_LOST_CODE,
   TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE,
   TIME_ENTRY_RATE_REQUIRED_CODE,
 } from "@stll/api-contract/refusal-constants";
@@ -406,12 +407,18 @@ test("status refuses different entries under the same key without echoing either
 test("verification needs the same time permission and active matters as replay", async () => {
   const batch = batchOf(entryOf());
   expect((await send(batch)).status).toBe(200);
-  expect((await recover(batch, "reader")).status).toBe(403);
+  expect(await recover(batch, "reader")).toMatchObject({
+    status: 403,
+    body: { code: MEMBER_ACCESS_LOST_CODE.role },
+  });
   await database
     .update(workspaces)
     .set({ status: "archived" })
     .where(eq(workspaces.id, matter));
-  expect((await recover(batch)).status).toBe(404);
+  expect(await recover(batch)).toMatchObject({
+    status: 404,
+    body: { code: MEMBER_ACCESS_LOST_CODE.matter },
+  });
 });
 
 test("an older receipt verifies without inventing a version", async () => {
