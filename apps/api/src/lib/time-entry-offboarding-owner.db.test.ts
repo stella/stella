@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
+import { organization } from "@/api/db/auth-schema";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import {
   auditLogs,
@@ -19,6 +20,7 @@ import {
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -38,6 +40,12 @@ describe.skipIf(!enabled)(
         const organizationId = mintAuthProviderId<"organization">();
         const userId = mintAuthProviderId<"user">();
         const timerId = createSafeId<"timeTimer">();
+        await db.insert(organization).values({
+          id: organizationId,
+          name: "Timer cleanup",
+          slug: organizationId,
+          createdAt: new Date("2026-12-01T09:00:00.000Z"),
+        });
         await client.unsafe(`CREATE SCHEMA ${schema}`);
         try {
           await client.unsafe(`CREATE ROLE ${ownerRole} NOLOGIN NOSUPERUSER NOBYPASSRLS;
@@ -45,7 +53,8 @@ describe.skipIf(!enabled)(
           GRANT stella TO ${ownerRole} WITH INHERIT FALSE, SET TRUE;
           GRANT USAGE, CREATE ON SCHEMA ${schema} TO ${ownerRole};
           GRANT USAGE ON SCHEMA ${schema} TO stella;
-          GRANT SELECT, UPDATE ON public.organization_settings TO ${ownerRole};
+          GRANT SELECT, UPDATE ON public.organization, public.organization_settings TO ${ownerRole};
+          CREATE POLICY ${ownerRole} ON public.organization TO ${ownerRole} USING (id = '${organizationId}');
           SET search_path TO ${schema}, public`);
           for (const table of ["time_entries", "time_timers", "audit_logs"]) {
             await client.unsafe(`CREATE TABLE ${table} (LIKE public.${table} INCLUDING ALL);
@@ -238,8 +247,9 @@ describe.skipIf(!enabled)(
           ).toHaveLength(0);
         } finally {
           await client.unsafe(
-            `RESET ROLE; RESET search_path; DROP SCHEMA ${schema} CASCADE; DROP OWNED BY ${ownerRole}; DROP ROLE IF EXISTS ${ownerRole}`,
+            `RESET ROLE; RESET search_path; DROP SCHEMA ${schema} CASCADE; DROP POLICY IF EXISTS ${ownerRole} ON public.organization; DROP OWNED BY ${ownerRole}; DROP ROLE IF EXISTS ${ownerRole}`,
           );
+          await deleteOrganizationsForTest(db, [organizationId]);
         }
       });
     });

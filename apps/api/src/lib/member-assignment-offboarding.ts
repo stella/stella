@@ -1464,7 +1464,8 @@ export const tryLockAccountMemberCleanup = async (
       .from(member)
       .where(eq(member.userId, userId))
   ).map((row) => brandPersistedOrganizationId(row.organizationId));
-  // Whoever records time holds the policy while it waits for the timers.
+  // Whoever records time holds the policy while it waits for the timers, and
+  // an organization's deletion holds its row while it reaches for the rest.
   if (
     (await lockDepartingTimePolicies({
       tx,
@@ -2207,14 +2208,19 @@ export const removeOrganizationMemberInTransaction = async (
     reassignTo,
   }: Omit<RemoveOrganizationMemberOptions, "tx">,
 ) => {
-  // Before the first row lock: the signing sessions a hold retains stay.
+  // The organization before its hold fence, as work on a whole organization
+  // takes them, and the policy before the timers it records.
+  if (
+    (await lockDepartingTimePolicies({
+      tx,
+      organizationIds: [organizationId],
+      wait: "block",
+    })) === "busy"
+  ) {
+    abortTransaction(memberCleanupBusy());
+  }
+  // Before the first row of the member: the signing sessions a hold retains stay.
   await shareLegalHoldFences({ tx, organizationIds: [organizationId] });
-  // The policy its timers are recorded under, before the timers themselves.
-  await lockDepartingTimePolicies({
-    tx,
-    organizationIds: [organizationId],
-    wait: "block",
-  });
   await lockChatOwnerStoredContentTransitionOnTx(tx, {
     organizationId,
     userId,

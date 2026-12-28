@@ -44,6 +44,7 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockChatThreadWithLegalHoldFence,
+  lockDepartingOrganizations,
   lockLegalHoldOrganizations,
   lockOrganizationRowWithLegalHoldFence,
   readLockedLegalHolds,
@@ -1287,21 +1288,41 @@ export const countAccountContent = async (
 
 /**
  * Open an account's erasure: take the exclusive hold fence of every
- * organization that can hold content of it. Each step then reads the holds in
- * the statement that deletes, and `retainedMatterIdsForAccount` closes it.
+ * organization that can hold content of it, each organization's row before its
+ * fence and without waiting for it. Each step then reads the holds in the
+ * statement that deletes, and `retainedMatterIdsForAccount` closes it.
  */
 export const lockAccountHoldFences = async ({
   tx,
   ...account
-}: AccountHoldOptions): Promise<void> => {
+}: AccountHoldOptions): Promise<"busy" | "locked"> => {
+  const reached = (
+    await tx
+      .select({ id: organization.id })
+      .from(organization)
+      .where(holdsAccountContent(account))
+  ).map(({ id }) => brandPersistedOrganizationId(id));
+  if (
+    (await lockDepartingOrganizations({
+      tx,
+      organizationIds: reached,
+      wait: "nowait",
+    })) === "busy"
+  ) {
+    return "busy";
+  }
+  if (reached.length === 0) {
+    return "locked";
+  }
   const organizations = await lockLegalHoldOrganizations({
     tx,
-    predicate: holdsAccountContent(account),
+    predicate: inArray(organization.id, reached),
   });
   const { fences } = holdStateOf(tx);
   for (const { id } of organizations) {
     fences.set(id, "update");
   }
+  return "locked";
 };
 
 /** Whether this transaction holds the fence of each of the organizations. */

@@ -7621,26 +7621,93 @@ export const orderTimePolicyBeforeTimers = (
   lockHistory(tx).timePolicies.add(organizationId);
 };
 
-type DepartingTimePolicyOptions = Required<WaitingOptions> & {
+type DepartingOrganizationsOptions = Required<WaitingOptions> & {
   organizationIds: readonly SafeId<"organization">[];
 };
 
 /**
- * The time policies a departure records timers under, held until it ends. An
- * organization without a settings row has the defaults and nothing to lock: a
- * first row written meanwhile applies to the time recorded after this
+ * The organizations a person departs from, before their hold fences, settings
+ * and everything after: the row every later insert for the organization needs.
+ * Work on a whole organization locks this row `FOR UPDATE` first, so the two
+ * meet here. A departure never takes it in a stronger mode later. An
+ * organization that is gone is "busy": the caller refuses, and the retry no
+ * longer finds it.
+ */
+export const lockDepartingOrganizations = async ({
+  organizationIds,
+  ...waiting
+}: DepartingOrganizationsOptions): Promise<"busy" | "locked"> => {
+  for (const organizationId of organizationIds.toSorted()) {
+    const wanted = rowLock(
+      { aggregate: "organization", id: organizationId },
+      "key share",
+    );
+    if (
+      allHeldLocks(lockHistory(waiting.tx)).some(
+        (held) => held.key === wanted.key && modeCovers(held.mode, wanted.mode),
+      )
+    ) {
+      continue;
+    }
+    // db-await-in-loop: one organization row each, in ascending order.
+    const lock = await withAggregateLock({
+      aggregate: "organization",
+      id: organizationId,
+      mode: "key share",
+      ...waiting,
+    });
+    if (lock.status !== "locked") {
+      return "busy";
+    }
+  }
+  return "locked";
+};
+
+/**
+ * The memberships that make the account an owner, with their organizations.
+ * Only the memberships are locked: the deletion holds the organizations since
+ * `lockDepartingOrganizations`.
+ */
+export const lockOwnerMemberships = async (
+  tx: Transaction,
+  userId: SafeId<"user">,
+) =>
+  await tx
+    .select({ orgId: member.organizationId, orgName: organization.name })
+    .from(member)
+    .innerJoin(organization, eq(organization.id, member.organizationId))
+    .where(and(eq(member.userId, userId), eq(member.role, "owner")))
+    .for("update", { of: member });
+
+/**
+ * The time policies a departure records timers under, held until it ends:
+ * every organization's row, then their settings, which a whole organization's
+ * deletion reaches last.
+ *
+ * An organization without a settings row has the defaults and nothing more to
+ * lock: a first row written meanwhile applies to the time recorded after this
  * departure. No row is inserted here, as that would wait for another first one.
  */
 export const lockDepartingTimePolicies = async ({
   organizationIds,
   ...waiting
-}: DepartingTimePolicyOptions): Promise<"busy" | "locked"> => {
+}: DepartingOrganizationsOptions): Promise<"busy" | "locked"> => {
   const { tx } = waiting;
-  for (const organizationId of organizationIds.toSorted()) {
-    if (retainedInHistory(tx, "timePolicies", organizationId)) {
-      continue;
-    }
+  const wanted = organizationIds
+    .filter((id) => !retainedInHistory(tx, "timePolicies", id))
+    .toSorted();
+  for (const organizationId of wanted) {
     assertTimePolicyBeforeTimers(tx, organizationId);
+  }
+  if (
+    (await lockDepartingOrganizations({
+      organizationIds: wanted,
+      ...waiting,
+    })) === "busy"
+  ) {
+    return "busy";
+  }
+  for (const organizationId of wanted) {
     // db-await-in-loop: one settings row per organization, in ascending order.
     const lock = await withAggregateLock({
       aggregate: "organizationSettings",

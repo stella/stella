@@ -1,8 +1,9 @@
 import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { member, organization, user, verification } from "@/api/db/auth-schema";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
@@ -10,6 +11,8 @@ import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   accountDeletionRequests,
   BILLING_STATUS,
+  entityDeletionCleanupRequests,
+  hostedCustomerErasures,
   organizationSettings,
   timeEntries,
   timeTimers,
@@ -25,9 +28,11 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
+import { hostedExternalAccountRef } from "@/api/lib/hosted-usage-provider/external-account-ref";
 import { updatePersonalApiKeyPolicy } from "@/api/lib/machine-api-keys/personal-lifecycle";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { cents } from "@/api/lib/money";
+import { completeOrganizationDeletion } from "@/api/lib/organization-storage-teardown";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
@@ -81,71 +86,31 @@ const asMember = async <T>(
     fn,
   });
 
-/** A member with one running timer and one entry that waits for the owner. */
-const fixture = async (
+/** An owner's departure asks for more of the organization than a member's. */
+const LEAVER_ROLES = ["member", "owner"] as const;
+type LeaverRole = (typeof LEAVER_ROLES)[number];
+
+type MemberOptions = Pick<MemberScope, "organizationId" | "workspaceId">;
+
+/** A member of the matter with one running timer, and the code to delete the account. */
+const addLeaver = async (
   db: GatedTestDb,
-  settings: (typeof SETTINGS)[number] = "a row",
+  { organizationId, workspaceId }: MemberOptions,
+  role: LeaverRole,
 ) => {
-  const organizationId = mintAuthProviderId<"organization">();
-  const ownerId = brandPersistedUserId(mintAuthProviderId<"user">());
   const leaverId = brandPersistedUserId(mintAuthProviderId<"user">());
-  const ownerMemberId = Bun.randomUUIDv7();
   const leaverMemberId = Bun.randomUUIDv7();
-  const workspaceId = createSafeId<"workspace">();
   const timerId = createSafeId<"timeTimer">();
-  const entryId = createSafeId<"timeEntry">();
   const email = `${leaverId.toLowerCase()}@timers.test`;
-  const otpIdentifier = `delete-account:${email}`;
-  await db.insert(user).values([
-    {
-      id: ownerId,
-      name: "Owner",
-      email: `${ownerId.toLowerCase()}@timers.test`,
-    },
-    { id: leaverId, name: "Leaver", email },
-  ]);
-  await db.insert(organization).values({
-    id: organizationId,
-    name: "Timers",
-    slug: organizationId,
+  await db.insert(user).values({ id: leaverId, name: "Leaver", email });
+  await db.insert(member).values({
+    id: leaverMemberId,
+    organizationId,
+    userId: leaverId,
+    role,
     createdAt: STARTED_AT,
   });
-  await recordNewOrganizationAccessState(db, {
-    organizationId,
-    now: STARTED_AT,
-  });
-  await db.insert(member).values([
-    {
-      id: ownerMemberId,
-      organizationId,
-      userId: ownerId,
-      role: "owner",
-      createdAt: STARTED_AT,
-    },
-    {
-      id: leaverMemberId,
-      organizationId,
-      userId: leaverId,
-      role: "member",
-      createdAt: STARTED_AT,
-    },
-  ]);
-  if (settings !== "no row") {
-    await db.insert(organizationSettings).values({
-      id: createSafeId<"organizationSettings">(),
-      organizationId,
-    });
-  }
-  await db.insert(workspaces).values({
-    id: workspaceId,
-    organizationId,
-    name: "Timed matter",
-    reference: workspaceId,
-    leadUserId: ownerId,
-  });
-  await db
-    .insert(workspaceMembers)
-    .values([ownerId, leaverId].map((userId) => ({ workspaceId, userId })));
+  await db.insert(workspaceMembers).values({ workspaceId, userId: leaverId });
   await db.transaction(
     async (tx) =>
       await asMember(
@@ -164,11 +129,82 @@ const fixture = async (
           }),
       ),
   );
+  const otp = await createConfirmationOtp({ purpose: "delete-account", email });
+  if (Result.isError(otp)) {
+    throw otp.error;
+  }
+  return {
+    leaverId,
+    leaverMemberId,
+    timerId,
+    email,
+    otpIdentifier: `delete-account:${email}`,
+    code: otp.value,
+    cleanUp: async () => {
+      await db
+        .delete(accountDeletionRequests)
+        .where(eq(accountDeletionRequests.userId, leaverId));
+      await db.delete(user).where(eq(user.id, leaverId));
+      await db
+        .delete(verification)
+        .where(eq(verification.identifier, `delete-account:${email}`));
+    },
+  };
+};
+
+/** An organization with a leaver and one entry of theirs that waits for the owner. */
+const fixture = async (
+  db: GatedTestDb,
+  settings: (typeof SETTINGS)[number] = "a row",
+  role: LeaverRole = "member",
+) => {
+  const organizationId = mintAuthProviderId<"organization">();
+  const ownerId = brandPersistedUserId(mintAuthProviderId<"user">());
+  const ownerMemberId = Bun.randomUUIDv7();
+  const workspaceId = createSafeId<"workspace">();
+  const entryId = createSafeId<"timeEntry">();
+  await db.insert(user).values({
+    id: ownerId,
+    name: "Owner",
+    email: `${ownerId.toLowerCase()}@timers.test`,
+  });
+  await db.insert(organization).values({
+    id: organizationId,
+    name: "Timers",
+    slug: organizationId,
+    createdAt: STARTED_AT,
+  });
+  await recordNewOrganizationAccessState(db, {
+    organizationId,
+    now: STARTED_AT,
+  });
+  await db.insert(member).values({
+    id: ownerMemberId,
+    organizationId,
+    userId: ownerId,
+    role: "owner",
+    createdAt: STARTED_AT,
+  });
+  if (settings !== "no row") {
+    await db.insert(organizationSettings).values({
+      id: createSafeId<"organizationSettings">(),
+      organizationId,
+    });
+  }
+  await db.insert(workspaces).values({
+    id: workspaceId,
+    organizationId,
+    name: "Timed matter",
+    reference: workspaceId,
+    leadUserId: ownerId,
+  });
+  await db.insert(workspaceMembers).values({ workspaceId, userId: ownerId });
+  const leaver = await addLeaver(db, { organizationId, workspaceId }, role);
   await db.insert(timeEntries).values({
     id: entryId,
     organizationId,
     workspaceId,
-    userId: leaverId,
+    userId: leaver.leaverId,
     approverUserId: ownerId,
     activityGroup: TIME_ENTRY_ACTIVITY_GROUP.CLIENT,
     dateWorked: STARTED_AT.toISOString().slice(0, 10),
@@ -181,31 +217,30 @@ const fixture = async (
     billable: true,
     status: BILLING_STATUS.SUBMITTED,
   });
-  const otp = await createConfirmationOtp({ purpose: "delete-account", email });
-  if (Result.isError(otp)) {
-    throw otp.error;
-  }
   return {
+    ...leaver,
     organizationId,
     ownerId,
     ownerMemberId,
-    leaverId,
-    leaverMemberId,
     workspaceId,
-    timerId,
     entryId,
-    email,
-    otpIdentifier,
-    code: otp.value,
     cleanUp: async () => {
       await deleteOrganizationsForTest(db, [organizationId]);
       await db
-        .delete(accountDeletionRequests)
-        .where(eq(accountDeletionRequests.userId, leaverId));
-      await db.delete(user).where(inArray(user.id, [ownerId, leaverId]));
+        .delete(entityDeletionCleanupRequests)
+        .where(
+          eq(entityDeletionCleanupRequests.organizationId, organizationId),
+        );
       await db
-        .delete(verification)
-        .where(eq(verification.identifier, otpIdentifier));
+        .delete(hostedCustomerErasures)
+        .where(
+          eq(
+            hostedCustomerErasures.externalCustomerRef,
+            hostedExternalAccountRef(organizationId),
+          ),
+        );
+      await leaver.cleanUp();
+      await db.delete(user).where(eq(user.id, ownerId));
     },
   };
 };
@@ -254,7 +289,14 @@ const DEPART = {
         }),
     ),
   "account deletion": async (_db: GatedTestDb, data: Fixture) => {
-    (await verifyAndDeleteUser(data.leaverId, data.email, data.code)).unwrap();
+    const deleted = await verifyAndDeleteUser(
+      data.leaverId,
+      data.email,
+      data.code,
+    );
+    if (Result.isError(deleted)) {
+      throw deleted.error;
+    }
   },
 } as const satisfies Record<(typeof DEPARTURES)[number], unknown>;
 
@@ -568,5 +610,220 @@ describe.skipIf(!runPostgresTests)(
         }
       });
     });
+  },
+);
+
+/** The deletion of the whole organization, by its owner. */
+const deleteOrganization = async (tx: GatedTestTransaction, data: Fixture) =>
+  await completeOrganizationDeletion({
+    deletedBy: data.ownerId,
+    organizationId: data.organizationId,
+    tx: testTransaction(tx),
+  });
+
+/** Stops an organization's deletion with its row held, before the matters. */
+const holdOrganizationDeletion = async (
+  tx: GatedTestTransaction,
+  { organizationId }: Fixture,
+) =>
+  await tx.insert(hostedCustomerErasures).values({
+    externalCustomerRef: hostedExternalAccountRef(organizationId),
+  });
+
+const BUSY = {
+  status: 409,
+  code: "member_removal_busy",
+  retryable: true,
+} as const;
+
+describe.skipIf(!runPostgresTests)(
+  "departures and their organization's deletion take its row first (postgres)",
+  () => {
+    const withClients = async (
+      run: (clients: {
+        openClient: () => { db: GatedTestDb };
+      }) => Promise<void>,
+    ) => await withGatedTestClients(databaseUrl ?? panic("DATABASE_URL"), run);
+
+    const cases = DEPARTURES.flatMap((departure) =>
+      LEAVER_ROLES.flatMap((role) =>
+        (["no row", "a row"] as const).map((settings) => ({
+          departure,
+          role,
+          settings,
+        })),
+      ),
+    );
+
+    test.each(cases)(
+      "$departure of the $role first, with $settings: the organization goes after it",
+      async ({ departure, role, settings }) => {
+        await withClients(async ({ openClient }) => {
+          const { db } = openClient();
+          const { db: gateDb } = openClient();
+          const { db: departureDb } = openClient();
+          const { db: organizationDb } = openClient();
+          const data = await fixture(db, settings, role);
+          const gate = openWork(
+            gateDb,
+            async (tx) => await HOLD_DEPARTURE[departure](tx, data),
+          );
+          const running: Promise<unknown>[] = [];
+          try {
+            await gate.worked;
+            const departed = DEPART[departure](departureDb, data);
+            running.push(departed);
+            await waitUntilWaitingOrSettled(db, {
+              waits: someoneWaitsFor(await gate.pid),
+              settles: departed,
+            });
+            expect(Bun.peek.status(departed)).toBe("pending");
+
+            const deleting = openWork(
+              organizationDb,
+              async (tx) => await deleteOrganization(tx, data),
+            );
+            running.push(deleting.done);
+            await waitUntilWaitingOrSettled(db, {
+              waits: isWaiting(await deleting.pid),
+              settles: deleting.worked,
+            });
+            expect(Bun.peek.status(deleting.worked)).toBe("pending");
+
+            await Promise.all([gate.finish(), deleting.finish()]);
+            const outcomes = await Promise.allSettled(running);
+            expect(
+              outcomes.filter(({ status }) => status === "rejected"),
+            ).toEqual([]);
+            expect(
+              await db.$count(
+                organization,
+                eq(organization.id, data.organizationId),
+              ),
+            ).toBe(0);
+          } finally {
+            await gate.finish();
+            await Promise.allSettled(running);
+            await data.cleanUp();
+          }
+        });
+      },
+    );
+
+    test.each(cases)(
+      "the organization first, with $settings: $departure of the $role refuses for a retry",
+      async ({ departure, role, settings }) => {
+        await withClients(async ({ openClient }) => {
+          const { db } = openClient();
+          const { db: gateDb } = openClient();
+          const { db: departureDb } = openClient();
+          const { db: organizationDb } = openClient();
+          const data = await fixture(db, settings, role);
+          const gate = openWork(
+            gateDb,
+            async (tx) => await holdOrganizationDeletion(tx, data),
+          );
+          const running: Promise<unknown>[] = [];
+          try {
+            await gate.worked;
+            const deleting = openWork(
+              organizationDb,
+              async (tx) => await deleteOrganization(tx, data),
+            );
+            running.push(deleting.done);
+            const deletingPid = await deleting.pid;
+            await waitUntilWaitingOrSettled(db, {
+              waits: isWaiting(deletingPid),
+              settles: deleting.worked,
+            });
+            expect(Bun.peek.status(deleting.worked)).toBe("pending");
+
+            const departed = DEPART[departure](departureDb, data);
+            const refusal = rejectionOf(departed);
+            running.push(refusal);
+            await waitUntilWaitingOrSettled(db, {
+              waits: someoneWaitsFor(deletingPid),
+              settles: refusal,
+            });
+
+            await Promise.all([gate.finish(), deleting.finish()]);
+            await deleting.done;
+            expect(await refusal).toMatchObject(BUSY);
+            expect(
+              await db.$count(
+                organization,
+                eq(organization.id, data.organizationId),
+              ),
+            ).toBe(0);
+          } finally {
+            await gate.finish();
+            await Promise.allSettled(running);
+            await data.cleanUp();
+          }
+        });
+      },
+    );
+
+    test.each(
+      DEPARTURES.flatMap((first) =>
+        DEPARTURES.flatMap((second) =>
+          LEAVER_ROLES.map((role) => ({ first, second, role })),
+        ),
+      ),
+    )(
+      "$first of the $role and a member's $second at once both end",
+      async ({ first, second, role }) => {
+        await withClients(async ({ openClient }) => {
+          const { db } = openClient();
+          const { db: gateDb } = openClient();
+          const { db: firstDb } = openClient();
+          const { db: secondDb } = openClient();
+          const data = await fixture(db, "a row", role);
+          const other = { ...data, ...(await addLeaver(db, data, "member")) };
+          const gate = openWork(
+            gateDb,
+            async (tx) => await HOLD_DEPARTURE[first](tx, data),
+          );
+          const running: Promise<unknown>[] = [];
+          try {
+            await gate.worked;
+            const one = DEPART[first](firstDb, data);
+            running.push(one);
+            await waitUntilWaitingOrSettled(db, {
+              waits: someoneWaitsFor(await gate.pid),
+              settles: one,
+            });
+            expect(Bun.peek.status(one)).toBe("pending");
+            const two = DEPART[second](secondDb, other);
+            running.push(two);
+            const both = Promise.allSettled([one, two]);
+            // The gate holds the first; whoever else waits is the second.
+            await waitUntilWaitingOrSettled(db, {
+              waits: sql`EXISTS (SELECT 1 FROM pg_stat_activity waiting WHERE waiting.datname = current_database() AND cardinality(pg_blocking_pids(waiting.pid)) > 0 AND NOT ${await gate.pid} = ANY(pg_blocking_pids(waiting.pid)))`,
+              settles: two,
+            });
+            await gate.finish();
+            const [left, right] = await both;
+            expect(left.status).toBe("fulfilled");
+            // A deletion never waits for the other's rows: it asks again.
+            if (right.status === "rejected") {
+              expect(right.reason).toMatchObject(BUSY);
+              await DEPART[second](secondDb, other);
+            }
+            expect(
+              await db.$count(
+                member,
+                eq(member.organizationId, data.organizationId),
+              ),
+            ).toBe(1);
+          } finally {
+            await gate.finish();
+            await Promise.allSettled(running);
+            await other.cleanUp();
+            await data.cleanUp();
+          }
+        });
+      },
+    );
   },
 );

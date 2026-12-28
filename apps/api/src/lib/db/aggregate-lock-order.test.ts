@@ -22,6 +22,7 @@ import {
   lockCaseLawKeys,
   lockCitationGraphGate,
   lockCitationGraphGateWithin,
+  lockDepartingOrganizations,
   lockDepartingTimePolicies,
   lockDepartingTimerOwner,
   lockTimerOwner,
@@ -521,6 +522,36 @@ describe("time policy before a member's timers", () => {
       ...departure(owner.organizationId),
     });
     orderTimePolicyBeforeTimers(tx, owner.organizationId);
+    expect(
+      statements.map(({ sql }) => /FROM "public"\."(\w+)"/u.exec(sql)?.[1]),
+    ).toEqual(["organization", "organization_settings", undefined]);
+  });
+
+  test("the organization's row refuses once its settings are held", async () => {
+    const { organizationId } = timerOwner();
+    const { tx, statements } = aggregateRecorder();
+    await withAggregateLock({
+      aggregate: "organizationSettings",
+      id: organizationId,
+      mode: "share",
+      tx,
+    });
+    expect(
+      await rejectionOf(
+        lockDepartingTimePolicies({ tx, ...departure(organizationId) }),
+      ),
+    ).toMatchObject({ message: "Aggregate lock rank inversion" });
+    expect(statements).toHaveLength(1);
+  });
+
+  test("the organizations held once are not locked again", async () => {
+    const { organizationId } = timerOwner();
+    const { tx, statements } = aggregateRecorder();
+    const organizations = departure(organizationId);
+    await lockDepartingOrganizations({ tx, ...organizations });
+    await lockDepartingOrganizations({ tx, ...organizations });
+    expect(statements).toHaveLength(1);
+    await lockDepartingTimePolicies({ tx, ...organizations });
     expect(statements).toHaveLength(2);
   });
 

@@ -30,7 +30,6 @@ import {
   oauthClient,
   oauthConsent,
   oauthRefreshToken,
-  organization,
   organizationSsoDomain,
   organizationSsoPendingMember,
   organizationTrustedIssuer,
@@ -151,6 +150,7 @@ import {
 import {
   holdsChatThreadRows,
   lockLibraryUsageItemsUsedBy,
+  lockOwnerMemberships,
   withAggregateLock,
   withAggregateParentBatch,
 } from "@/api/lib/db/aggregate-lock";
@@ -243,12 +243,10 @@ export const assertUserIsNotSoleOrgOwner = async (
   tx: Transaction,
   currentUserId: string,
 ): Promise<void> => {
-  const ownedOrgs = await tx
-    .select({ orgId: member.organizationId, orgName: organization.name })
-    .from(member)
-    .innerJoin(organization, eq(organization.id, member.organizationId))
-    .where(and(eq(member.userId, currentUserId), eq(member.role, "owner")))
-    .for("update");
+  const ownedOrgs = await lockOwnerMemberships(
+    tx,
+    brandPersistedUserId(currentUserId),
+  );
 
   const ownedOrgIds = ownedOrgs.map((org) => org.orgId);
   const orgIdsWithOtherOwners = new Set(
