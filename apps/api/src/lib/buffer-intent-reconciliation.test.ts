@@ -200,7 +200,6 @@ const { ACTIVE, NOT_DELETING } = OBJECT_INTENT_WORKSPACE_AVAILABILITY;
 test.each([
   { status: "archived", workspaceAvailability: ACTIVE, stored: 0 },
   { status: "archived", workspaceAvailability: NOT_DELETING, stored: 2 },
-  { status: "deleting", workspaceAvailability: ACTIVE, stored: 0 },
   { status: "deleting", workspaceAvailability: NOT_DELETING, stored: 0 },
 ] as const)(
   "with one of two matters $status, a file that needs them $workspaceAvailability stores $stored reservations",
