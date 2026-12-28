@@ -370,6 +370,7 @@
         "correctTitle": "Rechnung {number} korrigieren?",
         "correctsInvoice": "Korrigiert Rechnung {number}",
         "creditNoteLinesMixed": "Setzen Sie von Hand geschriebene Positionen und solche, deren Umsatzsteuer Sie geändert haben, auf eine eigene Gutschrift. Eine Gutschrift über ganze Positionen kann nicht mehr storniert werden.",
+        "creditNoteSellerDiffers": "Diese Gutschrift hat einen anderen Verkäufer als die ursprüngliche Rechnung. Löschen Sie diesen Entwurf und erstellen Sie die Gutschrift neu.",
         "creditedWorkKept": "Für einen Teil der Arbeit auf dieser Rechnung schuldet der Mandant nichts mehr, ihre Zeit bleibt aber hier als abgerechnet markiert. Falls diese Arbeit noch abzurechnen ist, geben Sie sie von Hand auf einer neuen Rechnung ein.",
         "deleteInvoice": "Rechnung löschen",
         "deleteSentDescription": "Rechnung {number} wurde dem Mandanten bereits zugestellt. Durch das Löschen erhält er sie nicht zurück, teilen Sie ihm daher mit, dass sie zurückgezogen ist.",

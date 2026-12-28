@@ -370,6 +370,7 @@
         "correctTitle": "Vai labot rēķinu {number}?",
         "correctsInvoice": "Labo rēķinu {number}",
         "creditNoteLinesMixed": "Ar roku ierakstītās rindas un rindas, kurām mainījāt PVN, ielieciet atsevišķā kredītrēķinā. Kredītrēķinu par veselām rindām vairs nevar anulēt.",
+        "creditNoteSellerDiffers": "Šajā kredītrēķinā ir cits pārdevējs nekā sākotnējā rēķinā. Izdzēsiet šo melnrakstu un izveidojiet kredītrēķinu no jauna.",
         "creditedWorkKept": "Par daļu no šī rēķina darba klients vairs neko nav parādā, bet tā laiks šeit paliek atzīmēts kā iekļauts rēķinā. Ja par šo darbu vēl jāizraksta rēķins, ievadiet to ar roku jaunā rēķinā.",
         "deleteInvoice": "Dzēst rēķinu",
         "deleteSentDescription": "Rēķins {number} jau ir nosūtīts klientam. Dzēšana to klientam neatņem, tāpēc paziņojiet klientam, ka rēķins ir atsaukts.",

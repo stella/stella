@@ -370,6 +370,7 @@
         "correctTitle": "Corriger la facture {number} ?",
         "correctsInvoice": "Corrige la facture {number}",
         "creditNoteLinesMixed": "Mettez les lignes saisies à la main, et celles dont vous avez modifié la TVA, sur un avoir distinct. Un avoir portant sur des lignes entières ne peut plus être annulé.",
+        "creditNoteSellerDiffers": "Cet avoir n'a pas le même vendeur que la facture d'origine. Supprimez ce brouillon et créez l'avoir à nouveau.",
         "creditedWorkKept": "Le client ne doit plus rien pour une partie du travail de cette facture, mais le temps correspondant reste marqué comme facturé ici. Si ce travail doit encore être facturé, saisissez-le à la main sur une nouvelle facture.",
         "deleteInvoice": "Supprimer la facture",
         "deleteSentDescription": "La facture {number} a déjà été envoyée au client. La supprimer ne la lui reprend pas : informez-le qu'elle est retirée.",

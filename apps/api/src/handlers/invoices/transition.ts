@@ -29,6 +29,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { recordBillingCapCrossings } from "@/api/lib/billing/arrangements";
+import { firstIssueSellerRefusal } from "@/api/lib/billing/credit-note-seller";
 import {
   advanceDeductedError,
   liveDeductedAmount,
@@ -642,6 +643,24 @@ const prepareFirstIssue = async (
   });
 };
 
+/** What an invoice's place in a correction refuses before its first issue. */
+const correctionIssueRefusal = async (
+  tx: Transaction,
+  existing: Pick<
+    typeof invoices.$inferSelect,
+    | "id"
+    | "documentType"
+    | "finalizedAt"
+    | "correctsInvoiceId"
+    | "originalInvoiceId"
+    | "sellerProfileId"
+  >,
+  workspaceId: SafeId<"workspace">,
+) =>
+  (await replacementIssueRefusal(tx, existing, workspaceId)) ??
+  (await mixedCreditNoteRefusal(tx, existing)) ??
+  (await firstIssueSellerRefusal(tx, existing, workspaceId));
+
 /**
  * Entries billed on another invoice that this transition may release, which
  * the running guard locks with the invoice's own: issuing a credit note
@@ -783,9 +802,11 @@ const applyTransition = async (
     set.finalizedAt = existing.finalizedAt ?? options.now;
   }
   if (options.action === "finalize") {
-    const early =
-      (await replacementIssueRefusal(tx, existing, options.workspaceId)) ??
-      (await mixedCreditNoteRefusal(tx, existing));
+    const early = await correctionIssueRefusal(
+      tx,
+      existing,
+      options.workspaceId,
+    );
     if (early !== null) {
       return Result.err(early);
     }
@@ -1013,7 +1034,7 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
       let resolvedVatRate: ResolvedVatRate | null = null;
       if (body.action === "finalize") {
         const preflight = yield* Result.await(
-          safeDb(async (tx) => {
+          resultTx(safeDb, async (tx) => {
             const row = (
               await tx
                 .select({
@@ -1024,6 +1045,8 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
                   country: sellerProfiles.country,
                   vatId: sellerProfiles.vatId,
                   finalizedAt: invoices.finalizedAt,
+                  originalInvoiceId: invoices.originalInvoiceId,
+                  sellerProfileId: invoices.sellerProfileId,
                 })
                 .from(invoices)
                 .leftJoin(
@@ -1038,12 +1061,18 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
                 )
                 .limit(1)
             ).at(0);
-            return row === undefined
-              ? undefined
-              : {
+            if (row === undefined) {
+              return Result.ok(undefined);
+            }
+            // The rate follows the seller's country, so a wrong seller is
+            // named before a rate is refused or fetched for it.
+            const seller = await firstIssueSellerRefusal(tx, row, workspaceId);
+            return seller === null
+              ? Result.ok({
                   ...row,
                   statesVat: await invoiceStatesVat(tx, params.invoiceId),
-                };
+                })
+              : Result.err(seller);
           }),
         );
         resolvedVatRate = yield* Result.await(
