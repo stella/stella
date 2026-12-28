@@ -16985,14 +16985,6 @@
         "job": "measure-2"
       }
     },
-    "src/lib/account-deletion-steps.test.ts": {
-      "peakMb": 305,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
-    },
     "src/lib/account-deletion-stored-objects.integration.test.ts": {
       "peakMb": 992,
       "baselineMb": 218,
@@ -33615,14 +33607,6 @@
       "source": {
         "runId": "52044563463",
         "job": "measure-1"
-      }
-    },
-    "src/lib/uploads/file-comparison/sweep.test.ts": {
-      "peakMb": 229,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
       }
     },
     "src/lib/uploads/held-upload-work.integration.test.ts": {
