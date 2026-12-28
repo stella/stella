@@ -58,6 +58,7 @@ type AvailableSettingFrameProps = Pick<
 > & {
   /** The switch. */
   control: ReactNode;
+  detail?: ReactNode;
   /** Why the switch cannot be turned on, when it cannot. */
   notice?: ReactNode;
 };
@@ -65,6 +66,7 @@ type AvailableSettingFrameProps = Pick<
 /** The setting's row, in both phases. */
 export const AvailableSettingFrame = ({
   control,
+  detail,
   id,
   notice,
   section,
@@ -79,6 +81,7 @@ export const AvailableSettingFrame = ({
       interaction="label"
       title={<PendingText barClassName="w-48" id={title} />}
     >
+      {detail}
       {control}
     </SettingsRow>
   );

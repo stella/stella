@@ -264,13 +264,24 @@ export const SETTINGS_MENU = [
                       "Gemini",
                       "Mistral",
                     ],
-                    words: ["organization.aiConfig.apiKey"],
+                    words: [
+                      "organization.aiConfig.apiKey",
+                      "organization.aiConfig.yourAI",
+                      "organization.aiConfig.modelsByTask",
+                      "organization.aiConfig.fromStella",
+                      "organization.aiConfig.ownProvider",
+                    ],
                     gate: "providerSettings",
                   },
                   {
                     labelKey: "settings.organization.aiPage.services",
                     names: ["DeepL", "Tavily", "Jina"],
-                    words: ["workspaces.overview.activity.targets.translation"],
+                    words: [
+                      "workspaces.overview.activity.targets.translation",
+                      "settings.organization.aiPage.translateDocuments",
+                      "settings.organization.aiPage.searchWeb",
+                      "settings.organization.aiPage.readPages",
+                    ],
                     gate: "providerSettings",
                   },
                   {

@@ -117,12 +117,23 @@ describe("BYOK provider rows", () => {
     );
     expect(changes.at(-1)?.at(0)?.apiKey).toBe("invalid-key");
   });
-  test("adding a provider emits a draft change", () => {
+  test("a firm on its own keys sees no unconfirmed alternative", () => {
+    mount({ keyNeed: "ownKeys" });
+    expect(screen.queryByText(labels.fromStella)).toBeNull();
+    expect(screen.getByText(labels.ownProvider)).toBeDefined();
+  });
+  test("adding a provider focuses its key and emits a draft change", () => {
     const { changes } = mount();
     fireEvent.click(screen.getByRole("button", { name: labels.addProvider }));
+    expect(changes).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "OpenAI" }));
+    expect(changes.at(-1)?.at(1)?.provider).toBe("openai");
     expect(changes.at(-1)).toHaveLength(2);
     expect(changes.at(-1)?.at(0)?.provider).toBe("openrouter");
     expect(screen.getAllByLabelText(labels.apiKey)).toHaveLength(2);
+    expect(document.activeElement).toBe(
+      screen.getAllByLabelText(labels.apiKey)[1],
+    );
   });
   test("removing an unsaved provider stages removal immediately", () => {
     const { removed } = mount();
@@ -139,10 +150,8 @@ describe("BYOK provider rows", () => {
       true,
     );
     expect(
-      screen
-        .getByRole("button", { name: labels.addProvider })
-        .getAttribute("aria-disabled"),
-    ).toBe("true");
+      screen.getByRole("button", { name: labels.addProvider }),
+    ).toHaveProperty("disabled", true);
     const remove = screen.getByRole("button", { name: labels.removeProvider });
     expect(remove.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(remove);
@@ -318,8 +327,19 @@ describe("BYOK provider rows", () => {
     mount({ initial: [], keyNeed: "builtIn" });
     expect(screen.queryByLabelText(labels.apiKey)).toBeNull();
     expect(screen.queryByLabelText(labels.provider)).toBeNull();
-    expect(screen.getByText(labels.noProviders)).toBeDefined();
-    expect(screen.getByText(labels.keyNeed.builtIn)).toBeDefined();
+    expect(screen.getByText(labels.fromStella)).toBeDefined();
+    const own = screen.getByRole("button", { name: labels.ownProvider });
+    expect(own.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(own);
+    expect(own.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      screen
+        .getAllByRole("button")
+        .slice(2, 5)
+        .map((button) => button.textContent),
+    ).toEqual(["OpenAI", "Anthropic", "Google"]);
+    expect(screen.getByText(messages.common.selected)).toBeDefined();
+    expect(screen.queryByLabelText(labels.apiKey)).toBeNull();
   });
   test("an organization that needs a key says so", () => {
     mount({ initial: [], keyNeed: "keyRequired" });
@@ -329,7 +349,7 @@ describe("BYOK provider rows", () => {
     "nothing is claimed about the need for a key while it is $keyNeed",
     ({ keyNeed }) => {
       mount({ initial: [], keyNeed });
-      expect(screen.getByText(labels.noProviders)).toBeDefined();
+      expect(screen.queryByText(messages.common.selected)).toBeNull();
       for (const line of Object.values(labels.keyNeed)) {
         expect(screen.queryByText(line)).toBeNull();
       }
@@ -352,7 +372,9 @@ describe("BYOK provider rows", () => {
         browse: null,
       },
     });
-    expect(screen.getByText(labels.keyNeed.ownKeys)).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: labels.ownProvider }),
+    ).toBeDefined();
     expect(
       screen.getByText(
         labels.providerModes.replace("{modes}", () =>

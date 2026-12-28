@@ -66,6 +66,12 @@ describe.each([
         </PendingTextIntlScope>
       </IntlProvider>,
     );
+    const disclosure = screen.queryByRole("button", {
+      name: new RegExp(`${copy.title} .+`, "u"),
+    });
+    if (disclosure) {
+      fireEvent.click(disclosure);
+    }
     return {
       changes,
       readControl: () => screen.getByRole("switch", { name: copy.title }),

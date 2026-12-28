@@ -615,6 +615,67 @@ test("a provider under another provider reuses the outer gate", async () => {
 const { AIProviderSettingsBoundary: AIProviderSettingsAdmission } =
   await import("@/routes/_protected.settings/organization/-components/organization/ai-provider-settings-boundary");
 
+const { AIConfigPageShell } =
+  await import("@/routes/_protected.settings/-organization.models.pending");
+const { useProviderRules, ProviderRules } =
+  await import("@/routes/_protected.settings/organization/-components/organization/ai-provider-rules");
+
+test("a failed refresh hides provider rules but preserves independent firm drafts", async () => {
+  const title = messages.settings.organization.billingDrafts.title;
+  const label = messages.organization.aiInstructions.title;
+  const Boundary = () => {
+    const slots = useProviderRules(
+      <AIProviderSettingsAdmission pending={null} withheld={null}>
+        {() => (
+          <ProviderRules>
+            <li>
+              <input aria-label={label} dir="ltr" />
+            </li>
+          </ProviderRules>
+        )}
+      </AIProviderSettingsAdmission>,
+    );
+    return (
+      <AIConfigPageShell
+        {...slots}
+        billingDrafts={
+          <li>
+            <input aria-label={title} dir="ltr" />
+          </li>
+        }
+        whereAIRuns={<li>{WHERE_AI_RUNS}</li>}
+      />
+    );
+  };
+  const { queryClient } = renderSurface(Boundary);
+  const field = await screen.findByRole("textbox", { name: label });
+  const billing = screen.getByRole("textbox", { name: title });
+  fireEvent.change(field, { target: { value: "instructions" } });
+  fireEvent.change(billing, { target: { value: "guidelines" } });
+  availabilityStatus = 500;
+  await act(async () => queryClient.invalidateQueries());
+  expect(await screen.findByRole("alert")).toBeDefined();
+  expect(screen.queryByRole("textbox", { name: label })).toBeNull();
+  expect(screen.getByRole("textbox", { name: title })).toBe(billing);
+  expect(billing).toHaveProperty("value", "guidelines");
+  availabilityStatus = 200;
+  await pressControl(
+    screen.getByRole("button", { name: messages.common.retry }),
+  );
+  expect(await screen.findByRole("textbox", { name: label })).toHaveProperty(
+    "value",
+    "instructions",
+  );
+  providerConfiguration = "permission_required";
+  await act(async () => queryClient.invalidateQueries());
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox", { name: label }) === null).toBe(true),
+  );
+  expect(screen.getByRole("textbox", { name: title })).toBe(billing);
+  expect(screen.getAllByText(WHERE_AI_RUNS)).toHaveLength(1);
+  queryClient.clear();
+});
+
 /** Where AI runs: beside the settings while they show, else on its own. */
 const WHERE_AI_RUNS = messages.settings.organization.desktopAIActions.title;
 

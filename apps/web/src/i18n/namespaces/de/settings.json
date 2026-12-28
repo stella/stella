@@ -193,7 +193,7 @@
       "apiKeyUpdatePlaceholder": "Neuen Schlüssel zum Aktualisieren eingeben",
       "azure": {
         "addDeployment": "Bereitstellung hinzufügen",
-        "chooseDeployments": "Wählen Sie unter „Erweitert“ für jeden erforderlichen Modus eine Azure-Bereitstellung.",
+        "chooseDeployments": "Wählen Sie unter „Modelle nach Aufgabe“ für jeden erforderlichen Modus eine Azure-Bereitstellung.",
         "chooseFamily": "Wählen Sie zuerst die Modellfamilie der Bereitstellung.",
         "deploymentDuplicate": "{deployment} ist bereits eingetragen.",
         "deploymentInvalid": "Ein Bereitstellungsname beginnt mit einem Buchstaben oder einer Ziffer und enthält nur Buchstaben, Ziffern, Punkte, Bindestriche und Unterstriche, höchstens 64 Zeichen.",
@@ -212,6 +212,7 @@
       "baseUrl": "Basis-URL",
       "bedrockModelNotEnabled": "Prüfen Sie die Modellverfügbarkeit in der ausgewählten AWS-Region, den Modellzugriff und Ihre IAM-Berechtigungen. Aktivieren Sie ein Modell oder wählen Sie ein zugängliches Modell aus und versuchen Sie es erneut.",
       "changedMeanwhile": "Die KI-Einstellungen wurden zwischenzeitlich geändert. Prüfen Sie sie und speichern Sie erneut.",
+      "changedModels": "{count, number} geändert",
       "chooseModelsSubtitle": "Wählen Sie ein Modell pro Rolle. Preise erscheinen rechts.",
       "chooseModelsTitle": "Modelle wählen",
       "configure": "Konfigurieren",
@@ -243,21 +244,22 @@
       "editProviders": "Anbieter bearbeiten",
       "endpoint": "Endpunkt",
       "endpointDescription": "Verwenden Sie den Azure OpenAI- oder Azure Foundry-Endpunkt /openai/v1. stella speichert den normalisierten Endpunkt.",
+      "fromStella": "Modelle von stella",
       "googleApiNotEnabled": "Aktivieren Sie die Generative Language API im Google-Cloud-Projekt, zu dem dieser Schlüssel gehört, und versuchen Sie es erneut.",
       "googleKeyRestricted": "Prüfen Sie die API-, IP-Adress- und Referrer-Einschränkungen dieses Schlüssels in Google Cloud. Lassen Sie die benötigte API und Anfragen Ihres Servers zu und versuchen Sie es erneut.",
       "keyFormatHint": "Dieser Schlüssel hat ein ungewöhnliches Format für {provider}. Speichern Sie ihn, um ihn beim Anbieter zu prüfen.",
       "keyNeed": {
         "builtIn": "Optional. Ohne eigenen Schlüssel nutzt die KI in dieser Organisation von stella bereitgestellte Modelle.",
-        "keyRequired": "Die KI in dieser Organisation braucht einen Anbieter-Schlüssel. Fügen Sie einen hinzu, um die KI einzuschalten.",
+        "keyRequired": "Für die KI ist ein Anbieterschlüssel erforderlich.",
         "ownKeys": "Die KI in dieser Organisation nutzt die Schlüssel unten."
       },
       "modelForRole": "Modell für {role}",
       "modelIdPlaceholder": "Modelle suchen",
+      "modelsByTask": "Modelle nach Aufgabe",
       "modelsDescription": "Wählen Sie für jede KI-Kategorie einen Anbieter und ein angebotenes multimodales Modell.",
       "modelsPanel": "Modi",
       "newApiKey": "Neuer API-Schlüssel",
       "noModelResults": "Keine passenden angebotenen Modelle",
-      "noProviders": "Noch keine Anbieter-Schlüssel hinzugefügt.",
       "openAICompatible": {
         "addModel": "Modell hinzufügen",
         "checkFailed": "Der Server hat die Prüfung nicht bestanden. Prüfen Sie Basis-URL, Schlüssel und Modelle.",
@@ -292,6 +294,7 @@
       "openrouterNoCredits": "Laden Sie in der OpenRouter-Abrechnung Guthaben auf und versuchen Sie es erneut.",
       "overrideRoles": "Rollen überschreiben",
       "overrideRolesDescription": "Wählen Sie aus, welche Rollen diesen Schlüssel verwenden, und legen Sie für jede Rolle ein Modell fest. Nicht ausgewählte Rollen verwenden den Plattformstandard.",
+      "ownProvider": "Eigener Anbieter",
       "prices": {
         "azureManaged": "Preise für Bereitstellungen werden in Azure verwaltet.",
         "empty": "Fügen Sie einen Anbieter hinzu, um Modellpreise zu sehen",
@@ -310,7 +313,7 @@
       "providerKeyInvalid": "{provider} hat den Schlüssel abgelehnt. Bitte überprüfen Sie ihn.",
       "providerKeyInvalidShort": "Ungültig",
       "providerModes": "Verwendet für: {modes}",
-      "providerModesNone": "Für keinen Modus verwendet. Weisen Sie ihn unter Erweitert einem Modus zu.",
+      "providerModesNone": "Für keinen Modus verwendet. Weisen Sie ihn unter Modelle nach Aufgabe einem Modus zu.",
       "providerSetupConsole": "Anbietereinstellungen öffnen",
       "providersPanel": "Provider",
       "removeLastProviderConfirm": "{provider} entfernen? Dadurch wird auch die benutzerdefinierte Auswahl der KI-Modelle zurückgesetzt.",
@@ -329,14 +332,15 @@
       "selectAtLeastOneRole": "Wählen Sie mindestens eine Rolle für diesen Schlüssel aus.",
       "selectModelForEachRole": "Fügen Sie einen Provider hinzu und wählen Sie für jede Kategorie ein Modell aus.",
       "selectedProvider": "{provider}",
-      "usingDefaults": "Standardeinstellungen aktiv"
+      "usingDefaults": "Standardeinstellungen aktiv",
+      "yourAI": "Ihre KI"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} Zeichen",
       "description": "Diese Anweisungen gelten für alle KI-Unterhaltungen in Ihrer Organisation und haben Vorrang vor persönlichen Präferenzen. Änderungen gelten ab der nächsten Nachricht. Nutzen Sie sie für Compliance-Regeln, Datenverarbeitung und Formatierungsstandards.",
       "placeholder": "Zum Beispiel: Immer die genaue Vorschrift zitieren. In Entwürfen keine Mandantennamen nennen.",
       "summary": "Gelten für alle KI-Unterhaltungen und haben Vorrang vor persönlichen Präferenzen.",
-      "title": "Organisationsanweisungen",
+      "title": "Kanzleianweisungen",
       "tooLong": "Die Anweisungen dürfen höchstens {maxLength} Zeichen enthalten."
     },
     "createdSwitchPrompt": "Die Organisation <bdi>{name}</bdi> wurde erstellt. Wechseln Sie zu ihr, um sie einzurichten und Mitglieder einzuladen.",
@@ -735,12 +739,20 @@
       "aiClientsPolicyDescription": "Legen Sie fest, wer KI-Assistenten mit den Daten dieser Organisation verbinden darf: Claude, ChatGPT, Claude Code, Codex, die stella CLI und API-Schlüssel. Die eigenen Apps von stella sind nicht betroffen. Eigentümer und Administratoren dürfen das immer.",
       "aiPage": {
         "addKey": "Schlüssel hinzufügen",
-        "behaviour": "Wie die KI arbeitet",
+        "behaviour": "Kanzleiregeln",
+        "cloud": "stella-Cloud",
+        "computers": "Zuerst Rechner der Mitglieder",
+        "instructionsSet": "Festgelegt",
+        "keyless": "Kein Schlüssel nötig",
+        "nativeReader": "Wenn die Websuche verfügbar ist, liest stella Webseiten ohne zusätzlichen Dienst.",
+        "readPages": "Webseiten lesen",
         "runs": "Wo die KI läuft",
         "saveIncomplete": "Einige Änderungen wurden nicht gespeichert.",
+        "searchWeb": "Im Web suchen",
         "services": "Weitere Dienste",
-        "sharedKey": "Gemeinsamer Schlüssel in Verwendung",
-        "unsavedSections": "Ungespeicherte Änderungen: {sections}"
+        "translateDocuments": "Dokumente übersetzen",
+        "unsavedSections": "Ungespeicherte Änderungen: {sections}",
+        "viaStella": "Über stella"
       },
       "anonymization": {
         "addPlaceholder": "Name oder Wort",
@@ -1012,7 +1024,7 @@
         "firm": "Kanzleirichtlinien",
         "ledes": "Elektronische Abrechnung (LEDES)",
         "openSkills": "Skills öffnen",
-        "title": "Abrechnungsentwürfe",
+        "title": "Rechnungsentwürfe mit KI erstellen",
         "toggle": "Entwürfe mit KI erstellen"
       },
       "citationStyle": {
@@ -1104,7 +1116,7 @@
         "description": "Ändert sich eine in einem Skill zitierte Vorschrift, schlägt stella eine neue Formulierung vor, höchstens fünfmal am Tag. Nichts ändert sich, bis jemand den Vorschlag genehmigt. Er entsteht auf dem Computer eines Mitglieds, das zugestimmt hat, sonst mit dem eigenen KI-Schlüssel Ihrer Organisation.",
         "nobodyAgreed": "Es entstehen keine Vorschläge: Ihre Organisation hat keinen eigenen KI-Schlüssel, und kein Mitglied hat der Nutzung seines Computers zugestimmt.",
         "summary": "Ändert sich eine in einem Skill zitierte Vorschrift, schlägt stella eine neue Formulierung vor. Nichts ändert sich, bis jemand den Vorschlag genehmigt.",
-        "title": "Vorschläge bei Gesetzesänderungen",
+        "title": "Bei Gesetzesänderungen Anpassungen vorschlagen",
         "unavailable": "Fügen Sie den eigenen KI-Schlüssel Ihrer Organisation hinzu oder erlauben Sie KI-Aktionen auf den Computern der Mitglieder.",
         "usedUpToday": "Die heutigen {limit} Vorschläge sind aufgebraucht. Die nächsten folgen morgen."
       },

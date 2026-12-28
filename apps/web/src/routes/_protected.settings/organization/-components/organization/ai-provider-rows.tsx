@@ -1,7 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -14,9 +13,9 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
+import { Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
-import { ListEmpty, ListItem } from "@stll/ui/list";
+import { ListItem } from "@stll/ui/list";
 import {
   Select,
   SelectItem,
@@ -30,7 +29,6 @@ import {
   canKeepSavedKey,
   createProviderCredentialDraft,
   getAvailableProviderKeys,
-  getNextAvailableProvider,
   hasProviderCredentialChanges,
   isProviderValue,
   isStoredProviderDraft,
@@ -60,6 +58,11 @@ import {
   AIProviderRowsFrame,
   ProviderKeyNeedPending,
 } from "./ai-provider-rows.pending";
+import {
+  ProviderChoices,
+  ProviderMark,
+  ProviderSource,
+} from "./ai-provider-source";
 
 export const AIProviderRows = ({
   children,
@@ -72,55 +75,24 @@ export const AIProviderRows = ({
   storedProviders = EMPTY_PROVIDERS,
   setupErrorCode,
 }: AIProviderRowsProps) => {
-  const t = useTranslations("organization.aiConfig");
-  const common = useTranslations("common");
-  const keyNeedLine = () => {
-    switch (keyNeed) {
-      case "reading":
-        return <ProviderKeyNeedPending />;
-      case "unknown":
-        return undefined;
-      case "builtIn":
-      case "keyRequired":
-      case "ownKeys":
-        return t(`keyNeed.${keyNeed}`);
-      default:
-        keyNeed satisfies never;
-        return panic("Unhandled provider key need");
-    }
-  };
-  const nextProvider = getNextAvailableProvider({
-    offered: ORGANIZATION_PROVIDER_KEYS,
-    providers,
-  });
+  const focusProvider = useRef<ProviderValue | null>(null);
   return (
     <AIProviderRowsFrame
-      description={keyNeedLine()}
-      addAction={
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={disabled || nextProvider === null}
-          disabledReason={disabled ? common("saving") : t("allProvidersAdded")}
-          onClick={() => {
-            if (nextProvider) {
-              onChange([
-                ...providers,
-                createProviderCredentialDraft(nextProvider),
-              ]);
-            }
-          }}
-        >
-          <PlusIcon />
-          {t("addProvider")}
-        </Button>
+      description={
+        keyNeed === "reading" ? <ProviderKeyNeedPending /> : undefined
       }
     >
-      {providers.length === 0 && <ListEmpty>{t("noProviders")}</ListEmpty>}
+      <ProviderSource need={keyNeed} empty={providers.length === 0} />
       {providers.map((draft) => (
         <AIProviderRow
           key={draft.provider}
           draft={draft}
+          keyFieldRef={(input) => {
+            if (input && focusProvider.current === draft.provider) {
+              focusProvider.current = null;
+              input.focus();
+            }
+          }}
           disabled={disabled}
           modes={
             roleSelections === null
@@ -168,6 +140,19 @@ export const AIProviderRows = ({
           onRemove={onRemove}
         />
       ))}
+      <ProviderChoices
+        need={keyNeed}
+        empty={providers.length === 0}
+        disabled={disabled}
+        available={getAvailableProviderKeys({
+          offered: ORGANIZATION_PROVIDER_KEYS,
+          providers,
+        })}
+        onChoose={(provider) => {
+          focusProvider.current = provider;
+          onChange([...providers, createProviderCredentialDraft(provider)]);
+        }}
+      />
       {children}
     </AIProviderRowsFrame>
   );
@@ -234,6 +219,7 @@ type AIProviderRowsProps = {
 };
 
 type AIProviderRowProps = {
+  keyFieldRef: (input: HTMLInputElement | null) => void;
   draft: ProviderCredentialDraft;
   removalImpact: "provider" | "configuration";
   dirty: boolean;
@@ -247,6 +233,7 @@ type AIProviderRowProps = {
 };
 
 function AIProviderRow({
+  keyFieldRef,
   draft,
   removalImpact,
   dirty,
@@ -278,6 +265,7 @@ function AIProviderRow({
   return (
     <ListItem className="flex-col items-stretch">
       <div className={AI_PROVIDER_ROW_LINE_CLASS}>
+        <ProviderMark provider={draft.provider} />
         {editable ? (
           <>
             <Select
@@ -302,6 +290,7 @@ function AIProviderRow({
             </Select>
             <div className="min-w-36 flex-1">
               <SecretInput
+                ref={keyFieldRef}
                 aria-invalid={needsKeyRetyped(draft)}
                 aria-label={t("apiKey")}
                 autoComplete="off"

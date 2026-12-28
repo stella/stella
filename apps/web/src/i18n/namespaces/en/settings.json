@@ -193,7 +193,7 @@
       "apiKeyUpdatePlaceholder": "Enter new key to update",
       "azure": {
         "addDeployment": "Add deployment",
-        "chooseDeployments": "Choose an Azure deployment for each required mode under Advanced.",
+        "chooseDeployments": "Choose an Azure deployment for each required mode under Models by task.",
         "chooseFamily": "Choose the deployment’s model family first.",
         "deploymentDuplicate": "{deployment} is already listed.",
         "deploymentInvalid": "A deployment name starts with a letter or digit and uses only letters, digits, dots, hyphens and underscores, up to 64 characters.",
@@ -212,6 +212,7 @@
       "baseUrl": "Base URL",
       "bedrockModelNotEnabled": "Check model availability in the selected AWS region, model access and your IAM permissions. Enable or choose an accessible model, then retry.",
       "changedMeanwhile": "The AI settings changed in the meantime. Check them and save again.",
+      "changedModels": "{count, number} changed",
       "chooseModelsSubtitle": "Pick a model for each role. Prices update on the right.",
       "chooseModelsTitle": "Choose models",
       "configure": "Configure",
@@ -243,21 +244,22 @@
       "editProviders": "Edit providers",
       "endpoint": "Endpoint",
       "endpointDescription": "Use the Azure OpenAI or Azure Foundry /openai/v1 endpoint. stella stores the normalized endpoint.",
+      "fromStella": "Models from stella",
       "googleApiNotEnabled": "Enable the Generative Language API in the Google Cloud project that owns this key, then retry.",
       "googleKeyRestricted": "Check this key’s API, IP address and referrer restrictions in Google Cloud. Allow the required API and your server’s requests, then retry.",
       "keyFormatHint": "This key has an unusual format for {provider}. Save to check it with the provider.",
       "keyNeed": {
         "builtIn": "Optional. Without a key of your own, AI in this organization runs on models provided by stella.",
-        "keyRequired": "AI in this organization needs a provider key. Add one to turn AI on.",
+        "keyRequired": "AI needs a provider key to work.",
         "ownKeys": "AI in this organization runs on the keys below."
       },
       "modelForRole": "{role} model",
       "modelIdPlaceholder": "Search models",
+      "modelsByTask": "Models by task",
       "modelsDescription": "Choose a provider and one offered multimodal model for each AI category.",
       "modelsPanel": "Modes",
       "newApiKey": "New API key",
       "noModelResults": "No matching offered models",
-      "noProviders": "No provider keys added.",
       "openAICompatible": {
         "addModel": "Add model",
         "checkFailed": "The server did not pass the check. Review its base URL, key and models.",
@@ -292,6 +294,7 @@
       "openrouterNoCredits": "Add credits in OpenRouter billing, then retry.",
       "overrideRoles": "Override roles",
       "overrideRolesDescription": "Choose which roles use this key, then choose a model for each role. Unselected roles use the platform default.",
+      "ownProvider": "Your own provider",
       "prices": {
         "azureManaged": "Deployment pricing is managed in Azure.",
         "empty": "Add a provider to see model prices",
@@ -310,7 +313,7 @@
       "providerKeyInvalid": "{provider} rejected the key. Double-check it before saving.",
       "providerKeyInvalidShort": "Invalid",
       "providerModes": "Used for: {modes}",
-      "providerModesNone": "Not used for any mode. Assign it to a mode under Advanced.",
+      "providerModesNone": "Not used for any mode. Assign it to a mode under Models by task.",
       "providerSetupConsole": "Open provider settings",
       "providersPanel": "Providers",
       "removeLastProviderConfirm": "Remove {provider}? This also resets the custom AI model choices.",
@@ -329,14 +332,15 @@
       "selectAtLeastOneRole": "Select at least one role for this key.",
       "selectModelForEachRole": "Add a provider and select a model for each category.",
       "selectedProvider": "{provider}",
-      "usingDefaults": "Using defaults"
+      "usingDefaults": "Using defaults",
+      "yourAI": "Your AI"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} characters",
       "description": "These instructions apply to every AI conversation in your organization and take priority over personal preferences. Changes apply from the next message. Use them for compliance rules, data handling, and formatting standards.",
       "placeholder": "For example: Always cite the exact provision. Never put client names in drafts.",
       "summary": "Apply to every AI conversation and take priority over personal preferences.",
-      "title": "Organization instructions",
+      "title": "Firm instructions",
       "tooLong": "Instructions must be at most {maxLength} characters."
     },
     "createdSwitchPrompt": "<bdi>{name}</bdi> has been created. Switch to it to set it up and invite members.",
@@ -735,12 +739,20 @@
       "aiClientsPolicyDescription": "Choose who can connect AI assistants to this organization's data: Claude, ChatGPT, Claude Code, Codex, the stella CLI and API keys. stella's own apps are not affected. Owners and admins can always connect them.",
       "aiPage": {
         "addKey": "Add key",
-        "behaviour": "How AI works",
+        "behaviour": "Firm rules",
+        "cloud": "stella cloud",
+        "computers": "Members’ computers first",
+        "instructionsSet": "Set",
+        "keyless": "No key needed",
+        "nativeReader": "stella reads web pages without a separate service when web search is available.",
+        "readPages": "Read web pages",
         "runs": "Where AI runs",
         "saveIncomplete": "Some changes were not saved.",
+        "searchWeb": "Search the web",
         "services": "Other services",
-        "sharedKey": "Shared key in use",
-        "unsavedSections": "Unsaved changes: {sections}"
+        "translateDocuments": "Translate documents",
+        "unsavedSections": "Unsaved changes: {sections}",
+        "viaStella": "Via stella"
       },
       "anonymization": {
         "addPlaceholder": "Name or word",
@@ -1012,7 +1024,7 @@
         "firm": "Firm guidelines",
         "ledes": "Electronic billing (LEDES)",
         "openSkills": "Open skills",
-        "title": "Billing drafts",
+        "title": "Draft invoices with AI",
         "toggle": "Write drafts with AI"
       },
       "citationStyle": {
@@ -1104,7 +1116,7 @@
         "description": "When a provision cited in a skill changes, stella suggests new wording, at most 5 times a day. Nothing changes until someone approves it. It is written on the computer of a member who agreed, otherwise with your organization's own AI key.",
         "nobodyAgreed": "No suggestions are being written: your organization has no AI key of its own and no member has agreed to use their computer.",
         "summary": "When a provision cited in a skill changes, stella suggests new wording. Nothing changes until someone approves it.",
-        "title": "Suggestions when the law changes",
+        "title": "Suggest edits when the law changes",
         "unavailable": "Add your organization's own AI key, or allow AI actions on members' computers.",
         "usedUpToday": "Today's {limit} suggestions have been used. The next ones will follow tomorrow."
       },

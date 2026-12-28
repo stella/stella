@@ -193,7 +193,7 @@
       "apiKeyUpdatePlaceholder": "Digite a nova chave para atualizar",
       "azure": {
         "addDeployment": "Adicionar implantação",
-        "chooseDeployments": "Em Avançado, escolha uma implantação do Azure para cada modo obrigatório.",
+        "chooseDeployments": "Em Modelos por tarefa, escolha uma implantação do Azure para cada modo obrigatório.",
         "chooseFamily": "Escolha primeiro a família de modelos da implantação.",
         "deploymentDuplicate": "{deployment} já está na lista.",
         "deploymentInvalid": "O nome de uma implantação começa com uma letra ou um dígito e usa apenas letras, dígitos, pontos, hifens e sublinhados, com até 64 caracteres.",
@@ -212,6 +212,7 @@
       "baseUrl": "URL base",
       "bedrockModelNotEnabled": "Confira a disponibilidade do modelo na região da AWS selecionada, o acesso ao modelo e suas permissões do IAM. Ative um modelo ou escolha um modelo acessível e tente novamente.",
       "changedMeanwhile": "As configurações de IA mudaram nesse meio-tempo. Confira-as e salve novamente.",
+      "changedModels": "Alterações: {count, number}",
       "chooseModelsSubtitle": "Escolha um modelo para cada função. Os preços são atualizados à direita.",
       "chooseModelsTitle": "Escolha modelos",
       "configure": "Configurar",
@@ -243,21 +244,22 @@
       "editProviders": "Editar provedores",
       "endpoint": "Endpoint",
       "endpointDescription": "Use o endpoint /openai/v1 do Azure OpenAI ou Azure Foundry. stella armazena o endpoint normalizado.",
+      "fromStella": "Modelos da stella",
       "googleApiNotEnabled": "Ative a Generative Language API no projeto do Google Cloud ao qual esta chave pertence e tente novamente.",
       "googleKeyRestricted": "Confira as restrições de API, endereços IP e sites de referência desta chave no Google Cloud. Permita a API necessária e as solicitações do seu servidor e tente novamente.",
       "keyFormatHint": "Esta chave tem um formato incomum para {provider}. Salve para verificá-la com o provedor.",
       "keyNeed": {
         "builtIn": "Opcional. Sem uma chave própria, a IA desta organização usa modelos fornecidos pela stella.",
-        "keyRequired": "A IA desta organização precisa de uma chave de provedor. Adicione uma para ativar a IA.",
+        "keyRequired": "A IA precisa de uma chave de provedor para funcionar.",
         "ownKeys": "A IA desta organização usa as chaves abaixo."
       },
       "modelForRole": "Modelo {role}",
       "modelIdPlaceholder": "Pesquisar modelos",
+      "modelsByTask": "Modelos por tarefa",
       "modelsDescription": "Escolha um fornecedor e um modelo multimodal oferecido para cada categoria de IA.",
       "modelsPanel": "Modelos",
       "newApiKey": "Nova chave de API",
       "noModelResults": "Nenhum modelo oferecido correspondente",
-      "noProviders": "Nenhuma chave de provedor adicionada.",
       "openAICompatible": {
         "addModel": "Adicionar modelo",
         "checkFailed": "O servidor não passou na verificação. Revise a URL base, a chave e os modelos.",
@@ -292,6 +294,7 @@
       "openrouterNoCredits": "Adicione créditos na seção de faturamento do OpenRouter e tente novamente.",
       "overrideRoles": "Substituir funções",
       "overrideRolesDescription": "Escolha quais funções usam essa chave e escolha um modelo para cada função. As funções não selecionadas usam o padrão da plataforma.",
+      "ownProvider": "Seu próprio provedor",
       "prices": {
         "azureManaged": "Os preços da implantação são gerenciados no Azure.",
         "empty": "Adicione um fornecedor para ver os preços dos modelos",
@@ -310,7 +313,7 @@
       "providerKeyInvalid": "{provider} rejeitou a chave. Verifique novamente antes de salvar.",
       "providerKeyInvalidShort": "Inválido",
       "providerModes": "Usada para: {modes}",
-      "providerModesNone": "Não é usada em nenhum modo. Atribua-a a um modo em Avançado.",
+      "providerModesNone": "Não é usada em nenhum modo. Atribua-a a um modo em Modelos por tarefa.",
       "providerSetupConsole": "Abrir as configurações do provedor",
       "providersPanel": "Provedores",
       "removeLastProviderConfirm": "Remover {provider}? Isso também redefine a seleção personalizada de modelos de IA.",
@@ -329,14 +332,15 @@
       "selectAtLeastOneRole": "Selecione pelo menos uma função para esta chave.",
       "selectModelForEachRole": "Adicione um provedor e selecione um modelo para cada categoria.",
       "selectedProvider": "{provider}",
-      "usingDefaults": "Usando os padrões"
+      "usingDefaults": "Usando os padrões",
+      "yourAI": "Sua IA"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} caracteres",
       "description": "Estas instruções se aplicam a todas as conversas com IA na sua organização e têm prioridade sobre as preferências pessoais. As alterações valem a partir da próxima mensagem. Use-as para regras de conformidade, tratamento de dados e padrões de formatação.",
       "placeholder": "Por exemplo: Sempre cite o dispositivo exato. Nunca inclua nomes de clientes nas minutas.",
       "summary": "Aplicam-se a todas as conversas com IA e têm prioridade sobre as preferências pessoais.",
-      "title": "Instruções da organização",
+      "title": "Instruções do escritório",
       "tooLong": "As instruções devem ter no máximo {maxLength} caracteres."
     },
     "createdSwitchPrompt": "A organização <bdi>{name}</bdi> foi criada. Mude para ela para configurá-la e convidar membros.",
@@ -735,12 +739,20 @@
       "aiClientsPolicyDescription": "Escolha quem pode conectar assistentes de IA aos dados desta organização: Claude, ChatGPT, Claude Code, Codex, a CLI do stella e chaves de API. Os aplicativos do próprio stella não são afetados. Proprietários e administradores sempre podem fazer isso.",
       "aiPage": {
         "addKey": "Adicionar chave",
-        "behaviour": "Como a IA funciona",
+        "behaviour": "Regras do escritório",
+        "cloud": "Nuvem da stella",
+        "computers": "Primeiro nos computadores dos membros",
+        "instructionsSet": "Definidas",
+        "keyless": "Sem chave",
+        "nativeReader": "Quando a pesquisa na web está disponível, a stella lê páginas sem um serviço adicional.",
+        "readPages": "Ler páginas da web",
         "runs": "Onde a IA é executada",
         "saveIncomplete": "Algumas alterações não foram salvas.",
+        "searchWeb": "Pesquisar na web",
         "services": "Outros serviços",
-        "sharedKey": "Chave compartilhada em uso",
-        "unsavedSections": "Alterações não salvas: {sections}"
+        "translateDocuments": "Traduzir documentos",
+        "unsavedSections": "Alterações não salvas: {sections}",
+        "viaStella": "Pela stella"
       },
       "anonymization": {
         "addPlaceholder": "Nome ou palavra",
@@ -1012,7 +1024,7 @@
         "firm": "Diretrizes do escritório",
         "ledes": "Faturamento eletrônico (LEDES)",
         "openSkills": "Abrir habilidades",
-        "title": "Rascunhos de faturamento",
+        "title": "Preparar rascunhos de faturas com IA",
         "toggle": "Redigir rascunhos com IA"
       },
       "citationStyle": {
@@ -1104,7 +1116,7 @@
         "description": "Quando uma disposição citada em uma habilidade muda, a stella sugere uma nova redação, no máximo 5 vezes por dia. Nada muda até que alguém aprove a sugestão. Ela é escrita no computador de um membro que concordou; caso contrário, com a chave de IA própria da sua organização.",
         "nobodyAgreed": "Nenhuma sugestão está sendo escrita: sua organização não tem uma chave de IA própria e nenhum membro concordou com o uso do próprio computador.",
         "summary": "Quando uma disposição citada em uma habilidade muda, a stella sugere uma nova redação. Nada muda até que alguém aprove a sugestão.",
-        "title": "Sugestões quando a lei muda",
+        "title": "Sugerir edições quando a lei mudar",
         "unavailable": "Adicione a chave de IA própria da sua organização ou permita ações de IA nos computadores dos membros.",
         "usedUpToday": "As {limit} sugestões de hoje foram usadas. As próximas virão amanhã."
       },

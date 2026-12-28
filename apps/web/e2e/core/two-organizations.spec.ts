@@ -101,6 +101,12 @@ const typeWhileAnotherTabSwitches = async ({
 }: TwoTabsOptions) => {
   const named = watchNamedMembers(page);
   await page.goto("/settings/organization/models", { waitUntil: "commit" });
+  await page
+    .getByRole("button", {
+      name: `${messages.organization.aiInstructions.title} ${messages.common.none}`,
+      exact: true,
+    })
+    .click(ready);
   const text = page.getByRole("region", {
     name: messages.markdownEditor.rawLabel,
   });

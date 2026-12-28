@@ -246,7 +246,7 @@ export const useAIConfigForm = ({
     dirtyAuxiliarySections.every((section) => section.canSave);
 
   // Chat can use the change at once; the declared write reads the rest again.
-  const showAvailability = (configured: boolean) => {
+  const showSavedProvider = () => {
     if (config !== null) {
       queryClient.setQueryData(
         aiAvailabilityOptions({ organizationId, userId }).queryKey,
@@ -254,7 +254,7 @@ export const useAIConfigForm = ({
           updateCachedAIAvailability({
             current,
             instanceProvisioned: config.instanceProvisioned,
-            orgConfigured: configured,
+            orgConfigured: true,
           }),
       );
     }
@@ -307,7 +307,11 @@ export const useAIConfigForm = ({
       return "failed";
     }
     takeSaved(sent.value);
-    showAvailability(sent.value.type === "saved");
+    // After removal only the server knows whether the firm can use
+    // instance models. Keep the answer from the resource refetch.
+    if (sent.value.type === "saved") {
+      showSavedProvider();
+    }
     setFeedback({ status: "idle" });
     return "saved";
   };

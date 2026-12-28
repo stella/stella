@@ -193,7 +193,7 @@
       "apiKeyUpdatePlaceholder": "Sisestage uus võti selle asendamiseks",
       "azure": {
         "addDeployment": "Lisa juurutus",
-        "chooseDeployments": "Valige jaotises „Täpsemad seaded“ igale nõutud režiimile Azure’i juurutus.",
+        "chooseDeployments": "Valige jaotises „Mudelid ülesande järgi“ igale nõutud režiimile Azure’i juurutus.",
         "chooseFamily": "Valige kõigepealt juurutuse mudeliperekond.",
         "deploymentDuplicate": "{deployment} on juba loendis.",
         "deploymentInvalid": "Juurutuse nimi algab tähe või numbriga ja sisaldab ainult tähti, numbreid, punkte, sidekriipse ja alakriipse, kuni 64 märki.",
@@ -212,6 +212,7 @@
       "baseUrl": "Põhi-URL",
       "bedrockModelNotEnabled": "Kontrollige mudeli saadavust valitud AWS-i piirkonnas, mudelile juurdepääsu ja oma IAM-i õigusi. Lubage mudel või valige ligipääsetav mudel ja proovige uuesti.",
       "changedMeanwhile": "AI seadistus on vahepeal muutunud. Kontrollige seda ja salvestage uuesti.",
+      "changedModels": "Muudetud: {count, number}",
       "chooseModelsSubtitle": "Vali igale rollile mudel. Hinnad uuenevad paremal.",
       "chooseModelsTitle": "Vali mudelid",
       "configure": "Seadista",
@@ -243,21 +244,22 @@
       "editProviders": "Muuda teenusepakkujaid",
       "endpoint": "Lõpp-punkt",
       "endpointDescription": "Kasuta Azure OpenAI või Azure Foundry /openai/v1 endpointi. stella salvestab normaliseeritud endpointi.",
+      "fromStella": "stella mudelid",
       "googleApiNotEnabled": "Lubage Generative Language API selles Google Cloudi projektis, millele võti kuulub, ja proovige uuesti.",
       "googleKeyRestricted": "Kontrollige Google Cloudis selle võtme API-, IP-aadressi- ja viitavate veebisaitide piiranguid. Lubage vajalik API ja oma serveri päringud ning proovige uuesti.",
       "keyFormatHint": "Selle võtme vorming on teenusepakkuja {provider} puhul ebatavaline. Salvestage võti, et seda teenusepakkujaga kontrollida.",
       "keyNeed": {
         "builtIn": "Valikuline. Oma võtmeta kasutab selle organisatsiooni tehisintellekt stella pakutavaid mudeleid.",
-        "keyRequired": "Selle organisatsiooni tehisintellekt vajab teenusepakkuja võtit. Lisa võti, et tehisintellekt sisse lülitada.",
+        "keyRequired": "Tehisintellekti tööks on vaja teenusepakkuja võtit.",
         "ownKeys": "Selle organisatsiooni tehisintellekt kasutab allolevaid võtmeid."
       },
       "modelForRole": "Rolli {role} mudel",
       "modelIdPlaceholder": "Otsi mudeleid",
+      "modelsByTask": "Mudelid ülesande järgi",
       "modelsDescription": "Vali iga AI-kategooria jaoks teenusepakkuja ja üks pakutud multimodaalne mudel.",
       "modelsPanel": "Režiimid",
       "newApiKey": "Uus API võti",
       "noModelResults": "Sobivaid pakutud mudeleid ei leitud",
-      "noProviders": "Teenusepakkujate võtmeid pole veel lisatud.",
       "openAICompatible": {
         "addModel": "Lisa mudel",
         "checkFailed": "Server ei läbinud kontrolli. Kontrollige selle põhi-URL-i, võtit ja mudeleid.",
@@ -292,6 +294,7 @@
       "openrouterNoCredits": "Lisage OpenRouteri arveldusjaotises krediiti ja proovige uuesti.",
       "overrideRoles": "Alista rollid",
       "overrideRolesDescription": "Vali, millised rollid kasutavad seda võtit, ja seejärel iga rolli mudel. Valimata rollid kasutavad platvormi vaikevalikut.",
+      "ownProvider": "Teie teenusepakkuja",
       "prices": {
         "azureManaged": "Juurutuse hinnad hallatakse Azure'is.",
         "empty": "Lisage teenusepakkuja, et näha mudelihindu",
@@ -310,7 +313,7 @@
       "providerKeyInvalid": "{provider} keeldus võtmest. Kontrollige seda enne salvestamist.",
       "providerKeyInvalidShort": "Vigane",
       "providerModes": "Kasutatakse režiimides: {modes}",
-      "providerModesNone": "Ei kasutata üheski režiimis. Määra see režiimile jaotises Täpsemad seaded.",
+      "providerModesNone": "Ei kasutata üheski režiimis. Määra see režiimile jaotises Mudelid ülesande järgi.",
       "providerSetupConsole": "Ava teenusepakkuja seaded",
       "providersPanel": "Teenusepakkujad",
       "removeLastProviderConfirm": "Kas eemaldada {provider}? See lähtestab ka kohandatud tehisintellektimudelite valikud.",
@@ -329,14 +332,15 @@
       "selectAtLeastOneRole": "Vali selle võtme jaoks vähemalt üks roll.",
       "selectModelForEachRole": "Lisa teenusepakkuja ja vali iga kategooria jaoks mudel.",
       "selectedProvider": "{provider}",
-      "usingDefaults": "Kasutusel on vaikeseaded"
+      "usingDefaults": "Kasutusel on vaikeseaded",
+      "yourAI": "Teie tehisintellekt"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} märki",
       "description": "Need juhised kehtivad kõigile teie organisatsiooni AI-vestlustele ja on isiklikest eelistustest tähtsamad. Muudatused jõustuvad alates järgmisest sõnumist. Kasutage neid nõuetele vastavuse, andmetöötluse ja vorminduse reeglite määramiseks.",
       "placeholder": "Näiteks: Viita alati täpsele sättele. Ära kasuta kavandites klientide nimesid.",
       "summary": "Kehtivad kõigile AI-vestlustele ja on isiklikest eelistustest tähtsamad.",
-      "title": "Organisatsiooni juhised",
+      "title": "Büroo juhised",
       "tooLong": "Juhised võivad sisaldada kuni {maxLength} märki."
     },
     "createdSwitchPrompt": "Organisatsioon <bdi>{name}</bdi> on loodud. Vaheta sellele, et see seadistada ja liikmeid kutsuda.",
@@ -735,12 +739,20 @@
       "aiClientsPolicyDescription": "Valige, kes saab ühendada AI-assistente selle organisatsiooni andmetega: Claude, ChatGPT, Claude Code, Codex, stella CLI ja API-võtmed. See ei puuduta stella enda rakendusi. Omanikud ja administraatorid saavad neid alati ühendada.",
       "aiPage": {
         "addKey": "Lisa võti",
-        "behaviour": "Kuidas AI töötab",
+        "behaviour": "Büroo reeglid",
+        "cloud": "stella pilv",
+        "computers": "Esmalt liikmete arvutid",
+        "instructionsSet": "Määratud",
+        "keyless": "Võtit pole vaja",
+        "nativeReader": "Kui veebiotsing on saadaval, loeb stella veebilehti ilma lisateenuseta.",
+        "readPages": "Veebilehtede lugemine",
         "runs": "Kus AI töötab",
         "saveIncomplete": "Mõnda muudatust ei salvestatud.",
+        "searchWeb": "Veebiotsing",
         "services": "Muud teenused",
-        "sharedKey": "Kasutusel on jagatud võti",
-        "unsavedSections": "Salvestamata muudatused: {sections}"
+        "translateDocuments": "Dokumentide tõlkimine",
+        "unsavedSections": "Salvestamata muudatused: {sections}",
+        "viaStella": "stella kaudu"
       },
       "anonymization": {
         "addPlaceholder": "Nimi või sõna",
@@ -1012,7 +1024,7 @@
         "firm": "Büroo juhised",
         "ledes": "Elektrooniline arveldamine (LEDES)",
         "openSkills": "Ava oskused",
-        "title": "Arveldusmustandid",
+        "title": "Koosta tehisintellekti abil arvete mustandeid",
         "toggle": "Koosta mustandid AI abil"
       },
       "citationStyle": {
@@ -1104,7 +1116,7 @@
         "description": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust, kõige rohkem 5 korda päevas. Midagi ei muutu enne, kui keegi soovituse heaks kiidab. Soovitus kirjutatakse nõusoleku andnud liikme arvutis, muul juhul teie organisatsiooni enda AI-võtmega.",
         "nobodyAgreed": "Soovitusi ei kirjutata: teie organisatsioonil pole oma AI-võtit ja ükski liige pole andnud nõusolekut oma arvuti kasutamiseks.",
         "summary": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust. Midagi ei muutu enne, kui keegi soovituse heaks kiidab.",
-        "title": "Soovitused seaduse muutumisel",
+        "title": "Soovita seaduse muutumisel parandusi",
         "unavailable": "Lisage oma organisatsiooni enda AI-võti või lubage AI-toimingud liikmete arvutites.",
         "usedUpToday": "Tänased {limit} soovitust on kasutatud. Järgmised tulevad homme."
       },

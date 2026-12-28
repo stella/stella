@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { settingsRowIds } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
@@ -9,6 +10,7 @@ import {
   type VERIFICATION_DECISION_MODEL_COPY,
 } from "@/routes/_protected.settings/organization/-components/organization/available-setting-card.pending";
 
+import { AIFirmRule, useRuleValue } from "./ai-firm-rule";
 import {
   availableSettingSwitch,
   offersAvailableSetting,
@@ -35,6 +37,7 @@ export const AvailableSettingControl = ({
   onChange,
 }: AvailableSettingControlProps) => {
   const t = useTranslations();
+  const value = useRuleValue();
   const ids = settingsRowIds(copy.id);
   if (copy.whileUnavailable === "leftOut" && !offersAvailableSetting(setting)) {
     return null;
@@ -46,8 +49,26 @@ export const AvailableSettingControl = ({
     saving: "common.saving",
     unavailable: copy.unavailable,
   } as const satisfies Record<AvailableSettingDisabledBy, string>;
-  return (
+  const row = (
     <AvailableSettingFrame
+      detail={
+        copy.section !== null || view.unavailable || line !== undefined ? (
+          <span className="ms-1">
+            <DottedDetail
+              title={t(copy.title)}
+              detail={
+                copy.section === null
+                  ? t("settings.organization.lawSuggestions.description")
+                  : t(
+                      "settings.organization.verificationDecisionModel.description",
+                    )
+              }
+            >
+              {t("common.details")}
+            </DottedDetail>
+          </span>
+        ) : undefined
+      }
       control={
         <Switch
           aria-describedby={ids.description}
@@ -73,5 +94,17 @@ export const AvailableSettingControl = ({
       summary={copy.summary}
       title={copy.title}
     />
+  );
+  if (copy.section !== null || view.unavailable || line !== undefined) {
+    return row;
+  }
+  return (
+    <AIFirmRule
+      title={t(copy.title)}
+      detail={t("settings.organization.lawSuggestions.description")}
+      status={value(view.checked)}
+    >
+      <ul>{row}</ul>
+    </AIFirmRule>
   );
 };
