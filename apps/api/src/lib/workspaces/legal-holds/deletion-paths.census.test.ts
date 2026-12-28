@@ -326,6 +326,7 @@ const HOLD_FENCES = new Set([
   "lockAccountHoldFences",
   "lockLegalHoldOrganization",
   "lockOrganizationForWholeOrganizationWork",
+  "shareDepartingOrganizationFence",
   "shareLegalHoldFences",
 ]);
 /**

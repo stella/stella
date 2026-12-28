@@ -7,7 +7,6 @@ import { Temporal } from "@stll/time";
 import { member, user } from "@/api/db/auth-schema";
 import {
   BILLING_STATUS,
-  organizationSettings,
   sellerProfiles,
   TIME_ENTRY_SOURCE,
   timeTimers,
@@ -17,7 +16,8 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import {
   getTimePeriodLockError,
-  readTimePolicyOnTx,
+  TIME_POLICY_COLUMNS,
+  toTimePolicy,
 } from "@/api/lib/billing-time";
 import type { TimePolicy } from "@/api/lib/billing-time";
 import { DEPARTING_TIMER_TEXT } from "@/api/lib/billing/departing-timer-text";
@@ -52,18 +52,21 @@ const FALLBACK_TIMEZONE = "UTC";
 export const unrecordedTimers = (owner: TimerOwner) =>
   and(ownedTimers(owner), isNull(timeTimers.legacyTimeEntryId));
 
-/** The language the organization bills in: who reads the entry next bills it. */
-const readBillingLanguage = async (
+/**
+ * The time policy, which the departure holds, and the language the
+ * organization bills in: who reads the entry next bills it.
+ */
+const readBillingSettings = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
 ) => {
-  const [settings] = await tx
-    .select({ invoiceLanguage: organizationSettings.invoiceLanguage })
-    .from(organizationSettings)
-    .where(eq(organizationSettings.organizationId, organizationId))
-    .limit(1);
+  const settings = await tx.query.organizationSettings.findFirst({
+    where: { organizationId: { eq: organizationId } },
+    columns: { ...TIME_POLICY_COLUMNS, invoiceLanguage: true },
+  });
+  const policy = toTimePolicy(settings);
   if (settings?.invoiceLanguage) {
-    return settings.invoiceLanguage;
+    return { policy, language: settings.invoiceLanguage };
   }
   const [seller] = await tx
     .select({ country: sellerProfiles.country, vatId: sellerProfiles.vatId })
@@ -76,7 +79,7 @@ const readBillingLanguage = async (
       ),
     )
     .limit(1);
-  return invoiceLanguageForSeller(seller ?? null);
+  return { policy, language: invoiceLanguageForSeller(seller ?? null) };
 };
 
 /**
@@ -110,7 +113,7 @@ const openDayFor = (policy: TimePolicy, workedOn: string) =>
 
 type EntryNarrativeOptions = {
   description: string | null;
-  language: Awaited<ReturnType<typeof readBillingLanguage>>;
+  language: Awaited<ReturnType<typeof readBillingSettings>>["language"];
   /** The day of the work where the entry stands on another one. */
   movedFrom: string | null;
 };
@@ -174,8 +177,7 @@ export const recordDepartingTimers = async ({
     return;
   }
   const { organizationId, userId } = owner;
-  const policy = await readTimePolicyOnTx(tx, organizationId);
-  const language = await readBillingLanguage(tx, organizationId);
+  const { policy, language } = await readBillingSettings(tx, organizationId);
   const [person] = await tx
     .select({ timezoneId: user.timezoneId })
     .from(user)

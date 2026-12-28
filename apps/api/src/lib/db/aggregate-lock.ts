@@ -7664,6 +7664,35 @@ export const lockDepartingOrganizations = async ({
 };
 
 /**
+ * `lockDepartingOrganizations` for a removal, which departs from one
+ * organization and waits for it: its row, then its shared hold fence, in one
+ * statement. The caller notes the fence (`shareDepartingOrganizationFence`).
+ */
+export const lockDepartingOrganizationWithHoldFence = async (
+  tx: ExecuteTransaction,
+  organizationId: SafeId<"organization">,
+): Promise<"busy" | "locked"> => {
+  const history = lockHistory(tx);
+  assertAggregateLevelAvailable(history);
+  const lock = rowLock(
+    { aggregate: "organization", id: organizationId },
+    "key share",
+  );
+  assertLockOrder(history, lock, "block");
+  history.status = "acquiring";
+  const rows = executedRows(
+    await tx.execute(
+      sql`SELECT ordered.id FROM (SELECT ${organization.id} AS id FROM ${organization} WHERE ${organization.id} = ${organizationId} FOR KEY SHARE) ordered CROSS JOIN LATERAL (SELECT pg_advisory_xact_lock_shared(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(ordered.id))) fence`,
+    ),
+  );
+  if (rows.length > 0) {
+    retainLock(history, lock);
+  }
+  completeAcquisition(history);
+  return rows.length > 0 ? "locked" : "busy";
+};
+
+/**
  * The memberships that make the account an owner, with their organizations.
  * Only the memberships are locked: the deletion holds the organizations since
  * `lockDepartingOrganizations`.

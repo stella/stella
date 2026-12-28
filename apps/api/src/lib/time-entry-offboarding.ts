@@ -1,6 +1,7 @@
 import { APIError } from "better-auth/api";
 import { Result } from "better-result";
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { roundToBillingIncrement } from "@stll/api-contract/billing";
@@ -99,23 +100,47 @@ const lockedEntryKeptAuditEvent = ({
     },
   }) satisfies AuditEvent;
 
-/** The matters of the timers, also of those the person no longer reaches. */
-const timerMatters = async (
-  tx: Transaction,
-  owner: TimerOwner,
-  activeTimer: { workspaceId: SafeId<"workspace"> | null } | undefined,
-): Promise<SafeId<"workspace">[]> => {
-  const rows = await tx
-    .selectDistinct({ workspaceId: timeTimers.workspaceId })
-    .from(timeTimers)
-    .where(and(unrecordedTimers(owner), isNotNull(timeTimers.workspaceId)));
-  return [
-    ...new Set(
-      [activeTimer, ...rows].flatMap((row) =>
-        row?.workspaceId ? [row.workspaceId] : [],
+/**
+ * The entry a clock runs on, of which a person has at most one, and the
+ * matters of it and of the timers, also of those the person no longer reaches.
+ */
+const readRunningWork = async (tx: Transaction, owner: TimerOwner) => {
+  const rows = await unionAll(
+    tx
+      .select({
+        entryId: sql<SafeId<"timeEntry"> | null>`${timeEntries.id}`.as(
+          "entry_id",
+        ),
+        workspaceId: timeEntries.workspaceId,
+      })
+      .from(timeEntries)
+      .where(
+        and(
+          eq(timeEntries.organizationId, owner.organizationId),
+          eq(timeEntries.userId, owner.userId),
+          isNotNull(timeEntries.timerStartedAt),
+          isNull(timeEntries.timerStoppedAt),
+        ),
       ),
-    ),
-  ];
+    tx
+      .selectDistinct({
+        entryId: sql<SafeId<"timeEntry"> | null>`NULL::uuid`.as("entry_id"),
+        workspaceId: timeTimers.workspaceId,
+      })
+      .from(timeTimers)
+      .where(and(unrecordedTimers(owner), isNotNull(timeTimers.workspaceId))),
+  );
+  const running = rows.find((row) => row.entryId !== null);
+  return {
+    activeTimer: running?.entryId
+      ? { id: running.entryId, workspaceId: running.workspaceId }
+      : undefined,
+    workspaceIds: [
+      ...new Set(
+        rows.flatMap((row) => (row.workspaceId ? [row.workspaceId] : [])),
+      ),
+    ],
+  };
 };
 
 /**
@@ -143,21 +168,7 @@ export const closeRemovedMemberActiveTimer = async ({
 
   await lockWorkspaces?.(ownerTx);
 
-  const [activeTimer] = await ownerTx
-    .select({
-      id: timeEntries.id,
-      workspaceId: timeEntries.workspaceId,
-    })
-    .from(timeEntries)
-    .where(
-      and(
-        eq(timeEntries.organizationId, organizationId),
-        eq(timeEntries.userId, userId),
-        isNotNull(timeEntries.timerStartedAt),
-        isNull(timeEntries.timerStoppedAt),
-      ),
-    )
-    .limit(1);
+  const { activeTimer, workspaceIds } = await readRunningWork(ownerTx, owner);
 
   return await runScopedWorkInTransaction({
     tx: ownerTx,
@@ -165,7 +176,7 @@ export const closeRemovedMemberActiveTimer = async ({
     userId,
     workspaceScope: {
       type: WORKSPACE_ACCESS_MODE.explicit,
-      workspaceIds: await timerMatters(ownerTx, owner, activeTimer),
+      workspaceIds,
     },
     fn: async (tx) => {
       const recordAuditEvent = createBackgroundAuditRecorder({
@@ -306,6 +317,15 @@ export const closeRemovedMemberActiveTimer = async ({
             }
           }
         }
+      }
+      // Read in the person's scope: outside it a connection may see no timers.
+      const [held] = await tx
+        .select({ id: timeTimers.id })
+        .from(timeTimers)
+        .where(ownedTimers(owner))
+        .limit(1);
+      if (held === undefined) {
+        return Result.ok(undefined);
       }
       const now = new Date();
       await recordDepartingTimers({ tx, owner, now, cause, recordAuditEvent });

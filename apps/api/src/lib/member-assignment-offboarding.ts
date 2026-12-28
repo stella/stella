@@ -132,7 +132,7 @@ import {
   folioCollabRoomHeld,
   outboundActionHeld,
   readAccountContentMatterIds,
-  shareLegalHoldFences,
+  shareDepartingOrganizationFence,
 } from "@/api/lib/workspaces/legal-holds/holds";
 import type { AccountContentScope } from "@/api/lib/workspaces/legal-holds/holds";
 
@@ -651,16 +651,20 @@ const closeMemberExchanges = async ({
         eq(desktopEditSessions.status, "open"),
       ),
     );
-  await tx
-    .update(desktopEditHandoffs)
-    .set({ expiresAt: now, updatedAt: now })
-    .where(
-      and(
-        inArray(desktopEditHandoffs.workspaceId, scopedWorkspaces),
-        eq(desktopEditHandoffs.createdBy, userId),
-        sql`${desktopEditHandoffs.expiresAt} > ${now}`,
-      ),
-    );
+  // A removal from the organization ends the handoffs with the member's other
+  // credentials, later in this transaction.
+  if (scope.type !== "organization") {
+    await tx
+      .update(desktopEditHandoffs)
+      .set({ expiresAt: now, updatedAt: now })
+      .where(
+        and(
+          inArray(desktopEditHandoffs.workspaceId, scopedWorkspaces),
+          eq(desktopEditHandoffs.createdBy, userId),
+          sql`${desktopEditHandoffs.expiresAt} > ${now}`,
+        ),
+      );
+  }
   const signingScope = and(
     inArray(pdfSigningSessions.workspaceId, scopedWorkspaces),
     eq(pdfSigningSessions.createdBy, userId),
@@ -1932,23 +1936,26 @@ const clearMemberScopedData = async (options: ClearMemberScopedDataOptions) => {
           )
           .returning({ userId: desktopPresence.userId }),
       );
+      // The member's phones in this organization, with the keys their Lock
+      // Screen buttons act with.
+      const clearedPhones = scopedTx.$with("cleared_phones").as(
+        scopedTx
+          .delete(timerActivityDevices)
+          .where(
+            and(
+              eq(timerActivityDevices.organizationId, organizationId),
+              eq(timerActivityDevices.userId, userId),
+            ),
+          )
+          .returning({ userId: timerActivityDevices.userId }),
+      );
       await scopedTx
-        .with(clearedPresence)
+        .with(clearedPresence, clearedPhones)
         .delete(billingDraftUserSettings)
         .where(
           and(
             eq(billingDraftUserSettings.organizationId, organizationId),
             eq(billingDraftUserSettings.userId, userId),
-          ),
-        );
-      // The member's phones in this organization, with the keys their Lock
-      // Screen buttons act with.
-      await scopedTx
-        .delete(timerActivityDevices)
-        .where(
-          and(
-            eq(timerActivityDevices.organizationId, organizationId),
-            eq(timerActivityDevices.userId, userId),
           ),
         );
       await recordAuditEvent(scopedTx, [
@@ -2208,9 +2215,11 @@ export const removeOrganizationMemberInTransaction = async (
     reassignTo,
   }: Omit<RemoveOrganizationMemberOptions, "tx">,
 ) => {
-  // The organization before its hold fence, as work on a whole organization
-  // takes them, and the policy before the timers it records.
+  // Before the first row of the member: the signing sessions a hold retains
+  // stay. The policy comes before the timers it records.
   if (
+    (await shareDepartingOrganizationFence({ tx, organizationId })) ===
+      "busy" ||
     (await lockDepartingTimePolicies({
       tx,
       organizationIds: [organizationId],
@@ -2219,8 +2228,6 @@ export const removeOrganizationMemberInTransaction = async (
   ) {
     abortTransaction(memberCleanupBusy());
   }
-  // Before the first row of the member: the signing sessions a hold retains stay.
-  await shareLegalHoldFences({ tx, organizationIds: [organizationId] });
   await lockChatOwnerStoredContentTransitionOnTx(tx, {
     organizationId,
     userId,
@@ -2291,15 +2298,21 @@ export const removeOrganizationMemberInTransaction = async (
     memberId,
     recordAuditEvent,
   });
+  // One statement: PostgreSQL runs a data-modifying CTE even when its output
+  // is not read. The entries go after it: a write in progress holds the owner.
+  const clearedMarks = tx.$with("cleared_search_marks").as(
+    tx
+      .delete(searchHistoryTombstones)
+      .where(
+        and(
+          eq(searchHistoryTombstones.organizationId, organizationId),
+          eq(searchHistoryTombstones.userId, userId),
+        ),
+      )
+      .returning({ userId: searchHistoryTombstones.userId }),
+  );
   await tx
-    .delete(searchHistoryTombstones)
-    .where(
-      and(
-        eq(searchHistoryTombstones.organizationId, organizationId),
-        eq(searchHistoryTombstones.userId, userId),
-      ),
-    );
-  await tx
+    .with(clearedMarks)
     .delete(searchHistoryOwners)
     .where(
       and(

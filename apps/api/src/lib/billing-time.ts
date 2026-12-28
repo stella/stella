@@ -35,20 +35,22 @@ export type TimePolicy = {
   timeNarrativeRequired: boolean;
 };
 
-/** The policy as this transaction reads it: a departure holds it already. */
-export const readTimePolicyOnTx = async (
+/** The settings a time policy is read from. */
+export const TIME_POLICY_COLUMNS = {
+  timeMinimumUnitMinutes: true,
+  timeEditWindowDays: true,
+  timeLockedThroughMonth: true,
+  timeNarrativeRequired: true,
+} as const;
+
+const readTimePolicyOnTx = async (
   tx: Pick<Transaction, "query">,
   organizationId: SafeId<"organization">,
 ): Promise<TimePolicy> =>
   toTimePolicy(
     await tx.query.organizationSettings.findFirst({
       where: { organizationId: { eq: organizationId } },
-      columns: {
-        timeMinimumUnitMinutes: true,
-        timeEditWindowDays: true,
-        timeLockedThroughMonth: true,
-        timeNarrativeRequired: true,
-      },
+      columns: TIME_POLICY_COLUMNS,
     }),
   );
 
@@ -62,12 +64,9 @@ export const readTimePolicy = async ({
 
 type TimePolicySettings = Pick<
   typeof organizationSettings.$inferSelect,
-  | "timeMinimumUnitMinutes"
-  | "timeEditWindowDays"
-  | "timeLockedThroughMonth"
-  | "timeNarrativeRequired"
+  keyof typeof TIME_POLICY_COLUMNS
 >;
-const toTimePolicy = (settings: TimePolicySettings | undefined) => ({
+export const toTimePolicy = (settings: TimePolicySettings | undefined) => ({
   timeMinimumUnitMinutes:
     settings?.timeMinimumUnitMinutes ??
     DEFAULT_TIME_POLICY.timeMinimumUnitMinutes,

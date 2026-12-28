@@ -45,6 +45,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockChatThreadWithLegalHoldFence,
   lockDepartingOrganizations,
+  lockDepartingOrganizationWithHoldFence,
   lockLegalHoldOrganizations,
   lockOrganizationRowWithLegalHoldFence,
   readLockedLegalHolds,
@@ -166,6 +167,32 @@ export const shareLegalHoldFences = async ({
   organizationIds: readonly SafeId<"organization">[];
 }) => {
   await fenceOrganizations({ tx, organizationIds, mode: "share" });
+};
+
+/**
+ * Open a member's removal: the organization's row, then its shared fence, in
+ * one statement and in the order work on a whole organization takes them.
+ * "busy" when the organization is gone.
+ */
+export const shareDepartingOrganizationFence = async ({
+  tx,
+  organizationId,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+}): Promise<"busy" | "locked"> => {
+  const outcome = await lockDepartingOrganizationWithHoldFence(
+    tx,
+    organizationId,
+  );
+  const { fences } = holdStateOf(tx);
+  if (
+    outcome === "locked" &&
+    !holdsFence(fences.get(organizationId), "share")
+  ) {
+    fences.set(organizationId, "share");
+  }
+  return outcome;
 };
 
 /**

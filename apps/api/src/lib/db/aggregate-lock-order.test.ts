@@ -23,6 +23,7 @@ import {
   lockCitationGraphGate,
   lockCitationGraphGateWithin,
   lockDepartingOrganizations,
+  lockDepartingOrganizationWithHoldFence,
   lockDepartingTimePolicies,
   lockDepartingTimerOwner,
   lockTimerOwner,
@@ -539,6 +540,35 @@ describe("time policy before a member's timers", () => {
     expect(
       await rejectionOf(
         lockDepartingTimePolicies({ tx, ...departure(organizationId) }),
+      ),
+    ).toMatchObject({ message: "Aggregate lock rank inversion" });
+    expect(statements).toHaveLength(1);
+  });
+
+  test("a removal takes the organization with its hold fence, then the settings", async () => {
+    const { organizationId } = timerOwner();
+    const { tx, statements } = aggregateRecorder();
+    await lockDepartingOrganizationWithHoldFence(tx, organizationId);
+    await lockDepartingTimePolicies({ tx, ...departure(organizationId) });
+    expect(statements).toHaveLength(2);
+    expect(statements[0]?.sql).toMatch(
+      /FOR KEY SHARE\) ordered .*pg_advisory_xact_lock_shared/u,
+    );
+    expect(statements[1]?.sql).toContain("organization_settings");
+  });
+
+  test("the organization and its fence refuse once the settings are held", async () => {
+    const { organizationId } = timerOwner();
+    const { tx, statements } = aggregateRecorder();
+    await withAggregateLock({
+      aggregate: "organizationSettings",
+      id: organizationId,
+      mode: "share",
+      tx,
+    });
+    expect(
+      await rejectionOf(
+        lockDepartingOrganizationWithHoldFence(tx, organizationId),
       ),
     ).toMatchObject({ message: "Aggregate lock rank inversion" });
     expect(statements).toHaveLength(1);
