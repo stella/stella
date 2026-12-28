@@ -183,6 +183,8 @@
     "standingClauseKept": "Toto ustanovení už v dokumentu je, proto nebylo vloženo znovu.",
     "standingClauseStays": "Text tohoto návrhu je stále v dokumentu. Pokud ho nechcete, smažte ho tam.",
     "suggestionOutOfDate": "Text se od vytvoření návrhu změnil.",
+    "suggestionsNotSavable": "Tyto návrhy nelze uložit. Co jste přijali, je v dokumentu; ostatní návrhy jsou jen v tomto okně.",
+    "suggestionsNotSavedYet": "Dokud se návrhy neuloží, jsou jen v tomto okně.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Okomentovat odstavec} other {Okomentovat odstavec {label}}}",
       "commentOnSelection": "Okomentovat vybraný text",

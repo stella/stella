@@ -295,7 +295,7 @@ test.each(
 
 test.each([
   { terminal: "aborted", attempts: 1, outcome: "failed" },
-  { terminal: "refused", attempts: 1, outcome: "failed" },
+  { terminal: "refused", attempts: 1, outcome: "refused" },
   { terminal: "aborted", attempts: 2, outcome: "uncertain" },
   { terminal: "refused", attempts: 2, outcome: "uncertain" },
   { terminal: "timeout", attempts: 3, outcome: "uncertain" },

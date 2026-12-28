@@ -183,6 +183,8 @@
     "standingClauseKept": "Ez a rendelkezés már szerepel a dokumentumban, ezért nem lett újra beszúrva.",
     "standingClauseStays": "A javaslat szövege továbbra is a dokumentumban van. Ha nincs rá szüksége, ott törölje.",
     "suggestionOutOfDate": "A szöveg a javaslat létrehozása óta megváltozott.",
+    "suggestionsNotSavable": "Ezek a javaslatok nem menthetők. Amit elfogadott, az a dokumentumban van; a többi csak ebben az ablakban.",
+    "suggestionsNotSavedYet": "Amíg nincsenek mentve, a javaslatok csak ebben az ablakban vannak meg.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Megjegyzés hozzáadása egy bekezdéshez} other {Megjegyzés hozzáadása a(z) {label} bekezdéshez}}",
       "commentOnSelection": "Megjegyzés hozzáadása a kijelölt szöveghez",

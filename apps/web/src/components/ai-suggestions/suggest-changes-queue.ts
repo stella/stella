@@ -381,21 +381,54 @@ const captureCreateError = ({ cause }: CreateDocxSuggestionsError) => {
   });
 };
 
-const notifyCreateError = (error: CreateDocxSuggestionsError) => {
+/** What a notice adds about suggestions that stay listed in this page. */
+type ListedSuggestionsNotice = {
+  description?: string;
+  action?: { label: string; onClick: () => void };
+};
+
+const notifyCreateError = (
+  error: CreateDocxSuggestionsError,
+  listed: ListedSuggestionsNotice = {},
+) => {
   switch (error.type) {
     case CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit:
       notifyUserError(error, getTranslator()("docxReview.pendingLimitReached"));
       return;
     case CREATE_DOCX_SUGGESTIONS_ERROR.uncertain:
     case CREATE_DOCX_SUGGESTIONS_ERROR.failed:
+    case CREATE_DOCX_SUGGESTIONS_ERROR.refused:
       notifyUserProblem(
         "reported",
         getTranslator()("docxReview.persistFailed"),
+        listed,
       );
       return;
     default:
       error satisfies never;
       panic("Unhandled DOCX suggestion create error");
+  }
+};
+
+const listedSuggestionsNotice = (
+  error: CreateDocxSuggestionsError,
+  tryAgain: () => void,
+): ListedSuggestionsNotice => {
+  const t = getTranslator();
+  const action = { label: t("common.tryAgain"), onClick: tryAgain };
+  switch (error.type) {
+    case CREATE_DOCX_SUGGESTIONS_ERROR.failed:
+      return { action, description: t("docxReview.suggestionsNotSavedYet") };
+    // Whether they are stored is not known, so the notice does not say.
+    case CREATE_DOCX_SUGGESTIONS_ERROR.uncertain:
+      return { action };
+    case CREATE_DOCX_SUGGESTIONS_ERROR.refused:
+      return { description: t("docxReview.suggestionsNotSavable") };
+    case CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit:
+      return {};
+    default:
+      error satisfies never;
+      return panic("Unhandled DOCX suggestion create error");
   }
 };
 
@@ -405,18 +438,31 @@ const notifyCreateError = (error: CreateDocxSuggestionsError) => {
  *
  * Fire-and-forget and non-blocking: the in-memory review flow works
  * without this. Only acknowledged server ids can be resolved or reverted.
- * A lost acknowledgement triggers a bounded replay and a warning if
- * the outcome remains unknown.
+ * A lost acknowledgement triggers a bounded replay. When the batch is still
+ * not known to be stored, the person is told and may try again: the same
+ * request, so nothing is stored twice, and the decisions made by then follow.
  * Client ids are echoed as `ref`; `adoptServerIds` maps them back.
  * Returns the server ids, none when the batch is not known to be stored.
  */
-const persistQueuedSuggestions = async ({
-  queryClient,
-  workspaceId,
-  entityId,
-  chatThreadId,
-  items,
-}: PersistQueuedSuggestionsOptions): Promise<readonly string[]> => {
+const persistQueuedSuggestions = async (
+  options: PersistQueuedSuggestionsOptions,
+): Promise<readonly string[]> => {
+  const { queryClient, workspaceId, entityId, chatThreadId, items } = options;
+  const tryAgain = () => {
+    const refs = new Set(items.map(({ id }) => id));
+    const session = useReviewStore.getState().sessions[entityId];
+    // A new chat thread may have cleared the list meanwhile.
+    if (!session?.some(({ id }) => refs.has(id))) {
+      return;
+    }
+    detached(
+      trackReviewSessionWrite(
+        entityId,
+        persistQueuedSuggestions(options).then(() => undefined),
+      ),
+      "suggest-changes-queue.persist",
+    );
+  };
   const result = await createDocxSuggestionsRequest({
     queryClient,
     workspaceId,
@@ -426,16 +472,23 @@ const persistQueuedSuggestions = async ({
   });
   if (Result.isError(result)) {
     captureCreateError(result.error);
-    // The cards stay in this page, so a plain failure takes nothing away.
-    if (result.error.type !== CREATE_DOCX_SUGGESTIONS_ERROR.failed) {
-      notifyCreateError(result.error);
-    }
+    notifyCreateError(
+      result.error,
+      listedSuggestionsNotice(result.error, tryAgain),
+    );
     return [];
   }
   if (result.value === null) {
     return [];
   }
   const { refToId, createdAt } = result.value;
+  // A decision on a stored copy read back meanwhile was sent when it was made.
+  const unsentIds = new Set(
+    useReviewStore
+      .getState()
+      .sessions[entityId]?.filter(({ status }) => status !== "pending")
+      .map(({ id }) => refToId[id]),
+  );
   adoptServerIds({ entityId, refToId, createdAt });
 
   // Persist-window replay: the user can accept / reject a suggestion in the
@@ -462,7 +515,7 @@ const persistQueuedSuggestions = async ({
   }
   const replayTargets = session.filter(
     (item): item is ReviewSuggestion & { status: "accepted" | "rejected" } =>
-      serverIds.has(item.id) &&
+      unsentIds.has(item.id) &&
       (item.status === "accepted" || item.status === "rejected"),
   );
   if (replayTargets.length === 0) {
