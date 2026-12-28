@@ -7,7 +7,8 @@ import type { DocxEditorRef } from "@stll/folio-react";
 import { rejectPendingDocxSuggestionsRequest } from "@/components/ai-suggestions/docx-suggestion-persistence";
 import { readStanding } from "@/components/ai-suggestions/review-change-apply.logic";
 import {
-  isOwnDraftShown,
+  draftNoticeOf,
+  findShownDraft,
   settleDraftNotice,
   settleRefusedSuggestions,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
@@ -62,7 +63,11 @@ export const rejectPendingReview = async ({
       if (file === null) {
         panic("Persisted DOCX suggestions require a workspace file");
       }
-      const isDraftShown = isOwnDraftShown(reviewEntityId, readEditor());
+      const draftNotice = draftNoticeOf({
+        // Said below, in the same notice.
+        isStanding: false,
+        shownDraft: findShownDraft(reviewEntityId, readEditor()),
+      });
       const rejected = await rejectPendingDocxSuggestionsRequest({
         queryClient,
         ...file,
@@ -80,12 +85,7 @@ export const rejectPendingReview = async ({
         notifyUserError(rejected.error, t("docxReview.persistFailed"));
         return false;
       }
-      feedback.push(
-        settleDraftNotice(
-          rejected.value.landed,
-          isDraftShown ? "settled" : "due",
-        ),
-      );
+      feedback.push(settleDraftNotice(rejected.value.landed, draftNotice));
       settleRefusedSuggestions(reviewEntityId, rejected.value.refused);
       for (const refusal of rejected.value.refused) {
         refused.add(refusal.id);

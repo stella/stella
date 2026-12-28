@@ -54,11 +54,12 @@ const { adoptServerIds, resolveDocxSuggestionRequest } =
 const { undoAcceptedMembers } =
   await import("@/components/ai-suggestions/review-change-apply.logic");
 const {
+  draftNoticeOf,
   isLanded,
   replayResolvedSuggestions,
   settleChangeResolutions,
-  settleDraftNotice,
   settleRefusedSuggestions,
+  settleRejection,
   takeBackAccepted,
 } = await import("@/components/ai-suggestions/review-change-resolution.logic");
 const { docxSuggestionsOptions } =
@@ -868,12 +869,16 @@ const createReviewList = (server: Server, queryClient: Client) => {
     if (member?.status !== "pending") {
       return;
     }
-    const isDraftShown = page !== null && page.draft !== null;
-    if (isDraftShown && page.words.content().includes(text)) {
+    const shownDraft = page?.draft ?? null;
+    const isStanding =
+      page !== null &&
+      shownDraft !== null &&
+      page.words.content().includes(text);
+    if (isStanding) {
       // The review list's own tests hold it to this notice.
       server.tell(text);
     }
-    const draftNotice = isDraftShown ? "settled" : "due";
+    const draftNotice = draftNoticeOf({ isStanding, shownDraft });
     updateSuggestion(member.id, { status: "rejected", draftNotice });
     if (member.persisted !== true) {
       return;
@@ -884,7 +889,7 @@ const createReviewList = (server: Server, queryClient: Client) => {
           {
             member,
             resolve: async () =>
-              settleDraftNotice(
+              settleRejection(
                 await resolveDocxSuggestionRequest({
                   ...target,
                   suggestionId: member.id,
@@ -892,7 +897,11 @@ const createReviewList = (server: Server, queryClient: Client) => {
                   appliedMode: null,
                   draftApply: undefined,
                 }),
-                draftNotice,
+                {
+                  rejected: { ...member, draftNotice },
+                  readLive: () => rowOf(text),
+                  updateSuggestion,
+                },
               ),
             undo: async () => await Promise.resolve("synced"),
           },
@@ -1302,6 +1311,18 @@ const REJECTED_WHERE_ANOTHER_EDITOR_WROTE_IT: Step[] = [
   { do: "reject", text: "venue" },
 ];
 
+/** The rejection waits for the save on its way, which has the text, and the
+ *  person leaves before the answer. */
+const LEFT_BEFORE_THE_REJECTION_IS_ANSWERED: Step[] = [
+  { do: "accept", text: "venue", mode: "direct", isLost: false },
+  { do: "save" },
+  { do: "create row" },
+  { do: "undo" },
+  { do: "reject", text: "venue" },
+  { do: "arrive", which: 0 },
+  { do: "leave" },
+];
+
 /** The same draft, closed when its suggestion gets a row. */
 const CLOSED_BEFORE_THE_ROW: Step[] = [
   { do: "accept", text: "venue", mode: "direct", isLost: false },
@@ -1362,6 +1383,10 @@ test("a rejection before its suggestion has a row tells of the text in the close
     { do: "reject", text: "venue" },
     { do: "create row" },
   ]);
+});
+
+test("a rejection answered once its editor is closed tells of the text in the draft", async () => {
+  await expectOrder(LEFT_BEFORE_THE_REJECTION_IS_ANSWERED);
 });
 
 test("a save names the suggestions in its bytes, and a version accepts the ones in it, in every long order", async () => {

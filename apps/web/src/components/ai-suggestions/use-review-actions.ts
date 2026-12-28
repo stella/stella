@@ -52,13 +52,14 @@ import type {
   MemberApplyOutcomes,
 } from "@/components/ai-suggestions/review-change-apply.logic";
 import {
+  draftNoticeOf,
+  findShownDraft,
   isLanded,
-  isOwnDraftShown,
   reportSettled,
   reportTakenBack,
   settleChangeResolutions,
-  settleDraftNotice,
   settleRefusedSuggestions,
+  settleRejection,
   settleSkippedApplies,
   takeBackAccepted,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
@@ -829,9 +830,10 @@ export const useReviewActions = ({
         });
       }
     }
-    const isStanding = reportStanding(claimed);
-    const draftNotice =
-      isStanding || isOwnDraftShown(entityId, editor) ? "settled" : "due";
+    const draftNotice = draftNoticeOf({
+      isStanding: reportStanding(claimed),
+      shownDraft: findShownDraft(entityId, editor),
+    });
     // One without a row yet is sent once it has it, and is asked then.
     for (const { id } of claimed) {
       updateSuggestion(entityId, id, { draftNotice });
@@ -843,7 +845,7 @@ export const useReviewActions = ({
       .map((member): MemberResolution => ({
         member,
         resolve: async () =>
-          settleDraftNotice(
+          settleRejection(
             await resolveDocxSuggestionRequest({
               queryClient,
               workspaceId: persistedWorkspaceId(),
@@ -853,7 +855,12 @@ export const useReviewActions = ({
               appliedMode: null,
               draftApply: undefined,
             }),
-            draftNotice,
+            {
+              rejected: { ...member, draftNotice },
+              readLive,
+              updateSuggestion: (id, patch) =>
+                updateSuggestion(entityId, id, patch),
+            },
           ),
         undo: revertRequest(member),
       }));
@@ -930,6 +937,7 @@ export const useReviewActions = ({
         readAppliedEditor: undefined,
         applyMode: null,
         draftApply: undefined,
+        draftNotice: { type: "withdrawn" },
         skipReason: undefined,
       });
     }

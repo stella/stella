@@ -48,18 +48,20 @@ type ActiveDocxRegistration = {
  */
 export type ActiveDocxRegistrationToken = symbol;
 
-/** The editor of a document known only by its entity; null when none is open, or
- *  several files of it are and nothing says which is meant. */
-export const findActiveDocx = (
-  entityId: string,
-): ActiveDocxRegistration | null => {
-  const [first, ...others] = Object.entries(
+/** The open file of a document known only by its entity; null when none is open,
+ *  or several are and nothing says which is meant. */
+export const findActiveDocxKey = (entityId: string): string | null => {
+  const [first, ...others] = Object.keys(
     useActiveDocxStore.getState().byKey,
-  ).filter(([key]) => key.startsWith(activeDocxKey(entityId, "")));
-  return first === undefined || others.length > 0
-    ? null
-    : first[1].registration;
+  ).filter((key) => key.startsWith(activeDocxKey(entityId, "")));
+  return first === undefined || others.length > 0 ? null : first;
 };
+
+/** The editor of one file; undefined once it is closed. */
+export const readActiveDocx = (
+  key: string,
+): ActiveDocxRegistration | undefined =>
+  useActiveDocxStore.getState().byKey[key]?.registration;
 
 type State = {
   byKey: Record<

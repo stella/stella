@@ -3,13 +3,16 @@ import type { useTranslations } from "use-intl";
 
 import { stellaToast } from "@stll/ui/toast";
 
-import { findActiveDocx } from "@/components/ai-suggestions/active-docx-store";
+import {
+  findActiveDocxKey,
+  readActiveDocx,
+} from "@/components/ai-suggestions/active-docx-store";
 import { ACCEPTED_IN_DRAFT_KEYS } from "@/components/ai-suggestions/review-bar.logic";
 import type {
   DocxWriteResult,
   SkippedApplyFeedback,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
-import { notifyEditModeBlocked } from "@/components/docx/docx-edit-mode-notice";
+import { notifyDraftNotOpened } from "@/components/docx/docx-edit-mode-notice";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 
@@ -33,30 +36,34 @@ type NotifyReviewFeedbackOptions = {
 
 /** Opens the draft where the document is open; elsewhere only says it. */
 const showDraftNotice = ({ entityId, t }: NotifyReviewFeedbackOptions) => {
+  const add = (action?: { label: string; onClick: () => void }) =>
+    stellaToast.add({
+      title: t("docxReview.draftMayContainText"),
+      type: "warning",
+      action,
+    });
+  const fileKey = findActiveDocxKey(entityId);
+  if (fileKey === null || readActiveDocx(fileKey)?.editable === true) {
+    add();
+    return;
+  }
   const openDraft = async () => {
-    const docx = findActiveDocx(entityId);
-    if (docx === null) {
-      showDraftNotice({ entityId, t });
+    // Another file of the document can be the one open by now.
+    const docx = readActiveDocx(fileKey);
+    if (docx === undefined) {
+      add();
       return;
     }
     const editMode = await docx.requestEditMode();
     if (editMode.type === "blocked") {
-      notifyEditModeBlocked(editMode.reason, t);
+      notifyDraftNotOpened(editMode.reason, t);
     }
   };
-  const docx = findActiveDocx(entityId);
-  stellaToast.add({
-    title: t("docxReview.draftMayContainText"),
-    type: "warning",
-    action:
-      docx === null || docx.editable
-        ? undefined
-        : {
-            label: t("docxReview.openDraft"),
-            onClick: () => {
-              detached(openDraft(), "review-feedback.open-draft");
-            },
-          },
+  add({
+    label: t("docxReview.openDraft"),
+    onClick: () => {
+      detached(openDraft(), "review-feedback.open-draft");
+    },
   });
 };
 

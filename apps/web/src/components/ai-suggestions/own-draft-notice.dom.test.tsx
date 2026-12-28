@@ -32,6 +32,10 @@ const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { useDocxDraftStore } =
+  await import("@/components/docx/docx-draft-suggestions");
+const { openTestDraft } =
+  await import("@/components/docx/docx-draft-suggestions.test-fixtures");
 const { useActiveDocxStore } = await import("./active-docx-store");
 const { rejectPendingReview } = await import("./reject-pending-review");
 const { replayResolvedSuggestions } =
@@ -58,7 +62,7 @@ afterAll(async () => {
 });
 
 const ENTITY_ID = "019a0000-0000-7000-8000-000000000002";
-const { draftMayContainText, notApplied, openDraft, staleResolution } =
+const { blockedReadOnly, draftMayContainText, openDraft, staleResolution } =
   messages.docxReview;
 const USER = {
   activeOrganizationId: "organization",
@@ -105,9 +109,12 @@ const answerWith = (read: (request: Request) => object) => {
   );
 };
 
-const registerDocument = (answer: DocxEditModeResult, editable = false) => {
+const registerDocument = (
+  answer: DocxEditModeResult,
+  { editable = false, fileFieldId = "file" } = {},
+) => {
   const requestEditMode = mock(async () => await Promise.resolve(answer));
-  useActiveDocxStore.getState().registerEditor(ENTITY_ID, "file", {
+  useActiveDocxStore.getState().registerEditor(ENTITY_ID, fileFieldId, {
     editorRef: { current: null },
     requestEditMode,
     editable,
@@ -133,8 +140,15 @@ const clickAction = async () => {
   });
 };
 
-/** Rejects every member of one change in the review list. */
-const rejectMembers = async (count: 1 | 2) => {
+/** Rejects every member of one change in the review list; `next` follows while
+ *  the request is on its way. */
+const rejectMembers = async (
+  count: 1 | 2,
+  whileSent?: (
+    actions: ReturnType<typeof useReviewActions>,
+    change: ReviewChange,
+  ) => void,
+) => {
   const change: ReviewChange =
     count === 1
       ? { type: "single", id: "change", members: [suggestion(0)] }
@@ -171,6 +185,13 @@ const rejectMembers = async (count: 1 | 2) => {
   );
   await act(async () => {
     result.current.rejectChange(change);
+    const [rejected] =
+      useReviewStore.getState().sessions[ENTITY_ID] ?? panic("Nothing listed");
+    whileSent?.(result.current, {
+      type: "single",
+      id: "change",
+      members: [rejected ?? panic("Nothing listed")],
+    });
     await settleReviewSessionWrites(ENTITY_ID);
   });
 };
@@ -196,7 +217,36 @@ test("a draft that cannot be opened now says why", async () => {
   answerWith(() => MAYBE);
   await rejectMembers(1);
   await clickAction();
-  expect(titles()).toEqual([draftMayContainText, notApplied]);
+  expect(titles()).toEqual([draftMayContainText, blockedReadOnly]);
+});
+
+test("the button opens only the file it was shown for", async () => {
+  registerDocument({ type: "editing" });
+  answerWith(() => MAYBE);
+  await rejectMembers(1);
+  useActiveDocxStore.setState({ byKey: {} });
+  const requestOther = registerDocument(
+    { type: "editing" },
+    { fileFieldId: "other-file" },
+  );
+  await clickAction();
+  expect(requestOther).not.toHaveBeenCalled();
+  expect(shown().at(1)).toEqual({
+    title: draftMayContainText,
+    action: undefined,
+  });
+});
+
+test("a rejection taken back before its answer says nothing of the draft", async () => {
+  registerDocument({ type: "editing" });
+  answerWith(({ url }) =>
+    url.endsWith("/revert") ? { updated: true } : MAYBE,
+  );
+  await rejectMembers(1, (actions, change) => {
+    actions.revertChange(change);
+  });
+  expect(statuses()).toEqual(["pending"]);
+  expect(shown()).toEqual([]);
 });
 
 test("the button says it once more when the document was closed meanwhile", async () => {
@@ -212,7 +262,7 @@ test("the button says it once more when the document was closed meanwhile", asyn
 });
 
 test("a draft opened meanwhile needs no button", async () => {
-  registerDocument({ type: "editing" }, true);
+  registerDocument({ type: "editing" }, { editable: true });
   answerWith(() => MAYBE);
   await rejectMembers(1);
   expect(shown()).toEqual([{ title: draftMayContainText, action: undefined }]);
@@ -287,18 +337,37 @@ test("rejecting all says nothing when an earlier server does not", async () => {
 });
 
 test("a rejection sent once its suggestion has a row does not repeat what was said", async () => {
-  const replay = async (draftNotice: ReviewSuggestion["draftNotice"]) => {
+  const replay = async (
+    draftNotice: ReviewSuggestion["draftNotice"],
+    live?: ReviewSuggestion,
+  ) => {
     const { reported } = await replayResolvedSuggestions({
       entityId: ENTITY_ID,
       rows: [{ ...suggestion(0), status: "rejected", draftNotice }],
       resolve: async () => await Promise.resolve("maybe-in-draft"),
       revert: async () => await Promise.resolve("synced"),
-      readLive: () => undefined,
+      readLive: () => live,
       updateSuggestion: () => undefined,
       run: async (_, write) => await write(),
     });
     return reported;
   };
-  expect(await replay("due")).toEqual(["maybe-in-draft"]);
-  expect(await replay("settled")).toEqual(["synced"]);
+  expect(await replay({ type: "due" })).toEqual(["maybe-in-draft"]);
+  expect(await replay({ type: "told" })).toEqual(["synced"]);
+  // Taken back while the request was on its way.
+  expect(
+    await replay(
+      { type: "due" },
+      { ...suggestion(0), draftNotice: { type: "withdrawn" } },
+    ),
+  ).toEqual(["synced"]);
+  // Read again from the server before the rejection got there.
+  expect(await replay({ type: "due" }, suggestion(0))).toEqual([
+    "maybe-in-draft",
+  ]);
+  // Rejected in an editor that shows the draft, for as long as it is open.
+  const { draft } = openTestDraft({ entityId: ENTITY_ID });
+  expect(await replay({ type: "shown", draft })).toEqual(["synced"]);
+  useDocxDraftStore.setState({ drafts: new Map() });
+  expect(await replay({ type: "shown", draft })).toEqual(["maybe-in-draft"]);
 });

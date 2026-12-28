@@ -16,14 +16,20 @@ import {
   REVIEW_SUGGESTION_ORIGIN,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
-import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+import type {
+  DraftNotice,
+  ReviewSuggestion,
+} from "@/components/ai-suggestions/review-store";
 import {
+  findOpenDraft,
   isDraftOpen,
   noteDraftRevert,
-  readOpenDraft,
   refuseInApply,
 } from "@/components/docx/docx-draft-suggestions";
-import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
+import type {
+  DocxDraft,
+  DraftApply,
+} from "@/components/docx/docx-draft-suggestions";
 import type {
   DocxSuggestionRefusal,
   RefusedSuggestion,
@@ -43,16 +49,79 @@ export const isLanded = (
 const isRefusal = (result: DocxWriteResult): result is DocxSuggestionRefusal =>
   !isLanded(result) && result !== "failed" && result !== "pending-limit";
 
-/** Whether the document open here is the person's own unfinished draft, so that
- *  the editor itself says what it contains. */
-export const isOwnDraftShown = (entityId: string, editor: object | null) =>
-  editor !== null && readOpenDraft(entityId) !== null;
+/** The person's own unfinished draft, when the document open here is it. */
+export const findShownDraft = (entityId: string, editor: object | null) =>
+  editor === null ? null : findOpenDraft(entityId);
 
-/** One click is told at most once what became of its text. */
+type DraftNoticeOfOptions = {
+  /** They were told that the text stands in the document. */
+  isStanding: boolean;
+  shownDraft: DocxDraft | null;
+};
+
+/** What a rejection made now leaves to be said of the draft. */
+export const draftNoticeOf = ({
+  isStanding,
+  shownDraft,
+}: DraftNoticeOfOptions): DraftNotice => {
+  if (isStanding) {
+    return { type: "told" };
+  }
+  return shownDraft === null
+    ? { type: "due" }
+    : { type: "shown", draft: shownDraft };
+};
+
+const isDraftNoticeDue = (notice: DraftNotice): boolean => {
+  switch (notice.type) {
+    case "due":
+      return true;
+    case "told":
+    case "withdrawn":
+      return false;
+    case "shown":
+      return !isDraftOpen(notice.draft);
+    default:
+      notice satisfies never;
+      return panic(`Unhandled draft notice: ${String(notice)}`);
+  }
+};
+
+/** One click is told at most once what became of its text; `notice` is what is
+ *  left to be said when the answer arrives. */
 export const settleDraftNotice = <TResult extends DocxWriteResult>(
   result: TResult,
-  notice: ReviewSuggestion["draftNotice"],
-) => (result === "maybe-in-draft" && notice === "settled" ? "synced" : result);
+  notice: DraftNotice | undefined,
+) =>
+  result === "maybe-in-draft" &&
+  notice !== undefined &&
+  !isDraftNoticeDue(notice)
+    ? "synced"
+    : result;
+
+type SettleRejectionOptions = {
+  /** The row as it was rejected. */
+  rejected: ReviewSuggestion;
+  readLive: (id: string) => ReviewSuggestion | undefined;
+  updateSuggestion: (id: string, patch: Partial<ReviewSuggestion>) => void;
+};
+
+/** What a rejection came to, once it is answered. */
+export const settleRejection = <TResult extends DocxWriteResult>(
+  result: TResult,
+  { rejected, readLive, updateSuggestion }: SettleRejectionOptions,
+) => {
+  const live = readLive(rejected.id);
+  // A list read again while the rejection was on its way shows it as open.
+  if (
+    isLanded(result) &&
+    live?.status === "pending" &&
+    live.draftNotice === undefined
+  ) {
+    updateSuggestion(live.id, { status: "rejected" });
+  }
+  return settleDraftNotice(result, live?.draftNotice ?? rejected.draftNotice);
+};
 
 export type MemberResolution = {
   member: ReviewSuggestion;
@@ -133,7 +202,9 @@ export const settleChangeResolutions = async ({
   );
   // A rejection taken back has no text left to tell of.
   return {
-    results: results.map((result) => settleDraftNotice(result, "settled")),
+    results: results.map((result) =>
+      result === "maybe-in-draft" ? "synced" : result,
+    ),
     undone,
   };
 };
@@ -375,8 +446,16 @@ export const replayResolvedSuggestions = async ({
       const { results, undone } = await settleChangeResolutions({
         resolutions: group.map((row) => ({
           member: row,
-          resolve: async () =>
-            settleDraftNotice(await resolve(row), row.draftNotice),
+          resolve: async () => {
+            const result = await resolve(row);
+            return row.status === "rejected"
+              ? settleRejection(result, {
+                  rejected: row,
+                  readLive,
+                  updateSuggestion,
+                })
+              : result;
+          },
           undo: async () =>
             change.takenBack === "kept-in-draft" ? "synced" : await revert(row),
         })),
