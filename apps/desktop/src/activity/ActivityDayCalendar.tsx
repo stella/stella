@@ -385,10 +385,14 @@ type StoredBatch = NonNullable<ActivityDaySnapshot["pendingBatch"]>;
 
 // The command resolves only after the day file is written. Apply the same
 // change here even when the subsequent snapshot is delayed or unavailable.
-function useClosedBatches(snapshot: ActivityDaySnapshot, onReview: () => void) {
+function useClosedBatches(
+  snapshot: ActivityDaySnapshot,
+  readId: number,
+  onReview: () => void,
+) {
   // A fresh read always wins, including after history is cleared.
   const [updates, setUpdates] = useKeyedState<ReadonlyMap<string, StoredBatch>>(
-    [snapshot.date, snapshot],
+    `${snapshot.date}:${readId}`,
     () => new Map(),
   );
   const remember = (batch: StoredBatch) =>
@@ -643,6 +647,7 @@ const suggestionAcceptance = ({
 };
 
 type DaySessionOptions = {
+  readId?: number;
   snapshot: ActivityDaySnapshot;
   onReviewStatusChange: (status: ActivityReviewStatus) => void;
   /** Opens the member's own time for the day in stella web. */
@@ -656,13 +661,14 @@ type DaySessionOptions = {
  * view is the same change in the other.
  */
 export function useActivityDaySession({
+  readId = 0,
   snapshot: source,
   onReviewStatusChange,
   onOpenDayTime,
 }: DaySessionOptions) {
   const t = useTranslations("activity");
   const nowMs = Temporal.Now.instant().epochMilliseconds;
-  const closed = useClosedBatches(source, onOpenDayTime);
+  const closed = useClosedBatches(source, readId, onOpenDayTime);
   const snapshot = { ...source, closedBatches: closed.batches };
   const [localDrafts, setLocalDrafts] = useState<DraftedEntries>([]);
   /** What the member already recorded on the day, on any device. An entry

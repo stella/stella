@@ -81,7 +81,7 @@ import { useDurationLabel } from "./use-duration-label";
 type ActivityView =
   | { type: "loading" }
   | { type: "failed" }
-  | { snapshot: ActivityDaySnapshot; type: "ready" };
+  | { readId: number; snapshot: ActivityDaySnapshot; type: "ready" };
 
 type ActivityCommand =
   | CaptureDetailsCommand
@@ -449,6 +449,7 @@ const DayContent = ({
 };
 
 type DayViewProps = {
+  readId: number;
   snapshot: ActivityDaySnapshot;
   view: ActivityWindowView;
   /** Why titles are not recorded, or the browser question, shown under
@@ -464,6 +465,7 @@ type DayViewProps = {
 /** The day in the chosen view, both views on the one review of the day, under
  * a header that knows its totals. */
 const DayView = ({
+  readId,
   snapshot,
   view,
   captureNotice,
@@ -474,6 +476,7 @@ const DayView = ({
   onOpenSettings,
 }: DayViewProps): ReactElement => {
   const session = useActivityDaySession({
+    readId,
     onOpenDayTime: onOpenTimesheet,
     onReviewStatusChange,
     snapshot,
@@ -589,7 +592,7 @@ const useActivityDay = (
             setError(errorRead);
             return undefined;
           }
-          setView({ snapshot: value, type: "ready" });
+          setView({ readId: current, snapshot: value, type: "ready" });
           // Only the read's own error: a failed change still needs saying.
           setError((shown) => (shown === errorRead ? null : shown));
           return undefined;
@@ -766,6 +769,7 @@ const ActivityApp = () => {
       ) : null}
       <DayView
         key={snapshot.date}
+        readId={view.readId}
         captureNotice={captureNotice}
         snapshot={snapshot}
         view={windowView}

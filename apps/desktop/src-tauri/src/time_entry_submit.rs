@@ -611,9 +611,11 @@ pub async fn submit_batch_with_recovery(
       if !response.status().is_success() {
         return Err(SubmitFailure::Uncertain);
       }
-      let body = batch_body(&mut response)
-        .await
-        .map_err(|_| SubmitFailure::Uncertain)?;
+      // A transport error (logged in batch_body) or an oversized reply
+      // gives no evidence of cancellation. Keep the same key for retry.
+      let Ok(body) = batch_body(&mut response).await else {
+        return Err(SubmitFailure::Uncertain);
+      };
       let status: BatchStatus = serde_json::from_slice(&body).map_err(|error| {
         log_json_error(&error, FAILURE);
         SubmitFailure::Uncertain
