@@ -922,6 +922,10 @@ type EvaluateResultOptions = {
   cancellationEvidence?:
     "superseded" | "timeout" | "step-timeout" | "missing" | "wrong-group";
   apiFailure?: "current-run" | "runs" | "jobs" | "annotations";
+  /** Calls the fake gh without the retry wrapper, which starts several
+   *  processes per lookup. For loops over every job; the wrapper stays in the
+   *  tests of each kind of lookup and of failed lookups. */
+  directLookups?: boolean;
   newerRun?:
     | "same-group"
     | "none"
@@ -1131,6 +1135,13 @@ esac
 `,
   { mode: 0o755 },
 );
+// The evaluator runs its wrapper as `bash <script> <gh arguments>`.
+const directGhScript = nodePath.join(fakeGhDirectory, "direct-gh.sh");
+writeFileSync(directGhScript, 'exec gh "$@"\n');
+const lookupScript = (direct: boolean | undefined) =>
+  direct === true
+    ? directGhScript
+    : nodePath.resolve(import.meta.dir, "gh-retry.sh");
 afterAll(() => {
   rmSync(fakeGhDirectory, { force: true, recursive: true });
 });
@@ -1204,6 +1215,7 @@ const resultGateCase = ({
   suiteResults = {},
   cancellationEvidence = "timeout",
   apiFailure,
+  directLookups,
   missingJob = false,
   matrixTimeoutSibling = false,
   embeddedStepFailure = false,
@@ -1350,7 +1362,7 @@ const resultGateCase = ({
     }),
     args: [],
     env: {
-      GH_RETRY_SCRIPT: nodePath.resolve(import.meta.dir, "gh-retry.sh"),
+      GH_RETRY_SCRIPT: lookupScript(directLookups),
       EVENT: event,
       COVERAGE_PROFILE: "normal-v1",
       PILOT_FAST_JOBS: "[]",
@@ -1685,7 +1697,12 @@ test.each(resultJob.needs)(
         results[failedJob] = "failure";
         gates.push({
           label: `${event} ${failedJob} ${cancellationEvidence}`,
-          options: { event, results, cancellationEvidence },
+          options: {
+            event,
+            results,
+            cancellationEvidence,
+            directLookups: true,
+          },
           exitCode: 1,
         });
       }
@@ -1715,26 +1732,46 @@ test("a self-cancelled merge group fails even when GitHub marks the failing job 
 test.each(resultJob.needs)(
   "cancelled %s passes only with a newer run in the same group and no timeout",
   (job) => {
-    for (const event of FAST_DEPTH_EVENTS) {
-      for (const cancellationEvidence of [
-        "superseded",
-        "timeout",
-        "missing",
-        "wrong-group",
-      ] as const) {
-        expect(
-          evaluateResult({
-            event,
-            results: { [activeJobForEvent(job, event)]: "cancelled" },
-            suiteDepth: SUITE_DEPTH.fast,
-            cancellationEvidence,
+    expectResultGates(
+      FAST_DEPTH_EVENTS.flatMap((event) =>
+        (["superseded", "timeout", "missing", "wrong-group"] as const).map(
+          (cancellationEvidence) => ({
+            label: `${job} ${event} ${cancellationEvidence}`,
+            options: {
+              event,
+              results: { [activeJobForEvent(job, event)]: "cancelled" },
+              suiteDepth: SUITE_DEPTH.fast,
+              cancellationEvidence,
+              directLookups: true,
+            },
+            exitCode: cancellationEvidence === "timeout" ? 1 : 0,
           }),
-          `${job} ${event} ${cancellationEvidence}`,
-        ).toBe(cancellationEvidence === "timeout" ? 1 : 0);
-      }
-    }
+        ),
+      ),
+    );
   },
 );
+
+test("lookups without the retry wrapper give the same verdict and output", () => {
+  for (const { lookup, exitCode } of [
+    { lookup: {}, exitCode: 0 },
+    { lookup: { apiFailure: "annotations" }, exitCode: 1 },
+  ] as const) {
+    const [wrapped, direct] = evaluateResults(
+      [false, true],
+      (directLookups) => ({
+        event: EVENT.pullRequest,
+        results: { "ci-tests": "cancelled" },
+        cancellationEvidence: "superseded",
+        ...lookup,
+        directLookups,
+      }),
+    );
+    expect(wrapped?.exitCode).toBe(exitCode);
+    expect(direct?.exitCode).toBe(wrapped?.exitCode);
+    expect(direct?.stdout).toBe(wrapped?.stdout ?? "missing");
+  }
+});
 
 test("ci-result diagnoses timeouts before main-heavy cancellation or supersession", () => {
   const cases = [false, true].flatMap((heavyOnly) => [
@@ -1865,6 +1902,7 @@ test("a run that passes as superseded records no completion evidence", () => {
               },
         suiteDepth: SUITE_DEPTH.fast,
         cancellationEvidence: "superseded",
+        directLookups: true,
       });
       return {
         ...base,

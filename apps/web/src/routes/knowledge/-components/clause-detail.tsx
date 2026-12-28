@@ -424,6 +424,7 @@ export const DetailContent = ({
     });
   };
   const bodySave = useClauseBodySave({
+    clauseId,
     initialHead: detail,
     version,
     persist: async (write) =>
@@ -431,13 +432,16 @@ export const DetailContent = ({
         ? await publishBody(write)
         : await saveBody(write),
     readHead: async () => {
-      const head = transport
-        ? await transport.read()
-        : unwrapApiResponse(await api.clauses({ clauseId }).get());
+      if (!transport) {
+        const detailAfterConflict = unwrapApiResponse(
+          await api.clauses({ clauseId }).get(),
+        );
+        queryClient.setQueryData(options.queryKey, detailAfterConflict);
+        return detailAfterConflict;
+      }
+      const head = await transport.read();
       queryClient.setQueryData(options.queryKey, (previous) =>
-        previous
-          ? { ...previous, body: head.body, updatedAt: head.updatedAt }
-          : previous,
+        previous ? { ...previous, ...head } : previous,
       );
       return head;
     },
@@ -466,6 +470,7 @@ export const DetailContent = ({
           expectedBody,
           expectedUpdatedAt,
         }),
+      "promotion",
     );
   };
 

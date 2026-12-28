@@ -1149,7 +1149,7 @@ const TemplateStudioSurface = ({
         async () =>
           await saveDocument({
             file,
-            expectedUpdatedAt: studio.getState().version.current,
+            version: studio.getState().version,
             slotRenames: pendingAtSave,
           }),
       );
@@ -1178,7 +1178,6 @@ const TemplateStudioSurface = ({
       }
 
       const { resolved, refusal } = stored.value;
-      studio.getState().version.current = stored.value.updatedAt;
       studio.getState().dropPendingSlotRenames(resolved);
       if (refusal !== null) {
         notifyUserError(refusal.cause, t("errors.actionFailed"), {

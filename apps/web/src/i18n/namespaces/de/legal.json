@@ -1818,10 +1818,14 @@
   "lawHome": {
     "clearRecent": "Verlauf löschen",
     "clearRecentConfirmation": "Alle Ihre letzten Suchanfragen, Entscheidungen und Rechtsvorschriften in dieser Organisation löschen? Dies kann nicht rückgängig gemacht werden.",
+    "courtsIn": "Gerichte ({country})",
+    "decisionsByYear": "Verfügbare Entscheidungen nach Jahr",
+    "findCourt": "Gericht suchen",
     "importFailed": "Der lokale Verlauf konnte nicht importiert werden. Er ist weiterhin auf diesem Gerät gespeichert.",
     "inForceFrom": "In Kraft ab {date}",
+    "newAndChangedLaws": "Neue und geänderte Gesetze",
+    "newFromHighestCourts": "Neues von den höchsten Gerichten",
     "noRecent": "Noch keine kürzlichen Aktivitäten",
-    "prompt": "Wonach suchen Sie?",
     "recent": "Zuletzt verwendet",
     "recentCasesFilter": "Entscheidungen",
     "recentLoadFailed": "Die letzten Aktivitäten konnten nicht geladen werden.",
@@ -1829,7 +1833,6 @@
     "recentUpdateFailed": "Die letzten Aktivitäten konnten nicht aktualisiert werden.",
     "searchLabel": "Rechtsdatenbank durchsuchen",
     "searchPlaceholder": "Aktenzeichen, Gesetzesnummer, ECLI oder Stichwörter",
-    "signals": "Signale",
     "topCourts": "Von den Höchstgerichten"
   },
   "legalReader": {

@@ -1818,10 +1818,14 @@
   "lawHome": {
     "clearRecent": "Előzmények törlése",
     "clearRecentConfirmation": "Törli az összes legutóbbi keresését, határozatát és jogszabályát ebben a szervezetben? Ez a művelet nem vonható vissza.",
+    "courtsIn": "Bíróságok ({country})",
+    "decisionsByYear": "Elérhető határozatok évenként",
+    "findCourt": "Bíróság keresése",
     "importFailed": "A helyi előzményeket nem sikerült importálni. Továbbra is ezen az eszközön vannak mentve.",
     "inForceFrom": "Hatálybalépés: {date}",
+    "newAndChangedLaws": "Új és módosított törvények",
+    "newFromHighestCourts": "A legfelsőbb bíróságok legújabb határozatai",
     "noRecent": "Még nincs legutóbbi tevékenység",
-    "prompt": "Mit keres?",
     "recent": "Legutóbbiak",
     "recentCasesFilter": "Határozatok",
     "recentLoadFailed": "A legutóbbi tevékenységet nem sikerült betölteni.",
@@ -1829,7 +1833,6 @@
     "recentUpdateFailed": "A legutóbbi tevékenységet nem sikerült frissíteni.",
     "searchLabel": "Keresés a jogi adatbázisban",
     "searchPlaceholder": "Ügyszám, jogszabályszám, ECLI vagy kulcsszavak",
-    "signals": "Jelzések",
     "topCourts": "A legfelsőbb bíróságoktól"
   },
   "legalReader": {

@@ -1818,10 +1818,14 @@
   "lawHome": {
     "clearRecent": "Išvalyti naujausius",
     "clearRecentConfirmation": "Ištrinti visas jūsų naujausias paieškas, teismų sprendimus ir teisės aktus šioje organizacijoje? Šio veiksmo negalima atšaukti.",
+    "courtsIn": "Teismai ({country})",
+    "decisionsByYear": "Prieinami sprendimai pagal metus",
+    "findCourt": "Rasti teismą",
     "importFailed": "Vietinės istorijos nepavyko importuoti. Ji vis dar išsaugota šiame įrenginyje.",
     "inForceFrom": "Įsigalioja {date}",
+    "newAndChangedLaws": "Nauji ir pakeisti įstatymai",
+    "newFromHighestCourts": "Naujausi aukščiausiųjų teismų sprendimai",
     "noRecent": "Naujausios veiklos dar nėra",
-    "prompt": "Ko ieškote?",
     "recent": "Naujausi",
     "recentCasesFilter": "Sprendimai",
     "recentLoadFailed": "Naujausios veiklos nepavyko įkelti.",
@@ -1829,7 +1833,6 @@
     "recentUpdateFailed": "Naujausios veiklos nepavyko atnaujinti.",
     "searchLabel": "Ieškoti teisės duomenų bazėje",
     "searchPlaceholder": "Bylos numeris, akto numeris, ECLI arba raktažodžiai",
-    "signals": "Signalai",
     "topCourts": "Iš aukščiausiųjų teismų"
   },
   "legalReader": {
