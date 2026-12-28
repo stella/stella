@@ -88,7 +88,7 @@ const mcpSurfaceSteps = (normalized: readonly string[]): FastPreflightStep[] =>
           name: "MCP surface compatibility with the last release",
           command: ["bun", "run", "check:mcp-surface-compat"],
           // Restores the generated capability modules, removing them for a moment.
-          after: RESULT_CONSUMPTION_STEP_IDS,
+          after: [...RESULT_CONSUMPTION_STEP_IDS, "projection-totality"],
         },
       ]
     : [];

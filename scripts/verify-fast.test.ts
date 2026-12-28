@@ -684,14 +684,14 @@ test("workflow evidence compares product and test changes with the selected base
   );
 });
 
-test("a step that rewrites sources waits for the planned steps that read them", async () => {
+const checkReaderOrder = async (reader: string) => {
   const planned = planFastPreflightSteps(
     ["apps/api/src/handlers/chat/send.ts"],
     "origin/main",
   );
   const order = planned.map(({ id }) => id);
-  expect(order).toContain("result-consumption-api");
-  expect(order.indexOf("result-consumption-api")).toBeLessThan(
+  expect(order).toContain(reader);
+  expect(order.indexOf(reader)).toBeLessThan(
     order.indexOf("mcp-surface-compat"),
   );
   for (const concurrency of [1, 2, planned.length]) {
@@ -702,7 +702,7 @@ test("a step that rewrites sources waits for the planned steps that read them", 
       concurrency,
       run: async (step) => {
         events.push(`start ${step.id}`);
-        if (step.id === "result-consumption-api") {
+        if (step.id === reader) {
           // Every other step that may start has started by then.
           await setImmediate();
         }
@@ -717,11 +717,16 @@ test("a step that rewrites sources waits for the planned steps that read them", 
       },
     });
     expect(events).toHaveLength(planned.length * 2);
-    expect(events.indexOf("end result-consumption-api")).toBeLessThan(
+    expect(events.indexOf(`end ${reader}`)).toBeLessThan(
       events.indexOf("start mcp-surface-compat"),
     );
   }
-});
+};
+
+test.each(["result-consumption-api", "projection-totality"])(
+  "the MCP surface check waits for %s to finish reading sources",
+  checkReaderOrder,
+);
 
 test("the MCP surface check runs when a tool, a capability or a contract schema changes", () => {
   for (const file of [
@@ -738,7 +743,11 @@ test("the MCP surface check runs when a tool, a capability or a contract schema 
       id: "mcp-surface-compat",
       name: "MCP surface compatibility with the last release",
       command: ["bun", "run", "check:mcp-surface-compat"],
-      after: ["result-consumption-api", "result-consumption-rest"],
+      after: [
+        "result-consumption-api",
+        "result-consumption-rest",
+        "projection-totality",
+      ],
     });
   }
   for (const file of [
