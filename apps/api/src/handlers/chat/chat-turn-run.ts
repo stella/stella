@@ -382,14 +382,17 @@ export const countChatTurnSettlement = (
 /**
  * What a run's persistence left on the turn row: the outcome it stored, which
  * a stop that won the race may have turned into `cancelled`, nothing,
- * because another execution or the reaper settled the turn first, or the
- * failure the run stored instead (`fail`) because the outcome could not be.
+ * because another execution or the reaper settled the turn first or the chat
+ * is gone with it, or the failure the run stored instead (`fail`) because the
+ * outcome could not be.
  * Only a stored outcome is counted here, so the count matches the durable
  * row; `fail` counts its own.
  */
 export type ChatTurnStoredSettlement =
   | { type: "stored"; outcome: ChatTurnOutcome }
   | { type: "not-owned" }
+  /** The chat was deleted, or is no longer the sender's to write. */
+  | { type: "chat-gone" }
   | { type: "failed-instead" }
   /** Released to another task, which settles the turn. */
   | { type: "handed-over" };
@@ -783,7 +786,11 @@ export class ChatTurnRun {
     }
     return await ResumedAnswers.restoreAwaitingCheckpoint(
       continuation.answers,
-      { checkpoint, interaction, owner },
+      {
+        checkpoint,
+        interaction,
+        owner,
+      },
     );
   }
 
@@ -910,6 +917,7 @@ export class ChatTurnRun {
             break;
           }
           case "not-owned":
+          case "chat-gone":
           case "handed-over":
             this.stored = true;
             break;
@@ -1301,7 +1309,10 @@ export class ChatTurnRun {
           async () =>
             await (this.options.waitForUpstream ?? withTimeout)(
               async () => await upstreamClosed,
-              { label: "chat-upstream-finalization", timeoutMs },
+              {
+                label: "chat-upstream-finalization",
+                timeoutMs,
+              },
             ),
         );
         if (Result.isError(closed)) {
