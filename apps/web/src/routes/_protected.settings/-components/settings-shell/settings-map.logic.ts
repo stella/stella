@@ -20,6 +20,9 @@ import { MEMORY_TABS } from "@/routes/_protected.settings/-components/account/me
 /** What a member may see beyond the role that opens the organization. */
 export type SettingsGate =
   | "beta"
+  | "agentsPreview"
+  | "activityPreview"
+  | "timeBillingPreview"
   | "billing"
   | "browserExtension"
   | "browserSites"
@@ -54,13 +57,26 @@ export const SETTINGS_MENU = [
         finds: [
           { labelKey: "common.displayName" },
           { labelKey: "settings.organization.timeZone.title" },
-          { labelKey: "settings.account.preferredName" },
-          { labelKey: "settings.account.wordEditShortcut" },
+          {
+            labelKey: "settings.account.documentsAndChat",
+            words: ["common.documents", "navigation.chat"],
+          },
+          {
+            labelKey: "settings.account.nameInWord",
+            words: ["settings.account.preferredName"],
+          },
+          {
+            labelKey: "settings.account.initialsInWord",
+            words: ["settings.account.wordEditShortcut"],
+          },
           {
             labelKey: "settings.account.checkCitationsWhileWriting",
             gate: "citationCheck",
           },
-          { labelKey: "settings.account.localePreferences" },
+          {
+            labelKey: "settings.account.datesAndNumbers",
+            words: ["settings.account.localePreferences"],
+          },
           { labelKey: "common.language" },
           {
             labelKey: "appearance.regionalFormat",
@@ -75,6 +91,16 @@ export const SETTINGS_MENU = [
             words: ["settings.words.closeAccount"],
           },
           { labelKey: "settings.account.beta", gate: "beta" },
+          { labelKey: "common.timeBilling", gate: "timeBillingPreview" },
+          {
+            labelKey: "settings.account.betaActivity",
+            gate: "activityPreview",
+          },
+          {
+            labelKey: "settings.account.betaLocalAgents",
+            gate: "agentsPreview",
+          },
+          { labelKey: "settings.account.betaInbox", gate: "beta" },
         ],
       },
       {
@@ -666,6 +692,12 @@ const SETTINGS_FINDS: ReadonlyMap<string, readonly SettingsFind[]> = new Map(
     .map(({ finds, to }) => [to, finds]),
 );
 
+const profileLinks = [
+  ["settings.account.preferredName", "settings.account.nameInWord"],
+  ["settings.account.wordEditShortcut", "settings.account.initialsInWord"],
+  ["settings.account.localePreferences", "settings.account.datesAndNumbers"],
+] as const satisfies readonly (readonly [SettingsWordKey, SettingsLabelKey])[];
+
 /** The setting an address points at (`#settings.account.beta`), if its page
  *  has it. */
 export const settingAt = ({
@@ -687,8 +719,11 @@ export const settingAt = ({
       return "settings.menu.yourFirm";
     }
   }
-  return SETTINGS_FINDS.get(pathname)?.find(({ labelKey }) => labelKey === hash)
-    ?.labelKey;
+  const target =
+    profileLinks.find(([previous]) => previous === hash)?.[1] ?? hash;
+  return SETTINGS_FINDS.get(pathname)?.find(
+    ({ labelKey }) => labelKey === target,
+  )?.labelKey;
 };
 
 /** Every name the page may show a setting by. */

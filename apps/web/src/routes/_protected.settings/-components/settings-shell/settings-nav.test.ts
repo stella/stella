@@ -33,6 +33,7 @@ const ALL_CLOSED = {
   role: "owner",
   memory: false,
   beta: false,
+  previews: [],
   citationCheck: false,
   timeBilling: false,
   usage: false,
@@ -50,6 +51,9 @@ const ALL_CLOSED = {
 /** What closes each gate and leaves the rest as they are. */
 const CLOSES = {
   beta: { beta: false },
+  agentsPreview: { previews: [] },
+  timeBillingPreview: { previews: [] },
+  activityPreview: { previews: [] },
   billing: { timeBilling: false },
   browserExtension: { browserExtension: false },
   browserSites: { browserSites: false },
@@ -187,6 +191,18 @@ describe("the settings menu", () => {
     },
   );
 
+  test("AI use opens the personal report once, only for members who may open it", () => {
+    const personal = (access: SettingsNavAccess) =>
+      search("AI use", { access }).filter(
+        ({ id }) => id === "/settings/account/activity",
+      );
+    expect(personal({ ...ALL_OPEN, role: "member" })).toMatchObject([
+      { opens: { type: "page", to: "/settings/account/activity" } },
+    ]);
+    expect(personal({ ...ALL_OPEN, usage: false })).toEqual([]);
+    expect(personal({ ...ALL_OPEN, role: "external" })).toEqual([]);
+  });
+
   test("an unknown role shows and finds only the account", () => {
     const access = { ...ALL_OPEN, role: undefined };
     expect(openPages({ ...ALL_OPEN, role: "external" })).not.toContain(
@@ -318,6 +334,7 @@ describe("the settings search", () => {
     ["sazba", "billing.rates.rates"],
     ["faktury", "billing.sellerProfiles.title"],
     ["faktura", "billing.sellerProfiles.title"],
+    ["faktura.", "billing.sellerProfiles.title"],
     ["doména", "settings.organization.sso.domains.title"],
     ["datová schránka", "settings.organization.dataBoxes.title"],
     ["uživatel", "/settings/organization/members"],
@@ -458,6 +475,46 @@ describe("the settings search", () => {
     }
   });
 
+  test("the old and new Profile names lead to the same settings in every language", async () => {
+    for (const locale of LOCALES) {
+      const messages = await messagesOf(locale);
+      const translate = translator(messages);
+      for (const [oldKey, newKey] of [
+        ["settings.account.preferredName", "settings.account.nameInWord"],
+        [
+          "settings.account.wordEditShortcut",
+          "settings.account.initialsInWord",
+        ],
+        [
+          "settings.account.localePreferences",
+          "settings.account.datesAndNumbers",
+        ],
+      ] as const) {
+        expect(
+          settingAt({ hash: oldKey, pathname: "/settings/account/profile" }),
+        ).toBe(newKey);
+        for (const key of [oldKey, newKey]) {
+          expect(
+            search(translate(key), { messages }).map((result) => result.id),
+          ).toContain(`/settings/account/profile ${newKey}`);
+        }
+      }
+    }
+  });
+  test("only offered previews appear in Profile search, including compound names", () => {
+    const id = "/settings/account/profile common.timeBilling";
+    for (const query of ["time billing", "time-billing", "time&billing"]) {
+      expect(search(query).map((answer) => answer.id)).toContain(id);
+    }
+    for (const access of [
+      { ...ALL_OPEN, beta: false },
+      { ...ALL_OPEN, previews: ["local-agents"] as const },
+    ]) {
+      expect(
+        search(en.common.timeBilling, { access }).map((answer) => answer.id),
+      ).not.toContain(id);
+    }
+  });
   test("an address points only at a setting its own page has", () => {
     const pathname = "/settings/account/profile";
     expect(settingAt({ hash: "settings.account.beta", pathname })).toBe(
