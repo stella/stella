@@ -5,6 +5,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { MEMBER_REMOVAL_BUSY_CODE } from "@stll/api-contract";
 import { DESKTOP_HANDOFF_MIN_SUPPORTED_PROTOCOL } from "@stll/api-contract/desktop-handoff";
 import { createTestClock } from "@stll/test-kit";
+import { DAY_IN_MS } from "@stll/time";
 
 import { invitation, member, organization, user } from "@/api/db/auth-schema";
 import { abortableTx, safeDbFromScoped } from "@/api/db/safe-db";
@@ -1238,6 +1239,27 @@ if (!databaseUrl || !runPostgresTests) {
             checkpointFileId: createSafeId<"userFile">(),
           },
         ]);
+        // A draft whose document was deleted ten days before its author left.
+        const keptDraft = {
+          ...file,
+          id: createSafeId<"desktopEditSession">(),
+          entityId: null,
+          baseVersionId: null,
+          createdBy: leaver.userId,
+          sessionTokenHash: Bun.randomUUIDv7().replaceAll("-", "").repeat(2),
+          checkpointFileId: createSafeId<"userFile">(),
+          checkpointSizeBytes: 31,
+          checkpointSha256Hex: "6".repeat(64),
+          checkpointUpdatedAt: new Date(stateClock.now() - 10 * DAY_IN_MS),
+          status: "revoked" as const,
+          closeReason: "document_deleted" as const,
+          closedAt: new Date(stateClock.now() - 10 * DAY_IN_MS),
+        };
+        await db.insert(desktopEditSessions).values(keptDraft);
+        const [keptRow] = await db
+          .select()
+          .from(desktopEditSessions)
+          .where(eq(desktopEditSessions.id, keptDraft.id));
         await db.insert(desktopEditHandoffs).values({
           id: handoffId,
           workspaceId,
@@ -1421,7 +1443,14 @@ if (!databaseUrl || !runPostgresTests) {
               eq(desktopEditSessions.status, "revoked"),
             ),
           ),
-        ).toBe(sessionIds.length);
+        ).toBe(sessionIds.length + 1);
+        // Its period runs on from the day the document went.
+        expect(
+          await db
+            .select()
+            .from(desktopEditSessions)
+            .where(eq(desktopEditSessions.id, keptDraft.id)),
+        ).toEqual([keptRow ?? panic("The kept draft was stored")]);
         expect(
           await db.$count(
             desktopEditSessions,

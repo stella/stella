@@ -718,4 +718,35 @@ describe("saved text of an edit somebody else ends", () => {
     expect(await matter.drafts("author")).toEqual(NO_DRAFTS);
     expect(await matter.draftsOfMatter("author")).toEqual(NO_DRAFTS);
   });
+
+  test("a deleted document's draft stays for administrators when its author loses the matter", async () => {
+    const matter = await seed();
+    const { id, checkpointFileId } = await matter.edit("saved");
+    await matter.end["deleting the document"]();
+    const removal = await readRemovalOf(matter, checkpointFileId);
+    await takeMatterFromAuthor(matter);
+
+    expect(await matter.draftsOfMatter("author")).toEqual(NO_DRAFTS);
+    expect(await matter.draftsOfMatter("owner")).toMatchObject({
+      drafts: [{ id }],
+    });
+    const closedAt =
+      (await readEdit(id))?.closedAt ?? panic("A kept draft is closed");
+    expect(removal).toEqual([
+      {
+        at: new Date(
+          closedAt.getTime() + UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
+        ),
+      },
+    ]);
+    expect(await readRemovalOf(matter, checkpointFileId)).toEqual(removal);
+
+    await db
+      .update(desktopEditSessions)
+      .set({
+        closedAt: dbClock.ago(UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS),
+      })
+      .where(eq(desktopEditSessions.id, id));
+    expect(await matter.draftsOfMatter("owner")).toEqual(NO_DRAFTS);
+  });
 });
