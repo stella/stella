@@ -78,6 +78,12 @@ export type LateInterestRegime = {
     order: PaymentOrder;
     provision: ProvisionSpec;
   };
+  /** A fixed sum owed for the default itself, or null where none is applied. */
+  lumpSum: {
+    amount: string;
+    currency: string;
+    provision: ProvisionSpec;
+  } | null;
 };
 
 const CZ_CIVIL_CODE = { collection: "Sb.", year: "2012", number: "89" };
@@ -153,6 +159,7 @@ const czRegime = (
       ],
     },
   ],
+  lumpSum: null,
   paymentOrder: (paymentDate) =>
     relationship === "consumer" &&
     paymentDate >= CZ_CONSUMER_PRINCIPAL_FIRST_FROM
@@ -190,6 +197,7 @@ const SK_CIVIL_REGIME: LateInterestRegime = {
       ],
     },
   ],
+  lumpSum: null,
   paymentOrder: () => ({
     order: "principal-first",
     provision: sk(
@@ -252,6 +260,7 @@ const SK_COMMERCIAL_REGIME: LateInterestRegime = {
       ],
     },
   ],
+  lumpSum: null,
   paymentOrder: () => ({
     order: "interest-first",
     provision: sk(
@@ -299,6 +308,16 @@ const deRegime = (
       ],
     },
   ],
+  // Owed by a debtor who is not a consumer, on a claim to payment for goods or
+  // services: the same claims the nine-point rate covers.
+  lumpSum:
+    relationship === "commercial"
+      ? {
+          amount: "40.00",
+          currency: "EUR",
+          provision: de("§ 288 Abs. 5 Satz 1", "entitlement"),
+        }
+      : null,
   paymentOrder: () => ({
     order: "interest-first",
     provision: de("§ 367 Abs. 1", "payment-allocation"),
