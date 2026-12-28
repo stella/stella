@@ -776,6 +776,9 @@ test("a document stored from a kept draft counts only once that draft was fetche
     store("m", "too-early");
     respond("GET", "entities/m/recovery-drafts");
     store("m", "after-the-list");
+    respond("GET", "entities/m/recovery-drafts/another-edit");
+    respond("GET", "entities/other/recovery-drafts/edit");
+    store("m", "after-another-draft");
     respond("GET", "entities/m/recovery-drafts/edit");
     store("other", "elsewhere");
     store("m", "recovered");

@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "Deleting a document takes its name off the drafts it leaves behind, in the same transaction. The deletion records its own event and one for each edit it ended, so the detached reference is no separate act."
-}

@@ -585,7 +585,8 @@ export const documentsArea = {
   asks: {
     // The draft outlived its document, so what is stored from it is a new one.
     "recover-draft": {
-      pattern: /^GET \/v1\/entities\/[^/]+\/recovery-drafts\/[^/]+$/u,
+      pattern:
+        /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/recovery-drafts\/(?<sessionId>[^/]+)$/u,
       releases: "entityId",
     },
   },
