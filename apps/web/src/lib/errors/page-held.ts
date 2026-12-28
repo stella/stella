@@ -22,6 +22,11 @@ type OtherOrganizationNotice = {
 
 type PageHeldNotice =
   | OtherOrganizationNotice
+  | {
+      readonly reason: "company-sign-in";
+      readonly organizationName: string;
+      readonly signIn: () => void;
+    }
   /** Nothing can be saved here any more; the text stays to be copied. */
   | { readonly reason: "no-organization"; readonly goOn: () => void };
 
@@ -56,6 +61,23 @@ const descriptionOf = ({
 
 const raise = (shown: PageHeldNotice) => {
   const t = getCoreTranslator();
+  if (shown.reason === "company-sign-in") {
+    stellaToast.add({
+      id: PAGE_HELD_TOAST_ID,
+      title: t("session.otherOrganization.title"),
+      description: t("session.otherOrganization.signInToSave", {
+        organization: shown.organizationName,
+      }),
+      type: "warning",
+      timeout: 0,
+      action: {
+        label: t("session.signIn"),
+        onClick: shown.signIn,
+        resultReportedInToast: true,
+      },
+    });
+    return;
+  }
   if (shown.reason === "no-organization") {
     stellaToast.add({
       id: PAGE_HELD_TOAST_ID,

@@ -58,13 +58,16 @@ import {
   supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
-import { MEMBER_HOME, openOrganization } from "@/lib/account/session-change";
+import {
+  MEMBER_HOME,
+  openOrganization,
+  signInAfterSaving,
+} from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import type { Role } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { readQueryResult } from "@/lib/errors/query-result";
-import { openAnotherSignIn } from "@/lib/errors/session-expired";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { getDisplayName } from "@/lib/get-display-name";
 import { roleTranslationKeys } from "@/lib/organization/consts";
@@ -419,7 +422,7 @@ const OrganizationMenuSection = ({
             />
             <MenuItem
               onClick={() =>
-                openAnotherSignIn(
+                signInAfterSaving(
                   window.location.pathname +
                     window.location.search +
                     window.location.hash,

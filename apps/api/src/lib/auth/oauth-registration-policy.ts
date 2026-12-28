@@ -11,7 +11,7 @@ import type { HookEndpointContext } from "better-auth";
 import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { panic } from "better-result";
 
-import { isAccountScope } from "@stll/api-contract/oauth-consent-scopes";
+import { companyConsent } from "@stll/api-contract/oauth-consent-scopes";
 
 import {
   findFirstPartyOAuthClient,
@@ -375,7 +375,7 @@ const authorizationPrompt = async (
     return undefined;
   }
   const native = interactiveConsentPrompt(client, parameters, false);
-  if (native !== undefined || !granted.some(isAccountScope)) {
+  if (native !== undefined || companyConsent(granted).type === "unchanged") {
     return native;
   }
   const current = await getSessionFromCtx(ctx);

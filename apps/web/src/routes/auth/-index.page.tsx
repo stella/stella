@@ -3,6 +3,7 @@ import { lazy, Suspense } from "react";
 import { getRouteApi, useLocation } from "@tanstack/react-router";
 import { panic } from "better-result";
 
+import { SIGN_IN_MODE } from "@/components/auth/sign-in-mode";
 import { SignInPanel } from "@/components/auth/sign-in-panel";
 import { isAcceptInvitationRedirect } from "@/lib/redirect";
 
@@ -28,6 +29,10 @@ export function SignInPage() {
     select: (s) => s.redirectTo ?? "/",
   });
   const entryMethod = route.useSearch({ select: (s) => s.method });
+  const mode = route.useSearch({
+    select: (s) =>
+      s.reauth ? SIGN_IN_MODE.reauthenticate : SIGN_IN_MODE.signIn,
+  });
   const initialProvider = route.useSearch({ select: (s) => s.provider });
   const screen = route.useSearch({
     select: (s) => signInScreen({ sso: s.sso, error: s.error }),
@@ -66,6 +71,7 @@ export function SignInPage() {
         <SignInShell>
           <SignInPanel
             entryMethod={entryMethod}
+            mode={mode}
             initialProvider={initialProvider}
             professionalUse="frame"
             redirectTo={redirectTo}

@@ -158,7 +158,7 @@ const OrganizationFlow = ({ hydrated }: { hydrated: boolean }) => {
   ) {
     return (
       <OrganizationPageShell>
-        <p>{t("session.sso.ended")}</p>
+        <p>{t("session.sso.accessLost")}</p>
         <Button
           onClick={() => openAnotherSignIn(redirectTo ?? "/", signedOauthQuery)}
         >

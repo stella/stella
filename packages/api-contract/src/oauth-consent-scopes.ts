@@ -80,6 +80,18 @@ export const isVerifiedOAuthConsentClient = (
 export const reachesStella = (scopes: readonly string[]): boolean =>
   scopes.some((scope) => scope.startsWith("stella:"));
 
+/** Identity alone belongs to the account. A mixed request can still grant
+ * the permissions of the organization that signed the person in. */
+export const companyConsent = (scopes: readonly string[]) => {
+  const allowed = scopes.filter((scope) => !isAccountScope(scope));
+  if (!reachesStella(allowed)) {
+    return { type: "another-sign-in" } as const;
+  }
+  return allowed.length === scopes.length
+    ? ({ type: "unchanged" } as const)
+    : ({ type: "narrowed", allowed } as const);
+};
+
 type OAuthConsentRequest = {
   /** What the person already granted the app in this organization. */
   heldScopes: readonly string[];

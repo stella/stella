@@ -178,12 +178,14 @@ const serveConsent = (
   answer: (body: unknown) => Response,
   {
     activeSession,
+    emailOtp = true,
     client = VERIFIED_APP,
     heldScopes = [],
     organizations = () => Response.json([]),
   }: {
     /** The session once the page has switched the organization. */
     activeSession?: () => unknown;
+    emailOtp?: boolean;
     client?: typeof VERIFIED_APP | typeof UNVERIFIED_APP;
     heldScopes?: string[] | (() => string[]);
     organizations?: () => Response;
@@ -195,6 +197,13 @@ const serveConsent = (
       const { pathname } = new URL(request.url);
       if (pathname.endsWith("/get-active-member-role")) {
         return Response.json({ role: "member" });
+      }
+      if (pathname.endsWith("/capabilities")) {
+        return Response.json({
+          emailOtp,
+          localPassword: false,
+          social: { google: false, apple: false, microsoft: false },
+        });
       }
       if (pathname.endsWith("/organization/list")) {
         return organizations();
@@ -269,36 +278,65 @@ const answerable = async (options: Parameters<typeof serveConsent>[1]) => {
 
 const { canChange, canUse, switchesStartOff } = messages.consent;
 
-test("account permissions alone require another sign-in carrying the signed request", async () => {
-  const open = spyOn(window, "open").mockReturnValue(null);
-  try {
-    serveConsent(() => Response.json(null), {
-      organizations: () =>
-        Response.json(
-          [{ id: "org_1", name: "First organization", slug: "first" }],
-          {
-            headers: { [ORGANIZATION_SIGN_IN_HEADER]: "company" },
-          },
+test.each(["openid", "openid stella:organization_create"])(
+  "%s alone requires another sign-in carrying the signed request",
+  async (requested) => {
+    const open = spyOn(window, "open").mockReturnValue(null);
+    try {
+      serveConsent(() => Response.json(null), {
+        organizations: () =>
+          Response.json(
+            [{ id: "org_1", name: "First organization", slug: "first" }],
+            {
+              headers: { [ORGANIZATION_SIGN_IN_HEADER]: "company" },
+            },
+          ),
+      });
+      const address = consentAddress(requested);
+      const { ui } = await openConsent(address, { organizations: "asked" });
+      const again = await ui.findByRole("button", {
+        name: messages.auth.sso.signInAnotherWay,
+      });
+      expect(
+        isDisabledControl(
+          await ui.findByRole("button", { name: messages.consent.allow }),
         ),
-    });
-    const address = consentAddress("openid stella:organization_create");
-    const { ui } = await openConsent(address, { organizations: "asked" });
-    const again = await ui.findByRole("button", {
-      name: messages.auth.sso.signInAnotherWay,
-    });
-    expect(
-      isDisabledControl(
-        await ui.findByRole("button", { name: messages.consent.allow }),
+      ).toBe(true);
+      expect(
+        await ui.findByText(
+          /To use .*Claude.* with your account, sign in with your email/u,
+        ),
+      ).toBeTruthy();
+      fireEvent.click(again);
+      expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+        `/auth?reauth=1${address.slice(address.indexOf("#"))}`,
+        "_blank",
+      ]);
+    } finally {
+      open.mockRestore();
+    }
+  },
+);
+
+test("identity-only consent with no other method explains why there is no way to approve", async () => {
+  serveConsent(() => Response.json(null), {
+    emailOtp: false,
+    organizations: () =>
+      Response.json(
+        [{ id: "org_1", name: "First organization", slug: "first" }],
+        { headers: { [ORGANIZATION_SIGN_IN_HEADER]: "company" } },
       ),
-    ).toBe(true);
-    fireEvent.click(again);
-    expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
-      `/auth?reauth=1${address.slice(address.indexOf("#"))}`,
-      "_blank",
-    ]);
-  } finally {
-    open.mockRestore();
-  }
+  });
+  const { ui } = await openConsent(consentAddress("openid"), {
+    organizations: "asked",
+  });
+  await ui.findByText(messages.session.sso.accountRequired);
+  expect(
+    ui.queryByRole("button", { name: messages.auth.sso.signInAnotherWay }),
+  ).toBeNull();
+  expect(
+    isDisabledControl(ui.getByRole("button", { name: messages.consent.allow })),
+  ).toBe(true);
 });
 
 test("a verified app starts with everything on, and what is switched off is not granted", async () => {

@@ -1,7 +1,10 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
-import { ORGANIZATION_SIGN_IN_HEADER } from "@stll/api-contract/sso-entry";
+import {
+  ORGANIZATION_SIGN_IN_HEADER,
+  ORGANIZATION_SIGN_IN_REQUIRED_CODE,
+} from "@stll/api-contract/sso-entry";
 import { BETTER_AUTH_ORGANIZATION_OPTIONS } from "@stll/auth-model";
 
 import { api } from "@/lib/api";
@@ -41,23 +44,33 @@ export const organizationListOptions = (userId: string) =>
       queryKey: organizationKeys.list(userId),
       queryFn: async () => {
         const { authClient } = await import("@/lib/auth-client");
-        let throughCompany = false;
+        const origin = { throughCompany: false };
         const result = await authClient.organization.list({
           fetchOptions: {
             onSuccess: ({ response }) => {
-              throughCompany =
+              origin.throughCompany =
                 response.headers.get(ORGANIZATION_SIGN_IN_HEADER) === "company";
             },
           },
         });
 
-        if (result.error) {
-          throw toAuthClientError(result.error);
+        // An empty company list means the originating membership is gone.
+        // It must never enter onboarding, including during app authorization.
+        if (
+          result.error ||
+          (origin.throughCompany && result.data.length === 0)
+        ) {
+          throw toAuthClientError(
+            result.error ?? {
+              code: ORGANIZATION_SIGN_IN_REQUIRED_CODE,
+              status: 403,
+              statusText: "Forbidden",
+            },
+          );
         }
-
         return result.data.map((organization) => ({
           ...organization,
-          ...(throughCompany ? { signIn: "company" as const } : {}),
+          ...(origin.throughCompany ? { signIn: "company" as const } : {}),
         }));
       },
       staleTime: ROUTE_QUERY_STALE_TIME_MS,

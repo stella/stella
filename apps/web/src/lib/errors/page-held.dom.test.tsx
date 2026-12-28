@@ -2,7 +2,7 @@ import { Suspense, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import {
   PAGE_MEMBER_CHANGED_CODE,
@@ -13,6 +13,11 @@ import {
   SESSION_REFUSED_FOR_PAGE,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
+import {
+  ORGANIZATION_SIGN_IN_HEADER,
+  ORGANIZATION_SIGN_IN_REQUIRED_CODE,
+  SSO_SIGN_IN_REQUIRED_CODE,
+} from "@stll/api-contract/sso-entry";
 import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -27,18 +32,23 @@ const OTHER = { id: "org_2", name: "Other Office" };
 const TYPED = "Test contact";
 const threadReads: (string | null)[] = [];
 
-const sessionIn = (activeOrganizationId: string | null) => ({
+const sessionIn = (
+  activeOrganizationId: string | null,
+  id = MEMBER_SESSION.session.id,
+) => ({
   ...MEMBER_SESSION,
-  session: { ...MEMBER_SESSION.session, activeOrganizationId },
+  session: { ...MEMBER_SESSION.session, activeOrganizationId, id },
 });
 
 /** How the server answers the request to open the page's organization. */
-type SwitchAnswer = "opened" | "not-a-member" | "session-ended" | "lost";
+type SwitchAnswer =
+  "opened" | "company" | "not-a-member" | "session-ended" | "lost";
 
 /** The browser's one session and what the server was asked to do in it. */
 const server = {
   /** Null once the person has no organization open. */
   open: SHOWN.id as string | null,
+  needsCompany: false,
   switchAnswer: "opened" satisfies SwitchAnswer as SwitchAnswer,
   saved: [] as (string | null)[],
   switches: [] as unknown[],
@@ -50,6 +60,11 @@ const answerSwitch = async (request: Request): Promise<Response> => {
     case "opened":
       server.open = SHOWN.id;
       return Response.json(SHOWN);
+    case "company":
+      return Response.json(
+        { code: ORGANIZATION_SIGN_IN_REQUIRED_CODE, message: "Sign in again" },
+        { status: 403 },
+      );
     case "not-a-member":
       return Response.json(
         {
@@ -96,14 +111,23 @@ globalThis.fetch = Object.assign(
         });
       }
       case "/api/auth/get-session":
-        return Response.json(sessionIn(server.open));
+        return Response.json(
+          sessionIn(
+            server.open,
+            server.switchAnswer === "company" && server.open !== null
+              ? `fresh-${server.open}`
+              : undefined,
+          ),
+        );
       case "/api/auth/organization/set-active":
         return await answerSwitch(request);
       case "/api/auth/organization/list":
         if (listResponse) {
           return await listResponse;
         }
-        return Response.json([OTHER]);
+        return Response.json([OTHER], {
+          headers: { [ORGANIZATION_SIGN_IN_HEADER]: "company" },
+        });
       case "/v1/contacts":
         if (request.headers.get(PAGE_ORGANIZATION_HEADER) !== server.open) {
           return Response.json(
@@ -112,6 +136,15 @@ globalThis.fetch = Object.assign(
               status: 412,
               headers: { [SESSION_REFUSED_HEADER]: SESSION_REFUSED_FOR_PAGE },
             },
+          );
+        }
+        if (server.needsCompany) {
+          return Response.json(
+            {
+              code: SSO_SIGN_IN_REQUIRED_CODE,
+              message: "Organization sign-in required",
+            },
+            { status: 403 },
           );
         }
         server.saved.push(server.open);
@@ -200,6 +233,7 @@ afterEach(async () => {
   opened = [];
   server.open = SHOWN.id;
   listResponse = null;
+  server.needsCompany = false;
   server.switchAnswer = "opened";
   server.saved = [];
   threadReads.length = 0;
@@ -364,6 +398,68 @@ test("switching back saves nothing by itself, and the next save takes the same t
   await save();
   expect(server.saved).toEqual([SHOWN.id]);
   expect(screen.queryByText(texts.title)).toBeNull();
+});
+
+test("the original page keeps its text while the member signs back in through its organization", async () => {
+  const open = spyOn(window, "open").mockReturnValue(null);
+  try {
+    const { save, readSession } = openForm();
+    server.open = OTHER.id;
+    await readSession();
+    await save();
+    expect(server.saved).toEqual([]);
+    switchBack();
+    await expectNoNotice();
+    expect(server.open).toBe(SHOWN.id);
+    server.needsCompany = true;
+    await save();
+    fireEvent.click(
+      await screen.findByText(messages.session.sso.continueWithSso),
+    );
+    expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+      "/auth?sso=required&redirectTo=%2Fcontacts",
+      "_blank",
+    ]);
+    expectTypedText();
+    expect(server.saved).toEqual([]);
+    server.needsCompany = false;
+    await readSession();
+    expectTypedText();
+    await save();
+    expect(server.saved).toEqual([SHOWN.id]);
+  } finally {
+    open.mockRestore();
+  }
+});
+
+test("the other company's session cannot switch back, so the page names its original organization for sign-in", async () => {
+  const open = spyOn(window, "open").mockReturnValue(null);
+  try {
+    const { save, readSession } = openForm({ organizations: [SHOWN] });
+    server.open = OTHER.id;
+    server.switchAnswer = "company";
+    await readSession();
+    await save();
+    await screen.findByText(CONTINUE);
+    switchBack();
+    await screen.findByText(
+      "Your text belongs to Novak Legal. Sign in through Novak Legal to save it.",
+    );
+    fireEvent.click(screen.getByText(messages.session.signIn));
+    expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+      "/auth?reauth=1&redirectTo=%2Fcontacts",
+      "_blank",
+    ]);
+    expectTypedText();
+    expect(server.saved).toEqual([]);
+    server.open = SHOWN.id;
+    await readSession();
+    expectTypedText();
+    await save();
+    expect(server.saved).toEqual([SHOWN.id]);
+  } finally {
+    open.mockRestore();
+  }
 });
 
 test("a notice the person closed comes back with the next refused save", async () => {

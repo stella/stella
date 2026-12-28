@@ -30,7 +30,11 @@ import { OrganizationSignInNotice } from "@/components/auth/organization-sign-in
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import { useSingleFlight } from "@/hooks/use-single-flight";
-import { MEMBER_HOME, openOrganization } from "@/lib/account/session-change";
+import {
+  MEMBER_HOME,
+  openOrganization,
+  signInAfterSaving,
+} from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useCapabilityMutation } from "@/lib/capabilities/use-capability-mutation";
@@ -38,7 +42,6 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { transformUnknownError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
-import { openAnotherSignIn } from "@/lib/errors/session-expired";
 import {
   getOrganizationCreationOwner,
   organizationCreationView,
@@ -226,11 +229,13 @@ export const CreateOrganizationDialog = ({
                   singleFlight.runSettled((onSettled) => {
                     if (view.organization !== null) {
                       if (throughCompany) {
-                        openAnotherSignIn(
+                        signInAfterSaving(
                           createdOrganizationDestination(
                             view.organization.organizationId,
                           ),
                         );
+                        onSettled();
+                        onOpenChange(false);
                         return;
                       }
                       const organization = owner.beginSwitch();

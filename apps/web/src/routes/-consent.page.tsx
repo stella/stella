@@ -8,7 +8,7 @@ import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import {
-  isAccountScope,
+  companyConsent,
   isVerifiedOAuthConsentClient,
   keptOAuthScopes,
   oauthScopeSwitches,
@@ -219,11 +219,16 @@ const permissionsForSignIn = (
   scope: string | undefined,
 ) => {
   const requested = scope ? scope.split(" ").filter(Boolean) : [];
-  if (active?.signIn !== "company" || !requested.some(isAccountScope)) {
-    return { scopes: requested, notice: null };
+  const decision = companyConsent(requested);
+  if (active?.signIn !== "company" || decision.type === "unchanged") {
+    return { scopes: requested, notice: null, needsAnotherSignIn: false };
+  }
+  if (decision.type === "another-sign-in") {
+    return { scopes: requested, notice: null, needsAnotherSignIn: true };
   }
   return {
-    scopes: requested.filter((permission) => !isAccountScope(permission)),
+    scopes: decision.allowed,
+    needsAnotherSignIn: false,
     notice: (
       <OrganizationSignInNotice
         purpose={
@@ -303,8 +308,10 @@ const ConsentRequest = ({
   const active = organizations?.find(
     (organization) => organization.id === activeOrganizationId,
   );
-  const { scopes, notice } = permissionsForSignIn(active, scope);
-  const needsAnotherSignIn = notice !== null && !reachesStella(scopes);
+  const { scopes, notice, needsAnotherSignIn } = permissionsForSignIn(
+    active,
+    scope,
+  );
   const { keptScopes, nothingOn, switches } = useConsentSwitches({
     info: clientQuery.data,
     organizationId: activeOrganizationId,
@@ -497,9 +504,11 @@ const ConsentRequest = ({
         organizations={organizations}
       />
       {needsAnotherSignIn ? (
-        <Button onClick={() => openAnotherSignIn("/", bridgedQuery)}>
-          {t("auth.sso.signInAnotherWay")}
-        </Button>
+        <OrganizationSignInNotice
+          purpose="account"
+          app={identity.name}
+          signIn={() => openAnotherSignIn("/", bridgedQuery)}
+        />
       ) : (
         notice
       )}

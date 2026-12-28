@@ -246,6 +246,44 @@ const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
     : "leave";
 };
 
+/** A voluntary sign-in can replace the cookie in every tab. Never offer to
+ * discard work here. Only a fresh click with nothing pending can open a tab. */
+export const prepareSignIn = async (open: () => void) => {
+  if (leavePhase() !== "idle") {
+    return "stay";
+  }
+  const unsaved = () =>
+    openWorkNow().some((work) => isAskedForHere(work) && work.isUnsaved());
+  const before = pageWorkFailures();
+  flushTimedSaves();
+  if (!isPageStoring() && !unsaved() && before === pageWorkFailures()) {
+    open();
+    return "opened";
+  }
+  setLeavePhase("asking");
+  fillOpenWorkQuestionSlot(OpenWorkQuestion);
+  try {
+    const saved = await saveOpenWork("organization");
+    if (saved === "stay" || isOpenWorkLeft()) {
+      return "stay";
+    }
+    const pageWork = await waitForPageWork("organization");
+    if (pageWork === "stay" || isOpenWorkLeft()) {
+      return "stay";
+    }
+    return saved.isAllSaved &&
+      !pageWork.isUnfinished() &&
+      !unsaved() &&
+      before === pageWorkFailures()
+      ? "saved"
+      : "unsaved";
+  } finally {
+    if (!isOpenWorkLeft()) {
+      setLeavePhase("idle");
+    }
+  }
+};
+
 const SETTLED: unique symbol = Symbol("settled-work");
 
 /** Shows that the open work was asked about: only this module makes one, and

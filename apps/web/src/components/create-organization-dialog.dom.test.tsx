@@ -54,7 +54,7 @@ const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { organizationListOptions } = await import("@/lib/organization/queries");
 const { claimPage, setPageHost } = await import("@/lib/account/page-document");
-const { registerOpenWork } = await import("@/hooks/open-work");
+const { registerOpenWork, setLeavePhase } = await import("@/hooks/open-work");
 
 type CreatedOrganization =
   WebApiRoutes["organizations"]["post"]["response"][200];
@@ -213,6 +213,7 @@ afterEach(async () => {
   clients.length = 0;
   opened.length = 0;
   setPageHost(null);
+  setLeavePhase("idle");
   requests.length = 0;
   creationKeys.length = 0;
   serverReceipts.clear();

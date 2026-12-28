@@ -4,6 +4,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { panic, Result } from "better-result";
 
 import {
+  companyConsent,
   isAccountScope,
   isVerifiedOAuthConsentClient,
   keptOAuthScopes,
@@ -204,7 +205,7 @@ export const createOAuthConsentAnswerPlugin = (
                   snapshot.signInScope,
                   brandPersistedOrganizationId(snapshot.organizationId),
                 ) ||
-                !reachesStella(scopes))
+                companyConsent(scopes).type === "another-sign-in")
             ) {
               valueOrThrow(
                 Result.err(
