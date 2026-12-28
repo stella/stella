@@ -682,7 +682,7 @@
       "integrationsOverLimit": "Trop de services sont connectés. L’IA n’utilise que les outils des {max} premiers ; déconnectez-en un dont vous n’avez pas besoin pour faire de la place à un autre.",
       "integrationsTitle": "Services connectés",
       "mcpAnonymizedLabel": "Point de terminaison anonymisé",
-      "mcpAnonymizedShortNote": "Les mêmes outils, avec les données personnelles masquées.",
+      "mcpAnonymizedShortNote": "Les mêmes outils, avec les données personnelles masquées. La précision n’est pas de 100 %.",
       "mcpFullNote": "Accès complet à vos dossiers et documents.",
       "mcpLawLabel": "Point de terminaison du corpus juridique",
       "mcpLawShortNote": "Uniquement la jurisprudence et la législation publiques, sans données de dossiers.",

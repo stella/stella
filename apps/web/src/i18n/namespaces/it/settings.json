@@ -682,7 +682,7 @@
       "integrationsOverLimit": "Sono connessi troppi servizi. L’AI usa solo gli strumenti dei primi {max}; disconnetti un servizio che non ti serve per fare spazio a un altro.",
       "integrationsTitle": "Servizi connessi",
       "mcpAnonymizedLabel": "Endpoint anonimizzato",
-      "mcpAnonymizedShortNote": "Gli stessi strumenti, con i dati personali oscurati.",
+      "mcpAnonymizedShortNote": "Gli stessi strumenti, con i dati personali oscurati. La precisione non è del 100%.",
       "mcpFullNote": "Accesso completo alle tue pratiche e ai tuoi documenti.",
       "mcpLawLabel": "Endpoint del corpus giuridico",
       "mcpLawShortNote": "Solo giurisprudenza e normativa pubbliche, nessun dato delle pratiche.",
