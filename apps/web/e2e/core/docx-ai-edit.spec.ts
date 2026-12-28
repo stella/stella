@@ -265,16 +265,24 @@ type SuggestionList = ApiOk<
   "get"
 >;
 
-for (const { name, tag, isAnswered } of [
+for (const { name, tag, isAnswered, isSaved } of [
   {
     name: "an accepted suggestion whose text was never saved is offered again after a crash",
     tag: CORE_WORKFLOW.aiAcceptUnsaved,
     isAnswered: true,
+    isSaved: false,
   },
   {
     name: "a suggestion accepted before the page knows that it is stored is offered again after a crash",
     tag: CORE_WORKFLOW.aiAcceptUnanswered,
     isAnswered: false,
+    isSaved: false,
+  },
+  {
+    name: "a suggestion whose text was saved before a crash changes the document once",
+    tag: CORE_WORKFLOW.aiAcceptUnanswered,
+    isAnswered: false,
+    isSaved: true,
   },
 ]) {
   test(name, { tag }, async ({ page, request, browserErrors }, testInfo) => {
@@ -346,15 +354,22 @@ for (const { name, tag, isAnswered } of [
       const pending = await readPending();
       expect(pending).toHaveLength(1);
 
-      // No autosave reaches the server, as when the connection drops.
-      const unsaved = Promise.withResolvers<undefined>();
-      await interrupted.route(
-        /\/desktop-edit-sessions\/[^/]+\/checkpoint$/u,
-        async (route) => {
+      // Either the text is saved, or no autosave reaches the server, as when
+      // the connection drops.
+      const autosaved = Promise.withResolvers<boolean>();
+      const checkpoint = /\/desktop-edit-sessions\/[^/]+\/checkpoint$/u;
+      if (isSaved) {
+        interrupted.on("response", (response) => {
+          if (checkpoint.test(new URL(response.url()).pathname)) {
+            autosaved.resolve(response.ok());
+          }
+        });
+      } else {
+        await interrupted.route(checkpoint, async (route) => {
           await route.abort("connectionreset");
-          unsaved.resolve(undefined);
-        },
-      );
+          autosaved.resolve(false);
+        });
+      }
       if (isAnswered) {
         const [resolved] = await Promise.all([
           interrupted.waitForResponse(
@@ -370,7 +385,7 @@ for (const { name, tag, isAnswered } of [
         await acceptIn(interrupted).click(ready);
       }
       await expectParagraph("revised agreement");
-      await unsaved.promise;
+      expect(await autosaved.promise).toBe(isSaved);
       expect(decisions).toHaveLength(isAnswered ? 1 : 0);
 
       const client = await page.context().newCDPSession(interrupted);
@@ -392,6 +407,41 @@ for (const { name, tag, isAnswered } of [
         .getByRole("button", { exact: true, name: "Review agreement.docx" })
         .filter({ hasText: "Review agreement.docx" })
         .click(ready);
+      if (isSaved) {
+        const shown = page.locator(
+          '[data-slot="inspector-dock-pane"] .layout-run-text:visible',
+        );
+        const readShown = async () => (await shown.allTextContents()).join("");
+        const readTimes = async () =>
+          (await readShown()).split("revised agreement").length - 1;
+        await expect.poll(readShown, ready).toContain("Stella E2E");
+        await expect.soft(acceptIn(page)).toBeVisible(ready);
+        const reopened = await readShown();
+        const isOffered = await acceptIn(page).isVisible();
+        if (isOffered) {
+          await acceptIn(page).click(ready);
+          await expect.soft(acceptIn(page)).toBeHidden(ready);
+        }
+        const notices = await page
+          .locator('[data-slot="toast-title"]')
+          .allTextContents();
+        expect({
+          isOffered,
+          times: await readTimes(),
+          reopened,
+          shown: await readShown(),
+          notices,
+          pending: (await readPending()).length,
+        }).toEqual({
+          isOffered: true,
+          times: 1,
+          reopened: "",
+          shown: "",
+          notices: [],
+          pending: 0,
+        });
+        return;
+      }
       await expect(acceptIn(page)).toBeVisible(ready);
       expect(await readPending()).toEqual(pending);
       expect(await history()).toEqual(versions);
