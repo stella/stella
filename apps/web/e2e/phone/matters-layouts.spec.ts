@@ -232,8 +232,7 @@ const expectClientLineTargets = async (page: Page, card: ClientCard) => {
 };
 
 /**
- * The boxes in the page's main region that scroll sideways. A table may scroll
- * inside its own scroller; nothing else on a phone should.
+ * The boxes in the page's main region that scroll sideways. Include the table’s own scroller.
  */
 const findSidewaysScrollers = async (page: Page): Promise<string[]> =>
   await page.evaluate(() => {
@@ -243,8 +242,7 @@ const findSidewaysScrollers = async (page: Page): Promise<string[]> =>
       const { overflowX } = getComputedStyle(box);
       if (
         (overflowX === "auto" || overflowX === "scroll") &&
-        box.scrollWidth > box.clientWidth + tolerance &&
-        box.querySelector(":scope > table") === null
+        box.scrollWidth > box.clientWidth + tolerance
       ) {
         const classes = box.getAttribute("class") ?? "";
         scrollers.push(
@@ -332,7 +330,9 @@ const expectBadgeOnScreen = async (
 };
 
 const chooseGrouping = async (page: Page, option: string) => {
-  await page.getByRole("button", { name: "Sort" }).click();
+  await page
+    .getByRole("button", { name: /^(?:No grouping|By client)$/u })
+    .click();
   await page
     .getByRole("group", { name: "Group by:" })
     .getByRole("menuitem", { name: option })
@@ -414,8 +414,10 @@ test.describe("the matters never scroll sideways on a phone", () => {
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
 
-    await chooseGrouping(page, "Client");
-    await expect(page.getByRole("button", { name: "Table" })).toBeVisible();
+    await chooseGrouping(page, "By client");
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Grid", exact: true }).click();
+    await expect(page.locator("main table")).toHaveCount(0);
     await expectNoSidewaysScroll(page, "cards grouped by client");
     await expectBadgeOnScreen(page, "cards grouped by client", reference);
 
@@ -428,11 +430,14 @@ test.describe("the matters never scroll sideways on a phone", () => {
     await expectClientLineTargets(page, clientCard);
     await expectNoSidewaysScroll(page, "cards, back from the taps");
 
-    await page.getByRole("button", { name: "Table" }).click();
-    await expect(page.getByRole("button", { name: "Grid" })).toBeVisible();
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Table", exact: true }).click();
+    await expect(
+      page.getByRole("table").getByText(LONG_MATTER_NAME, { exact: true }),
+    ).toBeVisible();
     await expectNoSidewaysScroll(page, "table");
 
-    await chooseGrouping(page, "Client");
+    await chooseGrouping(page, "By client");
     await expectNoSidewaysScroll(page, "table grouped by client");
   });
 });

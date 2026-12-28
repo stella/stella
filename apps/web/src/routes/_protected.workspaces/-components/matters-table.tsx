@@ -1,6 +1,7 @@
+import { useId } from "react";
 import type { ReactNode } from "react";
 
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/shallow";
 
@@ -9,11 +10,8 @@ import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { Temporal } from "@stll/time";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ContextMenuSurface } from "@stll/ui/entity-actions";
-import { ChevronRightIcon } from "@stll/ui/icons";
-import { getInitials } from "@stll/ui/initials";
-import { getMatterColor } from "@stll/ui/matter-colors";
+import { EllipsisIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { SortableHead, TableCell, TableHead, TableRow } from "@stll/ui/table";
 import { HEAD_CONTENT_CLASS } from "@stll/ui/table-shell";
@@ -31,6 +29,8 @@ import { formatFullTimestamp } from "@/lib/relative-time";
 import type { Workspace, WorkspaceGroup } from "@/lib/workspaces/types";
 import { isFilterableColumnId } from "@/lib/workspaces/types";
 import {
+  matterCellClass,
+  matterHeadClass,
   MattersTableShell,
   visibleMattersTableColumns,
 } from "@/routes/_protected.workspaces/-components/matters-table.pending";
@@ -42,6 +42,8 @@ import { ColumnFilterButton } from "@/routes/_protected.workspaces/-filters/colu
 import { useColumnLabels } from "@/routes/_protected.workspaces/-hooks/use-column-labels";
 import { useSortLabels } from "@/routes/_protected.workspaces/-hooks/use-sort-labels";
 import { useConfigStore } from "@/stores/config-store";
+
+import { ClientGroupHeader } from "./client-group-header";
 
 const MAX_VISIBLE_AVATARS = 3;
 const MATTER_INLINE_EDIT_SELECTOR = "[data-matter-inline-edit]";
@@ -80,7 +82,10 @@ export const MattersTable = ({
 
   const sortLabels = useSortLabels();
   const columnLabels = useColumnLabels();
-  const columns = visibleMattersTableColumns(hiddenColumns).map((column) => ({
+  const columns = visibleMattersTableColumns(
+    hiddenColumns,
+    groups !== null,
+  ).map((column) => ({
     ...column,
     Cell: MATTERS_TABLE_CELLS[column.id],
   }));
@@ -92,6 +97,34 @@ export const MattersTable = ({
     return <ColumnFilterButton columnId={id} workspaces={allWorkspaces} />;
   };
 
+  if (groups && groups.length > 0) {
+    const collapsedSet = new Set(collapsedGroups);
+    const indexedGroups: {
+      group: WorkspaceGroup;
+      collapsed: boolean;
+      baseIndex: number;
+    }[] = [];
+    let offset = 0;
+    for (const group of groups) {
+      const collapsed = collapsedSet.has(group.groupId);
+      const baseIndex = collapsed ? -1 : offset;
+      if (!collapsed) {
+        offset += group.workspaces.length;
+      }
+      indexedGroups.push({ group, collapsed, baseIndex });
+    }
+    return indexedGroups.map(({ group, collapsed, baseIndex }) => (
+      <MattersTableGroup
+        baseIndex={baseIndex}
+        collapsed={collapsed}
+        columns={columns}
+        focusIndex={focusIndex}
+        group={group}
+        key={group.groupId}
+        onToggle={() => onToggleGroup(group.groupId)}
+      />
+    ));
+  }
   return (
     <MattersTableShell
       columns={columns}
@@ -116,7 +149,8 @@ export const MattersTable = ({
         })();
         return (
           <SortableHead
-            className="group/header"
+            align={col.id === "lastActivityAt" ? "end" : "start"}
+            className={cn(matterHeadClass(col.id))}
             key={col.id}
             onSort={() => {
               if (sortKey === key) {
@@ -133,59 +167,45 @@ export const MattersTable = ({
         );
       })}
     >
-      {groups && groups.length > 0
-        ? (() => {
-            const collapsedSet = new Set(collapsedGroups);
-            const indexedGroups: {
-              group: WorkspaceGroup;
-              collapsed: boolean;
-              baseIndex: number;
-            }[] = [];
-            let offset = 0;
-            for (const group of groups) {
-              const collapsed = collapsedSet.has(group.groupId);
-              const baseIndex = collapsed ? -1 : offset;
-              if (!collapsed) {
-                offset += group.workspaces.length;
-              }
-              indexedGroups.push({ group, collapsed, baseIndex });
-            }
-            return indexedGroups.map(({ group, collapsed, baseIndex }) => (
-              <MattersTableGroup
-                baseIndex={baseIndex}
-                collapsed={collapsed}
-                columns={columns}
-                focusIndex={focusIndex}
-                group={group}
-                key={group.groupId}
-                onToggle={() => onToggleGroup(group.groupId)}
-              />
-            ));
-          })()
-        : workspaces.map((ws, i) => (
-            <MattersTableRow
-              columns={columns}
-              focusIndex={focusIndex}
-              globalIndex={i}
-              key={ws.id}
-              workspace={ws}
-            />
-          ))}
+      {workspaces.map((ws, i) => (
+        <MattersTableRow
+          columns={columns}
+          focusIndex={focusIndex}
+          globalIndex={i}
+          key={ws.id}
+          workspace={ws}
+        />
+      ))}
     </MattersTableShell>
   );
 };
 
-type CellProps = { workspace: Workspace };
+type CellProps = {
+  workspace: Workspace;
+  grouped?: boolean;
+  showDetail?: boolean;
+};
 
-const NameCell = ({ workspace }: CellProps) => (
-  <div className="flex min-w-0 items-center gap-2">
-    <MatterIcon className="size-4 shrink-0" matter={workspace} />
-    <TruncatedText
-      className="font-medium whitespace-pre"
-      render={<BidiText as="span" />}
-    >
-      {workspace.name}
-    </TruncatedText>
+const NameCell = ({ workspace, grouped, showDetail }: CellProps) => (
+  <div className="flex min-w-0 items-center gap-3">
+    <MatterIcon className="size-6 shrink-0" matter={workspace} />
+    <div className="min-w-0 flex-1">
+      <TruncatedText
+        className="block font-medium whitespace-pre"
+        render={<BidiText as="span" />}
+      >
+        {workspace.name}
+      </TruncatedText>
+      {showDetail && (
+        <div className="mt-1 text-xs @3xl/matters-page:hidden">
+          {grouped ? (
+            <EntityCountLabel workspace={workspace} />
+          ) : (
+            <ClientCell workspace={workspace} />
+          )}
+        </div>
+      )}
+    </div>
   </div>
 );
 
@@ -214,11 +234,23 @@ const ReferenceCell = ({ workspace }: CellProps) => (
   </TruncatedText>
 );
 
-const EntityCountCell = ({ workspace }: CellProps) => {
+const EntityCountCell = ({ workspace, grouped }: CellProps) => {
   const format = useFormatter();
+  if (grouped) {
+    return <EntityCountLabel workspace={workspace} />;
+  }
   return (
     <span className="text-muted-foreground tabular-nums">
       {format.number(workspace.entityCount)}
+    </span>
+  );
+};
+
+const EntityCountLabel = ({ workspace }: CellProps) => {
+  const t = useTranslations();
+  return (
+    <span className="text-muted-foreground tabular-nums">
+      {t("workspaces.entitiesCount", { count: workspace.entityCount })}
     </span>
   );
 };
@@ -264,6 +296,7 @@ type ColumnDef = MattersTableColumnEntry & {
 };
 
 type MattersTableRowProps = {
+  grouped?: boolean;
   workspace: Workspace;
   globalIndex: number;
   columns: readonly ColumnDef[];
@@ -271,6 +304,7 @@ type MattersTableRowProps = {
 };
 
 const MattersTableRow = ({
+  grouped = false,
   workspace,
   globalIndex,
   columns,
@@ -312,13 +346,17 @@ const MattersTableRow = ({
             focusIndex === globalIndex && "bg-accent/50",
           )}
           onClick={(event) => {
-            if (isInlineEditEvent(event.target)) {
+            if (
+              !(event.target instanceof Node) ||
+              !event.currentTarget.contains(event.target) ||
+              isInlineEditEvent(event.target)
+            ) {
               return;
             }
             openMatter();
           }}
           onKeyDown={(event) => {
-            if (isInlineEditEvent(event.target)) {
+            if (event.currentTarget !== event.target) {
               return;
             }
             if (!isEditing && (event.key === "Enter" || event.key === " ")) {
@@ -330,17 +368,14 @@ const MattersTableRow = ({
         />
       }
     >
-      {columns.map((col, i) => (
-        <TableCell key={col.id}>
+      {columns.map((col) => (
+        <TableCell key={col.id} className={cn(matterCellClass(col.id))}>
           {col.id === "name" && ctx.rename.status === "editing" ? (
             <div
               data-matter-inline-edit
               className="flex min-w-0 items-center gap-2"
             >
-              <span
-                className="size-2 shrink-0 rounded-full"
-                style={{ backgroundColor: getMatterColor(workspace.id) }}
-              />
+              <MatterIcon className="size-6 shrink-0" matter={workspace} />
               <InlineEdit
                 inputAriaLabel={t("workspaces.create.matterName")}
                 className="font-medium"
@@ -352,18 +387,42 @@ const MattersTableRow = ({
               />
             </div>
           ) : (
-            <col.Cell workspace={workspace} />
-          )}
-          {/* Menu + dialogs live inside a cell so the trigger span stays
-              valid inside the row; the popups portal out regardless. */}
-          {i === 0 && (
-            <>
-              {ctx.menu}
-              {ctx.dialogs}
-            </>
+            <col.Cell
+              grouped={grouped}
+              showDetail={
+                col.id === "name" &&
+                columns.some(
+                  (column) =>
+                    column.id === (grouped ? "entityCount" : "client"),
+                )
+              }
+              workspace={workspace}
+            />
           )}
         </TableCell>
       ))}
+      <TableCell className="px-1">
+        <Button
+          size="icon-xs"
+          variant="muted"
+          aria-label={t("common.actions")}
+          tooltip={t("common.actions")}
+          aria-expanded={ctx.menuOpen}
+          aria-haspopup="menu"
+          onClick={(event) => {
+            event.stopPropagation();
+            ctx.onOpenContextMenu({
+              event,
+              anchor: event.currentTarget,
+              returnFocus: event.currentTarget,
+            });
+          }}
+        >
+          <EllipsisIcon />
+        </Button>
+        {ctx.menu}
+        {ctx.dialogs}
+      </TableCell>
     </ContextMenuSurface>
   );
 };
@@ -400,101 +459,45 @@ const MattersTableGroup = ({
   onToggle,
 }: MattersTableGroupProps) => {
   const t = useTranslations();
-  const format = useFormatter();
-
+  const contentId = useId();
+  const columnLabels = useColumnLabels();
   if (group.workspaces.length === 0) {
     return null;
   }
-
-  const groupName =
-    group.type === "personal"
-      ? t("workspaces.parties.personalLabel")
-      : group.clientName;
-  // The toggle says what it does, so it never shares the client link's name.
-  const toggleLabel = t(
-    collapsed ? "common.outlineExpand" : "common.outlineCollapse",
-    { entry: groupName },
-  );
-
   return (
-    <>
-      <TableRow
-        className="bg-muted/40 hover:bg-muted/60"
-        data-group-id={group.groupId}
-      >
-        <TableCell
-          className="relative h-11 py-2.5 font-semibold"
-          colSpan={columns.length}
-        >
-          {/* The toggle's hit area stretches over the row (its ::after); the
-              client link sits above it, beside the toggle, never inside. */}
-          <div className="flex items-center gap-2">
-            <Button
-              aria-expanded={!collapsed}
-              aria-label={toggleLabel}
-              className="static flex shrink-0 after:absolute after:inset-0"
-              onClick={onToggle}
-              tooltip={toggleLabel}
-              variant="plain"
-            >
-              <DirectionalIcon
-                className={cn(
-                  "text-muted-foreground size-3.5 shrink-0 transition-transform",
-                  !collapsed && "rotate-90",
-                )}
-                flip={collapsed}
-                icon={ChevronRightIcon}
-              />
-            </Button>
-            {group.type === "client" && (
-              <span
-                aria-hidden
-                className={cn(
-                  "bg-background ring-border flex size-5 shrink-0",
-                  "text-3xs items-center justify-center rounded-full",
-                  "font-medium tracking-tight ring-1",
-                )}
-              >
-                {getInitials(group.clientName)}
-              </span>
-            )}
-            {group.type === "personal" ? (
-              <span>{t("workspaces.parties.personalLabel")}</span>
-            ) : (
-              <Link
-                className="relative z-10 hover:underline"
-                params={{ contactId: group.clientId }}
-                to="/contacts/$contactId"
-              >
-                <BidiText>{group.clientName}</BidiText>
-              </Link>
-            )}
-            <span
-              className={cn(
-                "bg-background ring-border rounded-full px-1.5 py-0.5 ring-1",
-                "text-muted-foreground text-3xs tabular-nums",
-              )}
-            >
-              {format.number(group.workspaces.length)}
-            </span>
-            {group.type === "client" && group.responsibleAttorneyName && (
-              <TruncatedText className="text-muted-foreground relative z-10 ms-auto text-xs font-normal">
-                {group.responsibleAttorneyName}
-              </TruncatedText>
-            )}
-          </div>
-        </TableCell>
-      </TableRow>
-      {!collapsed &&
-        group.workspaces.map((ws, i) => (
-          <MattersTableRow
+    <div className="group/client-section">
+      <ClientGroupHeader
+        table
+        contentId={contentId}
+        group={group}
+        collapsed={collapsed}
+        personalLabel={t("workspaces.parties.personalLabel")}
+        onToggle={onToggle}
+      />
+      <div className="py-1" id={contentId} hidden={collapsed}>
+        {!collapsed && (
+          <MattersTableShell
             columns={columns}
-            focusIndex={focusIndex}
-            globalIndex={baseIndex + i}
-            key={ws.id}
-            workspace={ws}
-          />
-        ))}
-    </>
+            grouped
+            header={columns.map(({ id }) => (
+              <TableHead key={id}>
+                {id === "name" ? t("common.matter") : columnLabels[id]}
+              </TableHead>
+            ))}
+          >
+            {group.workspaces.map((ws, i) => (
+              <MattersTableRow
+                columns={columns}
+                focusIndex={focusIndex}
+                grouped
+                globalIndex={baseIndex + i}
+                key={ws.id}
+                workspace={ws}
+              />
+            ))}
+          </MattersTableShell>
+        )}
+      </div>
+    </div>
   );
 };

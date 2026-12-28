@@ -6,6 +6,7 @@ import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
 import type { LucideIcon } from "@stll/ui/icons";
+import { cn } from "@stll/ui/utils";
 
 import type { GuideAnchorProps } from "@/features/guides/guide-anchor";
 
@@ -51,7 +52,7 @@ type EmptyScreenShellProps = {
   children: ReactNode;
   /** One sentence for someone who has never seen the page: what it holds and
    *  what that is worth to them. */
-  description: string;
+  description: string | null;
   /** The page as it looks in use, from `empty-screen-scenes`. */
   preview: ReactNode;
 };
@@ -72,13 +73,15 @@ export const EmptyScreenShell = ({
       className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-10"
       data-slot="empty-screen"
     >
-      <Heading
-        className="mx-auto max-w-lg text-center"
-        level={2}
-        variant="title"
-      >
-        {description}
-      </Heading>
+      {description !== null && (
+        <Heading
+          className="mx-auto max-w-lg text-center"
+          level={2}
+          variant="title"
+        >
+          {description}
+        </Heading>
+      )}
       <div
         aria-label={t("example")}
         className="bg-muted relative isolate h-112 overflow-hidden rounded-2xl sm:h-96"
@@ -93,7 +96,12 @@ export const EmptyScreenShell = ({
           {t("example")}
         </Badge>
       </div>
-      <div className="flex min-w-0 flex-wrap items-center justify-center gap-1">
+      <div
+        className={cn(
+          "flex min-w-0 flex-wrap items-center justify-center",
+          description === null ? "gap-2" : "gap-1",
+        )}
+      >
         {children}
       </div>
     </section>

@@ -680,6 +680,7 @@
   "workspaces": {
     "alreadyVerified": "Tento zdroj už bol overený.",
     "archivedReadOnly": "Tento spis je archivovaný a je iba na čítanie.",
+    "byClient": "Podľa klienta",
     "calculations": {
       "choose": "Vypočítať",
       "kinds": {

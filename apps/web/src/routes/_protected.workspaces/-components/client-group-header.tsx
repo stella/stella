@@ -8,6 +8,7 @@ import { Heading } from "@stll/ui/heading";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
+import Tooltip from "@/components/tooltip";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { WorkspaceGroup } from "@/lib/workspaces/types";
 import {
@@ -23,6 +24,7 @@ type ClientGroupHeaderProps = {
   /** The id of the element holding the group's matters, which the toggle
    *  shows and hides. */
   contentId: string;
+  table?: boolean;
 };
 
 export const ClientGroupHeader = ({
@@ -31,6 +33,7 @@ export const ClientGroupHeader = ({
   collapsed,
   onToggle,
   contentId,
+  table = false,
 }: ClientGroupHeaderProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -51,7 +54,13 @@ export const ClientGroupHeader = ({
       {/* The sticky band the matters scroll under. The toggle and the client
           link are siblings: the toggle's hit area stretches over the band
           (its ::after), and the link sits above it. */}
-      <div className={cn(CLIENT_GROUP_BAND_CLASS, "relative")}>
+      <div
+        className={cn(
+          CLIENT_GROUP_BAND_CLASS,
+          "relative",
+          table && "border-b-0",
+        )}
+      >
         <Button
           aria-controls={contentId}
           aria-expanded={!collapsed}
@@ -89,9 +98,17 @@ export const ClientGroupHeader = ({
         {group.type === "client" && group.responsibleAttorneyName && (
           <>
             <span className="text-muted-foreground">·</span>
-            <BidiText as="span" className="text-muted-foreground text-xs">
-              {group.responsibleAttorneyName}
-            </BidiText>
+            <Tooltip
+              content={t("contacts.attorneys.responsible")}
+              render={<span className="relative" />}
+            >
+              <span className="sr-only">
+                {t("contacts.attorneys.responsible")}{" "}
+              </span>
+              <BidiText as="span" className="text-muted-foreground text-xs">
+                {group.responsibleAttorneyName}
+              </BidiText>
+            </Tooltip>
           </>
         )}
       </div>

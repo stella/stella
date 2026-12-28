@@ -94,6 +94,9 @@ describe("ClientGroupHeader", () => {
     const link = screen.getByRole("link", { name: CLIENT_GROUP.clientName });
     expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(
+      screen.getByText(messages.contacts.attorneys.responsible),
+    ).toBeDefined();
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(toggle.getAttribute("aria-controls")).toBe("group-matters");
     expect(link.tagName).toBe("A");

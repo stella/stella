@@ -680,6 +680,7 @@
   "workspaces": {
     "alreadyVerified": "Šis šaltinis jau patikrintas.",
     "archivedReadOnly": "Ši byla archyvuota ir yra tik skaitoma.",
+    "byClient": "Pagal klientą",
     "calculations": {
       "choose": "Apskaičiuoti",
       "kinds": {

@@ -157,10 +157,13 @@ const createClient = () => {
 };
 
 /** The page as its route mounts it: the index route under /workspaces. */
-const openMatters = async () => {
-  // One flat grid, no client groups or alphabet index between the cards.
+const openMatters = async (layout: "grid" | "default" = "grid") => {
+  // The card tests use the flat grid. The list test takes the actual default.
   useConfigStore.setState({
-    matters: { ...initialMatters, groupBy: "none", viewMode: "grid" },
+    matters:
+      layout === "default"
+        ? initialMatters
+        : { ...initialMatters, groupBy: "none", viewMode: "grid" },
   });
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({
@@ -250,6 +253,54 @@ const emptyStateKind = (ui: Ui) =>
   ui.container.querySelector<HTMLElement>("[data-collection-empty]")?.dataset[
     "collectionEmpty"
   ] ?? null;
+
+test("the default list shows active count, latest activity first and a menu on each row", async () => {
+  serve([LEASE, { ...DISPUTE, lastActivityAt: "2026-10-02T09:00:00.000Z" }]);
+  const ui = await openMatters("default");
+  const table = await ui.findByRole("table");
+  await testing.waitFor(() =>
+    expect(listed(ui)).toEqual([LEASE.name, DISPUTE.name]),
+  );
+  expect(
+    ui.getByRole("button", { name: `${messages.common.active} 2` }),
+  ).toBeDefined();
+  expect(
+    ui.getByRole("button", { name: messages.workspaces.noGrouping }),
+  ).toBeDefined();
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
+  expect(table.querySelector("tbody tr")?.textContent).toContain(DISPUTE.name);
+  expect(table.textContent).not.toContain(LEASE.reference);
+  expect(
+    testing
+      .within(table)
+      .getAllByRole("button", { name: messages.common.actions }),
+  ).toHaveLength(2);
+  expect(table.querySelectorAll("tbody td:nth-child(3)")[0]?.textContent).toBe(
+    "0",
+  );
+  expect(shows(ui, messages.workspaces.parties.personalLabel)).toBe(true);
+  await testing.act(async () => {
+    useConfigStore.getState().toggleMattersColumn("client");
+  });
+  expect(shows(ui, messages.workspaces.parties.personalLabel)).toBe(false);
+  expect(unexpected).toEqual([]);
+});
+
+test("grouped rows name the unit because the group has no visible column labels", async () => {
+  serve([{ ...LEASE, entityCount: 12 }]);
+  const ui = await openMatters("default");
+  await testing.waitFor(() => expect(shows(ui, LEASE.name)).toBe(true));
+  await testing.act(async () => {
+    useConfigStore.getState().updateMatters({ groupBy: "client" });
+  });
+  const table = ui.getByRole("table");
+  expect(table.querySelector("tbody td:nth-child(2)")?.textContent).toBe(
+    "12 items",
+  );
+  expect(table.querySelector("tbody td:first-child")?.textContent).toContain(
+    "12 items",
+  );
+});
 
 describe("matters page empty states", () => {
   test("a search that matches nothing names the query, not the first-use screen", async () => {
@@ -378,6 +429,10 @@ describe("matters page empty states", () => {
     expect(
       ui.queryAllByRole("button", { name: messages.common.newMatter }).length,
     ).toBe(0);
+    expect(shows(ui, messages.workspaces.emptyMatters.description)).toBe(false);
+    expect(
+      ui.container.querySelector('[data-slot="empty-screen"] [role="group"]'),
+    ).not.toBeNull();
     expect(emptyStateKind(ui)).toBeNull();
     expect(unexpected).toEqual([]);
   });

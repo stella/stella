@@ -680,6 +680,7 @@
   "workspaces": {
     "alreadyVerified": "Šis avots jau ir pārbaudīts.",
     "archivedReadOnly": "Šī lieta ir arhivēta un ir tikai lasāma.",
+    "byClient": "Pēc klienta",
     "calculations": {
       "choose": "Aprēķināt",
       "kinds": {

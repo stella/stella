@@ -680,6 +680,7 @@
   "workspaces": {
     "alreadyVerified": "See allikas on juba kontrollitud.",
     "archivedReadOnly": "See toimik on arhiveeritud ja kirjutuskaitstud.",
+    "byClient": "Kliendi järgi",
     "calculations": {
       "choose": "Arvuta",
       "kinds": {

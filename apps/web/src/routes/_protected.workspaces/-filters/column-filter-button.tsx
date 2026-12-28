@@ -21,29 +21,17 @@ import { useConfigStore } from "@/stores/config-store";
 
 type ColumnFilterButtonProps = {
   columnId: FilterableColumnId;
+
   workspaces: readonly Workspace[];
 };
 
 export const ColumnFilterButton = ({
   columnId,
+
   workspaces,
 }: ColumnFilterButtonProps) => {
   const t = useTranslations();
   const filters = useConfigStore((s) => s.matters.filters);
-  const setFilter = useConfigStore((s) => s.setMattersFilter);
-  const clearFilter = useConfigStore((s) => s.clearMattersFilter);
-
-  const setOrClear = <K extends keyof typeof filters>(
-    key: K,
-    value: (typeof filters)[K] | undefined,
-  ) => {
-    if (value === undefined) {
-      clearFilter(key);
-    } else {
-      setFilter(key, value);
-    }
-  };
-
   const isActive = (() => {
     switch (columnId) {
       case "client":
@@ -91,45 +79,72 @@ export const ColumnFilterButton = ({
         />
       </PopoverTrigger>
       <PopoverPopup align="start">
-        {columnId === "client" && (
-          <ClientFilterPopover
-            onChange={(v) => setOrClear("client", v)}
-            value={filters.client}
-            workspaces={workspaces}
-          />
-        )}
-        {columnId === "team" && (
-          <TeamFilterPopover
-            leadValue={filters.lead}
-            onLeadChange={(v: LeadFilter | undefined) => setOrClear("lead", v)}
-            onTeamChange={(v) => setOrClear("team", v)}
-            teamValue={filters.team}
-            workspaces={workspaces}
-          />
-        )}
-        {columnId === "entityCount" && (
-          <ItemsFilterPopover
-            onChange={(v: NumericFilter | undefined) =>
-              setOrClear("entityCount", v)
-            }
-            value={filters.entityCount}
-          />
-        )}
-        {columnId === "lastActivityAt" && (
-          <DateFilterPopover
-            onChange={(v: DateFilter | undefined) =>
-              setOrClear("lastActivityAt", v)
-            }
-            value={filters.lastActivityAt}
-          />
-        )}
-        {columnId === "createdAt" && (
-          <DateFilterPopover
-            onChange={(v: DateFilter | undefined) => setOrClear("createdAt", v)}
-            value={filters.createdAt}
-          />
-        )}
+        <ColumnFilterFields columnId={columnId} workspaces={workspaces} />
       </PopoverPopup>
     </Popover>
+  );
+};
+
+export const ColumnFilterFields = ({
+  columnId,
+  workspaces,
+}: ColumnFilterButtonProps) => {
+  const filters = useConfigStore((s) => s.matters.filters);
+  const setFilter = useConfigStore((s) => s.setMattersFilter);
+  const clearFilter = useConfigStore((s) => s.clearMattersFilter);
+
+  const setOrClear = <K extends keyof typeof filters>(
+    key: K,
+    value: (typeof filters)[K] | undefined,
+  ) => {
+    if (value === undefined) {
+      clearFilter(key);
+    } else {
+      setFilter(key, value);
+    }
+  };
+
+  return (
+    <>
+      {" "}
+      {columnId === "client" && (
+        <ClientFilterPopover
+          onChange={(v) => setOrClear("client", v)}
+          value={filters.client}
+          workspaces={workspaces}
+        />
+      )}
+      {columnId === "team" && (
+        <TeamFilterPopover
+          leadValue={filters.lead}
+          onLeadChange={(v: LeadFilter | undefined) => setOrClear("lead", v)}
+          onTeamChange={(v) => setOrClear("team", v)}
+          teamValue={filters.team}
+          workspaces={workspaces}
+        />
+      )}
+      {columnId === "entityCount" && (
+        <ItemsFilterPopover
+          onChange={(v: NumericFilter | undefined) =>
+            setOrClear("entityCount", v)
+          }
+          value={filters.entityCount}
+        />
+      )}
+      {columnId === "lastActivityAt" && (
+        <DateFilterPopover
+          onChange={(v: DateFilter | undefined) =>
+            setOrClear("lastActivityAt", v)
+          }
+          value={filters.lastActivityAt}
+        />
+      )}
+      {columnId === "createdAt" && (
+        <DateFilterPopover
+          onChange={(v: DateFilter | undefined) => setOrClear("createdAt", v)}
+          value={filters.createdAt}
+        />
+      )}
+    </>
   );
 };

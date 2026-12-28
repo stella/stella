@@ -680,6 +680,7 @@
   "workspaces": {
     "alreadyVerified": "This source has already been verified.",
     "archivedReadOnly": "This matter is archived and read-only.",
+    "byClient": "By client",
     "calculations": {
       "choose": "Calculate",
       "kinds": {

@@ -680,6 +680,7 @@
   "workspaces": {
     "alreadyVerified": "To źródło zostało już zweryfikowane.",
     "archivedReadOnly": "Ta sprawa jest zarchiwizowana i dostępna tylko do odczytu.",
+    "byClient": "Według klienta",
     "calculations": {
       "choose": "Oblicz",
       "kinds": {

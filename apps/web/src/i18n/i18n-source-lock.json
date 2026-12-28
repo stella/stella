@@ -8633,6 +8633,7 @@
   "webSearch.settings.searchDescription": "Searches the web for chat.",
   "workspaces.alreadyVerified": "This source has already been verified.",
   "workspaces.archivedReadOnly": "This matter is archived and read-only.",
+  "workspaces.byClient": "By client",
   "workspaces.calculations.choose": "Calculate",
   "workspaces.calculations.kinds.average": "Average",
   "workspaces.calculations.kinds.count": "Count",

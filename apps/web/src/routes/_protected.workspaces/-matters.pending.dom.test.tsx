@@ -15,8 +15,11 @@ const router = await import("@tanstack/react-router");
 const { renderToString } = await import("react-dom/server");
 const { hydrateRoot } = await import("react-dom/client");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useConfigStore } = await import("@/stores/config-store");
 const { MattersPending } = await import("./-matters.pending");
+const { visibleMattersTableColumns } =
+  await import("./-components/matters-table.pending");
 const { MattersToolbar } =
   await import("@/routes/_protected.workspaces/-components/matters-toolbar");
 
@@ -101,7 +104,7 @@ test("the server paint and the hydration pass claim no layout; the kept table fo
   container.innerHTML = renderToString(tree);
   // The browser keeps a table layout, which the server cannot know: its
   // paint draws the toolbar and no table, grid or cards.
-  expect(toolbarOf(container).childElementCount).toBe(6);
+  expect(toolbarOf(container).childElementCount).toBe(7);
   expect(container.querySelector("table")).toBeNull();
   expect(container.querySelector('[data-slot="frame"]')).toBeNull();
   document.body.append(container);
@@ -117,9 +120,9 @@ test("the server paint and the hydration pass claim no layout; the kept table fo
     });
     expect(errors).toEqual([]);
     // The kept layout: the table with the member's columns (all but the
-    // hidden team), a head per column and placeholder rows under them.
-    expect(container.querySelectorAll("col").length).toBe(6);
-    expect(container.querySelectorAll("thead th").length).toBe(6);
+    // hidden team) plus the actions column, a head per column and placeholder rows under them.
+    expect(container.querySelectorAll("col").length).toBe(7);
+    expect(container.querySelectorAll("thead th").length).toBe(7);
     expect(
       container.querySelectorAll("tbody tr").length,
     ).toBeGreaterThanOrEqual(1);
@@ -131,6 +134,41 @@ test("the server paint and the hydration pass claim no layout; the kept table fo
       root.unmount();
     });
     container.remove();
+  }
+});
+
+test("grouped tables load without a visible header or duplicate client column", async () => {
+  useConfigStore.setState({
+    matters: {
+      ...initialMatters,
+      viewMode: "table",
+      groupBy: "client",
+      hiddenColumns: ["team"],
+    },
+  });
+  const appRouter = await loadedRouter("/workspaces", MattersPending);
+  const { container } = testing.render(
+    <QueryClientProvider client={quietClient()}>
+      <router.RouterProvider router={appRouter} />
+    </QueryClientProvider>,
+  );
+  await testing.waitFor(() =>
+    expect(container.querySelectorAll("table").length).toBe(2),
+  );
+  expect(
+    visibleMattersTableColumns(["team"], true).map((column) => column.id),
+  ).toEqual([
+    "name",
+    "reference",
+    "entityCount",
+    "lastActivityAt",
+    "createdAt",
+  ]);
+  for (const table of container.querySelectorAll("table")) {
+    expect(table.querySelectorAll("col")).toHaveLength(6);
+    expect(table.querySelector("thead")?.classList.contains("sr-only")).toBe(
+      true,
+    );
   }
 });
 
@@ -155,20 +193,23 @@ test("the toolbar's face offers no control to use", async () => {
     toolbar.querySelectorAll("button, input, a, select, [tabindex]").length,
   ).toBe(0);
   // Without a cached role and list, "New matter" is not claimed.
-  expect(toolbar.querySelectorAll('[data-slot="button-face"]').length).toBe(3);
+  expect(toolbar.querySelectorAll('[data-slot="button-face"]').length).toBe(4);
   expect(toolbar.querySelector('[data-slot="input-face"]')).not.toBeNull();
 });
 
 test("the loaded toolbar lays its controls out in the face's row", async () => {
   const LiveToolbar = () => (
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
-      <MattersToolbar
-        onSearchChange={() => undefined}
-        onStatusChange={() => undefined}
-        search=""
-        searchRef={{ current: null }}
-        status="active"
-      />
+      <FormattingProvider locale="en" timeZone="UTC">
+        <MattersToolbar
+          workspaces={[]}
+          onSearchChange={() => undefined}
+          onStatusChange={() => undefined}
+          search=""
+          searchRef={{ current: null }}
+          status="active"
+        />
+      </FormattingProvider>
     </IntlProvider>
   );
   const pending = testing.render(
@@ -199,7 +240,7 @@ test("the loaded toolbar lays its controls out in the face's row", async () => {
   const liveRow = toolbarOf(live.container);
   expect(liveRow.className).toBe(faceRow.className);
   expect(liveRow.childElementCount).toBe(faceRow.childElementCount);
-  // The search field, the status choice, the rule, sort and layout, and the
+  // The search field, the status choice, the rule, sort, grouping and layout, and the
   // create slot at the end, one for one: the rule and the create slot are
   // the shell's own in both.
   expect(liveRow.children.item(2)?.className).toBe(

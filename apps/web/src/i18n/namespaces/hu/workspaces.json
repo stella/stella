@@ -680,6 +680,7 @@
   "workspaces": {
     "alreadyVerified": "Ezt a forrást már ellenőrizték.",
     "archivedReadOnly": "Ez az ügy archivált és csak olvasható.",
+    "byClient": "Ügyfél szerint",
     "calculations": {
       "choose": "Számítás",
       "kinds": {

@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
-import { Frame } from "@stll/ui/frame";
 import { FilterIcon } from "@stll/ui/icons";
+import { ListSurface } from "@stll/ui/list-shell";
 import { Skeleton } from "@stll/ui/skeleton";
 import {
   HEAD_CONTENT_CLASS,
@@ -15,6 +15,7 @@ import {
   TableHeadLabel,
   TableRow,
 } from "@stll/ui/table-shell";
+import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
 import type { MattersColumnId, MattersSortKey } from "@/lib/workspaces/types";
@@ -23,6 +24,8 @@ import {
   MATTERS_SORT_LABEL_KEYS,
 } from "@/lib/workspaces/types";
 import { MATTERS_COLUMN_LABEL_KEYS } from "@/routes/_protected.workspaces/-hooks/matters-labels.logic";
+
+import { CLIENT_GROUP_BAND_CLASS } from "./client-group-section.pending";
 
 /** A column of the matters table: its width, and the sort its head sets. */
 type MattersTableColumn = {
@@ -38,11 +41,11 @@ type MattersTableColumn = {
  * others.
  */
 const MATTERS_TABLE_COLUMNS = [
-  { id: "name", sortKey: "name", widthPx: 260 },
-  { id: "client", sortKey: "clientName", widthPx: 240 },
-  { id: "team", sortKey: null, widthPx: 160 },
+  { id: "name", sortKey: "name", widthPx: 300 },
+  { id: "client", sortKey: "clientName", widthPx: 190 },
   { id: "reference", sortKey: "reference", widthPx: 120 },
-  { id: "entityCount", sortKey: "entityCount", widthPx: 96 },
+  { id: "entityCount", sortKey: "entityCount", widthPx: 126 },
+  { id: "team", sortKey: null, widthPx: 110 },
   { id: "lastActivityAt", sortKey: "lastActivityAt", widthPx: 140 },
   { id: "createdAt", sortKey: "createdAt", widthPx: 120 },
 ] as const satisfies readonly MattersTableColumn[];
@@ -58,15 +61,20 @@ export type MattersTableSort = { key: MattersSortKey; desc: boolean };
 /** The columns the member shows, in the table's order. */
 export const visibleMattersTableColumns = (
   hiddenColumns: readonly MattersColumnId[],
+  grouped: boolean,
 ): readonly MattersTableColumnEntry[] =>
   MATTERS_TABLE_COLUMNS.filter(
-    (column) => column.id === "name" || !hiddenColumns.includes(column.id),
+    (column) =>
+      column.id === "name" ||
+      ((!grouped || column.id !== "client") &&
+        !hiddenColumns.includes(column.id)),
   );
 
 type MattersTableShellProps = {
   columns: readonly MattersTableColumn[];
   /** The head cells, one per column. */
   header: ReactNode;
+  grouped?: boolean;
   /** The rows. */
   children: ReactNode;
 };
@@ -81,34 +89,70 @@ export const MattersTableShell = ({
   children,
   columns,
   header,
+  grouped = false,
 }: MattersTableShellProps) => (
-  <Frame className="overflow-hidden rounded-lg sm:rounded-2xl">
+  <ListSurface>
     <div className="overflow-x-auto">
       <Table
-        className="table-fixed"
+        scroll="parent"
+        className="table-fixed @3xl/matters-page:min-w-(--table-width)"
         style={{
-          minWidth: `${String(columns.reduce((sum, column) => sum + column.widthPx, 0))}px`,
+          "--table-width": `${String(columns.reduce((sum, column) => sum + column.widthPx, 44))}px`,
         }}
       >
         <colgroup>
           {columns.map((column) => (
             <col
               key={column.id}
-              style={{ width: `${String(column.widthPx)}px` }}
+              className={cn(matterColumnClass(column.id))}
+              style={
+                column.id === "name"
+                  ? undefined
+                  : {
+                      "--column-width": `${String(column.widthPx)}px`,
+                    }
+              }
             />
           ))}
+          <col className="w-10 @3xl/matters-page:w-11" />
         </colgroup>
-        <TableHeader>
-          <TableRow>{header}</TableRow>
+        <TableHeader
+          className={cn(grouped ? "sr-only" : "@max-3xl/matters-page:hidden")}
+        >
+          <TableRow>
+            {header}
+            <TableHead />
+          </TableRow>
         </TableHeader>
         <TableBody>{children}</TableBody>
       </Table>
     </div>
-  </Frame>
+  </ListSurface>
 );
 
+export const matterColumnClass = (id: MattersTableColumnId) => {
+  if (id === "name") {
+    return undefined;
+  }
+  return id === "lastActivityAt"
+    ? "w-20 @3xl/matters-page:w-(--column-width)"
+    : "@max-3xl/matters-page:hidden @3xl/matters-page:w-(--column-width)";
+};
+
+export const matterCellClass = (id: MattersTableColumnId) => {
+  if (id === "name") {
+    return "h-16 @3xl/matters-page:h-14";
+  }
+  return id === "lastActivityAt"
+    ? "text-end @max-3xl/matters-page:px-0 @max-3xl/matters-page:text-xs"
+    : "@max-3xl/matters-page:hidden";
+};
+
 /** A head's class: the trigger after its label shows while the head is hovered. */
-const MATTERS_TABLE_HEAD_CLASS = "group/header";
+// End alignment puts the sort arrow first. Move the trailing filter
+// before it too, so it never offsets the label from the values below.
+export const matterHeadClass = (id: MattersTableColumnId) =>
+  cn("group/header", id === "lastActivityAt" && "[&>span]:flex-row-reverse");
 
 /**
  * The column filter's place after a filterable head's label, which the
@@ -154,7 +198,7 @@ const MattersTableHeadPending = ({
     ) : null;
     if (column.sortKey === null) {
       return (
-        <TableHead className={MATTERS_TABLE_HEAD_CLASS} key={column.id}>
+        <TableHead className={cn(matterHeadClass(column.id))} key={column.id}>
           <span className={HEAD_CONTENT_CLASS}>
             <TableHeadLabel>
               <PendingText
@@ -169,7 +213,8 @@ const MattersTableHeadPending = ({
     }
     return (
       <SortableHeadFace
-        className={MATTERS_TABLE_HEAD_CLASS}
+        align={column.id === "lastActivityAt" ? "end" : "start"}
+        className={cn(matterHeadClass(column.id))}
         key={column.id}
         sortDirection={sortDirectionFor(column.sortKey, sort)}
         trailing={trailing}
@@ -198,7 +243,7 @@ const MattersCellPending = ({
   if (columnId === "name") {
     return (
       <div className="flex min-w-0 items-center gap-2">
-        <Skeleton className="size-2 shrink-0 rounded-full" />
+        <Skeleton className="size-6 shrink-0 rounded-sm" />
         <CellLineBar className="h-3 w-2/5" />
       </div>
     );
@@ -230,37 +275,60 @@ const MATTERS_TABLE_ROW_PENDING_KEYS = Array.from(
 /** The table's rows while the matters load, one cell per shown column. */
 const MattersTableRowsPending = ({
   columns,
+  grouped,
 }: {
+  grouped: boolean;
   columns: readonly MattersTableColumnEntry[];
 }) =>
-  MATTERS_TABLE_ROW_PENDING_KEYS.map((rowKey) => (
-    <TableRow aria-hidden="true" key={rowKey}>
-      {columns.map((column) => (
-        <TableCellFace key={column.id}>
-          <MattersCellPending columnId={column.id} />
-        </TableCellFace>
-      ))}
-    </TableRow>
-  ));
+  MATTERS_TABLE_ROW_PENDING_KEYS.slice(0, grouped ? 3 : undefined).map(
+    (rowKey) => (
+      <TableRow aria-hidden="true" key={rowKey}>
+        {columns.map((column) => (
+          <TableCellFace
+            key={column.id}
+            className={cn(matterCellClass(column.id))}
+          >
+            <MattersCellPending columnId={column.id} />
+          </TableCellFace>
+        ))}
+        <TableCellFace />
+      </TableRow>
+    ),
+  );
 
 /**
  * The matters table while the matters load: the member's columns at their
  * widths, the heads in their faces and placeholder rows.
  */
 export const MattersTablePending = ({
+  grouped,
   hiddenColumns,
   sort,
 }: {
+  grouped: boolean;
   hiddenColumns: readonly MattersColumnId[];
   sort: MattersTableSort;
 }) => {
-  const columns = visibleMattersTableColumns(hiddenColumns);
-  return (
+  const columns = visibleMattersTableColumns(hiddenColumns, grouped);
+  const table = (
     <MattersTableShell
+      grouped={grouped}
       columns={columns}
       header={<MattersTableHeadPending columns={columns} sort={sort} />}
     >
-      <MattersTableRowsPending columns={columns} />
+      <MattersTableRowsPending grouped={grouped} columns={columns} />
     </MattersTableShell>
   );
+  if (!grouped) {
+    return table;
+  }
+  return ["first", "second"].map((key) => (
+    <div key={key} className="group/client-section" aria-hidden="true">
+      <div className={cn(CLIENT_GROUP_BAND_CLASS, "border-b-0")}>
+        <Skeleton className="size-5" />
+        <Skeleton className="h-3 w-28" />
+      </div>
+      {table}
+    </div>
+  ));
 };
