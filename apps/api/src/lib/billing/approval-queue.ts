@@ -9,7 +9,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
-import type { ValidatedOrgUserId } from "@/api/lib/validated-org-user-id";
 import { visibleWorkspaceSql } from "@/api/lib/workspaces/visible-workspace-sql";
 
 type ApprovalQueueScopeOptions = {
@@ -18,7 +17,7 @@ type ApprovalQueueScopeOptions = {
   memberRole: AuthorizedMemberRole;
   from?: string | undefined;
   to?: string | undefined;
-  member?: ValidatedOrgUserId | null;
+  member?: SafeId<"user"> | null;
   matter?: SafeId<"workspace"> | undefined;
 };
 

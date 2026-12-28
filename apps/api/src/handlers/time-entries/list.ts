@@ -22,6 +22,7 @@ import {
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { timeEntryPageMoneyResponse } from "@/api/lib/billing/response-schemas";
 import { canApproveTimeEntries } from "@/api/lib/billing/time-entry-authorization";
+import { isTimekeeper } from "@/api/lib/billing/timekeeper-filter";
 import {
   selectTimekeeperNames,
   timekeeperIdsOf,
@@ -52,7 +53,6 @@ import {
   brandPersistedTimeEntryId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
-import { validateOrgUserId } from "@/api/lib/validated-org-user-id";
 
 type TimeEntryRow = typeof timeEntries.$inferSelect;
 
@@ -230,22 +230,22 @@ const readTimeEntries = createSafeHandler(
         );
       }
 
-      const validatedUserId = yield* Result.await(
+      const timekeeperId = brandPersistedUserId(requestedUserId);
+      const known = yield* Result.await(
         safeDb(
           async (tx) =>
-            await validateOrgUserId(
-              tx,
-              brandPersistedUserId(requestedUserId),
-              session.activeOrganizationId,
-            ),
+            await isTimekeeper(tx, {
+              organizationId: session.activeOrganizationId,
+              userId: timekeeperId,
+            }),
         ),
       );
-      if (!validatedUserId) {
+      if (!known) {
         return Result.err(
           new HandlerError({ status: 404, message: "User not found" }),
         );
       }
-      conditions.push(eq(timeEntries.userId, validatedUserId));
+      conditions.push(eq(timeEntries.userId, timekeeperId));
     } else if (!canReviewMatterEntries) {
       conditions.push(eq(timeEntries.userId, currentUser.id));
     }

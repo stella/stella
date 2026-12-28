@@ -1345,13 +1345,6 @@
   },
   {
     "file": "apps/api/src/lib/account-deletion-steps.ts",
-    "fingerprint": "3c93e860f4bde32e4912b7188e4c0a4098f11a260780a5c5906036415c848daa",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/account-deletion-steps.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
-  },
-  {
-    "file": "apps/api/src/lib/account-deletion-steps.ts",
     "fingerprint": "80599c3620cfb22fda568ea0297e4c333bd1ca9d5893e919f57d3a8db08357a0",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/account-deletion-steps.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."

@@ -24,6 +24,7 @@ import {
   type TimeReviews,
   useTimeReview,
 } from "@/features/time-review/use-time-review";
+import { useTimekeeperName } from "@/features/time-review/use-timekeeper-name";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -62,12 +63,20 @@ type TimeApprovalsPageProps = {
   onThisWeek: () => void;
 };
 
-const reviewRowOf = (item: TimeApprovalItem): ReviewRowWithPerson => ({
+type NameTimekeeper = ReturnType<typeof useTimekeeperName>;
+
+const reviewRowOf = (
+  item: TimeApprovalItem,
+  nameTimekeeper: NameTimekeeper,
+): ReviewRowWithPerson => ({
   id: item.id,
   updatedAt: item.updatedAt,
   workspaceId: item.workspaceId,
   timekeeperId: item.userId,
-  timekeeperName: item.timekeeperName,
+  timekeeperName: nameTimekeeper({
+    userId: item.userId,
+    name: item.timekeeperName,
+  }),
   matterName: item.matterName,
   dateWorked: item.dateWorked,
   durationMinutes: item.durationMinutes,
@@ -202,13 +211,16 @@ export const TimeApprovalsPage = ({
     ...timeApprovalsQuery(organizationId, userId, week, filter),
     placeholderData: keepPreviousData,
   });
+  const nameTimekeeper = useTimekeeperName();
   const reviews = useTimeReview();
   const view = queryView(queue);
   const failed =
     !queue.isFetchNextPageError && queryViewError(view) !== undefined;
   const rows =
     view.type === "items"
-      ? view.items.pages.flatMap((page) => page.items.map(reviewRowOf))
+      ? view.items.pages.flatMap((page) =>
+          page.items.map((item) => reviewRowOf(item, nameTimekeeper)),
+        )
       : [];
   const waiting = view.type === "pending" || queue.isPlaceholderData;
   const people = waiting ? [] : groupForReview(rows, locale);

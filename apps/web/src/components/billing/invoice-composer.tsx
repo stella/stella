@@ -61,6 +61,7 @@ import { EmptyScreenShell } from "@/components/empty-screen";
 import { InvoicesPreview } from "@/components/empty-screen-scenes";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { InvoiceTransitionButton } from "@/features/billing/invoice-transition";
+import { useTimekeeperName } from "@/features/time-review/use-timekeeper-name";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import type { TranslationKey } from "@/i18n/types";
@@ -1253,6 +1254,7 @@ const TimeEntriesTable = ({
   onChoice,
 }: TimeEntriesTableProps) => {
   const t = useTranslations();
+  const nameTimekeeper = useTimekeeperName();
   const listDate = useListDate();
   const isPhone = useIsMobile();
   // Held above both layouts: a window crossing their width while someone types
@@ -1262,6 +1264,10 @@ const TimeEntriesTable = ({
     const choice = entryChoice(choices, entry);
     const excluded = !choice.included;
     return {
+      timekeeper: nameTimekeeper({
+        userId: entry.userId,
+        name: entry.timekeeperName,
+      }),
       include: (
         <Checkbox
           aria-label={t("billing.invoiceComposer.include")}
@@ -1358,7 +1364,7 @@ const TimeEntriesTable = ({
                   </span>
                 </>
               }
-              detail={[parts.date, entry.timekeeperName]
+              detail={[parts.date, parts.timekeeper]
                 .filter((fact) => fact !== null)
                 .join(" · ")}
               include={parts.include}
@@ -1384,9 +1390,9 @@ const TimeEntriesTable = ({
             </TableCell>
             <TableCell className="min-w-56 whitespace-normal">
               {parts.narrative}
-              {entry.timekeeperName !== null && (
+              {parts.timekeeper !== null && (
                 <span className="text-muted-foreground block text-xs">
-                  {entry.timekeeperName}
+                  {parts.timekeeper}
                 </span>
               )}
             </TableCell>
