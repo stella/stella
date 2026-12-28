@@ -348,6 +348,7 @@ if (!databaseUrl || !runPostgres) {
     const expectOneInvoiceHeld = async (
       { repair }: Pick<typeof INVOICE_NUMBER_DUPLICATE_REPAIR, "repair">,
       { originalId, creditNoteId }: CorrectedPair,
+      whileItWaits: () => Promise<unknown> = async () => undefined,
     ) => {
       // The repair takes ids in order, so it reaches the original first.
       expect(originalId < creditNoteId).toBe(true);
@@ -371,6 +372,7 @@ if (!databaseUrl || !runPostgres) {
               expect(
                 await row(originalId).for("update", { noWait: true }),
               ).toHaveLength(1);
+              await whileItWaits();
             });
             expect(await Promise.all(pending)).toEqual([{ type: "complete" }]);
           } finally {
@@ -475,7 +477,10 @@ if (!databaseUrl || !runPostgres) {
       ).toMatchObject([{ numberDuplicate: true }, { numberDuplicate: true }]);
     });
 
-    test("linking allocated numbers never holds an invoice while it waits for its credit note", async () => {
+    /** Links the numbers O2 and C2 while the credit note C2 is held. */
+    const linkAllocatedPair = async (
+      whileItWaits?: (firm: Firm) => Promise<unknown>,
+    ) => {
       const firm = await seedFirm();
       const issuedAt = new Date(Date.UTC(2026, 8, 1));
       const originalId = await seedInvoice(firm, { number: "O2", issuedAt });
@@ -503,10 +508,11 @@ if (!databaseUrl || !runPostgres) {
             })),
           ),
       );
-      await expectOneInvoiceHeld(NUMBER_ALLOCATION_OWNER_BACKFILL, {
-        originalId,
-        creditNoteId: creditNote.id,
-      });
+      await expectOneInvoiceHeld(
+        NUMBER_ALLOCATION_OWNER_BACKFILL,
+        { originalId, creditNoteId: creditNote.id },
+        async () => await whileItWaits?.(firm),
+      );
       const linked = await firm.scoped(
         async (tx) =>
           await tx
@@ -517,10 +523,32 @@ if (!databaseUrl || !runPostgres) {
             .from(numberSeriesAllocations)
             .where(eq(numberSeriesAllocations.organizationId, firm.orgId)),
       );
-      expect(new Map(linked.map((row) => [row.number, row.invoiceId]))).toEqual(
+      return {
+        links: new Map(linked.map((row) => [row.number, row.invoiceId])),
+        originalId,
+        creditNoteId: creditNote.id,
+      };
+    };
+
+    test("linking allocated numbers never holds an invoice while it waits for its credit note", async () => {
+      const { links, originalId, creditNoteId } = await linkAllocatedPair();
+      expect(links).toEqual(
         new Map([
           ["O2", originalId],
-          ["C2", creditNote.id],
+          ["C2", creditNoteId],
+        ]),
+      );
+    });
+
+    test("a number that a second invoice takes while the repair waits is linked to neither", async () => {
+      const { links, originalId } = await linkAllocatedPair(
+        async (firm) =>
+          await seedInvoice(firm, { number: "C2", matter: firm.secondMatter }),
+      );
+      expect(links).toEqual(
+        new Map([
+          ["O2", originalId],
+          ["C2", null],
         ]),
       );
     });

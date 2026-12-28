@@ -93,7 +93,10 @@ export const untilEmpty = async (
   }
 };
 
-const candidateRows = v.array(v.object({ id: v.pipe(v.string(), v.uuid()) }));
+// Any uuid as Postgres prints it, whatever its version.
+const candidateRows = v.array(
+  v.object({ id: v.pipe(v.string(), v.regex(/^[\da-f-]{36}$/u)) }),
+);
 
 /**
  * Repairs the invoices `i` a predicate selects, one per transaction. A credit
