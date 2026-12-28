@@ -10,6 +10,7 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 import { useElementSize } from "@stll/ui/effects-dom";
+import { formatFileSize } from "@stll/ui/file-size";
 import {
   CropIcon,
   HighlighterIcon,
@@ -190,11 +191,7 @@ const MarkupToolbar = ({
             <span aria-hidden="true">·</span>
             <bdi>
               {t("imageSize", {
-                size: formatter.number(item.byteSize, {
-                  style: "unit",
-                  unit: "byte",
-                  unitDisplay: "short",
-                }),
+                size: formatFileSize(item.byteSize, formatter),
               })}
             </bdi>
           </>
