@@ -913,7 +913,7 @@
     "sendErrorAgentRunsDisabled": "Agendi käivitused pole siin saadaval. Võta ühendust töökoha administraatoriga.",
     "sendErrorAnonymizationBlocked": "stella ei saanud üht manust anonüümida, seega midagi ei saadetud. Eemalda fail või saada see sõnum anonüümimiseta.",
     "sendErrorAnonymizationFailed": "stella ei saanud seda sõnumit anonüümida, seega midagi ei saadetud. Proovige hetke pärast uuesti.",
-    "sendErrorAnonymizationLimit": "See vestlus on jõudnud nimede ja andmete piirini, mida stella saab anonüümida, seega ei saa see jätkuda. Alustage uut vestlust.",
+    "sendErrorAnonymizationLimit": "See vestlus ei saa enam rohkem nimesid ja andmeid anonüümida. Palun jätkake uues vestluses.",
     "sendErrorAnonymizedToolMedia": "See vestlus sisaldab tööriistast pärit pilti või faili, mida stella ei saa anonüümida, seega midagi ei saadetud. Alustage uut vestlust või saatke see sõnum anonüümimiseta.",
     "sendErrorAttachmentNoText": "Manustatud failis pole teksti, mida stella lugeda saaks. Eemalda see või lisa mõni teine fail.",
     "sendErrorAttachmentUnreadable": "Üht manust ei õnnestunud lugeda. Võib-olla teisaldati või muudeti faili pärast lisamist. Eemaldage fail, lisage see uuesti ja saatke seejärel sõnum.",

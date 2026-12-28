@@ -127,6 +127,7 @@ import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
 import { streamChatChunks } from "@/api/lib/chat/tanstack-chat-runtime";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
+import { storedOriginalOf } from "@/api/lib/chat/thread-placeholders";
 import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
 import {
   ChatEmptyCompletionError,
@@ -154,6 +155,7 @@ import { richChatParts } from "./__fixtures__/rich-chat-parts";
 import { buildGlobalPromptParts } from "./chat-prompt";
 import type { GuardedChatSurfaces, StreamedTurnEnd } from "./stream-chat";
 import {
+  attachRestorationMetadata,
   chatMessageUsageFromTokenUsage,
   chatTurnRejectsStreamingTools,
   collectInitialRestorationPlaceholders,
@@ -6855,6 +6857,25 @@ describe("anonymized outgoing chat stream", () => {
     });
 
     expect([...placeholders]).toEqual(["[PERSON_1]", "[PERSON_2]"]);
+  });
+
+  test("lists each value as the thread stores it", () => {
+    const original = "Klára\0Hollensteiner \uD83D";
+    const stored = attachRestorationMetadata({
+      message: {
+        id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+        parts: [],
+        role: "assistant",
+      },
+      restorationPairs: [{ original, placeholder: "[PERSON_1]" }],
+    });
+
+    expect(stored.metadata?.anonRestorations).toEqual({
+      pairs: [
+        { original: storedOriginalOf(original), placeholder: "[PERSON_1]" },
+      ],
+    });
+    expect(storedOriginalOf(original)).toBe("Klára\u2400Hollensteiner \uFFFD");
   });
 
   test("does not emit system-context-only restoration pairs", async () => {

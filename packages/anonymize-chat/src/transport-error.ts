@@ -48,9 +48,7 @@ export type ChatTransportErrorCode = ChatTransportErrorCodeValue;
 
 /**
  * Whether a client offers to send the refused message without anonymization.
- * Never after a failed anonymization, where the member asked for an anonymized
- * send and the same send can succeed on another try, nor at the limit, where
- * the whole chat would go out as it is written.
+ * Never after a failed anonymization or at the limit.
  */
 export const CHAT_TRANSPORT_ERROR_OFFERS_RAW_SEND = {
   [CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal]: true,

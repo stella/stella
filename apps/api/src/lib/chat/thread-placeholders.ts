@@ -1,4 +1,4 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { asc, eq, sql } from "drizzle-orm";
 
 import { defaultDatabaseRetry, resultTx } from "@/api/db/safe-db";
@@ -6,6 +6,7 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { chatThreadPlaceholders } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
 import { consumeInBatches } from "@/api/lib/destructive-effect-chunks";
@@ -19,6 +20,11 @@ export type ThreadPlaceholder = {
   original: string;
 };
 
+/** The longest label a thread can store. */
+export const PLACEHOLDER_LABEL_LENGTH_MAX =
+  chatThreadPlaceholders.label.length ??
+  panic("The label column has no length");
+
 const INSERT_BATCH_SIZE = 1000;
 
 /** `original` as a text column gives it back: PostgreSQL keeps no NUL, and
@@ -26,8 +32,8 @@ const INSERT_BATCH_SIZE = 1000;
 export const storedOriginalOf = (original: string): string =>
   original.replaceAll("\0", "\u2400").toWellFormed();
 
-/** The thread's placeholders, by label and number, or that it has more than a
- *  thread may have: none is left out unnoticed. */
+/** The thread's placeholders, by label and number, or that it has more than
+ *  one read holds: none is left out unnoticed. */
 export const readStoredPlaceholders = async ({
   threadId,
   tx,
@@ -48,7 +54,7 @@ export const readStoredPlaceholders = async ({
         asc(chatThreadPlaceholders.label),
         asc(chatThreadPlaceholders.number),
       ),
-    LIMITS.chatThreadPlaceholdersMax,
+    LIMITS.chatThreadPlaceholdersReadMax,
   );
 
 /** One order for every writer, so two of them never wait for each other. */
@@ -66,16 +72,30 @@ class PlaceholderTakenError extends TaggedError("PlaceholderTakenError")<{
   message: string;
 }> {}
 
+class PlaceholderLimitError extends TaggedError("PlaceholderLimitError")<{
+  message: string;
+}> {}
+
+class PlaceholderThreadGoneError extends TaggedError(
+  "PlaceholderThreadGoneError",
+)<{
+  message: string;
+}> {}
+
 type StoreThreadPlaceholdersOptions = {
+  /** Whether one of `placeholders` names a value the thread's messages do not
+   *  list. Only such a value is held to the limit. */
+  addsValues: boolean;
   placeholders: readonly ThreadPlaceholder[];
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
 };
 
 type StoreThreadPlaceholdersResult = Result<
+  | { type: "limit" }
   | { type: "stored" }
   | { type: "taken"; thread: BoundedReadResult<ThreadPlaceholder> },
-  HandlerError | SafeDbError
+  HandlerError | PlaceholderThreadGoneError | SafeDbError
 >;
 
 /**
@@ -83,8 +103,11 @@ type StoreThreadPlaceholdersResult = Result<
  * never changes: where another request of the thread took a number first, its
  * value stays, nothing is added and everything the thread has comes back. A
  * request that stored some of its own would leave a value under two names.
+ * The thread's row is locked first, so the count that decides the limit sees
+ * every other writer's names.
  */
 export const storeThreadPlaceholders = async ({
+  addsValues,
   placeholders,
   safeDb,
   threadId,
@@ -92,6 +115,11 @@ export const storeThreadPlaceholders = async ({
   const stored = await resultTx(
     safeDb,
     async (tx) => {
+      if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
+        return Result.err(
+          new PlaceholderThreadGoneError({ message: "The thread is gone" }),
+        );
+      }
       let added = 0;
       await consumeInBatches({
         batchSize: INSERT_BATCH_SIZE,
@@ -114,16 +142,30 @@ export const storeThreadPlaceholders = async ({
         },
         items: placeholders.toSorted(byLabelAndNumber),
       });
-      return added === placeholders.length
-        ? Result.ok({ type: "stored" } as const)
-        : Result.err(
-            new PlaceholderTakenError({ message: "A number was taken" }),
-          );
+      if (added < placeholders.length) {
+        return Result.err(
+          new PlaceholderTakenError({ message: "A number was taken" }),
+        );
+      }
+      const count = await tx.$count(
+        chatThreadPlaceholders,
+        eq(chatThreadPlaceholders.threadId, threadId),
+      );
+      return addsValues && count > LIMITS.chatThreadPlaceholdersMax
+        ? Result.err(
+            new PlaceholderLimitError({
+              message: "The thread is at its limit",
+            }),
+          )
+        : Result.ok({ type: "stored" } as const);
     },
     defaultDatabaseRetry,
   );
   if (Result.isOk(stored)) {
     return Result.ok(stored.value);
+  }
+  if (PlaceholderLimitError.is(stored.error)) {
+    return Result.ok({ type: "limit" });
   }
   if (!PlaceholderTakenError.is(stored.error)) {
     return Result.err(stored.error);

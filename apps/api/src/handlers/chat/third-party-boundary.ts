@@ -73,13 +73,13 @@ import {
   replaceExactValues,
 } from "@/api/lib/chat/exact-values";
 import {
+  PLACEHOLDER_LABEL_LENGTH_MAX,
   storedOriginalOf,
   storeThreadPlaceholders,
 } from "@/api/lib/chat/thread-placeholders";
 import type { ThreadPlaceholder } from "@/api/lib/chat/thread-placeholders";
 import { parseDataUrl, toDataUrl } from "@/api/lib/data-url";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
-import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
@@ -97,8 +97,8 @@ type PlaceholderKeeping =
   | {
       type: "thread";
       safeDb: SafeDb;
-      /** How many the thread has stored. */
-      stored: number;
+      /** The values the thread's messages list and it has not stored yet. */
+      listed: ReadonlySet<string>;
       threadId: SafeId<"chatThread">;
       /** Names the values of one batch at a time. */
       inTurn: RunInTurn;
@@ -286,19 +286,20 @@ const startingPlaceholdersOf = (
     })),
     ...threadRestorations,
   ]);
-  const keeping: PlaceholderKeeping =
-    store.type === "none"
-      ? { type: "request" }
-      : {
-          type: "thread",
-          safeDb: store.safeDb,
-          stored: stored.length,
-          threadId: store.threadId,
-          inTurn: createTurns(),
-          unstored: new Map(
-            maps.historicalRedactionMap.entries().drop(stored.length),
-          ),
-        };
+  if (store.type === "none") {
+    return { ...maps, keeping: { type: "request" } as const };
+  }
+  const unstored = new Map(
+    maps.historicalRedactionMap.entries().drop(stored.length),
+  );
+  const keeping: PlaceholderKeeping = {
+    type: "thread",
+    safeDb: store.safeDb,
+    listed: new Set(unstored.values()),
+    threadId: store.threadId,
+    inTurn: createTurns(),
+    unstored,
+  };
   return { ...maps, keeping };
 };
 
@@ -371,13 +372,19 @@ const INDEXED_PLACEHOLDER = /^\[(?<label>[A-Z][A-Z0-9_]*)_(?<index>\d+)\]$/u;
 const INDEXED_PLACEHOLDER_OCCURRENCE =
   /\[(?<label>[A-Z][A-Z0-9_]*)_(?<index>\d+)\]/gu;
 
+/** The label and number of `placeholder`; none where a thread could not store
+ *  the label. */
 const parseIndexedPlaceholder = (
   placeholder: string,
 ): { label: string; index: number } | null => {
   const match = INDEXED_PLACEHOLDER.exec(placeholder);
   const label = match?.groups?.["label"];
   const indexText = match?.groups?.["index"];
-  if (label === undefined || indexText === undefined) {
+  if (
+    label === undefined ||
+    indexText === undefined ||
+    label.length > PLACEHOLDER_LABEL_LENGTH_MAX
+  ) {
     return null;
   }
   const index = Number.parseInt(indexText, 10);
@@ -751,7 +758,6 @@ const adoptThreadPlaceholders = (
       .filter(([name]) => !lost.has(name)),
   ]);
   boundary.historicalRedactionMap = historical;
-  keeping.stored = thread.length;
   keeping.unstored = new Map(
     keeping.unstored
       .entries()
@@ -1150,14 +1156,11 @@ const writeAndKeep = async (
     if (Result.isError(written) || keeping.unstored.size === 0) {
       return written;
     }
-    if (
-      keeping.stored + keeping.unstored.size >
-      LIMITS.chatThreadPlaceholdersMax
-    ) {
-      return Result.err(threadPlaceholderLimitRefusal());
-    }
     // db-await-in-loop: NAMING_ATTEMPTS_MAX bounds the tries of one write.
     const kept = await storeThreadPlaceholders({
+      addsValues: keeping.unstored
+        .values()
+        .some((original) => !keeping.listed.has(original)),
       placeholders: [...keeping.unstored].map(([placeholder, original]) => {
         const { index, label } =
           parseIndexedPlaceholder(placeholder) ??
@@ -1171,9 +1174,11 @@ const writeAndKeep = async (
       return Result.err(anonymizationFailure("placeholder_store", kept.error));
     }
     if (kept.value.type === "stored") {
-      keeping.stored += keeping.unstored.size;
       keeping.unstored.clear();
       return written;
+    }
+    if (kept.value.type === "limit") {
+      return Result.err(threadPlaceholderLimitRefusal());
     }
     const { thread } = kept.value;
     if (thread.type === "overflow") {

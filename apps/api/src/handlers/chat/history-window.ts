@@ -217,6 +217,12 @@ export const loadWindowedThreadMessages = async (
 ): Promise<Result<WindowedThreadMessage[], SafeDbError>> =>
   (await loadWindowedThreadHistory(args)).map(({ messages }) => messages);
 
+/** A listed pair's `key`, or null where that is no text. */
+const textOfPair = (key: keyof ChatAnonRestoration) =>
+  sql<
+    string | null
+  >`CASE jsonb_typeof(entry.pair -> ${sql.raw(`'${key}'`)}) WHEN 'string' THEN entry.pair ->> ${sql.raw(`'${key}'`)} END`;
+
 /**
  * The placeholders a thread's messages list, each pair once with its first
  * place. An entry that is no pair, or no list of them, reads as nulls.
@@ -231,10 +237,8 @@ export const messagePlaceholdersQuery = ({
   const pairs = sql`${chatMessages.content} #> '{metadata,anonRestorations,pairs}'`;
   const entries = tx
     .select({
-      original: sql<string | null>`entry.pair ->> 'original'`.as("original"),
-      placeholder: sql<string | null>`entry.pair ->> 'placeholder'`.as(
-        "placeholder",
-      ),
+      original: textOfPair("original").as("original"),
+      placeholder: textOfPair("placeholder").as("placeholder"),
       place:
         sql<number>`row_number() OVER (ORDER BY ${chatMessages.createdAt}, ${chatMessages.id}, entry.position)`.as(
           "place",
@@ -295,7 +299,7 @@ export const readThreadPlaceholders = async ({
             messagePlaceholdersQuery({ threadId, tx }).orderBy(
               sql`first_place`,
             ),
-            LIMITS.chatThreadPlaceholdersMax,
+            LIMITS.chatThreadPlaceholdersReadMax,
           )
         : { type: "complete" as const, rows: listedPlaceholdersOf(messages) },
       stored,

@@ -539,10 +539,38 @@ describe("a thread that stored no placeholders yet", () => {
     );
   });
 
+  test("gives a value listed under a label it cannot store a new number", async () => {
+    const threadId = await seedThread();
+    const [first, second] = PEOPLE;
+    await seedMessages(threadId, [
+      [
+        { original: first, placeholder: `[${"L".repeat(65)}_1]` },
+        pair(1, second),
+      ],
+    ]);
+
+    const { detect } = createDetector();
+    const boundary = await openRequest({ detect, history: WINDOW, threadId });
+
+    expect(await sendText(boundary, `${first}, ${second}`)).toBe(
+      "[PERSON_2], [PERSON_1]",
+    );
+  });
+
   test.each([
     ["no list", { placeholder: "[PERSON_1]" }],
     ["an entry that is no pair", [pair(1, PEOPLE[0]), "[PERSON_2]"]],
     ["a pair without its value", [{ placeholder: "[PERSON_1]" }]],
+    ...[7, true, { name: "Osoba" }].flatMap((value): [string, unknown[]][] => [
+      [
+        `a value that is a ${typeof value}`,
+        [{ original: value, placeholder: "[PERSON_1]" }],
+      ],
+      [
+        `a placeholder that is a ${typeof value}`,
+        [{ original: PEOPLE[0], placeholder: value }],
+      ],
+    ]),
   ])("refuses the turn where a message has %s", async (_shape, pairs) => {
     const threadId = await seedThread();
     await seedMessages(threadId, [pairs]);

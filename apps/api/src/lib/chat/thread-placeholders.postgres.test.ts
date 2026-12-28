@@ -12,16 +12,14 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import { chatThreadPlaceholders, chatThreads } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
-import {
-  EMPTY_CHAT_HISTORY_SNAPSHOT,
-  readThreadPlaceholders,
-} from "@/api/handlers/chat/history-window";
+import { readThreadPlaceholders } from "@/api/handlers/chat/history-window";
 import {
   createChatThirdPartyBoundary,
   deanonymizeFromBoundary,
   prepareTextForThirdParty,
 } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
+import type { ChatAnonRestoration } from "@/api/handlers/chat/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { storeThreadPlaceholders } from "@/api/lib/chat/thread-placeholders";
 import type { ThreadPlaceholder } from "@/api/lib/chat/thread-placeholders";
@@ -39,17 +37,26 @@ const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const clock = createTestClock();
 
+/** A window that starts later than its thread, so the thread is asked. */
+const LATER_WINDOW: Parameters<typeof readThreadPlaceholders>[0]["history"] = {
+  messages: [],
+  snapshot: {
+    rows: [],
+    scope: { messageId: createSafeId<"chatMessage">(), type: "from-message" },
+  },
+};
+
 const pidOf = (rows: readonly Record<string, unknown>[]) => {
   const pid = rows.at(0)?.["pid"];
   return typeof pid === "number" ? pid : panic("Missing backend pid");
 };
 
-/** Recognises exactly the values it is given. */
-const detectorOf =
-  (...values: string[]): typeof anonymizeTextFields =>
+/** Recognises exactly the values it is given, as what `label` says. */
+const labelledDetectorOf =
+  (label: string, ...values: string[]): typeof anonymizeTextFields =>
   async ({ fields }) => {
     const found = values.map(
-      (value, index) => [`[PERSON_${index + 1}]`, value] as const,
+      (value, index) => [`[${label}_${index + 1}]`, value] as const,
     );
     return await Promise.resolve(
       Result.ok({
@@ -66,6 +73,9 @@ const detectorOf =
     );
   };
 
+const detectorOf = (...values: string[]) =>
+  labelledDetectorOf("PERSON", ...values);
+
 type Turn = { boundary: ChatThirdPartyBoundary; safeDb: SafeDb };
 
 /** Two turns of one thread, each on a connection of its own. */
@@ -74,13 +84,21 @@ const withTwoTurns = async (
   run: (fixture: {
     turns: readonly [Turn, Turn];
     /** Opens a turn that starts from what the thread has stored. */
-    laterTurn: (detector: typeof anonymizeTextFields) => Promise<Turn>;
+    laterTurn: (
+      detector: typeof anonymizeTextFields,
+      connection?: 0 | 1,
+    ) => Promise<Turn>;
     /** Stores `count` values under the first numbers. */
     seed: (count: number) => Promise<void>;
+    /** Adds a message that lists `count` values under the first numbers. */
+    seedList: (count: number) => Promise<void>;
     stored: () => Promise<Map<string, string>>;
-    /** Starts `later` while another turn stores `original` under the first
-     *  number, and lets that one finish once the second turn waits for it. */
-    whileStoring: <T>(original: string, later: () => Promise<T>) => Promise<T>;
+    /** Starts `later` on the second connection while another turn stores
+     *  `row`, and lets that one finish once the second turn waits for it. */
+    whileStoring: <T>(
+      row: ThreadPlaceholder,
+      later: () => Promise<T>,
+    ) => Promise<T>;
   }) => Promise<void>,
 ) => {
   const url = databaseUrl ?? panic("DATABASE_URL required");
@@ -120,7 +138,13 @@ const withTwoTurns = async (
       const turnOf = (
         index: 0 | 1,
         anonymizeFields: typeof anonymizeTextFields,
-        stored: readonly ThreadPlaceholder[] = [],
+        {
+          listed,
+          stored,
+        }: {
+          listed: ChatAnonRestoration[];
+          stored: readonly ThreadPlaceholder[];
+        },
       ): Turn => {
         const rls = markRlsDatabase(clients[index].db);
         const safeDb = createSafeDb(rls, [], organizationId, userId);
@@ -132,19 +156,22 @@ const withTwoTurns = async (
             placeholderStore: { type: "thread", safeDb, stored, threadId },
             scopedDb: createScopedDb(rls, [], organizationId, userId),
             sendMode: CHAT_SEND_MODE.anonymized,
-            threadRestorations: [],
+            threadRestorations: listed,
           }),
           safeDb,
         };
       };
       await run({
-        turns: [turnOf(0, detectors[0]), turnOf(1, detectors[1])],
-        laterTurn: async (detector) => {
-          const { stored } = Result.unwrap(
+        turns: [
+          turnOf(0, detectors[0], { listed: [], stored: [] }),
+          turnOf(1, detectors[1], { listed: [], stored: [] }),
+        ],
+        laterTurn: async (detector, connection = 0) => {
+          const placeholders = Result.unwrap(
             await readThreadPlaceholders({
-              history: { messages: [], snapshot: EMPTY_CHAT_HISTORY_SNAPSHOT },
+              history: LATER_WINDOW,
               safeDb: createSafeDb(
-                markRlsDatabase(clients[0].db),
+                markRlsDatabase(clients[connection].db),
                 [],
                 organizationId,
                 userId,
@@ -152,12 +179,22 @@ const withTwoTurns = async (
               threadId,
             }),
           );
-          return turnOf(0, detector, stored);
+          return turnOf(connection, detector, placeholders);
         },
         seed: async (count) => {
           await db.execute(sql`
             INSERT INTO chat_thread_placeholders (thread_id, label, number, original)
             SELECT ${threadId}::uuid, 'PERSON', i, 'Osoba ' || i
+            FROM generate_series(1, ${count}::int) AS i
+          `);
+        },
+        seedList: async (count) => {
+          await db.execute(sql`
+            INSERT INTO chat_messages (id, thread_id, user_id, role, content)
+            SELECT ${createSafeId<"chatMessage">()}::uuid, ${threadId}::uuid, ${userId}, 'assistant',
+              jsonb_build_object('version', 3, 'data', '[]'::jsonb, 'metadata',
+                jsonb_build_object('anonRestorations', jsonb_build_object('pairs',
+                  jsonb_agg(jsonb_build_object('original', 'Osoba ' || i, 'placeholder', '[PERSON_' || i || ']')))))
             FROM generate_series(1, ${count}::int) AS i
           `);
         },
@@ -173,7 +210,7 @@ const withTwoTurns = async (
               original,
             ]),
           ),
-        whileStoring: async (original, later) => {
+        whileStoring: async (row, later) => {
           const waitingPid = pidOf(
             await clients[1].sql`SELECT pg_backend_pid() AS pid`,
           );
@@ -181,7 +218,7 @@ const withTwoTurns = async (
             .transaction(async (tx) => {
               await tx
                 .insert(chatThreadPlaceholders)
-                .values({ label: "PERSON", number: 1, original, threadId });
+                .values({ ...row, threadId });
               const holdingPid = pidOf(
                 await tx.execute(sql`SELECT pg_backend_pid() AS pid`),
               );
@@ -202,6 +239,14 @@ const withTwoTurns = async (
 const send = async ({ boundary }: Turn, text: string) =>
   Result.unwrap(await prepareTextForThirdParty({ boundary, text }));
 
+const expectLimitRefusal = (
+  prepared: Awaited<ReturnType<typeof prepareTextForThirdParty>>,
+) => {
+  expect(Result.isError(prepared) && prepared.error.code).toBe(
+    CHAT_TRANSPORT_ERROR_CODE.anonymizationLimitReached,
+  );
+};
+
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("turns of one thread that name values at once (postgres)", () => {
     test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {
@@ -217,7 +262,7 @@ if (!databaseUrl || !runPostgresTests) {
         [detectorOf(NAME), detectorOf(OTHER_NAME)],
         async ({ stored, turns: [, second], whileStoring }) => {
           const sent = await whileStoring(
-            NAME,
+            { label: "PERSON", number: 1, original: NAME },
             async () => await send(second, `Dopis pro ${OTHER_NAME}`),
           );
 
@@ -240,7 +285,7 @@ if (!databaseUrl || !runPostgresTests) {
         [detectorOf(NAME), detectorOf(OTHER_NAME, NAME)],
         async ({ stored, turns: [, second], whileStoring }) => {
           const sent = await whileStoring(
-            NAME,
+            { label: "PERSON", number: 1, original: NAME },
             async () => await send(second, `${OTHER_NAME}, ${NAME}`),
           );
 
@@ -286,12 +331,11 @@ if (!databaseUrl || !runPostgresTests) {
           expect(await send(await laterTurn(detectorOf(NAME)), NAME)).toBe(
             last,
           );
-          const refused = await prepareTextForThirdParty({
-            boundary: (await laterTurn(detectorOf(OTHER_NAME))).boundary,
-            text: OTHER_NAME,
-          });
-          expect(Result.isError(refused) && refused.error.code).toBe(
-            CHAT_TRANSPORT_ERROR_CODE.anonymizationLimitReached,
+          expectLimitRefusal(
+            await prepareTextForThirdParty({
+              boundary: (await laterTurn(detectorOf(OTHER_NAME))).boundary,
+              text: OTHER_NAME,
+            }),
           );
           expect(
             await send(await laterTurn(detectorOf()), `${NAME} a Osoba 7`),
@@ -300,17 +344,76 @@ if (!databaseUrl || !runPostgresTests) {
       );
     }, 60_000); // timeout: seeds the most values a thread may have.
 
+    test("the last free place goes to one of two turns", async () => {
+      await withTwoTurns(
+        [detectorOf(), detectorOf()],
+        async ({ laterTurn, seed, stored, whileStoring }) => {
+          await seed(LIMITS.chatThreadPlaceholdersMax - 1);
+          const second = await laterTurn(
+            labelledDetectorOf("ORGANIZATION", OTHER_NAME),
+            1,
+          );
+
+          const refused = await whileStoring(
+            {
+              label: "PERSON",
+              number: LIMITS.chatThreadPlaceholdersMax,
+              original: NAME,
+            },
+            async () =>
+              await prepareTextForThirdParty({
+                boundary: second.boundary,
+                text: OTHER_NAME,
+              }),
+          );
+
+          expectLimitRefusal(refused);
+          const kept = await stored();
+          expect(kept.size).toBe(LIMITS.chatThreadPlaceholdersMax);
+          expect([...kept.values()]).not.toContain(OTHER_NAME);
+        },
+      );
+    }, 60_000); // timeout: seeds the most values a thread may have.
+
+    test.each(["stored", "listed"] as const)(
+      "a thread with more %s values than the limit sends the ones it has",
+      async (where) => {
+        await withTwoTurns(
+          [detectorOf(), detectorOf()],
+          async ({ laterTurn, seed, seedList, stored }) => {
+            const count = LIMITS.chatThreadPlaceholdersMax + 1;
+            await (where === "stored" ? seed(count) : seedList(count));
+
+            expectLimitRefusal(
+              await prepareTextForThirdParty({
+                boundary: (await laterTurn(detectorOf(OTHER_NAME))).boundary,
+                text: OTHER_NAME,
+              }),
+            );
+            expect(await send(await laterTurn(detectorOf()), "Osoba 7")).toBe(
+              "[PERSON_7]",
+            );
+            expect((await stored()).size).toBe(count);
+          },
+        );
+      },
+      60_000, // timeout: seeds more values than a thread may add.
+    );
+
     test("a thread that is gone stores nothing", async () => {
       await withTwoTurns(
         [detectorOf(NAME), detectorOf(NAME)],
         async ({ turns: [{ safeDb }] }) => {
           const stored = await storeThreadPlaceholders({
+            addsValues: true,
             placeholders: [{ label: "PERSON", number: 1, original: NAME }],
             safeDb,
             threadId: createSafeId<"chatThread">(),
           });
 
-          expect(Result.isError(stored)).toBe(true);
+          expect(Result.isError(stored) && stored.error).toMatchObject({
+            _tag: "PlaceholderThreadGoneError",
+          });
         },
       );
     });
