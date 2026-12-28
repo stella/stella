@@ -101,9 +101,45 @@ export const sanitizeFilenamePreservingExtension = (
     return sanitizeFilename(wellFormedName);
   }
 
+  // A cut right after a dot would leave two, which read as path traversal.
   return sanitizeFilename(
-    truncateUnicode(sanitizedBase, maxBaseLength) + extension,
+    truncateUnicode(sanitizedBase, maxBaseLength).replace(/\.$/u, "") +
+      extension,
   );
+};
+
+const trimEndDotsAndSpaces = (text: string): string => {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === "." || text[end - 1]?.trim() === "")) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+};
+
+type FileNameWithExtensionOptions = {
+  /** What the file is called, as a person wrote it: "Alfa s.r.o.". */
+  name: string;
+  /** The format's own ending, never one read from a file name. */
+  extension: `.${string}`;
+};
+
+/**
+ * The name of a file made here: a name and its format's extension. Dots and
+ * spaces that end the name go, only the name is shortened to the limit, and
+ * the extension always stays whole.
+ */
+export const fileNameWithExtension = ({
+  name,
+  extension,
+}: FileNameWithExtensionOptions): SanitizedFileName => {
+  const base = sanitizeFilename(
+    trimEndDotsAndSpaces(stripInvisibleFormatting(name)).trimStart(),
+  );
+  const shortened = truncateUnicode(
+    base,
+    MAX_FILENAME_LENGTH - extension.length,
+  );
+  return sanitizeFilename(`${trimEndDotsAndSpaces(shortened)}${extension}`);
 };
 
 /** Matches a trailing `.docx` extension (case-insensitive). */

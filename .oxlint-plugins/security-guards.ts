@@ -96,6 +96,7 @@ const FILENAME_SINK_KEYS: ReadonlySet<string> = new Set([
 
 const SANITIZE_FILENAME_MODULE = "apps/api/src/lib/sanitize-filename";
 const SANITIZE_FILENAME_EXPORTS: ReadonlySet<string> = new Set([
+  "fileNameWithExtension",
   "sanitizeFilename",
   "sanitizeFilenamePreservingExtension",
 ]);

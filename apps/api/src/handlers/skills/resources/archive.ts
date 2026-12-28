@@ -18,7 +18,7 @@ import {
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import { fileNameWithExtension } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 
 const config = {
@@ -123,7 +123,10 @@ export const createResourceArchive = (readObject = readStoredSkillOriginal) =>
         secureDocumentResponse({
           body: bytes,
           disposition: "attachment",
-          fileName: sanitizeFilename(`${name ?? source.slug}.zip`),
+          fileName: fileNameWithExtension({
+            name: name ?? source.slug,
+            extension: ".zip",
+          }),
           contentType: SKILL_PACKAGE_FILE_TYPES.zip.mediaType,
         }),
       );

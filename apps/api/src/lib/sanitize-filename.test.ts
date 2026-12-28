@@ -6,6 +6,7 @@ import { assertProperty } from "@stll/property-testing";
 import type { SanitizedFileName } from "./sanitize-filename";
 import {
   DOCX_EXT_RE,
+  fileNameWithExtension,
   sanitizeFilename,
   sanitizeFilenamePreservingExtension,
   stripInvisibleFormatting,
@@ -71,6 +72,12 @@ describe("sanitizeFilename", () => {
     expect(fileName.endsWith(".docx")).toBe(true);
   });
 
+  test("keeps the extension of a long name cut right after a dot", () => {
+    expect<string>(
+      sanitizeFilenamePreservingExtension(`${"a".repeat(249)}.yyyy.docx`),
+    ).toBe(`${"a".repeat(249)}.docx`);
+  });
+
   test("removes format characters and keeps letters", () => {
     expect<string>(sanitizeFilename("a\u202Etxt.pdf")).toBe("atxt.pdf");
     expect<string>(
@@ -114,6 +121,59 @@ describe("sanitizeFilename", () => {
           );
         }
       }),
+    );
+  });
+});
+
+describe("fileNameWithExtension", () => {
+  test.each([
+    { name: "Alfa s.r.o.", fileName: "Alfa s.r.o.xlsx" },
+    { name: "Alfa a.s.", fileName: "Alfa a.s.xlsx" },
+    { name: "Alfa spol. s r.o.", fileName: "Alfa spol. s r.o.xlsx" },
+    { name: " Alfa s.r.o. ", fileName: "Alfa s.r.o.xlsx" },
+    { name: "Alfa s.r.o.\u200B", fileName: "Alfa s.r.o.xlsx" },
+    { name: "...", fileName: "file.xlsx" },
+    { name: "", fileName: "file.xlsx" },
+    { name: "../Q1/2027", fileName: "___Q1_2027.xlsx" },
+    {
+      name: `${"a".repeat(249)}.bc`,
+      fileName: `${"a".repeat(249)}.xlsx`,
+    },
+    {
+      name: `${"a".repeat(249)}😀`,
+      fileName: `${"a".repeat(249)}.xlsx`,
+    },
+  ])("names a file after $name", ({ name, fileName }) => {
+    expect<string>(fileNameWithExtension({ name, extension: ".xlsx" })).toBe(
+      fileName,
+    );
+  });
+
+  test("keeps an extension of two parts", () => {
+    expect<string>(
+      fileNameWithExtension({ name: "Alfa s.r.o.", extension: ".tar.gz" }),
+    ).toBe("Alfa s.r.o.tar.gz");
+  });
+
+  test("the extension stays whole behind any name", () => {
+    assertProperty(
+      "the extension stays whole behind any name",
+      fc.property(
+        fc.array(fc.constantFrom(".", " ", "a", "/", "😀", "\u202E"), {
+          maxLength: 12,
+        }),
+        fc.nat({ max: 260 }),
+        fc.constantFrom(".pdf" as const, ".xlsx" as const),
+        (end, letters, extension) => {
+          const fileName = fileNameWithExtension({
+            name: "a".repeat(letters) + end.join(""),
+            extension,
+          });
+          expect(fileName.length).toBeLessThanOrEqual(255);
+          expect(fileName.endsWith(extension)).toBe(true);
+          expect(fileName.slice(0, -extension.length)).toMatch(/[^.\s]$/u);
+        },
+      ),
     );
   });
 });
