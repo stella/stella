@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Não é oferecida no chat. Precisa de uma ferramenta que não está disponível lá: {tools}",
     "toolDescriptions": {
-      "anonymize": "Oculta nomes de clientes, números de conta e endereços antes de qualquer envio a um provedor de IA e depois os restaura para você.",
+      "anonymize": "Substitui nomes, números de conta e endereços antes de qualquer envio a um provedor de IA e depois os restaura na resposta. Confira o texto antes de enviar: a precisão não é de 100%.",
       "ares": "Busca uma empresa tcheca pelo nome ou número (IČO) no registro oficial.",
       "boe": "Encontra no diário oficial da Espanha as leis em vigor, as edições diárias e os avisos sobre empresas.",
       "brreg": "Busca uma empresa norueguesa pelo nome ou número (organisasjonsnummer) no registro oficial.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Resuma as principais obrigações deste contrato",
         "steps": {
           "anonymize": {
-            "body": "Oculta os dados pessoais antes do envio e volta a exibi-los na resposta.",
+            "body": "Substitui os dados pessoais antes do envio e os restaura na resposta. Confira o texto antes: a precisão não é de 100%.",
             "title": "Enviar anonimizado",
             "when": "Ligue quando o texto trouxer dados pessoais e a pergunta não depender de quem são as partes. Deixe desligado quando a identidade for justamente o ponto, como em uma checagem de conflito: os marcadores tiram exatamente aquilo que você está perguntando."
           },

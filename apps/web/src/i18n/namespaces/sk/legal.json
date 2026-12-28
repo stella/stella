@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "V chate sa neponúka. Potrebuje nástroj, ktorý tam nie je k dispozícii: {tools}",
     "toolDescriptions": {
-      "anonymize": "Skryje mená klientov, čísla účtov a adresy skôr, než sa čokoľvek odošle poskytovateľovi AI, a v odpovedi ich pre vás zasa doplní.",
+      "anonymize": "Mená, čísla účtov a adresy nahradí skôr, než sa čokoľvek odošle poskytovateľovi AI, a v odpovedi ich zasa doplní. Pred odoslaním text skontrolujte, presnosť nie je stopercentná.",
       "ares": "Vyhľadajte českú spoločnosť podľa názvu alebo IČO v štátnom registri.",
       "boe": "Nájdite v oficiálnom španielskom vestníku účinné predpisy, denné vydania aj oznámenia o spoločnostiach.",
       "brreg": "Vyhľadajte nórsku spoločnosť podľa názvu alebo čísla (organisasjonsnummer) v štátnom registri.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Zhrňte kľúčové povinnosti v tejto zmluve",
         "steps": {
           "anonymize": {
-            "body": "Pred odoslaním skryje osobné údaje a v odpovedi ich zasa doplní.",
+            "body": "Pred odoslaním nahradí osobné údaje a v odpovedi ich zasa doplní. Text vopred skontrolujte, presnosť nie je stopercentná.",
             "title": "Odoslať anonymizovane",
             "when": "Zapnite, keď text obsahuje osobné údaje a otázka nestojí na tom, kto sú strany. Nechajte vypnuté, keď ide práve o totožnosť, napríklad pri kontrole konfliktu záujmov: zástupné hodnoty odoberú presne to, na čo sa pýtate."
           },

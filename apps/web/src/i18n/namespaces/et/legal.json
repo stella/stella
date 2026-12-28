@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Vestluses seda ei pakuta. See vajab tööriista, mis seal pole saadaval: {tools}",
     "toolDescriptions": {
-      "anonymize": "Peidab klientide nimed, kontonumbrid ja aadressid, enne kui midagi AI-teenuse pakkujale saadetakse, ning taastab need teie jaoks.",
+      "anonymize": "Asendab nimed, kontonumbrid ja aadressid, enne kui midagi AI-teenuse pakkujale saadetakse, ning taastab need vastuses. Kontrollige teksti enne saatmist: täpsus ei ole sajaprotsendiline.",
       "ares": "Leidke Tšehhi ettevõte riiklikust registrist nime või registrikoodi (IČO) järgi.",
       "boe": "Leidke kehtivaid Hispaania seadusi ning riigi ametliku väljaande igapäevaseid numbreid ja ettevõtete teadaandeid.",
       "brreg": "Leidke Norra ettevõte riiklikust registrist nime või registrikoodi (organisasjonsnummer) järgi.",
@@ -573,7 +573,7 @@
         "examplePrompt": "Võta kokku selle lepingu peamised kohustused",
         "steps": {
           "anonymize": {
-            "body": "Peidab isikuandmed enne saatmist ja taastab need vastuses.",
+            "body": "Asendab isikuandmed enne saatmist ja taastab need vastuses. Kontrolli kõigepealt teksti: täpsus ei ole sajaprotsendiline.",
             "title": "Saada anonüümitult",
             "when": "Lülita sisse, kui tekst sisaldab isikuandmeid ja küsimus ei sõltu sellest, kes on osapooled. Jäta välja, kui just isik ongi küsimuse tuum, näiteks huvide konflikti kontrollimisel: kohatäited eemaldavad täpselt selle, mille kohta küsid."
           },

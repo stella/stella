@@ -682,7 +682,7 @@
       "integrationsOverLimit": "Túl sok szolgáltatás van csatlakoztatva. Az AI csak az első {max} eszközeit használja; válasszon le egyet, amelyre nincs szüksége, hogy helyet adjon egy másiknak.",
       "integrationsTitle": "Csatlakoztatott szolgáltatások",
       "mcpAnonymizedLabel": "Anonimizált végpont",
-      "mcpAnonymizedShortNote": "Ugyanazok az eszközök, maszkolt személyes adatokkal.",
+      "mcpAnonymizedShortNote": "Ugyanazok az eszközök, maszkolt személyes adatokkal. A pontosság nem 100%-os.",
       "mcpFullNote": "Teljes hozzáférés az ügyeidhez és dokumentumaidhoz.",
       "mcpLawLabel": "Jogi korpusz végpont",
       "mcpLawShortNote": "Csak nyilvános ítélkezési gyakorlat és jogszabályok, ügyadatok nélkül.",
@@ -1092,6 +1092,8 @@
         "description": "A stella ezekbe a típusokba sorolja a dokumentumokat, és a playbookok ezekre vonatkoznak.",
         "empty": "Még nincsenek dokumentumtípusok",
         "labelAria": "Dokumentumtípus neve",
+        "orderChanged": "A lista megváltozott. Az áthelyezést nem sikerült menteni.",
+        "orderFailed": "Az áthelyezést nem sikerült menteni.",
         "reorder": "Dokumentumtípus átrendezése",
         "title": "Dokumentumtípusok"
       },
