@@ -20,7 +20,6 @@ import {
   pdfPageTextSha256,
   readIsolatedMarkPages,
   readPdfGlyphPages,
-  verificationPage,
 } from "@/api/lib/files/pdf-page-text";
 import {
   readIsolatedPdfLayoutPages,
@@ -156,24 +155,29 @@ describe("the text a mark's offsets index", () => {
           ? [...turned.draws, ...level]
           : [...level, ...turned.draws];
         const { text, boxes } = await viewerPageOf(all);
-        const { lineBoxes } = verificationPage({ text, boxes });
-        const own = new Set(level.map((draw) => draw.text));
-        const lines = text
-          .split("\n")
-          .map((line, index) => ({ line, box: lineBoxes[index] }))
-          .filter(({ line }) => own.has(line));
-        expect(lines.map(({ line }) => line)).toEqual(
-          level.map((draw) => draw.text),
-        );
+        const { boxesByOffset } = unpackPageGlyphs({ text, boxes });
+        const own = level.map((draw) => draw.text).join("\n");
+        // Nothing turned stands between two lines, where it would break a quote.
+        expect(text).toContain(own);
         expect(letters(text)).toEqual(
           letters(all.map((draw) => draw.text).join("")),
         );
-        for (const [index, { x, y }] of level.entries()) {
-          const box = lines[index]?.box ?? panic("A line has no box");
-          expect(box.x).toBeCloseTo(x, 3);
-          // An underline along the box's bottom edge sits under the words.
-          expect(box.y).toBeLessThan(y - 0.15 * SIZE);
-          expect(box.y + box.height).toBeGreaterThan(y + 0.7 * SIZE);
+        let offset = text.indexOf(own);
+        for (const { text: line, x, y } of level) {
+          let left = x - 0.01;
+          for (const [index, letter] of line.split("").entries()) {
+            if (letter === " ") {
+              continue;
+            }
+            const box =
+              boxesByOffset[offset + index] ?? panic("A letter has no box");
+            expect(box.x).toBeGreaterThan(left);
+            left = box.x;
+            // An underline along the box's bottom edge sits under the words.
+            expect(box.y).toBeLessThan(y - 0.15 * SIZE);
+            expect(box.y + box.height).toBeGreaterThan(y + 0.7 * SIZE);
+          }
+          offset += line.length + 1;
         }
       }),
     );
@@ -257,12 +261,20 @@ describe("a mark on a page Darkline reads", () => {
 
     test("follows words the page has once, and only those", async () => {
       const changed = { pdfOffsetVersion, pageTextSha256: readOtherwise };
-      expect(
-        await placeOn({ ...changed, quote: "pays the price", startOffset: 0 }),
-      ).toMatchObject({
-        type: "placed",
-        range: { start: TEXT.indexOf("pays the price") },
-      });
+      // Also where the page reads the same but other words stand at the offsets.
+      for (const pageTextSha256 of [readOtherwise, pdfPageTextSha256(TEXT)]) {
+        expect(
+          await placeOn({
+            pdfOffsetVersion,
+            pageTextSha256,
+            quote: "pays the price",
+            startOffset: 0,
+          }),
+        ).toMatchObject({
+          type: "placed",
+          range: { start: TEXT.indexOf("pays the price") },
+        });
+      }
       for (const quote of ["the buyer", "the carrier"]) {
         expect(await placeOn({ ...changed, quote })).toEqual({
           type: "detached",
