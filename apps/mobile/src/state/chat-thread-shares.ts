@@ -222,14 +222,6 @@ const threadSharesSchema = v.object({
 /** Who the owner shared a thread with: named colleagues, and its matter. */
 export type ChatThreadShares = v.InferOutput<typeof threadSharesSchema>;
 
-/**
- * Whether the thread is still seen by its owner alone. The first share of
- * such a thread asks once, since everything said in it so far becomes
- * readable to the people added.
- */
-export const isPrivateThread = (shares: ChatThreadShares): boolean =>
-  shares.participants.length === 0 && shares.matterShare === null;
-
 type ThreadRequest = {
   readonly fetch: Fetch;
   readonly matterId: string | undefined;
