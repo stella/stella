@@ -11,6 +11,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import { settledWithin } from "@stll/test-kit";
 
 import { session, user, verification } from "@/api/db/auth-schema";
 import { getAuth } from "@/api/lib/auth";
@@ -197,10 +198,18 @@ const withTwoSignIns = async (
       },
     });
     const second = signIn(await sendCode());
-    await Promise.race([
-      reservation.refused,
-      second.then(() => panic("The second sign-in was never refused its turn")),
-    ]);
+    await settledWithin(
+      Promise.race([
+        reservation.refused,
+        second.then(() =>
+          panic("The second sign-in was never refused its turn"),
+        ),
+      ]),
+      {
+        description: "the second sign-in is refused its turn",
+        timeoutMs: 20_000,
+      },
+    );
     await run({
       first,
       second,
@@ -293,9 +302,9 @@ if (!runPostgresTests || !databaseUrl) {
           person.signIn(otp),
           person.signIn(otp),
         ]);
-        expect(answers.map(({ status }) => status).toSorted()).toEqual([
-          200, 400, 400,
-        ]);
+        expect(
+          answers.map(({ status }) => status).toSorted((a, b) => a - b),
+        ).toEqual([200, 400, 400]);
         expect(await person.sessionIds()).toHaveLength(1);
       });
     });
