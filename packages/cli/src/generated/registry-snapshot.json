@@ -17400,6 +17400,9 @@
             "matterNumberingEnabled": {
               "type": "boolean"
             },
+            "protectAiActivity": {
+              "type": "boolean"
+            },
             "notificationDetailsHidden": {
               "type": "boolean"
             },
