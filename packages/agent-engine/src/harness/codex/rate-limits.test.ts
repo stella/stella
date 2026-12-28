@@ -9,6 +9,7 @@ const answering = (
   answer: () => ReturnType<AppServerClient["request"]>,
 ): AppServerClient => ({
   request: answer,
+  requestWhile: answer,
   notify: () => undefined,
   respond: () => undefined,
   respondError: () => undefined,

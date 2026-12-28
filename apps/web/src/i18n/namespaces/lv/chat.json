@@ -24,6 +24,10 @@
     "title": "Izmantojiet stella savā AI asistentā"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} ziņo par norēķinu problēmu. Pārbaudiet kredītu atlikumu un maksājumu datus pie pakalpojumu sniedzēja un mēģiniet vēlreiz.",
+      "key": "{provider} nepieņem API atslēgu. Nomainiet to AI iestatījumos."
+    },
     "chooseRewriteInstruction": "Pārrakstīšanas iespējas",
     "editWithAI": "Rediģēt ar AI",
     "enterRewriteInstruction": "Ievadiet pārformulēšanas norādījumus.",
@@ -908,6 +912,7 @@
     "sendErrorAgentRunsDisabled": "Aģenta izpildes šeit nav pieejamas. Sazinieties ar darba telpas administratoru.",
     "sendErrorAnonymizationBlocked": "stella nevarēja anonimizēt vienu pielikumu, tāpēc nekas netika nosūtīts. Noņemiet failu vai nosūtiet šo ziņu bez anonimizācijas.",
     "sendErrorAnonymizationFailed": "stella nevarēja anonimizēt šo ziņu, tāpēc nekas netika nosūtīts. Pēc brīža mēģiniet vēlreiz.",
+    "sendErrorAnonymizationLimit": "Šajā tērzēšanā vairs nevar anonimizēt citus vārdus un datus. Lūdzu, turpiniet jaunā tērzēšanā.",
     "sendErrorAnonymizedToolMedia": "Šajā tērzēšanā ir rīka attēls vai fails, ko stella nevar anonimizēt, tāpēc nekas netika nosūtīts. Sāciet jaunu tērzēšanu vai nosūtiet šo ziņu bez anonimizācijas.",
     "sendErrorAttachmentNoText": "Pievienotajā failā nav teksta, ko stella varētu izlasīt. Noņemiet to vai pievienojiet citu failu.",
     "sendErrorAttachmentUnreadable": "Vienu pielikumu neizdevās nolasīt. Iespējams, fails pēc pievienošanas tika pārvietots vai mainīts. Noņemiet failu, pievienojiet to vēlreiz un pēc tam nosūtiet ziņu.",

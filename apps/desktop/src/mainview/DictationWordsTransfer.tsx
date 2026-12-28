@@ -180,7 +180,7 @@ export const DictationWordsTransfer = ({
   };
 
   return (
-    <li className="flex flex-col gap-2 px-4 pb-3">
+    <li className="flex flex-col gap-2 px-4 py-3">
       <div className="flex flex-wrap gap-1.5">
         <Button
           loading={busy}

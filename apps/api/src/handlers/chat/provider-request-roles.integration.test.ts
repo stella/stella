@@ -204,6 +204,7 @@ const boundaryOf = (run: TaskRun) =>
     organizationId: ids.orgA,
     scopedDb: scopedDbOf(),
     sendMode: run.sendMode,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
 

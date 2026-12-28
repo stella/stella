@@ -198,6 +198,7 @@ const codex =
       ...EXITED,
       pid: 1,
       request: unused,
+      requestWhile: unused,
       notify: unused,
       respond: (_id, answer) => {
         answers.push(answer);
@@ -1500,6 +1501,7 @@ describe("a request for more access", () => {
       ...EXITED,
       pid: 1,
       request: unused,
+      requestWhile: unused,
       notify: unused,
       respond: (_id, answer) => {
         answers.push(answer);

@@ -5,6 +5,7 @@ import {
   type ChatLocalRunRequestAnswerOutcome,
   chatLocalRunRequestAnswerRequestSchema,
 } from "@stll/api-contract/chat-local-run-request";
+import { uuidSchema } from "@stll/api-contract/uuid";
 
 import {
   readChatTurnView,
@@ -43,7 +44,8 @@ const config = {
   params: v.object({
     threadId: resourceIdSchema("chatThread"),
     turnId: resourceIdSchema("chatTurn"),
-    requestId: v.pipe(v.string(), v.uuid()),
+    // In lower case, as its run asked it (`spellsRequestsPlainly`).
+    requestId: uuidSchema,
   }),
   body: chatLocalRunRequestAnswerRequestSchema,
   aggregateMutation: {

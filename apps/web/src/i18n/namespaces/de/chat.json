@@ -24,6 +24,10 @@
     "title": "stella in Ihrem KI-Assistenten nutzen"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} meldet ein Abrechnungsproblem. Prüfen Sie Guthaben und Zahlungsdaten beim Anbieter und versuchen Sie es erneut.",
+      "key": "{provider} akzeptiert den API-Schlüssel nicht. Ersetzen Sie ihn in den KI-Einstellungen."
+    },
     "chooseRewriteInstruction": "Optionen zur Überarbeitung",
     "editWithAI": "Mit KI bearbeiten",
     "enterRewriteInstruction": "Geben Sie Anweisungen für die Überarbeitung ein.",
@@ -908,6 +912,7 @@
     "sendErrorAgentRunsDisabled": "Agent-Läufe sind hier nicht verfügbar. Wenden Sie sich an Ihren Arbeitsbereichs-Admin.",
     "sendErrorAnonymizationBlocked": "stella konnte einen Anhang nicht anonymisieren, daher wurde nichts gesendet. Entfernen Sie die Datei oder senden Sie diese Nachricht ohne Anonymisierung.",
     "sendErrorAnonymizationFailed": "stella konnte diese Nachricht nicht anonymisieren, daher wurde nichts gesendet. Versuchen Sie es in Kürze erneut.",
+    "sendErrorAnonymizationLimit": "Dieser Chat kann keine weiteren Namen und Angaben anonymisieren. Bitte fahren Sie in einem neuen Chat fort.",
     "sendErrorAnonymizedToolMedia": "Dieser Chat enthält ein Bild oder eine Datei aus einem Tool, die stella nicht anonymisieren kann, daher wurde nichts gesendet. Beginnen Sie einen neuen Chat oder senden Sie diese Nachricht ohne Anonymisierung.",
     "sendErrorAttachmentNoText": "Eine angehängte Datei enthält keinen Text, den stella lesen kann. Entfernen Sie sie oder hängen Sie eine andere Datei an.",
     "sendErrorAttachmentUnreadable": "Ein Anhang konnte nicht gelesen werden. Die Datei wurde nach dem Anhängen möglicherweise verschoben oder geändert. Entfernen Sie die Datei, hängen Sie sie erneut an und senden Sie die Nachricht dann.",

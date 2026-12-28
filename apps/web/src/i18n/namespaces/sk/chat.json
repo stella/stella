@@ -24,6 +24,10 @@
     "title": "Používajte aplikáciu stella vo svojom AI asistentovi"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} hlási problém s platbou. Skontrolujte u poskytovateľa kredit a platobné údaje a skúste to znova.",
+      "key": "{provider} neprijíma kľúč API. Vymeňte ho v nastaveniach AI."
+    },
     "chooseRewriteInstruction": "Možnosti úpravy",
     "editWithAI": "Upraviť pomocou AI",
     "enterRewriteInstruction": "Zadajte pokyny na preformulovanie.",
@@ -908,6 +912,7 @@
     "sendErrorAgentRunsDisabled": "Behy agenta tu nie sú k dispozícii. Obráťte sa na správcu pracovného priestoru.",
     "sendErrorAnonymizationBlocked": "stella nedokázala anonymizovať jednu prílohu, takže sa nič neodoslalo. Odstráňte súbor alebo odošlite správu bez anonymizácie.",
     "sendErrorAnonymizationFailed": "stella nedokázala túto správu anonymizovať, takže sa nič neodoslalo. Skúste to o chvíľu znova.",
+    "sendErrorAnonymizationLimit": "Tento chat už nedokáže anonymizovať ďalšie mená a údaje. Pokračujte, prosím, v novom chate.",
     "sendErrorAnonymizedToolMedia": "Tento chat obsahuje obrázok alebo súbor z nástroja, ktorý stella nedokáže anonymizovať, takže sa nič neodoslalo. Začnite nový chat alebo odošlite správu bez anonymizácie.",
     "sendErrorAttachmentNoText": "V priloženom súbore nie je text, ktorý by stella dokázala prečítať. Odstráňte ho alebo priložte iný súbor.",
     "sendErrorAttachmentUnreadable": "Jednu prílohu sa nepodarilo načítať. Súbor sa po priložení mohol presunúť alebo zmeniť. Odstráňte súbor, priložte ho znova a potom správu odošlite.",

@@ -300,6 +300,7 @@ const assertReturnedAllowlist = (returned: unknown): void => {
           "matters",
           "message",
           "name",
+          "providerRefusals",
           "requiredFields",
           "retryAfterMs",
           "retryable",

@@ -24,6 +24,10 @@
     "title": "Use stella in your AI assistant"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} reports a billing problem. Check your credit and payment details with the provider, then try again.",
+      "key": "{provider} doesn't accept the API key. Replace it in AI settings."
+    },
     "chooseRewriteInstruction": "Rewrite options",
     "editWithAI": "Edit with AI",
     "enterRewriteInstruction": "Enter instructions for the rewrite.",
@@ -908,6 +912,7 @@
     "sendErrorAgentRunsDisabled": "Agent runs are not available here. Contact your workspace admin.",
     "sendErrorAnonymizationBlocked": "stella could not anonymize one attachment, so nothing was sent. Remove the file or send this message without anonymization.",
     "sendErrorAnonymizationFailed": "stella could not anonymize this message, so nothing was sent. Try again in a moment.",
+    "sendErrorAnonymizationLimit": "This chat can't anonymize any more names and details. Please continue in a new chat.",
     "sendErrorAnonymizedToolMedia": "This chat contains an image or file from a tool that stella cannot anonymize, so nothing was sent. Start a new chat or send this message without anonymization.",
     "sendErrorAttachmentNoText": "An attached file has no text stella can read. Remove it or attach a different file.",
     "sendErrorAttachmentUnreadable": "One attachment could not be read. The file may have moved or changed after you attached it. Remove the file, attach it again, then send.",

@@ -218,6 +218,9 @@ export type SafeErrorBody = {
   /** The task links a move would remove (see HandlerErrorTaskLinks).
    *  Optional everywhere. */
   taskLinks?: HandlerErrorTaskLinks;
+  /** Why AI providers turned down the settings a save tried, one entry per
+   *  provider, without the credentials it was given. Optional everywhere. */
+  providerRefusals?: ProviderDiagnostic[];
 };
 
 export const safeHandlerErrorResponseSchema = v.looseObject({

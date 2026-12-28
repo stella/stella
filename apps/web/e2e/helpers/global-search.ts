@@ -56,6 +56,9 @@ export const openGlobalSearchDatePicker = async (page: Page) => {
   const searchButton = page
     .locator('[data-slot="sidebar"]')
     .getByRole("button", { name: /search|hledat/iu });
+  const filters = globalSearchDialog(page).getByRole("button", {
+    name: /^(filters|filtry)$/iu,
+  });
   const customRangeChoice = page.getByRole("checkbox", {
     name: /custom range|vlastní rozsah/iu,
   });
@@ -77,6 +80,8 @@ export const openGlobalSearchDatePicker = async (page: Page) => {
       }
     } else if (await customRangeChoice.isVisible()) {
       await customRangeChoice.check({ timeout: INTERACTION_TIMEOUT_MS });
+    } else if (await filters.isVisible()) {
+      await filters.click({ timeout: INTERACTION_TIMEOUT_MS });
     } else {
       await searchButton.click({ timeout: INTERACTION_TIMEOUT_MS });
     }

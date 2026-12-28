@@ -805,6 +805,7 @@ const SURFACE_SHOWS = {
         organizationId: ids.orgA,
         scopedDb,
         sendMode: CHAT_SEND_MODE.rawOverride,
+        placeholderStore: { type: "none" },
         threadRestorations: [],
       }),
       tools: {},

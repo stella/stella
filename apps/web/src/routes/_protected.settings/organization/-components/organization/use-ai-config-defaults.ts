@@ -4,7 +4,7 @@ import {
   projectDefaultRoleModels,
   projectProviderDefaultRoleModels,
 } from "@/components/ai-config-role-models.logic";
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { aiDefaultsPreviewOptions } from "@/lib/organization/ai-config-queries";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 import { queryView } from "@/lib/query-view.logic";

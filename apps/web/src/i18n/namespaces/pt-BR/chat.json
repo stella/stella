@@ -24,6 +24,10 @@
     "title": "Use o stella no seu assistente de IA"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} informa um problema de faturamento. Confira os créditos e os dados de pagamento na conta do provedor e tente novamente.",
+      "key": "{provider} não aceita a chave de API. Substitua-a nas configurações de IA."
+    },
     "chooseRewriteInstruction": "Opções de reescrita",
     "editWithAI": "Editar com IA",
     "enterRewriteInstruction": "Insira as instruções para a reformulação.",
@@ -908,6 +912,7 @@
     "sendErrorAgentRunsDisabled": "As execuções do agente não estão disponíveis aqui. Fale com o administrador do espaço de trabalho.",
     "sendErrorAnonymizationBlocked": "A stella não conseguiu anonimizar um anexo, então nada foi enviado. Remova o arquivo ou envie esta mensagem sem anonimização.",
     "sendErrorAnonymizationFailed": "A stella não conseguiu anonimizar esta mensagem, então nada foi enviado. Tente novamente em instantes.",
+    "sendErrorAnonymizationLimit": "Este chat não consegue mais anonimizar novos nomes e dados. Continue em um novo chat.",
     "sendErrorAnonymizedToolMedia": "Este chat contém uma imagem ou um arquivo de uma ferramenta que a stella não consegue anonimizar, então nada foi enviado. Inicie um novo chat ou envie esta mensagem sem anonimização.",
     "sendErrorAttachmentNoText": "Um arquivo anexado não tem texto que a stella consiga ler. Remova-o ou anexe outro arquivo.",
     "sendErrorAttachmentUnreadable": "Não foi possível ler um anexo. O arquivo pode ter sido movido ou alterado depois de anexado. Remova o arquivo, anexe-o novamente e depois envie a mensagem.",
