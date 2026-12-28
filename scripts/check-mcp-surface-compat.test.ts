@@ -260,15 +260,15 @@ while [[ "$1" != --output ]]; do shift; done
 case "$3" in
   "https://api.github.com/repos/stella/stella/releases/tags/$TAG")
     case "$MODE" in
-      pending|unpublished) echo 404; exit 0 ;;
-      limit) echo 403; exit 0 ;;
-      network) exit 28 ;;
+      pending|unpublished) echo "HTTP/2 404"; exit 0 ;;
+      limit) echo "HTTP/2 403"; exit 0 ;;
+      network) exit 60 ;;
     esac
-    echo 200
+    echo "HTTP/2 200"
     printf '%s' "$METADATA" > "$2" ;;
   "https://api.github.com/repos/stella/stella/releases/tags/v1."*)
-    if [[ "$MODE" == unpublished ]]; then echo 404; exit 0; fi
-    echo 200
+    if [[ "$MODE" == unpublished ]]; then echo "HTTP/2 404"; exit 0; fi
+    echo "HTTP/2 200"
     printf '%s' "$OLDER" > "$2" ;;
   "https://github.com/stella/stella/releases/download/$TAG/mcp-surface.json"|"https://github.com/stella/stella/releases/download/v1.9.9/mcp-surface.json")
     [[ "$MODE" != missing ]] || exit 22

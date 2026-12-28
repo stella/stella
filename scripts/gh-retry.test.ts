@@ -27,6 +27,16 @@ if os.environ['FAKE_WATCHDOG_STARTUP']=='interrupted':
  while not (root/'startup-interrupted').exists():select.select([],[],[],0.01)
 responses=json.loads(os.environ['FAKE_RESPONSES'])
 response=responses[min(attempt-1,len(responses)-1)]
+if pathlib.Path(sys.argv[0]).name=='curl':
+ assert args[:7]==['-q','--silent','--proto','=https','--suppress-connect-headers','--dump-header','-']
+ assert args[7]=='--output' and len(args)==10
+ pathlib.Path(args[8]).write_bytes(bytes.fromhex(response.get('output','')))
+ print('HTTP/2',response['http'])
+ if 'after' in response:print('Retry-After:',response['after'])
+ if response.get('hang'):
+  (root/'hanging').touch()
+  while True:select.select([],[],[],1)
+ sys.exit(response['exit'])
 if 'download' in args:
  destination=args[args.index('--dir')+1]
  for arg in args:
@@ -107,6 +117,10 @@ const scenario = async ({
   env = {},
 }: ScenarioOptions) => {
   const directory = await mkdtemp(path.join(tmpdir(), "gh-retry-test-"));
+  if (args[0] === "public-get") {
+    await writeFile(path.join(directory, "curl"), FAKE_GH, { mode: 0o700 });
+    await writeFile(path.join(directory, "calls"), "");
+  }
   await writeFile(path.join(directory, "gh"), FAKE_GH);
   await writeFile(path.join(directory, "sleep"), FAKE_SLEEP);
   await writeFile(path.join(directory, "date"), FAKE_DATE);
@@ -130,6 +144,9 @@ const scenario = async ({
       cwd: directory,
       env: {
         ...Bun.env,
+        ...(args[0] === "public-get"
+          ? { GH_RETRY_STATUS_FILE: path.join(directory, "status") }
+          : {}),
         ...(watchdogStartup === "interrupted"
           ? { BASH_ENV: shellStartup }
           : {}),
@@ -179,6 +196,10 @@ const scenario = async ({
   const startupInterrupted = await Bun.file(
     path.join(directory, "startup-interrupted"),
   ).exists();
+  const metadata = Bun.file(path.join(directory, "status"));
+  const statusLine = (await metadata.exists())
+    ? (await metadata.text()).trim()
+    : "";
   await rm(directory, { recursive: true, force: true });
   expect(stderr).not.toContain("private-token-do-not-print");
   return {
@@ -191,6 +212,7 @@ const scenario = async ({
     partialExists,
     destinations,
     startupInterrupted,
+    statusLine,
   };
 };
 
@@ -919,4 +941,66 @@ test("oversized decimal retry seconds exhaust the budget without overflow", asyn
   expect(result.calls).toHaveLength(1);
   expect(result.sleeps).toEqual([]);
   expect(result.stderr).toContain("GitHub retry budget exhausted");
+});
+
+const publicRelease = [
+  "public-get",
+  "repos/example/project/releases/tags/v1.2.3",
+];
+
+test("public release metadata uses the shared read budget and returns only a complete body", async () => {
+  const result = await scenario({
+    args: publicRelease,
+    responses: [
+      { exit: 18, http: 200, output: "61" },
+      { exit: 0, http: 503, after: 7, output: "62" },
+      success,
+    ],
+  });
+  expect(result.exit).toBe(0);
+  expect(result.stdout.toString()).toBe("ok");
+  expect(result.calls).toHaveLength(3);
+  expect(result.calls[0]).toContain(
+    "https://api.github.com/repos/example/project/releases/tags/v1.2.3",
+  );
+  expect(result.sleeps[1]).toBe(7);
+  const missing = await scenario({
+    args: publicRelease,
+    responses: [{ exit: 0, http: 404, output: "61" }],
+  });
+  expect(missing.exit).toBe(22);
+  expect(missing.statusLine).toBe("404 -1");
+  expect(missing.stdout.length).toBe(0);
+  expect(missing.calls).toHaveLength(1);
+  const limited = await scenario({
+    args: publicRelease,
+    responses: [{ exit: 0, http: 429, after: 90 }],
+  });
+  expect(limited.statusLine).toBe("429 60");
+  expect(limited.calls).toHaveLength(1);
+  const hanging = await scenario({
+    args: publicRelease,
+    responses: [{ ...success, hang: true }],
+    expireWatchdog: true,
+  });
+  expect(hanging.exit).toBe(124);
+  expect(hanging.statusLine).toBe("0 -1");
+});
+
+test("public-get admits only one stable release tag path", async () => {
+  for (const tail of [
+    [],
+    ["repos/a/b"],
+    ["repos/a/../releases/tags/v1.0.0"],
+    ["repos/a/b/releases/tags/v1.0.0?x"],
+    ["repos/a/b/releases/tags/v1.0.0-rc"],
+    ["repos/a/b/releases/tags/v1.0.0", "--paginate"],
+  ]) {
+    const result = await scenario({
+      args: ["public-get", ...tail],
+      responses: [success],
+    });
+    expect(result.exit).toBe(2);
+    expect(result.calls.join("")).toBe("");
+  }
 });

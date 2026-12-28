@@ -76,7 +76,7 @@ save_pending() {
 }
 
 public_surface() {
-  local digest http pending index=0
+  local digest pending index=0
   public_tags || return 1
   jq -Rner '[inputs | split("\t")[1] | sub("^refs/tags/"; "") |
     select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))] |
@@ -94,23 +94,20 @@ public_surface() {
 
     # Only an actual metadata 404 or a known non-stable release allows
     # looking further back. A refused request or a missing asset does not.
-    http=$(timeout 60 curl -q --silent --show-error --connect-timeout 10 \
-      --write-out '%{http_code}' --output "$scratch/release.json" \
-      "https://api.github.com/repos/$repo/releases/tags/$tag") || return 1
-    case "$http" in
-      404) ;;
-      200)
-        jq -e --arg tag "$tag" '.tag_name == $tag and (.draft | type) == "boolean" and (.prerelease | type) == "boolean"' "$scratch/release.json" >/dev/null || return 1
-        if jq -e '.draft == false and .prerelease == false' "$scratch/release.json" >/dev/null; then
-          digest=$(jq -er --arg name "$asset" '.assets[] | select(.name == $name) | .digest | select(type == "string")' "$scratch/release.json") || return 1
-          public_get "https://github.com/$repo/releases/download/$tag/$asset" "$scratch/$asset" || return 1
-          check_digest "$digest" || return 1
-          save_surface "$digest" || echo "Could not cache public MCP surface for $tag." >&2
-          return 0
-        fi
-        ;;
-      *) return 1 ;;
-    esac
+    : >"$scratch/status"
+    if GH_RETRY_STATUS_FILE="$scratch/status" bash scripts/gh-retry.sh public-get \
+      "repos/$repo/releases/tags/$tag" >"$scratch/release.json"; then
+      jq -e --arg tag "$tag" '.tag_name == $tag and (.draft | type) == "boolean" and (.prerelease | type) == "boolean"' "$scratch/release.json" >/dev/null || return 1
+      if jq -e '.draft == false and .prerelease == false' "$scratch/release.json" >/dev/null; then
+        digest=$(jq -er --arg name "$asset" '.assets[] | select(.name == $name) | .digest | select(type == "string")' "$scratch/release.json") || return 1
+        public_get "https://github.com/$repo/releases/download/$tag/$asset" "$scratch/$asset" || return 1
+        check_digest "$digest" || return 1
+        save_surface "$digest" || echo "Could not cache public MCP surface for $tag." >&2
+        return 0
+      fi
+    elif [[ "$(cut -d ' ' -f 1 "$scratch/status")" != 404 ]]; then
+      return 1
+    fi
     save_pending || echo "Could not cache publication status for $tag." >&2
   done <"$scratch/tags"
   return 1
