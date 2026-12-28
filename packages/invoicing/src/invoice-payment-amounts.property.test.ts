@@ -426,7 +426,7 @@ test("an allocation conserves the available amount regardless of entry order", (
         const expected = {
           kind: difference < 0n ? "excess" : "remaining",
           amount: cents(Math.abs(Number(difference))),
-        };
+        } as const;
         expect(invoiceAllocationBalance({ available, shares })).toEqual(
           expected,
         );

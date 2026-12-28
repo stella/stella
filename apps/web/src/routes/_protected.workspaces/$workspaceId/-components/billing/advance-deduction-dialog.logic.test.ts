@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { localeInputText } from "@stll/money";
+import { cents, localeInputText } from "@stll/money";
 
 import {
   advanceBalance,
@@ -123,18 +123,21 @@ test("replacing advances restores the grouped gross once and clearing restores i
   };
   expect(advanceBalance(draft, prior)).toEqual({
     kind: "remaining",
-    amount: 500,
+    amount: cents(500),
   });
-  expect(advanceBalance(draft, [])).toEqual({ kind: "remaining", amount: 826 });
+  expect(advanceBalance(draft, [])).toEqual({
+    kind: "remaining",
+    amount: cents(826),
+  });
   expect(
     advanceBalance(draft, [{ advanceInvoiceId: "a", amount: 826 }]),
-  ).toEqual({ kind: "remaining", amount: 0 });
+  ).toEqual({ kind: "remaining", amount: cents(0) });
   expect(
     advanceBalance(draft, [
       { advanceInvoiceId: "a", amount: 500 },
       { advanceInvoiceId: "b", amount: 327 },
     ]),
-  ).toEqual({ kind: "excess", amount: 1 });
+  ).toEqual({ kind: "excess", amount: cents(1) });
   expect(advanceBalance({ ...draft, totalAmount: 501 }, prior)).toBeNull();
   expect(
     advanceBalance({ ...draft, advanceDeductions: [...prior, ...prior] }, []),
