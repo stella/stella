@@ -3505,14 +3505,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/billing-codes/capacity.test.ts": {
-      "peakMb": 348,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/billing-codes/delete.test.ts": {
       "peakMb": 998,
       "baselineMb": 233,
@@ -12553,30 +12545,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/expenses/capacity.test.ts": {
-      "peakMb": 346,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
-    },
-    "src/handlers/expenses/create.test.ts": {
-      "peakMb": 347,
-      "baselineMb": 231,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-1"
-      }
-    },
-    "src/handlers/expenses/delete.test.ts": {
-      "peakMb": 349,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/expenses/immutability.postgres.test.ts": {
       "peakMb": 347,
       "baselineMb": 233,
@@ -12591,14 +12559,6 @@
       "source": {
         "runId": "52044563463",
         "job": "measure-1"
-      }
-    },
-    "src/handlers/expenses/update.test.ts": {
-      "peakMb": 349,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
       }
     },
     "src/handlers/external-preview/preview.test.ts": {
@@ -12937,14 +12897,6 @@
         "job": "measure-3"
       }
     },
-    "src/handlers/invoices/entries/add.test.ts": {
-      "peakMb": 346,
-      "baselineMb": 231,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-1"
-      }
-    },
     "src/handlers/invoices/export.integration.test.ts": {
       "peakMb": 1044,
       "baselineMb": 229,
@@ -13071,14 +13023,6 @@
       "source": {
         "runId": "52145452589",
         "job": "measure-outdated"
-      }
-    },
-    "src/handlers/invoices/update.test.ts": {
-      "peakMb": 347,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
       }
     },
     "src/handlers/legal-list-feature-access.test.ts": {
@@ -15145,52 +15089,12 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/seller-profiles/archive.test.ts": {
-      "peakMb": 347,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/seller-profiles/create.test.ts": {
       "peakMb": 1032,
       "baselineMb": 231,
       "source": {
         "runId": "52044563463",
         "job": "measure-1"
-      }
-    },
-    "src/handlers/seller-profiles/default/update.test.ts": {
-      "peakMb": 346,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
-      }
-    },
-    "src/handlers/seller-profiles/get.test.ts": {
-      "peakMb": 347,
-      "baselineMb": 233,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
-    },
-    "src/handlers/seller-profiles/list.test.ts": {
-      "peakMb": 346,
-      "baselineMb": 231,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-1"
-      }
-    },
-    "src/handlers/seller-profiles/update.test.ts": {
-      "peakMb": 349,
-      "baselineMb": 229,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
       }
     },
     "src/handlers/sha256-storage-parity.test.ts": {

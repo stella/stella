@@ -1818,10 +1818,14 @@
   "lawHome": {
     "clearRecent": "Kustuta hiljutised",
     "clearRecentConfirmation": "Kas kustutada kõik teie hiljutised otsingud, kohtulahendid ja õigusaktid selles organisatsioonis? Seda ei saa tagasi võtta.",
+    "courtsIn": "Kohtud ({country})",
+    "decisionsByYear": "Kättesaadavad lahendid aastate kaupa",
+    "findCourt": "Otsi kohut",
     "importFailed": "Kohalikku ajalugu ei saanud importida. See on endiselt selles seadmes alles.",
     "inForceFrom": "Jõustub {date}",
+    "newAndChangedLaws": "Uued ja muudetud seadused",
+    "newFromHighestCourts": "Kõrgeimate kohtute uusimad lahendid",
     "noRecent": "Hiljutisi tegevusi pole",
-    "prompt": "Mida otsite?",
     "recent": "Hiljutised",
     "recentCasesFilter": "Kohtulahendid",
     "recentLoadFailed": "Hiljutisi tegevusi ei saanud laadida.",
@@ -1829,7 +1833,6 @@
     "recentUpdateFailed": "Hiljutisi tegevusi ei saanud uuendada.",
     "searchLabel": "Otsi õigusandmebaasist",
     "searchPlaceholder": "Kohtuasja number, akti number, ECLI või märksõnad",
-    "signals": "Signaalid",
     "topCourts": "Kõrgeimatest kohtutest"
   },
   "legalReader": {

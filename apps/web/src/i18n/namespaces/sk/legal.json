@@ -1818,10 +1818,14 @@
   "lawHome": {
     "clearRecent": "Vymazať nedávne",
     "clearRecentConfirmation": "Vymazať všetky vaše nedávne vyhľadávania, rozhodnutia a predpisy v tejto organizácii? Túto akciu nemožno vrátiť späť.",
+    "courtsIn": "Súdy ({country})",
+    "decisionsByYear": "Dostupné rozhodnutia podľa roka",
+    "findCourt": "Nájsť súd",
     "importFailed": "Miestnu históriu sa nepodarilo importovať. Stále je uložená v tomto zariadení.",
     "inForceFrom": "Účinné od {date}",
+    "newAndChangedLaws": "Nové a zmenené zákony",
+    "newFromHighestCourts": "Najnovšie rozhodnutia najvyšších súdov",
     "noRecent": "Zatiaľ žiadna nedávna aktivita",
-    "prompt": "Čo hľadáte?",
     "recent": "Nedávne",
     "recentCasesFilter": "Rozhodnutia",
     "recentLoadFailed": "Nedávnu aktivitu sa nepodarilo načítať.",
@@ -1829,7 +1833,6 @@
     "recentUpdateFailed": "Nedávnu aktivitu sa nepodarilo aktualizovať.",
     "searchLabel": "Hľadať v právnej databáze",
     "searchPlaceholder": "Spisová značka, číslo predpisu, ECLI alebo kľúčové slová",
-    "signals": "Signály",
     "topCourts": "Z najvyšších súdov"
   },
   "legalReader": {

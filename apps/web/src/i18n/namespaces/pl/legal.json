@@ -1818,10 +1818,14 @@
   "lawHome": {
     "clearRecent": "Wyczyść ostatnie",
     "clearRecentConfirmation": "Usunąć wszystkie Twoje ostatnie wyszukiwania, orzeczenia i akty prawne w tej organizacji? Tej czynności nie można cofnąć.",
+    "courtsIn": "Sądy ({country})",
+    "decisionsByYear": "Dostępne orzeczenia według roku",
+    "findCourt": "Znajdź sąd",
     "importFailed": "Nie udało się zaimportować lokalnej historii. Nadal jest zapisana na tym urządzeniu.",
     "inForceFrom": "Obowiązuje od {date}",
+    "newAndChangedLaws": "Nowe i zmienione ustawy",
+    "newFromHighestCourts": "Najnowsze orzeczenia sądów najwyższych",
     "noRecent": "Brak ostatniej aktywności",
-    "prompt": "Czego szukasz?",
     "recent": "Ostatnie",
     "recentCasesFilter": "Orzeczenia",
     "recentLoadFailed": "Nie udało się wczytać ostatniej aktywności.",
@@ -1829,7 +1833,6 @@
     "recentUpdateFailed": "Nie udało się zaktualizować ostatniej aktywności.",
     "searchLabel": "Szukaj w bazie prawnej",
     "searchPlaceholder": "Sygnatura, numer aktu, ECLI lub słowa kluczowe",
-    "signals": "Sygnały",
     "topCourts": "Z najwyższych sądów"
   },
   "legalReader": {

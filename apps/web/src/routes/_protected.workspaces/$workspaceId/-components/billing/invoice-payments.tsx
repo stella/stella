@@ -11,6 +11,7 @@ import {
   INVOICE_PAYMENT_METHODS,
   type InvoicePaymentMethod,
 } from "@stll/api-contract";
+import { invoicePaymentRemainder } from "@stll/invoicing/payment-amounts";
 import { localeInputText, parseLocaleMinorUnits } from "@stll/money";
 import { Button } from "@stll/ui/button";
 import {
@@ -337,8 +338,38 @@ const undatedPayment = ({ amount, method, reference }: UndatedPayment) => ({
   reference: reference === "" ? null : reference,
 });
 
+const PaymentRemainder = ({
+  invoice: { currency, kind, outstandingAmount },
+  amount,
+}: {
+  invoice: Pick<
+    RecordPaymentDialogProps,
+    "currency" | "kind" | "outstandingAmount"
+  >;
+  amount: number;
+}) => {
+  const t = useTranslations();
+  const remaining = invoicePaymentRemainder({
+    available: outstandingAmount,
+    amount,
+  });
+  if (remaining === null) {
+    return null;
+  }
+  return (
+    <p role="status" className="text-muted-foreground text-sm tabular-nums">
+      {t(
+        kind === "refund"
+          ? "billing.refunds.remainingAfter"
+          : "billing.invoices.payments.remainingAfter",
+        { amount: formatCurrencyAmount(remaining, currency) },
+      )}
+    </p>
+  );
+};
+
 const RecordPaymentForm = ({
-  invoice: { workspaceId, invoiceId, currency, outstandingAmount, kind },
+  invoice,
   today,
   onClose,
 }: {
@@ -346,6 +377,7 @@ const RecordPaymentForm = ({
   today: string;
   onClose: () => void;
 }) => {
+  const { workspaceId, invoiceId, currency, outstandingAmount, kind } = invoice;
   const paymentKey = recordPaymentKey(workspaceId, invoiceId);
   const flight = useSharedFlight(paymentKey);
   const submit = useIdempotentSubmit(paymentKey);
@@ -471,12 +503,14 @@ const RecordPaymentForm = ({
   );
 
   // The date shown is the date sent: a repeated payment keeps its first day.
-  const sentDay = useSelector(form.store, ({ values }) => {
-    const payment = v.safeParse(schema, values);
-    return payment.success
-      ? submit.sentDay({ operation, body: undatedPayment(payment.output) })
-      : null;
-  });
+  const values = useSelector(form.store, (state) => state.values);
+  const payment = v.safeParse(schema, values);
+  const sentDay = payment.success
+    ? submit.sentDay({ operation, body: undatedPayment(payment.output) })
+    : null;
+  // A retry can already be reflected in the current balance, even after
+  // reopening the form. Never preview a second deduction for it.
+  const fresh = unconfirmedAmount === 0 && sentDay === null;
 
   const { formErrors, dirty, isSubmitting } = useSelector(form.store, (s) => ({
     isSubmitting: s.isSubmitting,
@@ -541,6 +575,12 @@ const RecordPaymentForm = ({
                     }
                     value={field.state.value}
                   />
+                  {fresh && payment.success && !submission.pending && (
+                    <PaymentRemainder
+                      invoice={invoice}
+                      amount={payment.output.amount}
+                    />
+                  )}
                   <FieldError />
                 </Field>
               )}

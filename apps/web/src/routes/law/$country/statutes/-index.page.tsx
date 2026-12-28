@@ -13,6 +13,8 @@ import { SEARCH_PAGE_END, searchPageEnd } from "@stll/api-contract/search";
 import { createStatuteRouteParams } from "@stll/api-contract/statute-route";
 import { useDebouncedCallback } from "@stll/ui/effects";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import type { FacetSourceBucket } from "@/components/public-law-table/public-law-facets.logic";
 import {
   FacetSection,
@@ -262,39 +264,65 @@ function PublicStatuteFullText({ query }: { query: string }) {
             searchKey={`${country}:${query}`}
             resetOn={data}
           >
-            <StatuteSearchResults
-              hits={hits}
-              isLoading={isPending}
-              isFetchingNextPage={isFetchingNextPage}
-              hasNextPage={hasNextPage}
-              stopped={stopped}
-              onLoadMore={() =>
-                detached(fetchNextPage(), "statutes.full-text-next-page")
-              }
-              titleLink={(hit) => {
-                const params = createStatuteRouteParams({
-                  country: hit.country,
-                  documentId: hit.documentId,
-                  eli: hit.eli,
-                  slug: hit.slug,
-                  version: null,
-                });
-                return (
-                  <Link
-                    to="/law/$country/statutes/$slug"
-                    params={{ country: params.country, slug: params.slug }}
-                    search={{ q: query }}
-                    onClick={openStatute.onLinkClick({
-                      ...hit,
-                      id: toSafeId<"legislationDocument">(hit.documentId),
-                      versionValidFrom: null,
-                    })}
-                  >
-                    <StatuteDisplayLabel statute={hit} />
-                  </Link>
-                );
-              }}
-            />
+            {dataView.type === "empty" && !stopped && !hasNextPage ? (
+              <CollectionEmpty
+                layout="row"
+                filters={null}
+                noRecords={t("common.noResults")}
+                search={{
+                  query: toSearchQuery(query),
+                  field: null,
+                  onClear: () => {
+                    writeQuery.cancel();
+                    detached(
+                      navigate({
+                        search: (previous) =>
+                          changeStatutesIndexQuery({
+                            country,
+                            previous,
+                            query: "",
+                          }),
+                      }),
+                      "statutes.clear-search",
+                    );
+                  },
+                }}
+              />
+            ) : (
+              <StatuteSearchResults
+                hits={hits}
+                isLoading={isPending}
+                isFetchingNextPage={isFetchingNextPage}
+                hasNextPage={hasNextPage}
+                stopped={stopped}
+                onLoadMore={() =>
+                  detached(fetchNextPage(), "statutes.full-text-next-page")
+                }
+                titleLink={(hit) => {
+                  const params = createStatuteRouteParams({
+                    country: hit.country,
+                    documentId: hit.documentId,
+                    eli: hit.eli,
+                    slug: hit.slug,
+                    version: null,
+                  });
+                  return (
+                    <Link
+                      to="/law/$country/statutes/$slug"
+                      params={{ country: params.country, slug: params.slug }}
+                      search={{ q: query }}
+                      onClick={openStatute.onLinkClick({
+                        ...hit,
+                        id: toSafeId<"legislationDocument">(hit.documentId),
+                        versionValidFrom: null,
+                      })}
+                    >
+                      <StatuteDisplayLabel statute={hit} />
+                    </Link>
+                  );
+                }}
+              />
+            )}
           </PublicLawResultsBoundary>
         )
       }
