@@ -1328,7 +1328,7 @@ describe("suggestions", () => {
           ),
         );
       assertProperty(
-        "entries add independently of recorded coverage",
+        "each entry keeps its minutes and each recorded minute is covered at most once",
         fc.property(spans, spans, (recordings, lines) => {
           const recorded = minutes(recordings);
           const entered = minutes(lines);
