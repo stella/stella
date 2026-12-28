@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
 
-use crate::remote_refusal::{RemoteEnd, RemoteRefusal, read_refusal};
+use crate::remote_refusal::{RemoteEnd, RemoteRefusal, read_status_refusal};
 use crate::session_manager::{RemoteClose, SessionManager};
 use crate::types::ErrorResponse;
 
@@ -83,32 +83,8 @@ pub fn spawn_sse_listener(
 
             match classify_sse_rejection(status) {
               SseRejection::ProbeStatus => {
-                match probe_remote_session_status(&manager, &session_id).await {
-                  RemoteSessionStatus::Open | RemoteSessionStatus::Retry => {}
-                  RemoteSessionStatus::Closed { end, probed_token } => {
-                    let close = manager
-                      .lock()
-                      .await
-                      .accept_probed_end(&session_id, &probed_token, end)
-                      .await;
-                    match close {
-                      RemoteClose::Closed => return,
-                      RemoteClose::AwaitingFinalize | RemoteClose::Outdated => {}
-                    }
-                  }
-                  RemoteSessionStatus::TakenOver {
-                    message,
-                    probed_token,
-                  } => {
-                    let given_up = manager
-                      .lock()
-                      .await
-                      .accept_probed_takeover(&session_id, &probed_token, &message)
-                      .await;
-                    if given_up {
-                      return;
-                    }
-                  }
+                if follow_remote_status(&manager, &session_id).await {
+                  return;
                 }
               }
               SseRejection::Retry => {}
@@ -222,6 +198,38 @@ fn classify_sse_rejection(status: u16) -> SseRejection {
   }
 }
 
+/// Asks stella once whether the edit goes on, and ends it here if not. Returns
+/// whether it is over on this computer.
+pub async fn follow_remote_status(
+  manager: &Arc<Mutex<SessionManager>>,
+  session_id: &str,
+) -> bool {
+  match probe_remote_session_status(manager, session_id).await {
+    RemoteSessionStatus::Open | RemoteSessionStatus::Retry => false,
+    RemoteSessionStatus::Closed { end, probed_token } => {
+      let close = manager
+        .lock()
+        .await
+        .accept_probed_end(session_id, &probed_token, end)
+        .await;
+      match close {
+        RemoteClose::Closed => true,
+        RemoteClose::AwaitingFinalize | RemoteClose::Outdated => false,
+      }
+    }
+    RemoteSessionStatus::TakenOver {
+      message,
+      probed_token,
+    } => {
+      manager
+        .lock()
+        .await
+        .accept_probed_takeover(session_id, &probed_token, &message)
+        .await
+    }
+  }
+}
+
 async fn probe_remote_session_status(
   manager: &Arc<Mutex<SessionManager>>,
   session_id: &str,
@@ -261,7 +269,7 @@ async fn probe_remote_session_status(
 
   let error_body: Option<ErrorResponse> = response.json().await.ok();
 
-  match read_refusal(status.as_u16(), error_body.as_ref()) {
+  match read_status_refusal(status.as_u16(), error_body.as_ref()) {
     RemoteRefusal::TakenOver => {
       return RemoteSessionStatus::TakenOver {
         message: error_body
@@ -276,7 +284,7 @@ async fn probe_remote_session_status(
         probed_token: session_token,
       };
     }
-    RemoteRefusal::Other => {}
+    RemoteRefusal::Unexplained | RemoteRefusal::Other => {}
   }
 
   if matches!(status.as_u16(), 401 | 403) {

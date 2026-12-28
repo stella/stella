@@ -813,3 +813,190 @@ async fn an_edit_that_opening_again_would_continue_stays_open() {
     std::fs::remove_dir_all(mgr.store_path.parent().unwrap()).unwrap();
   }
 }
+
+type Answer = (u16, &'static str);
+
+/// What a server before this release says of an edit that has ended, whether or
+/// not its document is still there.
+const OLDER_SERVER_ENDED: Answer =
+  (404, r#"{"message":"Desktop edit session not found."}"#);
+
+/// What the app is doing when it learns of the edit's end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+  Waiting,
+  Saving,
+  Finishing,
+}
+
+struct AfterStep {
+  manager: Arc<Mutex<SessionManager>>,
+  root: PathBuf,
+  asked: Vec<&'static str>,
+}
+
+/// Takes one step with a server that refuses it with `refusal` and answers the
+/// status question with `status`. `reopened`: the document is opened again
+/// while that question is on its way.
+async fn step_refused(
+  step: Step,
+  refusal: Answer,
+  status: Answer,
+  reopened: bool,
+) -> AfterStep {
+  use axum::{
+    Router,
+    http::StatusCode,
+    routing::{get, post},
+  };
+  let (manager, fs, _) = idle_test_manager();
+  let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+  let answer = |name: &'static str, (code, body): Answer| {
+    let asked = Arc::clone(&asked);
+    move || {
+      asked.lock().unwrap().push(name);
+      (StatusCode::from_u16(code).unwrap(), body)
+    }
+  };
+  let save = answer("save", refusal);
+  let finish = answer("finish", refusal);
+  let status = answer("status", status);
+  let opener = Arc::clone(&manager);
+  let router = Router::new()
+    .route(
+      "/v1/desktop-edit-sessions/{id}/checkpoint",
+      // An answer before the whole document is read would cut the upload off.
+      post(move |_: axum::body::Bytes| async move { save() }),
+    )
+    .route(
+      "/v1/desktop-edit-sessions/{id}/finalize",
+      post(move |_: axum::body::Bytes| async move { finish() }),
+    )
+    .route(
+      "/v1/desktop-edit-sessions/{id}/status",
+      get(move || async move {
+        if reopened {
+          let mut mgr = opener.lock().await;
+          let session = mgr.sessions.get_mut("idle-0").unwrap();
+          let mut remote = reopened_request().remote_session;
+          remote.session_id = "idle-0".into();
+          session.reopen(&remote);
+        }
+        status()
+      }),
+    );
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let base_url = format!("http://{}", listener.local_addr().unwrap());
+  let server = tokio::spawn(async move {
+    axum::serve(listener, router).await.unwrap();
+  });
+
+  let root = {
+    let mut mgr = manager.lock().await;
+    mgr.open_file_probe = Arc::new(FixedOpenFileProbe(EditorState::Closed));
+    let session = mgr.sessions.get_mut("idle-0").unwrap();
+    session.api_base_url = base_url;
+    session.editor_state = EditorState::Closed;
+    let path = PathBuf::from(&session.file_path);
+    crate::local_store::create_private_dir(path.parent().unwrap()).unwrap();
+    crate::local_store::write_private_atomic(&path, LOCAL_EDIT).unwrap();
+    let observed = fs.put(&session.file_path, LOCAL_EDIT, 2);
+    if step != Step::Saving {
+      session.last_checkpoint_sha = Some(hash_bytes(LOCAL_EDIT));
+      session.last_local_sha = hash_bytes(LOCAL_EDIT);
+      session.last_observed_file = Some(observed);
+    }
+    if step == Step::Finishing {
+      session.phase.ask_to_finish(true);
+    }
+    mgr.store_path.parent().unwrap().to_path_buf()
+  };
+  if step == Step::Waiting {
+    crate::sse::follow_remote_status(&manager, "idle-0").await;
+  } else {
+    retry_session(Arc::clone(&manager), "idle-0").await;
+  }
+  server.abort();
+  let asked = asked.lock().unwrap().clone();
+  AfterStep {
+    manager,
+    root,
+    asked,
+  }
+}
+
+#[tokio::test]
+async fn an_edit_an_older_server_has_ended_leaves_the_list_and_keeps_its_copy() {
+  let closed = (
+    409,
+    r#"{"message":"Desktop edit session is already closed."}"#,
+  );
+  for (step, refusal, asked) in [
+    (Step::Waiting, OLDER_SERVER_ENDED, vec!["status"]),
+    (Step::Saving, OLDER_SERVER_ENDED, vec!["save", "status"]),
+    (Step::Saving, closed, vec!["save", "status"]),
+    (
+      Step::Finishing,
+      OLDER_SERVER_ENDED,
+      vec!["finish", "status"],
+    ),
+    (Step::Finishing, closed, vec!["finish", "status"]),
+  ] {
+    let after = step_refused(step, refusal, OLDER_SERVER_ENDED, false).await;
+    assert_eq!(after.asked, asked, "{step:?}");
+    let mgr = after.manager.lock().await;
+    assert!(!mgr.sessions.contains_key("idle-0"), "{step:?} {refusal:?}");
+    assert_eq!(kept_notices(&mgr), ["Editing ended in stella"], "{step:?}");
+    assert_eq!(mgr.notices.lock().unwrap().len(), 1, "{step:?}");
+    let kept = mgr
+      .retired_sessions
+      .iter()
+      .find_map(|record| match &record.copy {
+        CopyRetirement::Quarantined { path, .. } => Some(path.clone()),
+        _ => None,
+      })
+      .expect("the copy is set aside");
+    assert_eq!(std::fs::read(kept).unwrap(), LOCAL_EDIT);
+    std::fs::remove_dir_all(after.root).unwrap();
+  }
+}
+
+#[tokio::test]
+async fn an_answer_that_is_not_stellas_ends_no_edit() {
+  for status in [
+    (404, r#"{"message":"Not Found"}"#),
+    (404, ""),
+    (404, "<html><body>404 Not Found</body></html>"),
+    (
+      404,
+      r#"{"code":"NOT_FOUND","message":"Desktop edit session not found."}"#,
+    ),
+    (502, r#"{"message":"Desktop edit session not found."}"#),
+    (200, r#"{"status":"open"}"#),
+  ] {
+    for (step, asked) in [
+      (Step::Waiting, vec!["status"]),
+      (Step::Saving, vec!["save", "status"]),
+      (Step::Finishing, vec!["finish", "status"]),
+    ] {
+      let after = step_refused(step, OLDER_SERVER_ENDED, status, false).await;
+      assert_eq!(after.asked, asked, "{step:?} {status:?}");
+      let mgr = after.manager.lock().await;
+      let session = &mgr.sessions["idle-0"];
+      assert_eq!(std::fs::read(&session.file_path).unwrap(), LOCAL_EDIT);
+      std::fs::remove_dir_all(after.root).unwrap();
+    }
+  }
+}
+
+#[tokio::test]
+async fn an_older_servers_answer_about_an_earlier_opening_ends_no_edit() {
+  for step in [Step::Waiting, Step::Saving, Step::Finishing] {
+    let after = step_refused(step, OLDER_SERVER_ENDED, OLDER_SERVER_ENDED, true).await;
+    let mgr = after.manager.lock().await;
+    let session = &mgr.sessions["idle-0"];
+    assert_eq!(session.last_error, None, "{step:?}");
+    assert_eq!(std::fs::read(&session.file_path).unwrap(), LOCAL_EDIT);
+    std::fs::remove_dir_all(after.root).unwrap();
+  }
+}

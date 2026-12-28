@@ -2246,7 +2246,9 @@ impl SessionManager {
         self.close_remote_session(session_id, end).await;
         false
       }
-      CheckpointResult::Refused(message) | CheckpointResult::Error(message) => {
+      CheckpointResult::Refused(message)
+      | CheckpointResult::Unexplained(message)
+      | CheckpointResult::Error(message) => {
         let session = self.sessions.get_mut(session_id).unwrap();
         session.last_error = Some(message);
         session.phase.failed();
@@ -2366,13 +2368,15 @@ impl SessionManager {
           }));
         }
         RemoteRefusal::Ended(end) => return CheckpointResult::SessionClosed(end),
-        RemoteRefusal::Other => {}
+        RemoteRefusal::Unexplained | RemoteRefusal::Other => {}
       }
 
       let message = message.unwrap_or_else(|| {
         "stella desktop could not save the latest checkpoint.".to_string()
       });
-      return if matches!(status.as_u16(), 400 | 413 | 422) {
+      return if refusal == RemoteRefusal::Unexplained {
+        CheckpointResult::Unexplained(message)
+      } else if matches!(status.as_u16(), 400 | 413 | 422) {
         CheckpointResult::Refused(message)
       } else {
         CheckpointResult::Error(message)
@@ -2569,7 +2573,7 @@ impl SessionManager {
         self.close_remote_session(session_id, end).await;
         false
       }
-      FinalizeResult::Error(message) => {
+      FinalizeResult::Unexplained(message) | FinalizeResult::Error(message) => {
         if let Some(end) = pending_remote_close {
           self.close_remote_session(session_id, end).await;
           return false;
@@ -2637,9 +2641,16 @@ impl SessionManager {
           }))
         }
         RemoteRefusal::Ended(end) => FinalizeResult::SessionClosed(end),
-        RemoteRefusal::Other => FinalizeResult::Error(message.unwrap_or_else(|| {
-          "stella desktop could not finalize this edit.".to_string()
-        })),
+        RemoteRefusal::Unexplained | RemoteRefusal::Other => {
+          let message = message.unwrap_or_else(|| {
+            "stella desktop could not finalize this edit.".to_string()
+          });
+          if refusal == RemoteRefusal::Unexplained {
+            FinalizeResult::Unexplained(message)
+          } else {
+            FinalizeResult::Error(message)
+          }
+        }
       };
     }
 
@@ -3113,6 +3124,8 @@ enum CheckpointResult {
   SessionClosed(RemoteEnd),
   /// Refused for its content, so never stored.
   Refused(String),
+  /// The edit's status decides whether it goes on.
+  Unexplained(String),
   Error(String),
 }
 
@@ -3125,10 +3138,14 @@ struct FinalizeInput {
 }
 
 enum FinalizeResult {
-  Finalized { version_number: i64 },
+  Finalized {
+    version_number: i64,
+  },
   NoChanges,
   TakenOver(String),
   SessionClosed(RemoteEnd),
+  /// The edit's status decides whether it goes on.
+  Unexplained(String),
   Error(String),
 }
 
@@ -3389,6 +3406,9 @@ pub async fn retry_session(manager: Arc<Mutex<SessionManager>>, session_id: &str
             .await;
         // Its copy is written by now, so an answer may end the session at once.
         drop(input.upload);
+        if matches!(result, CheckpointResult::Unexplained(_)) {
+          crate::sse::follow_remote_status(&manager, session_id).await;
+        }
         let mut mgr = manager.lock().await;
         mgr
           .apply_checkpoint(session_id, input.fingerprint, input.generation, result)
@@ -3429,6 +3449,9 @@ pub async fn retry_session(manager: Arc<Mutex<SessionManager>>, session_id: &str
           &input.session_token,
         )
         .await;
+        if matches!(result, FinalizeResult::Unexplained(_)) {
+          crate::sse::follow_remote_status(&manager, session_id).await;
+        }
         manager
           .lock()
           .await
