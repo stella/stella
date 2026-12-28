@@ -7,6 +7,7 @@ import type {
   DesktopMatterCandidatesResponse,
   DesktopTimeEntryMatterCandidate,
 } from "@stll/api-contract/desktop-time-entries";
+import { isDisabledControl } from "@stll/ui/disabled-control";
 
 import type { ActivitySuggestion } from "../src/activity/activity-calendar-logic";
 import type { ActivityDaySnapshot } from "../src/activity/activity-types";
@@ -165,9 +166,7 @@ const addBriefTouch = async (view: ReturnType<typeof testing.render>) =>
 
 test("a brief touch can be added while Activity records", async () => {
   const view = await renderDay(SNAPSHOT);
-  expect((await addBriefTouch(view)).getAttribute("aria-disabled")).not.toBe(
-    "true",
-  );
+  expect(isDisabledControl(await addBriefTouch(view))).toBe(false);
 });
 
 test("the matters are read for the reviewed day, which decides billing", async () => {

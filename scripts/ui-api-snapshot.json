@@ -1198,6 +1198,7 @@
     ],
     "./dialog-context": ["DialogProvider", "useDialogLabels"],
     "./directional-icon": ["DirectionalIcon"],
+    "./disabled-control": ["isDisabledControl"],
     "./document-identity-badge": [
       "DocumentIdentityBadge",
       "DocumentRailReference"
