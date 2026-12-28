@@ -12,7 +12,6 @@ import {
   clipboardGroupsMoved,
   clipboardGroupStepIndex,
   isClipboardGroupDialogReady,
-  verticalDropPosition,
   withClipboardSettings,
 } from "../src/clipboard/clipboard-settings";
 import {
@@ -308,13 +307,6 @@ describe("group order", () => {
     expect(ids(clipboardGroupsMoved(groups, "missing", 0))).toEqual(
       ids(groups),
     );
-  });
-
-  test("a vertical row reads its top edge as before and its bottom as after", () => {
-    expect(verticalDropPosition("top")).toBe("before");
-    expect(verticalDropPosition("bottom")).toBe("after");
-    expect(verticalDropPosition("left")).toBeNull();
-    expect(verticalDropPosition(null)).toBeNull();
   });
 });
 

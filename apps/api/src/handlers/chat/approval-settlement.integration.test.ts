@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
@@ -24,6 +24,7 @@ import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { withFreeStoredContentEgress } from "@/api/tests/helpers/stored-content-egress";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -402,7 +403,7 @@ describe("an approved server tool's result", () => {
         threadId,
         triggerTokens: 0,
         userId: ids.userA1,
-        withStoredContentEgress: async ({ work }) => Result.ok(await work()),
+        withStoredContentEgress: withFreeStoredContentEgress,
       });
       expect(summarized.unwrap()).toEqual({
         hasMoreDelta: false,

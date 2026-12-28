@@ -304,6 +304,23 @@ describe("a provider stop reason", () => {
     }
   });
 
+  test("an Anthropic schema failure fails the step with its text and tool calls", async () => {
+    for (const chunks of [
+      [started, delta],
+      [started, delta, toolCall],
+    ]) {
+      const decided = await decide("anthropic", [
+        ...chunks,
+        finishedWith("schema_enforcement_failed"),
+      ]);
+      expect(decided.at(-1)).toMatchObject({
+        type: EventType.RUN_ERROR,
+        code: PROVIDER_STOPPED_CODE,
+        metadata: { stopReason: "schema_enforcement_failed" },
+      });
+    }
+  });
+
   test("that never arrived leaves the answer unfinished", async () => {
     // The adapters now fail most such streams themselves; this is the
     // decision for one that still finishes without a reason.

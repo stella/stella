@@ -1,11 +1,13 @@
 import {
   isTaggedError,
   panic,
+  Result,
   TaggedError,
   UnhandledException,
 } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat/transport-error";
 import type { ChatTransportErrorCode } from "@stll/anonymize-chat/transport-error";
 import { ApiProtocolFailure, type ApiTransportError } from "@stll/api-client";
@@ -276,6 +278,14 @@ const DEFAULT_RETRY_BASE_MS = 1000;
 const DEFAULT_RETRY_MAX_MS = 30_000;
 /** The body field a refusal's `Retry-After` is carried in. */
 export const RETRY_AFTER_MS_DETAIL = "retryAfterMs";
+
+/** A `Retry-After` in seconds as a delay, or nothing when it says no such thing. */
+export const retryAfterMsFrom = (headers: Headers): number | undefined => {
+  const seconds = parseIntegerToken(headers.get("retry-after"), {
+    sign: "unsigned",
+  });
+  return Result.isOk(seconds) ? seconds.value * 1000 : undefined;
+};
 
 /** How long a 503 said to wait before asking again, when it said. */
 export const serviceBusyRetryAfterMs = (error: unknown): number | undefined => {
@@ -784,6 +794,12 @@ const CODE_ERROR_KEYS = {
   invoice_transition_unavailable:
     "errors.apiCodes.invoiceTransitionUnavailable",
   invoice_replacement_live: "billing.invoices.removal.replacementLive",
+  correction_credit_note_first:
+    "billing.invoices.removal.replacementAfterCreditNote",
+  credit_note_lines_mixed: "billing.invoices.removal.creditNoteLinesMixed",
+  credit_note_replacement_issued: "billing.invoices.removal.replacementIssued",
+  credit_note_replacement_reopened:
+    "billing.invoices.removal.replacementReopened",
   invoice_refund_unavailable: "billing.refunds.unavailable",
   invoice_receipt_refunded: "billing.refunds.voidFirst",
   invoice_export_advance_deduction_unsupported:

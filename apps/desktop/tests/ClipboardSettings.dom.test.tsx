@@ -1,6 +1,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
 import type { ClipboardSettingsSnapshot } from "../src/clipboard/clipboard-types";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
@@ -18,7 +20,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 const { clipboard, clipboardSettings } = defaultMessages;
@@ -228,3 +230,97 @@ test("a shorter period is confirmed while an unrelated setting never answers", a
   );
   expect(period.textContent).toContain(clipboard.retentionWeek);
 });
+
+test.each(["saved", "refused", "second refused"] as const)(
+  "the group handle moves with the keyboard and only announces a confirmed order (%s)",
+  async (outcome) => {
+    const saved = outcome !== "refused";
+    const queued = outcome === "second refused";
+    const firstSave = Promise.withResolvers<ClipboardSettingsSnapshot | null>();
+    const secondSave =
+      Promise.withResolvers<ClipboardSettingsSnapshot | null>();
+    const { CLIPBOARD_GROUP_COLOR_PRESETS: colors } =
+      await import("../src/clipboard/clipboard-style");
+    const first = { id: "a", name: "Lease", color: colors[0] };
+    const second = { id: "b", name: "Review", color: colors[1] };
+    let stored = { ...STORED, groups: [first, second] };
+    const sent: unknown[] = [];
+    mockIPC(
+      async (command, args) => {
+        if (command === "clipboard_get_settings") {
+          return stored;
+        }
+        if (command === "clipboard_move_group") {
+          sent.push(args);
+          return await (sent.length === 1
+            ? firstSave.promise
+            : secondSave.promise);
+        }
+        return null;
+      },
+      { shouldMockEvents: true },
+    );
+    const view = render(
+      <DesktopIntlProvider language="en" messages={defaultMessages}>
+        <ClipboardSettingsSections />
+      </DesktopIntlProvider>,
+    );
+    const handle = await view.findByRole("button", { name: "Reorder Lease" });
+    await act(async () => {
+      handle.focus();
+      fireEvent.keyDown(handle, { key: "ArrowDown" });
+    });
+    await waitFor(() => expect(sent).toEqual([{ id: "a", index: 1 }]));
+    const announcements = () =>
+      Array.from(
+        view.container.querySelectorAll("[aria-live]"),
+        (node) => node.textContent,
+      ).join(" ");
+    const other = view.getByRole("button", { name: "Reorder Review" });
+    if (queued) {
+      await act(async () => {
+        other.focus();
+        fireEvent.keyDown(other, { key: "ArrowDown" });
+      });
+      expect(sent).toHaveLength(1);
+    }
+    expect(announcements().trim()).toBe("");
+    if (saved) {
+      stored = { ...stored, groups: [second, first], revision: 5 };
+    }
+    await act(async () => {
+      firstSave.resolve(saved ? stored : null);
+    });
+    if (queued) {
+      await waitFor(() =>
+        expect(sent).toEqual([
+          { id: "a", index: 1 },
+          { id: "b", index: 1 },
+        ]),
+      );
+      expect(announcements().trim()).toBe("");
+      await act(async () => {
+        secondSave.resolve(null);
+      });
+    }
+    if (!saved || queued) {
+      await view.findByRole("alert");
+    }
+    const rows = () =>
+      Array.from(
+        view.container.querySelectorAll<HTMLElement>(
+          "[data-clipboard-settings-group-id]",
+        ),
+        (row) => row.dataset["clipboardSettingsGroupId"],
+      );
+    await waitFor(() =>
+      expect(rows()).toEqual(saved ? ["b", "a"] : ["a", "b"]),
+    );
+    expect(document.activeElement).toBe(queued ? other : handle);
+    if (saved) {
+      await waitFor(() => expect(announcements()).toContain("Lease, 2 of 2"));
+    } else {
+      expect(announcements()).not.toContain("Lease, 2 of 2");
+    }
+  },
+);
