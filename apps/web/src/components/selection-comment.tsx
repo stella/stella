@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { useState } from "react";
 
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -14,6 +14,7 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import { EditConflict } from "@/components/edit-conflict";
 import type { ComposerMarginItem } from "@/components/legal-reader/margin-notes";
 import {
   type NotePlacement,
@@ -41,6 +42,8 @@ type ComposerDraft =
   | { type: "new" }
   | {
       type: "edit";
+      changedRevision?: string | undefined;
+      onSavePrivate?: ((body: string) => CommentWrite) | undefined;
       body: string;
       visibility: "private" | "shared";
       /** Emptied words do not save; the author removes the comment instead. */
@@ -96,9 +99,30 @@ export const SelectionCommentComposer = ({
   const t = useTranslations();
   const position = notePlacementPresentation(placement);
   const [body, setBody] = useState(draft.type === "edit" ? draft.body : "");
-  const [visibility, setVisibility] = useState<"private" | "shared">(
+  const [openedVisibility] = useState<"private" | "shared">(
     draft.type === "edit" ? draft.visibility : "private",
   );
+  const [visibility, setVisibility] = useState(openedVisibility);
+  const startedPrivate =
+    openedVisibility === "private" || visibility === "private";
+  // An identical delivery settles this revision. A later keystroke or
+  // visibility choice belongs to the new edit, not the old refusal.
+  const [matched, setMatched] = useState<string>();
+  const identical =
+    draft.type === "edit" &&
+    draft.body === body.trim() &&
+    draft.visibility === visibility &&
+    openedVisibility === visibility;
+  const startEdit = () => {
+    if (identical) {
+      setMatched(draft.changedRevision);
+    }
+  };
+  const conflict =
+    draft.type === "edit" &&
+    draft.changedRevision !== undefined &&
+    draft.changedRevision !== matched &&
+    !identical;
   const empty = body.trim() === "";
   const words =
     item.targetType === "skill"
@@ -110,38 +134,61 @@ export const SelectionCommentComposer = ({
           label: t("folio.comment"),
           placeholder: t("legalReader.annotations.commentPlaceholder"),
         };
+  const privateCopy = draft.type === "edit" ? draft.onSavePrivate : undefined;
+  const copy = useCommentSubmission({
+    body,
+    save: async (trimmed) =>
+      privateCopy
+        ? privateCopy(trimmed)
+        : panic("Missing private comment action"),
+    onClose: item.onClose,
+  });
   const submission = useCommentSubmission({
+    busy: copy.pending,
     body,
     save: async (trimmed) =>
       item.targetType === "skill"
         ? item.onSubmit(trimmed)
-        : item.onSubmit(trimmed, visibility),
+        : item.onSubmit(trimmed, conflict ? draft.visibility : visibility),
     onClose: item.onClose,
   });
 
   return (
     <div className={position.className} style={position.style}>
-      <Form layout="sections" onSubmit={submission.submit}>
-        <BlockingFields pending={submission.pending}>
+      <Form
+        layout="sections"
+        onSubmit={
+          conflict ? (event) => event.preventDefault() : submission.submit
+        }
+      >
+        <BlockingFields pending={submission.pending || copy.pending}>
           <div className="flex flex-col gap-1.5 px-2 py-1">
             <Textarea
               aria-label={words.label}
               autoFocus
               className="min-h-14"
               size="sm"
-              onChange={(event) => setBody(event.target.value)}
+              onChange={(event) => {
+                startEdit();
+                setBody(event.target.value);
+              }}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing) {
                   return;
                 }
                 if (event.key === "Escape") {
                   event.preventDefault();
-                  if (!submission.pending) {
+                  event.stopPropagation();
+                  if (!submission.pending && !conflict) {
                     item.onClose();
                   }
                   return;
                 }
                 if (event.key === "Enter" && !event.shiftKey) {
+                  if (conflict) {
+                    event.preventDefault();
+                    return;
+                  }
                   submission.submit(event);
                 }
               }}
@@ -149,48 +196,118 @@ export const SelectionCommentComposer = ({
               value={body}
             />
             <div className="flex items-center justify-between gap-1">
-              {item.targetType !== "skill" && (
+              {item.targetType !== "skill" && !conflict && (
                 <AnnotationVisibilityToggle
                   targetType={item.targetType}
                   visibility={visibility}
-                  onToggle={() =>
+                  onToggle={() => {
+                    startEdit();
                     setVisibility(
                       visibility === "private" ? "shared" : "private",
-                    )
-                  }
+                    );
+                  }}
                 />
               )}
-              <div className="ms-auto flex items-center gap-1">
-                <Button
-                  onClick={item.onClose}
-                  size="xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  {t("common.cancel")}
-                </Button>
-                {/* An edit emptied of text deletes the comment; otherwise it saves. */}
-                <Button
-                  enterSends={!empty}
-                  size="xs"
-                  {...(draft.type === "edit" && empty
-                    ? ({
-                        onClick: draft.onDelete,
-                        type: "button",
-                        variant: "destructive-ghost",
-                      } as const)
-                    : ({ disabled: empty, type: "submit" } as const))}
-                >
-                  {draft.type === "edit" && empty
-                    ? t("common.delete")
-                    : t("common.save")}
-                </Button>
-              </div>
+              {!conflict && (
+                <div className="ms-auto flex items-center gap-1">
+                  <Button
+                    onClick={item.onClose}
+                    size="xs"
+                    type="button"
+                    variant="ghost"
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                  {/* An edit emptied of text deletes the comment; otherwise it saves. */}
+                  <Button
+                    enterSends={!empty}
+                    size="xs"
+                    {...(draft.type === "edit" && empty
+                      ? ({
+                          onClick: draft.onDelete,
+                          type: "button",
+                          variant: "destructive-ghost",
+                        } as const)
+                      : ({ disabled: empty, type: "submit" } as const))}
+                  >
+                    {draft.type === "edit" && empty
+                      ? t("common.delete")
+                      : t("common.save")}
+                  </Button>
+                </div>
+              )}
             </div>
+            {draft.type === "edit" && conflict && (
+              <CommentChoice
+                body={body}
+                draft={draft}
+                targetType={item.targetType}
+                startedPrivate={startedPrivate}
+                localVisibility={visibility}
+                onTake={item.onClose}
+                onKeep={submission.submit}
+                onCopy={privateCopy ? copy.submit : undefined}
+                busy={submission.pending || copy.pending}
+              />
+            )}
           </div>
         </BlockingFields>
       </Form>
     </div>
+  );
+};
+
+const CommentChoice = ({
+  body,
+  draft,
+  targetType,
+  localVisibility,
+  startedPrivate,
+  onKeep,
+  onTake,
+  onCopy,
+  busy,
+}: {
+  body: string;
+  draft: Extract<ComposerDraft, { type: "edit" }>;
+  targetType: ComposerMarginItem["targetType"] | "skill";
+  localVisibility: "private" | "shared";
+  startedPrivate: boolean;
+  onTake: () => void;
+  onKeep: ReturnType<typeof useCommentSubmission>["submit"];
+  onCopy: ReturnType<typeof useCommentSubmission>["submit"] | undefined;
+  busy: boolean;
+}) => {
+  const t = useTranslations();
+  const matter =
+    targetType === "matter-document" || targetType === "verification-claim";
+  const shared = draft.visibility === "shared";
+  const sharing = shared && startedPrivate;
+  const separateOnly = matter && !shared;
+  const unchanged = draft.body === body.trim();
+  const audience = shared
+    ? t(matter ? "clauses.commentNowMatter" : "clauses.commentNowOrganization")
+    : t("clauses.commentNowPrivate");
+  return (
+    <EditConflict
+      title={t("clauses.commentConflictTitle")}
+      text={unchanged ? "" : draft.body}
+      note={
+        sharing ||
+        localVisibility !== draft.visibility ||
+        separateOnly ||
+        unchanged
+          ? audience
+          : undefined
+      }
+      onTake={onTake}
+      onKeep={onKeep}
+      hideKeep={separateOnly || unchanged}
+      keepLabel={sharing ? t("clauses.keepAndShare") : undefined}
+      onCopy={sharing || separateOnly ? onCopy : undefined}
+      empty={body.trim() === ""}
+      busy={busy}
+    />
   );
 };
 
