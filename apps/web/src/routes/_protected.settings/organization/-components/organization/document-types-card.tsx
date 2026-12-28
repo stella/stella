@@ -99,10 +99,10 @@ const applyDocumentTypeMove = (
 // Restart from what the person saw when starting a batch or when another
 // order became visible. A background read returning the same list while
 // a save is in flight must not erase that save from the queue's base.
-const createOrderWriter = () => {
+const createOrderQueue = () => {
   let confirmed: SafeId<"documentType">[] = [];
   let lastObserved: string | undefined;
-  return async (move: DocumentTypeMove) => {
+  return (move: DocumentTypeMove) => {
     const observed = move.observed.join(",");
     if (!move.queued || lastObserved !== observed) {
       confirmed = move.observed;
@@ -112,16 +112,37 @@ const createOrderWriter = () => {
     if (orderedIds === confirmed) {
       return null;
     }
-    unwrapApiResponse(
-      await api["document-types"].reorder.post({
-        expectedOrder: confirmed.join(","),
-        orderedIds,
-      }),
-    );
-    const previous = confirmed;
-    confirmed = orderedIds;
-    return { previous, orderedIds };
+    return {
+      previous: confirmed,
+      orderedIds,
+      confirm: () => {
+        confirmed = orderedIds;
+      },
+    };
   };
+};
+
+const projectDocumentTypes = (
+  storedItems: DocumentType[],
+  moves: readonly DocumentTypeMove[],
+) => {
+  // Replay only unsettled gestures over the saved rows. A refusal removes
+  // its own effect even while a later request is still in flight.
+  const observed = storedItems.map((item) => item.id);
+  let projected = observed;
+  for (const move of moves) {
+    projected = applyDocumentTypeMove(projected, move);
+  }
+  const items =
+    projected === observed
+      ? storedItems
+      : inDocumentTypeOrder(storedItems, projected);
+
+  // The screen reader label only names positions confirmed by the server.
+  const savedPositions = new Map(
+    storedItems.map((item, index) => [item.id, index]),
+  );
+  return { observed, items, savedPositions };
 };
 
 export const DocumentTypesCard = () => {
@@ -162,7 +183,7 @@ export const DocumentTypesCard = () => {
 
   const revision = () =>
     queryClient.getQueryState(options.queryKey)?.dataUpdateCount ?? 0;
-  const [writeOrder] = useKeyedState(activeOrganizationId, createOrderWriter);
+  const [prepareOrder] = useKeyedState(activeOrganizationId, createOrderQueue);
   const [moves, setMoves] = useKeyedState<DocumentTypeMove[]>(
     activeOrganizationId,
     [],
@@ -178,8 +199,19 @@ export const DocumentTypesCard = () => {
     scope: { type: "organization" },
     mutationFn: async (move: DocumentTypeMove) => {
       const started = revision();
-      const saved = await writeOrder(move);
-      return saved && { ...saved, started };
+      const order = prepareOrder(move);
+      if (!order) {
+        return null;
+      }
+      const { previous, orderedIds } = order;
+      unwrapApiResponse(
+        await api["document-types"].reorder.post({
+          expectedOrder: previous.join(","),
+          orderedIds,
+        }),
+      );
+      order.confirm();
+      return { previous, orderedIds, started };
     },
   });
   const reorderMutation = useSettingsMutation({
@@ -242,21 +274,9 @@ export const DocumentTypesCard = () => {
     },
   });
 
-  // Replay only unsettled gestures over the saved rows. A refusal removes
-  // its own effect even while a later request is still in flight.
-  const observed = storedItems.map((item) => item.id);
-  let projected = observed;
-  for (const move of moves) {
-    projected = applyDocumentTypeMove(projected, move);
-  }
-  const items =
-    projected === observed
-      ? storedItems
-      : inDocumentTypeOrder(storedItems, projected);
-
-  // The screen reader label only names positions confirmed by the server.
-  const savedPositions = new Map(
-    storedItems.map((item, index) => [item.id, index]),
+  const { observed, items, savedPositions } = projectDocumentTypes(
+    storedItems,
+    moves,
   );
 
   const deleteDocumentType = resourceMutation({
