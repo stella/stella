@@ -491,10 +491,11 @@ test("a refused order stays as stored, and a saved one shows everywhere after it
   const picker = view.getByTestId("type-picker");
   await waitFor(() => expect(picker.textContent).toBe("Lease, Pleading, Will"));
   const moveFirstDown = async (saves: number) => {
-    const actions = view.getAllByRole("button", {
-      name: messages.common.actions,
+    const grips = view.getAllByRole("button", {
+      name: (name) =>
+        name.startsWith(messages.settings.organization.documentTypes.reorder),
     });
-    fireEvent.click(actions.at(0) ?? panic("Missing row actions"));
+    fireEvent.click(grips.at(0) ?? panic("Missing reorder handle"));
     fireEvent.click(
       await view.findByRole("menuitem", { name: messages.common.moveDown }),
     );
@@ -534,15 +535,19 @@ test("a second move made while the first is saving starts from the first", async
       })
       .map((field) => (field instanceof HTMLInputElement ? field.value : null));
   const moveDown = async (index: number) => {
-    const actions = view.getAllByRole("button", {
-      name: messages.common.actions,
+    const grips = view.getAllByRole("button", {
+      name: (name) =>
+        name.startsWith(messages.settings.organization.documentTypes.reorder),
     });
-    fireEvent.click(actions.at(index) ?? panic("Missing row actions"));
+    fireEvent.click(grips.at(index) ?? panic("Missing reorder handle"));
     fireEvent.click(
       await view.findByRole("menuitem", { name: messages.common.moveDown }),
     );
   };
-  await view.findAllByRole("button", { name: messages.common.actions });
+  await view.findAllByRole("button", {
+    name: (name) =>
+      name.startsWith(messages.settings.organization.documentTypes.reorder),
+  });
   await moveDown(0);
   // The new order shows before the server answers.
   await waitFor(() => expect(shown()).toEqual(["Pleading", "Lease", "Will"]));
