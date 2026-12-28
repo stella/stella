@@ -3,11 +3,25 @@ so the async stack keeps the caller and the query counter
 (apps/api/src/lib/db-query-counter.ts) attributes user lookups to it.
 Remove when upstream awaits the lookup in findUserById.
 
+Answer `internalAdapter.reserveVerificationValue` from the duplicate key itself
+when the database names it, also after the other caller has removed its row.
+Remove when upstream reports a duplicate reservation without reading it again.
+
 diff --git a/dist/db/internal-adapter.mjs b/dist/db/internal-adapter.mjs
-index 76f3abdc0f84dcd69e7be3030a4a8bf5bbacaff2..15ca196f0ad7cc97139752462e959c140396f9d0 100644
+index 76f3abdc0f84dcd69e7be3030a4a8bf5bbacaff2..409de7b76d0cab23df1b6e5d3185d54acb06c23d 100644
 --- a/dist/db/internal-adapter.mjs
 +++ b/dist/db/internal-adapter.mjs
-@@ -669,7 +669,7 @@ const createInternalAdapter = (adapter, ctx) => {
+@@ -17,6 +17,9 @@ function getTTLSeconds(expiresAt, now = Date.now()) {
+ 	return Math.max(Math.floor((expiresMs - now) / 1e3), 0);
+ }
+ const VERIFICATION_CLEANUP_INTERVAL_MS = 6e4;
++function isTakenVerificationId(error) {
++	return [error, error?.cause].some((failure) => failure?.errno === "23505" && failure.constraint === "verification_pkey");
++}
+ const createInternalAdapter = (adapter, ctx) => {
+ 	const logger = ctx.logger;
+ 	const options = ctx.options;
+@@ -669,7 +672,7 @@ const createInternalAdapter = (adapter, ctx) => {
  		},
  		findUserById: async (userId) => {
  			if (!userId) return null;
@@ -16,3 +30,11 @@ index 76f3abdc0f84dcd69e7be3030a4a8bf5bbacaff2..15ca196f0ad7cc97139752462e959c14
  		},
  		linkAccount: async (account) => {
  			return await createWithHooks({
+@@ -1009,6 +1012,7 @@ const createInternalAdapter = (adapter, ctx) => {
+ 					forceAllowId: true
+ 				});
+ 			} catch (error) {
++				if (isTakenVerificationId(error)) return false;
+ 				if (await adapter.findOne({
+ 					model: "verification",
+ 					where: [{
