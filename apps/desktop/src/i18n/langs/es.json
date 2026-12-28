@@ -997,6 +997,7 @@
     "description": "Mantén pulsado {shortcut} y habla. El texto aparece en la aplicación que estás usando. La voz se transcribe en este ordenador y no se guarda.",
     "descriptionCloud": "Mantenga pulsado {shortcut} y hable. El texto aparece en la aplicación que está usando. stella IA transcribe la voz y stella no la guarda.",
     "destination": {
+      "audioLeaves": "El audio sale de este ordenador.",
       "chooseModel": "Elige un modelo",
       "cloud": "stella IA",
       "cloudDescription": "El audio sale de este ordenador: se envía a stella y, a través del proveedor de IA de stella, al proveedor del modelo seleccionado para transcribirlo. stella no lo guarda.",
@@ -1057,10 +1058,12 @@
       "writtenAs": "Se escribe"
     },
     "groups": {
+      "basics": "Ajustes básicos",
       "cleanup": "Corrección",
       "shortcut": "Atajo",
       "thisComputer": "En este ordenador",
-      "transcription": "Transcripción"
+      "transcription": "Transcripción",
+      "wordsAndFixes": "Palabras y correcciones"
     },
     "holdKey": {
       "description": "Los demás atajos que usan esta tecla siguen funcionando.",

@@ -127,6 +127,7 @@ const organizationSettings = {
   documentNamePattern: null,
   matterNumberPadding: 3,
   matterNumberingEnabled: true,
+  protectAiActivity: false,
   notificationDetailsHidden: false,
   citationStyle: null,
   myCitationStyle: null,

@@ -997,6 +997,7 @@
     "description": "Tieni premuto {shortcut} e parla. Il testo compare nell’app che stai usando. La voce viene trascritta su questo computer e non viene conservata.",
     "descriptionCloud": "Tieni premuto {shortcut} e parla. Il testo compare nell’app che stai usando. La voce viene trascritta da stella AI e non viene conservata da stella.",
     "destination": {
+      "audioLeaves": "L’audio esce da questo computer.",
       "chooseModel": "Scegli un modello",
       "cloud": "stella AI",
       "cloudDescription": "L’audio esce da questo computer: viene inviato a stella e, tramite il provider AI di stella, al provider del modello selezionato per la trascrizione. stella non lo conserva.",
@@ -1057,10 +1058,12 @@
       "writtenAs": "Scritto come"
     },
     "groups": {
+      "basics": "Impostazioni di base",
       "cleanup": "Pulizia del testo",
       "shortcut": "Scorciatoia da tastiera",
       "thisComputer": "Su questo computer",
-      "transcription": "Trascrizione"
+      "transcription": "Trascrizione",
+      "wordsAndFixes": "Parole e correzioni"
     },
     "holdKey": {
       "description": "Le altre scorciatoie con questo tasto continuano a funzionare.",

@@ -38,6 +38,11 @@
     "statedInFile": "Kā norādīts failā"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} ziņo par norēķinu problēmu. Pārbaudiet kredītu atlikumu un maksājumu datus pie pakalpojumu sniedzēja un mēģiniet vēlreiz.",
+      "key": "{provider} nepieņem API atslēgu. Nomainiet to AI iestatījumos.",
+      "openAICompatible": "Ar OpenAI saderīgs serveris"
+    },
     "alreadyAnswered": "Uz šo jau ir atbildēts.",
     "answerAwaitingInput": "Šai atbildei nepieciešama jūsu ievade.",
     "answerFailed": "Atbildi neizdevās pabeigt.",

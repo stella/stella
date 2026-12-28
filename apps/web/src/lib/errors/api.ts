@@ -24,6 +24,7 @@ import {
 import {
   AI_ERROR_KINDS,
   AI_FAILURE_CODES,
+  aiErrorKindFromMessage,
   isFixedInAISettings,
 } from "@stll/api-contract/ai-errors";
 import type { AISettingsFailureKind } from "@stll/api-contract/ai-errors";
@@ -117,10 +118,7 @@ import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-conta
 import { getCoreTranslator, getTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/ai-execution/chat-permission-levels";
-import {
-  AI_FAILURE_ERROR_KEYS,
-  aiErrorKindFromMessage,
-} from "@/lib/errors/ai-failure";
+import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
 import { API_ERROR_TAG } from "@/lib/errors/api-tag";
 import { ClientOperationError } from "@/lib/errors/client";
 import { INVOICE_ISSUE_ERROR_KEYS } from "@/lib/errors/invoice-issue";
@@ -800,6 +798,8 @@ const CODE_ERROR_KEYS = {
   credit_note_replacement_issued: "billing.invoices.removal.replacementIssued",
   credit_note_replacement_reopened:
     "billing.invoices.removal.replacementReopened",
+  credit_note_seller_differs:
+    "billing.invoices.removal.creditNoteSellerDiffers",
   invoice_refund_unavailable: "billing.refunds.unavailable",
   invoice_receipt_refunded: "billing.refunds.voidFirst",
   invoice_export_advance_deduction_unsupported:

@@ -997,6 +997,7 @@
     "description": "Halten Sie {shortcut} gedrückt und sprechen Sie. Der Text erscheint in der App, die Sie gerade verwenden. Die Sprache wird auf diesem Computer umgewandelt und nicht gespeichert.",
     "descriptionCloud": "Halten Sie {shortcut} gedrückt und sprechen Sie. Der Text erscheint in der App, die Sie gerade verwenden. Die Sprache wird von stella KI umgewandelt und von stella nicht gespeichert.",
     "destination": {
+      "audioLeaves": "Audio verlässt diesen Computer.",
       "chooseModel": "Wählen Sie ein Modell",
       "cloud": "stella KI",
       "cloudDescription": "Der Ton verlässt diesen Computer: Er wird zur Umwandlung an stella und über den KI-Anbieter von stella an den Anbieter des ausgewählten Modells gesendet. stella speichert ihn nicht.",
@@ -1057,10 +1058,12 @@
       "writtenAs": "Richtig geschrieben"
     },
     "groups": {
+      "basics": "Grundlagen",
       "cleanup": "Überarbeitung",
       "shortcut": "Tastenkürzel",
       "thisComputer": "Auf diesem Computer",
-      "transcription": "Transkription"
+      "transcription": "Transkription",
+      "wordsAndFixes": "Wörter und Korrekturen"
     },
     "holdKey": {
       "description": "Andere Kurzbefehle mit dieser Taste funktionieren weiterhin.",

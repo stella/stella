@@ -213,6 +213,7 @@ pub struct CreatedEntry {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct CreatedBatch {
   pub entries: Vec<CreatedEntry>,
 }
@@ -463,6 +464,7 @@ impl RefusalReason {
 
 #[derive(Debug)]
 enum AttemptFailure {
+  Removed,
   Closed,
   Rejected(RefusalReason),
   Uncertain,
@@ -539,17 +541,30 @@ async fn submit_batch(
     ));
   }
   let body = batch_body(&mut response).await?;
-  let created: CreatedBatch = serde_json::from_slice(&body).map_err(|error| {
+  // Serde also accepts positional arrays for structs. Only the object
+  // form can identify this response as a creation receipt.
+  if !body.trim_ascii_start().starts_with(b"{") {
+    return Err(AttemptFailure::Uncertain);
+  }
+  let reply: BatchReply = serde_json::from_slice(&body).map_err(|error| {
     log_json_error(&error, FAILURE);
     AttemptFailure::Uncertain
   })?;
-  validate_created_batch(created, batch)
+  match reply {
+    BatchReply::Created(created) => {
+      validate_created_batch(created, batch).ok_or(AttemptFailure::Uncertain)
+    }
+    BatchReply::Status(status) if status.removed_for(batch) => {
+      Err(AttemptFailure::Removed)
+    }
+    BatchReply::Status(_) => Err(AttemptFailure::Uncertain),
+  }
 }
 
 fn validate_created_batch(
   created: CreatedBatch,
   batch: &ConfirmedBatch,
-) -> Result<CreatedBatch, AttemptFailure> {
+) -> Option<CreatedBatch> {
   if created.entries.len() != batch.entries.len()
     || created
       .entries
@@ -561,23 +576,107 @@ fn validate_created_batch(
           || !created.matter_id.eq_ignore_ascii_case(&confirmed.matter_id)
       })
   {
-    return Err(AttemptFailure::Uncertain);
+    return None;
   }
-  Ok(created)
+  Some(created)
+}
+
+// Creation replies have no tag. Do not accept an unknown state with entries
+// as evidence of a save.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum BatchReply {
+  Created(CreatedBatch),
+  Status(BatchStatus),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemainingEntry {
+  index: usize,
+  id: String,
+  matter_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Verification {
+  EntriesMatched,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 enum BatchStatus {
+  Removed {
+    #[serde(rename = "removedEntryIds")]
+    removed_entry_ids: Vec<String>,
+    remaining: Vec<RemainingEntry>,
+  },
   Committed {
-    #[serde(rename = "entries")]
-    _entries: Vec<CreatedEntry>,
+    entries: Vec<CreatedEntry>,
+    verification: Option<Verification>,
   },
   Cancelled,
 }
 
+impl BatchStatus {
+  fn removed_for(&self, batch: &ConfirmedBatch) -> bool {
+    let Self::Removed {
+      removed_entry_ids,
+      remaining,
+    } = self
+    else {
+      return false;
+    };
+    if removed_entry_ids.is_empty()
+      || removed_entry_ids.len() + remaining.len() != batch.entries.len()
+    {
+      return false;
+    }
+    let mut ids = std::collections::HashSet::new();
+    let mut indices = std::collections::HashSet::new();
+    removed_entry_ids
+      .iter()
+      .all(|id| !id.is_empty() && id.len() <= 200 && ids.insert(id))
+      && remaining.iter().all(|entry| {
+        !entry.id.is_empty()
+          && entry.id.len() <= 200
+          && ids.insert(&entry.id)
+          && indices.insert(entry.index)
+          && batch
+            .entries
+            .get(entry.index)
+            .is_some_and(|line| line.matter_id.eq_ignore_ascii_case(&entry.matter_id))
+      })
+  }
+}
+
+async fn batch_status(
+  account: &AccountRequest,
+  payload: &impl Serialize,
+) -> Result<reqwest::Response, SubmitFailure> {
+  let request = client()
+    .map_err(replaced_logged(FAILURE, SubmitFailure::Uncertain))?
+    .put(format!(
+      "{}/v1/desktop/time-entries/batch/status",
+      account.api_base_url
+    ))
+    .json(payload);
+  crate::http_client::device_proof_request(
+    request,
+    &account.device_key,
+    Some(&account.credential.key),
+    None,
+  )
+  .map_err(replaced_logged(FAILURE, SubmitFailure::Uncertain))?
+  .send()
+  .await
+  .map_err(replaced_logged(FAILURE, SubmitFailure::Uncertain))
+}
+
 #[derive(Debug)]
 pub enum SubmitFailure {
+  Removed,
   Closed,
   Cancelled(RefusalReason),
   Uncertain,
@@ -589,22 +688,33 @@ pub async fn submit_batch_with_recovery(
 ) -> Result<CreatedBatch, SubmitFailure> {
   match submit_batch(account, batch).await {
     Err(AttemptFailure::Rejected(reason)) => {
-      let mut response = crate::http_client::device_proof_request(
-        client()
-          .map_err(replaced_logged(FAILURE, SubmitFailure::Uncertain))?
-          .put(format!(
-            "{}/v1/desktop/time-entries/batch/status",
-            account.api_base_url
-          ))
-          .json(&serde_json::json!({ "idempotencyKey": batch.idempotency_key })),
-        &account.device_key,
-        Some(&account.credential.key),
-        None,
-      )
-      .map_err(replaced_logged(FAILURE, SubmitFailure::Uncertain))?
-      .send()
-      .await
-      .map_err(replaced_logged(FAILURE, SubmitFailure::Uncertain))?;
+      let mut response = batch_status(account, batch).await?;
+      // A server with the earlier strict request schema refuses entries.
+      // Its key-only fence can still prove cancellation, never a match.
+      let key_only = matches!(response.status().as_u16(), 400 | 422);
+      if key_only {
+        response = batch_status(
+          account,
+          &serde_json::json!({ "idempotencyKey": batch.idempotency_key }),
+        )
+        .await?;
+      }
+      if response.status().as_u16() == 409 {
+        #[derive(Deserialize)]
+        struct Conflict {
+          code: String,
+        }
+        let Ok(body) = batch_body(&mut response).await else {
+          // A truncated or oversized conflict cannot identify a reused key.
+          return Err(SubmitFailure::Uncertain);
+        };
+        return match serde_json::from_slice::<Conflict>(&body) {
+          Ok(conflict) if conflict.code == "idempotency_key_reused" => {
+            Err(SubmitFailure::Closed)
+          }
+          _ => Err(SubmitFailure::Uncertain),
+        };
+      }
       if matches!(response.status().as_u16(), 403 | 404 | 410) {
         return Err(SubmitFailure::Closed);
       }
@@ -621,13 +731,23 @@ pub async fn submit_batch_with_recovery(
         SubmitFailure::Uncertain
       })?;
       match status {
-        // Status checks only the key. It cannot confirm this payload after
-        // a refusal. Close locally without a receipt or a second write.
+        BatchStatus::Removed { .. } if status.removed_for(batch) => {
+          Err(SubmitFailure::Removed)
+        }
+        BatchStatus::Removed { .. } => Err(SubmitFailure::Uncertain),
+        BatchStatus::Committed {
+          entries,
+          verification: Some(Verification::EntriesMatched),
+        } if !key_only => validate_created_batch(CreatedBatch { entries }, batch)
+          .ok_or(SubmitFailure::Uncertain),
+        // A server that ignores the entries can return IDs for this key
+        // without confirming the request. Keep the unconfirmed lines visible.
         BatchStatus::Committed { .. } => Err(SubmitFailure::Closed),
         BatchStatus::Cancelled => Err(SubmitFailure::Cancelled(reason)),
       }
     }
     Ok(created) => Ok(created),
+    Err(AttemptFailure::Removed) => Err(SubmitFailure::Removed),
     Err(AttemptFailure::Closed) => Err(SubmitFailure::Closed),
     Err(AttemptFailure::Uncertain) => Err(SubmitFailure::Uncertain),
   }
@@ -844,6 +964,19 @@ mod tests {
       "410",
       "status403",
       "status401",
+      "verified",
+      "older_receipt",
+      "removed",
+      "legacy_removed",
+      "replay_removed",
+      "unknown_status",
+      "replay_unknown",
+      "replay_array",
+      "different",
+      "wrong_matter",
+      "legacy_cancelled",
+      "legacy_committed",
+      "legacy_marker",
     ] {
       let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
       let account = fixture(format!("http://{}", listener.local_addr().unwrap())).await;
@@ -878,6 +1011,12 @@ mod tests {
               (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({})))
             } else if attempt==2 {
               (StatusCode::OK, Json(serde_json::json!({"entries": [{"id":"original_entry","matterId":"workspace_fixture"}]})))
+            } else if status=="replay_removed" {
+              (StatusCode::OK, Json(serde_json::json!({"type":"removed","removedEntryIds":["original_entry"],"remaining":[]})))
+            } else if status=="replay_array" {
+              (StatusCode::OK, Json(serde_json::json!([[{"id":"original_entry","matterId":"workspace_fixture"}]])))
+            } else if status=="replay_unknown" {
+              (StatusCode::OK, Json(serde_json::json!({"type":"future","entries":[{"id":"original_entry","matterId":"workspace_fixture"}]})))
             } else if let Ok(code)=status.parse::<u16>() {
               (StatusCode::from_u16(code).unwrap(), Json(serde_json::json!({})))
             } else {
@@ -892,15 +1031,37 @@ mod tests {
             &request, &recovery_thumbprint, Some("fixture_key"), None,
           );
           assert!(recovery_proofs.lock().unwrap().insert(claims["jti"].as_str().unwrap().to_string()));
-          status_requests.fetch_add(1, Ordering::SeqCst);
+          let check = status_requests.fetch_add(1, Ordering::SeqCst);
           async move {
             assert_eq!(headers.get("authorization").unwrap(), "Bearer fixture_key");
-            assert_eq!(body, serde_json::json!({"idempotencyKey": "retry_fixture"}));
+            assert_eq!(body["idempotencyKey"], "retry_fixture");
+            if check==0 {
+              assert_eq!(body["entries"][0]["narrative"],"Confirmed work");
+              if status.starts_with("legacy_") {
+                return (StatusCode::BAD_REQUEST,Json(serde_json::json!({})));
+              }
+            } else {
+              assert_eq!(body, serde_json::json!({"idempotencyKey": "retry_fixture"}));
+            }
             match status {
+              "removed" | "legacy_removed" => (StatusCode::OK,Json(serde_json::json!({"type":"removed","removedEntryIds":["original_entry"],"remaining":[]}))),
+              "unknown_status" => (StatusCode::OK,Json(serde_json::json!({"type":"future","entries":[]}))),
+              "different" => (StatusCode::CONFLICT,Json(serde_json::json!({"code":"idempotency_key_reused"}))),
+              "verified" | "older_receipt" | "wrong_matter" | "legacy_marker" => {
+                let mut entry=serde_json::json!({"id":"original_entry","matterId":"workspace_fixture"});
+                if status=="verified" {
+                  entry["undo"]=serde_json::json!("available");
+                  entry["updatedAt"]=serde_json::json!("2026-10-07T10:00:00.123Z");
+                }
+                if status=="wrong_matter" {
+                  entry["matterId"]=serde_json::json!("other");
+                }
+                (StatusCode::OK,Json(serde_json::json!({"type":"committed","verification":"entries_matched","entries":[entry]})))
+              }
               "status403" => (StatusCode::FORBIDDEN,Json(serde_json::json!({}))),
               "status401" => (StatusCode::UNAUTHORIZED,Json(serde_json::json!({}))),
-              "cancelled" => (StatusCode::OK, Json(serde_json::json!({"type": "cancelled"}))),
-              "committed" => (StatusCode::OK, Json(serde_json::json!({"type": "committed", "entries": [{"id": "original_entry", "matterId": "workspace_fixture"}]}))),
+              "cancelled" | "legacy_cancelled" => (StatusCode::OK, Json(serde_json::json!({"type": "cancelled"}))),
+              "committed" | "legacy_committed" => (StatusCode::OK, Json(serde_json::json!({"type": "committed", "entries": [{"id": "original_entry", "matterId": "workspace_fixture"}]}))),
               _ => (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({}))),
             }
           }
@@ -919,13 +1080,23 @@ mod tests {
       let outcome = submit_batch_with_recovery(&account, &batch).await;
       let mut expected = 2;
       match status {
-        "cancelled" => assert!(matches!(
+        "replay_removed" | "removed" | "legacy_removed" => {
+          assert!(matches!(outcome, Err(SubmitFailure::Removed)));
+        }
+        "unknown_status" | "replay_unknown" | "replay_array" => {
+          assert!(matches!(outcome, Err(SubmitFailure::Uncertain)));
+        }
+        "verified" | "older_receipt" => {
+          assert_eq!(outcome.unwrap().entries[0].id, "original_entry");
+        }
+        "cancelled" | "legacy_cancelled" => assert!(matches!(
           outcome,
           Err(SubmitFailure::Cancelled(
             RefusalReason::MissingRateAskAdministrator
           ))
         )),
-        "committed" | "403" | "404" | "410" | "status403" => {
+        "different" | "legacy_marker" | "legacy_committed" | "committed" | "403"
+        | "404" | "410" | "status403" => {
           assert!(matches!(outcome, Err(SubmitFailure::Closed)))
         }
         _ => {
@@ -937,12 +1108,40 @@ mod tests {
         }
       }
       drop(account);
-      let checks = usize::from(status.parse::<u16>().is_err());
+      let checks =
+        usize::from(status.parse::<u16>().is_err() && !status.starts_with("replay_"))
+          + usize::from(status.starts_with("legacy_"));
       assert_eq!(attempts.load(Ordering::SeqCst), expected);
       assert_eq!(recoveries.load(Ordering::SeqCst), checks);
       assert_eq!(proofs.lock().unwrap().len(), expected + checks);
       server.abort();
     }
+  }
+
+  #[test]
+  fn partial_removal_keeps_the_original_positions_and_distinct_ids() {
+    let line = |matter: &str| {
+      serde_json::json!({
+        "matterId": matter, "dateWorked": "2026-10-07", "timezoneId": "UTC",
+        "durationMinutes": 6, "narrative": "Confirmed work", "billable": false
+      })
+    };
+    let batch: ConfirmedBatch = serde_json::from_value(serde_json::json!({
+      "idempotencyKey":"retry_fixture", "entries":[line("a"), line("b")]
+    }))
+    .unwrap();
+    let receipt = |index: usize, id: &str, matter: &str| {
+      let status: BatchStatus = serde_json::from_value(serde_json::json!({
+        "type":"removed", "removedEntryIds":["first"],
+        "remaining":[{"index":index, "id":id, "matterId":matter, "undo":"available", "updatedAt":"2026-10-07T10:00:00.123Z"}]
+      })).unwrap();
+      status.removed_for(&batch)
+    };
+    assert!(receipt(1, "second", "b"));
+    assert!(!receipt(0, "second", "b"));
+    assert!(!receipt(2, "second", "b"));
+    assert!(!receipt(1, "first", "b"));
+    assert!(!receipt(1, "second", "a"));
   }
 
   #[test]

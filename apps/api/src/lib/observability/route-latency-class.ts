@@ -1167,6 +1167,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "PUT /v1/desktop/runner/runs/:runId/steps/:stepKey/content": "crud",
   "PUT /v1/desktop/time-entries/batch": "crud",
   "PUT /v1/desktop/time-entries/batch/status": "crud",
+  "PUT /v1/desktop/time-entries/batch/undo": "crud",
   "PUT /v1/docx-suggestions/:workspaceId/entity/:entityId": "crud",
   "PUT /v1/entities/:workspaceId": "crud",
   "PUT /v1/entities/:workspaceId/blank-document": "crud",

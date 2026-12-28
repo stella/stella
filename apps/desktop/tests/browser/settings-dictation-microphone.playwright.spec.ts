@@ -19,10 +19,18 @@ const calls = async (page: Page, command: string) =>
     .filter((call) => call.command === command)
     .map(({ args }) => args);
 
-const level = (
+const testId = async (page: Page, index = 0) => {
+  const starts = async () => calls(page, "dictation_test_microphone_start");
+  await expect.poll(starts).toHaveLength(index + 1);
+  return (await starts())[index]?.["testId"];
+};
+
+const level = async (
+  page: Page,
   status: "hearing" | "listening" | "silent" | "zeros",
   levelDb: number,
 ) => ({
+  testId: await testId(page),
   device: "AirPods Pro 3",
   finished: false,
   levelDb,
@@ -70,14 +78,14 @@ test("the microphone test shows the level and says when it hears speech", async 
   await row.getByRole("button", { name: "Test microphone" }).click();
   await expect
     .poll(async () => calls(page, "dictation_test_microphone_start"))
-    .toEqual([{ id: null }]);
+    .toEqual([{ id: null, testId: expect.any(String) }]);
   const meter = row.getByRole("meter", { name: "Input level" });
   await expect(meter).toBeVisible();
 
   await emitTauriEvent(
     page,
     "dictation-microphone-level",
-    level("hearing", -20),
+    await level(page, "hearing", -20),
   );
   await expect(meter).toHaveAttribute("aria-valuenow", "-20");
   await expect(row).toContainText("We hear you.");
@@ -102,7 +110,11 @@ test("exact zeros say no sound and lead to Microphone access", async ({
   await row.getByRole("button", { name: "Test microphone" }).click();
   await expect(row.getByRole("meter")).toBeVisible();
 
-  await emitTauriEvent(page, "dictation-microphone-level", level("zeros", -90));
+  await emitTauriEvent(
+    page,
+    "dictation-microphone-level",
+    await level(page, "zeros", -90),
+  );
 
   await expect(row).toContainText("No sound from AirPods Pro 3.");
   await row.getByRole("button", { name: "Check Microphone access" }).click();
@@ -119,7 +131,7 @@ test("near silence says no sound without the access link", async ({ page }) => {
   await emitTauriEvent(
     page,
     "dictation-microphone-level",
-    level("silent", -70),
+    await level(page, "silent", -70),
   );
 
   await expect(row).toContainText("No sound from AirPods Pro 3.");
@@ -141,7 +153,7 @@ test("a changed motion preference leaves the running test alone", async ({
   await emitTauriEvent(
     page,
     "dictation-microphone-level",
-    level("hearing", -20),
+    await level(page, "hearing", -20),
   );
 
   await expect(row).toContainText("We hear you.");
@@ -153,9 +165,44 @@ test("the test ends when the native side says so", async ({ page }) => {
   await row.getByRole("button", { name: "Test microphone" }).click();
   await expect(row.getByRole("button", { name: "Stop" })).toBeVisible();
 
-  await emitTauriEvent(page, "dictation-microphone-test-ended", null);
+  await emitTauriEvent(
+    page,
+    "dictation-microphone-test-ended",
+    await testId(page),
+  );
 
   await expect(
     row.getByRole("button", { name: "Test microphone" }),
   ).toBeVisible();
+});
+
+test("leaving Basics stops a running microphone test", async ({ page }) => {
+  const row = await openDictation(page);
+  await row.getByRole("button", { name: "Test microphone" }).click();
+  await expect(row.getByRole("meter")).toBeVisible();
+  const previous = await level(page, "hearing", -20);
+  await page.getByRole("tab", { name: "Transcription" }).click();
+  await expect
+    .poll(async () => calls(page, "dictation_test_microphone_stop"))
+    .toHaveLength(1);
+  await page.getByRole("tab", { name: "Basics" }).click();
+  await expect(
+    row.getByRole("button", { name: "Test microphone" }),
+  ).toBeVisible();
+  await row.getByRole("button", { name: "Test microphone" }).click();
+  const current = await testId(page, 1);
+  expect(current).not.toBe(previous.testId);
+  await emitTauriEvent(page, "dictation-microphone-level", previous);
+  await emitTauriEvent(
+    page,
+    "dictation-microphone-test-ended",
+    previous.testId,
+  );
+  await expect(row.getByRole("meter")).toBeVisible();
+  await expect(row).not.toContainText("We hear you.");
+  await emitTauriEvent(page, "dictation-microphone-level", {
+    ...previous,
+    testId: current,
+  });
+  await expect(row).toContainText("We hear you.");
 });

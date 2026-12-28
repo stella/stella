@@ -38,6 +38,11 @@
     "statedInFile": "Wie in der Datei angegeben"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} meldet ein Abrechnungsproblem. Prüfen Sie Guthaben und Zahlungsdaten beim Anbieter und versuchen Sie es erneut.",
+      "key": "{provider} akzeptiert den API-Schlüssel nicht. Ersetzen Sie ihn in den KI-Einstellungen.",
+      "openAICompatible": "OpenAI-kompatibler Server"
+    },
     "alreadyAnswered": "Dies wurde bereits beantwortet.",
     "answerAwaitingInput": "Diese Antwort braucht Ihre Eingabe.",
     "answerFailed": "Die Antwort konnte nicht abgeschlossen werden.",

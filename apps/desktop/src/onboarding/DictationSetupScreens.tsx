@@ -273,15 +273,18 @@ const CloudChoice = ({
   const destinationT = useTranslations("dictation.destination");
   const chosen = destination === "cloud";
   const locked = snapshot.cloudAccess === "managed";
+  const model =
+    cloud.offered === null
+      ? null
+      : shownCloudModel(
+          cloud.offered,
+          snapshot.cloudModel,
+          snapshot.cloudModelUnreadable,
+        );
   const details = () => {
     if (!chosen || cloud.offered === null) {
       return undefined;
     }
-    const model = shownCloudModel(
-      cloud.offered,
-      snapshot.cloudModel,
-      snapshot.cloudModelUnreadable,
-    );
     if (model !== null && !needsDisclosure(model)) {
       return undefined;
     }
@@ -299,9 +302,12 @@ const CloudChoice = ({
     if (locked) {
       return onboardingT("setByOrganization");
     }
-    return cloud.reason === null
-      ? t("cloudBody")
-      : destinationT(unavailableMessage(cloud.reason));
+    if (cloud.reason !== null) {
+      return destinationT(unavailableMessage(cloud.reason));
+    }
+    return model === null || model.retainsData
+      ? destinationT("audioLeaves")
+      : t("cloudBody");
   };
   return (
     <ChoiceCard

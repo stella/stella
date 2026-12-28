@@ -38,11 +38,13 @@ export const DictationVoicePhrasesRow = ({
   command,
   copy,
   onChange,
+  onDiscard,
   phrases,
 }: {
   command: VoiceCommand;
   /** The row's title and description, and the field's label. */
   copy: { description: string; label: string; title: string };
+  onDiscard: () => void;
   onChange: (choice: VoicePhrasesChoice) => Promise<boolean>;
   phrases: VoicePhrases;
 }) => {
@@ -69,6 +71,7 @@ export const DictationVoicePhrasesRow = ({
     const lines = linesOf(draft);
     if (lines.join("\n") === stored) {
       setDraft(null);
+      onDiscard();
       return;
     }
     await save(

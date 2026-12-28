@@ -38,6 +38,11 @@
     "statedInFile": "Come dichiarato nel file"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} segnala un problema di fatturazione. Controlla il credito e i dati di pagamento presso il provider, poi riprova.",
+      "key": "{provider} non accetta la chiave API. Sostituiscila nelle impostazioni AI.",
+      "openAICompatible": "Server compatibile con OpenAI"
+    },
     "alreadyAnswered": "Questa domanda ha già una risposta.",
     "answerAwaitingInput": "Questa risposta richiede un tuo intervento.",
     "answerFailed": "Non è stato possibile completare la risposta.",

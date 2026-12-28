@@ -997,6 +997,7 @@
     "description": "Podržte {shortcut} a hovorte. Text sa zobrazí v aplikácii, ktorú práve používate. Reč sa prevádza na tomto počítači a neukladá sa.",
     "descriptionCloud": "Podržte {shortcut} a hovorte. Text sa zobrazí v aplikácii, ktorú práve používate. Reč prevádza stella AI a stella ju neukladá.",
     "destination": {
+      "audioLeaves": "Zvuk opúšťa tento počítač.",
       "chooseModel": "Zvoľte model",
       "cloud": "stella AI",
       "cloudDescription": "Zvuk opustí tento počítač: na prevod sa odošle do aplikácie stella a cez poskytovateľa AI aplikácie stella poskytovateľovi vybraného modelu. stella ho neukladá.",
@@ -1057,10 +1058,12 @@
       "writtenAs": "Správne"
     },
     "groups": {
+      "basics": "Základy",
       "cleanup": "Úprava",
       "shortcut": "Skratka",
       "thisComputer": "Na tomto počítači",
-      "transcription": "Prepis"
+      "transcription": "Prepis",
+      "wordsAndFixes": "Slová a opravy"
     },
     "holdKey": {
       "description": "Ostatné skratky s týmto klávesom fungujú ďalej.",
