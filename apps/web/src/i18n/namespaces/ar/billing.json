@@ -327,6 +327,12 @@
       "noNumberYet": "بلا رقم بعد",
       "nothingOutstanding": "لا توجد مبالغ مستحقة",
       "overdue": "متأخرة",
+      "overdueByAge": {
+        "over90": "أكثر من 90 يومًا",
+        "through30": "من 1 إلى 30 يومًا",
+        "through60": "من 31 إلى 60 يومًا",
+        "through90": "من 61 إلى 90 يومًا"
+      },
       "overdueCount": "{count, plural, zero {لا فواتير متأخرة} one {فاتورة واحدة متأخرة} two {فاتورتان متأخرتان} few {# فواتير متأخرة} many {# فاتورة متأخرة} other {# فاتورة متأخرة}}",
       "paidAt": "تاريخ الدفع",
       "payments": {

@@ -327,6 +327,12 @@
       "noNumberYet": "Noch keine Nummer",
       "nothingOutstanding": "Nichts offen",
       "overdue": "Überfällig",
+      "overdueByAge": {
+        "over90": "Mehr als 90 Tage überfällig",
+        "through30": "1–30 Tage überfällig",
+        "through60": "31–60 Tage überfällig",
+        "through90": "61–90 Tage überfällig"
+      },
       "overdueCount": "{count, plural, one {# Rechnung überfällig} other {# Rechnungen überfällig}}",
       "paidAt": "Bezahlt am",
       "payments": {

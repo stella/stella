@@ -327,6 +327,12 @@
       "noNumberYet": "Pas encore de numéro",
       "nothingOutstanding": "Aucun montant dû",
       "overdue": "En retard",
+      "overdueByAge": {
+        "over90": "Plus de 90 jours de retard",
+        "through30": "1 à 30 jours de retard",
+        "through60": "31 à 60 jours de retard",
+        "through90": "61 à 90 jours de retard"
+      },
       "overdueCount": "{count, plural, one {# facture en retard} many {# de factures en retard} other {# factures en retard}}",
       "paidAt": "Payée le",
       "payments": {

@@ -327,6 +327,12 @@
       "noNumberYet": "Zatiaľ bez čísla",
       "nothingOutstanding": "Nič na úhradu",
       "overdue": "Po splatnosti",
+      "overdueByAge": {
+        "over90": "Viac ako 90 dní po splatnosti",
+        "through30": "1 až 30 dní po splatnosti",
+        "through60": "31 až 60 dní po splatnosti",
+        "through90": "61 až 90 dní po splatnosti"
+      },
       "overdueCount": "{count, plural, one {# faktúra po splatnosti} few {# faktúry po splatnosti} many {# faktúry po splatnosti} other {# faktúr po splatnosti}}",
       "paidAt": "Uhradená",
       "payments": {
