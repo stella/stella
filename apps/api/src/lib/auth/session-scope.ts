@@ -1,8 +1,11 @@
 import { panic } from "better-result";
 
 import { ORGANIZATION_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
-import { AUTH_SOCIAL_PROVIDER_IDS } from "@stll/auth-model";
-import type { AuthSocialProviderId } from "@stll/auth-model";
+import { accountSignInMethods } from "@stll/auth-model";
+import type {
+  AccountSignInMethod,
+  AuthSocialProviderId,
+} from "@stll/auth-model";
 
 import type { getAuth } from "@/api/lib/auth";
 import type { MountedAuthEndpointPath } from "@/api/lib/auth/handoff-auth-endpoint-policy";
@@ -65,10 +68,9 @@ export const sessionScope = ({
     : { kind: "company", organizationId };
 };
 
-type ConfirmationMethod = "email-code" | "password" | AuthSocialProviderId;
 type AccountConfirmation =
   | { kind: "no-mail" }
-  | { kind: "confirm"; methods: readonly ConfirmationMethod[] };
+  | { kind: "confirm"; methods: readonly AccountSignInMethod[] };
 
 type InstallationSignInMethods = {
   transactionalEmail: boolean;
@@ -85,16 +87,14 @@ export const accountConfirmationPolicy = ({
   if (!transactionalEmail) {
     return { kind: "no-mail" };
   }
-  const methods: ConfirmationMethod[] = ["email-code"];
-  if (password) {
-    methods.push("password");
-  }
-  for (const id of AUTH_SOCIAL_PROVIDER_IDS) {
-    if (socialProviders[id]) {
-      methods.push(id);
-    }
-  }
-  return { kind: "confirm", methods };
+  return {
+    kind: "confirm",
+    methods: accountSignInMethods({
+      emailOtp: transactionalEmail,
+      password,
+      socialProviders,
+    }),
+  };
 };
 
 type UserUpdateInput = NonNullable<
