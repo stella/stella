@@ -1148,23 +1148,25 @@ const knownValuesOfBoundary = (
  * placeholder it was sent under, outside existing placeholder tokens. The
  * detector decides per batch; this keeps a value it recognised once from
  * reaching the provider in a later batch where it was not recognised again.
+ * The ids of records follow the fields, in one list.
  */
 const applyEarlierMappings = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   {
     batchRedactionMap,
     fields,
+    recordIds,
   }: {
     batchRedactionMap: ReadonlyMap<string, string>;
     fields: readonly string[];
+    recordIds: readonly string[];
   },
 ): { fields: string[]; used: Map<string, string> } => {
   const byOriginal = earlierMappingsByOriginal(boundary, batchRedactionMap);
   const used = new Map<string, string>();
   if (byOriginal.size === 0) {
-    return { fields: [...fields], used };
+    return { fields: [...fields, ...recordIds], used };
   }
-  const known = knownValuesOfBoundary(boundary, byOriginal);
   // A spelling that shares no placeholder has one of its own, so it is
   // restored as it was written.
   const bySpelling = new Map<
@@ -1172,12 +1174,14 @@ const applyEarlierMappings = (
     { original: string; placeholder: string }
   >();
   const labelByKey = new Map<string, string>();
+  const knownKeys = new Set<string>();
   for (const [original, mapping] of byOriginal) {
     const spelling = sharedSpellingOf(original);
     if (mapping.type === "named" && !bySpelling.has(spelling)) {
       bySpelling.set(spelling, { original, placeholder: mapping.placeholder });
     }
     const key = valueKey(original);
+    knownKeys.add(key);
     if (mapping.label !== undefined && !labelByKey.has(key)) {
       labelByKey.set(key, mapping.label);
     }
@@ -1210,7 +1214,7 @@ const applyEarlierMappings = (
     used.set(placeholder, written);
     return placeholder;
   };
-  const replaceKnown = (segment: string): string => {
+  const replaceKnown = (segment: string, known: KnownValues): string => {
     let replaced = "";
     let from = 0;
     for (const { end, start } of knownValueRangesIn(segment, known)) {
@@ -1220,43 +1224,87 @@ const applyEarlierMappings = (
     }
     return replaced + segment.slice(from);
   };
-  return {
-    fields: fields.map((field) =>
+  const replaceInFields = (): string[] => {
+    const known = knownValuesOfBoundary(boundary, byOriginal);
+    return fields.map((field) =>
       field
         .split(PLACEHOLDER_TOKEN_SPLIT)
         .map((segment, index) =>
           // Odd indices are the captured placeholder tokens.
-          index % 2 === 1 ? segment : replaceKnown(segment),
+          index % 2 === 1 ? segment : replaceKnown(segment, known),
         )
         .join(""),
-    ),
+    );
+  };
+  return {
+    fields: [
+      // Ids are looked up whole: a batch of them alone searches for nothing.
+      ...(fields.length === 0 ? [] : replaceInFields()),
+      // An id is one value: a known one, or none, whatever its groups spell.
+      ...recordIds.map((id) =>
+        knownKeys.has(valueKey(id)) ? placeholderOf(id) : id,
+      ),
+    ],
     used,
   };
 };
 
+/** A uuid names a record, not a person, whatever it is called, unless the
+ *  boundary hides it. Any other id is text: its shape does not tell it from a
+ *  name. */
+const isRecordId = (
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  text: string,
+): boolean =>
+  isUuid(text) && boundarySensitiveSurfaces(boundary, text).length === 0;
+
+/** The position of `text` in `indexes`, which gets it at its end if new. */
+const indexIn = (indexes: Map<string, number>, text: string): number => {
+  const index = indexes.get(text) ?? indexes.size;
+  indexes.set(text, index);
+  return index;
+};
+
+type BatchFields = {
+  /** What the detector reads. */
+  detected: string[];
+  /** The ids of records, which only the thread's known values are looked up
+   *  in: a text of the same batch may have made one known. */
+  recordIds: string[];
+  /** Which field each replacement reads, the ids counted behind the rest. */
+  indexes: number[];
+};
+
 /**
- * The fields the detector reads for `replacements`, and which of them each
- * replacement reads. The keys follow the values, each once: rows repeat their
- * keys, and short fields between the values would only split their text.
+ * The fields of `replacements`. The keys follow the values, and they and the
+ * ids are read once each: rows repeat them, and short fields between the
+ * values would only split their text.
  */
 const batchFieldsOf = (
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   replacements: readonly TextReplacement[],
-): { fields: string[]; indexes: number[] } => {
-  const fields = replacements.flatMap(({ text, type }) =>
-    type === "replace-key" ? [] : [text],
-  );
-  const indexOfKey = new Map<string, number>();
-  let nextValue = 0;
-  const indexes = replacements.map(({ text, type }) => {
-    if (type !== "replace-key") {
-      nextValue += 1;
-      return nextValue - 1;
+): BatchFields => {
+  const values: string[] = [];
+  const keys = new Map<string, number>();
+  const recordIds = new Map<string, number>();
+  const places = replacements.map(({ text, type }) => {
+    if (isRecordId(boundary, text)) {
+      return { index: indexIn(recordIds, text), of: "recordIds" } as const;
     }
-    const index = indexOfKey.get(text) ?? fields.push(text) - 1;
-    indexOfKey.set(text, index);
-    return index;
+    return type === "replace-key"
+      ? ({ index: indexIn(keys, text), of: "keys" } as const)
+      : ({ index: values.push(text) - 1, of: "values" } as const);
   });
-  return { fields, indexes };
+  const offsets = {
+    values: 0,
+    keys: values.length,
+    recordIds: values.length + keys.size,
+  };
+  return {
+    detected: [...values, ...keys.keys()],
+    recordIds: [...recordIds.keys()],
+    indexes: places.map(({ index, of }) => offsets[of] + index),
+  };
 };
 
 type TextBatchOptions = {
@@ -1291,19 +1339,31 @@ const applyReplacements = async ({
 }: Omit<TextBatchOptions, "steps"> & {
   replacements: readonly TextReplacement[];
 }): Promise<Result<void, BoundaryRefusal>> => {
-  const { fields, indexes } = batchFieldsOf(replacements);
-  if (fields.every((field) => field.length === 0)) {
+  const { detected, indexes, recordIds } = batchFieldsOf(
+    boundary,
+    replacements,
+  );
+  const isRead = detected.some((field) => field.length > 0);
+  if (!isRead && recordIds.length === 0) {
     return Result.ok(undefined);
   }
 
-  reserveSourcePlaceholders(boundary, fields);
-  const anonymized = await anonymizeBoundaryFields({
-    boundary,
-    encodedFields: sourceAlreadyEncoded
-      ? fields
-      : fields.map((field) => encodeLateLiteralPlaceholders(boundary, field)),
-    sourceFields: fields,
-  });
+  reserveSourcePlaceholders(boundary, detected);
+  const anonymized = isRead
+    ? await anonymizeBoundaryFields({
+        boundary,
+        encodedFields: sourceAlreadyEncoded
+          ? detected
+          : detected.map((field) =>
+              encodeLateLiteralPlaceholders(boundary, field),
+            ),
+        sourceFields: detected,
+      })
+    : Result.ok({
+        entityCount: 0,
+        fields: detected,
+        redactionMap: new Map<string, string>(),
+      });
   if (Result.isError(anonymized)) {
     return Result.err(anonymized.error);
   }
@@ -1311,6 +1371,7 @@ const applyReplacements = async ({
   const forced = applyEarlierMappings(boundary, {
     batchRedactionMap: rewritten.redactionMap,
     fields: rewritten.fields,
+    recordIds,
   });
   const restoredFieldOf = (index: number): string =>
     forced.fields[indexes[index] ?? panic("Missing field of a replacement")] ??
@@ -1838,65 +1899,6 @@ export const prepareMessagesForThirdParty = async ({
   });
 };
 
-const TECHNICAL_IDENTIFIER_KEYS = new Set([
-  "callId",
-  "documentId",
-  "entityId",
-  "fileId",
-  "id",
-  "ids",
-  "messageId",
-  "organizationId",
-  "threadId",
-  "toolCallId",
-  "userId",
-  "uuid",
-  "uuids",
-  "workspaceId",
-]);
-
-const TECHNICAL_IDENTIFIER_PATTERN =
-  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z][a-z0-9]*_[A-Za-z0-9-]+)$/iu;
-
-const containsForcedBoundaryValue = (
-  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
-  value: string,
-): boolean => boundarySensitiveSurfaces(boundary, value).length > 0;
-
-const shouldPreserveStructuredString = (
-  key: string,
-  value: string,
-): boolean => {
-  if (!TECHNICAL_IDENTIFIER_PATTERN.test(value)) {
-    return false;
-  }
-
-  const normalized = key.toLocaleLowerCase();
-
-  return (
-    TECHNICAL_IDENTIFIER_KEYS.has(key) ||
-    TECHNICAL_IDENTIFIER_KEYS.has(normalized) ||
-    normalized.endsWith("_id") ||
-    normalized.endsWith("_ids") ||
-    normalized.endsWith("_uuid") ||
-    normalized.endsWith("_uuids") ||
-    key.endsWith("Id") ||
-    key.endsWith("Ids") ||
-    key.endsWith("ID") ||
-    key.endsWith("IDs") ||
-    key.endsWith("Uuid") ||
-    key.endsWith("Uuids") ||
-    key.endsWith("UUID") ||
-    key.endsWith("UUIDs")
-  );
-};
-
-/** A uuid names a record, not a person, unless it is one the boundary hides. */
-const isOpenId = (
-  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
-  key: string,
-): boolean => isUuid(key) && !containsForcedBoundaryValue(boundary, key);
-
 /** One property of a prepared object: the key it was read under, and what it
  *  is sent as. */
 type PreparedEntry = { key: string; source: string; value: unknown };
@@ -1975,7 +1977,6 @@ type UnknownStringsOptions = {
   /** Collects every object entry, which names what its key is sent as once
    *  the steps are applied. */
   entries?: PreparedEntry[] | undefined;
-  key?: string | undefined;
   /** The declared schemas `value` is read against; empty when it has none. */
   places: readonly SchemaPlace[];
   steps: BatchStep[];
@@ -1987,7 +1988,6 @@ const anonymizeUnknownStrings = ({
   boundary,
   encodeClaimedPlaceholders = false,
   entries: preparedEntries,
-  key,
   places,
   setText,
   steps,
@@ -2000,14 +2000,6 @@ const anonymizeUnknownStrings = ({
     const sourceValue = encodeClaimedPlaceholders
       ? encodeLateLiteralPlaceholders(boundary, value)
       : value;
-    if (
-      key &&
-      shouldPreserveStructuredString(key, value) &&
-      !containsForcedBoundaryValue(boundary, value)
-    ) {
-      return Result.ok(sourceValue);
-    }
-
     queueTextReplacement(steps, sourceValue, setText);
     return Result.ok(sourceValue);
   }
@@ -2025,7 +2017,6 @@ const anonymizeUnknownStrings = ({
           boundary,
           encodeClaimedPlaceholders,
           entries: preparedEntries,
-          key,
           places: itemsAt(places, index),
           steps,
           value: item,
@@ -2057,11 +2048,7 @@ const anonymizeUnknownStrings = ({
       };
       entries.push(entry);
       preparedEntries?.push(entry);
-      if (
-        !property.declared &&
-        nestedKey.length > 0 &&
-        !isOpenId(boundary, nestedKey)
-      ) {
+      if (!property.declared && nestedKey.length > 0) {
         openKeys.add(entry);
         steps.push({
           type: "replace-key",
@@ -2085,7 +2072,6 @@ const anonymizeUnknownStrings = ({
         boundary,
         encodeClaimedPlaceholders,
         entries: preparedEntries,
-        key: nestedKey,
         places: property.places,
         steps,
         value: nestedValue,
@@ -2128,7 +2114,8 @@ const queueUnknownStrings = ({
 /**
  * Prepare an arbitrary application value for a third-party model boundary.
  * Every user-bearing string is anonymized in one batch, object keys included.
- * The field names its schema declares stay, and structured technical identifiers retain the same preservation rules as tool payloads.
+ * The field names its schema declares stay, and so does a uuid no placeholder
+ * stands for.
  */
 export const prepareUnknownForThirdParty = async ({
   boundary,
