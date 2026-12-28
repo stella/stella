@@ -44,7 +44,7 @@ export const AIFirmRule = ({
               <Button
                 variant="ghost"
                 size="sm"
-                className="group/rule -me-2.5 h-auto max-w-1/2 shrink-0 sm:h-auto"
+                className="group/rule -me-2 h-auto max-w-1/2 shrink-0 sm:h-auto"
               />
             }
             aria-labelledby={`${titleId} ${valueId}`}

@@ -197,16 +197,17 @@ const NativeReader = ({
       }
     >
       {manage ? (
-        <Button
-          variant="muted"
-          size="sm"
-          className="-me-2.5"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {t("settings.organization.aiPage.keyless")}
-          <ChevronDownIcon aria-hidden="true" className="size-4" />
-        </Button>
+        <span className="-me-2">
+          <Button
+            variant="muted"
+            size="sm"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {t("settings.organization.aiPage.keyless")}
+            <ChevronDownIcon aria-hidden="true" className="size-4" />
+          </Button>
+        </span>
       ) : (
         <span className="text-muted-foreground text-sm">
           {t("settings.organization.aiPage.keyless")}
@@ -277,17 +278,18 @@ const ServiceKeyRow = ({
       }
     >
       {hasDetails ? (
-        <Button
-          variant="muted"
-          size="sm"
-          className="-me-2.5"
-          aria-expanded={open}
-          aria-describedby={settingsRowIds(copy.id).label}
-          onClick={() => setOpen(!open)}
-        >
-          {status}
-          <Chevron aria-hidden="true" className="size-4 rtl:-scale-x-100" />
-        </Button>
+        <span className="-me-2">
+          <Button
+            variant="muted"
+            size="sm"
+            aria-expanded={open}
+            aria-describedby={settingsRowIds(copy.id).label}
+            onClick={() => setOpen(!open)}
+          >
+            {status}
+            <Chevron aria-hidden="true" className="size-4 rtl:-scale-x-100" />
+          </Button>
+        </span>
       ) : (
         controls
       )}
