@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.138.0
+
+### Minor Changes
+
+- [#13135](https://github.com/stella/stella/pull/13135) [`21efe66`](https://github.com/stella/stella/commit/21efe66b87d9ed0daaf58c908f3fdb31bfe354bf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Choose how editable date fields interpret a missing year with `yearlessDate`. The default picks the nearest occurrence. Fields can also choose the next or latest occurrence, or the first day matching the input on or after a range start.
+
 ## 0.137.0
 
 ### Minor Changes
