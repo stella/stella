@@ -8,8 +8,6 @@ trap 'rm -rf "$scratch"' EXIT
 repo=stella/stella
 asset=mcp-surface.json
 
-# Do not guess an older baseline if the newest stable-looking tag is
-# unpublished, a prerelease, or missing its asset.
 public_tags() {
   local attempt remaining
   for attempt in 1 2 3 4; do
@@ -59,23 +57,63 @@ save_surface() {
   return 1
 }
 
-public_surface() {
-  local digest
-  public_tags || return 1
-  tag=$(jq -Rner '[inputs | split("\t")[1] | sub("^refs/tags/"; "") |
-    select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))] |
-    max_by(ltrimstr("v") | split(".") | map(tonumber)) // empty' "$scratch/refs") || return 1
-  if cached_surface; then
-    echo "Using cached public MCP surface for $tag."
+# Tag creation can precede publication. A negative decision lasts five
+# minutes at most. Bound storage to the three slots and check the tag too.
+pending_release() {
+  [[ -f "$pending" ]] && jq -e --arg tag "$tag" '
+    .tag == $tag and .saved <= now and now - .saved < 300' "$pending" >/dev/null
+}
+
+save_pending() {
+  local tmp
+  mkdir -p "$(dirname "$pending")" || return 1
+  tmp=$(mktemp "$pending.XXXXXXXX") || return 1
+  if jq -n --arg tag "$tag" '{tag:$tag, saved:now}' >"$tmp" && mv "$tmp" "$pending"; then
     return 0
   fi
-  public_get "https://api.github.com/repos/$repo/releases/tags/$tag" "$scratch/release.json" || return 1
-  digest=$(jq -er --arg tag "$tag" --arg name "$asset" '
-    select(.tag_name == $tag and .draft == false and .prerelease == false) |
-    .assets[] | select(.name == $name) | .digest | select(type == "string")' "$scratch/release.json") || return 1
-  public_get "https://github.com/$repo/releases/download/$tag/$asset" "$scratch/$asset" || return 1
-  check_digest "$digest" || return 1
-  save_surface "$digest" || echo "Could not cache public MCP surface for $tag." >&2
+  rm -f "$tmp"
+  return 1
+}
+
+public_surface() {
+  local digest http pending index=0
+  public_tags || return 1
+  jq -Rner '[inputs | split("\t")[1] | sub("^refs/tags/"; "") |
+    select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))] |
+    sort_by(ltrimstr("v") | split(".") | map(tonumber)) | reverse | .[:3][]' "$scratch/refs" >"$scratch/tags" || return 1
+  while IFS= read -r tag; do
+    if cached_surface; then
+      echo "Using cached public MCP surface for $tag."
+      return 0
+    fi
+    index=$((index + 1))
+    pending="$cache.pending-$index"
+    if pending_release; then
+      continue
+    fi
+
+    # Only an actual metadata 404 or a known non-stable release allows
+    # looking further back. A refused request or a missing asset does not.
+    http=$(timeout 60 curl -q --silent --show-error --connect-timeout 10 \
+      --write-out '%{http_code}' --output "$scratch/release.json" \
+      "https://api.github.com/repos/$repo/releases/tags/$tag") || return 1
+    case "$http" in
+      404) ;;
+      200)
+        jq -e --arg tag "$tag" '.tag_name == $tag and (.draft | type) == "boolean" and (.prerelease | type) == "boolean"' "$scratch/release.json" >/dev/null || return 1
+        if jq -e '.draft == false and .prerelease == false' "$scratch/release.json" >/dev/null; then
+          digest=$(jq -er --arg name "$asset" '.assets[] | select(.name == $name) | .digest | select(type == "string")' "$scratch/release.json") || return 1
+          public_get "https://github.com/$repo/releases/download/$tag/$asset" "$scratch/$asset" || return 1
+          check_digest "$digest" || return 1
+          save_surface "$digest" || echo "Could not cache public MCP surface for $tag." >&2
+          return 0
+        fi
+        ;;
+      *) return 1 ;;
+    esac
+    save_pending || echo "Could not cache publication status for $tag." >&2
+  done <"$scratch/tags"
+  return 1
 }
 
 # gh returns 4 when authentication is required. Other failures and all

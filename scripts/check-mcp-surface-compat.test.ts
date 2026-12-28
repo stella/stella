@@ -238,9 +238,12 @@ ${script}
     "gh",
     `
 case "$*" in
-  *matching-refs*) [[ "$LOGIN" == yes ]] || exit 4; echo '[{"ref":"refs/tags/v1.10.0"}]' ;;
-  *releases/tags/v1.10.0*) echo '{"draft":false,"prerelease":false,"assets":["mcp-surface.json"]}' ;;
-  "release download v1.10.0 "*) printf '%s' "$BODY" > "\${!#}/mcp-surface.json" ;;
+  *matching-refs*) [[ "$LOGIN" == yes ]] || exit 4; echo '[{"ref":"refs/tags/v1.10.0"},{"ref":"refs/tags/v1.9.9"}]' ;;
+  *releases/tags/v1.10.0*)
+    if [[ "$MODE" == login-pending ]]; then echo '< HTTP/2.0 404' >&2; exit 1; fi
+    echo '{"draft":false,"prerelease":false,"assets":["mcp-surface.json"]}' ;;
+  *releases/tags/v1.9.9*) echo '{"draft":false,"prerelease":false,"assets":["mcp-surface.json"]}' ;;
+  "release download v1.10.0 "*|"release download v1.9.9 "*) printf '%s' "$BODY" > "\${!#}/mcp-surface.json" ;;
   *) exit 1 ;;
 esac`,
   );
@@ -248,7 +251,7 @@ esac`,
     "git",
     `
 [[ "$*" == "ls-remote --tags --refs https://github.com/stella/stella v*" ]]
-printf 'a\\trefs/tags/v1.9.9\\nb\\trefs/tags/%s\\nc\\trefs/tags/v2.0.0-rc.1\\n' "$TAG"`,
+printf 'd\\trefs/tags/v1.8.0\\ne\\trefs/tags/v1.7.0\\na\\trefs/tags/v1.9.9\\nb\\trefs/tags/%s\\nc\\trefs/tags/v2.0.0-rc.1\\n' "$TAG"`,
   );
   fake(
     "curl",
@@ -256,9 +259,18 @@ printf 'a\\trefs/tags/v1.9.9\\nb\\trefs/tags/%s\\nc\\trefs/tags/v2.0.0-rc.1\\n' 
 while [[ "$1" != --output ]]; do shift; done
 case "$3" in
   "https://api.github.com/repos/stella/stella/releases/tags/$TAG")
-    [[ "$MODE" != limit ]] || exit 22
+    case "$MODE" in
+      pending|unpublished) echo 404; exit 0 ;;
+      limit) echo 403; exit 0 ;;
+      network) exit 28 ;;
+    esac
+    echo 200
     printf '%s' "$METADATA" > "$2" ;;
-  "https://github.com/stella/stella/releases/download/$TAG/mcp-surface.json")
+  "https://api.github.com/repos/stella/stella/releases/tags/v1."*)
+    if [[ "$MODE" == unpublished ]]; then echo 404; exit 0; fi
+    echo 200
+    printf '%s' "$OLDER" > "$2" ;;
+  "https://github.com/stella/stella/releases/download/$TAG/mcp-surface.json"|"https://github.com/stella/stella/releases/download/v1.9.9/mcp-surface.json")
     [[ "$MODE" != missing ]] || exit 22
     printf '%s' "$BODY" > "$2" ;;
   *) exit 1 ;;
@@ -282,11 +294,17 @@ fi`,
         env: {
           PATH: `${root}:${process.env["PATH"] ?? ""}`,
           XDG_CACHE_HOME: path.join(root, "cache"),
-          LOGIN: mode === "login" ? "yes" : "no",
+          LOGIN: mode.startsWith("login") ? "yes" : "no",
           CI: mode === "ci" ? "true" : "",
           MODE: mode,
           TAG: tag,
           BODY: mode === "partial" ? "part" : body,
+          OLDER: JSON.stringify({
+            tag_name: "v1.9.9",
+            draft: false,
+            prerelease: false,
+            assets: [{ name: "mcp-surface.json", digest: `sha256:${digest}` }],
+          }),
           METADATA: JSON.stringify({
             tag_name: tag,
             draft: mode === "draft",
@@ -351,7 +369,57 @@ test("CI retains the authenticated release lookup", () => {
   }
 });
 
-test.each(["draft", "prerelease", "absent", "missing", "partial", "limit"])(
+test.each(["login-pending", "pending", "draft", "prerelease"])(
+  "release lookup %s uses the previous stable tag and the same asset",
+  (mode) => {
+    const { root, body, run } = releaseFixture();
+    try {
+      const result = run(mode);
+      expect(result.code, result.output).toBe(0);
+      expect(result.output).toContain("checked v1.9.9");
+      expect(readFileSync(path.join(root, "actual"), "utf-8")).toBe(body);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test("a pending tag is checked again after five minutes", () => {
+  const { root, run, cache } = releaseFixture();
+  try {
+    expect(run("pending").code).toBe(0);
+    const warm = run();
+    expect(warm.calls).not.toContain("curl ");
+    expect(warm.output).toContain("checked v1.9.9");
+    const pending = `${cache}.pending-1`;
+    writeFileSync(
+      pending,
+      readFileSync(pending, "utf-8").replace(
+        /"saved":\s*([\d.]+)/u,
+        (_match, saved: string) => `"saved": ${Number(saved) - 301}`,
+      ),
+    );
+    expect(run().output).toContain("checked v1.10.0");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("three unpublished tags require a login even when older releases exist", () => {
+  const { root, run } = releaseFixture();
+  try {
+    const { calls, code, output } = run("unpublished");
+    expect(code).toBe(1);
+    expect(output).toContain("needs a GitHub login");
+    expect(calls.match(/releases\/tags\/v/gu)).toHaveLength(3);
+    expect(calls).not.toContain("v1.7.0");
+    expect(calls).not.toContain("bun ");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.each(["absent", "missing", "partial", "limit", "network"])(
   "public release %s stops before comparison without trying an older tag",
   (mode) => {
     const { root, run } = releaseFixture();
