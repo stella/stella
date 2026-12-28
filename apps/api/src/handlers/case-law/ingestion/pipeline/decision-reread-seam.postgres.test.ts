@@ -71,6 +71,7 @@ import {
 } from "@/api/lib/case-law/reread-store";
 import { currentRowSql } from "@/api/lib/case-law/saved-decision-state";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
+import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
 import {
   isCorpusObjectInUseTx,
   reconcileCaseLawCorpusUploadIntents,
@@ -1248,6 +1249,107 @@ if (!databaseUrl || !runPostgresTests) {
       expect(changed.contentHash).not.toBe(before.contentHash);
       return { ...fixture, id, plan, before, runId };
     };
+    test("checked reread keeps a newer unavailable outcome", async () => {
+      const { id, ctx, runId, before } = await replacement();
+      const outcome = {
+        type: "unavailable",
+        scope: "document",
+        cause: { kind: "status", status: 503 },
+        consecutiveCycles: 1,
+      };
+      const current = await decisionRow(id);
+      await db
+        .update(decisions)
+        .set({
+          metadata: {
+            ...current.metadata,
+            [READ_OUTCOME_METADATA_KEY]: outcome,
+          },
+        })
+        .where(eq(decisions.id, id));
+      expect(await restoreList(ctx, runId, { ...controls, apply: true })).toBe(
+        0,
+      );
+      expect((await decisionRow(id)).metadata).toEqual({
+        ...before.metadata,
+        [READ_OUTCOME_METADATA_KEY]: outcome,
+      });
+    });
+
+    for (const phase of ["written", "restored"]) {
+      test(`checked reread verifies the ${phase} receipt on retry`, async () => {
+        const { id, ctx, runId } = await replacement();
+        const lines: unknown[] = [];
+        const options = {
+          ...controls,
+          apply: true,
+          progress: (value: unknown) => {
+            lines.push(value);
+          },
+        };
+        const retry = async () =>
+          phase === "written"
+            ? await runList(ctx, runId, options)
+            : await restoreList(ctx, runId, options);
+        expect(await retry()).toBe(0);
+        if (phase === "restored") {
+          expect(await retry()).toBe(0);
+          expect(lines).toContainEqual({ id, reason: "already_restored" });
+        }
+        await db
+          .update(decisions)
+          .set({ metadata: { revision: 3 } })
+          .where(eq(decisions.id, id));
+        expect(await retry()).toBe(1);
+        if (phase === "restored") {
+          expect(lines).toContainEqual({ id, reason: "changed_after_restore" });
+          expect(lines.at(-1)).toMatchObject({ refused: 1 });
+        } else {
+          expect(lines.at(-1)).toMatchObject({
+            reason: "changed_after_write",
+            changedAfterWrite: 1,
+          });
+        }
+        expect((await decisionRow(id)).metadata).toEqual({ revision: 3 });
+      });
+    }
+
+    for (const boundary of ["store", "command"]) {
+      for (const [size, stopAfter] of [
+        [201, 200],
+        [1, 201],
+        [200, 200],
+      ] as const) {
+        test(`checked reread ${boundary} bounds ${size} ids and stop-after ${stopAfter}`, async () => {
+          const { ctx } = await storedFixture();
+          const rows = Array.from(
+            { length: size },
+            () => replacementFixture(sourceId, scopedDb).row,
+          );
+          const decisionIds = rows.map(({ id }) => id);
+          ids.push(...decisionIds);
+          await insertProjectedFixtureDecisions(db, rows);
+          const create =
+            boundary === "command"
+              ? createList(ctx, { decisionIds, stopAfter, apply: false })
+              : scopedDb(
+                  async (tx) =>
+                    await createSealedRereadRunTx(tx, {
+                      sourceId,
+                      parserVersion,
+                      entries: rereadFixtureEntries(decisionIds),
+                      stopAfter,
+                    }),
+                );
+          if (size === 200) {
+            expect(await create).toBeDefined();
+          } else {
+            expect(String(await rejectionOf(create))).toContain("Reread limit");
+          }
+        });
+      }
+    }
+
     type Replacement = Awaited<ReturnType<typeof replacement>>;
     const publish = async (
       { ctx }: Replacement,
