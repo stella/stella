@@ -50,7 +50,7 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { MemoryCreateForm } from "@/routes/_protected.settings/-components/account/memory/memory-create-form";
 import {
   MemoryDrafts,
-  useMemoryDrafts,
+  useMemoryDraftKeys,
 } from "@/routes/_protected.settings/-components/account/memory/memory-drafts";
 import { canManageMatterMemory } from "@/routes/_protected.settings/-components/account/memory/memory-panel.logic";
 import {
@@ -509,7 +509,7 @@ const MemoryListBody = ({
   const [deleteIds, setDeleteIds] = useState<readonly MemoryListItem["id"][]>(
     [],
   );
-  const [drafts] = useMemoryDrafts();
+  const drafts = useMemoryDraftKeys();
 
   const visibleIds = items
     .filter((item) => view === "archived" || !drafts.has(item.id))

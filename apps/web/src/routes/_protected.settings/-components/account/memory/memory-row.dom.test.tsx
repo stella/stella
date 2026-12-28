@@ -22,7 +22,8 @@ const { act, cleanup, fireEvent, render, waitFor, within } =
 const { IntlProvider } = await import("use-intl");
 const { RowsSection } = await import("@stll/ui/rows");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { MemoryDrafts } = await import("./memory-drafts");
+const { MemoryDrafts, useMemoryDraft, useMemoryDraftKeys } =
+  await import("./memory-drafts");
 const { MemoryRow } = await import("./memory-row");
 
 const queryClient = new QueryClient();
@@ -103,6 +104,7 @@ test("an inline edit leaves bulk selection and survives a different search resul
   const editor = await view.findByRole("textbox", {
     name: messages.common.edit,
   });
+  expect(document.activeElement).toBe(editor);
   fireEvent.change(editor, { target: { value: "A draft about headings." } });
   const other = {
     ...memory,
@@ -111,8 +113,17 @@ test("an inline edit leaves bulk selection and survives a different search resul
   };
   view.rerender(rowTree(true, undefined, other));
   expect(view.queryByRole("textbox")).toBeNull();
-  view.rerender(rowTree(true));
-  expect(view.getByDisplayValue("A draft about headings.")).toBeDefined();
+  const search = document.createElement("input");
+  search.type = "search";
+  document.body.append(search);
+  try {
+    search.focus();
+    view.rerender(rowTree(true));
+    expect(view.getByDisplayValue("A draft about headings.")).toBeDefined();
+    expect(document.activeElement).toBe(search);
+  } finally {
+    search.remove();
+  }
 });
 
 test("read-only memories show their text without management controls", () => {
@@ -240,4 +251,44 @@ test("a memory that applies everywhere offers no such action", async () => {
   expect(
     view.queryByRole("menuitem", { name: messages.memory.everywhere.action }),
   ).toBeNull();
+});
+
+test("typing updates only the current draft and leaves selection membership alone", () => {
+  const renders: string[] = [];
+  const Editor = ({ id }: { id: string }) => {
+    const { draft, write, clear } = useMemoryDraft(id);
+    renders.push(id);
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          write({ content: `${draft?.content ?? ""}x`, kind: "preference" })
+        }
+        onBlur={clear}
+      >
+        {id} {draft?.content}
+      </button>
+    );
+  };
+  const Selection = () => {
+    const keys = useMemoryDraftKeys();
+    renders.push("list");
+    return <span>{keys.size}</span>;
+  };
+  const view = render(
+    <MemoryDrafts>
+      <Selection />
+      <Editor id="first" />
+      <Editor id="second" />
+    </MemoryDrafts>,
+  );
+  const first = view.getByRole("button", { name: "first" });
+  fireEvent.click(first);
+  expect(view.getByText("1")).toBeDefined();
+  renders.length = 0;
+  fireEvent.click(first);
+  expect(view.getByText("first xx")).toBeDefined();
+  expect(renders).toEqual(["first"]);
+  fireEvent.blur(first);
+  expect(view.getByText("0")).toBeDefined();
 });

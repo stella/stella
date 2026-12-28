@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -188,12 +188,12 @@ export const MemoryRow = ({
   const busy =
     updateMemory.isPending || deleteMemory.isPending || widenMemory.isPending;
   const archived = memory.status === "archived";
-  const edit = () => {
+  const { edit, editorRef } = useEditFocus(() => {
     setDraft(memory.content);
     if (selected) {
       onSelectedChange?.(false);
     }
-  };
+  });
   const kind = tRoot(MEMORY_KIND_KEYS[memory.kind]);
   const describe = () => {
     const provenance = {
@@ -221,6 +221,7 @@ export const MemoryRow = ({
     >
       {editDraft && canManage && !archived ? (
         <MemoryEditor
+          editorRef={editorRef}
           busy={busy}
           kind={kind}
           draft={draft}
@@ -374,7 +375,24 @@ export const MemoryRow = ({
   );
 };
 
+// An explicit edit requests focus once. A draft restored by a search has no request.
+function useEditFocus(open: () => void) {
+  const requested = useRef(false);
+  const edit = () => {
+    requested.current = true;
+    open();
+  };
+  const editorRef = (element: HTMLTextAreaElement | null) => {
+    if (element && requested.current) {
+      requested.current = false;
+      element.focus();
+    }
+  };
+  return { edit, editorRef };
+}
+
 function MemoryEditor({
+  editorRef,
   busy,
   kind,
   draft,
@@ -382,6 +400,7 @@ function MemoryEditor({
   saveEdit,
   cancel,
 }: {
+  editorRef: (element: HTMLTextAreaElement | null) => void;
   busy: boolean;
   kind: string;
   draft: string;
@@ -397,7 +416,7 @@ function MemoryEditor({
       className="bg-card has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-ring/24 flex flex-col gap-3 rounded-xl border p-3 has-[textarea:focus-visible]:ring-3"
     >
       <Textarea
-        autoFocus
+        ref={editorRef}
         aria-label={commonT("edit")}
         disabled={busy}
         onChange={(event) => setDraft(event.target.value)}
