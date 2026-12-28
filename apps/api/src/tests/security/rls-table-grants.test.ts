@@ -200,6 +200,7 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
 const POST_BOOTSTRAP_APPEND_ONLY_TABLES = new Set([
   "account_audit_logs",
   "chat_thread_names",
+  "chat_thread_placeholders",
   "chat_message_revisions",
   "chat_message_rewrites",
   "document_review_finding_decisions",

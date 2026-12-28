@@ -28,6 +28,7 @@ const { QueryClient, QueryClientProvider } =
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { ViewToolbarChrome } = await import("@stll/ui/view-toolbar-shell");
+const { roleOptions } = await import("@/lib/auth-queries");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -152,7 +153,9 @@ const renderInApp = async (
   children: ReactElement,
   ai = true,
   client = warmClient(),
+  role: "member" | "external" = "member",
 ) => {
+  client.setQueryData(roleOptions.queryKey, role);
   const rootRoute = router.createRootRoute({ component: router.Outlet });
   const memberRoute = router.createRoute({
     getParentRoute: () => rootRoute,
@@ -190,7 +193,7 @@ const renderInApp = async (
           >
             <ActionCapabilitiesProvider
               value={resolveActionCapabilities({
-                role: "member",
+                role,
                 ai,
                 deepl: false,
                 ocr: undefined,
@@ -641,6 +644,54 @@ test("one detail explains all unapplied filters even when no known chips remain"
   await testing.screen.findByText(
     messages.workspaces.views.unknownFilterDetail,
   );
+});
+
+test("a read-only Files viewer can open the unknown filter explanation without a remove action", async () => {
+  const client = warmClient();
+  try {
+    const container = await renderInApp(
+      <ViewToolbar
+        paneRef={{ current: null }}
+        view={{
+          ...tableView,
+          layout: {
+            ...sharedParts(),
+            type: "filesystem",
+            filters: [subjectFilter],
+          },
+          unknownFilterCount: 1,
+        }}
+        workspaceId={WORKSPACE_ID}
+      />,
+      false,
+      client,
+      "external",
+    );
+    const { screen, fireEvent } = testing;
+    const label = messages.workspaces.views.unknownFilter;
+    const button = screen.getByRole("button", { name: label });
+    expect(button.closest("fieldset[disabled]")).toBeNull();
+    const chips = toolbarOf(container, "view-toolbar-chips");
+    const knownActions = [...chips.querySelectorAll("button")].filter(
+      (action) => action !== button,
+    );
+    expect(knownActions).toHaveLength(2);
+    for (const action of knownActions) {
+      expect(action.closest("fieldset[disabled]")).not.toBeNull();
+    }
+    expect(
+      screen.queryByRole("button", {
+        name: `${messages.common.remove} ${label}`,
+      }),
+    ).toBeNull();
+    fireEvent.click(button);
+    expect(
+      await screen.findByText(messages.workspaces.views.unknownFilterDetail),
+    ).toBeTruthy();
+  } finally {
+    testing.cleanup();
+    client.clear();
+  }
 });
 
 test("the unknown chip removes only unapplied filters and both export starts explain them", async () => {

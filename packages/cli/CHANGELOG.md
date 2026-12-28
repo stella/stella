@@ -1,5 +1,49 @@
 # @stll/cli
 
+## 11.0.0
+
+### Major Changes
+
+- [#12945](https://github.com/stella/stella/pull/12945) [`d8f91f0`](https://github.com/stella/stella/commit/d8f91f09071347c32a9c4c6c4f3116ec2f74d05b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Remove the `flows` capability commands of the workflows preview, and with them `flows.create.json`, `flows.delete.json`, `flows.get.json`, `flows.list.json`, `flows.runs.cancel.json`, `flows.runs.get.json`, `flows.runs.list.json`, `flows.runs.review.json`, `flows.runs.start.json` and `flows.update.json` from the `./capabilities/*.json` entrypoint.
+
+### Minor Changes
+
+- [#13134](https://github.com/stella/stella/pull/13134) [`692890a`](https://github.com/stella/stella/commit/692890aa5bd6bea7d6236c96fba7ce96a5fc81f3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Inbox lists include tasks accepted without a due date and the version of each task. Send that version as `expectedUpdatedAt` when updating a task.
+
+- [#13064](https://github.com/stella/stella/pull/13064) [`f2975f6`](https://github.com/stella/stella/commit/f2975f67968c8bef28d769047d8dacb0a905cecf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `invoices get` says in `workOnRemoval` what deleting or voiding an invoice does to its time entries and expenses. An invoice that a live one replaces cannot be deleted, voided or reverted to draft until that one is gone.
+
+- [#13151](https://github.com/stella/stella/pull/13151) [`96e1735`](https://github.com/stella/stella/commit/96e1735c6a4f1b72812d14159ad00492cf1fec15) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Clause list entries include a short preview from the description or opening text.
+
+- [#13056](https://github.com/stella/stella/pull/13056) [`df2461e`](https://github.com/stella/stella/commit/df2461ed79e67fd2a0bc6692da72ef436c49888b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability signals acceptances-create` accepts a `dueDate` for the task it creates and assigns that task to you.
+
+- [#12987](https://github.com/stella/stella/pull/12987) [`edab695`](https://github.com/stella/stella/commit/edab6956362bb510b4d93e3d3fee3b542062452b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability notifications list` also returns items passed on to you in the Inbox and the answers to requests you made.
+
+- [#13074](https://github.com/stella/stella/pull/13074) [`46d1950`](https://github.com/stella/stella/commit/46d19508b3f3ff993792df179b2cea94f77e7e5c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability signals reopenings-create` takes back the answer to an Inbox item, and `stella capability notifications list` also returns requests that are open again.
+
+- [#13017](https://github.com/stella/stella/pull/13017) [`30abb70`](https://github.com/stella/stella/commit/30abb70902b7cb43dbdac7e69ee6b7f09310c3fa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The API contract for replacing a style set's source requires `expectedUpdatedAt`, the `updatedAt` read with the style set. A style set changed since is refused with `version_conflict`.
+
+- [#12955](https://github.com/stella/stella/pull/12955) [`bf52b33`](https://github.com/stella/stella/commit/bf52b33ea2bdb5a8268a2958ce50cef12afc75d6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Invoice status changes accept the version the caller read, and refuse when the invoice changed since.
+
+- [#13010](https://github.com/stella/stella/pull/13010) [`0f61c96`](https://github.com/stella/stella/commit/0f61c9698fdfb9e4090e9723c60f9f5370fd1b44) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The API contract for storing an edited file as a new document version requires `expectedFieldId`, the file it was made from. A document changed since is refused with `version_conflict`. `stella upload --entity-id` is unaffected.
+
+### Patch Changes
+
+- [#13059](https://github.com/stella/stella/pull/13059) [`848ed94`](https://github.com/stella/stella/commit/848ed946f2105d6cd09cfa99a9ec938c6dc88d3a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Legislation commands can return `windowEnd` for a version whose publisher states until which day it vouches for the wording. Other versions are returned as before.
+
+- [#13020](https://github.com/stella/stella/pull/13020) [`04944cb`](https://github.com/stella/stella/commit/04944cb2e980d3a32bb433ad63221fd376e44d51) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The description of `capability entities copy` says that a move is refused while an edit holds text that is in no version, and that the answer names the document.
+
+- [#13054](https://github.com/stella/stella/pull/13054) [`6fbfd6f`](https://github.com/stella/stella/commit/6fbfd6fc0b39bf422c4bc46c6411b9594bb20263) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Send the version read before editing when replacing a record, a field, or a list order. Reload and reconcile changes if the version has moved.
+
+- [#12994](https://github.com/stella/stella/pull/12994) [`9295169`](https://github.com/stella/stella/commit/929516912440e081bd9d9b3802a2cf2cb6513327) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the capability catalog for document recovery.
+
+- [#13090](https://github.com/stella/stella/pull/13090) [`b5b5723`](https://github.com/stella/stella/commit/b5b57239a07073330e7e0c4b94ea19ce98f5db4f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `capability entities copy` names the number of task links a move would remove, and takes that number as `confirmedTaskLinks` to go ahead.
+
+- [#13109](https://github.com/stella/stella/pull/13109) [`2d983e4`](https://github.com/stella/stella/commit/2d983e4787066589afd8086eac9cfd0b7fd73be4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability time-entries approval-queue-list` shows owners and admins the submitted entries without an approver who can decide them: one whose role allows it and who reaches the matter.
+
+- [#13032](https://github.com/stella/stella/pull/13032) [`5d83e70`](https://github.com/stella/stella/commit/5d83e7039561f584928a83936065813064c36197) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow the skill update command to set an icon. Export `SkillMark` from `./skill-mark`, the shared icon names and checks from `./skill-icon`, and the corresponding line icons from `./icons`.
+- Updated dependencies [[`2b57aee`](https://github.com/stella/stella/commit/2b57aee52ffe372f1e5238515e404cfe18966831), [`347d716`](https://github.com/stella/stella/commit/347d71630554b45e97832255d36fd016c2b6a857)]:
+  - @stll/agent-input@0.9.0
+
 ## 10.1.0
 
 ### Minor Changes

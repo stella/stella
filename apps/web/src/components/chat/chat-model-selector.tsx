@@ -25,8 +25,8 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import { AIProviderIcon } from "@/components/ai-provider-icons";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { ChatComposerChipsPending } from "@/components/chat/chat-composer-dock.pending";
 import { ChatConsultPicker } from "@/components/chat/chat-consult-picker";
 import { isAllLocalConsult } from "@/components/chat/chat-consult-picker.logic";

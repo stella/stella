@@ -1707,6 +1707,12 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
+    "source": "hu-bhgy",
+    "parserVersion": 40,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
     "source": "sk-courts",
     "parserVersion": 41,
     "type": "pending-enrolment-wave",

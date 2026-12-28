@@ -126,6 +126,7 @@ const chatBoundary = async (rows: StoredTerm[]) => {
     organizationId: ORGANIZATION_ID,
     scopedDb,
     sendMode: CHAT_SEND_MODE.anonymized,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
   if (boundary.type === "raw") {

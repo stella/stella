@@ -992,7 +992,9 @@
       "fileCount": "{count, plural, one {# archivo} other {# archivos} many {# archivos}}",
       "matchingFileCount": "{count, plural, one {# archivo coincidente} other {# archivos coincidentes} many {# archivos coincidentes}}",
       "moveToRoot": "Suelta aquí para mover al nivel raíz",
-      "newSubfolder": "Nueva subcarpeta"
+      "newSubfolder": "Nueva subcarpeta",
+      "sharedColumns": "Quienes usen esta vista verán los cambios.",
+      "standardColumns": "Usar columnas estándar"
     },
     "filters": {
       "chips": {

@@ -362,7 +362,12 @@ describe("local-only data stays in the feature's own windows", () => {
     }
 
     const directives = cspDirectives(csp);
-    expect(effectiveSources(directives, "script-src")).toEqual(["'self'"]);
+    // The Markdown editor parses in WebAssembly, which needs its own token; it
+    // does not let a page evaluate JavaScript strings.
+    expect(effectiveSources(directives, "script-src")).toEqual([
+      "'self'",
+      "'wasm-unsafe-eval'",
+    ]);
     // The app's own commands, and no other address. Without them Tauri falls
     // back to a text channel that turns every byte body into a list of numbers.
     expect(effectiveSources(directives, "connect-src")).toEqual([

@@ -142,10 +142,9 @@ const correspondenceLayoutSchema = v.strictObject({
   ...versionedBaseLayoutSchema,
 });
 
-const layoutSchemas = [
+const otherLayouts = [
   overviewLayoutSchema,
   tableLayoutSchema,
-  filesystemLayoutSchema,
   kanbanLayoutSchema,
   calendarLayoutSchema,
   timelineLayoutSchema,
@@ -153,7 +152,22 @@ const layoutSchemas = [
   correspondenceLayoutSchema,
 ] as const;
 
-export const viewLayoutSchema = v.variant("type", layoutSchemas);
+export const viewLayoutSchema = v.variant("type", [
+  ...otherLayouts,
+  filesystemLayoutSchema,
+]);
+
+// Until every server can preserve a Files order, only storage can supply it.
+// Keep the request and patch contracts closed to it.
+const storedLayouts = [
+  ...otherLayouts,
+  v.strictObject({
+    ...filesystemLayoutSchema.entries,
+    columnOrder: v.optional(v.array(v.string())),
+  }),
+] as const;
+const storedLayoutSchema = v.variant("type", storedLayouts);
+type StoredLayout = v.InferOutput<typeof storedLayoutSchema>;
 
 export type ViewLayout = v.InferOutput<typeof viewLayoutSchema>;
 type SchemaViewLayoutType = ViewLayout["type"];
@@ -279,32 +293,69 @@ export const parseViewLayout = (value: unknown): ViewLayout =>
   v.parse(viewLayoutSchema, withValidFilters(value));
 
 /**
- * Parse a layout read back from the database. Same schema as
- * `parseViewLayout`, but a persisted sort list over the cap is normalised
+ * Parse a layout read back from the database. A persisted sort list over the cap is normalised
  * rather than rejected: a row that was valid when written must stay readable.
  */
-export const parseStoredViewLayout = (value: unknown): ViewLayout =>
+export const parseStoredViewLayout = (value: unknown): StoredLayout =>
   v.parse(
-    viewLayoutSchema,
+    storedLayoutSchema,
     withBoundedSorts(withBoundedFilters(withValidFilters(value))),
   );
 
-// Recovers a stored layout that fails strict parsing: older views can carry a
-// filter grammar the current schema rejects. Drop the unparseable filters/sorts
-// and retry so a single legacy view can't fail the whole views response; fall
-// back to a minimal filesystem layout only if the row is otherwise unrecoverable.
-export const parseViewLayoutSafe = (value: unknown): ViewLayout => {
-  const direct = v.safeParse(
-    viewLayoutSchema,
-    withBoundedSorts(withBoundedFilters(withValidFilters(value))),
+// A display read can ignore a field from a later version. Keep updates
+// strict so a writer that cannot interpret that field never erases it.
+const knownFields = (value: unknown, fields: object) =>
+  typeof value === "object" && value !== null
+    ? Object.fromEntries(
+        Object.entries(value).filter(([key]) => Object.hasOwn(fields, key)),
+      )
+    : value;
+
+const knownLayoutFields = (value: unknown): unknown => {
+  if (typeof value !== "object" || value === null || !("type" in value)) {
+    return value;
+  }
+  const schema = storedLayouts.find(
+    (layout) => layout.entries.type.literal === value.type,
   );
+  if (!schema) {
+    return value;
+  }
+  const known = knownFields(value, schema.entries);
+  if (typeof known !== "object" || known === null) {
+    return known;
+  }
+  if ("sorts" in known && Array.isArray(known.sorts)) {
+    known.sorts = known.sorts.map((sort: unknown) =>
+      knownFields(sort, viewSortSchema.entries),
+    );
+  }
+  if ("calculations" in known && Array.isArray(known.calculations)) {
+    known.calculations = known.calculations.map((item: unknown) =>
+      knownFields(item, viewCalculationSchema.entries),
+    );
+  }
+  return known;
+};
+
+// Try the known fields before discarding filters or falling back to Files.
+export const parseViewLayoutSafe = (value: unknown): StoredLayout => {
+  const bounded = withBoundedSorts(withBoundedFilters(withValidFilters(value)));
+  const direct = v.safeParse(storedLayoutSchema, bounded);
   if (direct.success) {
     return direct.output;
   }
 
-  if (typeof value === "object" && value !== null) {
-    const sanitized = v.safeParse(viewLayoutSchema, {
-      ...value,
+  const known = knownLayoutFields(bounded);
+  const recovered = v.safeParse(storedLayoutSchema, known);
+
+  if (recovered.success) {
+    return recovered.output;
+  }
+
+  if (typeof known === "object" && known !== null) {
+    const sanitized = v.safeParse(storedLayoutSchema, {
+      ...known,
       filters: [],
       sorts: [],
     });
@@ -523,14 +574,17 @@ const CLEARABLE_LAYOUT_PART_NAMES: ReadonlySet<string> = new Set(
 
 /** The stored layout with a patch for the same layout type applied. */
 export const applyViewLayoutPatch = (
-  stored: ViewLayout,
+  stored: StoredLayout,
   patch: ViewLayoutPatch,
-): ViewLayout =>
-  parseViewLayout(
-    Object.fromEntries(
-      Object.entries({ ...stored, ...patch }).filter(
-        ([part, value]) =>
-          value !== null || !CLEARABLE_LAYOUT_PART_NAMES.has(part),
+): StoredLayout =>
+  v.parse(
+    storedLayoutSchema,
+    withValidFilters(
+      Object.fromEntries(
+        Object.entries({ ...stored, ...patch }).filter(
+          ([part, value]) =>
+            value !== null || !CLEARABLE_LAYOUT_PART_NAMES.has(part),
+        ),
       ),
     ),
   );

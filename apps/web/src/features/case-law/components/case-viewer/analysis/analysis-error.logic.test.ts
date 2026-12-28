@@ -12,8 +12,8 @@ import {
 import {
   ORGANIZATION_PROVIDER_KEYS,
   providerLabel as organizationProviderLabel,
-} from "@/components/ai-config-role-models.logic";
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
+} from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import ar from "@/i18n/langs/ar.json";
 import cs from "@/i18n/langs/cs.json";
 import de from "@/i18n/langs/de.json";

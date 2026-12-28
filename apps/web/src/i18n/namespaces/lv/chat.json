@@ -24,6 +24,10 @@
     "title": "Izmantojiet stella savā AI asistentā"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} ziņo par norēķinu problēmu. Pārbaudiet kredītu atlikumu un maksājumu datus pie pakalpojumu sniedzēja un mēģiniet vēlreiz.",
+      "key": "{provider} nepieņem API atslēgu. Nomainiet to AI iestatījumos."
+    },
     "chooseRewriteInstruction": "Pārrakstīšanas iespējas",
     "editWithAI": "Rediģēt ar AI",
     "enterRewriteInstruction": "Ievadiet pārformulēšanas norādījumus.",
@@ -198,7 +202,7 @@
       "externalMcpToolQuestion": "Vai stella drīkst palaist rīku “{tool}” pakalpojumā {provider}?",
       "memory": {
         "noMatter": "Netiks saglabāts: šai tērzēšanai nav lietas",
-        "onlyYou": "Manas piezīmes, redzamas tikai jums",
+        "onlyYou": "Jūsu atmiņa, redzama tikai jums",
         "replaces": "Aizstāj",
         "savedIn": "Saglabāšanas vieta"
       },
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Aģenta izpildes šeit nav pieejamas. Sazinieties ar darba telpas administratoru.",
     "sendErrorAnonymizationBlocked": "stella nevarēja anonimizēt vienu pielikumu, tāpēc nekas netika nosūtīts. Noņemiet failu vai nosūtiet šo ziņu bez anonimizācijas.",
     "sendErrorAnonymizationFailed": "stella nevarēja anonimizēt šo ziņu, tāpēc nekas netika nosūtīts. Pēc brīža mēģiniet vēlreiz.",
+    "sendErrorAnonymizationLimit": "Šajā tērzēšanā vairs nevar anonimizēt citus vārdus un datus. Lūdzu, turpiniet jaunā tērzēšanā.",
     "sendErrorAnonymizedToolMedia": "Šajā tērzēšanā ir rīka attēls vai fails, ko stella nevar anonimizēt, tāpēc nekas netika nosūtīts. Sāciet jaunu tērzēšanu vai nosūtiet šo ziņu bez anonimizācijas.",
     "sendErrorAttachmentNoText": "Pievienotajā failā nav teksta, ko stella varētu izlasīt. Noņemiet to vai pievienojiet citu failu.",
     "sendErrorAttachmentUnreadable": "Vienu pielikumu neizdevās nolasīt. Iespējams, fails pēc pievienošanas tika pārvietots vai mainīts. Noņemiet failu, pievienojiet to vēlreiz un pēc tam nosūtiet ziņu.",
@@ -1299,7 +1304,7 @@
     "workedFor": "Apstrādes laiks: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Pievienojiet piezīmi, kas asistentam jāatceras…",
+    "addPlaceholder": "Pievienot atmiņai",
     "alreadyExistsToast": "Šī atmiņa jau ir saglabāta",
     "archivedEmpty": "Nav arhivētu atmiņu.",
     "archivedToast": "Atmiņa arhivēta",
@@ -1312,11 +1317,11 @@
     "enterMemory": "Ievadiet tekstu, ko vēlaties saglabāt atmiņā.",
     "everywhere": {
       "action": "Izmantot visās manās lietās",
-      "alreadySaved": "Tāda pati piezīme jau ir saglabāta visām jūsu lietām. Dzēsiet šo kopiju vai atjaunojiet otru, ja tā ir arhivēta.",
-      "changed": "Šī piezīme pa to laiku ir mainījusies. Pārbaudiet to un mēģiniet vēlreiz.",
-      "description": "Asistents varēs izmantot šo piezīmi katrā lietā, pie kuras strādājat. To redzat tikai jūs. Pārbaudiet, vai tajā nav konfidenciālas informācijas no vienas lietas.",
-      "doneToast": "Piezīme tagad attiecas uz visām jūsu lietām",
-      "title": "Vai izmantot šo piezīmi visās jūsu lietās?"
+      "alreadySaved": "Tāda pati informācija jau ir saglabāta visām jūsu lietām. Dzēsiet šo kopiju vai atjaunojiet otru, ja tā ir arhivēta.",
+      "changed": "Šī informācija pa to laiku ir mainījusies. Pārbaudiet to un mēģiniet vēlreiz.",
+      "description": "Asistents varēs izmantot šo informāciju katrā lietā, pie kuras strādājat. To redzat tikai jūs. Pārbaudiet, vai tajā nav konfidenciālas informācijas no vienas lietas.",
+      "doneToast": "Informācija tagad attiecas uz visām jūsu lietām",
+      "title": "Vai izmantot šo informāciju visās jūsu lietās?"
     },
     "kinds": {
       "decision": "Lēmums",
@@ -1345,8 +1350,7 @@
     "suggestionsTitle": "Ieteikumi",
     "tabs": {
       "firm": "Komandas bibliotēka",
-      "matter": "Šī lieta",
-      "mine": "Manas piezīmes"
+      "matter": "Šī lieta"
     },
     "useInAnswers": "Izmantot atmiņu atbildēs",
     "useInAnswersDescription": "Asistents balstās uz saglabāto atmiņu un var saglabāt vai ieteikt jaunus ierakstus. Izslēgts, tas nedara ne vienu, ne otru, bet joprojām ievēro jūsu biroja norādījumus.",

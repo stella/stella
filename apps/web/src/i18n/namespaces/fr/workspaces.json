@@ -992,7 +992,9 @@
       "fileCount": "{count, plural, one {# fichier} other {# fichiers} many {# fichiers}}",
       "matchingFileCount": "{count, plural, one {# fichier correspondant} other {# fichiers correspondants} many {# fichiers correspondants}}",
       "moveToRoot": "Déposez ici pour déplacer à la racine",
-      "newSubfolder": "Nouveau sous-dossier"
+      "newSubfolder": "Nouveau sous-dossier",
+      "sharedColumns": "Les modifications sont visibles par tous les utilisateurs de cette vue.",
+      "standardColumns": "Utiliser les colonnes standard"
     },
     "filters": {
       "chips": {

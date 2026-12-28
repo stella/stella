@@ -398,7 +398,6 @@ type PendingTextMessageKey =
   | "memory.searchPlaceholder"
   | "memory.tabs.firm"
   | "memory.tabs.matter"
-  | "memory.tabs.mine"
   | "memory.useInAnswers"
   | "memory.useInAnswersDescription"
   | "memory.views.archived"
