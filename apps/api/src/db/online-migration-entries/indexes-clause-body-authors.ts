@@ -1,6 +1,6 @@
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
-const INTRODUCED_BY = "20261228000500_clause_autosave_history";
+const INTRODUCED_BY = "20261228235815_clause_autosave_history";
 
 // Deleting a user must find attributed rows even before any writers
 // populate the new references.
