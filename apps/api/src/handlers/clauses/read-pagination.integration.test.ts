@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   describe,
   expect,
@@ -52,10 +53,15 @@ beforeAll(async () => {
   });
 });
 
-afterAll(async () => {
+// Both searches and paginated reads use the category, in either test order.
+afterEach(async () => {
   if (seededClauseIds.length > 0) {
     await testDb.delete(clauses).where(inArray(clauses.id, seededClauseIds));
+    seededClauseIds.length = 0;
   }
+});
+
+afterAll(async () => {
   await testDb
     .delete(clauseCategories)
     .where(inArray(clauseCategories.id, [categoryId]));

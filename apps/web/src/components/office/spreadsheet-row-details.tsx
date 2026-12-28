@@ -39,7 +39,7 @@ export const SpreadsheetRowDetails = ({
       <div className="mx-auto w-full max-w-2xl p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <Heading level={1} variant="title" aria-live="polite">
-            {t("workspaces.files.rowNumber", { number: row.index })}
+            {t("workspaces.files.rowNumber", { number: String(row.index) })}
           </Heading>
           <div className="flex items-center gap-2">
             <Button
