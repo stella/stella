@@ -137,6 +137,12 @@ describe("a value", () => {
     expect(
       foundIn("info@harbourline.example", "Info@Harbourline.example"),
     ).toEqual(["info@harbourline.example"]);
+    expect(
+      foundIn(
+        "3f2b8c1e-9a4d-4c7b-8e21-5d6f7a8b9c0d",
+        "3F2B8C1E-9A4D-4C7B-8E21-5D6F7A8B9C0D",
+      ),
+    ).toEqual(["3f2b8c1e-9a4d-4c7b-8e21-5d6f7a8b9c0d"]);
   });
 
   test("is found whole where a shorter one is written in it", () => {
