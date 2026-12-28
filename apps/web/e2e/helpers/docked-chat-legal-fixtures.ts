@@ -229,6 +229,35 @@ export const installDockedLegalFixtures = async (page: Page) => {
       reply: decisionBySlug(decision),
     },
     {
+      pathname: "/v1/case/decisions",
+      reply: apiJson("v1/case/decisions", "get", {
+        items: [
+          {
+            id: decision.id,
+            caseNumber: decision.caseNumber,
+            caseNumberType: decision.caseNumberType,
+            slug: decision.slug,
+            ecli: decision.ecli,
+            court: decision.court,
+            courtAbbreviation: decision.courtAbbreviation,
+            courtTier: decision.courtTier,
+            country: decision.country,
+            language: decision.language,
+            languageAlternates: decision.languageAlternates,
+            decisionDate: decision.decisionDate,
+            decisionType: decision.decisionType,
+            sourceUrl: decision.sourceUrl,
+            headnote: decision.headnote,
+            citationCount: decision.citationCount,
+            createdAt: decision.createdAt,
+            decisionTypeKind: "judgment",
+          },
+        ],
+        limit: 50,
+        nextCursor: null,
+      }),
+    },
+    {
       pathname: "/v1/case/browse/courts",
       reply: apiJson("v1/case/browse/courts", "get", {
         courts: [decision.court],
@@ -239,7 +268,7 @@ export const installDockedLegalFixtures = async (page: Page) => {
       pathname: "/v1/case/browse/calendar",
       reply: apiJson("v1/case/browse/calendar", "get", {
         level: "years",
-        periods: [{ value: 2024, count: 1 }],
+        periods: [{ value: 2026, count: 0 }],
         undated: 0,
       }),
     },
@@ -251,6 +280,16 @@ export const installDockedLegalFixtures = async (page: Page) => {
   await page.route(
     (url) =>
       url.origin === E2E_API_ORIGIN &&
+      (url.pathname !== "/v1/case/decisions" ||
+        (url.searchParams.get("country") === decision.country &&
+          url.searchParams.get("court") === decision.court &&
+          url.searchParams.get("sort") === "newest" &&
+          url.searchParams.get("limit") === "50" &&
+          [...url.searchParams.keys()].every((key) =>
+            ["country", "court", "sort", "limit", "readingLanguages"].includes(
+              key,
+            ),
+          ))) &&
       reads.some(({ pathname }) => pathname === url.pathname),
     async (route) => {
       if (route.request().method() !== "GET") {

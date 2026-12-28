@@ -233,11 +233,7 @@ export const CollectionEmpty = (props: CollectionEmptyProps): ReactNode => {
     );
   }
 
-  if (
-    props.layout === "page" &&
-    reason.kind === "no-matches" &&
-    props.elsewhere !== null
-  ) {
+  if (reason.kind === "no-matches" && props.elsewhere !== null) {
     return (
       <div
         className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-8"
