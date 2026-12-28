@@ -26,6 +26,7 @@ import {
 import {
   buildEso9Table,
   buildInvoiceLinesTable,
+  buildInvoicePaymentsTable,
   buildInvoiceSummaryTable,
   type InvoiceTableCell,
 } from "./tables";
@@ -301,12 +302,116 @@ describe("LEDES 1998B", () => {
 });
 
 describe("invoice summary settlement", () => {
-  const amount = (amountMinor: number): InvoiceTableCell => ({
+  const amount = (amountMinor: number, currency = "CZK"): InvoiceTableCell => ({
     type: "amount",
-    currency: "CZK",
+    currency,
     amountMinor,
   });
   const text = (value: string): InvoiceTableCell => ({ type: "text", value });
+
+  const receipt = {
+    origin: "recorded",
+    method: "bank_transfer",
+    amount: 1250,
+    paidOn: "2026-10-04",
+    voidedAt: null,
+  } as const;
+
+  test("keeps payment evidence distinct from paid marks, credits and legacy settlements", () => {
+    const marked = {
+      ...CREDIT_NOTE,
+      status: "paid" as const,
+      paidDate: "2026-11-20",
+    };
+    const ledger = new Map([
+      [
+        DOMESTIC_INVOICE.id,
+        { payments: [receipt, receipt], creditedAmount: 0 },
+      ],
+      [
+        EURO_INVOICE.id,
+        {
+          payments: [{ ...receipt, origin: "legacy" as const }],
+          creditedAmount: 0,
+        },
+      ],
+      [marked.id, { payments: [], creditedAmount: 0 }],
+      [
+        ADVANCE_INVOICE.id,
+        {
+          payments: [],
+          creditedAmount: ADVANCE_INVOICE.totals.grossAmountMinor,
+        },
+      ],
+    ]);
+    const records = [DOMESTIC_INVOICE, EURO_INVOICE, marked, ADVANCE_INVOICE];
+    const { rows } = buildInvoicePaymentsTable({ records, ledger }, "en");
+    const recorded = [
+      text("Recorded"),
+      text(receipt.paidOn),
+      text("Bank transfer"),
+      amount(receipt.amount),
+    ];
+    expect(rows.map((row) => row.slice(-4))).toEqual([
+      recorded,
+      recorded,
+      [
+        text("Legacy settlement"),
+        text(""),
+        text(""),
+        amount(receipt.amount, "EUR"),
+      ],
+      [text("Unverified"), text(""), text(""), text("")],
+    ]);
+    expect(
+      buildInvoicePaymentsTable(
+        { records: [{ ...DOMESTIC_INVOICE, status: "void" }], ledger },
+        "cs",
+      ).rows,
+    ).toEqual([]);
+    expect(
+      buildInvoicePaymentsTable(
+        { records: [DOMESTIC_INVOICE], ledger: new Map() },
+        "cs",
+      ).rows[0]?.slice(-4),
+    ).toEqual([text("Neověřeno"), text(""), text(""), text("")]);
+  });
+
+  test("invoice payment rows conserve signed cash by document", async () => {
+    await assertProperty(
+      "invoice payment rows conserve signed cash by document",
+      fc.property(
+        fc.constantFrom(DOMESTIC_INVOICE, CREDIT_NOTE, ADVANCE_INVOICE),
+        fc.array(
+          fc.record({
+            amount: fc.integer({ min: 1, max: 100_000 }),
+            voidedAt: fc.constantFrom(null, new Date(0)),
+          }),
+          { maxLength: 30 },
+        ),
+        (record, entries) => {
+          const payments = entries.map((entry) => ({ ...receipt, ...entry }));
+          const ledger = new Map([
+            [record.id, { payments, creditedAmount: 0 }],
+          ]);
+          const input = { records: [record], ledger };
+          const { rows } = buildInvoicePaymentsTable(input, "cs");
+          const active = entries.filter((entry) => entry.voidedAt === null);
+          const sign = record.documentType === "credit_note" ? -1 : 1;
+          expect(rows.map((row) => row.at(-1))).toEqual(
+            active.map((entry) => amount(sign * entry.amount)),
+          );
+          const total = active.reduce(
+            (sum, entry) => sum + sign * entry.amount,
+            0,
+          );
+          expect(buildInvoiceSummaryTable(input, "cs").rows[0]?.at(-4)).toEqual(
+            amount(total),
+          );
+        },
+      ),
+    );
+  });
 
   test("matches payments by document, excludes voids and keeps refunds out of receivables", () => {
     const records = [DOMESTIC_INVOICE, CREDIT_NOTE];

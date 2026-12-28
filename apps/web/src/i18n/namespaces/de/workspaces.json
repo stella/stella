@@ -992,7 +992,9 @@
       "fileCount": "{count, plural, one {# Datei} other {# Dateien}}",
       "matchingFileCount": "{count, plural, one {# passende Datei} other {# passende Dateien}}",
       "moveToRoot": "Hier ablegen, um auf die oberste Ebene zu verschieben",
-      "newSubfolder": "Neuer Unterordner"
+      "newSubfolder": "Neuer Unterordner",
+      "sharedColumns": "Alle, die diese Ansicht nutzen, sehen die Änderungen.",
+      "standardColumns": "Standardspalten verwenden"
     },
     "filters": {
       "chips": {

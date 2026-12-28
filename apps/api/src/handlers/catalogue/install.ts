@@ -94,9 +94,7 @@ const installBundledSkill = createSafeRootHandler(
       memberRole,
       safeDb,
       scope,
-      session,
       slug: body.slug,
-      user,
     });
     if (Result.isError(preflightResult)) {
       return yield* Result.err(preflightResult.error);

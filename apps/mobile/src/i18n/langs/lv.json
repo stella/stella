@@ -655,6 +655,7 @@
       "read": "Tikai lasīšanai",
       "releaseRequest": "Kāds cits vēlas rediģēt šo dokumentu. Vai pabeigt rediģēšanu, lai šī persona varētu sākt?",
       "resumed": "Šim dokumentam ir nepabeigts labojums, tāpēc tas turpinās no turienes. Tikko ierakstītais netika saglabāts.",
+      "resumedBehind": "Šim dokumentam ir nepabeigts labojums, tāpēc tas turpinās no turienes. Tā pamatā ir versija {baseVersion}; pašreizējā jau ir versija {currentVersion}. Tikko ierakstītais netika saglabāts.",
       "saved": "Saglabāts",
       "saving": "Saglabā…",
       "start": "Rediģēt tieši",

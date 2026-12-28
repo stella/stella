@@ -24,6 +24,10 @@
     "title": "Používejte aplikaci stella ve svém AI asistentovi"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} hlásí problém s platbou. Zkontrolujte u poskytovatele kredit a platební údaje a zkuste to znovu.",
+      "key": "{provider} nepřijímá klíč API. Vyměňte ho v nastavení AI."
+    },
     "chooseRewriteInstruction": "Možnosti úpravy",
     "editWithAI": "Upravit pomocí AI",
     "enterRewriteInstruction": "Zadejte pokyny k přeformulování.",
@@ -198,7 +202,7 @@
       "externalMcpToolQuestion": "Může stella spustit nástroj „{tool}“ v {provider}?",
       "memory": {
         "noMatter": "Neuloží se: tento chat nemá spis",
-        "onlyYou": "Moje poznámky, vidíte je jen vy",
+        "onlyYou": "Vaše paměť, vidíte ji jen vy",
         "replaces": "Nahrazuje",
         "savedIn": "Uloží se do"
       },
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Běhy agenta tu nejsou k dispozici. Obraťte se na správce pracovního prostoru.",
     "sendErrorAnonymizationBlocked": "stella nedokázala anonymizovat jednu přílohu, takže se nic neodeslalo. Odeberte soubor, nebo odešlete zprávu bez anonymizace.",
     "sendErrorAnonymizationFailed": "stella nedokázala tuto zprávu anonymizovat, takže se nic neodeslalo. Zkuste to za chvíli znovu.",
+    "sendErrorAnonymizationLimit": "Tento chat už nedokáže anonymizovat další jména a údaje. Pokračujte prosím v novém chatu.",
     "sendErrorAnonymizedToolMedia": "Tento chat obsahuje obrázek nebo soubor z nástroje, který stella neumí anonymizovat, takže se nic neodeslalo. Začněte nový chat, nebo odešlete zprávu bez anonymizace.",
     "sendErrorAttachmentNoText": "V přiloženém souboru není text, který by stella dokázala přečíst. Odeberte ho, nebo přiložte jiný soubor.",
     "sendErrorAttachmentUnreadable": "Jednu přílohu se nepodařilo načíst. Soubor se po přiložení mohl přesunout nebo změnit. Odeberte soubor, přiložte ho znovu a pak zprávu odešlete.",
@@ -997,8 +1002,7 @@
       "sharedWithPerson": "Sdíleno s uživatelem {name}",
       "sharing": "Sdílení…",
       "stopSharingWithMatter": "Přestat sdílet se všemi v tomto spisu",
-      "title": "Sdílet tento chat",
-      "whoHasAccess": "Kdo má přístup"
+      "title": "Sdílet tento chat"
     },
     "signInToChat": "Přihlaste se a chatujte o tomto dokumentu",
     "signInToChatAbout": "Přihlaste se a chatujte o",
@@ -1299,7 +1303,7 @@
     "workedFor": "Doba zpracování: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Přidejte poznámku, kterou si má asistent zapamatovat…",
+    "addPlaceholder": "Přidat do paměti",
     "alreadyExistsToast": "Tato paměť je již uložená",
     "archivedEmpty": "Žádné archivované paměti.",
     "archivedToast": "Paměť byla archivována",
@@ -1312,12 +1316,17 @@
     "enterMemory": "Zadejte text, který chcete uložit do paměti.",
     "everywhere": {
       "action": "Používat ve všech mých spisech",
-      "alreadySaved": "Stejná poznámka už je uložená pro všechny vaše spisy. Smažte tuto kopii, nebo obnovte tu druhou, pokud je archivovaná.",
-      "changed": "Poznámka se mezitím změnila. Zkontrolujte ji a zkuste to znovu.",
-      "description": "Asistent bude moci tuto poznámku použít ve všech spisech, na kterých pracujete. Uvidíte ji jen vy. Zkontrolujte, že neobsahuje nic důvěrného z jednoho spisu.",
-      "doneToast": "Poznámka teď platí ve všech vašich spisech",
-      "title": "Používat tuto poznámku ve všech vašich spisech?"
+      "alreadySaved": "Stejná informace už je uložená pro všechny vaše spisy. Smažte tuto kopii, nebo obnovte tu druhou, pokud je archivovaná.",
+      "changed": "Informace se mezitím změnila. Zkontrolujte ji a zkuste to znovu.",
+      "description": "Asistent bude moci tuto informaci použít ve všech spisech, na kterých pracujete. Uvidíte ji jen vy. Zkontrolujte, že neobsahuje nic důvěrného z jednoho spisu.",
+      "doneToast": "Informace teď platí ve všech vašich spisech",
+      "title": "Používat tuto informaci ve všech vašich spisech?"
     },
+    "exampleDate": "Datum piš ve tvaru 28. prosince 2026.",
+    "exampleEmail": "E-maily klientům začínej odpovědí.",
+    "examples": "Příklady",
+    "firmInstruction": "Pokyny kanceláře platí i při vypnuté paměti.",
+    "intro": "Co si stella pamatuje o vaší práci",
     "kinds": {
       "decision": "Rozhodnutí",
       "instruction": "Pokyn",
@@ -1327,9 +1336,13 @@
     "matterPicker": {
       "empty": "Vyberte spis, abyste zobrazili jeho paměť."
     },
+    "off": "Platí jen pokyny kanceláře. Chat nebude nic ukládat do paměti ani navrhovat k uložení.",
     "pageTitle": "Paměť",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Platí jen pro: {matters}",
+    "readOnly": "Jen pro čtení",
+    "remember": "Zapamatovat si",
+    "remove": "Odebrat z paměti",
     "restoredToast": "Paměť byla obnovena",
     "searchEmpty": "V paměti nic neodpovídá „{query}“.",
     "searchPlaceholder": "Hledat v paměti…",
@@ -1341,14 +1354,8 @@
     "suggestions": {
       "reviewing": "Ukládá se vaše rozhodnutí…"
     },
-    "suggestionsDescription": "Asistent navrhuje zapamatovat si tyto poznámky. Přijetím je uložíte, odmítnutím zahodíte.",
-    "suggestionsTitle": "Návrhy",
-    "tabs": {
-      "firm": "Knihovna týmu",
-      "matter": "Tento spis",
-      "mine": "Moje poznámky"
-    },
-    "useInAnswers": "Používat paměť v odpovědích",
+    "suggestionsTitle": "Zapamatovat si to?",
+    "useInAnswers": "Používat v odpovědích",
     "useInAnswersDescription": "Asistent vychází z uložené paměti a může ukládat nebo navrhovat nové položky. Po vypnutí nedělá ani jedno, pokyny vaší kanceláře ale dodržuje dál.",
     "views": {
       "archived": "Archivované"

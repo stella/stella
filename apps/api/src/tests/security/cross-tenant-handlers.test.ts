@@ -48,6 +48,7 @@ import { createTestState } from "@stll/test-state";
 
 import { member, user as authUser } from "@/api/db/auth-schema";
 import {
+  agentSkillGrants,
   agentSkills,
   auditLogs,
   billingArrangements,
@@ -2350,7 +2351,7 @@ const isolationCases: IsolationCase[] = [
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(listDataExports, workspaceA, { query: {} }),
     runBPositive: async ({ workspaceB }) =>
-      await asOrganizationBExportAdmin(
+      await asOrganizationBAdmin(
         async () =>
           await runHandler(listDataExports, workspaceB, { query: {} }),
       ),
@@ -2364,7 +2365,7 @@ const isolationCases: IsolationCase[] = [
         params: { exportId: dataExportB },
       }),
     runBPositive: async ({ workspaceB }) =>
-      await asOrganizationBExportAdmin(
+      await asOrganizationBAdmin(
         async () =>
           await runHandler(readDataExport, workspaceB, {
             params: { exportId: dataExportB },
@@ -5083,7 +5084,9 @@ const isolationCases: IsolationCase[] = [
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(listCatalogue, workspaceA, {}),
     runBPositive: async ({ workspaceB }) =>
-      await runHandler(listCatalogue, workspaceB, {}),
+      await asOrganizationBAdmin(
+        async () => await runHandler(listCatalogue, workspaceB, {}),
+      ),
     expectDenied: (result) => {
       expect(getStatusCode(result)).toBeNull();
       const entries = recordField(result, "entries");
@@ -6071,6 +6074,15 @@ testState.beforeAll(async () => {
     contentHash: sha256Hex("isolation-skill-b"),
     body: "Skill B instructions",
   });
+  // The same person tests this skill as an editor in B, never through A.
+  await testDb.insert(agentSkillGrants).values({
+    organizationId: ids.orgB,
+    skillId: agentSkillB,
+    granteeType: "user",
+    granteeUserId: ids.userA1,
+    tier: "edit",
+    createdBy: ids.userB1,
+  });
   const blindTestPacket = await encryptContent(
     ids.orgB,
     JSON.stringify({ documents: [] } satisfies StoredPacket),
@@ -6387,10 +6399,11 @@ type TestEndpoint<TContext> =
   | ((context: TContext) => Promise<unknown>);
 
 /**
- * A stored export is read only by someone who holds export permission now,
- * so organization B's positive read runs while its member is an admin.
+ * Some reads ask the database for the member's role now, such as a stored
+ * export or a handle to delete a skill, so organization B's positive read
+ * runs while its member is an admin.
  */
-const asOrganizationBExportAdmin = async <T>(run: () => Promise<T>) => {
+const asOrganizationBAdmin = async <T>(run: () => Promise<T>) => {
   await testDb
     .update(member)
     .set({ role: "admin" })

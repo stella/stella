@@ -86,6 +86,7 @@ export const ENUM_COLUMN_ROLES = {
   case_law_analysis_failures: {
     code: ATTRIBUTE,
     key_source: ATTRIBUTE,
+    settings_failure: ATTRIBUTE,
   },
   case_law_browse_facet_counts: {
     kind: ATTRIBUTE,

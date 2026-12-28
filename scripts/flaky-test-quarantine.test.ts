@@ -420,12 +420,19 @@ test("independent suites retain quarantine setup after an earlier step fails", (
   if (setup === undefined || suite === undefined) {
     throw new TypeError("Suite and preceding quarantine setup are required");
   }
-  for (const checkout of ["success", "failure", "skipped"]) {
+  for (const [checkout, retry] of [
+    ["success", "skipped"],
+    ["failure", "success"],
+    ["failure", "failure"],
+    ["failure", "skipped"],
+    ["skipped", "skipped"],
+  ] as const) {
     for (const failure of [false, true]) {
       for (const cancelled of [false, true]) {
         const context = {
           values: {
             "steps.checkout.outcome": checkout,
+            "steps.checkout-retry.outcome": retry,
             "steps.test-services.outcome": "success",
             "needs.ci-plan.outputs.valkey_suites_required": "true",
             "github.event_name": "workflow_dispatch",
@@ -438,7 +445,8 @@ test("independent suites retain quarantine setup after an earlier step fails", (
             cancelled,
           },
         };
-        const runnable = checkout === "success" && !cancelled;
+        const runnable =
+          (checkout === "success" || retry === "success") && !cancelled;
         expect(evaluate(String(suite["if"]), context)).toBe(runnable);
         expect(
           evaluate(

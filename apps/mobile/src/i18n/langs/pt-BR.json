@@ -655,6 +655,7 @@
       "read": "Somente leitura",
       "releaseRequest": "Outra pessoa quer editar este documento. Deseja concluir a edição para que ela possa começar?",
       "resumed": "Você tem uma edição não concluída deste documento, então ela continua de onde parou. O que você acabou de digitar não foi mantido.",
+      "resumedBehind": "Você tem uma edição não concluída deste documento, então ela continua de onde parou. Ela parte da versão {baseVersion}; a versão atual agora é a {currentVersion}. O que você acabou de digitar não foi mantido.",
       "saved": "Salvo",
       "saving": "Salvando…",
       "start": "Editar diretamente",

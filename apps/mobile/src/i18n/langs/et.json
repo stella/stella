@@ -655,6 +655,7 @@
       "read": "Kirjutuskaitstud",
       "releaseRequest": "Keegi teine soovib seda dokumenti redigeerida. Kas lõpetad redigeerimise, et ta saaks alustada?",
       "resumed": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. Äsja kirjutatut ei säilitatud.",
+      "resumedBehind": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. See põhineb versioonil {baseVersion}; praegune on juba versioon {currentVersion}. Äsja kirjutatut ei säilitatud.",
       "saved": "Salvestatud",
       "saving": "Salvestamine…",
       "start": "Muuda otse",

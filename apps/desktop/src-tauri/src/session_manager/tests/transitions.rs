@@ -236,7 +236,7 @@ impl Bench {
       .manager
       .lock()
       .await
-      .close_remote_session_public(id, "closed")
+      .close_remote_session_public(id, RemoteEnd::Closed)
       .await
   }
 
@@ -686,7 +686,7 @@ async fn a_remote_close_ends_the_session_unless_a_finalize_decides() {
       FinalizeResult::Finalized { version_number: 2 },
       FinalizeResult::NoChanges,
       FinalizeResult::Error("offline".into()),
-      FinalizeResult::SessionClosed("closed".into()),
+      FinalizeResult::SessionClosed(RemoteEnd::Closed),
     ] {
       let bench = Bench::new().await;
       let input = bench.start_finalize(SAVED).await;
@@ -852,6 +852,7 @@ async fn a_reopened_session_starts_over() {
         file_type: DesktopEditFileType::Docx,
         file_name: format!("{SAVED}.docx"),
         last_checkpoint_at: None,
+        newer_version_number: None,
         resumed_from_checkpoint: false,
         session_id: SAVED.into(),
         session_token: "token".into(),

@@ -12,6 +12,8 @@ import {
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { createTestClock } from "@stll/test-kit";
+
 import {
   oauthAccessToken,
   oauthConsent,
@@ -28,7 +30,6 @@ import {
 } from "@/api/lib/auth/auth-paths";
 import { toSafeId } from "@/api/lib/branded-types";
 import { resetLogSinkForTesting } from "@/api/lib/observability/logger";
-import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
 import { resolveMachineApiKeySession } from "@/api/mcp/api-key-auth";
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
@@ -54,6 +55,7 @@ import type {
 } from "@/api/tests/helpers/oauth-grant";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
+import { startChatRun } from "@/api/tests/helpers/start-chat-run";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const routeServer = serveRoutesForTest(meRoute);
@@ -86,6 +88,7 @@ const connectionsSchema = v.looseObject({
     v.looseObject({
       id: v.string(),
       clientId: v.string(),
+      brand: v.nullable(v.string()),
       referenceId: v.nullable(v.string()),
     }),
   ),
@@ -378,12 +381,11 @@ describe("disconnecting a connected app", () => {
       owner.userId,
       organization.id,
     );
-    const agentRunToken = await mintAgentRunToken({
-      kind: "standalone",
-      userId: toSafeId<"user">(owner.userId),
-      organizationId: toSafeId<"organization">(organization.id),
-      runId: Bun.randomUUIDv7(),
-      workspaceIds: [],
+    const agentRun = await startChatRun(testDb, {
+      owner: {
+        userId: toSafeId<"user">(owner.userId),
+        organizationId: toSafeId<"organization">(organization.id),
+      },
     });
 
     expect(
@@ -447,7 +449,7 @@ describe("disconnecting a connected app", () => {
     expect(await opensSession(keptGrant.accessToken)).toBe(true);
     expect(await opensSession(otherUserGrant.accessToken)).toBe(true);
     expect(await opensSession(delegatedToken)).toBe(true);
-    expect(await opensSession(agentRunToken.token)).toBe(true);
+    expect(await opensSession(agentRun.token)).toBe(true);
 
     const reconnectedGrant = await grantOAuthClient(owner, disconnectedClient);
     expect(await opensSession(reconnectedGrant.accessToken)).toBe(true);
@@ -575,6 +577,54 @@ describe("disconnecting a connected app", () => {
         })
       ).ok,
     ).toBe(true);
+  });
+
+  test("lists a verified product separately from a connection with the same display name", async () => {
+    const browser = await signInHuman(
+      `connection-brands-${Bun.randomUUIDv7()}@stella.dev`,
+    );
+    const hosted = await registerOAuthClient(undefined, "none", {
+      clientName: "Claude",
+      redirectUri: "https://claude.ai/api/mcp/auth_callback",
+    });
+    const other = await registerOAuthClient(undefined, "none", {
+      clientName: "Claude",
+    });
+    const createdAt = new Date(createTestClock().now());
+    await testDb.insert(oauthConsent).values(
+      [hosted, other].map(({ clientId }) => ({
+        id: Bun.randomUUIDv7(),
+        clientId,
+        userId: browser.userId,
+        referenceId: null,
+        scopes: ["openid"],
+        createdAt,
+        updatedAt: createdAt,
+      })),
+    );
+
+    const connections = await listConnections(browser);
+    expect(connections).toHaveLength(2);
+    expect(connections).toContainEqual(
+      expect.objectContaining({ clientId: hosted.clientId, brand: "claude" }),
+    );
+    expect(connections).toContainEqual(
+      expect.objectContaining({ clientId: other.clientId, brand: null }),
+    );
+    for (const connection of connections) {
+      expect(Object.keys(connection).toSorted()).toEqual([
+        "brand",
+        "clientIcon",
+        "clientId",
+        "clientName",
+        "clientUri",
+        "createdAt",
+        "id",
+        "organizationName",
+        "referenceId",
+        "scopes",
+      ]);
+    }
   });
 
   test("records a disconnect without an organization in account history", async () => {

@@ -899,6 +899,7 @@ test("the balance still reflects an issued credit after voiding a payment", asyn
             status: "sent",
             invoiceDate: "2026-01-08",
             refundedAmount: cents(0),
+            final: false,
           },
         ],
       },

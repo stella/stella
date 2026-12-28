@@ -132,6 +132,7 @@ describe("stored official rate history", () => {
         dueDate: "2024-06-20",
         endDate: "2024-08-15",
         payments: [],
+        expenses: [],
       },
       { "cz-cnb-repo": history },
     );
@@ -215,6 +216,7 @@ describe("stored official rate history", () => {
           dueDate: "2026-12-30",
           endDate: "2027-01-02",
           payments: [],
+          expenses: [],
         },
         { "de-bundesbank-base": history },
       );

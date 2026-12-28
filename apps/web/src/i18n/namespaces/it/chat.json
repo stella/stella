@@ -24,6 +24,10 @@
     "title": "Usa stella nel tuo assistente AI"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} segnala un problema di fatturazione. Controlla il credito e i dati di pagamento presso il provider, poi riprova.",
+      "key": "{provider} non accetta la chiave API. Sostituiscila nelle impostazioni AI."
+    },
     "chooseRewriteInstruction": "Opzioni di riscrittura",
     "editWithAI": "Modifica con AI",
     "enterRewriteInstruction": "Inserisci le istruzioni per la riscrittura.",
@@ -198,7 +202,7 @@
       "externalMcpToolQuestion": "stella può eseguire «{tool}» in {provider}?",
       "memory": {
         "noMatter": "Non verrà salvato: questa chat non ha una pratica",
-        "onlyYou": "Le mie note, visibili solo a te",
+        "onlyYou": "La tua memoria, visibile solo a te",
         "replaces": "Sostituisce",
         "savedIn": "Salvato in"
       },
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Le esecuzioni dell’agente non sono disponibili qui. Contatta l’amministratore dello spazio di lavoro.",
     "sendErrorAnonymizationBlocked": "stella non è riuscita ad anonimizzare un allegato, quindi non è stato inviato nulla. Rimuovi il file o invia il messaggio senza anonimizzazione.",
     "sendErrorAnonymizationFailed": "stella non è riuscita ad anonimizzare questo messaggio, quindi non è stato inviato nulla. Riprova tra poco.",
+    "sendErrorAnonymizationLimit": "Questa chat non può anonimizzare altri nomi e dati. Continua in una nuova chat.",
     "sendErrorAnonymizedToolMedia": "Questa chat contiene un’immagine o un file di uno strumento che stella non può anonimizzare, quindi non è stato inviato nulla. Inizia una nuova chat o invia questo messaggio senza anonimizzazione.",
     "sendErrorAttachmentNoText": "Un file allegato non contiene testo leggibile da stella. Rimuovilo o allega un altro file.",
     "sendErrorAttachmentUnreadable": "Non è stato possibile leggere un allegato. Il file potrebbe essere stato spostato o modificato dopo che l’hai allegato. Rimuovi il file, allegalo di nuovo, poi invia.",
@@ -997,8 +1002,7 @@
       "sharedWithPerson": "Condivisa con {name}",
       "sharing": "Condivisione in corso…",
       "stopSharingWithMatter": "Interrompi la condivisione con tutti i membri di questa pratica",
-      "title": "Condividi questa chat",
-      "whoHasAccess": "Chi ha accesso"
+      "title": "Condividi questa chat"
     },
     "signInToChat": "Accedi per chattare su questo documento",
     "signInToChatAbout": "Accedi per chattare su",
@@ -1299,7 +1303,7 @@
     "workedFor": "Tempo di elaborazione: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Aggiungi una nota che l’assistente deve ricordare…",
+    "addPlaceholder": "Aggiungi alla memoria",
     "alreadyExistsToast": "Questa memoria è già salvata",
     "archivedEmpty": "Nessuna memoria archiviata.",
     "archivedToast": "Memoria archiviata",
@@ -1312,12 +1316,17 @@
     "enterMemory": "Inserisci il testo che vuoi ricordare.",
     "everywhere": {
       "action": "Usa in tutte le mie pratiche",
-      "alreadySaved": "La stessa nota è già salvata per tutte le tue pratiche. Elimina questa copia o ripristina l’altra se è archiviata.",
-      "changed": "Questa nota è cambiata nel frattempo. Controllala e riprova.",
-      "description": "L’assistente potrà usare questa nota in tutte le pratiche su cui lavori. Solo tu puoi vederla. Controlla che non contenga nulla di riservato relativo a una singola pratica.",
-      "doneToast": "La nota ora vale in tutte le tue pratiche",
-      "title": "Usare questa nota in tutte le tue pratiche?"
+      "alreadySaved": "La stessa informazione è già salvata per tutte le tue pratiche. Elimina questa copia o ripristina l’altra se è archiviata.",
+      "changed": "Questa informazione è cambiata nel frattempo. Controllala e riprova.",
+      "description": "L’assistente potrà usare questa informazione in tutte le pratiche su cui lavori. Solo tu puoi vederla. Controlla che non contenga nulla di riservato relativo a una singola pratica.",
+      "doneToast": "L’informazione ora vale in tutte le tue pratiche",
+      "title": "Usare questa informazione in tutte le tue pratiche?"
     },
+    "exampleDate": "Scrivi le date come 28 dicembre 2026.",
+    "exampleEmail": "Inizia le email ai clienti con la risposta.",
+    "examples": "Esempi",
+    "firmInstruction": "Le istruzioni dello studio valgono anche a memoria disattivata.",
+    "intro": "Cosa ricorda stella del tuo modo di lavorare",
     "kinds": {
       "decision": "Decisione",
       "instruction": "Istruzione",
@@ -1327,9 +1336,13 @@
     "matterPicker": {
       "empty": "Seleziona una pratica per vederne la memoria."
     },
+    "off": "Valgono solo le istruzioni dello studio. La chat non salverà nulla in memoria né proporrà cosa salvare.",
     "pageTitle": "Memoria",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Solo in: {matters}",
+    "readOnly": "Sola lettura",
+    "remember": "Ricorda",
+    "remove": "Rimuovi dalla memoria",
     "restoredToast": "Memoria ripristinata",
     "searchEmpty": "Nessun elemento della memoria corrisponde a «{query}».",
     "searchPlaceholder": "Cerca nella memoria…",
@@ -1341,14 +1354,8 @@
     "suggestions": {
       "reviewing": "Registrazione della tua decisione…"
     },
-    "suggestionsDescription": "L’assistente ha proposto di ricordare questi elementi. Accetta per conservarli, rifiuta per scartarli.",
-    "suggestionsTitle": "Suggerimenti",
-    "tabs": {
-      "firm": "Libreria dello studio",
-      "matter": "Questa pratica",
-      "mine": "Le mie note"
-    },
-    "useInAnswers": "Usa la memoria nelle risposte",
+    "suggestionsTitle": "Vuoi che lo ricordi?",
+    "useInAnswers": "Usa nelle risposte",
     "useInAnswersDescription": "L’assistente si basa sulla memoria salvata e può salvare o suggerire nuovi elementi. Se disattivato, non fa né l’una né l’altra cosa, ma continua a seguire le istruzioni del tuo studio.",
     "views": {
       "archived": "Archiviate"

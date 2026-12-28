@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   linkedDestinationsReady,
   previewMatters,
+  retainedLinks,
   runMatterImport,
   suggestMatterMapping,
 } from "./matter-import.logic";
@@ -236,4 +237,119 @@ test("a refused destination after confirmation prevents a linked handoff", async
     ]),
   ).toBe(false);
   expect(linkedDestinationsReady(result, [{ matterId: "first" }])).toBe(true);
+});
+
+test("an explicit choice can reuse an active matter, ambiguity or archive invalidates it", async () => {
+  const existing = [
+    {
+      ...base.existing.at(0),
+      name: "Appeal",
+      reference: "AB/1",
+      clientId: "client-a",
+      id: "target",
+    },
+  ];
+  const options = {
+    ...base,
+    existing,
+    activeIds: new Set(["target"]),
+    rows: [
+      ["Other", " ab/1 ", "Éva"],
+      ["  APPEAL  ", "", "Éva"],
+    ],
+    capacity: 0,
+  };
+  const unmapped = previewMatters({
+    ...options,
+    mapping: { ...options.mapping, client: -1 },
+  }).at(0);
+  expect(unmapped?.status).toBe("duplicate");
+  expect(unmapped?.match).toBeUndefined();
+  const client = { displayName: "West", id: "west" };
+  const wrongClient = previewMatters({
+    ...options,
+    contacts: [client],
+    rows: [["Other", "AB/1", "West"]],
+  });
+  expect(wrongClient.at(0)?.match).toBeUndefined();
+  const preview = previewMatters(options);
+  expect(preview.map((row) => row.status)).toEqual(["duplicate", "duplicate"]);
+  const target =
+    preview.at(0)?.match ?? expect.unreachable("Expected an active reference");
+  const choices = new Map([["2", { kind: "reuse", target } as const]]);
+  const reviewed = previewMatters({ ...options, choices });
+  expect(reviewed.map((row) => row.status)).toEqual(["reusing", "duplicate"]);
+  expect(preview.at(1)?.match).toEqual(target);
+  const completed = await runMatterImport({
+    preview: reviewed,
+    onProgress: () => {},
+    create: async () =>
+      expect.unreachable("Reusing a matter must never create or update one"),
+  });
+  expect(completed.at(0)).toMatchObject({
+    status: "created",
+    reused: true,
+    workspaceId: "target",
+  });
+  expect(
+    previewMatters({ ...options, activeIds: new Set(), choices }).at(0)?.match,
+  ).toBeUndefined();
+  expect(
+    previewMatters({
+      ...options,
+      existing: [...existing, ...existing],
+      choices,
+    }).at(0)?.match,
+  ).toBeUndefined();
+  expect(
+    previewMatters({ ...options, rows: [["Other", "AB/1", "Missing"]] }).at(0)
+      ?.match,
+  ).toBeUndefined();
+});
+test("plain input duplicates only reuse an explicitly selected and confirmed source row", async () => {
+  const opts = { ...base, rows: [["A"], [" a "]] };
+  const target =
+    previewMatters(opts).at(1)?.match ??
+    expect.unreachable("Expected a candidate");
+  const choices = new Map([["3", { kind: "reuse", target } as const]]);
+  const preview = previewMatters({ ...opts, choices });
+  const imported = await runMatterImport({
+    preview,
+    onProgress: () => {},
+    create: async () => ({ id: "created" }),
+  });
+  expect(imported.at(1)).toMatchObject({
+    status: "created",
+    workspaceId: "created",
+    reused: true,
+  });
+  const interrupted = await runMatterImport({
+    preview,
+    onProgress: () => {},
+    create: async () => await Promise.reject(new TypeError("Refused")),
+  });
+  expect(interrupted.at(1)?.status).toBe("pending");
+  const archive = previewMatters({ ...opts, choices, linkedSource: true });
+  expect(archive.at(1)?.match).toBeUndefined();
+  expect(archive.at(1)?.status).toBe("duplicate");
+});
+
+test("explicit exclusions remove only that matter's records and documents", () => {
+  const records = [
+    { matterId: "2", kind: "document", fileName: "A.pdf" },
+    { matterId: "3", kind: "document", fileName: "B.pdf" },
+  ];
+  const docs = {
+    records,
+    files: [new File(["A"], "A.pdf"), new File(["B"], "B.pdf")],
+  };
+  const preview = previewMatters({
+    ...base,
+    rows: [["A", "AB/1"], ["B"]],
+    choices: new Map([["2", { kind: "skip" }]]),
+  });
+  expect(linkedDestinationsReady(preview, records)).toBe(true);
+  const selected = retainedLinks(docs, preview);
+  expect(selected.records.map((row) => row.matterId)).toEqual(["3"]);
+  expect(selected.files.map((file) => file.name)).toEqual(["B.pdf"]);
 });

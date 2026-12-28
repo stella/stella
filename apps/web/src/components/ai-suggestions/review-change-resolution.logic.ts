@@ -166,7 +166,8 @@ export const takeBackAccepted = ({
   if (draftApply !== undefined && draftApply.takenOut !== null) {
     return "kept-in-draft";
   }
-  if (undo()) {
+  // Text that stood there before the acceptance stays there without it.
+  if (draftApply?.placement !== "already-there" && undo()) {
     noteDraftRevert([draftApply]);
   } else if (
     isShown &&

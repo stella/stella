@@ -37,7 +37,6 @@ import {
   openAICompatibleModelIdIssue,
   projectDefaultRoleModels,
   projectProviderDefaultRoleModels,
-  PROVIDER_KEYS,
   providerDraftsFromStoredProviders,
   rebaseAIConfigDrafts,
   rebaseDecisionModel,
@@ -55,7 +54,6 @@ import {
 } from "@/components/ai-config-role-models.logic";
 import type {
   AzureFoundryProviderDraft,
-  CatalogProviderValue,
   DecisionModelState,
   OpenAICompatibleProviderDraft,
   ProviderCredentialDraft,
@@ -64,6 +62,8 @@ import type {
   StoredDecisionModel,
   StoredProviderConfig,
 } from "@/components/ai-config-role-models.logic";
+import { PROVIDER_KEYS } from "@/components/ai-providers.logic";
+import type { CatalogProviderValue } from "@/components/ai-providers.logic";
 import { keysOf } from "@/lib/arrays";
 
 const sources = (...providers: CatalogProviderValue[]) =>

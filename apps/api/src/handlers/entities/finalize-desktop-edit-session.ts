@@ -54,10 +54,14 @@ import {
   authorizeDesktopEditSession,
   authorizeExpiredDocxDraft,
   canSessionCreatorStillEdit,
+  DESKTOP_EDIT_SESSION_ENDED_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
   hashDesktopEditSessionToken,
+  isBrowserDraft,
+  missingDesktopEditSessionBody,
   readFinishedDesktopEditSession,
+  readLapsedDesktopEditSession,
   resolveEditVersionConflict,
 } from "@/api/lib/desktop-edit-sessions";
 import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
@@ -290,13 +294,17 @@ const PERMISSION_REVOKED = {
   statusCode: 403,
 } as const;
 
+const TOKEN_EXPIRED_BODY = {
+  code: "desktop_edit_session_token_expired",
+  message:
+    "Desktop edit session token has expired. Reopen the file from stella.",
+} as const;
+
 const finalizeSession = async (options: FinalizeSessionOptions) => {
   const { sessionId, authorizedSession, tokenHash } = options;
 
   if (authorizedSession.status === "missing") {
-    return status(404, {
-      message: "Desktop edit session not found.",
-    });
+    return status(404, missingDesktopEditSessionBody(authorizedSession));
   }
 
   if (authorizedSession.status === "token-mismatch") {
@@ -307,11 +315,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
   }
 
   if (authorizedSession.status === "token-expired") {
-    return status(401, {
-      code: "desktop_edit_session_token_expired",
-      message:
-        "Desktop edit session token has expired. Reopen the file from stella.",
-    });
+    return status(401, TOKEN_EXPIRED_BODY);
   }
 
   if (authorizedSession.status === "permission-revoked") {
@@ -481,12 +485,16 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     );
 
     if (!editSession) {
+      const lapsed = await readLapsedDesktopEditSession(tx, sessionId);
       return {
-        error: {
-          message: "Desktop edit session not found.",
-          statusCode: 404,
-        },
-      } as const;
+        error:
+          lapsed.status === "token-expired"
+            ? { ...TOKEN_EXPIRED_BODY, statusCode: 401 as const }
+            : {
+                ...missingDesktopEditSessionBody(lapsed),
+                statusCode: 404 as const,
+              },
+      };
     }
     const lockedEntities = await tx
       .select({
@@ -520,6 +528,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     if (editSession.status !== "open") {
       return {
         error: {
+          code: DESKTOP_EDIT_SESSION_ENDED_CODE,
           message: "Desktop edit session is already closed.",
           statusCode: 409,
         },
@@ -648,6 +657,26 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     }
   };
 
+  /** Ends an edit that has a copy elsewhere; a browser draft stays open. */
+  const refuseWithoutBaseFile = async (
+    tx: Transaction,
+    session: LockedEditSession,
+  ) => {
+    const error = {
+      message: "Desktop edit session source file is no longer available.",
+      statusCode: 409,
+    } as const;
+    if (isBrowserDraft(session)) {
+      return error;
+    }
+    await cancelSession(tx, {
+      session,
+      closedAt: new Date(),
+      reason: "base_file_missing",
+    });
+    return { ...error, code: DESKTOP_EDIT_SESSION_ENDED_CODE } as const;
+  };
+
   try {
     // The session + entity FOR UPDATE locks are deliberately held across the
     // checkpoint S3 read, OOXML validation, and source-object write below.
@@ -748,28 +777,19 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
 
         return {
           error: {
+            code: DESKTOP_EDIT_SESSION_ENDED_CODE,
             message: DIVERGED_BY[sharedEdit].closed,
             statusCode: 409,
           },
         } as const;
       }
 
-      if (!baseVersion) {
-        return {
-          error: {
-            message: "Base entity version not found.",
-            statusCode: 409,
-          },
-        } as const;
-      }
-
-      if (!baseFileTarget || baseFileTarget.fileType !== editSession.fileType) {
-        return {
-          error: {
-            message: "Desktop edit session source file is no longer available.",
-            statusCode: 409,
-          },
-        } as const;
+      if (
+        !baseVersion ||
+        !baseFileTarget ||
+        baseFileTarget.fileType !== editSession.fileType
+      ) {
+        return { error: await refuseWithoutBaseFile(tx, editSession) } as const;
       }
 
       if (matchesBase) {

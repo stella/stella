@@ -5413,7 +5413,8 @@ test("Postgres service shards take their matrix and n from the plan", () => {
     shardWorkMinutes * 60 * 0.7,
   );
   expect(job.strategy["fail-fast"]).toBe(false);
-  expect(job["timeout-minutes"]).toBe(28);
+  // Reserve three more minutes for the first source checkout attempt.
+  expect(job["timeout-minutes"]).toBe(31);
   const steps = jobSteps(ciJobs["postgres-service-suites"]);
   const runner = steps.find(
     (step) => step.name === "Run Postgres-gated API suites",
@@ -5609,7 +5610,7 @@ test("split service suites preserve their scopes and independent verdicts", () =
     }
     // A suite runs after an earlier failure, once its checkout succeeded.
     expect(suite.if).toBe(
-      `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (${predicate} && ${nonCorpusGate}) }}`,
+      `\${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.test-services.outcome == 'success' && (${predicate} && ${nonCorpusGate}) }}`,
     );
   }
   const collab = suites.find(({ run }) => run?.includes("@stll/collab"));
@@ -6434,7 +6435,7 @@ test("each split service step follows its own dependency scope and execution dep
     ({ name }) => name === "Run cross-replica collaboration suite",
   );
   expect(collaboration?.if).toBe(
-    `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}`,
+    `\${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}`,
   );
   const planned = Object.fromEntries(
     scopes.map((scope, index) => [scope, packagePlan.at(index)]),
@@ -6453,6 +6454,7 @@ test("each split service step follows its own dependency scope and execution dep
         ),
         "github.event_name": EVENT.mergeGroup,
         "steps.checkout.outcome": "success",
+        "steps.checkout-retry.outcome": "skipped",
         "steps.test-services.outcome": "success",
         "vars.CI_POSTGRES_PR_SELECTION": "off",
         "needs.ci-plan.outputs.queue_depth": "full",
@@ -6519,6 +6521,7 @@ test("corpus bypasses non-corpus service depth and PR opt-in gates", () => {
   );
   const commonValues = {
     "steps.checkout.outcome": "success",
+    "steps.checkout-retry.outcome": "skipped",
     "steps.test-services.outcome": "success",
     "needs.ci-plan.outputs.postgres_suites_required": "true",
     "needs.ci-plan.outputs.corpus_suites_required": "true",

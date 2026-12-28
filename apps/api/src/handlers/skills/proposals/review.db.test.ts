@@ -10,7 +10,11 @@ import type { roles } from "@stll/permissions";
 import { createTestClock } from "@stll/test-kit";
 
 import { member, user } from "@/api/db/auth-schema";
-import { agentSkillProposals, agentSkills } from "@/api/db/schema";
+import {
+  agentSkillGrants,
+  agentSkillProposals,
+  agentSkills,
+} from "@/api/db/schema";
 import type { AgentSkillProposalStatus } from "@/api/db/schema";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -115,6 +119,16 @@ const seedProposal = async (
   return { proposalId, skillId };
 };
 
+const grantAuthorEdit = async (skillId: ProposalRef["skillId"]) => {
+  await testDb.insert(agentSkillGrants).values({
+    organizationId: ids.orgA,
+    skillId,
+    granteeType: "user",
+    granteeUserId: ids.userA1,
+    tier: "edit",
+    createdBy: ids.userAdmin,
+  });
+};
 /** Saves the skill as its own revision, as an edit by another member does. */
 const editSkill = async (skillId: SafeId<"agentSkill">, body: string) => {
   const before = await latestTestSkillRevisionId(testDb, skillId);
@@ -299,6 +313,11 @@ describe("skill proposal review", () => {
       status: "proposed",
     });
 
+    expect(handlerFailure(await updateBase(proposed, author()))).toMatchObject({
+      code: 404,
+    });
+    expect(await readState(proposed)).toEqual(stale);
+    await grantAuthorEdit(proposed.skillId);
     const auditEvents: AuditEvent[] = [];
     const expectedUpdatedAt = await proposalBase(testDb, proposed.proposalId);
     const updated = await updateBase(proposed, author(), {
@@ -374,6 +393,7 @@ describe("skill proposal review", () => {
       const proposed = await seedProposal("proposed");
       expect(handlerFailure(await review(proposed, decision))).toBeNull();
       await editSkill(proposed.skillId, `Edited after ${decision}.`);
+      await grantAuthorEdit(proposed.skillId);
       const decided = await readState(proposed);
 
       const result = await updateBase(proposed, author());
@@ -386,7 +406,7 @@ describe("skill proposal review", () => {
     }
   });
 
-  test("only the author or a manager can update a proposal to the current version", async () => {
+  test("a stale proposal is hidden from other readers and organizations", async () => {
     const proposed = await seedProposal("proposed");
     await editSkill(proposed.skillId, "Edited instructions.");
     const stale = await readState(proposed);
@@ -398,7 +418,7 @@ describe("skill proposal review", () => {
       { organizationId: ids.orgB },
     );
 
-    expect(handlerFailure(forbidden)).toMatchObject({ code: 403 });
+    expect(handlerFailure(forbidden)).toMatchObject({ code: 404 });
     expect(handlerFailure(otherOrganization)).toMatchObject({ code: 404 });
     expect(await readState(proposed)).toEqual(stale);
   });

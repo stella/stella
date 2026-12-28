@@ -658,7 +658,7 @@ export type LaneHolderReading =
  * budget: the work was cancelled at the deadline and its session ended, so
  * nothing it left half done is committed or reused.
  */
-type MaintenanceLaneOutcome<T> =
+export type MaintenanceLaneOutcome<T> =
   | { status: "ran"; value: T }
   | { status: "busy"; holder: LaneHolderReading }
   | { status: "overran"; workTimeoutMs: number };

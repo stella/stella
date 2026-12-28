@@ -82,9 +82,49 @@ const linkedMember = async ({ domain, organizationId }: Directory) => {
   return person.email;
 };
 
+/** Signs in with the code last sent to `email`. */
+const signInByCode = async (auth: ReturnType<typeof getAuth>, email: string) =>
+  await sendAuthRequest(
+    auth,
+    new Request(getAuthEndpointUrl("sign-in/email-otp"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email,
+        otp: readDevOtp(email) ?? panic("The code was not kept"),
+      }),
+    }),
+  );
+
 /** An address the directory itself creates the account for. */
 const managedMember = async ({ domain }: Directory) =>
   `managed-${unique()}@${domain}`;
+
+type ProvisionedPerson = {
+  directory: Directory;
+  scimId: string;
+  userId: string;
+};
+
+const correctAddress = async (
+  _db: GatedTestDb,
+  { directory, scimId }: ProvisionedPerson,
+) => {
+  const written = await scimRequest(
+    directory.token,
+    "PUT",
+    `Users/${scimId}`,
+    userResource(await managedMember(directory)),
+  );
+  expect(written.status).toBe(200);
+};
+
+const confirmAddress = async (
+  db: GatedTestDb,
+  { userId }: ProvisionedPerson,
+) => {
+  await db.update(user).set({ emailVerified: true }).where(eq(user.id, userId));
+};
 
 const WRITES = [
   {
@@ -625,6 +665,145 @@ if (!databaseUrl || !runPostgresTests) {
               .from(session)
               .where(eq(session.userId, userId)),
           ).toEqual([]);
+        } finally {
+          release.resolve(undefined);
+          await Promise.allSettled([holder]);
+          await deleteOrganizationsForTest(db, [directory.organizationId]);
+          await db.delete(user).where(eq(user.id, userId));
+          await db.delete(user).where(eq(user.id, directory.owner.userId));
+        }
+      });
+    });
+
+    test.each([
+      {
+        change: "the directory corrects the address",
+        run: correctAddress,
+        status: 400,
+        sessions: 0,
+      },
+      {
+        change: "the directory corrects the address and it is confirmed",
+        run: async (db: GatedTestDb, person: ProvisionedPerson) => {
+          await correctAddress(db, person);
+          await confirmAddress(db, person);
+        },
+        status: 400,
+        sessions: 0,
+      },
+      {
+        change: "nothing confirms the address",
+        run: async () => undefined,
+        status: 400,
+        sessions: 0,
+      },
+      {
+        change: "another sign-in confirms the address",
+        run: confirmAddress,
+        status: 200,
+        sessions: 1,
+      },
+    ])(
+      "a code sign-in answers $status when $change meanwhile",
+      async ({ run, sessions, status }) => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const { db } = openClient();
+          const { db: reservationDb } = openClient();
+          const directory = await createDirectory("scim-session");
+          const { email, scimId, userId } = await provisionMember(
+            db,
+            directory,
+          );
+          const auth = getAuth();
+          const { internalAdapter } = await auth.$context;
+          // The row a confirming sign-in reserves while it runs. Better Auth
+          // derives its id, so it is made there once and then held here.
+          const identifier = `revoke-unproven-account-access:${userId}`;
+          await internalAdapter.reserveVerificationValue({
+            identifier,
+            value: userId,
+            // Expired, so the sign-in that waits for it clears it by itself.
+            expiresAt: new Date(0),
+          });
+          const [reservation] = await db
+            .delete(verification)
+            .where(eq(verification.identifier, identifier))
+            .returning();
+          const reserved = Promise.withResolvers<number>();
+          const commit = Promise.withResolvers<undefined>();
+          const holder = reservationDb.transaction(async (tx) => {
+            const [row] = await tx
+              .insert(verification)
+              .values(reservation ?? panic("The reservation has no row"))
+              .returning({ pid: sql<number>`pg_backend_pid()` });
+            reserved.resolve(row?.pid ?? panic("The reservation was not held"));
+            await commit.promise;
+          });
+          try {
+            const holderPid = await reserved.promise;
+            await auth.api.sendVerificationOTP({
+              body: { email, type: "sign-in" },
+            });
+            const signIn = signInByCode(auth, email);
+            await backendWaitingFor(db, holderPid);
+            await run(db, { directory, scimId, userId });
+            commit.resolve(undefined);
+            await holder;
+
+            expect((await signIn).status).toBe(status);
+            expect(await db.$count(session, eq(session.userId, userId))).toBe(
+              sessions,
+            );
+          } finally {
+            commit.resolve(undefined);
+            await Promise.allSettled([holder]);
+            await deleteOrganizationsForTest(db, [directory.organizationId]);
+            await db
+              .delete(verification)
+              .where(eq(verification.identifier, identifier));
+            await db.delete(user).where(eq(user.id, userId));
+            await db.delete(user).where(eq(user.id, directory.owner.userId));
+          }
+        });
+      },
+    );
+
+    test("two overlapping code sign-ins both get a session", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const { db: accountDb } = openClient();
+        const directory = await createDirectory("scim-overlap");
+        const { email, userId } = await provisionMember(db, directory);
+        const auth = getAuth();
+        const held = Promise.withResolvers<number>();
+        const release = Promise.withResolvers<undefined>();
+        const holder = accountDb.transaction(async (tx) => {
+          const [row] = await tx
+            .select({ pid: sql<number>`pg_backend_pid()` })
+            .from(user)
+            .where(eq(user.id, userId))
+            .for("no key update");
+          held.resolve(row?.pid ?? panic("The person has no account"));
+          await release.promise;
+        });
+        try {
+          const holderPid = await held.promise;
+          await auth.api.sendVerificationOTP({
+            body: { email, type: "sign-in" },
+          });
+          const first = signInByCode(auth, email);
+          await backendWaitingFor(db, holderPid);
+          // One code is open at a time, so the second is sent once the first
+          // sign-in has used its own.
+          await auth.api.sendVerificationOTP({
+            body: { email, type: "sign-in" },
+          });
+          const second = signInByCode(auth, email);
+          release.resolve(undefined);
+
+          const answers = await Promise.all([first, second]);
+          expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+          expect(await db.$count(session, eq(session.userId, userId))).toBe(2);
         } finally {
           release.resolve(undefined);
           await Promise.allSettled([holder]);

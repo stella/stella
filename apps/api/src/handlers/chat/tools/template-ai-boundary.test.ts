@@ -35,6 +35,7 @@ const boundaryFor = (sendMode: ChatSendMode) =>
     organizationId: toSafeId<"organization">("org-test"),
     scopedDb: createScopedDbMock({}).scopedDb,
     sendMode,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
 

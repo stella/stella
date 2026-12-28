@@ -1,5 +1,12 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { cents } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
@@ -117,11 +124,14 @@ const invoice = {
   originalInvoice: null,
   correctedInvoice: null,
   creditNotes: { type: "complete", rows: [] },
+  creditNoteFinal: false,
   advanceDeductions: [],
   deductibleAdvances: { type: "complete", rows: [] },
   deductedBy: { type: "complete", rows: [] },
   removal: { type: "correct-only" },
   workOnRemoval: { type: "freed" },
+  replacementIssue: null,
+  creditNoteReplacement: null,
   sentAt: "2026-01-15T10:00:00.000Z",
   paidAt: null,
   finalizedAt: "2026-01-15T10:00:00.000Z",
@@ -131,6 +141,7 @@ const invoice = {
 
 afterEach(() => {
   cleanup();
+  setSystemTime();
   globalThis.fetch = bootstrapFetch;
   requests.length = 0;
   invoiceUpdates.length = 0;
@@ -430,6 +441,50 @@ const mountInvoice = async (
   const view = await act(async () => renderInvoice());
   return { client, view, history: appRouter.history };
 };
+
+test("overdue follows the organization across midnight on the same device", async () => {
+  setSystemTime(new Date("2026-02-15T10:30:00Z"));
+  const { client, view } = await mountInvoice("external", true, true, [], {
+    ...invoice,
+    totalAmount: cents(10_000),
+    outstandingAmount: cents(10_000),
+  });
+  const overdue = messages.billing.invoices.overdue;
+  await view.findByText(invoice.invoiceNumber);
+  expect(view.queryByText(overdue)).toBeNull();
+  const { queryKey } = organizationSettingsOptions({
+    organizationId: invoice.organizationId,
+    userId: "member-1",
+  });
+  const settings =
+    client.getQueryData(queryKey) ?? panic("Expected organization settings");
+  await act(async () => {
+    client.setQueryData(queryKey, {
+      ...settings,
+      timeZone:
+        parseTimeZoneId("Pacific/Kiritimati") ?? panic("Expected time zone"),
+    });
+  });
+  await view.findByText(overdue);
+  // The fixture refuses a settings refresh. The previous calendar is cached.
+  await act(async () => {
+    await client.refetchQueries({ queryKey, exact: true });
+  });
+  await view.findByRole("button", { name: messages.common.retry });
+  expect(view.queryByText(overdue)).toBeNull();
+  expect(view.getByText(invoice.invoiceNumber)).toBeDefined();
+  await act(async () => {
+    client.setQueryData(queryKey, settings);
+  });
+  await waitFor(() =>
+    expect(
+      view.queryByRole("button", { name: messages.common.retry }) === null,
+    ).toBe(true),
+  );
+  expect(view.queryByText(overdue)).toBeNull();
+  view.unmount();
+  client.clear();
+});
 
 test("a read-only member opens a sent invoice without requesting send history", async () => {
   const { client, view } = await mountInvoice("external");
@@ -1745,6 +1800,193 @@ test.each([
     }
   },
 );
+
+const removalMessages = messages.billing.invoices.removal;
+
+test.each([
+  {
+    waits: "a replacement for its credit note",
+    text: removalMessages.replacementAfterCreditNote,
+    shown: {
+      status: "draft",
+      finalizedAt: null,
+      replacementIssue: {
+        type: "issue_credit_note",
+        creditNoteId: FOLLOW_UP_ID,
+      },
+    },
+  },
+  {
+    waits: "a replacement for the rest of the credit",
+    text: removalMessages.replacementAfterRest,
+    shown: {
+      status: "draft",
+      finalizedAt: null,
+      replacementIssue: { type: "credit_the_rest", invoiceId: FOLLOW_UP_ID },
+    },
+  },
+  {
+    waits: "a replacement for a credit note with the right VAT",
+    text: removalMessages.replacementAfterVat,
+    shown: {
+      status: "draft",
+      finalizedAt: null,
+      replacementIssue: { type: "correct_the_vat", invoiceId: FOLLOW_UP_ID },
+    },
+  },
+  {
+    waits: "an issued credit note for the replacement",
+    text: removalMessages.replacementNext,
+    shown: {
+      documentType: "credit_note",
+      creditNoteReplacement: {
+        type: "ready",
+        invoiceId: FOLLOW_UP_ID,
+        invoiceNumber: null,
+      },
+    },
+  },
+  {
+    waits: "nothing beside an issued replacement",
+    text: removalMessages.replacementNumber.replace("{number}", "INV-2"),
+    shown: {
+      documentType: "credit_note",
+      creditNoteReplacement: {
+        type: "issued",
+        invoiceId: FOLLOW_UP_ID,
+        invoiceNumber: "INV-2",
+      },
+    },
+  },
+] satisfies readonly {
+  waits: string;
+  text: string;
+  shown: Partial<Invoice>;
+}[])("$waits: the page leads there", async ({ text, shown }) => {
+  const { view } = await mountInvoice("member", true, true, [], {
+    ...invoice,
+    ...shown,
+  });
+  expect(view.getByRole("link", { name: text }).getAttribute("href")).toBe(
+    `/workspaces/${WORKSPACE_ID}/invoices/${FOLLOW_UP_ID}`,
+  );
+  expect(
+    view.queryByRole("button", { name: messages.billing.invoices.finalize }),
+  ).toBeNull();
+});
+
+test.each([
+  ["waiting", removalMessages.replacementAfterRest],
+  ["waiting_for_vat", removalMessages.replacementAfterVat],
+] as const)(
+  "a credit note whose replacement is %s says what comes before it",
+  async (type, text) => {
+    const { view } = await mountInvoice("member", true, true, [], {
+      ...invoice,
+      documentType: "credit_note",
+      creditNoteReplacement: {
+        type,
+        invoiceId: FOLLOW_UP_ID,
+        invoiceNumber: null,
+      },
+    });
+    expect(view.getByText(text)).toBeTruthy();
+    expect(view.queryByText(removalMessages.replacementNext)).toBeNull();
+  },
+);
+
+test.each([
+  ["voided_replacement", removalMessages.replacementVoided],
+  ["credit_note_keeps_work", removalMessages.replacementVoidedCreditNote],
+  ["credited_work_kept", removalMessages.creditedWorkKept],
+] as const)(
+  "an invoice blocked by %s names the way on",
+  async (reason, text) => {
+    const { view } = await mountInvoice("member", true, true, [], {
+      ...invoice,
+      removal: { type: "blocked", reason, nextStep: "" },
+    });
+    expect(view.getByText(text)).toBeDefined();
+  },
+);
+
+const listedNote = (
+  number: string,
+  status: "sent" | "void",
+  final: boolean,
+  refundedAmount = 0,
+) => ({
+  id: toSafeId<"invoice">(`01900000-0000-7000-8000-0000000000${number}`),
+  invoiceNumber: `CN-${number}`,
+  invoiceDate: "2026-01-20",
+  refundedAmount,
+  status,
+  final,
+});
+
+test.each([
+  {
+    voidable: "the only credit note that can be voided",
+    rows: [
+      listedNote("91", "void", false),
+      listedNote("92", "sent", true),
+      listedNote("93", "sent", false),
+    ],
+    text: removalMessages.replacementVoidedCreditNoteNumber.replaceAll(
+      "{number}",
+      "CN-93",
+    ),
+  },
+  {
+    voidable: "none of two that can be voided",
+    rows: [listedNote("92", "sent", false), listedNote("93", "sent", false)],
+    text: removalMessages.replacementVoidedCreditNote,
+  },
+  {
+    voidable: "no credit note beside a refunded one",
+    rows: [
+      listedNote("93", "sent", false),
+      listedNote("94", "sent", false, 100),
+    ],
+    text: removalMessages.replacementVoidedCreditNote,
+  },
+  {
+    voidable: "no single credit note with a refund",
+    rows: [listedNote("94", "sent", false, 100)],
+    text: removalMessages.replacementVoidedCreditNote,
+  },
+])("the way on names $voidable", async ({ rows, text }) => {
+  const { view } = await mountInvoice("member", true, true, [], {
+    ...invoice,
+    creditNotes: { type: "complete", rows: [...rows] },
+    removal: {
+      type: "blocked",
+      reason: "credit_note_keeps_work",
+      nextStep: "",
+    },
+  });
+  expect(view.getByText(text)).toBeDefined();
+  for (const { invoiceNumber, status } of rows) {
+    const shown = messages.billing.invoices.statuses[status];
+    expect(
+      view.getByRole("link", {
+        name: (name) => name.startsWith(`${invoiceNumber} · ${shown}`),
+      }),
+    ).toBeDefined();
+  }
+});
+
+test("an ordinary credited invoice gives no advice about voiding", async () => {
+  const { view } = await mountInvoice("member", true, true, [], {
+    ...invoice,
+    removal: { type: "blocked", reason: "issued_credit_note", nextStep: "" },
+  });
+  expect(view.queryByText(removalMessages.replacementVoided)).toBeNull();
+  expect(
+    view.queryByText(removalMessages.replacementVoidedCreditNote),
+  ).toBeNull();
+  expect(view.queryByText(removalMessages.creditedWorkKept)).toBeNull();
+});
 
 test("a correction still running cannot be sent again from a reopened dialog", async () => {
   const start = messages.billing.invoices.removal.correctInvoice;

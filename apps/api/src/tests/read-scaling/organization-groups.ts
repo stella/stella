@@ -56,6 +56,7 @@ export const seedGroupScaling = async (
   });
   return {
     size,
+    scopedDb,
     add: { groupId: empty.id, userId: actorUserId },
     remove: { groupId: populated.id, userId: actorUserId },
     update: { groupId: renamed.id },
@@ -72,11 +73,11 @@ export const seedGroupScaling = async (
 
 type Fixture = Awaited<ReturnType<typeof seedGroupScaling>>;
 
-const measureWrite = async (call: () => Promise<unknown>) =>
+export const measureWrite = async (call: () => Promise<unknown>) =>
   await runWithMeasuredQueryCounter(async (counter) => {
     const response = await call();
     if (isHttpStatusResponse(response)) {
-      return panic("Group scaling requires a successful write");
+      return panic("Scaling requires a successful write");
     }
     return {
       statements: counter.count,

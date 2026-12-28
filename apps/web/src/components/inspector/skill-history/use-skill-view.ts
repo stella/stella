@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { isMissingResourceError } from "@/lib/errors/route-resource";
 import { skillDetailOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -38,6 +39,14 @@ export const useSkillView = ({
   const working = useQuery({ ...workingOptions, enabled });
   const workingView = queryView(working);
   useQueryViewError(workingView, "useSkillView:query");
+  const missing =
+    working.isError && isMissingResourceError(working.error)
+      ? ({
+          type: "error",
+          error: working.error,
+          retry: working.refetch,
+        } as const)
+      : null;
   const skill = workingView.type === "items" ? workingView.items : undefined;
   const access = skill?.editAccess ?? "none";
   const changes = skill?.draft ?? null;
@@ -56,6 +65,11 @@ export const useSkillView = ({
     /** The unpublished changes, whichever copy is shown. */
     changes,
     detail: state === "published" ? published : working,
+    /**
+     * The skill is gone, or no longer this person's to open. The last copy
+     * read may still be in `detail`: nothing of it is shown.
+     */
+    missing,
     state,
   };
 };

@@ -21,6 +21,7 @@ const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { endPageHeldNotice, showPageHeldNotice } =
   await import("@/lib/errors/page-held");
 const { OrganizationDangerZone } = await import("./organization-danger-zone");
+const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -87,7 +88,7 @@ afterAll(async () => {
 const mount = (
   isOwner = true,
   afterSuccess?: () => Promise<void>,
-  auditArchive: AuditArchive = CURRENT_ARCHIVE,
+  auditArchive: AuditArchive | "unread" = CURRENT_ARCHIVE,
 ) => {
   let completed = 0;
   const client = new QueryClient({
@@ -96,11 +97,13 @@ const mount = (
       mutations: { retry: false },
     },
   });
-  client.setQueryData(
-    organizationAuditExportLatestOptions("organization-fixture", user.id)
-      .queryKey,
-    auditArchive,
-  );
+  if (auditArchive !== "unread") {
+    client.setQueryData(
+      organizationAuditExportLatestOptions("organization-fixture", user.id)
+        .queryKey,
+      auditArchive,
+    );
+  }
   const rootRoute = createRootRoute({
     component: () => (
       <OrganizationDangerZone
@@ -126,7 +129,9 @@ const mount = (
         <FormattingProvider locale="en" timeZone="UTC">
           <AuthenticatedUserProvider user={user}>
             <ToastProvider closeLabel="Close notification">
-              <RouterProvider router={router} />
+              <PendingTextIntlScope formattingLocale="en">
+                <RouterProvider router={router} />
+              </PendingTextIntlScope>
             </ToastProvider>
           </AuthenticatedUserProvider>
         </FormattingProvider>
@@ -367,7 +372,10 @@ test("renewing-subscription deletion stays open and offers plan and usage recove
 });
 
 test("administrators can leave but cannot open organization deletion", async () => {
-  mount(false);
+  const reads = serveLatestArchive(() =>
+    Response.json({ latest: CURRENT_ARCHIVE }),
+  );
+  mount(false, undefined, "unread");
   expect(
     await screen.findByRole("button", {
       name: messages.admin.leaveOrganization,
@@ -376,6 +384,10 @@ test("administrators can leave but cannot open organization deletion", async () 
   expect(
     screen.queryByRole("button", { name: messages.admin.deleteOrganization }),
   ).toBeNull();
+  expect(
+    screen.queryByText(messages.settings.organization.activityLog),
+  ).toBeNull();
+  expect(reads).toEqual([]);
 });
 
 test("successful leave remains completed when destination refresh fails", async () => {
@@ -551,6 +563,33 @@ test("returning to the page rereads a failed archive another session replaced", 
       messages.admin.deleteWithoutAuditArchive,
     ),
   ).toBeNull();
+});
+
+test("the activity log still has a search title and retry when the first read fails", async () => {
+  let available = false;
+  const reads = serveLatestArchive(() =>
+    available
+      ? Response.json({ latest: CURRENT_ARCHIVE })
+      : Response.json(
+          { code: "internal_error", message: "Unavailable" },
+          { status: 500 },
+        ),
+  );
+  mount(true, undefined, "unread");
+  await screen.findByRole("alert");
+  const title = screen.getByText(messages.settings.organization.activityLog);
+  expect(title.closest('[data-slot="settings-row-title"]')).not.toBeNull();
+  available = true;
+  fireEvent.click(screen.getByRole("button", { name: messages.common.retry }));
+  await screen.findByText(messages.admin.auditArchiveReady, { exact: false });
+  expect(screen.queryByRole("alert") === null).toBe(true);
+  expect(reads).toEqual([
+    "GET /v1/organizations/audit-export",
+    "GET /v1/organizations/audit-export",
+  ]);
+  expect(
+    screen.getByText(messages.settings.organization.activityLog),
+  ).toBeDefined();
 });
 
 test("a failed archive refresh says so and the confirmation recommends a new archive", async () => {

@@ -655,6 +655,7 @@
       "read": "Tik skaityti",
       "releaseRequest": "Kitas asmuo nori redaguoti šį dokumentą. Ar norite baigti redaguoti, kad jis galėtų pradėti?",
       "resumed": "Šio dokumento redagavimas nebaigtas, todėl tęsiamas nuo ten. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
+      "resumedBehind": "Šio dokumento redagavimas nebaigtas, todėl tęsiamas nuo ten. Jis pagrįstas versija {baseVersion}; dabartinė jau yra versija {currentVersion}. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
       "saved": "Išsaugota",
       "saving": "Saugoma…",
       "start": "Redaguoti tiesiogiai",

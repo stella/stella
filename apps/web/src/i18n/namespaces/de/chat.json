@@ -24,6 +24,10 @@
     "title": "stella in Ihrem KI-Assistenten nutzen"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} meldet ein Abrechnungsproblem. Prüfen Sie Guthaben und Zahlungsdaten beim Anbieter und versuchen Sie es erneut.",
+      "key": "{provider} akzeptiert den API-Schlüssel nicht. Ersetzen Sie ihn in den KI-Einstellungen."
+    },
     "chooseRewriteInstruction": "Optionen zur Überarbeitung",
     "editWithAI": "Mit KI bearbeiten",
     "enterRewriteInstruction": "Geben Sie Anweisungen für die Überarbeitung ein.",
@@ -198,7 +202,7 @@
       "externalMcpToolQuestion": "Darf stella das Tool „{tool}“ in {provider} ausführen?",
       "memory": {
         "noMatter": "Wird nicht gespeichert: Dieser Chat gehört zu keiner Akte",
-        "onlyYou": "Meine Notizen, nur für Sie sichtbar",
+        "onlyYou": "Ihr Gedächtnis, nur für Sie sichtbar",
         "replaces": "Ersetzt",
         "savedIn": "Gespeichert unter"
       },
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Agent-Läufe sind hier nicht verfügbar. Wenden Sie sich an Ihren Arbeitsbereichs-Admin.",
     "sendErrorAnonymizationBlocked": "stella konnte einen Anhang nicht anonymisieren, daher wurde nichts gesendet. Entfernen Sie die Datei oder senden Sie diese Nachricht ohne Anonymisierung.",
     "sendErrorAnonymizationFailed": "stella konnte diese Nachricht nicht anonymisieren, daher wurde nichts gesendet. Versuchen Sie es in Kürze erneut.",
+    "sendErrorAnonymizationLimit": "Dieser Chat kann keine weiteren Namen und Angaben anonymisieren. Bitte fahren Sie in einem neuen Chat fort.",
     "sendErrorAnonymizedToolMedia": "Dieser Chat enthält ein Bild oder eine Datei aus einem Tool, die stella nicht anonymisieren kann, daher wurde nichts gesendet. Beginnen Sie einen neuen Chat oder senden Sie diese Nachricht ohne Anonymisierung.",
     "sendErrorAttachmentNoText": "Eine angehängte Datei enthält keinen Text, den stella lesen kann. Entfernen Sie sie oder hängen Sie eine andere Datei an.",
     "sendErrorAttachmentUnreadable": "Ein Anhang konnte nicht gelesen werden. Die Datei wurde nach dem Anhängen möglicherweise verschoben oder geändert. Entfernen Sie die Datei, hängen Sie sie erneut an und senden Sie die Nachricht dann.",
@@ -997,8 +1002,7 @@
       "sharedWithPerson": "Mit {name} geteilt",
       "sharing": "Wird geteilt…",
       "stopSharingWithMatter": "Nicht mehr mit allen in dieser Akte teilen",
-      "title": "Diesen Chat teilen",
-      "whoHasAccess": "Wer hat Zugriff"
+      "title": "Diesen Chat teilen"
     },
     "signInToChat": "Melden Sie sich an, um über dieses Dokument zu chatten",
     "signInToChatAbout": "Anmelden und chatten über",
@@ -1299,7 +1303,7 @@
     "workedFor": "Verarbeitungszeit: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Fügen Sie eine Notiz hinzu, die sich der Assistent merken soll…",
+    "addPlaceholder": "Zum Gedächtnis hinzufügen",
     "alreadyExistsToast": "Diese Erinnerung ist bereits gespeichert",
     "archivedEmpty": "Keine archivierten Erinnerungen.",
     "archivedToast": "Erinnerung archiviert",
@@ -1312,12 +1316,17 @@
     "enterMemory": "Geben Sie den Text ein, den Sie im Gedächtnis speichern möchten.",
     "everywhere": {
       "action": "In allen meinen Akten nutzen",
-      "alreadySaved": "Dieselbe Notiz ist bereits für alle Ihre Akten gespeichert. Löschen Sie diese Kopie oder stellen Sie die andere wieder her, falls sie archiviert ist.",
-      "changed": "Diese Notiz wurde inzwischen geändert. Prüfen Sie sie und versuchen Sie es erneut.",
-      "description": "Der Assistent kann diese Notiz dann in jeder Akte nutzen, an der Sie arbeiten. Nur Sie können sie sehen. Prüfen Sie, dass sie nichts Vertrauliches aus einer einzelnen Akte enthält.",
-      "doneToast": "Die Notiz gilt jetzt in allen Ihren Akten",
-      "title": "Diese Notiz in allen Ihren Akten nutzen?"
+      "alreadySaved": "Dieselbe Information ist bereits für alle Ihre Akten gespeichert. Löschen Sie diese Kopie oder stellen Sie die andere wieder her, falls sie archiviert ist.",
+      "changed": "Diese Information wurde inzwischen geändert. Prüfen Sie sie und versuchen Sie es erneut.",
+      "description": "Der Assistent kann diese Information dann in jeder Akte nutzen, an der Sie arbeiten. Nur Sie können sie sehen. Prüfen Sie, dass sie nichts Vertrauliches aus einer einzelnen Akte enthält.",
+      "doneToast": "Die Information gilt jetzt in allen Ihren Akten",
+      "title": "Diese Information in allen Ihren Akten nutzen?"
     },
+    "exampleDate": "Schreibe das Datum als 28. Dezember 2026.",
+    "exampleEmail": "Beginne E-Mails an Mandanten mit der Antwort.",
+    "examples": "Beispiele",
+    "firmInstruction": "Kanzleianweisungen gelten auch bei ausgeschaltetem Gedächtnis.",
+    "intro": "Was sich stella über Ihre Arbeitsweise merkt",
     "kinds": {
       "decision": "Entscheidung",
       "instruction": "Anweisung",
@@ -1327,9 +1336,13 @@
     "matterPicker": {
       "empty": "Wählen Sie eine Akte, um ihr Gedächtnis anzuzeigen."
     },
+    "off": "Nur Kanzleianweisungen gelten. Der Chat speichert nichts im Gedächtnis und schlägt nichts zum Speichern vor.",
     "pageTitle": "Gedächtnis",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Nur in: {matters}",
+    "readOnly": "Schreibgeschützt",
+    "remember": "Merken",
+    "remove": "Aus dem Gedächtnis entfernen",
     "restoredToast": "Erinnerung wiederhergestellt",
     "searchEmpty": "Nichts im Gedächtnis passt zu „{query}“.",
     "searchPlaceholder": "Gedächtnis durchsuchen…",
@@ -1341,14 +1354,8 @@
     "suggestions": {
       "reviewing": "Ihre Entscheidung wird gespeichert…"
     },
-    "suggestionsDescription": "Der Assistent hat vorgeschlagen, sich diese zu merken. Nehmen Sie sie an, um sie zu behalten, oder lehnen Sie sie ab, um sie zu verwerfen.",
-    "suggestionsTitle": "Vorschläge",
-    "tabs": {
-      "firm": "Team-Bibliothek",
-      "matter": "Diese Akte",
-      "mine": "Meine Notizen"
-    },
-    "useInAnswers": "Gedächtnis in Antworten nutzen",
+    "suggestionsTitle": "Das merken?",
+    "useInAnswers": "In Antworten nutzen",
     "useInAnswersDescription": "Der Assistent stützt sich auf das gespeicherte Gedächtnis und kann Neues speichern oder vorschlagen. Ausgeschaltet tut er beides nicht, befolgt aber weiterhin die Anweisungen Ihrer Kanzlei.",
     "views": {
       "archived": "Archiviert"

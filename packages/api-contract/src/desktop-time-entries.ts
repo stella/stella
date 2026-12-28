@@ -3,7 +3,11 @@ import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
 
-import { API_STORABLE_INSTANT_CHECK, apiDateSchema } from "./api-date";
+import {
+  API_STORABLE_INSTANT_CHECK,
+  apiDateSchema,
+  apiDateTimeSchema,
+} from "./api-date";
 import {
   TIME_ENTRY_ACTIVITY_GROUPS,
   TIME_ENTRY_NARRATIVE_MAX_LENGTH,
@@ -173,17 +177,25 @@ export const desktopTimeEntryBatchSchema = v.strictObject({
 export type DesktopTimeEntryBatch = v.InferOutput<
   typeof desktopTimeEntryBatchSchema
 >;
-export const desktopTimeEntryBatchResponseSchema = v.strictObject({
-  entries: v.pipe(
-    v.array(
-      v.strictObject({
-        id: v.pipe(v.string(), v.maxLength(200)),
-        matterId: v.pipe(v.string(), v.maxLength(200)),
-      }),
-    ),
+const receiptIds = v.strictObject({
+  id: v.pipe(v.string(), v.maxLength(200)),
+  matterId: v.pipe(v.string(), v.maxLength(200)),
+});
+const receiptEntry = v.strictObject({
+  ...receiptIds.entries,
+  /** Original version for a conditional undo. Older receipts have none. */
+  updatedAt: v.optional(v.pipe(apiDateTimeSchema, v.maxLength(24))),
+});
+const receiptEntries = <T extends typeof receiptEntry | typeof receiptIds>(
+  entry: T,
+) =>
+  v.pipe(
+    v.array(entry),
     v.minLength(1),
     v.maxLength(DESKTOP_ACTIVITY_REVIEW_LIMIT),
-  ),
+  );
+export const desktopTimeEntryBatchResponseSchema = v.strictObject({
+  entries: receiptEntries(receiptEntry),
 });
 export type DesktopTimeEntryBatchResponse = v.InferOutput<
   typeof desktopTimeEntryBatchResponseSchema
@@ -191,6 +203,7 @@ export type DesktopTimeEntryBatchResponse = v.InferOutput<
 
 export const desktopTimeEntryBatchStatusRequestSchema = v.strictObject({
   idempotencyKey: desktopTimeEntryBatchSchema.entries.idempotencyKey,
+  entries: v.optional(desktopTimeEntryBatchSchema.entries.entries),
 });
 export const DESKTOP_TIME_ENTRY_BATCH_STATUSES = [
   "committed",
@@ -199,7 +212,13 @@ export const DESKTOP_TIME_ENTRY_BATCH_STATUSES = [
 export const desktopTimeEntryBatchStatusSchema = v.variant("type", [
   v.strictObject({
     type: v.literal(DESKTOP_TIME_ENTRY_BATCH_STATUSES[0]),
+    entries: receiptEntries(receiptIds),
+  }),
+  v.strictObject({
+    type: v.literal(DESKTOP_TIME_ENTRY_BATCH_STATUSES[0]),
     ...desktopTimeEntryBatchResponseSchema.entries,
+    /** Only after comparing the original entries. A key alone cannot verify them. */
+    verification: v.literal("entries_matched"),
   }),
   v.strictObject({
     type: v.literal(DESKTOP_TIME_ENTRY_BATCH_STATUSES[1]),

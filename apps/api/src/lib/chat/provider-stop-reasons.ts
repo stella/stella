@@ -96,6 +96,12 @@ const ANTHROPIC = {
   // The context was compacted mid-turn; the turn continues only when the
   // request is sent again. Refused the same way.
   compaction: "unfinished",
+  // The server's time limit cut the turn off. Sent only to a request that
+  // enables `resumption`; any other request gets a `timeout_error`.
+  server_timeout: "unfinished",
+  // The output did not match the output format or a strict tool's schema:
+  // the response is to be discarded and its tool calls must not run.
+  schema_enforcement_failed: "failed",
 } as const satisfies Record<AnthropicStopReason, StopOutcome>;
 
 const GOOGLE = {

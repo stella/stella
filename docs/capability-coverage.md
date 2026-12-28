@@ -676,6 +676,9 @@ A compound action is a nested resource: `clauses.categories.create`, not
 
 | Capability | Access | Scope | Feature | Reachable via | Route |
 | --- | --- | --- | --- | --- | --- |
+| `skills.access.list` | read | stella:skills | — | generic invoke → `stella capability skills access-list` | `GET /v1/skills/access/list` |
+| `skills.access.remove` | write, destructive | stella:skills | — | generic invoke → `stella capability skills access-remove` | `POST /v1/skills/access/remove` |
+| `skills.access.update` | write | stella:skills | — | generic invoke → `stella capability skills access-update` | `POST /v1/skills/access/set` |
 | `skills.commands.list` | read | stella:skills | — | generic invoke → `stella capability skills commands-list` | `GET /v1/skills/commands` |
 | `skills.comments.create` | write | stella:skills | — | generic invoke → `stella capability skills comments-create` | `POST /v1/skills/:skillId/comments` |
 | `skills.comments.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills comments-delete` | `DELETE /v1/skills/:skillId/comments/:commentId` |
@@ -944,7 +947,7 @@ mechanics, and similar), not gaps in coverage.
 | document_processing | 35 |
 | health_infra | 2 |
 | hosted_billing | 9 |
-| human_confirmation | 6 |
+| human_confirmation | 8 |
 | mcp_transport | 12 |
 | native_device | 6 |
 | native_tool_ui | 28 |

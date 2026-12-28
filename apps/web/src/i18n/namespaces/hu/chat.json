@@ -24,6 +24,10 @@
     "title": "Használd a stella alkalmazást az AI-asszisztensedben"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "A(z) {provider} számlázási problémát jelez. Ellenőrizze a szolgáltatónál az egyenleget és a fizetési adatokat, majd próbálja újra.",
+      "key": "A(z) {provider} nem fogadja el az API-kulcsot. Cserélje ki az AI-beállításokban."
+    },
     "chooseRewriteInstruction": "Átírási lehetőségek",
     "editWithAI": "Szerkesztés AI-val",
     "enterRewriteInstruction": "Adja meg az átfogalmazásra vonatkozó utasításokat.",
@@ -198,7 +202,7 @@
       "externalMcpToolQuestion": "Futtathatja a stella a(z) „{tool}” eszközt itt: {provider}?",
       "memory": {
         "noMatter": "Nem lesz mentve: ehhez a csevegéshez nem tartozik ügy",
-        "onlyYou": "Saját megjegyzések, csak Ön látja",
+        "onlyYou": "Saját memória, csak Ön láthatja",
         "replaces": "Ezt váltja fel",
         "savedIn": "Mentés helye"
       },
@@ -913,6 +917,7 @@
     "sendErrorAgentRunsDisabled": "Az ügynökfuttatások itt nem érhetők el. Forduljon a munkaterület adminisztrátorához.",
     "sendErrorAnonymizationBlocked": "A stella nem tudta anonimizálni az egyik mellékletet, ezért semmi sem lett elküldve. Távolítsa el a fájlt, vagy küldje el az üzenetet anonimizálás nélkül.",
     "sendErrorAnonymizationFailed": "A stella nem tudta anonimizálni ezt az üzenetet, ezért semmi sem lett elküldve. Próbálja újra kis idő múlva.",
+    "sendErrorAnonymizationLimit": "Ez a csevegés már nem tud több nevet és adatot anonimizálni. Kérjük, folytassa egy új csevegésben.",
     "sendErrorAnonymizedToolMedia": "Ez a csevegés egy eszközből származó képet vagy fájlt tartalmaz, amelyet a stella nem tud anonimizálni, ezért semmi sem lett elküldve. Kezdjen új csevegést, vagy küldje el az üzenetet anonimizálás nélkül.",
     "sendErrorAttachmentNoText": "Az egyik csatolt fájl nem tartalmaz olyan szöveget, amelyet a stella el tud olvasni. Távolítsa el, vagy csatoljon másik fájlt.",
     "sendErrorAttachmentUnreadable": "Az egyik mellékletet nem sikerült beolvasni. Lehet, hogy a fájlt a csatolás után áthelyezték vagy módosították. Távolítsa el a fájlt, csatolja újra, majd küldje el az üzenetet.",
@@ -997,8 +1002,7 @@
       "sharedWithPerson": "Megosztva vele: {name}",
       "sharing": "Megosztás…",
       "stopSharingWithMatter": "Megosztás megszüntetése mindenkivel ebben az ügyben",
-      "title": "Csevegés megosztása",
-      "whoHasAccess": "Kinek van hozzáférése"
+      "title": "Csevegés megosztása"
     },
     "signInToChat": "Jelentkezzen be, hogy erről a dokumentumról csevegjen",
     "signInToChatAbout": "Jelentkezzen be a csevegéshez:",
@@ -1299,7 +1303,7 @@
     "workedFor": "Feldolgozási idő: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Adjon hozzá egy megjegyzést, amelyet az asszisztensnek meg kell jegyeznie…",
+    "addPlaceholder": "Hozzáadás a memóriához",
     "alreadyExistsToast": "Ez az emlék már el van mentve",
     "archivedEmpty": "Nincs archivált emlék.",
     "archivedToast": "Emlék archiválva",
@@ -1312,12 +1316,17 @@
     "enterMemory": "Adja meg a memóriába menteni kívánt szöveget.",
     "everywhere": {
       "action": "Használat az összes ügyemben",
-      "alreadySaved": "Ugyanez a megjegyzés már mentve van az összes ügyéhez. Törölje ezt a másolatot, vagy állítsa vissza a másikat, ha archiválva van.",
-      "changed": "Ez a megjegyzés időközben megváltozott. Ellenőrizze, majd próbálja újra.",
-      "description": "Az asszisztens ezt a megjegyzést minden olyan ügyben használhatja majd, amelyen dolgozik. Csak Ön láthatja. Ellenőrizze, hogy nem tartalmaz-e egyetlen ügyhöz tartozó bizalmas információt.",
-      "doneToast": "A megjegyzés mostantól az összes ügyében érvényes",
-      "title": "Használja ezt a megjegyzést az összes ügyében?"
+      "alreadySaved": "Ugyanez az információ már mentve van az összes ügyéhez. Törölje ezt a másolatot, vagy állítsa vissza a másikat, ha archiválva van.",
+      "changed": "Ez az információ időközben megváltozott. Ellenőrizze, majd próbálja újra.",
+      "description": "Az asszisztens ezt az információt minden olyan ügyben használhatja majd, amelyen dolgozik. Csak Ön láthatja. Ellenőrizze, hogy nem tartalmaz-e egyetlen ügyhöz tartozó bizalmas információt.",
+      "doneToast": "Az információ mostantól az összes ügyében érvényes",
+      "title": "Használja ezt az információt az összes ügyében?"
     },
+    "exampleDate": "A dátumot így írd: 2026. december 28.",
+    "exampleEmail": "Az ügyfeleknek írt e-maileket a válasszal kezdd.",
+    "examples": "Példák",
+    "firmInstruction": "Az iroda utasításai kikapcsolt memória mellett is érvényesek.",
+    "intro": "Mit jegyez meg a stella az Ön munkamódszeréről?",
     "kinds": {
       "decision": "Döntés",
       "instruction": "Utasítás",
@@ -1327,9 +1336,13 @@
     "matterPicker": {
       "empty": "Válasszon ügyet a memóriájának megtekintéséhez."
     },
+    "off": "Csak az iroda utasításai érvényesek. A csevegés nem ment semmit a memóriába, és mentést sem javasol.",
     "pageTitle": "Memória",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Csak itt: {matters}",
+    "readOnly": "Csak olvasható",
+    "remember": "Jegyezze meg",
+    "remove": "Eltávolítás a memóriából",
     "restoredToast": "Emlék visszaállítva",
     "searchEmpty": "A memóriában semmi sem egyezik ezzel: „{query}”.",
     "searchPlaceholder": "Keresés a memóriában…",
@@ -1341,14 +1354,8 @@
     "suggestions": {
       "reviewing": "A döntés mentése…"
     },
-    "suggestionsDescription": "Az asszisztens javasolta ezek megjegyzését. Fogadja el a megtartásukhoz, vagy utasítsa el az elvetésükhöz.",
-    "suggestionsTitle": "Javaslatok",
-    "tabs": {
-      "firm": "Csapat könyvtára",
-      "matter": "Ez az ügy",
-      "mine": "Saját megjegyzések"
-    },
-    "useInAnswers": "Memória használata a válaszokban",
+    "suggestionsTitle": "Megjegyezzem ezt?",
+    "useInAnswers": "Használat a válaszokban",
     "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi, de az iroda utasításait továbbra is követi.",
     "views": {
       "archived": "Archivált"

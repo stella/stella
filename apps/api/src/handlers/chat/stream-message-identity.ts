@@ -107,25 +107,38 @@ export const findDeniedApprovals = (
     ),
   );
 
-type RemapOutgoingMessageIdsProps = {
+type ChunkMessageIdRemapperOptions = {
   existingMessageIds?: ReadonlySet<string> | undefined;
   mapMessageId: MessageIdMapper;
-  source: AsyncIterable<PublicStreamChunk>;
 };
 
-export const remapOutgoingMessageIds = async function* ({
+/** Gives each chunk of one stream the thread's message ids; every chunk of
+ *  the stream passes the same remapper, which keeps its snapshots' ids. */
+export const createChunkMessageIdRemapper = ({
   existingMessageIds = new Set(),
   mapMessageId,
-  source,
-}: RemapOutgoingMessageIdsProps): AsyncIterable<PublicStreamChunk> {
+}: ChunkMessageIdRemapperOptions): ((
+  chunk: PublicStreamChunk,
+) => PublicStreamChunk) => {
   const snapshotMessageIds = new Map<string, string>();
-  for await (const chunk of source) {
-    yield remapChunkMessageId({
+  return (chunk) =>
+    remapChunkMessageId({
       chunk,
       existingMessageIds,
       mapMessageId,
       snapshotMessageIds,
     });
+};
+
+export const remapOutgoingMessageIds = async function* ({
+  source,
+  ...options
+}: ChunkMessageIdRemapperOptions & {
+  source: AsyncIterable<PublicStreamChunk>;
+}): AsyncIterable<PublicStreamChunk> {
+  const remap = createChunkMessageIdRemapper(options);
+  for await (const chunk of source) {
+    yield remap(chunk);
   }
 };
 

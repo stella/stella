@@ -41,6 +41,7 @@ const requestOf = (
     organizationId: toSafeId<"organization">(ORGANIZATION_ID),
     scopedDb: createScopedDbMock({}).scopedDb,
     sendMode: CHAT_SEND_MODE.anonymized,
+    placeholderStore: { type: "none" },
     threadRestorations,
   });
   return boundary.type === "anonymized"

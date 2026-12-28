@@ -408,6 +408,37 @@ describe("Codex adapter over a stdio app-server", () => {
     }
   }, 30_000);
 
+  test("a full queue retries the same turn under a fresh request id", async () => {
+    const { events, received, launches } = await run("queue_full");
+    const starts = received().filter(({ method }) => method === "turn/start");
+    expect(starts).toHaveLength(2);
+    expect(starts[0]?.params).toEqual(starts[1]?.params);
+    expect(starts[0]?.id).not.toEqual(starts[1]?.id);
+    expect(launches()).toBe(1);
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  for (const scenario of [
+    "queue_persistent",
+    "queue_null",
+    "queue_detail",
+    "queue_other",
+    "queue_code",
+  ] as const) {
+    test(`only explicit pre-enqueue refusals retry and only twice (${scenario})`, async () => {
+      const harness = harnessFor(scenario);
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir),
+      );
+      expect(Result.isError(started) && started.error.reason).toBe(
+        "start_rejected",
+      );
+      expect(
+        harness.received().filter(({ method }) => method === "turn/start"),
+      ).toHaveLength(scenario === "queue_persistent" ? 3 : 1);
+    });
+  }
+
   test("runs with the stella-owned CODEX_HOME in the workspace and sends the MCP bearer only over stdio", async () => {
     const { events, received, startup, codexHome, workspaceDir } =
       await run("tool_calls");
@@ -1321,6 +1352,59 @@ describe("Codex adapter over a stdio app-server", () => {
     });
     expect(JSON.stringify(events)).not.toContain(secret);
     expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  /** The app-server client alone, on a scripted server. */
+  const queueClient = (scenario: "queue_closing" | "queue_given_up") => {
+    const root = mkdtempSync(path.join(tmpdir(), "stella-queue-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const started = startAppServer({
+      launch: {
+        executable: process.execPath,
+        args: [FAKE_SERVER, scenario],
+      },
+      protocolLog: PROTOCOL_LOG_OFF,
+      detached: createDetached((error) => {
+        backgroundErrors.push(error);
+      }),
+      deadlines: { requestMs: REQUEST_TIMEOUT_MS, terminateMs: 300 },
+      cwd: root,
+      env: {
+        FAKE_HARNESS_LOG: path.join(root, "fake.log"),
+        PATH: process.env["PATH"] ?? "",
+      },
+      handlers: {
+        notification: () => undefined,
+        request: () => undefined,
+        violation: (message) => panic(message),
+        exit: () => undefined,
+      },
+    });
+    if (Result.isError(started)) {
+      throw started.error;
+    }
+    return started.value;
+  };
+
+  test("closing input preserves a full queue refusal without sending again", async () => {
+    const client = queueClient("queue_closing");
+    const pending = client.request("initialize", {});
+    client.closeInput();
+    const answered = await pending;
+    await client.exited;
+    expect(Result.isError(answered) && answered.error.admission).toBe(
+      "queue_full",
+    );
+  });
+
+  test("a start its caller gave up during the wait is not sent again", async () => {
+    const client = queueClient("queue_given_up");
+    // The server admits a second request, so the refusal shows none was sent.
+    const answered = await client.requestWhile(() => false, "initialize", {});
+    await client.kill();
+    expect(Result.isError(answered) && answered.error.admission).toBe(
+      "queue_full",
+    );
   });
 
   test("a harness that never answers is ended by the request deadline, and SIGKILL follows an ignored SIGTERM", async () => {

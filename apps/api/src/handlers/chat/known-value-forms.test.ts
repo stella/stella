@@ -40,6 +40,7 @@ const createBoundary = (): Extract<
   anonymizationScopeId: "workspace-A",
   excludedCanonicals: Promise.resolve([]),
   gazetteerEntries: Promise.resolve([]),
+  keeping: { type: "request" },
   historicalRedactionMap: new Map(),
   literalPlaceholderAliases: new Map(),
   organizationId: toSafeId<"organization">(
