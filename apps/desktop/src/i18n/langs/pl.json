@@ -443,6 +443,7 @@
     "writeDescription": "Wpisz opis tego wpisu."
   },
   "agentSubscriptions": {
+    "actions": "Działania dla {name}",
     "antigravity": {
       "checkAgain": "Sprawdź ponownie",
       "checkFailed": "Nie udało się sprawdzić logowania. Sprawdź ponownie za chwilę.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Kończenie logowania…",
     "install": {
       "activeStays": "Nadal używana jest wersja {version}.",
+      "cancel": "Anuluj instalację",
       "downloading": "Pobieranie {name} {version}: {percent}%",
       "failure": {
         "download": "Nie udało się pobrać {name}. Sprawdź połączenie z internetem i spróbuj ponownie.",
@@ -509,8 +511,7 @@
       "verifying": "Sprawdzanie {name} {version}"
     },
     "manageUsage": "Zarządzaj wykorzystaniem",
-    "needsReconnect": "Połączenie z ChatGPT wygasło. Zaloguj się ponownie, aby dalej korzystać z planu.",
-    "notSignedIn": "Nie zalogowano",
+    "needsReconnect": "Sesja wygasła. Zaloguj się ponownie.",
     "notice": {
       "actionFailed": "Nie udało się. Spróbuj ponownie.",
       "pasteRejected": "Ten adres nie pochodzi z bieżącego logowania. Skopiuj pełny adres z karty przeglądarki, która się otworzyła.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Jeśli po zalogowaniu przeglądarka pokaże stronę błędu, skopiuj jej adres i wklej go tutaj.",
     "pasteSubmit": "Dokończ logowanie",
-    "sectionDescription": "Używaj własnych planów AI dla lokalnych agentów w aplikacji stella. Wykorzystanie wlicza się do danego planu, niezależnie od subskrypcji stella.",
+    "sectionDescription": "Lokalni agenci używają Twoich planów AI. Zużycie wlicza się do danego planu, a nie do subskrypcji stella.",
     "signIn": "Zaloguj się",
     "signOut": "Wyloguj się",
     "signedIn": "Zalogowano",
-    "signedInAs": "Zalogowano jako {email}",
     "signingIn": "Dokończ logowanie w przeglądarce.",
     "title": "Subskrypcje AI",
     "useDifferentAccount": "Użyj innego konta"

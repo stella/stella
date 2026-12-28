@@ -443,6 +443,7 @@
     "writeDescription": "Saisissez une description pour cette saisie."
   },
   "agentSubscriptions": {
+    "actions": "Actions pour {name}",
     "antigravity": {
       "checkAgain": "Vérifier à nouveau",
       "checkFailed": "Impossible de vérifier la connexion. Vérifiez à nouveau dans un instant.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Finalisation de la connexion…",
     "install": {
       "activeStays": "La version {version} reste utilisée.",
+      "cancel": "Annuler l’installation",
       "downloading": "Téléchargement de {name} {version} : {percent} %",
       "failure": {
         "download": "Impossible de télécharger {name}. Vérifiez votre connexion Internet et réessayez.",
@@ -509,8 +511,7 @@
       "verifying": "Vérification de {name} {version}"
     },
     "manageUsage": "Gérer l’utilisation",
-    "needsReconnect": "Votre connexion à ChatGPT a expiré. Reconnectez-vous pour continuer à utiliser votre forfait.",
-    "notSignedIn": "Non connecté",
+    "needsReconnect": "Session expirée. Reconnectez-vous.",
     "notice": {
       "actionFailed": "Cela n’a pas fonctionné. Réessayez.",
       "pasteRejected": "Cette adresse ne correspond pas à la connexion en cours. Copiez l’adresse complète de l’onglet du navigateur qui s’est ouvert.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Si le navigateur affiche une page d’erreur après la connexion, copiez son adresse et collez-la ici.",
     "pasteSubmit": "Terminer la connexion",
-    "sectionDescription": "Utilisez vos propres abonnements IA pour les agents locaux de stella. L’utilisation est décomptée de chaque abonnement, séparément de votre abonnement stella.",
+    "sectionDescription": "Vos agents locaux utilisent vos forfaits IA. L’usage est décompté de chaque forfait, pas de votre abonnement stella.",
     "signIn": "Se connecter",
     "signOut": "Se déconnecter",
     "signedIn": "Connecté",
-    "signedInAs": "Connecté en tant que {email}",
     "signingIn": "Terminez la connexion dans votre navigateur.",
     "title": "Abonnements IA",
     "useDifferentAccount": "Utiliser un autre compte"

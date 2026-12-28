@@ -443,6 +443,7 @@
     "writeDescription": "Sisestage selle kande kirjeldus."
   },
   "agentSubscriptions": {
+    "actions": "Toimingud: {name}",
     "antigravity": {
       "checkAgain": "Kontrolli uuesti",
       "checkFailed": "Sisselogimist ei õnnestunud kontrollida. Kontrolli hetke pärast uuesti.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Sisselogimise lõpetamine…",
     "install": {
       "activeStays": "Kasutusel jääb versioon {version}.",
+      "cancel": "Tühista installimine",
       "downloading": "{name} {version} allalaadimine: {percent}%",
       "failure": {
         "download": "{name} allalaadimine ebaõnnestus. Kontrollige internetiühendust ja proovige uuesti.",
@@ -509,8 +511,7 @@
       "verifying": "{name} {version} kontrollimine"
     },
     "manageUsage": "Halda kasutust",
-    "needsReconnect": "Teie ChatGPT ühendus on aegunud. Logige uuesti sisse, et oma paketti edasi kasutada.",
-    "notSignedIn": "Pole sisse logitud",
+    "needsReconnect": "Seanss aegus. Logige uuesti sisse.",
     "notice": {
       "actionFailed": "See ei õnnestunud. Proovige uuesti.",
       "pasteRejected": "See aadress ei kuulu praeguse sisselogimise juurde. Kopeerige kogu aadress avanenud brauseri vahekaardilt.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Kui brauser näitab pärast sisselogimist vealehte, kopeerige selle aadress ja kleepige see siia.",
     "pasteSubmit": "Lõpeta sisselogimine",
-    "sectionDescription": "Kasutage rakenduse stella kohalike agentide jaoks oma AI-pakette. Kasutus arvestatakse vastava paketi alla, eraldi teie stella tellimusest.",
+    "sectionDescription": "Kohalikud agendid kasutavad teie AI-pakette. Kasutus läheb vastava paketi, mitte stella tellimuse arvesse.",
     "signIn": "Logi sisse",
     "signOut": "Logi välja",
     "signedIn": "Sisse logitud",
-    "signedInAs": "Sisse logitud kui {email}",
     "signingIn": "Lõpetage sisselogimine brauseris.",
     "title": "AI-tellimused",
     "useDifferentAccount": "Kasuta teist kontot"

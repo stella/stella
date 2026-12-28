@@ -443,6 +443,7 @@
     "writeDescription": "Ievadiet šī ieraksta aprakstu."
   },
   "agentSubscriptions": {
+    "actions": "Darbības: {name}",
     "antigravity": {
       "checkAgain": "Pārbaudīt vēlreiz",
       "checkFailed": "Neizdevās pārbaudīt pierakstīšanos. Pēc brīža pārbaudiet vēlreiz.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Notiek pierakstīšanās pabeigšana…",
     "install": {
       "activeStays": "Joprojām tiek izmantota versija {version}.",
+      "cancel": "Atcelt instalēšanu",
       "downloading": "Lejupielādē {name} {version}: {percent}%",
       "failure": {
         "download": "Neizdevās lejupielādēt {name}. Pārbaudiet interneta savienojumu un mēģiniet vēlreiz.",
@@ -509,8 +511,7 @@
       "verifying": "Pārbauda {name} {version}"
     },
     "manageUsage": "Pārvaldīt lietojumu",
-    "needsReconnect": "Jūsu ChatGPT savienojums ir beidzies. Pierakstieties vēlreiz, lai turpinātu izmantot savu plānu.",
-    "notSignedIn": "Nav pierakstījies",
+    "needsReconnect": "Sesija beigusies. Pierakstieties vēlreiz.",
     "notice": {
       "actionFailed": "Neizdevās. Mēģiniet vēlreiz.",
       "pasteRejected": "Šī adrese nav no pašreizējās pierakstīšanās. Nokopējiet pilnu adresi no atvērtās pārlūkprogrammas cilnes.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Ja pēc pierakstīšanās pārlūkprogramma parāda kļūdas lapu, nokopējiet tās adresi un ielīmējiet to šeit.",
     "pasteSubmit": "Pabeigt pierakstīšanos",
-    "sectionDescription": "Izmantojiet savus AI plānus stella lokālajiem aģentiem. Lietojums tiek ieskaitīts attiecīgajā plānā, atsevišķi no stella abonementa.",
+    "sectionDescription": "Lokālie aģenti izmanto jūsu AI plānus. Lietojums tiek ieskaitīts attiecīgajā plānā, nevis stella abonementā.",
     "signIn": "Pierakstīties",
     "signOut": "Izrakstīties",
     "signedIn": "Pierakstījies",
-    "signedInAs": "Pierakstījies kā {email}",
     "signingIn": "Pabeidziet pierakstīšanos pārlūkprogrammā.",
     "title": "AI abonementi",
     "useDifferentAccount": "Izmantot citu kontu"

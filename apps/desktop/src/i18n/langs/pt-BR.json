@@ -443,6 +443,7 @@
     "writeDescription": "Insira uma descrição para este registro."
   },
   "agentSubscriptions": {
+    "actions": "Ações para {name}",
     "antigravity": {
       "checkAgain": "Verificar novamente",
       "checkFailed": "Não foi possível verificar o login. Verifique de novo em instantes.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Concluindo o acesso…",
     "install": {
       "activeStays": "A versão {version} continua em uso.",
+      "cancel": "Cancelar instalação",
       "downloading": "Baixando o {name} {version}: {percent}%",
       "failure": {
         "download": "Não foi possível baixar o {name}. Verifique sua conexão com a internet e tente de novo.",
@@ -509,8 +511,7 @@
       "verifying": "Verificando o {name} {version}"
     },
     "manageUsage": "Gerenciar uso",
-    "needsReconnect": "Sua conexão com o ChatGPT expirou. Faça login de novo para continuar usando seu plano.",
-    "notSignedIn": "Não conectado",
+    "needsReconnect": "Sessão expirada. Entre de novo.",
     "notice": {
       "actionFailed": "Não funcionou. Tente de novo.",
       "pasteRejected": "Este endereço não é do login atual. Copie o endereço completo da guia do navegador que foi aberta.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Se o navegador mostrar uma página de erro depois do login, copie o endereço dela e cole aqui.",
     "pasteSubmit": "Concluir login",
-    "sectionDescription": "Use seus próprios planos de IA nos agentes locais da stella. O uso conta para cada plano, separado da sua assinatura da stella.",
+    "sectionDescription": "Os agentes locais usam seus planos de IA. O uso conta para cada plano, não para sua assinatura da stella.",
     "signIn": "Entrar",
     "signOut": "Sair",
     "signedIn": "Conectado",
-    "signedInAs": "Conectado como {email}",
     "signingIn": "Conclua o login no navegador.",
     "title": "Assinaturas de IA",
     "useDifferentAccount": "Usar outra conta"
