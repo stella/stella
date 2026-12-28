@@ -1527,6 +1527,7 @@
         "$TURBO_ROOT$/apps/api/src/lib/chat/*projection*.*",
         "$TURBO_ROOT$/apps/api/src/lib/chat/legislation-result-projections.*",
         "$TURBO_ROOT$/apps/api/src/lib/email/deliverability-config.*",
+        "$TURBO_ROOT$/apps/api/src/lib/email/from.*",
         "$TURBO_ROOT$/apps/api/src/lib/email/inbound/receiving-config.*",
         "$TURBO_ROOT$/apps/api/src/lib/email/normalized-email.*",
         "$TURBO_ROOT$/apps/api/src/lib/email/sqs-queue-url.*",

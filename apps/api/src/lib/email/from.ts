@@ -1,15 +1,34 @@
 const TRANSACTIONAL_EMAIL_SENDER_NAME = "stella";
 
-export const formatTransactionalEmailFrom = (fromAddress: string): string => {
+const readSenderAddress = (fromAddress: string): string => {
   const trimmedAddress = fromAddress.trim();
   const addressStart = trimmedAddress.lastIndexOf("<");
+  return addressStart !== -1 && trimmedAddress.endsWith(">")
+    ? trimmedAddress.slice(addressStart + 1, -1).trim()
+    : trimmedAddress;
+};
 
-  if (addressStart !== -1 && trimmedAddress.endsWith(">")) {
-    const address = trimmedAddress.slice(addressStart + 1, -1).trim();
-    return `${TRANSACTIONAL_EMAIL_SENDER_NAME} <${address}>`;
+export const formatTransactionalEmailFrom = (fromAddress: string): string =>
+  `${TRANSACTIONAL_EMAIL_SENDER_NAME} <${readSenderAddress(fromAddress)}>`;
+
+/**
+ * Refuses only what cannot be a sender. An odd value the mail transport still
+ * reads an address from stays "usable".
+ */
+export const checkTransactionalEmailFrom = (
+  fromAddress: string | undefined,
+): "missing" | "malformed" | "usable" => {
+  if (!fromAddress?.trim()) {
+    return "missing";
   }
-
-  return `${TRANSACTIONAL_EMAIL_SENDER_NAME} <${trimmedAddress}>`;
+  const address = readSenderAddress(fromAddress);
+  // An "@" inside a quoted local part or a comment starts no second address.
+  const parts = address.replaceAll(/"[^"]*"|\([^)]*\)/gu, "_").split("@");
+  return parts.length === 2 &&
+    parts.every((part) => part.trim() !== "") &&
+    !/\p{Cc}/u.test(address)
+    ? "usable"
+    : "malformed";
 };
 
 type ResolveSecurityEmailFromOptions = {

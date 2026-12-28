@@ -759,7 +759,7 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
   SECURITY_EMAIL_FROM:
     "Optional verified sender address on a dedicated security-mail subdomain for OTPs, new-device notices, and account security alerts. Falls back to TRANSACTIONAL_EMAIL_FROM.",
   TRANSACTIONAL_EMAIL_FROM:
-    "Verified sender address used for transactional email (and security mail when SECURITY_EMAIL_FROM is unset).",
+    "Verified sender address used for transactional email (and security mail when SECURITY_EMAIL_FROM is unset). Holds one address, bare or as Name <address>; mail always shows the name stella.",
   TYPESAFE_API_KEY:
     "Instance decision model key (TypeSafe System One). An organization may set its own in AI settings; unset and without one, typed decisions fall back to the generative model.",
   TYPESAFE_MODEL:
