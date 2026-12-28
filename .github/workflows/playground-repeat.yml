@@ -1,0 +1,63 @@
+name: Playground repeat
+
+on:
+  push:
+    branches: [test/playground-repeat]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [unchanged, file, probe]
+    steps:
+      - name: Checkout
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: true
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Install dependencies
+        uses: ./.github/actions/ci-install
+        with:
+          flags: '["--frozen-lockfile","--ignore-scripts"]'
+        env:
+          NPM_TOKEN: ""
+      - name: Prepare environment
+        run: |
+          cp apps/api/.env.example apps/api/.env
+          cp apps/web/.env.example apps/web/.env
+      - name: Pull pinned browser runtime
+        timeout-minutes: 10
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
+      - name: Repeat the spec
+        timeout-minutes: 20
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          cd apps/web
+          bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bash e2e/tab-hang.sh "$MODE"
+      - name: Upload traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playground-repeat-${{ matrix.mode }}
+          path: |
+            apps/web/e2e/test-results/
+            apps/web/test-results/
+          include-hidden-files: true
+          retention-days: 3
+          if-no-files-found: ignore
