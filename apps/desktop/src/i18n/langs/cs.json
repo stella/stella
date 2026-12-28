@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Pokud prohlížeč po přihlášení zobrazí chybovou stránku, zkopírujte její adresu a vložte ji sem.",
     "pasteSubmit": "Dokončit přihlášení",
-    "sectionDescription": "Lokální agenti používají vaše tarify AI. Využití se započítává do daného tarifu.",
+    "sectionDescription": "Lokální agenti používají vaše tarify AI. Využití se počítá do příslušného tarifu, ne do předplatného stella.",
     "signIn": "Přihlásit se",
     "signOut": "Odhlásit se",
     "signedIn": "Přihlášeno",

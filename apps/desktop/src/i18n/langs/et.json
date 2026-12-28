@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Kui brauser näitab pärast sisselogimist vealehte, kopeerige selle aadress ja kleepige see siia.",
     "pasteSubmit": "Lõpeta sisselogimine",
-    "sectionDescription": "Kohalikud agendid kasutavad teie AI-pakette. Kasutus läheb vastava paketi arvesse.",
+    "sectionDescription": "Kohalikud agendid kasutavad teie AI-pakette. Kasutus läheb vastava paketi, mitte stella tellimuse arvesse.",
     "signIn": "Logi sisse",
     "signOut": "Logi välja",
     "signedIn": "Sisse logitud",

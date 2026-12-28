@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Wenn der Browser nach der Anmeldung eine Fehlerseite anzeigt, kopieren Sie deren Adresse und fügen Sie sie hier ein.",
     "pasteSubmit": "Anmeldung abschließen",
-    "sectionDescription": "Lokale Agenten nutzen Ihre KI-Tarife. Die Nutzung zählt zum jeweiligen Tarif.",
+    "sectionDescription": "Lokale Agenten nutzen Ihre KI-Tarife. Die Nutzung zählt zum jeweiligen Tarif, nicht zu Ihrem stella-Abo.",
     "signIn": "Anmelden",
     "signOut": "Abmelden",
     "signedIn": "Angemeldet",

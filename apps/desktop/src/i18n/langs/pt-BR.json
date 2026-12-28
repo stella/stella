@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Se o navegador mostrar uma página de erro depois do login, copie o endereço dela e cole aqui.",
     "pasteSubmit": "Concluir login",
-    "sectionDescription": "Os agentes locais usam seus planos de IA. O uso conta para cada plano.",
+    "sectionDescription": "Os agentes locais usam seus planos de IA. O uso conta para cada plano, não para sua assinatura da stella.",
     "signIn": "Entrar",
     "signOut": "Sair",
     "signedIn": "Conectado",

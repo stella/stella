@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Ja pēc pierakstīšanās pārlūkprogramma parāda kļūdas lapu, nokopējiet tās adresi un ielīmējiet to šeit.",
     "pasteSubmit": "Pabeigt pierakstīšanos",
-    "sectionDescription": "Lokālie aģenti izmanto jūsu AI plānus. Lietojums tiek ieskaitīts attiecīgajā plānā.",
+    "sectionDescription": "Lokālie aģenti izmanto jūsu AI plānus. Lietojums tiek ieskaitīts attiecīgajā plānā, nevis stella abonementā.",
     "signIn": "Pierakstīties",
     "signOut": "Izrakstīties",
     "signedIn": "Pierakstījies",

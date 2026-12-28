@@ -519,7 +519,7 @@
     },
     "pasteDescription": "If the browser shows an error page after you sign in, copy its address and paste it here.",
     "pasteSubmit": "Finish sign-in",
-    "sectionDescription": "Local agents use your own AI plans. Usage counts toward each plan.",
+    "sectionDescription": "Local agents use your own AI plans. Usage counts toward each plan, not your stella subscription.",
     "signIn": "Sign in",
     "signOut": "Sign out",
     "signedIn": "Signed in",

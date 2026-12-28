@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Ha a böngésző bejelentkezés után hibaoldalt mutat, másolja ki a címét, és illessze be ide.",
     "pasteSubmit": "Bejelentkezés befejezése",
-    "sectionDescription": "A helyi ügynökök az Ön AI-előfizetéseit használják. A használat az adott keretbe számít bele.",
+    "sectionDescription": "A helyi ügynökök az Ön AI-előfizetéseit használják. A használat az adott keretet terheli, nem a stella-előfizetését.",
     "signIn": "Bejelentkezés",
     "signOut": "Kijelentkezés",
     "signedIn": "Bejelentkezve",

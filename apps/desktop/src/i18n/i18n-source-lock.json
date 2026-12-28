@@ -480,7 +480,7 @@
   "agentSubscriptions.notice.revocationUnconfirmed": "Disconnected on this computer, but ChatGPT did not confirm it. You can also remove stella in your ChatGPT settings.",
   "agentSubscriptions.pasteDescription": "If the browser shows an error page after you sign in, copy its address and paste it here.",
   "agentSubscriptions.pasteSubmit": "Finish sign-in",
-  "agentSubscriptions.sectionDescription": "Local agents use your own AI plans. Usage counts toward each plan.",
+  "agentSubscriptions.sectionDescription": "Local agents use your own AI plans. Usage counts toward each plan, not your stella subscription.",
   "agentSubscriptions.signIn": "Sign in",
   "agentSubscriptions.signOut": "Sign out",
   "agentSubscriptions.signedIn": "Signed in",

@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Jeśli po zalogowaniu przeglądarka pokaże stronę błędu, skopiuj jej adres i wklej go tutaj.",
     "pasteSubmit": "Dokończ logowanie",
-    "sectionDescription": "Lokalni agenci używają Twoich planów AI. Wykorzystanie wlicza się do danego planu.",
+    "sectionDescription": "Lokalni agenci używają Twoich planów AI. Zużycie wlicza się do danego planu, a nie do subskrypcji stella.",
     "signIn": "Zaloguj się",
     "signOut": "Wyloguj się",
     "signedIn": "Zalogowano",

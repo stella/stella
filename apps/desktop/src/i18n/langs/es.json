@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Si el navegador muestra una página de error después de iniciar sesión, copia su dirección y pégala aquí.",
     "pasteSubmit": "Terminar inicio de sesión",
-    "sectionDescription": "Los agentes locales usan tus planes de IA. El uso se descuenta de cada plan.",
+    "sectionDescription": "Los agentes locales usan tus planes de IA. El uso se descuenta de cada plan, no de tu suscripción a stella.",
     "signIn": "Iniciar sesión",
     "signOut": "Cerrar sesión",
     "signedIn": "Sesión iniciada",

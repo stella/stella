@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Ak prehliadač po prihlásení zobrazí chybovú stránku, skopírujte jej adresu a vložte ju sem.",
     "pasteSubmit": "Dokončiť prihlásenie",
-    "sectionDescription": "Lokálni agenti používajú vaše plány AI. Využitie sa započítava do daného plánu.",
+    "sectionDescription": "Lokálni agenti používajú vaše plány AI. Využitie sa počíta do príslušného plánu, nie do predplatného stella.",
     "signIn": "Prihlásiť sa",
     "signOut": "Odhlásiť sa",
     "signedIn": "Prihlásené",

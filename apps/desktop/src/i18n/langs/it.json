@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Se dopo l’accesso il browser mostra una pagina di errore, copia il suo indirizzo e incollalo qui.",
     "pasteSubmit": "Completa l’accesso",
-    "sectionDescription": "Gli agenti locali usano i tuoi piani AI. L’utilizzo viene conteggiato per ciascun piano.",
+    "sectionDescription": "Gli agenti locali usano i tuoi piani AI. L’uso viene scalato da ciascun piano, non dal tuo abbonamento a stella.",
     "signIn": "Accedi",
     "signOut": "Esci",
     "signedIn": "Accesso effettuato",

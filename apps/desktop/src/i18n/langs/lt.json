@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Jei prisijungus naršyklė parodo klaidos puslapį, nukopijuokite jo adresą ir įklijuokite čia.",
     "pasteSubmit": "Baigti prisijungimą",
-    "sectionDescription": "Vietiniai agentai naudoja jūsų DI prenumeratas. Naudojimas įskaičiuojamas į atitinkamą prenumeratą.",
+    "sectionDescription": "Vietiniai agentai naudoja jūsų DI planus. Naudojimas įskaičiuojamas į atitinkamą planą, o ne į „stella“ prenumeratą.",
     "signIn": "Prisijungti",
     "signOut": "Atsijungti",
     "signedIn": "Prisijungta",
