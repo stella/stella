@@ -166,14 +166,20 @@ const refresh = async (
   });
 };
 
+/** Written for these very citations, or before the last one went away. */
+const STATEMENTS = {
+  current: () => withStatement(graphFingerprintOf(uncited())),
+  older: () => withStatement("old"),
+};
+
 test.each([
-  { reader: "with a model of its own", orgAIConfig: OWN_KEY },
-  { reader: "without any model", orgAIConfig: null },
-])(
-  "a statement about a decision nobody cites is taken off for an organization $reader",
-  async ({ orgAIConfig }) => {
-    // Written for these very citations, and still not theirs to state.
-    const opened = withStatement(graphFingerprintOf(uncited()));
+  { which: "current", reader: "with a model of its own", orgAIConfig: OWN_KEY },
+  { which: "older", reader: "with a model of its own", orgAIConfig: OWN_KEY },
+  { which: "current", reader: "without one", orgAIConfig: null },
+] as const)(
+  "the $which statement about a decision nobody cites is taken off for an organization $reader",
+  async ({ orgAIConfig, which }) => {
+    const opened = STATEMENTS[which]();
     await storeDecision(opened);
     await refresh(opened, { orgAIConfig });
     expect(await storedAnalysis()).toEqual(ANALYSIS);
@@ -190,25 +196,27 @@ const NONE = {
 } satisfies DecisionAnalysisV4;
 
 test.each([
-  { what: "no statement", opened: ANALYSIS, derivedAi: true },
-  { what: "a stored none", opened: NONE, derivedAi: true },
-  {
-    what: "a statement, where the server writes no such layers",
-    opened: withStatement("old"),
+  { what: "no statement", opened: ANALYSIS },
+  { what: "a stored none", opened: NONE },
+])("an analysis with $what is left as stored", async ({ opened }) => {
+  await storeDecision(opened);
+  const { changes } = await changedRows(database, {
+    act: async () => {
+      await refresh(opened);
+    },
+  });
+  expect(changes).toEqual({});
+});
+
+test("a server that writes no such layers leaves a statement alone and reads no citations", async () => {
+  const opened = withStatement("old");
+  await storeDecision(opened);
+  await refresh(opened, {
     derivedAi: false,
-  },
-])(
-  "an analysis with $what is left as stored",
-  async ({ derivedAi, opened }) => {
-    await storeDecision(opened);
-    const { changes } = await changedRows(database, {
-      act: async () => {
-        await refresh(opened, { derivedAi });
-      },
-    });
-    expect(changes).toEqual({});
-  },
-);
+    whileReading: async () => panic("No citations may be read"),
+  });
+  expect(await storedAnalysis()).toEqual(opened);
+});
 
 test("a statement written since the reader opened the decision is kept", async () => {
   const opened = withStatement("old");
@@ -225,14 +233,17 @@ test("a statement written since the reader opened the decision is kept", async (
   expect(await storedAnalysis()).toEqual(newer);
 });
 
-test("a reader is shown no statement about a decision nobody cites", async () => {
-  const read = await readAnalysisSignificance(
-    withStatement(graphFingerprintOf(uncited())),
-    decisionId,
-    async () => await Promise.resolve(uncited()),
-  );
-  expect(read.analysis).toEqual(ANALYSIS);
-});
+test.each(["current", "older"] as const)(
+  "a reader is not shown the %s statement about a decision nobody cites",
+  async (which) => {
+    const read = await readAnalysisSignificance(
+      STATEMENTS[which](),
+      decisionId,
+      async () => await Promise.resolve(uncited()),
+    );
+    expect(read.analysis).toEqual(ANALYSIS);
+  },
+);
 
 test("citations that cannot be read in time hide the statement and allow no refresh from it", async () => {
   let reads = 0;

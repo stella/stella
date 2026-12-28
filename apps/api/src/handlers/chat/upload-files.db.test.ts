@@ -242,19 +242,23 @@ test("a thumbnail whose storing stayed unanswered is still cleaned up later when
   expect([...fake.objects.keys()]).toEqual([]);
   const thumbnail = written.find((key) => key.endsWith(".webp"));
   // One instruction for each of the two contributing matters.
-  expect(
-    await testDb
-      .select({
-        objectKey: bufferObjectCleanupIntents.objectKey,
-        status: bufferObjectCleanupIntents.status,
-      })
-      .from(bufferObjectCleanupIntents)
-      .where(eq(bufferObjectCleanupIntents.chatThreadId, threadId)),
-  ).toEqual(
-    [ids.wsA1, ids.wsA2].map(() => ({
-      objectKey: thumbnail?.slice(`${envBase.S3_BUCKET}/`.length) ?? "",
-      status: "recovering",
-    })),
+  const instructions = await testDb
+    .select({
+      objectKey: bufferObjectCleanupIntents.objectKey,
+      status: bufferObjectCleanupIntents.status,
+      workspaceId: bufferObjectCleanupIntents.workspaceId,
+    })
+    .from(bufferObjectCleanupIntents)
+    .where(eq(bufferObjectCleanupIntents.chatThreadId, threadId));
+  expect(instructions).toHaveLength(2);
+  expect(instructions).toEqual(
+    expect.arrayContaining(
+      [ids.wsA1, ids.wsA2].map((workspaceId) => ({
+        objectKey: thumbnail?.slice(`${envBase.S3_BUCKET}/`.length) ?? "",
+        status: "recovering",
+        workspaceId,
+      })),
+    ),
   );
 });
 
@@ -358,7 +362,9 @@ test("a message whose second attachment cannot be read takes back its first, and
     method === "PUT" ? [key] : [],
   );
   expect(keptKey).toBe(kept.s3Key);
-  // The worker removes the object from this stored instruction.
+  // The worker removes the object from this stored instruction, not the
+  // request itself.
+  expect(fake.requests.filter(({ method }) => method === "DELETE")).toEqual([]);
   const instructions = await testDb
     .select({
       id: entityDeletionCleanupRequests.id,
@@ -523,7 +529,8 @@ test("a stored attachment never carries a path or quotes in its name", async () 
     .where(eq(userFiles.s3Key, s3Key));
   expect(stored).toHaveLength(1);
   expect(stored.at(0)?.fileName).toContain("passwd");
-  expect(stored.at(0)?.fileName).not.toMatch(/["/\\]/u);
+  expect(stored.at(0)?.fileName).not.toMatch(/["/\\]|\.\./u);
+  expect(s3Key).toStartWith(`${ids.orgA}/`);
 });
 
 test.each([
@@ -581,6 +588,9 @@ test.each([
       stored === 1 ? null : expect.objectContaining({ status: 413 }),
     );
     expect(fake.objects.size).toBe(stored);
+    expect(fake.requests.filter(({ method }) => method === "PUT")).toHaveLength(
+      stored,
+    );
     expect(
       await testDb
         .select({ sizeBytes: userFiles.sizeBytes })
