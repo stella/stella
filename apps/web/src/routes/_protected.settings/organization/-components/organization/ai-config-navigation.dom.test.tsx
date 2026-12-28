@@ -533,6 +533,12 @@ const mount = async (
   }
   return appRouter;
 };
+const modelPickerQueries = () =>
+  within(
+    screen.getByRole("group", {
+      name: messages.organization.aiConfig.modelsPanel,
+    }),
+  );
 const providerQueries = () => {
   const section = screen
     .getByRole("heading", {
@@ -1017,6 +1023,33 @@ test("clearing a draft workspace ID back to absent clears row dirty state and th
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
+test("Advanced gives each role its own provider and model controls", async () => {
+  const defaults = {
+    ...savedConfig,
+    overrideModels: null,
+  } satisfies OrganizationAIConfig;
+  responseConfig = defaults;
+  await mount(defaults);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.advanced }),
+  );
+  const { roles, modelForRole, providerForRole } =
+    messages.organization.aiConfig;
+  const picker = modelPickerQueries();
+  const controls = [roles.chat, roles.fast].flatMap((role) => {
+    const row = within(picker.getByRole("group", { name: role }));
+    return [providerForRole, modelForRole].map((label) =>
+      row.getByRole("combobox", { name: label.replace("{role}", () => role) }),
+    );
+  });
+  const ids = controls.map((control) => control.id);
+  expect(ids).not.toContain("");
+  expect(new Set(ids).size).toBe(controls.length);
+  for (const control of controls) {
+    expect(document.querySelectorAll(`[id="${control.id}"]`)).toHaveLength(1);
+  }
+});
+
 test("Advanced shows catalog defaults, saves only explicit overrides and resets them", async () => {
   const defaults = {
     ...savedConfig,
@@ -1043,7 +1076,7 @@ test("Advanced shows catalog defaults, saves only explicit overrides and resets 
     BYOK_DEFAULT_MODELS.google.chat.modelId,
   );
   expect(
-    screen
+    modelPickerQueries()
       .getAllByRole("group")
       .filter((row) =>
         row.textContent.includes(messages.organization.aiConfig.usingDefaults),
