@@ -806,7 +806,7 @@
       "anonymization": {
         "addPlaceholder": "Nom ou mot",
         "deleteAction": "Supprimer le terme",
-        "deleteConfirm": "Retirer « {value} » ? Ce terme ne sera plus toujours anonymisé pour l’équipe.",
+        "deleteConfirm": "Retirer « {value} » ? stella ne le recherchera plus systématiquement.",
         "emptyState": "La liste est encore vide.",
         "importFiles": "Fichiers importables",
         "importHint": "TXT avec un nom ou un mot par ligne. CSV avec les colonnes canonical, label et variants, où | sépare plusieurs variantes. JSON avec les mêmes champs.",
@@ -815,8 +815,8 @@
         "labelPickerAriaLabel": "Type de donnée",
         "labelPickerEmpty": "Aucun type de donnée correspondant.",
         "listDescription": "Noms et mots que stella masque pour toute l’équipe lorsqu’un texte est anonymisé.",
-        "listTitle": "Toujours anonymisé",
-        "termAddedToast": "« {value} » sera désormais toujours anonymisé pour toute l’équipe.",
+        "listTitle": "Toujours rechercher",
+        "termAddedToast": "stella recherchera désormais toujours « {value} » pour toute l’équipe.",
         "title": "Anonymisation"
       },
       "archiveSummary": "Le journal sera aussi supprimé. Téléchargez d’abord l’export dans l’heure.",

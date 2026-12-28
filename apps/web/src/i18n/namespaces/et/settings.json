@@ -806,7 +806,7 @@
       "anonymization": {
         "addPlaceholder": "Nimi või sõna",
         "deleteAction": "Kustuta termin",
-        "deleteConfirm": "Kas eemaldada „{value}“? Seda ei anonüümita enam meeskonna jaoks alati.",
+        "deleteConfirm": "Kas eemaldada „{value}“? stella ei otsi seda enam alati.",
         "emptyState": "Loend on veel tühi.",
         "importFiles": "Imporditavad failid",
         "importHint": "TXT, kus igal real on üks nimi või sõna. CSV veergudega canonical, label ja variants, kus mitut varianti eraldab |. JSON samade väljadega.",
@@ -815,8 +815,8 @@
         "labelPickerAriaLabel": "Andmete liik",
         "labelPickerEmpty": "Sobivat andmete liiki pole.",
         "listDescription": "Nimed ja sõnad, mille stella teksti anonüümimisel kogu meeskonna jaoks peidab.",
-        "listTitle": "Alati anonüümitud",
-        "termAddedToast": "„{value}“ anonüümitakse nüüd alati kogu meeskonna jaoks.",
+        "listTitle": "Otsi alati",
+        "termAddedToast": "stella otsib nüüd kogu meeskonna jaoks alati „{value}“.",
         "title": "Anonüümimine"
       },
       "archiveSummary": "Kustutamisel kaob ka logi. Laadige eksporditud fail enne kustutamist tunni jooksul alla.",

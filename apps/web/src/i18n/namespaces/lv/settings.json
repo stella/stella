@@ -806,7 +806,7 @@
       "anonymization": {
         "addPlaceholder": "Vārds vai nosaukums",
         "deleteAction": "Dzēst terminu",
-        "deleteConfirm": "Vai noņemt „{value}”? Komandai tas vairs netiks vienmēr anonimizēts.",
+        "deleteConfirm": "Vai noņemt „{value}”? stella to vairs vienmēr nemeklēs.",
         "emptyState": "Saraksts vēl ir tukšs.",
         "importFiles": "Importējamie faili",
         "importHint": "TXT ar vienu vārdu vai nosaukumu katrā rindiņā. CSV ar kolonnām canonical, label un variants, kur vairākus variantus atdala |. JSON ar tiem pašiem laukiem.",
@@ -815,8 +815,8 @@
         "labelPickerAriaLabel": "Datu veids",
         "labelPickerEmpty": "Nav atbilstoša datu veida.",
         "listDescription": "Vārdi un nosaukumi, ko stella paslēpj visai komandai, kad teksts tiek anonimizēts.",
-        "listTitle": "Vienmēr anonimizēts",
-        "termAddedToast": "„{value}” turpmāk vienmēr tiks anonimizēts visai komandai.",
+        "listTitle": "Vienmēr meklēt",
+        "termAddedToast": "stella turpmāk visai komandai vienmēr meklēs „{value}”.",
         "title": "Anonimizācija"
       },
       "archiveSummary": "Tiks dzēsts arī žurnāls. Vispirms stundas laikā lejupielādējiet eksportēto failu.",

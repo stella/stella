@@ -806,7 +806,7 @@
       "anonymization": {
         "addPlaceholder": "اسم أو كلمة",
         "deleteAction": "حذف المصطلح",
-        "deleteConfirm": "هل تريد إزالة «{value}»؟ لن يُخفى دائمًا للفريق بعد الآن.",
+        "deleteConfirm": "هل تريد إزالة «{value}»؟ لن تبحث stella عنه دائمًا بعد الآن.",
         "emptyState": "القائمة فارغة حتى الآن.",
         "importFiles": "الملفات التي يمكن استيرادها",
         "importHint": "‏TXT باسم أو كلمة واحدة في كل سطر. ‏CSV بالأعمدة canonical وlabel وvariants، وتفصل العلامة | بين الصيغ المتعددة. ‏JSON بالحقول نفسها.",
@@ -815,8 +815,8 @@
         "labelPickerAriaLabel": "نوع البيانات",
         "labelPickerEmpty": "لا يوجد نوع بيانات مطابق.",
         "listDescription": "أسماء وكلمات تخفيها stella للفريق كله كلما أُخفيت هوية نص.",
-        "listTitle": "يُخفى دائمًا",
-        "termAddedToast": "سيُخفى «{value}» دائمًا للفريق كله من الآن.",
+        "listTitle": "البحث دائمًا عن",
+        "termAddedToast": "ستبحث stella دائمًا عن «{value}» للفريق كله من الآن.",
         "title": "إخفاء الهوية"
       },
       "archiveSummary": "يُمحى السجل عند الحذف. نزّل النسخة المصدّرة أولًا خلال ساعة.",

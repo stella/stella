@@ -806,7 +806,7 @@
       "anonymization": {
         "addPlaceholder": "Vardas arba žodis",
         "deleteAction": "Pašalinti terminą",
-        "deleteConfirm": "Pašalinti „{value}“? Komandai tai nebebus visada anonimizuojama.",
+        "deleteConfirm": "Pašalinti „{value}“? stella to nebeieškos visada.",
         "emptyState": "Sąrašas dar tuščias.",
         "importFiles": "Importuojami failai",
         "importHint": "TXT, kurio kiekvienoje eilutėje yra vienas vardas arba žodis. CSV su stulpeliais canonical, label ir variants, kur kelis variantus skiria |. JSON su tais pačiais laukais.",
@@ -815,8 +815,8 @@
         "labelPickerAriaLabel": "Duomenų rūšis",
         "labelPickerEmpty": "Nėra tinkamos duomenų rūšies.",
         "listDescription": "Vardai ir žodžiai, kuriuos stella paslepia visai komandai, kai tekstas anonimizuojamas.",
-        "listTitle": "Visada anonimizuojama",
-        "termAddedToast": "„{value}“ nuo šiol visada bus anonimizuojama visai komandai.",
+        "listTitle": "Visada ieškoti",
+        "termAddedToast": "stella nuo šiol visai komandai visada ieškos „{value}“.",
         "title": "Anonimizavimas"
       },
       "archiveSummary": "Bus ištrintas ir žurnalas. Pirmiausia per valandą atsisiųskite eksportuotą failą.",

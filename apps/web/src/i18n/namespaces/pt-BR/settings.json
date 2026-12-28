@@ -806,7 +806,7 @@
       "anonymization": {
         "addPlaceholder": "Nome ou palavra",
         "deleteAction": "Excluir termo",
-        "deleteConfirm": "Remover “{value}”? O termo deixará de ser sempre anonimizado para a equipe.",
+        "deleteConfirm": "Remover “{value}”? A stella deixará de procurar sempre esse termo.",
         "emptyState": "A lista ainda está vazia.",
         "importFiles": "Arquivos que podem ser importados",
         "importHint": "TXT com um nome ou palavra por linha. CSV com as colunas canonical, label e variants, em que | separa várias variantes. JSON com os mesmos campos.",
@@ -815,8 +815,8 @@
         "labelPickerAriaLabel": "Tipo de dado",
         "labelPickerEmpty": "Nenhum tipo de dado correspondente.",
         "listDescription": "Nomes e palavras que a stella oculta para toda a equipe quando um texto é anonimizado.",
-        "listTitle": "Sempre anonimizado",
-        "termAddedToast": "“{value}” agora será sempre anonimizado para toda a equipe.",
+        "listTitle": "Sempre procurar",
+        "termAddedToast": "A stella agora sempre procurará “{value}” para toda a equipe.",
         "title": "Anonimização"
       },
       "archiveSummary": "O registro também será excluído. Antes, baixe a exportação em até uma hora.",

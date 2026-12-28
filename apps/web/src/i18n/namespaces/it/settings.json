@@ -806,7 +806,7 @@
       "anonymization": {
         "addPlaceholder": "Nome o parola",
         "deleteAction": "Elimina termine",
-        "deleteConfirm": "Rimuovere «{value}»? Non verrà più sempre anonimizzato per il team.",
+        "deleteConfirm": "Rimuovere «{value}»? stella non lo cercherà più sempre.",
         "emptyState": "L’elenco è ancora vuoto.",
         "importFiles": "File importabili",
         "importHint": "TXT con un nome o una parola per riga. CSV con le colonne canonical, label e variants, dove | separa più varianti. JSON con gli stessi campi.",
@@ -815,8 +815,8 @@
         "labelPickerAriaLabel": "Tipo di dato",
         "labelPickerEmpty": "Nessun tipo di dato corrispondente.",
         "listDescription": "Nomi e parole che stella nasconde per tutto il team quando un testo viene anonimizzato.",
-        "listTitle": "Sempre anonimizzato",
-        "termAddedToast": "«{value}» ora verrà sempre anonimizzato per tutto il team.",
+        "listTitle": "Cerca sempre",
+        "termAddedToast": "stella ora cercherà sempre «{value}» per tutto il team.",
         "title": "Anonimizzazione"
       },
       "archiveSummary": "Verrà eliminato anche il registro. Prima di procedere, scarica l’esportazione entro un’ora.",

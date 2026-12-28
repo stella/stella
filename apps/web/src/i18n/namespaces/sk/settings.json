@@ -806,7 +806,7 @@
       "anonymization": {
         "addPlaceholder": "Meno alebo slovo",
         "deleteAction": "Odstrániť zo zoznamu",
-        "deleteConfirm": "Odstrániť „{value}“ zo zoznamu? Pre tím sa už nebude vždy anonymizovať.",
+        "deleteConfirm": "Odstrániť „{value}“? stella to už nebude vždy hľadať.",
         "emptyState": "Zoznam je zatiaľ prázdny.",
         "importFiles": "Súbory na import",
         "importHint": "TXT s jedným menom alebo slovom na riadok. CSV so stĺpcami canonical, label a variants, kde viac variantov oddeľuje znak |. JSON s rovnakými poľami.",
@@ -815,8 +815,8 @@
         "labelPickerAriaLabel": "Druh údaja",
         "labelPickerEmpty": "Žiadny zodpovedajúci druh údaja.",
         "listDescription": "Mená a slová, ktoré stella pri anonymizácii skryje celému tímu.",
-        "listTitle": "Vždy anonymizovať",
-        "termAddedToast": "„{value}“ sa teraz bude vždy anonymizovať pre celý tím.",
+        "listTitle": "Vždy hľadať",
+        "termAddedToast": "„{value}“ bude teraz stella vždy hľadať pre celý tím.",
         "title": "Anonymizácia"
       },
       "archiveSummary": "Odstráni sa aj denník. Najskôr si do hodiny stiahnite export.",

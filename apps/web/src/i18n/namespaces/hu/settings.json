@@ -806,7 +806,7 @@
       "anonymization": {
         "addPlaceholder": "Név vagy szó",
         "deleteAction": "Kifejezés törlése",
-        "deleteConfirm": "Eltávolítja: „{value}”? A csapat számára ezután nem lesz mindig anonimizálva.",
+        "deleteConfirm": "Eltávolítja: „{value}”? A stella ezután nem keresi mindig.",
         "emptyState": "A lista még üres.",
         "importFiles": "Importálható fájlok",
         "importHint": "TXT, soronként egy névvel vagy szóval. CSV canonical, label és variants oszlopokkal, ahol több változatot | választ el. JSON ugyanezekkel a mezőkkel.",
@@ -815,8 +815,8 @@
         "labelPickerAriaLabel": "Adat fajtája",
         "labelPickerEmpty": "Nincs megfelelő adatfajta.",
         "listDescription": "Nevek és szavak, amelyeket a stella szöveg anonimizálásakor az egész csapat számára elrejt.",
-        "listTitle": "Mindig anonimizálva",
-        "termAddedToast": "„{value}” mostantól az egész csapat számára mindig anonimizálva lesz.",
+        "listTitle": "Mindig keresendő",
+        "termAddedToast": "A stella mostantól az egész csapat számára mindig keresi ezt: „{value}”.",
         "title": "Anonimizálás"
       },
       "archiveSummary": "A napló is törlődik. Előbb töltse le az exportált fájlt egy órán belül.",

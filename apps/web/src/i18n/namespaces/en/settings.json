@@ -806,7 +806,7 @@
       "anonymization": {
         "addPlaceholder": "Name or word",
         "deleteAction": "Delete term",
-        "deleteConfirm": "Remove \"{value}\"? It will no longer always be anonymized for the team.",
+        "deleteConfirm": "Remove \"{value}\"? stella will no longer always look for it.",
         "emptyState": "Nothing on the list yet.",
         "importFiles": "Files you can import",
         "importHint": "TXT with one name or word per line. CSV with the columns canonical, label and variants, where a | separates several variants. JSON with the same fields.",
@@ -815,8 +815,8 @@
         "labelPickerAriaLabel": "Kind of data",
         "labelPickerEmpty": "No matching kind of data.",
         "listDescription": "Names and words stella hides for the whole team whenever a text is anonymized.",
-        "listTitle": "Always anonymized",
-        "termAddedToast": "\"{value}\" will now always be anonymized for the whole team.",
+        "listTitle": "Always look for",
+        "termAddedToast": "stella will now always look for \"{value}\" for the whole team.",
         "title": "Anonymization"
       },
       "archiveSummary": "Deletion erases the log. Download the export first, within one hour.",
