@@ -313,7 +313,12 @@ pub async fn time_entry_submit_batch_confirmed(
         activity::emit_changed(&app);
         return Err(SubmitError::Cancelled { reason });
       }
-      Err(time_entry_submit::SubmitFailure::Closed) => {
+      // A receipt with removals cannot confirm the original set. Retain the
+      // local ranges for review and retire this key without any saved markers.
+      Err(
+        time_entry_submit::SubmitFailure::Closed
+        | time_entry_submit::SubmitFailure::Removed,
+      ) => {
         require_account(&caller, &gates, &account).map_err(uncertain)?;
         caller.require_current(&app).map_err(uncertain)?;
         let mut manager = state.lock().map_err(uncertain)?;
