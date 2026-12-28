@@ -5,7 +5,6 @@ import { useRouter } from "expo-router";
 import { FlatList, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 
-import { getUiLocaleDirection, type UiLocale } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
 import { MatterIcon, type MatterIdentity } from "@stll/ui/matter-icon";
@@ -17,6 +16,7 @@ import { useLayout, useSelection } from "@/components/selection";
 import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { usePaletteEntities } from "@/components/use-palette-entities";
 import { useScan } from "@/components/use-scan";
+import { useTextStart } from "@/components/use-text-start";
 import {
   AlarmClockIcon,
   CaseLawIcon,
@@ -49,12 +49,6 @@ type Runnable = PaletteItem & { readonly run: () => void } & (
 const TimeGlyph: Glyph = ({ color, size }) => (
   <LucideGlyphs name="timer" color={color} size={size} />
 );
-const labelStyle = (locale: UiLocale) => ({
-  textAlign:
-    getUiLocaleDirection(locale) === "rtl"
-      ? ("right" as const)
-      : ("left" as const),
-});
 const PaletteRow = ({
   item,
   selected,
@@ -63,6 +57,7 @@ const PaletteRow = ({
   selected: boolean;
 }) => {
   const locale = useLocale();
+  const textAlign = useTextStart();
   const ui = useUiColors();
   return (
     <Button
@@ -79,11 +74,11 @@ const PaletteRow = ({
           <item.glyph color={ui.mutedForeground} size={18} />
         )}
         <View className="flex-1 items-start">
-          <Text variant="rowTitle" style={labelStyle(locale)}>
+          <Text variant="rowTitle" style={{ textAlign }}>
             {item.title}
           </Text>
           {item.detail === undefined || item.detail === "" ? null : (
-            <Text variant="caption" style={labelStyle(locale)}>
+            <Text variant="caption" style={{ textAlign }}>
               {item.detail}
             </Text>
           )}
@@ -104,7 +99,7 @@ const PaletteRow = ({
  * beside its tab's list where the window has two columns.
  */
 const PaletteScreen = () => {
-  const locale = useLocale();
+  const textAlign = useTextStart();
   const t = useTranslations();
   const router = useRouter();
   const layout = useLayout();
@@ -335,7 +330,7 @@ const PaletteScreen = () => {
           <View className="bg-secondary flex-row items-center gap-2 rounded-xl px-3">
             <SearchIcon size={17} color={ui.mutedForeground} />
             <Input
-              style={labelStyle(locale)}
+              style={{ textAlign }}
               unstyled
               className="min-h-11 flex-1"
               accessibilityLabel={t("palette.placeholder")}
