@@ -25,6 +25,10 @@ import {
   liveDesktopEditSessionPredicates,
 } from "@/api/lib/desktop-edit-session-predicates";
 import {
+  finalizedReply,
+  noChangesReply,
+} from "@/api/lib/entities/desktop-edit-responses";
+import {
   createOpaqueToken,
   hashOpaqueToken,
 } from "@/api/lib/entities/opaque-tokens";
@@ -482,15 +486,7 @@ const authorizeSession = async (
 };
 
 type FinishedDesktopEditSession =
-  | {
-      outcome: "finalized";
-      entityId: SafeId<"entity">;
-      fieldId: SafeId<"field">;
-      fileType: DesktopEditFileType;
-      versionId: SafeId<"entityVersion">;
-      versionNumber: number;
-    }
-  | { outcome: "no_changes" };
+  ReturnType<typeof finalizedReply> | ReturnType<typeof noChangesReply>;
 
 type ReadFinishedSessionOptions = AuthorizeDesktopEditSessionOptions & {
   now: Date;
@@ -598,20 +594,19 @@ export const readFinishedDesktopEditSession = async ({
   }
 
   if (session.sessionStatus === "finalized") {
-    return {
+    return finalizedReply({
       entityId: session.entityId,
       fieldId: stored.fieldId,
       fileType: session.fileType,
-      outcome: "finalized",
       versionId,
       versionNumber: stored.versionNumber,
-    };
+    });
   }
   const nothingUnpublished =
     session.checkpointSha256Hex === null ||
     (stored.content.type === "file" &&
       stored.content.sha256Hex === session.checkpointSha256Hex);
-  return nothingUnpublished ? { outcome: "no_changes" } : null;
+  return nothingUnpublished ? noChangesReply() : null;
 };
 
 /**
