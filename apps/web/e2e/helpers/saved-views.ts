@@ -133,7 +133,29 @@ export const openSavedView = async (
     await drawnTab.or(moreViews(page)).first().click();
     if (await openedMenu.evaluate((event) => event.read())) {
       const item = page.getByRole("menuitem", { exact: true, name });
-      await item.or(drawnTab).first().click();
+      // When another view still overflows, the menu can stay open over
+      // the new tab. Dismiss only an overflow menu that lost our item.
+      const otherViews = page.getByRole("menu").filter({
+        has: page.locator("[data-view-overflow-item]"),
+        hasNot: item,
+      });
+      // Modal content can hide the strip from the accessibility tree.
+      // Its measuring copy is never visible on screen.
+      const movedTab = drawnStrip(page)
+        .getByRole("tab", { exact: true, includeHidden: true, name })
+        .filter({ visible: true });
+      const blockedTab = page
+        .locator("body")
+        .filter({ has: otherViews })
+        .filter({ has: movedTab });
+      await page.addLocatorHandler(blockedTab, async () => {
+        await page.keyboard.press("Escape");
+      });
+      try {
+        await item.or(drawnTab).first().click();
+      } finally {
+        await page.removeLocatorHandler(blockedTab);
+      }
     }
   } finally {
     await openedMenu.evaluate((event) => event.controller.abort());
