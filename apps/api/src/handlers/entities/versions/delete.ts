@@ -22,6 +22,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import { endEditsKeepingText } from "@/api/lib/entities/end-edits";
 import { lockDocxEditTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
@@ -121,6 +122,14 @@ export const deleteEntityVersionHandler = async function* ({
           error: hold.error,
         };
       }
+      // The matter before the edits, as a save takes them: making another
+      // version current below needs the matter's row.
+      await withAggregateLock({
+        tx,
+        aggregate: "workspace",
+        id: { id: workspaceId, organizationId: workspace.organizationId },
+        mode: "key share",
+      });
       const targetProperties = await tx
         .select({ propertyId: fields.propertyId })
         .from(fields)

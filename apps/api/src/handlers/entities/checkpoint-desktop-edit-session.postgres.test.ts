@@ -38,6 +38,7 @@ import rejectPendingDocxSuggestions from "@/api/handlers/docx-suggestions/reject
 import resolveDocxSuggestion from "@/api/handlers/docx-suggestions/resolve";
 import revertDocxSuggestion from "@/api/handlers/docx-suggestions/revert";
 import renameEntity from "@/api/handlers/entities/rename";
+import { deleteEntityVersionHandler } from "@/api/handlers/entities/versions/delete";
 import restoreVersion from "@/api/handlers/entities/versions/restore";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -924,15 +925,34 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     expect((await fixture.read()).versions).toHaveLength(2);
   });
 
-  test.each(["save", "deletion"] as const)(
-    "a save and the document's deletion at once keep the last accepted text (%s first)",
-    async (leading) => {
+  test.each([
+    { leading: "save", ending: "deletion" },
+    { leading: "deletion", ending: "deletion" },
+    { leading: "save", ending: "withdrawal" },
+    { leading: "withdrawal", ending: "withdrawal" },
+  ] as const)(
+    "a save and the $ending of its document or version at once keep the last accepted text ($leading first)",
+    async ({ leading, ending }) => {
       const { colleagueId, document, f, store } = fixture;
+      // A version can only be withdrawn while the document has another one.
+      const versionId = await restoreFirstVersion();
       const opened = await openBrowser();
       const { rotatedSessionToken } = await fixture.save(opened, first);
       const saveAgain = async () =>
         await fixture.send(opened, second, rotatedSessionToken);
-      const remove = async () =>
+      const withdrawVersion = async () =>
+        await Result.gen(() =>
+          deleteEntityVersionHandler({
+            safeDb: f.safeDb,
+            workspaceId: f.workspaceId,
+            entityId: document.entityId,
+            versionId,
+            deletedByUserId: colleagueId,
+            recordAuditEvent: f.recordAuditEvent,
+            processPromotedVersion: async () => undefined,
+          }),
+        );
+      const deleteDocument = async () =>
         await Result.gen(() =>
           deleteEntitiesHandler({
             body: { entityIds: [document.entityId] },
@@ -945,6 +965,10 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
             workspaceId: f.workspaceId,
           }),
         );
+      const end = async (): Promise<Result<unknown, unknown>> =>
+        ending === "deletion"
+          ? await deleteDocument()
+          : await withdrawVersion();
       // Both start while the edit's row is held, so neither ends before the
       // other has begun.
       const { saving, removing } = await rootDb.transaction(async (holder) => {
@@ -956,7 +980,7 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
         const leader =
           leading === "save"
             ? { saving: saveAgain(), removing: undefined }
-            : { saving: undefined, removing: remove() };
+            : { saving: undefined, removing: end() };
         await waitForExternalState({
           description: `the ${leading} waits for the edit`,
           read: async () =>
@@ -966,10 +990,10 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
         });
         return {
           saving: leader.saving ?? saveAgain(),
-          removing: leader.removing ?? remove(),
+          removing: leader.removing ?? end(),
         };
       });
-      const saved = await saving;
+      const answer = await saving;
       Result.unwrap(await removing);
 
       const kept =
@@ -977,13 +1001,21 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
           where: { id: { eq: opened.sessionId } },
         })) ?? panic("The kept draft is missing");
       // Whoever waits for the edit first gets it first.
-      expect(isHttpStatusResponse(saved)).toBe(leading === "deletion");
-      const last = leading === "deletion" ? first : second;
+      expect(isHttpStatusResponse(answer)).toBe(leading !== "save");
+      const last = leading === "save" ? second : first;
       expect(kept).toMatchObject({
         status: "revoked",
-        closeReason: "document_deleted",
-        entityId: null,
-        baseVersionId: null,
+        ...(ending === "deletion"
+          ? {
+              closeReason: "document_deleted",
+              entityId: null,
+              baseVersionId: null,
+            }
+          : {
+              closeReason: "version_withdrawn",
+              entityId: document.entityId,
+              baseVersionId: versionId,
+            }),
         checkpointSha256Hex: sha256Hex(last),
       });
       const key = createFileKey({
