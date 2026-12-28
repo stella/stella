@@ -11,7 +11,10 @@ import {
   createSeller,
   setUpBilling,
 } from "../helpers/billing";
-import { createTestCorrespondence } from "../helpers/correspondence";
+import {
+  CORRESPONDENCE_SMOKE_SUBJECT,
+  createTestCorrespondence,
+} from "../helpers/correspondence";
 import { readOrganizationSession } from "../helpers/member-test";
 import { test as ownOrganizationTest } from "../helpers/own-organization-test";
 import { setPresentationPrefs } from "../helpers/presentation-prefs";
@@ -98,7 +101,7 @@ for (const locale of ["en", "ar"] as const) {
 
 // Only the shared user's smoke matter can be given a message. Its language
 // stays as it is: other tests run as the same user.
-test("a message's back bar is as high as the top bar", async ({
+test("the way back to all messages aligns with the subject on phone and desktop", async ({
   page,
   request,
 }) => {
@@ -109,9 +112,37 @@ test("a message's back bar is as high as the top bar", async ({
       email: user.email,
       organizationId: session.activeOrganizationId,
     });
-    await expectBarsAlike(page, [
-      `/workspaces/${matter.id}/correspondence/${messageId}`,
-    ]);
+    for (const viewport of VIEWPORTS) {
+      await page.setViewportSize(viewport);
+      await page.goto(`/workspaces/${matter.id}/correspondence/${messageId}`, {
+        waitUntil: "commit",
+      });
+      const back = page.getByRole("link", {
+        name: "All messages",
+        exact: true,
+      });
+      const subject = page.getByRole("heading", {
+        name: CORRESPONDENCE_SMOKE_SUBJECT,
+        level: 1,
+      });
+      await expect(back).toBeVisible(ready);
+      await expect(subject).toBeVisible(ready);
+      const linkBox = await back.boundingBox();
+      const subjectBox = await subject.boundingBox();
+      if (!linkBox || !subjectBox) {
+        throw new Error("Missing message link or subject");
+      }
+      expect(linkBox.x).toBe(subjectBox.x);
+      expect(linkBox.y + linkBox.height).toBeLessThanOrEqual(subjectBox.y);
+      expect(subjectBox.x + subjectBox.width).toBeLessThanOrEqual(
+        viewport.width,
+      );
+      await back.click();
+      await expect(page).toHaveURL(
+        new RegExp(`/workspaces/${matter.id}/[^/?]+(?:\\?|$)`, "u"),
+        ready,
+      );
+    }
   } finally {
     await deleteTestWorkspace(request, matter.id);
   }
