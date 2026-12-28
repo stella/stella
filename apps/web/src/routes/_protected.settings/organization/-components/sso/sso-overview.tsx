@@ -41,7 +41,7 @@ export const SsoOverview = ({
   const rules = t("settings.organization.sso.overview.rulesTitle");
   const step = (number: number, title: string) => (
     <>
-      <span aria-hidden="true">{format.number(number)}. </span>
+      <span>{format.number(number)}. </span>
       <span>{title}</span>
     </>
   );
@@ -51,6 +51,12 @@ export const SsoOverview = ({
         title={
           <DottedDetail title={domain} detail={domainDetails}>
             {step(1, domain)}
+            {verified && (
+              <span className="sr-only">
+                {" "}
+                {t("settings.organization.sso.overview.stepDone")}
+              </span>
+            )}
           </DottedDetail>
         }
       >

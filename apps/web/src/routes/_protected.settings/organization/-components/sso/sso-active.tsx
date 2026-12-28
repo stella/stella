@@ -120,7 +120,7 @@ const TechnicalDetails = ({
   return (
     <SettingsFold
       label={t("settings.organization.sso.active.technicalDetails")}
-      whenClosed="unmount"
+      whenClosed="keep"
     >
       <div className="flex flex-col gap-4">
         {provider.spMetadataUrl !== null && (
@@ -893,7 +893,8 @@ const SsoScim = ({
             type="button"
             variant="outline"
           >
-            {t("settings.organization.sso.active.scimSetUp")}
+            {t("settings.organization.sso.active.scimSetUp")}{" "}
+            <span className="sr-only">{title}</span>
           </Button>
         )}
       </SettingsRow>

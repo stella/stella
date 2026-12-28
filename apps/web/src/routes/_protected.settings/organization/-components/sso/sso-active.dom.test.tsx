@@ -216,6 +216,19 @@ test("a refused save says so instead of passing silently", async () => {
   }
 });
 
+test("technical details stay searchable and the setup action names SCIM", async () => {
+  await mount();
+  expect(
+    await screen.findByRole("button", {
+      name: `${copy.scimSetUp} ${copy.scimTitle}`,
+    }),
+  ).toBeDefined();
+  const provider = SETTINGS.providers.at(0) ?? panic("no provider");
+  expect(
+    screen.getByText(provider.issuer).closest('[hidden="until-found"]'),
+  ).not.toBeNull();
+});
+
 test("the full sign-in requirement is visible and describes the choice before confirmation", async () => {
   await mount(SETTINGS);
   const choice = await screen.findByRole("radio", {

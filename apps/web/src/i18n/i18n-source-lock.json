@@ -7551,7 +7551,7 @@
   "settings.organization.sso.overview.providerDescription": "After verification, use Microsoft Entra ID, Google Workspace, Okta or another SAML 2.0 or OpenID Connect provider.",
   "settings.organization.sso.overview.providerLocked": "Available once a domain is verified.",
   "settings.organization.sso.overview.providerTitle": "Connect your identity provider",
-  "settings.organization.sso.overview.rulesDescription": "Choose whether sign-in is required and set up new members, seat limits and SCIM.",
+  "settings.organization.sso.overview.rulesDescription": "Choose whether SSO is required and set up new members, seat limits and SCIM.",
   "settings.organization.sso.overview.rulesTitle": "Set access rules",
   "settings.organization.sso.overview.stepDone": "Step completed",
   "settings.organization.sso.overview.stepsLabel": "Setup steps",

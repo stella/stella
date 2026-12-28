@@ -1360,7 +1360,7 @@
           "providerDescription": "After verification, use Microsoft Entra ID, Google Workspace, Okta or another SAML 2.0 or OpenID Connect provider.",
           "providerLocked": "Available once a domain is verified.",
           "providerTitle": "Connect your identity provider",
-          "rulesDescription": "Choose whether sign-in is required and set up new members, seat limits and SCIM.",
+          "rulesDescription": "Choose whether SSO is required and set up new members, seat limits and SCIM.",
           "rulesTitle": "Set access rules",
           "stepDone": "Step completed",
           "stepsLabel": "Setup steps",

@@ -20,6 +20,7 @@ import type { SettingsFind } from "@/routes/_protected.settings/-components/sett
 /** Titles the map leaves out, under the reason why. */
 const NOT_A_SETTING = {
   "a heading over settings that have their own names": [
+    "chat.nextSteps",
     "common.documents",
     "navigation.chat",
     "organization.members.aiClients",
@@ -35,6 +36,7 @@ const NOT_A_SETTING = {
     "settings.account.security.reviewTitle",
     "settings.organization.documentTypes.empty",
     "settings.organization.pendingInvitations",
+    "settings.organization.sso.overview.stepDone",
     "settings.organization.twoFactor.notSetUpTitle",
     "settings.organization.twoFactor.notSetUpTooMany",
     "settings.organization.usageEmptyTitle",

@@ -245,7 +245,6 @@ export const SETTINGS_MENU = [
                     labelKey: "settings.organization.sso.domains.title",
                     // Its name until a provider is connected.
                     shownAs: "settings.organization.sso.overview.domainTitle",
-                    words: ["chat.nextSteps"],
                   },
                   {
                     labelKey:
