@@ -27,6 +27,7 @@ import {
   useDebouncedCallback,
   useExternalSyncEffect,
   useLatestCallback,
+  useLayoutSyncEffect,
   useMountEffect,
 } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
@@ -49,6 +50,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { useReferencePassageTexts } from "@/components/ai-suggestions/document-review-passage-texts";
+import { BlockingFields } from "@/components/blocking-form";
 import { EditConflict } from "@/components/edit-conflict";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { LeaveConfirmDialog } from "@/features/knowledge/leave-confirm-dialog";
@@ -811,6 +813,69 @@ const playbookSaveDisabledReason = ({
     return t("errors.api.forbidden");
   }
   return t("common.noChangesToSave");
+};
+
+// Creation has no revision to update until the new playbook opens.
+// Keep the submitted snapshot fixed and return to the last text selection
+// on refusal, unless the user has since moved to another control.
+const CreationFields = ({
+  isEdit,
+  pending,
+  failed,
+  children,
+}: {
+  isEdit: boolean;
+  pending: boolean;
+  failed: boolean;
+  children: ReactElement;
+}) => {
+  const selection = useRef<{
+    field: HTMLInputElement | HTMLTextAreaElement;
+    start: number;
+    end: number;
+  } | null>(null);
+  useLayoutSyncEffect(() => {
+    if (pending) {
+      return;
+    }
+    const prior = selection.current;
+    selection.current = null;
+    if (!failed || !prior?.field.isConnected) {
+      return;
+    }
+    const { field, start, end } = prior;
+    const owner = field.ownerDocument;
+    if (owner.activeElement === owner.body) {
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(start, end);
+    }
+  }, [pending, failed]);
+  if (isEdit) {
+    return children;
+  }
+  return (
+    <BlockingFields pending={pending}>
+      <div
+        className="contents"
+        onBlurCapture={({ target }) => {
+          if (
+            (target instanceof HTMLInputElement ||
+              target instanceof HTMLTextAreaElement) &&
+            target.selectionStart !== null &&
+            target.selectionEnd !== null
+          ) {
+            selection.current = {
+              field: target,
+              start: target.selectionStart,
+              end: target.selectionEnd,
+            };
+          }
+        }}
+      >
+        {children}
+      </div>
+    </BlockingFields>
+  );
 };
 
 const PlaybookEditorForm = ({
@@ -1722,7 +1787,7 @@ const PlaybookEditorForm = ({
     approveMutation.mutate({ id: playbookId, expectedUpdatedAt: updatedAt });
   };
 
-  return (
+  const editor = (
     <div
       className="@container flex min-h-0 flex-1 flex-col overflow-y-auto"
       // Read when the pane parks: the node is detached before unmount
@@ -2002,6 +2067,15 @@ const PlaybookEditorForm = ({
         saveFailedTitle={t("knowledge.playbooks.saveFailed")}
       />
     </div>
+  );
+  return (
+    <CreationFields
+      isEdit={isEdit}
+      pending={saving}
+      failed={saveRequest === "failed"}
+    >
+      {editor}
+    </CreationFields>
   );
 };
 
