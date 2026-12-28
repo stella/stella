@@ -1041,18 +1041,7 @@ test("a chunk issues as many statements under the graph lock for three decisions
       },
     }),
   );
-  const door: BulkLoadWriteDoor = async (work) => ({
-    type: "ran",
-    value: await work(logged, new AbortController().signal, {
-      foldPopulation: async () =>
-        await Promise.resolve({
-          outcome: "done",
-          deltas: 0,
-          calendarDeltas: 0,
-          steps: 1,
-        }),
-    }),
-  });
+  const door = openDoor(logged);
   const statementsOf = async (numbers: readonly number[]) => {
     await clear();
     await insertAll(corpusOf(numbers));

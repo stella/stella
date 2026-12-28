@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { eq, getColumns, sql } from "drizzle-orm";
+import { eq, getColumns, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { compareCodeUnit } from "@stll/collation";
@@ -222,13 +222,15 @@ const expectBookkeepingOverrun = async ({
 }) => {
   let overruns = 0;
   const timedOut = runOptions({
-    write: async () => {
+    write: async (work) => {
       overruns += 1;
-      return await Promise.resolve(overran());
+      await opened(work);
+      return overran();
     },
   });
   expect(await runBulkLoadPart(timedOut)).toMatchObject({
     type: "stopped",
+    summary: { shardsMarked: Number(phase === "finalization") },
     stop: {
       type: "bookkeeping-overran",
       phase,
@@ -269,7 +271,6 @@ const plannedDocuments = () =>
 test("only bounded insert writes can run with a decision limit", async () => {
   for (const options of [
     runOptions({ maxDecisions: 1, dryRun: true }),
-    runOptions({ maxDecisions: 1, writes: "replace" }),
     ...[0, -1, 1.5, 501].map((maxDecisions) => runOptions({ maxDecisions })),
   ]) {
     expect(String(await rejectionOf(runBulkLoadPart(options)))).toContain(
@@ -309,42 +310,133 @@ test("a governor stop after one chunk retains its insert report", async () => {
   await expectReported(run);
 });
 
-test.each(["lost reply", "writer before open", "writer before chunk"] as const)(
-  "a limited load stops at unreported progress (%s)",
-  async (scenario) => {
+const interruptions = (["insert", "replace"] as const).flatMap((writes) =>
+  [3, undefined].flatMap((maxDecisions) =>
+    ["before commit", "after commit", "lost reply", "ledger-moved"].map(
+      (scenario) => ({ writes, maxDecisions, scenario }),
+    ),
+  ),
+);
+interruptions.push(
+  { writes: "insert", maxDecisions: 3, scenario: "writer before open" },
+  { writes: "insert", maxDecisions: undefined, scenario: "throw" },
+);
+test.each(interruptions)(
+  "accounts for committed rows %j",
+  async ({ writes, maxDecisions, scenario }) => {
+    const priorRows = {
+      prefix: "fixture/prior/",
+      put: async () => await Promise.resolve(),
+    };
+    const options = runOptions({ writes, priorRows });
+    if (scenario === "throw") {
+      options.chunking.initial = 1;
+    }
+    const current = isNotNull(caseLawDecisions.parserVersion);
+    const writtenRows = async () => await db.$count(caseLawDecisions, current);
     let calls = 0;
+    let competing = 0;
     const write: BulkLoadWriteDoor = async (work) => {
-      calls += 1;
-      if (calls !== (scenario === "writer before open" ? 1 : 2)) {
+      if (++calls !== (scenario === "writer before open" ? 1 : 2)) {
         return await opened(work);
       }
-      if (scenario !== "lost reply") {
-        await runBulkLoadPart(runOptions({ maxDecisions: 3 }));
+      if (scenario === "before commit") {
+        return overran();
+      }
+      if (scenario === "ledger-moved" || scenario === "writer before open") {
+        let turns = 0;
+        const other = await runBulkLoadPart({
+          ...runOptions({ writes, priorRows }),
+          write: async (task) =>
+            ++turns <= 2 ? await opened(task) : busyLane(),
+        });
+        if (other.type !== "stopped") {
+          return expect.unreachable();
+        }
+        competing = other.summary.decisions;
         return await opened(work);
       }
       const loseReply: ScopedDb = async (fn) => {
         const value = await scopedDb(fn);
-        if ((await storedDocuments()).length > 0) {
+        if ((await writtenRows()) > 0) {
           throw new DOMException("Commit timed out", "TimeoutError");
         }
         return value;
       };
-      await work(loseReply, new AbortController().signal, lane);
+      const deadline = new AbortController();
+      await work(
+        scenario === "lost reply" ? loseReply : scopedDb,
+        deadline.signal,
+        lane,
+      );
+      deadline.abort(new DOMException("Lane work timed out", "TimeoutError"));
+      if (scenario === "throw") {
+        deadline.signal.throwIfAborted();
+      }
       return overran();
     };
-    const run = runOptions({ maxDecisions: 3, write });
-    expect(await runBulkLoadPart(run)).toMatchObject({
-      type: "stopped",
-      summary: { inserted: 0, refusedTries: 0, refusedWalBytes: 0 },
-      stop: {
+    const limit = maxDecisions === undefined ? {} : { maxDecisions };
+    const run = { ...options, ...limit, write };
+    if (writes === "replace" && maxDecisions !== undefined) {
+      expect(String(await rejectionOf(runBulkLoadPart(run)))).toContain(
+        "--max-decisions",
+      );
+      expect(await storedDocuments()).toEqual([]);
+      return;
+    }
+    if (writes === "replace") {
+      expect((await runBulkLoadPart(runOptions())).type).toBe("loaded");
+      await db.delete(caseLawBulkLoadExceptions).where(sql`true`);
+      await db.delete(caseLawBulkLoadShards).where(sql`true`);
+      await db
+        .update(caseLawDecisions)
+        .set({ parserVersion: null })
+        .where(sql`true`);
+    }
+    const result = await runBulkLoadPart(run);
+    if (result.type === "surveyed") {
+      expect.unreachable();
+    }
+    const unreported =
+      result.type === "stopped" && result.stop.type === "unreported-commit"
+        ? result.stop
+        : null;
+    const contested = scenario === "ledger-moved" && maxDecisions === undefined;
+    if (scenario === "lost reply" || (competing > 0 && !contested)) {
+      expect(unreported).toEqual({
         type: "unreported-commit",
         shardId: `${TEST_PART}-00000`,
         fromRecord: 0,
         toRecord: 3,
-      },
+      });
+      expect(result.summary).toMatchObject({
+        inserted: 0,
+        refusedTries: 0,
+        refusedWalBytes: 0,
+      });
+      expect(run.tagged).toEqual([]);
+    } else if (maxDecisions === undefined) {
+      expect(result.type).toBe("loaded");
+    } else {
+      expect(result).toMatchObject({ stop: { type: "limit-reached" } });
+    }
+    if (contested) {
+      expect(result.summary.refusedTries).toBe(1);
+      expect(options.logs).toContainEqual({
+        event: "case_law.bulk_load.chunk_retried",
+        fields: expect.objectContaining({ reason: "ledger-moved" }),
+      });
+    }
+    const written = await writtenRows();
+    expect(
+      result.summary.decisions +
+        (unreported ? unreported.toRecord - unreported.fromRecord : competing),
+    ).toBe(written);
+    expect(await runBulkLoadPart(options)).toMatchObject({
+      type: "loaded",
+      summary: { decisions: DECISIONS() - written },
     });
-    expect(await storedDocuments()).toHaveLength(3);
-    expect(run.tagged).toEqual([]);
+    expect(await storedDocuments()).toEqual(plannedDocuments());
   },
 );
 
@@ -957,7 +1049,7 @@ test("marked checkpoints need no inventory and expired objects count as cleaned"
   expect(resumed.tagged).toEqual([]);
 });
 
-test("finalization resumes after expiry and refuses a different output location", async () => {
+const resumeFinalization = async (overrun: boolean) => {
   const interruption = new Error("Tagging the second shard was interrupted");
   const firstShard = `/shards/${TEST_PART}-00000/`;
   const initial = runOptions({
@@ -985,11 +1077,6 @@ test("finalization resumes after expiry and refuses a different output location"
     shardId: `${TEST_PART}-00001`,
   });
 
-  await expectBookkeepingOverrun({
-    phase: "finalization",
-    shardId: `${TEST_PART}-00001`,
-  });
-
   const otherPrefix = "other-output/";
   const copied = mapObjects(
     new Map(
@@ -1013,6 +1100,13 @@ test("finalization resumes after expiry and refuses a different output location"
     expect(moved.tagged).toEqual([]);
   }
 
+  if (overrun) {
+    await expectBookkeepingOverrun({
+      phase: "finalization",
+      shardId: `${TEST_PART}-00001`,
+    });
+  }
+
   const remaining = new Map(
     [...part.objects].filter(([key]) => !key.includes(firstShard)),
   );
@@ -1029,21 +1123,27 @@ test("finalization resumes after expiry and refuses a different output location"
   });
   expect(await runBulkLoadPart(resumed)).toMatchObject({
     type: "loaded",
-    summary: { inserted: 0, shardsMarked: 1 },
+    summary: { inserted: 0, shardsMarked: overrun ? 0 : 1 },
   });
   expect(resumed.tagged.toSorted()).toEqual(
-    [...remaining.keys()]
-      .filter((key) =>
-        /\/(decisions\.jsonl\.zst|[^/]+-00000\/members\.bin)$/u.test(key),
-      )
-      .toSorted(),
+    overrun
+      ? []
+      : [...remaining.keys()]
+          .filter((key) =>
+            /\/(decisions\.jsonl\.zst|[^/]+-00000\/members\.bin)$/u.test(key),
+          )
+          .toSorted(),
   );
   expect(storageReads).toBe(0);
   expect(await ledger()).toMatchObject([
     { loaded: true, marked: true },
     { loaded: true, marked: true },
   ]);
-});
+};
+test.each([true, false])(
+  "finalization resumes after expiry and refuses a different output location (overrun %s)",
+  resumeFinalization,
+);
 
 test("a chunk whose reservations lapse after the lease is halved until it fits, and one that overruns at the floor stops the run", async () => {
   /** Cleanup takes a reservation of any chunk staging more than `fits` decisions. */
@@ -1523,42 +1623,6 @@ test.each(["chunk", "staging"] as const)(
     });
     expect(calls).toBe(2);
     expect(await storedDocuments()).toEqual([]);
-  },
-);
-
-test.each(["throw", "overran"])(
-  "a lane deadline after commit keeps the chunk committed (%s)",
-  async (outcome) => {
-    let calls = 0;
-    const write: BulkLoadWriteDoor = async (work) => {
-      calls += 1;
-      if (calls !== 2) {
-        return await opened(work);
-      }
-      const deadline = new AbortController();
-      const value = await work(scopedDb, deadline.signal, lane);
-      deadline.abort(new DOMException("Lane work timed out", "TimeoutError"));
-      if (outcome === "overran") {
-        return overran();
-      }
-      deadline.signal.throwIfAborted();
-      return bulkLoadDoorOutcome({
-        status: "ran",
-        value,
-        laneMs: 0,
-        sessionOpenMs: 0,
-      });
-    };
-    const { chunking } = runOptions();
-    const run = runOptions({
-      write,
-      chunking: { ...chunking, initial: 1, floor: 1 },
-    });
-    expect(await runBulkLoadPart(run)).toMatchObject({
-      type: "loaded",
-      summary: { inserted: DECISIONS(), refusedTries: 0 },
-    });
-    expect(await storedDocuments()).toEqual(plannedDocuments());
   },
 );
 
