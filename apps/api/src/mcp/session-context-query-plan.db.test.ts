@@ -33,6 +33,10 @@ import { authenticateMcpRequest } from "@/api/mcp/auth";
 import type { McpCredentialType, McpSession } from "@/api/mcp/auth";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
+import {
+  seedChatRun,
+  seedComputer,
+} from "@/api/tests/helpers/chat-run-fixture";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
@@ -46,6 +50,7 @@ import {
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const testFetchState = createTestFetch();
 
@@ -66,6 +71,7 @@ afterAll(async () => {
  * Authentication:
  *  - JWT credentials (OAuth client, delegated user, agent run) verify locally
  *    against the cached signing keys: no statement and no key fetch.
+ *  - An agent run on a member's computer reads that its run is open (1).
  *  - A machine API key reads its key row, records the request on it (two
  *    updates, the plugin's request counter and timestamp), and reads the
  *    owner's membership (4).
@@ -85,6 +91,7 @@ afterAll(async () => {
 const CONTEXT_TRANSACTIONS = 1;
 const CONTEXT_STATEMENTS = 1 + CONTEXT_TRANSACTIONS * 2;
 const OAUTH_ADMISSION_READ = 1;
+const RUN_STANDING_READ = 1;
 const MACHINE_KEY_STATEMENTS = 4;
 const PERSONAL_POLICY_READ = 1;
 const REGISTRY_LOAD = { statements: 3, transactions: 1 } as const;
@@ -109,7 +116,7 @@ const QUERY_PLAN = {
     contextTransactions: CONTEXT_TRANSACTIONS,
   },
   agent_run: {
-    authenticate: 0,
+    authenticate: RUN_STANDING_READ,
     context: CONTEXT_STATEMENTS,
     contextTransactions: CONTEXT_TRANSACTIONS,
   },
@@ -157,8 +164,10 @@ const countTransactions = (
   });
 };
 
+let testDb: TestDatabase;
+
 beforeAll(async () => {
-  await initAgentAuthTestDb({ logger: queryCountLogger });
+  testDb = await initAgentAuthTestDb({ logger: queryCountLogger });
   // Every transaction opens through one of these two boundaries.
   countTransactions(rootDb, rootDb.transaction.bind(rootDb));
   countTransactions(rlsDb, rlsDb.transaction.bind(rlsDb));
@@ -343,11 +352,21 @@ describe("MCP request authentication and session context run a fixed query plan"
       createdKeySchema,
       await postJson("/api-keys/personal", owner, { name: "Laptop" }),
     ).key;
-    const agentRun = await mintAgentRunToken({
-      kind: "standalone",
+    const runOwner = {
       userId: toSafeId<"user">(owner.userId),
       organizationId: toSafeId<"organization">(organization.id),
-      runId: Bun.randomUUIDv7(),
+    };
+    const desktopId = Bun.randomUUIDv7();
+    await seedComputer(testDb, { desktopId, owner: runOwner });
+    const { runId } = await seedChatRun(testDb, {
+      desktopId,
+      owner: runOwner,
+      tokenMatterIds: [],
+    });
+    const agentRun = await mintAgentRunToken({
+      kind: "desktop_chat",
+      ...runOwner,
+      runId,
       workspaceIds: [],
     });
 

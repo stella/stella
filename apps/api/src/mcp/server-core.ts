@@ -92,10 +92,10 @@ import {
 import type { McpRequestResources } from "@/api/mcp/context";
 import {
   type McpAccessRefusalError,
-  McpAuthenticationError,
   McpGatewayLoadError,
   McpOrganizationAccessError,
   type McpOrganizationRefusal,
+  McpRunEndedError,
 } from "@/api/mcp/errors";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
@@ -482,6 +482,14 @@ const MCP_ACCESS_DENIALS = {
     message: "Forbidden",
     status: 403,
   },
+  // A run's token once the run ended. The token verifies, so a 401 would send
+  // the client after a new one; the refusal's own message, which says that the
+  // run is over, is sent.
+  run_ended: {
+    challengeError: "none",
+    message: "Forbidden",
+    status: 403,
+  },
 } as const satisfies Record<McpOrganizationRefusal, unknown> &
   Record<string, unknown>;
 
@@ -494,6 +502,7 @@ type McpAccessDenial = keyof typeof MCP_ACCESS_DENIALS;
  */
 const MCP_DENIAL_BY_REFUSAL = {
   McpAuthenticationError: "invalid_token",
+  McpRunEndedError: "run_ended",
   McpOrganizationAccessError: "organization_forbidden",
 } as const satisfies Record<McpAccessRefusalError["_tag"], McpAccessDenial>;
 
@@ -508,6 +517,12 @@ const accessRefusalDenial = (
 ): { denial: McpAccessDenial; message?: string } | undefined => {
   if (!isTaggedError(error) || !isMcpAccessRefusalTag(error._tag)) {
     return undefined;
+  }
+  if (McpRunEndedError.is(error)) {
+    return {
+      denial: MCP_DENIAL_BY_REFUSAL[error._tag],
+      message: error.message,
+    };
   }
   if (McpOrganizationAccessError.is(error) && error.refusal !== undefined) {
     return { denial: error.refusal, message: error.message };
@@ -1011,9 +1026,9 @@ const authenticatedMcpStream = ({
           // organization's two-factor requirement).
           return await admitStreamMember(again.value, request);
         }
-        return again.error instanceof McpAuthenticationError
-          ? false
-          : await Promise.reject(again.error);
+        return accessRefusalDenial(again.error) === undefined
+          ? await Promise.reject(again.error)
+          : false;
       },
     },
   };

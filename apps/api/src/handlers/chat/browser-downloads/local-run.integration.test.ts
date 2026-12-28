@@ -18,6 +18,7 @@ import {
 import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import type { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   desktopRunnerRuns,
@@ -172,6 +173,7 @@ beforeAll(async () => {
   ids = fixture.ids;
   pdf = await largeScannedPdf({ minBytes: 2048, text: "Judgment 42" });
   const handler = createFileLocalRunBrowserDownload({
+    admissionDb: asTestRaw<Pick<typeof rootDb, "select">>(testDb),
     verifyToken: async (token) => {
       const claims = tokens.get(token);
       if (claims === undefined) {

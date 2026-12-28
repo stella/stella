@@ -25,6 +25,7 @@ import {
   DESKTOP_RUNNER_PROTOCOL,
 } from "@stll/api-contract/desktop-runner";
 
+import type { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatLocalRunStepContents,
@@ -299,6 +300,7 @@ beforeAll(async () => {
   testDb = fixture.testDb;
   ids = fixture.ids;
   const store = createStoreRunStepContent({
+    admissionDb: asTestRaw<Pick<typeof rootDb, "select">>(testDb),
     verifyToken: async (token) => {
       const claims = tokens.get(token);
       if (claims === undefined) {

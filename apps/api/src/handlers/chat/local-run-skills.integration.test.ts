@@ -30,6 +30,10 @@ import {
 import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { handleMcpHttpRequest } from "@/api/mcp/server";
+import {
+  seedChatRun,
+  seedComputer,
+} from "@/api/tests/helpers/chat-run-fixture";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -37,6 +41,7 @@ import {
 } from "@/api/tests/helpers/mock-agent-auth-db";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
 import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // timeout: each test signs a member in, creates an organization and signs
 // tokens against the in-process auth database, which takes longer than the
@@ -47,8 +52,10 @@ setDefaultTimeout(120_000);
 // (a budget store this suite does not run).
 const server = serveRoutesForTest(createMcpRoute({ handleMcpHttpRequest }));
 
+let db: TestDatabase;
+
 beforeAll(async () => {
-  await initAgentAuthTestDb();
+  db = await initAgentAuthTestDb();
 });
 
 afterAll(async () => {
@@ -187,7 +194,13 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
       slug: "needs-document",
     });
 
-    const runId = Bun.randomUUIDv7();
+    const desktopId = Bun.randomUUIDv7();
+    await seedComputer(db, { desktopId, owner: skill });
+    const { runId } = await seedChatRun(db, {
+      desktopId,
+      owner: skill,
+      tokenMatterIds: [],
+    });
     const { token } = await mintAgentRunToken({
       kind: "desktop_chat",
       organizationId,

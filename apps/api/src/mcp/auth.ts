@@ -18,7 +18,10 @@ import { isMachineApiKeyCredential } from "@/api/lib/machine-api-key-config";
 import type { resolveMachineApiKeySession } from "@/api/mcp/api-key-auth";
 import type { McpMode } from "@/api/mcp/constants";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
-import type { McpTokenVerificationError } from "@/api/mcp/errors";
+import type {
+  McpRunEndedError,
+  McpTokenVerificationError,
+} from "@/api/mcp/errors";
 import { McpAuthenticationError } from "@/api/mcp/errors";
 import {
   getMcpResourceScopes,
@@ -57,7 +60,7 @@ export {
  * then authorizes identically: same member lookup, same RLS identity.
  */
 export type McpAuthenticationFailure =
-  McpAuthenticationError | McpTokenVerificationError;
+  McpAuthenticationError | McpRunEndedError | McpTokenVerificationError;
 
 type VerifyMcpAccessTokenOptions = {
   mode: McpMode;

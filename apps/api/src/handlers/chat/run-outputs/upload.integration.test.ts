@@ -17,6 +17,7 @@ import {
   desktopRunnerOutputUploadedSchema,
 } from "@stll/api-contract/desktop-runner";
 
+import type { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
@@ -168,6 +169,7 @@ beforeAll(async () => {
   testDb = fixture.testDb;
   ids = fixture.ids;
   const upload = createUploadRunOutput({
+    admissionDb: asTestRaw<Pick<typeof rootDb, "select">>(testDb),
     verifyToken: async (token) => {
       const claims = tokens.get(token);
       if (token === VERIFIER_DOWN) {

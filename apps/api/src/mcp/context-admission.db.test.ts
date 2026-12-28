@@ -20,6 +20,10 @@ import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
+import {
+  seedChatRun,
+  seedComputer,
+} from "@/api/tests/helpers/chat-run-fixture";
 import { createHumanSession } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -155,7 +159,7 @@ describe("resolveMcpSessionContext database admission", () => {
     });
   });
 
-  test("a call of an agent run is refused once its member left the organization, however long the run's token is still valid", async () => {
+  test("a call of an agent run is refused once its member left the organization, though its run is still open", async () => {
     const owner = await createHumanSession({
       email: `run-owner-${unique()}@stella.dev`,
       orgName: `Run Law ${unique()}`,
@@ -176,11 +180,18 @@ describe("resolveMcpSessionContext database admission", () => {
       role: "member",
       createdAt: new Date(clock.now()),
     });
-    // The token a computer holds for its run: nothing takes it back.
+    const run = { organizationId, userId };
+    const desktopId = Bun.randomUUIDv7();
+    await seedComputer(db, { desktopId, owner: run });
+    const { runId } = await seedChatRun(db, {
+      desktopId,
+      owner: run,
+      tokenMatterIds: [],
+    });
     const { token } = await mintAgentRunToken({
       kind: "desktop_chat",
       organizationId,
-      runId: Bun.randomUUIDv7(),
+      runId,
       userId,
       workspaceIds: [],
     });
