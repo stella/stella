@@ -42,15 +42,25 @@ jobs:
         run: |
           echo "image=$ImageVersion arch=$RUNNER_ARCH cores=$(nproc) bun=$(bun --revision)"
           echo "version=$(bun --version)" >> "$GITHUB_OUTPUT"
-          bun scripts/ci-install-store.ts key >> "$GITHUB_OUTPUT"
           test -s bun.lock
           test ! -e node_modules
-          for dir in "$HOME/.bun/install/cache" "$RUNNER_TEMP/bun-scoped-install"; do
-            if [[ -d "$dir" && -n "$(ls -A "$dir")" ]]; then
-              echo "::error::Existing package store"
-              exit 1
-            fi
-          done
+          shopt -s nullglob dotglob
+          check_empty_stores() {
+            for dir in "$HOME/.bun/install/cache" "$RUNNER_TEMP/bun-scoped-install"; do
+              entries=("$dir"/*)
+              if (( ${#entries[@]} )); then
+                echo "::error::Existing package store $1 in $dir"
+                printf '%q\n' "${entries[@]:0:5}"
+                exit 1
+              fi
+            done
+          }
+          # Running the TypeScript key helper can populate Bun's transpiler cache.
+          export BUN_RUNTIME_TRANSPILER_CACHE_PATH="$RUNNER_TEMP/bun-transpiler"
+          echo "BUN_RUNTIME_TRANSPILER_CACHE_PATH=$BUN_RUNTIME_TRANSPILER_CACHE_PATH" >> "$GITHUB_ENV"
+          check_empty_stores before-key
+          bun scripts/ci-install-store.ts key >> "$GITHUB_OUTPUT"
+          check_empty_stores after-key
 
       - name: Restore plain
         if: matrix.family == 'plain' && matrix.arm == 'warm'
