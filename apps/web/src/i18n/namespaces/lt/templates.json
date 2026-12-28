@@ -183,8 +183,8 @@
     "standingClauseKept": "Ši sąlyga jau yra dokumente, todėl ji nebuvo įterpta dar kartą.",
     "standingClauseStays": "Šio pasiūlymo tekstas vis dar yra dokumente. Jei jo nenorite, ištrinkite jį ten.",
     "suggestionOutOfDate": "Tekstas pasikeitė po to, kai buvo pateiktas šis pasiūlymas.",
+    "suggestionsKeepOpen": "Neuždarykite šio lango, kol pasiūlymai nebus išsaugoti.",
     "suggestionsNotSavable": "Šių pasiūlymų išsaugoti negalima. Tai, ką priėmėte, yra dokumente; kiti pasiūlymai yra tik šiame lange.",
-    "suggestionsNotSavedYet": "Kol pasiūlymai neišsaugoti, jie yra tik šiame lange.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Pridėti komentarą prie pastraipos} other {Pridėti komentarą prie pastraipos {label}}}",
       "commentOnSelection": "Pridėti komentarą prie pažymėto teksto",

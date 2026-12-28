@@ -294,7 +294,7 @@ test.each(
 );
 
 test.each([
-  { terminal: "aborted", attempts: 1, outcome: "failed" },
+  { terminal: "aborted", attempts: 1, outcome: "uncertain" },
   { terminal: "refused", attempts: 1, outcome: "refused" },
   { terminal: "aborted", attempts: 2, outcome: "uncertain" },
   { terminal: "refused", attempts: 2, outcome: "uncertain" },
@@ -334,7 +334,7 @@ test.each([
       });
       expect(result.isErr() && result.error.type).toBe(outcome);
       expect(fetch).toHaveBeenCalledTimes(attempts);
-      expect(invalidate).toHaveBeenCalledTimes(outcome === "uncertain" ? 1 : 0);
+      expect(invalidate).toHaveBeenCalledTimes(attempts > 1 ? 1 : 0);
 
       fetch.mockClear();
       invalidate.mockClear();
@@ -350,7 +350,7 @@ test.each([
       });
       expect(resolved).toBe("failed");
       expect(fetch).toHaveBeenCalledTimes(attempts);
-      expect(invalidate).toHaveBeenCalledTimes(outcome === "uncertain" ? 1 : 0);
+      expect(invalidate).toHaveBeenCalledTimes(attempts > 1 ? 1 : 0);
     } finally {
       invalidate.mockRestore();
       fetch.mockRestore();

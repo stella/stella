@@ -139,6 +139,7 @@ const holdStoreAnswer = (answers: StoreAnswer[]) => {
 
 /** An open draft whose chat has just proposed a change to each paragraph. */
 const openProposal = async (answers: StoreAnswer[] = []) => {
+  assignUserStorage(USER.id);
   const server = holdStoreAnswer(answers);
   const seed = createEmptyDocument({ initialText: "Pay in 30 days." });
   seed.package.document.content.push(
@@ -461,32 +462,63 @@ test("suggestions that may be stored already are not said to be only here", asyn
     await settle();
     expect(screen.getAllByText(NOT_SAVED)).toHaveLength(1);
     expect(
-      screen.queryByText(messages.docxReview.suggestionsNotSavedYet),
-    ).toBeNull();
-    expect(
       screen.queryByText(messages.docxReview.suggestionsNotSavable),
     ).toBeNull();
     expect(tryAgainButtons()).toHaveLength(isLast ? 0 : 1);
   }
 });
 
-test("a suggestion that has left the list is not stored with the others", async () => {
-  const { rows, server, settle } = await openProposal([500]);
+for (const { name, answer, isLeftOut } of [
+  {
+    name: "is not stored with the others when stella stored none",
+    answer: 401,
+    isLeftOut: true,
+  },
+  // The server may have stored them and failed after that. The unchanged
+  // request then stores nothing a second time.
+  {
+    name: "stays in the request when stella may have stored it",
+    answer: 500,
+    isLeftOut: false,
+  },
+] as const) {
+  test(`a suggestion that has left the list ${name}`, async () => {
+    const { rows, server, settle } = await openProposal([answer]);
+    server.letGo();
+    await settle();
+    const [left = panic("Missing suggestion"), kept] = rows();
+    act(() => {
+      useReviewStore
+        .getState()
+        .replaceSuggestions(ENTITY_ID, (row) =>
+          row.id === left.id ? null : row,
+        );
+    });
+    await pressTryAgain();
+    await settle();
+
+    expect(server.storedRefs()).toEqual(
+      isLeftOut ? [kept?.id] : [left.id, kept?.id],
+    );
+    expect(rows()).toMatchObject([{ persisted: true, status: "pending" }]);
+  });
+}
+
+test("a person who signs in again can still save the suggestions", async () => {
+  const { rows, server, settle } = await openProposal([401, 401]);
   server.letGo();
   await settle();
-  const [left = panic("Missing suggestion"), kept] = rows();
-  act(() => {
-    useReviewStore
-      .getState()
-      .replaceSuggestions(ENTITY_ID, (row) =>
-        row.id === left.id ? null : row,
-      );
-  });
+  act(() => releaseUserStorage());
+  await pressTryAgain();
+  await settle();
+  act(() => assignUserStorage(USER.id));
   await pressTryAgain();
   await settle();
 
-  expect(server.storedRefs()).toEqual([kept?.id]);
-  expect(rows()).toMatchObject([{ persisted: true, status: "pending" }]);
+  expect(rows()).toMatchObject([
+    { id: PAYMENT_ID, persisted: true },
+    { id: NOTICE_ID, persisted: true },
+  ]);
 });
 
 for (const { name, leave } of [

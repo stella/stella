@@ -183,8 +183,8 @@
     "standingClauseKept": "This clause is already in the document, so it was not inserted again.",
     "standingClauseStays": "The text of this suggestion is still in the document. Delete it there if you do not want it.",
     "suggestionOutOfDate": "The text changed after this suggestion was made.",
+    "suggestionsKeepOpen": "Keep this window open until the suggestions are saved.",
     "suggestionsNotSavable": "These suggestions cannot be saved. What you have accepted is in the document; the others are only in this window.",
-    "suggestionsNotSavedYet": "Until they are saved, the suggestions are only in this window.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Comment on a paragraph} other {Comment on paragraph {label}}}",
       "commentOnSelection": "Comment on the selected text",

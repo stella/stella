@@ -183,8 +183,8 @@
     "standingClauseKept": "See säte on dokumendis juba olemas, seetõttu seda uuesti ei lisatud.",
     "standingClauseStays": "Selle ettepaneku tekst on endiselt dokumendis. Kui te seda ei soovi, kustutage see sealt.",
     "suggestionOutOfDate": "Tekst muutus pärast soovituse koostamist.",
+    "suggestionsKeepOpen": "Hoidke see aken avatuna, kuni soovitused on salvestatud.",
     "suggestionsNotSavable": "Neid soovitusi ei saa salvestada. See, millega nõustusite, on dokumendis; ülejäänud on ainult selles aknas.",
-    "suggestionsNotSavedYet": "Kuni soovitused pole salvestatud, on need ainult selles aknas.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Lisa kommentaar lõigule} other {Lisa kommentaar lõigule {label}}}",
       "commentOnSelection": "Lisa kommentaar valitud tekstile",
