@@ -20,6 +20,7 @@ import type { SettingsFind } from "@/routes/_protected.settings/-components/sett
 /** Titles the map leaves out, under the reason why. */
 const NOT_A_SETTING = {
   "a heading over settings that have their own names": [
+    "chat.nextSteps",
     "common.documents",
     "navigation.chat",
     "organization.members.aiClients",
@@ -35,14 +36,13 @@ const NOT_A_SETTING = {
     "settings.account.security.reviewTitle",
     "settings.organization.documentTypes.empty",
     "settings.organization.pendingInvitations",
+    "settings.organization.sso.overview.stepDone",
     "settings.organization.twoFactor.notSetUpTitle",
     "settings.organization.twoFactor.notSetUpTooMany",
   ],
   "what its page is for, found by the page's name": [
     "settings.organization.sso.active.connectionsTitle",
     "settings.organization.sso.active.requirementTitle",
-    "settings.organization.sso.overview.providerTitle",
-    "settings.organization.sso.overview.rulesTitle",
     "settings.organization.sso.overview.testTitle",
     "settings.organization.twoFactor.require",
     "settings.organization.usagePacksTitle",
@@ -50,9 +50,6 @@ const NOT_A_SETTING = {
     "sharepoint.admin.accessPolicy.title",
     "sharepoint.admin.fileWrite.title",
     "sharepoint.admin.toggleLabel",
-  ],
-  "shown only once there is one, so nothing to open without it": [
-    "settings.organization.autoConnect.title",
   ],
   "a part of a setting the map has": [
     "billing.numberSeries.issueDate",
