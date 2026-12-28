@@ -375,6 +375,7 @@ type RowUpdate = Pick<
   Awaited<ReturnType<typeof describeRowUpdateTx>>,
   | "set"
   | "where"
+  | "replacedState"
   | "staleDatePolicyBasis"
   | "endsWithdrawalAt"
   | "withdrawnCopy"
@@ -391,6 +392,7 @@ const refreshDecisionRowTx = async (
   {
     existing,
     update: {
+      replacedState,
       set,
       where,
       staleDatePolicyBasis,
@@ -435,13 +437,13 @@ const refreshDecisionRowTx = async (
     });
   }
   const updatedRow = updated.at(0);
-  // A docket this write changed moves the reader slug with it, even when the
-  // payload guard leaves the stored document in place. A slug already out of
-  // step with an unchanged docket waits for the operator's refresh run.
+  // Compare with the docket locked for this write. Another observation may
+  // have moved it since identity resolution. Listing-only writes have no
+  // replaced state, and unchanged dockets wait for the operator's refresh.
   if (
     updatedRow !== undefined &&
-    !preservesExistingDetail &&
-    updatedRow.caseNumber !== existing.caseNumber
+    replacedState !== null &&
+    updatedRow.caseNumber !== replacedState.caseNumber
   ) {
     await refreshCaseLawDecisionSlugTx(tx, updatedRow);
   }
@@ -853,6 +855,7 @@ const writeDecisionRow = async (
           value: await refreshDecisionRowTx(rowTx, write, {
             existing,
             update: {
+              replacedState,
               set,
               where,
               staleDatePolicyBasis,

@@ -184,6 +184,48 @@ describe("case-law decision slug allocation", () => {
     expect(await readDecision()).toEqual({ ...after, slug: "4c-17-2020" });
   });
 
+  test("a newer observation returning to its snapshot docket moves the intervening slug", async () => {
+    const documentId = "interleaved-docket";
+    const original = decisionAt("6C/12/2021", documentId);
+    await ingest(original);
+    const context = {
+      sourceId,
+      scopedDb,
+      observedAt: new Date("2026-07-31T12:01:00.000Z"),
+    };
+    const outcome = await processDecision({
+      ...context,
+      input: {
+        ...original,
+        fulltext: "Nové znenie rozsudku",
+        rawHash: "revised",
+      },
+      observationOrder: 3n,
+      graphTurn: async (write) => {
+        // Identity resolution has read the original docket, but the row is still unlocked.
+        (
+          await processDecision({
+            ...context,
+            input: decisionAt("6C/21/2021", documentId),
+            observationOrder: 2n,
+          })
+        ).unwrap();
+        expect(await slugOfDocument(documentId)).toBe("6c-21-2021");
+        return await write();
+      },
+    });
+    outcome.unwrap();
+    expect(
+      await db
+        .select({
+          caseNumber: caseLawDecisions.caseNumber,
+          slug: caseLawDecisions.slug,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceDocumentId, documentId)),
+    ).toEqual([{ caseNumber: original.caseNumber, slug: "6c-12-2021" }]);
+  });
+
   test("a new decision skips a slug another decision gave up, in the same row write", async () => {
     await ingest(decisionAt("5C/3/2021", "giving-up"));
     (
