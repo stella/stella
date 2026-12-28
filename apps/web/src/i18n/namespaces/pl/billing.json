@@ -568,7 +568,7 @@
       "tableNamePlaceholder": "np. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Kwota będzie ponownie należna.",
+      "confirmVoid": "Zwrot pozostanie w ewidencji jako anulowany. Środki nie zostaną przelane.",
       "date": "Data zwrotu",
       "record": "Zarejestruj zwrot",
       "remainingAfter": "Po tym zwrocie można by jeszcze zwrócić maksymalnie {amount}.",
@@ -578,6 +578,7 @@
       "unconfirmed": "Sprawdź historię przed ponowną próbą. Zwrot mógł już zostać zarejestrowany.",
       "void": "Anuluj zwrot",
       "voidFirst": "Przed anulowaniem tej płatności anuluj powiązane zapisy zwrotów.",
+      "voidPreview": "Po anulowaniu suma zwrotów zarejestrowanych na tej fakturze korygującej wyniesie {amount}.",
       "voidTitle": "Anulować zwrot w kwocie {amount}?"
     },
     "revertToDraft": "Przywróć do wersji roboczej",

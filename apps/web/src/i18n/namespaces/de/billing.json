@@ -568,7 +568,7 @@
       "tableNamePlaceholder": "z.B. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Der Betrag wird wieder fällig.",
+      "confirmVoid": "Die Erstattung bleibt als storniert vermerkt. Es wird kein Geld überwiesen.",
       "date": "Erstattungsdatum",
       "record": "Erstattung erfassen",
       "remainingAfter": "Nach dieser Erstattung könnten noch bis zu {amount} erstattet werden.",
@@ -578,6 +578,7 @@
       "unconfirmed": "Prüfen Sie vor einem erneuten Versuch den Verlauf. Die Erstattung wurde möglicherweise bereits erfasst.",
       "void": "Erstattung stornieren",
       "voidFirst": "Stornieren Sie zuerst die zugehörigen Erstattungseinträge und dann diese Zahlung.",
+      "voidPreview": "Nach der Stornierung belaufen sich die erfassten Erstattungen für diese Gutschrift auf {amount}.",
       "voidTitle": "Erstattung über {amount} stornieren?"
     },
     "revertToDraft": "In Entwurf zurückversetzen",

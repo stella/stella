@@ -751,7 +751,10 @@ const renderReceipts = (invoice: Detail, canUpdate = true) => {
 
 const previewFor = async (invoice: Detail, reference: string) => {
   renderReceipts(invoice);
-  const labels = messages.billing.invoices.payments;
+  const labels =
+    invoice.documentType === "credit_note"
+      ? messages.billing.refunds
+      : messages.billing.invoices.payments;
   fireEvent.click(
     within(paymentRow(reference)).getByRole("button", { name: labels.void }),
   );
@@ -867,6 +870,71 @@ test("recorded credit note refunds retain their own reversal", () => {
     screen.getAllByRole("button", { name: messages.billing.refunds.void }),
   ).toHaveLength(2);
 });
+
+const refunded = {
+  ...paid,
+  documentType: "credit_note",
+  totalAmount: cents(-13_500),
+  refundLimit: cents(0),
+} satisfies Detail;
+
+const refundPreview = (amount: number) =>
+  messages.billing.refunds.voidPreview.replace("{amount}", () =>
+    formatCurrencyAmount(amount, paid.currency),
+  );
+
+test("voiding one refund on a paid credit note leaves the other refund recorded", async () => {
+  const dialog = await previewFor(refunded, "Settlement");
+  expect(dialog.textContent).toContain(refundPreview(3500));
+  expect(dialog.textContent).toContain(messages.billing.refunds.confirmVoid);
+});
+
+test("voiding the last active refund shows zero even with a smaller original refund limit", async () => {
+  const dialog = await previewFor(
+    {
+      ...refunded,
+      status: "sent",
+      settlement: { kind: "open" },
+      paidAmount: cents(3500),
+      outstandingAmount: cents(10_000),
+      refundLimit: cents(1000),
+      payments: [
+        deposit,
+        {
+          ...settlement,
+          voidedAt: "2026-01-07T09:00:00.000Z",
+          voidedBy: toSafeId<"user">("owner"),
+        },
+      ],
+    },
+    "Deposit",
+  );
+  expect(dialog.textContent).toContain(refundPreview(0));
+});
+
+for (const [scenario, changes] of [
+  ["missing refund", { payments: [deposit] }],
+  [
+    "different credit note",
+    {
+      payments: [
+        deposit,
+        { ...settlement, invoiceId: toSafeId<"invoice">("other") },
+      ],
+    },
+  ],
+  ["inconsistent total", { totalAmount: cents(-14_000) }],
+  ["positive total", { totalAmount: cents(13_500) }],
+] satisfies [string, Partial<Detail>][]) {
+  test(`refund reversal remains available without a projection for a ${scenario}`, async () => {
+    const dialog = await previewFor({ ...refunded, ...changes }, "Deposit");
+    const { voidPreview, confirmVoid } = messages.billing.refunds;
+    const prefix = voidPreview.slice(0, voidPreview.indexOf("{amount}"));
+    expect(prefix.length).toBeGreaterThan(0);
+    expect(dialog.textContent).not.toContain(prefix);
+    expect(dialog.textContent).toContain(confirmVoid);
+  });
+}
 
 test("read-only access offers no reversal or instructions", () => {
   renderReceipts({ ...paid, refundedAmount: cents(1500) }, false);

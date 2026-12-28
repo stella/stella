@@ -568,7 +568,7 @@
       "tableNamePlaceholder": "pl. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Az összeg ismét esedékes lesz.",
+      "confirmVoid": "A visszatérítés érvénytelenítve marad a nyilvántartásban. Pénzmozgás nem történik.",
       "date": "Visszatérítés dátuma",
       "record": "Visszatérítés rögzítése",
       "remainingAfter": "A visszatérítés után még legfeljebb {amount} lenne visszatéríthető.",
@@ -578,6 +578,7 @@
       "unconfirmed": "Újabb próbálkozás előtt ellenőrizze az előzményeket. Lehet, hogy a visszatérítést már rögzítették.",
       "void": "Visszatérítés érvénytelenítése",
       "voidFirst": "A befizetés érvénytelenítése előtt érvénytelenítse a kapcsolódó visszatérítési bejegyzéseket.",
+      "voidPreview": "Az érvénytelenítés után az ezen a jóváíráson rögzített visszatérítések összege {amount} lesz.",
       "voidTitle": "Érvényteleníti a(z) {amount} összegű visszatérítést?"
     },
     "revertToDraft": "Visszaállítás tervezetre",

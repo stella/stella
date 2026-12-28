@@ -568,7 +568,7 @@
       "tableNamePlaceholder": "e.g. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "The amount will be due again.",
+      "confirmVoid": "This refund will stay on record as voided. No money will move.",
       "date": "Refund date",
       "record": "Record refund",
       "remainingAfter": "After this refund, up to {amount} could still be refunded.",
@@ -578,6 +578,7 @@
       "unconfirmed": "Check the refund history before trying again. The refund may already be recorded.",
       "void": "Void refund",
       "voidFirst": "Void the related refund records before voiding this payment.",
+      "voidPreview": "After voiding, the refunds recorded on this credit note will total {amount}.",
       "voidTitle": "Void the refund of {amount}?"
     },
     "revertToDraft": "Revert to draft",

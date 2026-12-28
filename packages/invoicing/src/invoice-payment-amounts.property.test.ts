@@ -19,6 +19,7 @@ import {
   invoicePaymentReversal,
   invoicePaymentState,
   invoiceReceivableTotals,
+  invoiceRefundReversal,
   invoiceSettlement,
   isInvoiceSettled,
   paidAmountOf,
@@ -632,5 +633,48 @@ test("void previews require a coherent receipt and balance in safe minor units",
     },
   ] as const) {
     expect(invoicePaymentReversal(snapshot)).toBeNull();
+  }
+});
+
+test("a refund void keeps the other recorded amounts and the full credit reconciled", () => {
+  assertProperty(
+    "a refund void keeps the other recorded amounts and the full credit reconciled",
+    fc.property(
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+      (totalAmount, recorded, selected) => {
+        const recordedAmount = Math.min(totalAmount, recorded);
+        const amount = Math.min(recordedAmount, selected);
+        const projected = invoiceRefundReversal({
+          totalAmount,
+          recordedAmount,
+          amount,
+        });
+        const expected = invoicePaymentAmounts({
+          totalAmount: -totalAmount,
+          paidAmount: recordedAmount - amount,
+          status: "sent",
+          creditedAmount: 0,
+        });
+        expect(projected).toEqual({
+          recordedAmount: expected.paidAmount,
+          unrecordedAmount: expected.outstandingAmount,
+        });
+      },
+    ),
+  );
+});
+
+test("refund reversals require a whole positive amount within the recorded credit", () => {
+  const valid = { totalAmount: 1500, recordedAmount: 700, amount: 350 };
+  for (const change of [
+    { totalAmount: 699 },
+    { totalAmount: Number.MAX_SAFE_INTEGER + 1 },
+    { recordedAmount: 700.1 },
+    { amount: 0 },
+    { amount: 701 },
+  ]) {
+    expect(invoiceRefundReversal({ ...valid, ...change })).toBeNull();
   }
 });

@@ -568,7 +568,7 @@
       "tableNamePlaceholder": "pvz. Standartinis 2025"
     },
     "refunds": {
-      "confirmVoid": "Suma vėl bus rodoma kaip negrąžinta.",
+      "confirmVoid": "Grąžinimas liks pažymėtas kaip anuliuotas. Pinigai nebus pervesti.",
       "date": "Grąžinimo data",
       "record": "Registruoti grąžinimą",
       "remainingAfter": "Po šio grąžinimo dar būtų galima grąžinti iki {amount}.",
@@ -578,6 +578,7 @@
       "unconfirmed": "Prieš bandydami dar kartą patikrinkite istoriją. Grąžinimas jau gali būti užregistruotas.",
       "void": "Anuliuoti grąžinimą",
       "voidFirst": "Prieš anuliuodami šį mokėjimą anuliuokite susijusius grąžinimo įrašus.",
+      "voidPreview": "Anuliavus šioje kreditinėje sąskaitoje užregistruotų grąžinimų suma bus {amount}.",
       "voidTitle": "Anuliuoti {amount} grąžinimą?"
     },
     "revertToDraft": "Grąžinti į juodraštį",

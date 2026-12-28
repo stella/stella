@@ -316,6 +316,34 @@ export const invoicePaymentRemainder = ({
     : null;
 
 /**
+ * A void removes a recorded refund from a fixed total. On a credit note,
+ * the part not recorded as refunded can exceed what the original allows
+ * the firm to refund. The original shares its excess across credit notes.
+ */
+export const invoiceRefundReversal = ({
+  totalAmount,
+  recordedAmount,
+  amount,
+}: {
+  totalAmount: number;
+  recordedAmount: number;
+  amount: number;
+}) => {
+  const after = invoicePaymentRemainder({ available: recordedAmount, amount });
+  if (
+    after === null ||
+    !Number.isSafeInteger(totalAmount) ||
+    totalAmount < recordedAmount
+  ) {
+    return null;
+  }
+  return {
+    recordedAmount: after,
+    unrecordedAmount: cents(totalAmount - after),
+  };
+};
+
+/**
  * Removing a receipt reduces any excess first. Only the rest becomes due.
  * Work from the displayed balance so issued credits stay in effect. This
  * projects no refund, status transition or permission to void.

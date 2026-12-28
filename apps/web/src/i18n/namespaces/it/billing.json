@@ -568,7 +568,7 @@
       "tableNamePlaceholder": "es. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Il rimborso sarà nuovamente dovuto.",
+      "confirmVoid": "Il rimborso resterà registrato come annullato. Non verrà trasferito denaro.",
       "date": "Data del rimborso",
       "record": "Registra rimborso",
       "remainingAfter": "Dopo questo rimborso si potrebbero ancora rimborsare fino a {amount}.",
@@ -578,6 +578,7 @@
       "unconfirmed": "Controlla la cronologia prima di riprovare. Il rimborso potrebbe essere già registrato.",
       "void": "Annulla rimborso",
       "voidFirst": "Annulla le registrazioni dei rimborsi collegati prima di annullare questo pagamento.",
+      "voidPreview": "Dopo l’annullamento, i rimborsi registrati su questa nota di credito ammonteranno a {amount}.",
       "voidTitle": "Annullare il rimborso di {amount}?"
     },
     "revertToDraft": "Riporta in bozza",
