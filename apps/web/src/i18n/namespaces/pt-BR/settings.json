@@ -827,7 +827,7 @@
       "auditLogsPerformerAll": "Pessoas e automações",
       "auditLogsPerformerAutomations": "Automações",
       "auditLogsPerformerPeople": "Pessoas",
-      "auditLogsRepeated": "{count, plural, =0 {# vezes} one {# vez} many {# vezes} other {# vezes}}",
+      "auditLogsRepeated": "{count, plural, one {# vez} many {# vezes} other {# vezes}}",
       "auditLogsResourceId": "ID do item",
       "auditLogsResourceType": "Tipo de item",
       "auditLogsResourceTypePlaceholder": "ex.: caso",
