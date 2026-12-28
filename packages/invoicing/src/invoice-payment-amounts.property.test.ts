@@ -680,8 +680,8 @@ test("refund reversals require a whole positive amount within the recorded credi
   }
 });
 
-test("payment days partition signed receipts and refunds in calendar order", () => {
-  assertProperty(
+test("payment days partition signed receipts and refunds in calendar order", async () => {
+  await assertProperty(
     "payment days partition signed receipts and refunds in calendar order",
     fc.property(
       fc.array(
