@@ -130,6 +130,9 @@ const sendWithReceipt = async <T>(
 type CreateDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
   chatThreadId: ChatThreadId | undefined;
   suggestions: readonly ReviewSuggestion[];
+  /** Whether the same request was sent before and its answer lost. The rows may
+   *  have been decided on since, so the pending list is read again. */
+  mayBeStored?: boolean;
   /** Whether a save whose response was lost may be sent again; always, unless
    *  given. */
   mayReplay?: (() => boolean) | undefined;
@@ -177,6 +180,7 @@ export const createDocxSuggestionsRequest = async ({
   entityId,
   chatThreadId,
   suggestions,
+  mayBeStored = false,
   mayReplay,
 }: CreateDocxSuggestionsRequestArgs): Promise<CreateDocxSuggestionsResult> => {
   const body = suggestions.flatMap((item) =>
@@ -212,6 +216,14 @@ export const createDocxSuggestionsRequest = async ({
       return unwrapApiResponse(response);
     },
     async ({ items, createdAt }) => {
+      if (mayBeStored) {
+        await refetchDocxSuggestionsList({
+          queryClient,
+          workspaceId,
+          entityId,
+        });
+        return;
+      }
       await writeDocxSuggestionsCache({
         queryClient,
         workspaceId,

@@ -59,6 +59,10 @@ import type { SuggestChangesInput } from "@/components/ai-suggestions/run-docume
 import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blocks";
 import { SUGGEST_CHANGES_TOOL_NAME } from "@/components/chat/chat-ui-tools";
 import { getTranslator } from "@/i18n/i18n-store";
+import {
+  isCurrentStorageOwner,
+  storageOwner,
+} from "@/lib/account/user-scoped-storage";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { WEB_API_REQUEST_TIMEOUT_MS } from "@/lib/api";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
@@ -372,6 +376,8 @@ type PersistQueuedSuggestionsOptions = {
   entityId: string;
   chatThreadId: ChatThreadId | undefined;
   items: readonly ReviewSuggestion[];
+  /** The answer to an earlier round of the same request was lost. */
+  mayBeStored: boolean;
 };
 
 const captureCreateError = ({ cause }: CreateDocxSuggestionsError) => {
@@ -410,20 +416,30 @@ const notifyCreateError = (
   }
 };
 
-const listedSuggestionsNotice = (
-  error: CreateDocxSuggestionsError,
-  tryAgain: () => void,
-): ListedSuggestionsNotice => {
+type ListedSuggestionsNoticeOptions = {
+  error: CreateDocxSuggestionsError;
+  /** The notice then does not say where the suggestions are. */
+  mayBeStored: boolean;
+  tryAgain: () => void;
+};
+
+const listedSuggestionsNotice = ({
+  error,
+  mayBeStored,
+  tryAgain,
+}: ListedSuggestionsNoticeOptions): ListedSuggestionsNotice => {
   const t = getTranslator();
   const action = { label: t("common.tryAgain"), onClick: tryAgain };
   switch (error.type) {
     case CREATE_DOCX_SUGGESTIONS_ERROR.failed:
-      return { action, description: t("docxReview.suggestionsNotSavedYet") };
-    // Whether they are stored is not known, so the notice does not say.
     case CREATE_DOCX_SUGGESTIONS_ERROR.uncertain:
-      return { action };
+      return mayBeStored
+        ? { action }
+        : { action, description: t("docxReview.suggestionsNotSavedYet") };
     case CREATE_DOCX_SUGGESTIONS_ERROR.refused:
-      return { description: t("docxReview.suggestionsNotSavable") };
+      return mayBeStored
+        ? {}
+        : { description: t("docxReview.suggestionsNotSavable") };
     case CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit:
       return {};
     default:
@@ -448,33 +464,45 @@ const persistQueuedSuggestions = async (
   options: PersistQueuedSuggestionsOptions,
 ): Promise<readonly string[]> => {
   const { queryClient, workspaceId, entityId, chatThreadId, items } = options;
-  const tryAgain = () => {
-    const refs = new Set(items.map(({ id }) => id));
-    const session = useReviewStore.getState().sessions[entityId];
-    // A new chat thread may have cleared the list meanwhile.
-    if (!session?.some(({ id }) => refs.has(id))) {
-      return;
-    }
-    detached(
-      trackReviewSessionWrite(
-        entityId,
-        persistQueuedSuggestions(options).then(() => undefined),
-      ),
-      "suggest-changes-queue.persist",
-    );
-  };
+  const owner = storageOwner();
   const result = await createDocxSuggestionsRequest({
     queryClient,
     workspaceId,
     entityId,
     chatThreadId,
     suggestions: items,
+    mayBeStored: options.mayBeStored,
   });
   if (Result.isError(result)) {
-    captureCreateError(result.error);
+    const { error } = result;
+    const mayBeStored =
+      options.mayBeStored ||
+      error.type === CREATE_DOCX_SUGGESTIONS_ERROR.uncertain;
+    const tryAgain = () => {
+      const session = useReviewStore.getState().sessions[entityId];
+      const listedIds = new Set(session?.map(({ id }) => id));
+      const listed = items.filter(({ id }) => listedIds.has(id));
+      // The list may have been cleared, or somebody else have signed in.
+      if (listed.length === 0 || !isCurrentStorageOwner(owner)) {
+        return;
+      }
+      detached(
+        trackReviewSessionWrite(
+          entityId,
+          persistQueuedSuggestions({
+            ...options,
+            // Only the unchanged request is known as one that was stored.
+            items: mayBeStored ? items : listed,
+            mayBeStored,
+          }).then(() => undefined),
+        ),
+        "suggest-changes-queue.persist",
+      );
+    };
+    captureCreateError(error);
     notifyCreateError(
-      result.error,
-      listedSuggestionsNotice(result.error, tryAgain),
+      error,
+      listedSuggestionsNotice({ error, mayBeStored, tryAgain }),
     );
     return [];
   }
@@ -727,7 +755,11 @@ export const makeSuggestChanges = ({
       // so resolve and revert never call the server).
       case SUGGEST_CHANGES_CALLER.cloud:
         show();
-        stored = persistQueuedSuggestions({ ...store, items });
+        stored = persistQueuedSuggestions({
+          ...store,
+          items,
+          mayBeStored: false,
+        });
         break;
       case SUGGEST_CHANGES_CALLER.run:
         stored = saveThenShow({
