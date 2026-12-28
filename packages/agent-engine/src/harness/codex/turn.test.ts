@@ -454,7 +454,7 @@ describe("what Codex says about the turn's setup", () => {
 
 test("a continuation refused after the member interrupts leaves the turn interrupted", async () => {
   const requested = Promise.withResolvers<() => boolean>();
-  const refused = Promise.withResolvers<undefined>();
+  const refused = Promise.withResolvers<unknown>();
   const session = new CodexTurnSession({
     workspaceDir: "/tmp/chat",
     gracePeriodMs: 10,
@@ -480,8 +480,7 @@ test("a continuation refused after the member interrupts leaves the turn interru
     request: async () => Result.ok({}),
     requestWhile: async (wanted) => {
       requested.resolve(wanted);
-      await refused.promise;
-      return Result.ok({});
+      return Result.ok(await refused.promise);
     },
     notify: () => undefined,
     respond: () => undefined,
@@ -513,7 +512,7 @@ test("a continuation refused after the member interrupts leaves the turn interru
   expect(wanted()).toBe(true);
   const interrupted = session.turn().interrupt();
   expect(wanted()).toBe(false);
-  refused.resolve(undefined);
+  refused.resolve({});
   await interrupted;
   const events: HarnessEvent[] = [];
   for await (const event of session.turn().events) {
