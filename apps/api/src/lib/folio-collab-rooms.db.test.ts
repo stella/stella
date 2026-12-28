@@ -18,6 +18,7 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -53,6 +54,7 @@ const testState = createTestState({
   file: import.meta.path,
   config: envBase,
 });
+const featureState = testState.forConfig(env);
 
 const GENERATION = 3;
 
@@ -67,6 +69,7 @@ testState.beforeAll(async () => {
 }, 120_000);
 
 beforeEach(async () => {
+  featureState.setConfig("FEATURE_FILE_USAGE_LIMITS", false);
   fake = startFakeS3();
   // Organizations and people of its own for every test.
   ids = createTestIds();

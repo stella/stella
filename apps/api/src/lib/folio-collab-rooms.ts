@@ -413,7 +413,7 @@ export const canUseFolioCollabWorkspace = ({
 }: Pick<FolioCollabRoomDecisionInput, "organizationRole" | "reachesMatter">) =>
   reachesMatter && organizationRole !== null && isMemberRole(organizationRole);
 
-export const decideFolioCollabRoomAuthorization = ({
+const decideFolioCollabRoomAuthorization = ({
   actualGeneration,
   expiresAt,
   now,

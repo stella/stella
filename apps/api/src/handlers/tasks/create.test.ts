@@ -125,7 +125,11 @@ const created = async (result: Awaited<ReturnType<typeof create>>) => {
   return {
     task: task ?? panic("The task is stored"),
     assignees: await database
-      .select({ id: taskAssignees.id, userId: taskAssignees.userId })
+      .select({
+        id: taskAssignees.id,
+        role: taskAssignees.role,
+        userId: taskAssignees.userId,
+      })
       .from(taskAssignees)
       .where(eq(taskAssignees.entityId, entityId)),
     obligations: await database
@@ -251,7 +255,7 @@ test("a task without a name is open, has no priority and goes to its creator, wh
     status: "open",
     priority: "none",
   });
-  expect(assignees).toMatchObject([{ userId: ids.userA1 }]);
+  expect(assignees).toMatchObject([{ role: "assignee", userId: ids.userA1 }]);
   expect(news).toEqual([]);
   expect(obligations).toEqual([]);
 });
@@ -268,6 +272,7 @@ test("a colleague assigned at creation is owed the news, and the creator is not"
     [ids.userA1, ids.userA2].toSorted(),
   );
   const colleague = assignees.find(({ userId }) => userId === ids.userA2);
+  expect(colleague?.role).toBe("assignee");
   expect(news).toMatchObject([
     {
       kind: "task_assigned",
