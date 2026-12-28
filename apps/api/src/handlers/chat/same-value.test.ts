@@ -441,3 +441,19 @@ test("the spellings an edit finds by one another share a placeholder", async () 
     ),
   );
 });
+
+test("a value is found among any number of others", () => {
+  const values = Array.from(
+    { length: 150_000 },
+    (_, index) => `Harbourline Vrbický ${String(index + 1)}`,
+  );
+  const spellings = valueSpellingsOf(values);
+  const text = "Smlouva: HARBOURLINE  VRBICKÝ 149999, podpis.";
+
+  expect(
+    spellings &&
+      spelledRangesIn(readingsOf(text), spellings).map(({ end, start }) =>
+        text.slice(start, end),
+      ),
+  ).toEqual(["HARBOURLINE  VRBICKÝ 149999"]);
+});

@@ -19,6 +19,7 @@ import {
   withOverlaps,
   writtenRangesOf,
 } from "@/api/handlers/chat/same-value";
+import { arrayOrEmpty } from "@/api/lib/array";
 
 /** The languages whose written forms of a name are found. A text names no
  *  language and may mix several, so each one is tried on every word. */
@@ -164,18 +165,21 @@ const INITIALS_BEHIND =
 /** What stands between a title and the name it belongs to. */
 const TITLE_GAP = /^\.?\s+$/u;
 
-/** One word of one known name. */
-type NameWord = { name: number; word: number };
+/** The names a stem belongs to, each with the places of its words. */
+type StemHolders = ReadonlyMap<number, number[]>;
+
+/** The names a word can be of, by each of its stems. */
+type NameHolders = readonly StemHolders[];
 
 export type KnownNames = {
   /** The name words each stem belongs to, by language and stem. */
-  holdersByStem: Map<string, NameWord[]>;
+  holdersByStem: Map<string, Map<number, number[]>>;
   /** A stemmer cuts endings, so a form starts as the name does. */
   firstLetters: Set<string>;
   /** The particles written in each name. */
   particles: ReadonlySet<string>[];
   /** The words looked up so far: a text repeats most of its words. */
-  holdersByWord: Map<string, readonly NameWord[]>;
+  holdersByWord: Map<string, NameHolders>;
 };
 
 const isFunctionWord = (word: string): boolean => {
@@ -276,19 +280,17 @@ const addName = (known: KnownNames, { particles, words }: NameWords) => {
   for (const [word, key] of words.entries()) {
     known.firstLetters.add(key.slice(0, 1));
     for (const stem of stemsOf(key)) {
-      const holders = known.holdersByStem.get(stem);
-      if (holders === undefined) {
-        known.holdersByStem.set(stem, [{ name, word }]);
-      } else {
-        holders.push({ name, word });
-      }
+      const holders =
+        known.holdersByStem.get(stem) ?? new Map<number, number[]>();
+      known.holdersByStem.set(stem, holders);
+      holders.set(name, [...arrayOrEmpty(holders.get(name)), word]);
     }
   }
 };
 
-const NO_HOLDERS: readonly NameWord[] = [];
+const NO_HOLDERS: NameHolders = [];
 
-const holdersOf = (known: KnownNames, word: string): readonly NameWord[] => {
+const holdersOf = (known: KnownNames, word: string): NameHolders => {
   const key = inSmallLetters(word);
   if (
     key.length < MIN_NAME_WORD_LENGTH ||
@@ -302,14 +304,15 @@ const holdersOf = (known: KnownNames, word: string): readonly NameWord[] => {
   }
   const holders = isFunctionWord(key)
     ? NO_HOLDERS
-    : stemsOf(key).flatMap(
-        (stem) => known.holdersByStem.get(stem) ?? NO_HOLDERS,
-      );
+    : stemsOf(key).flatMap((stem) => {
+        const byName = known.holdersByStem.get(stem);
+        return byName === undefined ? [] : [byName];
+      });
   known.holdersByWord.set(key, holders);
   return holders;
 };
 
-type FoundWord = TextRange & { holders: readonly NameWord[] };
+type FoundWord = TextRange & { holders: NameHolders };
 
 /** The words of `text` a known name is written with. */
 const foundWordsIn = function* (
@@ -408,23 +411,65 @@ const particlesBetween = (gap: string): readonly string[] | undefined => {
 export type NamePlace = TextRange & { words: readonly TextRange[] };
 
 /** The names a place can be, with the words each has used. */
-type PlaceNames = ReadonlyMap<number, ReadonlySet<number>>;
+type PlaceNames = {
+  names: () => Iterable<number>;
+  /** At least as many as there are names. */
+  size: number;
+  usedWordsOf: (name: number) => ReadonlySet<number> | undefined;
+};
 
-const NO_WORDS: ReadonlySet<number> = new Set();
+const NO_PLACE_NAMES: PlaceNames = {
+  names: () => [],
+  size: 0,
+  usedWordsOf: () => undefined,
+};
 
-/** The names `holders` fit, each with one more of its words used. */
-const withWord = (
-  holders: readonly NameWord[],
-  usedWordsOf: (name: number) => ReadonlySet<number> | undefined,
-): Map<number, ReadonlySet<number>> => {
+const wordsOfName = (holders: NameHolders, name: number): readonly number[] =>
+  holders.flatMap((byName) => arrayOrEmpty(byName.get(name)));
+
+const namesOf = function* (holders: NameHolders): Generator<number> {
+  for (const byName of holders) {
+    yield* byName.keys();
+  }
+};
+
+const sizeOf = (holders: NameHolders): number =>
+  holders.reduce((size, byName) => size + byName.size, 0);
+
+/** The names a place of one word can be. They are looked up when the next
+ *  word asks for them: a first name may be that of thousands. */
+const placeNamesOf = (holders: NameHolders): PlaceNames => ({
+  names: () => namesOf(holders),
+  size: sizeOf(holders),
+  usedWordsOf: (name) => {
+    const word = wordsOfName(holders, name).at(0);
+    return word === undefined ? undefined : new Set([word]);
+  },
+});
+
+/** The names of a place that go on with a word of `holders` and may have
+ *  the particles before it. */
+const placeNamesWith = (
+  place: PlaceNames,
+  holders: NameHolders,
+  mayHaveParticles: (name: number) => boolean,
+): PlaceNames => {
   const names = new Map<number, ReadonlySet<number>>();
-  for (const { name, word } of holders) {
-    const used = usedWordsOf(name);
-    if (used !== undefined && !used.has(word) && !names.has(name)) {
+  const fewer = sizeOf(holders) < place.size ? namesOf(holders) : place.names();
+  for (const name of fewer) {
+    const used = names.has(name) ? undefined : place.usedWordsOf(name);
+    const word = used
+      ? wordsOfName(holders, name).find((next) => !used.has(next))
+      : undefined;
+    if (used !== undefined && word !== undefined && mayHaveParticles(name)) {
       names.set(name, new Set([...used, word]));
     }
   }
-  return names;
+  return {
+    names: () => names.keys(),
+    size: names.size,
+    usedWordsOf: (name) => names.get(name),
+  };
 };
 
 /**
@@ -433,7 +478,7 @@ const withWord = (
  */
 const namePlacesOf = (text: string, known: KnownNames): NamePlace[] => {
   const places: (TextRange & { words: TextRange[] })[] = [];
-  let lastNames: PlaceNames = new Map();
+  let lastNames = NO_PLACE_NAMES;
   for (const { overlaps, range } of withOverlaps(
     [...foundWordsIn(text, known)],
     addressesIn(text),
@@ -443,7 +488,6 @@ const namePlacesOf = (text: string, known: KnownNames): NamePlace[] => {
     }
     const { end, holders, start } = range;
     const last = places.at(-1);
-    const openNames = lastNames;
     const particles =
       last === undefined
         ? undefined
@@ -451,16 +495,14 @@ const namePlacesOf = (text: string, known: KnownNames): NamePlace[] => {
     const names =
       last === undefined || particles === undefined
         ? undefined
-        : withWord(holders, (name) =>
+        : placeNamesWith(lastNames, holders, (name) =>
             particles.every((particle) =>
               known.particles.at(name)?.has(particle),
-            )
-              ? openNames.get(name)
-              : undefined,
+            ),
           );
     if (last === undefined || names === undefined || names.size === 0) {
       places.push({ end, start, words: [{ end, start }] });
-      lastNames = withWord(holders, () => NO_WORDS);
+      lastNames = placeNamesOf(holders);
     } else {
       last.end = end;
       lastNames = names;
