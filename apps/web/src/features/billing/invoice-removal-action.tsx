@@ -55,6 +55,8 @@ import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 
 const NUMBER_RELEASE_LABELS = {
   next_reuses: "billing.invoices.removal.numberReuses",
+  later_reuses: "billing.invoices.removal.numberLaterReuses",
+  still_used: "billing.invoices.removal.numberKeptElsewhere",
   gap: "billing.invoices.removal.numberGap",
   manual: "billing.invoices.removal.numberManual",
 } as const satisfies Record<InvoiceNumberRelease, TranslationKey>;

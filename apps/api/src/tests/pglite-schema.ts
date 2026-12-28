@@ -501,15 +501,19 @@ export const installPgliteSchemaPrerequisites = async (
       ),
     ),
   );
-  // An issue asks this definer which numbers its seller used; its body reads
-  // the invoices the push creates afterwards.
-  await db.execute(
-    sql.raw(
-      latestMigrationStatementContaining(
-        "CREATE FUNCTION public.stella_taken_invoice_numbers(",
+  // An issue asks the first definer which numbers its seller used, a deletion
+  // asks the second whether another invoice keeps the number; both read the
+  // invoices the push creates afterwards.
+  for (const name of [
+    "stella_taken_invoice_numbers",
+    "stella_invoice_number_on_other",
+  ]) {
+    await db.execute(
+      sql.raw(
+        latestMigrationStatementContaining(`CREATE FUNCTION public.${name}(`),
       ),
-    ),
-  );
+    );
+  }
   await db.execute(sql.raw("RESET check_function_bodies"));
   // Drizzle emits policies that reference this view before its backing tables
   // exist. Install a harmless shape-compatible stub for schema creation; the

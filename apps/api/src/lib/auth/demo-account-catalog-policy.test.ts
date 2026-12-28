@@ -135,6 +135,7 @@ const REVIEWED_STANDARD_OPERATIONS = [
   "apps/api/src/handlers/number-series/archive.ts",
   "apps/api/src/handlers/number-series/create.ts",
   "apps/api/src/handlers/number-series/default/update.ts",
+  "apps/api/src/handlers/number-series/draft/preview.ts",
   "apps/api/src/handlers/number-series/get.ts",
   "apps/api/src/handlers/number-series/list.ts",
   "apps/api/src/handlers/number-series/preview.ts",

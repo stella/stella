@@ -393,12 +393,19 @@ export const INVOICE_REMOVAL_BLOCKERS = [
 export type InvoiceRemovalBlocker = (typeof INVOICE_REMOVAL_BLOCKERS)[number];
 
 /**
- * What deleting an issued invoice does to its number: the series counter
- * steps back so the next invoice reuses it, the number stays a gap because a
- * later one was already issued, or it was typed by hand and no series holds it.
+ * What deleting an issued invoice does to its number:
+ * - `next_reuses`: the next invoice gets it.
+ * - `later_reuses`: it is free again, and the series reaches it later: a free
+ *   number comes before it, or its period is not the current one.
+ * - `still_used`: another invoice of the seller has it too, so the series
+ *   steps over it.
+ * - `gap`: a later number was already issued, so the series does not go back.
+ * - `manual`: it was typed by hand and no series holds it.
  */
 export const INVOICE_NUMBER_RELEASES = [
   "next_reuses",
+  "later_reuses",
+  "still_used",
   "gap",
   "manual",
 ] as const;
