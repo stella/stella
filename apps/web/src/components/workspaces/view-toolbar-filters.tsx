@@ -43,11 +43,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import {
-  ViewFilterButton,
-  ViewFilterChip,
-  ViewToolbarChipButton,
-} from "@stll/ui/view-toolbar";
+import { ViewFilterChip, ViewToolbarChipButton } from "@stll/ui/view-toolbar";
 import { ViewToolbarChip } from "@stll/ui/view-toolbar-shell";
 import { PropertyIcon } from "@stll/workspace-ui/property-icon";
 
@@ -103,27 +99,6 @@ type FilterChipsProps = {
   /** Whether the view shows tasks, which the built-in fields describe. */
   showsTasks?: boolean;
   onUpdate: (filters: ConditionNode[]) => void;
-};
-
-/** The filters in use, then the button that adds one. */
-export const FilterChips = (props: FilterChipsProps) => {
-  const t = useTranslations();
-  const { addFilter, chips } = useFilterControls({
-    ...props,
-    addButton: (disabled) => (
-      <ViewFilterButton
-        disabled={disabled}
-        label={t("workspaces.views.filter")}
-      />
-    ),
-    removable: false,
-  });
-  return (
-    <>
-      {chips}
-      {addFilter}
-    </>
-  );
 };
 
 type FilterControlsOptions = FilterChipsProps & {

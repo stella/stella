@@ -322,7 +322,6 @@
       "yourDeadline": "Your deadline",
       "yourTask": "Your task"
     },
-    "proposalView": "Suggestions: {view}",
     "scout": {
       "documentDeadlines": "Document deadlines",
       "documentReview": "Playbook review",
@@ -347,9 +346,7 @@
       "safe": "Safe"
     },
     "view": {
-      "new": "New",
-      "resolved": "Resolved",
-      "snoozed": "Snoozed"
+      "new": "New"
     }
   },
   "lists": {
@@ -1681,7 +1678,6 @@
         "table": "Table",
         "timeline": "Timeline"
       },
-      "newView": "{layoutType, select, other {New {layout}}}",
       "noFilterResults": "No items match these filters",
       "noFilterResultsHint": "They would show up here if you removed some filters.",
       "noFindResultsHint": "Try a shorter term, or search in more columns.",

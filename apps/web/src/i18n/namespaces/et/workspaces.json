@@ -322,7 +322,6 @@
       "yourDeadline": "Teie tähtaeg",
       "yourTask": "Teie ülesanne"
     },
-    "proposalView": "Soovitused: {view}",
     "scout": {
       "documentDeadlines": "Dokumendi tähtajad",
       "documentReview": "Playbooki ülevaatus",
@@ -347,9 +346,7 @@
       "safe": "Ohutu"
     },
     "view": {
-      "new": "Uued",
-      "resolved": "Lahendatud",
-      "snoozed": "Edasi lükatud"
+      "new": "Uued"
     }
   },
   "lists": {
@@ -1681,7 +1678,6 @@
         "table": "Tabel",
         "timeline": "Ajajoon"
       },
-      "newView": "{layoutType, select, other {Uus {layout}}}",
       "noFilterResults": "Ükski üksus ei vasta nendele filtritele",
       "noFilterResultsHint": "Nende eemaldamisel kuvataks üksused siin.",
       "noFindResultsHint": "Proovi lühemat otsingusõna või otsi rohkematest veergudest.",

@@ -54,7 +54,7 @@ type GroupByControlProps = {
   showLabel?: boolean | undefined;
 };
 
-export const GroupByControl = ({
+const GroupByControl = ({
   additionalGroups = EMPTY_ADDITIONAL_GROUPS,
   properties,
   groupByPropertyId,
@@ -203,7 +203,7 @@ export const GroupByControl = ({
  * its own group, so choosing the sub-group's property as the group clears the
  * sub-group too.
  */
-export type KanbanGroupingChange =
+type KanbanGroupingChange =
   | { groupByPropertyId: string }
   | { groupByPropertyId: string; subgroupByPropertyId: null }
   | { subgroupByPropertyId: string | null };
@@ -248,7 +248,7 @@ export const KanbanGroupingSettings = (props: KanbanGroupingSettingsProps) => {
   );
 };
 
-export const KanbanGroupingSettingsFields = ({
+const KanbanGroupingSettingsFields = ({
   additionalSubgroups,
   groupByPropertyId,
   subgroupByPropertyId,

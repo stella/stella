@@ -322,7 +322,6 @@
       "yourDeadline": "Ihre Frist",
       "yourTask": "Ihre Aufgabe"
     },
-    "proposalView": "Vorschläge: {view}",
     "scout": {
       "documentDeadlines": "Fristen aus Dokument",
       "documentReview": "Playbook-Prüfung",
@@ -347,9 +346,7 @@
       "safe": "Unbedenklich"
     },
     "view": {
-      "new": "Neu",
-      "resolved": "Erledigt",
-      "snoozed": "Zurückgestellt"
+      "new": "Neu"
     }
   },
   "lists": {
@@ -1681,7 +1678,6 @@
         "table": "Tabelle",
         "timeline": "Zeitleiste"
       },
-      "newView": "{layoutType, select, calendar {Neuer {layout}} other {Neue {layout}}}",
       "noFilterResults": "Keine Elemente entsprechen diesen Filtern",
       "noFilterResultsHint": "Hier würden Ergebnisse angezeigt, wenn Sie einige Filter entfernen.",
       "noFindResultsHint": "Versuchen Sie einen kürzeren Begriff oder durchsuchen Sie mehr Spalten.",

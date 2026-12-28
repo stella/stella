@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
 import { Settings2Icon } from "@stll/ui/icons";
-import { ViewToolbarChipFace } from "@stll/ui/view-toolbar-shell";
 
 import { PendingText } from "@/components/pending-text";
 import { getInternalPropertyId } from "@/components/workspaces/internal-ids.logic";
@@ -79,21 +78,6 @@ export const KanbanSettingsTriggerContent = ({
     <Settings2Icon className="size-3.5" />
     <span className="hidden sm:inline">{label}</span>
   </>
-);
-
-/**
- * `GroupByControl` (./view-grouping-controls.tsx) before the properties are
- * read, with its label: `value` is the choice's words, or a bar where they
- * name a property.
- */
-export const GroupByControlFace = ({ value }: { value: ReactNode }) => (
-  <GroupByControlRow
-    label={<PendingText barClassName="w-14" id="workspaces.views.groupBy" />}
-  >
-    <ViewToolbarChipFace className="w-28 sm:w-auto sm:min-w-24" showSelectIcon>
-      {value}
-    </ViewToolbarChipFace>
-  </GroupByControlRow>
 );
 
 /** `KanbanGroupingSettings`'s trigger before the page has loaded. */

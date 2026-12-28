@@ -322,7 +322,6 @@
       "yourDeadline": "Seu prazo",
       "yourTask": "Sua tarefa"
     },
-    "proposalView": "Sugestões: {view}",
     "scout": {
       "documentDeadlines": "Prazos do documento",
       "documentReview": "Revisão por playbook",
@@ -347,9 +346,7 @@
       "safe": "Seguro"
     },
     "view": {
-      "new": "Novos",
-      "resolved": "Resolvidos",
-      "snoozed": "Adiados"
+      "new": "Novos"
     }
   },
   "lists": {
@@ -1681,7 +1678,6 @@
         "table": "Tabela",
         "timeline": "Linha do tempo"
       },
-      "newView": "{layoutType, select, kanban {Novo {layout}} calendar {Novo {layout}} other {Nova {layout}}}",
       "noFilterResults": "Nenhum item corresponde a estes filtros",
       "noFilterResultsHint": "Eles apareceriam aqui se você removesse alguns filtros.",
       "noFindResultsHint": "Tente um termo mais curto ou pesquise em mais colunas.",

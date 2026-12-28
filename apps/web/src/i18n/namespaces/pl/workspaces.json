@@ -322,7 +322,6 @@
       "yourDeadline": "Twój termin",
       "yourTask": "Twoje zadanie"
     },
-    "proposalView": "Sugestie: {view}",
     "scout": {
       "documentDeadlines": "Terminy z dokumentu",
       "documentReview": "Przegląd wg playbooka",
@@ -347,9 +346,7 @@
       "safe": "Bezpieczne"
     },
     "view": {
-      "new": "Nowe",
-      "resolved": "Rozwiązane",
-      "snoozed": "Odłożone"
+      "new": "Nowe"
     }
   },
   "lists": {
@@ -1681,7 +1678,6 @@
         "table": "Tabela",
         "timeline": "Oś czasu"
       },
-      "newView": "{layoutType, select, table {Nowa {layout}} filesystem {Nowa {layout}} timeline {Nowa {layout}} other {Nowy {layout}}}",
       "noFilterResults": "Żadne elementy nie pasują do tych filtrów",
       "noFilterResultsHint": "Pojawiłyby się tutaj po usunięciu niektórych filtrów.",
       "noFindResultsHint": "Spróbuj krótszej frazy albo przeszukaj więcej kolumn.",

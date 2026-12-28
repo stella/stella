@@ -322,7 +322,6 @@
       "yourDeadline": "Jūsų terminas",
       "yourTask": "Jūsų užduotis"
     },
-    "proposalView": "Pasiūlymai: {view}",
     "scout": {
       "documentDeadlines": "Dokumento terminai",
       "documentReview": "Peržiūra pagal playbook",
@@ -347,9 +346,7 @@
       "safe": "Saugu"
     },
     "view": {
-      "new": "Nauji",
-      "resolved": "Išspręsti",
-      "snoozed": "Atidėti"
+      "new": "Nauji"
     }
   },
   "lists": {
@@ -1681,7 +1678,6 @@
         "table": "Lentelė",
         "timeline": "Laiko juosta"
       },
-      "newView": "{layoutType, select, overview {Nauja {layout}} table {Nauja {layout}} timeline {Nauja {layout}} other {Naujas {layout}}}",
       "noFilterResults": "Nė vienas elementas neatitinka šių filtrų",
       "noFilterResultsHint": "Pašalinus kai kuriuos filtrus, jie būtų rodomi čia.",
       "noFindResultsHint": "Pabandykite trumpesnę frazę arba ieškokite daugiau stulpelių.",

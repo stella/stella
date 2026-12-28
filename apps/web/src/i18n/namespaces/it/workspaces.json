@@ -322,7 +322,6 @@
       "yourDeadline": "La tua scadenza",
       "yourTask": "Il tuo compito"
     },
-    "proposalView": "Suggerimenti: {view}",
     "scout": {
       "documentDeadlines": "Scadenze dei documenti",
       "documentReview": "Revisione con playbook",
@@ -347,9 +346,7 @@
       "safe": "Nessun rilievo"
     },
     "view": {
-      "new": "Nuovi",
-      "resolved": "Risolti",
-      "snoozed": "Posticipati"
+      "new": "Nuovi"
     }
   },
   "lists": {
@@ -1681,7 +1678,6 @@
         "table": "Tabella",
         "timeline": "Cronologia"
       },
-      "newView": "{layoutType, select, other {Nuova vista {layout}}}",
       "noFilterResults": "Nessun elemento corrisponde a questi filtri",
       "noFilterResultsHint": "Comparirebbero qui rimuovendo alcuni filtri.",
       "noFindResultsHint": "Prova un termine più breve, oppure cerca in più colonne.",

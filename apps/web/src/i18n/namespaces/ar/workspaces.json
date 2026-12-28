@@ -322,7 +322,6 @@
       "yourDeadline": "موعدك النهائي",
       "yourTask": "مهمتك"
     },
-    "proposalView": "الاقتراحات: {view}",
     "scout": {
       "documentDeadlines": "مواعيد من المستند",
       "documentReview": "مراجعة وفق الدليل",
@@ -347,9 +346,7 @@
       "safe": "آمن"
     },
     "view": {
-      "new": "جديدة",
-      "resolved": "محلولة",
-      "snoozed": "مؤجلة"
+      "new": "جديدة"
     }
   },
   "lists": {
@@ -1681,7 +1678,6 @@
         "table": "جدول",
         "timeline": "خط زمني"
       },
-      "newView": "{layoutType, select, overview {{layout} جديدة} filesystem {{layout} جديدة} other {{layout} جديد}}",
       "noFilterResults": "لا توجد عناصر تطابق عوامل التصفية هذه",
       "noFilterResultsHint": "ستظهر هنا إذا أزلت بعض عوامل التصفية.",
       "noFindResultsHint": "جرّب عبارة أقصر أو ابحث في أعمدة أكثر.",

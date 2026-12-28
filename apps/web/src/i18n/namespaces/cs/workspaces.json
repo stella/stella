@@ -322,7 +322,6 @@
       "yourDeadline": "Vaše lhůta",
       "yourTask": "Váš úkol"
     },
-    "proposalView": "Návrhy: {view}",
     "scout": {
       "documentDeadlines": "Lhůty z dokumentu",
       "documentReview": "Kontrola podle playbooku",
@@ -347,9 +346,7 @@
       "safe": "Bez rizika"
     },
     "view": {
-      "new": "Nové",
-      "resolved": "Vyřízené",
-      "snoozed": "Odložené"
+      "new": "Nové"
     }
   },
   "lists": {
@@ -1681,7 +1678,6 @@
         "table": "Tabulka",
         "timeline": "Časová osa"
       },
-      "newView": "{layoutType, select, table {Nová {layout}} timeline {Nová {layout}} other {Nový {layout}}}",
       "noFilterResults": "Žádné položky těmto filtrům neodpovídají",
       "noFilterResultsHint": "Po odstranění některých filtrů by se zde zobrazily.",
       "noFindResultsHint": "Zkuste kratší výraz nebo hledejte ve více sloupcích.",

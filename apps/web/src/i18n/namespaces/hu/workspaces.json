@@ -322,7 +322,6 @@
       "yourDeadline": "Saját határidő",
       "yourTask": "Saját feladat"
     },
-    "proposalView": "Javaslatok: {view}",
     "scout": {
       "documentDeadlines": "Határidők a dokumentumból",
       "documentReview": "Playbook-ellenőrzés",
@@ -347,9 +346,7 @@
       "safe": "Biztonságos"
     },
     "view": {
-      "new": "Új",
-      "resolved": "Lezárt",
-      "snoozed": "Elhalasztott"
+      "new": "Új"
     }
   },
   "lists": {
@@ -1681,7 +1678,6 @@
         "table": "Táblázat",
         "timeline": "Idővonal"
       },
-      "newView": "{layoutType, select, other {Új {layout}}}",
       "noFilterResults": "Egyetlen elem sem felel meg ezeknek a szűrőknek",
       "noFilterResultsHint": "A szűrők eltávolítása után itt jelennének meg.",
       "noFindResultsHint": "Próbáljon rövidebb kifejezést, vagy keressen több oszlopban.",

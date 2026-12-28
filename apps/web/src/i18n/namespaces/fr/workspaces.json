@@ -322,7 +322,6 @@
       "yourDeadline": "Votre échéance",
       "yourTask": "Votre tâche"
     },
-    "proposalView": "Suggestions : {view}",
     "scout": {
       "documentDeadlines": "Échéances du document",
       "documentReview": "Revue selon le playbook",
@@ -347,9 +346,7 @@
       "safe": "Sans risque"
     },
     "view": {
-      "new": "Nouveaux",
-      "resolved": "Traités",
-      "snoozed": "Reportés"
+      "new": "Nouveaux"
     }
   },
   "lists": {
@@ -1681,7 +1678,6 @@
         "table": "Tableau",
         "timeline": "Chronologie"
       },
-      "newView": "{layoutType, select, overview {Nouvel {layout}} filesystem {Nouvelle {layout}} timeline {Nouvelle {layout}} other {Nouveau {layout}}}",
       "noFilterResults": "Aucun élément ne correspond à ces filtres",
       "noFilterResultsHint": "Les résultats s’afficheraient ici si vous supprimiez certains filtres.",
       "noFindResultsHint": "Essayez un terme plus court ou recherchez dans davantage de colonnes.",

@@ -322,7 +322,6 @@
       "yourDeadline": "Jūsu termiņš",
       "yourTask": "Jūsu uzdevums"
     },
-    "proposalView": "Ieteikumi: {view}",
     "scout": {
       "documentDeadlines": "Dokumenta termiņi",
       "documentReview": "Pārbaude pēc playbook",
@@ -347,9 +346,7 @@
       "safe": "Droši"
     },
     "view": {
-      "new": "Jauni",
-      "resolved": "Atrisināti",
-      "snoozed": "Atlikti"
+      "new": "Jauni"
     }
   },
   "lists": {
@@ -1681,7 +1678,6 @@
         "table": "Tabula",
         "timeline": "Laika skala"
       },
-      "newView": "{layoutType, select, table {Jauna {layout}} timeline {Jauna {layout}} other {Jauns {layout}}}",
       "noFilterResults": "Neviena vienība neatbilst šiem filtriem",
       "noFilterResultsHint": "Pēc dažu filtru noņemšanas tie tiktu parādīti šeit.",
       "noFindResultsHint": "Mēģiniet īsāku vaicājumu vai meklējiet vairākās kolonnās.",

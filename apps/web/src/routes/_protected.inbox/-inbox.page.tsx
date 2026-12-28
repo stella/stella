@@ -114,7 +114,7 @@ function PersonalInbox({
     }
     listFocus.current = null;
     if (document.activeElement === document.body) {
-      if (closed && closed.isConnected) {
+      if (closed?.isConnected) {
         closed.focus();
       } else {
         const pane = listPane.current;

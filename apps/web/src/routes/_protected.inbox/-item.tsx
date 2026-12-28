@@ -110,8 +110,9 @@ const Reason = ({ row, view }: ItemProps) => {
     case SIGNAL_KIND.WORK_DEADLINE_AT_RISK:
     case SIGNAL_KIND.WORK_UNACKNOWLEDGED:
     case null:
-      return t("inbox.scout.workAttention");
+      break;
   }
+  return t("inbox.scout.workAttention");
 };
 
 const Day = (props: ItemProps) => {
