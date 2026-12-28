@@ -720,9 +720,23 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     ["save", "lapses", 401, "desktop_edit_session_token_expired"],
     ["save", "ends", 404, "desktop_edit_session_ended"],
     ["save", "is gone", 404, "desktop_edit_session_document_removed"],
+    ["save", "is kept", 404, "desktop_edit_session_document_removed"],
+    [
+      "save",
+      "loses its holder",
+      403,
+      "desktop_edit_session_permission_revoked",
+    ],
     ["finish", "lapses", 401, "desktop_edit_session_token_expired"],
     ["finish", "ends", 404, "desktop_edit_session_ended"],
     ["finish", "is gone", 404, "desktop_edit_session_document_removed"],
+    ["finish", "is kept", 404, "desktop_edit_session_document_removed"],
+    [
+      "finish",
+      "loses its holder",
+      403,
+      "desktop_edit_session_permission_revoked",
+    ],
   ] as const)(
     "a %s that waits while its edit %s says which it was",
     async (request, change, code, reason) => {
@@ -759,6 +773,33 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
             await holder
               .delete(entities)
               .where(eq(entities.id, fixture.document.entityId));
+            break;
+          case "is kept":
+            await holder
+              .update(desktopEditSessions)
+              .set({
+                status: "revoked",
+                closedAt: new Date(clock.now()),
+                entityId: null,
+                baseVersionId: null,
+              })
+              .where(eq(desktopEditSessions.id, opened.sessionId));
+            await holder
+              .delete(entities)
+              .where(eq(entities.id, fixture.document.entityId));
+            break;
+          case "loses its holder":
+            await holder
+              .update(desktopEditSessions)
+              .set({
+                status: "revoked",
+                closedAt: new Date(clock.now()),
+                closeReason: "access_removed",
+              })
+              .where(eq(desktopEditSessions.id, opened.sessionId));
+            await holder
+              .delete(member)
+              .where(eq(member.userId, fixture.f.userId));
             break;
           default:
             change satisfies never;
