@@ -6,6 +6,7 @@ import { stellaToast } from "@stll/ui/toast";
 import {
   findActiveDocxKey,
   readActiveDocx,
+  useActiveDocxStore,
 } from "@/components/ai-suggestions/active-docx-store";
 import { ACCEPTED_IN_DRAFT_KEYS } from "@/components/ai-suggestions/review-bar.logic";
 import type {
@@ -34,8 +35,15 @@ type NotifyReviewFeedbackOptions = {
   t: Translate;
 };
 
-/** Opens the draft where the document is open; elsewhere only says it. */
+/** Opens the draft where the document is open; elsewhere only says it. Said
+ *  once until the document or its draft is opened again: whoever rejects ten
+ *  clauses one by one has read it. */
 const showDraftNotice = ({ entityId, t }: NotifyReviewFeedbackOptions) => {
+  const { markToldOfDraft, toldOfDraft } = useActiveDocxStore.getState();
+  if (toldOfDraft.has(entityId)) {
+    return;
+  }
+  markToldOfDraft(entityId);
   const add = (action?: { label: string; onClick: () => void }) =>
     stellaToast.add({
       title: t("docxReview.draftMayContainText"),

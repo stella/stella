@@ -74,6 +74,7 @@ const createDocument = async () => {
 const suggest = async (
   entityId: SafeId<"entity">,
   opPayload: FolioAIEditOperation,
+  createdAt = SAVED_AT,
 ) => {
   const id = createSafeId<"docxSuggestion">();
   await testDb.insert(docxSuggestions).values({
@@ -84,6 +85,7 @@ const suggest = async (
     severity: "medium",
     area: "body",
     status: "pending",
+    createdAt,
   });
   return id;
 };
@@ -253,6 +255,36 @@ describe.each(Object.entries(REJECTIONS))("rejecting %s", (_, reject) => {
       expect(await statusesOf(suggestionIds)).toEqual(["rejected"]);
     },
   );
+
+  test.each([
+    { save: "a day before the suggestion", minutes: -24 * 60, says: "none" },
+    { save: "two hours before it", minutes: -120, says: "none" },
+    { save: "just before it", minutes: -1, says: "possible" },
+    { save: "after it", minutes: 1, says: "possible" },
+    { save: "a day after it", minutes: 24 * 60, says: "possible" },
+  ])("says $says of a draft last saved $save", async ({ minutes, says }) => {
+    const entityId = await createDocument();
+    await draft(entityId, ids.userA1, {
+      checkpointUpdatedAt: new Date(SAVED_AT.getTime() + minutes * 60_000),
+    });
+    const suggestionIds = [await suggest(entityId, ADDED)];
+    expect(
+      await reject({ entityId, suggestionIds, userId: ids.userA1 }),
+    ).toMatchObject({ ownDraftText: says });
+  });
+
+  test("does not take the age of a changed text for that of a clause", async () => {
+    const entityId = await createDocument();
+    await draft(entityId, ids.userA1);
+    const nextDay = new Date(SAVED_AT.getTime() + 24 * 60 * 60_000);
+    const suggestionIds = [
+      await suggest(entityId, ADDED, nextDay),
+      await suggest(entityId, CHANGED),
+    ];
+    expect(
+      await reject({ entityId, suggestionIds, userId: ids.userA1 }),
+    ).toMatchObject({ ownDraftText: "none" });
+  });
 
   test("tells two people only of their own drafts", async () => {
     const entityId = await createDocument();

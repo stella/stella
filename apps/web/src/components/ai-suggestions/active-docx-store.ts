@@ -68,9 +68,13 @@ type State = {
     string,
     { token: ActiveDocxRegistrationToken; registration: ActiveDocxRegistration }
   >;
+  /** The documents whose person was told that their draft may still contain a
+   *  rejected text, since one was last opened or its draft shown or closed. */
+  toldOfDraft: ReadonlySet<string>;
 };
 
 type Actions = {
+  markToldOfDraft: (entityId: string) => void;
   registerEditor: (
     entityId: string,
     fileFieldId: string,
@@ -89,8 +93,18 @@ type Actions = {
   ) => void;
 };
 
+const without = (entityIds: ReadonlySet<string>, entityId: string) =>
+  new Set([...entityIds].filter((id) => id !== entityId));
+
 export const useActiveDocxStore = create<State & Actions>()((set) => ({
   byKey: {},
+  toldOfDraft: new Set(),
+
+  markToldOfDraft: (entityId) => {
+    set((state) => ({
+      toldOfDraft: new Set([...state.toldOfDraft, entityId]),
+    }));
+  },
 
   registerEditor: (entityId, fileFieldId, registration) => {
     const key = activeDocxKey(entityId, fileFieldId);
@@ -100,6 +114,7 @@ export const useActiveDocxStore = create<State & Actions>()((set) => ({
         ...state.byKey,
         [key]: { token, registration },
       },
+      toldOfDraft: without(state.toldOfDraft, entityId),
     }));
     return token;
   },
@@ -127,6 +142,7 @@ export const useActiveDocxStore = create<State & Actions>()((set) => ({
             registration: { ...current.registration, editable },
           },
         },
+        toldOfDraft: without(state.toldOfDraft, entityId),
       };
     });
   },

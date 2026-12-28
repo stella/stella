@@ -55,7 +55,7 @@ afterEach(() => {
   cleanup();
   globalThis.fetch = originalFetch;
   useReviewStore.setState({ sessions: {}, applyMode: {} });
-  useActiveDocxStore.setState({ byKey: {} });
+  useActiveDocxStore.setState({ byKey: {}, toldOfDraft: new Set() });
 });
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -300,6 +300,49 @@ test.each([
   await rejectMembers(1);
   expect(statuses()).toEqual(["rejected"]);
   expect(shown()).toEqual([]);
+});
+
+/** Rejects ten changes, one click after the other. */
+const rejectTenOneByOne = async () => {
+  for (let click = 0; click < 10; click++) {
+    useReviewStore.setState({ sessions: {} });
+    await rejectMembers(1);
+  }
+};
+
+test("ten rejections one by one are one notice", async () => {
+  registerDocument({ type: "editing" });
+  answerWith(() => MAYBE);
+  await rejectTenOneByOne();
+  expect(shown()).toEqual([{ title: draftMayContainText, action: openDraft }]);
+});
+
+test("a notice that a failure took the place of is said with the next rejection", async () => {
+  registerDocument({ type: "editing" });
+  answerWith(({ url }) =>
+    url.includes(suggestion(0).id)
+      ? MAYBE
+      : Response.json({ message: "Unavailable" }, { status: 500 }),
+  );
+  await rejectMembers(2);
+  expect(titles()).not.toContain(draftMayContainText);
+  useReviewStore.setState({ sessions: {} });
+  await rejectMembers(1);
+  expect(titles().at(-1)).toBe(draftMayContainText);
+});
+
+test("the notice comes again once the document or its draft was opened anew", async () => {
+  registerDocument({ type: "editing" });
+  answerWith(() => MAYBE);
+  await rejectTenOneByOne();
+  const { updateEditable } = useActiveDocxStore.getState();
+  updateEditable(ENTITY_ID, "file", true);
+  updateEditable(ENTITY_ID, "file", false);
+  await rejectTenOneByOne();
+  expect(shown()).toHaveLength(2);
+  registerDocument({ type: "editing" });
+  await rejectTenOneByOne();
+  expect(shown()).toHaveLength(3);
 });
 
 test("a change of several suggestions is one notice", async () => {

@@ -9,7 +9,7 @@
  */
 
 import { panic, Result } from "better-result";
-import { and, asc, eq, exists, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -218,10 +218,17 @@ type OwnDraftTextOptions = {
 };
 
 /**
+ * A suggestion is shown, and can be saved in a draft, before its row is stored.
+ * The page sends the row at once and gives up within minutes; the rest is room
+ * for clocks that differ.
+ */
+const ROW_AFTER_SAVE_MAX = sql`interval '1 hour'`;
+
+/**
  * Asked once the rejection is stored, in a read of its own, so that it cannot
- * undo it. Every stored draft counts, whatever its last save named: a save sent
- * before the rejection can arrive after it. A colleague's draft is never
- * looked at.
+ * undo it. A draft counts whatever its last save named, because a save sent
+ * before the rejection can arrive after it, but not when it was last saved
+ * before the clause was suggested. A colleague's draft is never looked at.
  */
 export const readOwnDraftText = async ({
   safeDb,
@@ -245,20 +252,16 @@ export const readOwnDraftText = async ({
             eq(desktopEditSessions.createdBy, userId),
             eq(desktopEditSessions.status, "open"),
             recoverableDocxDraft(),
-            exists(
-              tx
-                .select({ id: docxSuggestions.id })
-                .from(docxSuggestions)
-                .where(
-                  and(
-                    inArray(docxSuggestions.id, [...rejectedIds]),
-                    inArray(
-                      sql<string>`${docxSuggestions.opPayload}->>'type'`,
-                      CLAUSE_OPERATION_TYPES,
-                    ),
-                  ),
+            // No rejected clause means no earliest one, and so no draft.
+            sql`${desktopEditSessions.checkpointUpdatedAt} >= (select min(${docxSuggestions.createdAt}) - ${ROW_AFTER_SAVE_MAX} from ${docxSuggestions} where ${allOf(
+              [
+                inArray(docxSuggestions.id, [...rejectedIds]),
+                inArray(
+                  sql<string>`${docxSuggestions.opPayload}->>'type'`,
+                  CLAUSE_OPERATION_TYPES,
                 ),
-            ),
+              ],
+            )})`,
           ]),
         )
         .limit(1),
