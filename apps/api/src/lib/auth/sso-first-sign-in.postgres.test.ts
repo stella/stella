@@ -576,6 +576,13 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             ]);
           }
         };
+        await rootDb.insert(member).values({
+          id: Bun.randomUUIDv7(),
+          organizationId: first.id,
+          userId: other.userId,
+          role: "owner",
+          createdAt: new Date(0),
+        });
         await checkSweep(async () => {
           const removed = await rootDb
             .delete(member)
