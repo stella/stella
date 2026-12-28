@@ -720,7 +720,12 @@ describe("what a draft sends", () => {
         }),
       );
     });
-    expect(sendsList()).toContain("Lease draft.docx");
+    const detail = await testing.screen.findByRole("dialog", {
+      name: messages.aiDraftWhatIsSent,
+    });
+    expect(testing.within(detail).getByRole("list").textContent).toContain(
+      "Lease draft.docx",
+    );
   });
 });
 
