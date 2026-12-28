@@ -160,7 +160,13 @@ export const NumberSeriesForm = ({
                     detail={
                       <>
                         {t("billing.numberSeries.patternHelp")}{" "}
-                        <code dir="ltr">{"{SEQ}, {YYYY}, {YY}, {MM}"}</code>
+                        {t("organization.matterNumber.tokenHelp")}
+                        <span className="mt-1 block">
+                          {t("common.emptyScreen.example")}{" "}
+                          <code dir="ltr">
+                            {DEFAULT_NUMBER_SERIES_PATTERN} → 2026-0001
+                          </code>
+                        </span>
                       </>
                     }
                   >
