@@ -38,7 +38,24 @@
     "organizationId": "ID",
     "organizationLeft": "Hai lasciato l’organizzazione.",
     "planAndUsage": "Piano e utilizzo",
-    "toolsDescription": "Dove l’AI può cercare per tutti i membri di questa organizzazione."
+    "toolHints": {
+      "ares": "Imprese per nome o numero di iscrizione",
+      "boe": "Leggi, gazzette e avvisi societari",
+      "companies": "Imprese per nome o numero",
+      "eru": "Titolari per nome, numero o luogo",
+      "gcis": "Imprese per nome o codice fiscale",
+      "infosoud": "Cause per numero, tribunale o parte",
+      "krs": "Organizzazioni per numero KRS",
+      "more": "Altri strumenti in altri paesi ({count})",
+      "normattiva": "Leggi a una data specifica",
+      "orsr": "Registro delle imprese",
+      "other": "Altri strumenti",
+      "prh": "Imprese per nome o ID",
+      "rpo": "Commercianti, associazioni ed enti pubblici",
+      "search": "Cerca strumenti o paesi",
+      "setByOrganization": "Impostato dalla tua organizzazione",
+      "vies": "Titolare se disponibile"
+    }
   },
   "appearance": {
     "calendar": "Calendario",

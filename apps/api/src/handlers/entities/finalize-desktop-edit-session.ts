@@ -68,6 +68,10 @@ import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { acceptHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
 import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
 import { oweDocumentCommentMentions } from "@/api/lib/entities/comments/document-mentions";
+import {
+  finalizedReply,
+  noChangesReply,
+} from "@/api/lib/entities/desktop-edit-responses";
 import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import {
   CELL_COMPANION_BATCH,
@@ -705,9 +709,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           reason: "no_checkpoint",
         });
 
-        return {
-          outcome: "no_changes",
-        } as const;
+        return noChangesReply();
       }
 
       if (!entity) {
@@ -772,7 +774,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         });
         if (conflict === "discard") {
           checkpointToDelete = { checkpointKey, intentIds };
-          return { outcome: "no_changes" } as const;
+          return noChangesReply();
         }
 
         return {
@@ -801,9 +803,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
 
         checkpointToDelete = { checkpointKey, intentIds };
 
-        return {
-          outcome: "no_changes",
-        } as const;
+        return noChangesReply();
       }
       if (roomOutcome.type !== "replaceable") {
         return panic("A changed draft continued over a held shared edit");
@@ -1147,14 +1147,13 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         intentIds: await leaveCheckpointCleanup(tx, editSession, new Date()),
       };
 
-      return {
+      return finalizedReply({
         entityId: editSession.entityId,
         fieldId: finalizedFileFieldId,
         fileType: editSession.fileType,
-        outcome: "finalized",
         versionId: nextVersionId,
         versionNumber: nextVersionNumber,
-      } as const;
+      });
     });
 
     if ("error" in result) {

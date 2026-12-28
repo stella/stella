@@ -38,7 +38,24 @@
     "organizationId": "ID",
     "organizationLeft": "Opuszczono organizację.",
     "planAndUsage": "Plan i wykorzystanie",
-    "toolsDescription": "Gdzie AI może szukać informacji dla wszystkich osób w tej organizacji."
+    "toolHints": {
+      "ares": "Firmy według nazwy lub numeru rejestracyjnego",
+      "boe": "Ustawy, dzienniki urzędowe i ogłoszenia firm",
+      "companies": "Firmy według nazwy lub numeru",
+      "eru": "Posiadacze według nazwy, numeru lub miejsca",
+      "gcis": "Firmy według nazwy lub numeru podatkowego",
+      "infosoud": "Sprawy według sygnatury, sądu lub strony",
+      "krs": "Organizacje według numeru KRS",
+      "more": "Więcej w innych krajach ({count})",
+      "normattiva": "Ustawy na wybrany dzień",
+      "orsr": "Rejestr handlowy",
+      "other": "Inne narzędzia",
+      "prh": "Firmy według nazwy lub ID",
+      "rpo": "Przedsiębiorcy, stowarzyszenia i podmioty publiczne",
+      "search": "Szukaj narzędzi lub krajów",
+      "setByOrganization": "Ustawia Twoja organizacja",
+      "vies": "Posiadacz, jeśli jest dostępny"
+    }
   },
   "appearance": {
     "calendar": "Kalendarz",

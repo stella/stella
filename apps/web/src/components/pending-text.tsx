@@ -80,7 +80,7 @@ type PendingTextMessageKey =
   | "admin.modelsAndProviders"
   | "admin.organizationId"
   | "admin.planAndUsage"
-  | "admin.toolsDescription"
+  | "admin.toolHints.search"
   | "agentClaim.approve"
   | "agentClaim.codeLabel"
   | "agentClaim.codePlaceholder"

@@ -11,6 +11,8 @@
  * review list and the editor accordingly:
  *
  *   - "synced"  the write landed; server and editor agree.
+ *   - "maybe-in-draft"  a rejection landed, and the person's own unfinished
+ *               draft may still contain the text.
  *   - "failed"  the request itself failed (network / server error), or could
  *               not be sent because the open draft was not saved.
  *   - a refusal the server left the row as it is and says why. The card takes
@@ -54,6 +56,7 @@ import { createSubmitIntent } from "@/lib/idempotency/idempotent-submit.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
 import {
+  mayBeInOwnDraft,
   rejectRefusalsIn,
   resolveRefusalIn,
   revertRefusalIn,
@@ -64,7 +67,8 @@ import type {
 } from "@/lib/workspaces/queries/docx-suggestion-answers.logic";
 import { readDocxSuggestionCreatedAt } from "@/lib/workspaces/queries/docx-suggestions";
 
-export type DocxResolveResult = "synced" | "failed" | DocxSuggestionRefusal;
+export type DocxResolveResult =
+  "synced" | "maybe-in-draft" | "failed" | DocxSuggestionRefusal;
 
 /** The open draft still holds the suggestion, and its save did not land. */
 class SavedDraftHoldsSuggestionError extends TaggedError(
@@ -362,7 +366,7 @@ export const resolveDocxSuggestionRequest = async ({
         draftApply,
       );
     }
-    return "synced";
+    return mayBeInOwnDraft(result.value) ? "maybe-in-draft" : "synced";
   }
   const answer =
     Result.isOk(result) && !result.value.updated
@@ -455,6 +459,12 @@ type RejectPendingDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
   suggestionIds: readonly string[];
 };
 
+type RejectedPending = {
+  refused: readonly RefusedSuggestion[];
+  /** What the ones that landed came to, together. */
+  landed: "synced" | "maybe-in-draft";
+};
+
 /**
  * Reject every listed suggestion that is still open and in no saved draft. The
  * others come back with the reason, and the list is read again for them.
@@ -465,10 +475,7 @@ export const rejectPendingDocxSuggestionsRequest = async ({
   entityId,
   suggestionIds,
 }: RejectPendingDocxSuggestionsRequestArgs): Promise<
-  Result<
-    { refused: readonly RefusedSuggestion[] },
-    UnhandledException | SavedDraftHoldsSuggestionError
-  >
+  Result<RejectedPending, UnhandledException | SavedDraftHoldsSuggestionError>
 > => {
   const saved = await readSavedDrafts(suggestionIds);
   if (saved.type === "failed") {
@@ -482,7 +489,7 @@ export const rejectPendingDocxSuggestionsRequest = async ({
   const sentIds = suggestionIds.filter((id) => !kept.has(id));
   if (sentIds.length === 0) {
     await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
-    return Result.ok({ refused: saved.refused });
+    return Result.ok({ refused: saved.refused, landed: "synced" });
   }
   // No chunking: create caps a document's pending rows at the same bound the
   // bulk reject body accepts, so every pending id fits in one request.
@@ -516,5 +523,8 @@ export const rejectPendingDocxSuggestionsRequest = async ({
       },
     });
   }
-  return Result.ok({ refused });
+  return Result.ok({
+    refused,
+    landed: mayBeInOwnDraft(result.value) ? "maybe-in-draft" : "synced",
+  });
 };

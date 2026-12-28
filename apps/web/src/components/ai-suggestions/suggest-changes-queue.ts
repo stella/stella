@@ -511,7 +511,7 @@ const persistQueuedSuggestions = async ({
       },
     );
   }
-  notifyReviewFeedback(reported, getTranslator());
+  notifyReviewFeedback(reported, { entityId, t: getTranslator() });
   return [...serverIds];
 };
 

@@ -38,7 +38,24 @@
     "organizationId": "ID",
     "organizationLeft": "Você saiu da organização.",
     "planAndUsage": "Plano e uso",
-    "toolsDescription": "O que a IA pode consultar para todas as pessoas desta organização."
+    "toolHints": {
+      "ares": "Empresas por nome ou número de registro",
+      "boe": "Leis, diários oficiais e avisos de empresas",
+      "companies": "Empresas por nome ou número",
+      "eru": "Titulares por nome, número ou local",
+      "gcis": "Empresas por nome ou número fiscal",
+      "infosoud": "Processos por número, tribunal ou parte",
+      "krs": "Organizações por número KRS",
+      "more": "Mais {count} em outros países",
+      "normattiva": "Leis em uma data específica",
+      "orsr": "Registro comercial",
+      "other": "Outras ferramentas",
+      "prh": "Empresas por nome ou ID",
+      "rpo": "Comerciantes, associações e órgãos públicos",
+      "search": "Buscar ferramentas ou países",
+      "setByOrganization": "Definido pela sua organização",
+      "vies": "Titular quando disponível"
+    }
   },
   "appearance": {
     "calendar": "Calendário",

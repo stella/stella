@@ -1,8 +1,5 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
-import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
-import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source";
-import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
@@ -11,6 +8,15 @@ import {
   emptyCondition,
   pruneIncomplete,
 } from "@stll/conditions";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import {
   Combobox,
@@ -21,25 +27,16 @@ import {
   ComboboxPopup,
 } from "@stll/ui/combobox";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
-import {
-  useDebouncedCallback,
-  useExternalSyncEffect,
-  useLatestCallback,
-} from "@stll/ui/effects";
+import { useDebouncedCallback } from "@stll/ui/effects";
 import {
   ChevronDownIcon,
-  ChevronRightIcon,
-  ChevronUpIcon,
   DuplicateIcon,
-  FlagIcon,
-  GripVerticalIcon,
   Link2Icon,
   MessageSquareIcon,
   MoreHorizontalIcon,
   PlusIcon,
-  RepeatIcon,
   SearchIcon,
+  Settings2Icon,
   Trash2Icon,
   XIcon,
 } from "@stll/ui/icons";
@@ -53,6 +50,7 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 import { paletteColorAt } from "@stll/ui/option-color";
+import { ReorderHandle, ReorderList } from "@stll/ui/reorder-handle";
 import {
   Select,
   SelectItem,
@@ -76,26 +74,19 @@ import {
 } from "@/components/ai-suggestions/review-position-row";
 import { ConditionBuilder } from "@/components/conditions/condition-builder";
 import type { FieldOption } from "@/components/conditions/condition-builder-logic";
-import {
-  withDragAnnouncementData,
-  withDropAnnouncementData,
-} from "@/components/drag-and-drop-live-region.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import type { ResolvedPositionSource } from "@/features/knowledge/playbook-editor/playbook-editor.logic";
 import { PositionSourcesRow } from "@/features/knowledge/playbook-editor/position-sources-row";
 import { Switch } from "@/features/knowledge/playbook-editor/switch";
+import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { optionalArray } from "@/lib/arrays";
-import {
-  draggable,
-  dropTargetForElements,
-} from "@/lib/drag-and-drop/element-registration";
 import {
   type DeterministicCheck,
   type FallbackEntry,
   type GradedPosition,
   type IdealLanguage,
-  moveAdjacent,
+  movePlaybookItem,
   type Negotiation,
   newFallbackEntry,
   newTierRule,
@@ -118,10 +109,6 @@ import {
 import { clauseDetailOptions, clausesOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
-
-// Drag payload shared by the position cards; the parent list interprets a drop
-// as "move dragged sourceId to target sourceId's index".
-const POSITION_DRAG_TYPE = "stella/playbook-position";
 
 // ── Option metadata (typed translation keys) ──────────
 
@@ -193,6 +180,7 @@ const InlineAction = ({
 // ── Root: position card ───────────────────────────────
 
 type PositionEditorProps = {
+  canReorder: boolean;
   organizationId: string;
   position: Position;
   index: number;
@@ -217,12 +205,10 @@ type PositionEditorProps = {
   onConvertMode: () => void;
   /** Focus moved from inside the card to somewhere outside it. */
   onFocusLeave: () => void;
-  onReorder: (draggedSourceId: string, targetSourceId: string) => void;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
 };
 
 export const PositionEditor = ({
+  canReorder,
   organizationId,
   position,
   index,
@@ -240,112 +226,32 @@ export const PositionEditor = ({
   onDuplicate,
   onConvertMode,
   onFocusLeave,
-  onReorder,
-  onMoveUp,
-  onMoveDown,
 }: PositionEditorProps) => {
   const t = useTranslations();
-  const [isDropTarget, setIsDropTarget] = useState(false);
-  const [cardRef, setCardRef] = useState<HTMLElement | null>(null);
-  const [gripRef, setGripRef] = useState<HTMLButtonElement | null>(null);
+  const cardRef = useRef<HTMLLIElement>(null);
+  const format = useFormatter();
   const { sourceId } = position;
   const announcementName =
     position.issue.trim() || t("knowledge.playbooks.untitledPosition");
   const bodyId = useId();
-  const handleReorder = useLatestCallback(onReorder);
-  useExternalSyncEffect(() => {
-    if (!cardRef || !gripRef) {
-      return undefined;
-    }
-    return combine(
-      draggable({
-        element: cardRef,
-        dragHandle: gripRef,
-        getInitialData: () =>
-          withDragAnnouncementData(
-            { type: POSITION_DRAG_TYPE, sourceId },
-            announcementName,
-          ),
-        onGenerateDragPreview: ({ location, nativeSetDragImage }) => {
-          setCustomNativeDragPreview({
-            nativeSetDragImage,
-            // Anchor the ghost to where the grip was actually grabbed (the left
-            // corner), instead of re-centering it under the pointer.
-            getOffset: preserveOffsetOnSource({
-              element: cardRef,
-              input: location.current.input,
-            }),
-            render: ({ container }) => {
-              // Preview the whole card at its rendered width, keeping its
-              // border/background/shadow frame and full contents.
-              const clone = cardRef.cloneNode(true);
-              if (!(clone instanceof HTMLElement)) {
-                return;
-              }
-              clone.style.width = `${cardRef.getBoundingClientRect().width}px`;
-              container.append(clone);
-            },
-          });
-        },
-      }),
-      dropTargetForElements({
-        element: cardRef,
-        canDrop: ({ source }) =>
-          source.data["type"] === POSITION_DRAG_TYPE &&
-          source.data["sourceId"] !== sourceId,
-        getData: () =>
-          withDropAnnouncementData(
-            {},
-            { type: "reorder", name: announcementName },
-          ),
-        onDragEnter: () => setIsDropTarget(true),
-        onDragLeave: () => setIsDropTarget(false),
-        onDrop: ({ source }) => {
-          setIsDropTarget(false);
-          const dragged = source.data["sourceId"];
-          if (typeof dragged === "string") {
-            handleReorder(dragged, sourceId);
-          }
-        },
-      }),
-    );
-  }, [announcementName, cardRef, gripRef, sourceId, handleReorder]);
-
-  const handleGripKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      onMoveUp();
-    }
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      onMoveDown();
-    }
-  };
-
   return (
     <li
-      className={cn(
-        "bg-card overflow-hidden rounded-lg border shadow-xs",
-        !position.enabled && "opacity-60",
-        isDropTarget && "ring-primary ring-2",
-      )}
+      className={cn("bg-card min-w-0 py-2", !position.enabled && "opacity-60")}
       data-position-id={sourceId}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
           onFocusLeave();
         }
       }}
-      ref={setCardRef}
+      ref={cardRef}
     >
       <PositionHeader
-        // The header is one row at every pane width: the title gives way
-        // (ellipsis) before any control wraps, and the rarer controls sit
-        // behind the actions menu.
         actions={
-          <span className="ms-auto flex shrink-0 items-center gap-1">
+          <span className="ms-auto flex basis-full flex-wrap items-center justify-end gap-1 @lg:basis-auto">
             {position.mode === "graded" ? (
               <SeverityChip
-                labelClassName="hidden @sm:inline"
+                showChevron
+                labelClassName="hidden @xs:inline"
                 onChange={(severity) => onChange({ ...position, severity })}
                 severity={position.severity}
               />
@@ -357,19 +263,17 @@ export const PositionEditor = ({
             {!open && position.mode === "graded" && (
               <CollapsedTierDots position={position} />
             )}
-            {!position.enabled && (
-              <span
-                className={cn(POSITION_HEADER_META_CLASS, "hidden @xl:inline")}
-              >
-                {t("knowledge.playbooks.disabledBadge")}
-              </span>
-            )}
             <Switch
               aria-label={t("knowledge.playbooks.enablePosition")}
               checked={position.enabled}
               className="shrink-0"
               onCheckedChange={(enabled) => onChange({ ...position, enabled })}
             />
+            <span className="text-xs">
+              {position.enabled
+                ? t("knowledge.mcp.on")
+                : t("knowledge.mcp.off")}
+            </span>
             <Menu>
               <MenuTrigger
                 render={
@@ -407,33 +311,29 @@ export const PositionEditor = ({
               type="button"
               variant="ghost"
             >
-              <DirectionalIcon
-                className={cn("transition-transform", open && "rotate-90")}
-                flip={!open}
-                icon={ChevronRightIcon}
-              />
+              <ChevronDownIcon className={cn("size-4", open && "rotate-180")} />
             </Button>
           </span>
         }
-        className="gap-1.5"
+        className="flex-wrap gap-1.5 px-0"
         leading={
-          <Button
-            aria-label={t("knowledge.playbooks.reorderPosition")}
-            className="shrink-0 cursor-grab"
-            onKeyDown={handleGripKeyDown}
-            ref={setGripRef}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <GripVerticalIcon />
-          </Button>
+          <ReorderHandle
+            itemId={sourceId}
+            rowRef={cardRef}
+            label={`${t("knowledge.playbooks.reorderPosition")} ${announcementName}`}
+            positionLabel={t("common.dragAndDrop.movedToPosition", {
+              itemName: announcementName,
+              position: format.number(index + 1),
+              total: format.number(total),
+            })}
+          />
         }
         title={
           <Input
             aria-label={t("knowledge.playbooks.issueLabel")}
             aria-invalid={showErrors && errors.issue !== undefined}
-            className="hover:border-input focus-visible:bg-background h-8 w-full border-transparent bg-transparent px-1.5 text-sm font-medium shadow-none"
+            inline
+            className="text-lg font-medium"
             onChange={(e) => onChange({ ...position, issue: e.target.value })}
             onFocus={() => {
               if (!open) {
@@ -448,9 +348,10 @@ export const PositionEditor = ({
       />
 
       {open && (
-        <div className="space-y-3 px-3 pt-1 pb-3" id={bodyId}>
+        <div className="space-y-3 pt-1 pb-3" id={bodyId}>
           {position.mode === "graded" ? (
             <GradedBody
+              canReorder={canReorder}
               decision={decision}
               errors={errors}
               onChange={onChange}
@@ -477,7 +378,6 @@ export const PositionEditor = ({
           />
         </div>
       )}
-      {/* index/total drive keyboard reorder guards below the header */}
       <span className="sr-only">
         {t("knowledge.playbooks.positionOfTotal", {
           index: String(index + 1),
@@ -497,7 +397,7 @@ const CollapsedTierDots = ({ position }: { position: GradedPosition }) => {
   // the standard comes from instead.
   if (tiers === null) {
     return (
-      <span className={cn(POSITION_HEADER_META_CLASS, "hidden @xl:inline")}>
+      <span className={POSITION_HEADER_META_CLASS}>
         {t("knowledge.playbooks.referenceStandard")}
       </span>
     );
@@ -533,6 +433,7 @@ const CollapsedTierDots = ({ position }: { position: GradedPosition }) => {
 // ── Graded body (standard + footer) ───────────────────
 
 const GradedBody = ({
+  canReorder,
   organizationId,
   position,
   errors,
@@ -543,6 +444,7 @@ const GradedBody = ({
   onChange,
   onConvertMode,
 }: {
+  canReorder: boolean;
   organizationId: string;
   position: GradedPosition;
   errors: PositionErrors;
@@ -618,6 +520,7 @@ const GradedBody = ({
         />
       ) : (
         <TierLadder
+          canReorder={canReorder}
           clauseInvalid={showErrors && errors.clause !== undefined}
           onChange={(tiers) => setStandard({ source: "tiers", tiers })}
           organizationId={organizationId}
@@ -718,11 +621,13 @@ const ReferenceStandardSection = ({
 // ── Tier ladder ───────────────────────────────────────
 
 const TierLadder = ({
+  canReorder,
   organizationId,
   tiers,
   clauseInvalid,
   onChange,
 }: {
+  canReorder: boolean;
   organizationId: string;
   tiers: PositionTiers;
   clauseInvalid: boolean;
@@ -745,12 +650,10 @@ const TierLadder = ({
   return (
     <>
       <TierSection
-        icon={<CheckMark />}
         onAddRule={() =>
           setAcceptableRules([...tiers.acceptable.rules, newTierRule()])
         }
         title={t("knowledge.playbooks.tier.acceptable")}
-        tone="acceptable"
         trailingAction={
           tiers.acceptable.ideal === undefined ? (
             <InlineAction
@@ -800,62 +703,55 @@ const TierLadder = ({
       </TierSection>
 
       <TierSection
-        icon={<RepeatIcon className="size-3" />}
         onAddRule={() =>
           setEntries([...tiers.fallback.entries, newFallbackEntry()])
         }
         title={t("knowledge.playbooks.tier.fallback")}
-        tone="fallback"
       >
-        {tiers.fallback.entries.map((entry, entryIndex) => (
-          <FallbackEntryRow
-            entry={entry}
-            index={entryIndex}
-            key={entry.id}
-            onChange={(next) =>
-              setEntries(
-                tiers.fallback.entries.map((e) =>
-                  e.id === entry.id ? next : e,
-                ),
-              )
+        <ReorderList
+          disabled={!canReorder}
+          disabledReason={t("errors.api.forbidden")}
+          itemIds={tiers.fallback.entries.map((entry) => entry.id)}
+          moveUpLabel={t("common.moveUp")}
+          moveDownLabel={t("common.moveDown")}
+          onMove={(from, to) => {
+            if (!canReorder) {
+              return;
             }
-            onMoveDown={() => {
-              const next = moveAdjacent(
-                tiers.fallback.entries,
-                entryIndex,
-                "down",
-              );
-              if (next) {
-                setEntries(next);
-              }
-            }}
-            onMoveUp={() => {
-              const next = moveAdjacent(
-                tiers.fallback.entries,
-                entryIndex,
-                "up",
-              );
-              if (next) {
-                setEntries(next);
-              }
-            }}
-            onRemove={() =>
-              setEntries(
-                tiers.fallback.entries.filter((e) => e.id !== entry.id),
-              )
+            const next = movePlaybookItem(tiers.fallback.entries, from, to);
+            if (next) {
+              setEntries(next);
             }
-            total={tiers.fallback.entries.length}
-          />
-        ))}
+          }}
+        >
+          {tiers.fallback.entries.map((entry, entryIndex) => (
+            <FallbackEntryRow
+              entry={entry}
+              index={entryIndex}
+              key={entry.id}
+              onChange={(next) =>
+                setEntries(
+                  tiers.fallback.entries.map((e) =>
+                    e.id === entry.id ? next : e,
+                  ),
+                )
+              }
+              onRemove={() =>
+                setEntries(
+                  tiers.fallback.entries.filter((e) => e.id !== entry.id),
+                )
+              }
+              total={tiers.fallback.entries.length}
+            />
+          ))}
+        </ReorderList>
       </TierSection>
 
       <TierSection
-        icon={<FlagIcon className="size-3" />}
         onAddRule={() =>
           setNotAcceptableRules([...tiers.notAcceptable.rules, newTierRule()])
         }
         title={t("knowledge.playbooks.tier.notAcceptable")}
-        tone="notAcceptable"
       >
         {tiers.notAcceptable.rules.map((rule, ruleIndex) => (
           <RuleRow
@@ -901,56 +797,22 @@ const CheckMark = () => (
 
 // ── Tier section shell ────────────────────────────────
 
-type TierTone = "acceptable" | "fallback" | "notAcceptable";
-
-const TIER_TONE_CLASS = {
-  acceptable: "border-success/30",
-  fallback: "border-warning/30",
-  notAcceptable: "border-destructive/30",
-} as const satisfies Record<TierTone, string>;
-
-const TIER_HEAD_CLASS = {
-  acceptable: "text-success",
-  fallback: "text-warning-foreground",
-  notAcceptable: "text-destructive",
-} as const satisfies Record<TierTone, string>;
-
-const TIER_MARK_CLASS = {
-  acceptable: "bg-success/12 text-success",
-  fallback: "bg-warning/15 text-warning-foreground",
-  notAcceptable: "bg-destructive/12 text-destructive",
-} as const satisfies Record<TierTone, string>;
-
 const TierSection = ({
-  tone,
   title,
-  icon,
   onAddRule,
   trailingAction,
   children,
 }: {
-  tone: TierTone;
   title: string;
-  icon: React.ReactNode;
   onAddRule: () => void;
   trailingAction?: React.ReactNode;
   children: React.ReactNode;
 }) => {
   const t = useTranslations();
   return (
-    <section className={cn("rounded-lg border", TIER_TONE_CLASS[tone])}>
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-        <span
-          className={cn(
-            "flex size-4.5 items-center justify-center rounded-sm",
-            TIER_MARK_CLASS[tone],
-          )}
-        >
-          {icon}
-        </span>
-        <span className={cn("text-sm font-semibold", TIER_HEAD_CLASS[tone])}>
-          {title}
-        </span>
+    <section className="border-t pt-2">
+      <div className="flex flex-wrap items-center gap-2 pb-2">
+        <span className="text-sm font-medium">{title}</span>
         <div className="ms-auto flex flex-wrap items-center justify-end gap-1">
           {trailingAction}
           <InlineAction onClick={onAddRule}>
@@ -958,12 +820,57 @@ const TierSection = ({
           </InlineAction>
         </div>
       </div>
-      <div className="space-y-2 px-3 pb-3">{children}</div>
+      <div className="space-y-2">{children}</div>
     </section>
   );
 };
 
 // ── Rule row ──────────────────────────────────────────
+
+const WORDING_CLASS =
+  "border-input rounded-lg border p-4 text-base leading-relaxed focus-within:ring-2";
+
+// Each caller keys this dialog by the wording being confirmed. A refreshed
+// row must not inherit consent to remove its previous contents.
+const RemoveWording = ({
+  name,
+  onRemove,
+}: {
+  name: string;
+  onRemove: () => void;
+}) => {
+  const t = useTranslations();
+  const [open, setOpen] = useState(false);
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <Button
+        aria-label={t("common.remove")}
+        onClick={() => setOpen(true)}
+        size="icon-xs"
+        type="button"
+        variant="ghost"
+      >
+        <XIcon />
+      </Button>
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("common.remove")}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("common.deleteConfirmDescription", { name })}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="ghost" />}>
+            {t("common.cancel")}
+          </AlertDialogClose>
+          <Button variant="destructive" onClick={onRemove}>
+            {t("common.remove")}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+};
 
 const RuleRow = ({
   label,
@@ -977,33 +884,24 @@ const RuleRow = ({
   placeholder: string;
   onChange: (text: string) => void;
   onRemove: () => void;
-}) => {
-  const t = useTranslations();
-  return (
-    <div className="flex items-start gap-x-2">
-      <span className="text-muted-foreground text-2xs shrink-0 pt-2 tabular-nums">
-        {label}
-      </span>
-      <Input
+}) => (
+  <div className="flex items-start gap-x-2">
+    <span className="text-muted-foreground text-2xs shrink-0 pt-5 tabular-nums">
+      {label}
+    </span>
+    <div className={cn("min-w-0 flex-1", WORDING_CLASS)}>
+      <Textarea
+        rows={1}
         aria-label={label}
-        className="h-8 min-w-0 flex-1 text-sm"
+        inline
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         value={value}
       />
-      <Button
-        aria-label={t("common.remove")}
-        className="shrink-0"
-        onClick={onRemove}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <XIcon />
-      </Button>
     </div>
-  );
-};
+    <RemoveWording key={value} name={label} onRemove={onRemove} />
+  </div>
+);
 
 // ── Fallback entry row (ranked, reorderable) ──────────
 
@@ -1013,75 +911,64 @@ const FallbackEntryRow = ({
   total,
   onChange,
   onRemove,
-  onMoveUp,
-  onMoveDown,
 }: {
   entry: FallbackEntry;
   index: number;
   total: number;
   onChange: (entry: FallbackEntry) => void;
   onRemove: () => void;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
+  const rowRef = useRef<HTMLDivElement>(null);
+  const rank = t("knowledge.playbooks.entryRank", {
+    index: format.number(index + 1),
+  });
+  const name = entry.label?.trim() || entry.text.trim() || rank;
   return (
-    <div className="flex items-start gap-x-2">
-      <span className="text-muted-foreground text-2xs min-w-4 shrink-0 pt-2.5 tabular-nums">
-        {t("knowledge.playbooks.entryRank", { index: String(index + 1) })}
-      </span>
-      <div className="min-w-0 flex-1 space-y-1.5">
-        <Input
-          aria-label={t("knowledge.playbooks.entryPlaceholder")}
-          className="h-8 text-sm"
-          onChange={(e) => onChange({ ...entry, text: e.target.value })}
-          placeholder={t("knowledge.playbooks.entryPlaceholder")}
-          value={entry.text}
+    <div ref={rowRef} className="flex items-start gap-x-2">
+      <div className="flex shrink-0 items-center gap-2 pt-4">
+        <ReorderHandle
+          itemId={entry.id}
+          rowRef={rowRef}
+          label={`${name}, ${t("common.moveUp")} / ${t("common.moveDown")}`}
+          positionLabel={t("common.dragAndDrop.movedToPosition", {
+            itemName: name,
+            position: format.number(index + 1),
+            total: format.number(total),
+          })}
         />
+        <span className="text-muted-foreground w-7 shrink-0 text-center text-xs tabular-nums">
+          {rank}
+        </span>
+      </div>
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className={WORDING_CLASS}>
+          <Textarea
+            rows={1}
+            aria-label={t("knowledge.playbooks.entryPlaceholder")}
+            inline
+            onChange={(e) => onChange({ ...entry, text: e.target.value })}
+            placeholder={t("knowledge.playbooks.entryPlaceholder")}
+            value={entry.text}
+          />
+        </div>
         <Input
           aria-label={t("knowledge.playbooks.entryLabelPlaceholder")}
-          className="h-7 text-xs"
+          inline
+          className="text-muted-foreground text-xs"
           onChange={(e) => onChange({ ...entry, label: e.target.value })}
           placeholder={t("knowledge.playbooks.entryLabelPlaceholder")}
           value={entry.label ?? ""}
         />
       </div>
-      {total > 1 && (
-        <div className="-me-1 flex shrink-0 flex-col">
-          <Button
-            aria-label={t("common.moveUp")}
-            disabled={index === 0}
-            disabledReason={t("common.alreadyFirst")}
-            onClick={onMoveUp}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <ChevronUpIcon />
-          </Button>
-          <Button
-            aria-label={t("common.moveDown")}
-            disabled={index === total - 1}
-            disabledReason={t("common.alreadyLast")}
-            onClick={onMoveDown}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <ChevronDownIcon />
-          </Button>
-        </div>
-      )}
-      <Button
-        aria-label={t("common.remove")}
-        className="shrink-0"
-        onClick={onRemove}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <XIcon />
-      </Button>
+      <div className="pt-4">
+        <RemoveWording
+          key={JSON.stringify([entry.id, entry.label, entry.text, index])}
+          name={rank}
+          onRemove={onRemove}
+        />
+      </div>
     </div>
   );
 };
@@ -1103,7 +990,7 @@ const IdealEditor = ({
 }) => {
   const t = useTranslations();
   return (
-    <div className="border-border space-y-2 border-s-2 ps-3">
+    <div className="space-y-2">
       <div className="flex items-center gap-2">
         <span className="text-muted-foreground text-2xs shrink-0">
           {t("knowledge.playbooks.idealLanguage")}
@@ -1134,25 +1021,24 @@ const IdealEditor = ({
             </SelectItem>
           </SelectPopup>
         </Select>
-        <Button
-          aria-label={t("knowledge.playbooks.removeIdeal")}
-          className="ms-auto"
-          onClick={onRemove}
-          size="icon-xs"
-          type="button"
-          variant="ghost"
-        >
-          <XIcon />
-        </Button>
+        <RemoveWording
+          key={JSON.stringify(ideal)}
+          name={t("knowledge.playbooks.idealLanguage")}
+          onRemove={onRemove}
+        />
       </div>
       {ideal.source === "inline" ? (
-        <Textarea
-          aria-label={t("knowledge.playbooks.idealInline")}
-          className="min-h-[52px] text-sm"
-          onChange={(e) => onChange({ source: "inline", text: e.target.value })}
-          placeholder={t("knowledge.playbooks.idealInlinePlaceholder")}
-          value={ideal.text}
-        />
+        <div className={WORDING_CLASS}>
+          <Textarea
+            aria-label={t("knowledge.playbooks.idealInline")}
+            inline
+            onChange={(e) =>
+              onChange({ source: "inline", text: e.target.value })
+            }
+            placeholder={t("knowledge.playbooks.idealInlinePlaceholder")}
+            value={ideal.text}
+          />
+        </div>
       ) : (
         <ClausePicker
           clauseId={ideal.clauseId}
@@ -1290,6 +1176,7 @@ const NegotiationSection = ({
   return (
     <div className="border-border/70 border-t border-dashed pt-3">
       <InlineAction
+        className="inline-flex items-center gap-2 px-0"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
       >
@@ -1422,15 +1309,16 @@ export const PositionSettings = ({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {position.mode === "extract" && (
-          <span className="text-muted-foreground text-xs">
-            {t("knowledge.playbooks.extractOnlyDescription")}
-          </span>
-        )}
         <Menu>
           <MenuTrigger
-            render={<Button size="xs" type="button" variant="ghost" />}
+            render={
+              <InlineAction
+                className="inline-flex items-center gap-2 px-0"
+                type="button"
+              />
+            }
           >
+            <Settings2Icon className="size-3" />
             {t("common.settings")}
           </MenuTrigger>
           <MenuPopup align="start" className="w-72">

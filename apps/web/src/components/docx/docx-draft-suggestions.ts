@@ -490,12 +490,16 @@ export const leftSavedDrafts = async (
     : (answer.refused.at(0)?.reason ?? "left");
 };
 
-/** What this tab's open draft of the document contains; null without one. */
-export const readOpenDraft = (entityId: string): ReadonlySet<string> | null => {
-  const draft = [...useDocxDraftStore.getState().drafts.keys()].find(
+/** This tab's open draft of the document; null without one. */
+export const findOpenDraft = (entityId: string): DocxDraft | null =>
+  [...useDocxDraftStore.getState().drafts.keys()].find(
     (candidate) => candidate.entityId === entityId,
-  );
-  return draft === undefined
+  ) ?? null;
+
+/** What that draft contains; null without one. */
+export const readOpenDraft = (entityId: string): ReadonlySet<string> | null => {
+  const draft = findOpenDraft(entityId);
+  return draft === null
     ? null
     : new Set(readAccepted(contentOf(draft)).map(({ id }) => id));
 };
