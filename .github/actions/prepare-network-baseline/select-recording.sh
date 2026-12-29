@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Sourced by prepare.sh; API failures must never seed the committed bootstrap.
+: "${base:?the caller sets base}" "${gh_retry_script:?the caller sets gh_retry_script}"
 recorded=false
 recorded_source=''
 selection_log() {
-  printf 'Network baseline: %s\n' "$*" >> "$GITHUB_STEP_SUMMARY"
+  printf 'Network baseline: %s\n' "$*" >>"$GITHUB_STEP_SUMMARY"
   printf 'Network baseline: %s\n' "$*" >&2
 }
 selection_error() {
@@ -27,11 +28,11 @@ load_recording() {
   name="network-baseline-main-$source"
   artifacts=$(selection_api --method GET "repos/$REPOSITORY/actions/artifacts" -f name="$name" -f per_page=100)
   if ! jq -es 'length == 1 and (.[0] | type == "object" and (.total_count | type == "number") and (.artifacts | type == "array") and all(.artifacts[];
-    (.id | type == "number") and (.name | type == "string") and (.expired | type == "boolean") and (.workflow_run.id | type == "number")))' <<< "$artifacts" >/dev/null; then
+    (.id | type == "number") and (.name | type == "string") and (.expired | type == "boolean") and (.workflow_run.id | type == "number")))' <<<"$artifacts" >/dev/null; then
     selection_error "candidate=$source artifacts=unknown unparsable artifacts response"
   fi
-  count=$(jq '.artifacts | length' <<< "$artifacts")
-  rows=$(jq -r --arg name "$name" '.artifacts | sort_by(.id) | reverse | .[] | select(.name == $name and .expired == false) | [.id, .workflow_run.id] | @tsv' <<< "$artifacts")
+  count=$(jq '.artifacts | length' <<<"$artifacts")
+  rows=$(jq -r --arg name "$name" '.artifacts | sort_by(.id) | reverse | .[] | select(.name == $name and .expired == false) | [.id, .workflow_run.id] | @tsv' <<<"$artifacts")
   selection_log "candidate=$source artifacts=$count verdict=$(if [[ -n "$rows" ]]; then echo checking-runs; else echo no-usable-artifact; fi)"
   # Existing delivered artifacts remain usable for their retention period. New
   # recordings publish in the recording run itself via the reusable delivery job.
@@ -39,21 +40,21 @@ load_recording() {
     [[ -n "$id" ]] || continue
     run=$(selection_api "repos/$REPOSITORY/actions/runs/$run_id")
     if ! jq -es 'length == 1 and (.[0] | type == "object" and all(.path, .event, .head_branch, .head_sha, .head_repository.full_name; type == "string") and
-      (.conclusion == null or (.conclusion | type == "string")))' <<< "$run" >/dev/null; then
+      (.conclusion == null or (.conclusion | type == "string")))' <<<"$run" >/dev/null; then
       selection_error "candidate=$source artifacts=$count run=$run_id unparsable run response"
     fi
-    verdict=$(jq -c '{path,event,conclusion,head_branch,head_sha,repository:.head_repository.full_name}' <<< "$run")
+    verdict=$(jq -c '{path,event,conclusion,head_branch,head_sha,repository:.head_repository.full_name}' <<<"$run")
     if ! jq -e --arg source "$source" --arg repository "$REPOSITORY" '
       .conclusion == "success" and .head_branch == "main" and .head_repository.full_name == $repository and (
         (.path == ".github/workflows/network-baseline-deliver.yml" and .event == "workflow_run") or
         (.path == ".github/workflows/network-baseline-record.yml" and (.event == "schedule" or .event == "workflow_dispatch") and .head_sha == $source)
-      )' <<< "$run" >/dev/null; then
+      )' <<<"$run" >/dev/null; then
       selection_log "candidate=$source artifacts=$count artifact=$id run=$run_id verdict=skipped $verdict"
       continue
     fi
     selection_log "candidate=$source artifacts=$count artifact=$id run=$run_id verdict=accepted $verdict"
     artifact_dir=$(mktemp -d "$RUNNER_TEMP/main-baseline.XXXXXX")
-    if ! bash "$gh_retry_script" api "repos/$REPOSITORY/actions/artifacts/$id/zip" > "$artifact_dir/baseline.zip"; then
+    if ! bash "$gh_retry_script" api "repos/$REPOSITORY/actions/artifacts/$id/zip" >"$artifact_dir/baseline.zip"; then
       selection_error "candidate=$source artifacts=$count run=$run_id artifact download failed ($id)"
     fi
     unzip -q "$artifact_dir/baseline.zip" -d "$artifact_dir/data"
@@ -62,9 +63,10 @@ load_recording() {
     rm -r "$artifact_dir"
     selection_log "validated main recording at $source (merge base $base)"
     recorded=true
+    # shellcheck disable=SC2034 # prepare.sh reads it.
     recorded_source=$source
     return
-  done <<< "$rows"
+  done <<<"$rows"
 }
 # Projected while the response is read; a malformed one projects to null.
 runs_projection='{workflow_runs: (try (.workflow_runs | if type == "array" then map({event, head_sha, conclusion, created: (.created_at | fromdateiso8601)}) else null end) catch null)}'
@@ -85,20 +87,20 @@ read_recording_runs() {
   runs=$(selection_api --method GET "repos/$REPOSITORY/actions/workflows/network-baseline-record.yml/runs" -f branch=main -f per_page=100 -f page="$runs_page" --jq "$runs_projection")
   if ! jq -es 'length == 1 and (.[0] | type == "object" and (.workflow_runs | type == "array" and all(.[];
     (.event | type == "string") and (.head_sha | type == "string" and test("^[a-f0-9]{40}$")) and (.created | type == "number") and
-    (.conclusion == null or (.conclusion | type == "string")))))' <<< "$runs" >/dev/null; then
+    (.conclusion == null or (.conclusion | type == "string")))))' <<<"$runs" >/dev/null; then
     selection_error "candidate=$selection_source unparsable recording runs response (page $runs_page)"
   fi
-  if ! jq -e '.workflow_runs | map(.created) | . == (sort | reverse)' <<< "$runs" >/dev/null; then
+  if ! jq -e '.workflow_runs | map(.created) | . == (sort | reverse)' <<<"$runs" >/dev/null; then
     selection_error "candidate=$selection_source recording runs are not listed newest first (page $runs_page)"
   fi
-  successful=$(jq -r '.workflow_runs[] | select(.conclusion == "success") | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | .head_sha' <<< "$runs")
+  successful=$(jq -r '.workflow_runs[] | select(.conclusion == "success") | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | .head_sha' <<<"$runs")
   candidates+=$'\n'"$successful"$'\n'
-  count=$(jq '.workflow_runs | length' <<< "$runs")
+  count=$(jq '.workflow_runs | length' <<<"$runs")
   # Only an empty page ends the listing.
   if ((count == 0)); then
     all_runs_read=true
   else
-    oldest_run_read=$(jq '.workflow_runs[-1].created' <<< "$runs")
+    oldest_run_read=$(jq '.workflow_runs[-1].created' <<<"$runs")
   fi
   selection_log "recording runs page=$runs_page count=$count"
 }
@@ -126,7 +128,7 @@ if [[ "$recorded" == false ]]; then
     fi
     load_recording "$source"
     if [[ "$recorded" == true ]]; then break; fi
-  done <<< "$walk"
+  done <<<"$walk"
 fi
 if [[ "$recorded" == false ]]; then
   selection_log "committed bootstrap at merge base $base (recording unavailable)"
