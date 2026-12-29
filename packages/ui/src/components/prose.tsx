@@ -34,3 +34,42 @@ export const Prose = ({
 }: React.ComponentProps<"p"> & VariantProps<typeof proseVariants>) => (
   <p className={cn(proseVariants({ size, tone }), className)} {...props} />
 );
+
+const quoteVariants = cva("border-border border-s ps-3", {
+  variants: {
+    variant: {
+      citation: cn(
+        LEGAL_TEXT_CLASS_NAME,
+        "text-foreground-strong-muted border-border/60 m-0 ps-2 text-xs leading-snug",
+      ),
+      answer: "text-foreground-strong-muted italic [&>p]:my-1.5",
+      annotation: "text-foreground ps-2 wrap-break-word",
+      passage: "py-0.5 font-serif text-base leading-relaxed",
+      excerpt: "text-muted-foreground ps-2 text-xs italic",
+      history:
+        "text-muted-foreground ps-2 text-xs leading-relaxed whitespace-pre-wrap",
+      evidence: "text-pretty italic",
+      finding: "text-muted-foreground text-xs text-pretty italic",
+      confirmation: "text-sm whitespace-pre-wrap",
+      review: "ps-4 leading-relaxed whitespace-pre-wrap",
+    },
+  },
+});
+
+/** A quoted passage, including a quotation that links back to its source. */
+export const Quote = ({
+  className,
+  variant,
+  style,
+  ...props
+}: React.ComponentProps<"blockquote"> & VariantProps<typeof quoteVariants>) => (
+  <blockquote
+    className={cn(quoteVariants({ variant }), className)}
+    style={
+      variant === "citation"
+        ? { fontFamily: "var(--reader-body-font)", ...style }
+        : style
+    }
+    {...props}
+  />
+);

@@ -16,6 +16,7 @@ import type {
   DesktopTimeEntryMatterCandidate,
 } from "@stll/api-contract/desktop-time-entries";
 import { Temporal } from "@stll/time";
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DayCalendar } from "@stll/ui/day-calendar";
 import type {
@@ -66,9 +67,9 @@ import {
   undoneBillable,
 } from "./activity-calendar-logic";
 import type {
-  ActivityBlock,
   ActivitySuggestion,
   BillableState,
+  DraftedRange,
   SuggestionSummary,
 } from "./activity-calendar-logic";
 import { calendarDate, MINUTE_MS, timedSegments } from "./activity-logic";
@@ -192,7 +193,7 @@ type Submission =
   | ({ type: "retry" } & PendingBatch)
   | { type: "saved"; count: number };
 export type ActivityReviewStatus = Submission["type"];
-type DraftedEntries = ActivityDaySnapshot["draftedEntries"];
+type DraftedEntries = DraftedRange[];
 
 /** Why nothing on the day can change now, if anything stops it. While
  * Activity cannot record, its history is read-only: every action that
@@ -693,8 +694,27 @@ export function useActivityDaySession({
   /** Matters the member chose from search, whose billing default is read
    * for the day. */
   const [chosenMatterIds, setChosenMatterIds] = useState<readonly string[]>([]);
+  const savedIds = new Set(
+    [...snapshot.draftedEntries, ...localDrafts].map(({ entryId }) => entryId),
+  );
+  const savedMatterIds =
+    elsewhere.dayEntries.type === "ready"
+      ? elsewhere.dayEntries.entries
+          .filter(
+            ({ id, splitFrom }) =>
+              savedIds.has(id) ||
+              (splitFrom !== null && savedIds.has(splitFrom)),
+          )
+          .map(({ matterId }) => matterId)
+      : [];
   const review = useDayReview({
-    chosenMatterIds,
+    chosenMatterIds: [
+      ...new Set([
+        ...chosenMatterIds,
+        ...savedMatterIds,
+        ...localDrafts.flatMap(({ saved }) => (saved ? [saved.matterId] : [])),
+      ]),
+    ],
     leftOut: skips.leftOut,
     localDrafts,
     nowMs,
@@ -889,7 +909,7 @@ export const ActivityDayCalendar = ({
     rangeSelection: editable,
     draftedEntries: review.draftedEntries,
     dayEntries: elsewhere.dayEntries,
-    openMatters: day.openMatters,
+    openMatters: review.entryMatters,
     suggestions,
     narrativeFor: (suggestion) => narratives.editFor(suggestion).narrative,
     onActivate: (suggestion) => open({ id: suggestion.id, type: "suggestion" }),
@@ -1536,7 +1556,7 @@ function useCalendarColumns({
           id: `outage:${String(range.startMs)}:${range.reason}`,
           kind: "unrecorded",
           startMs: range.startMs,
-          title: <bdi>{t("unrecorded", { reason })}</bdi>,
+          title: t("unrecorded", { reason }),
           tone: { type: "neutral" },
         };
       }
@@ -1557,7 +1577,7 @@ function useCalendarColumns({
           id: `gap:${String(range.startMs)}`,
           kind: "unrecorded",
           startMs: range.startMs,
-          title: <bdi>{title}</bdi>,
+          title,
           tone: { type: "neutral" },
           tooltip: {
             content: (
@@ -1606,7 +1626,7 @@ function useCalendarColumns({
         { type: "unit" },
       );
       const duration = durationLabel(block.durationMs);
-      // A block is named by the topic that sets its colour: the app its topic
+      // A block without a matter is named by its topic: the app its topic
       // was held in, or a call there, with that app's icon; time it took in
       // from other apps is listed under it, never named.
       const { topicApp } = block;
@@ -1658,12 +1678,12 @@ function useCalendarColumns({
         title: (
           <span className="flex min-w-0 items-center gap-1.5">
             {appIcon}
-            <TruncatedText hint={false} render={<bdi />}>
+            <TruncatedText hint={false} render={<BidiText as="span" />}>
               {label}
             </TruncatedText>
           </span>
         ),
-        tone: activityTone(block),
+        tone: matterTone(block.matter),
         // The notice holds an action, so the hover must stay reachable.
         tooltip: {
           content: details,
@@ -1683,18 +1703,35 @@ function useCalendarColumns({
     openMatters,
   ).map((block) => {
     const name = block.matter?.name ?? t("draftedEntry");
-    const caption = t("draftedRange", {
-      range: formatRange(block.startMs, block.endMs),
-    });
+    const range = formatRange(block.startMs, block.endMs);
+    const caption = t("draftedRange", { range });
+    const status =
+      block.durationMinutes === null
+        ? caption
+        : t("dayLine.entered", {
+            duration: minutesLabel(block.durationMinutes),
+          });
     return {
-      accessibleLabel: `${name}, ${caption}`,
-      caption,
+      accessibleLabel:
+        block.durationMinutes === null
+          ? `${name}, ${status}`
+          : `${name}, ${status}, ${range}`,
+      ...(block.durationMinutes === null ? { caption } : {}),
       endMs: block.endMs,
       id: `drafted:${block.entryId}:${String(block.startMs)}`,
       kind: "entry",
       startMs: block.startMs,
       state: "final",
-      title: <bdi>{name}</bdi>,
+      title:
+        block.durationMinutes === null ? (
+          name
+        ) : (
+          <SuggestionPieceLabel
+            matter={name}
+            duration={minutesLabel(block.durationMinutes)}
+            range={range}
+          />
+        ),
       tone: matterTone(block.matter),
     };
   });
@@ -1714,7 +1751,7 @@ function useCalendarColumns({
           total,
         }),
         // The description reads under the time, as on a timesheet.
-        ...(narrative.length > 0 ? { caption: <bdi>{narrative}</bdi> } : {}),
+        ...(narrative.length > 0 ? { caption: narrative } : {}),
         endMs: piece.endMs,
         id: `${suggestion.id}:${String(piece.startMs)}`,
         kind: "entry",
@@ -1753,25 +1790,10 @@ function useCalendarColumns({
   ];
 }
 
-/** A matter's time in its colour; other time in its topic's, so one document
- * reads alike all day; time no one topic held in the neutral tone. */
-function activityTone(
-  block: Pick<ActivityBlock, "matter" | "topic">,
-): DayCalendarTone {
-  if (block.matter !== null) {
-    return matterTone(block.matter);
-  }
-  return block.topic === null
-    ? { type: "neutral" }
-    : { key: block.topic, type: "topic" };
-}
-
 function matterTone(
-  matter: Pick<DesktopMatter, "color" | "id"> | null,
+  matter: Pick<DesktopMatter, "color" | "id" | "name"> | null,
 ): DayCalendarTone {
-  return matter === null
-    ? { type: "neutral" }
-    : { color: matter.color, matterId: matter.id, type: "matter" };
+  return matter === null ? { type: "neutral" } : { matter, type: "matter" };
 }
 
 /** The titles a card's description names: those whose time went to its
@@ -2526,7 +2548,14 @@ function useBatchSubmission({
           pending.items.flatMap((item, index) => {
             const entry = entries.at(index);
             return entry
-              ? item.ranges.map((range) => ({ ...range, entryId: entry.id }))
+              ? item.ranges.map((range) => ({
+                  ...range,
+                  entryId: entry.id,
+                  saved: {
+                    matterId: entry.matterId,
+                    durationMinutes: item.entry.durationMinutes,
+                  },
+                }))
               : [];
           }),
         );
@@ -2627,13 +2656,13 @@ function useDayMatters({
   useForgetInaccessible({ candidates, learningStore });
   const matters = candidates.type === "ready" ? candidates.matters : [];
   const resolved = candidates.type === "ready" ? candidates.resolved : [];
-  const billingDefaults = new Map(
+  const entryMatters = new Map(
     [
       ...matters,
       ...resolved.flatMap((resolution) =>
         resolution.type === "accessible" ? [resolution.matter] : [],
       ),
-    ].map(({ id, billableByDefault }) => [id, billableByDefault]),
+    ].map((matter) => [matter.id, matter]),
   );
   const daySet = new Set(dayMatterIds);
   const day = matchDay({
@@ -2666,11 +2695,12 @@ function useDayMatters({
   return {
     day,
     matters,
+    entryMatters,
     /** Whether time on a matter bills by default on the day: read, still
      * being read, or never, because the member cannot record time on it or
      * its read failed. */
     billingDefault: (matterId: string): BillableState => {
-      const known = billingDefaults.get(matterId);
+      const known = entryMatters.get(matterId)?.billableByDefault;
       if (known !== undefined) {
         return known;
       }

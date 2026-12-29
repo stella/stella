@@ -2019,7 +2019,7 @@ const ResultsView = ({
   onScrollToBlock,
 }: ResultsViewProps) => {
   const t = useTranslations();
-  const { findingLabel } = useReviewLabels();
+  const { findingHeaderLabel } = useReviewLabels();
   const results = buildReviewResultItems({
     positions: basis.positions,
     findings,
@@ -2136,7 +2136,8 @@ const ResultsView = ({
     if (marginMode) {
       const { anchored, unanchored } = buildMarginNotes({
         results,
-        findingLabel: (finding) => findingLabel(finding, basis.perspective),
+        findingLabel: (finding) =>
+          findingHeaderLabel(finding, basis.perspective),
         insufficientEvidenceLabel: t("inspector.review.insufficientEvidence"),
       });
       return (
