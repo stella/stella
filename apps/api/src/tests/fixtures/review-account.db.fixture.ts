@@ -21,7 +21,10 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
   if (!email || !organizationId) {
     panic("Isolated review account fixture is not configured");
   }
-  const { getAuth, AUTH_REJECTION_BODY } = await import("@/api/lib/auth");
+  const { getAuth, authenticateSession, AUTH_REJECTION_BODY } =
+    await import("@/api/lib/auth");
+  const { createResponseSet } = await import("@/api/http/context");
+  const { status: httpStatus } = await import("@/api/http/status");
   const { readTwoFactorAccessOf } =
     await import("@/api/tests/helpers/two-factor-access");
   const { env } = await import("@/api/env");
@@ -295,20 +298,17 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
       accounts,
     );
 
-    const { default: requirement } =
-      await import("@/api/handlers/me/two-factor-requirement");
-    const { createHttpApp } = await import("@/api/http/app");
-    const { routes } = await import("@/api/http/route");
-    const { serveForTest } = await import("@/api/tests/helpers/test-server");
-    const { errorBoundary } =
-      await import("@/api/lib/observability/request-lifecycle");
-    const path = "/v1/me/two-factor-requirement";
-    await using server = serveForTest(
-      createHttpApp({
-        middleware: [errorBoundary],
-        routes: routes({ [path]: { GET: requirement } }),
-      }),
-    );
+    const authenticate = async (cookies: Headers) =>
+      await authenticateSession(
+        {
+          request: new Request("http://localhost/v1/me/two-factor-requirement", {
+            headers: cookies,
+          }),
+          routeEntry: undefined,
+          set: createResponseSet(),
+        },
+        { sessionScope: "active-organization" },
+      );
     const headers = await Promise.all(
       [0, 1].map(async () => {
         const response = await post("/sign-in/email", { email, password });
@@ -328,11 +328,10 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
           (await readTwoFactorAccessOf(sessionHeaders)) ??
           panic("Expected a live review session before rotation");
         expect(access.role).toBe("owner");
-        const before = await server.fetch(`http://localhost${path}`, {
-          headers: sessionHeaders,
+        expect(await authenticate(sessionHeaders)).toMatchObject({
+          ok: true,
+          caller: { user: { id: created.id }, sessionScope: { organizationId } },
         });
-        expect(before.status).toBe(200);
-        expect(await before.json()).toMatchObject({ role: "owner" });
         return sessionHeaders;
       }),
     );
@@ -383,11 +382,10 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
         }),
       ).toBeNull();
       expect(await readTwoFactorAccessOf(sessionHeaders)).toBeNull();
-      const afterRotation = await server.fetch(`http://localhost${path}`, {
-        headers: sessionHeaders,
+      expect(await authenticate(sessionHeaders)).toEqual({
+        ok: false,
+        answer: httpStatus(401, AUTH_REJECTION_BODY[401]),
       });
-      expect(afterRotation.status).toBe(401);
-      expect(await afterRotation.json()).toEqual(AUTH_REJECTION_BODY[401]);
     }
     expect((await post("/sign-in/email", { email, password })).status).toBe(
       401,

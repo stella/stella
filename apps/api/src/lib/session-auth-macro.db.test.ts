@@ -84,12 +84,18 @@ describe("account-route session liveness", () => {
 
   test("refuses a cached cookie after its stored session is deleted", async () => {
     const browser = await signIn();
+    const requirement = async () =>
+      await routeServer.fetch("http://localhost/me/two-factor-requirement", {
+        headers: browser.headers(),
+      });
     expect((await requestAccountRoute(browser)).status).toBe(200);
+    expect((await requirement()).status).toBe(200);
 
     const otherDevice = await signInHuman(browser.email);
     await getAuth().api.revokeOtherSessions({ headers: otherDevice.headers() });
 
     await expectAuthRejection(await requestAccountRoute(browser), 401);
+    await expectAuthRejection(await requirement(), 401);
     // The device that signed the others out keeps its own session.
     expect((await requestAccountRoute(otherDevice)).status).toBe(200);
   });
