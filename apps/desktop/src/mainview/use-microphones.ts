@@ -22,7 +22,7 @@ type MicrophonesOptions = {
   active: boolean;
   refresh: "focus" | "menu";
   telemetryWindow: DesktopTelemetryWindow;
-  pendingChoice?: RefObject<Promise<void>>;
+  pendingChoice?: RefObject<Promise<void>> | undefined;
 };
 
 export const useMicrophones = ({
