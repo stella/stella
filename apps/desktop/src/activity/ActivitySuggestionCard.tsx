@@ -300,7 +300,9 @@ const shouldHandleSuggestionShortcut = ({
   // Hover opens a detail without moving focus out of the card.
   if (
     shortcut === "close" &&
-    cardElement?.querySelector("[data-slot=dotted-detail][data-popup-open]")
+    cardElement?.querySelector(
+      ":is([data-slot=dotted-detail], [data-slot=ai-label])[data-popup-open]",
+    )
   ) {
     return false;
   }

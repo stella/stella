@@ -3847,6 +3847,12 @@ test("a card asks for consent once, names what a draft sends, drafts only when a
   await page.keyboard.press("Escape");
   await expect(detail).toBeHidden();
   await expect(narrative).toBeFocused();
+  const aboutDraft = page.locator("[data-slot=ai-label-card]");
+  await card.locator("[data-slot=ai-label]").hover();
+  await expect(aboutDraft).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(aboutDraft).toBeHidden();
+  await expect(narrative).toBeFocused();
   // The English plural for one earlier entry.
   await card.getByRole("button", { name: "Follows 1 earlier entry" }).click();
   await expect(
