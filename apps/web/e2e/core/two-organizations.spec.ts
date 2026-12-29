@@ -291,7 +291,7 @@ test(
     request,
   }) => {
     const matter = await createTestWorkspace(request, "upload-then-switch");
-    const switching = watchOwnSwitches(page, [first.id, second.id]);
+    const switching = watchOwnSwitches(page, [first.id]);
     await holdReadsOfLeftPage(page, matter);
     const upload = await holdUpload(page);
     await startUpload(page, matter);
@@ -318,6 +318,7 @@ test(
     upload.release();
     await expectOrganizationHome(page);
     expect(await openIn()).toBe(second.id);
+    expect(switching.started()).toBe(1);
     expect(switching.switched()).toBe(1);
     await switching.checkRefusals(matterReadsSentAsPost(matter.id));
     expect(switching.unexpected).toEqual([]);
@@ -409,7 +410,7 @@ test(
     const openIn = async () =>
       (await readOrganizationSession(page.request)).session
         .activeOrganizationId;
-    const switching = watchOwnSwitches(page, [first.id, second.id]);
+    const switching = watchOwnSwitches(page, [first.id]);
 
     await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
       waitUntil: "commit",
@@ -464,6 +465,7 @@ test(
     await chooseOrganization(page, { email, name: second.name });
     await expectOrganizationHome(page);
     expect(await openIn()).toBe(second.id);
+    expect(switching.started()).toBe(1);
     expect(switching.switched()).toBe(1);
     await switching.checkRefusals(matterReadsSentAsPost(matter.id));
     expect(switching.unexpected).toEqual([]);
@@ -495,9 +497,10 @@ test(
         country: "CZE",
       });
     }
-    const switching = watchOwnSwitches(page, [first.id, second.id]);
+    const switching = watchOwnSwitches(page, [first.id]);
     await page.goto("/chat", { waitUntil: "commit" });
     await switchOrganization(page, { email, name: second.name });
+    expect(switching.started()).toBe(1);
     expect(switching.switched()).toBe(1);
     await switching.checkRefusals(new Set());
     expect(switching.unexpected).toEqual([]);

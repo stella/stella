@@ -8,6 +8,7 @@ import {
 import {
   SESSION_REFUSED,
   SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_FOR_PAGE_READ,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
 
@@ -101,6 +102,9 @@ const MAX_OVERLAPPING_READS = 3;
 const PAGE_ERROR =
   /^Failed to load resource: the server responded with a status of 412 \(Precondition Failed\)$/u;
 
+/** The browser drops the bodies of a document once the page has left it. */
+type RefusalBody = { type: "read"; value: unknown } | { type: "gone" };
+
 // A read overlaps a switch if sent before it ended and still unanswered
 // when it began. Pin each request to the page that sent it, even if its
 // response arrives after another navigation.
@@ -113,7 +117,8 @@ export const watchPageRefusals = (
   const consoleErrors: ConsoleMessage[] = [];
   const refused: {
     response: Response;
-    body: Promise<unknown>;
+    body: Promise<RefusalBody>;
+    index: number;
     organizationId: string;
   }[] = [];
   const unexpected: string[] = [];
@@ -143,15 +148,19 @@ export const watchPageRefusals = (
     }
     refused.push({
       response,
+      index,
       organizationId,
-      body: response.json().catch(() => null),
+      body: response.json().then(
+        (value: unknown) => ({ type: "read", value }),
+        () => ({ type: "gone" }),
+      ),
     });
   });
   return {
     unexpected,
     checkRefusals: async (postReads: ReadonlySet<string>) => {
       const counts = new Map<string, number>();
-      for (const { response, body, organizationId } of refused) {
+      for (const { response, body, index, organizationId } of refused) {
         const request = response.request();
         const { origin, pathname } = new URL(response.url());
         expect(origin).toBe(E2E_API_ORIGIN);
@@ -162,12 +171,21 @@ export const watchPageRefusals = (
         expect(request.headers()[PAGE_ORGANIZATION_HEADER], pathname).toBe(
           organizationId,
         );
-        expect(response.headers()[SESSION_REFUSED_HEADER], pathname).toBe(
-          SESSION_REFUSED_FOR_PAGE,
-        );
-        expect(await body, pathname).toMatchObject({
-          code: PAGE_MEMBER_CHANGED_CODE,
-        });
+        expect(
+          [SESSION_REFUSED_FOR_PAGE, SESSION_REFUSED_FOR_PAGE_READ],
+          pathname,
+        ).toContain(response.headers()[SESSION_REFUSED_HEADER]);
+        const answer = await body;
+        if (answer.type === "read") {
+          expect(answer.value, pathname).toMatchObject({
+            code: PAGE_MEMBER_CHANGED_CODE,
+          });
+        } else {
+          expect(
+            ended(),
+            `${pathname}: unread on its own page`,
+          ).toBeGreaterThan(index);
+        }
         const key = `${organizationId}:${pathname}`;
         const count = (counts.get(key) ?? 0) + 1;
         expect(count, pathname).toBeLessThanOrEqual(MAX_OVERLAPPING_READS);
@@ -187,9 +205,10 @@ export const matterReadsSentAsPost = (workspaceId: string) =>
   ]);
 
 /**
- * Watches a page that switches its organization itself, through
- * `organizations` in order. A read it sent for the organization before may
- * still be on its way when the server opens the next one, which refuses it.
+ * Watches a page that switches its organization itself and leaves
+ * `organizations` in order. A read it sent for the one it leaves may still be
+ * on its way when the server opens the next one, which refuses it. A refusal
+ * in the organization it ends in is unexpected.
  */
 export const watchOwnSwitches = (
   page: Page,
