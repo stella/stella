@@ -19,6 +19,7 @@ import { readOrganizationSession } from "../helpers/member-test";
 import { readOrganizations } from "../helpers/organization";
 import { apiAnswer, openBrowserOf, postAuth } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
+import { watchOrganizationReturn } from "../helpers/repeated-session-refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { signInWithEmailOtp } from "../helpers/sign-in";
 import { deleteTemporaryUser } from "../helpers/temporary-organization";
@@ -224,6 +225,14 @@ const visitBothOrganizations = async ({
     await expect(
       menu.getByRole("menuitemradio", { name: second.name }),
     ).toHaveCount(0);
+    using contacts = watchOrganizationReturn(page, {
+      tab: "contacts",
+      organizationId: first.id,
+    });
+    using chat = watchOrganizationReturn(menu, {
+      tab: "chat",
+      organizationId: first.id,
+    });
     const [another] = await Promise.all([
       context.waitForEvent("page", ready),
       menu.getByRole("menuitem", { name: "Sign in another way" }).click(ready),
@@ -250,8 +259,34 @@ const visitBothOrganizations = async ({
     });
     await expect(hold.title).toBeVisible(ready);
     await expect(field).toHaveValue(text);
-    await switchOrganization(another, { email, name: first.name });
+    const [[contactsReturned, chatReturned]] = await Promise.all([
+      another
+        .waitForResponse(
+          (response) =>
+            response.url() ===
+              `${E2E_API_ORIGIN}/api/auth/organization/set-active` &&
+            response.request().method() === "POST",
+          ready,
+        )
+        .then((response) => {
+          expect(response.status()).toBe(200);
+          return [contacts.returning(), chat.returning()] as const;
+        }),
+      switchOrganization(another, { email, name: first.name }),
+    ]);
     await expect(hold.title).toBeHidden(ready);
+    await menu.bringToFront();
+    await expect(menu).toHaveURL(/\/auth\/organization\?/u, ready);
+    await menu.getByRole("button", { name: first.name }).click(ready);
+    await expectOrganizationHome(menu);
+    await expect(
+      menu.getByRole("textbox", { name: /type your question/iu }),
+    ).toHaveText("", ready);
+    await openOrganizationMenu(menu, email);
+    await expect(
+      menu.getByRole("menuitemradio", { name: first.name }),
+    ).toHaveAttribute("aria-checked", "true", ready);
+    await page.bringToFront();
     await expect(field).toHaveValue(text);
     await dialog
       .getByRole("button", { name: "Save", exact: true })
@@ -264,8 +299,11 @@ const visitBothOrganizations = async ({
           "/contacts",
         )
       ).items.map((contact) => contact.displayName);
-    expect(await names(first)).toContain(text);
+    expect((await names(first)).filter((name) => name === text)).toEqual([
+      text,
+    ]);
     expect(await names(second)).not.toContain(text);
+    await Promise.all([contactsReturned(), chatReturned()]);
   } finally {
     try {
       await page.goto("about:blank");

@@ -34,6 +34,39 @@ const isRefusal = (response: Response) =>
   response.status() === REFUSED_STATUS &&
   response.headers()[SESSION_REFUSED_HEADER] === SESSION_REFUSED;
 
+const observePage = (page: Page) => {
+  const responses: Response[] = [];
+  const consoleErrors: ConsoleMessage[] = [];
+  const onResponse = (response: Response) => {
+    responses.push(response);
+  };
+  const onConsole = (message: ConsoleMessage) => {
+    if (message.type() === "error") {
+      consoleErrors.push(message);
+    }
+  };
+  page.on("response", onResponse);
+  page.on("console", onConsole);
+  return {
+    responses,
+    matchConsole(refusal: Response, pattern: RegExp) {
+      const logged = consoleErrors.find(
+        (message) =>
+          message.location().url === refusal.url() &&
+          pattern.test(message.text()) &&
+          !repeatedConsoleErrors.has(message),
+      );
+      if (logged !== undefined) {
+        repeatedConsoleErrors.add(logged);
+      }
+    },
+    [Symbol.dispose]() {
+      page.off("response", onResponse);
+      page.off("console", onConsole);
+    },
+  };
+};
+
 /**
  * Runs `change`, which replaces the page's session. A request already on its
  * way still names the session before: the server refuses it without running
@@ -45,16 +78,8 @@ export const whileSessionIsReplaced = async <T>(
   page: Page,
   change: () => Promise<T>,
 ): Promise<T> => {
-  const responses: Response[] = [];
-  const consoleErrors: ConsoleMessage[] = [];
-  const onResponse = (response: Response) => {
-    responses.push(response);
-  };
-  const onConsole = (message: ConsoleMessage) => {
-    if (message.type() === "error") {
-      consoleErrors.push(message);
-    }
-  };
+  using observed = observePage(page);
+  const { responses } = observed;
   /** The refusals nothing answered yet: each needs a later answer of its own. */
   const unanswered = () => {
     const left: Response[] = [];
@@ -70,34 +95,33 @@ export const whileSessionIsReplaced = async <T>(
     }
     return left;
   };
-  page.on("response", onResponse);
-  page.on("console", onConsole);
-  try {
-    const result = await change();
-    await expect
-      .poll(() => unanswered().map(requestOf), {
-        message: "a request the replaced session refused is sent once more",
-        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-      })
-      .toEqual([]);
-    for (const refusal of responses.filter(isRefusal)) {
-      const logged = consoleErrors.find(
-        (message) =>
-          message.location().url === refusal.url() &&
-          REFUSED_CONSOLE_ERROR.test(message.text()) &&
-          !repeatedConsoleErrors.has(message),
-      );
-      if (logged !== undefined) {
-        repeatedConsoleErrors.add(logged);
-      }
-    }
-    return result;
-  } finally {
-    page.off("response", onResponse);
-    page.off("console", onConsole);
+
+  const result = await change();
+  await expect
+    .poll(() => unanswered().map(requestOf), {
+      message: "a request the replaced session refused is sent once more",
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    })
+    .toEqual([]);
+  for (const refusal of responses.filter(isRefusal)) {
+    observed.matchConsole(refusal, REFUSED_CONSOLE_ERROR);
   }
+  return result;
 };
 
+const ROLE = "/api/auth/organization/get-active-member-role";
+const MEMBER = "/api/auth/organization/get-active-member";
+const NAVIGATION = "/v1/workspaces/navigation?statusScope=active";
+const DRAFT = "empty chat draft";
+const MESSAGES =
+  /^\/v1\/chat\/threads\/[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\/messages\?allowMissingThread=true&placeChoice=offered$/u;
+
+// The empty composer creates its own UUID on every mount.
+const readKey = (response: Response) => {
+  const { pathname, search } = new URL(response.url());
+  const path = pathname + search;
+  return MESSAGES.test(path) ? DRAFT : path;
+};
 const MAX_OVERLAPPING_READS = 3;
 const PAGE_ERROR =
   /^Failed to load resource: the server responded with a status of 412 \(Precondition Failed\)$/u;
@@ -111,6 +135,117 @@ const readRefusalBody = async (response: Response): Promise<RefusalBody> => {
   } catch {
     return { type: "gone" };
   }
+};
+
+type OriginalTab = { tab: "contacts" | "chat"; organizationId: string };
+
+const checkRefusals = (
+  failures: Response[],
+  { tab, organizationId }: OriginalTab,
+) => {
+  const counts = new Map<string, number>();
+  for (const response of failures) {
+    const { origin } = new URL(response.url());
+    const path = readKey(response);
+    expect(origin).toBe(E2E_API_ORIGIN);
+    expect(response.request().method(), path).toBe("GET");
+    expect(response.request().headers()[PAGE_ORGANIZATION_HEADER], path).toBe(
+      organizationId,
+    );
+    const member = path === ROLE || path === MEMBER;
+    expect(
+      member || path === NAVIGATION || (tab === "chat" && path === DRAFT),
+      path,
+    ).toBe(true);
+    expect(response.status(), path).toBe(member ? 412 : REFUSED_STATUS);
+    expect(response.headers()[SESSION_REFUSED_HEADER], path).toBe(
+      member ? SESSION_REFUSED_FOR_PAGE : SESSION_REFUSED,
+    );
+    // A tab can reload before the request returns. Allow overlapping
+    // refreshes, but a loop must still fail the journey.
+    const count = (counts.get(path) ?? 0) + 1;
+    expect(count, path).toBeLessThanOrEqual(MAX_OVERLAPPING_READS);
+    counts.set(path, count);
+  }
+};
+
+const missingReads = (
+  refused: Response[],
+  returned: Response[],
+  { tab, organizationId }: OriginalTab,
+) => {
+  const answers = new Set(
+    returned
+      .filter(
+        (response) =>
+          response.status() === 200 &&
+          response.request().method() === "GET" &&
+          new URL(response.url()).origin === E2E_API_ORIGIN &&
+          response.request().headers()[PAGE_ORGANIZATION_HEADER] ===
+            organizationId,
+      )
+      .map(readKey),
+  );
+  // On a fresh chat page the protected route seeds the role from this read.
+  // The journey also checks the active organization in the reopened chat.
+  if (tab === "chat" && answers.has("/v1/me/two-factor-requirement")) {
+    answers.add(ROLE);
+  }
+  return refused.map(readKey).filter((key) => !answers.has(key));
+};
+
+export const watchOrganizationReturn = (page: Page, original: OriginalTab) => {
+  const observed = observePage(page);
+  const { responses } = observed;
+  const writes: (string | undefined)[] = [];
+  const otherOrganizations = new Set<string>();
+  const checkOrganization = (request: Request) => {
+    const id = request.headers()[PAGE_ORGANIZATION_HEADER];
+    if (
+      request.method() === "PUT" &&
+      request.url() === `${E2E_API_ORIGIN}/v1/contacts`
+    ) {
+      writes.push(id);
+    }
+    if (id && id !== original.organizationId) {
+      otherOrganizations.add(new URL(request.url()).pathname);
+    }
+  };
+  page.on("request", checkOrganization);
+  return {
+    [Symbol.dispose]() {
+      page.off("request", checkOrganization);
+      observed[Symbol.dispose]();
+    },
+    returning() {
+      const start = responses.length;
+      const refused = responses.filter((response) => response.status() >= 400);
+      checkRefusals(refused, original);
+      return async () => {
+        await expect
+          .poll(() => missingReads(refused, responses.slice(start), original), {
+            timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+          })
+          .toEqual([]);
+        expect(writes).toEqual(
+          original.tab === "contacts" ? [original.organizationId] : [],
+        );
+        expect(otherOrganizations).toEqual(new Set());
+        expect(
+          responses
+            .slice(start)
+            .filter((response) => response.status() >= 400)
+            .map(requestOf),
+        ).toEqual([]);
+        for (const failure of refused) {
+          observed.matchConsole(
+            failure,
+            failure.status() === 412 ? PAGE_ERROR : REFUSED_CONSOLE_ERROR,
+          );
+        }
+      };
+    },
+  };
 };
 
 // A read overlaps a switch if sent before it ended and still unanswered
