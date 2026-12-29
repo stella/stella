@@ -4,6 +4,12 @@ import { randomUUID } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
 import * as v from "valibot";
 
+import {
+  PROFESSIONAL_USE_STATEMENT_VERSION,
+  PROFESSIONAL_USE_STATUS,
+  PROFESSIONAL_USE_TERMS_VERSION,
+} from "@stll/api-contract/professional-use";
+
 import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
 import { runApiScript, startDirectory } from "../helpers/api-script";
 import { enterMailedCode } from "../helpers/auth-pages";
@@ -146,6 +152,19 @@ const visitBothOrganizations = async ({
     ).toEqual([first.id]);
   };
   await signIn();
+  const prompt = page.getByText("Confirm professional use", { exact: true });
+  await expect(prompt).toBeVisible(ready);
+  await page.getByRole("button", { name: "I agree", exact: true }).click(ready);
+  await expect(prompt).toBeHidden(ready);
+  const acceptance = async () =>
+    await apiGet(context.request, "/me/professional-use");
+  const agreed = await acceptance();
+  expect(agreed).toMatchObject({
+    status: PROFESSIONAL_USE_STATUS.accepted,
+    statementVersion: PROFESSIONAL_USE_STATEMENT_VERSION,
+    termsVersion: PROFESSIONAL_USE_TERMS_VERSION,
+  });
+
   const member = await playwrightRequest.newContext({
     extraHTTPHeaders: { origin: new URL(e2eEnv.webOrigin).origin },
     storageState: { cookies: [], origins: [] },
@@ -173,11 +192,13 @@ const visitBothOrganizations = async ({
     await page.goto("about:blank");
     await context.clearCookies();
     await signIn();
+    expect(await acceptance()).toEqual(agreed);
     await activateOrganization(context.request, first.id);
     await page.goto("/contacts", { waitUntil: "commit" });
     await page
       .getByRole("button", { name: "New contact", exact: true })
       .click(ready);
+    await expect(prompt).toHaveCount(0);
     const dialog = page.getByRole("dialog", { name: "New contact" });
     await dialog
       .getByRole("button", { name: "Organization", exact: true })
