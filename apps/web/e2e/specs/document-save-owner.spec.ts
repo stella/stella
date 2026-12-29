@@ -79,10 +79,18 @@ const watchSwitch = (
     `POST ${E2E_API_ORIGIN}/v1/workspaces/${workspaceId}/justifications/query`,
     `POST ${E2E_API_ORIGIN}/v1/entities/${workspaceId}/query-window`,
   ]);
+  const activate = `${E2E_API_ORIGIN}/api/auth/organization/set-active`;
+  let started = 0;
   let switches = 0;
   let leaving = false;
-  const held = watchPageRefusals(page, () => switches === 1);
-  const switching = watchPageRefusals(other, () => switches === 1 && leaving);
+  const held = watchPageRefusals(page, () => started > 0 && switches < 2);
+  const switching = watchPageRefusals(other, () => leaving);
+  other.on("request", (request) => {
+    if (request.method() === "POST" && request.url() === activate) {
+      started += 1;
+      leaving = started === 1;
+    }
+  });
   other.on("framenavigated", (frame) => {
     if (frame === other.mainFrame()) {
       leaving = false;
@@ -91,11 +99,10 @@ const watchSwitch = (
   other.on("response", (response) => {
     if (
       response.request().method() === "POST" &&
-      response.url() === `${E2E_API_ORIGIN}/api/auth/organization/set-active` &&
+      response.url() === activate &&
       response.ok()
     ) {
       switches += 1;
-      leaving = true;
     }
   });
   const posted: string[] = [];
@@ -124,6 +131,7 @@ const watchSwitch = (
   return {
     posted,
     checkReads: async () => {
+      expect(started).toBe(2);
       expect(switches).toBe(2);
       await held.checkRefusals(organizationId, postReads);
       await switching.checkRefusals(organizationId, postReads);
@@ -178,8 +186,6 @@ test("a document resumes saving when the other tab switches back", async ({
     ),
     switchOrganization(other, { email, name: first.name }),
   ]);
-  await watch.checkReads();
-  browserErrors.assertEmpty("unexpected errors during the organization switch");
   expect(saved.status()).toBe(200);
   expect(saved.request().headers()[PAGE_ORGANIZATION_HEADER]).toBe(first.id);
   await expect(notice.title).toBeHidden(ready);
@@ -193,7 +199,6 @@ test("a document resumes saving when the other tab switches back", async ({
   await expect(line).toContainText(typed);
   await other.close();
   detach();
-  otherErrors.assertEmpty("unexpected errors in the switching tab");
   await page
     .locator('[data-slot="inspector-panel-header"]')
     .getByRole("button", { exact: true, name: "Close" })
@@ -211,6 +216,9 @@ test("a document resumes saving when the other tab switches back", async ({
   const file = (await history()).at(0)?.file ?? panic("Missing saved document");
   const bytes = await apiDownloadFileField(api, workspaceId, file.fieldId);
   expect(plainDocumentText(await readDocumentXml(bytes))).toContain(typed);
+  await watch.checkReads();
+  browserErrors.assertEmpty("unexpected errors during the organization switch");
+  otherErrors.assertEmpty("unexpected errors in the switching tab");
   watch.checkWrites(new URL(saved.url()).pathname);
 });
 

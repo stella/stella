@@ -1,4 +1,4 @@
-import type { ConsoleMessage, Page, Response } from "@playwright/test";
+import type { ConsoleMessage, Page, Request, Response } from "@playwright/test";
 import { expect } from "@playwright/test";
 
 import {
@@ -98,15 +98,20 @@ const MAX_OVERLAPPING_READS = 3;
 const PAGE_ERROR =
   /^Failed to load resource: the server responded with a status of 412 \(Precondition Failed\)$/u;
 
-// Start reading the body as soon as the response arrives, before the tab
-// navigates. A refusal outside the interval never consumes a console error.
+// The two tabs can receive their answers in either order. Remember the
+// request at send time, then read the body before navigation can discard it.
 export const watchPageRefusals = (page: Page, duringSwitch: () => boolean) => {
   const consoleErrors: ConsoleMessage[] = [];
   const refused: { response: Response; body: Promise<unknown> }[] = [];
   const unexpected: string[] = [];
+  const overlapping = new WeakSet<Request>();
+  page.on("request", (request) => {
+    if (duringSwitch()) {
+      overlapping.add(request);
+    }
+  });
   page.on("console", (message) => {
     if (
-      duringSwitch() &&
       message.type() === "error" &&
       message.args().length === 0 &&
       PAGE_ERROR.test(message.text())
@@ -118,7 +123,7 @@ export const watchPageRefusals = (page: Page, duringSwitch: () => boolean) => {
     if (response.status() !== 412) {
       return;
     }
-    if (!duringSwitch()) {
+    if (!overlapping.has(response.request())) {
       unexpected.push(requestOf(response));
       return;
     }
