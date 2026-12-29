@@ -1777,6 +1777,9 @@ export const TOOLING_ENV_KEYS = new Set([
   // The merge group's base revision.
   "BRIDGE_BASE_SHA",
   "MERGE_GROUP_BASE_SHA",
+  // The failed queue entry trial: its mode, and the app token that removes.
+  "TRIAL_MODE",
+  "DEQUEUE_TOKEN",
   // The CLI contract guard compares the base and head generated capability
   // catalogs.
   "CLI_CONTRACT_BASE_CATALOG",

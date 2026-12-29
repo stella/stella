@@ -339,6 +339,7 @@
     "scripts/e2e-spec-shards.test.ts": ["**"],
     "scripts/env-tool.test.ts": ["**"],
     "scripts/extension-release-step.test.ts": ["**"],
+    "scripts/failed-queue-entry.test.ts": ["**"],
     "scripts/failure-tags.test.ts": ["**"],
     "scripts/fast-required-predicates.test.ts": ["**"],
     "scripts/fetch-public-documents.test.ts": ["**"],

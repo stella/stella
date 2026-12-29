@@ -142,6 +142,27 @@ export const checkMergeGroupHold = ({
     });
 };
 
+/**
+ * Takes a pull request out of the merge queue. False unless GitHub answers
+ * that it removed exactly this entry.
+ * @param {{ pullRequestId: string, entryId: string,
+ * graphql: (options: { query: string, id: string }) => unknown }} options
+ */
+export const dequeueEntry = ({ pullRequestId, entryId, graphql }) => {
+  const response = graphql({
+    query:
+      "mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { mergeQueueEntry { id } } }",
+    id: pullRequestId,
+  });
+  const data =
+    record(response) && response["errors"] === undefined
+      ? response["data"]
+      : undefined;
+  const result = record(data) ? data["dequeuePullRequest"] : undefined;
+  const entry = record(result) ? result["mergeQueueEntry"] : undefined;
+  return record(entry) && entry["id"] === entryId;
+};
+
 export class HeldPullRequestError extends Error {
   /** @param {{ code: string, number: unknown, detail: string }} options */
   constructor({ code, number, detail }) {
@@ -247,20 +268,7 @@ export const dequeueHeldPullRequest = ({
     if (entry === null) return;
     if (!record(entry) || typeof entry["id"] !== "string")
       return fail("HOLD_INVALID_QUEUE_RESPONSE");
-    const removed = graphql({
-      query:
-        "mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { mergeQueueEntry { id } } }",
-      id,
-    });
-    const removedData =
-      record(removed) && removed["errors"] === undefined
-        ? removed["data"]
-        : undefined;
-    const result = record(removedData)
-      ? removedData["dequeuePullRequest"]
-      : undefined;
-    const removedEntry = record(result) ? result["mergeQueueEntry"] : undefined;
-    if (!record(removedEntry) || removedEntry["id"] !== entry["id"])
+    if (!dequeueEntry({ pullRequestId: id, entryId: entry["id"], graphql }))
       return fail("HOLD_DEQUEUE_FAILED");
   } catch (error) {
     if (error instanceof HeldPullRequestError) throw error;
