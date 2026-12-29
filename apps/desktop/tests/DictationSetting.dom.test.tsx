@@ -51,6 +51,7 @@ const ENABLED_SNAPSHOT = {
   },
   shareWindowTitle: false,
   shareTextBeforeCursor: false,
+  barPlacement: "floating",
   sounds: true,
   speakersOnly: true,
   textBeforeCursorAvailable: true,
@@ -701,6 +702,40 @@ test("learning from edits is not offered where this computer cannot read the fie
       name: defaultMessages.dictation.learnFromEdits.title,
     }),
   ).toBeNull();
+});
+
+test("the dictation bar can move from floating to the status icon and back", async () => {
+  const calls: unknown[] = [];
+  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
+    if (command !== "dictation_set_bar_placement") {
+      return undefined;
+    }
+    calls.push(payload);
+    return {
+      ...ENABLED_SNAPSHOT,
+      barPlacement: calls.length === 1 ? "underIcon" : "floating",
+    };
+  });
+  const { barPlacement } = defaultMessages.dictation;
+  const trigger = view.getByRole("combobox", { name: barPlacement.title });
+  expect(trigger.textContent).toContain(barPlacement.floating);
+  for (const placement of ["underIcon", "floating"] as const) {
+    const listbox = await openSelect(view, barPlacement.title);
+    const option = within(listbox).getByRole("option", {
+      name: barPlacement[placement],
+    });
+    await act(async () => {
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    });
+    await waitFor(() => {
+      expect(trigger.textContent).toContain(barPlacement[placement]);
+    });
+  }
+  expect(calls).toEqual([
+    { placement: "underIcon" },
+    { placement: "floating" },
+  ]);
 });
 
 test("turning the sounds off asks the native side and shows its answer", async () => {

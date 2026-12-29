@@ -878,6 +878,12 @@
     "webOrigin": "Svetainė"
   },
   "dictation": {
+    "barPlacement": {
+      "byTaskbarIcon": "Prie užduočių juostos piktogramos",
+      "floating": "Slankioji",
+      "title": "Diktavimo juosta",
+      "underIcon": "Po meniu juostos piktograma"
+    },
     "citations": {
       "description": "Padiktuotos nuorodos rašomos kaip teisės aktuose: „antro straipsnio pirmos dalies trečias punktas“ tampa „2 straipsnio 1 dalies 3 punktas“.",
       "title": "Formatuoti teisės aktų nuorodas"
@@ -1203,11 +1209,18 @@
     "preview": {
       "cancelAgain": "Dar kartą paspauskite Esc, kad atmestumėte šį diktavimą.",
       "cleaningUpHint": "Paspauskite Esc, kad būtų įvestas tekstas, koks buvo atpažintas.",
+      "discard": "Atmesti",
+      "discardAgain": "Norėdami atmesti, paspauskite dar kartą",
+      "finish": "Baigti diktavimą",
       "finishing": "Baigiama…",
       "label": "Iki šiol padiktuotas tekstas",
       "listening": "Klausomasi…",
       "locked": "Klausomasi nelaikant klavišo…",
       "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte.",
+      "noSound": "Iš {device} negaunama garso",
+      "pause": "Pristabdyti diktavimą",
+      "paused": "Diktavimas pristabdytas",
+      "resume": "Tęsti diktavimą",
       "tapHint": "Jei norite diktuoti nelaikydami klavišo, dukart paspauskite {key}"
     },
     "removeFailed": "Kalbos modelio pašalinti nepavyko. Bandykite dar kartą.",

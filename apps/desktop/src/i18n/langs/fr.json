@@ -878,6 +878,12 @@
     "webOrigin": "Site web"
   },
   "dictation": {
+    "barPlacement": {
+      "byTaskbarIcon": "Près de l’icône de la barre des tâches",
+      "floating": "Flottante",
+      "title": "Barre de dictée",
+      "underIcon": "Sous l’icône de la barre des menus"
+    },
     "citations": {
       "description": "Les citations dictées s’écrivent comme dans les textes de loi : « article trois paragraphe deux point a » devient « article 3, paragraphe 2, point a) ».",
       "title": "Mettre en forme les citations juridiques"
@@ -1203,11 +1209,18 @@
     "preview": {
       "cancelAgain": "Appuyez à nouveau sur Échap pour abandonner cette dictée.",
       "cleaningUpHint": "Appuyez sur Échap pour saisir le texte tel qu’il a été reconnu.",
+      "discard": "Abandonner",
+      "discardAgain": "Appuyez à nouveau pour abandonner",
+      "finish": "Terminer la dictée",
       "finishing": "Finalisation…",
       "label": "Ce que vous avez dicté jusqu’ici",
       "listening": "Écoute…",
       "locked": "Écoute mains libres…",
       "lockedHint": "Appuyez sur {key} pour terminer, sur Échap pour annuler.",
+      "noSound": "Aucun son de {device}",
+      "pause": "Mettre la dictée en pause",
+      "paused": "Dictée en pause",
+      "resume": "Reprendre la dictée",
       "tapHint": "Appuyez deux fois sur {key} pour dicter en mode mains libres"
     },
     "removeFailed": "Le modèle vocal n’a pas pu être supprimé. Réessayez.",

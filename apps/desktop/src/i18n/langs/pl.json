@@ -878,6 +878,12 @@
     "webOrigin": "Witryna"
   },
   "dictation": {
+    "barPlacement": {
+      "byTaskbarIcon": "Obok ikony na pasku zadań",
+      "floating": "Pływający",
+      "title": "Pasek dyktowania",
+      "underIcon": "Pod ikoną na pasku menu"
+    },
     "citations": {
       "description": "Podyktowane odesłania są zapisywane jak w aktach prawnych: „artykuł piąty ustęp drugi punkt trzeci litera a” zmienia się w „art. 5 ust. 2 pkt 3 lit. a”.",
       "title": "Formatuj odesłania do przepisów"
@@ -1203,11 +1209,18 @@
     "preview": {
       "cancelAgain": "Naciśnij ponownie Esc, aby odrzucić to dyktowanie.",
       "cleaningUpHint": "Naciśnij Esc, aby wpisać tekst tak, jak został rozpoznany.",
+      "discard": "Odrzuć",
+      "discardAgain": "Naciśnij ponownie, aby odrzucić",
+      "finish": "Zakończ dyktowanie",
       "finishing": "Kończenie…",
       "label": "Dotychczas podyktowany tekst",
       "listening": "Słucham…",
       "locked": "Słucham bez trzymania…",
       "lockedHint": "Naciśnij {key}, aby zakończyć, lub Esc, aby anulować.",
+      "noSound": "Brak dźwięku z {device}",
+      "pause": "Wstrzymaj dyktowanie",
+      "paused": "Dyktowanie wstrzymane",
+      "resume": "Wznów dyktowanie",
       "tapHint": "Naciśnij dwa razy {key}, aby dyktować bez trzymania klawisza"
     },
     "removeFailed": "Nie udało się usunąć modelu mowy. Spróbuj ponownie.",

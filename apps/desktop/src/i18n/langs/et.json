@@ -878,6 +878,12 @@
     "webOrigin": "Veebisait"
   },
   "dictation": {
+    "barPlacement": {
+      "byTaskbarIcon": "Tegumiriba ikooni juures",
+      "floating": "Ujuv",
+      "title": "Dikteerimisriba",
+      "underIcon": "Menüüriba ikooni all"
+    },
     "citations": {
       "description": "Dikteeritud viited kirjutatakse nagu õigusaktides: „paragrahvi kaks lõike üks punkt kolm“ asemel tuleb „§ 2 lõike 1 punkt 3“.",
       "title": "Õigusviidete vormindamine"
@@ -1203,11 +1209,18 @@
     "preview": {
       "cancelAgain": "Sellest dikteeringust loobumiseks vajutage uuesti Esc.",
       "cleaningUpHint": "Teksti sisestamiseks tuvastatud kujul vajutage Esc.",
+      "discard": "Loobu",
+      "discardAgain": "Loobumiseks vajutage uuesti",
+      "finish": "Lõpeta dikteerimine",
       "finishing": "Lõpetan…",
       "label": "Seni dikteeritud tekst",
       "listening": "Kuulan…",
       "locked": "Kuulan, käed vabad…",
       "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc.",
+      "noSound": "Seadmest {device} ei tule heli",
+      "pause": "Peata dikteerimine",
+      "paused": "Dikteerimine on peatatud",
+      "resume": "Jätka dikteerimist",
       "tapHint": "Käed vabad dikteerimiseks vajutage kaks korda {key}"
     },
     "removeFailed": "Kõnemudelit ei õnnestunud eemaldada. Proovige uuesti.",

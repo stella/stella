@@ -878,6 +878,12 @@
     "webOrigin": "Sito web"
   },
   "dictation": {
+    "barPlacement": {
+      "byTaskbarIcon": "Accanto all’icona nella barra delle applicazioni",
+      "floating": "Mobile",
+      "title": "Barra di dettatura",
+      "underIcon": "Sotto l’icona nella barra dei menu"
+    },
     "citations": {
       "description": "Le citazioni dettate vengono scritte come nei testi normativi: «articolo due comma uno lettera a» diventa «articolo 2, comma 1, lettera a)».",
       "title": "Formatta le citazioni normative"
@@ -1203,11 +1209,18 @@
     "preview": {
       "cancelAgain": "Premi di nuovo Esc per scartare questa dettatura.",
       "cleaningUpHint": "Premi Esc per inserire il testo così come è stato riconosciuto.",
+      "discard": "Scarta",
+      "discardAgain": "Premi di nuovo per scartare",
+      "finish": "Termina la dettatura",
       "finishing": "Completamento…",
       "label": "Ciò che hai detto finora",
       "listening": "In ascolto…",
       "locked": "In ascolto a mani libere…",
       "lockedHint": "Premi {key} per terminare, Esc per annullare.",
+      "noSound": "Nessun suono da {device}",
+      "pause": "Metti in pausa la dettatura",
+      "paused": "Dettatura in pausa",
+      "resume": "Riprendi la dettatura",
       "tapHint": "Premi due volte {key} per dettare a mani libere"
     },
     "removeFailed": "Non è stato possibile rimuovere il modello vocale. Riprova.",

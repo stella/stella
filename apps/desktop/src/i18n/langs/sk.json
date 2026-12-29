@@ -878,6 +878,12 @@
     "webOrigin": "Web"
   },
   "dictation": {
+    "barPlacement": {
+      "byTaskbarIcon": "Pri ikone na paneli úloh",
+      "floating": "Plávajúca",
+      "title": "Lišta diktovania",
+      "underIcon": "Pod ikonou v lište menu"
+    },
     "citations": {
       "description": "Nadiktované citácie sa zapíšu ako v právnych predpisoch: z „paragraf dva odsek jeden písmeno a“ bude „§ 2 ods. 1 písm. a)“.",
       "title": "Formátovať právne citácie"
@@ -1203,11 +1209,18 @@
     "preview": {
       "cancelAgain": "Ďalším stlačením Esc tento diktát zahodíte.",
       "cleaningUpHint": "Stlačením Esc vložíte text tak, ako bol rozpoznaný.",
+      "discard": "Zahodiť",
+      "discardAgain": "Ďalším stlačením diktát zahodíte",
+      "finish": "Dokončiť diktovanie",
       "finishing": "Dokončujem…",
       "label": "Čo ste zatiaľ nadiktovali",
       "listening": "Počúvam…",
       "locked": "Počúvam bez držania…",
       "lockedHint": "Stlačením {key} dokončíte, klávesom Esc zrušíte.",
+      "noSound": "Zo zariadenia {device} nejde žiadny zvuk",
+      "pause": "Pozastaviť diktovanie",
+      "paused": "Diktovanie pozastavené",
+      "resume": "Pokračovať v diktovaní",
       "tapHint": "Ak chcete diktovať bez držania klávesu, stlačte dvakrát {key}"
     },
     "removeFailed": "Model reči sa nepodarilo odstrániť. Skúste to znova.",

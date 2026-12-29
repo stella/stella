@@ -878,6 +878,12 @@
     "webOrigin": "Website"
   },
   "dictation": {
+    "barPlacement": {
+      "byTaskbarIcon": "By the taskbar icon",
+      "floating": "Floating",
+      "title": "Dictation bar",
+      "underIcon": "Under the menu bar icon"
+    },
     "citations": {
       "description": "Citations you dictate are written the way legal texts write them: “section two subsection one paragraph a” becomes “section 2(1)(a)”.",
       "title": "Format legal citations"
@@ -1203,11 +1209,18 @@
     "preview": {
       "cancelAgain": "Press Esc again to discard this dictation.",
       "cleaningUpHint": "Press Esc to type the text as heard.",
+      "discard": "Discard",
+      "discardAgain": "Press again to discard",
+      "finish": "Finish dictation",
       "finishing": "Finishing…",
       "label": "What you have said so far",
       "listening": "Listening…",
       "locked": "Listening hands-free…",
       "lockedHint": "Press {key} to finish, Esc to cancel.",
+      "noSound": "No sound from {device}",
+      "pause": "Pause dictation",
+      "paused": "Dictation paused",
+      "resume": "Resume dictation",
       "tapHint": "Press {key} twice to dictate hands-free"
     },
     "removeFailed": "The speech model could not be removed. Try again.",

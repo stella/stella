@@ -141,6 +141,7 @@ export const SETTINGS_DICTATION = {
   shareTextBeforeCursor: false,
   shareWindowTitle: false,
   shortcutTaken: false,
+  barPlacement: "floating",
   sounds: true,
   speakersOnly: true,
   stopPhrases: {

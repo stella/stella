@@ -140,6 +140,7 @@ export type DictationSnapshot = DictationCleanupPlaceState & {
   /** Turned off by the organization, the page says so and offers nothing;
    *  otherwise unavailable, it is not shown. */
   access: DictationAccess;
+  barPlacement: "floating" | "underIcon";
   /** Whether the transcribed text goes through stella to the organization's
    *  AI provider before it is typed. */
   cleanup: boolean;
@@ -904,6 +905,33 @@ const DictationShortcutSection = ({
         focused={focus === "microphone"}
         onFocused={onFocusShown}
       />
+      <SettingsRow id="dictation-bar-placement" title={t("barPlacement.title")}>
+        <Select
+          onValueChange={(placement) => {
+            if (placement !== null && placement !== snapshot.barPlacement) {
+              change("dictation_set_bar_placement", { placement });
+            }
+          }}
+          value={snapshot.barPlacement}
+        >
+          <SelectTrigger
+            aria-labelledby={settingsRowIds("dictation-bar-placement").label}
+            className="w-56"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value="floating">
+              {t("barPlacement.floating")}
+            </SelectItem>
+            <SelectItem value="underIcon">
+              {DESKTOP_PLATFORM === "windows"
+                ? t("barPlacement.byTaskbarIcon")
+                : t("barPlacement.underIcon")}
+            </SelectItem>
+          </SelectPopup>
+        </Select>
+      </SettingsRow>
       <DictationSoundsRow
         checked={snapshot.sounds}
         onChange={(sounds) => {
