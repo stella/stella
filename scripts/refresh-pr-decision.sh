@@ -35,18 +35,18 @@ proposal="$(bash "$gh_retry_script" api graphql \
   --jq '.data.repository.pullRequests.nodes | map(select(.isCrossRepository == false))[0] | if . == null then empty else [.number, .headRefOid, (.isInMergeQueue or .autoMergeRequest != null)] | @tsv end')"
 
 if [[ -z "$proposal" ]]; then
-  echo "outcome=write" >> "$GITHUB_OUTPUT"
+  echo "outcome=write" >>"$GITHUB_OUTPUT"
   exit 0
 fi
 
-IFS=$'\t' read -r number head queued <<< "$proposal"
+IFS=$'\t' read -r number head queued <<<"$proposal"
 {
   echo "pull-request-number=$number"
   echo "head=$head"
-} >> "$GITHUB_OUTPUT"
+} >>"$GITHUB_OUTPUT"
 
 if [[ "$queued" == "true" ]]; then
-  echo "outcome=queued" >> "$GITHUB_OUTPUT"
+  echo "outcome=queued" >>"$GITHUB_OUTPUT"
   echo "Proposal #$number is already queued; leaving its head unchanged."
   exit 0
 fi
@@ -65,10 +65,10 @@ desired_files=()
 existing_entries=()
 while IFS= read -r file; do
   [[ -z "$file" ]] || desired_files+=("$file")
-done <<< "$desired"
+done <<<"$desired"
 while IFS= read -r entry; do
   [[ -z "$entry" ]] || existing_entries+=("$entry")
-done <<< "$existing"
+done <<<"$existing"
 
 current=true
 if [[ "${#desired_files[@]}" -ne "${#existing_entries[@]}" ]]; then
@@ -76,7 +76,7 @@ if [[ "${#desired_files[@]}" -ne "${#existing_entries[@]}" ]]; then
 else
   for index in "${!desired_files[@]}"; do
     path="${desired_files[$index]}"
-    IFS=$'\t' read -r existing_path existing_status <<< "${existing_entries[$index]}"
+    IFS=$'\t' read -r existing_path existing_status <<<"${existing_entries[$index]}"
     if [[ "$path" != "$existing_path" ]]; then
       current=false
       break
@@ -105,9 +105,9 @@ else
 fi
 
 if [[ "$current" == "true" ]]; then
-  echo "outcome=current" >> "$GITHUB_OUTPUT"
+  echo "outcome=current" >>"$GITHUB_OUTPUT"
   echo "Proposal #$number already contains the current changes."
   exit 0
 fi
 
-echo "outcome=write" >> "$GITHUB_OUTPUT"
+echo "outcome=write" >>"$GITHUB_OUTPUT"
