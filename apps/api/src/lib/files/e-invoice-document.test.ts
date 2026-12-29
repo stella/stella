@@ -154,6 +154,49 @@ describe("structured invoice reading", () => {
     });
   });
 
+  test("keeps the ISDOC gross deduction and difference apart from paid deposits", async () => {
+    const xml = isdocXml()
+      .replace(
+        "<PaidDepositsAmount>0.00</PaidDepositsAmount>",
+        `<AlreadyClaimedTaxInclusiveAmount>1210.00</AlreadyClaimedTaxInclusiveAmount>
+         <DifferenceTaxInclusiveAmount>6050.00</DifferenceTaxInclusiveAmount>
+         <PaidDepositsAmount>50.00</PaidDepositsAmount>`,
+      )
+      .replace("<PayableAmount>7260.00", "<PayableAmount>6000.00")
+      .replace("<PaidAmount>7260.00", "<PaidAmount>6000.00");
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)?.totals).toMatchObject({
+      grossAmount: "7260.00",
+      alreadyClaimedGross: "1210.00",
+      grossDifference: "6050.00",
+      prepaidAmount: "50.00",
+      payableAmount: "6000.00",
+    });
+    expect(eInvoiceDocumentText(preview)).toContain(
+      "already claimed with VAT 1210.00 CZK; difference with VAT 6050.00 CZK; prepaid 50.00 CZK; payable 6000.00 CZK",
+    );
+  });
+
+  test("reads only stated ISDOC totals and keeps a stated zero", async () => {
+    const xml = isdocXml()
+      .replace(
+        "<TaxSubTotal>",
+        "<TaxSubTotal><AlreadyClaimedTaxInclusiveAmount>1.00</AlreadyClaimedTaxInclusiveAmount>",
+      )
+      .replace(
+        "<PaidDepositsAmount>",
+        "<DifferenceTaxInclusiveAmount>0.00</DifferenceTaxInclusiveAmount><PaidDepositsAmount>",
+      );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)?.totals).toMatchObject({
+      alreadyClaimedGross: null,
+      grossDifference: "0.00",
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).not.toContain("already claimed");
+    expect(text).toContain("difference with VAT 0.00 CZK");
+  });
+
   test("keeps the line count when a long invoice is cut short", async () => {
     const lines = E_INVOICE_PREVIEW_MAX_LINES + 5;
     const preview = await listed(await read(xmlBytes(isdocXml({ lines }))));

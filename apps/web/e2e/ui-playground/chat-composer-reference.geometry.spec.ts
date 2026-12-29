@@ -538,6 +538,7 @@ const INLINE_SCALE_SAMPLES = [
   "skill",
   "plain-pill",
   "interactive-pill",
+  "linked-pill",
   "pasted",
 ] as const;
 const BASELINE_TOLERANCE_PX = 1;

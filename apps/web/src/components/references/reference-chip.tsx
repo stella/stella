@@ -1,18 +1,22 @@
-import type { ReactNode } from "react";
-import { createContext, Fragment, isValidElement, use } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { createContext, Fragment, isValidElement, memo, use } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { referenceFromHref } from "@stll/api-contract/chat-reference-href";
 import type { ChatReference } from "@stll/api-contract/chat-reference-href";
+import { isUuid } from "@stll/api-contract/safe-id";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { ContactMark } from "@stll/ui/contact-mark";
 import {
   BusinessRegistryIcon,
   LandmarkIcon,
   LibraryIcon,
   PlugIcon,
+  SkillIcon,
 } from "@stll/ui/icons";
 import { resolveMatterColor } from "@stll/ui/matter-colors";
 import { MatterIcon } from "@stll/ui/matter-icon";
@@ -27,7 +31,14 @@ import { skillRefDestination } from "@/components/chat/skill-ref-link";
 import { CHIP_ICON_CLASS, CHIP_TILE_CLASS } from "@/components/chip-scale";
 import type { ChipScale } from "@/components/chip-scale";
 import { InlinePill } from "@/components/inline-pill";
+import { toRequestedFileTab } from "@/components/inspector/open-entities.logic";
+import { taskLocation } from "@/components/inspector/task-link";
 import { referenceHintOptions } from "@/components/references/reference-hints";
+import {
+  MatterMenuScope,
+  MatterReferenceMenu,
+  ReferenceLinkMenu,
+} from "@/components/references/reference-link-menu";
 import {
   referenceMatterId,
   resolveReferenceVisual,
@@ -35,32 +46,42 @@ import {
 import type {
   LiveFact,
   ReferenceGlyph,
-  ReferenceLiveFacts,
   ReferenceMatterColor,
   ReferenceVisual,
 } from "@/components/references/reference.logic";
+import { getEntityDocumentRoute } from "@/components/search-dialog.logic";
 import { UserIdentityAvatar } from "@/components/user-avatar";
 import { EntityIcon } from "@/components/workspaces/entity-kind-icon";
 import { useOpenDecisionTab } from "@/features/case-law/open-decision-tab";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { contactOptions } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
+import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
 import { organizationOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
+import {
+  workspacesNavigationOptions,
+  workspacesWithArchivedOptions,
+} from "@/lib/workspaces/queries";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
+import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
-import { navigateToWorkspaceFolder } from "@/lib/workspaces/reveal-navigation";
-import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
+import {
+  getWorkspaceRevealTarget,
+  navigateToWorkspaceFolder,
+} from "@/lib/workspaces/reveal-navigation";
+import {
+  getCurrentWorkspaceDocument,
+  useCurrentWorkspaceView,
+} from "@/lib/workspaces/use-workspace-view-params";
 
 /**
  * The matter a chat surface renders in. An entity href persisted without its
  * matter (a mention from the thread's own matter) resolves against it.
  */
-const ReferenceRenderContext = createContext<{
-  workspaceId: string | undefined;
-}>({ workspaceId: undefined });
+const ReferenceRenderContext = createContext<string | undefined>(undefined);
 
 export const ReferenceRenderScope = ({
   children,
@@ -69,13 +90,13 @@ export const ReferenceRenderScope = ({
   children: ReactNode;
   workspaceId: string | undefined;
 }) => (
-  <ReferenceRenderContext value={{ workspaceId }}>
-    {children}
+  <ReferenceRenderContext value={workspaceId}>
+    <MatterMenuScope>{children}</MatterMenuScope>
   </ReferenceRenderContext>
 );
 
 export const useReferenceRenderWorkspaceId = (): string | undefined =>
-  use(ReferenceRenderContext).workspaceId;
+  use(ReferenceRenderContext);
 
 const toLiveFact = <TData, TValue>(
   query: { data: TData | undefined; isError: boolean; isPending: boolean },
@@ -92,13 +113,51 @@ const toLiveFact = <TData, TValue>(
   return value === null ? { status: "missing" } : { status: "resolved", value };
 };
 
+const useReferenceMatter = (matterId: string | null) => {
+  const user = useMaybeAuthenticatedUser();
+  const organizationId = user?.activeOrganizationId;
+  const owner = {
+    organizationId: organizationId ?? "",
+    userId: user?.id ?? SIGNED_OUT_QUERY_OWNER,
+  };
+  // The navigation list is already in flight on every chat surface, so the
+  // matter colour is a cache read rather than a fetch.
+  const mattersQuery = useQuery({
+    ...resourceQueryOptions(workspacesNavigationOptions(owner), {
+      resources: [RESOURCE_TYPE.WORKSPACE],
+      scope: {
+        type: "organization",
+        organizationId: owner.organizationId,
+        userId: owner.userId,
+      },
+    }),
+    enabled: matterId !== null && organizationId !== undefined,
+  });
+  const fact = toLiveFact(
+    mattersQuery,
+    matterId !== null && organizationId !== undefined,
+    (data) => {
+      const matter = data.workspaces.find((item) => item.id === matterId);
+      return matter ?? null;
+    },
+  );
+  return {
+    fact,
+    owner,
+    checkArchive:
+      mattersQuery.isSuccess &&
+      organizationId !== undefined &&
+      fact.status === "missing",
+  };
+};
+
 /**
  * Background reads that refresh what a reference's source carried. Every
  * chip of the same entity, matter or person reads the same cache entry, so a
  * reference looks the same while streaming, after the stream ends, and after
  * a reload.
  */
-const useReferenceFacts = (reference: ChatReference): ReferenceLiveFacts => {
+const useReferenceFacts = (reference: ChatReference) => {
   const user = useMaybeAuthenticatedUser();
   const organizationId = user?.activeOrganizationId;
   const entity =
@@ -149,25 +208,14 @@ const useReferenceFacts = (reference: ChatReference): ReferenceLiveFacts => {
   );
   const hintQueryView = queryView(hintQuery);
   useQueryViewError(hintQueryView, "useReferenceFacts:query");
-  // The navigation list is already in flight on every chat surface, so the
-  // matter colour is a cache read rather than a fetch.
-  const mattersQuery = useQuery({
-    ...resourceQueryOptions(workspacesNavigationOptions(owner), {
-      resources: [RESOURCE_TYPE.WORKSPACE],
-      scope: {
-        type: "organization",
-        organizationId: owner.organizationId,
-        userId: owner.userId,
-      },
-    }),
-    enabled: matterId !== null && organizationId !== undefined,
-  });
+  const { fact: matter } = useReferenceMatter(matterId);
   const organizationQuery = useQuery({
     ...organizationOptions(organizationId ?? ""),
     enabled: userId !== null && organizationId !== undefined,
   });
 
   return {
+    detail: entityQuery.isError ? undefined : entityQuery.data,
     entity: toLiveFact(entityQuery, entity !== null, (data) => {
       for (const field of data.fields) {
         if (
@@ -187,14 +235,7 @@ const useReferenceFacts = (reference: ChatReference): ReferenceLiveFacts => {
       reference.type === "entity" && hintQueryView.type === "items"
         ? hintQueryView.items
         : null,
-    matter: toLiveFact(
-      mattersQuery,
-      matterId !== null && organizationId !== undefined,
-      (data) => {
-        const matter = data.workspaces.find((item) => item.id === matterId);
-        return matter === undefined ? null : { color: matter.color };
-      },
-    ),
+    matter,
     user: toLiveFact(
       organizationQuery,
       userId !== null && organizationId !== undefined,
@@ -309,7 +350,9 @@ type ReferenceChipViewProps = {
   /** Rendered label when the source's label is richer than plain text (a
    * restored anonymized name inside an answer's link). */
   labelContent?: ReactNode;
-  onActivate?: (() => void) | undefined;
+  href?: string | null | undefined;
+  plain?: boolean | undefined;
+  onActivate?: ComponentProps<typeof InlinePill>["onActivate"];
   selected?: boolean | undefined;
   size: ChipScale;
   referenceType: ChatReference["type"];
@@ -319,6 +362,8 @@ const ReferenceChipView = ({
   visual,
   interactive,
   labelContent,
+  href,
+  plain,
   onActivate,
   selected = false,
   size,
@@ -338,15 +383,24 @@ const ReferenceChipView = ({
   return (
     <InlinePill
       {...(labelContent === undefined ? { ariaLabel: visual.label } : {})}
-      className={cn(selected && "ring-ring ring-1")}
+      className={cn(
+        selected && "ring-ring ring-1",
+        plain && "bg-transparent text-inherit hover:bg-transparent",
+      )}
       data-reference-type={referenceType}
+      href={href}
+
       leadingIcon={
-        hasGlyph && (
-          <ReferenceGlyphIcon
-            glyph={visual.glyph}
-            matter={visual.matter}
-            size={size}
-          />
+        interactive && visual.glyph.type === "skill" ? (
+          <SkillIcon className={CHIP_ICON_CLASS[size]} />
+        ) : (
+          hasGlyph && (
+            <ReferenceGlyphIcon
+              glyph={visual.glyph}
+              matter={visual.matter}
+              size={size}
+            />
+          )
         )
       }
       onActivate={onActivate}
@@ -490,6 +544,280 @@ const StaticReferenceChip = ({
   );
 };
 
+type ReferenceFacts = ReturnType<typeof useReferenceFacts>;
+
+const useReferenceDestination = (
+  reference: ChatReference,
+  facts: ReferenceFacts,
+) => {
+  const router = useRouter();
+  const navigate = useNavigate();
+  const currentView = useCurrentWorkspaceView();
+  const workspaceId = referenceMatterId(reference) ?? "";
+  const entity =
+    reference.type === "entity" && facts.entity.status === "resolved"
+      ? facts.detail
+      : undefined;
+  const file =
+    reference.type === "entity" &&
+    entity &&
+    entity.kind !== "task" &&
+    entity.kind !== "folder"
+      ? toRequestedFileTab({
+          entityId: reference.entityId,
+          fields: entity.fields,
+          label: reference.label,
+          workspaceId,
+        })
+      : null;
+  const needsTree = Boolean(entity && entity.kind !== "task" && !file);
+  const viewsQuery = useQuery({
+    ...viewsOptions(workspaceId),
+    enabled: needsTree,
+    subscribed: needsTree,
+  });
+  if (reference.type !== "entity" || !workspaceId || !entity) {
+    return null;
+  }
+  const { entityId } = reference;
+  if (entity.kind === "task") {
+    return {
+      href: router.buildLocation(
+        taskLocation({ workspaceId, taskId: entityId }),
+      ).href,
+    };
+  }
+  if (file) {
+    return {
+      href: router.buildLocation(
+        getEntityDocumentRoute({
+          currentView,
+          entityId,
+          workspaceId,
+          fileFieldId: file.id,
+        }),
+      ).href,
+    };
+  }
+  // Wait for the current tree before exposing a copyable address. If
+  // refresh fails, use the same folder fallback as direct navigation.
+  const views = queryView(viewsQuery);
+  if (views.type === "pending") {
+    return null;
+  }
+  // Keep the focused anchor and its menu mounted without a stale address.
+  if (viewsQuery.fetchStatus !== "idle") {
+    return { href: null };
+  }
+  const availableViews =
+    views.type === "items" && !views.refetchError ? views.items : [];
+  const target = getWorkspaceRevealTarget({
+    currentView,
+    entityId,
+    targetWorkspaceId: workspaceId,
+    fallbackFolderId: entity.kind === "folder" ? entityId : null,
+    views: availableViews,
+  });
+  if (!target.search.reveal && !target.search.folder) {
+    return null;
+  }
+  return {
+    href: router.buildLocation(target).href,
+    open: () => detached(navigate(target), "reference-chip.reveal"),
+  };
+};
+
+const SkillLink = ({
+  slug,
+  children,
+}: {
+  slug: string;
+  children: (href: string | undefined) => React.ReactElement;
+}) => {
+  const router = useRouter();
+  const user = useMaybeAuthenticatedUser();
+  // Check the same catalogue that opens the detail panel. All references
+  // share this read, even when a skill is no longer available.
+  const catalogue = useQuery({
+    ...catalogueOptions(
+      user?.activeOrganizationId ?? "",
+      user?.id ?? SIGNED_OUT_QUERY_OWNER,
+    ),
+    enabled: Boolean(user),
+  });
+  const found =
+    user &&
+    !catalogue.isError &&
+    catalogue.data?.entries.some(
+      (entry) =>
+        entry.kind === "skill" &&
+        entry.slug === slug &&
+        entry.installState === "installed",
+    );
+  return children(
+    found ? router.buildLocation(skillRefDestination(slug)).href : undefined,
+  );
+};
+
+// A colleague mention has no contact identity. Only an explicit internal
+// contact address can resolve to a contact.
+export const contactReferenceId = (href: string, origin: string) => {
+  const local = href.startsWith(`${origin}/`)
+    ? href.slice(origin.length)
+    : href;
+  const [root, collection, id, ...rest] = local.split("/");
+  return root === "" &&
+    collection === "contacts" &&
+    id &&
+    isUuid(id) &&
+    rest.length === 0
+    ? id
+    : null;
+};
+
+export const ContactReferenceChip = ({
+  contactId,
+  children,
+}: {
+  contactId: string;
+  children: ReactNode;
+}) => {
+  const user = useMaybeAuthenticatedUser();
+  const navigate = useNavigate();
+  const router = useRouter();
+  const contact = useQuery({
+    ...contactOptions(user?.activeOrganizationId ?? "", contactId),
+    enabled: Boolean(user),
+  });
+  if (!user || !contact.data || contact.isError) {
+    return <span>{children}</span>;
+  }
+  const target = { to: "/contacts/$contactId" as const, params: { contactId } };
+  const href = router.buildLocation(target).href;
+  return (
+    <ReferenceLinkMenu href={href}>
+      <InlinePill
+        href={href}
+        onActivate={() =>
+          detached(navigate(target), "reference-chip.open-contact")
+        }
+        data-reference-type="contact"
+        leadingIcon={
+          <ContactMark
+            name={contact.data.displayName}
+            type={contact.data.type}
+            className={CHIP_ICON_CLASS.text}
+          />
+        }
+        truncate
+      >
+        <bdi>{children}</bdi>
+      </InlinePill>
+    </ReferenceLinkMenu>
+  );
+};
+
+type MatterChipProps = ReferenceChipProps & {
+  reference: Extract<ChatReference, { type: "matter" }>;
+};
+
+// Only missing names subscribe to the archived list.
+const MatterChip = ({
+  reference,
+  labelContent,
+  selected,
+  size = "text",
+}: MatterChipProps) => {
+  const router = useRouter();
+  const { fact, owner, checkArchive } = useReferenceMatter(reference.matterId);
+  const client = useQueryClient();
+  const options = workspacesWithArchivedOptions(owner);
+  // A refused message may remount. Observe the shared archive without
+  // starting a read until the person interacts with a missing name.
+  const archived = useQuery({
+    ...options,
+    enabled: false,
+    subscribed: checkArchive,
+  });
+  const active = fact.status === "resolved" ? fact.value : undefined;
+  const target = {
+    to: "/workspaces/$workspaceId" as const,
+    params: { workspaceId: reference.matterId },
+  };
+  if (!active && !checkArchive) {
+    return (
+      <span>
+        <bdi>{labelContent ?? reference.label}</bdi>
+      </span>
+    );
+  }
+  const findArchived = (data: NonNullable<typeof archived.data>) =>
+    data.workspaces.find(
+      (item) =>
+        item.id === reference.matterId &&
+        item.status === WORKSPACE_STATUS.archived,
+    );
+  const archivedMatter = archived.isSuccess
+    ? findArchived(archived.data)
+    : undefined;
+  const matter = active ?? archivedMatter;
+  const lookup = async () =>
+    await Result.tryPromise({
+      try: async () => {
+        const data = await client.query({ ...options, retry: false });
+        const found = findArchived(data);
+        return found ? { ...found, isArchived: true } : null;
+      },
+      catch: (error) => error,
+    });
+  return (
+    <MatterReferenceMenu
+      key={JSON.stringify([
+        owner.organizationId,
+        owner.userId,
+        reference.matterId,
+        checkArchive,
+      ])}
+      target={active ? { ...active, isArchived: false } : null}
+      unavailable={
+        checkArchive && archived.isSuccess && !archivedMatter ? (
+          <bdi>{labelContent ?? reference.label}</bdi>
+        ) : null
+      }
+      lookup={lookup}
+      checking={checkArchive && archived.isFetching}
+      // Closing a failed menu restores focus before the observer may have
+      // rendered its error. Only a deliberate action should retry the read.
+      preload={() =>
+        checkArchive &&
+        client.getQueryState(options.queryKey)?.status !== "error"
+      }
+      open={() =>
+        detached(router.navigate(target), "reference-chip.open-matter")
+      }
+    >
+      {(activate) => (
+        <ReferenceChipView
+          interactive
+          href={active ? router.buildLocation(target).href : undefined}
+          plain={!matter}
+          labelContent={labelContent}
+          onActivate={(event) => activate(event.currentTarget)}
+          referenceType="matter"
+          selected={selected}
+          size={size}
+          visual={resolveReferenceVisual(reference, {
+            matter: matter ? { status: "resolved", value: matter } : fact,
+            entity: { status: "missing" },
+            hint: null,
+            user: { status: "missing" },
+          })}
+        />
+      )}
+    </MatterReferenceMenu>
+  );
+};
+
 const InteractiveReferenceChip = ({
   reference,
   labelContent,
@@ -498,17 +826,52 @@ const InteractiveReferenceChip = ({
 }: ReferenceChipProps) => {
   const facts = useReferenceFacts(reference);
   const onActivate = useReferenceActivation(reference);
-  return (
+  const destination = useReferenceDestination(reference, facts);
+  const visual = resolveReferenceVisual(reference, facts);
+  const plain = (
+    <span>
+      <bdi>{labelContent ?? visual.label}</bdi>
+    </span>
+  );
+  const chip = (href?: string | null) => (
     <ReferenceChipView
       interactive
+      href={href}
       labelContent={labelContent}
-      onActivate={onActivate}
+      onActivate={destination?.open ?? onActivate}
       referenceType={reference.type}
       selected={selected}
       size={size}
-      visual={resolveReferenceVisual(reference, facts)}
+      visual={visual}
     />
   );
+  const linked = (href?: string | null) =>
+    href !== undefined ? (
+      <ReferenceLinkMenu href={href}>{chip(href)}</ReferenceLinkMenu>
+    ) : (
+      plain
+    );
+  if (reference.type === "skill") {
+    return <SkillLink slug={reference.slug}>{linked}</SkillLink>;
+  }
+  if (reference.type === "entity") {
+    // Keep the composer's glyph while checking access. Only the live
+    // entity can supply a link, and a refused read leaves plain text.
+    if (facts.entity.status === "pending") {
+      return (
+        <ReferenceChipView
+          interactive={false}
+          labelContent={labelContent}
+          referenceType={reference.type}
+          selected={selected}
+          size={size}
+          visual={visual}
+        />
+      );
+    }
+    return linked(destination?.href);
+  }
+  return chip();
 };
 
 /**
@@ -526,12 +889,15 @@ const InteractiveReferenceChip = ({
 export const ReferenceChip = ({
   interactive,
   ...props
-}: ReferenceChipProps & { interactive: boolean }) =>
-  interactive ? (
-    <InteractiveReferenceChip {...props} />
-  ) : (
-    <StaticReferenceChip {...props} />
-  );
+}: ReferenceChipProps & { interactive: boolean }) => {
+  if (!interactive || props.reference.type === "user") {
+    return <StaticReferenceChip {...props} />;
+  }
+  if (props.reference.type === "matter") {
+    return <MatterChip {...props} reference={props.reference} />;
+  }
+  return <InteractiveReferenceChip {...props} />;
+};
 
 /**
  * Every matter the reader can open, as one chip: a chat that drew on all of
@@ -624,7 +990,7 @@ const plainText = (node: ReactNode): string | null => {
  * renders its own link; an href the server marked unresolvable renders as its
  * plain label.
  */
-export const MarkdownReferenceChip = ({
+const MarkdownReferenceChipContent = ({
   href,
   children,
   interactive,
@@ -656,3 +1022,5 @@ export const MarkdownReferenceChip = ({
     />
   );
 };
+
+export const MarkdownReferenceChip = memo(MarkdownReferenceChipContent);

@@ -11,10 +11,10 @@ import { cn } from "@stll/ui/utils";
  */
 export type ChipScale = "row" | "text";
 
-// Line-height matches the chip height so truncated labels never clip
-// descenders or capital diacritics.
+// Single-line labels have the same normal leading as TruncatedText. At
+// text-xs the 18px line fits the 20px surface with a border on each side.
 export const CHIP_HEIGHT_CLASS = {
-  row: "h-5 leading-5",
+  row: "h-5 leading-normal",
   text: "h-(--chip-text-height)",
 } as const satisfies Record<ChipScale, string>;
 

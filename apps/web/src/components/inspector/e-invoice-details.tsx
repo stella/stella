@@ -398,6 +398,8 @@ const TOTAL_LABELS = {
   netAmount: "eInvoice.netTotal",
   taxAmount: "eInvoice.taxTotal",
   grossAmount: "eInvoice.grossTotal",
+  alreadyClaimedGross: "eInvoice.alreadyClaimedGross",
+  grossDifference: "eInvoice.grossDifference",
   prepaidAmount: "eInvoice.prepaidAmount",
   payableAmount: "eInvoice.payableAmount",
 } as const satisfies Record<keyof EInvoice["totals"], TranslationKey>;
@@ -406,6 +408,8 @@ const TOTAL_ORDER = [
   "netAmount",
   "taxAmount",
   "grossAmount",
+  "alreadyClaimedGross",
+  "grossDifference",
   "prepaidAmount",
   "payableAmount",
 ] as const satisfies readonly (keyof EInvoice["totals"])[];
@@ -413,7 +417,7 @@ const TOTAL_ORDER = [
 const Totals = ({ invoice }: { invoice: EInvoice }) => {
   const t = useTranslations();
   const stated = TOTAL_ORDER.flatMap((total) => {
-    const amount = invoice.totals[total];
+    const amount = invoice.totals[total] ?? null;
     return amount === null ? [] : [{ amount, total }];
   });
   if (stated.length === 0) {

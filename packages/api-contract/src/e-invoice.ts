@@ -91,6 +91,9 @@ export const eInvoiceSchema = v.object({
     netAmount: stated,
     taxAmount: stated,
     grossAmount: stated,
+    // ISDOC states the gross amount already claimed separately from deposits.
+    alreadyClaimedGross: v.optional(stated),
+    grossDifference: v.optional(stated),
     prepaidAmount: stated,
     payableAmount: stated,
   }),

@@ -192,6 +192,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test release image CI gate": [
     "apps/api/scripts/api-test-plan.ts",
+    "apps/api/scripts/test-batch-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
     "packages/property-testing/src/pinned-seeds.ts",
@@ -316,6 +317,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test shard partition": [
     "apps/api/scripts/api-test-plan.ts",
+    "apps/api/scripts/test-batch-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
     "packages/scripts/src/git-tracked-paths.ts",
@@ -495,6 +497,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test changed e2e shard selection": [
     "apps/api/scripts/api-test-plan.ts",
+    "apps/api/scripts/test-batch-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
     "scripts/api-test-impact.ts",
@@ -610,6 +613,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test CI check partition": [
     "apps/api/scripts/api-test-plan.ts",
+    "apps/api/scripts/test-batch-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
     "packages/property-testing/src/pinned-seeds.ts",

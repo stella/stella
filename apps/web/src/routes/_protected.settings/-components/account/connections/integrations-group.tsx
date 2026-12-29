@@ -12,6 +12,7 @@ import { useTranslations } from "use-intl";
 import { MCP_GATEWAY_CONNECTORS_MAX } from "@stll/api-contract/limits";
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -488,18 +489,24 @@ const ApproveAuthorizationDialog = ({
           endpointOrigins={endpointOrigins}
         />
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={approve.isPending}
-            disabledReason={t("common.approving")}
-            onClick={() => approve.mutate()}
-            size="xs"
-            variant="outline"
-          >
-            {t("common.approve")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                disabled={approve.isPending}
+                disabledReason={t("common.approving")}
+                onClick={() => approve.mutate()}
+                variant="outline"
+              >
+                {t("common.approve")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

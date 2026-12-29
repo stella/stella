@@ -24,6 +24,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFooter,
@@ -196,46 +197,60 @@ const SavedSearchNameDialog = ({
             />
           </div>
           <DialogFooter>
-            {dialog?.type === "rename" && isConflict && (
-              <Button
-                disabled={isSaving}
-                disabledReason={t("common.saving")}
-                onClick={onReload}
-                type="button"
-                variant="outline"
-              >
-                {t("common.reload")}
-              </Button>
-            )}
-            <Button
-              className="min-h-11"
-              disabled={isSaving}
-              disabledReason={t("common.saving")}
-              onClick={onClose}
-              type="button"
-              variant="ghost"
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              className="min-h-11"
-              disabled={
-                !name.trim() ||
-                isSaving ||
-                (dialog?.type === "rename" && isConflict)
+            <DecisionBar
+              footer
+              others={[
+                dialog?.type === "rename" && isConflict && (
+                  <Button
+                    key="reload"
+                    className="min-h-11"
+                    disabled={isSaving}
+                    disabledReason={t("common.saving")}
+                    onClick={onReload}
+                    type="button"
+                    variant="outline"
+                  >
+                    {t("common.reload")}
+                  </Button>
+                ),
+                <Button
+                  key="cancel"
+                  className="min-h-11"
+                  disabled={isSaving}
+                  disabledReason={t("common.saving")}
+                  onClick={onClose}
+                  type="button"
+                  variant="outline"
+                >
+                  {t("common.cancel")}
+                </Button>,
+              ]}
+              main={
+                <Button
+                  className="min-h-11"
+                  disabled={
+                    !name.trim() ||
+                    isSaving ||
+                    (dialog?.type === "rename" && isConflict)
+                  }
+                  disabledReason={savedSearchDisabledReason({
+                    isSaving,
+                    name,
+                    t,
+                  })}
+                  type="submit"
+                >
+                  {isSaving && (
+                    <Loader
+                      className="size-4"
+                      label={t("common.loading")}
+                      size="sm"
+                    />
+                  )}
+                  {t("common.save")}
+                </Button>
               }
-              disabledReason={savedSearchDisabledReason({ isSaving, name, t })}
-              type="submit"
-            >
-              {isSaving && (
-                <Loader
-                  className="size-4"
-                  label={t("common.loading")}
-                  size="sm"
-                />
-              )}
-              {t("common.save")}
-            </Button>
+            />
           </DialogFooter>
         </Form>
       </DialogPopup>

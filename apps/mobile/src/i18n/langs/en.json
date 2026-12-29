@@ -1469,11 +1469,12 @@
   },
   "tasks": {
     "add": "Add",
+    "addDate": "Add a date",
     "addFailed": "The task could not be added. Try again.",
     "assign": "Assign",
     "assignFailed": "The task could not be assigned. Try again.",
-    "assignedTo": "Assigned to",
     "cancel": "Cancel",
+    "chooseMatter": "Choose a matter",
     "comments": {
       "add": "Add a comment…",
       "cannotBeUndone": "This cannot be undone.",
@@ -1515,7 +1516,6 @@
     "emptyFilteredTitle": "No tasks",
     "emptyTitle": "No open tasks",
     "findMatter": "Find a matter",
-    "linked": "Linked items",
     "loadFailed": "Your tasks could not be loaded.",
     "loadMore": "Load more",
     "loadMoreFailed": "More tasks could not be loaded.",
@@ -1530,6 +1530,7 @@
     "nobody": "Unassigned",
     "openMatter": "Open matter",
     "overdueOn": "Overdue since {day}",
+    "people": "People",
     "pickDescription": "Choose a task from the list to see it here.",
     "pickTitle": "Pick a task",
     "priority": {

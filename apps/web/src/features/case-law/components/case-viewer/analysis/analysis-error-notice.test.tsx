@@ -42,3 +42,19 @@ test("missing or unsafe original source URLs never become active links", () => {
     expect(markup).toContain(en.caseLaw.analysis.errors.documentUnparseable);
   }
 });
+
+test("an unreadable answer offers retry even if the decision has a source", () => {
+  const markup = renderToStaticMarkup(
+    <IntlProvider locale="en" messages={en} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <AnalysisErrorNotice
+          error={{ kind: "unreadable" }}
+          sourceUrl="https://example.org/decision/442"
+          onRetry={() => undefined}
+        />
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  expect(markup).toContain(en.common.retry);
+  expect(markup).not.toContain(en.common.viewSource);
+});

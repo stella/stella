@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useLatestCallback } from "@stll/ui/effects";
 import { ArrowLeftIcon } from "@stll/ui/icons";
@@ -48,6 +49,7 @@ export const LeaveConfirmDialog = ({
 }: LeaveConfirmDialogProps) => {
   const t = useTranslations();
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const backToEditing = useRef<HTMLButtonElement>(null);
   const mustWait = saveState === "saving";
 
   // Another navigation can take the place of the one asked about while the
@@ -97,51 +99,60 @@ export const LeaveConfirmDialog = ({
       }}
       open={blocker.status === "blocked"}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup initialFocus={backToEditing}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("common.confirmAction")}</AlertDialogTitle>
           <AlertDialogDescription>
             {t("common.unsavedLeaveConfirm")}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter className="justify-between sm:justify-between">
-          <AlertDialogClose
-            render={
+        <AlertDialogFooter>
+          <DecisionBar
+            footer
+            destructive={
               <Button
                 disabled={mustWait}
                 disabledReason={t("common.saving")}
-                variant="ghost"
-              />
+                onClick={() => {
+                  chooseFor(({ proceed }) => proceed());
+                }}
+                variant="destructive"
+              >
+                {discardLabel}
+              </Button>
             }
-          >
-            <DirectionalIcon icon={ArrowLeftIcon} />
-            {t("common.goBackToEditing")}
-          </AlertDialogClose>
-          <div className="flex items-center gap-2">
-            <Button
-              disabled={mustWait}
-              disabledReason={t("common.saving")}
-              onClick={() => {
-                chooseFor(({ proceed }) => proceed());
-              }}
-              variant="destructive"
-            >
-              {discardLabel}
-            </Button>
-            <Button
-              loading={saveState !== "idle"}
-              onClick={() => {
-                chooseFor((asked) => {
-                  detached(
-                    saveAndLeave(asked),
-                    "leave-confirm-dialog.save-and-leave",
-                  );
-                });
-              }}
-            >
-              {t("common.saveAndLeave")}
-            </Button>
-          </div>
+            others={[
+              <AlertDialogClose
+                key="back"
+                ref={backToEditing}
+                render={
+                  <Button
+                    disabled={mustWait}
+                    disabledReason={t("common.saving")}
+                    variant="outline"
+                  />
+                }
+              >
+                <DirectionalIcon icon={ArrowLeftIcon} />
+                {t("common.goBackToEditing")}
+              </AlertDialogClose>,
+            ]}
+            main={
+              <Button
+                loading={saveState !== "idle"}
+                onClick={() => {
+                  chooseFor((asked) => {
+                    detached(
+                      saveAndLeave(asked),
+                      "leave-confirm-dialog.save-and-leave",
+                    );
+                  });
+                }}
+              >
+                {t("common.saveAndLeave")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

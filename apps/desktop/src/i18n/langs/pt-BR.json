@@ -1207,7 +1207,8 @@
       "label": "O que você ditou até agora",
       "listening": "Ouvindo…",
       "locked": "Ouvindo com mãos livres…",
-      "lockedHint": "Pressione {key} para terminar ou Esc para cancelar."
+      "lockedHint": "Pressione {key} para terminar ou Esc para cancelar.",
+      "tapHint": "Pressione {key} duas vezes para ditar com as mãos livres"
     },
     "removeFailed": "Não foi possível remover o modelo de fala. Tente novamente.",
     "removeModel": "Remover",
@@ -1557,6 +1558,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "Não foi possível copiar os diagnósticos. Tente novamente.",
     "errorDisconnectAccount": "Não foi possível desconectar sua conta. Verifique sua conexão com a internet e tente novamente.",
+    "errorDisconnectSpace": "Não há espaço suficiente neste computador para concluir. Libere espaço e tente novamente.",
     "errorEmailSupport": "Não foi possível abrir seu aplicativo de e-mail. Verifique se este computador tem um aplicativo de e-mail padrão e tente novamente.",
     "errorOpenStellaWeb": "Não foi possível abrir a stella web. Verifique se este computador tem um navegador padrão e tente novamente.",
     "errorPermissions": "Não foi possível ler nem alterar esta permissão. Altere-a nas configurações do sistema.",
@@ -1796,7 +1798,6 @@
       "gone": "Esta transcrição não está mais guardada. Copie o texto para manter suas alterações.",
       "goneDescription": "Esta transcrição não está mais guardada neste computador, então suas últimas alterações não podem ser salvas. Copie o texto primeiro ou descarte as alterações e continue.",
       "keepFailed": "Não foi possível salvar suas alterações neste computador.",
-      "keepOpen": "Manter aberta",
       "loadFailed": "Não foi possível carregar as transcrições.",
       "new": "Nova transcrição",
       "notCleaned": "Esta transcrição não foi revisada.",

@@ -151,6 +151,15 @@ const TEXT_CHIP_KINDS = {
       {CASE_NUMBER}
     </InlinePill>
   ),
+  "linked case reference in text": (
+    <InlinePill
+      href="/law/cz/28-co-91-2025"
+      leadingIcon={<LandmarkIcon className={CHIP_ICON_CLASS.text} />}
+      truncate
+    >
+      {CASE_NUMBER}
+    </InlinePill>
+  ),
   "case reference with an explicit hint in text": (
     <InlinePill tooltip={<strong>{CASE_NUMBER}</strong>} truncate>
       {CASE_NUMBER}
@@ -232,6 +241,7 @@ const TEXT_SCALE_CLASSES = new Set([
   ...CHIP_ICON_CLASS.text.split(" "),
   ...CHIP_TILE_CLASS.text.split(" "),
   ...CHIP_ATTACHMENT_ACTION_CLASS.text.split(" "),
+  "leading-normal",
   "size-full",
 ]);
 

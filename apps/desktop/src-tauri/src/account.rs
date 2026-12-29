@@ -291,7 +291,7 @@ pub(crate) fn linked_account_namespace_sync() -> Result<LinkedAccountNamespace, 
 /// disconnect. A Keychain that cannot be read fails the disconnect, so its
 /// local data is never left behind unseen; a stored value that is not an
 /// account names none.
-fn stored_account_namespace_for_cleanup() -> Result<Option<String>, String> {
+pub(crate) fn stored_account_namespace_for_cleanup() -> Result<Option<String>, String> {
   let Some(value) = crate::keychain::get_account_connection_sync()? else {
     return Ok(None);
   };
@@ -487,6 +487,7 @@ impl AccountStore {
           crate::logging::json_cause_logged("Could not save desktop account"),
         )?;
         crate::keychain::store_account_connection(value).await?;
+        *PENDING_KEYS.lock().await = false;
         crate::keychain::clear_account_expired().await
       }
       #[cfg(test)]
@@ -534,9 +535,20 @@ impl AccountStore {
   }
 
   async fn clear_ended_link(&mut self) -> Result<(), String> {
+    self.clear_link_after_proof(|| {}).await
+  }
+
+  async fn clear_link_after_proof(
+    &mut self,
+    retired: impl FnOnce(),
+  ) -> Result<(), String> {
     if matches!(self, Self::Keychain) {
       retire_filings();
-      crate::device_proof::unlink(crate::keychain::delete_account_connection()).await
+      crate::device_proof::unlink(async {
+        retired();
+        crate::keychain::delete_account_connection().await
+      })
+      .await
     } else {
       self.clear().await
     }
@@ -1149,6 +1161,8 @@ pub async fn link(
 ) -> Result<LinkOutcome, LinkError> {
   let mut pending = LinkedAccount::from_request(request, web_origin)?;
   let _lease = lock_requests().await;
+  // Resolve the previous link before prepare_link can clear or replace it.
+  crate::transcribe_history::resume_disconnect()?;
   pending.device_key = crate::device_proof::required().await?;
   let (prepared, owner) = {
     let mut store = state.lock().await;
@@ -1601,6 +1615,34 @@ impl LocalAccountFiles {
   }
 }
 
+// A partial key deletion and a file error can occur together. Retry the
+// remaining keys only for that retired link, under the same request lease.
+// Every successful connection write clears this flag. A refresh reporting
+// missing device proof changes the filing revision but is still this link.
+static PENDING_KEYS: Mutex<bool> = Mutex::const_new(false);
+
+async fn retry_keys(
+  pending: &mut bool,
+  proof: impl FnOnce() -> Result<bool, String>,
+  delete: impl std::future::Future<Output = Result<(), String>>,
+) -> Result<(), String> {
+  if *pending && !proof()? {
+    delete.await?;
+  }
+  *pending = false;
+  Ok(())
+}
+
+fn disconnect_result(
+  disconnect: Result<Option<String>, String>,
+  files: LocalAccountFiles,
+) -> Result<LocalAccountFiles, String> {
+  if files == LocalAccountFiles::Erased {
+    disconnect?;
+  }
+  Ok(files)
+}
+
 /// Tries again to delete what a disconnected account left on this computer.
 /// An account connected since keeps its own files.
 #[tauri::command]
@@ -1610,9 +1652,16 @@ pub async fn account_erase_left_files(
 ) -> Result<LocalAccountFiles, String> {
   require_account_window(&window)?;
   let _lease = lock_requests().await;
+  let keys = retry_keys(
+    &mut *PENDING_KEYS.lock().await,
+    crate::keychain::account_device_key_present,
+    crate::keychain::delete_account_connection(),
+  )
+  .await;
   let connected = stored_account_namespace_for_cleanup()?;
   let transcripts = crate::transcribe_history::erase_left(&app).await;
   let learned = crate::dictation_learned::erase_except(connected.as_deref());
+  keys?;
   Ok(LocalAccountFiles::after(&transcripts, &learned))
 }
 
@@ -1626,23 +1675,44 @@ pub async fn account_disconnect(
   require_account_window(&window)?;
   let _lease = lock_requests().await;
   let cleanup_namespace = stored_account_namespace_for_cleanup()?;
-  let account = load_account_to_disconnect(&state).await?;
-  if let Some(namespace) = account
-    .as_ref()
-    .map(LinkedAccount::local_data_namespace)
-    .or(cleanup_namespace)
-  {
-    crate::local_mcp_settings::erase_account(&namespace)?;
-  }
-  end_link(&state, &sessions, account.as_ref()).await?;
-  // Transcripts kept for the account leave with it.
-  let transcripts = match &account {
-    Some(account) => {
-      crate::transcribe_history::erase_account(&app, account.local_data_namespace())
-        .await
+  use tauri::Manager;
+  let history = app.state::<crate::transcribe_history::TranscribeHistoryState>();
+  let preparation = cleanup_namespace
+    .as_deref()
+    .map(|namespace| crate::transcribe_history::prepare_disconnect(&history, namespace))
+    .transpose()?;
+  let mut proof_removed = false;
+  let disconnect = async {
+    let account = load_account_to_disconnect(&state).await?;
+    let owner = disconnect_owner(account.as_ref(), cleanup_namespace.clone());
+    if let Some(namespace) = &owner {
+      crate::local_mcp_settings::erase_account(namespace)?;
     }
-    None => Ok(()),
-  };
+    end_link(&state, &sessions, account.as_ref(), || proof_removed = true).await?;
+    Ok::<_, String>(owner)
+  }
+  .await;
+  let owner = cleanup_after_disconnect(
+    &disconnect,
+    cleanup_namespace,
+    proof_removed,
+    stored_account_namespace_for_cleanup,
+  )?;
+  if let Err(error) = &disconnect
+    && !proof_removed
+    && owner.is_none()
+  {
+    if let Some(guard) = preparation {
+      guard.cancel()?;
+    }
+    return Err(error.clone());
+  }
+  let transcripts = finish_transcript_cleanup(
+    owner,
+    async |namespace| crate::transcribe_history::erase_account(&app, namespace).await,
+    crate::transcribe_history::erase_left(&app),
+  )
+  .await;
   // So do the learned dictation fixes kept here, also when the account had
   // expired and its namespace is gone; the server keeps the member's own
   // list.
@@ -1655,7 +1725,53 @@ pub async fn account_disconnect(
   notify(&app, AccountNotice::AccountChanged);
   // The Local MCP settings show the signed-in account's sources and token.
   crate::local_mcp_settings::notify_changed(&app);
-  Ok(LocalAccountFiles::after(&transcripts, &learned))
+  // A link already gone still requires cleanup and notification above,
+  // but a failed key removal cannot be reported as a successful disconnect.
+  if proof_removed && disconnect.is_err() {
+    *PENDING_KEYS.lock().await = true;
+  }
+  disconnect_result(disconnect, LocalAccountFiles::after(&transcripts, &learned))
+}
+
+// A retry after an interrupted unlink may have no connection record.
+// The pending disk markers then determine whether cleanup is complete.
+async fn finish_transcript_cleanup<E>(
+  owner: Option<String>,
+  erase: impl AsyncFnOnce(String) -> Result<(), E>,
+  retry_pending: impl std::future::Future<Output = Result<(), E>>,
+) -> Result<(), E> {
+  match owner {
+    Some(namespace) => erase(namespace).await,
+    None => retry_pending.await,
+  }
+}
+
+fn cleanup_after_disconnect(
+  result: &Result<Option<String>, String>,
+  prepared: Option<String>,
+  proof_removed: bool,
+  read: impl FnOnce() -> Result<Option<String>, String>,
+) -> Result<Option<String>, String> {
+  // Once unlink has removed the device proof this link cannot be used.
+  // Finish the confirmed cleanup even if a sibling key or readback fails.
+  // Recovery may also have ended the link before unlink was reached.
+  match result {
+    Ok(owner) => Ok(owner.clone()),
+    Err(_) if proof_removed || (prepared.is_some() && read()?.is_none()) => {
+      Ok(prepared)
+    }
+    Err(_) => Ok(None),
+  }
+}
+
+/// Keep the same cleanup owner across recovery and removing the link.
+/// Both reads happen under the account lease. No directory enumeration
+/// is needed to guess which account was disconnected.
+fn disconnect_owner(
+  account: Option<&LinkedAccount>,
+  stored: Option<String>,
+) -> Option<String> {
+  account.map(LinkedAccount::local_data_namespace).or(stored)
 }
 
 /// The saved account Disconnect ends; one already rejected or without its
@@ -1683,6 +1799,7 @@ async fn end_link(
   state: &AccountState,
   sessions: &crate::commands::AppState,
   account: Option<&LinkedAccount>,
+  retired: impl FnOnce(),
 ) -> Result<(), String> {
   // Revocation may succeed even if a later local operation fails.
   retire_filings();
@@ -1707,7 +1824,7 @@ async fn end_link(
   let mut manager = sessions.lock().await;
   manager.set_account_owner(None).await?;
   let mut store = state.lock().await;
-  store.clear_ended_link().await?;
+  store.clear_link_after_proof(retired).await?;
   drop(store);
   drop(manager);
   Ok(())
@@ -1787,13 +1904,14 @@ impl LinkIntent {
 enum ChallengeKey {
   Stored(crate::device_proof::DeviceKey),
   Switch(crate::device_proof::FreshDeviceKey),
+  Reconnect(crate::device_proof::FreshDeviceKey, Box<ReconnectTarget>),
 }
 
 impl ChallengeKey {
   fn device_key(&self) -> &crate::device_proof::DeviceKey {
     match self {
       Self::Stored(key) => key,
-      Self::Switch(fresh) => fresh.key(),
+      Self::Switch(fresh) | Self::Reconnect(fresh, _) => fresh.key(),
     }
   }
 }
@@ -1903,6 +2021,69 @@ pub(crate) enum ConnectionStart {
   DifferentOriginPending,
 }
 
+/// Read just the owner of the saved link. Its device proof may be missing;
+/// never use the old credential to start or redeem this challenge.
+#[derive(Clone, PartialEq, Eq)]
+struct ReconnectTarget {
+  current: crate::account_switch::CurrentAccount,
+  current_email: String,
+  web_origin: String,
+  revision: u64,
+}
+
+impl ReconnectTarget {
+  fn read(value: &str, revision: u64) -> Result<Self, String> {
+    let saved: LinkedAccount = serde_json::from_str(value).map_err(
+      crate::logging::json_cause_logged("Desktop account connection is unreadable"),
+    )?;
+    Ok(Self {
+      current: saved.current_account(),
+      current_email: saved.account.email,
+      web_origin: saved.web_origin,
+      revision,
+    })
+  }
+
+  async fn stored() -> Result<Option<Self>, String> {
+    crate::keychain::get_account_connection()
+      .await?
+      .map(|value| Self::read(&value, link_revision()))
+      .transpose()
+  }
+
+  fn same_owner(&self, server: &str, identity: &DesktopAccountIdentity) -> bool {
+    self.current.api_base_url == server
+      && self.current.user_id == identity.user_id
+      && self.current.organization_id == identity.organization_id
+  }
+
+  fn prepare(self) -> Result<PreparedBrowserConnection, String> {
+    let api = self.current.api_base_url.clone();
+    let web = self.web_origin.clone();
+    let key = ChallengeKey::Reconnect(
+      crate::device_proof::FreshDeviceKey::generate()?,
+      Box::new(self),
+    );
+    let (connection, url) =
+      new_browser_connection_with_key(&api, &web, key, monotonic_now())?;
+    Ok(PreparedBrowserConnection { connection, url })
+  }
+}
+
+pub(crate) async fn open_reconnect(app: &tauri::AppHandle) -> Result<(), String> {
+  let prepared = {
+    let _lease = lock_requests().await;
+    let target = ReconnectTarget::stored()
+      .await?
+      .ok_or("Desktop connection is unavailable")?;
+    if !reconnect_needed() {
+      return Err("Desktop connection changed".into());
+    }
+    target.prepare()?
+  };
+  open_prepared(app, prepared)
+}
+
 pub(crate) async fn prepare_browser_connection(
   api_base_url: &str,
   web_origin: &str,
@@ -2000,10 +2181,15 @@ pub async fn open_browser_connection(
   web_origin: &str,
   intent: LinkIntent,
 ) -> Result<(), String> {
-  match prepare_browser_connection(api_base_url, web_origin, intent)
-    .await?
-    .open(app)?
-  {
+  let prepared = prepare_browser_connection(api_base_url, web_origin, intent).await?;
+  open_prepared(app, prepared)
+}
+
+fn open_prepared(
+  app: &tauri::AppHandle,
+  prepared: PreparedBrowserConnection,
+) -> Result<(), String> {
+  match prepared.open(app)? {
     ConnectionStart::Started | ConnectionStart::Resumed => Ok(()),
     ConnectionStart::SameOriginPending => Err(LINK_ALREADY_PENDING.into()),
     ConnectionStart::DifferentOriginPending => {
@@ -2391,6 +2577,11 @@ fn plan_redemption<'a>(
   match key {
     ChallengeKey::Stored(_) if linked_elsewhere => Err(LinkError::account_conflict()),
     ChallengeKey::Stored(_) => Ok(Redemption::Connect),
+    ChallengeKey::Reconnect(fresh, target) => Ok(Redemption::Replace {
+      fresh,
+      current: target.current.clone(),
+      current_email: target.current_email.clone(),
+    }),
     ChallengeKey::Switch(fresh) => Ok(match saved {
       None => Redemption::Fresh(fresh),
       Some(_) if !linked_elsewhere => Redemption::AlreadyLinked,
@@ -2417,7 +2608,10 @@ async fn redeem_browser_connection(
     correlation_id,
   } = pending;
   let state = app.state::<AccountState>();
-  let saved = foreground_account(&state).await?;
+  let (saved, reconnect) = match &key {
+    ChallengeKey::Reconnect(_, target) => (None, Some(target.as_ref())),
+    _ => (foreground_account(&state).await?, None),
+  };
   let plan =
     plan_redemption(&key, saved.as_deref(), &api_base_url, &expected_identity)?;
   if matches!(plan, Redemption::AlreadyLinked) {
@@ -2527,6 +2721,7 @@ async fn redeem_browser_connection(
         &AccountSwitch {
           issued: &issued,
           fresh,
+          reconnect,
         },
         &crate::account_switch::SWITCH_GATE,
         &crate::account_switch::SwitchOffer {
@@ -2629,6 +2824,7 @@ impl IssuedCredential<'_> {
 
 struct AccountSwitch<'a> {
   issued: &'a IssuedCredential<'a>,
+  reconnect: Option<&'a ReconnectTarget>,
   fresh: &'a crate::device_proof::FreshDeviceKey,
 }
 
@@ -2637,15 +2833,25 @@ impl crate::account_switch::SwitchHost for AccountSwitch<'_> {
     &self,
     offer: &crate::account_switch::SwitchOffer<'_>,
   ) -> Result<bool, String> {
-    crate::deep_link::show_connection_confirmation(
-      self.issued.app,
-      crate::deep_link::ConnectionConfirmation::Switch {
+    use crate::deep_link::ConnectionConfirmation;
+    let confirmation = if self.reconnect.is_some_and(|target| {
+      target.same_owner(
+        &self.issued.request.api_base_url,
+        self.issued.expected_identity,
+      )
+    }) {
+      ConnectionConfirmation::Account {
+        email: offer.email,
+        organization_name: offer.organization_name,
+      }
+    } else {
+      ConnectionConfirmation::Switch {
         current_email: offer.current_email,
         email: offer.email,
         organization_name: offer.organization_name,
-      },
-    )
-    .await
+      }
+    };
+    crate::deep_link::show_connection_confirmation(self.issued.app, confirmation).await
   }
 
   async fn end_current_link(
@@ -2660,13 +2866,30 @@ impl crate::account_switch::SwitchHost for AccountSwitch<'_> {
     // The check and the revocation share one lease, so no other link can land
     // between them.
     let _lease = lock_requests().await;
+    if let Some(target) = self.reconnect
+      && (!reconnect_needed()
+        || ReconnectTarget::stored()
+          .await
+          .map_err(EndCurrentLink::Failed)?
+          .as_ref()
+          != Some(target))
+    {
+      return Err(EndCurrentLink::Changed);
+    }
+    // A previous failed Disconnect may have staged a marker while this
+    // account remained linked. Resolve it before the saved owner changes.
+    crate::transcribe_history::resume_disconnect().map_err(EndCurrentLink::Failed)?;
     let account = load_account_to_disconnect(&state)
       .await
       .map_err(EndCurrentLink::Failed)?;
-    if !is_current_account(account.as_ref(), expected) {
+    // A reconnect has already checked the stored owner under this lease.
+    // Missing device proof leaves no usable credential to revoke.
+    if (self.reconnect.is_none() || account.is_some())
+      && !is_current_account(account.as_ref(), expected)
+    {
       return Err(EndCurrentLink::Changed);
     }
-    end_link(&state, &sessions, account.as_ref())
+    end_link(&state, &sessions, account.as_ref(), || {})
       .await
       .map_err(EndCurrentLink::Failed)?;
     self.fresh.adopt().await.map_err(EndCurrentLink::Failed)
@@ -3186,6 +3409,46 @@ mod tests {
   }
 
   #[test]
+  fn reconnect_without_device_proof_needs_approval_even_for_the_same_owner() {
+    let linked = fixture("stella_dr_existing", 60);
+    // The Keychain account record does not contain the device proof.
+    let record = serde_json::to_string(&linked).unwrap();
+    let target = ReconnectTarget::read(&record, 7).unwrap();
+    assert!(target.same_owner(&linked.api_base_url, &linked.identity));
+    let prepared = target.clone().prepare().unwrap();
+    let key = &prepared.connection.key;
+    // A reconnect cannot take the ordinary switch's AlreadyLinked shortcut.
+    assert!(matches!(
+      plan_redemption(key, None, &linked.api_base_url, &linked.identity),
+      Ok(Redemption::Replace { .. })
+    ));
+    assert!(target != ReconnectTarget::read(&record, 8).unwrap());
+    assert!(!target.same_owner("https://other.example.test", &linked.identity));
+    for other in [
+      DesktopAccountIdentity {
+        user_id: "other".into(),
+        ..linked.identity.clone()
+      },
+      DesktopAccountIdentity {
+        organization_id: "other".into(),
+        ..linked.identity.clone()
+      },
+    ] {
+      assert!(!target.same_owner(&linked.api_base_url, &other));
+      let Ok(Redemption::Replace {
+        current,
+        current_email,
+        ..
+      }) = plan_redemption(key, None, &linked.api_base_url, &other)
+      else {
+        panic!("a different account requires switch confirmation");
+      };
+      assert_eq!(current, linked.current_account());
+      assert_eq!(current_email, linked.account.email);
+    }
+  }
+
+  #[test]
   fn only_a_switch_offers_to_replace_the_linked_account() {
     let linked = fixture("stella_dr_existing", 60);
     let switch =
@@ -3289,6 +3552,92 @@ mod tests {
       None
     );
     assert_eq!(next_reconnect_cause(None, DeviceProofReadable), None);
+  }
+
+  #[tokio::test]
+  async fn key_retry_stays_with_the_disconnected_link() {
+    let mut pending = true;
+    assert!(
+      retry_keys(&mut pending, || Ok(false), async { Err("busy".to_owned()) })
+        .await
+        .is_err()
+    );
+    assert!(pending);
+    retry_keys(&mut pending, || Ok(false), async { Ok(()) })
+      .await
+      .unwrap();
+    assert!(!pending);
+    for (saved, has_proof) in [(true, false), (false, true)] {
+      pending = !saved;
+      retry_keys(&mut pending, || Ok(has_proof), async {
+        panic!("replacement")
+      })
+      .await
+      .unwrap();
+      assert!(!pending);
+    }
+  }
+
+  #[tokio::test]
+  async fn a_retry_without_an_owner_reports_pending_files_until_erasure_succeeds() {
+    for pending in [Err("disk unavailable"), Ok(())] {
+      let sibling_failure = Err("another key could not be removed".to_owned());
+      let owner =
+        cleanup_after_disconnect(&sibling_failure, None, true, || panic!("no owner"))
+          .unwrap();
+      let erased = finish_transcript_cleanup(
+        owner,
+        async |_| panic!("no owner to erase"),
+        async { pending },
+      )
+      .await;
+      let result = disconnect_result(
+        sibling_failure,
+        LocalAccountFiles::after(&erased, &Ok::<_, ()>(())),
+      );
+      if pending.is_ok() {
+        assert!(result.is_err());
+      } else {
+        assert_eq!(result.unwrap(), LocalAccountFiles::Left);
+      }
+    }
+  }
+
+  #[test]
+  fn disconnect_fences_memory_after_the_connection_was_removed_before_a_later_error() {
+    let owner = fixture("stella_dr_a", 3600).local_data_namespace();
+    let failed = Err("another key could not be removed".to_owned());
+    let cleanup = |remaining| {
+      cleanup_after_disconnect(&failed, Some(owner.clone()), false, || remaining)
+    };
+    assert_eq!(cleanup(Ok(Some(owner.clone()))), Ok(None));
+    assert_eq!(cleanup(Ok(None)), Ok(Some(owner.clone())));
+    assert!(cleanup(Err("unreadable".into())).is_err());
+    // After proof removal the UI offers Reconnect, not a second Disconnect.
+    // Erase now even if the account key is retained or cannot be read.
+    assert_eq!(
+      cleanup_after_disconnect(&failed, Some(owner.clone()), true, || panic!(
+        "readback is not required"
+      )),
+      Ok(Some(owner))
+    );
+  }
+
+  #[test]
+  fn disconnect_uses_the_saved_owner_even_when_no_request_account_is_available() {
+    let linked = fixture("stella_dr_a", 3600);
+    let namespace = linked.local_data_namespace();
+    let mut other = linked.clone();
+    other.identity.user_id = "other".into();
+    assert_eq!(
+      disconnect_owner(None, Some(namespace.clone())),
+      Some(namespace.clone())
+    );
+    assert_eq!(
+      disconnect_owner(Some(&linked), Some(other.local_data_namespace())),
+      Some(namespace)
+    );
+    assert_eq!(disconnect_owner(None, None), None);
   }
 
   #[test]

@@ -76,6 +76,13 @@ const InlineScaleSamples = ({ dir }: { dir: "ltr" | "rtl" }) => (
           </InlinePill>
           {SCALE_SENTENCE_SUFFIX}
         </p>
+        <p className={row.className} data-scale-sample="linked-pill">
+          {SCALE_SENTENCE_PREFIX}
+          <InlinePill href="/law/cz/28-co-91-2025" truncate>
+            {SCALE_CHIP_LABEL}
+          </InlinePill>
+          {SCALE_SENTENCE_SUFFIX}
+        </p>
         <p className={row.className} data-scale-sample="pasted">
           {SCALE_SENTENCE_PREFIX}
           <ChatAttachmentChip
