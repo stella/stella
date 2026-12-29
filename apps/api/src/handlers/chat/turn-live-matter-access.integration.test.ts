@@ -1,3 +1,4 @@
+import type { AnyTextAdapter } from "@tanstack/ai";
 import { panic } from "better-result";
 import {
   afterAll,
@@ -18,6 +19,7 @@ import {
   chatTurns,
   entities,
   workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import {
   createMembershipSafeDb,
@@ -26,6 +28,8 @@ import {
 } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { CREATE_MATTER_DOCUMENT_TOOL_NAME } from "@/api/handlers/chat/tools/create-workspace-document-tools";
+import { CODE_MODE_EXECUTE_TOOL_NAME } from "@/api/handlers/chat/tools/execute/chat-code-mode";
+import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/spawn-subagents-tool";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   createApprovalHarness,
@@ -33,7 +37,9 @@ import {
   PLAIN_TOOL_ARGUMENTS,
   PLAIN_TOOL_NAME,
 } from "@/api/tests/helpers/chat-approval-harness";
+import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
+import { currentExecutionContextFrom } from "@/api/tests/helpers/current-execution-context";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
@@ -95,32 +101,75 @@ const endMembership = async () => {
     );
 };
 
-const openMatterChat = async () => {
+type HarnessOptions = Parameters<typeof createApprovalHarness>[0];
+
+const openMatterChat = async ({
+  model = installScriptedProvider({ testState }),
+  // The sender can use a second matter, which the chat leaves out.
+  sources = { contextMatterIds: [ids.wsA1] },
+  threadId = createSafeId<"chatThread">(),
+  workspaceId = ids.wsA1,
+  ...options
+}: Partial<HarnessOptions> & { threadId?: SafeId<"chatThread"> } = {}) => {
   const database = markRlsDatabase(executeRowsDatabase(testDb));
   const identity = {
     organizationId: ids.orgA,
-    serverValidatedWorkspaceIds: [ids.wsA1],
+    serverValidatedWorkspaceIds: [workspaceId],
     userId: ids.userA1,
   };
-  const threadId = createSafeId<"chatThread">();
   threadIds.push(threadId);
   await testDb.insert(chatThreads).values({
     id: threadId,
     organizationId: ids.orgA,
     title: "Drafting",
     userId: ids.userA1,
-    workspaceId: ids.wsA1,
+    workspaceId,
   });
   const harness = createApprovalHarness({
     ids,
-    model: installScriptedProvider({ testState }),
+    model,
     safeDb: createMembershipSafeDb(database, identity),
     scopedDb: createMembershipScopedDb(database, identity),
+    sources,
     testDb,
-    workspaceId: ids.wsA1,
+    workspaceId,
+    ...options,
   });
   return { harness, threadId };
 };
+
+type Chat = Awaited<ReturnType<typeof openMatterChat>>;
+
+const ask = async ({ harness, threadId }: Chat, text: string) => {
+  const runId = `run-${Bun.randomUUIDv7()}`;
+  expect(
+    await harness.send(
+      harness.sendContext({ message: question(text), runId, threadId }),
+    ),
+  ).toEqual({ status: "streamed" });
+  return runId;
+};
+
+/** What a finished call of the chat's last answer handed the model. */
+const outputOf = async (
+  { harness, threadId }: Chat,
+  toolCallId: string,
+): Promise<string> => {
+  const call = (await harness.lastAssistant(threadId)).parts.find(
+    (part) => part.type === "tool-call" && part.id === toolCallId,
+  );
+  return JSON.stringify(call ?? panic(`The answer has no call ${toolCallId}`));
+};
+
+/** A standing approval: the call runs without a card. */
+const grantInChat = async (threadId: SafeId<"chatThread">, toolName: string) =>
+  await testDb.insert(chatToolGrants).values({
+    chatThreadId: threadId,
+    organizationId: ids.orgA,
+    scope: "conversation",
+    toolName,
+    userId: ids.userA1,
+  });
 
 const question = (text: string) => ({
   id: createSafeId<"chatMessage">(),
@@ -133,6 +182,37 @@ const saveCall = (title: string) => ({
   toolCallId: `call-${title}`,
   toolName: CREATE_MATTER_DOCUMENT_TOOL_NAME,
 });
+
+const SAVE_TASK_TOOL_NAME = "save_task";
+
+/**
+ * A write of the registry shared with outside clients. `mat_1` names the
+ * matter once a script of the turn has listed it.
+ */
+const taskCall = (name: string) => ({
+  arguments: JSON.stringify({ matter_id: "mat_1", name }),
+  toolCallId: `call-${name}`,
+  toolName: SAVE_TASK_TOOL_NAME,
+});
+
+const scriptCall = (toolCallId: string, typescriptCode: string) => ({
+  arguments: JSON.stringify({ typescriptCode }),
+  toolCallId,
+  toolName: CODE_MODE_EXECUTE_TOOL_NAME,
+});
+
+/** The matters a script finds, and what the first of them holds. */
+const READ_MATTER_SCRIPT = `const { matters } = await external_list_matters({});
+const names = matters.map(({ name }) => name);
+const [matter] = matters;
+return { names, documents: matter === undefined ? null : await external_list_documents({ matter_id: matter.id }) };`;
+
+/** The same matter read twice in one script. */
+const READ_TWICE_SCRIPT = `const { matters } = await external_list_matters({});
+const matter_id = matters[0].id;
+const first = await external_list_documents({ matter_id });
+const second = await external_list_documents({ matter_id }).catch(() => "refused");
+return { first, second };`;
 
 const documentNames = async () =>
   (
@@ -153,14 +233,7 @@ const turnStatuses = async (threadId: SafeId<"chatThread">) =>
 describe("a chat turn whose sender leaves the matter while it runs", () => {
   test("keeps the answer written before, saves nothing after, and settles", async () => {
     const { harness, threadId } = await openMatterChat();
-    // A standing approval: the call runs without a card.
-    await testDb.insert(chatToolGrants).values({
-      chatThreadId: threadId,
-      organizationId: ids.orgA,
-      scope: "conversation",
-      toolName: CREATE_MATTER_DOCUMENT_TOOL_NAME,
-      userId: ids.userA1,
-    });
+    await grantInChat(threadId, CREATE_MATTER_DOCUMENT_TOOL_NAME);
     try {
       harness.script(threadId, [
         {
@@ -212,48 +285,197 @@ describe("a chat turn whose sender leaves the matter while it runs", () => {
     }
   });
 
-  test("does not carry out a waiting call that is approved after the removal", async () => {
-    const { harness, threadId } = await openMatterChat();
+  test("reads nothing more of it in a script and keeps its other chosen matter", async () => {
+    // Usable by the sender, but not one of the chat's matters.
+    const unchosen = createSafeId<"workspace">();
+    await testDb.insert(workspaces).values({
+      clientId: ids.contactA,
+      id: unchosen,
+      name: "Not chosen",
+      organizationId: ids.orgA,
+      reference: `REF-${unchosen}`,
+    });
+    await testDb.insert(workspaceMembers).values({
+      id: createSafeId<"workspaceMember">(),
+      userId: ids.userA1,
+      workspaceId: unchosen,
+    });
+    const chat = await openMatterChat({
+      sources: { contextMatterIds: [ids.wsA1, ids.wsA2] },
+      workspaceId: ids.wsA2,
+    });
     try {
-      const runId = `run-${Bun.randomUUIDv7()}`;
-      harness.script(threadId, [
-        { toolCalls: [saveCall("Waiting draft")], type: "step" },
+      chat.harness.script(chat.threadId, [
+        {
+          toolCalls: [scriptCall("read-before", READ_MATTER_SCRIPT)],
+          type: "step",
+        },
+        {
+          pause: { at: "before-tool-end", wait: endMembership },
+          toolCalls: [scriptCall("read-after", READ_MATTER_SCRIPT)],
+          type: "step",
+        },
+        { finishReason: "stop", text: "Read.", type: "text" },
       ]);
-      await harness.send(
-        harness.sendContext({
-          message: question("Draft a letter"),
-          runId,
-          threadId,
-        }),
-      );
-      const waiting = await harness.lastAssistant(threadId);
-      const call = pendingApprovalCallOf(
-        waiting.parts,
-        CREATE_MATTER_DOCUMENT_TOOL_NAME,
-      );
+      await ask(chat, "What is in my matters?");
 
-      await endMembership();
-      harness.script(threadId, [
-        { finishReason: "stop", text: "Not saved.", type: "text" },
-      ]);
-      await harness.send(
-        harness.approveContext({
-          call,
-          interruptedRunId: runId,
-          messageId: waiting.id,
-          parts: waiting.parts,
-          threadId,
-        }),
-      );
-
-      expect(await documentNames()).not.toContain("Waiting draft.docx");
-      const answered =
-        (await harness.lastAssistant(threadId)).parts.find(
-          (part) => part.type === "tool-call" && part.id === call.id,
-        ) ?? panic("The waiting call is gone from the answer");
-      expect(answered).not.toMatchObject({ output: { success: true } });
+      const before = await outputOf(chat, "read-before");
+      expect(before).toContain("WS A1");
+      expect(before).toContain("WS A2");
+      const after = await outputOf(chat, "read-after");
+      expect(after).not.toContain("WS A1");
+      expect(after).not.toContain("entityA1");
+      expect(after).toContain("WS A2");
+      expect(after).toContain("entityA2");
+      expect(before + after).not.toContain("Not chosen");
     } finally {
-      await harness.close();
+      await chat.harness.close();
+      await testDb.delete(workspaces).where(eq(workspaces.id, unchosen));
     }
   });
+
+  test("reads nothing more of it later in the same script", async () => {
+    const current = currentExecutionContextFrom(testDb);
+    let accessReads = 0;
+    const chat = await openMatterChat({
+      resolveCurrentExecutionContext: async (lookup) => {
+        accessReads += 1;
+        // The script lists the matters, then reads the one twice.
+        if (accessReads === 3) {
+          await endMembership();
+        }
+        return await current(lookup);
+      },
+    });
+    try {
+      chat.harness.script(chat.threadId, [
+        {
+          toolCalls: [scriptCall("read-twice", READ_TWICE_SCRIPT)],
+          type: "step",
+        },
+        { finishReason: "stop", text: "Read.", type: "text" },
+      ]);
+      await ask(chat, "Read the matter twice");
+
+      const output = await outputOf(chat, "read-twice");
+      expect(output).toContain('"success":true');
+      expect(accessReads).toBe(3);
+      expect(output).toContain('"name":"entityA1"');
+      expect(output).toContain("refused");
+    } finally {
+      await chat.harness.close();
+    }
+  });
+
+  test("lets its subagent read nothing more of it", async () => {
+    testState.setConfig("USAGE_ENFORCEMENT_ENABLED", false);
+    const turn = createScriptedTextAdapter([
+      {
+        arguments: JSON.stringify({
+          subagents: [{ task: "Read the matter.", title: "Read" }],
+        }),
+        toolCallId: "delegate",
+        toolName: SPAWN_SUBAGENTS_TOOL_NAME,
+        type: "tool-call",
+      },
+      { finishReason: "stop", text: "Delegated.", type: "text" },
+    ]);
+    const subagent = createScriptedTextAdapter([
+      {
+        toolCalls: [scriptCall("read-before", READ_MATTER_SCRIPT)],
+        type: "step",
+      },
+      {
+        pause: { at: "before-tool-end", wait: endMembership },
+        toolCalls: [scriptCall("read-after", READ_MATTER_SCRIPT)],
+        type: "step",
+      },
+      { finishReason: "stop", text: "Read.", type: "text" },
+    ]);
+    const handed: string[] = [];
+    const threadId = createSafeId<"chatThread">();
+    const adapter: AnyTextAdapter = {
+      ...turn,
+      async *chatStream(options) {
+        // A subagent's run has a thread of its own.
+        if (options.threadId === threadId) {
+          yield* turn.chatStream(options);
+          return;
+        }
+        handed.push(JSON.stringify(options.messages));
+        yield* subagent.chatStream(options);
+      },
+    };
+    const chat = await openMatterChat({
+      model: installScriptedProvider({
+        testState,
+        textAdapterFactory: () => adapter,
+      }),
+      threadId,
+    });
+    try {
+      await ask(chat, "Delegate the reading");
+
+      expect(await outputOf(chat, "delegate")).toContain("completed");
+      expect(handed).toHaveLength(3);
+      const timesNamed = handed.map(
+        (messages) => messages.split("entityA1").length - 1,
+      );
+      expect(timesNamed[1]).toBeGreaterThan(0);
+      // The second script named the document no further time.
+      expect(timesNamed[2]).toBe(timesNamed[1]);
+    } finally {
+      await chat.harness.close();
+    }
+  });
+
+  test.each([
+    {
+      asked: saveCall("Waiting draft"),
+      refusal: "This matter is missing a file property",
+      stored: "Waiting draft.docx",
+    },
+    {
+      asked: taskCall("Waiting task"),
+      refusal: "There is no matter to work in",
+      stored: "Waiting task",
+    },
+  ])(
+    "does not carry out a waiting $asked.toolName that is approved after the removal",
+    async ({ asked, refusal, stored }) => {
+      const chat = await openMatterChat();
+      const { harness, threadId } = chat;
+      try {
+        harness.script(threadId, [
+          {
+            toolCalls: [scriptCall("list", READ_MATTER_SCRIPT)],
+            type: "step",
+          },
+          { toolCalls: [asked], type: "step" },
+        ]);
+        const interruptedRunId = await ask(chat, "Save it");
+        const waiting = await harness.lastAssistant(threadId);
+        const call = pendingApprovalCallOf(waiting.parts, asked.toolName);
+
+        await endMembership();
+        harness.script(threadId, [
+          { finishReason: "stop", text: "Not saved.", type: "text" },
+        ]);
+        await harness.send(
+          harness.approveContext({
+            call,
+            interruptedRunId,
+            messageId: waiting.id,
+            parts: waiting.parts,
+            threadId,
+          }),
+        );
+
+        expect(await documentNames()).not.toContain(stored);
+        expect(await outputOf(chat, asked.toolCallId)).toContain(refusal);
+      } finally {
+        await harness.close();
+      }
+    },
+  );
 });
