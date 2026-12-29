@@ -13,12 +13,10 @@ import {
 } from "@/api/lib/public-law-read-db";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import {
-  indexDescents,
-  scanOccurrences,
-} from "@/api/tests/query-plans/plan-walker";
+import { scanOccurrences } from "@/api/tests/query-plans/plan-walker";
 
-import { metricsFromPlan } from "./measurement";
+import { indexSearchesOf, metricsFromPlan } from "./measurement";
+import { heapFetches, rowsRead } from "./plan-analyzer";
 import { measureJobStatements } from "./statement-measurement";
 
 /**
@@ -62,8 +60,10 @@ type RequestWorkStatement = {
   text: string;
   sharedBlocks: number;
   executionTimeMs: number;
-  /** Index scan nodes times the loops each ran (`indexDescents`). */
-  indexDescents: number;
+  /** Index descents, as PostgreSQL counts them (`indexSearchesOf`). */
+  indexSearches: number;
+  rowsRead: number;
+  heapFetches: number;
   /** Each relation the statement scanned and how, to attribute its pages. */
   scans: readonly string[];
 };
@@ -161,7 +161,9 @@ export const measureRequestWork = async <T>({
   const statements = measured.statements.map(({ query, plan }) => ({
     text: query.text,
     ...metricsFromPlan(plan),
-    indexDescents: indexDescents(plan.Plan),
+    indexSearches: indexSearchesOf(plan.Plan),
+    rowsRead: rowsRead(plan.Plan),
+    heapFetches: heapFetches(plan.Plan),
     scans: scanOccurrences(plan.Plan).map(
       ({ relation, nodeType, index, indexCond, filter, rows }) =>
         [
