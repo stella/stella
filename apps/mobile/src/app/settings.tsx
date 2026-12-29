@@ -322,7 +322,12 @@ const DictationSheet = ({
       <SheetPopup>
         <SheetHeader>
           <SheetTitle>{t("settings.dictationTitle")}</SheetTitle>
-          <SheetClose>{t("signIn.done")}</SheetClose>
+          <SheetClose
+            variant="plain"
+            className="min-h-11 min-w-11 items-end justify-center"
+          >
+            {t("signIn.done")}
+          </SheetClose>
         </SheetHeader>
         <ScrollView
           alwaysBounceVertical={false}
