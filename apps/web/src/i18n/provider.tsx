@@ -7,6 +7,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { MatterIconLocaleProvider } from "@stll/ui/matter-icon";
 
 import { PendingTextIntlScope } from "@/components/pending-text";
+import { registerTypedText } from "@/hooks/typed-text";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import {
   buildFormattingLocale,
@@ -21,10 +22,13 @@ import { intlErrorHandlers } from "@/i18n/intl-errors";
 import { useHydrationSafeTimeZone } from "@/i18n/time-zone";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 
-const DialogTranslations = ({ children }: PropsWithChildren) => {
+const holdDirtyForm = () => registerTypedText(() => true);
+
+export const DialogTranslations = ({ children }: PropsWithChildren) => {
   const t = useTranslations();
   return (
     <DialogProvider
+      holdDirtyForm={holdDirtyForm}
       labels={{
         close: t("common.close"),
         unsavedChanges: t("common.unsavedChangesEscape"),

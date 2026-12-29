@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 import type { PropsWithChildren } from "react";
 
+import { DialogDraftContext } from "./dialog-form-state";
+
 export type DialogLabels = {
   close: string;
   unsavedChanges: string;
@@ -16,8 +18,14 @@ const DialogLabelsContext = createContext<DialogLabels>({
 export const DialogProvider = ({
   labels,
   children,
-}: PropsWithChildren<{ labels: DialogLabels }>) => (
-  <DialogLabelsContext value={labels}>{children}</DialogLabelsContext>
+  holdDirtyForm,
+}: PropsWithChildren<{
+  labels: DialogLabels;
+  holdDirtyForm?: () => () => void;
+}>) => (
+  <DialogLabelsContext value={labels}>
+    <DialogDraftContext value={holdDirtyForm}>{children}</DialogDraftContext>
+  </DialogLabelsContext>
 );
 
 export const useDialogLabels = (): DialogLabels =>

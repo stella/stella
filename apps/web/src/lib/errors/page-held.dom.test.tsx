@@ -165,8 +165,12 @@ const { __resetChatRequestStateForTests } =
 const { buildThreadData, threadRef } =
   await import("@/features/chat/member-wait-test-fixtures");
 const { chatThreadOptions } = await import("@/features/chat/queries");
+const { DialogTranslations } = await import("@/i18n/provider");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
+const { isTypedTextHeld } = await import("@/hooks/typed-text");
+const { Dialog } = await import("@stll/ui/dialog");
+const { Form } = await import("@stll/ui/form");
 const { registerOpenWork, registerOpenWorkQuestion } =
   await import("@/hooks/open-work");
 const { leaveHeldPage } = await import("@/lib/account/page-document");
@@ -198,20 +202,25 @@ const ContactForm = () => {
   const createContact = useCreateContact();
   const [displayName, setDisplayName] = useState("");
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        createContact.mutate({ type: "person", displayName });
-      }}
-    >
-      <input
-        aria-label="Name"
-        dir="ltr"
-        onChange={(event) => setDisplayName(event.target.value)}
-        value={displayName}
-      />
-      <button type="submit">{messages.common.save}</button>
-    </form>
+    <DialogTranslations>
+      <Dialog open>
+        <Form
+          dirty={displayName !== ""}
+          onSubmit={(event) => {
+            event.preventDefault();
+            createContact.mutate({ type: "person", displayName });
+          }}
+        >
+          <input
+            aria-label="Name"
+            dir="ltr"
+            onChange={(event) => setDisplayName(event.target.value)}
+            value={displayName}
+          />
+          <button type="submit">{messages.common.save}</button>
+        </Form>
+      </Dialog>
+    </DialogTranslations>
   );
 };
 
@@ -280,7 +289,7 @@ const openForm = ({
           await Promise.resolve();
           opened.push(href);
         },
-        isTypedTextHeld: () => true,
+        isTypedTextHeld,
       }),
     ),
     installPageHeldNotice(queryClient, notice),
@@ -324,6 +333,26 @@ const expectNoNotice = async () => {
     expect(screen.queryByText(texts.title) === null).toBe(true),
   );
 };
+
+test("a dialog releases its hold on clearing or closing", () => {
+  const view = (open: boolean, dirty: boolean) => (
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <DialogTranslations>
+        <Dialog open={open}>
+          <Form dirty={dirty} />
+        </Dialog>
+      </DialogTranslations>
+    </IntlProvider>
+  );
+  const { rerender } = render(view(true, true));
+  expect(isTypedTextHeld()).toBe(true);
+  rerender(view(true, false));
+  expect(isTypedTextHeld()).toBe(false);
+  rerender(view(true, true));
+  expect(isTypedTextHeld()).toBe(true);
+  rerender(view(false, true));
+  expect(isTypedTextHeld()).toBe(false);
+});
 
 test("a refused save shows one notice that names the way back", async () => {
   const { save } = openForm();
@@ -410,6 +439,9 @@ test("the original page keeps its text while the member signs back in through it
   try {
     const { save, readSession, expectStored } = openForm();
     server.sessionId = "independent";
+    server.open = null;
+    await readSession();
+    expectTypedText();
     server.open = OTHER.id;
     await readSession();
     await save();

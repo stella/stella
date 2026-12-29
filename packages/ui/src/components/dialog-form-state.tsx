@@ -15,6 +15,10 @@ export type DialogFormRegistry = {
   clearConfirmation: () => void;
 };
 
+export const DialogDraftContext = createContext<(() => () => void) | undefined>(
+  undefined,
+);
+
 export const DialogFormContext = createContext<DialogFormRegistry | null>(null);
 
 /** Forms report semantic changes, including edits made by custom controls. */
@@ -24,6 +28,11 @@ export const DialogFormState = ({
   submitting = false,
 }: DialogFormSource) => {
   const registry = useContext(DialogFormContext);
+  const hold = useContext(DialogDraftContext);
+  useLayoutSyncEffect(
+    () => (registry !== null && dirty ? hold?.() : undefined),
+    [dirty, hold, registry],
+  );
   const id = useId();
   useLayoutSyncEffect(() => {
     if (registry === null) {
