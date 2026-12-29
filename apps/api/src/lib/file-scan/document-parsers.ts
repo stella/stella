@@ -1,3 +1,5 @@
+import { Panic, Result } from "better-result";
+
 /**
  * The folio-core entry points that parse DOCX bytes, behind `ScannedFile`.
  *
@@ -26,6 +28,7 @@ import {
 
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { mintScannedFile } from "@/api/lib/file-scan/scanned-file";
+import { logger } from "@/api/lib/observability/logger";
 import { recordReadWork } from "@/api/lib/observability/request-work";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
@@ -103,6 +106,33 @@ export const openScannedDocxReviewer = async (
 export const openScannedRoomBase = async (file: ScannedFile) =>
   await FolioDocxReviewer.openRoomBase(file.bytes);
 
+// Remove this fallback after upgrading to a release containing folio PR #5155.
+// The engine exposes this specific batch refusal only by its message.
+const JOINED_INSERTION = "A facing insertion is a pending change with joins.";
+
+const rejectIndividually = async (file: ScannedFile, failure: Error) => {
+  // Start afresh because the failed batch may have changed the session.
+  const fresh = await openScannedDocxReviewer(file);
+  for (const change of fresh.getChanges()) {
+    if (change.type !== "unsupported") {
+      fresh.rejectChange(change);
+    }
+  }
+  const output = derivedScannedFile(file, await fresh.toBuffer());
+  const saved = await openScannedDocxReviewer(output);
+  const remaining = saved.getChanges();
+  if (remaining.length === 0) {
+    return { file: output, unresolved: [] };
+  }
+  // Ask the engine on a disposable copy which remaining changes are
+  // intentionally kept (including locked controls). Never save that probe.
+  const { resolved, skipped } = saved.rejectAll();
+  if (resolved !== 0 || skipped.length !== remaining.length) {
+    throw failure;
+  }
+  return { file: output, unresolved: skipped };
+};
+
 /**
  * The document with its tracked changes accepted or rejected, and the ones
  * folio cannot resolve, which are still in that document as they were.
@@ -111,11 +141,26 @@ export const resolveScannedTrackedChanges = async (
   file: ScannedFile,
   resolution: "accept" | "reject",
 ) => {
-  const reviewer = await FolioDocxReviewer.fromBuffer(file.bytes);
-  const { skipped } =
-    resolution === "accept" ? reviewer.acceptAll() : reviewer.rejectAll();
+  const reviewer = await openScannedDocxReviewer(file);
+  const result = Result.try({
+    try: () =>
+      resolution === "accept" ? reviewer.acceptAll() : reviewer.rejectAll(),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(result)) {
+    const { error } = result;
+    if (
+      resolution !== "reject" ||
+      !Panic.is(error) ||
+      error.message !== JOINED_INSERTION
+    ) {
+      throw error;
+    }
+    logger.warn("document_comparison.individual_rejection");
+    return await rejectIndividually(file, error);
+  }
   return {
     file: derivedScannedFile(file, await reviewer.toBuffer()),
-    unresolved: skipped,
+    unresolved: result.value.skipped,
   };
 };
