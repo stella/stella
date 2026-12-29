@@ -56,14 +56,11 @@ export const MatterPicker = ({
   }
   const matches = createSearchQueryMatcher(search);
   const chosen = result.value.find((item) => item.id === selected);
-  const filtered = result.value
-    .filter(
-      (matter) =>
-        matter.id !== selected &&
-        [matter.name, matter.reference, matter.client?.displayName].some(
-          matches,
-        ),
-    )
+  const matching = result.value.filter((matter) =>
+    [matter.name, matter.reference, matter.client?.displayName].some(matches),
+  );
+  const filtered = matching
+    .filter((matter) => matter.id !== selected)
     .slice(0, chosen ? MATTERS_SHOWN - 1 : MATTERS_SHOWN);
   const shown = chosen ? [chosen, ...filtered] : filtered;
 
@@ -79,57 +76,59 @@ export const MatterPicker = ({
         value={search}
         type="search"
       />
-      {search.trim() !== "" && filtered.length === 0 ? (
+      {search.trim() !== "" && matching.length === 0 ? (
         <Text variant="caption">
           {tEmpty("noResults", { query: search.trim() })}
         </Text>
       ) : null}
-      <Rows>
-        {noneLabel === undefined ? null : (
-          <PickerRow
-            disabled={disabled}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: selected === null }}
-            onPress={() => {
-              onSelect(null);
-            }}
-            last={shown.length === 0}
-          >
-            <View className="flex-1">
-              <Text
-                className={inline ? "text-muted-foreground" : ""}
-                variant="rowTitle"
-              >
-                {noneLabel}
-              </Text>
-            </View>
-            {selected === null ? (
-              <CheckIcon color={ui.foreground} size={18} />
-            ) : null}
-          </PickerRow>
-        )}
-        {shown.map((matter, index) => (
-          <PickerRow
-            disabled={disabled}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: matter.id === selected }}
-            key={matter.id}
-            onPress={() => {
-              onSelect(matter.id);
-            }}
-            last={index === shown.length - 1}
-          >
-            <MatterTile matter={matter} />
-            <ListItemContent
-              description={matter.client?.displayName}
-              title={matter.name}
-            />
-            {matter.id === selected ? (
-              <CheckIcon color={ui.foreground} size={18} />
-            ) : null}
-          </PickerRow>
-        ))}
-      </Rows>
+      {noneLabel === undefined && shown.length === 0 ? null : (
+        <Rows>
+          {noneLabel === undefined ? null : (
+            <PickerRow
+              disabled={disabled}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: selected === null }}
+              onPress={() => {
+                onSelect(null);
+              }}
+              last={shown.length === 0}
+            >
+              <View className="flex-1">
+                <Text
+                  className={inline ? "text-muted-foreground" : ""}
+                  variant="rowTitle"
+                >
+                  {noneLabel}
+                </Text>
+              </View>
+              {selected === null ? (
+                <CheckIcon color={ui.foreground} size={18} />
+              ) : null}
+            </PickerRow>
+          )}
+          {shown.map((matter, index) => (
+            <PickerRow
+              disabled={disabled}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: matter.id === selected }}
+              key={matter.id}
+              onPress={() => {
+                onSelect(matter.id);
+              }}
+              last={index === shown.length - 1}
+            >
+              <MatterTile matter={matter} />
+              <ListItemContent
+                description={matter.client?.displayName}
+                title={matter.name}
+              />
+              {matter.id === selected ? (
+                <CheckIcon color={ui.foreground} size={18} />
+              ) : null}
+            </PickerRow>
+          ))}
+        </Rows>
+      )}
     </View>
   );
 };
