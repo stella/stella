@@ -106,7 +106,7 @@ test("a long error is cut and still says where it is from", () => {
 
 test("neither the size of the pieces nor what later tests print changes the record", async () => {
   await assertProperty(
-    "the flake gate records the same errors however the output arrives",
+    "neither the size of the pieces nor what later tests print changes the record",
     fc.property(
       fc.array(fc.integer({ min: 1, max: 200 }), {
         minLength: 1,
