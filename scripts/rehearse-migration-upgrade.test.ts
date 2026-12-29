@@ -70,10 +70,15 @@ test("the rehearsal step and job timeouts derive from the script's own budget", 
     SETUP_ALLOWANCE_MINUTES + Math.ceil((2 * budgetSeconds) / 60);
   expect(job.steps[stepIndex]?.["timeout-minutes"]).toBe(stepMinutes);
   // Each setup step before the rehearsal may run to its own deadline (its
-  // image pulls retry within it), so the job holds all of them in turn.
-  const setupMinutes = job.steps
-    .slice(0, stepIndex)
-    .reduce((total, setup) => total + (setup["timeout-minutes"] ?? 0), 0);
+  // image pulls retry within it), and so may the confirmation after it, so the
+  // job holds all of them in turn.
+  expect(job.steps[stepIndex + 1]?.name).toBe(
+    "Confirm production still serves the rehearsed release",
+  );
+  const setupMinutes = [
+    ...job.steps.slice(0, stepIndex),
+    ...job.steps.slice(stepIndex + 1, stepIndex + 2),
+  ].reduce((total, setup) => total + (setup["timeout-minutes"] ?? 0), 0);
   expect(job["timeout-minutes"]).toBe(
     stepMinutes + setupMinutes + JOB_SETUP_ALLOWANCE_MINUTES,
   );

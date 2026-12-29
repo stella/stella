@@ -316,7 +316,26 @@ running, keeps the unit held. With the rollout stopped, it reruns the full migra
 entrypoint to prove a fixed point with
 every online repair checked, and checks schema parity. Its summary records the
 base release and timings. `scripts/rehearse-migration-upgrade.sh` runs the rehearsal locally
-against an empty database.
+against an empty database, from the release named in `REHEARSAL_BASE_REF`.
+
+The job asks production which release it serves
+(`scripts/migration-rehearsal-base.ts`): two reads in a row must name the
+commit of one stable tag, or the job fails before the rehearsal starts. It
+reads again at the end. A promotion in between is a warning on a pull request
+and in the merge queue, and fails the rehearsal of a release candidate. While
+production gives no usable answer, the repository variable
+`MIGRATION_REHEARSAL_BASE` can name the base as `vX.Y.Z until
+YYYY-MM-DDTHH:MM:SSZ`, at most 24 hours ahead; an expired value, a later one or
+an unknown tag fails the job, and the summary says when the variable was used.
+Only whoever runs the promotion sets it. In any other repository the committed
+release record names the base, and production is not asked.
+
+That record, `apps/landing/src/data/changelog-release-dates.json`, runs one
+release behind: a release enters it with the next release pull request.
+`scripts/check-online-migration-lifecycle.ts` reads it on purpose. Do not make
+that check punctual without also checking that the pending online drain has
+finished: it looks only at the release, and an entry must not be finalized
+while its work is still being built.
 
 The CLI coupling gate refuses a pending changeset naming `@stll/cli`, a CLI
 version behind npm's `latest`, or a version equal to `latest` whose generated

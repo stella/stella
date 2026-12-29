@@ -1,13 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -149,21 +142,4 @@ test("resolves fixture promotions with network transports disabled", async () =>
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-});
-
-test("the migration rehearsal resolves its base from the offline release record", async () => {
-  const workflow = await readFile(
-    path.join(import.meta.dir, "../.github/workflows/ci.yml"),
-    "utf-8",
-  );
-  const start = workflow.indexOf("      - name: Resolve the promoted release");
-  const end = workflow.indexOf("\n      - name:", start + 1);
-  expect(start).toBeGreaterThanOrEqual(0);
-  expect(end).toBeGreaterThan(start);
-  const step = workflow.slice(start, end);
-
-  expect(step).toContain("scripts/resolve-promoted-release.ts --check");
-  expect(step).toContain("scripts/offline-network-preload.ts");
-  expect(step).not.toContain("curl");
-  expect(step).not.toContain("/ready");
 });

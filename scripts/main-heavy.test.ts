@@ -205,6 +205,7 @@ test("main heavy workflow dispatches exactly the validated commit through ci.yml
   expect(suites.with).toMatchObject({
     depth: "full",
     heavy_only: true,
+    release_candidate: `\${{ inputs.release_candidate == true }}`,
     sha: `\${{ needs.validate.outputs.sha }}`,
   });
   expect(mainWorkflow.jobs.validate.outputs?.["sha"]).toBe(

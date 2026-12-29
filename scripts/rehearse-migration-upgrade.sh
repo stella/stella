@@ -32,9 +32,10 @@
 # Inputs (environment):
 #   DATABASE_URL                       an EMPTY database (refused otherwise);
 #                                      every row written to it is disposable
-#   REHEARSAL_BASE_REF                 stable tag to upgrade from (vX.Y.Z);
-#                                      default: the latest production promotion
-#                                      in the committed release record
+#   REHEARSAL_BASE_REF                 stable tag to upgrade from (vX.Y.Z):
+#                                      the release the deployment serves.
+#                                      Required; CI asks production for it
+#                                      (scripts/migration-rehearsal-base.ts)
 #   REHEARSAL_BASE_IMAGE_REPOSITORY    default ghcr.io/stella/stella-api
 #   REHEARSAL_BASE_DATABASE_URL        DATABASE_URL as seen from inside the
 #                                      base image's container; default
@@ -98,22 +99,14 @@ now_ms() {
   bun -e 'console.log(Date.now())'
 }
 
-resolve_base_ref() {
-  if [[ -n "$base_ref" ]]; then
-    base_source="given"
-    return
-  fi
-  base_ref="$(bun --preload "$repo_root/scripts/offline-network-preload.ts" "$repo_root/scripts/resolve-promoted-release.ts" --check)"
-  base_source="committed release publication manifest"
-}
-
-base_source=""
-resolve_base_ref
+if [[ -z "$base_ref" ]]; then
+  fail "Set REHEARSAL_BASE_REF to the stable release tag the deployment serves (vX.Y.Z)."
+fi
 if [[ ! "$base_ref" =~ $stable_tag ]]; then
   fail "Could not resolve a stable base release to upgrade from (got '${base_ref}')."
 fi
 base_image="${image_repository}:${base_ref}"
-log "Base release: ${base_ref} (${base_source})"
+log "Base release: ${base_ref}"
 log "Refusing anything but an empty database"
 bun "$repo_root/scripts/migration-rehearsal-db.ts" assert-empty
 
@@ -421,7 +414,7 @@ boot_until_ready "$checkout_image" "$checkout_container"
   echo
   echo "| Step | Result |"
   echo "| --- | --- |"
-  echo "| Base release | \`${base_ref}\` (${base_source}) |"
+  echo "| Base release | \`${base_ref}\` |"
   echo "| Seed | ${seed_seconds}s |"
   echo "| Upgrade (\`migrate --online=finalized\`) | ${upgrade_seconds}s of ${budget}s, against a contending writer |"
   echo "| \`${base_ref}\` after the upgrade, before the drain | ready |"
