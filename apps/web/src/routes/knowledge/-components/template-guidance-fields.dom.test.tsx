@@ -513,9 +513,10 @@ test.each([
     const note = screen.getByLabelText(label);
     type(note, "My guidance");
     fireEvent.blur(note);
-    await waitFor(() => expect(guidance.toast).toHaveBeenCalled());
+    await finishWrites();
+    expect(guidance.toast).toHaveBeenCalled();
     guidance.answerWith(async () => null);
-    await guidance.changeElsewhere(field);
+    await act(async () => await guidance.changeElsewhere(field));
     guidance.switchTabs();
     const reopened = screen.getByLabelText(label);
     expect(reopened).toHaveProperty("value", "My guidance");
@@ -527,9 +528,8 @@ test.each([
     fireEvent.click(
       screen.getByRole("button", { name: messages.clauses.keepMyText }),
     );
-    await waitFor(() =>
-      expect(guidance.stored[field]).toBe("My revised guidance"),
-    );
+    await finishWrites();
+    expect(guidance.stored[field]).toBe("My revised guidance");
     await guidance.settled();
     expect(guidance.saves).toHaveLength(2);
     expect(screen.queryByText("Their guidance")).toBeNull();
