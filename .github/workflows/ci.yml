@@ -1798,6 +1798,9 @@ jobs:
         uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           persist-credentials: false
+          # One commit with all its files: fetching their contents at once
+          # saves the second round a blobless checkout makes.
+          filter: ""
           submodules: recursive
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
@@ -4975,6 +4978,9 @@ jobs:
         uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           persist-credentials: false
+          # One commit with all its files: fetching their contents at once
+          # saves the second round a blobless checkout makes.
+          filter: ""
           # The candidate image bundles the template-pack content submodule;
           # its runtime-asset smoke fails without it.
           submodules: true
@@ -6439,6 +6445,9 @@ jobs:
         uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           persist-credentials: false
+          # One commit with all its files: fetching their contents at once
+          # saves the second round a blobless checkout makes.
+          filter: ""
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           submodules: true
 
