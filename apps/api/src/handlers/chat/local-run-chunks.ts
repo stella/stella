@@ -14,7 +14,8 @@ import {
   boundHarnessTranscript,
   HARNESS_CONTINUATION_EVENT,
 } from "@stll/agent-engine";
-import { AI_FAILURE_CODES } from "@stll/api-contract";
+import { AI_FAILURE_CODES, isAIFailureCode } from "@stll/api-contract";
+import type { AIFailureCode } from "@stll/api-contract";
 import {
   AGENT_HARNESSES,
   harnessSessionIdEvent,
@@ -1023,7 +1024,7 @@ const runFinishedChunks = (
   });
 
 type HarnessError = {
-  code: string;
+  code: AIFailureCode;
   message: string;
   limit: ChatLocalRunLimit | undefined;
 };
@@ -1398,6 +1399,11 @@ const createRunNotices = (rewrite: RewriteContext) => {
 };
 
 type RunNotices = ReturnType<typeof createRunNotices>;
+
+/** The failure a computer names. A code this contract does not list is not a
+ *  reason the chat can act on. */
+const harnessFailureCode = (code: string | undefined): AIFailureCode =>
+  isAIFailureCode(code) ? code : AI_FAILURE_CODES.local_runner_failed;
 
 /**
  * Why a failed run ended the turn: the outcome's own failure, else the
@@ -2207,7 +2213,7 @@ const foldAdoptedRead = async ({
       }
       if (chunk.type === EventType.RUN_ERROR) {
         read.harnessError = {
-          code: chunk.code ?? AI_FAILURE_CODES.local_runner_failed,
+          code: harnessFailureCode(chunk.code),
           message: chunk.message,
           limit: limitOfRunError(chunk),
         };
@@ -2882,7 +2888,7 @@ async function* readRunChunks({
             }
             if (chunk.type === EventType.RUN_ERROR) {
               harnessError = {
-                code: chunk.code ?? AI_FAILURE_CODES.local_runner_failed,
+                code: harnessFailureCode(chunk.code),
                 message: chunk.message,
                 limit: limitOfRunError(chunk),
               };

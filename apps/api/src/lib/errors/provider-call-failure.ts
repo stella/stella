@@ -1,4 +1,6 @@
 import type { AIErrorKind } from "@stll/api-contract";
+import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
+import type { ProviderSetupErrorCode } from "@stll/api-contract/provider-setup";
 
 import {
   classifyAIError,
@@ -151,6 +153,33 @@ export const providerFailureKind = (evidence: unknown): AIErrorKind => {
   return transport ? "provider_unavailable" : kind;
 };
 
+/** What a refusal of the organization's own provider setup is about: the key,
+ * the account's money, or the model the key may use. */
+const PROVIDER_SETUP_FAILURE_KIND = {
+  [PROVIDER_SETUP_ERROR_CODE.anthropicWorkspaceRequired]:
+    "provider_credentials_rejected",
+  [PROVIDER_SETUP_ERROR_CODE.anthropicSubscriptionToken]:
+    "provider_credentials_rejected",
+  [PROVIDER_SETUP_ERROR_CODE.anthropicNoCredits]: "provider_billing",
+  [PROVIDER_SETUP_ERROR_CODE.anthropicKeyDisabled]:
+    "provider_credentials_rejected",
+  [PROVIDER_SETUP_ERROR_CODE.anthropicOrganizationRestricted]:
+    "provider_credentials_rejected",
+  [PROVIDER_SETUP_ERROR_CODE.anthropicRetentionRequired]: "model_unavailable",
+  [PROVIDER_SETUP_ERROR_CODE.openaiProjectOrganizationMismatch]:
+    "provider_credentials_rejected",
+  [PROVIDER_SETUP_ERROR_CODE.openaiInsufficientQuota]: "provider_billing",
+  [PROVIDER_SETUP_ERROR_CODE.googleApiNotEnabled]: "model_unavailable",
+  [PROVIDER_SETUP_ERROR_CODE.googleKeyRestricted]:
+    "provider_credentials_rejected",
+  [PROVIDER_SETUP_ERROR_CODE.openrouterNoCredits]: "provider_billing",
+  [PROVIDER_SETUP_ERROR_CODE.azureModelNotEnabled]: "model_unavailable",
+  [PROVIDER_SETUP_ERROR_CODE.bedrockModelNotEnabled]: "model_unavailable",
+} as const satisfies Record<
+  ProviderSetupErrorCode,
+  Exclude<AIErrorKind, "unknown">
+>;
+
 type CreateProviderCallErrorOptions = {
   model: Pick<ResolvedTanStackTextModelInfo, "provider" | "keySource">;
   evidence: unknown;
@@ -174,12 +203,20 @@ export const createProviderCallError = ({
     code: providerCallErrorCode(code) ?? "internal_error",
     cause: providerEvidence,
   });
+  const providerDiagnostic = createProviderDiagnostic({ model, evidence });
+  const kind = providerFailureKind(input);
+  // Only the organization's own key has a diagnostic: a setup refusal of an
+  // instance key stays unknown, for whoever runs the instance to see.
+  const setupCode = providerDiagnostic?.code ?? null;
   return new ProviderCallError({
     model,
     status,
-    providerDiagnostic: createProviderDiagnostic({ model, evidence }),
+    providerDiagnostic,
     code: providerCallErrorCode(code) ?? "provider_error",
-    kind: providerFailureKind(input),
+    kind:
+      kind === "unknown" && setupCode !== null
+        ? PROVIDER_SETUP_FAILURE_KIND[setupCode]
+        : kind,
     facts: providerFailureFacts(input),
     requestId: providerRequestIdFrom(evidence),
     retryAfterMs: providerRetryDelayMs(evidence),
