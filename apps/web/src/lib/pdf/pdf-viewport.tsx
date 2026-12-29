@@ -25,7 +25,7 @@ import { usePDFFitToWidth } from "@/lib/pdf/hooks/use-pdf-fit-to-width";
 import { usePDFWheelZoom } from "@/lib/pdf/hooks/use-pdf-wheel-zoom";
 import { useTextSelection } from "@/lib/pdf/hooks/use-text-selection";
 import { PDFBrowserUnsupported } from "@/lib/pdf/pdf-browser-unsupported";
-import { usePDFStore } from "@/lib/pdf/pdf-context";
+import { usePDFRecovery, usePDFStore } from "@/lib/pdf/pdf-context";
 import { PDF_PAGE_INLINE_INSET_PX } from "@/lib/pdf/pdf-fit-width.logic";
 import { PDF_BANNER_HEIGHT } from "@/lib/pdf/pdf-layout.logic";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
@@ -86,6 +86,7 @@ export const PDFViewport = ({
   password: initialPassword,
   ...contentProps
 }: PDFViewportProps) => {
+  const recovery = usePDFRecovery();
   const [password, setPassword] = useState(initialPassword);
 
   // Re-sync local password to the initialPassword prop using React's
@@ -116,7 +117,7 @@ export const PDFViewport = ({
   }
 
   if (result.error.code === "BROWSER_UNSUPPORTED") {
-    return <PDFBrowserUnsupported />;
+    return <PDFBrowserUnsupported>{recovery?.download}</PDFBrowserUnsupported>;
   }
 
   if (
@@ -377,6 +378,7 @@ const PDFPasswordPrompt = ({
   onSubmit,
   incorrectPassword,
 }: PDFPasswordPromptProps) => {
+  const download = usePDFRecovery()?.download;
   const id = useId();
   const t = useTranslations();
   const [value, setValue] = useState("");
@@ -418,6 +420,7 @@ const PDFPasswordPrompt = ({
           pendingLabel={t("common.loading")}
         />
       </Form>
+      {download}
     </div>
   );
 };

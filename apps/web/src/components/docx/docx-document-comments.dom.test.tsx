@@ -1028,12 +1028,35 @@ describe("a change asked for while the document is locked", () => {
       replyAskedFor: first,
     });
     await approveReply();
-    // The editor says so in the document's place, the notice about the reply
-    // in the same words.
-    await waitFor(() =>
-      expect(screen.getAllByText(LOAD_FAILED).length).toBe(2),
-    );
-    await waitFor(() => expect(offersApproval()).toBe(true));
+    await screen.findByText(englishMessages.fileDetail.displayUnavailable);
+    await screen.findByText(LOAD_FAILED);
+    const allow = await screen.findByRole("button", {
+      name: englishMessages.chat.approval.allowOnce,
+    });
+    expect(allow.getAttribute("aria-disabled")).toBe("true");
+    const deny = screen.getByRole("button", {
+      name: englishMessages.chat.approval.deny,
+    });
+    expect(deny.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {
+      allow.click();
+      deny.click();
+    });
+    expect(opened.answersPosted()).toBe(0);
+    expect(opened.uploads).toHaveLength(0);
+    const retry = screen.getByRole("button", {
+      name: englishMessages.common.tryAgain,
+    });
+    await act(async () => {
+      retry.click();
+    });
+    await screen.findByText(englishMessages.fileDetail.displayUnavailable);
+    expect(
+      screen
+        .getByRole("button", { name: englishMessages.chat.approval.allowOnce })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+    expect(opened.uploads).toHaveLength(0);
     expect(opened.answersPosted()).toBe(0);
   });
 

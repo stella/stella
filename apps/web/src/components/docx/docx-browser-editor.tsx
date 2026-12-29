@@ -27,9 +27,11 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
+
+import { DocumentUnavailable } from "@/components/viewer/document-unavailable";
 import "@stll/folio-react/editor.css";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 
 import { useDocxWheelZoom } from "@/components/docx-preview-zoom";
@@ -148,6 +150,7 @@ type DocxBrowserEditorBaseProps = {
 type DocxBrowserEditorProps = DocxBrowserEditorBaseProps;
 
 type DocxBrowserEditorContentProps = DocxBrowserEditorProps & {
+  retryingRead: boolean;
   evidenceReferencesDialogState: EvidenceReferencesDialogState;
   onEvidenceReferencesDialogStateChange: (
     state: EvidenceReferencesDialogState,
@@ -157,6 +160,12 @@ type DocxBrowserEditorContentProps = DocxBrowserEditorProps & {
 
 export const DocxBrowserEditor = (props: DocxBrowserEditorProps) => {
   const { entityId, errorFallback, fieldId, onError, workspaceId } = props;
+  // The editor itself remounts on a query retry. Keep the retry tied to
+  // this file until it reports the replacement document on screen.
+  const [retryingRead, setRetryingRead] = useKeyedState(
+    docxEditorHostKey({ workspaceId, entityId, fileFieldId: fieldId }),
+    false,
+  );
   const [evidenceReferencesDialogState, setEvidenceReferencesDialogState] =
     useState<EvidenceReferencesDialogState>("closed");
   // Outside the suspense boundary, so a refusal's prompt outlives the editor
@@ -166,14 +175,32 @@ export const DocxBrowserEditor = (props: DocxBrowserEditorProps) => {
   return (
     <QuerySuspenseBoundary
       area="docx-browser-editor"
-      errorFallback={errorFallback ?? defaultDocxBrowserEditorErrorFallback}
-      suspenseFallback={<DocxBrowserEditorPendingFallback {...props} />}
+      errorFallback={({ reset }) => (
+        <UnavailableEditorReport document={props}>
+          {(errorFallback ?? defaultDocxBrowserEditorErrorFallback)({
+            reset: () => {
+              setRetryingRead(true);
+              reset();
+            },
+          })}
+        </UnavailableEditorReport>
+      )}
+      suspenseFallback={
+        retryingRead ? (
+          <UnavailableEditorReport document={props}>
+            <DocxBrowserEditorPendingFallback {...props} />
+          </UnavailableEditorReport>
+        ) : (
+          <DocxBrowserEditorPendingFallback {...props} />
+        )
+      }
       onError={onError}
       resetKeys={[workspaceId, fieldId]}
     >
       <RenderStormRegion name="docx-browser-editor">
         <DocxBrowserEditorContent
           {...props}
+          retryingRead={retryingRead}
           evidenceReferencesDialogState={evidenceReferencesDialogState}
           onEvidenceReferencesDialogStateChange={
             setEvidenceReferencesDialogState
@@ -208,30 +235,18 @@ const useHeldOpenReport = (
   }, [isHeldOpen, onUnlockedChange]);
 };
 
-const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
+const useDocxEditingSource = (props: DocxBrowserEditorContentProps) => {
   const {
     workspaceId,
     entityId,
-    evidenceReferencesDialogState,
     fieldId,
     propertyId,
-    actionBarControls,
     canUnlock,
     collaboration,
     isEditing = true,
     onClose,
     onCompatibilityChange,
-    onBlockedUnlock,
-    onEvidenceReferencesDialogStateChange,
-    onUnlockedChange,
-    scaleOffset = 0,
-    showActionBar = true,
-    surface,
   } = props;
-  const editorRef = useRef<DocxEditorRef>(null);
-  const attachEditor = useDocxOpenTiming({ editorRef, fieldId, surface });
-  const containerRef = useRef<HTMLDivElement>(null);
-  const view = useDocxEditorView({ editorRef, entityId, fieldId, workspaceId });
   const pendingEditRequestRef = useRef(false);
   const optimisticPreviewRef = useRef<OptimisticPreviewFile | null>(null);
   const finalizedBufferRef = useRef<ArrayBuffer | null>(null);
@@ -239,15 +254,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   const hasSessionChangesRef = useRef(false);
   const preservedLoadedBufferRef = useRef<PreservedLoadedBuffer | null>(null);
   const editTargetKey = `${workspaceId}:${entityId}:${propertyId}:${fieldId}`;
-  const [autosaveStatus, setAutosaveStatus] =
-    useState<AutosaveStatus>("synced");
-  const { composedContainerRef, find, targetZoom, zoomMode } =
-    useDocxEditorViewport({
-      containerRef,
-      editorRef,
-      scaleOffset,
-      surface,
-    });
   const { isPlaceholderData: isPreviewPlaceholderData, previewFile } =
     useDocxPreviewFile({
       fieldId,
@@ -318,12 +324,103 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     state,
   });
   /* oxlint-enable react/refs */
-  const { documentLoad, editorKey, noteDocumentLoaded, noteEditorError } =
-    useShownDocument({
-      collaborationSession,
-      editorBuffer,
-      previewFile,
+  const {
+    documentLoad,
+    loadError,
+    reviewUnavailable,
+    retryDocument,
+    editorKey,
+    noteDocumentLoaded,
+    noteEditorError,
+  } = useShownDocument({
+    retryingRead: props.retryingRead,
+    collaborationSession,
+    editorBuffer,
+    previewFile,
+  });
+
+  return {
+    pendingEditRequestRef,
+    optimisticPreviewRef,
+    finalizedBufferRef,
+    lastEditingBufferRef,
+    hasSessionChangesRef,
+    preservedLoadedBufferRef,
+    previewFile,
+    compatibility,
+    handleCompatibilityChange,
+    collaborationRuntime,
+    activeCollaboration,
+    collaborationSession,
+    collaborationState,
+    editSession,
+    state,
+    editorBuffer,
+    documentLoad,
+    loadError,
+    reviewUnavailable,
+    retryDocument,
+    editorKey,
+    noteDocumentLoaded,
+    noteEditorError,
+  };
+};
+
+const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
+  const {
+    workspaceId,
+    entityId,
+    evidenceReferencesDialogState,
+    fieldId,
+    actionBarControls,
+    canUnlock,
+    isEditing = true,
+    onClose,
+    onBlockedUnlock,
+    onEvidenceReferencesDialogStateChange,
+    onUnlockedChange,
+    scaleOffset = 0,
+    showActionBar = true,
+    surface,
+  } = props;
+  const editorRef = useRef<DocxEditorRef>(null);
+  const attachEditor = useDocxOpenTiming({ editorRef, fieldId, surface });
+  const containerRef = useRef<HTMLDivElement>(null);
+  const view = useDocxEditorView({ editorRef, entityId, fieldId, workspaceId });
+  const [autosaveStatus, setAutosaveStatus] =
+    useState<AutosaveStatus>("synced");
+  const { composedContainerRef, find, targetZoom, zoomMode } =
+    useDocxEditorViewport({
+      containerRef,
+      editorRef,
+      scaleOffset,
+      surface,
     });
+  const {
+    pendingEditRequestRef,
+    optimisticPreviewRef,
+    finalizedBufferRef,
+    lastEditingBufferRef,
+    hasSessionChangesRef,
+    preservedLoadedBufferRef,
+    previewFile,
+    compatibility,
+    handleCompatibilityChange,
+    collaborationRuntime,
+    activeCollaboration,
+    collaborationSession,
+    collaborationState,
+    editSession,
+    state,
+    editorBuffer,
+    documentLoad,
+    loadError,
+    reviewUnavailable,
+    retryDocument,
+    editorKey,
+    noteDocumentLoaded,
+    noteEditorError,
+  } = useDocxEditingSource(props);
 
   const opening = useDocxEditOpening({
     canUnlock,
@@ -430,6 +527,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     collaborationState,
     hostKey: docxEditorHostKey({ workspaceId, entityId, fileFieldId: fieldId }),
     isBlocked: blockingError !== null,
+    unreadable: reviewUnavailable,
     leave: handleFinalize,
     opening,
     surface,
@@ -460,6 +558,24 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     return loadingFallback;
   }
 
+  // A stored draft can fail after the original opened. Keep that chat and
+  // any unanswered approval attached to the same document throughout retry.
+  const draftOpen = activeDraft(state) !== null && compatibility !== null;
+  const recovery = loadError ? (
+    <DocumentUnavailable
+      key={editorKey}
+      file={{
+        workspaceId,
+        entityId,
+        fieldId,
+        fileName: previewFile.fileName,
+      }}
+      retry={retryDocument}
+      error={loadError}
+      previewOnly={draftOpen}
+      word
+    />
+  ) : null;
   return (
     <div
       ref={composedContainerRef}
@@ -482,58 +598,72 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         leaving={leaving}
         onReopen={opening.reopenReleasedSession}
       />
-      <DocxSuggestionsStatus document={props} editorRef={editorRef} />
-      {find.isOpen && <DocxFindBar find={find} />}
-      <DocxEditorAiOverlay
-        key={`ai-${previewFile.fileId}`}
-        closing={autosave.isClosing}
-        onEditAttempt={opening.handleLockedEditAttempt}
-        citationCheckCard={view.citationCheckCard}
-        canSafelyEdit={compatibility?.canSafelyEdit}
-        canUnlock={canUnlock}
-        editorRef={editorRef}
-        entityId={entityId}
-        fieldId={fieldId}
-        fileName={previewFile.fileName}
-        isUnlocked={canEdit}
-        requestEditMode={requestEditMode}
-        workspaceId={workspaceId}
-      >
-        <CommentedDocxEditor
-          key={editorKey}
-          ref={editorHandle}
-          commentHolder={commentHolder(state, collaborationSession)}
-          workspaceId={workspaceId}
-          accessibleName={previewFile.fileName}
-          autoOpenReviewSidebar={false}
-          // Docked, the pane has a find bar of its own and no Folio binding
-          // may answer beside it. Full view keeps Folio's bindings for a
-          // press inside the editor; the registry covers the rest.
-          keyboardShortcuts={surface === "inspector" ? "none" : "editor"}
-          className="folio-docx-preview folio-peek h-full"
-          documentBuffer={editorBuffer}
-          initialZoom={zoomMode === "fit-width" ? "fit-width" : targetZoom}
-          mode={canEdit ? editorMode : "viewing"}
-          onModeChange={handleEditorModeChange}
-          onCompatibilityChange={(next) => {
-            noteDocumentLoaded();
-            handleCompatibilityChange(next);
-          }}
-          onError={noteEditorError}
-          {...view.editorProps}
-          {...historyProps}
-          derivedFields={evidence.derivedFields}
-          showToolbar={showActionBar || opening.showsEditTools}
-          toolbarExtra={toolbarExtra}
-          onChange={view.editorChange(
-            isUnlocked ? autosave.handleChange : null,
-          )}
-          onReadonlyEditAttempt={handleReadonlyEditAttempt}
-          {...givenEditorOptions(props, activeCollaboration)}
-          loadingIndicator={loadingFallback}
-          preserveDocumentWhileLoading
-        />
-      </DocxEditorAiOverlay>
+      {recovery && !draftOpen ? (
+        recovery
+      ) : (
+        <>
+          <DocxSuggestionsStatus document={props} editorRef={editorRef} />
+          {find.isOpen && <DocxFindBar find={find} />}
+          <DocxEditorAiOverlay
+            waitingForDraft={
+              reviewUnavailable || (draftOpen && documentLoad !== "shown")
+            }
+            key={`ai-${previewFile.fileId}`}
+            closing={autosave.isClosing}
+            onEditAttempt={opening.handleLockedEditAttempt}
+            citationCheckCard={view.citationCheckCard}
+            canSafelyEdit={compatibility?.canSafelyEdit}
+            canUnlock={canUnlock}
+            editorRef={editorRef}
+            entityId={entityId}
+            fieldId={fieldId}
+            fileName={previewFile.fileName}
+            isUnlocked={canEdit}
+            requestEditMode={requestEditMode}
+            workspaceId={workspaceId}
+          >
+            {recovery ?? (
+              <CommentedDocxEditor
+                key={editorKey}
+                ref={editorHandle}
+                commentHolder={commentHolder(state, collaborationSession)}
+                workspaceId={workspaceId}
+                accessibleName={previewFile.fileName}
+                autoOpenReviewSidebar={false}
+                // Docked, the pane has a find bar of its own and no Folio binding
+                // may answer beside it. Full view keeps Folio's bindings for a
+                // press inside the editor; the registry covers the rest.
+                keyboardShortcuts={surface === "inspector" ? "none" : "editor"}
+                className="folio-docx-preview folio-peek h-full"
+                documentBuffer={editorBuffer}
+                initialZoom={
+                  zoomMode === "fit-width" ? "fit-width" : targetZoom
+                }
+                mode={canEdit ? editorMode : "viewing"}
+                onModeChange={handleEditorModeChange}
+                onCompatibilityChange={(next) => {
+                  if (noteDocumentLoaded()) {
+                    handleCompatibilityChange(next);
+                  }
+                }}
+                onError={noteEditorError}
+                {...view.editorProps}
+                {...historyProps}
+                derivedFields={evidence.derivedFields}
+                showToolbar={showActionBar || opening.showsEditTools}
+                toolbarExtra={toolbarExtra}
+                onChange={view.editorChange(
+                  isUnlocked ? autosave.handleChange : null,
+                )}
+                onReadonlyEditAttempt={handleReadonlyEditAttempt}
+                {...givenEditorOptions(props, activeCollaboration)}
+                loadingIndicator={loadingFallback}
+                preserveDocumentWhileLoading
+              />
+            )}
+          </DocxEditorAiOverlay>
+        </>
+      )}
     </div>
   );
 };
@@ -593,7 +723,7 @@ const resolveAndPreserveDocxEditorBuffer = ({
 
 type ReportEditorDocumentOptions = Pick<
   Parameters<typeof useReportDocxDocument>[0],
-  "hostKey" | "leave" | "surface" | "openCopy"
+  "hostKey" | "leave" | "surface" | "openCopy" | "unreadable"
 > &
   Pick<
     Parameters<typeof resolveDocxDocumentStatus>[0],
@@ -701,6 +831,28 @@ const DocxEditorBlockingErrorMessage = ({
       title={title}
     />
   );
+};
+
+// A failed initial read can stop before the hosted editor mounts. While the
+// boundary owns the slot, its header and inspector must not offer Review.
+const UnavailableEditorReport = ({
+  document: { workspaceId, entityId, fieldId, surface },
+  children,
+}: {
+  document: DocxBrowserEditorProps;
+  children: ReactNode;
+}): ReactNode => {
+  const hostKey = docxEditorHostKey({
+    workspaceId,
+    entityId,
+    fileFieldId: fieldId,
+  });
+  useExternalSyncEffect(() => {
+    const { setReport, clearReport } = useDocxDocumentStatusStore.getState();
+    setReport(hostKey, { unreadable: true, status: null, surface, room: null });
+    return () => clearReport(hostKey);
+  }, [hostKey, surface]);
+  return children;
 };
 
 const defaultDocxBrowserEditorErrorFallback = ({

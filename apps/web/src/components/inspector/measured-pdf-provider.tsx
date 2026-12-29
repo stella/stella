@@ -4,10 +4,11 @@ import type { PropsWithChildren } from "react";
 import { useObservedValue } from "@stll/ui/effects-dom";
 
 import type { ViewerSurface } from "@/components/viewer/recoverable-viewer-boundary";
-import { PDFProvider } from "@/lib/pdf/pdf-context";
+import { type PDFFileRecovery, PDFProvider } from "@/lib/pdf/pdf-context";
 import type { PDFPageFallback } from "@/lib/pdf/pdf-page";
 
 export type MeasuredPdfProviderProps = PropsWithChildren<{
+  recovery?: PDFFileRecovery | undefined;
   active: boolean;
   fallback?: PDFPageFallback | undefined;
   fieldId: string;
@@ -18,6 +19,7 @@ export type MeasuredPdfProviderProps = PropsWithChildren<{
 }>;
 
 export const MeasuredPdfProvider = ({
+  recovery,
   active,
   children,
   fallback,
@@ -67,6 +69,7 @@ export const MeasuredPdfProvider = ({
         (fallback?.suspense ?? null)
       ) : (
         <PDFProvider
+          recovery={recovery}
           fieldId={fieldId}
           fitToWidth={initialFitWidth}
           initialScaleOffset={initialScaleOffset}

@@ -335,6 +335,10 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { useDocxEditorHostStore } =
   await import("@/components/docx/docx-editor-host-store");
+const { useDocxDocumentStatusStore } =
+  await import("@/components/docx/docx-document-status-store");
+const { docxEditorHostKey } =
+  await import("@/components/docx/docx-editor-host.logic");
 const { FileTabPanel } = await import("./file-tab-panel");
 const { dataBoxPreviewOptions, emailHtmlPreviewOptions, fileOptions } =
   await import("@/lib/files/queries");
@@ -443,6 +447,40 @@ test("an inactive full-view review waits for tab activation before loading histo
   await waitFor(() => {
     expect(reviewRequests).toEqual(["runs", "parties"]);
   });
+});
+
+test("a review selected before Word failed cannot start on activation", async () => {
+  const mounted = renderFileTab({
+    ...docxTab,
+    metadataLane: "expanded",
+    facet: "playbook",
+  });
+  const activate = await mounted.findByTestId("activate-review");
+  const key = docxEditorHostKey({
+    workspaceId: WORKSPACE_ID,
+    entityId: ENTITY_ID,
+    fileFieldId: DOCX_FIELD_ID,
+  });
+  const store = useDocxDocumentStatusStore.getState();
+  try {
+    await act(async () => {
+      store.setReport(key, {
+        unreadable: true,
+        surface: "fullView",
+        status: null,
+        room: null,
+      });
+    });
+    await act(async () => {
+      fireEvent.click(activate);
+    });
+    expect(mounted.queryByTestId("activate-review")).toBeNull();
+    expect(reviewRequests).toHaveLength(0);
+  } finally {
+    await act(async () => {
+      store.clearReport(key);
+    });
+  }
 });
 
 test("native DOCX keeps the host registry and editor inside the render budget", async () => {
