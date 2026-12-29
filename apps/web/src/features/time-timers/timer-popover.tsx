@@ -208,7 +208,8 @@ const TimerPanel = ({
   const canDelete = usePermissions({ timeEntry: ["delete"] });
   const items = timers.data?.pages.flatMap((page) => page.items);
   const canLog = canUpdate && start.type === "offered";
-  const hasMainAction = canLog && shownTimer(items ?? []) !== undefined;
+  // Undefined where none was read, as well as where the person has none.
+  const lead = items === undefined ? undefined : shownTimer(items);
   const matterById = new Map(
     matters.data?.workspaces.map((matter): [string, typeof matter] => [
       matter.id,
@@ -250,56 +251,69 @@ const TimerPanel = ({
       return (
         <>
           <TimerReadStatus matters={matters} timers={timers} />
-          <TimerList
-            actions={{
-              busyReason: commandPending ? t("common.saving") : null,
-              logDisabledReason: matters.isPending ? t("common.loading") : null,
-              onDiscard: canDelete
-                ? (timer) => openStep({ type: "discard", timer })
-                : undefined,
-              onLog: canLog
-                ? (timer) => openStep({ type: "log", timer })
-                : undefined,
-              onToggle: canUpdate ? (timer) => toggle(timer) : undefined,
-            }}
-            matterOf={matterOf}
-            error={mutation.error}
-            mainAction={entry}
-            timers={items ?? []}
-          >
-            {start.type === "offered" && (
-              <Button
-                // The icon, not its box, stands on the text's edge.
-                className="-ms-2.5"
-                disabled={commandPending || start.refusal !== null}
-                disabledReason={start.refusal ?? t("common.saving")}
-                onClick={containedEventHandler(() =>
-                  openStep({ type: "start" }),
-                )}
-                ref={hasMainAction ? undefined : entry}
-                variant="ghost"
-              >
-                <PlusIcon />
-                {t("billing.startTimer")}
-              </Button>
+          <div className="flex flex-col">
+            {items !== undefined && (
+              <TimerList
+                actions={{
+                  busyReason: commandPending ? t("common.saving") : null,
+                  logDisabledReason: matters.isPending
+                    ? t("common.loading")
+                    : null,
+                  onDiscard: canDelete
+                    ? (timer) => openStep({ type: "discard", timer })
+                    : undefined,
+                  onLog: canLog
+                    ? (timer) => openStep({ type: "log", timer })
+                    : undefined,
+                  onToggle: canUpdate ? (timer) => toggle(timer) : undefined,
+                }}
+                matterOf={matterOf}
+                error={mutation.error}
+                mainAction={entry}
+                timers={items}
+              />
             )}
-            {timers.hasNextPage && (
-              <Button
-                disabled={timers.isFetchingNextPage}
-                disabledReason={t("common.loading")}
-                onClick={() =>
-                  detached(timers.fetchNextPage(), "global-timer.load-more")
-                }
-                variant="ghost"
-              >
-                {t(
-                  timers.isFetchingNextPage
-                    ? "common.loading"
-                    : "common.loadMore",
-                )}
-              </Button>
-            )}
-          </TimerList>
+            {/* The buttons bring their own height: the edge below gives some up. */}
+            <div
+              className={cn(
+                "-mb-2 flex items-center justify-between gap-2 empty:hidden",
+                lead !== undefined && "border-t pt-2",
+              )}
+            >
+              {start.type === "offered" && (
+                <Button
+                  // The icon, not its box, stands on the text's edge.
+                  className="-ms-2.5"
+                  disabled={commandPending || start.refusal !== null}
+                  disabledReason={start.refusal ?? t("common.saving")}
+                  onClick={containedEventHandler(() =>
+                    openStep({ type: "start" }),
+                  )}
+                  ref={canLog && lead !== undefined ? undefined : entry}
+                  variant="ghost"
+                >
+                  <PlusIcon />
+                  {t("billing.startTimer")}
+                </Button>
+              )}
+              {timers.hasNextPage && (
+                <Button
+                  disabled={timers.isFetchingNextPage}
+                  disabledReason={t("common.loading")}
+                  onClick={() =>
+                    detached(timers.fetchNextPage(), "global-timer.load-more")
+                  }
+                  variant="ghost"
+                >
+                  {t(
+                    timers.isFetchingNextPage
+                      ? "common.loading"
+                      : "common.loadMore",
+                  )}
+                </Button>
+              )}
+            </div>
+          </div>
         </>
       );
     case "discard":
@@ -398,38 +412,37 @@ const TimerReadStatus = ({ timers, matters }: TimerReadStatusProps) => {
 
 type TimerListProps = {
   actions: TimerActions;
-  /** What the panel offers besides the timers, on its last line. */
-  children: ReactNode;
   error: Error | null;
   mainAction: RefObject<HTMLButtonElement | null>;
   matterOf: (timer: TimeTimer) => MatterIdentity | undefined;
+  /** As read: a list that could not be read has no place here. */
   timers: TimeTimer[];
 };
 
 /** The timer the shell shows, in full, over the person's other timers. */
 const TimerList = ({
   actions,
-  children,
   error,
   mainAction,
   matterOf,
   timers,
 }: TimerListProps) => {
   const lead = shownTimer(timers);
-  const others = timers.filter((timer) => timer.id !== lead?.id);
+  if (lead === undefined) {
+    return null;
+  }
+  const others = timers.filter((timer) => timer.id !== lead.id);
   return (
-    <div className="flex flex-col">
-      {lead !== undefined && (
-        <div className="flex flex-col gap-3 pb-4">
-          <LeadTimer
-            actions={actions}
-            mainAction={mainAction}
-            matter={matterOf(lead)}
-            timer={lead}
-          />
-          <TimerError error={error} />
-        </div>
-      )}
+    <>
+      <div className="flex flex-col gap-3 pb-4">
+        <LeadTimer
+          actions={actions}
+          mainAction={mainAction}
+          matter={matterOf(lead)}
+          timer={lead}
+        />
+        <TimerError error={error} />
+      </div>
       {others.length > 0 && (
         <ul className="divide-y border-t">
           {others.map((timer) => (
@@ -442,16 +455,7 @@ const TimerList = ({
           ))}
         </ul>
       )}
-      {/* The buttons bring their own height, so the edge below gives some up. */}
-      <div
-        className={cn(
-          "-mb-2 flex items-center justify-between gap-2 empty:hidden",
-          lead !== undefined && "border-t pt-2",
-        )}
-      >
-        {children}
-      </div>
-    </div>
+    </>
   );
 };
 
