@@ -51,7 +51,11 @@ const previewUnits = (
         links.set(key, members[0]);
         return;
       }
-      for (const item of unitOf.get(earlier) ?? []) {
+      const linked = unitOf.get(earlier);
+      if (linked === undefined) {
+        return;
+      }
+      for (const item of linked) {
         unit.add(item);
       }
     };
@@ -60,8 +64,9 @@ const previewUnits = (
         continue;
       }
       link(`block:${folioOperationBlockId(op)}`);
-      if ("moveId" in op && op.moveId !== undefined) {
-        link(`move:${op.moveId}`);
+      const moveId = "moveId" in op ? op.moveId : undefined;
+      if (moveId !== undefined) {
+        link(`move:${moveId}`);
       }
     }
     for (const item of unit) {

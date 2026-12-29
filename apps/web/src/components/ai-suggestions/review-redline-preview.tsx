@@ -48,7 +48,7 @@ type RedlinePreviewProps = {
   rejected: boolean;
 };
 
-export const RedlinePreview = ({
+const RedlinePreview = ({
   preview,
   srSummary,
   rejected,
