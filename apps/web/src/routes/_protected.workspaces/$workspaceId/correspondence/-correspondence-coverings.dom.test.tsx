@@ -199,6 +199,24 @@ test("a message without text shows its files and no empty text", async () => {
   ).toBeNull();
 });
 
+test("a formatted message shows what its plain part lacks", async () => {
+  const html = "<p>By <s>Monday</s> Friday</p>";
+  const plain = detail(WITH_TEXT, "By Monday Friday", []);
+  answerReads(
+    new Map([
+      [WITH_TEXT, { ...plain, record: { ...plain.record, bodyHtml: html } }],
+    ]),
+  );
+  await show(COVERINGS);
+
+  fireEvent.click(row("Jana Weber"));
+
+  const frame = await screen.findByTitle(en.emailViewer.bodyTitle);
+  expect(frame.getAttribute("srcdoc")).toBe(html);
+  expect(frame.getAttribute("sandbox")).toBe("");
+  expect(screen.queryByText("By Monday Friday")).toBeNull();
+});
+
 test("a message that cannot be read says so in its row and is read again on request", async () => {
   const answers = new Map<string, unknown>();
   const reads = answerReads(answers);

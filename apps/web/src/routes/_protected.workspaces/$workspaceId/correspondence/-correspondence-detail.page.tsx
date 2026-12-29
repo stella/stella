@@ -131,7 +131,9 @@ const Message = ({ message, workspaceId }: MessageProps) => {
         </Suspense>
       )}
       <MessageHead message={message} workspaceId={workspaceId} />
-      {record.channel !== "data_box" && <MessageBody record={record} />}
+      {record.channel !== "data_box" && (
+        <MessageBody place="page" record={record} />
+      )}
       <AttachmentFilingNotice
         expected={record.dataBox?.expectedAttachmentCount}
         linked={attachments.length}

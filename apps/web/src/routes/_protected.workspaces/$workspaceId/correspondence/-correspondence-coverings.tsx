@@ -145,7 +145,7 @@ const CoveringMessage = ({
   return (
     <>
       {(record.bodyHtml !== null || record.bodyText.trim() !== "") && (
-        <MessageBody record={record} />
+        <MessageBody place="row" record={record} />
       )}
       <MessageAttachments attachments={attachments} workspaceId={workspaceId} />
     </>

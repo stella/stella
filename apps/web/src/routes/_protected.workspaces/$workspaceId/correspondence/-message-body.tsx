@@ -1,15 +1,28 @@
 import { useTranslations } from "use-intl";
 
 import type { CorrespondenceDetailResponse } from "@stll/api-contract/correspondence";
+import { cn } from "@stll/ui/utils";
 
 import { CorrespondenceAttachments } from "@/features/correspondence/correspondence-attachments";
 
 import { CorrespondenceBody } from "./-correspondence-detail.pending";
 
-/** The text of a filed message, as plain text or as its sanitised HTML. */
+/** The frame scrolls, so its height follows the room its place has. */
+const FRAME_HEIGHT = {
+  page: "h-[28rem]",
+  row: "h-48",
+} as const;
+
+/**
+ * The text of a filed message, as plain text or as its sanitised HTML. The
+ * HTML wins: a mail's plain part may lack a strike-through, a table or all of
+ * its words.
+ */
 export const MessageBody = ({
+  place,
   record,
 }: {
+  place: keyof typeof FRAME_HEIGHT;
   record: Pick<CorrespondenceDetailResponse["record"], "bodyHtml" | "bodyText">;
 }) => {
   const t = useTranslations();
@@ -24,7 +37,7 @@ export const MessageBody = ({
         </pre>
       ) : (
         <iframe
-          className="h-[28rem] w-full rounded-sm border"
+          className={cn("w-full rounded-sm border", FRAME_HEIGHT[place])}
           referrerPolicy="no-referrer"
           sandbox=""
           // safe-html: sanitizeEmailBodyHtml in apps/api/src/lib/files/email-to-html.ts strips active content; the iframe sandbox omits script permission.
