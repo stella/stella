@@ -1936,7 +1936,10 @@ test("silence ends a live recording without a save or delete question", async ({
     recording: false,
   });
   await expect(
-    page.getByText(en.transcribe.result.noSpeech, { exact: true }),
+    page
+      .getByRole("region", { name: en.transcribe.result.transcriptTitle })
+      .getByRole("paragraph")
+      .filter({ hasText: en.transcribe.result.noSpeech }),
   ).toBeVisible();
   await newTranscription(page).click();
   await expect(
