@@ -291,7 +291,7 @@ pub(crate) fn linked_account_namespace_sync() -> Result<LinkedAccountNamespace, 
 /// disconnect. A Keychain that cannot be read fails the disconnect, so its
 /// local data is never left behind unseen; a stored value that is not an
 /// account names none.
-fn stored_account_namespace_for_cleanup() -> Result<Option<String>, String> {
+pub(crate) fn stored_account_namespace_for_cleanup() -> Result<Option<String>, String> {
   let Some(value) = crate::keychain::get_account_connection_sync()? else {
     return Ok(None);
   };
@@ -1149,6 +1149,8 @@ pub async fn link(
 ) -> Result<LinkOutcome, LinkError> {
   let mut pending = LinkedAccount::from_request(request, web_origin)?;
   let _lease = lock_requests().await;
+  // Resolve the previous link before prepare_link can clear or replace it.
+  crate::transcribe_history::resume_disconnect()?;
   pending.device_key = crate::device_proof::required().await?;
   let (prepared, owner) = {
     let mut store = state.lock().await;
@@ -1626,23 +1628,35 @@ pub async fn account_disconnect(
   require_account_window(&window)?;
   let _lease = lock_requests().await;
   let cleanup_namespace = stored_account_namespace_for_cleanup()?;
-  let account = load_account_to_disconnect(&state).await?;
-  if let Some(namespace) = account
-    .as_ref()
-    .map(LinkedAccount::local_data_namespace)
-    .or(cleanup_namespace)
-  {
-    crate::local_mcp_settings::erase_account(&namespace)?;
-  }
-  end_link(&state, &sessions, account.as_ref()).await?;
-  // Transcripts kept for the account leave with it.
-  let transcripts = match &account {
-    Some(account) => {
-      crate::transcribe_history::erase_account(&app, account.local_data_namespace())
-        .await
+  use tauri::Manager;
+  let history = app.state::<crate::transcribe_history::TranscribeHistoryState>();
+  let _preparation = cleanup_namespace
+    .as_deref()
+    .map(|namespace| crate::transcribe_history::prepare_disconnect(&history, namespace))
+    .transpose()?;
+  let disconnect = async {
+    let account = load_account_to_disconnect(&state).await?;
+    let owner = disconnect_owner(account.as_ref(), cleanup_namespace.clone());
+    if let Some(namespace) = &owner {
+      crate::local_mcp_settings::erase_account(namespace)?;
     }
+    end_link(&state, &sessions, account.as_ref()).await?;
+    Ok::<_, String>(owner)
+  }
+  .await;
+  let owner = cleanup_after_disconnect(
+    &disconnect,
+    cleanup_namespace,
+    stored_account_namespace_for_cleanup,
+  )?;
+  let transcripts = match owner {
+    Some(namespace) => crate::transcribe_history::erase_account(&app, namespace).await,
     None => Ok(()),
   };
+  if let Err(error) = disconnect {
+    crate::transcribe_history::resume_disconnect()?;
+    return Err(error);
+  }
   // So do the learned dictation fixes kept here, also when the account had
   // expired and its namespace is gone; the server keeps the member's own
   // list.
@@ -1656,6 +1670,30 @@ pub async fn account_disconnect(
   // The Local MCP settings show the signed-in account's sources and token.
   crate::local_mcp_settings::notify_changed(&app);
   Ok(LocalAccountFiles::after(&transcripts, &learned))
+}
+
+fn cleanup_after_disconnect(
+  result: &Result<Option<String>, String>,
+  prepared: Option<String>,
+  read: impl FnOnce() -> Result<Option<String>, String>,
+) -> Result<Option<String>, String> {
+  // Keychain can remove the connection before a later key fails. A disk
+  // marker alone cannot fence a delayed write or clear an in-memory history.
+  match result {
+    Ok(owner) => Ok(owner.clone()),
+    Err(_) if prepared.is_some() && read()?.is_none() => Ok(prepared),
+    Err(_) => Ok(None),
+  }
+}
+
+/// Keep the same cleanup owner across recovery and removing the link.
+/// Both reads happen under the account lease. No directory enumeration
+/// is needed to guess which account was disconnected.
+fn disconnect_owner(
+  account: Option<&LinkedAccount>,
+  stored: Option<String>,
+) -> Option<String> {
+  account.map(LinkedAccount::local_data_namespace).or(stored)
 }
 
 /// The saved account Disconnect ends; one already rejected or without its
@@ -3289,6 +3327,34 @@ mod tests {
       None
     );
     assert_eq!(next_reconnect_cause(None, DeviceProofReadable), None);
+  }
+
+  #[test]
+  fn disconnect_fences_memory_after_the_connection_was_removed_before_a_later_error() {
+    let owner = fixture("stella_dr_a", 3600).local_data_namespace();
+    let failed = Err("another key could not be removed".to_owned());
+    let cleanup =
+      |remaining| cleanup_after_disconnect(&failed, Some(owner.clone()), || remaining);
+    assert_eq!(cleanup(Ok(Some(owner.clone()))), Ok(None));
+    assert_eq!(cleanup(Ok(None)), Ok(Some(owner.clone())));
+    assert!(cleanup(Err("unreadable".into())).is_err());
+  }
+
+  #[test]
+  fn disconnect_uses_the_saved_owner_even_when_no_request_account_is_available() {
+    let linked = fixture("stella_dr_a", 3600);
+    let namespace = linked.local_data_namespace();
+    let mut other = linked.clone();
+    other.identity.user_id = "other".into();
+    assert_eq!(
+      disconnect_owner(None, Some(namespace.clone())),
+      Some(namespace.clone())
+    );
+    assert_eq!(
+      disconnect_owner(Some(&linked), Some(other.local_data_namespace())),
+      Some(namespace)
+    );
+    assert_eq!(disconnect_owner(None, None), None);
   }
 
   #[test]
