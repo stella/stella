@@ -53,7 +53,9 @@ export const startDirectory = (options: {
       timeout: options.timeoutMs,
     },
   );
-  child.on("error", (error) => child.stdout.destroy(error));
+  child.on("error", (error) => {
+    child.stdout.destroy(error);
+  });
   const lines = createInterface({ input: child.stdout })[
     Symbol.asyncIterator
   ]();
