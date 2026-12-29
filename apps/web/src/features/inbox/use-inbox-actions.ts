@@ -6,10 +6,10 @@ import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
-import { useIdempotentSignalActions } from "@/components/inbox/signal-actions";
 import { updateTabDraft } from "@/components/inspector/tab-drafts";
 import { closeAnsweredAgendaItem } from "@/features/inbox/agenda-tab";
 import { agendaItemTabId } from "@/features/inbox/agenda-tab.logic";
+import { useIdempotentSignalActions } from "@/features/inbox/signal-actions";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";

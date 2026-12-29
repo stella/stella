@@ -18,7 +18,10 @@ import {
 } from "@/components/inspector/tab-drafts";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { DatePickerPopover } from "@/components/workspaces/tasks/task-metadata";
-import { agendaItemTabId } from "@/features/inbox/agenda-tab.logic";
+import {
+  agendaItemTabId,
+  dueDateDraft,
+} from "@/features/inbox/agenda-tab.logic";
 import type { AgendaItemRef } from "@/features/inbox/agenda-tab.logic";
 import { ItemActions } from "@/features/inbox/components/item-actions";
 import type {
@@ -151,9 +154,7 @@ const SignalDecision = ({
             value={date}
             hideClear={Boolean(work.dueAt)}
             onChange={(day) =>
-              updateTabDraft(tabId, {
-                dueDate: day === null || day === proposed ? undefined : day,
-              })
+              updateTabDraft(tabId, dueDateDraft({ day, proposed }))
             }
           />
         </div>

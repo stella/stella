@@ -10,7 +10,6 @@ import { Button } from "@stll/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
-import { DismissPopover } from "@/components/inbox/dismiss-popover";
 import {
   updateTabDraft,
   useTabDrafts,
@@ -18,6 +17,7 @@ import {
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { env } from "@/env";
 import { agendaItemTabId } from "@/features/inbox/agenda-tab.logic";
+import { DismissPopover } from "@/features/inbox/components/dismiss-popover";
 import { SUGGESTION_LABEL_KEY } from "@/features/inbox/signal-presentation";
 import { useInboxActions } from "@/features/inbox/use-inbox-actions";
 import type { InboxActions } from "@/features/inbox/use-inbox-actions";

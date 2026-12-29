@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
+import * as fc from "fast-check";
 
 import {
   INBOX_GROUP,
@@ -8,21 +9,31 @@ import {
   INBOX_REASON,
 } from "@stll/api-contract/inbox";
 import type { InboxList } from "@stll/api-contract/inbox";
+import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import type { InspectorTab } from "@/components/inspector/inspector-store-types";
+import { AGENDA_TAB } from "@/features/inbox/agenda-origin";
 import type { InboxItem } from "@/lib/inbox/queries";
 import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
-const { useInspectorTabsStore } =
+const { closeInspectorTabsForEntities, useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { isWindowLocalTab, reconcileSharedInspectorTabs } =
   await import("@/components/inspector/inspector-tabs-slice");
-const { dropDraftsOfMissingTabs, updateTabDraft } =
-  await import("@/components/inspector/tab-drafts");
+const {
+  dropDraftsOfMissingTabs,
+  endTabDraftLeave,
+  tabDraft,
+  updateTabDraft,
+  useTabDraftLeave,
+} = await import("@/components/inspector/tab-drafts");
 const { closeAnsweredAgendaItem, dismissAgendaItem, openAgendaItem } =
   await import("@/features/inbox/agenda-tab");
+const { agendaItemTabId, dueDateDraft } =
+  await import("@/features/inbox/agenda-tab.logic");
 const { inboxSignalTabId } =
   await import("@/features/inbox/signal-inspector.logic");
 
@@ -60,10 +71,12 @@ const open = (row: InboxItem, list: InboxList) =>
   openAgendaItem({ row, list, focus: "stays" });
 const tabIds = () => store().tabs.map((tab) => tab.id);
 
-afterEach(() => {
+const reset = () => {
+  endTabDraftLeave();
   dropDraftsOfMissingTabs(new Set());
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
-});
+};
+afterEach(reset);
 afterAll(async () => await unregisterDomEnvironment());
 
 const COMMENT = { body: "Ask the client first", mentions: [] };
@@ -112,4 +125,164 @@ test.each([
     useInspectorTabsStore.setState(reconcileSharedInspectorTabs(store(), sent));
     expect(tabIds()).toEqual(["own-task", id]);
   }
+});
+
+/** The tabs as a window sends them that saw no typing: without the ones that
+ *  stay in their own window. */
+const asSentElsewhere = (tabs: readonly InspectorTab[]): InspectorTab[] =>
+  tabs
+    .filter((tab) => !isWindowLocalTab(tab))
+    .map((tab) =>
+      tab.type === "task" && tab.agenda
+        ? { ...tab, agenda: { ...tab.agenda, tab: AGENDA_TAB.REUSED } }
+        : tab,
+    );
+
+const ROWS = [first, second, request] as const;
+/** The item on screen in the inspector. */
+const front = () => {
+  const { activeId, minimized } = store();
+  return minimized
+    ? undefined
+    : ROWS.find((row) => agendaItemTabId(row) === activeId);
+};
+const TYPED_AT = "2027-03-01T12:00:00.000Z";
+/** What was typed into a task's name or a request's reason. */
+const textIn = (tabId: string) =>
+  tabDraft(tabId)?.name?.text ?? tabDraft(tabId)?.dismissReason;
+
+const step = fc.oneof(
+  fc.record({ type: fc.constant("open"), row: fc.nat(ROWS.length - 1) }),
+  fc.record({
+    type: fc.constant("type"),
+    text: fc.stringMatching(/^[a-z]{3,8}$/u),
+  }),
+  fc.record({
+    type: fc.constantFrom(
+      "escape",
+      "answer",
+      "elsewhere",
+      "refusedClose",
+      "clearDay",
+      "deleted",
+    ),
+  }),
+);
+
+/** Text in a task, for what could take its tab to follow. */
+const TYPED_TASK = [
+  { type: "open", row: 0 },
+  { type: "type", text: "reply" },
+] as const;
+const TYPED_REQUEST = [
+  { type: "open", row: 2 },
+  { type: "type", text: "reply" },
+] as const;
+
+test("text typed into an Agenda item stays reachable until it is sent", async () => {
+  await assertProperty(
+    "text typed into an Agenda item stays reachable until it is sent",
+    fc.property(fc.array(step, { minLength: 1, maxLength: 16 }), (steps) => {
+      // Also after a failed run, for the smaller one tried next.
+      reset();
+      const typed = new Map<string, string>();
+      for (const next of steps) {
+        const shown = front();
+        const id = shown && agendaItemTabId(shown);
+        const isTask = shown?.type === INBOX_ITEM_TYPE.TASK;
+        switch (next.type) {
+          case "open":
+            open(ROWS[next.row] ?? first, INBOX_LIST.NEEDS_YOU);
+            break;
+          case "type":
+            if (id !== undefined) {
+              updateTabDraft(
+                id,
+                isTask
+                  ? {
+                      name: {
+                        status: "typing",
+                        text: next.text,
+                        updatedAt: TYPED_AT,
+                      },
+                    }
+                  : { dismissReason: next.text },
+              );
+              typed.set(id, next.text);
+            }
+            break;
+          case "escape":
+            if (shown) {
+              dismissAgendaItem(shown);
+            }
+            break;
+          case "answer":
+            if (shown && id !== undefined) {
+              // The answer to a request makes a reason against it moot.
+              if (!isTask) {
+                updateTabDraft(id, {
+                  dueDate: undefined,
+                  dismissReason: undefined,
+                });
+                typed.delete(id);
+              }
+              closeAnsweredAgendaItem({ item: shown, returnToList: false });
+            }
+            break;
+          case "elsewhere":
+            useInspectorTabsStore.setState(
+              reconcileSharedInspectorTabs(
+                store(),
+                asSentElsewhere(store().tabs),
+              ),
+            );
+            break;
+          case "refusedClose": {
+            const name = id === undefined ? undefined : tabDraft(id)?.name;
+            if (id === undefined || name === undefined) {
+              break;
+            }
+            updateTabDraft(id, { name: { ...name, status: "saving" } });
+            store().closeTab(id);
+            expect(useTabDraftLeave.getState().type).toBe("confirm");
+            updateTabDraft(id, { name });
+            endTabDraftLeave();
+            break;
+          }
+          case "clearDay":
+            if (id !== undefined && !isTask) {
+              const proposed = null;
+              updateTabDraft(id, dueDateDraft({ day: "2027-04-01", proposed }));
+              updateTabDraft(id, dueDateDraft({ day: null, proposed }));
+              // With nothing else unsaved, nothing keeps the tab.
+              expect(tabDraft(id) !== undefined).toBe(typed.has(id));
+            }
+            break;
+          case "deleted":
+            closeInspectorTabsForEntities([first.id]);
+            break;
+          default:
+            next satisfies never;
+        }
+        const ids = tabIds();
+        expect(new Set(ids).size).toBe(ids.length);
+        // Nothing the reader did asked to close a tab, so nothing asks back.
+        expect(useTabDraftLeave.getState().type).toBe("idle");
+        for (const [tabId, text] of typed) {
+          expect(ids).toContain(tabId);
+          expect(textIn(tabId)).toBe(text);
+        }
+      }
+    }),
+    {
+      numRuns: 300,
+      examples: [
+        [[...TYPED_TASK, { type: "elsewhere" }, { type: "open", row: 1 }]],
+        [[...TYPED_REQUEST, { type: "elsewhere" }, { type: "elsewhere" }]],
+        [[...TYPED_TASK, { type: "refusedClose" }]],
+        [[...TYPED_TASK, { type: "deleted" }]],
+        [[{ type: "open", row: 2 }, { type: "clearDay" }]],
+      ],
+    },
+  );
 });

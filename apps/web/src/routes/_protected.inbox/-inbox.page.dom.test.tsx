@@ -1,6 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
-import * as fc from "fast-check";
 
 import {
   INBOX_GROUP,
@@ -16,7 +15,6 @@ import {
   SIGNAL_STATUS,
   SUGGESTION_KIND,
 } from "@stll/api-contract/signals";
-import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
@@ -157,12 +155,8 @@ const signal = (id: string, title: string): InboxSignalDetail => ({
   waitsForComputerUntil: null,
 });
 
-/** The task name the server took last. */
-let storedName: string | undefined;
-const storeName = async (name: string): Promise<string | null> => {
-  storedName = name;
-  return await Promise.resolve(null);
-};
+const storeName = async (): Promise<string | null> =>
+  await Promise.resolve(null);
 /** How the server answers a new task name: why it was refused, or null. */
 let answerRename = storeName;
 
@@ -187,7 +181,7 @@ const Inspector = () => {
             autoEdit={false}
             key={tab.id}
             name={task.title}
-            onRename={async (name) => await answerRename(name)}
+            onRename={async () => await answerRename()}
             tabId={tab.id}
             updatedAt={task.updatedAt}
           />
@@ -350,7 +344,6 @@ const openTabs = () => useInspectorTabsStore.getState().tabs.length;
 
 const reset = () => {
   cleanup();
-  storedName = undefined;
   answerRename = storeName;
   endTabDraftLeave();
   dropDraftsOfMissingTabs(new Set());
@@ -612,12 +605,6 @@ test("Escape leaves an item that holds unsaved text open and returns to its row"
   expect(document.activeElement).toBe(row("Answer the client"));
 });
 
-const ROWS = [
-  { id: TASK, title: "File the reply" },
-  { id: REQUEST, title: "Answer the client" },
-  { id: NEXT_REQUEST, title: "Check the annex" },
-] as const;
-
 /** What is typed into the item in front, read back from the page. */
 const typedInFront = () => {
   const name = inspector().queryByRole<HTMLInputElement>("textbox", {
@@ -702,207 +689,34 @@ test("a deleted task keeps its tab while something is typed into it", () => {
   expect(typedInFront()).toBe("reply to the claim");
 });
 
-// Opening and typing come often, so that most sequences have text to lose.
-const step = fc.oneof(
-  {
-    weight: 4,
-    arbitrary: fc.record({ type: fc.constant("open"), row: fc.nat(2) }),
-  },
-  {
-    weight: 4,
-    arbitrary: fc.record({
-      type: fc.constant("type"),
-      text: fc.stringMatching(/^[a-z]{3,8}$/u),
-    }),
-  },
-  {
-    weight: 6,
-    arbitrary: fc.record({
-      type: fc.constantFrom(
-        "escape",
-        "answer",
-        "resize",
-        "elsewhere",
-        "refusedClose",
-        "clearDay",
-        "deleted",
-      ),
-    }),
-  },
-);
-
-/** Text in the task, for what could take its tab to follow. */
-const TYPED_TASK = [
-  { type: "open", row: 0 },
-  { type: "type", text: "reply" },
-] as const;
-
-test("text typed into an Agenda item stays reachable until it is sent", async () => {
-  await assertProperty(
-    "text typed into an Agenda item stays reachable until it is sent",
-    fc.property(
-      fc.array(step, { minLength: 1, maxLength: 12 }),
-      async (steps) => {
-        // Also after a failed run, for the smaller one tried next.
-        reset();
-        const { showPane } = showAgenda();
-        const typed = new Map<string, string>();
-        const store = useInspectorTabsStore;
-        const front = () => {
-          const { activeId, minimized } = store.getState();
-          return minimized
-            ? undefined
-            : ROWS.find(({ id }) => activeId?.endsWith(id));
-        };
-        let pane: "loaded" | "phone" = "loaded";
-        for (const next of steps) {
-          const item = front();
-          switch (next.type) {
-            case "open": {
-              const title = ROWS[next.row]?.title ?? "";
-              const button = list().queryByRole("button", { name: title });
-              if (button) {
-                fireEvent.click(button);
-              }
-              break;
-            }
-            case "type": {
-              if (item === undefined) {
-                break;
-              }
-              if (item.id === TASK) {
-                typeName(next.text);
-              } else if (
-                inspector().queryByRole("button", { name: "Dismiss" })
-              ) {
-                fireEvent.change(openReason(), {
-                  target: { value: next.text },
-                });
-              } else {
-                break;
-              }
-              typed.set(item.id, next.text);
-              if (item.id === TASK) {
-                storedName = undefined;
-              }
-              break;
-            }
-            case "escape":
-              // In the name, Escape is how the reader takes the edit back.
-              if (
-                document.activeElement ===
-                inspector().queryByRole("textbox", {
-                  name: messages.common.name,
-                })
-              ) {
-                typed.delete(TASK);
-              }
-              fireEvent.keyDown(document.activeElement ?? document.body, {
-                key: "Escape",
-              });
-              break;
-            case "answer": {
-              const name = item?.id === TASK ? "Done" : "Accept";
-              const button =
-                item && inspector().queryByRole("button", { name });
-              if (item && button) {
-                fireEvent.click(button);
-                await waitFor(() =>
-                  expect(
-                    inspector().queryByRole("button", { name }) === null ||
-                      front() !== item,
-                  ).toBe(true),
-                );
-                // The answer to a request makes a reason against it moot.
-                if (item.id !== TASK) {
-                  typed.delete(item.id);
-                }
-              }
-              break;
-            }
-            case "resize":
-              pane = pane === "loaded" ? "phone" : "loaded";
-              showPane(pane);
-              break;
-            case "elsewhere":
-              hearFromElsewhere();
-              break;
-            case "refusedClose": {
-              const field =
-                item?.id === TASK &&
-                inspector().queryByRole("textbox", {
-                  name: messages.common.name,
-                });
-              if (!field || !typed.has(TASK)) {
-                break;
-              }
-              const answer = Promise.withResolvers<string | null>();
-              answerRename = async () => await answer.promise;
-              fireEvent.keyDown(field, { key: "Enter" });
-              act(() => store.getState().closeTab(TASK));
-              await act(async () => {
-                answer.resolve("Changed meanwhile");
-                await answer.promise;
-              });
-              answerRename = storeName;
-              // The reader stays with the text the question was about.
-              expect(useTabDraftLeave.getState().type).toBe("confirm");
-              act(endTabDraftLeave);
-              break;
-            }
-            case "clearDay":
-              if (
-                item?.id === NEXT_REQUEST &&
-                inspector().queryByRole("button", { name: "Accept" })
-              ) {
-                typeDay("2027-04-01");
-                typeDay("");
-                expect(
-                  tabDraft(inboxSignalTabId(item.id))?.dueDate,
-                ).toBeUndefined();
-              }
-              break;
-            case "deleted":
-              act(() => closeInspectorTabsForEntities([TASK]));
-              break;
-            default:
-              next satisfies never;
-          }
-          const ids = store.getState().tabs.map(({ id }) => id);
-          expect(new Set(ids).size).toBe(ids.length);
-        }
-        // Nothing the reader did asked to close a tab, so nothing asks back.
-        expect(useTabDraftLeave.getState().type).toBe("idle");
-        for (const [id, text] of typed) {
-          // Leaving the name saves it, and saved text is not lost.
-          if (id === TASK && storedName === text) {
-            continue;
-          }
-          const tab = store
-            .getState()
-            .tabs.find((open) => open.id.endsWith(id));
-          expect(tab).toBeDefined();
-          act(() =>
-            store.setState({ activeId: tab?.id ?? null, minimized: false }),
-          );
-          expect(typedInFront()).toBe(text);
-        }
-      },
-    ),
-    {
-      numRuns: 60,
-      examples: [
-        [[...TYPED_TASK, { type: "elsewhere" }, { type: "open", row: 1 }]],
-        [
-          [
-            { type: "open", row: 1 },
-            { type: "type", text: "reply" },
-            { type: "elsewhere" },
-          ],
-        ],
-        [[...TYPED_TASK, { type: "refusedClose" }]],
-        [[...TYPED_TASK, { type: "deleted" }]],
-      ],
-    },
+test("a new name refused after its tab was asked to close stays to be read", async () => {
+  showAgenda();
+  fireEvent.click(row("File the reply"));
+  typeName("reply to the claim");
+  const answer = Promise.withResolvers<string | null>();
+  answerRename = async () => await answer.promise;
+  fireEvent.keyDown(
+    inspector().getByRole("textbox", { name: messages.common.name }),
+    { key: "Enter" },
   );
-}, 60_000); // timeout: each run mounts the page and answers over a fake server
+  act(() => useInspectorTabsStore.getState().closeTab(TASK));
+  await act(async () => {
+    answer.resolve("Changed meanwhile");
+    await answer.promise;
+  });
+  expect(useTabDraftLeave.getState().type).toBe("confirm");
+  expect(openTabs()).toBe(1);
+  expect(typedInFront()).toBe("reply to the claim");
+});
+
+test("a reason typed is back after another item and in the other shell", () => {
+  const { showPane } = showAgenda();
+  fireEvent.click(row("Answer the client"));
+  fireEvent.change(openReason(), { target: { value: "Done by post" } });
+  hearFromElsewhere();
+  fireEvent.click(row("Check the annex"));
+  showPane("phone");
+  fireEvent.click(row("Answer the client"));
+  expect(openReason().textContent).toBe("Done by post");
+  expect(openTabs()).toBe(1);
+});

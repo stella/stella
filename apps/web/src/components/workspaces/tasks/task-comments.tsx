@@ -279,6 +279,27 @@ const useCommentLanding = ({
   return { landed, landOn };
 };
 
+type KeepCommentEditArgs = {
+  taskId: string;
+  commentId: string;
+  /** `undefined` ends the edit. */
+  content: CommentContent | undefined;
+};
+
+const keepCommentEdit = ({
+  taskId,
+  commentId,
+  content,
+}: KeepCommentEditArgs) => {
+  const { [commentId]: _, ...others } = tabDraft(taskId)?.commentEdits ?? {};
+  const commentEdits =
+    content === undefined ? others : { ...others, [commentId]: content };
+  updateTabDraft(taskId, {
+    commentEdits:
+      Object.keys(commentEdits).length === 0 ? undefined : commentEdits,
+  });
+};
+
 const TaskCommentRow = ({
   comment,
   people,
@@ -293,19 +314,14 @@ const TaskCommentRow = ({
   const edit = useTabDrafts(
     (drafts) => drafts[taskId]?.commentEdits?.[comment.id],
   );
-  const keepEdit = (content: CommentContent | undefined) => {
-    const { [comment.id]: _, ...others } = tabDraft(taskId)?.commentEdits ?? {};
-    const commentEdits =
-      content === undefined ? others : { ...others, [comment.id]: content };
-    updateTabDraft(taskId, {
-      commentEdits:
-        Object.keys(commentEdits).length === 0 ? undefined : commentEdits,
-    });
-  };
   return (
     <CommentRow
       comment={comment}
-      draft={{ content: edit, keep: keepEdit }}
+      draft={{
+        content: edit,
+        keep: (content) =>
+          keepCommentEdit({ taskId, commentId: comment.id, content }),
+      }}
       onDelete={remove}
       onSave={update}
       people={people}

@@ -2,6 +2,7 @@ import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 
 import type { InspectorTab } from "@/components/inspector/inspector-store-types";
 import { hasTabDraft } from "@/components/inspector/tab-drafts";
+import type { TabDraft } from "@/components/inspector/tab-drafts";
 import { AGENDA_TAB } from "@/features/inbox/agenda-origin";
 import type { AgendaOrigin } from "@/features/inbox/agenda-origin";
 import {
@@ -29,6 +30,20 @@ export const agendaOriginOf = (tab: InspectorTab): AgendaOrigin | undefined => {
     ? tab.payload.agenda
     : undefined;
 };
+
+type DueDateDraftArgs = {
+  /** The day in the field; null once it was cleared. */
+  day: string | null;
+  proposed: string | null;
+};
+
+/** What a chosen day leaves unsaved: nothing where it changes nothing. */
+export const dueDateDraft = ({
+  day,
+  proposed,
+}: DueDateDraftArgs): TabDraft => ({
+  dueDate: day === null || day === proposed ? undefined : day,
+});
 
 type AgendaTabsState = {
   tabs: readonly InspectorTab[];
