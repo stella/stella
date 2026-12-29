@@ -182,7 +182,6 @@
   "apps/web/src/routes/_protected.contacts/-procuracao-extraction.tsx#useProcuracaoExtraction/extractFile POST /v1/contacts/procuracao-upload": 1,
   "apps/web/src/routes/_protected.settings/-account.profile.page.tsx#ProfilePageBody POST /v1/me/delete/send-otp": 1,
   "apps/web/src/routes/_protected.settings/-account.profile.page.tsx#ProfilePageBody POST /v1/me/delete/verify": 1,
-  "apps/web/src/routes/_protected.settings/-components/account/connections/apps-group.tsx#ConnectedAppRow DELETE /v1/me/oauth-connections/:": 1,
   "apps/web/src/routes/_protected.settings/-components/account/connections/integrations-group.tsx#ApproveAuthorizationDialog POST /v1/mcp/connectors/:/approve-authorization": 1,
   "apps/web/src/routes/_protected.settings/-components/account/sign-in-methods.tsx#SignInMethods POST /link-social": 1,
   "apps/web/src/routes/_protected.settings/-components/account/sign-in-methods.tsx#SignInMethods POST /unlink-account": 1,

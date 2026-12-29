@@ -186,6 +186,7 @@ export const documentsArea = {
       "versions",
       "entity",
       "download",
+      "resolve-proposal",
       "pending-suggestions",
     ],
     [tags.aiReview]: [

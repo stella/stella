@@ -329,9 +329,13 @@ pub fn watch_wakes(app: &AppHandle) {
 /// the process.
 pub async fn clean_up(
   app: &AppHandle,
+  permission: crate::dictation_ai::Permission<'_>,
   request: serde_json::Value,
 ) -> Result<serde_json::Value, LocalSkip> {
   let Here { host, owner } = chosen(app, &dictation::local_cleanup_settings(app))?;
+  if !permission.allows(&owner) {
+    return Err(LocalSkip::Missed(Missed::cold(LocalMiss::NotOffered)));
+  }
   match host.clean_up_dictation(owner, DictatedJson(request)).await {
     Ok(DictationOutcome::Cleaned { segments }) => Ok(segments.0),
     Ok(DictationOutcome::Failed { reason, warm }) => Err(LocalSkip::Missed(Missed {

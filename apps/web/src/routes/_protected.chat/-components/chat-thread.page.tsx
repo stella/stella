@@ -1030,10 +1030,13 @@ const OpenChatThreadPage = ({
                               />
                             </ThreadCommentsProvider>
                           </ChatLocalRunQuestionContext>
-                          <ChatBackgroundTasks
-                            generationActive={isGenerating}
-                            threadId={threadRef.threadId}
-                          />
+                          {ownerOnly(
+                            <ChatBackgroundTasks
+                              generationActive={isGenerating}
+                              stored={data.threadExists}
+                              threadId={threadRef.threadId}
+                            />,
+                          )}
                           {ownerOnly(
                             <ChatThreadRecap
                               activeOrganizationId={activeOrganizationId}

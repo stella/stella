@@ -28,6 +28,12 @@ test(
       policy: "off",
     });
     await page.goto("/settings/organization/models", { waitUntil: "commit" });
+    const lawRule = page.getByRole("button", {
+      name: `${lawSuggestions.title} ${messages.knowledge.mcp.off}`,
+      exact: true,
+    });
+    await expect(lawRule).toHaveAttribute("aria-expanded", "false", ready);
+    await lawRule.click();
     const lawSwitch = page.getByRole("switch", { name: lawSuggestions.title });
     await expect(lawSwitch).toBeVisible(ready);
     await expect(lawSwitch).toBeDisabled();

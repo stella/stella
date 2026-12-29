@@ -226,7 +226,7 @@ const WEB_SEARCH_NATIVE_TOOL_SLUG = "web-search";
  * the org's stored key (or the platform fallback); callers compute it
  * via `loadWebSearchProvidersForOrg`.
  */
-export const isWebSearchAvailable = ({
+const isWebSearchAvailable = ({
   webSearchProviderAvailable,
   disabledNativeToolSlugs,
 }: {

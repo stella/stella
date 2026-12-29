@@ -40,7 +40,7 @@ jobs:
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       - name: Install dependencies
@@ -173,7 +173,7 @@ jobs:
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           bun-version-file: "package.json"
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
 
       - name: Install dependencies
         timeout-minutes: 5
@@ -230,8 +230,9 @@ jobs:
           pr-title: "chore(deps): update dependency audit state"
           pr-body: ${{ steps.remediation.outputs.quarantined == 'true' && steps.remediation.outputs.pr_body || 'Pins available patched releases, adds temporary release-age exclusions when a security fix is still quarantined, drafts dated acceptances for remaining upstream blockers, and removes stale acceptances.' }}
 
+      # Review ends when the proposal is queued, so a queued one is not held again.
       - name: Hold quarantined remediation for publisher review
-        if: steps.remediation.outputs.changed == 'true' && steps.remediation.outputs.quarantined == 'true'
+        if: steps.remediation.outputs.changed == 'true' && steps.remediation.outputs.quarantined == 'true' && steps.decision.outputs.outcome != 'queued'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ steps.signed-commit.outputs.pull-request-number || steps.decision.outputs.pull-request-number }}

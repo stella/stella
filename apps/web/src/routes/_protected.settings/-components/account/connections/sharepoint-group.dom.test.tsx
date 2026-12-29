@@ -116,6 +116,7 @@ const mount = ({
 };
 
 const write = messages.sharepoint.write;
+const detail = (text: string) => `${messages.sharepoint.title} · ${text}`;
 
 test("a member who reads only, where the organization allows saving, is asked to allow it", async () => {
   const server = mount({
@@ -123,7 +124,8 @@ test("a member who reads only, where the organization allows saving, is asked to
     enabledCapabilities: ["files.read", "files.readwrite"],
   });
 
-  expect(await screen.findByText(write.notGranted)).toBeDefined();
+  expect(await screen.findByText(detail(write.notGranted))).toBeDefined();
+  expect(screen.getByText("Microsoft 365")).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: write.allow }));
 
   await waitFor(() =>
@@ -139,8 +141,8 @@ test("a member whose organization does not allow saving is not asked", async () 
     enabledCapabilities: ["files.read", "calendar.read"],
   });
 
-  expect(await screen.findByText(ACCOUNT)).toBeDefined();
-  expect(screen.queryByText(write.notGranted)).toBeNull();
+  expect(await screen.findByText(detail(ACCOUNT))).toBeDefined();
+  expect(screen.queryByText(detail(write.notGranted))).toBeNull();
   expect(screen.queryByRole("button", { name: write.allow })).toBeNull();
 });
 
@@ -150,6 +152,6 @@ test("a member who already allowed saving is not asked again", async () => {
     enabledCapabilities: ["files.read", "files.readwrite"],
   });
 
-  expect(await screen.findByText(ACCOUNT)).toBeDefined();
+  expect(await screen.findByText(detail(ACCOUNT))).toBeDefined();
   expect(screen.queryByRole("button", { name: write.allow })).toBeNull();
 });

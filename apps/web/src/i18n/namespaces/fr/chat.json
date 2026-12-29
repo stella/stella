@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Votre assistant vous demandera cette adresse",
     "copy": "Copiez-lui les instructions",
-    "description": "Interrogez Claude ou ChatGPT sur vos dossiers et documents. Choisissez votre assistant pour un guide court ; cela prend environ une minute.",
     "instructions": "Connecte-moi à stella, mon espace de travail juridique. Suis les « Instructions for AI agents » sur {guideUrl} et utilise cette adresse de serveur : {mcpUrl}",
     "openGuide": "Ouvrir le guide pour {assistant}",
     "pasteHint": "Collez-les dans une conversation avec votre assistant.",
-    "selfSetupHint": "Vous utilisez Claude Code ou Codex ?",
     "title": "Utilisez stella dans votre assistant IA"
   },
   "ai": {
@@ -290,6 +288,7 @@
     "composerMenu": {
       "context": "Contexte",
       "editMode": "Mode d'édition",
+      "mattersLoadFailed": "Impossible de charger les dossiers",
       "mcpServers": "Serveurs MCP",
       "models": "Modèles",
       "noFiles": "Aucun fichier dans ce dossier",

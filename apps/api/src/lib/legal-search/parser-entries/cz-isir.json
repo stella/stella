@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_ISIR",
   "key": "cz-isir",
-  "parserVersion": 11,
+  "parserVersion": 12,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."
+    "reason": "A printed line that breaks a sentence listing cited points (\"písm. e), i), l),\" / \"m) a n)\") no longer opens a paragraph at the next line's label when the line above ran to the margin. This adapter stores its paragraphs already split, so a replay rebuilds from those paragraphs and does not recompute the boundaries; only a new fetch applies the change. No row is stored yet."
   }
 }

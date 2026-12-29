@@ -4600,7 +4600,6 @@ jobs:
       - name: Install dependencies
         uses: $/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
           NPM_TOKEN: ""
@@ -4744,7 +4743,7 @@ jobs:
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
 
       - name: Install dependencies
         timeout-minutes: 2
@@ -4811,7 +4810,7 @@ jobs:
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
 
       - *login_test_service_registry
 
@@ -5318,7 +5317,7 @@ jobs:
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           bun-version-file: package.json
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
 
       - &checkout_workflow_tooling
         name: Checkout workflow tooling
@@ -7180,7 +7179,7 @@ jobs:
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       - name: Install dependencies
@@ -7766,7 +7765,7 @@ jobs:
         if: failure() && steps.outcome.outcome == 'failure'
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: .workflow-tooling/package.json
 
       - name: Digest failed steps

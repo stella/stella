@@ -300,6 +300,7 @@
       },
       "deleteDraftTitle": "Ištrinti šį sąskaitos juodraštį?",
       "dueDate": "Mokėjimo terminas",
+      "dueLater": "Mokėtina vėliau",
       "editInvoice": "Redaguoti sąskaitą",
       "emptyDescription": "Paverskite šioje byloje įrašytą laiką sąskaita.",
       "export": {
@@ -466,7 +467,8 @@
       "unsavedLineEdits": "Prieš patvirtinant išsaugokite arba atstatykite neišsaugotus eilučių pakeitimus.",
       "void": "Panaikinti",
       "voidInvoice": "Panaikinti sąskaitą",
-      "voidTitle": "Panaikinti šią sąskaitą?"
+      "voidTitle": "Panaikinti šią sąskaitą?",
+      "withoutDueDate": "Be mokėjimo termino"
     },
     "loading": "Kraunama…",
     "markBillableSelected": "Pažymėti kaip apmokestinamus",

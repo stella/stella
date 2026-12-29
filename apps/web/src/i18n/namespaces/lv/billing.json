@@ -300,6 +300,7 @@
       },
       "deleteDraftTitle": "Vai dzēst šo rēķina melnrakstu?",
       "dueDate": "Apmaksas termiņš",
+      "dueLater": "Jāmaksā vēlāk",
       "editInvoice": "Rediģēt rēķinu",
       "emptyDescription": "Pārvērtiet šajā lietā reģistrēto laiku rēķinā.",
       "export": {
@@ -466,7 +467,8 @@
       "unsavedLineEdits": "Pirms apstiprināšanas saglabājiet vai atiestatiet nesaglabātās rindu izmaiņas.",
       "void": "Anulēt",
       "voidInvoice": "Anulēt rēķinu",
-      "voidTitle": "Vai anulēt šo rēķinu?"
+      "voidTitle": "Vai anulēt šo rēķinu?",
+      "withoutDueDate": "Bez apmaksas termiņa"
     },
     "loading": "Ielādē…",
     "markBillableSelected": "Atzīmēt kā apmaksājamus",

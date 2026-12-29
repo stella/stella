@@ -23,7 +23,7 @@ import {
 const raw = { uses: "oven-sh/setup-bun@fixture", with: { "no-cache": true } };
 const cached = {
   uses: "stella/.github/actions/setup-bun-cached@fixture",
-  with: { save: MAIN_ONLY_BUN_CACHE_SAVE },
+  with: { "install-cache": "none" },
 };
 const NO_CACHE_PROBLEM =
   "job 'fixture': oven-sh/setup-bun no-cache: true only turns off the cached Bun executable (setup-bun has no package cache), so every run downloads Bun from GitHub releases and fails whenever they do; drop it, or list the job in CACHE_FREE_BUN_JOBS (scripts/workflow-cache-policy.ts) with why it must restore no cache";
@@ -141,7 +141,7 @@ test("raw setup and cache prohibition share the same job classification", () => 
     const mutated = {
       steps: [
         ...contract,
-        { ...cached, with: { ...raw.with, save: MAIN_ONLY_BUN_CACHE_SAVE } },
+        { ...cached, with: { ...raw.with, ...cached.with } },
       ],
     };
     expect(jobCachePolicy({ workflow, job: mutated })).toBe(protection);
@@ -534,21 +534,27 @@ test("every committed cache save writes the paths its job restores", () => {
   }
 });
 
-test("Bun install cache restore remains available but saves require the exact main boundary", () => {
-  for (const save of [
-    undefined,
-    true,
-    "true",
-    false,
-    `\${{ github.event_name == 'push' }}`,
-  ]) {
+test("the Bun setup keeps no package store", () => {
+  for (const mode of [undefined, "actions", "runner"]) {
     expect(
       workflowCacheProblems({
         on: ["pull_request"],
-        jobs: { fixture: { steps: [{ ...cached, with: { save } }] } },
+        jobs: {
+          fixture: {
+            steps: [
+              {
+                ...cached,
+                with: { "install-cache": mode, save: MAIN_ONLY_BUN_CACHE_SAVE },
+              },
+            ],
+          },
+        },
       }),
-    ).toEqual(["job 'fixture': Bun install cache saves must be main-only"]);
+    ).toEqual(["job 'fixture': set install-cache: none on the Bun setup"]);
   }
+});
+
+test("a workflow's own Bun store saves need the exact main boundary", () => {
   for (const path of [
     "~/.bun",
     "~/.bun/install",
@@ -602,7 +608,7 @@ test("Bun install cache restore remains available but saves require the exact ma
   }
 });
 
-test("dropping save from a real Bun caller violates the repository contract", () => {
+test("dropping install-cache from a real Bun caller violates the repository contract", () => {
   const workflow = v.parse(
     v.looseObject({
       jobs: v.record(
@@ -646,9 +652,9 @@ test("dropping save from a real Bun caller violates the repository contract", ()
   }
   const file = ".github/workflows/ci.yml";
   expect(workflowCacheProblems(workflow, file)).toEqual([]);
-  delete step.with["save"];
+  delete step.with["install-cache"];
   expect(workflowCacheProblems(workflow, file)).toContain(
-    `job '${id}': Bun install cache saves must be main-only`,
+    `job '${id}': set install-cache: none on the Bun setup`,
   );
 });
 

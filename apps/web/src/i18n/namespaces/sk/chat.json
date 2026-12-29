@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Asistent si vyžiada túto adresu",
     "copy": "Skopírujte mu pokyny",
-    "description": "Pýtajte sa Claude alebo ChatGPT na svoje spisy a dokumenty. Vyberte svojho asistenta a otvorí sa krátky návod; zaberie asi minútu.",
     "instructions": "Pripoj ma k aplikácii stella, môjmu právnemu pracovnému priestoru. Postupuj podľa časti „Instructions for AI agents“ na {guideUrl} a použi túto adresu servera: {mcpUrl}",
     "openGuide": "Otvoriť návod pre {assistant}",
     "pasteHint": "Vložte ich do chatu so svojím asistentom.",
-    "selfSetupHint": "Používate Claude Code alebo Codex?",
     "title": "Používajte aplikáciu stella vo svojom AI asistentovi"
   },
   "ai": {
@@ -290,6 +288,7 @@
     "composerMenu": {
       "context": "Kontext",
       "editMode": "Režim úprav",
+      "mattersLoadFailed": "Spisy sa nepodarilo načítať",
       "mcpServers": "MCP servery",
       "models": "Modely",
       "noFiles": "V tomto spise nie sú žiadne súbory",

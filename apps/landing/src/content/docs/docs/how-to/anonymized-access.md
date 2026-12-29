@@ -1,6 +1,6 @@
 ---
 title: Use the anonymized endpoint
-description: Give an assistant read access with tenant identifiers pseudonymized on the way out.
+description: Give an assistant read access with the names and other details stella finds replaced.
 sidebar:
   order: 2
 ---
@@ -15,11 +15,10 @@ Connect to it exactly like the [standard endpoint](/docs/get-started/connect-ai-
 
 ## What it does
 
-Responses pass through stella's anonymization pipeline before leaving the
-server: names and identifying details of your workspace's people and
-companies are replaced with consistent placeholders. Use it when the
-assistant on the other end should reason over your matters without seeing
-who they concern.
+Before a response leaves the server, stella replaces the names and identifying
+details it finds for your workspace's people and companies with consistent
+placeholders. Accuracy is not 100%. Use it when the assistant does not need
+the real names.
 
 ## What it does not do
 

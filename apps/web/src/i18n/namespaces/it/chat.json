@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Il tuo assistente chiederà questo indirizzo",
     "copy": "Copia le istruzioni per l’assistente",
-    "description": "Chiedi a Claude o ChatGPT delle tue pratiche e dei tuoi documenti. Scegli il tuo assistente per una breve guida; basta circa un minuto.",
     "instructions": "Connettimi a stella, il mio spazio di lavoro legale. Segui le «Instructions for AI agents» all’indirizzo {guideUrl} e usa questo indirizzo del server: {mcpUrl}",
     "openGuide": "Apri la guida per {assistant}",
     "pasteHint": "Incollale in una chat con il tuo assistente.",
-    "selfSetupHint": "Usi Claude Code o Codex?",
     "title": "Usa stella nel tuo assistente AI"
   },
   "ai": {
@@ -290,6 +288,7 @@
     "composerMenu": {
       "context": "Contesto",
       "editMode": "Modalità di modifica",
+      "mattersLoadFailed": "Impossibile caricare le pratiche",
       "mcpServers": "Server MCP",
       "models": "Modelli",
       "noFiles": "Nessun file in questa pratica",

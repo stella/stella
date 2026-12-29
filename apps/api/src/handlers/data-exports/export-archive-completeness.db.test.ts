@@ -473,6 +473,8 @@ const TABLE_CLASSIFICATIONS = {
   organizationLetterheads: FORMAT_SCOPE_EXCLUSION,
   organizationProfessionalUseAcceptances: FORMAT_SCOPE_EXCLUSION,
   organizationSettings: FORMAT_SCOPE_EXCLUSION,
+  // Supplier keys never enter exports. Service choices follow organizationSettings.
+  organizationToolCredentials: FORMAT_SCOPE_EXCLUSION,
   outboundActions: FORMAT_SCOPE_EXCLUSION,
   owedWork: FORMAT_SCOPE_EXCLUSION,
   pdfHiddenTextChecks: FORMAT_SCOPE_EXCLUSION,

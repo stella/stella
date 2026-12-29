@@ -62,11 +62,25 @@ type AdapterDocumentInputModelOptions =
 // Unlike `toExtend`, this counts an empty (`never`) provider set as covered.
 type Extends<T, U> = [T] extends [U] ? true : false;
 
+// 2026-12-29: `@tanstack/ai-mistral` 1.2.4 lists these two for the first time
+// and names only text and image input. Its text adapter maps document parts to
+// `document_url` for every model, and Mistral documents `document_url` for any
+// chat model. The assertions on this type below fail once the adapter lists
+// document input for either model or the catalog stops offering one: remove
+// that model here then.
+type MistralModelWithUnlistedDocumentInput =
+  "mistral-5-flash" | "mistral-5-nano";
+
 type EveryKnownDocumentInputOptionIsSupported = {
   [TProvider in keyof TanStackDocumentInputModelByProvider]: Extends<
-    Extract<
-      AdapterDocumentInputModelOptions[TProvider][number],
-      keyof TanStackModelInputModalitiesByProvider[TProvider]
+    Exclude<
+      Extract<
+        AdapterDocumentInputModelOptions[TProvider][number],
+        keyof TanStackModelInputModalitiesByProvider[TProvider]
+      >,
+      TProvider extends "mistral"
+        ? MistralModelWithUnlistedDocumentInput
+        : never
     >,
     TanStackDocumentInputModelByProvider[TProvider]
   >;
@@ -85,3 +99,17 @@ type EveryOfferedTanStackDocumentModelIsIncluded = {
 expectTypeOf<EveryKnownDocumentInputOptionIsSupported>().toEqualTypeOf<true>();
 
 expectTypeOf<EveryOfferedTanStackDocumentModelIsIncluded>().toEqualTypeOf<true>();
+
+expectTypeOf<
+  Extract<
+    MistralModelWithUnlistedDocumentInput,
+    TanStackDocumentInputModelByProvider["mistral"]
+  >
+>().toEqualTypeOf<never>();
+
+expectTypeOf<
+  Extract<
+    AdapterDocumentInputModelOptions["mistral"][number],
+    MistralModelWithUnlistedDocumentInput
+  >
+>().toEqualTypeOf<MistralModelWithUnlistedDocumentInput>();

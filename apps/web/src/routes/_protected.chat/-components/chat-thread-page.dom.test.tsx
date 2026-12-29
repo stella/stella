@@ -179,6 +179,7 @@ afterEach(() => {
   requests.length = 0;
   sends.length = 0;
   forks.length = 0;
+  backgroundReads.length = 0;
   openedRouter = null;
   unexpected.length = 0;
   // Where the page remembers that a chat was shared with the reader.
@@ -264,6 +265,9 @@ type ServeOptions = {
   /** What a kept rewrite's read answers, as the API sends it. */
   rewrite?: unknown;
 };
+
+/** Each read of the chat's background work, by its path. */
+const backgroundReads: string[] = [];
 
 /** Each kept rewrite the page read, by its path. */
 const rewriteReads: string[] = [];
@@ -466,6 +470,7 @@ const serveSavedBuilder = ({
           `/chat/threads/${threadRef.threadId}/background-tasks`,
         )
       ) {
+        backgroundReads.push(pathname);
         return Response.json({
           count: 0,
           stop: "unavailable",
@@ -1781,6 +1786,22 @@ test("a reader through the chat's matter cannot leave it", async () => {
     ui.queryAllByRole("button", { name: messages.chat.share.leave }).length,
   ).toBe(0);
   expect(ui.queryAllByRole("textbox").length).toBe(0);
+  expect(unexpected).toEqual([]);
+});
+
+test("a chat's background work is read for its owner only", async () => {
+  serveSavedBuilder({ thread: sharedThread("member") });
+  const reader = await openThreadPage(createClient(), { ready: "reader" });
+  await reader.findByText(ANSWER);
+  expect(backgroundReads).toEqual([]);
+  reader.unmount();
+
+  serveSavedBuilder({
+    thread: { ...sharedThread("member"), access: savedThread.access },
+  });
+  const owner = await openThreadPage(createClient());
+  await owner.findByText(ANSWER);
+  await testing.waitFor(() => expect(backgroundReads).toHaveLength(1));
   expect(unexpected).toEqual([]);
 });
 

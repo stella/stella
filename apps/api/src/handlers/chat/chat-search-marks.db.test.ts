@@ -487,7 +487,7 @@ const cases: readonly EditCase[] = [
             recordAuditEvent,
             requestedThreadId: chat.threadId,
             tx,
-            webSearchAvailable: false,
+            webResearch: "none",
           }),
       ),
     stored: { title: "agreement-a.docx", text: "" },
