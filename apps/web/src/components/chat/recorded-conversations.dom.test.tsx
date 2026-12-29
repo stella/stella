@@ -139,6 +139,8 @@ type RecordedAction =
   | { messageId: string; text: string; type: "continue" };
 type RecordedConversation = {
   initialPage: RecordedPage;
+  /** What the API answers for the calls that wait on `initialPage`. */
+  initialWaitingInputs?: RecordedExchange["waitingInputs"];
   scenario: string;
   sendMode?: ChatSendMode;
   steps: { action: RecordedAction; exchanges: RecordedExchange[] }[];
@@ -389,7 +391,12 @@ const createRecordedServer = (
 
   /** The server keeps a call's input before its card reaches the page, so
    *  the latest request's answers hold from its first event on. */
-  const waitingInputs = () => posted.at(-1)?.exchange.waitingInputs ?? {};
+  const waitingInputs = () =>
+    (
+      posted.at(-1)?.exchange ?? {
+        waitingInputs: recording.initialWaitingInputs,
+      }
+    ).waitingInputs ?? {};
   const answerWaitingCall = (url: URL, method: string): Response | null => {
     const call =
       /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/waiting-calls\/(?<toolCallId>[^/]+)\/input$/u.exec(
@@ -1630,12 +1637,17 @@ describe("a recorded conversation, rendered", () => {
   test("a reopened thread whose waiting card a grant covers starts no tool call until the user answers", async () => {
     const recording = readRecording("conversation-grant");
     const [sent, ...later] = recording.steps;
-    const waiting =
-      sent?.exchanges.at(-1)?.page ??
+    const { page: waiting, waitingInputs: initialWaitingInputs = {} } =
+      sent?.exchanges.at(-1) ??
       expect.unreachable("The recording must start with a send");
     // The page opens the thread as the first turn left it: call-1 waits,
     // and the conversation grant covers its tool.
-    const reopened = { ...recording, initialPage: waiting, steps: later };
+    const reopened = {
+      ...recording,
+      initialPage: waiting,
+      initialWaitingInputs,
+      steps: later,
+    };
     const grants = grantPlan(recording).initial;
     // The fixture must reach the fault: a grant, and the page answered
     // the same card on its own while it watched the turn ask.

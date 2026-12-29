@@ -146,7 +146,10 @@ import {
   heldForDesktop,
   OPENING_DESKTOP_WAIT,
 } from "@/features/chat/desktop-launch.logic";
-import { shownCallInputsOf } from "@/features/chat/shown-call-inputs";
+import {
+  resetShownCallInputsForTests,
+  shownCallInputsOf,
+} from "@/features/chat/shown-call-inputs";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { storageOwner } from "@/lib/account/user-scoped-storage";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -4234,6 +4237,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export const resetChatRequestStateForTests = (): void => {
   resetChatThreadPresenceForTests();
+  resetShownCallInputsForTests();
   activeTurnDocxEditPreferences.clear();
   activeTurnSendModes.clear();
   forgetBrowserTurnLevels();

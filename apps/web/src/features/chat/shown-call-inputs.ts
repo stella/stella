@@ -20,6 +20,10 @@ export const recordShownCallInput = (
   shownCalls.add(shownCallKey(threadId, toolCallId));
 };
 
+export const resetShownCallInputsForTests = (): void => {
+  shownCalls = null;
+};
+
 /** The calls `message` allows whose window showed what was kept for them. */
 export const shownCallInputsOf = (
   threadId: string,
