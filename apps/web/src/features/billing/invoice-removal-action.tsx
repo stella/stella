@@ -241,38 +241,42 @@ export const CorrectionNextStep = ({
       return <CorrectionNote>{t("creditedWorkKept")}</CorrectionNote>;
     }
   }
-  if (replacementIssue?.type === "issue_credit_note") {
-    return (
-      <CorrectionStepLink
-        invoiceId={replacementIssue.creditNoteId}
-        workspaceId={workspaceId}
-      >
-        {t("replacementAfterCreditNote")}
-      </CorrectionStepLink>
-    );
-  }
-  if (replacementIssue?.type === "credit_the_rest") {
-    return (
-      <CorrectionStepLink
-        invoiceId={replacementIssue.invoiceId}
-        workspaceId={workspaceId}
-      >
-        {t("replacementAfterRest")}
-      </CorrectionStepLink>
-    );
-  }
-  if (replacementIssue?.type === "correct_the_vat") {
-    return (
-      <CorrectionStepLink
-        invoiceId={replacementIssue.invoiceId}
-        workspaceId={workspaceId}
-      >
-        {t("replacementAfterVat")}
-      </CorrectionStepLink>
-    );
-  }
-  if (replacementIssue?.type === "vat_is_final") {
-    return <CorrectionNote>{t("replacementVatFinal")}</CorrectionNote>;
+  switch (replacementIssue?.type) {
+    case "issue_credit_note":
+      return (
+        <CorrectionStepLink
+          invoiceId={replacementIssue.creditNoteId}
+          workspaceId={workspaceId}
+        >
+          {t("replacementAfterCreditNote")}
+        </CorrectionStepLink>
+      );
+    case "credit_the_rest":
+      return (
+        <CorrectionStepLink
+          invoiceId={replacementIssue.invoiceId}
+          workspaceId={workspaceId}
+        >
+          {t("replacementAfterRest")}
+        </CorrectionStepLink>
+      );
+    case "correct_the_vat":
+      return (
+        <CorrectionStepLink
+          invoiceId={replacementIssue.invoiceId}
+          workspaceId={workspaceId}
+        >
+          {t("replacementAfterVat")}
+        </CorrectionStepLink>
+      );
+    case "vat_is_final":
+      return <CorrectionNote>{t("replacementVatFinal")}</CorrectionNote>;
+    case "ready":
+    case undefined:
+      break;
+    default:
+      replacementIssue satisfies never;
+      return panic("Unknown replacement issue");
   }
   // A credit note that is a draft or voided credits nothing yet.
   if (
@@ -282,35 +286,39 @@ export const CorrectionNextStep = ({
   ) {
     return null;
   }
-  if (creditNoteReplacement.type === "waiting") {
-    return <CorrectionNote>{t("replacementAfterRest")}</CorrectionNote>;
+  switch (creditNoteReplacement.type) {
+    case "waiting":
+      return <CorrectionNote>{t("replacementAfterRest")}</CorrectionNote>;
+    case "waiting_for_vat":
+      return <CorrectionNote>{t("replacementAfterVat")}</CorrectionNote>;
+    case "vat_is_final":
+      return (
+        <CorrectionStepLink
+          invoiceId={creditNoteReplacement.invoiceId}
+          workspaceId={workspaceId}
+        >
+          {t("replacementVatFinal")}
+        </CorrectionStepLink>
+      );
+    case "ready":
+    case "issued":
+      return (
+        <CorrectionStepLink
+          invoiceId={creditNoteReplacement.invoiceId}
+          workspaceId={workspaceId}
+        >
+          {creditNoteReplacement.type === "ready" ||
+          creditNoteReplacement.invoiceNumber === null
+            ? t("replacementNext")
+            : t("replacementNumber", {
+                number: creditNoteReplacement.invoiceNumber,
+              })}
+        </CorrectionStepLink>
+      );
+    default:
+      creditNoteReplacement.type satisfies never;
+      return panic("Unknown replacement of a credited invoice");
   }
-  if (creditNoteReplacement.type === "waiting_for_vat") {
-    return <CorrectionNote>{t("replacementAfterVat")}</CorrectionNote>;
-  }
-  if (creditNoteReplacement.type === "vat_is_final") {
-    return (
-      <CorrectionStepLink
-        invoiceId={creditNoteReplacement.invoiceId}
-        workspaceId={workspaceId}
-      >
-        {t("replacementVatFinal")}
-      </CorrectionStepLink>
-    );
-  }
-  return (
-    <CorrectionStepLink
-      invoiceId={creditNoteReplacement.invoiceId}
-      workspaceId={workspaceId}
-    >
-      {creditNoteReplacement.type === "ready" ||
-      creditNoteReplacement.invoiceNumber === null
-        ? t("replacementNext")
-        : t("replacementNumber", {
-            number: creditNoteReplacement.invoiceNumber,
-          })}
-    </CorrectionStepLink>
-  );
 };
 
 const CorrectionNote = ({ children }: { children: string }) => (
