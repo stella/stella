@@ -393,7 +393,7 @@ const StepMatterReferenceLink = ({
   reference: StepMatterReference;
 }) =>
   useReferenceAvailability(reference) === "resolved" ? (
-    <ReferenceChip interactive reference={reference} />
+    <ReferenceChip interactive reference={reference} size="row" />
   ) : (
     fallback
   );

@@ -2358,6 +2358,7 @@
     "AnimatedPreview.pace": ["beat", "glance", "read"],
     "AnimatedPreview.playback": ["loop", "once"],
     "AnimatedPreviewMotion.pace": ["beat", "glance", "read"],
+    "Avatar.size": ["default", "prose"],
     "Badge.size": ["sm", "xs"],
     "Badge.tone": [
       "destructive",
