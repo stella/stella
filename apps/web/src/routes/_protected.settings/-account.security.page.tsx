@@ -28,6 +28,10 @@ import { PersonalDataExportCard } from "@/routes/_protected.settings/-components
 import { SecurityEmailsCard } from "@/routes/_protected.settings/-components/account/security/security-emails-card";
 import { SignInReviewCard } from "@/routes/_protected.settings/-components/account/security/sign-in-review-card";
 import {
+  revealSignInReview,
+  SIGN_IN_REVIEW_ID,
+} from "@/routes/_protected.settings/-components/account/security/sign-in-review-target";
+import {
   SignedInDevices,
   useSignOutDevice,
 } from "@/routes/_protected.settings/-components/account/security/signed-in-devices";
@@ -128,6 +132,7 @@ const DevicesSection = () => {
 };
 
 const ReviewSection = ({ targetSessionId }: { targetSessionId: string }) => {
+  const t = useTranslations();
   const navigate = securityRoute.useNavigate();
   const { devices } = useSecurityDevices();
   const [outcome, setOutcome] = useState<ReviewOutcome>({
@@ -141,17 +146,31 @@ const ReviewSection = ({ targetSessionId }: { targetSessionId: string }) => {
       setOutcome({ type: "signedOut", deviceName: device.name });
     }
   });
+  const state = reviewCardState({ targetSessionId, devices, outcome });
+  // A decided sign-in has no card, so nothing takes the scroll or the focus.
+  if (state.type === "none") {
+    return null;
+  }
   return (
-    <SignInReviewCard
-      onDismiss={() =>
-        detached(
-          navigate({ search: {}, replace: true }),
-          "security.review-dismiss",
-        )
-      }
-      onSignOut={(device) => signOut.mutate(device.id)}
-      signOutPending={signOut.isPending}
-      state={reviewCardState({ targetSessionId, devices, outcome })}
-    />
+    <div
+      aria-label={t("settings.account.security.reviewTitle")}
+      className="scroll-mt-4 outline-none"
+      role="group"
+      id={SIGN_IN_REVIEW_ID}
+      ref={revealSignInReview}
+      tabIndex={-1}
+    >
+      <SignInReviewCard
+        onDismiss={() =>
+          detached(
+            navigate({ search: {}, replace: true }),
+            "security.review-dismiss",
+          )
+        }
+        onSignOut={(device) => signOut.mutate(device.id)}
+        signOutPending={signOut.isPending}
+        state={state}
+      />
+    </div>
   );
 };

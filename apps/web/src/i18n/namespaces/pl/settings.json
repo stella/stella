@@ -592,8 +592,7 @@
             "twoFactorEnabled": "Włączono uwierzytelnianie dwuskładnikowe"
           },
           "outcome": {
-            "accepted": "Przekazano",
-            "acceptedUntracked": "Wysłano (bez śledzenia)",
+            "accepted": "Wysłano",
             "failed": "Nie udało się wysłać",
             "skipped": "Nie wysłano"
           },

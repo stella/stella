@@ -39,11 +39,9 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { setLang } from "@/i18n/client-document-locale";
 import { useFormatter } from "@/i18n/formatting-context";
 import {
-  LANG_ENDONYMS,
   REGIONAL_FORMAT_LABELS,
   REGIONAL_FORMATS,
   selectLang,
-  supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
 import { pendingDeletionTasksOptions } from "@/lib/account/queries";
@@ -85,6 +83,7 @@ import {
   ProfileHint,
   ProfileTextField,
 } from "./-components/account/profile-controls";
+import { ProfileLanguagePicker } from "./-components/account/profile-language-picker";
 import { SettingsFoldTrigger } from "./-components/settings-fold";
 
 function ProfileActivityLink() {
@@ -682,22 +681,21 @@ const ProfileLanguage = () => {
   const queryClient = useQueryClient();
   const t = useTranslations();
   const lang = useI18nStore(selectLang);
+  const label = t(LOCALE_PREFERENCE_LABELS.language);
   return (
-    <ProfileChoice
-      controlId="language-select"
-      title={t(LOCALE_PREFERENCE_LABELS.language)}
-      value={lang}
-      options={supportedLanguages.map((value) => ({
-        value,
-        label: LANG_ENDONYMS[value],
-      }))}
-      onChange={(value) => {
-        detached(
-          setLang(queryClient, value),
-          "settings-account-profile.set-lang",
-        );
-      }}
-    />
+    <SettingsRow control="value" title={label}>
+      <ProfileLanguagePicker
+        id="language-select"
+        label={label}
+        onValueChange={(value) =>
+          detached(
+            setLang(queryClient, value),
+            "settings-account-profile.set-lang",
+          )
+        }
+        value={lang}
+      />
+    </SettingsRow>
   );
 };
 const LocalePreferences = () => {

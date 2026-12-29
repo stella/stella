@@ -592,8 +592,7 @@
             "twoFactorEnabled": "Zwei-Faktor-Authentifizierung aktiviert"
           },
           "outcome": {
-            "accepted": "Übergeben",
-            "acceptedUntracked": "Gesendet (nicht verfolgt)",
+            "accepted": "Gesendet",
             "failed": "Senden fehlgeschlagen",
             "skipped": "Nicht gesendet"
           },
