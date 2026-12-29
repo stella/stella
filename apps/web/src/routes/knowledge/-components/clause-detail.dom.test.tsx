@@ -314,7 +314,10 @@ const openField = (field: "description" | "usageNotes") => {
     field === "description"
       ? messages.common.details
       : messages.clauses.usageNotes;
-  fireEvent.click(screen.getByRole("button", { name }));
+  const button = screen.getByRole("button", { name });
+  if (button.getAttribute("aria-expanded") !== "true") {
+    fireEvent.click(button);
+  }
 };
 
 const restoredFields = [
@@ -507,7 +510,12 @@ test("taking a newer note supersedes an older successful acknowledgement", async
   clause.refuse(() => false);
   clause.replaceField("usageNotes", "C");
   await clause.reopen();
-  openField("usageNotes");
+  expect(
+    screen
+      .getByRole("button", { name: messages.clauses.usageNotes })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+  expect(note()).toHaveProperty("value", "B");
   fireEvent.click(
     screen.getByRole("button", { name: messages.clauses.takeTheirs }),
   );

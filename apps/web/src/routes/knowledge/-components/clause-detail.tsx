@@ -1328,7 +1328,7 @@ const ClauseUsageNotesField = ({
     failureTitle: t("clauses.saveFailed"),
   });
 
-  const [notesOpen, setNotesOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(draft.unsaved !== null);
   if (!canEdit && !value && draft.unsaved === null) {
     return null;
   }
