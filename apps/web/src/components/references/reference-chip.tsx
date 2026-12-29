@@ -274,7 +274,7 @@ const ReferenceGlyphIcon = ({
         <SkillMark
           className={cn(size === "text" && tileClass)}
           icon={skillIconOf({ skillName: glyph.slug })}
-          size={size === "text" ? "em" : 16}
+          size={size === "text" ? "prose" : 16}
         />
       );
     case "corpus":
@@ -294,7 +294,7 @@ const ReferenceGlyphIcon = ({
           deleted={glyph.deleted}
           image={glyph.image}
           name={glyph.name}
-          size={size === "text" ? "em" : undefined}
+          size={size === "text" ? "prose" : undefined}
         />
       );
     default:

@@ -141,8 +141,8 @@ type SkillMarkProps = {
   /** Where the tile sits. Its look is the same everywhere. */
   className?: string | undefined;
   icon: SkillIconName;
-  /** The tile's side in pixels, or `"em"` to scale from surrounding text via CSS. */
-  size: number | "em";
+  /** The tile's side in pixels, or `prose` inside running text, where it scales with the text. */
+  size: number | "prose";
 };
 
 /**
@@ -152,7 +152,7 @@ type SkillMarkProps = {
  */
 export const SkillMark = ({ className, icon, size }: SkillMarkProps) => {
   const Glyph = SKILL_GLYPHS[icon];
-  if (size === "em") {
+  if (size === "prose") {
     return (
       <span
         aria-hidden="true"

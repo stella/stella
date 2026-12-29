@@ -164,7 +164,7 @@ const TEXT_CHIP_KINDS = {
   "skill reference in text": (
     <InlinePill
       leadingIcon={
-        <SkillMark className={CHIP_TILE_CLASS.text} icon="cap" size="em" />
+        <SkillMark className={CHIP_TILE_CLASS.text} icon="cap" size="prose" />
       }
       truncate
     >
@@ -178,7 +178,7 @@ const TEXT_CHIP_KINDS = {
           className={CHIP_TILE_CLASS.text}
           image="https://example.test/eva.png"
           name={PERSON_NAME}
-          size="em"
+          size="prose"
         />
       }
       truncate
