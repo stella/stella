@@ -30,6 +30,8 @@ jobs:
           docker tag postgres:18.7 127.0.0.1:5000/postgres:proof
           docker push --quiet 127.0.0.1:5000/postgres:proof
           docker manifest inspect --insecure 127.0.0.1:5000/postgres:proof | grep -E '"(size|digest)"' | paste - - | tr -s ' '
+          digest="$(docker image inspect --format '{{join .RepoDigests "\n"}}' 127.0.0.1:5000/postgres:proof | sed -n 's/^127.*@//p')"
+          echo "IMAGE=127.0.0.1:5001/postgres:proof@${digest:?}" >> "$GITHUB_ENV"
           docker rmi --force postgres:18.7 127.0.0.1:5000/postgres:proof > /dev/null
           docker image ls
           nohup python3 "$RUNNER_TEMP/slow-registry.py" 5001 5000 1 300000 ${{ matrix.stuck }} > "$RUNNER_TEMP/proxy.log" 2>&1 < /dev/null &
@@ -43,7 +45,7 @@ jobs:
       - name: Pull with the script while the first large layer crawls
         run: |
           echo "$(date +%T) start"
-          bun scripts/ci-service-images.ts --pull-local-images 127.0.0.1:5001/postgres:proof
+          bun scripts/ci-service-images.ts --pull-images "$IMAGE"
           echo "$(date +%T) end"
-          docker image inspect --format '{{.Id}}' 127.0.0.1:5001/postgres:proof
-          grep -c slow "$RUNNER_TEMP/proxy.log"
+          docker image inspect --format '{{.Id}}' "$IMAGE"
+          cat "$RUNNER_TEMP/proxy.log"
