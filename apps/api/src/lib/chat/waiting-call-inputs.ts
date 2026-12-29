@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { chatThreads, chatWaitingCallInputs } from "@/api/db/schema";
@@ -196,11 +196,18 @@ export const createWaitingCallInputs = ({
           return { type: "refused" };
         }
         // audit: skip — internal turn coordination; the call's execution is audited when it runs
-        const rows = await tx
+        const [row] = await tx
           .delete(chatWaitingCallInputs)
-          .where(and(ofTurn, eq(chatWaitingCallInputs.toolCallId, toolCallId)))
+          .where(
+            and(
+              ofTurn,
+              eq(chatWaitingCallInputs.toolCallId, toolCallId),
+              // Kept by a hold alone, which changes no answer.
+              ne(chatWaitingCallInputs.state, "withdrawn"),
+            ),
+          )
           .returning();
-        if (rows.length === 0) {
+        if (row === undefined) {
           // Marks the call as taken, so that a repeated one is refused.
           // audit: skip — internal turn coordination; the call's execution is audited when it runs
           await tx.insert(chatWaitingCallInputs).values({
@@ -213,21 +220,15 @@ export const createWaitingCallInputs = ({
           });
           return { type: "none" };
         }
-        const waiting = rows.find(({ state }) => state === "waiting");
+        const waits = row.state === "waiting";
         // audit: skip — internal turn coordination; the call's execution is audited when it runs
-        await tx.insert(chatWaitingCallInputs).values(
-          rows.map((row) =>
-            row === waiting
-              ? {
-                  ...row,
-                  inputJson: turn.retained ? row.inputJson : null,
-                  state: "taken" as const,
-                }
-              : row,
-          ),
-        );
-        const inputJson = waiting?.inputJson ?? null;
-        if (inputJson === null || waiting?.sourceKey !== sourceKey) {
+        await tx.insert(chatWaitingCallInputs).values({
+          ...row,
+          inputJson: turn.retained || !waits ? row.inputJson : null,
+          state: "taken",
+        });
+        const { inputJson } = row;
+        if (!waits || inputJson === null || row.sourceKey !== sourceKey) {
           return { type: "refused" };
         }
         const input: unknown = JSON.parse(inputJson);

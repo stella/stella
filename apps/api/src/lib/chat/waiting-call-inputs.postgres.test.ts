@@ -253,12 +253,12 @@ const seedChat = async (db: GatedTestDb, runningIn: GatedTestDb) => {
     },
     safeDb,
     /** What the approval window reads. */
-    shown: async () =>
+    shown: async (toolCallId = CALL.toolCallId) =>
       (
         await readWaitingCallInput(safeDb, {
           organizationId,
           threadId,
-          toolCallId: CALL.toolCallId,
+          toolCallId,
           userId,
         })
       ).unwrap(),
@@ -426,7 +426,7 @@ describe.skipIf(!runPostgresTests)("what a waiting call will send", () => {
         expect(
           (await chat.inputs.replace([{ ...call, input: SENT }])).unwrap(),
         ).toBe("kept");
-        expect(await chat.shown()).toBeNull();
+        expect(await chat.shown(call.toolCallId)).toBeNull();
         expect((await chat.inputs.take(call)).unwrap()).toEqual({
           type: "refused",
         });
@@ -464,6 +464,29 @@ describe.skipIf(!runPostgresTests)("what a waiting call will send", () => {
         (await inputs.replace([a, b])).unwrap();
         expect((await inputs.take(a)).unwrap()).toEqual({ type: "refused" });
         expect((await inputs.take(b)).unwrap()).toEqual({ type: "refused" });
+      });
+    },
+  );
+
+  test.each([
+    { held: true, where: "under a hold" },
+    { held: false, where: "without one" },
+  ])(
+    "is made where its turn withdrew it and asked it again raw, $where",
+    async ({ held }) => {
+      await withChat(async (chat) => {
+        if (held) {
+          await chat.placeAndCommit();
+        }
+        (await chat.inputs.replace([])).unwrap();
+        expect(await chat.shown()).toBeNull();
+        expect((await chat.inputs.take(CALL)).unwrap()).toEqual({
+          type: "none",
+        });
+        expect((await chat.inputs.take(CALL)).unwrap()).toEqual({
+          type: "refused",
+        });
+        expect(await chat.kept()).toEqual(held ? [SENT, null] : [null]);
       });
     },
   );
