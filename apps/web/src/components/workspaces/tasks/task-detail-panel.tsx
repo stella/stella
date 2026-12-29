@@ -5,6 +5,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { WORKFLOW_REASON_MAX_LENGTH } from "@stll/api-contract/domain-schemas";
+import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
@@ -31,6 +32,12 @@ import {
   closeInspectorTabsForEntities,
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
+import {
+  discardTabDraft,
+  endSavedTabDraft,
+  updateTabDraft,
+  useTabDrafts,
+} from "@/components/inspector/tab-drafts";
 import { taskTabDetailOptions } from "@/components/inspector/task-tab-query";
 import { MatterRef } from "@/components/matter-ref";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -50,7 +57,6 @@ import {
   toISODate,
 } from "@/components/workspaces/tasks/task-detail-constants";
 import {
-  acknowledgeReasonDraft,
   captureReasonDraft,
   chosenWorkflowValues,
   getTaskDetailInstanceKey,
@@ -77,7 +83,9 @@ import {
 } from "@/components/workspaces/tasks/task-metadata";
 import { TaskNameField } from "@/components/workspaces/tasks/task-name-field";
 import { SubtasksSection } from "@/components/workspaces/tasks/task-subtasks";
+import { UnsavedTaskText } from "@/components/workspaces/tasks/unsaved-task-text";
 import { env } from "@/env";
+import { AgendaItemFooter } from "@/features/inbox/components/agenda-item-footer";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -182,8 +190,80 @@ const isHardDeadlineOverdue = (
   today.type === "items" &&
   date < today.items;
 
+/** One value, so that an unchanged reason stays the submitted one. */
+const NO_REASON = { text: "" };
+
 const taskMissing = (error: unknown) =>
   APIError.is(error) && error.status === 404;
+
+/** What the Agenda offers on a task opened from it. It reads the item itself:
+ *  a task that fails to load can still be answered. */
+const TaskAgendaFooter = ({
+  query: { data, error },
+  taskId,
+}: {
+  query: { data: unknown; error: unknown };
+  taskId: string;
+}) => {
+  const list = useInspectorTabsStore((s) => {
+    const tab = s.tabs.find((item) => item.id === taskId);
+    return tab?.type === "task" ? tab.agenda?.list : undefined;
+  });
+  return list === undefined || taskMissing(error) ? null : (
+    <AgendaItemFooter
+      item={{ type: INBOX_ITEM_TYPE.TASK, id: taskId }}
+      list={list}
+      taskView={data === undefined && error !== null ? "failed" : "shown"}
+    />
+  );
+};
+
+/** In place of a task that is gone or could not be read. */
+const UnreadTask = ({
+  onClose,
+  query,
+  taskId,
+}: {
+  onClose: () => void;
+  query: Parameters<typeof queryView>[0];
+  taskId: string;
+}) => {
+  const t = useTranslations();
+  const isMissing = taskMissing(query.error);
+  return (
+    <>
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-1 border-b px-2",
+          TOOLBAR_ROW_HEIGHT,
+        )}
+      >
+        <InspectorPhoneNavigation
+          className="-ms-1"
+          switcher={<InspectorTabSwitcherTrigger />}
+        />
+        <div className="text-muted-foreground flex-1 text-xs">
+          {isMissing ? (
+            t("tasks.notFound")
+          ) : (
+            <QueryViewFeedback view={queryView(query)} />
+          )}
+        </div>
+        <Button
+          aria-label={t("common.close")}
+          onClick={onClose}
+          size="icon-xs"
+          title={t("common.close")}
+          variant="ghost"
+        >
+          <XIcon className="size-3.5" />
+        </Button>
+      </div>
+      {isMissing && <UnsavedTaskText taskId={taskId} />}
+      <div className="flex-1" />
+    </>
+  );
+};
 
 const TaskDetailPanelContent = ({
   workspaceId,
@@ -236,7 +316,14 @@ const TaskDetailPanelContent = ({
     }
   }, [taskError, taskId]);
 
-  const [reasonDraft, setReasonDraft] = useState({ text: "" });
+  const reasonDraft =
+    useTabDrafts((drafts) => drafts[taskId]?.workflowReason) ?? NO_REASON;
+  const setReasonDraft = (draft: { text: string }) =>
+    draft.text === ""
+      ? discardTabDraft(taskId, "workflowReason")
+      : updateTabDraft(taskId, { workflowReason: draft });
+  const endReasonDraft = (workflowReason: { text: string } | undefined) =>
+    endSavedTabDraft(taskId, { workflowReason });
   const workflowReason = reasonDraft.text;
   const captureReason = (update: TaskUpdate | WorkflowUpdate) =>
     captureReasonDraft(update, reasonDraft);
@@ -313,7 +400,7 @@ const TaskDetailPanelContent = ({
     meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: async (_data, _variables, submitted) => {
-      setReasonDraft(acknowledgeReasonDraft(submitted));
+      endReasonDraft(submitted);
       await Promise.all([
         invalidateChangedEntities({
           queryClient,
@@ -394,7 +481,7 @@ const TaskDetailPanelContent = ({
     meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: (_data, _variables, submitted) => {
-      setReasonDraft(acknowledgeReasonDraft(submitted));
+      endReasonDraft(submitted);
     },
     // The controls show what was chosen until the task is read back.
     onSettled: async (_data, error) => {
@@ -546,30 +633,21 @@ const TaskDetailPanelContent = ({
     analytics,
   ]);
 
-  const handleRename = (
-    value: string,
-    showError: (message: string) => boolean,
-    expectedUpdatedAt: string,
-  ) => {
+  const handleRename = async (value: string, expectedUpdatedAt: string) => {
     // `mutateAsync`, not a per-call `onError`: that one is dropped when another
     // edit starts first, and the refused name would lose its reason.
-    const saveName = async () => {
-      const saved = await Result.tryPromise(
-        async () =>
-          await updateMutation.mutateAsync({
-            taskId,
-            type: "name",
-            value,
-            expectedUpdatedAt,
-          }),
-      );
-      if (Result.isError(saved)) {
-        showError(
-          userErrorFromThrown(saved.error.cause, tCommon("unexpectedError")),
-        );
-      }
-    };
-    detached(saveName(), "task-detail-panel.rename");
+    const saved = await Result.tryPromise(
+      async () =>
+        await updateMutation.mutateAsync({
+          taskId,
+          type: "name",
+          value,
+          expectedUpdatedAt,
+        }),
+    );
+    return Result.isError(saved)
+      ? userErrorFromThrown(saved.error.cause, tCommon("unexpectedError"))
+      : null;
   };
 
   const handleStatusChange = (value: TaskStatus | null) => {
@@ -652,6 +730,12 @@ const TaskDetailPanelContent = ({
     }
   }, [taskId, resolvedStatus]);
 
+  // One footer through loading and reading, by its key: a menu opened in it
+  // stays open when the task arrives.
+  const agendaFooter = (
+    <TaskAgendaFooter key="agenda-footer" query={taskQuery} taskId={taskId} />
+  );
+
   if (creationStatus === "pending" || isLoading) {
     return (
       <div className="bg-background flex h-full min-w-0 flex-1 flex-col">
@@ -681,40 +765,18 @@ const TaskDetailPanelContent = ({
           <Skeleton className="h-7 w-full" />
           <Skeleton className="h-7 w-3/4" />
         </div>
+        <div className="flex-1" />
+        {agendaFooter}
       </div>
     );
   }
 
-  if (!task) {
+  // Read before it was deleted, the task still sits in the cache.
+  if (!task || taskMissing(taskError)) {
     return (
       <div className="bg-background flex h-full min-w-0 flex-1 flex-col">
-        <div
-          className={cn(
-            "flex shrink-0 items-center gap-1 border-b px-2",
-            TOOLBAR_ROW_HEIGHT,
-          )}
-        >
-          <InspectorPhoneNavigation
-            className="-ms-1"
-            switcher={<InspectorTabSwitcherTrigger />}
-          />
-          <div className="text-muted-foreground flex-1 text-xs">
-            {taskMissing(taskError) ? (
-              t("notFound")
-            ) : (
-              <QueryViewFeedback view={queryView(taskQuery)} />
-            )}
-          </div>
-          <Button
-            aria-label={tCommon("close")}
-            onClick={handleClose}
-            size="icon-xs"
-            title={tCommon("close")}
-            variant="ghost"
-          >
-            <XIcon className="size-3.5" />
-          </Button>
-        </div>
+        <UnreadTask onClose={handleClose} query={taskQuery} taskId={taskId} />
+        {agendaFooter}
       </div>
     );
   }
@@ -832,6 +894,7 @@ const TaskDetailPanelContent = ({
           {editable ? (
             <TaskNameField
               autoEdit={isNewTask || (!!task.parentId && !task.name.trim())}
+              tabId={taskId}
               name={task.name}
               updatedAt={task.updatedAt ?? task.createdAt}
               onRename={handleRename}
@@ -1153,6 +1216,7 @@ const TaskDetailPanelContent = ({
         )}
         <TaskComments taskId={taskId} workspaceId={workspaceId} />
       </ScrollArea>
+      {agendaFooter}
     </div>
   );
 };

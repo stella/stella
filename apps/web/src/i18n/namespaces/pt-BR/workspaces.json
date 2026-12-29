@@ -270,9 +270,6 @@
     "wordsRemoved": "palavras removidas"
   },
   "inbox": {
-    "ask": "Perguntar sobre isto",
-    "askPrompt": "Conte-me mais sobre este item da caixa de entrada e o que devo fazer a seguir.\n\n{title}\n{summary}",
-    "assignTo": "Atribuir a",
     "confidence": "{percent} de confiança",
     "dismissReason": "Motivo (opcional)",
     "evidence": {
@@ -283,7 +280,6 @@
       "dueAt": "Prazo",
       "findings": "Constatações",
       "hearingType": "Tipo de audiência",
-      "noAttachments": "Sem anexos",
       "previous": "Anteriormente",
       "quote": "Trecho citado",
       "title": "Evidências",
@@ -304,6 +300,7 @@
       "source": "Fonte externa"
     },
     "personal": {
+      "answeredElsewhere": "Este item não está mais esperando por você. Talvez outra pessoa já tenha cuidado dele.",
       "asks": "Pedido de {name}",
       "bringBack": "Trazer de volta",
       "empty": "Nada precisa da sua atenção agora.",
@@ -314,7 +311,6 @@
       "newHearing": "Novo aviso de audiência",
       "nextDays": "Próximos 7 dias",
       "noDate": "Sem data",
-      "openTask": "Abrir tarefa",
       "optionalDate": "Prazo (opcional)",
       "passOn": "Repassar",
       "passedBy": "Repassado por {name}",
@@ -339,9 +335,6 @@
       "notice": "Aviso",
       "warning": "Alerta"
     },
-    "snooze": "Adiar",
-    "snoozeNextWeek": "Até a próxima semana",
-    "snoozeTomorrow": "Até amanhã",
     "snoozedUntil": "Adiado até {date}",
     "suggestion": {
       "assign": "Atribuir"

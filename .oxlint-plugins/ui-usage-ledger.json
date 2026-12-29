@@ -31,7 +31,6 @@
     "apps/web/src/components/empty-screen-scenes.tsx": 1,
     "apps/web/src/components/file-parts/file-parts.tsx": 1,
     "apps/web/src/components/file-tree/file-tree.tsx": 1,
-    "apps/web/src/components/inbox/signal-card.tsx": 1,
     "apps/web/src/components/inline-pill.tsx": 1,
     "apps/web/src/components/inspector/anonymization-facet.tsx": 3,
     "apps/web/src/components/inspector/document-ai-source-bar.tsx": 3,

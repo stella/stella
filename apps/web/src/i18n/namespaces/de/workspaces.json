@@ -270,9 +270,6 @@
     "wordsRemoved": "Wörter entfernt"
   },
   "inbox": {
-    "ask": "Dazu fragen",
-    "askPrompt": "Erkläre mir diesen Posteingangseintrag und was ich als Nächstes tun sollte.\n\n{title}\n{summary}",
-    "assignTo": "Zuweisen an",
     "confidence": "{percent} Konfidenz",
     "dismissReason": "Grund (optional)",
     "evidence": {
@@ -283,7 +280,6 @@
       "dueAt": "Fällig",
       "findings": "Feststellungen",
       "hearingType": "Art des Termins",
-      "noAttachments": "Keine Anhänge",
       "previous": "Zuvor",
       "quote": "Zitierte Stelle",
       "title": "Belege",
@@ -304,6 +300,7 @@
       "source": "Externe Quelle"
     },
     "personal": {
+      "answeredElsewhere": "Dieser Eintrag wartet nicht mehr auf Sie. Möglicherweise hat ihn inzwischen jemand anderes erledigt.",
       "asks": "{name} bittet Sie darum",
       "bringBack": "Zurückholen",
       "empty": "Im Moment steht für Sie nichts an.",
@@ -314,7 +311,6 @@
       "newHearing": "Neue Terminsmitteilung",
       "nextDays": "Nächste 7 Tage",
       "noDate": "Ohne Datum",
-      "openTask": "Aufgabe öffnen",
       "optionalDate": "Fällig am (optional)",
       "passOn": "Weitergeben",
       "passedBy": "Von {name} weitergegeben",
@@ -339,9 +335,6 @@
       "notice": "Hinweis",
       "warning": "Warnung"
     },
-    "snooze": "Zurückstellen",
-    "snoozeNextWeek": "Bis nächste Woche",
-    "snoozeTomorrow": "Bis morgen",
     "snoozedUntil": "Zurückgestellt bis {date}",
     "suggestion": {
       "assign": "Zuweisen"

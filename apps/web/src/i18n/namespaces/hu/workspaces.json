@@ -270,9 +270,6 @@
     "wordsRemoved": "szó eltávolítva"
   },
   "inbox": {
-    "ask": "Kérdés erről",
-    "askPrompt": "Mondj többet erről a beérkezett elemről és arról, mit tegyek ezután.\n\n{title}\n{summary}",
-    "assignTo": "Hozzárendelés",
     "confidence": "{percent} megbízhatóság",
     "dismissReason": "Indok (nem kötelező)",
     "evidence": {
@@ -283,7 +280,6 @@
       "dueAt": "Határidő",
       "findings": "Megállapítások",
       "hearingType": "Tárgyalás típusa",
-      "noAttachments": "Nincs melléklet",
       "previous": "Korábban",
       "quote": "Idézett rész",
       "title": "Bizonyíték",
@@ -304,6 +300,7 @@
       "source": "Külső forrás"
     },
     "personal": {
+      "answeredElsewhere": "Ez a tétel már nem Önre vár. Lehet, hogy időközben valaki más elintézte.",
       "asks": "{name} kérése",
       "bringBack": "Visszahozás",
       "empty": "Most nincs teendője.",
@@ -314,7 +311,6 @@
       "newHearing": "Új értesítés tárgyalásról",
       "nextDays": "Következő 7 nap",
       "noDate": "Dátum nélkül",
-      "openTask": "Feladat megnyitása",
       "optionalDate": "Határidő (nem kötelező)",
       "passOn": "Átadás",
       "passedBy": "Átadta {name}",
@@ -339,9 +335,6 @@
       "notice": "Értesítés",
       "warning": "Figyelmeztetés"
     },
-    "snooze": "Elhalasztás",
-    "snoozeNextWeek": "Jövő hétig",
-    "snoozeTomorrow": "Holnapig",
     "snoozedUntil": "Elhalasztva eddig: {date}",
     "suggestion": {
       "assign": "Hozzárendelés"

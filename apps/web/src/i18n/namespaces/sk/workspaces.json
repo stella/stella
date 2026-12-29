@@ -270,9 +270,6 @@
     "wordsRemoved": "slov odobratých"
   },
   "inbox": {
-    "ask": "Opýtať sa",
-    "askPrompt": "Povedz mi viac o tejto položke doručených a čo mám urobiť ďalej.\n\n{title}\n{summary}",
-    "assignTo": "Priradiť",
     "confidence": "Istota {percent}",
     "dismissReason": "Dôvod (nepovinné)",
     "evidence": {
@@ -283,7 +280,6 @@
       "dueAt": "Lehota",
       "findings": "Zistenia",
       "hearingType": "Druh pojednávania",
-      "noAttachments": "Bez príloh",
       "previous": "Pôvodne",
       "quote": "Citovaná pasáž",
       "title": "Podklady",
@@ -304,6 +300,7 @@
       "source": "Externý zdroj"
     },
     "personal": {
+      "answeredElsewhere": "Táto položka už na vás nečaká. Možno ju medzitým vybavil niekto iný.",
       "asks": "Žiadosť od {name}",
       "bringBack": "Vrátiť",
       "empty": "Teraz od vás nič netreba.",
@@ -314,7 +311,6 @@
       "newHearing": "Nové oznámenie o pojednávaní",
       "nextDays": "Nasledujúcich 7 dní",
       "noDate": "Bez dátumu",
-      "openTask": "Otvoriť úlohu",
       "optionalDate": "Termín (nepovinný)",
       "passOn": "Odovzdať",
       "passedBy": "Odovzdal vám {name}",
@@ -339,9 +335,6 @@
       "notice": "Upozornenie",
       "warning": "Varovanie"
     },
-    "snooze": "Odložiť na neskôr",
-    "snoozeNextWeek": "Do budúceho týždňa",
-    "snoozeTomorrow": "Do zajtra",
     "snoozedUntil": "Odložené do {date}",
     "suggestion": {
       "assign": "Priradiť"

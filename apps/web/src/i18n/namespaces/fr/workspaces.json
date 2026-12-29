@@ -270,9 +270,6 @@
     "wordsRemoved": "mots supprimés"
   },
   "inbox": {
-    "ask": "Poser une question",
-    "askPrompt": "Explique-moi cet élément de la boîte de réception et ce que je devrais faire ensuite.\n\n{title}\n{summary}",
-    "assignTo": "Attribuer à",
     "confidence": "Confiance : {percent}",
     "dismissReason": "Motif (facultatif)",
     "evidence": {
@@ -283,7 +280,6 @@
       "dueAt": "Échéance",
       "findings": "Constats",
       "hearingType": "Type d'audience",
-      "noAttachments": "Aucune pièce jointe",
       "previous": "Auparavant",
       "quote": "Passage cité",
       "title": "Éléments",
@@ -304,6 +300,7 @@
       "source": "Source externe"
     },
     "personal": {
+      "answeredElsewhere": "Cet élément ne vous attend plus. Quelqu’un d’autre l’a peut-être déjà traité.",
       "asks": "Demande de {name}",
       "bringBack": "Rétablir",
       "empty": "Rien ne réclame votre attention pour le moment.",
@@ -314,7 +311,6 @@
       "newHearing": "Nouvel avis d’audience",
       "nextDays": "7 prochains jours",
       "noDate": "Sans date",
-      "openTask": "Ouvrir la tâche",
       "optionalDate": "Échéance (facultative)",
       "passOn": "Transmettre",
       "passedBy": "Transmis par {name}",
@@ -339,9 +335,6 @@
       "notice": "Avis",
       "warning": "Avertissement"
     },
-    "snooze": "Reporter",
-    "snoozeNextWeek": "Jusqu'à la semaine prochaine",
-    "snoozeTomorrow": "Jusqu'à demain",
     "snoozedUntil": "Reporté jusqu'au {date}",
     "suggestion": {
       "assign": "Attribuer"

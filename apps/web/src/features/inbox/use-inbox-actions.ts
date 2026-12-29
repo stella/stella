@@ -1,19 +1,32 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { Result, UnhandledException } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
+import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
+import { useIsMobile } from "@stll/ui/use-mobile";
 
-import { useIdempotentSignalActions } from "@/components/inbox/signal-actions";
+import { endSavedTabDraft, tabDraft } from "@/components/inspector/tab-drafts";
+import { closeAnsweredAgendaItem } from "@/features/inbox/agenda-tab";
+import { agendaItemTabId } from "@/features/inbox/agenda-tab.logic";
+import { useIdempotentSignalActions } from "@/features/inbox/signal-actions";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { isVersionConflict, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  APIError,
+  isVersionConflict,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
-import { inboxItemRef, inboxKeys } from "@/lib/inbox/queries";
+import {
+  inboxItemRef,
+  inboxKeys,
+  inboxSignalOptions,
+} from "@/lib/inbox/queries";
 import type { InboxItem } from "@/lib/inbox/queries";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -23,6 +36,45 @@ import { taskKeys } from "@/lib/workspaces/queries/tasks";
 
 type InboxTaskStatus =
   "done" | "open" | NonNullable<InboxItem["restoreStatus"]>;
+
+/** The refusals of an item that no longer waits for the reader. */
+const ANSWERED_ELSEWHERE_CODES = [
+  "signal_already_decided",
+  "inbox_item_not_found",
+] as const satisfies readonly ApiRefusalCode[];
+
+const refusalOf = (error: unknown) => {
+  const thrown = UnhandledException.is(error) ? error.cause : error;
+  return APIError.is(thrown) ? thrown : null;
+};
+const isAnsweredElsewhere = (error: unknown) => {
+  const refusal = refusalOf(error);
+  return ANSWERED_ELSEWHERE_CODES.some((code) => code === refusal?.code);
+};
+const isMissing = (error: unknown) => refusalOf(error)?.status === 404;
+
+/** Whether an answer was refused because its item no longer exists. */
+const useIsItemGone = ({ id, type }: InboxItem) => {
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+  const queryClient = useQueryClient();
+  return async (error: unknown) => {
+    if (!isMissing(error)) {
+      return false;
+    }
+    if (type === INBOX_ITEM_TYPE.TASK) {
+      return true;
+    }
+    // Accepting names a matter too, so the signal itself says if it is gone.
+    const read = await Result.tryPromise(
+      async () =>
+        await queryClient.query({
+          ...inboxSignalOptions(activeOrganizationId, userId, id),
+          staleTime: 0,
+        }),
+    );
+    return Result.isError(read) && isMissing(read.error);
+  };
+};
 
 export const useInboxActions = (row: InboxItem) => {
   const { activeOrganizationId: organizationId, id: userId } =
@@ -91,7 +143,9 @@ export const useInboxActions = (row: InboxItem) => {
         ),
       ),
   });
-  const decide = async (operation: () => Promise<Result<unknown, unknown>>) =>
+  const returnToList = useIsMobile();
+  const isItemGone = useIsItemGone(row);
+  const run = async (operation: () => Promise<Result<unknown, unknown>>) =>
     (await flight.run(async () => {
       const answer = await operation();
       if (Result.isError(answer)) {
@@ -100,6 +154,11 @@ export const useInboxActions = (row: InboxItem) => {
           isVersionConflict(answer.error)
         ) {
           notifyUserProblem("expected", t("inbox.personal.taskChanged"));
+        } else if (
+          isAnsweredElsewhere(answer.error) ||
+          (await isItemGone(answer.error))
+        ) {
+          notifyUserProblem("expected", t("inbox.personal.answeredElsewhere"));
         } else {
           notifyUserError(answer.error, t("inbox.personal.updateFailed"));
         }
@@ -120,6 +179,28 @@ export const useInboxActions = (row: InboxItem) => {
       ]);
       return Result.isOk(answer);
     })) ?? false;
+  /** An answer takes the item off its list, so its tab goes with it. */
+  const decide = async (operation: () => Promise<Result<unknown, unknown>>) =>
+    await run(async () => {
+      const answer = await operation();
+      if (Result.isOk(answer)) {
+        closeAnsweredAgendaItem({ item: row, returnToList });
+      }
+      return answer;
+    });
+  /** Accepting or dismissing uses up the day and the reason given until then. */
+  const decideSignal = async (
+    operation: () => Promise<Result<unknown, unknown>>,
+  ) =>
+    await decide(async () => {
+      const tabId = agendaItemTabId(row);
+      const given = tabDraft(tabId);
+      const answer = await operation();
+      if (Result.isOk(answer) && given) {
+        endSavedTabDraft(tabId, given);
+      }
+      return answer;
+    });
   const write = async (operation: () => Promise<unknown>) =>
     await decide(
       async () =>
@@ -127,8 +208,9 @@ export const useInboxActions = (row: InboxItem) => {
     );
   return {
     busy: flight.pending,
+    // Acknowledged work still waits for the reader.
     acknowledge: async (workspaceId: string) =>
-      await decide(
+      await run(
         async () =>
           await submit.run({
             operation: `inbox-acknowledge:${row.id}`,
@@ -184,13 +266,13 @@ export const useInboxActions = (row: InboxItem) => {
         async () => await signals.reopenSignal({ signalId: row.id }),
       ),
     dismiss: async (reason: string | null) =>
-      await decide(
+      await decideSignal(
         async () => await signals.dismissSignal({ signalId: row.id, reason }),
       ),
     accept: async (
       input: Omit<Parameters<typeof signals.acceptSignal>[0], "signalId">,
     ) =>
-      await decide(
+      await decideSignal(
         async () => await signals.acceptSignal({ ...input, signalId: row.id }),
       ),
   };

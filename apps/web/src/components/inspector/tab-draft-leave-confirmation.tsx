@@ -1,16 +1,16 @@
 import {
-  endMarkdownDraftLeave,
-  useMarkdownDraftLeave,
-} from "@/components/inspector/markdown-drafts";
+  endTabDraftLeave,
+  useTabDraftLeave,
+} from "@/components/inspector/tab-drafts";
 import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 
 /**
- * Asks before a closed tab drops unsaved Markdown text. Moving inside the app
+ * Asks before a closed tab drops unsaved text. Moving inside the app
  * keeps the tab and its text, so it goes on without a question. The text asks
- * by itself before the page goes (`markdown-drafts.ts`).
+ * by itself before the page goes (`tab-drafts.ts`).
  */
-export const MarkdownDraftLeaveConfirmation = () => {
-  const leave = useMarkdownDraftLeave();
+export const TabDraftLeaveConfirmation = () => {
+  const leave = useTabDraftLeave();
   return (
     <UnsavedWorkDialog
       blocker={
@@ -20,10 +20,10 @@ export const MarkdownDraftLeaveConfirmation = () => {
               status: "blocked",
               proceed: () => {
                 // The next file of a group may ask again.
-                endMarkdownDraftLeave();
+                endTabDraftLeave();
                 leave.proceed();
               },
-              reset: endMarkdownDraftLeave,
+              reset: endTabDraftLeave,
             }
       }
     />

@@ -270,9 +270,6 @@
     "wordsRemoved": "słów usuniętych"
   },
   "inbox": {
-    "ask": "Zapytaj o to",
-    "askPrompt": "Opowiedz mi więcej o tym elemencie skrzynki i co powinienem zrobić dalej.\n\n{title}\n{summary}",
-    "assignTo": "Przypisz do",
     "confidence": "Pewność: {percent}",
     "dismissReason": "Powód (opcjonalnie)",
     "evidence": {
@@ -283,7 +280,6 @@
       "dueAt": "Termin",
       "findings": "Ustalenia",
       "hearingType": "Rodzaj rozprawy",
-      "noAttachments": "Brak załączników",
       "previous": "Poprzednio",
       "quote": "Cytowany fragment",
       "title": "Podstawa",
@@ -304,6 +300,7 @@
       "source": "Źródło zewnętrzne"
     },
     "personal": {
+      "answeredElsewhere": "Ten element już na Ciebie nie czeka. Możliwe, że zajął się nim ktoś inny.",
       "asks": "Prośba od {name}",
       "bringBack": "Przywróć",
       "empty": "Teraz nic nie wymaga Twojej uwagi.",
@@ -314,7 +311,6 @@
       "newHearing": "Nowe zawiadomienie o rozprawie",
       "nextDays": "Najbliższe 7 dni",
       "noDate": "Bez daty",
-      "openTask": "Otwórz zadanie",
       "optionalDate": "Termin (opcjonalnie)",
       "passOn": "Przekaż",
       "passedBy": "Przekazane przez {name}",
@@ -339,9 +335,6 @@
       "notice": "Uwaga",
       "warning": "Ostrzeżenie"
     },
-    "snooze": "Odłóż",
-    "snoozeNextWeek": "Do przyszłego tygodnia",
-    "snoozeTomorrow": "Do jutra",
     "snoozedUntil": "Odłożono do {date}",
     "suggestion": {
       "assign": "Przypisz"

@@ -29,8 +29,8 @@ const {
   keepMarkdownDraft,
   markdownDraft,
 } = await import("@/components/inspector/markdown-drafts");
-const { MarkdownDraftLeaveConfirmation } =
-  await import("./markdown-draft-leave-confirmation");
+const { TabDraftLeaveConfirmation } =
+  await import("./tab-draft-leave-confirmation");
 
 const { leaveOpenWork, settleBeforeSessionChange } =
   await import("@/hooks/settle-open-work");
@@ -58,7 +58,7 @@ const store = () => useInspectorTabsStore.getState();
 const openTabs = () => store().tabs.map(({ id }) => id);
 
 const mount = async (
-  component: () => ReactNode = MarkdownDraftLeaveConfirmation,
+  component: () => ReactNode = TabDraftLeaveConfirmation,
 ) => {
   for (const id of ["first", "second", "clean"]) {
     store().openFile(fileTab(id));
@@ -143,7 +143,7 @@ test("leaving the page asks while unsaved text is open and not after its tab wen
 
 const PageWithInspector = () => (
   <>
-    <MarkdownDraftLeaveConfirmation />
+    <TabDraftLeaveConfirmation />
     <OpenWorkQuestion />
   </>
 );

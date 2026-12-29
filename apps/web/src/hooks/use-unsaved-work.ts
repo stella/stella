@@ -41,7 +41,7 @@ type UnsavedWorkSurface =
   | "file-upload"
   | "import-report"
   | "knowledge-field"
-  | "markdown-file"
+  | "inspector-tab"
   | "pdf-page-organizer"
   | "playbook-editor"
   | "skill-editor"
@@ -81,7 +81,7 @@ const HOLDS_TYPED_TEXT = {
   "file-upload": false,
   "import-report": false,
   "knowledge-field": true,
-  "markdown-file": true,
+  "inspector-tab": true,
   "pdf-page-organizer": false,
   "playbook-editor": true,
   "skill-editor": true,

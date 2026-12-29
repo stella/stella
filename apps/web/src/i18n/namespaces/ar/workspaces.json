@@ -270,9 +270,6 @@
     "wordsRemoved": "كلمات محذوفة"
   },
   "inbox": {
-    "ask": "اسأل عن هذا",
-    "askPrompt": "أخبرني المزيد عن هذا العنصر في صندوق الوارد وما الذي يجب أن أفعله بعد ذلك.\n\n{title}\n{summary}",
-    "assignTo": "إسناد إلى",
     "confidence": "ثقة {percent}",
     "dismissReason": "السبب (اختياري)",
     "evidence": {
@@ -283,7 +280,6 @@
       "dueAt": "الاستحقاق",
       "findings": "النتائج",
       "hearingType": "نوع الجلسة",
-      "noAttachments": "لا مرفقات",
       "previous": "سابقاً",
       "quote": "المقطع المقتبس",
       "title": "الأدلة",
@@ -304,6 +300,7 @@
       "source": "مصدر خارجي"
     },
     "personal": {
+      "answeredElsewhere": "لم يعد هذا العنصر بانتظارك. ربما تعامل معه شخص آخر.",
       "asks": "طلب من {name}",
       "bringBack": "إعادة",
       "empty": "لا شيء يتطلب انتباهك الآن.",
@@ -314,7 +311,6 @@
       "newHearing": "إشعار جديد بجلسة",
       "nextDays": "الأيام السبعة المقبلة",
       "noDate": "بلا تاريخ",
-      "openTask": "فتح المهمة",
       "optionalDate": "تاريخ الاستحقاق (اختياري)",
       "passOn": "إحالة",
       "passedBy": "أحاله إليك {name}",
@@ -339,9 +335,6 @@
       "notice": "تنبيه",
       "warning": "تحذير"
     },
-    "snooze": "تأجيل",
-    "snoozeNextWeek": "حتى الأسبوع القادم",
-    "snoozeTomorrow": "حتى الغد",
     "snoozedUntil": "مؤجل حتى {date}",
     "suggestion": {
       "assign": "إسناد"

@@ -2,29 +2,40 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { INBOX_ITEM_TYPE, INBOX_LIST } from "@stll/api-contract/inbox";
+import type { InboxList } from "@stll/api-contract/inbox";
 import { SIGNAL_KIND, SUGGESTION_KIND } from "@stll/api-contract/signals";
 import { parsePlainDate } from "@stll/time";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
-import { cn } from "@stll/ui/utils";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
-import { DismissPopover } from "@/components/inbox/dismiss-popover";
+import {
+  discardTabDraft,
+  updateTabDraft,
+  useTabDrafts,
+} from "@/components/inspector/tab-drafts";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { env } from "@/env";
+import { agendaItemTabId } from "@/features/inbox/agenda-tab.logic";
+import { DismissPopover } from "@/features/inbox/components/dismiss-popover";
 import { SUGGESTION_LABEL_KEY } from "@/features/inbox/signal-presentation";
+import { useInboxActions } from "@/features/inbox/use-inbox-actions";
+import type { InboxActions } from "@/features/inbox/use-inbox-actions";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import type { InboxSignalDetail } from "@/lib/inbox/queries";
+import type { InboxItem, InboxSignalDetail } from "@/lib/inbox/queries";
 import { inboxRecipientOptions } from "@/lib/inbox/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 
-import { useInboxActions } from "./-actions";
-import type { InboxActions } from "./-actions";
-import type { ItemProps } from "./-item";
+export type ItemProps = {
+  row: InboxItem;
+  view: InboxList;
+  today: string | null;
+};
 
 const Recipients = ({
   row,
@@ -54,15 +65,15 @@ const Recipients = ({
 };
 
 type Props = ItemProps & {
+  /** Opens the row's item. Set on a row, which offers one quick action. */
   onOpen?: () => void;
-  taskPanel?: {
-    setFooter: (node: HTMLDivElement | null) => void;
-    inspectTask: () => void;
-    inHeader: boolean;
-  };
   chosen?: string | null;
   signal?: InboxSignalDetail;
+  /** `failed`: the task's own view has nothing to answer with. */
+  taskView?: TaskViewState;
 };
+
+export type TaskViewState = "shown" | "failed";
 
 const canDeferUntilTomorrow = (
   day: ItemProps["row"]["day"],
@@ -74,12 +85,14 @@ export const ItemActions = ({
   today,
   view,
   onOpen,
-  taskPanel,
   chosen,
   signal,
+  taskView = "shown",
 }: Props) => {
   const t = useTranslations();
   const actions = useInboxActions(row);
+  const tabId = agendaItemTabId(row);
+  const dismissReason = useTabDrafts((drafts) => drafts[tabId]?.dismissReason);
   const canEdit = usePermissions({ entity: ["update"] });
   const canResolve = usePermissions({ signal: ["resolve"] });
   const task = row.type === INBOX_ITEM_TYPE.TASK;
@@ -159,6 +172,14 @@ export const ItemActions = ({
     }
     if (task && workspaceId) {
       if (row.taskAction === "acknowledge") {
+        // The open task asks for this itself, above its fields.
+        if (
+          !onOpen &&
+          taskView === "shown" &&
+          env.VITE_FEATURE_GOVERNED_WORKFLOW
+        ) {
+          return null;
+        }
         return primary(
           t("tasks.acknowledge"),
           async () => await actions.acknowledge(workspaceId),
@@ -172,35 +193,53 @@ export const ItemActions = ({
         async () => await actions.task(workspaceId, "done"),
       );
     }
-    return signal ? (
-      <Accept chosen={chosen ?? null} signal={signal} actions={actions} />
-    ) : (
-      open
+    if (!signal) {
+      return open;
+    }
+    const acceptable = acceptableSuggestion(signal);
+    return (
+      acceptable && (
+        <Accept
+          chosen={chosen ?? null}
+          suggestion={acceptable}
+          actions={actions}
+        />
+      )
     );
   };
   if (onOpen) {
     return action();
   }
-  if (!taskPanel && (delegated || (deferred && row.snoozedUntil))) {
+  if (delegated || (deferred && row.snoozedUntil)) {
     return null;
   }
   const waiting = !done && !deferred && !delegated;
+  const canDismiss = waiting && !task && canResolve && !hearing;
+  const canPutOff = waiting && canDeferUntilTomorrow(row.day, tomorrow);
+  const canPassOn =
+    waiting && canChange && row.signalKind !== SIGNAL_KIND.LAW_CHANGE;
+  const main = action();
+  if (!canDismiss && !canPutOff && !canPassOn && main === null) {
+    return null;
+  }
   return (
-    <div
-      ref={taskPanel?.setFooter}
-      className="relative flex shrink-0 flex-wrap items-center justify-end gap-2 border-t p-3"
-    >
-      {waiting && !task && canResolve && !hearing && (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {canDismiss && (
         <div className="me-auto">
           <DismissPopover
-            showLabel
             disabled={actions.busy}
+            reason={dismissReason ?? ""}
+            onReasonChange={(reason) =>
+              reason
+                ? updateTabDraft(tabId, { dismissReason: reason })
+                : discardTabDraft(tabId, "dismissReason")
+            }
             onDismiss={actions.dismiss}
           />
         </div>
       )}
 
-      {waiting && canDeferUntilTomorrow(row.day, tomorrow) && (
+      {canPutOff && (
         <DatePickerPopover
           day="organization"
           value={null}
@@ -218,26 +257,10 @@ export const ItemActions = ({
           }}
         />
       )}
-      {taskPanel && workspaceId && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={taskPanel.inspectTask}
-          className={cn(taskPanel.inHeader && "invisible absolute")}
-        >
-          {t("inbox.personal.openTask")}
-        </Button>
-      )}
-      {waiting && canChange && row.signalKind !== SIGNAL_KIND.LAW_CHANGE && (
+      {canPassOn && (
         <Menu>
           <MenuTrigger
-            render={
-              <Button
-                {...pending}
-                size={taskPanel ? "sm" : "default"}
-                variant="ghost"
-              />
-            }
+            render={<Button {...pending} size="sm" variant="ghost" />}
           >
             {t("inbox.personal.passOn")}
           </MenuTrigger>
@@ -246,34 +269,50 @@ export const ItemActions = ({
           </MenuPopup>
         </Menu>
       )}
-      {action()}
+      {main}
     </div>
   );
 };
 
+type SuggestionOf<Kind extends string> = Extract<
+  InboxSignalDetail["suggestions"][number],
+  { kind: Kind }
+>;
+type AcceptableSuggestion = SuggestionOf<
+  | typeof SUGGESTION_KIND.CREATE_TASK
+  | typeof SUGGESTION_KIND.CREATE_DEADLINE
+  | typeof SUGGESTION_KIND.PROMOTE_TO_WORKSPACE
+>;
+
+/** What accepting the item does: its work, or else a matter to put it in. */
+const acceptableSuggestion = ({
+  suggestions,
+}: InboxSignalDetail): AcceptableSuggestion | null =>
+  suggestions.find(
+    (suggestion) =>
+      suggestion.kind === SUGGESTION_KIND.CREATE_TASK ||
+      suggestion.kind === SUGGESTION_KIND.CREATE_DEADLINE,
+  ) ??
+  suggestions.find(
+    (suggestion) => suggestion.kind === SUGGESTION_KIND.PROMOTE_TO_WORKSPACE,
+  ) ??
+  null;
+
 const Accept = ({
   chosen,
-  signal,
+  suggestion,
   actions,
 }: {
   chosen: string | null;
-  signal: InboxSignalDetail;
+  suggestion: AcceptableSuggestion;
   actions: InboxActions;
 }) => {
   const t = useTranslations();
   const createMatter = useCreateMatterStore((state) => state.openDialog);
 
-  const work = signal.suggestions.find(
-    (s) =>
-      s.kind === SUGGESTION_KIND.CREATE_TASK ||
-      s.kind === SUGGESTION_KIND.CREATE_DEADLINE,
-  );
-  const promotion = signal.suggestions.find(
-    (s) => s.kind === SUGGESTION_KIND.PROMOTE_TO_WORKSPACE,
-  );
-  if (work) {
-    const fixed = work.kind === SUGGESTION_KIND.CREATE_DEADLINE;
-    const dueDate = chosen ?? work.dueAt?.slice(0, 10);
+  if (suggestion.kind !== SUGGESTION_KIND.PROMOTE_TO_WORKSPACE) {
+    const fixed = suggestion.kind === SUGGESTION_KIND.CREATE_DEADLINE;
+    const dueDate = chosen ?? suggestion.dueAt?.slice(0, 10);
     return (
       <Button
         disabled={actions.busy}
@@ -281,7 +320,7 @@ const Accept = ({
         onClick={() =>
           detached(
             actions.accept({
-              suggestionKind: work.kind,
+              suggestionKind: suggestion.kind,
               ...(!fixed && dueDate ? { dueDate } : {}),
             }),
             "inbox.accept",
@@ -292,9 +331,6 @@ const Accept = ({
       </Button>
     );
   }
-  if (!promotion) {
-    return null;
-  }
   return (
     <Button
       disabled={actions.busy}
@@ -304,14 +340,14 @@ const Accept = ({
           opener: event.currentTarget,
           onCreated: async (workspaceId) => {
             await actions.accept({
-              suggestionKind: promotion.kind,
+              suggestionKind: suggestion.kind,
               result: { type: "workspace", workspaceId },
             });
           },
         })
       }
     >
-      {t(SUGGESTION_LABEL_KEY[promotion.kind])}
+      {t(SUGGESTION_LABEL_KEY[suggestion.kind])}
     </Button>
   );
 };

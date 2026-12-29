@@ -1,8 +1,9 @@
 import { panic } from "better-result";
 
-import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
+import { INBOX_ITEM_TYPE, INBOX_LIST } from "@stll/api-contract/inbox";
 
 import countInbox from "@/api/handlers/inbox/count";
+import getInboxItem from "@/api/handlers/inbox/item";
 import listInbox from "@/api/handlers/inbox/list";
 import listInboxRecipients from "@/api/handlers/inbox/recipients";
 import { HttpStatusResponse } from "@/api/http/status";
@@ -77,6 +78,47 @@ export const inboxScalingScenarios = [
           rows: 1,
         };
       }),
+  },
+  {
+    name: "inbox item",
+    definition: getInboxItem,
+    measure: async (firm: InboxFirm) => {
+      const matter = await firm.matter({
+        name: "Send the draft",
+        assigned: ["alice", "bob"],
+      });
+      // Dated last of its day's work, so it is on no first page.
+      const taskId = await firm.task({ matter, people: ["alice"], due: TODAY });
+      return await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await getInboxItem.handler(
+          asTestRaw<Parameters<typeof getInboxItem.handler>[0]>({
+            ...firm.request("alice", {
+              method: "GET",
+              route: "/v1/inbox/item",
+            }),
+            query: {
+              type: INBOX_ITEM_TYPE.TASK,
+              taskId,
+              view: INBOX_LIST.NEEDS_YOU,
+              asOf: TODAY,
+            },
+          }),
+        );
+        if (
+          response instanceof HttpStatusResponse ||
+          !("item" in response) ||
+          response.item?.id !== taskId
+        ) {
+          return panic("Inbox scaling requires the item it asked for");
+        }
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          responseBytes: Buffer.byteLength(JSON.stringify(response)),
+          rows: 1,
+        };
+      });
+    },
   },
   {
     name: "inbox recipients",

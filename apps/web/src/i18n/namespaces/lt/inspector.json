@@ -737,8 +737,7 @@
       "decision": "Sprendimas",
       "decisionFailed": "Nepavyko įrašyti sprendimo",
       "decisions": {
-        "accepted": "Priimta",
-        "dismissed": "Atmesta"
+        "accepted": "Priimta"
       },
       "dismissFinding": "Tinka, kaip yra",
       "documentChanged": "Šis dokumentas pasikeitė po šios peržiūros.",

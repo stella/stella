@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 
 import {
-  hashKey,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -15,26 +14,48 @@ import {
 } from "@stll/api-contract/inbox";
 import type { InboxList } from "@stll/api-contract/inbox";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useLatestCallback,
+  useLayoutSyncEffect,
+} from "@stll/ui/effects";
 import { ListDayHeading } from "@stll/ui/list-shell";
 import { ScrollArea } from "@stll/ui/scroll-area";
-import { cn } from "@stll/ui/utils";
+import { useIsMobile } from "@stll/ui/use-mobile";
 
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { isPageEscape, isPopupOpen } from "@/components/page-escape";
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
+import { dismissAgendaItem, openAgendaItem } from "@/features/inbox/agenda-tab";
+import {
+  agendaItemKey,
+  itemOpenedFromAgenda,
+  openAgendaItemKey,
+} from "@/features/inbox/agenda-tab.logic";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { inboxCountOptions, inboxPageOptions } from "@/lib/inbox/queries";
+import {
+  inboxCountOptions,
+  inboxItemOptions,
+  inboxPageOptions,
+} from "@/lib/inbox/queries";
 import type { InboxItem } from "@/lib/inbox/queries";
 import { useOrganizationToday } from "@/lib/organization/organization-today";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 import { InboxRowsPending, InboxShell } from "./-inbox.pending";
-import { ItemRow, Opened } from "./-item";
+import { ItemRow } from "./-item";
 import { InboxTabs } from "./-tabs";
 
-const itemKey = (item: InboxItem) => [item.type, item.id].join(":");
+/** The inspector's own element, which stays mounted from one tab to the next. */
+const inspectorPane = () =>
+  document.querySelector<HTMLElement>('[data-slot="inspector"]');
+
+/** Escape in a field belongs to what is being typed there. */
+const isEditing = (target: HTMLElement) =>
+  target.isContentEditable || target.matches("input, textarea, select");
 
 export function InboxPage() {
   const { activeOrganizationId, id } = useAuthenticatedUser();
@@ -56,6 +77,7 @@ function PersonalInbox({
 }) {
   const t = useTranslations();
   const format = useFormatter();
+  const queryClient = useQueryClient();
   const [view, setView] = useState<InboxList>(INBOX_LIST.NEEDS_YOU);
   const counts = queryView(useQuery(inboxCountOptions(organizationId, userId)));
   useQueryViewError(counts, "InboxPage:counts");
@@ -68,52 +90,80 @@ function PersonalInbox({
     result.type === "items"
       ? result.items.pages.flatMap((page) => page.items)
       : [];
-  const [selected, select] = useState<string | null>(null);
-  const client = useQueryClient();
-  // Only disappearance of this row ends its selection. A subsequent refresh
-  // can bring the row back without reopening its panel and stealing focus.
-  useExternalSyncEffect(() => {
-    if (selected === null) {
-      return undefined;
-    }
-    const { queryKey } = inboxPageOptions(organizationId, userId, view);
-    const hash = hashKey(queryKey);
-    return client.getQueryCache().subscribe((event) => {
-      if (
-        event.query.queryHash !== hash ||
-        (event.type !== "removed" &&
-          !(event.type === "updated" && event.action.type === "success"))
-      ) {
-        return;
-      }
-      const data = client.getQueryData(queryKey);
-      if (
-        !data?.pages.some((page) =>
-          page.items.some((item) => itemKey(item) === selected),
-        )
-      ) {
-        select((key) => (key === selected ? null : key));
-      }
-    });
-  }, [client, organizationId, userId, view, selected]);
-  const choose = (next: InboxList) => {
-    select(null);
-    setView(next);
-  };
-  const current = rows.find((item) => itemKey(item) === selected);
+  const openKey = useInspectorTabsStore(openAgendaItemKey);
+  const current = rows.find((item) => agendaItemKey(item) === openKey);
+  // Its row may be on another list, or gone: answered by someone else.
+  const isItemOpen =
+    useInspectorTabsStore((state) => itemOpenedFromAgenda(state) !== null) ||
+    current !== undefined;
   const trigger = useRef<HTMLButtonElement | null>(null);
   const listFocus = useRef<HTMLElement | null>(null);
   const listPane = useRef<HTMLDivElement>(null);
-  // A completed item can disappear while focus is still in its panel.
+  // On a phone the inspector is a sheet, which moves the focus itself.
+  const isPhone = useIsMobile();
+  const open = (row: InboxItem, button: HTMLButtonElement | null) => {
+    openAgendaItem({
+      row,
+      list: view,
+      focus: isPhone ? "stays" : "inspector",
+    });
+    trigger.current = button;
+    // The list has just read what the open item asks for by itself.
+    queryClient.setQueryData(
+      inboxItemOptions({ organizationId, userId, list: view, item: row })
+        .queryKey,
+      { item: row },
+      { updatedAt: list.dataUpdatedAt },
+    );
+  };
+  // Read before the popup hears the key: by the time the key reaches this
+  // page's own listener, the popup may be closed already.
+  const popupTakesEscape = useRef(false);
+  const notePopup = useLatestCallback((event: KeyboardEvent) => {
+    popupTakesEscape.current = event.key === "Escape" && isPopupOpen();
+  });
+  const closeOnEscape = useLatestCallback((event: KeyboardEvent) => {
+    const item =
+      current ?? itemOpenedFromAgenda(useInspectorTabsStore.getState());
+    if (
+      item &&
+      !event.defaultPrevented &&
+      !popupTakesEscape.current &&
+      isPageEscape(event) &&
+      event.target instanceof HTMLElement &&
+      !isEditing(event.target) &&
+      [inspectorPane(), listPane.current].some((pane) =>
+        pane?.contains(event.target instanceof Node ? event.target : null),
+      ) &&
+      dismissAgendaItem(item) === "stays"
+    ) {
+      listPane.current
+        ?.querySelector<HTMLElement>('[aria-expanded="true"]')
+        ?.focus();
+    }
+  });
+  useExternalSyncEffect(() => {
+    document.addEventListener("keydown", notePopup, { capture: true });
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("keydown", notePopup, { capture: true });
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [closeOnEscape, notePopup]);
+  // An answered item can leave the list while its row or its tab has focus.
   useLayoutSyncEffect(() => {
-    const closed = current ? null : trigger.current;
+    const closed = isItemOpen ? null : trigger.current;
     const removed =
       listFocus.current !== null && !listFocus.current.isConnected;
     if (!closed && !removed) {
       return;
     }
     listFocus.current = null;
-    if (document.activeElement === document.body) {
+    const { activeElement } = document;
+    if (
+      activeElement === document.body ||
+      (!isItemOpen && activeElement === inspectorPane())
+    ) {
       if (closed?.isConnected) {
         closed.focus();
       } else {
@@ -125,10 +175,10 @@ function PersonalInbox({
         )?.focus();
       }
     }
-    if (!current) {
+    if (!isItemOpen) {
       trigger.current = null;
     }
-  }, [current, list.data, view]);
+  }, [isItemOpen, list.data, view]);
   const count = (n: number) => (
     <span className="text-muted-foreground tabular-nums">
       {format.number(n)}
@@ -162,15 +212,12 @@ function PersonalInbox({
         onFocusCapture={(event) => {
           listFocus.current = event.target;
         }}
-        className={cn(
-          "flex min-w-0 flex-1 flex-col overflow-hidden",
-          current && "max-lg:hidden",
-        )}
+        className="flex min-w-0 flex-1 flex-col overflow-hidden"
       >
         <div className="px-4 pt-2" data-slot="inbox-tabs">
           <InboxTabs
             view={view}
-            onSelect={choose}
+            onSelect={setView}
             needsYou={
               counts.type === "items" ? count(counts.items.needsYou) : null
             }
@@ -211,15 +258,12 @@ function PersonalInbox({
                   <ul className="divide-y">
                     {items.map((row) => (
                       <ItemRow
-                        key={itemKey(row)}
+                        key={agendaItemKey(row)}
                         row={row}
                         view={view}
                         today={today}
                         open={current === row}
-                        onOpen={(button) => {
-                          trigger.current = button;
-                          select(itemKey(row));
-                        }}
+                        onOpen={(button) => open(row, button)}
                       />
                     ))}
                   </ul>
@@ -246,22 +290,13 @@ function PersonalInbox({
               <Button
                 className="m-2"
                 variant="ghost"
-                onClick={() => choose(INBOX_LIST.LATER)}
+                onClick={() => setView(INBOX_LIST.LATER)}
               >
                 {t("inbox.personal.later")} {count(counts.items.later)}
               </Button>
             )}
         </ScrollArea>
       </div>
-      {current && (
-        <Opened
-          key={itemKey(current)}
-          row={current}
-          view={view}
-          today={today}
-          onClose={() => select(null)}
-        />
-      )}
     </InboxShell>
   );
 }

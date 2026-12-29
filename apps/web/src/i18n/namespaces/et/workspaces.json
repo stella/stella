@@ -270,9 +270,6 @@
     "wordsRemoved": "sõna eemaldatud"
   },
   "inbox": {
-    "ask": "Küsi selle kohta",
-    "askPrompt": "Räägi mulle sellest postkasti kirjest lähemalt ja mida peaksin järgmisena tegema.\n\n{title}\n{summary}",
-    "assignTo": "Määra",
     "confidence": "Kindlus {percent}",
     "dismissReason": "Põhjus (valikuline)",
     "evidence": {
@@ -283,7 +280,6 @@
       "dueAt": "Tähtaeg",
       "findings": "Leiud",
       "hearingType": "Istungi liik",
-      "noAttachments": "Manuseid pole",
       "previous": "Varem",
       "quote": "Tsiteeritud lõik",
       "title": "Tõendid",
@@ -304,6 +300,7 @@
       "source": "Väline allikas"
     },
     "personal": {
+      "answeredElsewhere": "See kirje ei oota enam teid. Võimalik, et keegi teine on sellega juba tegelenud.",
       "asks": "{name} palub Teil seda teha",
       "bringBack": "Tooge tagasi",
       "empty": "Praegu pole Teil midagi teha.",
@@ -314,7 +311,6 @@
       "newHearing": "Uus istungiteade",
       "nextDays": "Järgmised 7 päeva",
       "noDate": "Kuupäevata",
-      "openTask": "Ava ülesanne",
       "optionalDate": "Tähtaeg (valikuline)",
       "passOn": "Andke edasi",
       "passedBy": "Edastas {name}",
@@ -339,9 +335,6 @@
       "notice": "Teade",
       "warning": "Hoiatus"
     },
-    "snooze": "Lükka edasi",
-    "snoozeNextWeek": "Järgmise nädalani",
-    "snoozeTomorrow": "Homseni",
     "snoozedUntil": "Edasi lükatud kuni {date}",
     "suggestion": {
       "assign": "Määra"
