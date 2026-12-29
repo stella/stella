@@ -362,10 +362,11 @@ const ReturnedDraft = ({
 };
 
 // The 36pt round controls: a plain button keeps a 2pt transparent border
-// around its content, so its box is 40pt to hold the circle, and 2pt of slop
-// on each side reaches the 44pt touch target. The frame centres them on the
+// around its content, so its box is 40pt to hold the circle; the negative
+// margin leaves the circle as far from the edge as the attach button, and 2pt
+// of slop on each side reaches the 44pt touch target. The frame centres them on the
 // text line.
-const ROUND_BOX = "size-10 shrink-0";
+const ROUND_BOX = "-m-0.5 size-10 shrink-0";
 const ROUND = "size-9 items-center justify-center rounded-full";
 const ROUND_SLOP = 2;
 
@@ -379,6 +380,8 @@ type RoundButtonProps = {
   readonly filled?: boolean;
   readonly Icon: LucideIcon;
   readonly iconSize?: number;
+  /** Paints the glyph's inside too, as a stop square is drawn. */
+  readonly solid?: boolean;
   readonly label: string;
   readonly hint?: string;
   readonly onPress: () => void;
@@ -418,6 +421,7 @@ const RoundButton = ({
   onPress,
   onLongPress,
   onPressOut,
+  solid = false,
 }: RoundButtonProps) => {
   const ui = useUiColors();
   let color: string = ui.mutedForeground;
@@ -440,7 +444,11 @@ const RoundButton = ({
       variant="plain"
     >
       <View className={`${ROUND} ${filled ? "bg-foreground" : "bg-secondary"}`}>
-        <Icon color={color} size={iconSize} />
+        <Icon
+          color={color}
+          size={iconSize}
+          {...(solid ? { fill: color } : {})}
+        />
       </View>
     </Button>
   );
@@ -684,7 +692,8 @@ const composerAction = ({
     return {
       enabled: canStop,
       Icon: SquareIcon,
-      iconSize: 16,
+      iconSize: 14,
+      solid: true,
       label: t("stop"),
       onPress: onStop,
     };

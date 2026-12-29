@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { ListGroupAction } from "@stll/ui/list";
@@ -13,7 +12,7 @@ import {
 } from "@stll/ui/sheet";
 import { Text } from "@stll/ui/text";
 
-import { PickerRow } from "@/components/picker-row";
+import { PickerCard, PickerRow } from "@/components/picker-row";
 import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
 import { useUiColors } from "@/theme";
 
@@ -66,7 +65,7 @@ export const ChoiceMenu = <Value extends string>({
             <SheetTitle>{title}</SheetTitle>
             <SheetClose>{tabs("close")}</SheetClose>
           </SheetHeader>
-          <View className="border-border bg-card rounded-xl border px-3">
+          <PickerCard>
             {options.map((option, index) => (
               <PickerRow
                 accessibilityRole="radio"
@@ -99,7 +98,7 @@ export const ChoiceMenu = <Value extends string>({
                 </Text>
               </PickerRow>
             )}
-          </View>
+          </PickerCard>
         </SheetPopup>
       </Sheet>
     </>

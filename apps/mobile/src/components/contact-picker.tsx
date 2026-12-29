@@ -14,7 +14,7 @@ import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
-import { PickerRow } from "@/components/picker-row";
+import { PickerCard, PickerRow } from "@/components/picker-row";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
@@ -172,19 +172,19 @@ export const ContactPicker = ({
         value={query}
       />
       {typed === "" ? null : (
-        <View className="border-border bg-card rounded-xl border px-3">
+        <PickerCard>
           {found.status === "searching" ? (
-            <View className="border-border items-start border-b py-3">
+            <View className="border-border items-start border-b px-3 py-3">
               <Loader />
             </View>
           ) : null}
           {found.status === "failed" ? (
-            <View className="border-border border-b py-3">
+            <View className="border-border border-b px-3 py-3">
               <Text variant="error">{t("contactsFailed")}</Text>
             </View>
           ) : null}
           {found.status === "found" && found.contacts.length === 0 ? (
-            <View className="border-border border-b py-3">
+            <View className="border-border border-b px-3 py-3">
               <Text variant="caption">{t("noContacts")}</Text>
             </View>
           ) : null}
@@ -223,7 +223,7 @@ export const ContactPicker = ({
               {adding ? <Loader size="sm" variant="decorative" /> : null}
             </PickerRow>
           ))}
-        </View>
+        </PickerCard>
       )}
       <WriteFailureNotice failure={failure} message={t("addContactFailed")} />
     </View>

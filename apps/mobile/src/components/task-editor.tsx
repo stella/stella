@@ -30,7 +30,7 @@ import { Text, textFontFamily } from "@stll/ui/text";
 import { useChanged } from "@/components/changes";
 import { DueDatePicker } from "@/components/due-date-picker";
 import { SectionTitle } from "@/components/matter-team";
-import { PickerRow } from "@/components/picker-row";
+import { PickerCard, PickerRow } from "@/components/picker-row";
 import { RoleFailureNotice, useCan } from "@/components/role";
 import { TaskAssignees } from "@/components/task-assignees";
 import { TaskComments } from "@/components/task-comments";
@@ -688,7 +688,7 @@ const Subtasks = ({
   return (
     <View className="gap-2">
       <SectionTitle title={t("subtasks")} />
-      <View className="border-border bg-card rounded-xl border px-3">
+      <PickerCard>
         {initial.map((child, index) => {
           const done = isTaskClosed(statuses.get(child.id) ?? TASK_STATUS.OPEN);
           return (
@@ -716,7 +716,7 @@ const Subtasks = ({
             </PickerRow>
           );
         })}
-      </View>
+      </PickerCard>
       <WriteFailureNotice failure={failure} message={t("statusFailed")} />
     </View>
   );
