@@ -14,7 +14,7 @@ export type SafeFetchAnswer = Awaited<ReturnType<SafeFetch>>;
 type SafeFetchRequest = Parameters<SafeFetch>[0];
 
 /** A tool the server offers, and what it answers a call with. */
-export type ConnectorServerTool = {
+type ConnectorServerTool = {
   annotations?: { readOnlyHint?: boolean };
   answer: (input: unknown) => unknown;
   inputSchema: Record<string, unknown>;

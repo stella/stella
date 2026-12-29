@@ -571,8 +571,8 @@ type StreamChatProps = {
    */
   threadToolCallIds: readonly string[];
   /** The calls the request allows whose window showed what was kept for them
-   *  (`shownCallInputs`), by their id. */
-  shownCallInputs: readonly string[];
+   *  (`shownCallInputs`), by their id; absent when none did. */
+  shownCallInputs: readonly string[] | undefined;
   /** What the turn's model may call. */
   offer: ChatTurnOffer;
   /**
@@ -1252,7 +1252,7 @@ export const streamChat = async ({
     execution: run.execution,
     organizationId,
     safeDb,
-    shown: new Set(shownCallInputs),
+    shown: new Set<string>(shownCallInputs),
     threadId,
   });
   const preparedConnectors = await prepareConnectorToolSource({

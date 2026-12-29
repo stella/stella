@@ -1387,11 +1387,6 @@ const ToolApprovalSummary = ({
     (scope !== null && !isChatLocalRunToolName(name));
   return (
     <>
-      {externalInput !== undefined &&
-        waitingInput.type === "shown" &&
-        waitingInput.kept !== null && (
-          <KeptInputShown key={part.id} toolCallId={part.id} />
-        )}
       {proposedPlan !== null && <LocalRunPlanSummary plan={proposedPlan} />}
       {!isRunToolCall && (
         <ValidatedInputSummary activeFileName={activeFileName} part={part} />
@@ -1409,25 +1404,19 @@ const ToolApprovalSummary = ({
           site={browserSite}
         />
       )}
-      {externalInput !== undefined && waitingInput.type !== "shown" && (
-        <WaitingInputNotice view={waitingInput} />
-      )}
-      {externalInput !== undefined && waitingInput.type === "shown" && (
-        <ExternalMcpInputSummary
+      {externalInput !== undefined && (
+        <SentInputSummary
           extent={
-            isRunToolCall ||
-            waitingInput.kept !== null ||
-            name === USE_CONNECTOR_SECRET_TOOL_NAME
+            isRunToolCall || name === USE_CONNECTOR_SECRET_TOOL_NAME
               ? "whole"
               : "readable"
           }
-          input={
-            waitingInput.kept === null ? externalInput : waitingInput.kept.input
-          }
-          placeholders={waitingInput.kept?.placeholders ?? "none"}
+          input={externalInput}
           isAwaitingDecision={isAwaitingDecision}
           providerName={providerName}
+          toolCallId={part.id}
           toolName={getExternalMcpTool(name)}
+          waitingInput={waitingInput}
         />
       )}
       {!isRunToolCall &&
@@ -2304,6 +2293,43 @@ const WaitingInputNotice = ({
         </>
       )}
     </div>
+  );
+};
+
+/** What a call sends: the arguments kept for it, all of them, or else
+ *  `input`. */
+const SentInputSummary = ({
+  extent,
+  input,
+  toolCallId,
+  waitingInput,
+  ...call
+}: {
+  extent: "readable" | "whole";
+  input: unknown;
+  isAwaitingDecision: boolean;
+  providerName: string;
+  toolCallId: string;
+  toolName: string | null;
+  waitingInput: WaitingInputView;
+}) => {
+  if (waitingInput.type !== "shown") {
+    return <WaitingInputNotice view={waitingInput} />;
+  }
+  const { kept } = waitingInput;
+  if (kept === null) {
+    return <ExternalMcpInputSummary {...call} extent={extent} input={input} />;
+  }
+  return (
+    <>
+      <KeptInputShown key={toolCallId} toolCallId={toolCallId} />
+      <ExternalMcpInputSummary
+        {...call}
+        extent="whole"
+        input={kept.input}
+        placeholders={kept.placeholders}
+      />
+    </>
   );
 };
 

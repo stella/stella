@@ -3642,6 +3642,15 @@ const addAnswerAgain = (
   body.message = { id: body.message.id, parts: [], role: "assistant" };
 };
 
+const addShownCallInputs = (
+  body: ChatSendRequest,
+  shownCallInputs: string[],
+): void => {
+  if (shownCallInputs.length > 0) {
+    body.shownCallInputs = shownCallInputs;
+  }
+};
+
 export const buildSendRequestBody = ({
   context,
   key,
@@ -3710,10 +3719,7 @@ export const buildSendRequestBody = ({
 
   addAnswerAgain(body, requestBody?.answerAgain);
 
-  const shownCallInputs = shownCallInputsOf(key.threadId, message);
-  if (shownCallInputs.length > 0) {
-    body.shownCallInputs = shownCallInputs;
-  }
+  addShownCallInputs(body, shownCallInputsOf(key.threadId, message));
 
   if (requestBody?.toolScope !== undefined) {
     body.toolScope = requestBody.toolScope;
