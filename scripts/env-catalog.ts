@@ -1527,6 +1527,10 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "STELLA_ENABLE_DEBUG_RUNNER_PERSISTENCE",
   "STELLA_ENABLE_DEBUG_TRANSCRIBE_HISTORY_PERSISTENCE",
   "STELLA_GENERATED_STORE",
+  // Set only by our generators for a build they start: the folder that gets
+  // its files instead of the checkout.
+  // packages/scripts/src/generation-output.ts reads it.
+  "STELLA_GENERATION_OUTPUT",
   "STELLA_GENERATION_READS",
   "STELLA_MARKETING_CAPTURE",
   // Operator-run migration service (apps/web/scripts/migrations/env.ts).
