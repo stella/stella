@@ -295,10 +295,8 @@ const TranscribeApp = () => {
     session === null
       ? null
       : (finished.find((entry) => entry.job === session.job) ?? null);
-  const { guardRecording, recordingView, deleteQuestion } = useFailedRecording(
-    session,
-    outcome,
-  );
+  const { guardRecording, recordingView, deleteQuestion, unsaved } =
+    useFailedRecording(session, outcome);
 
   /** Ends the session the window shows, once its transcript is kept. */
   const endSession = () => {
@@ -542,6 +540,7 @@ const TranscribeApp = () => {
       />
       <TranscribeCloseGuard
         guardRecording={guardRecording}
+        unsavedRecording={unsaved}
         report={report}
         writers={writers}
       />
@@ -2392,7 +2391,7 @@ const useFailedRecording = (
       title={t("result.recordingDelete")}
     />
   );
-  return { guardRecording, recordingView, deleteQuestion };
+  return { guardRecording, recordingView, deleteQuestion, unsaved };
 };
 
 // Returning from history can mount the same result again. Only the first

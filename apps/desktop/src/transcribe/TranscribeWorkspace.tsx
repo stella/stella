@@ -216,14 +216,23 @@ type RecordingGuard = (
 
 const useCloseGuard = ({
   guardRecording,
+  unsavedRecording,
   writers,
   report,
 }: {
   guardRecording: RecordingGuard;
+  unsavedRecording: boolean;
   writers: HistoryWriters;
   report: Report;
 }) => {
   const [held, setHeld] = useState(false);
+  // A history write can hold the close before the recording question.
+  // A second close must not bypass either question while audio is unsaved.
+  useExternalSyncEffect(() => {
+    if (held && unsavedRecording) {
+      void answerClose("confirming", report);
+    }
+  }, [held, report, unsavedRecording]);
   // One ask at a time; an ask answered "close" may not close (an update
   // that does not install), so the next ask is answered again.
   const settling = useRef(false);
@@ -336,6 +345,7 @@ const CloseWithUnsavedDialog = ({
  *  speaker when one is not kept in time. */
 export const TranscribeCloseGuard = (props: {
   guardRecording: RecordingGuard;
+  unsavedRecording: boolean;
   writers: HistoryWriters;
   report: Report;
 }) => {
