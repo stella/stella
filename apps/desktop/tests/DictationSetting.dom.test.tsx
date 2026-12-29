@@ -3075,16 +3075,20 @@ test("re-enabling cleanup waits for the current model list before naming a model
   };
   const pending = Promise.withResolvers<unknown>();
   let reads = 0;
-  const view = await renderTab("cleanup", snapshot, (command, payload) => {
-    if (command === "dictation_get_cleanup_models") {
-      reads += 1;
-      return reads === 1 ? CLEANUP_MODELS : pending.promise;
-    }
-    if (command === "dictation_set_cleanup") {
-      return { ...snapshot, cleanup: asked(payload, "enabled") };
-    }
-    return undefined;
-  });
+  const view = await renderTab(
+    "cleanup",
+    snapshot,
+    async (command, payload) => {
+      if (command === "dictation_get_cleanup_models") {
+        reads += 1;
+        return reads === 1 ? CLEANUP_MODELS : pending.promise;
+      }
+      if (command === "dictation_set_cleanup") {
+        return { ...snapshot, cleanup: asked(payload, "enabled") };
+      }
+      return undefined;
+    },
+  );
   await view.findByText(cleanupPlace.modelCloud);
   const toggle = view.getByRole("switch", {
     name: defaultMessages.dictation.cleanup.title,

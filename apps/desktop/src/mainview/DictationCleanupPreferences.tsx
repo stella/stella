@@ -39,7 +39,7 @@ export const useCleanupModels = (enabled: boolean): ModelsState => {
   const [state, setState] = useState<ModelsState>({ status: "loading" });
   useExternalSyncEffect(() => {
     if (!enabled) {
-      return;
+      return undefined;
     }
     let disposed = false;
     // A named function, not one invoked in place: an inline call is read as
