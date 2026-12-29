@@ -80,6 +80,7 @@ const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
 const { ChromeHeaderActionsSlot } = await import("@/lib/chrome-header-actions");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { useChatAnonymizedStore } = await import("@/lib/chat-anonymized-store");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { workspacesNavigationOptions } =
@@ -272,7 +273,7 @@ const answered = () =>
   );
 
 type ServeOptions = {
-  refusal?: SendFailure;
+  refusal?: SendFailure | "attachment";
   thread: ServedThread;
   /** Whether the read that says if AI can run succeeds, at each read. */
   availability?: () => "read" | "failed" | Promise<"read" | "failed">;
@@ -382,6 +383,7 @@ afterEach(() => {
   queuedMessages.length = 0;
   __resetChatRequestStateForTests();
   useChatDraftStore.setState({ draftsByThreadKey: {} });
+  useChatAnonymizedStore.setState({ sendModes: {} });
   // What a case left waiting or refused is not the next one's question.
   settleQueuedChatSend(threadRef, "sent");
   queueChatSend(threadRef, "");
@@ -750,6 +752,26 @@ test.each(COMPOSER_SURFACES)(
   },
 );
 
+const attachLease = async () => {
+  testing.fireEvent.click(
+    testing.screen.getByRole("button", {
+      name: messages.chat.composerMenu.open,
+    }),
+  );
+  testing.fireEvent.click(
+    await testing.screen.findByRole("menuitem", {
+      name: messages.chat.attachFile,
+    }),
+  );
+  const picker =
+    document.querySelector('input[type="file"]') ??
+    panic("File picker missing");
+  testing.fireEvent.change(picker, {
+    target: { files: [new File(["one"], "lease.txt", { type: "text/plain" })] },
+  });
+  await testing.screen.findAllByText("lease.txt");
+};
+
 const recoverySurfaces: readonly Surface[] = [
   ...STORED_CHAT_SURFACES,
   {
@@ -776,26 +798,23 @@ test.each(
     serve({ thread: { type: "stored", usedAnonymization: false }, refusal });
     await openSurface(element);
     await write(QUESTION);
-    const textbox =
+    const textbox = () =>
       testing.screen
         .getAllByRole("textbox")
         .find((box) => "editor" in box && box.editor instanceof Editor) ??
       panic("Composer missing");
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(
-      new File(["one"], "lease.txt", { type: "text/plain" }),
-    );
-    testing.fireEvent.drop(textbox, { dataTransfer });
+    await attachLease();
     await pressWhenEnabled(() =>
       testing.screen.getByRole("button", { name: messages.chat.sendPrompt }),
     );
     await testing.waitFor(() => {
       expect(turns.length).toBeGreaterThan(0);
-      expect(textbox.textContent).toContain(QUESTION);
+      expect(textbox().textContent).toContain(QUESTION);
       expect(testing.screen.getAllByText("lease.txt").length).toBeGreaterThan(
         0,
       );
     });
+    expect(JSON.stringify(turns.at(0))).toContain("lease.txt");
     expect(
       testing.screen.queryByRole("button", { name: messages.chat.resend }),
     ).toBeNull();
@@ -812,6 +831,52 @@ const CODEX = {
 
 const QUESTION = "Which leases end in May?";
 const NEXT_QUESTION = "And which in June?";
+
+test("the shield controls the kept attachment and the next question separately", async () => {
+  const thread = { type: "stored", usedAnonymization: true } as const;
+  serve({ thread, refusal: "attachment" });
+  await openSurface(() => <ChatThreadPage threadRef={threadRef} />);
+  const shield = () =>
+    testing.screen.getByRole("button", { name: messages.chat.anonymizedMode });
+  const send = async () =>
+    await pressWhenEnabled(() =>
+      testing.screen.getByRole("button", { name: messages.chat.sendPrompt }),
+    );
+  await write(QUESTION);
+  await attachLease();
+  await pressWhenEnabled(shield);
+  await send();
+  await testing.screen.findByText(messages.chat.sendErrorAnonymizationBlocked);
+  expect(shield().getAttribute("aria-pressed")).toBe("true");
+  expect(turns.at(0)).toMatchObject({
+    forwardedProps: { sendMode: CHAT_SEND_MODE.anonymized },
+  });
+  for (const name of [
+    messages.chat.resend,
+    messages.chat.sendWithoutAnonymization,
+  ]) {
+    expect(testing.screen.queryByRole("button", { name })).toBeNull();
+  }
+  serve({ thread, answerTurn: () => Promise.resolve(answered()) });
+  await pressWhenEnabled(shield);
+  expect(shield().getAttribute("aria-pressed")).toBe("false");
+  await send();
+  await testing.waitFor(() => expect(turns).toHaveLength(2));
+  expect(turns.at(1)).toMatchObject({
+    forwardedProps: { sendMode: CHAT_SEND_MODE.rawOverride },
+  });
+  expect(JSON.stringify(turns.at(1))).toContain(QUESTION);
+  expect(JSON.stringify(turns.at(1))).toContain("lease.txt");
+  await pressWhenEnabled(shield);
+  expect(shield().getAttribute("aria-pressed")).toBe("true");
+  await write(NEXT_QUESTION);
+  await send();
+  await testing.waitFor(() => expect(turns).toHaveLength(3));
+  expect(turns.at(2)).toMatchObject({
+    forwardedProps: { sendMode: CHAT_SEND_MODE.anonymized },
+  });
+  expect(JSON.stringify(turns.at(2))).toContain(NEXT_QUESTION);
+});
 
 /** The server took no turn, so the page reports the question as not sent. */
 const refusal = async () =>
