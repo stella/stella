@@ -1207,7 +1207,8 @@
       "label": "Iki šiol padiktuotas tekstas",
       "listening": "Klausomasi…",
       "locked": "Klausomasi nelaikant klavišo…",
-      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte."
+      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte.",
+      "tapHint": "Jei norite diktuoti nelaikydami klavišo, dukart paspauskite {key}"
     },
     "removeFailed": "Kalbos modelio pašalinti nepavyko. Bandykite dar kartą.",
     "removeModel": "Pašalinti",

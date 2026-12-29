@@ -1207,7 +1207,8 @@
       "label": "Čo ste zatiaľ nadiktovali",
       "listening": "Počúvam…",
       "locked": "Počúvam bez držania…",
-      "lockedHint": "Stlačením {key} dokončíte, klávesom Esc zrušíte."
+      "lockedHint": "Stlačením {key} dokončíte, klávesom Esc zrušíte.",
+      "tapHint": "Ak chcete diktovať bez držania klávesu, stlačte dvakrát {key}"
     },
     "removeFailed": "Model reči sa nepodarilo odstrániť. Skúste to znova.",
     "removeModel": "Odstrániť",

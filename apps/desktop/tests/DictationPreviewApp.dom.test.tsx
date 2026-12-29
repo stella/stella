@@ -38,6 +38,7 @@ type Snapshot = {
   text: string;
   skipKey?: string;
   noSoundDevice?: string;
+  finishKey?: string;
 };
 
 /** The panel with the snapshot the native side answers, and a way to change
@@ -149,5 +150,36 @@ test.each(["listening", "hidden"])(
     await waitFor(() => {
       expect(region?.textContent).toBe("");
     });
+  },
+);
+
+test.each(["Right ⌘", "Right ⌥", "Ctrl+Alt+Space"])(
+  "a tap announces both ways to dictate with %s and yields to recording",
+  async (finishKey) => {
+    const { container, change } = openPanel({ stage: "hidden", text: "" });
+    await act(nextMacrotask);
+    const region = container.querySelector("[aria-live=polite]");
+    await change({ stage: "tapHint", text: "", finishKey });
+    await waitFor(() => {
+      expect(
+        Array.from(region?.querySelectorAll("p") ?? [], (p) => p.textContent),
+      ).toEqual([
+        `Press ${finishKey} twice to dictate hands-free`,
+        `Hold ${finishKey} to dictate`,
+      ]);
+    });
+    expect(container.querySelector(".dictation-preview-text")).toBeNull();
+    expect(container.querySelector("canvas")).toBeNull();
+    await change({ stage: "listening", text: "" });
+    await waitFor(() => {
+      expect(region?.textContent).toBe("");
+    });
+    await change({ stage: "locked", text: "", finishKey });
+    await waitFor(() => {
+      expect(region?.textContent).toContain(
+        defaultMessages.dictation.preview.locked,
+      );
+    });
+    expect(region?.textContent).not.toContain("twice");
   },
 );

@@ -1207,7 +1207,8 @@
       "label": "Dotychczas podyktowany tekst",
       "listening": "Słucham…",
       "locked": "Słucham bez trzymania…",
-      "lockedHint": "Naciśnij {key}, aby zakończyć, lub Esc, aby anulować."
+      "lockedHint": "Naciśnij {key}, aby zakończyć, lub Esc, aby anulować.",
+      "tapHint": "Naciśnij dwa razy {key}, aby dyktować bez trzymania klawisza"
     },
     "removeFailed": "Nie udało się usunąć modelu mowy. Spróbuj ponownie.",
     "removeModel": "Usuń",

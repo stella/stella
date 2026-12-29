@@ -1082,6 +1082,7 @@
   "dictation.preview.listening": "Listening…",
   "dictation.preview.locked": "Listening hands-free…",
   "dictation.preview.lockedHint": "Press {key} to finish, Esc to cancel.",
+  "dictation.preview.tapHint": "Press {key} twice to dictate hands-free",
   "dictation.removeFailed": "The speech model could not be removed. Try again.",
   "dictation.removeModel": "Remove",
   "dictation.retype.description": "{shortcut} types it again where your cursor is.",
