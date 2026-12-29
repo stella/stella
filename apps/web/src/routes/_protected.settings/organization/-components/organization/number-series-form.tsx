@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { NUMBER_SERIES_LIMITS } from "@stll/api-contract/billing";
+import { MAX_NUMBER_SEQUENCE } from "@stll/api-contract/number-sequence";
 import { Button } from "@stll/ui/button";
 import { DialogFooter, DialogPanel } from "@stll/ui/dialog";
 import {
@@ -35,17 +36,21 @@ import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 import {
   DEFAULT_NUMBER_SERIES_PATTERN,
   NUMBER_SERIES_PADDING_OPTIONS,
+  numberSeriesDraft,
   numberSeriesFormSchema,
 } from "./number-series-form.logic";
+import { NumberSeriesDraftPreview } from "./number-series-preview";
 import { NumberSeriesSellerPicker } from "./number-series-seller-picker";
 
 type NumberSeriesFormProps = {
+  organizationId: string;
   series?: NumberSeries;
   pending: boolean;
   onSubmit: (values: NumberSeriesInput) => Promise<void>;
   onCancel: () => void;
 };
 export const NumberSeriesForm = ({
+  organizationId,
   series,
   pending,
   onSubmit,
@@ -57,6 +62,10 @@ export const NumberSeriesForm = ({
   const schema = numberSeriesFormSchema({
     required: t("common.required"),
     invalidField: t("errors.actionFailed"),
+    invalidNextSequence: t(
+      "settings.organization.sso.active.seatLimitInvalid",
+      { max: format.number(MAX_NUMBER_SEQUENCE) },
+    ),
   });
   const form = useForm(
     schemaFormOptions({
@@ -68,6 +77,7 @@ export const NumberSeriesForm = ({
         pattern: series?.pattern ?? DEFAULT_NUMBER_SERIES_PATTERN,
         padding: series?.padding ?? 4,
         sellerProfileId: series?.sellerProfileId ?? null,
+        nextSequence: "",
       },
       onSubmit: async ({ value }) => {
         if (!pending) {
@@ -82,6 +92,7 @@ export const NumberSeriesForm = ({
   }));
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
   const disabled = pending || isSubmitting;
+  const values = useSelector(form.store, (state) => state.values);
 
   return (
     <Form
@@ -224,6 +235,33 @@ export const NumberSeriesForm = ({
               </Field>
             )}
           </form.Field>
+          <form.Field name="nextSequence">
+            {(field) => (
+              <Field name={field.name}>
+                <FieldLabel htmlFor={`${id}-next`}>
+                  {t("billing.numberSeries.nextSequence")}
+                </FieldLabel>
+                <Input
+                  id={`${id}-next`}
+                  dir="ltr"
+                  inputMode="numeric"
+                  onBlur={field.handleBlur}
+                  onChange={(event) =>
+                    field.handleChange(event.currentTarget.value)
+                  }
+                  value={field.state.value}
+                />
+                <FieldDescription>
+                  {t("billing.numberSeries.nextSequenceHelp")}
+                </FieldDescription>
+                <FieldError />
+              </Field>
+            )}
+          </form.Field>
+          <NumberSeriesDraftPreview
+            draft={numberSeriesDraft(schema, values, series?.id)}
+            organizationId={organizationId}
+          />
         </fieldset>
       </DialogPanel>
       <DialogFooter>

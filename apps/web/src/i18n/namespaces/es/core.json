@@ -734,6 +734,7 @@
       "mcpOAuthRegistrationAnswerUnusable": "El servicio de este conector dio una respuesta que stella no puede usar. Pide a un administrador que revise este conector.",
       "mcpOAuthRegistrationRefused": "El servicio de este conector rechazó el registro de stella. Pide a un administrador que revise este conector.",
       "notOrganizationMember": "No eres miembro de esta organización.",
+      "numberSeriesNextNumbersUsed": "Los 1000 números siguientes a partir de este ya están usados. Continúa desde uno más alto.",
       "organizationDataBoxLimitReached": "Esta organización ha alcanzado su límite de buzones de datos. Quite uno antes de añadir otro.",
       "organizationDataBoxesChanged": "Los buzones de datos de la organización cambiaron mientras tanto. Vuelva a cargar la página e inténtelo de nuevo.",
       "organizationLastOwner": "Una organización necesita un propietario. Transfiera primero la propiedad.",

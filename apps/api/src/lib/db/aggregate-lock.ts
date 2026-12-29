@@ -37,6 +37,7 @@ import { compareCodeUnit } from "@stll/collation";
 import { pushEach } from "@stll/collections";
 import { sleep as sleepFor } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors";
+import type { InvoiceDocumentType } from "@stll/invoicing";
 import { Temporal } from "@stll/time";
 
 import { advisoryLineChannel } from "@/api/db/advisory-line-channel";
@@ -111,6 +112,7 @@ import {
   libraryEditions,
   libraryRevisions,
   libraryWorks,
+  numberSeries,
   numberSeriesCounters,
   organizationDataExports,
   organizationFileUsage,
@@ -6092,10 +6094,86 @@ export const lockSellerProfileForIssue = async ({
 };
 
 /**
+ * Held by everyone who changes which series of a document type there are, and
+ * by whoever relies on which one is a seller's default. Taken before any row of
+ * these series.
+ */
+export const lockNumberSeriesSettings = async (
+  tx: ExecuteTransaction,
+  {
+    organizationId,
+    documentType,
+  }: {
+    organizationId: SafeId<"organization">;
+    documentType: InvoiceDocumentType;
+  },
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${organizationId}:number-series:${documentType}`}, 0))`,
+  );
+};
+
+/**
+ * The series a deleted invoice's number goes back to, and the one that numbers
+ * the seller's next invoice. An issue takes one series after its invoice and
+ * seller; a deletion takes these after its invoice and the series settings, so
+ * no other holder of two series can wait for it.
+ */
+export const lockNumberSeriesForRelease = async (
+  tx: Transaction,
+  {
+    organizationId,
+    seriesIds,
+  }: {
+    organizationId: SafeId<"organization">;
+    seriesIds: readonly SafeId<"numberSeries">[];
+  },
+): Promise<void> => {
+  await tx
+    .select({ id: numberSeries.id })
+    .from(numberSeries)
+    .where(
+      and(
+        eq(numberSeries.organizationId, organizationId),
+        inArray(numberSeries.id, seriesIds),
+      ),
+    )
+    .orderBy(asc(numberSeries.id))
+    .limit(seriesIds.length)
+    .for("update");
+};
+
+/** The active series an issue takes its number from, one issue at a time. */
+export const lockNumberSeriesForIssue = async (
+  tx: Transaction,
+  seriesId: SafeId<"numberSeries">,
+) =>
+  (
+    await tx
+      .select({
+        id: numberSeries.id,
+        organizationId: numberSeries.organizationId,
+        documentType: numberSeries.documentType,
+        pattern: numberSeries.pattern,
+        padding: numberSeries.padding,
+        sellerProfileId: numberSeries.sellerProfileId,
+      })
+      .from(numberSeries)
+      .where(
+        and(
+          eq(numberSeries.id, seriesId),
+          isNull(numberSeries.archivedAt),
+          sql`${numberSeries.organizationId} = current_setting('app.organization_id', true)`,
+        ),
+      )
+      .for("update")
+  ).at(0);
+
+/**
  * A series' counter for one period, held until the transaction ends. The lock
- * on the series orders its issues; a deletion steps the counter back without
- * that lock, so the counter's own row is held too. Undefined before the
- * period's first number.
+ * on the series orders its issues; a server of an earlier release steps the
+ * counter back without that lock, so the counter's own row is held too.
+ * Undefined before the period's first number.
  */
 export const lockNumberSeriesCounter = async (
   tx: Transaction,

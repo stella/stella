@@ -27,19 +27,24 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import type { Transaction } from "@/api/db/types";
 import createInvoiceCorrection from "@/api/handlers/invoices/corrections/create";
 import deleteInvoice from "@/api/handlers/invoices/delete";
 import readInvoiceById from "@/api/handlers/invoices/get";
 import transitionInvoice from "@/api/handlers/invoices/transition";
 import updateInvoice from "@/api/handlers/invoices/update";
+import previewNumberSeriesDraft from "@/api/handlers/number-series/draft/preview";
+import updateNumberSeries from "@/api/handlers/number-series/update";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import {
   createInvoiceLinkToken,
   hashInvoiceLinkToken,
 } from "@/api/lib/billing/invoice-links";
+import { allocateNumber } from "@/api/lib/billing/number-series";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockNumberSeriesSettings } from "@/api/lib/db/aggregate-lock";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
@@ -529,6 +534,503 @@ if (!databaseUrl || !runPostgres) {
       expect(await numberOf(next)).toBe("INV-003");
     });
 
+    const setCounter = async (scenario: Scenario, lastValue: number) =>
+      await scoped(scenario)(
+        async (tx) =>
+          await tx
+            .update(numberSeriesCounters)
+            .set({ lastValue })
+            .where(eq(numberSeriesCounters.seriesId, scenario.seriesId)),
+      );
+    /** Deletes the invoice; the page's promise and the answer are the same. */
+    const releaseOf = async (scenario: Scenario, id: SafeId<"invoice">) => {
+      const removal = await removalOf(scenario, id);
+      const answer = await remove(scenario, id, {
+        reason: "Wrong client",
+        confirm: "deletable-unsent",
+      });
+      if (!("numberRelease" in removal) || !("numberRelease" in answer)) {
+        return panic(`Expected a deletion, got ${JSON.stringify(answer)}`);
+      }
+      expect(answer.numberRelease).toBe(removal.numberRelease);
+      return answer.numberRelease;
+    };
+    const changePattern = async (scenario: Scenario, pattern: string) =>
+      await updateNumberSeries.handler(
+        asTestRaw<Parameters<typeof updateNumberSeries.handler>[0]>({
+          ...context(scenario, db, [], {
+            url: `https://example.test/v1/number-series/${scenario.seriesId}`,
+            method: "PATCH",
+            route: "/v1/number-series/:numberSeriesId",
+          }),
+          params: { numberSeriesId: scenario.seriesId },
+          body: { pattern },
+        }),
+      );
+    const patternOf = async (scenario: Scenario) =>
+      (
+        await scoped(scenario)(
+          async (tx) =>
+            await tx.query.numberSeries.findFirst({
+              where: { id: { eq: scenario.seriesId } },
+              columns: { pattern: true },
+            }),
+        )
+      )?.pattern;
+    const previewPattern = async (
+      scenario: Scenario,
+      pattern: string,
+      connection: GatedTestDb = db,
+    ) =>
+      await previewNumberSeriesDraft.handler(
+        asTestRaw<Parameters<typeof previewNumberSeriesDraft.handler>[0]>({
+          ...context(scenario, connection, [], {
+            url: "https://example.test/v1/number-series/preview",
+            method: "GET",
+            route: "/v1/number-series/preview",
+          }),
+          params: {},
+          query: {
+            numberSeriesId: scenario.seriesId,
+            documentType: "invoice",
+            pattern,
+            padding: 3,
+          },
+        }),
+      );
+
+    test("a template is fixed until every invoice of the series is deleted, and then counts on as previewed", async () => {
+      const scenario = await seedScenario();
+      const first = await issue(scenario, scenario.plainSeller);
+      const second = await issue(scenario, scenario.plainSeller);
+      const pattern = "NEW-{SEQ}";
+      expect(await releaseOf(scenario, first)).toBe("gap");
+      expect(await changePattern(scenario, pattern)).toMatchObject({
+        code: 409,
+      });
+      expect(await patternOf(scenario)).toBe("INV-{SEQ}");
+      await releaseOf(scenario, second);
+      expect(await allocatedNumbers(scenario)).toEqual([]);
+      expect(await counterOf(scenario)).toBe(1);
+
+      const preview = await previewPattern(scenario, pattern);
+      expect(preview).toMatchObject({ number: "NEW-002" });
+      expect(await changePattern(scenario, pattern)).toEqual({
+        id: scenario.seriesId,
+      });
+      const next = await issue(scenario, scenario.plainSeller);
+      expect(await numberOf(next)).toBe("NEW-002");
+    });
+
+    test("a number that outlives its invoice keeps the template fixed", async () => {
+      const scenario = await seedScenario();
+      const id = await issue(scenario, scenario.plainSeller);
+      // A number given before numbers named their invoice.
+      await scoped(scenario)(
+        async (tx) =>
+          await tx
+            .update(numberSeriesAllocations)
+            .set({ invoiceId: null })
+            .where(eq(numberSeriesAllocations.seriesId, scenario.seriesId)),
+      );
+      await releaseOf(scenario, id);
+      expect(await numberOf(id)).toBeUndefined();
+      expect(await allocatedNumbers(scenario)).toEqual(["INV-001"]);
+      expect(await changePattern(scenario, "NEW-{SEQ}")).toMatchObject({
+        code: 409,
+      });
+      expect(await patternOf(scenario)).toBe("INV-{SEQ}");
+    });
+
+    test("a preview reserves nothing: of two that saw one number, the first to issue gets it", async () => {
+      const scenario = await seedScenario();
+      const first = await seedDraft(scenario, scenario.plainSeller);
+      const second = await seedDraft(scenario, scenario.plainSeller);
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const [one, other] = [openClient().db, openClient().db];
+        const previews = await Promise.all([
+          previewPattern(scenario, "INV-{SEQ}", one),
+          previewPattern(scenario, "INV-{SEQ}", other),
+        ]);
+        expect(previews).toMatchObject([
+          { number: "INV-001", availability: "available" },
+          { number: "INV-001", availability: "available" },
+        ]);
+        expect(await allocatedNumbers(scenario)).toEqual([]);
+        expect(await counterOf(scenario)).toBe(0);
+
+        expect(
+          await transition(scenario, first, "finalize", { connection: one }),
+        ).toEqual({ id: first });
+        expect(
+          await previewPattern(scenario, "INV-{SEQ}", other),
+        ).toMatchObject({ number: "INV-002" });
+        expect(
+          await transition(scenario, second, "finalize", { connection: other }),
+        ).toEqual({ id: second });
+      });
+      expect(await numberOf(first)).toBe("INV-001");
+      expect(await numberOf(second)).toBe("INV-002");
+    });
+
+    const issuedNumbers = async (scenario: Scenario, count: number) => {
+      const numbers = [];
+      for (let index = 0; index < count; index += 1) {
+        numbers.push(
+          // db-await-in-loop: each number depends on the one given before.
+          await numberOf(await issue(scenario, scenario.plainSeller)),
+        );
+      }
+      return numbers;
+    };
+
+    test("a number another invoice of the seller also has is not promised again", async () => {
+      const scenario = await seedScenario();
+      const id = await issue(scenario, scenario.plainSeller);
+      expect(await numberOf(id)).toBe("INV-001");
+      // An invoice from before the rule, in a matter the member cannot open.
+      const hiddenMatter = createSafeId<"workspace">();
+      await db.insert(workspaces).values({
+        id: hiddenMatter,
+        organizationId: scenario.orgId,
+        name: "Hidden matter",
+        reference: "HID",
+      });
+      await db.insert(invoices).values({
+        id: createSafeId<"invoice">(),
+        organizationId: scenario.orgId,
+        workspaceId: hiddenMatter,
+        sellerProfileId: scenario.plainSeller,
+        invoiceNumber: "inv-001",
+        invoiceDate: "2026-12-01",
+        currency: "EUR",
+        status: INVOICE_STATUS.FINALIZED,
+        finalizedAt: new Date(testClock.now()),
+      });
+      expect(await releaseOf(scenario, id)).toBe("still_used");
+      expect(await issuedNumbers(scenario, 1)).toEqual(["INV-002"]);
+    });
+
+    test("a counter set back below the deleted number still leads to it", async () => {
+      const scenario = await seedScenario();
+      await issue(scenario, scenario.plainSeller);
+      await issue(scenario, scenario.plainSeller);
+      const third = await issue(scenario, scenario.plainSeller);
+      await setCounter(scenario, 1);
+      expect(await releaseOf(scenario, third)).toBe("next_reuses");
+      expect(await issuedNumbers(scenario, 2)).toEqual(["INV-003", "INV-004"]);
+    });
+
+    test("a number with a free one before it is used later, not next", async () => {
+      const scenario = await seedScenario();
+      await issue(scenario, scenario.plainSeller);
+      const second = await issue(scenario, scenario.plainSeller);
+      const third = await issue(scenario, scenario.plainSeller);
+      expect(await releaseOf(scenario, second)).toBe("gap");
+      await setCounter(scenario, 1);
+      expect(await releaseOf(scenario, third)).toBe("later_reuses");
+      expect(await issuedNumbers(scenario, 2)).toEqual(["INV-002", "INV-003"]);
+    });
+
+    test("the seller's new default series can give the number again", async () => {
+      for (const archivedAt of [null, new Date(testClock.now())]) {
+        // db-await-in-loop: each case needs an organization of its own.
+        const scenario = await seedScenario();
+        const id = await issue(scenario, scenario.plainSeller);
+        await scoped(scenario)(async (tx) => {
+          await tx
+            .update(numberSeries)
+            .set({ isDefault: false, archivedAt })
+            .where(eq(numberSeries.id, scenario.seriesId));
+          await tx.insert(numberSeries).values({
+            organizationId: scenario.orgId,
+            sellerProfileId: scenario.plainSeller,
+            documentType: "invoice",
+            name: "New invoices",
+            pattern: "INV-{SEQ}",
+            padding: 3,
+            isDefault: true,
+          });
+        });
+        expect(await releaseOf(scenario, id)).toBe("next_reuses");
+        expect(await issuedNumbers(scenario, 1)).toEqual(["INV-001"]);
+      }
+    });
+
+    /** INV-001 of the seller in another matter, not given by the series. */
+    const issuedElsewhere = async (
+      scenario: Scenario,
+      sellerProfileId: SafeId<"sellerProfile">,
+    ) => {
+      const id = createSafeId<"invoice">();
+      const workspaceId = createSafeId<"workspace">();
+      await db.insert(workspaces).values({
+        id: workspaceId,
+        organizationId: scenario.orgId,
+        name: "Other matter",
+        reference: "OTH",
+      });
+      await db.insert(invoices).values({
+        id,
+        organizationId: scenario.orgId,
+        workspaceId,
+        sellerProfileId,
+        invoiceNumber: "INV-001",
+        invoiceDate: "2026-12-01",
+        currency: "EUR",
+        status: INVOICE_STATUS.FINALIZED,
+        finalizedAt: new Date(testClock.now()),
+      });
+      return id;
+    };
+
+    test("a number another seller of the series steps over is not promised to the next invoice", async () => {
+      const scenario = await seedScenario();
+      await issuedElsewhere(scenario, scenario.vatSeller);
+      const id = await issue(scenario, scenario.plainSeller);
+      expect(await numberOf(id)).toBe("INV-001");
+      expect(await releaseOf(scenario, id)).toBe("later_reuses");
+      expect(await numberOf(await issue(scenario, scenario.vatSeller))).toBe(
+        "INV-002",
+      );
+    });
+
+    test("a number is not promised while the next invoice of another seller gets an earlier one", async () => {
+      const scenario = await seedScenario();
+      await issuedElsewhere(scenario, scenario.plainSeller);
+      const id = await issue(scenario, scenario.plainSeller);
+      expect(await numberOf(id)).toBe("INV-002");
+      // The series starts again at 1.
+      await scoped(scenario)(
+        async (tx) =>
+          await tx
+            .delete(numberSeriesCounters)
+            .where(eq(numberSeriesCounters.seriesId, scenario.seriesId)),
+      );
+      expect(await releaseOf(scenario, id)).toBe("later_reuses");
+      expect(await numberOf(await issue(scenario, scenario.vatSeller))).toBe(
+        "INV-001",
+      );
+    });
+
+    type RemoveWhileHeldOptions = {
+      /** Takes the lock the deletion has to wait for. */
+      hold: (tx: Transaction) => Promise<void>;
+      /** What the holder changes while the deletion waits. */
+      change?: (tx: Transaction) => Promise<void>;
+    };
+    /** Deletes the invoice while another session holds what it needs. */
+    const removeWhileHeld = async (
+      scenario: Scenario,
+      id: SafeId<"invoice">,
+      { hold, change }: RemoveWhileHeldOptions,
+    ) =>
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient().sql;
+        const holder = openClient();
+        const deleter = openClient();
+        const pidOf = async ({ sql }: typeof holder) =>
+          (await sql<{ pid: number }[]>`select pg_backend_pid() as pid`).at(0)
+            ?.pid ?? panic("The session has no process id");
+        const pair = {
+          waitingPid: await pidOf(deleter),
+          holdingPid: await pidOf(holder),
+        };
+        const pending: ReturnType<typeof remove>[] = [];
+        try {
+          await scoped(
+            scenario,
+            holder.db,
+          )(async (tx) => {
+            await hold(tx);
+            pending.push(
+              remove(
+                scenario,
+                id,
+                { reason: "Wrong client", confirm: "deletable-unsent" },
+                { connection: deleter.db },
+              ),
+            );
+            await waitForBlockedPid(observer, pair);
+            await change?.(tx);
+          });
+          return await Promise.all(pending);
+        } finally {
+          await Promise.allSettled(pending);
+        }
+      });
+
+    test("a deletion waits for an issue that holds the series, and promises by what it left", async () => {
+      const scenario = await seedScenario();
+      await issue(scenario, scenario.plainSeller);
+      const second = await issue(scenario, scenario.plainSeller);
+      await issue(scenario, scenario.plainSeller);
+      await setCounter(scenario, 1);
+      const racing = await seedDraft(scenario, scenario.plainSeller);
+      const answers = await removeWhileHeld(scenario, second, {
+        hold: async (tx) => {
+          const given = await allocateNumber(
+            tx,
+            scenario.seriesId,
+            new Date("2026-12-01T00:00:00Z"),
+            { id: racing, sellerProfileId: scenario.plainSeller },
+          );
+          expect(given.unwrap().number).toBe("INV-004");
+        },
+      });
+      // Read before the wait, the counter would still lead to INV-002.
+      expect(answers).toMatchObject([{ numberRelease: "gap" }]);
+      expect(await counterOf(scenario)).toBe(4);
+    });
+
+    test("a deletion waits for a change of the default series, and promises by the new one", async () => {
+      const scenario = await seedScenario();
+      const first = await issue(scenario, scenario.plainSeller);
+      await issue(scenario, scenario.plainSeller);
+      const answers = await removeWhileHeld(scenario, first, {
+        hold: async (tx) => {
+          await lockNumberSeriesSettings(tx, {
+            organizationId: scenario.orgId,
+            documentType: "invoice",
+          });
+        },
+        change: async (tx) => {
+          await tx.insert(numberSeries).values({
+            organizationId: scenario.orgId,
+            sellerProfileId: scenario.plainSeller,
+            documentType: "invoice",
+            name: "New invoices",
+            pattern: "INV-{SEQ}",
+            padding: 3,
+            isDefault: true,
+          });
+        },
+      });
+      expect(answers).toMatchObject([{ numberRelease: "next_reuses" }]);
+      expect(await issuedNumbers(scenario, 1)).toEqual(["INV-001"]);
+    });
+
+    test("a deletion and a switch back to the series of its number do not block each other", async () => {
+      const scenario = await seedScenario();
+      const first = await issue(scenario, scenario.plainSeller);
+      const other = createSafeId<"numberSeries">();
+      // A deletion locks its two series in this order, the switch the other way.
+      expect(scenario.seriesId < other).toBe(true);
+      const setDefault = async (
+        tx: Transaction,
+        id: SafeId<"numberSeries">,
+        isDefault: boolean,
+      ) => {
+        await tx
+          .update(numberSeries)
+          .set({ isDefault })
+          .where(eq(numberSeries.id, id));
+      };
+      await scoped(scenario)(async (tx) => {
+        await setDefault(tx, scenario.seriesId, false);
+        await tx.insert(numberSeries).values({
+          id: other,
+          organizationId: scenario.orgId,
+          documentType: "invoice",
+          name: "Other invoices",
+          pattern: "OTHER-{SEQ}",
+          padding: 3,
+          isDefault: true,
+        });
+      });
+      const answers = await removeWhileHeld(scenario, first, {
+        hold: async (tx) => {
+          await lockNumberSeriesSettings(tx, {
+            organizationId: scenario.orgId,
+            documentType: "invoice",
+          });
+          await setDefault(tx, other, false);
+        },
+        change: async (tx) => {
+          await setDefault(tx, scenario.seriesId, true);
+        },
+      });
+      expect(answers).toMatchObject([{ numberRelease: "next_reuses" }]);
+    });
+
+    test("a number past the last one a series can count to is not promised", async () => {
+      const scenario = await seedScenario();
+      const setPattern = async (pattern: string) =>
+        await scoped(scenario)(
+          async (tx) =>
+            await tx
+              .update(numberSeries)
+              .set({ pattern })
+              .where(eq(numberSeries.id, scenario.seriesId)),
+        );
+      await setPattern("INV-9999999{SEQ}");
+      const id = await issue(scenario, scenario.plainSeller);
+      expect(await numberOf(id)).toBe("INV-9999999001");
+      await setPattern("INV-{SEQ}");
+      expect(await releaseOf(scenario, id)).toBe("gap");
+    });
+
+    test("a typed number is deleted while the invoice the series gave it to is deleted", async () => {
+      const scenario = await seedScenario();
+      const typed = await seedDraft(scenario, scenario.vatSeller);
+      await db
+        .update(invoices)
+        .set({ invoiceNumber: "INV-001" })
+        .where(eq(invoices.id, typed));
+      expect(await transition(scenario, typed, "finalize")).toEqual({
+        id: typed,
+      });
+      const owner = await issuedElsewhere(scenario, scenario.plainSeller);
+      const allocation = {
+        organizationId: scenario.orgId,
+        seriesId: scenario.seriesId,
+        documentType: "invoice" as const,
+        number: "INV-001",
+        issuedAt: new Date("2026-12-01T00:00:00Z"),
+        invoiceId: owner,
+      };
+      await scoped(scenario)(
+        async (tx) =>
+          await tx.insert(numberSeriesAllocations).values(allocation),
+      );
+      const answers = await removeWhileHeld(scenario, typed, {
+        hold: async (tx) => {
+          await lockNumberSeriesSettings(tx, allocation);
+        },
+        change: async (tx) => {
+          await tx
+            .delete(numberSeriesAllocations)
+            .where(eq(numberSeriesAllocations.invoiceId, owner));
+        },
+      });
+      expect(answers).toMatchObject([
+        { deleted: true, numberRelease: "manual" },
+      ]);
+    });
+
+    test("the last number of an earlier period is not promised to the next invoice", async () => {
+      const scenario = await seedScenario();
+      await scoped(scenario)(
+        async (tx) =>
+          await tx
+            .update(numberSeries)
+            .set({ pattern: "Y{YYYY}-{SEQ}" })
+            .where(eq(numberSeries.id, scenario.seriesId)),
+      );
+      const id = await seedDraft(scenario, scenario.plainSeller);
+      await db
+        .update(invoices)
+        .set({
+          invoiceDate: "2001-12-01",
+          taxableSupplyDate: "2001-11-30",
+          dueDate: "2001-12-15",
+        })
+        .where(eq(invoices.id, id));
+      expect(await transition(scenario, id, "finalize")).toEqual({ id });
+      expect(await numberOf(id)).toBe("Y2001-001");
+      expect(await releaseOf(scenario, id)).toBe("later_reuses");
+    });
+
     test("the same number typed by hand in another matter never releases the series number", async () => {
       const scenario = await seedScenario();
       const owner = await issue(scenario, scenario.plainSeller);
@@ -558,7 +1060,7 @@ if (!databaseUrl || !runPostgres) {
       expect(await removalOf(other, typed)).toEqual({
         type: "deletable-unsent",
         invoiceNumber: "INV-001",
-        numberRelease: "gap",
+        numberRelease: "still_used",
       });
       expect(
         await remove(other, typed, {
@@ -568,7 +1070,7 @@ if (!databaseUrl || !runPostgres) {
       ).toEqual({
         deleted: true,
         removal: "deletable-unsent",
-        numberRelease: "gap",
+        numberRelease: "still_used",
       });
       expect(await allocatedNumbers(scenario)).toEqual(["INV-001"]);
       expect(await counterOf(scenario)).toBe(1);

@@ -802,6 +802,8 @@ const CODE_ERROR_KEYS = {
   invoice_number_taken: "errors.apiCodes.invoiceNumberTaken",
   invoice_number_taken_in_matter: "errors.apiCodes.invoiceNumberTakenInMatter",
   invoice_series_numbers_taken: "errors.apiCodes.invoiceSeriesNumbersTaken",
+  number_series_next_numbers_used:
+    "errors.apiCodes.numberSeriesNextNumbersUsed",
   invoice_replacement_live: "billing.invoices.removal.replacementLive",
   correction_credit_note_first:
     "billing.invoices.removal.replacementAfterCreditNote",

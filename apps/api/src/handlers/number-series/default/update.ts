@@ -1,11 +1,12 @@
 import { panic, Result } from "better-result";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import { numberSeries } from "@/api/db/schema";
 import { numberSeriesParams } from "@/api/handlers/number-series/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { lockNumberSeriesSettings } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
@@ -35,9 +36,10 @@ export default createSafeRootHandler(
         if (!target) {
           return null;
         }
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${session.activeOrganizationId}:number-series:${target.documentType}`}, 0))`,
-        );
+        await lockNumberSeriesSettings(tx, {
+          organizationId: session.activeOrganizationId,
+          documentType: target.documentType,
+        });
         const active = await tx.query.numberSeries.findFirst({
           columns: { id: true, sellerProfileId: true, isDefault: true },
           where: {

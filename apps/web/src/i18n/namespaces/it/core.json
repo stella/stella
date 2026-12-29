@@ -734,6 +734,7 @@
       "mcpOAuthRegistrationAnswerUnusable": "Il servizio dietro questo connettore ha dato una risposta che stella non può usare. Chiedi a un amministratore di controllare questo connettore.",
       "mcpOAuthRegistrationRefused": "Il servizio dietro questo connettore ha rifiutato di registrare stella. Chiedi a un amministratore di controllare questo connettore.",
       "notOrganizationMember": "Non sei membro di questa organizzazione.",
+      "numberSeriesNextNumbersUsed": "I prossimi 1000 numeri da questo in poi sono già usati. Continua da uno più alto.",
       "organizationDataBoxLimitReached": "Questa organizzazione ha raggiunto il limite di caselle dati. Rimuovi una casella dati prima di aggiungerne un’altra.",
       "organizationDataBoxesChanged": "Le caselle dati dell’organizzazione sono cambiate nel frattempo. Ricarica la pagina e riprova.",
       "organizationLastOwner": "Un’organizzazione deve avere un proprietario. Trasferisci prima la proprietà.",

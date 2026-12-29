@@ -1,12 +1,18 @@
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   NUMBER_SERIES_DOCUMENT_TYPES,
   NUMBER_SERIES_LIMITS,
 } from "@stll/api-contract/billing";
+import {
+  MAX_NUMBER_SEQUENCE,
+  MIN_NUMBER_SEQUENCE,
+} from "@stll/api-contract/number-sequence";
 
 import type {
   NumberSeries,
+  NumberSeriesDraft,
   NumberSeriesInput,
 } from "@/lib/organization/number-series";
 import { toSafeId } from "@/lib/safe-id";
@@ -23,10 +29,12 @@ export const DEFAULT_NUMBER_SERIES_PATTERN = "{YYYY}-{SEQ}";
 type NumberSeriesValidationMessages = {
   required: string;
   invalidField: string;
+  invalidNextSequence: string;
 };
 export const numberSeriesFormSchema = ({
   required,
   invalidField,
+  invalidNextSequence,
 }: NumberSeriesValidationMessages) =>
   v.pipe(
     v.object({
@@ -57,15 +65,56 @@ export const numberSeriesFormSchema = ({
             : toSafeId<"sellerProfile">(value.trim()),
         ),
       ),
+      // Empty keeps the count.
+      nextSequence: v.pipe(
+        v.string(),
+        v.trim(),
+        v.rawTransform(({ dataset, addIssue, NEVER }) => {
+          if (dataset.value === "") {
+            return undefined;
+          }
+          const sequence = parseIntegerToken(dataset.value, {
+            sign: "unsigned",
+            min: MIN_NUMBER_SEQUENCE,
+            max: MAX_NUMBER_SEQUENCE,
+          });
+          if (sequence.isErr()) {
+            addIssue({ message: invalidNextSequence });
+            return NEVER;
+          }
+          return sequence.value;
+        }),
+      ),
     }),
     v.transform(
-      ({ sellerProfileId, ...value }) =>
+      ({ sellerProfileId, nextSequence, ...value }) =>
         ({
           ...value,
           ...(sellerProfileId === undefined ? {} : { sellerProfileId }),
+          ...(nextSequence === undefined ? {} : { nextSequence }),
         }) satisfies NumberSeriesInput,
     ),
   );
+
+/**
+ * What the form would save, to preview its next number; null while a field the
+ * number depends on is not valid. The name is not one of them.
+ */
+export const numberSeriesDraft = (
+  schema: ReturnType<typeof numberSeriesFormSchema>,
+  values: v.InferInput<ReturnType<typeof numberSeriesFormSchema>>,
+  numberSeriesId: NumberSeries["id"] | undefined,
+): NumberSeriesDraft | null => {
+  const parsed = v.safeParse(schema, { ...values, name: "-" });
+  if (!parsed.success || !parsed.output.pattern.includes("{SEQ}")) {
+    return null;
+  }
+  const { name: _name, ...draft } = parsed.output;
+  return {
+    ...draft,
+    ...(numberSeriesId === undefined ? {} : { numberSeriesId }),
+  };
+};
 
 type NumberSeriesPatchOptions = {
   original: NumberSeries;
@@ -81,4 +130,7 @@ export const numberSeriesPatch = ({
   ...(original.sellerProfileId === (next.sellerProfileId ?? null)
     ? {}
     : { sellerProfileId: next.sellerProfileId ?? null }),
+  ...(next.nextSequence === undefined
+    ? {}
+    : { nextSequence: next.nextSequence }),
 });

@@ -734,6 +734,7 @@
       "mcpOAuthRegistrationAnswerUnusable": "أرسلت الخدمة التي يتصل بها هذا الموصل ردًا لا يستطيع stella استخدامه. اطلب من المسؤول التحقق من هذا الموصل.",
       "mcpOAuthRegistrationRefused": "رفضت الخدمة التي يتصل بها هذا الموصل تسجيل stella. اطلب من المسؤول التحقق من هذا الموصل.",
       "notOrganizationMember": "أنت لست عضوًا في هذه المؤسسة.",
+      "numberSeriesNextNumbersUsed": "الأرقام الـ1000 التالية بدءًا من هذا الرقم مستخدمة بالفعل. تابع من رقم أعلى.",
       "organizationDataBoxLimitReached": "وصلت هذه المؤسسة إلى الحد الأقصى لصناديق البيانات. أزل صندوق بيانات قبل إضافة آخر.",
       "organizationDataBoxesChanged": "تغيّرت صناديق بيانات المؤسسة في الأثناء. أعد تحميل الصفحة وحاول مرة أخرى.",
       "organizationLastOwner": "يجب أن يكون للمؤسسة مالك. انقل الملكية أولًا.",

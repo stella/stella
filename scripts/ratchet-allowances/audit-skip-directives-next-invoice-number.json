@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 3,
+  "reason": "Setting the next number of a series writes its counter in the transaction of the create or update handler, which records the change of the series there."
+}

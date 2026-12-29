@@ -45,6 +45,23 @@ export const readTakenInvoiceNumbers = async (
   );
 };
 
+const otherInvoiceRows = v.tuple([v.object({ held: v.boolean() })]);
+
+/**
+ * Whether another issued invoice of the same seller also has this invoice's
+ * number, in a matter the caller cannot open too: never which one or where.
+ * Refused unless the caller can read the invoice asked about.
+ */
+export const isNumberOnOtherInvoice = async (
+  tx: Transaction,
+  invoiceId: SafeId<"invoice">,
+): Promise<boolean> => {
+  const result = await tx.execute(
+    sql`SELECT public.stella_invoice_number_on_other(${invoiceId}::uuid) AS held`,
+  );
+  return v.parse(otherInvoiceRows, executedRows(result))[0].held;
+};
+
 export const invoiceNumberTaken = (number: string) =>
   new HandlerError({
     status: 409,

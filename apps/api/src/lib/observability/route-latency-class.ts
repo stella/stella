@@ -409,6 +409,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/number-series": "crud",
   "GET /v1/number-series/:numberSeriesId": "crud",
   "GET /v1/number-series/:numberSeriesId/preview": "crud",
+  "GET /v1/number-series/preview": "crud",
   "GET /v1/organization-settings": "crud",
   "GET /v1/organization-settings/groups": "crud",
   "POST /v1/organization-settings/groups": "crud",
