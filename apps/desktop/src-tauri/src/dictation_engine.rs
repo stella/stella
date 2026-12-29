@@ -292,6 +292,9 @@ enum Ending {
 enum Keying {
   Held,
   Locked,
+  Pausing,
+  Paused,
+  Resuming,
 }
 
 /// What a tick of a dictation listening for a stop phrase does.
@@ -332,7 +335,9 @@ const fn stop_step(signals: StopSignals) -> StopStep {
     speech_held,
   } = signals;
   match keying {
-    Keying::Held => StopStep::Wait,
+    Keying::Held | Keying::Pausing | Keying::Paused | Keying::Resuming => {
+      StopStep::Wait
+    }
     Keying::Locked if !listening || quiet.as_nanos() < STOP_PAUSE.as_nanos() => {
       StopStep::Wait
     }
@@ -440,7 +445,7 @@ fn press(
     return None;
   }
   let model = dictation::start_recording(app);
-  dictation_preview::start(app);
+  dictation_preview::start(app, focus.as_ref(), id);
   match begin(app, model, focus.as_ref(), account, worker) {
     Ok(capture) => {
       // Read once recording runs, so it never delays capture; the context
@@ -489,7 +494,21 @@ fn act(
       active.open(app, OpeningEvent::HoldReached);
       active.capture.keying = Keying::Locked;
       active.warm_up(app);
-      dictation_preview::lock(app, dictation::hold_key(app).named());
+      dictation_preview::lock(app, dictation::hold_key(app).named(), active.id);
+      Some(active)
+    }
+    Action::Pause | Action::Resume => {
+      let capture = &mut active.capture;
+      let (signal, pending) = match (capture.keying, action) {
+        (Keying::Locked, Action::Pause) => (CaptureSignal::Pause, Keying::Pausing),
+        (Keying::Paused, Action::Resume) => (CaptureSignal::Resume, Keying::Resuming),
+        _ => return Some(active),
+      };
+      if capture.recorder.stop.0.send(signal).is_ok() {
+        capture.keying = pending;
+      } else {
+        lock(&capture.recorder.tape).lost = true;
+      }
       Some(active)
     }
     Action::AskCancel => {
@@ -540,6 +559,19 @@ fn tick(
     complete(app, active, worker, Ending::Capture(ended));
     return None;
   }
+  // Only announce a pause once the owner has dropped the microphone.
+  let capture = &mut active.capture;
+  match capture.keying {
+    Keying::Pausing if lock(&capture.recorder.tape).paused => {
+      capture.keying = Keying::Paused;
+      dictation_preview::paused(app, true);
+    }
+    Keying::Resuming if !lock(&capture.recorder.tape).paused => {
+      capture.keying = Keying::Locked;
+      dictation_preview::paused(app, false);
+    }
+    _ => {}
+  }
   if active.capture.stop_phrase_heard() {
     dictation::ended_without_key(app, active.id);
     complete(app, active, worker, Ending::StopPhrase);
@@ -569,7 +601,7 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
   trace.release();
   dictation_preview::release(app);
   // Only a key lets go while the speaker may still say the last word.
-  if ending == Ending::Key {
+  if ending == Ending::Key && matches!(capture.keying, Keying::Locked | Keying::Held) {
     let released = Instant::now();
     record_tail(
       trace.held(),
@@ -728,6 +760,8 @@ impl Capture {
   /// the speaker stayed quiet since; asks again at each tick of the pause
   /// until the background thread answers.
   fn stop_phrase_heard(&mut self) -> bool {
+    // Drain any outstanding answer even when paused. The next stream must
+    // not act on a stop phrase heard before the microphone closed.
     let step = stop_step(StopSignals {
       keying: self.keying,
       listening: !self.stop_phrases.is_empty(),
@@ -1587,6 +1621,7 @@ const fn silent_failure(permission: PermissionStatus) -> Failure {
 /// before it.
 #[derive(Default)]
 struct Tape {
+  paused: bool,
   samples: Vec<f32>,
   taken: usize,
   /// Sticky across drains and reopens. A pause after sound, however long,
@@ -1687,6 +1722,8 @@ fn take_frames(tape: &mut Tape, channels: usize) -> Vec<f32> {
 
 /// Signals delivered to the capture thread while a dictation records.
 enum CaptureSignal {
+  Pause,
+  Resume,
   /// Recording stopped: close the active stream and exit.
   Stop,
   /// The active stream reported a potentially transient error (such as a
@@ -1704,6 +1741,7 @@ struct Signals {
   sender: Sender<CaptureSignal>,
   receiver: Receiver<CaptureSignal>,
   stopped: Cell<bool>,
+  pause_requested: Cell<bool>,
 }
 
 impl Signals {
@@ -1715,6 +1753,7 @@ impl Signals {
       sender,
       receiver,
       stopped: Cell::new(false),
+      pause_requested: Cell::new(false),
     }
   }
 
@@ -1723,24 +1762,48 @@ impl Signals {
     if self.stopped.get() {
       return Some(CaptureSignal::Stop);
     }
+    if self.pause_requested.get() {
+      return Some(CaptureSignal::Pause);
+    }
     match self.receiver.recv_timeout(wait) {
       Ok(CaptureSignal::Stop) | Err(RecvTimeoutError::Disconnected) => {
         self.stopped.set(true);
         Some(CaptureSignal::Stop)
       }
-      Ok(error @ CaptureSignal::StreamError { .. }) => Some(error),
+      Ok(CaptureSignal::Pause) => {
+        self.pause_requested.set(true);
+        Some(CaptureSignal::Pause)
+      }
+      Ok(other) => Some(other),
       Err(RecvTimeoutError::Timeout) => None,
     }
   }
 
-  /// Whether recording stops within `wait`, ignoring stream errors queued
+  /// No stream, timer or stall watch while the microphone is closed.
+  fn wait_for_resume(&self) -> bool {
+    loop {
+      match self.receiver.recv() {
+        Ok(CaptureSignal::Resume) => {
+          self.pause_requested.set(false);
+          return true;
+        }
+        Ok(CaptureSignal::Stop) | Err(_) => {
+          self.stopped.set(true);
+          return false;
+        }
+        Ok(CaptureSignal::Pause | CaptureSignal::StreamError { .. }) => {}
+      }
+    }
+  }
+
+  /// Whether recording stops or pauses within `wait`, ignoring stream errors queued
   /// while a stream is replaced.
   fn stopped_within(&self, wait: Duration) -> bool {
     let deadline = Instant::now() + wait;
     loop {
       match self.next(deadline.saturating_duration_since(Instant::now())) {
-        Some(CaptureSignal::Stop) => return true,
-        Some(CaptureSignal::StreamError { .. }) => {}
+        Some(CaptureSignal::Stop | CaptureSignal::Pause) => return true,
+        Some(CaptureSignal::Resume | CaptureSignal::StreamError { .. }) => {}
         None => return false,
       }
     }
@@ -1971,6 +2034,8 @@ const STALL_REOPEN_POLL: Duration = Duration::from_millis(250);
 /// Why a stream has to be replaced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Trouble {
+  /// The speaker chose to reopen the microphone.
+  Resume,
   /// It reported this error.
   Failed(cpal::ErrorKind),
   /// It stopped delivering and reported nothing.
@@ -1981,21 +2046,21 @@ impl Trouble {
   const fn may_recover(self) -> bool {
     match self {
       Self::Failed(kind) => may_recover(kind),
-      Self::Stalled => true,
+      Self::Stalled | Self::Resume => true,
     }
   }
 
   const fn reopen_budget(self) -> Duration {
     match self {
       Self::Failed(_) => STREAM_REOPEN_BUDGET,
-      Self::Stalled => STALL_REOPEN_BUDGET,
+      Self::Stalled | Self::Resume => STALL_REOPEN_BUDGET,
     }
   }
 
   const fn reopen_poll(self) -> Duration {
     match self {
       Self::Failed(_) => STREAM_REOPEN_POLL,
-      Self::Stalled => STALL_REOPEN_POLL,
+      Self::Stalled | Self::Resume => STALL_REOPEN_POLL,
     }
   }
 }
@@ -2267,7 +2332,10 @@ fn capture(
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default(),
     },
-    |stream, generation| {
+    |stream, generation, resumed| {
+      if resumed {
+        startup = Startup::default();
+      }
       startup.look(
         &opened,
         started.elapsed(),
@@ -2339,7 +2407,7 @@ fn capture(
           Instant::now() + attempt.remaining,
         )
       }
-      Trouble::Stalled => reopen_after_stall(
+      Trouble::Stalled | Trouble::Resume => reopen_after_stall(
         StallTarget::of(choice, attempt.number),
         &opened,
         metered,
@@ -2385,16 +2453,30 @@ fn keep_capturing<S>(
   signals: &Signals,
   look_every: Duration,
   now: impl Fn() -> Moment,
-  mut on_look: impl FnMut(&mut Option<S>, &mut u64),
+  mut on_look: impl FnMut(&mut Option<S>, &mut u64, bool),
   mut reopen: impl FnMut(Attempt) -> Option<S>,
 ) {
   let mut active_stream = Some(stream);
   let mut generation = 0_u64;
   let mut reopens = 0_usize;
+  let mut resumed = false;
   let mut watch = StallWatch::new(now(), 0);
   loop {
     let trouble = match signals.next(look_every) {
       Some(CaptureSignal::Stop) => break,
+      Some(CaptureSignal::Pause) => {
+        drop(active_stream.take());
+        {
+          let mut tape = lock(tape);
+          tape.latest_dbfs = None;
+          tape.paused = true;
+        }
+        if !signals.wait_for_resume() {
+          break;
+        }
+        Trouble::Resume
+      }
+      Some(CaptureSignal::Resume) => continue,
       Some(CaptureSignal::StreamError {
         generation: errored,
         kind,
@@ -2406,7 +2488,14 @@ fn keep_capturing<S>(
       }
       None => {
         let before = generation;
-        on_look(&mut active_stream, &mut generation);
+        on_look(
+          &mut active_stream,
+          &mut generation,
+          std::mem::take(&mut resumed),
+        );
+        if signals.pause_requested.get() {
+          continue;
+        }
         // A release can arrive while dropping the old stream. If no
         // replacement opened, leave the warning up until the user finishes.
         if active_stream.is_none() {
@@ -2431,7 +2520,11 @@ fn keep_capturing<S>(
     let bridge_started = now().monotonic;
     let outcome = bridge_stream(
       trouble,
-      reopens,
+      if trouble == Trouble::Resume {
+        0
+      } else {
+        reopens
+      },
       trouble.reopen_budget(),
       trouble.reopen_poll(),
       || now().monotonic.saturating_sub(bridge_started),
@@ -2450,11 +2543,17 @@ fn keep_capturing<S>(
     match outcome {
       BridgeOutcome::Reopened(reopened) => {
         generation = next_generation;
-        reopens += 1;
-        tracing::info!(reopens, ?trouble, "dictation microphone stream recovered");
+        if trouble == Trouble::Resume {
+          resumed = true;
+          lock(tape).paused = false;
+        } else {
+          reopens += 1;
+          tracing::info!(reopens, ?trouble, "dictation microphone stream recovered");
+        }
         active_stream = Some(reopened);
         watch = StallWatch::new(now(), buffers);
       }
+      BridgeOutcome::Stopped if signals.pause_requested.get() => continue,
       BridgeOutcome::Stopped => break,
       BridgeOutcome::Lost => {
         tracing::warn!(
@@ -3355,11 +3454,14 @@ mod tests {
       speech_held: false,
     };
     assert_eq!(stop_step(heard), StopStep::Finish);
-    let held = StopSignals {
-      keying: Keying::Held,
-      ..heard
-    };
-    assert_eq!(stop_step(held), StopStep::Wait);
+    for keying in [
+      Keying::Held,
+      Keying::Pausing,
+      Keying::Paused,
+      Keying::Resuming,
+    ] {
+      assert_eq!(stop_step(StopSignals { keying, ..heard }), StopStep::Wait);
+    }
     let off = StopSignals {
       listening: false,
       ..heard
@@ -3734,7 +3836,7 @@ mod tests {
             wall: self.clock.get(),
           }
         },
-        |_, _| {
+        |_, _, _| {
           self.looks.set(self.looks.get() + 1);
           if self.looks.get() == 600 {
             self.stop();
@@ -3756,6 +3858,73 @@ mod tests {
         reopened: reopened.into_inner(),
       }
     }
+  }
+
+  #[test]
+  fn pausing_closes_the_stream_and_resumes_onto_the_same_tape() {
+    struct Stream<'a>(&'a FakeMicrophone);
+    impl Drop for Stream<'_> {
+      fn drop(&mut self) {
+        // A resume is possible only after the old stream was dropped.
+        self
+          .0
+          .clock
+          .set(self.0.clock.get() + Duration::from_secs(60));
+        self.0.sender.send(CaptureSignal::Resume).unwrap();
+      }
+    }
+
+    let microphone = FakeMicrophone::new();
+    let rounds = MAX_STREAM_REOPENS + 1;
+    keep_capturing(
+      Stream(&microphone),
+      &microphone.tape,
+      &microphone.signals,
+      Duration::ZERO,
+      || Moment {
+        monotonic: microphone.clock.get(),
+        wall: microphone.clock.get(),
+      },
+      |_, generation, resumed| {
+        assert_eq!(resumed, *generation != 0);
+        assert!(!lock(&microphone.tape).paused);
+        microphone.deliver(0.25);
+        if *generation == rounds as u64 {
+          microphone.stop();
+        } else {
+          microphone.sender.send(CaptureSignal::Pause).unwrap();
+        }
+      },
+      |attempt| {
+        assert_eq!(attempt.trouble, Trouble::Resume);
+        assert!(lock(&microphone.tape).paused);
+        microphone.deliver(0.5);
+        Some(Stream(&microphone))
+      },
+    );
+    let tape = lock(&microphone.tape);
+    assert!(!tape.lost);
+    assert_eq!(
+      tape.samples,
+      [vec![0.25], [0.5, 0.25].repeat(rounds)].concat()
+    );
+  }
+
+  #[test]
+  fn finishing_during_pause_preserves_audio_without_reopening() {
+    let recorded = FakeMicrophone::new().record(
+      |microphone, look| {
+        assert_eq!(look, 1);
+        microphone.deliver(0.25);
+        microphone.sender.send(CaptureSignal::Pause).unwrap();
+        // A format probe can observe the request first.
+        assert!(microphone.signals.stopped_within(Duration::ZERO));
+        microphone.stop();
+      },
+      |_| panic!("finish must leave the microphone closed"),
+    );
+    assert!(!recorded.lost);
+    assert_eq!(recorded.samples, [0.25]);
   }
 
   #[test]
@@ -3983,7 +4152,7 @@ mod tests {
           monotonic: mic.clock.get(),
           wall: mic.clock.get(),
         },
-        |active, generation| {
+        |active, generation, _| {
           mic.looks.set(mic.looks.get() + 1);
           assert!(mic.looks.get() < 100);
           mic.clock.set(mic.clock.get() + millis(500));

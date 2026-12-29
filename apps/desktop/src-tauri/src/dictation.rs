@@ -32,6 +32,7 @@ use tauri_plugin_global_shortcut::{
   Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutEvent, ShortcutState,
 };
 
+pub(crate) use crate::dictation_hold_key::Control;
 use crate::{
   clipboard_shortcut::ShortcutKeys,
   device_preference::DevicePreference,
@@ -1538,6 +1539,12 @@ fn gesture_inputs(app: &AppHandle) -> Option<GestureInputs> {
   app
     .state::<DictationState>()
     .update(|inner| inner.gesture.as_ref().map(GestureDriver::inputs))
+}
+
+pub(crate) fn control(app: &AppHandle, id: DictationId, action: Control) {
+  if let Some(inputs) = gesture_inputs(app) {
+    inputs.control(id, action);
+  }
 }
 
 /// The engine ended dictation `id` without the key: its gesture forgets it,
