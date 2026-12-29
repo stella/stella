@@ -221,7 +221,7 @@ const ordinaryCacheSave = (step: Record<string, unknown>): string | null => {
     return `${uses} saves a cache`;
   }
   // Other local actions are reviewed as composite actions of their own.
-  // setup-bun-cached has its own main-only check, and setup-bun cannot restore
+  // setup-bun-cached has its own check, and setup-bun cannot restore
   // the Bun executable without also saving it.
   if (
     /^[$.]\/|^oven-sh\/setup-bun@|^stella\/\.github\/actions\/setup-bun-cached@/u.test(
@@ -614,9 +614,10 @@ export const workflowCacheProblems = (
       }
       if (
         uses.startsWith("stella/.github/actions/setup-bun-cached@") &&
-        inputs["save"] !== MAIN_ONLY_BUN_CACHE_SAVE
+        inputs["install-cache"] !== "none"
       ) {
-        return [`job '${name}': Bun install cache saves must be main-only`];
+        // Unpacking the archive takes longer than downloading the packages.
+        return [`job '${name}': set install-cache: none on the Bun setup`];
       }
       const path = typeof inputs["path"] === "string" ? inputs["path"] : "";
       const bunStore = path.split(/\r?\n/u).some((entry) => {
