@@ -51,6 +51,10 @@ import type {
   RedistributableDecisionSubject,
 } from "@/api/lib/case-law/public-subject";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  decisionIdentityPage,
+  decisionSourceAttributionUrl,
+} from "@/api/lib/case-law/source-attribution";
 import type {
   TextRead,
   UnsettledText,
@@ -130,12 +134,12 @@ const DECISION_READ_FIELD_KINDS = {
   languageGroupKey: DECISION_READ_FIELD_KIND.METADATA,
   decisionDate: DECISION_READ_FIELD_KIND.METADATA,
   decisionType: DECISION_READ_FIELD_KIND.METADATA,
-  citationCount: DECISION_READ_FIELD_KIND.METADATA,
+  citationCount: DECISION_READ_FIELD_KIND.STATE,
   appealReviews: DECISION_READ_FIELD_KIND.METADATA,
-  sourceUrl: DECISION_READ_FIELD_KIND.METADATA,
+  sourceUrl: DECISION_READ_FIELD_KIND.STATE,
   sourceAttribution: DECISION_READ_FIELD_KIND.METADATA,
-  sourceAttributionUrl: DECISION_READ_FIELD_KIND.METADATA,
-  documentUrl: DECISION_READ_FIELD_KIND.METADATA,
+  sourceAttributionUrl: DECISION_READ_FIELD_KIND.STATE,
+  documentUrl: DECISION_READ_FIELD_KIND.STATE,
   sourceLanguages: DECISION_READ_FIELD_KIND.METADATA,
   createdAt: DECISION_READ_FIELD_KIND.METADATA,
   updatedAt: DECISION_READ_FIELD_KIND.METADATA,
@@ -205,14 +209,10 @@ const decisionReadMetadata = (
   languageGroupKey: read.languageGroupKey,
   decisionDate: read.decisionDate,
   decisionType: read.decisionType,
-  citationCount: read.citationCount,
   appealReviews: read.appealReviews,
-  sourceUrl: read.sourceUrl,
   ...(read.sourceAttribution === undefined
     ? {}
     : { sourceAttribution: read.sourceAttribution }),
-  sourceAttributionUrl: read.sourceAttributionUrl,
-  documentUrl: read.documentUrl,
   sourceLanguages: read.sourceLanguages,
   createdAt: read.createdAt,
   updatedAt: read.updatedAt,
@@ -321,7 +321,18 @@ const withheldDecisionRead = ({
 }: WithheldDecisionReadOptions): ReadableDecision => {
   const { textIncompleteReason, textWithheldReason } =
     decisionTextCompletionReasons(completion);
+  const identityOnly = textIncompleteReason === "not_served";
+  const adapterKey = read.source.adapterKey;
+  const sourceUrl = identityOnly
+    ? decisionIdentityPage({ adapterKey, sourceUrl: read.sourceUrl })
+    : read.sourceUrl;
   const state: DecisionReadPart<"state"> = {
+    citationCount: identityOnly ? null : read.citationCount,
+    documentUrl: identityOnly ? null : read.documentUrl,
+    sourceUrl,
+    sourceAttributionUrl: identityOnly
+      ? decisionSourceAttributionUrl({ adapterKey, sourceUrl })
+      : read.sourceAttributionUrl,
     textIncompleteReason,
     textWithheldReason,
     documentPending: false,
@@ -422,10 +433,15 @@ export const completeDecisionDocumentRead = async ({
     return prepared.read;
   }
   const { read } = prepared;
+  if (!prepared.completion.textShown) {
+    return withheldDecisionRead({
+      read,
+      completion: { type: "incomplete", reason: "not_served" },
+      allowsDerivedAi: false,
+    });
+  }
   const served =
-    prepared.completion.textShown && replaceDocument !== undefined
-      ? await replaceDocument(read)
-      : read;
+    replaceDocument === undefined ? read : await replaceDocument(read);
   const current = await readDecisionTextCompletionSafely(
     async () =>
       await caseLawDb(
@@ -454,7 +470,6 @@ export const completeDecisionDocumentRead = async ({
     });
   }
   if (
-    prepared.completion.textShown &&
     caller === "attributed" &&
     !readsSharedPublicLawCorpus() &&
     storedDecisionDocumentFetchable(read)

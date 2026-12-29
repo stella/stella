@@ -8,7 +8,14 @@
  * the walk hands out again, and a second run must find nothing left to do.
  */
 import { Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
@@ -16,6 +23,8 @@ import { compareCodeUnit } from "@stll/collation";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
+  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawIndexJobs,
   caseLawSources,
@@ -75,6 +84,14 @@ const SEEDS: readonly Seed[] = [
     documentUrl: "https://example.test/blank.pdf",
     attemptedAt: hoursAgo(6),
     qualifies: true,
+  },
+  {
+    label: "settled-retired",
+    fulltext: "",
+    documentAst: {},
+    documentUrl: "https://example.test/retired.pdf",
+    attemptedAt: hoursAgo(6),
+    qualifies: false,
   },
   {
     label: "settled-before-window",
@@ -176,7 +193,9 @@ beforeAll(async () => {
     sourceId = source.id;
     sourceOwnership = "created";
   }
+});
 
+beforeEach(async () => {
   for (const seed of SEEDS) {
     const [row] = await testDb
       .insert(caseLawDecisions)
@@ -199,12 +218,26 @@ beforeAll(async () => {
     }
     seeded.set(seed.label, row.id);
   }
+  await testDb.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: idFor("settled-retired"),
+    canonicalDecisionId: idFor("has-text"),
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+  });
 });
 
-afterAll(async () => {
+afterEach(async () => {
+  await testDb
+    .delete(caseLawDecisionAliases)
+    .where(
+      eq(caseLawDecisionAliases.retiredDecisionId, idFor("settled-retired")),
+    );
   await testDb
     .delete(caseLawDecisions)
     .where(inArray(caseLawDecisions.id, [...seeded.values()]));
+  seeded.clear();
+});
+
+afterAll(async () => {
   if (sourceOwnership === "created") {
     await testDb.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
   }

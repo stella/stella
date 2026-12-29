@@ -87,6 +87,26 @@ test.each(completionCases)(
   },
 );
 
+test.each(completionCases)(
+  "a hidden snapshot takes precedence over $state",
+  ({ current }) => {
+    const prepared = decisionTextCompletionOf(preparedInput);
+    const completion = decisionTextCompletionOf(current);
+    for (const [before, after] of [
+      [false, false],
+      [false, true],
+      [true, false],
+    ] as const) {
+      expect(
+        checkDecisionTextCompletion(
+          { ...prepared, textShown: before },
+          { ...completion, textShown: after },
+        ),
+      ).toEqual({ type: "incomplete", reason: "not_served" });
+    }
+  },
+);
+
 test("completion reads require the admitted countries at every boundary", () => {
   type Single = Parameters<typeof readDecisionTextCompletion>[0];
   type Batch = Parameters<typeof readDecisionTextCompletions>[0];
