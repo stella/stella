@@ -1,0 +1,97 @@
+name: Checkout step limits
+on:
+  push:
+    branches: [proof/checkout-step-limits]
+permissions:
+  contents: read
+jobs:
+  proof:
+    name: ${{ matrix.fault }} x ${{ matrix.count }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first `count` connections meet the fault.
+        include:
+          - { fault: crawl, count: 1, want: success skipped }
+          - { fault: refused, count: 1, want: success skipped }
+          - { fault: no-connect, count: 1, want: success skipped }
+          - { fault: silent-tls, count: 1, want: success skipped }
+          - { fault: crawl, count: 3, want: failure success }
+          - { fault: silent-tls, count: 4, want: failure success }
+          - { fault: silent-tls, count: 99, want: failure failure }
+    steps:
+      - name: Start the proxy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/faulty-proxy.py?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/faulty-proxy.py"
+          nohup python3 "$RUNNER_TEMP/faulty-proxy.py" 8099 '${{ matrix.fault }}' '${{ matrix.count }}' > "$RUNNER_TEMP/proxy.log" 2>&1 < /dev/null &
+          git config --global http.https://github.com/.proxy http://127.0.0.1:8099
+          for _ in {1..50}; do grep -q ready "$RUNNER_TEMP/proxy.log" && break; sleep 0.1; done
+          cat "$RUNNER_TEMP/proxy.log"
+          echo "T0=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Checkout
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          persist-credentials: false
+          ref: ""
+          filter: ""
+          first-attempt-timeout-seconds: "60"
+      - name: What the first step left
+        if: always()
+        run: |
+          echo "first step: ${{ steps.checkout.outcome }} after $(( $(date +%s) - T0 ))s"
+          cat "$RUNNER_TEMP/proxy.log"
+          echo "still running:"; pgrep -a -f 'git-remote-https|git fetch|limit-attempt' || echo none
+          echo "locks:"; find .git -name '*.lock' -print || true
+          echo "T1=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Retry checkout
+        id: checkout-retry
+        if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          persist-credentials: false
+          ref: ""
+          filter: ""
+          first-attempt-timeout-seconds: "100"
+      - name: Verdict
+        if: always()
+        env:
+          GOT: ${{ steps.checkout.outcome }} ${{ steps.checkout-retry.outcome }}
+          WANT: ${{ matrix.want }}
+        run: |
+          echo "both steps: $GOT; second after $(( $(date +%s) - T1 ))s"
+          cat "$RUNNER_TEMP/proxy.log"
+          [[ "$GOT" == "$WANT" ]]
+          [[ "$WANT" == *success* ]] || exit 0
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-list --count HEAD)" == 1 ]]
+          [[ -z "$(git status --porcelain)" ]]
+          if git config --local --get-regexp 'partialclonefilter|promisor|extraheader'; then exit 1; fi
+          git fsck --connectivity-only
+  same:
+    name: same result, no slower
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - { name: limited 1, uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22, with: { persist-credentials: false, path: limited-1, filter: "", first-attempt-timeout-seconds: "60" } }
+      - { name: plain 1, uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1, with: { persist-credentials: false, path: plain-1 } }
+      - { name: plain 2, uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1, with: { persist-credentials: false, path: plain-2 } }
+      - { name: limited 2, uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22, with: { persist-credentials: false, path: limited-2, filter: "", first-attempt-timeout-seconds: "60" } }
+      - { name: limited 3, uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22, with: { persist-credentials: false, path: limited-3, filter: "", first-attempt-timeout-seconds: "60" } }
+      - { name: plain 3, uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1, with: { persist-credentials: false, path: plain-3 } }
+      - name: Compare
+        run: |
+          diff -r --exclude=.git plain-1 limited-1 && echo "same files"
+          for d in plain-1 limited-1; do
+            echo "$d commits=$(git -C $d rev-list --count HEAD) head=$(git -C $d rev-parse HEAD)"
+            git -C $d rev-list --objects --all | sort | sha256sum
+            git -C $d config --local --list | sort > $d.config
+          done
+          diff plain-1.config limited-1.config && echo "same settings"
