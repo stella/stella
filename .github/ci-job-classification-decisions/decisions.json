@@ -111,6 +111,14 @@
     "kind": "priority",
     "qualifier": "Publishes refreshed catalogue upstream inputs as a signed-commit pull request."
   },
+  "candidate:.github/workflows/changed-journeys.yml/journeys": {
+    "kind": "ordinary",
+    "qualifier": "Runs the core journeys a pull request can have broken by its own files, report only, with read-only repository and package tokens; no publication or deployment."
+  },
+  "candidate:.github/workflows/changed-journeys.yml/select": {
+    "kind": "ordinary",
+    "qualifier": "Selects those journeys with a read-only repository token; no publication or deployment."
+  },
   "candidate:.github/workflows/ci-runner-loss-retry.yml/retry": {
     "kind": "ordinary",
     "qualifier": "Retries jobs after verified runner loss and reconciles pull-request metadata mirrors after completed CI attempts; no publication or deployment."
