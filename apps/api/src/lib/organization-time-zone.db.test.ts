@@ -30,8 +30,11 @@ const readWorkspaceZone = async (workspaceId: SafeId<"workspace">) =>
 const zone = (id: string): TimeZoneId =>
   parseTimeZoneId(id) ?? panic(`Runtime does not know ${id}`);
 
-/** One organization per stored state the reader distinguishes. */
+/** Each test owns its organizations, including the row it changes. */
 const ORGANIZATIONS = {
+  invalidZone: mintAuthProviderId<"organization">(),
+  workspaceChosen: mintAuthProviderId<"organization">(),
+  workspaceNeverSaved: mintAuthProviderId<"organization">(),
   chosen: mintAuthProviderId<"organization">(),
   czechDefault: mintAuthProviderId<"organization">(),
   germanDefault: mintAuthProviderId<"organization">(),
@@ -50,6 +53,20 @@ beforeAll(async () => {
     })),
   );
   await db.insert(organizationSettings).values([
+    {
+      id: createSafeId<"organizationSettings">(),
+      organizationId: ORGANIZATIONS.invalidZone,
+      practiceJurisdictions: [
+        { countryCode: "DE", isPrimary: true },
+        { countryCode: "SK", isPrimary: false },
+      ],
+    },
+    {
+      id: createSafeId<"organizationSettings">(),
+      organizationId: ORGANIZATIONS.workspaceChosen,
+      timeZone: zone("America/New_York"),
+      practiceJurisdictions: [{ countryCode: "CZ", isPrimary: true }],
+    },
     {
       id: createSafeId<"organizationSettings">(),
       organizationId: ORGANIZATIONS.chosen,
@@ -76,13 +93,13 @@ beforeAll(async () => {
   await db.insert(workspaces).values([
     {
       id: chosenWorkspaceId,
-      organizationId: ORGANIZATIONS.chosen,
+      organizationId: ORGANIZATIONS.workspaceChosen,
       name: "Chosen zone matter",
       reference: chosenWorkspaceId,
     },
     {
       id: neverSavedWorkspaceId,
-      organizationId: ORGANIZATIONS.neverSaved,
+      organizationId: ORGANIZATIONS.workspaceNeverSaved,
       name: "Default zone matter",
       reference: neverSavedWorkspaceId,
     },
@@ -122,11 +139,11 @@ describe("reading an organization's time zone", () => {
   test("a stored zone the runtime does not know is an invariant break", async () => {
     // Only a write that bypassed parseTimeZoneId can store this.
     await db.execute(
-      sql`UPDATE organization_settings SET time_zone = 'Mars/Olympus_Mons' WHERE organization_id = ${ORGANIZATIONS.germanDefault}`,
+      sql`UPDATE organization_settings SET time_zone = 'Mars/Olympus_Mons' WHERE organization_id = ${ORGANIZATIONS.invalidZone}`,
     );
     // bun-types declares `.rejects.toThrow` as void; capture the rejection.
     const failure = await Promise.allSettled([
-      readZone(ORGANIZATIONS.germanDefault),
+      readZone(ORGANIZATIONS.invalidZone),
     ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
