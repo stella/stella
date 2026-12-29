@@ -66,9 +66,9 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup regeneration tooling
-        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: .regeneration-controls/package.json
 
       - name: Preserve regeneration controls
@@ -210,9 +210,9 @@ jobs:
 
       # No install follows: the inventory code imports only relative modules.
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       # The inventory code and every module it imports, as on the base. Bun
@@ -292,9 +292,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       - name: Select WebAssembly to rebuild
@@ -370,9 +370,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       # No install is needed. --lockfile-only and --ignore-scripts keep the
@@ -609,7 +609,7 @@ jobs:
           bash "$GH_RETRY_SCRIPT" api --paginate "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename' > "$RUNNER_TEMP/changed-paths"
 
       - name: Checkout pull request head
-        uses: stella/.github/actions/partial-clone-checkout@139bd97a1206fb8da308773a0543690e80551ccf
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
@@ -764,9 +764,9 @@ jobs:
           git diff --name-only -z --no-renames --diff-filter=A "$BASE_SHA"..."$HEAD_SHA" -- apps/api/ > "$RUNNER_TEMP/autofix-added-paths"
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       # Build these scopes once so preflight and the fixer cannot drift.

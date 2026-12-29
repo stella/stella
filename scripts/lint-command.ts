@@ -9,6 +9,18 @@
  * offline checks may import it.
  */
 
+import path from "node:path";
+
+// Bun resolves anchored override globs relative to the nested config directory.
+// Keep root patterns anchored to the config tree, regardless of the caller's cwd. A
+// globstar prefix would also match e.g. apps/api/scripts for scripts/**.
+// Treat glob metacharacters in the checkout path as literal characters.
+export const lintRootGlob: string = path
+  .resolve(import.meta.dirname, "..")
+  .split(path.sep)
+  .join("/")
+  .replace(/[?*[\]{}]/gu, "\\$&");
+
 // Bun's Oxlint config reader keeps the repository's plugin and directive
 // semantics. --no-script prevents recursion into the root lint task.
 const LINTER = {

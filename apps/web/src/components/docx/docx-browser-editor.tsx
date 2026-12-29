@@ -67,11 +67,17 @@ import type {
   OptimisticPreviewFile,
   PreservedLoadedBuffer,
 } from "./docx-browser-editor.logic";
-import { useReportDocxDocument } from "./docx-document-status-store";
+import {
+  useDocxDocumentStatusStore,
+  useReportDocxDocument,
+} from "./docx-document-status-store";
 import { resolveDocxDocumentStatus } from "./docx-document-status.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { docxEditorHostKey } from "./docx-editor-host.logic";
-import { KeptDocumentNotice } from "./kept-document-notice";
+import {
+  KeptDocumentNotice,
+  UnconfirmedDocumentNotice,
+} from "./kept-document-notice";
 import { UnsavedCopiesNotice } from "./unsaved-copies-notice";
 import { useActiveDocxRegistration } from "./use-active-docx-registration";
 import { useDocxBrowserCollaboration } from "./use-docx-browser-collaboration";
@@ -373,8 +379,9 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     hasSessionChangesRef,
     isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
     isUnlocked,
-    keepUnwritten: async () =>
-      await editSession.keepUnwritten(editorRef.current),
+    watchMember: editSession.watchMember,
+    keepUnwritten: async (buffer) =>
+      await editSession.keepUnwritten(editorRef.current, buffer),
     record: editSession.record,
     saveCheckpoint: editSession.saveCheckpoint,
     setAutosaveStatus,
@@ -419,6 +426,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     state,
   });
   useReportEditorDocument({
+    openCopy: editSession.confirmedCopy?.asked ?? false,
     autosaveStatus,
     collaborationState,
     hostKey: docxEditorHostKey({ workspaceId, entityId, fileFieldId: fieldId }),
@@ -466,17 +474,15 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         {...evidence.dialog}
       />
       <DocxEditorNotices
-        conflict={editSession.conflict}
-        copyInHand={editSession.copyInHand}
+        session={editSession}
+        retry={autosave.flushPendingChanges}
+        unconfirmed={canEdit && autosaveStatus === "failed"}
         document={props}
         editSession={state}
         finishEditing={handleFinalize}
         leaving={leaving}
         onReopen={opening.reopenReleasedSession}
       />
-      {props.zoomOverlay !== undefined && props.zoomOverlay !== null && (
-        <div className="relative z-10 h-0 shrink-0">{props.zoomOverlay}</div>
-      )}
       <DocxSuggestionsStatus document={props} editorRef={editorRef} />
       {find.isOpen && <DocxFindBar find={find} />}
       <DocxEditorAiOverlay
@@ -588,7 +594,7 @@ const resolveAndPreserveDocxEditorBuffer = ({
 
 type ReportEditorDocumentOptions = Pick<
   Parameters<typeof useReportDocxDocument>[0],
-  "hostKey" | "leave" | "surface"
+  "hostKey" | "leave" | "surface" | "openCopy"
 > &
   Pick<
     Parameters<typeof resolveDocxDocumentStatus>[0],
@@ -882,51 +888,92 @@ const DraftConflictDialog = ({
 };
 
 type DocxEditorNoticesProps = {
-  conflict: ReturnType<typeof useDocxEditSession>["conflict"];
-  copyInHand: EditSession["copyInHand"];
+  session: Pick<EditSession, "copyInHand" | "conflict" | "confirmedCopy">;
+  retry: () => Promise<void>;
+  unconfirmed: boolean;
   document: SharepointDocumentRef & {
+    fieldId: string;
+    zoomOverlay?: ReactNode;
     canUnlock: boolean;
     sharepoint: SharepointPublishSync;
   };
   editSession: EditSessionState;
   finishEditing: () => Promise<boolean>;
-  leaving: Pick<DocxSessionLeave, "keptDocument" | "leaveQuestion">;
+  leaving: Pick<
+    DocxSessionLeave,
+    "keptDocument" | "leaveQuestion" | "leaveWithCopy"
+  >;
   onReopen: () => void;
 };
 
 const DocxEditorNotices = ({
-  conflict,
-  copyInHand,
-  document: { canUnlock, workspaceId, entityId, sharepoint },
+  session: { conflict, copyInHand, confirmedCopy },
+  retry,
+  unconfirmed,
+  document: {
+    fieldId,
+    zoomOverlay,
+    canUnlock,
+    workspaceId,
+    entityId,
+    sharepoint,
+  },
   editSession,
   finishEditing,
-  leaving: { keptDocument, leaveQuestion },
+  leaving: { keptDocument, leaveQuestion, leaveWithCopy },
   onReopen,
-}: DocxEditorNoticesProps) => (
-  <>
-    {conflict && <DraftConflictDialog {...conflict} />}
-    {keptDocument !== null && <KeptDocumentNotice {...keptDocument} />}
-    <UnsavedCopiesNotice
-      canEdit={canUnlock}
-      copyInHand={copyInHand}
-      entityId={entityId}
-      finishEditing={editSession.status === "editing" ? finishEditing : null}
-      workspaceId={workspaceId}
-    />
-    <UnsavedWorkDialog blocker={leaveQuestion} />
-    {editSession.status === "released" && (
-      <EditSessionReleasedNotice
-        reasons={releasedReasons(editSession)}
-        onReopen={onReopen}
+}: DocxEditorNoticesProps) => {
+  const expanded = useDocxDocumentStatusStore(
+    (s) =>
+      s.reports[
+        docxEditorHostKey({ workspaceId, entityId, fileFieldId: fieldId })
+      ]?.copyExpanded,
+  );
+  return (
+    <>
+      {unconfirmed && editSession.status === "editing" && (
+        <UnconfirmedDocumentNotice retry={retry} />
+      )}
+      {conflict && <DraftConflictDialog {...conflict} />}
+      {keptDocument !== null && <KeptDocumentNotice {...keptDocument} />}
+      <UnsavedCopiesNotice
+        canEdit={canUnlock}
+        copyInHand={copyInHand}
+        opened={
+          expanded && confirmedCopy
+            ? {
+                revision: confirmedCopy.revision,
+                leave: async () => {
+                  if (!(await leaveWithCopy(confirmedCopy.leave))) {
+                    await retry();
+                  }
+                },
+                retry: confirmedCopy.retryable ? retry : null,
+              }
+            : undefined
+        }
+        entityId={entityId}
+        finishEditing={editSession.status === "editing" ? finishEditing : null}
+        workspaceId={workspaceId}
       />
-    )}
-    <SharepointEditorNotice
-      conflictPrompt={sharepoint.conflictPrompt}
-      entityId={entityId}
-      workspaceId={workspaceId}
-    />
-  </>
-);
+      <UnsavedWorkDialog blocker={leaveQuestion} />
+      {editSession.status === "released" && (
+        <EditSessionReleasedNotice
+          reasons={releasedReasons(editSession)}
+          onReopen={onReopen}
+        />
+      )}
+      <SharepointEditorNotice
+        conflictPrompt={sharepoint.conflictPrompt}
+        entityId={entityId}
+        workspaceId={workspaceId}
+      />
+      {zoomOverlay !== undefined && zoomOverlay !== null && (
+        <div className="relative z-10 h-0 shrink-0">{zoomOverlay}</div>
+      )}
+    </>
+  );
+};
 
 const releasedReasons = (
   state: Extract<EditSessionState, { status: "released" }>,

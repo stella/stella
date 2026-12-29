@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   approveMetadataUrls,
@@ -390,8 +390,8 @@ test("opaque source branches unwrap before storage without interpreting wrapper-
   }).toHaveProperty("value", stored);
 });
 
-test("declared metadata URLs have a reload projection storage fixed point", () => {
-  assertProperty(
+test("declared metadata URLs have a reload projection storage fixed point", async () => {
+  await assertProperty(
     "declared metadata URLs have a reload projection storage fixed point",
     fc.property(
       fc.array(

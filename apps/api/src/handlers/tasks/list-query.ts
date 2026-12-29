@@ -89,6 +89,8 @@ const TASK_LIST_ENTITY_SELECTION = {
   priority: entities.priority,
   listItemType: entities.listItemType,
   dueDate: entities.dueDate,
+  createdAt: entities.createdAt,
+  updatedAt: entities.updatedAt,
 } as const;
 
 // Columns a task-list row leaves out. The list is a summary; `list_tasks`
@@ -107,11 +109,9 @@ const UNPROJECTED_TASK_LIST_COLUMNS = [
   "sortOrder",
   // `name` is the list label; the display name belongs to documents.
   "displayName",
-  // Authorship and timestamps are detail-view fields.
+  // Authorship is a detail-view field.
   "createdBy",
   "lastEditedBy",
-  "createdAt",
-  "updatedAt",
   // Agenda scheduling and attendance: the detail read and calendar own them.
   "agendaKind",
   "startAt",
@@ -212,6 +212,8 @@ export const listTasksPage = async ({
         priority: TASK_LIST_ENTITY_SELECTION.priority,
         itemType: TASK_LIST_ENTITY_SELECTION.listItemType,
         dueDate: TASK_LIST_ENTITY_SELECTION.dueDate,
+        createdAt: TASK_LIST_ENTITY_SELECTION.createdAt,
+        updatedAt: TASK_LIST_ENTITY_SELECTION.updatedAt,
         matterId: workspaces.id,
         matterName: workspaces.name,
         matterReference: workspaces.reference,
@@ -270,8 +272,10 @@ export const listTasksPage = async ({
   });
   return Result.ok({
     ...page,
-    items: page.items.map((item) => ({
+    items: page.items.map(({ createdAt, updatedAt, ...item }) => ({
       ...item,
+      // What an update sends back as `expectedUpdatedAt`.
+      updatedAt: updatedAt ?? createdAt,
       itemType: item.itemType ?? "task",
     })),
   });

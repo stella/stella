@@ -371,6 +371,14 @@ export const INVOICE_REMOVAL_BLOCKERS = [
   "active_payments",
   "draft_credit_note",
   "issued_credit_note",
+  // The replacement was voided, and the invoice may be credited in full.
+  "voided_replacement",
+  // The replacement was voided, and credit notes that can be voided credit
+  // the invoice without making its work billable again.
+  "credit_note_keeps_work",
+  // A credit note that cannot be voided credits recorded work by its whole
+  // amount: the client owes nothing for it, and it stays billed here for good.
+  "credited_work_kept",
   "live_replacement",
   "advance_deducted",
   "credit_note_document",
@@ -385,12 +393,20 @@ export const INVOICE_REMOVAL_BLOCKERS = [
 export type InvoiceRemovalBlocker = (typeof INVOICE_REMOVAL_BLOCKERS)[number];
 
 /**
- * What deleting an issued invoice does to its number: the series counter
- * steps back so the next invoice reuses it, the number stays a gap because a
- * later one was already issued, or it was typed by hand and no series holds it.
+ * What deleting an issued invoice does to its number:
+ * - `next_reuses`: the next invoice gets it.
+ * - `later_reuses`: it is free again, and the series may give it later: a free
+ *   number comes before it, another seller of a shared series steps over it, or
+ *   its period is not the current one.
+ * - `still_used`: another invoice of the seller has it too, so the series
+ *   steps over it.
+ * - `gap`: a later number was already issued, so the series does not go back.
+ * - `manual`: it was typed by hand and no series holds it.
  */
 export const INVOICE_NUMBER_RELEASES = [
   "next_reuses",
+  "later_reuses",
+  "still_used",
   "gap",
   "manual",
 ] as const;
@@ -468,6 +484,37 @@ export type InvoiceWorkOnRemoval =
       invoiceId: string;
       invoiceNumber: string | null;
     };
+
+/**
+ * What a draft replacement waits for before it can be issued: its original is
+ * credited in full, or voided, first.
+ * - `ready`: nothing.
+ * - `issue_credit_note`: this draft credit note is issued first.
+ * - `credit_the_rest`: the drafts would not credit the original in full, so
+ *   another credit note is needed for what is left of it.
+ * - `correct_the_vat`: the credit notes state other VAT than the original, so
+ *   one of them is voided and issued again.
+ */
+export type InvoiceReplacementIssue =
+  | { type: "ready" }
+  | { type: "issue_credit_note"; creditNoteId: string }
+  | { type: "credit_the_rest"; invoiceId: string }
+  | { type: "correct_the_vat"; invoiceId: string };
+
+/**
+ * The invoice that replaces the one a credit note credits, voided ones aside.
+ * - `waiting`: never issued; the original is not credited in full yet.
+ * - `waiting_for_vat`: never issued; the credit notes state other VAT than the
+ *   original, so one of them is voided and issued again.
+ * - `ready`: never issued; it is issued next.
+ * - `issued`: issued, perhaps back in draft since, and it holds the credit
+ *   note where it is until it is voided.
+ */
+export type CreditNoteReplacement = {
+  type: "waiting" | "waiting_for_vat" | "ready" | "issued";
+  invoiceId: string;
+  invoiceNumber: string | null;
+};
 
 /** The longest reason a deletion of an issued invoice records. */
 export const INVOICE_REMOVAL_REASON_MAX_CHARS = 1000;

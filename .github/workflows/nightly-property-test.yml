@@ -49,9 +49,9 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       - name: Install dependencies
@@ -102,9 +102,9 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       - name: Install dependencies
@@ -158,9 +158,9 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       - name: Install dependencies
@@ -198,9 +198,9 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       - name: Install dependencies
@@ -244,9 +244,9 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       - name: Install dependencies
@@ -283,9 +283,9 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@139bd97a1206fb8da308773a0543690e80551ccf
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       - name: Install pinned dependencies

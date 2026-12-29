@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { decodeHTMLStrict } from "entities";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseNssDecisionHtml as uncheckedParseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
 import { parseRegionalDecision as uncheckedParseRegionalDecision } from "@stll/case-law-parsers/cz-regional";
@@ -124,12 +124,12 @@ describe("markupResidueIn", () => {
     });
   });
 
-  test("unknown entity-shaped names stay ordinary text", () => {
+  test("unknown entity-shaped names stay ordinary text", async () => {
     const unknownNames = fc
       .stringMatching(/^[a-zA-Z]{2,12}$/u)
       .filter((name) => decodeHTMLStrict(`&${name};`) === `&${name};`);
 
-    assertProperty(
+    await assertProperty(
       "unknown entity-shaped names stay ordinary text",
       fc.property(unknownNames, (name) => {
         const token = `&${name};`;

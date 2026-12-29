@@ -250,6 +250,7 @@ const ClientInvoiceSelection = ({
                 setPeriodStart(day);
               }
             }}
+            yearlessDate="nearest"
             variant="field"
           />
         </div>
@@ -269,6 +270,7 @@ const ClientInvoiceSelection = ({
                 setPeriodEnd(day);
               }
             }}
+            yearlessDate={periodStart ? { onOrAfter: periodStart } : "nearest"}
             variant="field"
           />
         </div>

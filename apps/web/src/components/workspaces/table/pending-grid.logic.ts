@@ -1,3 +1,5 @@
+import { orderedColumns } from "@stll/spreadsheet/ordered-columns";
+
 import { getWorkspaceGridTemplateColumns } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import type {
   GridColumnGeometry,
@@ -63,22 +65,12 @@ export const layoutPendingGrid = ({
     size: Math.max(sizing[column.id] ?? column.size, column.minSize),
   }));
   const visible = sized.filter((column) => !hiddenIds.has(column.id));
-  const byId = new Map(visible.map((column) => [column.id, column]));
-  const pick = (ids: readonly string[]) =>
-    ids.flatMap((id) => {
-      const column = byId.get(id);
-      return column === undefined ? [] : [column];
-    });
-
-  const named = pick(orderIds);
-  const namedIds = new Set(named.map((column) => column.id));
-  const ordered = [
-    ...named,
-    ...visible.filter((column) => !namedIds.has(column.id)),
-  ];
-
-  const pinned = pick(pinnedIds);
-  const pinnedSet = new Set(pinned.map((column) => column.id));
+  const ordered = orderedColumns({
+    columns: visible,
+    orderIds: [...pinnedIds, ...orderIds],
+  });
+  const pinnedSet = new Set(pinnedIds);
+  const pinned = ordered.filter((column) => pinnedSet.has(column.id));
   const center = ordered.filter((column) => !pinnedSet.has(column.id));
 
   let offset = 0;

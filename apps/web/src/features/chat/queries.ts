@@ -5,6 +5,7 @@ import type {
   Query,
   QueryClient,
   QueryKey,
+  QueryState,
 } from "@tanstack/react-query";
 import { panic } from "better-result";
 import * as v from "valibot";
@@ -31,8 +32,6 @@ import {
 } from "@stll/api-contract/chat-send-intent";
 import {
   CHAT_THREAD_ACCESS_TYPE,
-  CHAT_THREAD_PARTICIPANT_ROLE,
-  CHAT_THREAD_SHARE_TARGET,
   type ChatThreadAccess,
   type ChatThreadAuthorship,
 } from "@stll/api-contract/chat-thread-shares";
@@ -41,13 +40,23 @@ import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runne
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
+import {
+  chatAcceptedByServer,
+  startChatThread,
+} from "@/features/chat/chat-started-here";
+import { watchChatThreadRead } from "@/features/chat/chat-thread-presence";
 import { unsettledLastRunOn } from "@/features/chat/last-run-on";
-import { browserStateStorage } from "@/lib/account/browser-storage";
+import { storageOwner } from "@/lib/account/user-scoped-storage";
+import {
+  askAgainOnce,
+  keepAnswerOnRefusal,
+} from "@/lib/ai-execution/background-read";
+import type { AskAgain } from "@/lib/ai-execution/background-read";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
-import { createChatThreadId, toChatThreadId } from "@/lib/chat-thread-ref";
+import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { STALE_TIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
@@ -877,7 +886,11 @@ export const fileChatThreadOptions = ({
       gcTime: STALE_TIME.FIVETEEN.MINUTES,
       queryKey: chatKeys.fileThread(activeOrganizationId, key),
       queryFn: async ({ client, signal }): Promise<FileChatThreadBinding> => {
+        const owner = storageOwner();
         const fetched = await fetchFileChatThread(key, signal);
+        if (fetched.threadId !== null) {
+          chatAcceptedByServer(fetched.threadId, owner);
+        }
 
         // No thread yet: mount the overlay on a local draft id (same pattern
         // as a fresh /chat/new thread). Nothing is persisted until the first
@@ -896,7 +909,7 @@ export const fileChatThreadOptions = ({
           fetched.threadId ??
           (previous !== undefined && !previous.threadExists
             ? previous.threadId
-            : createChatThreadId());
+            : startChatThread());
 
         seedFileThreadMessageCache({
           activeOrganizationId,
@@ -960,6 +973,7 @@ export const materializeFileChatThread = async ({
   key,
 }: MaterializeFileChatThreadArgs): Promise<FileChatThreadBinding> => {
   const readAt = nextChatThreadTick();
+  const owner = storageOwner();
   const workspaceApi = api.chat.workspaces({
     workspaceId: toSafeId<"workspace">(key.workspaceId),
   });
@@ -972,6 +986,8 @@ export const materializeFileChatThread = async ({
 
   const data = unwrapApiResponse(response);
   const threadId = toChatThreadId(data.threadId);
+  // Stored with its document, whatever becomes of the first message.
+  chatAcceptedByServer(threadId, owner);
   const binding: FileChatThreadBinding = { threadId, threadExists: true };
 
   client.setQueryData(
@@ -1163,46 +1179,6 @@ const refetchReaderThreadOnFocus = ({
     ? "always"
     : true;
 
-/** What a thread read last held, for its next read to compare against. */
-const heldChatThreadRead = (
-  client: QueryClient,
-  args: ChatThreadOptionsArgs,
-): ChatThreadFetched | undefined =>
-  client.getQueryData(chatThreadOptions(args).queryKey);
-
-const SHARED_THREAD_ACCESS_STORAGE_PREFIX = "stella.chat.sharedThreadAccess:";
-
-const sharedThreadAccessKey = (
-  activeOrganizationId: string,
-  threadId: ChatThreadId,
-): string =>
-  `${SHARED_THREAD_ACCESS_STORAGE_PREFIX}${activeOrganizationId}:${threadId}`;
-
-const rememberSharedThreadAccess = (
-  activeOrganizationId: string,
-  threadId: ChatThreadId,
-): void => {
-  browserStateStorage("session").setItem(
-    sharedThreadAccessKey(activeOrganizationId, threadId),
-    "1",
-  );
-};
-
-const hasRememberedSharedThreadAccess = (
-  activeOrganizationId: string,
-  threadId: ChatThreadId,
-): boolean =>
-  browserStateStorage("session").getItem(
-    sharedThreadAccessKey(activeOrganizationId, threadId),
-  ) === "1";
-
-const ENDED_SHARED_THREAD_ACCESS: ChatThreadAccess = {
-  type: CHAT_THREAD_ACCESS_TYPE.participant,
-  role: CHAT_THREAD_PARTICIPANT_ROLE.view,
-  owner: { type: "former_member", id: "" },
-  via: CHAT_THREAD_SHARE_TARGET.member,
-};
-
 const isChatThreadFetched = (value: unknown): value is ChatThreadFetched =>
   typeof value === "object" &&
   value !== null &&
@@ -1248,7 +1224,7 @@ export const chatThreadOptions = ({
       // turn, so a reader's page reads the thread again whenever its tab comes
       // back, however fresh: a turn running by then is rejoined from the read
       // (`acquireChatRuntime`), and a share that ended lands as a missing
-      // thread. The owner's page keeps the usual staleness.
+      // thread (`watchChatThreadRead`). The owner's page keeps the usual staleness.
       refetchOnWindowFocus: refetchReaderThreadOnFocus,
       // This query fetches PURE thread data — messages, cursor, matter ids,
       // web-search flags, context estimate — and nothing else. It never
@@ -1274,42 +1250,18 @@ export const chatThreadOptions = ({
       // costs nothing since nothing here is expensive to diff.
       structuralSharing: false,
       queryKey: chatThreadCacheKey({ activeOrganizationId, context, key }),
-      queryFn: async ({ client, signal }): Promise<ChatThreadFetched> => {
+      queryFn: async ({ signal }): Promise<ChatThreadFetched> => {
         const readAt = nextChatThreadTick();
+        const noteRead = watchChatThreadRead(key.threadId);
         const fetched = await fetchThreadMessages(key, {
           activeOrganizationId,
           signal,
           allowMissingThread: context.allowMissingThread,
         });
-        if (
-          fetched.threadExists &&
-          fetched.access.type === CHAT_THREAD_ACCESS_TYPE.participant
-        ) {
-          rememberSharedThreadAccess(activeOrganizationId, key.threadId);
-        }
-        // A chat the reader read through a share and can no longer find was
-        // not an empty draft of theirs: the share ended. Keep the participant
-        // marker in memory and sessionStorage so both live revocation and a
-        // reload of the same tab announce that sharing ended.
-        const previous = heldChatThreadRead(client, {
-          activeOrganizationId,
-          context,
-          key,
-        });
-        let sharedAccess: { access?: ChatThreadAccess } = {};
-        if (!fetched.threadExists) {
-          if (previous?.access.type === CHAT_THREAD_ACCESS_TYPE.participant) {
-            sharedAccess = { access: previous.access };
-          } else if (
-            hasRememberedSharedThreadAccess(activeOrganizationId, key.threadId)
-          ) {
-            sharedAccess = { access: ENDED_SHARED_THREAD_ACCESS };
-          }
-        }
+        noteRead(fetched);
 
         return {
           ...fetched,
-          ...sharedAccess,
           readAt,
           // Persisted messages enter a fresh runtime here; settle any
           // tool-call part left running by a stream that died mid call so the
@@ -1357,12 +1309,11 @@ export const chatThreadOptions = ({
         },
   );
 
-type ChatThreadRecapFetched = {
-  recap: string | null;
-};
+type ChatThreadRecapFetched = AskAgain & { recap: string | null };
 
 const fetchThreadRecap = async (
   threadRef: ChatThreadRef,
+  readHeld: () => QueryState<ChatThreadRecapFetched> | undefined,
 ): Promise<ChatThreadRecapFetched> => {
   const response = await api.chat
     .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
@@ -1376,11 +1327,16 @@ const fetchThreadRecap = async (
   if (response.error) {
     // A recap is a non-critical nicety: surface nothing on failure,
     // but keep the error in telemetry.
-    captureQueryError(toAPIError(response.error), {
+    const error = toAPIError(response.error);
+    captureQueryError(error, {
       fingerprintKey: "fetchThreadRecap:failure",
       scope: { type: "handler", handlerId: "fetchThreadRecap:failure" },
     });
-    return { recap: null };
+    return keepAnswerOnRefusal({
+      error,
+      held: readHeld(),
+      empty: { recap: null },
+    });
   }
 
   return { recap: response.data.recap };
@@ -1402,22 +1358,35 @@ export const chatThreadRecapOptions = ({
   resourceQueryOptions(
     queryOptions({
       enabled,
-      // A given message tail yields a stable recap (cached server-side),
-      // so never auto-refetch; a new message produces a new cache key.
+      // A given message tail yields a stable recap (cached server-side); a
+      // new message produces a new cache key. The read is sent again only
+      // after a refusal and with a refresh of the whole chat.
       staleTime: Number.POSITIVE_INFINITY,
+      refetchInterval: askAgainOnce,
       gcTime: STALE_TIME.FIVETEEN.MINUTES,
       queryKey: chatKeys.recap(activeOrganizationId, threadRef, lastMessageId),
-      queryFn: finishPaidRead(async () => await fetchThreadRecap(threadRef)),
+      queryFn: finishPaidRead(
+        async ({ client }): Promise<ChatThreadRecapFetched> =>
+          await fetchThreadRecap(threadRef, () =>
+            client.getQueryState(
+              chatThreadRecapOptions({
+                activeOrganizationId,
+                enabled,
+                lastMessageId,
+                threadRef,
+              }).queryKey,
+            ),
+          ),
+      ),
     }),
     { type: "no-live-refresh" },
   );
 
-type ChatThreadSuggestedPromptsFetched = {
-  prompts: string[];
-};
+type ChatThreadSuggestedPromptsFetched = AskAgain & { prompts: string[] };
 
 const fetchThreadSuggestedPrompts = async (
   threadRef: ChatThreadRef,
+  readHeld: () => QueryState<ChatThreadSuggestedPromptsFetched> | undefined,
 ): Promise<ChatThreadSuggestedPromptsFetched> => {
   const threadApi = api.chat.threads({
     threadId: toSafeId<"chatThread">(threadRef.threadId),
@@ -1431,14 +1400,19 @@ const fetchThreadSuggestedPrompts = async (
   });
 
   if (response.error) {
-    captureQueryError(toAPIError(response.error), {
+    const error = toAPIError(response.error);
+    captureQueryError(error, {
       fingerprintKey: "fetchThreadSuggestedPrompts:failure",
       scope: {
         type: "handler",
         handlerId: "fetchThreadSuggestedPrompts:failure",
       },
     });
-    return { prompts: [] };
+    return keepAnswerOnRefusal({
+      error,
+      held: readHeld(),
+      empty: { prompts: [] },
+    });
   }
 
   return { prompts: response.data.prompts };
@@ -1461,6 +1435,7 @@ export const chatThreadSuggestedPromptsOptions = ({
     queryOptions({
       enabled,
       staleTime: Number.POSITIVE_INFINITY,
+      refetchInterval: askAgainOnce,
       gcTime: STALE_TIME.FIVETEEN.MINUTES,
       queryKey: chatKeys.suggestedPrompts(
         activeOrganizationId,
@@ -1468,7 +1443,17 @@ export const chatThreadSuggestedPromptsOptions = ({
         lastMessageId,
       ),
       queryFn: finishPaidRead(
-        async () => await fetchThreadSuggestedPrompts(threadRef),
+        async ({ client }): Promise<ChatThreadSuggestedPromptsFetched> =>
+          await fetchThreadSuggestedPrompts(threadRef, () =>
+            client.getQueryState(
+              chatThreadSuggestedPromptsOptions({
+                activeOrganizationId,
+                enabled,
+                lastMessageId,
+                threadRef,
+              }).queryKey,
+            ),
+          ),
       ),
     }),
     { type: "no-live-refresh" },

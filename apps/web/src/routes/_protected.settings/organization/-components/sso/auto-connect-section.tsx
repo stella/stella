@@ -9,14 +9,13 @@ import {
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import {
-  AUTO_CONNECT_ISSUER_ORIGINS,
-  type OrganizationAutoConnectIssuer,
-} from "@stll/api-contract/auto-connect";
+import type { OrganizationAutoConnectIssuer } from "@stll/api-contract/auto-connect";
 import { Button } from "@stll/ui/button";
+import { Collapsible, CollapsiblePanel } from "@stll/ui/collapsible";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import { Input } from "@stll/ui/input";
 import { SettingsPanel, SettingsRow, SettingsSection } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
@@ -34,13 +33,12 @@ import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
+import { SettingsFoldTrigger } from "@/routes/_protected.settings/-components/settings-fold";
 import { CopyActionSlot } from "@/routes/_protected.settings/organization/-components/organization/copy-control-face.pending";
 import { IdentifierRow } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
 
 /** The query the auto-connect section reads and its mutations refresh. */
 const AUTO_CONNECT_SETTINGS_QUERY_KEY = ["org-auto-connect-settings"] as const;
-
-const ISSUER_PLACEHOLDER = `${AUTO_CONNECT_ISSUER_ORIGINS[0]}/issuers/…`;
 
 /**
  * The auto-connect settings read. The SSO page starts it beside its own
@@ -82,39 +80,46 @@ export const AutoConnectSection = ({
 
   return (
     <>
-      <SettingsSection
-        description={t("settings.organization.autoConnect.description")}
-        title={t("settings.organization.autoConnect.title")}
-      >
-        {view.type === "items" ? (
-          <>
-            <SettingsPanel>
-              <p className="text-sm">
-                {t("settings.organization.autoConnect.warning")}
-              </p>
-            </SettingsPanel>
-            <IdentifierRow
-              action={
-                <CopyActionSlot>
-                  <CopyControl
-                    labelWidth="shown"
-                    size="sm"
-                    text={view.items.tenantId}
-                    variant="ghost"
-                  />
-                </CopyActionSlot>
-              }
-              title={t("settings.organization.autoConnect.tenantId")}
-              value={view.items.tenantId}
-            />
-            <TrustIssuer onChanged={invalidate} />
-          </>
-        ) : (
-          <SettingsPanel>
-            <QueryViewFeedback view={view} />
-          </SettingsPanel>
-        )}
-      </SettingsSection>
+      <section className="flex flex-col gap-2">
+        <Heading className="mx-1" level={2} variant="section">
+          {t("settings.organization.autoConnect.separateAccess")}
+        </Heading>
+        <Collapsible>
+          <SettingsFoldTrigger
+            label={t("settings.organization.autoConnect.title")}
+          />
+          <CollapsiblePanel hiddenUntilFound>
+            {view.type === "items" ? (
+              <ul className="divide-y">
+                <SettingsPanel>
+                  <p className="text-sm">
+                    {t("settings.organization.autoConnect.warning")}
+                  </p>
+                  <p className="text-muted-foreground mt-2 text-sm">
+                    {t("settings.organization.autoConnect.description")}
+                  </p>
+                </SettingsPanel>
+                <IdentifierRow
+                  action={
+                    <CopyActionSlot>
+                      <CopyControl
+                        labelWidth="shown"
+                        size="sm"
+                        text={view.items.tenantId}
+                        variant="ghost"
+                      />
+                    </CopyActionSlot>
+                  }
+                  title={t("settings.organization.autoConnect.tenantId")}
+                  value={view.items.tenantId}
+                />
+                <TrustIssuer onChanged={invalidate} />
+              </ul>
+            ) : null}
+          </CollapsiblePanel>
+        </Collapsible>
+        {view.type !== "items" && <QueryViewFeedback view={view} />}
+      </section>
       {view.type === "items" && (
         <TrustedIssuers issuers={view.items.issuers} onChanged={invalidate} />
       )}
@@ -269,10 +274,10 @@ const TrustIssuer = ({ onChanged }: { onChanged: () => Promise<void> }) => {
         <Input
           aria-label={t("settings.organization.autoConnect.issuerLabel")}
           autoComplete="off"
-          className="min-w-64 flex-1"
+          className="min-w-40 flex-1"
           dir="ltr"
           onChange={(event) => draft.edit(event.target.value)}
-          placeholder={ISSUER_PLACEHOLDER}
+          placeholder={t("settings.organization.autoConnect.issuerLabel")}
           type="url"
           value={draft.text}
         />

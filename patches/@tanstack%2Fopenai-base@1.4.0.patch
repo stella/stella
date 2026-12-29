@@ -1,0 +1,71 @@
+Response terminal events retain provider stop evidence, and incomplete
+responses retain reported usage. Missing-terminal handling is upstream.
+Regression: apps/api/src/lib/tanstack-ai-provider-wire.test.ts.
+A Chat Completions finish carries the server's finish_reason (null when a
+usage-only chunk ended the stream without one) as metadata.providerStopReason.
+Remove when upstream exposes it.
+Regression: apps/api/src/lib/chat/missing-finish-reason.test.ts.
+Tool schemas with a record or a discriminated union keep strict: false, so the
+cached tool prefix keeps its size. Remove to send them strict.
+Regression: apps/api/src/handlers/chat/provider-request-cache.integration.test.ts.
+
+diff --git a/dist/esm/adapters/chat-completions-text.js b/dist/esm/adapters/chat-completions-text.js
+index 8f261983197f4fe7ed1182f8284d6945d4db9bcb..8d3078338025f5eb2b3710811bae55b17c407f8b 100644
+--- a/dist/esm/adapters/chat-completions-text.js
++++ b/dist/esm/adapters/chat-completions-text.js
+@@ -943,6 +943,7 @@ var OpenAIBaseChatCompletionsTextAdapter = class extends BaseTextAdapter {
+ 					model: lastModel || options.model,
+ 					timestamp: Date.now(),
+ 					...lastUsage && { usage: lastUsage },
++					metadata: { providerStopReason: pendingFinishReason ?? null },
+ 					finishReason
+ 				};
+ 			}
+diff --git a/dist/esm/adapters/responses-text.js b/dist/esm/adapters/responses-text.js
+index 37592f755aea098f99dfbe3f7f4bc33cc9271b58..44ac10b228f3fb2c76985cc8f4ff4d222e063361 100644
+--- a/dist/esm/adapters/responses-text.js
++++ b/dist/esm/adapters/responses-text.js
+@@ -1363,7 +1363,7 @@ var OpenAIBaseResponsesTextAdapter = class extends BaseTextAdapter {
+ 					const usage = this.responsesTokenUsage(chunk.response.usage, chunk.response);
+ 					yield {
+ 						type: EventType.RUN_ERROR,
+-						metadata: this.sourceMetadata(options.model),
++						metadata: { ...this.sourceMetadata(options.model), providerStopReason: chunk.response.incomplete_details?.reason ?? chunk.response.status ?? null },
+ 						model: chunk.response.model,
+ 						timestamp: Date.now(),
+ 						message: errorMessage,
+@@ -1737,8 +1737,10 @@ var OpenAIBaseResponsesTextAdapter = class extends BaseTextAdapter {
+ 					}
+ 					if (unendedUserCalls.size > 0) {
+ 						const message = `Response completed with user tool calls still in progress: ${[...unendedUserCalls].join(", ")}`;
++						const usage = this.responsesTokenUsage(chunk.response.usage, chunk.response);
+ 						yield {
+ 							type: EventType.RUN_ERROR,
++							...usage && { usage },
+ 							metadata: this.sourceMetadata(options.model),
+ 							model: model || options.model,
+ 							timestamp: Date.now(),
+@@ -1774,7 +1776,7 @@ var OpenAIBaseResponsesTextAdapter = class extends BaseTextAdapter {
+ 					yield {
+ 						type: EventType.RUN_FINISHED,
+ 						...responseId ? { responseId } : {},
+-						...Object.keys(tanstack).length > 0 ? { metadata: { tanstack } } : {},
++						metadata: { tanstack, providerStopReason: chunk.response.incomplete_details?.reason ?? chunk.response.status ?? null },
+ 						runId: aguiState.runId,
+ 						threadId: aguiState.threadId,
+ 						model: model || options.model,
+diff --git a/dist/esm/utils/schema-converter.js b/dist/esm/utils/schema-converter.js
+index 980437c7395360119327ba9ef36935488c4ba837..082ce3a143a70f0ed0cbb1fceb76372d3a258a02 100644
+--- a/dist/esm/utils/schema-converter.js
++++ b/dist/esm/utils/schema-converter.js
+@@ -152,8 +152,8 @@ function strictModeFallbackReason(schema, options) {
+ }
+ /** Options for tool input schemas, which the tool input normalizer restores. */
+ var TOOL_SCHEMA_OPTIONS = {
+-	records: true,
+-	discriminatedUnions: true
++	records: false,
++	discriminatedUnions: false
+ };
+ /**
+ * Record options for a structured-output request and its response restore.

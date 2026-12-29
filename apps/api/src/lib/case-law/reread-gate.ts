@@ -62,16 +62,18 @@ export type EvaluateRereadGateInput = {
 type Preconditions = Omit<EvaluateRereadGateInput, "rawBytes"> & {
   readonly rawHash: string;
 };
-type Change =
-  | "letter_spacing_normalized"
-  | "paragraph_marker_separated"
-  | "publisher_note_table"
-  | "stored_text_repaired"
-  | "judge_signature_normalized"
-  | "metadata_spacing_normalized"
-  | "complaint_cell_structured"
-  | "caption_split"
-  | "original_aligned";
+export const REREAD_CHANGES = [
+  "letter_spacing_normalized",
+  "paragraph_marker_separated",
+  "publisher_note_table",
+  "stored_text_repaired",
+  "judge_signature_normalized",
+  "metadata_spacing_normalized",
+  "complaint_cell_structured",
+  "caption_split",
+  "original_aligned",
+] as const;
+type Change = (typeof REREAD_CHANGES)[number];
 type Refusal =
   | "unsupported_original_format"
   | "unknown_page_furniture"

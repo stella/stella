@@ -77,7 +77,9 @@ export const ChatThreadRecap = ({
       threadRef,
     }),
   );
-  const { isFetching } = dataQuery;
+  // Only the first ask shows as loading: a repeat after a refusal comes when
+  // the person is reading.
+  const { isLoading } = dataQuery;
   const dataView = queryView(dataQuery);
   useQueryViewError(dataView, "ChatThreadRecap:query");
   const data = dataView.type === "items" ? dataView.items : undefined;
@@ -95,7 +97,7 @@ export const ChatThreadRecap = ({
     );
   }
 
-  if (isFetching) {
+  if (isLoading) {
     return (
       <div
         aria-busy="true"

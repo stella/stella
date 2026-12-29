@@ -23,6 +23,10 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { FieldDiffs } from "@/api/lib/audit-log";
 import {
+  creditNoteSellerRefusal,
+  readCreditNoteSeller,
+} from "@/api/lib/billing/credit-note-seller";
+import {
   advanceDeductionsInputSchema,
   applyAdvanceDeductionChange,
   planAdvanceDeductionChange,
@@ -119,8 +123,7 @@ type InvoiceUpdateChanges = Partial<InvoiceUpdateSource>;
 type InvoiceUpdateResult =
   | { status: "updated"; id: SafeId<"invoice"> }
   | { status: "not-updated" }
-  | { status: "currency-has-entries" }
-  | { status: "seller-profile-not-found" };
+  | { status: "currency-has-entries" };
 
 const buildInvoiceUpdateAuditChanges = (
   existing: InvoiceUpdateSource,
@@ -360,6 +363,54 @@ const sellerProfileIsAvailable = async (
   return profile !== undefined;
 };
 
+type SellerChangeOptions = {
+  existing: IssuedIdentity;
+  next: IssuedIdentity;
+  requestedSellerId: SafeId<"sellerProfile"> | null | undefined;
+  workspaceId: SafeId<"workspace">;
+  organizationId: SafeId<"organization">;
+};
+const sellerChangeRefusal = async (
+  tx: Transaction,
+  {
+    existing,
+    next,
+    requestedSellerId,
+    workspaceId,
+    organizationId,
+  }: SellerChangeOptions,
+): Promise<HandlerError | null> => {
+  const creditedSellerId = await readCreditNoteSeller(tx, next, workspaceId);
+  // A draft stored with another seller stays editable otherwise.
+  if (
+    creditedSellerId !== null &&
+    next.sellerProfileId !== creditedSellerId &&
+    (next.sellerProfileId !== existing.sellerProfileId ||
+      next.documentType !== existing.documentType ||
+      next.originalInvoiceId !== existing.originalInvoiceId)
+  ) {
+    return creditNoteSellerRefusal(creditedSellerId);
+  }
+  if (
+    requestedSellerId === undefined ||
+    requestedSellerId === null ||
+    // The original's seller is right for its credit note even when archived.
+    requestedSellerId === creditedSellerId ||
+    (await sellerProfileIsAvailable(tx, {
+      sellerProfileId: requestedSellerId,
+      organizationId,
+    }))
+  ) {
+    return null;
+  }
+  return new HandlerError({
+    status: 400,
+    code: "seller_profile_not_found",
+    message: "Seller profile not found or archived",
+    hint: "List seller profiles with seller-profiles.list and pass an active sellerProfileId.",
+  });
+};
+
 const updateInvoice = createSafeHandler(
   {
     effect: "write",
@@ -374,7 +425,8 @@ const updateInvoice = createSafeHandler(
       "profile, and assigned number become immutable after the first finalize, " +
       "including after reverting to draft; changing one is refused with " +
       "invoice_issued_identity_locked. Credit notes " +
-      "require an eligible original in the same matter. Currency cannot change while " +
+      "require an eligible original in the same matter and keep its seller " +
+      "(credit_note_seller_differs). Currency cannot change while " +
       "the invoice has lines or attached entries. advanceDeductions replaces the " +
       "paid advances a draft final invoice (documentType invoice) deducts: each " +
       "{ advanceInvoiceId, amount } takes a gross amount in minor units, at most " +
@@ -452,13 +504,16 @@ const updateInvoice = createSafeHandler(
             changedFields.originalInvoiceId === undefined
               ? existing.originalInvoiceId
               : changedFields.originalInvoiceId;
-          const issued = issuedIdentityRefusal(existing, {
+          const next = {
             documentType,
             originalInvoiceId,
             sellerProfileId:
               changedFields.sellerProfileId === undefined
                 ? existing.sellerProfileId
                 : changedFields.sellerProfileId,
+          };
+          const issued = issuedIdentityRefusal(existing, {
+            ...next,
             invoiceNumber: changedFields.invoiceNumber,
           });
           if (issued !== null) {
@@ -499,15 +554,15 @@ const updateInvoice = createSafeHandler(
             return Result.err(valid.error);
           }
 
-          const { sellerProfileId } = changedFields;
-          if (sellerProfileId !== undefined && sellerProfileId !== null) {
-            const profile = await sellerProfileIsAvailable(tx, {
-              sellerProfileId,
-              organizationId: session.activeOrganizationId,
-            });
-            if (!profile) {
-              return Result.ok({ status: "seller-profile-not-found" });
-            }
+          const seller = await sellerChangeRefusal(tx, {
+            existing,
+            next,
+            requestedSellerId: changedFields.sellerProfileId,
+            workspaceId,
+            organizationId: session.activeOrganizationId,
+          });
+          if (seller !== null) {
+            return Result.err(seller);
           }
 
           if (
@@ -580,14 +635,6 @@ const updateInvoice = createSafeHandler(
       ),
     );
 
-    if (result.status === "seller-profile-not-found") {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Seller profile not found or archived",
-        }),
-      );
-    }
     if (result.status === "currency-has-entries") {
       return Result.err(
         new HandlerError({

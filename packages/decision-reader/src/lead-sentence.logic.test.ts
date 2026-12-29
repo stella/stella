@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -40,7 +40,7 @@ describe("section signs", () => {
     expect(kept("the § sign, §159 and Section 12")).toEqual([]);
   });
 
-  test("a range over a boundary has its pieces in one group, and no text is lost", () => {
+  test("a range over a boundary has its pieces in one group, and no text is lost", async () => {
     const pieces = fc.array(
       fc.record({
         cuttable: fc.boolean(),
@@ -63,7 +63,7 @@ describe("section signs", () => {
       }),
       { maxLength: 8 },
     );
-    assertProperty(
+    await assertProperty(
       "a range over a boundary has its pieces in one group, and no text is lost",
       fc.property(pieces, (source) => {
         const text = source.map((piece) => piece.text).join("");

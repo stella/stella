@@ -31,7 +31,8 @@ export type TaskDraft = {
   readonly saved: TaskValues;
   readonly name: {
     readonly text: string;
-    readonly issue: ApiError | "unsaved" | null;
+    /** `renamed`: someone else renamed the task to `saved.name` meanwhile. */
+    readonly issue: ApiError | "renamed" | "unsaved" | null;
   };
 };
 
@@ -39,6 +40,32 @@ export const taskDraft = (saved: TaskValues): TaskDraft => ({
   saved,
   name: { text: saved.name, issue: null },
 });
+
+/** The draft over a task read again: a name typed but not saved stays. */
+export const taskDraftOver = (
+  current: TaskDraft | null,
+  saved: TaskValues,
+): TaskDraft => {
+  if (current === null) {
+    return taskDraft(saved);
+  }
+  const text = current.name.text.trim();
+  if (text === current.saved.name || text === saved.name) {
+    return taskDraft(saved);
+  }
+  return {
+    saved,
+    name: {
+      text: current.name.text,
+      // Told of a rename until the name is saved or corrected, however often
+      // the task is read again.
+      issue:
+        saved.name === current.saved.name && current.name.issue !== "renamed"
+          ? "unsaved"
+          : "renamed",
+    },
+  };
+};
 
 export const taskNameChange = ({
   saved,
@@ -121,7 +148,7 @@ export const taskDueControl = ({
 type TaskEditResult = {
   change: TaskChange;
   submitted: TaskDraft["name"];
-  saved: Result<void, ApiError>;
+  saved: Result<unknown, ApiError>;
 };
 
 /** Only the exact submitted draft can be normalized or marked as failed. */

@@ -14,3 +14,6 @@ expectTypeOf<() => string>().not.toExtend<Props["day"]>();
 expectTypeOf<string>().not.toExtend<Props["day"]>();
 expectTypeOf<{ today: string }>().not.toExtend<Props["day"]>();
 expectTypeOf<Props>().not.toHaveProperty("getToday");
+
+type FormField = Extract<Props, { variant: "field" }>;
+expectTypeOf<Omit<FormField, "yearlessDate">>().not.toExtend<Props>();

@@ -35,7 +35,7 @@ const preview = (searchText: string) => (
 );
 
 const counter = (current: number, total: number) =>
-  messages.folio.findReplace.matchCounter
+  messages.search.matchPosition
     .replace("{current}", () => String(current))
     .replace("{total}", () => String(total));
 

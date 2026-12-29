@@ -1,6 +1,6 @@
 import { panic, type Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -877,10 +877,10 @@ const SHAPES = [
 ])[];
 
 describe("every path a profile's reader produces", () => {
-  test("every selection the engine's readers emit for a profile's citations round-trips", () => {
+  test("every selection the engine's readers emit for a profile's citations round-trips", async () => {
     const drawn = tally();
     let paths = 0;
-    assertProperty(
+    await assertProperty(
       "every selection the engine's readers emit for a profile's citations round-trips",
       fc.property(
         anyProfile.chain((generated) =>
@@ -1103,11 +1103,11 @@ const anyInput = anyProfile.chain((generated) =>
 );
 
 describe("for every input", () => {
-  test("encode succeeds if and only if decoding its output returns the same selection", () => {
+  test("encode succeeds if and only if decoding its output returns the same selection", async () => {
     const drawn = tally();
     let accepted = 0;
     let refused = 0;
-    assertProperty(
+    await assertProperty(
       "encode succeeds if and only if decoding its output returns the same selection",
       fc.property(anyInput, ({ generated: { name, profile }, input }) => {
         drawn.add(name);
@@ -1136,10 +1136,10 @@ describe("for every input", () => {
     expect(refused).toBeGreaterThan(20);
   });
 
-  test("no two stored forms decode to the same selection", () => {
+  test("no two stored forms decode to the same selection", async () => {
     const drawn = tally();
     let decodedCount = 0;
-    assertProperty(
+    await assertProperty(
       "no two stored forms decode to the same selection",
       fc.property(
         anyInput,
@@ -1286,9 +1286,9 @@ const ADMITTED_GENERATED = GENERATED.filter(
 );
 
 describe("the stored form before a profile is known", () => {
-  test("decoding through the profile equals decoding the wire and then checking, class and reason", () => {
+  test("decoding through the profile equals decoding the wire and then checking, class and reason", async () => {
     const seen = new Set<string>();
-    assertProperty(
+    await assertProperty(
       "decoding through the profile equals decoding the wire and then checking, class and reason",
       fc.property(
         fc.constantFrom(...ADMITTED_GENERATED).chain((generated) =>
@@ -1325,8 +1325,8 @@ describe("the stored form before a profile is known", () => {
     }
   });
 
-  test("encoding through the profile equals encoding the wire and then checking, class and reason", () => {
-    assertProperty(
+  test("encoding through the profile equals encoding the wire and then checking, class and reason", async () => {
+    await assertProperty(
       "encoding through the profile equals encoding the wire and then checking, class and reason",
       fc.property(
         fc.constantFrom(...ADMITTED_GENERATED).chain((generated) =>
@@ -1365,8 +1365,8 @@ describe("the stored form before a profile is known", () => {
     );
   });
 
-  test("whatever a profile's check accepts, the wire stores and reads back unchanged", () => {
-    assertProperty(
+  test("whatever a profile's check accepts, the wire stores and reads back unchanged", async () => {
+    await assertProperty(
       "whatever a profile's check accepts, the wire stores and reads back unchanged",
       fc.property(
         anyProfile.chain((generated) =>
@@ -1393,8 +1393,8 @@ describe("the stored form before a profile is known", () => {
     );
   });
 
-  test("decoding never throws, whatever it is given", () => {
-    assertProperty(
+  test("decoding never throws, whatever it is given", async () => {
+    await assertProperty(
       "decoding never throws, whatever it is given",
       fc.property(
         fc.oneof(

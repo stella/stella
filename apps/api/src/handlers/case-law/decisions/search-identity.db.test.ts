@@ -568,6 +568,20 @@ test("a listing-only copy's US docket rows name its published canonical decision
     unscopedNormalized: [canonicalId],
   });
 
+  // The added spelling belongs to US rows only, even without a country filter.
+  const foreignId = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    id: foreignId,
+    sourceId,
+    country: "CZE",
+    court: "Example Court",
+    language: "cs",
+    caseNumber: "74-8653",
+    caseNumberType: type,
+  });
+  await db.insert(caseLawDecisionIdentifiers).values(normalizedRow(foreignId));
+  expect((await named()).unscopedNormalized).toEqual([canonicalId]);
+
   // An unrelated published holder of both spellings keeps the answer two.
   await db
     .insert(caseLawDecisions)
@@ -581,6 +595,22 @@ test("a listing-only copy's US docket rows name its published canonical decision
     scopedLegacy: withUnrelated.scopedLegacy.toSorted(),
     unscopedNormalized: withUnrelated.unscopedNormalized.toSorted(),
   }).toEqual({ scopedLegacy: both, unscopedNormalized: both });
+
+  await db
+    .update(caseLawDecisions)
+    .set({
+      metadata: {
+        _stellaPartialObservation: {
+          caseNumberIsPlaceholder: false,
+          isListingOnly: true,
+        },
+      },
+    })
+    .where(eq(caseLawDecisions.id, canonicalId));
+  expect(await named()).toEqual({
+    scopedLegacy: [unrelatedId],
+    unscopedNormalized: [unrelatedId],
+  });
 });
 
 test("an ECLI resolves by equality regardless of the reader's case", async () => {

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -89,9 +89,9 @@ test("a dependency on round two releases in round three", () => {
   ).toEqual([["0"], ["1"], ["2"]]);
 });
 
-test("invoices new retains five rounds for arbitrary response completion orders", () => {
+test("invoices new retains five rounds for arbitrary response completion orders", async () => {
   const parents = [[], [0], [1], [1], [1], [2], [5], [5], [5], [5], [5], [5]];
-  assertProperty(
+  await assertProperty(
     "invoices new retains five rounds for arbitrary response completion orders",
     fc.property(
       fc.array(fc.integer({ min: 1, max: 100_000 }), {
@@ -120,8 +120,8 @@ test("invoices new retains five rounds for arbitrary response completion orders"
   );
 });
 
-test("random request graphs have depth equal to their longest path", () => {
-  assertProperty(
+test("random request graphs have depth equal to their longest path", async () => {
+  await assertProperty(
     "random request graphs have depth equal to their longest path",
     fc.property(
       fc.array(

@@ -12,6 +12,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
+import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import { citationStyleExample } from "@/features/organization/components/citation-style-example.logic";
 import type { CitationStyleExample } from "@/features/organization/components/citation-style-example.logic";
@@ -38,8 +40,19 @@ const ExampleText = ({
 export const CitationStyleExampleLine = ({
   example,
   id,
-}: CitationStyleExampleProps & { id: string }) => {
+  compact = false,
+}: CitationStyleExampleProps & { id: string; compact?: boolean }) => {
   const t = useTranslations();
+  if (compact) {
+    return (
+      <TruncatedText
+        className="text-muted-foreground max-w-full self-start text-xs"
+        id={id}
+      >
+        <ExampleText example={example} />
+      </TruncatedText>
+    );
+  }
   return (
     <p className="text-muted-foreground text-xs text-pretty" id={id}>
       {t("settings.organization.citationStyle.example")}{" "}
@@ -49,6 +62,7 @@ export const CitationStyleExampleLine = ({
 };
 
 type CitationStyleSelectProps = {
+  variant?: "field" | "row";
   /** The `CitationStyleExampleLine` that describes the select, where one does. */
   exampleId: string | undefined;
   /** The element that names the select. */
@@ -69,6 +83,7 @@ type CitationStyleSelectProps = {
 
 /** The organization's citation style; each choice shows a source cited in it. */
 export const CitationStyleSelect = ({
+  variant = "field",
   choices,
   country,
   disabled,
@@ -99,11 +114,21 @@ export const CitationStyleSelect = ({
       <SelectTrigger
         aria-describedby={exampleId}
         aria-labelledby={labelledBy}
-        className="w-full"
+        variant="field"
+        className={cn(
+          variant === "field"
+            ? "w-full"
+            : "w-60 max-sm:w-fit max-sm:max-w-44 max-sm:min-w-0",
+        )}
         title={disabled ? disabledReason : undefined}
       >
-        {/* The name alone: the example of the style in use stands below. */}
-        <SelectValue>{t(CITATION_STYLE_NAMES[style])}</SelectValue>
+        <SelectValue>
+          <TruncatedText>
+            {variant === "row" && style === "cz"
+              ? t("settings.organization.citationStyle.shortCzech")
+              : t(CITATION_STYLE_NAMES[style])}
+          </TruncatedText>
+        </SelectValue>
       </SelectTrigger>
       <SelectPopup>
         {items.map(({ example, label, value }) => (

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -48,8 +48,8 @@ describe("clampMemorySearch", () => {
     );
   });
 
-  test("any text clamps to a trimmed prefix the list accepts", () => {
-    assertProperty(
+  test("any text clamps to a trimmed prefix the list accepts", async () => {
+    await assertProperty(
       "any text clamps to a trimmed prefix the list accepts",
       fc.property(text, (input) => {
         const clamped = clampMemorySearch(input);

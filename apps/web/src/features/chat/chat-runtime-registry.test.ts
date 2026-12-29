@@ -56,7 +56,7 @@ import {
   __resetChatRequestStateForTests,
   acquireChatRuntime,
   currentChatRuntime,
-  endSharedChatThreadOnDevice,
+  endChatThreadOnDevice,
   evictChatThreadServerQueries,
   showLocalChatMessages,
   showOlderChatMessages,
@@ -1399,7 +1399,7 @@ describe("a local run's question", () => {
   });
 });
 
-describe("endSharedChatThreadOnDevice", () => {
+describe("endChatThreadOnDevice", () => {
   test("strips mention chips from the draft even when there are no attachments, while keeping typed and pasted text", () => {
     const queryClient = new QueryClient();
     const threadKey = getChatThreadKey(threadRef);
@@ -1436,7 +1436,7 @@ describe("endSharedChatThreadOnDevice", () => {
       updatedAt: 42,
     });
     try {
-      endSharedChatThreadOnDevice({
+      endChatThreadOnDevice({
         activeOrganizationId,
         keepMainQuery: false,
         queryClient,
@@ -1509,7 +1509,7 @@ describe("endSharedChatThreadOnDevice", () => {
     queryClient.setQueryData(workspaceScopeKey, revokedPayload);
 
     try {
-      endSharedChatThreadOnDevice({
+      endChatThreadOnDevice({
         activeOrganizationId,
         keepMainQuery: true,
         queryClient,
@@ -1716,7 +1716,7 @@ describe("endSharedChatThreadOnDevice", () => {
 
     try {
       // End via the global ref for the same threadId.
-      endSharedChatThreadOnDevice({
+      endChatThreadOnDevice({
         activeOrganizationId,
         keepMainQuery: false,
         queryClient,
@@ -1735,7 +1735,8 @@ describe("endSharedChatThreadOnDevice", () => {
       const preserved = useChatDraftStore
         .getState()
         .getDraft(workspaceDraftKey);
-      expect(preserved?.attachments).toEqual([]);
+      // The file came from this device; what named the chat's matter goes.
+      expect(preserved?.attachments).toMatchObject([{ id: "att-ws" }]);
       const serialized = JSON.stringify(preserved?.doc);
       expect(serialized).not.toContain("ent-ws-secret");
       expect(serialized).not.toContain("Secret Brief.docx");

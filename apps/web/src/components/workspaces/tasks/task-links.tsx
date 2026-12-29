@@ -1,6 +1,5 @@
 import { useTranslations } from "use-intl";
 
-import { Heading } from "@stll/ui/heading";
 import { LinkIcon } from "@stll/ui/icons";
 import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -21,17 +20,12 @@ type LinksSectionProps = {
 };
 
 export const LinksSection = ({ linkedFrom, linkedTo }: LinksSectionProps) => {
-  const t = useTranslations("tasks");
-
   if (linkedFrom.length === 0 && linkedTo.length === 0) {
     return null;
   }
 
   return (
     <div className="border-t px-4 py-3">
-      <Heading className="mb-2" level={3} tone="muted" variant="note">
-        {t("linkedEntities")}
-      </Heading>
       <div className="space-y-1">
         {linkedFrom.map((link) => (
           <LinkedEntityRow

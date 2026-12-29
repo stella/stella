@@ -92,9 +92,6 @@ const CROSS_TENANT_WAIVERS: Record<string, WaiverReason> = {
   // after verifying the caller's own session membership; reads no stored
   // tenant record.
   "ai-config": WAIVER_REASON.noTenantReadSurface,
-  // Caller-supplied audio is transient; optional matter access is authorized
-  // through MemberCaller and covered by dictation/transcribe.test.ts.
-  dictation: WAIVER_REASON.noTenantReadSurface,
   // The Outlook add-in's email helpers answer from the email text in the
   // request body and read no stored record.
   ai: WAIVER_REASON.noTenantReadSurface,

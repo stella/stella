@@ -18,12 +18,42 @@ import { useOrganizationToday } from "@/lib/organization/organization-today";
  */
 type PickerDay = "organization" | "personal" | DayReading;
 
-type DatePickerPopoverProps = Omit<UIDatePickerPopoverProps, "getToday"> & {
+// Every field that accepts a partial date declares what a missing year means.
+type DatePickerPopoverProps = Omit<
+  UIDatePickerPopoverProps,
+  "getToday" | "editable" | "variant" | "yearlessDate"
+> & {
   day: PickerDay;
-};
+} & (
+    | {
+        variant: "field";
+        yearlessDate: NonNullable<UIDatePickerPopoverProps["yearlessDate"]>;
+      }
+    | {
+        variant?: Exclude<
+          UIDatePickerPopoverProps["variant"],
+          "field" | undefined
+        >;
+        yearlessDate?: NonNullable<UIDatePickerPopoverProps["yearlessDate"]>;
+      }
+  );
 
 export const getPickerToday = () =>
   todayFor(Temporal.Now.timeZoneId()).toString();
+
+export const useDateFieldLabels = (): NonNullable<
+  UIDatePickerPopoverProps["fieldLabels"]
+> => {
+  const language = useMessageLocale();
+  const t = useTranslations();
+  return {
+    language,
+    hint: t("common.datePicker.hint"),
+    invalid: t("common.datePicker.invalid"),
+    monthLimit: ({ month, days, year }) =>
+      t("common.datePicker.monthLimit", { month, days, year }),
+  };
+};
 
 const LocalizedDatePicker = ({
   clearLabel,
@@ -41,20 +71,13 @@ const LocalizedDatePicker = ({
   ...props
 }: UIDatePickerPopoverProps) => {
   const appLocale = useFormattingLocale();
-  const language = useMessageLocale();
+  const fieldLabels = useDateFieldLabels();
   const t = useTranslations();
 
   return (
     <UIDatePickerPopover
       {...props}
-      editable={props.variant === "field"}
-      fieldLabels={{
-        language,
-        hint: t("common.datePicker.hint"),
-        invalid: t("common.datePicker.invalid"),
-        monthLimit: ({ month, days, year }) =>
-          t("common.datePicker.monthLimit", { month, days, year }),
-      }}
+      fieldLabels={fieldLabels}
       outOfRangeLabel={t("common.datePicker.outOfRange")}
       clearLabel={clearLabel ?? t("common.clearDate")}
       dialogLabel={dialogLabel ?? t("common.datePicker.label")}
@@ -109,11 +132,18 @@ const DatePickerPopover = ({ day, ...props }: DatePickerPopoverProps) => {
   if (day === "organization") {
     // The person's own day stands in only while the picker is closed for want
     // of the organization's.
-    return <OrganizationDatePicker {...props} getToday={getPickerToday} />;
+    return (
+      <OrganizationDatePicker
+        {...props}
+        editable={props.variant === "field"}
+        getToday={getPickerToday}
+      />
+    );
   }
   return (
     <LocalizedDatePicker
       {...props}
+      editable={props.variant === "field"}
       getToday={day === "personal" ? getPickerToday : () => day.today}
     />
   );

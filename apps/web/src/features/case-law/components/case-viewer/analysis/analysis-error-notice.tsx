@@ -7,7 +7,9 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { SparklesIcon } from "@stll/ui/icons";
 
+import { AISettingsButton } from "@/components/ai-settings-button";
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
+import { useAISettingsStep } from "@/components/use-ai-settings-step";
 import { useProviderLabel } from "@/components/use-provider-label";
 import {
   type AnalysisErrorMessage,
@@ -111,7 +113,17 @@ export const AnalysisErrorNotice = ({
   const t = useTranslations();
   const format = useFormatter();
   const labelProvider = useProviderLabel();
-  const text = useAnalysisErrorText(analysisErrorMessage(error, labelProvider));
+  const failureText = useAnalysisErrorText(
+    analysisErrorMessage(error, labelProvider),
+  );
+  const settingsStep = useAISettingsStep({
+    kind: error.kind === "failed" ? error.settingsFailure : null,
+    provider:
+      error.kind === "failed" && error.key.source === "organization"
+        ? error.key.provider
+        : undefined,
+  });
+  const text = settingsStep ?? failureText;
   const sourceHref = sourceUrl ? sanitizeHref(sourceUrl) : undefined;
   const retryAt = analysisRetryAt(error);
   const retryTimePassed = useTimePassed(retryAt);
@@ -124,6 +136,9 @@ export const AnalysisErrorNotice = ({
       {error.kind === "failed" && error.providerDiagnostic !== undefined && (
         <ProviderSetupGuidanceNotice code={error.providerDiagnostic.code} />
       )}
+      {error.kind === "failed" && error.settingsFailure !== undefined && (
+        <AISettingsButton variant="muted" />
+      )}
       {error.kind === "unavailable" &&
         error.code === "language_unsupported" && (
           <AnalysisLanguageVersionLink languageVersions={languageVersions} />
@@ -135,27 +150,28 @@ export const AnalysisErrorNotice = ({
           })}
         </p>
       )}
-      {error.kind === "unavailable" && sourceHref !== undefined && (
-        <Button
-          render={
-            <a
-              href={sanitizeHref(sourceHref)}
-              target="_blank"
-              rel="noopener noreferrer"
-            />
-          }
-          size="sm"
-          variant="muted"
-        >
-          {t("common.viewSource")}
-        </Button>
-      )}
-      {analysisRetryOf(error, retryTimePassed) !== "none" && (
-        <Button onClick={onRetry} size="sm" variant="muted">
-          <SparklesIcon className="size-3" />
-          {t("common.retry")}
-        </Button>
-      )}
+      {error.kind === "unavailable"
+        ? sourceHref !== undefined && (
+            <Button
+              render={
+                <a
+                  href={sanitizeHref(sourceHref)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              }
+              size="sm"
+              variant="muted"
+            >
+              {t("common.viewSource")}
+            </Button>
+          )
+        : analysisRetryOf(error, retryTimePassed) !== "none" && (
+            <Button onClick={onRetry} size="sm" variant="muted">
+              <SparklesIcon className="size-3" />
+              {t("common.retry")}
+            </Button>
+          )}
     </div>
   );
 };

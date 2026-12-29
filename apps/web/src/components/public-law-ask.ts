@@ -6,13 +6,14 @@ import { createChatComposerDocument } from "@/components/chat-editor-markdown.lo
 import { toChatMentionNodeAttrs } from "@/components/chat-mention-node-attrs";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { ensureLegalDocumentChatThread } from "@/features/chat/legal-document-chat-threads";
 import {
   findQueuedChatSend,
   queueChatSend,
 } from "@/features/chat/queued-chat-sends";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
-import { createChatThreadId, getChatThreadKey } from "@/lib/chat-thread-ref";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 
 type OpenPublicLawChatOptions = {
@@ -45,7 +46,7 @@ export const openPublicLawChat = ({
     document === undefined ? undefined : activeLegalDocumentRef(document).key;
   const threadId =
     documentKey === undefined
-      ? createChatThreadId()
+      ? startChatThread()
       : ensureLegalDocumentChatThread({ documentKey });
   useChatDraftStore
     .getState()
@@ -92,7 +93,7 @@ export const askPublicLawInChat = ({
   // back (no key yet, or the check failed) retries when it is asked again.
   const threadRef: ChatThreadRef = findQueuedChatSend(html) ?? {
     scope: "global",
-    threadId: createChatThreadId(),
+    threadId: startChatThread(),
   };
   queueChatSend(threadRef, html);
   useInspectorTabsStore.getState().openChat({

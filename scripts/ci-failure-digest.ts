@@ -122,7 +122,7 @@ export type FailureRecord = BatchContext & {
 };
 
 // Evidence can coexist. An elapsed deadline alone cannot establish flakiness.
-const BUN_TIMEOUT = /^\^ this test timed out after [\d.]+ms\.$/u;
+export const BUN_TIMEOUT = /^\^ this test timed out after [\d.]+ms\.$/u;
 const DEADLINE_EXIT =
   /^(?:TimeoutError:|(?:error: )?over budget: still running after )/u;
 const REGISTRY_FAILURE =
@@ -255,7 +255,7 @@ export const repositoryPath = (value: string): string | undefined => {
   return candidate;
 };
 
-const shortPath = (value: string): string =>
+export const shortPath = (value: string): string =>
   repositoryPath(value) ??
   value.replaceAll("\\", "/").replace(WORKSPACE_PREFIX, "");
 
@@ -397,14 +397,15 @@ const LOCATION_TOKEN =
   /^((?:[A-Za-z]:)?[^\s:()]+\.(?:[cm]?[jt]sx?|rs|py|sh|ya?ml|json|toml|css|md|sql|go))(?::(\d+)|\((\d+),\d+\))/u;
 const DIGITS = /^\d+$/u;
 const TSC = /^(.+?)(?:\((\d+),\d+\)|:(\d+):\d+)(?::| -) error (TS\d+): (.*)$/u;
-const BUN_RESULT = /^\((pass|fail|skip|todo)\) (.*?)(?: \[[\d.]+m?s\])?$/u;
+export const BUN_RESULT =
+  /^\((pass|fail|skip|todo)\) (.*?)(?: \[[\d.]+m?s\])?$/u;
 // On GitHub Actions Bun opens a log group per file; behind Turbo's prefix the
 // runner leaves the `::group::` command as text.
 const BUN_FILE_HEADER =
   /^(?:::group::|##\[group\])?(\S+\.(?:test|spec)\.[cm]?[jt]sx?):$/u;
 // Bun's closing list of a run's failures, after its last file: each name
 // listed under it repeats a failure the run already printed.
-const BUN_FAILED_SUMMARY = /^[1-9]\d* tests? failed:$/u;
+export const BUN_FAILED_SUMMARY = /^[1-9]\d* tests? failed:$/u;
 const BUN_GROUP_OPEN = /^(?:::group::|##\[group\])/u;
 const BUN_FILE_END =
   /^(?:::endgroup::|##\[endgroup\]|Ran \d+ tests? across \d+ files?\.)/u;
@@ -414,7 +415,7 @@ const BUN_FILE_END =
  * marker for a batch output cut at the head, which can drop the banner and
  * the first file header.
  */
-const isBunRunStart = (trimmed: string): boolean =>
+export const isBunRunStart = (trimmed: string): boolean =>
   trimmed.startsWith("bun test v") || trimmed === TRUNCATED_BATCH_OUTPUT;
 
 /**
@@ -529,7 +530,9 @@ export const frameLocation = (text: string): SourceLocation | undefined => {
   return pathLineColumn(inner);
 };
 
-const firstFrame = (lines: readonly string[]): SourceLocation | undefined => {
+export const firstFrame = (
+  lines: readonly string[],
+): SourceLocation | undefined => {
   for (const text of lines) {
     const frame = frameLocation(text);
     if (
@@ -1098,7 +1101,7 @@ const ERROR_COMMAND = "##[error]";
 // Typed infrastructure annotations: detector crashes, installer stalls and
 // signals, and an E2E stack whose image pulls were rate limited.
 const INSTALL_INFRA_FAILURE =
-  /^kind=infra\s+class=(?:scope-detector|install-(?:stall|signal)|registry-pull|e2e-stack-rate-limited)\b/u;
+  /^kind=infra\s+class=(?:scope-detector|install-(?:stall|signal|transport)|registry-pull|e2e-stack-rate-limited)\b/u;
 const isInfraFailure = (message: string) =>
   INSTALL_INFRA_FAILURE.test(message) || REGISTRY_FAILURE.test(message);
 const GENERIC_PROCESS_EXIT =
@@ -1241,14 +1244,20 @@ const specificExtractors = (
   rawLines: readonly string[],
   lines: readonly LogLine[],
 ): (() => FailureLine[])[] => [
-  () =>
-    testFailures(rawLines).flatMap((failure) => [
+  () => [
+    ...lines.flatMap(({ text }) =>
+      /^API batch timeout: [\w-]+ batch \d+\/\d+; files: /u.test(text)
+        ? [{ message: truncate(text) }]
+        : [],
+    ),
+    ...testFailures(rawLines).flatMap((failure) => [
       testFailureLine(failure),
       ...testDetail(failure).map((message) => ({
         message: truncate(message),
         ...located(failure.file, failure.line?.toString()),
       })),
     ]),
+  ],
   () => tscLines(lines),
   () => oxlintLines(lines),
 ];

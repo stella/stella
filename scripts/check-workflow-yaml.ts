@@ -12,6 +12,13 @@ import { mapWithConcurrency } from "../packages/concurrency/src/index";
 import { failCheck } from "../packages/scripts/src/check-failure";
 import { checkWorkflowPrivileges } from "./check-workflow-pr-write-token";
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
+import { stepConditionCovers } from "./github-expression";
+import {
+  repositoryActionPath,
+  WORKFLOW_ACTIONS_PATH,
+  WORKFLOW_ACTIONS_PREFIX,
+  WORKFLOW_REVISION_ACTIONS,
+} from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 import {
   describeTestInputViolation,
@@ -248,11 +255,11 @@ export const validateLocalActionReferences = ({
   file,
 }: LocalActionReferencesOptions): void => {
   for (const uses of localActionReferences(value)) {
-    // Archive targets belong to this repository; workspace actions can be checked out at runtime.
-    if (!uses.startsWith("$/")) {
+    // These belong to this repository; another folder can hold any checkout.
+    if (!uses.startsWith(WORKFLOW_ACTIONS_PREFIX)) {
       continue;
     }
-    const relative = uses.slice(2);
+    const relative = uses.slice(WORKFLOW_ACTIONS_PREFIX.length);
     if (
       relative === "" ||
       relative
@@ -349,6 +356,97 @@ export const validateLocalActionsAfterCheckout = (
       const directory = checkoutDirectory(step);
       if (directory !== null) {
         checkedOut.add(directory);
+      }
+    }
+  }
+};
+
+const jobStepGroups = (value: unknown): [string, unknown][] => {
+  if (!isRecord(value)) {
+    return [];
+  }
+  const jobs = isRecord(value["jobs"]) ? Object.entries(value["jobs"]) : [];
+  return jobs.flatMap(([name, job]): [string, unknown][] =>
+    isRecord(job) && "steps" in job ? [[name, job["steps"]]] : [],
+  );
+};
+
+const stepCondition = (step: Record<string, unknown>) =>
+  typeof step["if"] === "string" ? step["if"] : "success()";
+
+const checksOutWorkflowRevision = (step: Record<string, unknown>) => {
+  const inputs = step["with"];
+  return (
+    isRecord(inputs) &&
+    inputs["ref"] === `\${{ github.workflow_sha }}` &&
+    inputs["repository"] === undefined &&
+    inputs["persist-credentials"] === false
+  );
+};
+
+/**
+ * WORKFLOW_REVISION_ACTIONS run from the workflow's own commit: a pinned run
+ * tests an older commit, whose copy may not match the workflow. They come
+ * from a checkout of that commit in its own folder. `$/` names the same
+ * commit, but the runner then downloads the whole repository first.
+ */
+export const validateWorkflowActionRevision = (
+  value: unknown,
+  file: string,
+): void => {
+  const refuse = (message: string) => {
+    throw new WorkflowYamlError({ message: `${file}: ${message}`, file });
+  };
+  for (const uses of localActionReferences(value)) {
+    const name = /(?:^|\/)\.github\/actions\/([^/]+)\/*$/u.exec(uses)?.[1];
+    if (uses.startsWith("$/")) {
+      refuse(
+        `${uses} downloads the whole repository before the job starts; use ${WORKFLOW_ACTIONS_PREFIX}${uses.slice(2)} after a sparse checkout of the workflow revision`,
+      );
+    }
+    const shared = WORKFLOW_REVISION_ACTIONS.find((action) => action === name);
+    if (shared !== undefined && !uses.startsWith(WORKFLOW_ACTIONS_PREFIX)) {
+      refuse(
+        `${uses} must run from the workflow's own commit; use ${WORKFLOW_ACTIONS_PREFIX}.github/actions/${shared}`,
+      );
+    }
+  }
+  for (const [job, steps] of jobStepGroups(value)) {
+    // The conditions of the checkouts that brought the folder so far.
+    let available: string[] = [];
+    const stableStepIds = new Set<string>();
+    for (const step of flattenWorkflowSteps(steps)) {
+      const uses = step["uses"];
+      if (
+        typeof uses === "string" &&
+        uses.startsWith(WORKFLOW_ACTIONS_PREFIX) &&
+        !available.some((earlier) =>
+          stepConditionCovers({
+            earlier,
+            later: stepCondition(step),
+            stableStepIds,
+          }),
+        )
+      ) {
+        refuse(
+          `job ${job} uses ${uses} without a checkout of the workflow revision into ${WORKFLOW_ACTIONS_PATH} that runs whenever the step does`,
+        );
+      }
+      const directory = checkoutDirectory(step);
+      if (directory === "") {
+        // A checkout of the workspace root can replace the folder.
+        available = [];
+      }
+      if (directory === WORKFLOW_ACTIONS_PATH) {
+        if (!checksOutWorkflowRevision(step)) {
+          refuse(
+            `job ${job} must check ${WORKFLOW_ACTIONS_PATH} out at \${{ github.workflow_sha }} with persist-credentials: false`,
+          );
+        }
+        available.push(stepCondition(step));
+      }
+      if (typeof step["id"] === "string") {
+        stableStepIds.add(step["id"].toLowerCase());
       }
     }
   }
@@ -546,7 +644,7 @@ export const validateTestInputs = ({
   }
 };
 
-/** Lint the archive spelling as an equivalent local path without editing workflows. */
+/** actionlint checks the inputs of an action it finds, so name the one in this tree. */
 type ActionlintWorkflowSourceOptions = {
   source: string;
   root: string;
@@ -563,8 +661,8 @@ export const actionlintWorkflowSource = ({
   const expected = structuredClone(value);
   for (const step of localActionSteps(expected)) {
     const uses = step["uses"];
-    if (typeof uses === "string" && uses.startsWith("$/")) {
-      step["uses"] = `.${uses.slice(1)}`;
+    if (typeof uses === "string") {
+      step["uses"] = repositoryActionPath(uses);
     }
   }
   const normalized = source
@@ -583,7 +681,7 @@ export const actionlintWorkflowSource = ({
           ? scalar.charAt(0)
           : "";
       const actionValue = scalar.slice(quote.length);
-      if (!actionValue.startsWith("$/")) {
+      if (!actionValue.startsWith(WORKFLOW_ACTIONS_PREFIX)) {
         return line;
       }
       let end = 0;
@@ -602,14 +700,14 @@ export const actionlintWorkflowSource = ({
         return line;
       }
       const offset = line.length - scalar.length + quote.length;
-      return `${line.slice(0, offset)}.${line.slice(offset + 1)}`;
+      return `${line.slice(0, offset)}./${line.slice(offset + WORKFLOW_ACTIONS_PREFIX.length)}`;
     })
     .join("\n");
   // An anchored source step can expand into several jobs. Compare the
   // parsed trees so every reference changes while scripts and inputs survive.
   if (!isDeepStrictEqual(Bun.YAML.parse(normalized), expected)) {
     throw new WorkflowYamlError({
-      message: `${file}: archive action normalization must be one-to-one`,
+      message: `${file}: workflow action normalization must be one-to-one`,
       file,
     });
   }
@@ -637,6 +735,7 @@ export const checkWorkflowYaml = async (
     validateWorkflowJobTimeouts(value, file);
     validateNoRubyShell(value, file);
     validateLocalActionsAfterCheckout(value, file);
+    validateWorkflowActionRevision(value, file);
     validateLocalActionReferences({
       value,
       root,
@@ -675,6 +774,7 @@ export const checkWorkflowYaml = async (
     const action = await parseWorkflowYaml(file);
     validateNoRubyShell(action, file);
     validateActionMetadata(action, file);
+    validateWorkflowActionRevision(action, file);
     validateLocalActionReferences({ value: action, root, file });
     pushEach(
       artifactDownloads,

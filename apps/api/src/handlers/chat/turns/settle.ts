@@ -32,6 +32,7 @@ import {
 } from "@/api/handlers/chat/chat-schema";
 import {
   type ChatTurnExecution,
+  type ChatTurnLoss,
   ChatTurnNotOwnedError,
   ChatTurnStopRequestedError,
   USER_STOP_OUTCOME,
@@ -189,11 +190,17 @@ export type StreamedTurnPersistence = Result<
   AssistantTurnFailure
 >;
 
+/** What a run that lost its turn settles as: it has nothing to store or count. */
+const SETTLEMENT_OF_LOSS = {
+  "chat-gone": { type: "chat-gone" },
+  "settled-elsewhere": { type: "not-owned" },
+} as const satisfies Record<ChatTurnLoss, ChatTurnStoredSettlement>;
+
 /**
  * What a streamed turn's persistence left: nothing when another execution or
- * the reaper settled the turn first, the failure to report when storing
- * failed, else the stored outcome and, for a completed turn, what its
- * follow-ups read.
+ * the reaper settled the turn first or its chat is gone, the failure to
+ * report when storing failed, else the stored outcome and, for a completed
+ * turn, what its follow-ups read.
  */
 const persistedTurnSettlement = ({
   messages,
@@ -210,9 +217,10 @@ const persistedTurnSettlement = ({
     Result.isError(persistResult) &&
     ChatTurnNotOwnedError.is(persistResult.error)
   ) {
-    // Another execution or the reaper settled the turn first: its outcome
-    // stands, and this run has nothing left to store or count.
-    return Result.ok({ followUps: null, settlement: { type: "not-owned" } });
+    return Result.ok({
+      followUps: null,
+      settlement: SETTLEMENT_OF_LOSS[persistResult.error.loss],
+    });
   }
   if (Result.isError(persistResult)) {
     observeFailure(persistResult.error, {
@@ -740,7 +748,10 @@ export const persistReleasedTurn = async ({
     return Result.ok({ type: "handed-over", turn: released.value });
   }
   if (ChatTurnNotOwnedError.is(released.error)) {
-    return Result.ok({ type: "ended", settlement: { type: "not-owned" } });
+    return Result.ok({
+      type: "ended",
+      settlement: SETTLEMENT_OF_LOSS[released.error.loss],
+    });
   }
   if (!ChatTurnStopRequestedError.is(released.error)) {
     return Result.err(released.error);

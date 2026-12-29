@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -68,7 +68,7 @@ test("every publisher Slovak court type resolves its registered short code", () 
   }
 });
 
-test("every existing jurisdiction retains its court label for arbitrary ECLIs when Spain is added", () => {
+test("every existing jurisdiction retains its court label for arbitrary ECLIs when Spain is added", async () => {
   const countries = CASE_LAW_JURISDICTIONS.filter(
     (country) => country !== "ESP",
   );
@@ -83,7 +83,7 @@ test("every existing jurisdiction retains its court label for arbitrary ECLIs wh
     fc.string().map((suffix) => `ECLI:ES:TC:${suffix}`),
     fc.string().map((code) => `ECLI:ES:${code}:2024:1`),
   );
-  assertProperty(
+  await assertProperty(
     "every existing jurisdiction retains its court label for arbitrary ECLIs when Spain is added",
     fc.property(identifiers, fc.string(), (ecli, name) => {
       // Before Spanish registration, ES was an unknown issuer. Other issuers

@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -191,7 +191,7 @@ describe("holdReadToMentionedEntities", () => {
 
     await assertProperty(
       "names that differ only in case, spacing or Unicode form are the same name",
-      fc.asyncProperty(variantArbitrary, async (otherName) => {
+      fc.property(variantArbitrary, async (otherName) => {
         const held = await holdReadToMentionedEntities({
           toolName: "read_content_across_matters",
           args: { document_id: OTHER_LOAN },

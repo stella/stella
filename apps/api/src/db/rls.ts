@@ -2304,9 +2304,46 @@ const agentSkillBindingReachCheck = (table: string) => sql`(
   ))
 )`;
 
-const agentSkillVisibleCheck = sql`(
-  ${organizationCheck} AND (scope = 'team' OR ${userCheck})
+/** The tiers of `agent_skill_has_tier`, which reads the grants. */
+type AgentSkillTier = "view" | "edit" | "admin";
+
+const agentSkillHasTier = (table: string, tier: AgentSkillTier) =>
+  sql`public.agent_skill_has_tier(${sql.raw(table)}.organization_id, ${sql.raw(table)}.id, '${sql.raw(tier)}')`;
+
+/** The session user wrote the skill. */
+const agentSkillAuthorCheck = (
+  table: string,
+) => sql`${sql.raw(table)}.user_id = (SELECT current_setting(
+  '${sql.raw(SETTING_USER_ID)}', true
+))`;
+
+/**
+ * Who may see a skill: whoever a grant lets view a team skill, and the author
+ * of a private one, where they reach its binding.
+ */
+const agentSkillViewRule = (table: string) => sql`(
+  (
+    (${sql.raw(table)}.scope = 'team' AND (
+      (${sql.raw(table)}.publication = 'published' AND ${agentSkillHasTier(table, "view")})
+      OR ${agentSkillHasTier(table, "edit")}
+    ))
+    OR (${sql.raw(table)}.scope = 'private' AND ${agentSkillAuthorCheck(table)})
+  )
+  AND ${agentSkillBindingReachCheck(table)}
+)`;
+
+// Both SELECT and UPDATE check the new team row before its AFTER trigger
+// grants the author Admin. The stable predicate sees the old private row
+// only during that statement. Later access depends on the grants alone.
+const sharingOwnPublication = sql`(
+  scope = 'team' AND publication = 'published'
+  AND ${agentSkillAuthorCheck("agent_skills")}
+  AND public.agent_skill_sharing_source(id, bound_workspace_id, bound_client_id)
   AND ${agentSkillBindingReachCheck("agent_skills")}
+)`;
+
+const agentSkillVisibleCheck = sql`(
+  ${organizationCheck} AND (${agentSkillViewRule("agent_skills")} OR ${sharingOwnPublication})
 )`;
 
 const organizationManagementRoleValues = sql.raw(
@@ -2362,24 +2399,6 @@ const organizationMemberCheck = sql`${organizationCheck} AND EXISTS (
 export const organizationGroupPolicies = () =>
   managementWritePolicies(organizationMemberCheck);
 
-const skillGrantOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_grants'::regclass)`;
-
-// The owner runs the insert trigger and the online backfill. Application
-// readers never need to look back through a skill's own policies.
-export const agentSkillGrantPolicies = () => [
-  p.pgPolicy("skill_grant_owner", {
-    for: "all",
-    to: "public",
-    using: skillGrantOwner,
-    withCheck: skillGrantOwner,
-  }),
-  p.pgPolicy("skill_grant_select", {
-    for: "select",
-    to: stella,
-    using: organizationMemberCheck,
-  }),
-];
-
 // Internal work is visible to its owner and approvers, never every org member.
 const internalTimeEntryAccessCheck = sql`(
   activity_group = '${sql.raw(TIME_ENTRY_ACTIVITY_GROUP.INTERNAL)}'
@@ -2427,25 +2446,31 @@ export const timeEntryPolicies = () => [
 
 /**
  * Who may write a skill (`table` qualifies its columns):
- * - a team skill: owners and admins, or its author when it is bound to a
- *   matter (a matter member keeps a skill for their own matter);
+ * - `insert`: owners and admins add a team skill, and any member one bound to
+ *   a matter. The new row has no grants yet; its trigger writes them.
+ * - `edit` and `admin`: whoever a grant gives that tier on a team skill.
+ *   Owners and admins hold both without a grant.
  * - a private skill: its author, and only a manager may bind one to a client.
  * Every write also needs the binding's reach, so nobody writes a skill they
  * could not read. Members who can see a team skill propose and comment on it
- * through the child tables instead. Mirrors `canManageSkill`.
+ * through the child tables instead.
  */
-const agentSkillWriteRule = (table: string) => {
+const agentSkillWriteRule = (
+  table: string,
+  write: "insert" | Exclude<AgentSkillTier, "view">,
+) => {
   const column = (name: string) => sql.raw(`${table}.${name}`);
-  const isAuthor = sql`${column("user_id")} = (SELECT current_setting(
-    '${sql.raw(SETTING_USER_ID)}', true
-  ))`;
+  const team =
+    write === "insert"
+      ? sql`(
+        ${organizationManagerCheck}
+        OR (${column("bound_workspace_id")} IS NOT NULL AND ${agentSkillAuthorCheck(table)})
+      )`
+      : agentSkillHasTier(table, write);
   return sql`(
     (
-      (${column("scope")} = 'team' AND (
-        ${organizationManagerCheck}
-        OR (${column("bound_workspace_id")} IS NOT NULL AND ${isAuthor})
-      ))
-      OR (${column("scope")} = 'private' AND ${isAuthor} AND (
+      (${column("scope")} = 'team' AND ${team})
+      OR (${column("scope")} = 'private' AND ${agentSkillAuthorCheck(table)} AND (
         ${column("bound_client_id")} IS NULL OR ${organizationManagerCheck}
       ))
     )
@@ -2453,19 +2478,76 @@ const agentSkillWriteRule = (table: string) => {
   )`;
 };
 
+/**
+ * What the session user may write on an `agent_skills` row, as a condition
+ * for queries: the rule of the row's own policies.
+ */
+export const agentSkillWriteCondition = (
+  tier: Exclude<AgentSkillTier, "view">,
+): SQL => agentSkillWriteRule("agent_skills", tier);
+
+const skillGrantOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_grants'::regclass)`;
+
+/** An admin of the skill manages its grants, a manager those on all skills. */
+// sql-perf-allow: bounded by one grant row; the probe seeks its skill by agent_skills_pkey
+const skillGrantWriteCheck = sql`(${organizationCheck} AND (
+  (skill_id IS NULL AND ${organizationManagerCheck})
+  OR EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = agent_skill_grants.skill_id
+      AND s.organization_id = agent_skill_grants.organization_id
+      AND s.scope = 'team'
+      AND ${agentSkillWriteRule("s", "admin")}
+  )
+))`;
+
+// The owner runs the insert trigger and the online backfill. Application
+// readers never need to look back through a skill's own policies.
+export const agentSkillGrantPolicies = () => [
+  p.pgPolicy("skill_grant_owner", {
+    for: "all",
+    to: "public",
+    using: skillGrantOwner,
+    withCheck: skillGrantOwner,
+  }),
+  p.pgPolicy("skill_grant_select", {
+    for: "select",
+    to: stella,
+    using: organizationMemberCheck,
+  }),
+  p.pgPolicy("skill_grant_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: sql`(${skillGrantWriteCheck} AND created_by = (SELECT current_setting(
+      '${sql.raw(SETTING_USER_ID)}', true
+    )))`,
+  }),
+  p.pgPolicy("skill_grant_update", {
+    for: "update",
+    to: stella,
+    using: skillGrantWriteCheck,
+    withCheck: skillGrantWriteCheck,
+  }),
+  // From this policy on a missing default grant is somebody's decision: the
+  // repair that adds the defaults reads this policy and stops.
+  p.pgPolicy("skill_grant_delete", {
+    for: "delete",
+    to: stella,
+    using: skillGrantWriteCheck,
+  }),
+];
+
 const agentSkillWriteCheck = sql`(
-  ${organizationCheck} AND ${agentSkillWriteRule("agent_skills")}
+  ${organizationCheck} AND ${agentSkillWriteRule("agent_skills", "edit")}
 )`;
 
 const agentSkillInsertCheck = sql`(
-  ${agentSkillWriteCheck} AND ${userCheck}
+  ${organizationCheck} AND ${agentSkillWriteRule("agent_skills", "insert")} AND ${userCheck}
 )`;
 
 /**
- * Rows that hang off a skill (files, revisions, proposals, comments) are
- * visible to whoever can see the skill: every org member for team skills,
- * the owner for private ones, and for a bound skill only where the caller
- * reaches its binding. The reach is stated here rather than inherited from
+ * Published resources and citations are
+ * visible to whoever can see the skill. The rule is stated here rather than inherited from
  * the `agent_skills` select policy, so a change to that policy cannot widen
  * a child table. `tableName` is needed because the correlated subquery must
  * compare against the child row's own organization column.
@@ -2476,10 +2558,7 @@ const agentSkillChildVisibleCheck = (tableName: string) => sql`(
     FROM agent_skills s
     WHERE s.id = skill_id
       AND s.organization_id = ${sql.raw(tableName)}.organization_id
-      AND (s.scope = 'team' OR s.user_id = (SELECT current_setting(
-        '${sql.raw(SETTING_USER_ID)}', true
-      )))
-      AND ${agentSkillBindingReachCheck("s")}
+      AND ${agentSkillViewRule("s")}
   )
 )`;
 
@@ -2488,7 +2567,7 @@ const agentSkillChildWriteCheck = (table: string) => sql`(
     SELECT 1 FROM agent_skills s
     WHERE s.id = skill_id
       AND s.organization_id = ${sql.raw(table)}.organization_id
-      AND ${agentSkillWriteRule("s")}
+      AND ${agentSkillWriteRule("s", "edit")}
   )
 )`;
 
@@ -2519,10 +2598,20 @@ export const agentSkillCitationPolicies = () => [
 ];
 
 const skillBuildOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.skill_builds'::regclass)`;
-const skillBuildCheck = sql`(${organizationCheck} AND ${userCheck})`;
+/** Only the author, with edit access to any skill the build made. */
+// sql-perf-allow: bounded by the author's own builds; the probe seeks each skill by agent_skills_pkey
+const skillBuildCheck = sql`(
+  ${organizationCheck} AND ${userCheck}
+  AND (skill_id IS NULL OR EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = skill_builds.skill_id
+      AND s.organization_id = skill_builds.organization_id
+      AND ${agentSkillWriteRule("s", "edit")}
+  ))
+)`;
 /** A build joins only its author's own chat, and a skill `skillRule` allows. */
 // sql-perf-allow: bounded by one build row; the probes seek its chat by chat_threads_pkey and its skill by agent_skills_pkey
-const skillBuildWriteCheck = (skillRule: SQL) => sql`(
+const skillBuildWriteCheck = sql`(
   ${organizationCheck} AND ${userCheck}
   AND (thread_id IS NULL OR EXISTS (
     SELECT 1 FROM chat_threads ct
@@ -2534,7 +2623,7 @@ const skillBuildWriteCheck = (skillRule: SQL) => sql`(
     SELECT 1 FROM agent_skills s
     WHERE s.id = skill_builds.skill_id
       AND s.organization_id = skill_builds.organization_id
-      ${skillRule}
+      AND ${agentSkillWriteRule("s", "edit")}
   ))
 )`;
 
@@ -2555,14 +2644,13 @@ export const skillBuildPolicies = () => [
     for: "insert",
     to: stella,
     // A build counts in the skill's check state, so its editors add one.
-    withCheck: skillBuildWriteCheck(sql`AND ${agentSkillWriteRule("s")}`),
+    withCheck: skillBuildWriteCheck,
   }),
   p.pgPolicy("skill_build_update", {
     for: "update",
     to: stella,
     using: skillBuildCheck,
-    // An author who may no longer edit the skill still keeps the record.
-    withCheck: skillBuildWriteCheck(sql``),
+    withCheck: skillBuildWriteCheck,
   }),
   p.pgPolicy("skill_build_delete", {
     for: "delete",
@@ -2572,14 +2660,18 @@ export const skillBuildPolicies = () => [
 ];
 
 const skillBlindTestOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.skill_blind_tests'::regclass)`;
-/** The author alone, and only while they can open the matter. */
-const skillBlindTestCheck = sql`(${organizationCheck} AND ${userCheck} AND ${workspaceCheck})`;
-const skillBlindTestInsertCheck = sql`(
+/**
+ * The author alone, while they can open the matter and edit the
+ * skill, whose text a finished test quotes. The skill's own policy decides,
+ * so a deleted skill's tests are nobody's until the sweep removes them.
+ */
+const skillBlindTestCheck = sql`(
   ${organizationCheck} AND ${userCheck} AND ${workspaceCheck}
   AND EXISTS (
     SELECT 1 FROM agent_skills s
     WHERE s.id = skill_blind_tests.skill_id
       AND s.organization_id = skill_blind_tests.organization_id
+      AND ${agentSkillWriteRule("s", "edit")}
   )
 )`;
 
@@ -2599,7 +2691,7 @@ export const skillBlindTestPolicies = () => [
   p.pgPolicy("skill_blind_test_insert", {
     for: "insert",
     to: stella,
-    withCheck: skillBlindTestInsertCheck,
+    withCheck: skillBlindTestCheck,
   }),
   p.pgPolicy("skill_blind_test_update", {
     for: "update",
@@ -2614,7 +2706,18 @@ export const skillBlindTestPolicies = () => [
   }),
 ];
 
+// Child policies read the parent under this same rule. A scoped connection
+// can outlive membership, including for a private skill without a matter.
+const privateSkillMembership = sql`(scope <> 'private' OR (${organizationMemberCheck}))`;
+
 export const agentSkillPolicies = () => [
+  p.pgPolicy("agent_skill_private_membership", {
+    as: "restrictive",
+    for: "all",
+    to: stella,
+    using: privateSkillMembership,
+    withCheck: privateSkillMembership,
+  }),
   p.pgPolicy("agent_skill_select", {
     for: "select",
     to: stella,
@@ -2629,12 +2732,14 @@ export const agentSkillPolicies = () => [
     for: "update",
     to: stella,
     using: agentSkillWriteCheck,
-    withCheck: agentSkillWriteCheck,
+    withCheck: sql`(${agentSkillWriteCheck} OR (${organizationCheck} AND ${sharingOwnPublication}))`,
   }),
   p.pgPolicy("agent_skill_delete", {
     for: "delete",
     to: stella,
-    using: agentSkillWriteCheck,
+    using: sql`(
+      ${organizationCheck} AND ${agentSkillWriteRule("agent_skills", "admin")}
+    )`,
   }),
 ];
 
@@ -2671,7 +2776,7 @@ export const agentSkillDraftPolicies = () => [
   p.pgPolicy("agent_skill_draft_select", {
     for: "select",
     to: stella,
-    using: agentSkillChildVisibleCheck("agent_skill_drafts"),
+    using: agentSkillChildWriteCheck("agent_skill_drafts"),
   }),
   p.pgPolicy("agent_skill_draft_insert", {
     for: "insert",
@@ -2700,7 +2805,7 @@ export const agentSkillDraftFilePolicies = () => [
   p.pgPolicy("agent_skill_draft_file_select", {
     for: "select",
     to: stella,
-    using: agentSkillChildVisibleCheck("agent_skill_draft_files"),
+    using: agentSkillChildWriteCheck("agent_skill_draft_files"),
   }),
   p.pgPolicy("agent_skill_draft_file_insert", {
     for: "insert",
@@ -2729,7 +2834,17 @@ export const agentSkillRevisionPolicies = () => [
   p.pgPolicy("agent_skill_revision_select", {
     for: "select",
     to: stella,
-    using: agentSkillChildVisibleCheck("agent_skill_revisions"),
+    // A suggestion anchors to the published body. Only editors may read
+    // history, and the revision routes also require edit access for metadata.
+    using: sql`(${organizationCheck} AND EXISTS (
+      SELECT 1 FROM agent_skills s
+      WHERE s.id = agent_skill_revisions.skill_id
+        AND s.organization_id = agent_skill_revisions.organization_id
+        AND (
+          ${agentSkillWriteRule("s", "edit")}
+          OR (s.publication = 'published' AND s.body = agent_skill_revisions.body AND ${agentSkillViewRule("s")})
+        )
+    ))`,
   }),
 ];
 
@@ -2737,7 +2852,26 @@ export const agentSkillChildPolicies = (
   tableName: string,
   policyPrefix: string,
 ) => {
-  const visible = agentSkillChildVisibleCheck(tableName);
+  // Check the parent once. Editors can review any suggestion. A reader's
+  // own suggestion also needs its base to remain visible under revision RLS.
+  const visible =
+    tableName === "agent_skill_proposals"
+      ? sql`(${organizationCheck} AND EXISTS (
+        SELECT 1 FROM agent_skills s
+        WHERE s.id = agent_skill_proposals.skill_id
+          AND s.organization_id = agent_skill_proposals.organization_id
+          AND CASE WHEN ${agentSkillWriteRule("s", "edit")} THEN true
+            ELSE agent_skill_proposals.author_id = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
+              AND ${agentSkillViewRule("s")}
+              AND EXISTS (
+                SELECT 1 FROM agent_skill_revisions r
+                WHERE r.id = agent_skill_proposals.base_revision_id
+                  AND r.skill_id = s.id
+                  AND r.organization_id = s.organization_id
+              )
+          END
+      ))`
+      : agentSkillChildWriteCheck(tableName);
   return [
     p.pgPolicy(`${policyPrefix}_select`, {
       for: "select",
@@ -3279,6 +3413,23 @@ export const chatThreadNamePolicies = () => [
     for: "insert",
     to: stella,
     withCheck: chatDerivedThreadWriteCheck(sql`chat_thread_names.thread_id`),
+  }),
+];
+
+/** A co-worker's send reads and extends the thread's placeholders too; a
+ *  reader's never does. */
+export const chatThreadPlaceholderPolicies = () => [
+  p.pgPolicy("chat_thread_placeholder_select", {
+    for: "select",
+    to: stella,
+    using: chatDerivedThreadWriteCheck(sql`chat_thread_placeholders.thread_id`),
+  }),
+  p.pgPolicy("chat_thread_placeholder_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatDerivedThreadWriteCheck(
+      sql`chat_thread_placeholders.thread_id`,
+    ),
   }),
 ];
 

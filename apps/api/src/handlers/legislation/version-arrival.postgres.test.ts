@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { LEGISLATION_IDENTITY_MODES } from "@stll/api-contract/legislation-expression";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
@@ -74,7 +74,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           let act = 0;
           await assertProperty(
             "concurrent legislation versions settle as sequential ones [path %s]",
-            fc.asyncProperty(
+            fc.property(
               arrivals,
               fc.scheduler(),
               async ({ versions, order }, scheduler) => {

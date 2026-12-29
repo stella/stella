@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { MEMORY_CONTENT_MAX_CHARS } from "@stll/api-contract/memory-search";
+
 import { aiMemories } from "@/api/db/schema";
 import { MEMORY_RESOURCE_SET_UPDATES } from "@/api/handlers/memories/realtime";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -35,7 +37,11 @@ const config = {
   body: v.object({
     // The text the person read and confirmed. A memory edited since is
     // refused rather than released unread.
-    content: v.pipe(v.string(), v.minLength(1), v.maxLength(4000)),
+    content: v.pipe(
+      v.string(),
+      v.minLength(1),
+      v.maxLength(MEMORY_CONTENT_MAX_CHARS),
+    ),
   }),
   aggregateMutation: {
     type: "aggregate",

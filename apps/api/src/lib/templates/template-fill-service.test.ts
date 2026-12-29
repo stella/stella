@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareCodeUnit } from "@stll/collation";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -1643,7 +1643,7 @@ const treeClauseBody = (nodes: DirectiveTree[]): ClauseBody =>
 test("filled clause directive trees match template body rendering", async () => {
   await assertProperty(
     "filled clause directive trees match template body rendering",
-    fc.asyncProperty(
+    fc.property(
       fc.array(directiveTreeArbitrary(3), { minLength: 1, maxLength: 3 }),
       fc.record({
         x: fc.boolean(),
@@ -2842,7 +2842,7 @@ describe("clause slot requiredness follows rendering", () => {
   test("clause slot scope follows surviving loop items", async () => {
     await assertProperty(
       "clause slot scope follows surviving loop items",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("block", "inline"),
         fc.array(
           fc.record({
@@ -3211,7 +3211,7 @@ const fillOutcome = async (
 test("a clause body and the equivalent template body fill to the same text and required fields", async () => {
   await assertProperty(
     "a clause body and the equivalent template body fill to the same text and required fields",
-    fc.asyncProperty(
+    fc.property(
       fc.array(requiredTreeArbitrary(2), { minLength: 1, maxLength: 3 }),
       fc.subarray(["f1", "f2", "row.name"]),
       fc.boolean(),

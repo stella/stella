@@ -272,7 +272,7 @@ export const WORKFLOW_PRIVILEGE_ALLOWLIST = {
       ],
     },
     calls:
-      "stella/.github/.github/workflows/npm-independent-release.yml@139bd97a1206fb8da308773a0543690e80551ccf",
+      "stella/.github/.github/workflows/npm-independent-release.yml@a43312a4b9e72a1461684d256f0e98eb5c322a22",
     privileges: {
       write: ["contents", "id-token"],
       secrets: ["STELLA_RELEASE_APP_ID", "STELLA_RELEASE_APP_PRIVATE_KEY"],
@@ -313,6 +313,22 @@ export const WORKFLOW_PRIVILEGE_ALLOWLIST = {
     privileges: {
       write: ["contents", "id-token"],
       secrets: ["AWS_ROLE_ARN_DEPLOY"],
+    },
+  },
+  ".github/workflows/failed-queue-entry.yml:remove": {
+    reason:
+      "a merge-group run of this repository is read as data only; the scripts come from the default branch and the app token only takes a pull request out of the merge queue",
+    covers: WORKFLOW_RUN_WRITE,
+    requires: {
+      conjuncts: [
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+        "github.event.workflow_run.path == '.github/workflows/ci.yml'",
+        "github.event.workflow_run.event == 'merge_group'",
+      ],
+    },
+    privileges: {
+      write: [],
+      secrets: ["PROVENANCE_APP_ID", "PROVENANCE_APP_PRIVATE_KEY"],
     },
   },
   ".github/workflows/ci.yml:database-migrations-check": {

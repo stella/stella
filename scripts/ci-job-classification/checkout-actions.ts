@@ -22,6 +22,19 @@ const REPOSITORY_CHECKOUT_ACTIONS = [
  */
 export const CHECKOUT_RETRY_MINUTES = 6;
 
+/**
+ * The same for a checkout that ends its first download after its own limit:
+ * that limit, the wait of up to 20 s, and a minute for the next download.
+ */
+export const limitedCheckoutRetryMinutes = (
+  inputs: Record<string, unknown>,
+): number | undefined => {
+  const limit = inputs["first-attempt-timeout-seconds"];
+  return typeof limit === "string" && /^[1-9]\d{0,4}$/u.test(limit)
+    ? (Number(limit) + 20 + 60) / 60
+    : undefined;
+};
+
 export const isRepositoryCheckoutAction = (uses: unknown): uses is string =>
   typeof uses === "string" &&
   REPOSITORY_CHECKOUT_ACTIONS.some((prefix) => uses.startsWith(prefix));

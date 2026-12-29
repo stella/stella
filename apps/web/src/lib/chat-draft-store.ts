@@ -17,6 +17,7 @@ import {
   chatDraftDocPlainText,
   chatDraftTextContent,
 } from "@/components/chat/chat-draft-text";
+import type { DraftNotice } from "@/features/chat/draft-notice";
 import { normalizeOptionalArray } from "@/lib/arrays";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
@@ -40,6 +41,11 @@ export type ChatDraftPlace = {
 };
 
 type ChatDraftStore = {
+  noticesByThreadKey: Record<string, DraftNotice>;
+  setDraftNotice: (
+    threadKey: string,
+    key: DraftNotice["key"] | undefined,
+  ) => void;
   /** The composer clears its draft before a send it may get back, so the
    *  draft's matters stay; `dropDraftMatters` ends them. */
   clearDraft: (threadKey: string) => void;
@@ -238,6 +244,24 @@ export const shouldApplyStoredDraftToEditor = ({
 };
 
 export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
+  noticesByThreadKey: {},
+  setDraftNotice: (threadKey, key) =>
+    set((state) => {
+      const { [threadKey]: _previous, ...noticesByThreadKey } =
+        state.noticesByThreadKey;
+      if (!key) {
+        return { noticesByThreadKey };
+      }
+      return {
+        noticesByThreadKey: {
+          ...noticesByThreadKey,
+          [threadKey]: {
+            key,
+            dismiss: () => get().setDraftNotice(threadKey, undefined),
+          },
+        },
+      };
+    }),
   clearDraft: (threadKey) =>
     set((state) => {
       const { [threadKey]: _removed, ...draftsByThreadKey } =
@@ -245,7 +269,9 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
       const { [threadKey]: _filled, ...filledTextByThreadKey } =
         state.filledTextByThreadKey;
 
-      return { draftsByThreadKey, filledTextByThreadKey };
+      const { [threadKey]: _notice, ...noticesByThreadKey } =
+        state.noticesByThreadKey;
+      return { draftsByThreadKey, filledTextByThreadKey, noticesByThreadKey };
     }),
   appendParagraph: (threadKey, text) =>
     set((state) => {

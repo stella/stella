@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -100,7 +100,7 @@ describe("toast lifetime transitions", () => {
       { type: "info", plainTimeout: 4000, richTimeout: 4000 },
     ] as const;
 
-    assertProperty(
+    await assertProperty(
       "pending to terminal states own their dismissal timing",
       fc.property(
         fc.constantFrom(...terminalStates),

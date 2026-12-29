@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -142,8 +142,8 @@ describe("stable block anchors", () => {
     });
   });
 
-  test("stable block anchors are unique, never positional, and keep publisher anchors", () => {
-    assertProperty(
+  test("stable block anchors are unique, never positional, and keep publisher anchors", async () => {
+    await assertProperty(
       "stable block anchors are unique, never positional, and keep publisher anchors",
       fc.property(drafts, (input) => {
         const ast = parse(input);
@@ -164,8 +164,8 @@ describe("stable block anchors", () => {
     );
   });
 
-  test("stable block anchors are a fixed point", () => {
-    assertProperty(
+  test("stable block anchors are a fixed point", async () => {
+    await assertProperty(
       "stable block anchors are a fixed point",
       fc.property(drafts, (input) => {
         const once = withStableBlockAnchors(parse(input));
@@ -175,8 +175,8 @@ describe("stable block anchors", () => {
     );
   });
 
-  test("stable block anchors survive unrelated insertions, removals and reclassification", () => {
-    assertProperty(
+  test("stable block anchors survive unrelated insertions, removals and reclassification", async () => {
+    await assertProperty(
       "stable block anchors survive unrelated insertions, removals and reclassification",
       fc.property(
         drafts,
@@ -213,8 +213,8 @@ describe("stable block anchors", () => {
   });
 });
 
-test("suffixes match the restarting allocator", () => {
-  assertProperty(
+test("suffixes match the restarting allocator", async () => {
+  await assertProperty(
     "suffixes match the restarting allocator",
     fc.property(
       fc.array(fc.constantFrom("Appeal", "Dismissed", "Granted"), {

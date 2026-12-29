@@ -1172,6 +1172,7 @@ const ListCreateItemForm = ({
           onChange={setDay}
           placeholderLabel={t("workspaces.lists.addDate")}
           value={day}
+          yearlessDate="latest"
           variant="field"
         />
       )}

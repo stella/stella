@@ -2,6 +2,7 @@ import { createRef } from "react";
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { InferOk } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
@@ -9,6 +10,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { aiUnavailableResponse } from "@/__fixtures__/ai-availability";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import type { requestAnswerEdit } from "@/features/chat/answer-edit/answer-edit-api";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
 
@@ -297,7 +299,22 @@ test("a rewrite reaches the server on a member's own computer without a cloud mo
       async (input: string | URL | Request, init?: RequestInit) => {
         const request = new Request(input, init);
         requests.push(`${request.method} ${new URL(request.url).pathname}`);
-        return Response.json({ content: "new text", replacement: "new text" });
+        return Response.json({
+          content: {
+            version: 3,
+            data: [{ type: "text", content: "new text" }],
+          },
+          replacement: "new text",
+          edit: {
+            type: "ai_span",
+            start: 0,
+            end: SELECTED_TEXT.length,
+            instruction: "Say it shorter",
+            model: "fixture-model",
+            keySource: "member_computer",
+          },
+          ranOn: { target: "desktop", harness: "claude-code" },
+        } satisfies InferOk<Awaited<ReturnType<typeof requestAnswerEdit>>>);
       },
       { preconnect: () => undefined },
     ),
@@ -316,6 +333,10 @@ test("a rewrite reaches the server on a member's own computer without a cloud mo
     expect(
       requests.filter((request) => request.endsWith("/span-edit")),
     ).toHaveLength(1),
+  );
+  const preview = await view.findByRole("dialog");
+  await waitFor(() =>
+    expect(preview.querySelector("ins")?.textContent).toBe("new"),
   );
 });
 

@@ -10,6 +10,7 @@ export const PlaybooksBreadcrumb = () => {
   return (
     <DetailBreadcrumb
       label={t("common.playbooks")}
+      listOnly
       open={open}
       to="/knowledge/playbooks"
     />

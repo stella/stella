@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
@@ -195,10 +195,10 @@ describe("chat message markdown serializer", () => {
     expect(text).toBe("and [Doc B](#stella-entity=ws_ok:ent_2).");
   });
 
-  test("keeps distinct opaque mention identity tuples", () => {
+  test("keeps distinct opaque mention identity tuples", async () => {
     const segment = fc.stringMatching(/^[a-z0-9]{1,12}$/u);
 
-    assertProperty(
+    await assertProperty(
       "keeps distinct opaque mention identity tuples",
       fc.property(segment, segment, segment, (a, b, c) => {
         const firstWorkspaceId = a;

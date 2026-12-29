@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -212,8 +212,8 @@ const backslashWord = fc.tuple(
   fc.option(fc.integer({ min: -32_768, max: 32_767 }), { nil: undefined }),
 );
 
-test("one backslashed word inserted into court text never makes it residue", () => {
-  assertProperty(
+test("one backslashed word inserted into court text never makes it residue", async () => {
+  await assertProperty(
     "one backslashed word inserted into court text never makes it residue",
     fc.property(
       courtText,
@@ -229,8 +229,8 @@ test("one backslashed word inserted into court text never makes it residue", () 
   );
 });
 
-test("an RTF signature after court text is always residue", () => {
-  assertProperty(
+test("an RTF signature after court text is always residue", async () => {
+  await assertProperty(
     "an RTF signature after court text is always residue",
     fc.property(fc.string({ unit: "grapheme", maxLength: 80 }), (text) => {
       const appended = `${text} {\\rtf1`;

@@ -388,7 +388,6 @@ test("merge-group and armed PR proofs always build; merge groups never look up r
   );
   const steps = jobs["desktop-windows-dry-run"]?.steps ?? [];
   for (const name of [
-    "Stamp dry-run metadata",
     "Restore Rust dependencies and build artifacts",
     "Fetch Rust dependencies",
     "Exercise Windows desktop release build",
@@ -409,6 +408,7 @@ test("merge-group and armed PR proofs always build; merge groups never look up r
             values: {
               "github.event_name": event,
               "steps.receipt.outputs.reused": reused,
+              "steps.saved-build.outputs.missing": "",
             },
           }),
           `${name}: ${event}, reused=${reused}`,
@@ -433,4 +433,107 @@ test("merge-group and armed PR proofs always build; merge groups never look up r
   expect(upload?.with?.["name"]).toBe(
     `desktop-windows-dry-run-\${{ steps.receipt.outputs.key }}`,
   );
+});
+
+test("main rebuilds behind a reused receipt only when the Rust cache is certainly gone", () => {
+  const { jobs } = v.parse(
+    v.object({
+      jobs: v.looseObject({
+        "desktop-windows-dry-run": v.object({
+          steps: v.array(v.looseObject({ name: v.optional(v.string()) })),
+        }),
+      }),
+    }),
+    Bun.YAML.parse(
+      readFileSync(
+        new URL("../.github/workflows/ci.yml", import.meta.url),
+        "utf-8",
+      ),
+    ),
+  );
+  const { steps } = jobs["desktop-windows-dry-run"];
+  const lookup = v.parse(
+    v.looseObject({
+      if: v.string(),
+      run: v.string(),
+      env: v.object({ CACHE_KEY: v.string() }),
+      "continue-on-error": v.literal(true),
+    }),
+    steps.find(
+      ({ name }) => name === "Check that main still has the Rust build cache",
+    ),
+  );
+  const restore = v.parse(
+    v.looseObject({ if: v.string(), with: v.looseObject({ key: v.string() }) }),
+    steps.find(
+      ({ name }) => name === "Restore Rust dependencies and build artifacts",
+    ),
+  );
+  expect(lookup.env.CACHE_KEY).toBe(restore.with.key);
+  for (const [ref, reused, runs] of [
+    ["refs/heads/main", "true", true],
+    ["refs/heads/main", "", false],
+    ["refs/heads/feature", "true", false],
+  ] as const) {
+    expect(
+      evaluate(lookup.if, {
+        values: { "github.ref": ref, "steps.receipt.outputs.reused": reused },
+      }),
+    ).toBe(runs);
+  }
+
+  const root = mkdtempSync(path.join(tmpdir(), "windows-cache-"));
+  try {
+    mkdirSync(path.join(root, "scripts"));
+    writeFileSync(
+      path.join(root, "scripts/gh-retry.sh"),
+      `[[ "$RESPONSE" == failed ]] && exit 1
+while [[ "$1" != --jq ]]; do shift; done
+jq "$2" <<< "$RESPONSE"
+`,
+    );
+    const entry = (name: string) =>
+      JSON.stringify({ actions_caches: [{ key: name }] });
+    for (const [response, missing, warns] of [
+      [entry("rust-1"), false, false],
+      // The API matches key prefixes; only the exact key counts.
+      [entry("rust-1-longer"), true, false],
+      ['{"actions_caches":[]}', true, false],
+      ['{"message":"unavailable"}', false, true],
+      ["failed", false, true],
+    ] as const) {
+      const output = path.join(root, "output");
+      writeFileSync(output, "");
+      const { exitCode, stdout } = Bun.spawnSync(
+        ["bash", "-e", "-o", "pipefail", "-c", lookup.run],
+        {
+          cwd: root,
+          env: {
+            PATH: String(process.env["PATH"]),
+            CACHE_KEY: "rust-1",
+            GITHUB_OUTPUT: output,
+            GITHUB_REPOSITORY: "stella/stella",
+            RESPONSE: response,
+          },
+        },
+      );
+      expect(exitCode, response).toBe(0);
+      expect(stdout.toString().includes("::warning"), response).toBe(warns);
+      expect(readFileSync(output, "utf-8"), response).toBe(
+        missing ? "missing=true\n" : "",
+      );
+      expect(
+        evaluate(restore.if, {
+          values: {
+            "github.event_name": "schedule",
+            "steps.receipt.outputs.reused": "true",
+            "steps.saved-build.outputs.missing": missing ? "true" : "",
+          },
+        }),
+        response,
+      ).toBe(missing);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

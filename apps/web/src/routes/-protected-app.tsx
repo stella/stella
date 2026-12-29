@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { useMatch } from "@tanstack/react-router";
+import { useMatch, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -45,7 +45,6 @@ import { toggleInspectorPane } from "@/components/inspector/inspector-tab-select
 import { getInspectorTabWorkspaceId } from "@/components/inspector/inspector-tab-workspace";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
-import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-draft-leave-confirmation";
 import { newChatMatterScope } from "@/components/inspector/new-chat-scope";
 import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-storage";
 import { InspectorPanelPending } from "@/components/inspector/registered-inspector-view";
@@ -53,6 +52,7 @@ import {
   DeclineInspectorPaneContext,
   useRouteInspectorReservation,
 } from "@/components/inspector/route-inspector-entry";
+import { TabDraftLeaveConfirmation } from "@/components/inspector/tab-draft-leave-confirmation";
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
 import { useInspectorScopeAttached } from "@/components/inspector/use-inspector-scope-attached";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
@@ -60,7 +60,10 @@ import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-
 import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
 import { NotificationBell } from "@/components/notification-bell";
 import { QuickEntry } from "@/components/quick-entry";
-import { AIAvailabilityProvider } from "@/components/require-ai-key";
+import {
+  AIAvailabilityProvider,
+  useMayChangeAISettings,
+} from "@/components/require-ai-key";
 import { SelfhostUpdateBanner } from "@/components/selfhost-update-banner";
 import { ShortcutEchoHud } from "@/components/shortcut-echo-hud";
 import {
@@ -87,6 +90,7 @@ import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { ChromeHeaderActionsSlot } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { toAuthClientError } from "@/lib/errors/auth";
+import { setAISettingsWay } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -302,8 +306,9 @@ const ProtectedAppFrameInner = ({
             <AIAvailabilityProvider>
               <ChatEditorProvider>
                 <GlobalChatMentionRegistration />
+                <AISettingsWay />
                 <PlaybookPaneLeaveConfirmation />
-                <MarkdownDraftLeaveConfirmation />
+                <TabDraftLeaveConfirmation />
                 <DragAndDropLiveRegion />
                 <WorkspaceFrame
                   composition="host-responsive"
@@ -355,6 +360,26 @@ const ProtectedAppFrameInner = ({
 
 function GlobalChatMentionRegistration() {
   useGlobalChatMentionRegistration();
+
+  return null;
+}
+
+/** Gives notices, which show outside this frame, the way to the AI settings. */
+function AISettingsWay() {
+  const navigate = useNavigate();
+  const mayChangeSettings = useMayChangeAISettings();
+  useExternalSyncEffect(() => {
+    if (!mayChangeSettings) {
+      return undefined;
+    }
+    setAISettingsWay(() =>
+      detached(
+        navigate({ to: "/settings/organization/ai" }),
+        "protected-app.open-ai-settings",
+      ),
+    );
+    return () => setAISettingsWay(null);
+  }, [mayChangeSettings, navigate]);
 
   return null;
 }
@@ -442,7 +467,7 @@ function ProtectedContent() {
   const chromeActions = (
     <ContextMenuSurface onOpenContextMenu={handleIconRowContextMenu}>
       <div className="ms-auto flex shrink-0 items-center gap-0.5">
-        <GlobalTimer />
+        <GlobalTimer mode={isMobile ? "chip" : "reporting"} />
         {/* Routes publish their actions (a matter's upload and menu, a chat's
             threads and + New chat) here via a portal, so they close the row
             without this shell importing any of their slices. */}

@@ -13,11 +13,12 @@ import {
   DeepLQuotaError,
   DeepLRateLimitError,
   fetchTargetLanguages,
-  maskDeepLKey,
   resolveDeepLBaseUrl,
 } from "@/api/lib/deepl/deepl";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+
+import { isServiceKeyMask, SAVED_SERVICE_KEY_MASK } from "./service-key-mask";
 
 const FREE_BASE_URL = "https://api-free.deepl.com";
 
@@ -50,7 +51,7 @@ const updateDeepLKey = createSafeRootHandler(
   async function* ({ safeDb, session, body, recordAuditEvent }) {
     const apiKey = body.apiKey.trim();
 
-    if (apiKey.length === 0) {
+    if (apiKey.length === 0 || isServiceKeyMask(apiKey)) {
       return Result.err(
         new HandlerError({ status: 400, message: "API key is required" }),
       );
@@ -138,7 +139,7 @@ const updateDeepLKey = createSafeRootHandler(
     );
 
     return Result.ok({
-      apiKeyMasked: maskDeepLKey(apiKey),
+      apiKeyMasked: SAVED_SERVICE_KEY_MASK,
       tier:
         resolveDeepLBaseUrl(apiKey) === FREE_BASE_URL
           ? ("free" as const)

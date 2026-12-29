@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -600,8 +600,8 @@ const blockIndexOf = (
   );
 
 describe("grouping the review queue into changes", () => {
-  test("partitions the queue without reordering it", () => {
-    assertProperty(
+  test("partitions the queue without reordering it", async () => {
+    await assertProperty(
       "partitions the queue without reordering it",
       fc.property(generatedSession, ({ blocks, suggestions }) => {
         const ordered = orderSuggestionsByDocumentPosition(suggestions, blocks);
@@ -618,8 +618,8 @@ describe("grouping the review queue into changes", () => {
     );
   });
 
-  test("only chat deletions of adjacent blocks with one status share a change", () => {
-    assertProperty(
+  test("only chat deletions of adjacent blocks with one status share a change", async () => {
+    await assertProperty(
       "only chat deletions of adjacent blocks with one status share a change",
       fc.property(generatedSession, ({ blocks, suggestions }) => {
         const changes = groupReviewChanges(
@@ -662,8 +662,8 @@ describe("grouping the review queue into changes", () => {
     );
   });
 
-  test("regrouping the grouped queue changes nothing", () => {
-    assertProperty(
+  test("regrouping the grouped queue changes nothing", async () => {
+    await assertProperty(
       "regrouping the grouped queue changes nothing",
       fc.property(generatedSession, ({ blocks, suggestions }) => {
         const changes = groupReviewChanges(
@@ -681,8 +681,8 @@ describe("grouping the review queue into changes", () => {
     );
   });
 
-  test("neighbouring changes could not have been one", () => {
-    assertProperty(
+  test("neighbouring changes could not have been one", async () => {
+    await assertProperty(
       "neighbouring changes could not have been one",
       fc.property(generatedSession, ({ blocks, suggestions }) => {
         const changes = groupReviewChanges(

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { SOURCE_ABSENT_TEXT } from "@stll/case-law-ingestion-core/decision-text";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
@@ -81,8 +81,8 @@ const reason = fc
     return `${cased}${stop}`;
   });
 
-test("a short body without a status code or a page shell is kept as printed", () => {
-  assertProperty(
+test("a short body without a status code or a page shell is kept as printed", async () => {
+  await assertProperty(
     "a short body without a status code or a page shell is kept as printed",
     fc.property(
       fc.oneof(reason, fc.constantFrom("None", "Null", "NONE", "null.")),
@@ -125,8 +125,8 @@ test("the canonical writer distinguishes long status pages from decisions quotin
   expect(payloadCarriesDocument(retained)).toBe(true);
 });
 
-test("a server's default error page is refused as plain text or as a page shell", () => {
-  assertProperty(
+test("a server's default error page is refused as plain text or as a page shell", async () => {
+  await assertProperty(
     "a server's default error page is refused as plain text or as a page shell",
     fc.property(
       statusLine,

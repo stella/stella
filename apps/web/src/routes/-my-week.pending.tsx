@@ -4,17 +4,19 @@ import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace } from "@stll/ui/control-face";
 import { Heading } from "@stll/ui/heading";
-import { PlusIcon } from "@stll/ui/icons";
+import { PlayIcon, PlusIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { WeekNavigatorFace } from "@/components/billing/week-navigator.pending";
 import { plainWeekDate, weekOf } from "@/components/billing/work-week.logic";
+import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
 import {
   MyWeekDaySkeleton,
   MyWeekTotalsSkeleton,
 } from "@/features/my-week/my-week-day.pending";
 import { WeekStripSkeleton } from "@/features/my-week/week-strip.pending";
+import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
 export const MyWeekShell = ({ children }: { children: ReactNode }) => (
@@ -59,6 +61,10 @@ export const MyWeekHeaderFrame = ({
 export const MyWeekPending = framePendingView(() => {
   const date = useSearch({ strict: false, select: (search) => search.date });
   const pendingDate = plainWeekDate(date);
+  const queryClient = usePendingCache();
+  const canLogTime =
+    queryClient !== null &&
+    cachedRoleGrants(queryClient, { timeEntry: ["create"] });
   return (
     <MyWeekShell>
       <MyWeekHeaderFrame
@@ -78,10 +84,18 @@ export const MyWeekPending = framePendingView(() => {
       <ScrollArea className="min-h-0 flex-1">
         <MyWeekDaySkeleton
           action={
-            <ButtonFace size="sm" variant="default">
-              <PlusIcon />
-              <PendingText id="common.logTime" />
-            </ButtonFace>
+            canLogTime && (
+              <>
+                <ButtonFace size="sm" variant="outline">
+                  <PlayIcon />
+                  <PendingText id="billing.startTimer" />
+                </ButtonFace>
+                <ButtonFace size="sm" variant="default">
+                  <PlusIcon />
+                  <PendingText id="common.logTime" />
+                </ButtonFace>
+              </>
+            )
           }
           date={pendingDate}
         />

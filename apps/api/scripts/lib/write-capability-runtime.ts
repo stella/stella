@@ -10,8 +10,9 @@ import { serializeCapabilityJson } from "./capability-shards";
 export const writeCapabilityRuntime = async (
   entries: readonly unknown[],
   root = new URL("../../../../", import.meta.url),
+  outputRoot = root,
 ): Promise<void> => {
-  const directory = new URL("apps/api/src/mcp/generated/", root);
+  const directory = new URL("apps/api/src/mcp/generated/", outputRoot);
   const ids = entries.map((entry) => {
     if (
       typeof entry !== "object" ||
@@ -72,7 +73,7 @@ export const writeCapabilityRuntime = async (
       await rm(new URL(`capability-dispatch/${file}`, directory));
     }
   }
-  await writeCapabilityCatalogRuntime(entries, root);
+  await writeCapabilityCatalogRuntime(entries, outputRoot);
   const dispatchImports = ids
     .map(
       (id, index) =>

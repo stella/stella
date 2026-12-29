@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { decodeHTMLStrict } from "entities";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -63,8 +63,8 @@ test("installing the baseline registry leaves legacy rows current", () => {
   );
 });
 
-test("advancing a rule increases the indexed epoch within its storage bound", () => {
-  assertProperty(
+test("advancing a rule increases the indexed epoch within its storage bound", async () => {
+  await assertProperty(
     "advancing a rule increases the indexed epoch within its storage bound",
     fc.property(
       fc.integer({ min: 0, max: SHARED_TEXT_RULE_MAX_EPOCH - 1 }),
@@ -198,7 +198,7 @@ const baselineOutput = (input: string) => {
   return versionOneRtfSyntax.test(text) ? { refusal: "rtf-syntax" } : { text };
 };
 
-test("the stored candidate predicate covers both directions of RTF rule disagreement", () => {
+test("the stored candidate predicate covers both directions of RTF rule disagreement", async () => {
   const currentOutput = (input: string) => {
     const result = toPlainText(input);
     return result.isOk()
@@ -216,7 +216,7 @@ test("the stored candidate predicate covers both directions of RTF rule disagree
   expect(baselineOutput(discarded)).toEqual({ text: "Body" });
   expect(mayContainRtfResidue(discarded)).toBe(true);
 
-  assertProperty(
+  await assertProperty(
     "the stored candidate predicate covers both directions of RTF rule disagreement",
     fc.property(renderedFixture, (input) => {
       if (!disagrees(input)) {
@@ -233,10 +233,10 @@ test("the stored candidate predicate covers both directions of RTF rule disagree
   );
 });
 
-test("the stored candidate predicate covers every prohibited C0 control", () => {
+test("the stored candidate predicate covers every prohibited C0 control", async () => {
   expect(toPlainText("a\tb\r\nc").isOk()).toBe(true);
 
-  assertProperty(
+  await assertProperty(
     "the stored candidate predicate covers every prohibited C0 control",
     fc.property(
       fc.constantFrom(...prohibitedC0),

@@ -23,6 +23,8 @@ const LIST_TEXT = "The playbook list";
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
 const savedAt = "2026-10-08T08:01:00.000Z";
+let creations = 0;
+let creation: ReturnType<typeof Promise.withResolvers<Response>> | null = null;
 let stored: PlaybookDetailData | null = null;
 const originalFetch = globalThis.fetch;
 // The playbook's own address only: a save answers with its new stamp, and a
@@ -33,6 +35,10 @@ globalThis.fetch = Object.assign(
     const url = new URL(address, "http://localhost:3000");
     const method =
       init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (creation && method === "POST" && url.pathname.endsWith("/playbooks")) {
+      creations += 1;
+      return creation.promise;
+    }
     if (url.pathname.endsWith(`/playbooks/${PLAYBOOK_ID}`) && stored) {
       if (method === "PUT") {
         let body = "";
@@ -76,6 +82,15 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { documentTypesOptions, playbookDetailOptions } =
   await import("@/lib/knowledge/queries");
 const { toSafeId } = await import("@/lib/safe-id");
+const { PlaybooksBreadcrumb } =
+  await import("@/components/breadcrumbs/playbooks-breadcrumb");
+const {
+  guideAnchor,
+  guideReverseBlocked,
+  guideAnchorSelector,
+  GUIDE_REVERSE_BLOCKED_ATTRIBUTE,
+} = await import("@/features/guides/guide-anchor");
+const { GUIDE_ANCHORS } = await import("@/features/guides/guide-anchors");
 const { PlaybookEditor } = await import("./playbook-editor");
 
 const detail = (): PlaybookDetailData => ({
@@ -94,7 +109,10 @@ const detail = (): PlaybookDetailData => ({
 
 /** The Knowledge page's shape: the open playbook is the address's, so
  *  leaving the editor is a navigation back to the list. */
-const mountPage = async ({ edited = true }: { edited?: boolean } = {}) => {
+const mountPage = async ({
+  edited = true,
+  creating = false,
+}: { edited?: boolean; creating?: boolean } = {}) => {
   stored = detail();
   const client = new QueryClient({
     defaultOptions: {
@@ -120,16 +138,28 @@ const mountPage = async ({ edited = true }: { edited?: boolean } = {}) => {
     getParentRoute: () => root,
     path: "/editor",
     component: () => (
-      <PlaybookEditor
-        host={{
-          type: "page",
-          onBack: toList,
-          onSaved: toList,
-          tourAnchors: { back: () => ({}), basics: {}, addPosition: {} },
-        }}
-        organizationId={ORGANIZATION_ID}
-        playbookId={PLAYBOOK_ID}
-      />
+      <>
+        <ol>
+          <PlaybooksBreadcrumb />
+        </ol>
+        <PlaybookEditor
+          host={{
+            type: "page",
+            onBack: toList,
+            onSaved: toList,
+            tourAnchors: {
+              back: (dirty) => ({
+                ...guideAnchor(GUIDE_ANCHORS.playbooksBack),
+                ...guideReverseBlocked(dirty),
+              }),
+              basics: {},
+              addPosition: {},
+            },
+          }}
+          organizationId={ORGANIZATION_ID}
+          playbookId={creating ? null : PLAYBOOK_ID}
+        />
+      </>
     ),
   });
   const list = createRoute({
@@ -151,9 +181,13 @@ const mountPage = async ({ edited = true }: { edited?: boolean } = {}) => {
       </FormattingProvider>
     </IntlProvider>,
   );
-  await waitFor(() =>
-    expect(view.getByDisplayValue(detail().name)).toBeDefined(),
-  );
+  if (creating) {
+    await view.findByLabelText(messages.common.name);
+  } else {
+    await waitFor(() =>
+      expect(view.getByDisplayValue(detail().name)).toBeDefined(),
+    );
+  }
   if (edited) {
     await act(async () => {
       fireEvent.change(view.getByLabelText(messages.common.name), {
@@ -167,26 +201,105 @@ const mountPage = async ({ edited = true }: { edited?: boolean } = {}) => {
 afterEach(() => {
   cleanup();
   stored = null;
+  creation = null;
+  creations = 0;
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
 });
 
-test("Back on an unedited playbook shows the list without asking", async () => {
+test("a new playbook accepts no more edits between creation and leaving", async () => {
+  creation = Promise.withResolvers<Response>();
+  const { view, client } = await mountPage({ creating: true });
+  expect(
+    view
+      .getByRole("button", { name: messages.common.details })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+  const name = view.getByLabelText(messages.common.name);
+  expect(name.closest("[inert]")).toBeNull();
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+  });
+  const busy = name.closest("[inert]") !== null;
+  await act(async () => {
+    creation?.resolve(Response.json({ id: PLAYBOOK_ID, outcome: "created" }));
+  });
+  expect(busy).toBe(true);
+  expect(creations).toBe(1);
+  expect(await view.findByText(LIST_TEXT)).toBeDefined();
+  client.clear();
+});
+
+test("a refused creation leaves the same editable draft and selection", async () => {
+  const pending = Promise.withResolvers<Response>();
+  creation = pending;
+  const { view, client } = await mountPage({ creating: true });
+  const name = view.getByLabelText(messages.common.name);
+  if (!(name instanceof HTMLInputElement)) {
+    throw new TypeError("Expected name input");
+  }
+  const button = view.getByRole("button", { name: messages.common.save });
+  name.focus();
+  name.setSelectionRange(3, 6);
+  await act(async () => {
+    button.focus();
+    fireEvent.click(button);
+  });
+  button.blur();
+  await act(async () => {
+    pending.resolve(Response.json({ message: "Refused" }, { status: 400 }));
+  });
+  expect(name.ownerDocument.activeElement === name).toBe(true);
+  expect([name.selectionStart, name.selectionEnd]).toEqual([3, 6]);
+  expect(name.value).toBe("Edited playbook");
+  expect(name.closest("[inert]")).toBeNull();
+  fireEvent.change(name, { target: { value: "Edited again" } });
+  expect(name.value).toBe("Edited again");
+  client.clear();
+});
+
+test("The Playbooks breadcrumb on an unedited playbook shows the list without asking", async () => {
   const { view, client } = await mountPage({ edited: false });
   await act(async () => {
-    fireEvent.click(view.getByRole("button", { name: messages.common.back }));
+    expect(
+      view
+        .getByRole("button", { name: messages.common.playbooks })
+        .closest("li")?.nextElementSibling,
+    ).toBeNull();
+    const crumb = view.getByRole("button", { name: messages.common.playbooks });
+    expect(
+      crumb.matches(guideAnchorSelector(GUIDE_ANCHORS.playbooksBack)),
+    ).toBe(true);
+    expect(crumb.hasAttribute(GUIDE_REVERSE_BLOCKED_ATTRIBUTE)).toBe(false);
+    expect(
+      view.queryByRole("button", { name: messages.common.back }),
+    ).toBeNull();
+    fireEvent.click(crumb);
   });
   await waitFor(() => expect(view.getByText(LIST_TEXT)).toBeDefined());
   expect(view.queryAllByRole("alertdialog")).toHaveLength(0);
   client.clear();
 });
 
-test("Back on an edited playbook asks once, and Discard shows the list", async () => {
+test("The Playbooks breadcrumb on an edited playbook asks once, and Discard shows the list", async () => {
   const { view, client } = await mountPage();
   await act(async () => {
-    fireEvent.click(view.getByRole("button", { name: messages.common.back }));
+    expect(
+      view
+        .getByRole("button", { name: messages.common.playbooks })
+        .closest("li")?.nextElementSibling,
+    ).toBeNull();
+    const crumb = view.getByRole("button", { name: messages.common.playbooks });
+    expect(
+      crumb.matches(guideAnchorSelector(GUIDE_ANCHORS.playbooksBack)),
+    ).toBe(true);
+    expect(crumb.hasAttribute(GUIDE_REVERSE_BLOCKED_ATTRIBUTE)).toBe(true);
+    expect(
+      view.queryByRole("button", { name: messages.common.back }),
+    ).toBeNull();
+    fireEvent.click(crumb);
   });
   const dialog = await waitFor(() => {
     const open = view.getAllByRole("alertdialog");

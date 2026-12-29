@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -27,7 +27,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         const { sql: client } = openClient({ max: 1 });
         await assertProperty(
           "law proposals stored before the unique index keep their rows",
-          fc.asyncProperty(
+          fc.property(
             fc.array(fc.integer({ min: 0, max: 86_400_000 }), {
               minLength: 2,
               maxLength: 5,

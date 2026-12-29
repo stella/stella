@@ -39,6 +39,7 @@ import {
   chatMessageSearchDocuments,
   chatThreadCompactions,
   chatThreadNames,
+  chatThreadPlaceholders,
   chatThreads,
   chatThreadSearchDocuments,
   chatTurns,
@@ -150,6 +151,7 @@ import {
   documentReferenceCounters,
   matterCounters,
   organizationSettings,
+  organizationToolCredentials,
 } from "./workspace-admin";
 
 export const relations = defineRelations(
@@ -227,6 +229,7 @@ export const relations = defineRelations(
     documentCitations,
     documentProcessingRuns,
     organizationSettings,
+    organizationToolCredentials,
     businessRegistryCredentials,
     anonymizationAllowlistEntries,
     anonymizationBlacklistEntries,
@@ -262,6 +265,7 @@ export const relations = defineRelations(
     chatMessageSearchDocuments,
     chatThreadCompactions,
     chatThreadNames,
+    chatThreadPlaceholders,
     chatThreadSearchDocuments,
     fileChatThreads,
     templateChatThreads,
@@ -1173,6 +1177,7 @@ export const relations = defineRelations(
     organizationSettings: {},
     chatRunOnUserChoices: {},
     citationStyleUserChoices: {},
+    organizationToolCredentials: {},
     businessRegistryCredentials: {},
     anonymizationAllowlistEntries: {},
     anonymizationBlacklistEntries: {},

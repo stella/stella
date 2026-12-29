@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
 import { ADMITTED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
@@ -303,8 +303,8 @@ const anchorOf = ({
     ...(point === undefined ? [] : [`bod_${point}`]),
   ].join("-");
 
-test("the writer and the reader agree: a link answers the filter at every depth it names", () => {
-  assertProperty(
+test("the writer and the reader agree: a link answers the filter at every depth it names", async () => {
+  await assertProperty(
     "the writer and the reader agree: a link answers the filter at every depth it names",
     fc.property(levelArbitrary, (reference) => {
       const { keys } = provisionKeysOfLinks([
@@ -330,8 +330,8 @@ test("the writer and the reader agree: a link answers the filter at every depth 
   );
 });
 
-test("keys of any links are distinct, sorted, bounded, and independent of order", () => {
-  assertProperty(
+test("keys of any links are distinct, sorted, bounded, and independent of order", async () => {
+  await assertProperty(
     "keys of any links are distinct, sorted, bounded, and independent of order",
     fc.property(
       fc.array(
@@ -357,8 +357,8 @@ test("keys of any links are distinct, sorted, bounded, and independent of order"
   );
 });
 
-test("an anchor deeper than a key can hold keeps its shallow prefixes and counts every other level", () => {
-  assertProperty(
+test("an anchor deeper than a key can hold keeps its shallow prefixes and counts every other level", async () => {
+  await assertProperty(
     "an anchor deeper than a key can hold keeps its shallow prefixes and counts every other level",
     fc.property(
       fc.array(fc.constantFrom("a", "1", "iii", "10", "BB"), {
@@ -423,9 +423,9 @@ test("the worst-case key set, as the projection serializes it, fits the passage 
   expect(escaped.dropped).toBe(1);
 });
 
-test("a United States section keeps its hyphen and answers at each paragraph", () => {
+test("a United States section keeps its hyphen and answers at each paragraph", async () => {
   const sections = ["2000e-2", "1983", "78j", "1396a", "300aa-11"] as const;
-  assertProperty(
+  await assertProperty(
     "a United States section keeps its hyphen and answers at each paragraph",
     fc.property(
       fc.constantFrom(...sections),
@@ -502,8 +502,8 @@ const linkFilterAdmits = (
 /** An act whose keys sort before every key of `WORK`. */
 const EARLIER_WORK = "1/2000 Sb.";
 
-test("the filter's terms reach every citing decision however many sections it cites, and decide membership exactly where its keys are complete", () => {
-  assertProperty(
+test("the filter's terms reach every citing decision however many sections it cites, and decide membership exactly where its keys are complete", async () => {
+  await assertProperty(
     "the filter's terms reach every citing decision however many sections it cites, and decide membership exactly where its keys are complete",
     fc.property(
       fc.integer({ min: 0, max: 300 }),

@@ -370,7 +370,7 @@ test("at most the first lines are kept, deduplicated", () => {
   expect(failureLines(many)).toHaveLength(MAX_LINES_PER_STEP);
 });
 
-test.each(["stall", "signal"])(
+test.each(["stall", "signal", "transport"])(
   "typed install %s failures remain infrastructure failures through the digest",
   (failureClass) => {
     const lines = failureLines([
@@ -2584,4 +2584,25 @@ test("only independent changes report a repeated unchanged test, once and from t
     expect(recurringTests(other, [first])).toEqual([]);
     expect(recurringTests(first, [other])).toEqual([]);
   }
+});
+
+test("a batch timeout names its source alongside independent failures", () => {
+  const cause = "API batch timeout: db batch 28/106; files: src/slow.test.ts";
+  const summary = [
+    `@stll/api:test: ${cause}`,
+    "@stll/api:test: Failed API test batches:",
+    "@stll/api:test:   db batch 28/106 (exit 124):",
+    "@stll/api:test:   db batch 13/106 stopped because db batch 28/106 hit its limit",
+  ];
+  expect(failureLines(summary)).toEqual([{ message: cause }]);
+  const lines = failureLines([
+    "@stll/api:test: src/other.test.ts:",
+    "@stll/api:test: (fail) parity > reload [30000ms]",
+    ...summary,
+  ]);
+  expect(lines).toContainEqual({ message: cause });
+  expect(lines.some(({ message }) => message.includes("parity > reload"))).toBe(
+    true,
+  );
+  expect(lines.some(({ message }) => message.includes("13/106"))).toBe(false);
 });

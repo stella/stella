@@ -9,6 +9,7 @@ import {
   desktopMatterCandidatesQuerySchema,
   desktopMatterCandidatesResponseSchema,
   desktopMatterResolveBodySchema,
+  desktopTimeEntryBatchReplySchema,
   desktopTimeEntryBatchSchema,
   desktopTimeEntryBatchStatusRequestSchema,
   desktopTimeEntryBatchStatusSchema,
@@ -137,7 +138,7 @@ test("desktop matter lookups name the reviewed calendar day", () => {
   }
 });
 
-test("batch recovery accepts only a key and distinguishes committed receipts from cancellation", () => {
+test("batch recovery accepts a key with or without the reviewed entries", () => {
   expect(
     v.safeParse(desktopTimeEntryBatchStatusRequestSchema, {
       idempotencyKey: "retry",
@@ -149,7 +150,32 @@ test("batch recovery accepts only a key and distinguishes committed receipts fro
       windowTitle: "private",
     }).success,
   ).toBe(false);
+  expect(
+    v.is(desktopTimeEntryBatchStatusRequestSchema, {
+      idempotencyKey: "retry",
+      entries: [entry],
+    }),
+  ).toBe(true);
+  for (const entries of [[], [{ ...entry, windowTitle: "private" }]]) {
+    expect(
+      v.is(desktopTimeEntryBatchStatusRequestSchema, {
+        idempotencyKey: "retry",
+        entries,
+      }),
+    ).toBe(false);
+  }
   for (const valid of [
+    {
+      type: "committed",
+      verification: "entries_matched",
+      entries: [
+        {
+          id: "entry",
+          matterId: entry.matterId,
+          updatedAt: "2026-10-09T15:00:00.123Z",
+        },
+      ],
+    },
     { type: "cancelled" },
     { type: "committed", entries: [{ id: "entry", matterId: entry.matterId }] },
   ]) {
@@ -159,6 +185,34 @@ test("batch recovery accepts only a key and distinguishes committed receipts fro
   }
   for (const invalid of [
     { type: "missing" },
+    {
+      type: "committed",
+      entries: [
+        {
+          id: "entry",
+          matterId: entry.matterId,
+          updatedAt: "2026-10-09T15:00:00.123Z",
+        },
+      ],
+    },
+    {
+      type: "committed",
+      verification: "entries_matched",
+      entries: [
+        {
+          id: "entry",
+          matterId: entry.matterId,
+          updatedAt: "2026-10-09T15:00:00.1234Z",
+        },
+      ],
+    },
+    { type: "cancelled", verification: "entries_matched" },
+    {
+      type: "committed",
+      entries: [
+        { id: "entry", matterId: entry.matterId, updatedAt: "yesterday" },
+      ],
+    },
     { type: "committed", entries: [] },
     { type: "cancelled", entries: [] },
   ]) {
@@ -205,5 +259,26 @@ test("a day entry's narrative arrives as its start, on one line, within the sche
         ],
       }).success,
     ).toBe(true);
+  }
+});
+
+test("replay and status keep a partial removal distinct from a saved batch", () => {
+  const survivor = { id: "second", matterId: entry.matterId };
+  const removed = {
+    type: "removed",
+    removedEntryIds: ["first"],
+    remaining: [{ ...survivor, index: 1 }],
+  };
+  for (const schema of [
+    desktopTimeEntryBatchReplySchema,
+    desktopTimeEntryBatchStatusSchema,
+  ]) {
+    expect(v.is(schema, removed)).toBe(true);
+    expect(v.is(schema, { ...removed, remaining: [] })).toBe(true);
+    expect(v.is(schema, { ...removed, entries: [survivor] })).toBe(false);
+    expect(v.is(schema, { ...removed, verification: "entries_matched" })).toBe(
+      false,
+    );
+    expect(v.is(schema, { ...removed, removedEntryIds: [] })).toBe(false);
   }
 });

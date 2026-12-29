@@ -37,6 +37,11 @@ const openedSchema = v.object({
   fileName: v.pipe(v.string(), v.minLength(1)),
   resumedFromCheckpoint: v.boolean(),
   baseVersionNumber: v.pipe(v.number(), v.integer()),
+  // A self-hosted server older than this field leaves it out.
+  newerVersionNumber: v.optional(
+    v.nullable(v.pipe(v.number(), v.integer())),
+    null,
+  ),
 });
 
 /** An open edit session; its token changes as checkpoints rotate it. */
@@ -59,6 +64,8 @@ export type OpenedEditSession = EditSession & {
    * it, so they must start from it.
    */
   readonly baseVersionNumber: number;
+  /** The document's current version when a resumed edit started before it. */
+  readonly newerVersionNumber: number | null;
 };
 
 export const sessionPath = (

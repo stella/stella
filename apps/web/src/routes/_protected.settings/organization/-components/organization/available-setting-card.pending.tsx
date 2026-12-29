@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { SwitchFace } from "@stll/ui/control-face";
 import { SettingsRow } from "@stll/ui/settings";
+import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
@@ -58,6 +59,8 @@ type AvailableSettingFrameProps = Pick<
 > & {
   /** The switch. */
   control: ReactNode;
+  detail?: ReactNode;
+  titleInTrigger?: boolean;
   /** Why the switch cannot be turned on, when it cannot. */
   notice?: ReactNode;
 };
@@ -65,6 +68,8 @@ type AvailableSettingFrameProps = Pick<
 /** The setting's row, in both phases. */
 export const AvailableSettingFrame = ({
   control,
+  detail,
+  titleInTrigger = false,
   id,
   notice,
   section,
@@ -77,8 +82,13 @@ export const AvailableSettingFrame = ({
       footer={notice}
       id={id}
       interaction="label"
-      title={<PendingText barClassName="w-48" id={title} />}
+      title={
+        <span className={cn(titleInTrigger && "sr-only")}>
+          <PendingText barClassName="w-48" id={title} />
+        </span>
+      }
     >
+      {detail}
       {control}
     </SettingsRow>
   );

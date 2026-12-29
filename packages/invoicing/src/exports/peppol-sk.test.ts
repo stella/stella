@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -94,6 +94,25 @@ describe("Peppol BIS Billing 3.0 for Slovak sellers", () => {
           .reduce((a, b) => a + b, 0),
       ).toBe(declaredLineTotal);
     }
+  });
+
+  test("keeps the Slovak profile's variable symbol with a foreign account", () => {
+    const xml = contentOf(
+      peppolRecord({
+        number: "2027-001",
+        reference: "PO-7",
+        seller: { ...seller, iban: "DE89370400440532013000" },
+        lines: [
+          {
+            description: "Advice",
+            netAmountMinor: cents(10_000),
+            vatRateBps: 2300,
+          },
+        ],
+      }),
+    );
+    expect(xml).toContain("<cbc:PaymentID>2027001</cbc:PaymentID>");
+    expect(xml).toContain("<cbc:BuyerReference>PO-7</cbc:BuyerReference>");
   });
 
   test("golden: reverse charge carries AE and its VATEX code", () => {
@@ -403,8 +422,8 @@ describe("Peppol BIS Billing 3.0 for Slovak sellers", () => {
     expect(credit).toContain("<cbc:Percent>20</cbc:Percent>");
   });
 
-  test("generated line sets keep document line totals equal at two decimals", () => {
-    assertProperty(
+  test("generated line sets keep document line totals equal at two decimals", async () => {
+    await assertProperty(
       "generated line sets keep document line totals equal at two decimals",
       fc.property(
         fc.array(fc.integer({ min: 1, max: 1_000_000 }), {

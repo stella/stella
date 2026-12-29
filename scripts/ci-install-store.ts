@@ -163,6 +163,19 @@ export const completeInstallStoreKey = ({
   return `bun-complete-store-${STORE_CACHE_VERSION}-${platform}-${arch}-${revision}-${globalStoreMode}-${digest}`;
 };
 
+/**
+ * Whether an install's store travels through the Actions cache. On Linux
+ * unpacking the archive of a full install takes longer than downloading its
+ * packages, so that install always starts cold.
+ */
+export const installStoreArchive = ({
+  flags,
+  platform = process.platform,
+}: Pick<InstallStoreIdentityOptions, "flags" | "platform">) =>
+  platform === "linux" && !flags.some((flag) => flag.startsWith("--filter"))
+    ? "none"
+    : "cached";
+
 export const installStoreRestorePrefix = (key: string) => {
   const separator = key.lastIndexOf("-");
   if (separator === -1) {
@@ -542,12 +555,14 @@ if (import.meta.main) {
     process.env["BUN_INSTALL_GLOBAL_STORE"],
   );
   if (operation === "key" && args.length === 0) {
+    const flags = parseInstallFlags(process.env["STELLA_CI_INSTALL_FLAGS"]);
     const key = completeInstallStoreKey({
       root: process.cwd(),
-      flags: parseInstallFlags(process.env["STELLA_CI_INSTALL_FLAGS"]),
+      flags,
       globalStoreMode,
     });
     console.log(`key=${key}`);
+    console.log(`archive=${installStoreArchive({ flags })}`);
     console.log(`restore-prefix=${installStoreRestorePrefix(key)}`);
     const temporary = process.env["RUNNER_TEMP"];
     if (temporary !== undefined) {

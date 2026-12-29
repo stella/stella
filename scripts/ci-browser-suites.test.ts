@@ -254,6 +254,35 @@ const PLAN_DEFAULTS = {
   marketing_screenshots_required: "true",
 } as const;
 
+test("only failed playground legs upload their own Playwright results", () => {
+  const steps = jobOf("ci-browser").steps ?? [];
+  const index = steps.findIndex(({ id }) => id === "playground");
+  expect(index).toBeGreaterThanOrEqual(0);
+  expect(steps.at(index)?.run).toContain("cd apps/web");
+  expect(steps.at(index)?.run).toContain("test:e2e:ui-playground");
+  const upload = v.parse(
+    v.object({ if: v.string(), uses: v.string(), with: v.unknown() }),
+    steps.at(index + 1),
+  );
+  expect(upload.uses).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/u);
+  expect(upload.with).toEqual({
+    name: `ui-playground-failures-\${{ matrix.suite }}`,
+    path: "apps/web/test-results/",
+    "retention-days": 3,
+    "if-no-files-found": "ignore",
+  });
+  const uploads = (suite: string, outcome: string, failure: boolean) =>
+    evaluate(upload.if, {
+      status: { failure },
+      values: { "matrix.suite": suite, "steps.playground.outcome": outcome },
+    });
+  expect(uploads("playground-1", "failure", true)).toBe(true);
+  expect(uploads("playground-2", "success", false)).toBe(false);
+  expect(uploads("playground-2", "skipped", true)).toBe(false);
+  expect(uploads("playground-1", "failure", false)).toBe(false);
+  expect(uploads("desktop-1", "failure", true)).toBe(false);
+});
+
 test("every Playwright run ci.yml reaches belongs to exactly one browser suite", () => {
   expect(census.invocations.length).toBeGreaterThan(0);
   expect(unclaimed(census)).toEqual([]);

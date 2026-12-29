@@ -26,7 +26,7 @@ import { framePendingView } from "@/routes/-pending-view.logic";
 
 export const CHAT_THREAD_TRANSCRIPT_CLASS = cn(
   CHAT_TRANSCRIPT_COLUMN_CLASS_NAME,
-  "pb-8 @min-[920px]:[--chat-wide-block-measure:min(var(--container-5xl),calc(100cqw_-_9rem))] @min-[1140px]:[--chat-wide-block-measure:calc(100cqw_-_23rem)] @min-[1260px]:[--chat-wide-block-measure:min(var(--container-5xl),calc(100cqw_-_30rem))]",
+  "gap-9 pt-3 pb-4 [--answer-gap-credit:--spacing(9)] @min-[920px]:[--chat-wide-block-measure:min(var(--container-5xl),calc(100cqw_-_9rem))] @min-[1140px]:[--chat-wide-block-measure:calc(100cqw_-_23rem)] @min-[1260px]:[--chat-wide-block-measure:min(var(--container-5xl),calc(100cqw_-_30rem))]",
 );
 
 /** The header's "move to side" control, which narrow screens leave out. */

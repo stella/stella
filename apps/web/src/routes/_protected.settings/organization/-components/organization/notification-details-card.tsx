@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { Switch } from "@stll/ui/switch";
 
 import { usePermissions } from "@/hooks/use-permissions";
@@ -77,15 +78,25 @@ export const OrganizationNotificationDetailsCard = () => {
       view satisfies never;
       return panic("Unhandled organization settings query state");
   }
+  const title = t("settings.organization.notificationDetails.title");
+  const description = t(
+    "settings.organization.notificationDetails.description",
+  );
   // While a change saves, the switch shows the value asked for.
   const hidden = mutation.isPending
     ? mutation.variables
     : view.items.notificationDetailsHidden;
 
   return (
-    <OrganizationNotificationDetailsRow>
+    <OrganizationNotificationDetailsRow
+      title={
+        <DottedDetail title={title} detail={description}>
+          {title}
+        </DottedDetail>
+      }
+    >
       <Switch
-        aria-describedby={NOTIFICATION_DETAILS_ROW_IDS.description}
+        aria-description={description}
         aria-labelledby={NOTIFICATION_DETAILS_ROW_IDS.label}
         checked={hidden}
         disabled={!canEdit || mutation.isPending}

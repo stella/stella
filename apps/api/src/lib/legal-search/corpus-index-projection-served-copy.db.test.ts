@@ -2,7 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -940,7 +940,7 @@ describe("the copy a projection state serves", () => {
     async () => {
       await assertProperty(
         "corpus-projection.served-copy-never-deleted",
-        fc.asyncProperty(
+        fc.property(
           fc.array(command, { minLength: 1, maxLength: 24 }),
           async (commands) => {
             const entityIds = await seedEntities(ENTITIES_PER_RUN);

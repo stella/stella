@@ -2,13 +2,14 @@ import { expect, test } from "bun:test";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
-import { listAdapters } from "./adapters/adapter-registry";
-import { replayCapability } from "./replay";
 import {
   BACKGROUND_REPLAY_LIMITS,
   REPLAY_ENROLMENT,
   validateReplayEnrolment,
-} from "./replay-enrolment";
+} from "@/api/lib/case-law/replay-policy";
+
+import { listAdapters } from "./adapters/adapter-registry";
+import { replayCapability } from "./replay";
 
 test("the committed registry previews the active dry-run sources, and enrolment validates its budget and reviewed dry run", () => {
   // Which sources replay, and how, is the reviewed decision; budgets are

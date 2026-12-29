@@ -13,7 +13,7 @@ import type { PromptSuggestion } from "@/lib/prompts/types";
  *
  * Fixed and few: a reader beside a judgment wants its holding, the law it
  * applied, the authorities it leaned on and the dispute it came from, and the
- * saved-prompt cards (drafting, comparing, redlining a document) answer none
+ * skill cards (drafting, comparing, redlining a document) answer none
  * of that.
  */
 const DECISION_CHAT_PROMPTS = [
@@ -58,6 +58,7 @@ export const useDecisionChatPrompts = (
   }
 
   return DECISION_CHAT_PROMPTS.map(({ id, bodyKey, nameKey }) => ({
+    type: "question",
     id,
     name: t(nameKey),
     body: t(bodyKey),

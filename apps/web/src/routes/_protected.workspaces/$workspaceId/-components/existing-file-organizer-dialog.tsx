@@ -13,6 +13,7 @@ import { compareByLocale } from "@stll/collation";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -940,62 +941,71 @@ const ExistingFileOrganizerBody = ({
         )}
       </DialogPanel>
       <DialogFooter>
-        <Button
-          onClick={() => onOpenChange(false)}
-          type="button"
-          variant="outline"
-        >
-          {t("common.cancel")}
-        </Button>
-        {!hasAiSuggestions && (
-          <CapabilityAction action={ORGANIZE_ACTION} surface="control">
-            {(unavailable) => (
-              <Button
-                className="me-auto"
-                disabled={isGeneratingSuggestions || rows.length === 0}
-                disabledReason={
-                  isGeneratingSuggestions
-                    ? t("common.loading")
-                    : t("workspaces.importOrganizer.noFilesToOrganize")
-                }
-                onClick={() => {
-                  detached(
-                    requestAiSuggestions(),
-                    "existing-file-organizer-dialog.request-ai-suggestions",
-                  );
-                }}
-                type="button"
-                variant="outline"
-                {...unavailable}
-              >
-                {isGeneratingSuggestions ? (
-                  <Loader label={t("common.loading")} size="sm" />
-                ) : (
-                  <SparklesIcon />
+        <DecisionBar
+          footer
+          start={
+            !hasAiSuggestions && (
+              <CapabilityAction action={ORGANIZE_ACTION} surface="control">
+                {(unavailable) => (
+                  <Button
+                    disabled={isGeneratingSuggestions || rows.length === 0}
+                    disabledReason={
+                      isGeneratingSuggestions
+                        ? t("common.loading")
+                        : t("workspaces.importOrganizer.noFilesToOrganize")
+                    }
+                    onClick={() => {
+                      detached(
+                        requestAiSuggestions(),
+                        "existing-file-organizer-dialog.request-ai-suggestions",
+                      );
+                    }}
+                    type="button"
+                    variant="outline"
+                    {...unavailable}
+                  >
+                    {isGeneratingSuggestions ? (
+                      <Loader label={t("common.loading")} size="sm" />
+                    ) : (
+                      <SparklesIcon />
+                    )}
+                    {t("workspaces.importOrganizer.generateAi")}
+                  </Button>
                 )}
-                {t("workspaces.importOrganizer.generateAi")}
-              </Button>
-            )}
-          </CapabilityAction>
-        )}
-        <Button
-          disabled={isGeneratingSuggestions || !canApply}
-          disabledReason={
-            isGeneratingSuggestions
-              ? t("common.loading")
-              : t("workspaces.importOrganizer.noChangesToApply")
-          }
-          onClick={() =>
-            detached(
-              applyOnce.run(handleApply),
-              "existing-file-organizer-dialog.apply",
+              </CapabilityAction>
             )
           }
-          type="button"
-        >
-          <Rows3Icon />
-          {t("workspaces.importOrganizer.apply")}
-        </Button>
+          others={[
+            <Button
+              key="cancel"
+              onClick={() => onOpenChange(false)}
+              type="button"
+              variant="outline"
+            >
+              {t("common.cancel")}
+            </Button>,
+          ]}
+          main={
+            <Button
+              disabled={isGeneratingSuggestions || !canApply}
+              disabledReason={
+                isGeneratingSuggestions
+                  ? t("common.loading")
+                  : t("workspaces.importOrganizer.noChangesToApply")
+              }
+              onClick={() =>
+                detached(
+                  applyOnce.run(handleApply),
+                  "existing-file-organizer-dialog.apply",
+                )
+              }
+              type="button"
+            >
+              <Rows3Icon />
+              {t("workspaces.importOrganizer.apply")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );

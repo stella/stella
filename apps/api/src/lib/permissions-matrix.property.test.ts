@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   ORGANIZATION_ROLE_NAMES,
@@ -64,8 +64,8 @@ const ALL_SAMPLE_PERMISSIONS: readonly PermissionInput[] = [
 ];
 
 describe("workspace RBAC and permission-matrix properties", () => {
-  test("role hierarchy is strictly monotonic from external to owner with server-client parity", () => {
-    assertProperty(
+  test("role hierarchy is strictly monotonic from external to owner with server-client parity", async () => {
+    await assertProperty(
       "role hierarchy is strictly monotonic from external to owner with server-client parity",
       fc.property(
         fc.constantFrom(...ALL_SAMPLE_PERMISSIONS),
@@ -95,7 +95,7 @@ describe("workspace RBAC and permission-matrix properties", () => {
     );
   });
 
-  test("unknown and prototype-shaped role names always fail closed", () => {
+  test("unknown and prototype-shaped role names always fail closed", async () => {
     const unknownRoleArb = fc
       .oneof(
         fc.string({ minLength: 0, maxLength: 24 }),
@@ -115,7 +115,7 @@ describe("workspace RBAC and permission-matrix properties", () => {
           !ORGANIZATION_ROLE_NAMES.some((valid) => valid === candidate),
       );
 
-    assertProperty(
+    await assertProperty(
       "unknown and prototype-shaped role names always fail closed",
       fc.property(
         unknownRoleArb,
@@ -127,8 +127,8 @@ describe("workspace RBAC and permission-matrix properties", () => {
     );
   });
 
-  test("billingAccess adds billing read without revoking grants or escalating non-billing privileges", () => {
-    assertProperty(
+  test("billingAccess adds billing read without revoking grants or escalating non-billing privileges", async () => {
+    await assertProperty(
       "billingAccess adds billing read without revoking grants or escalating non-billing privileges",
       fc.property(
         fc.constantFrom(...ORGANIZATION_ROLE_NAMES),
@@ -160,8 +160,8 @@ describe("workspace RBAC and permission-matrix properties", () => {
     );
   });
 
-  test("assignableRoles enforces strict management privilege ceiling", () => {
-    assertProperty(
+  test("assignableRoles enforces strict management privilege ceiling", async () => {
+    await assertProperty(
       "assignableRoles enforces strict management privilege ceiling",
       fc.property(fc.constantFrom(...ORGANIZATION_ROLE_NAMES), (actorRole) => {
         const assignable = assignableRoles(actorRole);

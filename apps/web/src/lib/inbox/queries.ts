@@ -110,6 +110,50 @@ export const inboxItemRef = (row: Pick<InboxItem, "id" | "type">) =>
     ? { type: INBOX_ITEM_TYPE.TASK, taskId: toSafeId<"entity">(row.id) }
     : { type: INBOX_ITEM_TYPE.SIGNAL, signalId: toSafeId<"signal">(row.id) };
 
+/** One item as its list shows it now; null once the list does not hold it. */
+export const inboxItemOptions = ({
+  organizationId,
+  userId,
+  list,
+  item,
+}: {
+  organizationId: string;
+  userId: string;
+  list: InboxList;
+  item: Pick<InboxItem, "id" | "type">;
+}) => {
+  const ref = inboxItemRef(item);
+  return resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...inboxKeys.all(organizationId, userId),
+        "item",
+        list,
+        ref,
+      ] as const,
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.inbox.item.get({
+            query: { ...ref, view: list },
+            fetch: { signal },
+          }),
+        ),
+      staleTime: INBOX_STALE_TIME_MS,
+      refetchInterval: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.SIGNAL,
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.USER,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
+};
+
 export const inboxRecipientOptions = (
   organizationId: string,
   userId: string,

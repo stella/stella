@@ -159,7 +159,7 @@ test("a summary keeps a word that is spelled like a placeholder without its brac
     () => summary,
   );
 
-  await send(`The field EMAIL_ADDRESS_1 holds ${ADDRESS}`, "Noted.");
+  await send(`The field holds ${ADDRESS}`, "Noted.");
   await send("What does it hold?", "An address.");
 
   expect(transcripts).toHaveLength(1);
@@ -167,6 +167,27 @@ test("a summary keeps a word that is spelled like a placeholder without its brac
   expect(model.promptsOf(threadId).at(-1)?.at(0)).toContain(summary);
   await harness.close();
 });
+
+test.each([
+  String.raw`\[EMAIL\_ADDRESS\_1\]`,
+  String.raw`[EMAIL\_ADDRESS\_1]`,
+  String.raw`\[EMAIL_ADDRESS_1\]`,
+])(
+  "a summary that writes a placeholder as %s names its value",
+  async (spelling) => {
+    const { harness, model, send, threadId } = createSummarizedChat(
+      () => `It went to ${spelling}.`,
+    );
+
+    await send(`Write to ${ADDRESS}`, "Done.");
+    await send("Who was it?", "An address.");
+
+    expect(model.promptsOf(threadId).at(-1)?.at(0)).toContain(
+      `It went to ${PLACEHOLDER}.`,
+    );
+    await harness.close();
+  },
+);
 
 test("a placeholder the chat never sent stays text, and no value gets its number", async () => {
   const summary = `Asked [EMAIL_ADDRESS_2], then [EMAIL_ADDRESS _1] and ${PLACEHOLDER}`;

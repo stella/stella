@@ -139,23 +139,19 @@ if (!databaseUrl || !enabled) {
       {
         writer: "a member's document",
         reserve: async (scope: ReservationScope): Promise<unknown> =>
-          await Result.tryPromise({
-            try: async () =>
-              await reserveBufferIntent({
-                ...scope,
-                fileName: "Late.docx",
-                mimeType: DOCX_MIME_TYPE,
-                purpose: "entity_create",
-                purposeData: {
-                  type: "entity_create",
-                  propertyId: createSafeId<"property">(),
-                  reservedFileId: Bun.randomUUIDv7(),
-                },
-                sha256Hex: "0".repeat(64),
-                sizeBytes: 1,
-                userId: mintAuthProviderId<"user">(),
-              }),
-            catch: (cause) => cause,
+          await reserveBufferIntent({
+            ...scope,
+            fileName: "Late.docx",
+            mimeType: DOCX_MIME_TYPE,
+            purpose: "entity_create",
+            purposeData: {
+              type: "entity_create",
+              propertyId: createSafeId<"property">(),
+              reservedFileId: Bun.randomUUIDv7(),
+            },
+            sha256Hex: "0".repeat(64),
+            sizeBytes: 1,
+            userId: mintAuthProviderId<"user">(),
           }),
       },
     ] as const;

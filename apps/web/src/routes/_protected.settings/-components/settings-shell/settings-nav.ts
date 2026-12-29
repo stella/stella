@@ -1,3 +1,7 @@
+import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
+import { memberHasPermissions } from "@stll/permissions";
+import { foldSearchMatchText } from "@stll/text-normalize";
+
 import { rankBySearchQuery } from "@/i18n/search-rank.logic";
 import type { Role } from "@/lib/auth-client";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
@@ -33,6 +37,7 @@ export type SettingsNavAccess = {
   memory: boolean;
   /** Beta features may be switched on this host (dev, staging). */
   beta: boolean;
+  previews: readonly SelfServeFeatureId[];
   /** Time and billing is on for the organization. */
   timeBilling: boolean;
   /** This deployment offers SharePoint, as far as that is known. */
@@ -47,6 +52,8 @@ export type SettingsNavAccess = {
   localRuns: boolean;
   /** The released browser extension connects to this deployment. */
   browserExtension: boolean;
+  /** The member may add a service by address in Library. */
+  addService: boolean;
   /** The organization may check citations. */
   citationCheck: boolean;
   /** Chat's browser works on some websites, as far as is known. */
@@ -82,6 +89,7 @@ const openGate = ({
   practice,
   role,
   timeBilling,
+  previews,
   ...known
 }: SettingsNavAccess): OpenGate => {
   const billing = isBillingSettingsAccessible({
@@ -90,6 +98,17 @@ const openGate = ({
   });
   const open: Record<SettingsGate, boolean> = {
     ...known,
+    personalUsage:
+      known.usage &&
+      role !== undefined &&
+      memberHasPermissions({
+        role,
+        billingAccess: false,
+        permissions: { chat: ["create"] },
+      }),
+    timeBillingPreview: known.beta && previews.includes("time-billing"),
+    activityPreview: known.beta && previews.includes("activity-timeline"),
+    agentsPreview: known.beta && previews.includes("local-agents"),
     billing,
     // Boxes saved outside these countries stay on the General page; only the
     // search does not name them, as reading them for it would cost a request.
@@ -111,7 +130,7 @@ const entryPages = (
   const pages: readonly (SettingsNavPage & Gated)[] =
     entry.type === "group"
       ? entry.sections.flatMap(({ pages: rows }) => [...rows])
-      : [entry];
+      : [entry, ...("detail" in entry ? [entry.detail] : [])];
   return pages.filter(isOpen).map(({ finds, labelKey, names, to, words }) => ({
     to,
     labelKey,
@@ -230,7 +249,9 @@ const settingsFindable = (groups: readonly SettingsNavGroup[]): Findable[] => {
   // A group's own page is found by its name, before the pages behind it.
   const places = entries.flatMap(
     (entry): (SettingsWords & Pick<SettingsNavEntry, "labelKey" | "to">)[] =>
-      entry.pages.length > 1 ? [entry, ...entry.pages] : [...entry.pages],
+      entry.pages.some((page) => page.to === entry.to)
+        ? [...entry.pages]
+        : [entry, ...entry.pages],
   );
   return [
     ...places.map(({ labelKey, names, to, words }): Findable => ({
@@ -273,6 +294,32 @@ type FindSettingsOptions = {
   translate: (key: FindableLabelKey | SettingsWordKey) => string;
 };
 
+export const MOST_ANSWERS_TO_A_WORD = 5;
+
+const WORD_BREAK = /[^\p{L}\p{N}]+/u;
+
+/** Arabic joins conjunctions, prepositions and the article to the noun.
+ * With ل + ال, the written prefix is لل. */
+const matchesWord = (word: string, term: string): boolean => {
+  if (word === term) {
+    return true;
+  }
+  if (!/^\p{Script=Arabic}{2,}$/u.test(term)) {
+    return false;
+  }
+  if (word.endsWith(term)) {
+    return /^[وف]?(?:[بكل]?(?:ال)?|لل)$/u.test(word.slice(0, -term.length));
+  }
+  return term.startsWith("ال") && word.replace(/^[وف]?لل/u, "ال") === term;
+};
+
+const singleWord = (query: string) => {
+  const [first, second] = foldSearchMatchText(query.toWellFormed())
+    .split(WORD_BREAK)
+    .filter(Boolean);
+  return second === undefined ? first : undefined;
+};
+
 /** Every page and setting the member can open that is called or looked for by
  *  what was typed, the best match first; a page comes before a setting that
  *  matches as well. What the menu has no row for (the keyboard shortcuts, and
@@ -281,17 +328,89 @@ export const findSettings = ({
   groups,
   query,
   translate,
-}: FindSettingsOptions): SettingsAnswer[] =>
-  rankBySearchQuery({
-    items: [...settingsFindable(groups), SHORTCUTS, ...settingsElsewhere()],
+}: FindSettingsOptions): SettingsAnswer[] => {
+  const term = singleWord(query);
+  const items = [...settingsFindable(groups), SHORTCUTS, ...settingsElsewhere()]
+    .map(({ answer, labelKey, names = [], words = [] }) => {
+      const title = translate(labelKey);
+      const name = foldSearchMatchText(title);
+      const parts = name.split(WORD_BREAK);
+      const literal = term !== undefined && parts.includes(term);
+      const whole =
+        literal ||
+        (term !== undefined && parts.some((word) => matchesWord(word, term)));
+      const aliases = [...words.map((word) => translate(word)), ...names];
+      // Include a detached spelling too, e.g. الذكاء in للذكاء.
+      const titles = whole && !literal ? [title, term] : [title];
+      return {
+        answer,
+        title,
+        aliases,
+        titles,
+        whole,
+        literal,
+        // Keep “faktura” (invoice) out of “Čas a fakturace”.
+        excluded:
+          labelKey === "common.timeBilling" &&
+          term !== undefined &&
+          !name.startsWith(term) &&
+          !whole,
+      };
+    })
+    .filter(({ excluded }) => !excluded);
+  const ranked = rankBySearchQuery({
+    items,
     query,
     matching: "word-forms",
-    fields: ({ labelKey, names = [], words = [] }) => [
-      translate(labelKey),
-      ...words.map((word) => translate(word)),
-      ...names,
-    ],
-  }).map(({ answer, labelKey }) => ({
+    fields: ({ titles, aliases }) => [...titles, ...aliases],
+  });
+  const result = ({ answer, title }: (typeof items)[number]) => ({
     ...answer,
-    label: translate(labelKey),
-  }));
+    label: title,
+  });
+  if (term === undefined || !ranked.some(({ whole }) => whole)) {
+    return ranked.map(result);
+  }
+
+  // Keep every matching title. Use the remaining places for aliases, so
+  // “VAT number” still finds Seller profiles before more distant matches.
+  const byTitle = rankBySearchQuery({
+    items,
+    query,
+    matching: "word-forms",
+    fields: ({ titles }) => titles,
+  });
+  const titleHits = new Set(byTitle);
+  const aliasHits = ranked.filter((item) => !titleHits.has(item));
+  const priority = (item: (typeof items)[number]) => {
+    if (item.literal) {
+      return 0;
+    }
+    if (item.whole) {
+      return 1;
+    }
+    if (titleHits.has(item)) {
+      return 2;
+    }
+    const names = item.aliases.map((alias) => foldSearchMatchText(alias));
+    if (names.some((name) => matchesWord(name, term))) {
+      return 3;
+    }
+    if (
+      names.some((name) =>
+        name.split(WORD_BREAK).some((word) => matchesWord(word, term)),
+      )
+    ) {
+      return 4;
+    }
+    return 5;
+  };
+  return [...byTitle, ...aliasHits]
+    .map((item) => ({ item, rank: priority(item) }))
+    .toSorted((a, b) => a.rank - b.rank)
+    .filter(
+      ({ item }, index) =>
+        index < MOST_ANSWERS_TO_A_WORD || titleHits.has(item),
+    )
+    .map(({ item }) => result(item));
+};
