@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Załącznik został odrzucony",
         "authenticationFailed": "Uwierzytelnienie dostarczenia nie powiodło się",
+        "checkUnavailable": "Nie udało się jeszcze sprawdzić",
         "malformedMessage": "Nie udało się odczytać wiadomości",
         "messageTooLarge": "Wiadomość jest zbyt duża",
         "revokedAddress": "Adres e-mail został unieważniony",
         "unauthorizedSender": "Nadawca nie ma uprawnień",
         "unknownRecipient": "Nieznany odbiorca"
-      },
-      "title": "Odrzucone wiadomości"
+      }
     },
     "emptyDescription": "E-maile wysłane do tej sprawy są przechowywane tutaj wraz z załącznikami, więc nikt nie musi szukać w skrzynce.",
     "filers": "Nadawcy",

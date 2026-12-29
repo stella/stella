@@ -734,6 +734,7 @@
       "mcpOAuthRegistrationAnswerUnusable": "Šī savienotāja pakalpojums sniedza atbildi, ko lietotne stella nevar izmantot. Lūdziet administratoram pārbaudīt šo savienotāju.",
       "mcpOAuthRegistrationRefused": "Šī savienotāja pakalpojums atteicās reģistrēt lietotni stella. Lūdziet administratoram pārbaudīt šo savienotāju.",
       "notOrganizationMember": "Jūs neesat šīs organizācijas dalībnieks.",
+      "numberSeriesNextNumbersUsed": "Nākamie 1000 numuri, sākot ar šo, jau ir izmantoti. Turpiniet no lielāka.",
       "organizationDataBoxLimitReached": "Šī organizācija ir sasniegusi datu pastkastu limitu. Pirms jaunas pievienošanas noņemiet vienu datu pastkasti.",
       "organizationDataBoxesChanged": "Organizācijas datu pastkastes pa to laiku ir mainījušās. Pārlādējiet lapu un mēģiniet vēlreiz.",
       "organizationLastOwner": "Organizācijai ir jābūt īpašniekam. Vispirms nododiet īpašumtiesības.",

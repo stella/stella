@@ -20,10 +20,16 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import transitionInvoice from "@/api/handlers/invoices/transition";
+import updateNumberSeries from "@/api/handlers/number-series/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { readTakenInvoiceNumbers } from "@/api/lib/billing/invoice-number";
+import type { AuditEvent } from "@/api/lib/audit-log";
+import {
+  isNumberOnOtherInvoice,
+  readTakenInvoiceNumbers,
+} from "@/api/lib/billing/invoice-number";
 import { INVOICE_NUMBER_DUPLICATE_REPAIR } from "@/api/lib/billing/invoice-number-duplicates";
 import { NUMBER_ALLOCATION_OWNER_BACKFILL } from "@/api/lib/billing/number-allocation-owner-backfill";
+import { allocateNumber } from "@/api/lib/billing/number-series";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -38,6 +44,10 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
@@ -438,6 +448,204 @@ if (!databaseUrl || !runPostgres) {
       expect(await stored(second)).toMatchObject({
         status: INVOICE_STATUS.DRAFT,
       });
+    });
+
+    test("an issue takes no number from a series that went to another seller while it waited", async () => {
+      const firm = await seedFirm();
+      const draft = await seedInvoice(firm, { number: null });
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient().sql;
+        const editor = openClient();
+        const issuer = openClient();
+        const pair = {
+          waitingPid: await pidOf(issuer.sql),
+          holdingPid: await pidOf(editor.sql),
+        };
+        const pending: ReturnType<typeof transition>[] = [];
+        try {
+          await createScopedDb(
+            markRlsDatabase(editor.db),
+            [firm.matter],
+            firm.orgId,
+            firm.userId,
+          )(async (tx) => {
+            await tx
+              .update(numberSeries)
+              .set({ sellerProfileId: firm.otherSeller, isDefault: false })
+              .where(eq(numberSeries.id, firm.series));
+            pending.push(transition(firm, draft, { connection: issuer.db }));
+            await waitForBlockedPid(observer, pair);
+          });
+          expect(await Promise.all(pending)).toMatchObject([
+            refusal("conflict"),
+          ]);
+        } finally {
+          await Promise.allSettled(pending);
+        }
+      });
+      expect(await stored(draft)).toMatchObject({
+        invoiceNumber: null,
+        status: INVOICE_STATUS.DRAFT,
+      });
+    });
+
+    type SetNextSequenceOptions = {
+      connection: GatedTestDb;
+      nextSequence: number;
+      events: AuditEvent[];
+    };
+    const setNextSequence = async (
+      firm: Firm,
+      { connection, nextSequence, events }: SetNextSequenceOptions,
+    ) =>
+      await updateNumberSeries.handler(
+        createTestHandlerContext<
+          Parameters<typeof updateNumberSeries.handler>[0]
+        >({
+          params: { numberSeriesId: firm.series },
+          body: { nextSequence },
+          query: {},
+          safeDb: createSafeDb(
+            markRlsDatabase(connection),
+            [],
+            firm.orgId,
+            firm.userId,
+          ),
+          scopedDb: NO_DB,
+          audit: auditRecorderDouble((recorded) => {
+            events.push(...recorded);
+          }),
+          user: { id: firm.userId },
+          memberRole: sessionMemberRole("owner"),
+          session: { activeOrganizationId: firm.orgId },
+        }),
+      );
+
+    test("setting the next number waits for an issue that holds the series, and counts from what it left", async () => {
+      const firm = await seedFirm();
+      const draft = await seedInvoice(firm, { number: null });
+      const events: AuditEvent[] = [];
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient().sql;
+        const issuer = openClient();
+        const editor = openClient();
+        const pair = {
+          waitingPid: await pidOf(editor.sql),
+          holdingPid: await pidOf(issuer.sql),
+        };
+        const pending: ReturnType<typeof setNextSequence>[] = [];
+        try {
+          await createScopedDb(
+            markRlsDatabase(issuer.db),
+            [firm.matter],
+            firm.orgId,
+            firm.userId,
+          )(async (tx) => {
+            const given = await allocateNumber(
+              tx,
+              firm.series,
+              new Date("2026-10-02T00:00:00Z"),
+              { id: draft, sellerProfileId: firm.seller },
+            );
+            expect(given.unwrap().number).toBe("INV-001");
+            pending.push(
+              setNextSequence(firm, {
+                connection: editor.db,
+                nextSequence: 50,
+                events,
+              }),
+            );
+            await waitForBlockedPid(observer, pair);
+          });
+          expect(await Promise.all(pending)).toEqual([{ id: firm.series }]);
+        } finally {
+          await Promise.allSettled(pending);
+        }
+      });
+      // Read before the wait, the old next number would be 1.
+      expect(events).toMatchObject([
+        { changes: { nextSequence: { old: 2, new: 50 } } },
+      ]);
+      expect(await counterOf(firm, firm.series)).toBe(49);
+    });
+
+    test("an issue and a new next number at once never lose each other", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const issuer = openClient().db;
+        const editor = openClient().db;
+        for (let race = 0; race < RACES; race += 1) {
+          const firm = await seedFirm();
+          const draft = await seedInvoice(firm, { number: null });
+          const events: AuditEvent[] = [];
+          const [issued, saved] = await Promise.all([
+            transition(firm, draft, { connection: issuer }),
+            setNextSequence(firm, {
+              connection: editor,
+              nextSequence: 50,
+              events,
+            }),
+          ]);
+          expect(issued).toEqual({ id: draft });
+          expect(saved).toEqual({ id: firm.series });
+          const issuedFirst = (await numberOf(draft)) === "INV-001";
+          expect({
+            number: await numberOf(draft),
+            lastValue: await counterOf(firm, firm.series),
+            changes: events.map(({ changes }) => changes),
+          }).toEqual(
+            issuedFirst
+              ? {
+                  number: "INV-001",
+                  lastValue: 49,
+                  changes: [{ nextSequence: { old: 2, new: 50 } }],
+                }
+              : {
+                  number: "INV-050",
+                  lastValue: 50,
+                  changes: [{ nextSequence: { old: 1, new: 50 } }],
+                },
+          );
+        }
+      });
+    });
+
+    test("whether another invoice has a number is told only about an invoice the member can open", async () => {
+      const firm = await seedFirm();
+      const issuedAt = new Date("2026-10-01T10:00:00Z");
+      const own = await seedInvoice(firm, { number: "SAME-1", issuedAt });
+      const hidden = await seedInvoice(firm, {
+        number: "same -1",
+        matter: firm.hiddenMatter,
+        issuedAt,
+      });
+      const alone = await seedInvoice(firm, { number: "ALONE-1", issuedAt });
+      const ask = async (
+        { orgId, userId }: Pick<Firm, "orgId" | "userId">,
+        invoiceId: SafeId<"invoice">,
+      ) =>
+        await createScopedDb(
+          markRlsDatabase(db),
+          [firm.matter, firm.secondMatter],
+          orgId,
+          userId,
+        )(async (tx) => await isNumberOnOtherInvoice(tx, invoiceId));
+      expect(await ask(firm, own)).toBe(true);
+      expect(await ask(firm, alone)).toBe(false);
+      const stranger = await seedFirm();
+      for (const refused of [
+        { asker: firm, invoice: hidden },
+        { asker: stranger, invoice: own },
+        {
+          asker: { orgId: firm.orgId, userId: stranger.userId },
+          invoice: own,
+        },
+        { asker: firm, invoice: createSafeId<"invoice">() },
+      ]) {
+        const answer = ask(refused.asker, refused.invoice);
+        expect(getPgErrorCode(await rejectionOf(answer))).toBe(
+          PG_ERROR.INSUFFICIENT_PRIVILEGE,
+        );
+      }
     });
 
     test("the repair never holds an invoice while it waits for its credit note", async () => {

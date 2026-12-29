@@ -2555,6 +2555,8 @@
         "function:public.stella_hold_retains_document_suggestion(hold_id uuid, document_ids uuid[]):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.stella_invoice_access(invoice_id uuid, org_id text, matter_id uuid, client_id uuid, source_original_id uuid):EXECUTE:EFFECTIVE",
         "function:public.stella_invoice_access(invoice_id uuid, org_id text, matter_id uuid, client_id uuid, source_original_id uuid):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
+        "function:public.stella_invoice_number_on_other(p_invoice_id uuid):EXECUTE:EFFECTIVE",
+        "function:public.stella_invoice_number_on_other(p_invoice_id uuid):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.stella_matter_has_running_timers(p_workspace_id uuid):EXECUTE:EFFECTIVE",
         "function:public.stella_matter_has_running_timers(p_workspace_id uuid):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.stella_matter_invoice_count(matter_id uuid):EXECUTE:EFFECTIVE",

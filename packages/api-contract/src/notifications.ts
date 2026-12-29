@@ -26,6 +26,7 @@ export const NOTIFICATION_KIND = {
   REPORT_EXPORT_SUCCEEDED: "report_export_succeeded",
   REPORT_EXPORT_FAILED: "report_export_failed",
   LOCAL_RUN_LIMIT_RESET: "local_run_limit_reset",
+  INBOUND_EMAIL_REFUSED: "inbound_email_refused",
   ANNOUNCEMENT: "announcement",
 } as const;
 export type NotificationKind =
@@ -43,6 +44,7 @@ export const NOTIFICATION_KINDS = [
   NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
   NOTIFICATION_KIND.REPORT_EXPORT_FAILED,
   NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET,
+  NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED,
   NOTIFICATION_KIND.ANNOUNCEMENT,
 ] as const satisfies readonly NotificationKind[];
 
@@ -74,6 +76,7 @@ export const STORED_NOTIFICATION_KINDS = [
   NOTIFICATION_KIND.REPORT_EXPORT_FAILED,
   ...RETIRED_NOTIFICATION_KINDS,
   NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET,
+  NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED,
   NOTIFICATION_KIND.ANNOUNCEMENT,
 ] as const satisfies readonly (NotificationKind | RetiredNotificationKind)[];
 
@@ -90,10 +93,11 @@ const NOTIFICATION_KIND_RANK = {
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: 7,
   [NOTIFICATION_KIND.REQUEST_DECLINED]: 8,
   [NOTIFICATION_KIND.REQUEST_REOPENED]: 9,
-  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: 10,
-  [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: 11,
-  [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: 12,
-  [NOTIFICATION_KIND.ANNOUNCEMENT]: 13,
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: 10,
+  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: 11,
+  [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: 12,
+  [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: 13,
+  [NOTIFICATION_KIND.ANNOUNCEMENT]: 14,
 } as const satisfies Record<NotificationKind, number>;
 
 /**
@@ -124,6 +128,7 @@ export const NOTIFICATION_KIND_MESSAGE_KEY = {
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: "reportExportSucceeded",
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: "reportExportFailed",
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: "localRunLimitReset",
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: "inboundEmailRefused",
   [NOTIFICATION_KIND.ANNOUNCEMENT]: "announcement",
 } as const satisfies Record<NotificationKind, string>;
 
@@ -161,6 +166,7 @@ export const listedNotificationKinds = ({
  */
 export const NOTIFICATION_ENTITY_TYPE = {
   CHAT_THREAD: "chat_thread",
+  CORRESPONDENCE_DROP: "correspondence_drop",
   DOCUMENT: "document",
   ENTITY: "entity",
   REPORT_EXPORT: "report_export",
@@ -171,6 +177,7 @@ export type NotificationEntityType =
   (typeof NOTIFICATION_ENTITY_TYPE)[keyof typeof NOTIFICATION_ENTITY_TYPE];
 export const NOTIFICATION_ENTITY_TYPES = [
   NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
+  NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP,
   NOTIFICATION_ENTITY_TYPE.DOCUMENT,
   NOTIFICATION_ENTITY_TYPE.ENTITY,
   NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT,
@@ -185,6 +192,7 @@ export const RETIRED_NOTIFICATION_ENTITY_TYPE = "flow_run";
  *  check lists them. */
 export const STORED_NOTIFICATION_ENTITY_TYPES = [
   NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
+  NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP,
   NOTIFICATION_ENTITY_TYPE.DOCUMENT,
   NOTIFICATION_ENTITY_TYPE.ENTITY,
   RETIRED_NOTIFICATION_ENTITY_TYPE,
@@ -265,6 +273,9 @@ export type NotificationMetadataByKind = TotalMetadataMap<{
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: Record<string, never>;
   // Points at the chat; the reset time already passed when it is filed.
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: Record<string, never>;
+  // Whose email it was: the member's name, or the shared mailbox's address.
+  // Nothing of the email: the matter's list names its attachment and reason.
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: { actorName: string };
   [NOTIFICATION_KIND.ANNOUNCEMENT]: { title: string };
 }>;
 

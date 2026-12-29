@@ -398,6 +398,7 @@
       "SortableHead",
       "Sparkline",
       "StellaMark",
+      "StellaWordmark",
       "StellaWordmarkLatin",
       "TABLE_FIRST_LINE",
       "TOAST_RIGHT_OFFSET_VAR",
@@ -1048,7 +1049,7 @@
       "Skeleton"
     ],
     "./components/stella-mark": ["StellaMark"],
-    "./components/stella-wordmark": ["StellaWordmarkLatin"],
+    "./components/stella-wordmark": ["StellaWordmark", "StellaWordmarkLatin"],
     "./components/table": [
       "SortableHead",
       "TABLE_FIRST_LINE",
@@ -2173,7 +2174,7 @@
     "./split-button": ["SplitButton"],
     "./status-mark": ["StatusMark"],
     "./stella-mark": ["StellaMark"],
-    "./stella-wordmark": ["StellaWordmarkLatin"],
+    "./stella-wordmark": ["StellaWordmark", "StellaWordmarkLatin"],
     "./step-progress": ["StepProgress"],
     "./step-progress-face": ["STEP_FACE_CLASS", "StepProgressFace"],
     "./steps": ["Step", "Steps"],

@@ -53,6 +53,7 @@ const kindEntries = {
   [NOTIFICATION_KIND.CHAT_SHARED]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.TASK_ASSIGNED]: channelSetSchema,
   [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.REQUEST_DECLINED]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.REQUEST_REOPENED]: v.optional(channelSetSchema),

@@ -303,6 +303,7 @@
     "markUnreadFailed": "Vestlust ei õnnestunud lugemata märkida.",
     "maxAttachmentsReached": "Maksimaalselt {count} faili sõnumi kohta",
     "newChat": "Uus vestlus",
+    "noLongerAvailable": "See vestlus pole enam saadaval.",
     "noMatchesDescription": "Ükski vestluse pealkiri ega toimik ei sisalda teksti „{search}”.",
     "noMatchesTitle": "Sobivaid vestlusi pole",
     "openChatWeb": "Ava vestlus veebis",
@@ -727,6 +728,7 @@
     "customer": "Ostja",
     "documentTitle": "{documentType, select, invoice {Arve} creditNote {Kreeditarve} debitNote {Deebetarve} advance {Ettemaksuarve} other {Muu dokument}}",
     "documentTitleNumbered": "{documentType, select, invoice {Arve {number}} creditNote {Kreeditarve {number}} debitNote {Deebetarve {number}} advance {Ettemaksuarve {number}} other {Dokument {number}}}",
+    "dueOn": "Tähtaeg {date}",
     "exemptionReason": "Maksuvabastuse põhjus",
     "formatVersion": "{format}, versioon {version}",
     "grossTotal": "Kokku koos käibemaksuga",
@@ -1135,6 +1137,7 @@
       "chatComment": "<bdi>{actorName}</bdi> kommenteeris vestluses",
       "chatShared": "<bdi>{actorName}</bdi> jagas teiega vestlust",
       "comment": "<bdi>{actorName}</bdi> kommenteeris ülesannet",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-kirja ei salvestatud toimikusse",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> andis teile üksuse edasi",
       "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
       "mention": "<bdi>{actorName}</bdi> mainis teid kommentaaris",
@@ -1176,6 +1179,10 @@
         "comment": {
           "description": "Kui keegi kommenteerib teie ülesannet või ülesannet, mida olete kommenteerinud.",
           "title": "Ülesannete kommentaarid"
+        },
+        "inboundEmailRefused": {
+          "description": "Kui toimikusse saadetud e-kirja ei salvestatud.",
+          "title": "Salvestamata e-kirjad"
         },
         "inboxItemPassedOn": {
           "description": "Kui keegi annab teile üksuse edasi.",
@@ -1528,6 +1535,7 @@
     },
     "priorityTitle": "Prioriteet",
     "readOnly": "See ülesanne pärineb ühendatud kalendrist ja seda ei saa siin muuta.",
+    "renamedMeanwhile": "Ülesanne nimetati vahepeal ümber: {name}. Oma nime kasutamiseks proovige uuesti.",
     "reopen": "Ava uuesti",
     "reopened": "Ülesanne uuesti avatud",
     "retry": "Proovi uuesti",

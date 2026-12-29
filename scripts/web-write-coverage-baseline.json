@@ -175,7 +175,6 @@
   "apps/web/src/lib/workspaces/mutations/views.ts#useReorderViews POST /v1/views/:/reorder": 1,
   "apps/web/src/lib/workspaces/mutations/views.ts#useUpdateView POST /v1/views/:/view/:": 1,
   "apps/web/src/routes/_protected.chat/-components/chat-history.page.tsx#DeleteChatDialog DELETE /v1/chat/threads/:": 1,
-  "apps/web/src/routes/_protected.chat/-components/chat-index.page.tsx#ChatIndexPage PATCH /v1/chat/threads/:": 1,
   "apps/web/src/routes/_protected.chat/-components/chat-thread.page.tsx#useChatWebSearchSeed PATCH /v1/chat/threads/:": 1,
   "apps/web/src/routes/_protected.contacts/-components/bulk-delete.tsx#requestBulkDelete DELETE /v1/contacts": 1,
   "apps/web/src/routes/_protected.contacts/-import-review.tsx#useImportReview/commit PUT /v1/contacts/import": 1,

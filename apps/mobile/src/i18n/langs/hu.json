@@ -303,6 +303,7 @@
     "markUnreadFailed": "A csevegést nem sikerült olvasatlanként megjelölni.",
     "maxAttachmentsReached": "Üzenetenként legfeljebb {count} fájl",
     "newChat": "Új csevegés",
+    "noLongerAvailable": "Ez a csevegés már nem érhető el.",
     "noMatchesDescription": "Egyik csevegés címe vagy ügy sem tartalmazza ezt: „{search}”.",
     "noMatchesTitle": "Nincs egyező csevegés",
     "openChatWeb": "Csevegés megnyitása böngészőben",
@@ -727,6 +728,7 @@
     "customer": "Vevő",
     "documentTitle": "{documentType, select, invoice {Számla} creditNote {Jóváíró számla} debitNote {Terhelési értesítő} advance {Előlegszámla} other {Egyéb bizonylat}}",
     "documentTitleNumbered": "{documentType, select, invoice {Számla: {number}} creditNote {Jóváíró számla: {number}} debitNote {Terhelési értesítő: {number}} advance {Előlegszámla: {number}} other {Bizonylat: {number}}}",
+    "dueOn": "Fizetési határidő: {date}",
     "exemptionReason": "Mentesség oka",
     "formatVersion": "{format}, {version} verzió",
     "grossTotal": "Bruttó végösszeg",
@@ -1135,6 +1137,7 @@
       "chatComment": "<bdi>{actorName}</bdi> megjegyzést írt egy csevegésben",
       "chatShared": "<bdi>{actorName}</bdi> megosztott Önnel egy csevegést",
       "comment": "<bdi>{actorName}</bdi> megjegyzést fűzött egy feladathoz",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: egy e-mail nem került iktatásra",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> továbbadott Önnek egy elemet",
       "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
       "mention": "<bdi>{actorName}</bdi> megemlítette Önt egy hozzászólásban",
@@ -1176,6 +1179,10 @@
         "comment": {
           "description": "Amikor valaki megjegyzést fűz az Ön feladatához vagy olyanhoz, amelyhez Ön is írt megjegyzést.",
           "title": "Megjegyzések feladatokhoz"
+        },
+        "inboundEmailRefused": {
+          "description": "Amikor egy ügynek küldött e-mail nem kerül iktatásra.",
+          "title": "Nem iktatott e-mailek"
         },
         "inboxItemPassedOn": {
           "description": "Amikor valaki továbbad Önnek egy elemet.",
@@ -1528,6 +1535,7 @@
     },
     "priorityTitle": "Prioritás",
     "readOnly": "Ez a feladat egy csatlakoztatott naptárból származik, itt nem módosítható.",
+    "renamedMeanwhile": "A feladatot időközben átnevezték: {name}. Ha a saját nevét szeretné használni, próbálja újra.",
     "reopen": "Újranyitás",
     "reopened": "Feladat újranyitva",
     "retry": "Újra",

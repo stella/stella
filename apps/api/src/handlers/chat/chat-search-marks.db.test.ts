@@ -22,7 +22,10 @@ import {
   CHAT_MESSAGE_REWRITE_KIND,
   CHAT_THREAD_CONTEXT_MODE,
 } from "@stll/api-contract/chat-thread-shares";
-import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
+import {
+  CHAT_THREAD_EXPECTATION,
+  CHAT_THREAD_PLACEHOLDER_TITLE,
+} from "@stll/api-contract/chat-thread-state";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { rootDb, Transaction } from "@/api/db/root";
@@ -501,6 +504,7 @@ const cases: readonly EditCase[] = [
       };
       const thread = saved(
         await loadThread({
+          expectedThread: CHAT_THREAD_EXPECTATION.new,
           ...send,
           initialContextMatterIds: undefined,
           initialDataWorkspaceIds: [],

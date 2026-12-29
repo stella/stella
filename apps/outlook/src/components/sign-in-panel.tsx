@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 
+import { useLocale } from "use-intl";
+
 import { publicSiteUrl } from "@stll/api-contract/public-site";
 import { SetupArrival } from "@stll/ui/setup-arrival";
 import { SetupCover } from "@stll/ui/setup-cover";
-import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { StellaWordmark } from "@stll/ui/stella-wordmark";
 import { Text } from "@stll/ui/text";
 
 import type { Translate } from "@/components/panel";
@@ -64,6 +66,7 @@ export const SignInPanel = ({
   signInUnsupported,
   t,
 }: SignInPanelProps) => {
+  const locale = useLocale();
   const message = signInMessage({ signInState, signInUnsupported });
   return (
     <SetupCover
@@ -71,7 +74,8 @@ export const SignInPanel = ({
         <div className="size-full" style={{ background: AUTH_BACKDROP }} />
       }
       header={
-        <StellaWordmarkLatin
+        <StellaWordmark
+          locale={locale}
           aria-label="stella"
           className="text-foreground h-6 w-auto"
           role="img"

@@ -107,6 +107,7 @@
       "chatComment": "<bdi>{actorName}</bdi> commented in a chat",
       "chatShared": "<bdi>{actorName}</bdi> shared a chat with you",
       "comment": "<bdi>{actorName}</bdi> commented on a task",
+      "inboundEmailRefused": "An email from <bdi>{actorName}</bdi> was not filed",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> passed an item on to you",
       "localRunLimitReset": "The coding agent on your computer can continue your chat",
       "mention": "<bdi>{actorName}</bdi> mentioned you in a comment",
@@ -146,6 +147,10 @@
         "comment": {
           "description": "When someone comments on your task or on one you commented on.",
           "title": "Task comments"
+        },
+        "inboundEmailRefused": {
+          "description": "When an email sent to a matter was not filed.",
+          "title": "Emails not filed"
         },
         "inboxItemPassedOn": {
           "description": "When someone passes an item on to you.",
@@ -651,6 +656,7 @@
         "downloadCodes": "Download as text file",
         "enable": "Enable two-factor authentication",
         "enableOtpDescription": "We sent a verification code to your email. Enter it below to confirm enabling two-factor authentication.",
+        "enableOtpIntro": "We’ll send a code to <email>{emailAddress}</email>. Two-factor sign-in starts after you confirm the code from your authenticator app.",
         "enabledSuccess": "Two-factor authentication enabled",
         "enterCodeToConfirm": "Enter the verification code from your authenticator app to confirm setup.",
         "manualSetupKey": "Setup key",

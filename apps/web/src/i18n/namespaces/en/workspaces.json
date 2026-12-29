@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Attachment rejected",
         "authenticationFailed": "Delivery authentication failed",
+        "checkUnavailable": "Could not be checked yet",
         "malformedMessage": "Message could not be read",
         "messageTooLarge": "Message too large",
         "revokedAddress": "Email address revoked",
         "unauthorizedSender": "Sender not authorized",
         "unknownRecipient": "Unknown recipient"
-      },
-      "title": "Rejected deliveries"
+      }
     },
     "emptyDescription": "Emails sent to this matter are kept here with their attachments, so nobody has to search a mailbox.",
     "filers": "Filers",

@@ -417,3 +417,36 @@ test("plain saved text remains opaque even if it matches the structured draft sh
   expect(decodeDraftContent(new TextEncoder().encode(literal))).toBe(literal);
   expect(() => decodeDraftContent(new Uint8Array([255, 0]))).toThrow(ValiError);
 });
+
+describe("whether a conversation has an accepted message", () => {
+  const started = { ...target, fresh: true };
+
+  test("one opened as new counts as started here until its first is accepted, however often it opens", async () => {
+    const drafts = createChatDrafts(device().storage);
+    expect(drafts.isStartedHere(started)).toBe(true);
+    const first = await mount(drafts, started);
+    expect(drafts.isStartedHere(started)).toBe(true);
+    first.accepted();
+    first.close();
+    expect(drafts.isStartedHere(started)).toBe(false);
+    await mount(drafts, started);
+    expect(drafts.isStartedHere(started)).toBe(false);
+    expect(drafts.isStartedHere({ ...started, threadId: "another" })).toBe(
+      true,
+    );
+  });
+
+  test("one opened from anywhere else is never started here", () => {
+    expect(createChatDrafts(device().storage).isStartedHere(target)).toBe(
+      false,
+    );
+  });
+
+  test("an answer after the session ended keeps nothing of it", async () => {
+    const drafts = createChatDrafts(device().storage);
+    const first = await mount(drafts, started);
+    await drafts.forget("signed-out", session);
+    first.accepted();
+    expect(drafts.isStartedHere(started)).toBe(true);
+  });
+});

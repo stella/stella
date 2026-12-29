@@ -107,6 +107,7 @@
       "chatComment": "<bdi>{actorName}</bdi> comentou em um chat",
       "chatShared": "<bdi>{actorName}</bdi> compartilhou um chat com você",
       "comment": "<bdi>{actorName}</bdi> comentou em uma tarefa",
+      "inboundEmailRefused": "Um e-mail de <bdi>{actorName}</bdi> não foi arquivado",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> repassou um item a você",
       "localRunLimitReset": "O agente de programação do seu computador pode continuar seu chat",
       "mention": "<bdi>{actorName}</bdi> mencionou você em um comentário",
@@ -146,6 +147,10 @@
         "comment": {
           "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",
           "title": "Comentários em tarefas"
+        },
+        "inboundEmailRefused": {
+          "description": "Quando um e-mail enviado a um caso não é arquivado.",
+          "title": "E-mails não arquivados"
         },
         "inboxItemPassedOn": {
           "description": "Quando alguém repassa um item a você.",
@@ -651,6 +656,7 @@
         "downloadCodes": "Baixar como arquivo de texto",
         "enable": "Ativar a autenticação de dois fatores",
         "enableOtpDescription": "Enviamos um código de verificação para o seu e-mail. Insira-o abaixo para confirmar a ativação da autenticação de dois fatores.",
+        "enableOtpIntro": "Enviaremos um código para <email>{emailAddress}</email>. A autenticação de dois fatores será ativada quando você confirmar o código do aplicativo autenticador.",
         "enabledSuccess": "Autenticação de dois fatores ativada",
         "enterCodeToConfirm": "Insira o código de verificação do seu aplicativo autenticador para confirmar a configuração.",
         "manualSetupKey": "Chave de configuração",

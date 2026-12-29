@@ -95,6 +95,7 @@
     "chatComment": "V chate pribudol nový komentár",
     "chatShared": "Niekto s vami zdieľa chat",
     "comment": "K úlohe pribudol nový komentár",
+    "inboundEmailRefused": "E-mail zaslaný do spisu nebol uložený",
     "inboxItemPassedOn": "Bola vám odovzdaná položka",
     "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",
     "mention": "Niekto vás spomenul v komentári",

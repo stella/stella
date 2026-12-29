@@ -37,6 +37,7 @@ import {
   CHAT_TURN_STEERING,
   CHAT_TURN_STEERING_EVENT,
 } from "@stll/api-contract/chat-send-intent";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
 import {
   SSE_HEARTBEAT_FRAME,
   SSE_HEARTBEAT_INTERVAL_MS,
@@ -870,6 +871,7 @@ describe("answering the latest message again", () => {
       threadId: THREAD_ID,
       runId: "run-2",
       sendMode: "rawOverride",
+      expectedThread: "stored",
       shownPlace: { kind: "cloud" },
       message: { id: MESSAGE_ID, role: "user", parts: PARTS },
       turnIntent: "regenerate",
@@ -897,6 +899,7 @@ describe("answering the latest message again", () => {
       runId: "run-2",
       workspaceId: "matter-1",
       sendMode: "anonymized",
+      expectedThread: "stored",
       message: { id: MESSAGE_ID, role: "user", parts: PARTS },
       turnIntent: "regenerate",
     });
@@ -906,6 +909,7 @@ describe("answering the latest message again", () => {
 describe("the send envelope", () => {
   test("names a matter's thread's matter in the forwarded input", () => {
     const body = chatSendBody({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       anonymized: false,
       matterId: "matter-1",
       messageId: MESSAGE_ID,
@@ -921,6 +925,7 @@ describe("the send envelope", () => {
     expect(body).not.toHaveProperty("workspaceId");
     expect(
       chatSendBody({
+        expectedThread: CHAT_THREAD_EXPECTATION.new,
         anonymized: false,
         matterId: undefined,
         messageId: MESSAGE_ID,
@@ -933,6 +938,7 @@ describe("the send envelope", () => {
 
   test("repeats the forwarded input as data and names the message", () => {
     const body = chatSendBody({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       anonymized: false,
       matterId: undefined,
       messageId: MESSAGE_ID,
@@ -945,6 +951,7 @@ describe("the send envelope", () => {
       threadId: THREAD_ID,
       runId: "run-1",
       sendMode: "rawOverride",
+      expectedThread: "new",
       message: {
         id: MESSAGE_ID,
         role: "user",
@@ -972,6 +979,7 @@ describe("the send envelope", () => {
       metadata: { filename: "Lease.pdf" },
     };
     const withText = chatSendBody({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       anonymized: false,
       files: [pdf],
       matterId: undefined,
@@ -992,6 +1000,7 @@ describe("the send envelope", () => {
     ]);
     expect(
       chatSendBody({
+        expectedThread: CHAT_THREAD_EXPECTATION.new,
         anonymized: false,
         files: [pdf],
         matterId: undefined,
@@ -1013,6 +1022,7 @@ describe("the send envelope", () => {
 
   test("keeps a thread that sent anonymized text anonymized", () => {
     const body = chatSendBody({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       anonymized: true,
       matterId: undefined,
       messageId: MESSAGE_ID,
@@ -1071,6 +1081,7 @@ describe("sending a message", () => {
         }),
     );
     const sent = await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       anonymized: false,
       commands: newCommands(),
       fetch,
@@ -1105,6 +1116,7 @@ describe("sending a message", () => {
     expect(calls[0]?.headers["Authorization"]).toBe("Bearer access-0");
     expect(JSON.parse(calls[0]?.body ?? "")).toEqual(
       chatSendBody({
+        expectedThread: CHAT_THREAD_EXPECTATION.new,
         anonymized: false,
         matterId: undefined,
         messageId: MESSAGE_ID,
@@ -1122,6 +1134,7 @@ describe("sending a message", () => {
         : new Response(streamOf([sse(RUN_EVENTS)])),
     );
     const sent = await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       anonymized: false,
       commands: newCommands(),
       fetch,
@@ -1151,6 +1164,7 @@ describe("sending a message", () => {
     const named: string[] = [];
     for (const runTarget of [undefined, CODEX]) {
       await sendChatMessage({
+        expectedThread: CHAT_THREAD_EXPECTATION.new,
         anonymized: false,
         commands,
         fetch,
@@ -1184,6 +1198,7 @@ describe("sending a message", () => {
   test("reports the status of a refused send", async () => {
     const { fetch } = streamingFetch(() => new Response("{}", { status: 409 }));
     const sent = await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       anonymized: false,
       commands: newCommands(),
       fetch,
@@ -1217,6 +1232,7 @@ describe("sending a message", () => {
         ),
     );
     const sent = await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       anonymized: false,
       commands: newCommands(),
       fetch,
@@ -1239,6 +1255,7 @@ describe("sending a message", () => {
       const named: string[] = [];
       const { fetch } = streamingFetch(() => response);
       const sent = await sendChatMessage({
+        expectedThread: CHAT_THREAD_EXPECTATION.new,
         anonymized: false,
         commands: newCommands(),
         fetch,
@@ -1288,6 +1305,7 @@ describe("sending a message", () => {
       );
     const deltas: string[] = [];
     const sent = await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       anonymized: false,
       commands: newCommands(),
       fetch,
@@ -1328,6 +1346,7 @@ describe("a send whose response is lost", () => {
 
   const send = async (fetch: StreamFetch, onTurn = (_turnId: string) => {}) =>
     await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       anonymized: false,
       commands: newCommands(),
       fetch,
@@ -1446,6 +1465,7 @@ describe("what a command that failed is known to have come to", () => {
     };
     const send = async (said: Partial<SaidMessage> = {}) => {
       const sent = await sendChatMessage({
+        expectedThread: CHAT_THREAD_EXPECTATION.new,
         ...thread,
         newMessageId: newId(),
         onMessageId: () => {},
@@ -1540,6 +1560,7 @@ describe("what a command that failed is known to have come to", () => {
     const leaving = new AbortController();
     const posted = Promise.withResolvers<undefined>();
     const sent = sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       ...thread,
       fetch: async () => {
         posted.resolve(undefined);
@@ -1561,6 +1582,7 @@ describe("what a command that failed is known to have come to", () => {
   test("a send left before it went out leaves nothing open", async () => {
     const { commandIds, send, thread } = openPhone([refused(409)]);
     const left = await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       ...thread,
       newMessageId: MESSAGE_ID,
       onMessageId: () => {},
@@ -1576,6 +1598,7 @@ describe("what a command that failed is known to have come to", () => {
   test("a send whose command could not be prepared did not go out", async () => {
     const { commandIds, thread } = openPhone([]);
     const sent = await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       ...thread,
       commands: createChatCommandLedger({
         digest: async () => await Promise.reject(new Error("No digest")),
@@ -1631,6 +1654,7 @@ describe("what a command that failed is known to have come to", () => {
     await send();
     const named: string[] = [];
     await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       ...thread,
       newMessageId: MESSAGE_ID,
       onMessageId: (messageId) => {
@@ -2204,6 +2228,7 @@ test("a 202 queued send response finishes cleanly with queued true", async () =>
       { status: 202 },
     );
   const sent = await sendChatMessage({
+    expectedThread: CHAT_THREAD_EXPECTATION.new,
     anonymized: false,
     commands: createChatCommandLedger({
       digest: async (content) => content,

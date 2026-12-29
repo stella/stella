@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 import assert from "node:assert/strict";
@@ -9,7 +10,7 @@ import { createTestState } from "@stll/test-state";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
 import { INBOUND_MAIL_LIMITS } from "./limits";
-import type { InboundMessageError } from "./message";
+import type { InboundRefusal } from "./message";
 import { parseInboundMessage, parseOneMailbox } from "./message";
 
 const testState = createTestState({ file: import.meta.path, config: {} });
@@ -18,7 +19,7 @@ const parseValidInboundMessage = async (raw: Uint8Array) => {
   const result = await parseInboundMessage(raw);
   expect(result.isOk()).toBe(true);
   if (result.isErr()) {
-    throw result.error;
+    return panic(`Expected a valid inbound message: ${result.error.reason}`);
   }
   return result.value;
 };
@@ -310,7 +311,7 @@ describe("inbound MIME normalization", () => {
       await parseInboundMessageError(await fixture("forged-from.eml")),
     ).toMatchObject({
       reason: "invalidFrom",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
   });
 
   test("normalizes message metadata and sanitizes active HTML", async () => {
@@ -547,7 +548,7 @@ describe("inbound MIME normalization", () => {
       );
       expect(await parseInboundMessageError(raw)).toMatchObject({
         reason: "invalidFrom",
-      } satisfies Partial<InboundMessageError>);
+      } satisfies Partial<InboundRefusal>);
     }
     const absent = await parseValidInboundMessage(
       message("To: matter@example.test\nSubject: Test", "Body"),
@@ -569,14 +570,14 @@ describe("inbound MIME normalization", () => {
     );
     expect(await parseInboundMessageError(raw)).toMatchObject({
       reason: "headersTooLarge",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
   });
 
   test("rejects oversized raw messages and dangerous attachment names", async () => {
     const oversized = new Uint8Array(INBOUND_MAIL_LIMITS.rawBytes + 1);
     expect(await parseInboundMessageError(oversized)).toMatchObject({
       reason: "rawTooLarge",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
 
     const raw = message(
       `${baseHeaders}\nContent-Type: multipart/mixed; boundary=outer`,
@@ -595,7 +596,7 @@ describe("inbound MIME normalization", () => {
     );
     expect(await parseInboundMessageError(raw)).toMatchObject({
       reason: "unsafeAttachment",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
   });
 
   test("enforces decoded attachment and body limits before storage", async () => {
@@ -613,7 +614,7 @@ describe("inbound MIME normalization", () => {
     );
     expect(await parseInboundMessageError(hugeAttachment)).toMatchObject({
       reason: "attachmentTooLarge",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
 
     const hugeBody = message(
       baseHeaders,
@@ -621,7 +622,7 @@ describe("inbound MIME normalization", () => {
     );
     expect(await parseInboundMessageError(hugeBody)).toMatchObject({
       reason: "bodyTooLarge",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
   });
 
   test("rejects executable bytes with a harmless filename", async () => {
@@ -639,7 +640,7 @@ describe("inbound MIME normalization", () => {
     );
     expect(await parseInboundMessageError(raw)).toMatchObject({
       reason: "unsafeAttachment",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
   });
 
   test("content identity excludes the forwarding wrapper", async () => {

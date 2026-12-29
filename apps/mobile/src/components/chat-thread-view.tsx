@@ -1,5 +1,5 @@
 import { Suspense, use, useRef, useState, useTransition } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { Result } from "better-result";
 import { GlassView } from "expo-glass-effect";
@@ -21,6 +21,10 @@ import type {
   QueuedMessageRights,
 } from "@stll/api-contract/chat-thread-seat";
 import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
+import {
+  expectedThreadOf,
+  isMissingThreadGone,
+} from "@stll/api-contract/chat-thread-state";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
@@ -41,6 +45,7 @@ import { useMessageEdit } from "@/components/chat-message-edit";
 import { ChatQueueList } from "@/components/chat-queue-list";
 import type { QueueThreadState } from "@/components/chat-queue-list";
 import { ChatRunsOn } from "@/components/chat-runs-on";
+import { ChatThreadGone, isChatGone } from "@/components/chat-thread-gone";
 import {
   ChatThreadViewOnlyFooter,
   ContinueInOwnChatButton,
@@ -78,7 +83,8 @@ import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { ArrowDownIcon } from "@/icons.gen";
 import { getChatCommands } from "@/native/chat-commands";
-import type { Load } from "@/state/api-request";
+import { getChatDrafts } from "@/native/chat-drafts";
+import type { ApiError, Load } from "@/state/api-request";
 import { steersDraft } from "@/state/chat-attachments";
 import type { ChatDraft, DraftSendMode } from "@/state/chat-attachments";
 import { shownBeforeEdit } from "@/state/chat-edit";
@@ -188,6 +194,47 @@ const readStart = async (thread: ReadThreadOptions) => {
     : null;
 };
 
+/**
+ * What this phone holds of the thread. Only a conversation started here may be
+ * stored by a message; any other is the server's, and one the server does not
+ * find is gone.
+ */
+const useThreadPresence = (isStartedHere: () => boolean) => {
+  const [stored, setStored] = useState(() => !isStartedHere());
+  const [gone, setGone] = useState(false);
+  return {
+    expected: () => expectedThreadOf({ startedHere: isStartedHere() }),
+    gone,
+    isStartedHere,
+    /** The server holds the thread for good. */
+    kept: () => {
+      setStored(true);
+    },
+    /** A read sets out; whether the thread was started here counts from now:
+     *  its first message may be accepted before the read lands without it. */
+    watchRead: () => {
+      const startedHere = isStartedHere();
+      return {
+        found: () => {
+          setGone(false);
+        },
+        missed: (error: ApiError) => {
+          if (isMissingThreadGone({ startedHere }) && isChatGone(error)) {
+            setGone(true);
+          }
+        },
+      };
+    },
+    stored,
+  };
+};
+type ThreadPresence = ReturnType<typeof useThreadPresence>;
+
+type ThreadLoad = Load<ChatMessagesPage> & {
+  /** Whether the thread had no accepted message as the read set out. */
+  startedHere: boolean;
+};
+
 const ThreadVisit = ({
   dictated,
   fresh,
@@ -211,13 +258,22 @@ const ThreadVisit = ({
     setFileDocuments(startFileDocuments());
   });
   const thread = { end, matterId, source, threadId };
-  const loadThread = async (): Promise<Load<ChatMessagesPage>> => {
+  const session = source.session();
+  const isStartedHere = () =>
+    session !== undefined &&
+    getChatDrafts().isStartedHere({ fresh, session, threadId });
+  // Decided as the screen opens: the draft and what it was opened with stay
+  // the same screen's once its first message is accepted.
+  const [opensNew] = useState(isStartedHere);
+  const loadThread = async (): Promise<ThreadLoad> => {
+    const startedHere = isStartedHere();
     const result = await readThread(thread);
-    return { loadedAt: epochMilliseconds(), result };
+    return { loadedAt: epochMilliseconds(), result, startedHere };
   };
-  const [load, setLoad] = useState(async (): Promise<Load<ChatMessagesPage>> =>
-    fresh
+  const [load, setLoad] = useState(async (): Promise<ThreadLoad> =>
+    opensNew
       ? {
+          startedHere: true,
           loadedAt: epochMilliseconds(),
           result: Result.ok({
             ...EMPTY_PAGE,
@@ -226,6 +282,8 @@ const ThreadVisit = ({
         }
       : await loadThread(),
   );
+  // Kept over a reload, which reads a thread this phone just named as well.
+  const presence = useThreadPresence(isStartedHere);
   const [refreshing, startRefresh] = useTransition();
   const reload = () => {
     startRefresh(() => {
@@ -234,7 +292,6 @@ const ThreadVisit = ({
     });
   };
 
-  const session = source.session();
   if (!session) {
     return null;
   }
@@ -249,19 +306,22 @@ const ThreadVisit = ({
         },
         matterId,
         threadId,
-        fresh,
+        fresh: opensNew,
       }}
-      dictated={fresh ? dictated : undefined}
+      dictated={opensNew ? dictated : undefined}
       refreshing={refreshing}
-      shareId={fresh ? shareId : undefined}
+      shareId={opensNew ? shareId : undefined}
     >
       <ThreadMatter value={matterId}>
-        <ThreadSteps value={{ source, threadId, links, fileDocuments, fresh }}>
+        <ThreadSteps
+          value={{ source, threadId, links, fileDocuments, fresh: opensNew }}
+        >
           <Suspense fallback={<Loader style={styles.fill} />}>
             <LoadedThread
               load={load}
               matterId={matterId}
               onReload={reload}
+              presence={presence}
               refreshing={refreshing}
               shareInHeader={shareInHeader}
               soughtCommentId={soughtCommentId}
@@ -279,15 +339,17 @@ const LoadedThread = ({
   load,
   matterId,
   onReload,
+  presence,
   refreshing,
   shareInHeader,
   soughtCommentId,
   source,
   threadId,
 }: {
-  load: Promise<Load<ChatMessagesPage>>;
+  load: Promise<ThreadLoad>;
   matterId: string | undefined;
   onReload: () => void;
+  presence: ThreadPresence;
   refreshing: boolean;
   shareInHeader: boolean;
   soughtCommentId: string | undefined;
@@ -295,9 +357,12 @@ const LoadedThread = ({
   threadId: string;
 }) => {
   const t = useTranslations();
-  const { loadedAt, result } = use(load);
+  const { loadedAt, result, startedHere } = use(load);
 
   if (Result.isError(result)) {
+    if (isMissingThreadGone({ startedHere }) && isChatGone(result.error)) {
+      return <ChatThreadGone />;
+    }
     // The session provider is already returning to sign-in.
     return result.error._tag === "SignedOutError" ? null : (
       <View style={styles.padded}>
@@ -318,6 +383,7 @@ const LoadedThread = ({
       key={loadedAt}
       matterId={matterId}
       onReload={onReload}
+      presence={presence}
       refreshing={refreshing}
       shareInHeader={shareInHeader}
       soughtCommentId={soughtCommentId}
@@ -526,6 +592,7 @@ type ThreadMessagesProps = {
   firstPage: ChatMessagesPage;
   matterId: string | undefined;
   onReload: () => void;
+  presence: ThreadPresence;
   refreshing: boolean;
   shareInHeader: boolean;
   soughtCommentId: string | undefined;
@@ -537,6 +604,7 @@ const ThreadMessages = ({
   firstPage,
   matterId,
   onReload,
+  presence,
   refreshing,
   shareInHeader,
   soughtCommentId,
@@ -544,7 +612,6 @@ const ThreadMessages = ({
   threadId,
 }: ThreadMessagesProps) => {
   const t = useTranslations("chat");
-  const colors = useAppColors();
   const { end } = useSession();
   const {
     access,
@@ -558,6 +625,10 @@ const ThreadMessages = ({
     shared,
   } = useThreadSeat({ firstPage, source });
   const { accepted, commands } = useThreadDrafts();
+  const keep = () => {
+    presence.kept();
+    accepted();
+  };
   const messages = useLoadedMessages({
     commands,
     firstPage,
@@ -569,17 +640,16 @@ const ThreadMessages = ({
   const { cursor, entries, loadOlder, older, place, setEntries, showLatest } =
     messages;
   const [anonymized, setAnonymized] = useState(firstPage.usedAnonymization);
-  const [stored, setStored] = useState(firstPage.stored);
+  const { gone, stored } = presence;
   const [pending, setPending] = useState(firstPage.pendingInput);
   const [storedTurnId, setStoredTurnId] = useState(firstPage.activeTurnId);
   const [retry, setRetry] = useState(firstPage.retry);
   const [inputNotice, setInputNotice] = useState<InputNotice>();
-  const [awayFromLatest, setAwayFromLatest] = useState(false);
-  const listHandle = useRef<ReadingAnchoredListHandle>(null);
   const startRead = useNewestRead();
   const turn = useChatTurn({
     commands,
-    onDraftAccepted: accepted,
+    expectedThread: presence.expected,
+    onDraftAccepted: keep,
     activeTurnId: firstPage.activeTurnId,
     activeTurnSteering: firstPage.activeTurnSteering,
     anonymized,
@@ -625,17 +695,30 @@ const ThreadMessages = ({
     void loadOlder();
   };
 
+  /** Also how a first message whose answer was lost counts as accepted. A
+   *  thread without one may still go with its refused message. */
+  const keepIfAccepted = (page: ChatMessagesPage) => {
+    if (page.entries.length > 0 && presence.isStartedHere()) {
+      keep();
+    }
+  };
+  useMountEffect(() => {
+    keepIfAccepted(firstPage);
+  });
+
   /**
    * Reads the thread again and shows it as stored; `null` when it could not
    * be read (a lost sign-in ends the session).
    */
   const showStoredThread = async () => {
     const newest = startRead();
+    const { found, missed } = presence.watchRead();
     const latest = await readChatThread({ fetch, matterId, source, threadId });
     if (Result.isError(latest)) {
       if (latest.error._tag === "SignedOutError") {
         end(source);
       }
+      missed(latest.error);
       return null;
     }
     if (!newest()) {
@@ -646,7 +729,8 @@ const ThreadMessages = ({
       return latest.value;
     }
     showLatest(latest.value);
-    setStored(latest.value.stored);
+    found();
+    keepIfAccepted(latest.value);
     setAnonymized(latest.value.usedAnonymization);
     setPending(latest.value.pendingInput);
     setStoredTurnId(latest.value.activeTurnId);
@@ -745,7 +829,7 @@ const ThreadMessages = ({
     turn,
   });
 
-  if (isNew) {
+  if (isNew && !gone) {
     return <EmptyThreadLanding place={place} turn={turn} />;
   }
 
@@ -761,84 +845,57 @@ const ThreadMessages = ({
       threadId={threadId}
     >
       <View style={styles.fill}>
-        <ChatThreadShareBar
-          access={access}
-          inHeader={shareInHeader}
-          matterId={matterId}
-          seat={seat}
-          source={source}
-          stored={entries.length > 0}
-          threadId={threadId}
-        />
-        <View style={styles.listFrame}>
-          <SoughtComment
-            loadOlder={readOlderPage}
-            older={older}
-            reveal={(messageId) => {
-              revealMessage(listHandle.current, live, messageId);
-            }}
-          />
-          <ReadingAnchoredList
-            contentContainerStyle={styles.content}
-            data={shown.toReversed()}
-            handle={listHandle}
-            inverted
-            keyExtractor={(entry) => entry.id}
-            keyboardDismissMode="interactive"
-            keyboardShouldPersistTaps="handled"
-            // Inverted, the footer sits above the oldest message.
-            ListFooterComponent={
-              <PagingFooter
-                label={t("loadOlderFailed")}
-                onRetry={readOlderPage}
-                state={older}
-              />
-            }
-            // And the header below the newest.
-            ListHeaderComponent={
-              <ThreadEnd
-                answerable={actsOn(pausedEntryOf(entries, pending))}
-                inputNotice={inputNotice}
-                onAnswer={answer}
-                onRefresh={refreshPending}
-                pending={pending}
-                self={self}
-                source={source}
-                storedTurnId={storedTurnId}
-                threadId={threadId}
-                turn={turn}
-              />
-            }
-            onAwayFromStartChange={setAwayFromLatest}
-            onEndReached={readOlderPage}
-            onEndReachedThreshold={0.5}
-            refreshControl={
-              <RefreshControl
-                // Remounting the transcript aborts the request. Wait until the
-                // server has named a turn that the new view can rejoin.
-                onRefresh={turn.busy && !turn.accepted ? undefined : onReload}
-                refreshing={refreshing}
-                tintColor={colors.muted}
-              />
-            }
-            renderItem={({ item }) => (
-              <ThreadEntry
-                entry={item}
-                onLongPress={actsOn(item) ? edits.longPressOf(item) : undefined}
-                onRetry={retryFor(item)}
-              />
-            )}
-          />
-          {awayFromLatest ? (
-            <ScrollToLatestButton
-              onPress={() => {
-                listHandle.current?.scrollToStart();
-              }}
+        {gone ? (
+          <ChatThreadGone />
+        ) : (
+          <>
+            <ChatThreadShareBar
+              access={access}
+              inHeader={shareInHeader}
+              matterId={matterId}
+              seat={seat}
+              source={source}
+              stored={entries.length > 0}
+              threadId={threadId}
             />
-          ) : null}
-        </View>
+            <ThreadTranscript
+              end={
+                <ThreadEnd
+                  answerable={actsOn(pausedEntryOf(entries, pending))}
+                  inputNotice={inputNotice}
+                  onAnswer={answer}
+                  onRefresh={refreshPending}
+                  pending={pending}
+                  self={self}
+                  source={source}
+                  storedTurnId={storedTurnId}
+                  threadId={threadId}
+                  turn={turn}
+                />
+              }
+              entries={shown}
+              live={live}
+              loadOlder={readOlderPage}
+              older={older}
+              // Remounting the transcript aborts the request. Wait until the
+              // server has named a turn that the new view can rejoin.
+              onRefresh={turn.busy && !turn.accepted ? undefined : onReload}
+              refreshing={refreshing}
+              renderEntry={(entry) => (
+                <ThreadEntry
+                  entry={entry}
+                  onLongPress={
+                    actsOn(entry) ? edits.longPressOf(entry) : undefined
+                  }
+                  onRetry={retryFor(entry)}
+                />
+              )}
+            />
+          </>
+        )}
         <ThreadBottom
           editForm={edits.form}
+          gone={gone}
           markFailure={markFailure}
           matterId={matterId}
           onQueue={queue}
@@ -863,6 +920,83 @@ const ThreadMessages = ({
   );
 };
 
+type ThreadTranscriptProps = {
+  /** What stands below the newest message. */
+  end: ReactElement;
+  entries: readonly ChatEntry[];
+  live: ReturnType<typeof useChatTurn>["live"];
+  loadOlder: () => void;
+  older: PagingState;
+  onRefresh: (() => void) | undefined;
+  refreshing: boolean;
+  renderEntry: (entry: ChatEntry) => ReactElement;
+};
+
+/** The thread's messages, newest at the bottom, with a way back down to it. */
+const ThreadTranscript = ({
+  end,
+  entries,
+  live,
+  loadOlder,
+  older,
+  onRefresh,
+  refreshing,
+  renderEntry,
+}: ThreadTranscriptProps) => {
+  const t = useTranslations("chat");
+  const colors = useAppColors();
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const listHandle = useRef<ReadingAnchoredListHandle>(null);
+  return (
+    <View style={styles.listFrame}>
+      <SoughtComment
+        loadOlder={loadOlder}
+        older={older}
+        reveal={(messageId) => {
+          revealMessage(listHandle.current, live, messageId);
+        }}
+      />
+      <ReadingAnchoredList
+        contentContainerStyle={styles.content}
+        data={entries.toReversed()}
+        handle={listHandle}
+        inverted
+        keyExtractor={(entry) => entry.id}
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+        // Inverted, the footer sits above the oldest message.
+        ListFooterComponent={
+          <PagingFooter
+            label={t("loadOlderFailed")}
+            onRetry={loadOlder}
+            state={older}
+          />
+        }
+        // And the header below the newest.
+        ListHeaderComponent={end}
+        onAwayFromStartChange={setAwayFromLatest}
+        onEndReached={loadOlder}
+        onEndReachedThreshold={0.5}
+        refreshControl={
+          <RefreshControl
+            onRefresh={onRefresh}
+            refreshing={refreshing}
+            tintColor={colors.muted}
+          />
+        }
+        renderItem={({ item }) => renderEntry(item)}
+      />
+      {awayFromLatest ? (
+        <ScrollToLatestButton
+          onPress={() => {
+            listHandle.current?.scrollToStart();
+          }}
+        />
+      ) : null}
+    </View>
+  );
+};
+
 /**
  * Under the thread: for a viewer, the footer that says who sends here and
  * offers a chat of their own; for its owner or a co-worker, the queue and
@@ -871,6 +1005,7 @@ const ThreadMessages = ({
  */
 const ThreadBottom = ({
   editForm,
+  gone,
   markFailure,
   matterId,
   onQueue,
@@ -891,6 +1026,9 @@ const ThreadBottom = ({
   waiting,
 }: {
   editForm: ReactNode;
+  /** The thread can no longer be opened: only an edit left open stays, to
+   *  copy what it holds. */
+  gone: boolean;
   markFailure: ReturnType<typeof useMarkChatReadWhileOpen>;
   matterId: string | undefined;
   onQueue: ReturnType<typeof sendRoutingOf>["queue"];
@@ -924,7 +1062,7 @@ const ThreadBottom = ({
       </View>
     );
   if (seat.type === "view") {
-    return (
+    return gone ? null : (
       <View style={screenStyles.readable}>
         {markFailureNotice}
         <ChatThreadViewOnlyFooter
@@ -939,7 +1077,7 @@ const ThreadBottom = ({
   return (
     <View style={screenStyles.readable}>
       {editForm}
-      <View style={editForm === null ? undefined : styles.hidden}>
+      <View style={editForm === null && !gone ? undefined : styles.hidden}>
         {markFailureNotice}
         {shared ? <SharedChatContextNotice seat={seat} self={self} /> : null}
         {scopeLockedFor(seat, turn.sendError) ? (

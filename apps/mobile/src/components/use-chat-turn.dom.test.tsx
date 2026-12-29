@@ -7,6 +7,9 @@ import {
   CHAT_RUN_TARGET_SOURCE,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_STEERING } from "@stll/api-contract/chat-send-intent";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
+import type { ChatThreadExpectation } from "@stll/api-contract/chat-thread-state";
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract/error";
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
@@ -85,7 +88,14 @@ void mock.module("expo-notifications", () => ({
 
 /** What the server answers the next send with. */
 let answerSend: () => Response = () => new Response(null, { status: 500 });
-void mock.module("expo/fetch", () => ({ fetch: async () => answerSend() }));
+/** The last body posted. */
+let posted: unknown;
+void mock.module("expo/fetch", () => ({
+  fetch: async (_url: string, init: { body?: string }) => {
+    posted = JSON.parse(init.body ?? "null");
+    return answerSend();
+  },
+}));
 
 const { act, Suspense } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -138,7 +148,10 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const openTurn = async (onSettled: () => Promise<boolean>) => {
+const openTurn = async (
+  onSettled: () => Promise<boolean>,
+  expectedThread: ChatThreadExpectation = CHAT_THREAD_EXPECTATION.new,
+) => {
   const seen: { turn: ReturnType<typeof useChatTurn> | null } = { turn: null };
   const calls = { accepted: 0 };
   const source = testSource();
@@ -151,6 +164,7 @@ const openTurn = async (onSettled: () => Promise<boolean>) => {
     show: (turn: ReturnType<typeof useChatTurn>) => void;
   }) => {
     const turn = useChatTurn({
+      expectedThread: () => expectedThread,
       onStartUnread: () => undefined,
       place: STORED_PLACE,
       seat: "owner",
@@ -252,6 +266,40 @@ for (const reload of [
     expect(calls.accepted).toBe(1);
   });
 }
+
+test("a send to a chat the server no longer finds hands the draft back and reads the chat again", async () => {
+  answerSend = () =>
+    Response.json(
+      {
+        code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+        message: "Chat thread not found",
+      },
+      { status: 404 },
+    );
+  let reads = 0;
+  const refused: unknown[] = [];
+  const { calls, turn } = await openTurn(async () => {
+    reads += 1;
+    return await Promise.resolve(false);
+  }, CHAT_THREAD_EXPECTATION.stored);
+
+  await act(async () => {
+    turn().send(
+      { files: [], text: "Run now" },
+      (refusal) => {
+        refused.push(refusal);
+      },
+      "as-thread",
+    );
+  });
+
+  expect(posted).toMatchObject({
+    forwardedProps: { expectedThread: CHAT_THREAD_EXPECTATION.stored },
+  });
+  expect(refused).toHaveLength(1);
+  expect(reads).toBe(1);
+  expect(calls.accepted).toBe(0);
+});
 
 test("a send whose stream names no turn still shows a failed answer", async () => {
   answerSend = () => new Response("", { status: 200 });

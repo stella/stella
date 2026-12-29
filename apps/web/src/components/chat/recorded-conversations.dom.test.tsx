@@ -831,9 +831,16 @@ const comparableRequests = (
     names.set(match, next);
     return next;
   };
+  // Whether the page has seen the chat stored is the tab's own knowledge, not
+  // part of the conversation: `chat-thread-presence` tests own it.
   return bodies.map((body): unknown =>
     JSON.parse(
-      withAliases(JSON.stringify(sortKeys(body)), idAliases)
+      withAliases(
+        JSON.stringify(sortKeys(body), (field, value: unknown) =>
+          field === "expectedThread" ? undefined : value,
+        ),
+        idAliases,
+      )
         .replaceAll(CLIENT_ID_PATTERN, rename)
         .replaceAll(INSTANT_PATTERN, "<instant>"),
     ),

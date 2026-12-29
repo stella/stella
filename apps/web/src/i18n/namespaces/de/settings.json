@@ -107,6 +107,7 @@
       "chatComment": "<bdi>{actorName}</bdi> hat in einem Chat kommentiert",
       "chatShared": "<bdi>{actorName}</bdi> hat einen Chat mit Ihnen geteilt",
       "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
+      "inboundEmailRefused": "Eine E-Mail von <bdi>{actorName}</bdi> wurde nicht abgelegt",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> hat Ihnen einen Eintrag weitergegeben",
       "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
       "mention": "<bdi>{actorName}</bdi> hat Sie in einem Kommentar erwähnt",
@@ -146,6 +147,10 @@
         "comment": {
           "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
           "title": "Kommentare zu Aufgaben"
+        },
+        "inboundEmailRefused": {
+          "description": "Wenn eine an eine Akte gesendete E-Mail nicht abgelegt wurde.",
+          "title": "Nicht abgelegte E-Mails"
         },
         "inboxItemPassedOn": {
           "description": "Wenn Ihnen jemand einen Eintrag weitergibt.",
@@ -651,6 +656,7 @@
         "downloadCodes": "Als Textdatei herunterladen",
         "enable": "Zwei-Faktor-Authentifizierung aktivieren",
         "enableOtpDescription": "Wir haben einen Bestätigungscode an Ihre E-Mail-Adresse gesendet. Geben Sie ihn unten ein, um die Aktivierung der Zwei-Faktor-Authentifizierung zu bestätigen.",
+        "enableOtpIntro": "Wir senden einen Code an <email>{emailAddress}</email>. Die Zwei-Faktor-Authentifizierung wird erst aktiv, wenn Sie den Code aus Ihrer Authenticator-App bestätigen.",
         "enabledSuccess": "Zwei-Faktor-Authentifizierung aktiviert",
         "enterCodeToConfirm": "Geben Sie den Bestätigungscode aus Ihrer Authenticator-App ein, um die Einrichtung zu bestätigen.",
         "manualSetupKey": "Einrichtungsschlüssel",
