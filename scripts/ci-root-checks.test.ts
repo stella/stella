@@ -387,6 +387,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ownership-loader.ts",
     "scripts/ownership.ts",
     "scripts/published-packages.ts",
+    "scripts/ratchet-base-cache.ts",
     "scripts/ratchet.ts",
     "scripts/result-boundary-globs.ts",
     "scripts/schema-introspection.test.ts",
