@@ -516,6 +516,33 @@ test("a failed Bun trial exposes its captured failure without changing its verdi
   });
 });
 
+test("the report keeps a failed test's error when later tests print a lot", async () => {
+  await withFixture(async (root) => {
+    // More than the kept end of the output, whichever test runs last.
+    write(
+      root,
+      "fixture.test.ts",
+      `import {expect,test} from "bun:test";
+test("fails early", () => { expect("actual").toBe("expected"); });
+for (let index = 0; index < 20; index += 1) {
+  test("prints " + index, () => { console.error("noise ".repeat(12_000)); });
+}`,
+    );
+    const report = await executeGate({
+      targets: [targetFor(root)],
+      skipped: [],
+      run: async (options) => await runOnce({ ...options, timeoutMs: 10_000 }),
+    });
+    const [result] = report.results;
+    expect(Object.keys(result?.failureDetails ?? {})).toEqual(["fails early"]);
+    const detail = result?.failureDetails?.["fails early"];
+    expect(detail).toContain("expect(received).toBe(expected)");
+    expect(detail).toContain('Expected: "expected"');
+    expect(detail).toContain('Received: "actual"');
+    expect(detail).toContain("fixture.test.ts:2");
+  });
+});
+
 test("the gate reports bounded output only for the first failed trial of each file", async () => {
   let elapsed = 0;
   const diagnostics: string[] = [];
@@ -1888,7 +1915,7 @@ test("a failing trial that names tests without details still names them", async 
     }),
   });
   const markdown = renderReport(report);
-  expect(markdown).toContain("math > adds");
+  expect(markdown).toContain("math > adds: no error block printed");
   expect(markdown).not.toContain("named no test");
 });
 

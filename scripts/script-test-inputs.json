@@ -353,6 +353,7 @@
     "scripts/fix-tests-on-base.test.ts": ["**"],
     "scripts/fixture-port-ownership.test.ts": ["**"],
     "scripts/flake-gate-command.test.ts": ["**"],
+    "scripts/flake-gate-failures.test.ts": ["**"],
     "scripts/flake-gate-process.test.ts": ["**"],
     "scripts/flake-gate-rust-census.test.ts": ["**"],
     "scripts/flake-gate-rust.test.ts": ["**"],

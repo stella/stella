@@ -45,6 +45,7 @@ import {
 } from "./changed-test-helpers";
 import { testFailures } from "./ci-failure-digest";
 import { parseBunTestScript } from "./flake-gate-command";
+import { createFailureRecorder, NO_ERROR_BLOCK } from "./flake-gate-failures";
 import {
   cleanupCapability,
   type FlakeCleanup,
@@ -594,7 +595,7 @@ export const renderReport = (report: Report) =>
         }
         const named = Object.entries(failureDetails).map(
           ([name, detail]) =>
-            `- \`${markdown(file)}\` › ${markdown(name)}: ${markdown(detail || "no assertion line printed")}`,
+            `- \`${markdown(file)}\` › ${markdown(name)}: ${markdown(detail)}`,
         );
         if (onePassOverMemory !== undefined) {
           named.push(
@@ -794,6 +795,8 @@ type ExecutionOutcomeOptions = {
   cases?: readonly JunitTestCase[] | undefined;
   kind: TrialKind;
   outcome: FlakeProcessOutcome;
+  /** Each failed test's error, read from all of the trial's output. */
+  errors?: ReadonlyMap<string, string>;
 } & Pick<RunOptions, "onDeadline" | "onFailureOutput">;
 
 const executionOutcome = ({
@@ -801,6 +804,7 @@ const executionOutcome = ({
   cases,
   kind,
   outcome,
+  errors = new Map(),
   onFailureOutput,
   onDeadline,
 }: ExecutionOutcomeOptions): Extract<RunOutcome, { type: "executed" }> => {
@@ -827,14 +831,21 @@ const executionOutcome = ({
     case "postgres":
     case "web": {
       ranTests = /\b[1-9]\d* (?:pass|fail)\b/u.test(output);
-      const failures = testFailures(output.split("\n"));
-      failedTests = [...new Set(failures.map(({ name }) => name))];
-      failureDetails = failures.map(({ name, detail }) => ({
+      // The outcome holds only the end of the output, so a failure that more
+      // than that followed is known from its recorded error alone.
+      const listed = testFailures(output.split("\n"));
+      const listedNames = new Set(listed.map(({ name }) => name));
+      const unlisted = [...errors.keys()]
+        .filter((name) => !listedNames.has(name))
+        .map((name) => ({ name, detail: [] }));
+      failedTests = [...listedNames.union(errors)];
+      failureDetails = [...listed, ...unlisted].map(({ name, detail }) => ({
         name,
         detail:
-          detail.find((line) => /\berror\b|Expected|Received/u.test(line)) ??
-          detail.at(0) ??
-          "",
+          errors.get(name) ||
+          (detail.find((line) => /\berror\b|Expected|Received/u.test(line)) ??
+            detail.at(0) ??
+            NO_ERROR_BLOCK),
       }));
       break;
     }
@@ -895,7 +906,7 @@ const recordFailure = (
   // name the failure.
   const details =
     outcome.failureDetails ??
-    outcome.failedTests.map((name) => ({ name, detail: "" }));
+    outcome.failedTests.map((name) => ({ name, detail: NO_ERROR_BLOCK }));
   if (details.length === 0) {
     result.unnamedFailureStatus = outcome.status;
     return;
@@ -905,7 +916,7 @@ const recordFailure = (
     ...Object.fromEntries(
       [...Map.groupBy(details, ({ name }) => name)].map(([name, failures]) => [
         name,
-        failures.map(({ detail }) => detail).join("; "),
+        [...new Set(failures.map(({ detail }) => detail))].join("; "),
       ]),
     ),
     ...result.failureDetails,
@@ -979,6 +990,8 @@ const runTrial = async ({
       // anything a test prints.
       const directory = mkdtempSync(path.join(tmpdir(), "flake-gate-"));
       const reportPath = path.join(directory, "junit.xml");
+      const stdout = createFailureRecorder();
+      const stderr = createFailureRecorder();
       let outcome: FlakeProcessOutcome;
       let cases: readonly JunitTestCase[] | undefined;
       try {
@@ -991,6 +1004,7 @@ const runTrial = async ({
           cwd: target.cwd,
           env: target.env,
           deadline,
+          onText: { stdout: stdout.acceptText, stderr: stderr.acceptText },
         });
         cases = existsSync(reportPath)
           ? parseJunitTestCases(readFileSync(reportPath, "utf-8"))
@@ -1011,6 +1025,8 @@ const runTrial = async ({
         cases,
         kind: trial.kind,
         outcome,
+        // Bun reports results on stderr.
+        errors: new Map([...stdout.failures, ...stderr.failures]),
         onFailureOutput,
         onDeadline,
       });
