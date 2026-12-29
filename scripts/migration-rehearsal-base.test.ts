@@ -282,6 +282,35 @@ test("a change after the start warns, and refuses a release candidate", async ()
   expect(type).toBe("same");
 });
 
+test("only a release candidate waits out a short outage at the end", async () => {
+  const base: Base = { ref: "v1.2.3", commit: OLD, source: "production" };
+  // Nine failed reads: a minute and a half without an answer.
+  const outage = [...Array.from({ length: 9 }, () => down), commit(OLD)];
+  for (const [releaseCandidate, type] of [
+    [true, "same"],
+    [false, "warning"],
+  ] as const) {
+    const confirmation = await confirmBase({
+      base,
+      releaseCandidate,
+      readServed: async (deadlineMs) =>
+        (await serving(outage, deadlineMs)).served,
+    });
+    expect(confirmation.type).toBe(type);
+  }
+  // With the variable nobody read production at all: a person has to.
+  const { type, message } = await confirmBase({
+    base: { ...base, source: "variable" },
+    releaseCandidate: true,
+    readServed: async (deadlineMs) =>
+      (await serving([down], deadlineMs)).served,
+  });
+  expect(type).toBe("warning");
+  expect(message).toContain(
+    "Deploy must compare the base with the served release by hand before promoting",
+  );
+});
+
 const root = path.resolve(import.meta.dir, "..");
 
 /** The script as the workflow runs it, with stand-ins for curl and git. */

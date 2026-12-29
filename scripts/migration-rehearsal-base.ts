@@ -285,7 +285,7 @@ export const chooseBase = async ({
 type ConfirmOptions = {
   base: Base;
   releaseCandidate: boolean;
-  readServed: () => Promise<Served>;
+  readServed: (deadlineMs: number) => Promise<Served>;
 };
 
 /** Whether production still serves the release the rehearsal started from. */
@@ -297,7 +297,11 @@ export const confirmBase = async ({
   if (base.source === "record") {
     return { type: "same", message: "production was not asked" };
   }
-  const served = await serve();
+  // Only a release candidate is refused here, so only it waits out a short
+  // outage: giving up early would throw the whole rehearsal away.
+  const served = await serve(
+    releaseCandidate ? CHOOSE_DEADLINE_MS : CONFIRM_DEADLINE_MS,
+  );
   if (served.type === "commit" && served.commit === base.commit) {
     return { type: "same", message: `production still serves ${base.ref}` };
   }
@@ -305,7 +309,7 @@ export const confirmBase = async ({
   if (served.type === "unusable" && base.source === "variable") {
     return {
       type: "warning",
-      message: `production still gives no usable answer (${served.reason}); ${base.ref} comes from ${BASE_VARIABLE}`,
+      message: `production still gives no usable answer (${served.reason}); ${base.ref} comes from ${BASE_VARIABLE}. Deploy must compare the base with the served release by hand before promoting`,
     };
   }
   let observed: string;
@@ -478,7 +482,7 @@ const confirm = async (): Promise<number> => {
   const { type, message } = await confirmBase({
     base: { ref, commit: process.env["REHEARSED_COMMIT"] ?? "", source },
     releaseCandidate: process.env["RELEASE_CANDIDATE"] === "true",
-    readServed: productionWithin(CONFIRM_DEADLINE_MS),
+    readServed: async (deadlineMs) => await productionWithin(deadlineMs)(),
   });
   const level = {
     same: "notice",

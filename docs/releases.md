@@ -330,6 +330,14 @@ an unknown tag fails the job, and the summary says when the variable was used.
 Only whoever runs the promotion sets it. In any other repository the committed
 release record names the base, and production is not asked.
 
+- The 24 hours are judged when the job runs: a value set further ahead fails
+  now and becomes valid once its end is within a day.
+- During a rollout production gives two different answers: the variable does not
+  apply, the job fails and must run again.
+- When the variable named the base and production still gives no usable answer
+  at the end, the job only warns. Whoever promotes must then compare the base
+  with the served release by hand.
+
 That record, `apps/landing/src/data/changelog-release-dates.json`, runs one
 release behind: a release enters it with the next release pull request.
 `scripts/check-online-migration-lifecycle.ts` reads it on purpose. Do not make
