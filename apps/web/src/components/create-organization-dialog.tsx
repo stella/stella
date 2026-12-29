@@ -12,6 +12,7 @@ import {
 } from "@stll/api-contract/organization-create";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -297,44 +298,54 @@ export const CreateOrganizationDialog = ({
                 )}
               </DialogPanel>
               <DialogFooter>
-                {view.canRestart && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => owner.requestRestart()}
-                  >
-                    {t("organization.startOver")}
-                  </Button>
-                )}
-                <Button
-                  variant="outline"
-                  type="button"
-                  disabled={view.pending}
-                  disabledReason={t("common.creating")}
-                  onClick={() => {
-                    if (
-                      !organizationCreationView(owner.state.getState()).pending
-                    ) {
-                      onOpenChange(false);
-                    }
-                  }}
-                >
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  type="submit"
-                  loading={view.pending}
-                  disabled={view.pending || !view.name.trim()}
-                  disabledReason={
-                    view.pending
-                      ? t("common.creating")
-                      : t("validation.organizationNameRequired")
+                <DecisionBar
+                  footer
+                  start={
+                    view.canRestart && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => owner.requestRestart()}
+                      >
+                        {t("organization.startOver")}
+                      </Button>
+                    )
                   }
-                >
-                  {view.organization === null
-                    ? t("auth.createOrganizationButton")
-                    : openLabel}
-                </Button>
+                  cancel={
+                    <Button
+                      variant="outline"
+                      type="button"
+                      disabled={view.pending}
+                      disabledReason={t("common.creating")}
+                      onClick={() => {
+                        if (
+                          !organizationCreationView(owner.state.getState())
+                            .pending
+                        ) {
+                          onOpenChange(false);
+                        }
+                      }}
+                    >
+                      {t("common.cancel")}
+                    </Button>
+                  }
+                  main={
+                    <Button
+                      type="submit"
+                      loading={view.pending}
+                      disabled={view.pending || !view.name.trim()}
+                      disabledReason={
+                        view.pending
+                          ? t("common.creating")
+                          : t("validation.organizationNameRequired")
+                      }
+                    >
+                      {view.organization === null
+                        ? t("auth.createOrganizationButton")
+                        : openLabel}
+                    </Button>
+                  }
+                />
               </DialogFooter>
             </Form>
           </>

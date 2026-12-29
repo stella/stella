@@ -638,10 +638,17 @@ test("pending creation and pending switching ignore every dismissal gesture", as
   deferredCreate = creation.promise;
   fillName(messages);
   createOrganization(messages);
+  createOrganization(messages);
   await waitFor(() => expect(creationKeys).toHaveLength(1));
+  expect(
+    isDisabledControl(
+      screen.getByRole("button", { name: messages.common.cancel }),
+    ),
+  ).toBe(true);
   attemptPendingDismissals(messages);
   creation.resolve(createdResponse());
   const switchButton = await expectCreated(messages);
+  expect(creationKeys).toHaveLength(1);
   expect(switchRequests()).toHaveLength(0);
   const switching = Promise.withResolvers<Response>();
   deferredSwitch = switching.promise;
