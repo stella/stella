@@ -21,6 +21,7 @@ import {
 } from "@stll/property-testing/dom-environment";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import { reviewKeys, reviewShortcut } from "@/__fixtures__/review-shortcut";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -73,7 +74,7 @@ const originalFetch = globalThis.fetch;
 afterEach(async () => {
   // An open edit session is released when its editor goes.
   await act(async () => cleanup());
-  useReviewStore.setState({ sessions: {}, applyMode: {} });
+  useReviewStore.setState({ sessions: {}, applyMode: {}, focusedId: {} });
   __resetChatRequestStateForTests();
   globalThis.fetch = originalFetch;
 });
@@ -246,6 +247,7 @@ type BrowserEditorOptions = {
   approvals?: "refused" | "taken";
   /** The edit session opens once this settles. */
   sessionOpens?: Promise<null>;
+  onCommit?: () => void;
   /** Saves are answered once this settles. */
   savesAnswered?: Promise<null>;
   /** The comment whose reply waits for approval in the document's chat. */
@@ -267,6 +269,7 @@ const openBrowserEditor = async (
     replyAskedFor,
     savesAnswered,
     sessionOpens,
+    onCommit,
   }: BrowserEditorOptions = {},
 ) => {
   const uploads: File[] = [];
@@ -410,7 +413,13 @@ const openBrowserEditor = async (
             <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
               <FormattingProvider locale="en" timeZone="UTC">
                 <AIAvailabilityProvider>
-                  <Editor />
+                  {onCommit ? (
+                    <React.Profiler id="review" onRender={onCommit}>
+                      <Editor />
+                    </React.Profiler>
+                  ) : (
+                    <Editor />
+                  )}
                 </AIAvailabilityProvider>
                 <ToastProvider closeLabel="Close notification" />
               </FormattingProvider>
@@ -717,17 +726,20 @@ test("a failed original download explains the failure and offers Download again"
   }
 });
 
+const FIRST_DECISION = "019a0000-0000-7000-8000-000000000101";
 const offerDecision = async (
   opened: Awaited<ReturnType<typeof openBrowserEditor>>,
+  ids = [FIRST_DECISION],
 ) => {
   const snapshot =
     opened.editor().createAIEditSnapshot() ?? panic("Missing snapshot");
   const blockId = snapshot.blocks.at(0)?.id ?? panic("Missing block");
-  const id = "019a0000-0000-7000-8000-000000000101";
+
   const type = "replaceInBlock";
   act(() =>
-    useReviewStore.getState().appendSuggestions(ENTITY_ID, [
-      {
+    useReviewStore.getState().appendSuggestions(
+      ENTITY_ID,
+      ids.map((id) => ({
         id,
         blockId,
         origin: "chat",
@@ -757,8 +769,8 @@ const offerDecision = async (
           find: "Seed",
           replace: "Revised",
         },
-      },
-    ]),
+      })),
+    ),
   );
   const bar = await screen.findByRole("toolbar", {
     name: englishMessages.docxReview.barLabel,
@@ -776,6 +788,28 @@ const decide = (bar: HTMLElement, label: string) => {
 };
 
 describe("suggestion review while opening a stored draft", () => {
+  test("Next on the first enabled commit keeps the second change selected", async () => {
+    const second = "019a0000-0000-7000-8000-000000000102";
+    let moved = false;
+    const opened = await openBrowserEditor(PLAIN, "locked", {
+      onCommit: () => {
+        if (
+          moved ||
+          !document.querySelector(
+            '[data-docx-review-bar][aria-disabled="false"]',
+          )
+        ) {
+          return;
+        }
+        moved = true;
+        document.dispatchEvent(reviewShortcut("next"));
+      },
+    });
+    await offerDecision(opened, [FIRST_DECISION, second]);
+    expect(moved).toBeTrue();
+    expect(useReviewStore.getState().focusedId[ENTITY_ID]).toBe(second);
+  });
+
   test.each(["Accept", "Accept all"])(
     "%s waits for the draft and applies once",
     async (label) => {
@@ -790,15 +824,14 @@ describe("suggestion review while opening a stored draft", () => {
       expect(bar.isConnected).toBeTrue();
       expect(isDisabledControl(bar)).toBeTrue();
       expect(bar.hasAttribute("inert")).toBeTrue();
-      fireEvent.keyDown(document, { key: "Enter", altKey: true });
+      for (const action of reviewKeys) {
+        const key = reviewShortcut(action);
+        fireEvent(document, key);
+        expect(key.defaultPrevented).toBeFalse();
+      }
       if (label === "Accept all") {
         decide(bar, label);
       }
-      fireEvent.keyDown(document, {
-        key: "Enter",
-        altKey: true,
-        shiftKey: true,
-      });
       expect(opened.decisions).toHaveLength(0);
       await act(async () => {
         gate.resolve(null);
