@@ -1,10 +1,14 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
-import { assertProperty } from "@stll/property-testing";
+import {
+  assertProperty,
+  failAfterTimeLimit,
+  propertyTestTimeout,
+} from "@stll/property-testing";
 
-import { duringPageWork } from "@/lib/account/page-work";
+import { duringPageWork, pageWorkUnderWay } from "@/lib/account/page-work";
 
 import { registerOpenWork, registerOpenWorkQuestion } from "./open-work";
 import { settleBeforeSessionChange } from "./settle-open-work";
@@ -21,7 +25,19 @@ const openWork = fc.oneof(
   fc.record({ asks: fc.constant("with-the-rest"), ...texts }),
 );
 
+/** Below the test's own limit, so that no further case runs after it. */
+const RUN_TIME_LIMIT_MS = 4000;
+
+/** Gives up what the last case still waits for and ends its open work. */
+let endCase = async (): Promise<void> => undefined;
+
+afterEach(async () => {
+  await endCase();
+});
+
 test("the session changes once all open work is settled, and otherwise nothing is sent", async () => {
+  // Every case would wait for work that another test left open.
+  expect([...pageWorkUnderWay()]).toEqual([]);
   await assertProperty(
     "the session changes once all open work is settled, and otherwise nothing is sent",
     fc.property(
@@ -71,6 +87,7 @@ test("the session changes once all open work is settled, and otherwise nothing i
               return panic("Unhandled open work");
           }
         });
+        let cancelWait = () => {};
         close.push(
           registerOpenWorkQuestion({
             ask: async ({ isAtRisk, risk }) => {
@@ -80,7 +97,8 @@ test("the session changes once all open work is settled, and otherwise nothing i
               log.push(`ask about ${risk}`);
               return await Promise.resolve(choiceForTheRest);
             },
-            showWait: ({ work: awaited }) => {
+            showWait: ({ work: awaited, cancel }) => {
+              cancelWait = cancel;
               if (awaited === "download") {
                 for (const [index, work] of works.entries()) {
                   if (work.isTypedInWait) {
@@ -94,15 +112,20 @@ test("the session changes once all open work is settled, and otherwise nothing i
           }),
         );
 
-        const outcome = await settleBeforeSessionChange(async () => {
+        const changing = settleBeforeSessionChange(async () => {
           log.push("change");
           return await Promise.resolve("changed");
         });
-        for (const closeOne of close) {
-          closeOne();
-        }
-        file.resolve("prepared");
-        await preparing;
+        endCase = async () => {
+          cancelWait();
+          for (const closeOne of close) {
+            closeOne();
+          }
+          file.resolve("prepared");
+          await Promise.all([changing, preparing]);
+        };
+        const outcome = await changing;
+        await endCase();
 
         const expected: string[] = [];
         const numbered = works.map((work, index) => ({ work, index }));
@@ -151,5 +174,6 @@ test("the session changes once all open work is settled, and otherwise nothing i
         );
       },
     ),
+    { plugins: [failAfterTimeLimit(propertyTestTimeout(RUN_TIME_LIMIT_MS))] },
   );
 });
