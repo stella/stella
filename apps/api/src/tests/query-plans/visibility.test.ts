@@ -4,6 +4,20 @@ import path from "node:path";
 const API_SOURCE = path.resolve(import.meta.dir, "../..");
 
 /**
+ * A test that imports nothing else reads plans it wrote out itself: it has no
+ * way to reach a database, so no pages to settle.
+ */
+const WRITTEN_PLAN_IMPORTS: ReadonlySet<string> = new Set([
+  "bun:test",
+  "./plan-analyzer",
+]);
+const transpiler = new Bun.Transpiler({ loader: "ts" });
+const readsOnlyWrittenPlans = (source: string) =>
+  transpiler
+    .scanImports(source)
+    .every(({ path: imported }) => WRITTEN_PLAN_IMPORTS.has(imported));
+
+/**
  * A heap-fetch count is visibility-map state, so a test asserting one must
  * first establish that every page is all-visible, through the helper that
  * waits for concurrent snapshots and names them when they outlast it.
@@ -20,7 +34,7 @@ describe("heap-fetch assertions", () => {
         continue;
       }
       const source = await Bun.file(absolute).text();
-      if (!source.includes("Heap Fetches")) {
+      if (!source.includes("Heap Fetches") || readsOnlyWrittenPlans(source)) {
         continue;
       }
       asserting.push(file);
@@ -35,5 +49,19 @@ describe("heap-fetch assertions", () => {
       "handlers/case-law/decisions/court-vocabulary-plan.postgres.test.ts",
     );
     expect(violations).toEqual([]);
+  });
+
+  test("exempt only a test that can reach no database", () => {
+    const written = `import { test } from "bun:test";
+      import { heapFetches } from "./plan-analyzer";
+      test("a", () => heapFetches({}));`;
+    expect(readsOnlyWrittenPlans(written)).toBe(true);
+    for (const reach of [
+      'import { db } from "./fixture"; db();',
+      'const { db } = await import("./fixture"); db();',
+      'const { db } = require("./fixture"); db();',
+    ]) {
+      expect(readsOnlyWrittenPlans(`${written}\n${reach}`)).toBe(false);
+    }
   });
 });
