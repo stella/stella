@@ -14,8 +14,12 @@ import {
   createInspectorTabsSlice,
   isGenericInspectorTab,
 } from "@/components/inspector/inspector-tabs-slice";
-import { dropMarkdownDraftsOfMissingTabs } from "@/components/inspector/markdown-drafts";
 import { resolvedRouteIdsStore } from "@/components/inspector/resolved-route-ids";
+import {
+  dropDraftsOfMissingTabs,
+  useTabDrafts,
+} from "@/components/inspector/tab-drafts";
+import { keepTypedAgendaTabs } from "@/features/inbox/agenda-tab.logic";
 
 export type {
   ChatTab,
@@ -57,7 +61,17 @@ useInspectorTabsStore.subscribe((state, previousState) => {
   if (state.tabs !== previousState.tabs) {
     const openTabIds = new Set(state.tabs.map((tab) => tab.id));
     useInspectorCommandStore.getState().clearCommandsForMissingTabs(openTabIds);
-    dropMarkdownDraftsOfMissingTabs(openTabIds);
+    dropDraftsOfMissingTabs(openTabIds);
+  }
+});
+
+// The first unsaved input makes a tab the Agenda opened the reader's own, as
+// typing keeps a preview tab in an editor. Here, so that no field can forget it.
+useTabDrafts.subscribe((drafts) => {
+  const { tabs } = useInspectorTabsStore.getState();
+  const kept = keepTypedAgendaTabs(tabs, new Set(Object.keys(drafts)));
+  if (kept !== tabs) {
+    useInspectorTabsStore.setState({ tabs: kept });
   }
 });
 

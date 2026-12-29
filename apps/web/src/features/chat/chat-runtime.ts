@@ -210,7 +210,9 @@ import type {
 } from "./chat-query-contract";
 import {
   ChatRequestError,
+  DraftSendFailure,
   findChatRequestError,
+  findDraftSendFailure,
   normalizeChatStreamError,
 } from "./chat-request-error";
 import {
@@ -845,6 +847,8 @@ const isSettledTurnRefusal = (error: unknown): boolean =>
  * would report an ended session or an admission refusal as a failed send.
  */
 const keepsShownChatError = (shown: Error | undefined, next: Error): boolean =>
+  (findDraftSendFailure(shown) !== undefined &&
+    findDraftSendFailure(next) === undefined) ||
   (actionAdmissionOutcome(shown) && !actionAdmissionOutcome(next)) ||
   (chatRefusal(shown) !== null && chatRefusal(next) === null) ||
   (findChatRequestError(shown) !== undefined &&
@@ -1645,7 +1649,15 @@ export const createChatRuntime = ({
           error: answer.error,
           undelivered: answer.delivery,
         });
-        return readQueryResult(Result.err(answer.error));
+        const error =
+          acceptance === undefined
+            ? answer.error
+            : new DraftSendFailure({
+                cause: answer.error,
+                delivery: answer.delivery,
+                message: answer.error.message,
+              });
+        return readQueryResult(Result.err(error));
       }
       if (answer.type !== "replayed" && answer.response.status === 202) {
         acceptance?.resolve({ status: "queued" });

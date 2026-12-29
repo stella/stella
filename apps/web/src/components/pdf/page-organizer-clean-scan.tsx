@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import type { CleanScanPageReview } from "@stll/scan-engine/review";
 import type { CleanedScanImage, ScanOptions } from "@stll/scan-engine/types";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   DialogClose,
   DialogDescription,
@@ -204,29 +205,32 @@ const CleanScanPageCard = ({
       </div>
       {body}
       {page.type === "preview" && (
-        <div className="flex gap-1">
-          <Button
-            aria-label={tScan("applyPage", { number: pageNumber })}
-            className="flex-1"
-            onClick={() =>
-              onAction({ type: "applyCleanScanPage", pageId: page.pageId })
-            }
-            size="sm"
-          >
-            {tScan("apply")}
-          </Button>
-          <Button
-            aria-label={tScan("rejectPage", { number: pageNumber })}
-            className="flex-1"
-            onClick={() =>
-              onAction({ type: "rejectCleanScanPage", pageId: page.pageId })
-            }
-            size="sm"
-            variant="outline"
-          >
-            {tScan("reject")}
-          </Button>
-        </div>
+        <DecisionBar
+          others={[
+            <Button
+              key="original"
+              aria-label={tScan("rejectPage", { number: pageNumber })}
+              onClick={() =>
+                onAction({ type: "rejectCleanScanPage", pageId: page.pageId })
+              }
+              size="sm"
+              variant="outline"
+            >
+              {tScan("reject")}
+            </Button>,
+          ]}
+          main={
+            <Button
+              aria-label={tScan("applyPage", { number: pageNumber })}
+              onClick={() =>
+                onAction({ type: "applyCleanScanPage", pageId: page.pageId })
+              }
+              size="sm"
+            >
+              {tScan("apply")}
+            </Button>
+          }
+        />
       )}
     </li>
   );
@@ -357,37 +361,51 @@ export const PageOrganizerCleanScan = ({
         </ol>
       </DialogPanel>
       <DialogFooter>
-        <Button
-          className="sm:me-auto"
-          disabled={review.past.length === 0}
-          disabledReason={tHistory("nothingToUndo")}
-          onClick={() => onAction({ type: "undoCleanScanReview" })}
-          size="sm"
-          variant="ghost"
-        >
-          <Undo2Icon />
-          {tCommon("undo")}
-        </Button>
-        <Button
-          disabled={!hasPreview}
-          disabledReason={tScan("noPreviewToApply")}
-          onClick={() => onAction({ type: "applyAllCleanScanPages" })}
-          size="sm"
-          variant="outline"
-        >
-          {tScan("applyAll")}
-        </Button>
-        <DialogClose render={<Button size="sm" variant="ghost" />}>
-          {tCommon("cancel")}
-        </DialogClose>
-        <Button
-          disabled={appliedCount === 0}
-          disabledReason={tScan("applyPageFirst")}
-          onClick={onCommit}
-          size="sm"
-        >
-          {tScan("use", { count: appliedCount })}
-        </Button>
+        <DecisionBar
+          footer
+          start={
+            <Button
+              disabled={review.past.length === 0}
+              disabledReason={tHistory("nothingToUndo")}
+              onClick={() => onAction({ type: "undoCleanScanReview" })}
+              size="sm"
+              variant="outline"
+            >
+              <Undo2Icon />
+              {tCommon("undo")}
+            </Button>
+          }
+          others={[
+            <Button
+              key="apply-all"
+              disabled={!hasPreview}
+              disabledReason={tScan("noPreviewToApply")}
+              onClick={() => onAction({ type: "applyAllCleanScanPages" })}
+              size="sm"
+              variant="outline"
+            >
+              {tScan("applyAll")}
+            </Button>,
+          ]}
+          cancel={
+            <DialogClose
+              key="cancel"
+              render={<Button size="sm" variant="outline" />}
+            >
+              {tCommon("cancel")}
+            </DialogClose>
+          }
+          main={
+            <Button
+              disabled={appliedCount === 0}
+              disabledReason={tScan("applyPageFirst")}
+              onClick={onCommit}
+              size="sm"
+            >
+              {tScan("use", { count: appliedCount })}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );

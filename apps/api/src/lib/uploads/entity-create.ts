@@ -484,7 +484,7 @@ type FinalizeEntityCreateProps = {
   ) => Promise<Result<PromotedUploadObject, UploadFinalizeError>>;
 };
 
-type EntityCreatePurposeData = Extract<
+export type EntityCreatePurposeData = Extract<
   PendingUploadPurposeData,
   { type: "entity_create" }
 > & {

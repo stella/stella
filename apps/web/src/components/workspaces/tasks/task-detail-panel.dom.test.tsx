@@ -856,3 +856,178 @@ test("cancelling a task sends the reason even after Details closes", async () =>
     workflowReason: "Superseded",
   });
 });
+
+/** The Agenda's own row of the task, and the task as `read` answers it. */
+const serveAgendaTask = ({
+  taskAction,
+  read,
+}: {
+  taskAction: "acknowledge" | "done";
+  read: () => Promise<Response>;
+}) => {
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { pathname } = new URL(new Request(input, init).url);
+      if (pathname === "/v1/inbox/item") {
+        return Response.json({
+          item: {
+            type: "task",
+            id: TASK,
+            workspaceId: WORKSPACE,
+            matterName: "Lease",
+            matterColor: null,
+            title: "File the reply",
+            updatedAt: "2026-01-03T09:00:00.000Z",
+            isDeadline: false,
+            signalKind: null,
+            day: null,
+            group: "no-date",
+            reason: "yours",
+            passedOnBy: null,
+            finishable: true,
+            outcome: null,
+            snoozedUntil: null,
+            cancelled: false,
+            restoreStatus: null,
+            taskAction,
+            askedBy: null,
+            with: null,
+          },
+        });
+      }
+      return pathname === `/v1/tasks/${WORKSPACE}/${TASK}`
+        ? await read()
+        : await new Promise<Response>(() => {});
+    },
+    { preconnect: () => undefined },
+  );
+};
+
+test.each([
+  { outcome: "read", showsRetry: false },
+  { outcome: "failed", showsRetry: true },
+])(
+  "an Agenda task keeps one action bar while it loads and once it is $outcome",
+  async ({ outcome, showsRetry }) => {
+    const answer = Promise.withResolvers<Response>();
+    const { useInspectorTabsStore } =
+      await import("@/components/inspector/inspector-tabs-store");
+    serveAgendaTask({
+      taskAction: "done",
+      read: async () => await answer.promise,
+    });
+    useInspectorTabsStore.getState().openTask({
+      taskId: TASK,
+      workspaceId: WORKSPACE,
+      agenda: { list: "needs-you", tab: "reused" },
+    });
+    try {
+      renderPanel(signedInClient());
+      const done = await screen.findByRole("button", {
+        name: messages.common.done,
+      });
+      await act(async () => {
+        answer.resolve(
+          outcome === "read"
+            ? Response.json(taskIn(TASK, "open"))
+            : Response.json({ message: "Unavailable" }, { status: 400 }),
+        );
+        await answer.promise;
+      });
+      await waitFor(() =>
+        expect(
+          (screen.queryByRole("button", { name: messages.common.retry }) ??
+            screen.queryByRole("heading", { name: "File the reply" })) !== null,
+        ).toBe(true),
+      );
+      expect(
+        screen.queryByRole("button", { name: messages.common.retry }) !== null,
+      ).toBe(showsRetry);
+      expect(done.isConnected).toBe(true);
+    } finally {
+      cleanup();
+      useInspectorTabsStore.getState().closeTab(TASK);
+    }
+  },
+);
+
+test("work to acknowledge can be acknowledged once where the task cannot be read", async () => {
+  const { useInspectorTabsStore } =
+    await import("@/components/inspector/inspector-tabs-store");
+  serveAgendaTask({
+    taskAction: "acknowledge",
+    read: async () =>
+      await Promise.resolve(
+        Response.json({ message: "Unavailable" }, { status: 400 }),
+      ),
+  });
+  useInspectorTabsStore.getState().openTask({
+    taskId: TASK,
+    workspaceId: WORKSPACE,
+    agenda: { list: "needs-you", tab: "reused" },
+  });
+  try {
+    renderPanel(signedInClient());
+    expect(
+      await screen.findAllByRole("button", {
+        name: messages.tasks.acknowledge,
+      }),
+    ).toHaveLength(1);
+  } finally {
+    cleanup();
+    useInspectorTabsStore.getState().closeTab(TASK);
+  }
+});
+
+test("a task deleted elsewhere says so and still shows what was typed into it", async () => {
+  const { useInspectorTabsStore } =
+    await import("@/components/inspector/inspector-tabs-store");
+  const { dropDraftsOfMissingTabs, updateTabDraft } =
+    await import("@/components/inspector/tab-drafts");
+  let isDeleted = false;
+  serveAgendaTask({
+    taskAction: "done",
+    read: async () =>
+      await Promise.resolve(
+        isDeleted
+          ? Response.json({ message: "Not found" }, { status: 404 })
+          : Response.json(taskIn(TASK, "open")),
+      ),
+  });
+  useInspectorTabsStore
+    .getState()
+    .openTask({ taskId: TASK, workspaceId: WORKSPACE });
+  updateTabDraft(TASK, {
+    comment: {
+      status: "typing",
+      content: { body: "Ask the client first", mentions: [] },
+    },
+  });
+  try {
+    const client = signedInClient();
+    renderPanel(client);
+    await screen.findByRole("heading", { name: "File the reply" });
+    isDeleted = true;
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: taskDetailOptions({
+          organizationId: ORGANIZATION,
+          taskId: TASK,
+          workspaceId: WORKSPACE,
+        }).queryKey,
+      });
+    });
+    expect(await screen.findByText(messages.tasks.notFound)).toBeTruthy();
+    expect(screen.getByText("Ask the client first")).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: messages.knowledge.agentSkills.textConflict.copyText,
+      }),
+    ).toBeTruthy();
+    expect(useInspectorTabsStore.getState().tabs).toHaveLength(1);
+  } finally {
+    cleanup();
+    dropDraftsOfMissingTabs(new Set());
+    useInspectorTabsStore.getState().closeTab(TASK);
+  }
+});

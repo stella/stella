@@ -737,8 +737,7 @@
       "decision": "Decision",
       "decisionFailed": "Couldn't record your decision",
       "decisions": {
-        "accepted": "Accepted",
-        "dismissed": "Dismissed"
+        "accepted": "Accepted"
       },
       "dismissFinding": "Fine as it is",
       "documentChanged": "This document changed after this review.",

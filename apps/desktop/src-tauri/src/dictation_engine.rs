@@ -2405,6 +2405,7 @@ fn capture(
         },
         meter.map(|(app, cancelled)| {
           let tape = &opened.tape;
+          let active_choice = &active_choice;
           move |warning: bool| {
             dictation_preview::no_sound(
               app,

@@ -468,6 +468,14 @@ type Layout = {
   separator: boolean;
 };
 
+type Rendered = {
+  text: string;
+  expected: Expected;
+  /** A line of the text opens so many pages that it reads as a running header:
+   *  the same words, or marks alone on their line, which read as page numbers. */
+  hasRunningBodyLine: boolean;
+};
+
 const render = ({
   linesPerPage,
   loneMarks,
@@ -476,7 +484,7 @@ const render = ({
   noteIndent,
   sections,
   separator,
-}: Layout): { text: string; expected: Expected } => {
+}: Layout): Rendered => {
   const expected: Expected = { headings: [], paragraphs: [], notes: [] };
   const body: BodyLine[] = [];
   let paragraphNumber = 0;
@@ -539,6 +547,7 @@ const render = ({
     }
   }
   const pages: string[] = [];
+  const openings = new Map<string, number>();
   // Furniture is told from text by repetition, so it needs pages to repeat on.
   const footers = Math.ceil(body.length / linesPerPage) >= 3;
   for (let start = 0; start < body.length; start += linesPerPage) {
@@ -559,6 +568,8 @@ const render = ({
         out.push(`${line.text}${line.notes.join("")}`);
       }
     }
+    const opening = out[0]?.replace(/^\d+$/u, "#") ?? "";
+    openings.set(opening, (openings.get(opening) ?? 0) + 1);
     if (notes.length > 0 && separator) {
       out.push(" ");
     }
@@ -581,7 +592,11 @@ const render = ({
     }
     pages.push(out.join("\n"));
   }
-  return { text: pages.join(PDF_PAGE_SEPARATOR), expected };
+  return {
+    text: pages.join(PDF_PAGE_SEPARATOR),
+    expected,
+    hasRunningBodyLine: [...openings.values()].some((count) => count >= 3),
+  };
 };
 
 describe("PDF text builder output", () => {
@@ -617,7 +632,8 @@ describe("PDF text builder output", () => {
     await assertProperty(
       "recovers the structure a text layer prints",
       fc.property(layout, (generated) => {
-        const { expected, text } = render(generated);
+        const { expected, hasRunningBodyLine, text } = render(generated);
+        fc.pre(!hasRunningBodyLine);
         const ast = build(text);
         const headings = ast.blocks.flatMap((block) =>
           block.type === "heading" ? [block.id] : [],

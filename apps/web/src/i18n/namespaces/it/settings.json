@@ -107,6 +107,7 @@
       "chatComment": "<bdi>{actorName}</bdi> ha commentato in una chat",
       "chatShared": "<bdi>{actorName}</bdi> ha condiviso una chat con te",
       "comment": "<bdi>{actorName}</bdi> ha commentato un’attività",
+      "draftKept": "<bdi>{actorName}</bdi> ha eliminato il documento o la versione che stavi modificando. La tua bozza salvata resta disponibile fino al {keptUntil}.",
       "inboundEmailRefused": "Un’email di <bdi>{actorName}</bdi> non è stata archiviata",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> ti ha passato un elemento",
       "localRunLimitReset": "L’agente di programmazione sul tuo computer può continuare la tua chat",
@@ -147,6 +148,10 @@
         "comment": {
           "description": "Quando qualcuno commenta una tua attività o una che hai commentato.",
           "title": "Commenti alle attività"
+        },
+        "draftKept": {
+          "description": "Quando qualcuno elimina il documento o la versione che stavi modificando e la tua bozza salvata viene conservata.",
+          "title": "Bozze salvate"
         },
         "inboundEmailRefused": {
           "description": "Quando un’email inviata a una pratica non viene archiviata.",
@@ -275,6 +280,7 @@
         "keyRequired": "Per funzionare, l’AI richiede una chiave del fornitore.",
         "ownKeys": "L’AI in questa organizzazione usa le chiavi qui sotto."
       },
+      "keyNotChecked": "Non è stato possibile verificare la chiave. Riprova.",
       "modelForRole": "Modello {role}",
       "modelIdPlaceholder": "Cerca modelli",
       "modelsByTask": "Modelli per attività",
@@ -1100,7 +1106,10 @@
         "toggle": "Scrivi le bozze con l'AI"
       },
       "citationStyle": {
+        "detail": "Ognuno può scegliere il proprio stile per copiare citazioni dalla chat, dalle leggi e dalla biblioteca. I dati salvati non cambiano.",
         "example": "Esempio:",
+        "hint": "Così appare una citazione quando la copi.",
+        "shortCzech": "Stile ceco",
         "styles": {
           "cz": "Stile ceco (ISO 690)",
           "eu": "Stile delle istituzioni dell’UE",
@@ -1112,7 +1121,6 @@
       "connections": {
         "noneOffered": "SharePoint e OneDrive non sono configurati per questa installazione. Chiedi a chi la gestisce di configurarli."
       },
-      "copyHandle": "Copia identificativo",
       "copyOrganizationId": "Copia ID",
       "dataBoxes": {
         "description": "I messaggi inviati da queste caselle vengono archiviati come in uscita, quelli inviati a queste caselle come in entrata. Le modifiche si applicano anche ai messaggi già archiviati.",
@@ -1205,22 +1213,27 @@
       },
       "logo": "Logo",
       "logoInvalid": "Scegli un’immagine PNG, JPEG o WebP fino a 5 MB.",
+      "mainCountry": "Principale",
+      "makeMain": "Rendi principale",
       "matterNumbering": "Numerazione pratiche",
       "memoryExtraction": {
         "description": "Quando è attivo, stella esamina in background le chat riassunte e propone memorie che una persona deve confermare prima che influenzino l’assistente. Usa la chiave del provider AI della tua organizzazione, quindi lascialo disattivato se non vuoi che questo utilizzo AI in background venga addebitato sulla tua chiave.",
         "summary": "Propone memorie dalle chat passate, che una persona conferma. L'uso è addebitato sulla tua chiave del provider.",
         "title": "Estrazione delle memorie"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "Le email di notifica e le notifiche push dicono solo cosa è successo, non quale attività, pratica o persona riguarda.",
         "title": "Nascondi i dettagli negli avvisi"
       },
       "organizationData": "Dati dello studio",
-      "organizationIdHint": "Non cambia mai. Serve per l’assistenza e le integrazioni.",
+      "organizationIdHint": "Solo se lo richiede l’assistenza o il reparto IT.",
       "pastInvitations": "Inviti passati",
       "pendingInvitations": "Inviti in sospeso",
+      "practiceCountries": "Paesi in cui eserciti",
+      "practiceCountriesDetail": "Il diritto del paese principale compare per primo nei risultati. Il fuso orario e lo stile di citazione dipendono da questo paese, salvo diversa scelta. Ti suggeriamo anche il suo registro delle imprese. La chat conosce i paesi scelti. I dati salvati non cambiano.",
       "practiceJurisdictions": "Giurisdizioni di esercizio",
-      "practiceJurisdictionsDescription": "Il principale compare per primo.",
+      "practiceJurisdictionsDescription": "Le loro leggi appaiono per prime e suggeriamo i loro registri.",
       "privacyAndDetails": "Privacy e dettagli",
       "promptCaching": {
         "description": "Il termine tecnico è cache dei prompt. Quando è attiva, stella aggiunge marcatori di cache così le richieste AI ripetute sullo stesso documento o sulla stessa chat costano circa 10 volte meno e finiscono più velocemente. I prompt in cache restano presso il provider AI per un massimo di 5 minuti, limitati alla tua organizzazione. Disattivandola, stella smette di inviare marcatori di cache, ma i provider potrebbero comunque usare la cache in modo opportunistico; solo un contratto di Zero Data Retention con il provider disabilita completamente la cache lato server.",
@@ -1511,6 +1524,7 @@
           "testTitle": "Accesso di prova"
         }
       },
+      "supportId": "ID per l’assistenza",
       "timePolicy": {
         "editWindow": "Giorni in cui una registrazione è ancora modificabile",
         "editWindowHelp": "Si contano dal giorno del lavoro. Con 0, solo in quello stesso giorno.",
@@ -1526,10 +1540,14 @@
         "title": "Registrazione del tempo"
       },
       "timeZone": {
-        "description": "Il giorno di calendario per i mesi bloccati, le date delle fatture e le scadenze di lavoro.",
+        "choose": "Scegli fuso orario",
+        "description": "Determina il giorno per fatture, scadenze e chiusure mensili.",
+        "detail": "Scegli una città se il tuo giorno inizia a un’ora diversa dal paese principale. I dati salvati non cambiano.",
         "followJurisdiction": "Segui la giurisdizione principale",
-        "followingJurisdiction": "Segui la giurisdizione principale ({timeZone})",
+        "followingJurisdiction": "{timeZone} · dal paese principale",
+        "prague": "Praga",
         "title": "Fuso orario",
+        "untilChosen": "Fino ad allora si usa UTC.",
         "updated": "Fuso orario aggiornato"
       },
       "twoFactor": {

@@ -14,6 +14,7 @@ import type {
   NumberSeriesDraftPreviewData,
   NumberSeriesPreviewData,
 } from "@/lib/organization/number-series";
+import { useOrganizationToday } from "@/lib/organization/organization-today";
 
 const DRAFT_PREVIEW_DELAY_MS = 300;
 
@@ -100,9 +101,18 @@ const SettledDraftPreview = ({
   draft: NumberSeriesDraft;
 }) => {
   const t = useTranslations();
-  const query = useQuery(
-    numberSeriesDraftPreviewOptions(organizationId, draft),
-  );
+  // At the organization's midnight an open form asks again: the number may
+  // start on a new month or year.
+  const day = useOrganizationToday();
+  const query = useQuery({
+    ...numberSeriesDraftPreviewOptions({
+      organizationId,
+      draft,
+      today: day.type === "items" ? day.items : null,
+    }),
+    // Asked once, for the day; without one only when it cannot be read.
+    enabled: day.type !== "pending",
+  });
   if (query.error !== null) {
     return <NumberSeriesRefusal error={query.error} />;
   }

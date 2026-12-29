@@ -2561,15 +2561,15 @@
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",
-    "fingerprint": "9641d0304b7564b05f1af93b1152c13570b38e2dafa782c0d0bda7264f4703f0",
-    "count": 1,
-    "reason": "The native extraction statement also stores the open citation state of the new text. Its lock order and transaction scope are unchanged."
-  },
-  {
-    "file": "apps/api/src/lib/search/process-extraction.ts",
     "fingerprint": "b28e61552ca0d85d6dfbfcd337d2e95b9a8a2d332ee12016471a6ad50b8bb93d",
     "count": 1,
     "reason": "for update in apps/api/src/lib/search/process-extraction.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  },
+  {
+    "file": "apps/api/src/lib/search/process-extraction.ts",
+    "fingerprint": "ca5faa1834805cac24f8dfd723781cb01b2d512e55a5bf026732709eadaec012",
+    "count": 1,
+    "reason": "The native extraction statement also keeps recognized text of the same file over an empty one. Its lock order and transaction scope are unchanged."
   },
   {
     "file": "apps/api/src/lib/skills/install.ts",

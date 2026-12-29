@@ -60,7 +60,7 @@ export const readUnsavedText = async ({
   const own = sql<boolean>`${desktopEditSessions.createdBy} = ${userId}`;
   const drafts = await tx
     .select({
-      entityId: desktopEditSessions.entityId,
+      entityId: entities.id,
       documentName: entities.name,
       own,
       onExpiry: desktopEditSessions.onExpiry,

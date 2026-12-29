@@ -6,7 +6,6 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { member, user } from "@/api/db/auth-schema";
-import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
@@ -302,23 +301,33 @@ export const readLapsedDesktopEditSession = async (
 ): Promise<
   Extract<
     DesktopEditSessionAuthorizationResult,
-    { status: "missing" | "token-expired" }
+    { status: "missing" | "permission-revoked" | "token-expired" }
   >
 > => {
-  const session = (
-    await tx
-      .select({ status: desktopEditSessions.status })
-      .from(desktopEditSessions)
-      .where(eq(desktopEditSessions.id, sessionId))
-      .limit(1)
-  ).at(0);
-  if (!session) {
+  const session = await readSessionWithCreatorAccess(tx, sessionId);
+  // A kept draft outlives its document, and then names none.
+  if (!session || session.entityId === null) {
     return { status: "missing", reason: "document-removed" };
   }
   return session.status === "open"
     ? { status: "token-expired" }
-    : { status: "missing", reason: "ended" };
+    : readEndedDesktopEditSession(session);
 };
+
+type CreatorAccess = Parameters<typeof canWriteWorkspaceEntities>[0];
+
+/**
+ * An edit that ended without being finished may have left text on the
+ * computer. Whoever can no longer write in the matter cannot upload it there.
+ */
+const readEndedDesktopEditSession = (
+  session: CreatorAccess & {
+    status: typeof desktopEditSessions.$inferSelect.status;
+  },
+) =>
+  session.status === "finalized" || canWriteWorkspaceEntities(session)
+    ? ({ status: "missing", reason: "ended" } as const)
+    : ({ status: "permission-revoked" } as const);
 
 type AuthorizeDesktopEditSessionOptions = {
   sessionId: SafeId<"desktopEditSession">;
@@ -434,11 +443,18 @@ const authorizeSession = async (
     .limit(1);
 
   const session = rows.at(0);
-  if (!session) {
+  // A kept draft outlives its document, and then names none.
+  if (!session || session.entityId === null) {
     return { status: "missing", reason: "document-removed" };
   }
   if (session.sessionStatus !== "open") {
-    return { status: "missing", reason: "ended" };
+    return authority.type === "client" && holdsSessionToken(session, authority)
+      ? readEndedDesktopEditSession({
+          organizationRole: session.organizationRole,
+          reachesMatter: session.reachesMatter,
+          status: session.sessionStatus,
+        })
+      : { status: "missing", reason: "ended" };
   }
 
   if (!holdsSessionToken(session, authority)) {
@@ -542,6 +558,7 @@ export const readFinishedDesktopEditSession = async ({
   ).at(0);
   if (
     !session ||
+    session.entityId === null ||
     (session.sessionStatus !== "finalized" &&
       session.sessionStatus !== "cancelled") ||
     session.closedAt === null ||
@@ -618,8 +635,18 @@ export const canSessionCreatorStillEdit = async (
   tx: Pick<Transaction, "select">,
   sessionId: SafeId<"desktopEditSession">,
 ) => {
+  const session = await readSessionWithCreatorAccess(tx, sessionId);
+  return session?.status === "open" && canWriteWorkspaceEntities(session);
+};
+
+const readSessionWithCreatorAccess = async (
+  tx: Pick<Transaction, "select">,
+  sessionId: SafeId<"desktopEditSession">,
+) => {
   const sessions = await tx
     .select({
+      entityId: desktopEditSessions.entityId,
+      status: desktopEditSessions.status,
       organizationRole: member.role,
       reachesMatter: memberReachesMatterSql(
         {
@@ -638,16 +665,9 @@ export const canSessionCreatorStillEdit = async (
         eq(member.organizationId, workspaces.organizationId),
       ),
     )
-    .where(
-      and(
-        eq(desktopEditSessions.id, sessionId),
-        lifecycleIs(desktopEditSessions.status, "open"),
-      ),
-    )
+    .where(eq(desktopEditSessions.id, sessionId))
     .limit(1);
-
-  const session = sessions.at(0);
-  return session !== undefined && canWriteWorkspaceEntities(session);
+  return sessions.at(0);
 };
 
 type CanMemberStillEditOptions = {

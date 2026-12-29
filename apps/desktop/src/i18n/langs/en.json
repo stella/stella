@@ -660,7 +660,6 @@
     },
     "plainText": "Plain text",
     "plainTextPreview": "Plain text preview",
-    "registryActiveTradeLicences": "Active trade licences",
     "registryAddCompanyFormat": "Add a company specification template",
     "registryAddRegistryFormat": "Add a registry result template",
     "registryClearDefaultFormat": "Clear my default format",
@@ -684,7 +683,6 @@
     "registryFormatting": "Formatting the registry result…",
     "registryIdentifierSearchHint": "Enter {identifiers}.",
     "registryLoading": "Loading registry connections…",
-    "registryNoActiveTradeLicences": "No active trade licences are listed in ARES.",
     "registryPreview": "Registry preview",
     "registryPreviewAddress": "Registered address",
     "registryPreviewCompact": "Compact",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Company name or registration number",
     "registrySearching": "Searching…",
     "registrySelect": "Select registry",
-    "registryTradeLicence": "Trade licence",
-    "registryTradeRegisterUnavailable": "Trade register details are temporarily unavailable.",
     "registryUnavailable": "No registries are enabled for your practice jurisdictions.",
     "registryUseAsDefaultFormat": "Always use this format",
     "removeSourceAppExclusion": "Save new clips from <bdi>{source}</bdi> again",
@@ -889,6 +885,7 @@
       "title": "Format legal citations"
     },
     "cleanup": {
+      "appType": "Shares the app type, never its name.",
       "description": "Fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email.",
       "descriptionCloud": "stella AI also fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email.",
       "title": "Clean up with AI",
@@ -909,12 +906,14 @@
       "withdrawn": "The model you chose is no longer available, so cleanup uses Automatic."
     },
     "cleanupPlace": {
+      "appCloud": "Clean up sends your text to the cloud.",
+      "claudeAndCloud": "Your text goes to Claude Code and sometimes the cloud.",
       "cloud": "Cloud",
       "cloudDescription": "The text, not the audio, is sent through stella to your organization’s AI provider, with your custom words, your instructions and what you share below; stella does not store it.",
-      "computer": "Your computer",
-      "computerDescription": "The text, not the audio, goes to your own Claude account through Claude Code on this computer, with your custom words, your instructions and what you share below. If Claude Code cannot be used or takes too long, the same is sent through stella to your organization’s AI provider; stella does not store it.",
+      "computerDescription": "Claude Code uses your own Claude account. If it gives no answer within 1.5 seconds or reports an error, stella also sends the text to your organization’s AI provider. Both may then have it. Only text is sent, along with your custom words, instructions and any context you share below. stella does not store it.",
       "lastInCloud": "The last cleanup ran in the cloud.",
-      "nowInCloud": "Cleanup runs in the cloud for now.",
+      "modelCloud": "With this model, your text goes to the cloud.",
+      "nowInCloud": "Your text goes to the cloud.",
       "reason": {
         "answerRefused": "The answer from Claude Code could not be used.",
         "failed": "Claude Code did not respond.",
@@ -950,10 +949,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Up to {limit, number} characters of the document you are in, so the dictation fits what you are writing.",
+        "summary": "Up to {limit, number} characters.",
         "title": "Share text before the cursor"
       },
       "windowTitle": {
         "description": "Helps tell a contract from a memo. Window titles can contain client or matter names.",
+        "summary": "Titles can contain client or matter names.",
         "title": "Share the window title"
       }
     },
@@ -1376,7 +1377,7 @@
     "earlierEditsKeptBody": "{fileName}: An older copy with unsaved edits may still be open. After you close it, find it in Settings › Set-aside edits and upload it to stella as a new version.",
     "earlierEditsKeptTitle": "Earlier edits kept",
     "editingEndedTitle": "Editing ended in stella",
-    "editsSetAsideBody": "Unsaved edits are kept on this computer in Settings › Set-aside edits. Open the folder there and upload the copy to stella as a new version.",
+    "editsSetAsideBody": "Unsaved edits are kept on this computer in Settings › Set-aside edits, for the account you made them with. If the document is still in stella, open the folder there and upload the copy as a new version.",
     "editsSetAsideTitle": "Edits set aside",
     "finalizeDelayedPreserved": "Your copy on this computer is kept, and stella will try again",
     "finalizeDelayedResumed": "stella will try again shortly",

@@ -61,6 +61,7 @@ import {
   createChatComposerDocument,
   userMessageComposerContent,
 } from "@/components/chat-editor-markdown.logic";
+import { composerStoredMarkdown } from "@/components/chat-editor-source";
 import type { ComposerSource } from "@/components/chat-editor-source";
 import type { ChatMentionOption } from "@/components/chat-mention-extension";
 import { insertChatMention } from "@/components/chat-mention-helpers";
@@ -82,6 +83,7 @@ import {
   takeChatFiles,
   useChatFileRefusalNotice,
 } from "@/components/chat/chat-files";
+import { slashItemChipAttrs } from "@/components/chat/prompt-slash-extension";
 import {
   mountedEditorFor,
   mountEditor,
@@ -107,6 +109,7 @@ import {
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
+import type { PromptSuggestion } from "@/lib/prompts/types";
 import { createUuid } from "@/lib/uuid";
 import { PROVIDER_SCOPE } from "@/routes/-app-frame-scope";
 
@@ -426,6 +429,7 @@ export type ChatEditorController = {
    * or one of the Markdown constructors beside it.
    */
   setContent: (content: ComposerSource) => void;
+  selectPrompt: (prompt: PromptSuggestion) => void;
   setEditable: (editable: boolean) => void;
   setSubmitHandler: (handler: ChatComposerSubmitHandler | null) => void;
   /**
@@ -1620,6 +1624,36 @@ export const useChatEditor = ({
     [editor],
   );
 
+  const selectPrompt = useLatestCallback((prompt: PromptSuggestion) => {
+    if (!isUsableEditor(editor)) {
+      return;
+    }
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    switch (prompt.type) {
+      case "question":
+        setContent(composerStoredMarkdown(prompt.body));
+        break;
+      case "skill":
+        editor.commands.setContent({
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: pastedTextChipContent(
+                slashItemChipAttrs({ kind: "skill", skill: prompt.skill }),
+              ),
+            },
+          ],
+        });
+        break;
+      default:
+        prompt satisfies never;
+        panic("Unhandled prompt suggestion");
+    }
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    focusEditorAtEnd(editor);
+  });
+
   const insertMention = useCallback(
     (mention: ChatMentionOption) => {
       if (!isUsableEditor(editor)) {
@@ -1716,6 +1750,7 @@ export const useChatEditor = ({
         return;
       }
 
+      useChatDraftStore.getState().noticesByThreadKey[threadKey]?.dismiss();
       const previousPastedAttachments = attachmentsRef.current.filter(
         (attachment) => attachment.type === "pasted_text",
       );
@@ -1982,6 +2017,7 @@ export const useChatEditor = ({
       openFilePicker,
       placeholder: resolvedPlaceholder,
       removeFile,
+      selectPrompt,
       setContent,
       setEditable,
       setSubmitHandler,
@@ -2001,6 +2037,7 @@ export const useChatEditor = ({
       openFilePicker,
       resolvedPlaceholder,
       removeFile,
+      selectPrompt,
       setContent,
       setEditable,
       setSubmitHandler,

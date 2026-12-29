@@ -21,6 +21,7 @@ export {
   buildInvoicePaymentsTable,
   buildInvoiceSummaryTable,
   invoiceWorkbookAmount,
+  invoiceWorkbookQuantity,
   type InvoiceTable,
   type InvoiceTableCell,
   type InvoiceTableLanguage,

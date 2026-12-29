@@ -31,6 +31,11 @@ import {
   PRIVATE_IMAGE_OUTPUTS,
   type ScopeOutput,
 } from "./ci-plan-scope";
+import {
+  ENTRY_SCOPED_OUTPUTS,
+  requiresEveryEntryGreen,
+  resolveEntryBase,
+} from "./ci-queue-entry-scope";
 import { sourceImportClosure } from "./detect-route-smoke-changes";
 import { GENERATORS } from "./generated-files";
 
@@ -1602,6 +1607,245 @@ test("the real changed-file step preserves paths and fails closed on git failure
     rmSync(directory, { recursive: true, force: true });
   }
   // Five planner processes; two build the repository's service graph cold (plus nightly strace overhead).
+}, 90_000);
+
+const queueRule = (strategy: unknown) => ({
+  type: "merge_queue",
+  parameters: { grouping_strategy: strategy },
+});
+const ALL_GREEN = JSON.stringify([{ type: "deletion" }, queueRule("ALLGREEN")]);
+
+test("only rules that clearly require every entry green count as such", () => {
+  expect(requiresEveryEntryGreen(ALL_GREEN)).toBe(true);
+  for (const rules of [
+    "",
+    "not json",
+    "null",
+    "{}",
+    "[]",
+    JSON.stringify(queueRule("ALLGREEN")),
+    JSON.stringify([{ type: "deletion" }]),
+    JSON.stringify([{ type: "merge_queue" }]),
+    JSON.stringify([queueRule("HEADGREEN")]),
+    JSON.stringify([queueRule("allgreen")]),
+    JSON.stringify([queueRule("SOMETHING_NEW")]),
+    JSON.stringify([queueRule(null)]),
+    // Two rulesets apply together: one that does not require it is enough.
+    JSON.stringify([queueRule("ALLGREEN"), queueRule("HEADGREEN")]),
+    // A full page may continue on one that was not read.
+    JSON.stringify(Array.from({ length: 100 }, () => queueRule("ALLGREEN"))),
+  ]) {
+    expect(requiresEveryEntryGreen(rules), rules.slice(0, 80)).toBe(false);
+  }
+});
+
+test("the queue rule is read only when the entry ahead can be the base", () => {
+  const targetBase = "a".repeat(40);
+  const entryBase = "b".repeat(40);
+  let reads = 0;
+  const resolve = (
+    options: Partial<Parameters<typeof resolveEntryBase>[0]> = {},
+  ) =>
+    resolveEntryBase({
+      eventName: "merge_group",
+      entryBase,
+      targetBase,
+      isAncestor: () => true,
+      readRules: () => {
+        reads += 1;
+        return ALL_GREEN;
+      },
+      ...options,
+    }).type;
+  expect(resolve()).toBe("entry");
+  expect(reads).toBe(1);
+  for (const options of [
+    { eventName: "pull_request" },
+    { eventName: "workflow_dispatch" },
+    { entryBase: "" },
+    { entryBase: "main" },
+    { targetBase: "" },
+    { entryBase: targetBase },
+    { isAncestor: (ancestor: string) => ancestor !== entryBase },
+    { isAncestor: (ancestor: string) => ancestor !== targetBase },
+  ]) {
+    expect(resolve(options), JSON.stringify(options)).toBe("target");
+  }
+  expect(reads).toBe(1);
+  expect(resolve({ readRules: () => undefined })).toBe("target");
+});
+
+// timeout: runs seven real planner processes against real git history
+test("a queued entry runs the desktop jobs only for its own changes", async () => {
+  const directory = mkdtempSync(nodePath.join(tmpdir(), "ci-queue-entry-"));
+  const repository = nodePath.join(directory, "repository");
+  mkdirSync(repository);
+  const git = (cwd: string, ...args: string[]) => {
+    const run = Bun.spawnSync(
+      ["git", "-C", cwd, "-c", "commit.gpgsign=false", ...args],
+      {
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "CI test",
+          GIT_AUTHOR_EMAIL: "ci@example.invalid",
+          GIT_COMMITTER_NAME: "CI test",
+          GIT_COMMITTER_EMAIL: "ci@example.invalid",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    return run.stdout.toString().trim();
+  };
+  const commit = (files: readonly string[], message: string) => {
+    for (const file of files) {
+      const target = nodePath.join(repository, file);
+      mkdirSync(nodePath.dirname(target), { recursive: true });
+      writeFileSync(target, `${message}\n`);
+    }
+    git(repository, "add", "--", ...files);
+    git(repository, "commit", "--quiet", "-m", message);
+    return git(repository, "rev-parse", "HEAD");
+  };
+  try {
+    git(repository, "init", "--quiet", "--initial-branch=main");
+    const main = commit(["README.md"], "main");
+    const desktop = "apps/desktop/src-tauri/src/lib.rs";
+    // The entry ahead changes the desktop crate and a browser suite.
+    const ahead = commit(
+      [desktop, "apps/web/e2e/specs/ahead.spec.ts"],
+      "ahead",
+    );
+    const unrelated = commit(["docs/unrelated.md"], "unrelated");
+    git(repository, "switch", "--quiet", "--detach", ahead);
+    const dependencies = commit(["package.json", "bun.lock"], "dependencies");
+    git(repository, "switch", "--quiet", "--detach", main);
+    const elsewhere = commit(["docs/elsewhere.md"], "elsewhere");
+
+    const plan = async (
+      name: string,
+      head: string,
+      entryBase: string,
+      answer: string,
+    ) => {
+      const cwd = nodePath.join(directory, name);
+      git(repository, "worktree", "add", "--quiet", "--detach", cwd, head);
+      symlinkSync(
+        new URL("../scripts", import.meta.url),
+        nodePath.join(cwd, "scripts"),
+      );
+      const temp = nodePath.join(directory, `${name}-temp`);
+      mkdirSync(temp);
+      const api = nodePath.join(temp, "gh-retry.sh");
+      writeFileSync(api, `echo "$*" >>"${temp}/calls"\n${answer}\n`);
+      const output = nodePath.join(temp, "output");
+      const run = Bun.spawn(["bun", "scripts/ci-plan-scope.ts"], {
+        cwd,
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          HOME: process.env["HOME"] ?? "",
+          BASE_SHA: main,
+          ENTRY_BASE_SHA: entryBase,
+          EVENT_NAME: "merge_group",
+          GH_RETRY_SCRIPT: api,
+          GH_TOKEN: "fixture",
+          GITHUB_OUTPUT: output,
+          GITHUB_REPOSITORY: "owner/name",
+          MERGE_GROUP_BASE_REF: "refs/heads/main",
+          RUNNER_TEMP: temp,
+          SUITE_DEPTH: "full",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const log = await new Response(run.stdout).text();
+      expect(await run.exited, name).toBe(0);
+      const lines = readFileSync(output, "utf-8").split("\n");
+      const recorded = v.parse(
+        v.record(v.string(), v.string()),
+        JSON.parse(
+          readFileSync(nodePath.join(temp, "changed-scope.json"), "utf-8"),
+        ),
+      );
+      for (const required of ENTRY_SCOPED_OUTPUTS) {
+        expect(lines, name).toContain(
+          `${required}=${recorded[required] ?? ""}`,
+        );
+      }
+      return {
+        rust: recorded["desktop_rust_checks_required"],
+        windows: recorded["desktop_windows_dry_run_required"],
+        // Every other output keeps the target base.
+        e2e: recorded["e2e_core_required"],
+        base: recorded["comparison_base"],
+        paths: readFileSync(
+          nodePath.join(temp, "api-test-changed-paths"),
+          "utf-8",
+        )
+          .split("\0")
+          .includes(desktop),
+        calls: existsSync(nodePath.join(temp, "calls"))
+          ? readFileSync(nodePath.join(temp, "calls"), "utf-8").trim()
+          : "",
+        log,
+      };
+    };
+    const allGreen = `printf '%s' '${ALL_GREEN}'`;
+    const [own, moved, first, unreadable, headGreen, foreign, none] =
+      await Promise.all([
+        plan("own", unrelated, ahead, allGreen),
+        plan("moved", dependencies, ahead, allGreen),
+        plan("first", ahead, main, allGreen),
+        plan("unreadable", unrelated, ahead, "exit 1"),
+        plan(
+          "head-green",
+          unrelated,
+          ahead,
+          `printf '%s' '${JSON.stringify([queueRule("HEADGREEN")])}'`,
+        ),
+        plan("foreign", unrelated, elsewhere, allGreen),
+        plan("none", elsewhere, main, allGreen),
+      ]);
+    const everywhere = { e2e: "true", base: main, paths: true };
+
+    expect(own).toMatchObject({
+      rust: "false",
+      windows: "false",
+      ...everywhere,
+    });
+    expect(own.log).toContain(`compare against the entry ahead ${ahead}`);
+    expect(own.calls).toBe(
+      "api repos/owner/name/rules/branches/main?per_page=100",
+    );
+    // The entry's own dependency change still selects the dry run.
+    expect(moved).toMatchObject({ windows: "true", ...everywhere });
+    expect(moved.log).toContain(`compare against the entry ahead ${ahead}`);
+
+    for (const [result, reason] of [
+      [first, "first in line"],
+      [unreadable, "the merge queue rule is unreadable"],
+      [headGreen, "does not clearly require ALLGREEN"],
+      [foreign, "is not between the target base and this entry"],
+    ] as const) {
+      expect(result, reason).toMatchObject({
+        rust: "true",
+        windows: "true",
+        ...everywhere,
+      });
+      expect(result.log).toContain(`compare against the target base ${main}`);
+      expect(result.log).toContain(reason);
+    }
+    expect(none).toMatchObject({
+      rust: "false",
+      windows: "false",
+      e2e: "false",
+    });
+    expect(none.log).toContain(`the entry ahead is ${main}`);
+    expect([first.calls, foreign.calls, none.calls]).toEqual(["", "", ""]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }, 90_000);
 
 // A desktop Rust job runs the crate source check by path, so a change to

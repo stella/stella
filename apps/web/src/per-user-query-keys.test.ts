@@ -641,6 +641,21 @@ const PER_USER_READS: Record<string, PerUserRead> = {
         userId: USER,
         workspaceId: WORKSPACE,
         entityId: "entity-probe",
+        role: "member",
+      }).queryKey,
+    ],
+  },
+  "entities/recovery-drafts/matter/list.ts": {
+    kind: "keyed",
+    calls: ['api.entities()["recovery-drafts"].get'],
+    files: ["lib/workspaces/queries/entity-versions.ts"],
+    keys: () => [
+      recoveryDraftsOptions({
+        organizationId: ORG,
+        userId: USER,
+        workspaceId: WORKSPACE,
+        entityId: null,
+        role: "member",
       }).queryKey,
     ],
   },

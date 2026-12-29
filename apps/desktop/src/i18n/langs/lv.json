@@ -660,7 +660,6 @@
     },
     "plainText": "Vienkāršs teksts",
     "plainTextPreview": "Vienkārša teksta priekšskatījums",
-    "registryActiveTradeLicences": "Spēkā esošās darbības atļaujas",
     "registryAddCompanyFormat": "Pievienot uzņēmuma rekvizītu veidni",
     "registryAddRegistryFormat": "Pievienot reģistra rezultāta veidni",
     "registryClearDefaultFormat": "Notīrīt manu noklusējuma formātu",
@@ -684,7 +683,6 @@
     "registryFormatting": "Notiek reģistra rezultāta formatēšana…",
     "registryIdentifierSearchHint": "Ievadiet {identifiers}.",
     "registryLoading": "Ielādē reģistru savienojumus…",
-    "registryNoActiveTradeLicences": "ARES nav norādīta neviena spēkā esoša darbības atļauja.",
     "registryPreview": "Komercreģistra priekšskatījums",
     "registryPreviewAddress": "Reģistrētā adrese",
     "registryPreviewCompact": "Kompakts",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Uzņēmuma nosaukums vai reģistrācijas numurs",
     "registrySearching": "Meklē…",
     "registrySelect": "Atlasīt reģistru",
-    "registryTradeLicence": "Darbības atļauja",
-    "registryTradeRegisterUnavailable": "Darbības atļauju reģistra dati pašlaik nav pieejami.",
     "registryUnavailable": "Jūsu prakses jurisdikcijām nav iespējotu reģistru.",
     "registryUseAsDefaultFormat": "Vienmēr izmantot šo formātu",
     "removeSourceAppExclusion": "Atkal saglabāt jaunus izgriezumus no <bdi>{source}</bdi>",
@@ -889,6 +885,7 @@
       "title": "Formatēt atsauces uz tiesību aktiem"
     },
     "cleanup": {
+      "appType": "Tiek kopīgots lietotnes veids, nevis nosaukums.",
       "description": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "descriptionCloud": "stella AI arī izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "title": "Labot ar AI",
@@ -909,12 +906,14 @@
       "withdrawn": "Izvēlētais modelis vairs nav pieejams, tāpēc labošana notiek automātiski."
     },
     "cleanupPlace": {
+      "appCloud": "Labojot tekstu, tas tiek sūtīts uz mākoni.",
+      "claudeAndCloud": "Tekstu sūta uz Claude Code un reizēm uz mākoni.",
       "cloud": "Mākonis",
       "cloudDescription": "Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
-      "computer": "Jūsu dators",
-      "computerDescription": "Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur Claude Code šajā datorā tiek nosūtīts jūsu Claude kontam. Ja Claude Code nevar izmantot vai tas aizņem pārāk ilgu laiku, tas viss caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
+      "computerDescription": "Claude Code izmanto jūsu Claude kontu. Ja 1,5 sekunžu laikā nav atbildes vai rodas kļūda, stella nosūta tekstu arī jūsu organizācijas AI pakalpojumu sniedzējam. Tad tekstu var saņemt abi pakalpojumi. Tiek sūtīts teksts bez audio kopā ar jūsu vārdiem, norādījumiem un tālāk kopīgoto kontekstu. stella to nesaglabā.",
       "lastInCloud": "Pēdējā labošana notika mākonī.",
-      "nowInCloud": "Pagaidām labošana notiek mākonī.",
+      "modelCloud": "Ar šo modeli teksts tiek sūtīts uz mākoni.",
+      "nowInCloud": "Teksts tiek sūtīts uz mākoni.",
       "reason": {
         "answerRefused": "Claude Code atbildi nevarēja izmantot.",
         "failed": "Claude Code neatbildēja.",
@@ -950,10 +949,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Līdz {limit, number} rakstzīmēm no dokumenta, kurā strādājat, lai diktētais atbilstu rakstītajam.",
+        "summary": "Līdz {limit, number} rakstzīmēm.",
         "title": "Kopīgot tekstu pirms kursora"
       },
       "windowTitle": {
         "description": "Palīdz atšķirt līgumu no piezīmes. Logu nosaukumos var būt klientu vai lietu nosaukumi.",
+        "summary": "Virsrakstā var būt klienta vārds vai lietas nosaukums.",
         "title": "Kopīgot loga nosaukumu"
       }
     },
@@ -1376,7 +1377,7 @@
     "earlierEditsKeptBody": "{fileName}: iespējams, joprojām ir atvērta agrāka kopija ar nesaglabātām izmaiņām. Pēc aizvēršanas to atradīsiet sadaļā Iestatījumi › Malā atliktās izmaiņas un varēsiet augšupielādēt stella kā jaunu versiju.",
     "earlierEditsKeptTitle": "Agrākās izmaiņas ir saglabātas datorā",
     "editingEndedTitle": "Rediģēšana stella ir beigusies",
-    "editsSetAsideBody": "Nesaglabātās izmaiņas paliek šajā datorā sadaļā Iestatījumi › Malā atliktās izmaiņas. Atveriet tur mapi un augšupielādējiet kopiju stella kā jaunu versiju.",
+    "editsSetAsideBody": "Nesaglabātās izmaiņas paliek šajā datorā sadaļā Iestatījumi › Malā atliktās izmaiņas tam kontam, ar kuru tās veicāt. Ja dokuments joprojām ir stella, atveriet tur mapi un augšupielādējiet kopiju kā jaunu versiju.",
     "editsSetAsideTitle": "Izmaiņas atliktas",
     "finalizeDelayedPreserved": "Jūsu kopija šajā datorā ir saglabāta, un stella mēģinās vēlreiz",
     "finalizeDelayedResumed": "stella drīzumā mēģinās vēlreiz",

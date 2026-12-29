@@ -22,6 +22,7 @@ import { SETTING_USER_ID } from "@/api/db/rls";
 import {
   chatThreads,
   correspondenceDropLogs,
+  desktopEditSessions,
   entities,
   notifications,
   reportExports,
@@ -29,11 +30,13 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { retainedRecoveryDraft } from "@/api/lib/entities/retained-drafts";
 import { isLiveNotification } from "@/api/lib/notifications/live-notifications";
 import { rolesGranting } from "@/api/lib/permission-authorization";
 import {
   brandPersistedChatThreadId,
   brandPersistedCorrespondenceDropId,
+  brandPersistedDesktopEditSessionId,
   brandPersistedEntityId,
   brandPersistedReportExportId,
   brandPersistedSignalId,
@@ -181,6 +184,25 @@ const findItems = async (
         })
         .from(entities)
         .where(inArray(entities.id, ids.map(brandPersistedEntityId)))
+        .limit(ids.length);
+    // Gone once its text is: after its last day, or with its matter.
+    case NOTIFICATION_ENTITY_TYPE.RECOVERY_DRAFT:
+      return await tx
+        .select({
+          id: desktopEditSessions.id,
+          name: desktopEditSessions.fileName,
+          workspaceId: desktopEditSessions.workspaceId,
+        })
+        .from(desktopEditSessions)
+        .where(
+          and(
+            inArray(
+              desktopEditSessions.id,
+              ids.map(brandPersistedDesktopEditSessionId),
+            ),
+            retainedRecoveryDraft(),
+          ),
+        )
         .limit(ids.length);
     // An export is named by what its notification says.
     case NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT:

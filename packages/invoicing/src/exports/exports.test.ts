@@ -34,6 +34,7 @@ import {
   buildInvoiceSummaryTable,
   type InvoiceTableCell,
   invoiceWorkbookAmount,
+  invoiceWorkbookQuantity,
 } from "./tables";
 import { buildUblFiles } from "./ubl";
 
@@ -805,6 +806,37 @@ describe("spreadsheets", () => {
       currency: "CZK",
     });
   });
+
+  test.each([
+    [null, "1"],
+    ["0.0000", "0"],
+    ["0.0001", "0.0001"],
+    ["99999999999.9999", "99999999999.9999"],
+    ["12345678901234.5000", "12345678901234.5"],
+    ["123456789012.3456", null],
+    ["12345678901234.5678", null],
+  ] as const)(
+    "checks the original quantity %s at workbook precision",
+    (quantity, expected) => {
+      const record = exportRecord({
+        number: "20260001",
+        lines: [{ description: "Storage", quantity, netAmountMinor: cents(0) }],
+      });
+      const cell = buildInvoiceLinesTable([record], "en").rows.at(0)?.at(4);
+      if (cell?.type !== "quantity") {
+        throw new TypeError("Expected a decimal quantity");
+      }
+      const result = invoiceWorkbookQuantity(cell);
+      if (expected === null) {
+        expect(result).toBeNull();
+        return;
+      }
+      expect(result).toMatchObject({
+        value: Number(expected),
+        displayValue: expected,
+      });
+    },
+  );
 
   test("lists invoice lines with their work date and timekeeper", () => {
     const table = buildInvoiceLinesTable([DOMESTIC_INVOICE], "en");

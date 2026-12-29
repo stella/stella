@@ -660,7 +660,6 @@
     },
     "plainText": "Texte brut",
     "plainTextPreview": "Aperçu en texte brut",
-    "registryActiveTradeLicences": "Autorisations d’exercer en vigueur",
     "registryAddCompanyFormat": "Ajouter un modèle de fiche d’entreprise",
     "registryAddRegistryFormat": "Ajouter un modèle de résultat du registre",
     "registryClearDefaultFormat": "Effacer mon format par défaut",
@@ -684,7 +683,6 @@
     "registryFormatting": "Mise en forme du résultat du registre…",
     "registryIdentifierSearchHint": "Saisissez {identifiers}.",
     "registryLoading": "Chargement des connexions aux registres…",
-    "registryNoActiveTradeLicences": "ARES ne répertorie aucune autorisation d’exercer en vigueur.",
     "registryPreview": "Aperçu du registre du commerce",
     "registryPreviewAddress": "Adresse enregistrée",
     "registryPreviewCompact": "Compact",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Nom de l’entreprise ou numéro d’immatriculation",
     "registrySearching": "Recherche en cours…",
     "registrySelect": "Sélectionner un registre",
-    "registryTradeLicence": "Autorisation d’exercer",
-    "registryTradeRegisterUnavailable": "Les données du registre des autorisations d’exercer sont temporairement indisponibles.",
     "registryUnavailable": "Aucun registre n’est activé pour vos juridictions d’exercice.",
     "registryUseAsDefaultFormat": "Toujours utiliser ce format",
     "removeSourceAppExclusion": "Enregistrer à nouveau les nouveaux extraits de <bdi>{source}</bdi>",
@@ -889,6 +885,7 @@
       "title": "Mettre en forme les citations juridiques"
     },
     "cleanup": {
+      "appType": "Partage le type d’application, jamais son nom.",
       "description": "Corrige les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail.",
       "descriptionCloud": "stella AI corrige aussi les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail.",
       "title": "Corriger avec l’IA",
@@ -909,12 +906,14 @@
       "withdrawn": "Le modèle choisi n’est plus disponible ; la correction utilise donc le mode automatique."
     },
     "cleanupPlace": {
+      "appCloud": "La correction envoie votre texte dans le cloud.",
+      "claudeAndCloud": "Le texte va à Claude Code et parfois au cloud.",
       "cloud": "Cloud",
       "cloudDescription": "Le texte, et non l’audio, est envoyé via stella au fournisseur d’IA de votre organisation, avec vos mots personnalisés, vos instructions et ce que vous partagez ci-dessous ; stella ne le conserve pas.",
-      "computer": "Votre ordinateur",
-      "computerDescription": "Le texte, et non l’audio, est transmis à votre propre compte Claude via Claude Code sur cet ordinateur, avec vos mots personnalisés, vos instructions et ce que vous partagez ci-dessous. Si Claude Code est inutilisable ou met trop de temps, le tout est envoyé via stella au fournisseur d’IA de votre organisation ; stella ne le conserve pas.",
+      "computerDescription": "Claude Code utilise votre compte Claude. En cas d’erreur ou sans réponse sous 1,5 seconde, stella envoie aussi le texte au fournisseur d’IA de votre organisation. Les deux services peuvent alors le recevoir. Le texte part sans l’audio, avec vos mots, vos consignes et le contexte partagé ci-dessous. stella ne le conserve pas.",
       "lastInCloud": "La dernière correction a été faite dans le cloud.",
-      "nowInCloud": "Pour l’instant, la correction se fait dans le cloud.",
+      "modelCloud": "Avec ce modèle, votre texte est envoyé dans le cloud.",
+      "nowInCloud": "Votre texte est envoyé dans le cloud.",
       "reason": {
         "answerRefused": "La réponse de Claude Code n’a pas pu être utilisée.",
         "failed": "Claude Code n’a pas répondu.",
@@ -950,10 +949,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Jusqu’à {limit, number} caractères du document où vous êtes, pour que la dictée s’accorde avec ce que vous écrivez.",
+        "summary": "Jusqu’à {limit, number} caractères.",
         "title": "Partager le texte avant le curseur"
       },
       "windowTitle": {
         "description": "Aide à distinguer un contrat d’une note interne. Les titres de fenêtre peuvent contenir des noms de clients ou de dossiers.",
+        "summary": "Le titre peut contenir un nom de client ou de dossier.",
         "title": "Partager le titre de la fenêtre"
       }
     },
@@ -1376,7 +1377,7 @@
     "earlierEditsKeptBody": "{fileName} : une copie plus ancienne avec des modifications non enregistrées est peut-être encore ouverte. Après sa fermeture, vous la trouverez dans Paramètres › Modifications mises de côté et pourrez la téléverser dans stella comme nouvelle version.",
     "earlierEditsKeptTitle": "Modifications précédentes conservées",
     "editingEndedTitle": "Modification terminée dans stella",
-    "editsSetAsideBody": "Les modifications non enregistrées sont conservées sur cet ordinateur dans Paramètres › Modifications mises de côté. Ouvrez-y le dossier et téléversez la copie dans stella comme nouvelle version.",
+    "editsSetAsideBody": "Les modifications non enregistrées sont conservées sur cet ordinateur dans Paramètres › Modifications mises de côté, pour le compte avec lequel vous les avez faites. Si le document est toujours dans stella, ouvrez-y le dossier et téléversez la copie comme nouvelle version.",
     "editsSetAsideTitle": "Modifications mises de côté",
     "finalizeDelayedPreserved": "Votre copie sur cet ordinateur est conservée et stella réessaiera",
     "finalizeDelayedResumed": "stella réessaiera sous peu",

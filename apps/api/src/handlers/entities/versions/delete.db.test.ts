@@ -417,7 +417,6 @@ describe("withdrawing a document version", () => {
       "delete search_documents",
       "update entity_versions",
       "insert search_projection_repair_queue",
-      "update desktop_edit_sessions",
       "update pdf_signing_sessions",
       JOURNAL.commit,
       EXTRACTION,

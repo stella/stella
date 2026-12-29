@@ -245,7 +245,11 @@
     "noLabel": "No label",
     "peopleInDocument": "{count, plural, one {# person in the document} other {# people in the document}}",
     "recoveryDraftExpiry": "Download a copy by {expiresAt}.",
+    "recoveryDraftKeptUntil": "Kept until {keptUntil}",
+    "recoveryDraftSavedAt": "Saved {savedAt}",
+    "recoveryDraftStartedFrom": "Started from version {version, number}",
     "recoveryDrafts": "Saved drafts",
+    "recoveryDraftsEmpty": "There are no saved drafts for you in this matter.",
     "recoveryDraftsFailed": "Could not load saved drafts.",
     "redlinePreview": "Tracked changes",
     "removeLabel": "Remove label",
@@ -268,9 +272,6 @@
     "wordsRemoved": "words removed"
   },
   "inbox": {
-    "ask": "Ask about this",
-    "askPrompt": "Tell me more about this inbox item and what I should do next.\n\n{title}\n{summary}",
-    "assignTo": "Assign to",
     "confidence": "{percent} confidence",
     "dismissReason": "Reason (optional)",
     "evidence": {
@@ -281,7 +282,6 @@
       "dueAt": "Due",
       "findings": "Findings",
       "hearingType": "Hearing type",
-      "noAttachments": "No attachments",
       "previous": "Previously",
       "quote": "Quoted passage",
       "title": "Evidence",
@@ -302,6 +302,7 @@
       "source": "External source"
     },
     "personal": {
+      "answeredElsewhere": "This item no longer waits for you. Someone else may have dealt with it.",
       "asks": "{name} asks you",
       "bringBack": "Bring back",
       "empty": "Nothing needs you right now.",
@@ -312,7 +313,6 @@
       "newHearing": "New hearing notice",
       "nextDays": "Next 7 days",
       "noDate": "No date",
-      "openTask": "Open task",
       "optionalDate": "Due date (optional)",
       "passOn": "Pass on",
       "passedBy": "Passed on by {name}",
@@ -337,9 +337,6 @@
       "notice": "Notice",
       "warning": "Warning"
     },
-    "snooze": "Snooze",
-    "snoozeNextWeek": "Until next week",
-    "snoozeTomorrow": "Until tomorrow",
     "snoozedUntil": "Snoozed until {date}",
     "suggestion": {
       "assign": "Assign"

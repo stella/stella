@@ -245,7 +245,11 @@
     "noLabel": "Nėra žymės",
     "peopleInDocument": "{count, plural, one {Dokumente # žmogus} few {Dokumente # žmonės} many {Dokumente # žmogaus} other {Dokumente # žmonių}}",
     "recoveryDraftExpiry": "Kopiją galite atsisiųsti iki {expiresAt}.",
+    "recoveryDraftKeptUntil": "Saugomas iki {keptUntil}",
+    "recoveryDraftSavedAt": "Įrašyta {savedAt}",
+    "recoveryDraftStartedFrom": "Pradėta nuo {version, number} versijos",
     "recoveryDrafts": "Įrašyti juodraščiai",
+    "recoveryDraftsEmpty": "Šioje byloje jums skirtų įrašytų juodraščių nėra.",
     "recoveryDraftsFailed": "Nepavyko įkelti įrašytų juodraščių.",
     "redlinePreview": "Sekami pakeitimai",
     "removeLabel": "Pašalinti žymę",
@@ -268,9 +272,6 @@
     "wordsRemoved": "žodžių pašalinta"
   },
   "inbox": {
-    "ask": "Paklausti apie tai",
-    "askPrompt": "Papasakok daugiau apie šį gautųjų įrašą ir ką turėčiau daryti toliau.\n\n{title}\n{summary}",
-    "assignTo": "Priskirti",
     "confidence": "Patikimumas {percent}",
     "dismissReason": "Priežastis (neprivaloma)",
     "evidence": {
@@ -281,7 +282,6 @@
       "dueAt": "Terminas",
       "findings": "Išvados",
       "hearingType": "Posėdžio tipas",
-      "noAttachments": "Priedų nėra",
       "previous": "Anksčiau",
       "quote": "Cituojama ištrauka",
       "title": "Įrodymai",
@@ -302,6 +302,7 @@
       "source": "Išorinis šaltinis"
     },
     "personal": {
+      "answeredElsewhere": "Šis elementas jūsų nebelaukia. Galbūt juo jau pasirūpino kas nors kitas.",
       "asks": "Prašo {name}",
       "bringBack": "Grąžinti",
       "empty": "Šiuo metu nieko nereikia atlikti.",
@@ -312,7 +313,6 @@
       "newHearing": "Naujas pranešimas apie posėdį",
       "nextDays": "Artimiausios 7 dienos",
       "noDate": "Be datos",
-      "openTask": "Atverti užduotį",
       "optionalDate": "Terminas (nebūtina)",
       "passOn": "Perduoti",
       "passedBy": "Perdavė {name}",
@@ -337,9 +337,6 @@
       "notice": "Pranešimas",
       "warning": "Įspėjimas"
     },
-    "snooze": "Atidėti",
-    "snoozeNextWeek": "Iki kitos savaitės",
-    "snoozeTomorrow": "Iki rytojaus",
     "snoozedUntil": "Atidėta iki {date}",
     "suggestion": {
       "assign": "Priskirti"

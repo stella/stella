@@ -465,6 +465,7 @@ const installFixtureNetwork = () => {
         return Response.json({
           unavailable: [],
           unavailableHere: [],
+          catalogIds: [],
         } satisfies WebApiRoutes["chat"]["skill-availability"]["post"]["response"][200]);
       }
       if (pathname === "/v1/chat/runs/active") {
@@ -1413,6 +1414,25 @@ const declareLawCases = async (fixture: FixtureRuntime) => {
     }
   }
 };
+/**
+ * Runs `scenario` as the server does for a request to `path`. Removing the
+ * flag brings back the test runner's own `false`; writing the earlier value
+ * back with `defineProperty` leaves it `true` for every later test.
+ */
+const runOnServer = async (path: string, scenario: () => Promise<void>) => {
+  Object.assign(import.meta.env, { SSR: true });
+  try {
+    await runInRequest(
+      async () =>
+        await withRequestI18n(
+          async () => await withTestServerIsomorphicHalf(scenario),
+        ),
+      new Request(new URL(path, window.location.origin)),
+    );
+  } finally {
+    Reflect.deleteProperty(import.meta.env, "SSR");
+  }
+};
 const declareProfessionalUseCases = (fixture: FixtureRuntime) => {
   if (fixture.suite !== "professional-use") {
     return;
@@ -1568,23 +1588,10 @@ const declareProfessionalUseCases = (fixture: FixtureRuntime) => {
         FIXTURE_AUDIENCE.anonymous,
         status,
       );
-      const serverEnvironment = Object.getOwnPropertyDescriptor(
-        import.meta.env,
-        "SSR",
-      );
       const requestsBeforeSsr = fixture.requests.length;
       try {
-        Object.assign(import.meta.env, { SSR: true });
-        await runInRequest(
-          async () =>
-            await withRequestI18n(
-              async () =>
-                await withTestServerIsomorphicHalf(
-                  async () => await router.load(),
-                ),
-            ),
-          new Request(new URL(path, window.location.origin)),
-        );
+        await runOnServer(path, async () => await router.load());
+        expect(import.meta.env.SSR).toBe(false);
         expect(router.state.location.pathname).toBe(
           new URL(path, window.location.origin).pathname,
         );
@@ -1601,8 +1608,6 @@ const declareProfessionalUseCases = (fixture: FixtureRuntime) => {
             ),
         ).toEqual([]);
 
-        // Bun aliases import.meta.env to process.env, where false becomes "false".
-        expect(Reflect.deleteProperty(import.meta.env, "SSR")).toBe(true);
         fixture.state.audience = audience;
         fixture.act(() => {
           fixture.render(<fixture.RouterProvider router={router} />, {
@@ -1639,11 +1644,6 @@ const declareProfessionalUseCases = (fixture: FixtureRuntime) => {
         expect(caughtErrors).toEqual([]);
         expect(fixture.unexpectedRequests).toEqual([]);
       } finally {
-        if (serverEnvironment === undefined) {
-          Reflect.deleteProperty(import.meta.env, "SSR");
-        } else {
-          Object.defineProperty(import.meta.env, "SSR", serverEnvironment);
-        }
         await fixture.act(async () => {
           await queryClient.cancelQueries();
           queryClient.clear();

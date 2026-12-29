@@ -8,6 +8,7 @@ import {
   SKILL_ACCESS_ERROR,
 } from "@stll/api-contract/skill-access";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFooter,
@@ -440,6 +441,20 @@ const ShareContent = (props: ShareProps) => {
 
   const readReason = failedRead ? t("common.loadFailed") : t("common.loading");
   const saveReason = files.changedReason ?? disabledReason ?? readReason;
+  const cancel = (
+    <Button
+      key="cancel"
+      variant="outline"
+      disabled={save.isPending}
+      disabledReason={t("common.saving")}
+      onClick={() => {
+        setChanges([]);
+        close();
+      }}
+    >
+      {t("common.cancel")}
+    </Button>
+  );
   return (
     <>
       <DialogHeader>
@@ -553,33 +568,33 @@ const ShareContent = (props: ShareProps) => {
         )}
       </DialogPanel>
       <DialogFooter>
-        {admin && !conflict && !save.isPending && needsReview && (
-          <span className="text-muted-foreground order-last self-center text-sm sm:order-first sm:me-auto">
-            {disabledReason}
-          </span>
-        )}
-        <Button
-          variant="outline"
-          disabled={save.isPending}
-          disabledReason={t("common.saving")}
-          onClick={() => {
-            setChanges([]);
-            close();
-          }}
-        >
-          {t("common.cancel")}
-        </Button>
-        {admin && !conflict && (
-          <Button
-            disabled={!ready || needsReview || !changes.length}
-            disabledReason={
-              changes.length ? saveReason : t("common.noChangesToSave")
+        {admin && !conflict ? (
+          <DecisionBar
+            footer
+            start={
+              !save.isPending &&
+              needsReview && (
+                <span className="text-muted-foreground text-sm">
+                  {disabledReason}
+                </span>
+              )
             }
-            loading={save.isPending}
-            onClick={confirm}
-          >
-            {first ? t("chat.share.action") : t("common.save")}
-          </Button>
+            others={[cancel]}
+            main={
+              <Button
+                disabled={!ready || needsReview || !changes.length}
+                disabledReason={
+                  changes.length ? saveReason : t("common.noChangesToSave")
+                }
+                loading={save.isPending}
+                onClick={confirm}
+              >
+                {first ? t("chat.share.action") : t("common.save")}
+              </Button>
+            }
+          />
+        ) : (
+          cancel
         )}
       </DialogFooter>
     </>

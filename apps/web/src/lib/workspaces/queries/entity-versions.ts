@@ -1,10 +1,11 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
+import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
@@ -64,40 +65,66 @@ export const entityVersionsKeys = {
       : [...entitiesKeys.versions(workspaceId, entityId), { filePropertyId }],
 };
 
+const recoveryDraftsKeys = {
+  /** Beside the document's versions, or under the whole matter. */
+  of: (workspaceId: string, entityId: string | null) =>
+    entityId === null
+      ? entitiesKeys.all(workspaceId)
+      : entitiesKeys.versions(workspaceId, entityId),
+};
+
 export type RecoveryDraft =
   WebApiRoutes["entities"][":workspaceId"]["entity"][":entityId"]["recovery-drafts"]["get"]["response"][200]["drafts"][number];
 
 type RecoveryDraftsKey = {
   organizationId: string;
   userId: string;
+  /** Decides whose drafts are listed, so a change of role lists them anew. */
+  role: string;
   workspaceId: string;
-  entityId: string;
+  /** Null lists the matter's, those of deleted documents too. */
+  entityId: string | null;
 };
 
 export const recoveryDraftsOptions = ({
   organizationId,
   userId,
+  role,
   workspaceId,
   entityId,
 }: RecoveryDraftsKey) =>
   resourceQueryOptions(
-    queryOptions({
+    infiniteQueryOptions({
       queryKey: [
-        ...entityVersionsKeys.all({ workspaceId, entityId }),
+        ...recoveryDraftsKeys.of(workspaceId, entityId),
         "recovery-drafts",
         organizationId,
         userId,
+        role,
       ],
       gcTime: 0,
       staleTime: 0,
       retry: false,
-      queryFn: async ({ signal }) => {
-        const entity = api.entities({ workspaceId }).entity({ entityId });
-        const response = await entity["recovery-drafts"].get({
-          fetch: { signal, cache: "no-store" },
-        });
-        return unwrapApiResponse(response).drafts;
+      initialPageParam: stringCursorSeed(),
+      queryFn: async ({ pageParam, signal }) => {
+        const matter = api.entities({ workspaceId });
+        const query = pageParam === undefined ? {} : { cursor: pageParam };
+        if (entityId === null) {
+          return unwrapApiResponse(
+            await matter["recovery-drafts"].get({
+              query,
+              fetch: { signal, cache: "no-store" },
+            }),
+          );
+        }
+        return unwrapApiResponse(
+          await matter.entity({ entityId })["recovery-drafts"].get({
+            query,
+            fetch: { signal, cache: "no-store" },
+          }),
+        );
       },
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
     }),
     {
       resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.ENTITY],

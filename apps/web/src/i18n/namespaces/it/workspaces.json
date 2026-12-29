@@ -245,7 +245,11 @@
     "noLabel": "Nessuna etichetta",
     "peopleInDocument": "{count, plural, one {# persona nel documento} many {# di persone nel documento} other {# persone nel documento}}",
     "recoveryDraftExpiry": "Scarica una copia entro il {expiresAt}.",
+    "recoveryDraftKeptUntil": "Disponibile fino al {keptUntil}",
+    "recoveryDraftSavedAt": "Salvata il {savedAt}",
+    "recoveryDraftStartedFrom": "Creata a partire dalla versione {version, number}",
     "recoveryDrafts": "Bozze salvate",
+    "recoveryDraftsEmpty": "Non ci sono bozze salvate per te in questa pratica.",
     "recoveryDraftsFailed": "Impossibile caricare le bozze salvate.",
     "redlinePreview": "Revisioni",
     "removeLabel": "Rimuovi etichetta",
@@ -268,9 +272,6 @@
     "wordsRemoved": "parole rimosse"
   },
   "inbox": {
-    "ask": "Chiedi informazioni",
-    "askPrompt": "Spiegami questo elemento della posta in arrivo e cosa conviene fare.\n\n{title}\n{summary}",
-    "assignTo": "Assegna a",
     "confidence": "{percent} di affidabilità",
     "dismissReason": "Motivo (facoltativo)",
     "evidence": {
@@ -281,7 +282,6 @@
       "dueAt": "Scadenza",
       "findings": "Rilievi",
       "hearingType": "Tipo di udienza",
-      "noAttachments": "Nessun allegato",
       "previous": "In precedenza",
       "quote": "Passaggio citato",
       "title": "Riscontri",
@@ -302,6 +302,7 @@
       "source": "Fonte esterna"
     },
     "personal": {
+      "answeredElsewhere": "Questo elemento non è più in attesa di te. Forse se n’è già occupato qualcun altro.",
       "asks": "Richiesta di {name}",
       "bringBack": "Ripristina",
       "empty": "Al momento non hai nulla in sospeso.",
@@ -312,7 +313,6 @@
       "newHearing": "Nuovo avviso di udienza",
       "nextDays": "Prossimi 7 giorni",
       "noDate": "Senza data",
-      "openTask": "Apri attività",
       "optionalDate": "Scadenza (facoltativa)",
       "passOn": "Passa ad altri",
       "passedBy": "Passato da {name}",
@@ -337,9 +337,6 @@
       "notice": "Avviso",
       "warning": "Attenzione"
     },
-    "snooze": "Posticipa",
-    "snoozeNextWeek": "Alla prossima settimana",
-    "snoozeTomorrow": "A domani",
     "snoozedUntil": "Posticipato al {date}",
     "suggestion": {
       "assign": "Assegna"

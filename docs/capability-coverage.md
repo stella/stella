@@ -945,7 +945,7 @@ mechanics, and similar), not gaps in coverage.
 | chat_thread_ui | 65 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
-| document_processing | 35 |
+| document_processing | 37 |
 | health_infra | 2 |
 | hosted_billing | 9 |
 | human_confirmation | 8 |
@@ -958,6 +958,6 @@ mechanics, and similar), not gaps in coverage.
 | realtime_stream | 13 |
 | search_ui | 28 |
 | session_token_exchange | 28 |
-| ui_navigation_state | 19 |
+| ui_navigation_state | 20 |
 | upload_mechanics | 41 |
 | url_preview | 2 |

@@ -107,6 +107,7 @@
       "chatComment": "<bdi>{actorName}</bdi> kommenteeris vestluses",
       "chatShared": "<bdi>{actorName}</bdi> jagas teiega vestlust",
       "comment": "<bdi>{actorName}</bdi> kommenteeris ülesannet",
+      "draftKept": "<bdi>{actorName}</bdi> kustutas dokumendi või versiooni, mida te muutsite. Teie salvestatud mustand säilib kuni {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-kirja ei salvestatud toimikusse",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> andis teile üksuse edasi",
       "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
@@ -147,6 +148,10 @@
         "comment": {
           "description": "Kui keegi kommenteerib teie ülesannet või ülesannet, mida olete kommenteerinud.",
           "title": "Ülesannete kommentaarid"
+        },
+        "draftKept": {
+          "description": "Kui keegi kustutab dokumendi või versiooni, mida te muutsite, ja teie salvestatud mustand säilib.",
+          "title": "Salvestatud mustandid"
         },
         "inboundEmailRefused": {
           "description": "Kui toimikusse saadetud e-kirja ei salvestatud.",
@@ -275,6 +280,7 @@
         "keyRequired": "Tehisintellekti tööks on vaja teenusepakkuja võtit.",
         "ownKeys": "Selle organisatsiooni tehisintellekt kasutab allolevaid võtmeid."
       },
+      "keyNotChecked": "Võtit ei õnnestunud kontrollida. Palun proovige uuesti.",
       "modelForRole": "Rolli {role} mudel",
       "modelIdPlaceholder": "Otsi mudeleid",
       "modelsByTask": "Mudelid ülesande järgi",
@@ -1100,7 +1106,10 @@
         "toggle": "Koosta mustandid AI abil"
       },
       "citationStyle": {
+        "detail": "Igaüks saab vestlusest, õigusaktidest ja kogust kopeerimiseks valida oma viitamisstiili. Salvestatud andmed ei muutu.",
         "example": "Näide:",
+        "hint": "Nii näeb viide kopeerimisel välja.",
+        "shortCzech": "Tšehhi stiil",
         "styles": {
           "cz": "Tšehhi stiil (ISO 690)",
           "eu": "ELi institutsioonide stiil",
@@ -1112,7 +1121,6 @@
       "connections": {
         "noneOffered": "SharePoint ja OneDrive ei ole selles paigalduses seadistatud. Paluge paigalduse haldajal need seadistada."
       },
-      "copyHandle": "Kopeeri lühinimi",
       "copyOrganizationId": "Kopeeri ID",
       "dataBoxes": {
         "description": "Nendest postkastidest saadetud sõnumid registreeritakse väljaminevatena, neile saadetud sõnumid sissetulevatena. Muudatused kehtivad ka juba registreeritud sõnumitele.",
@@ -1205,22 +1213,27 @@
       },
       "logo": "Logo",
       "logoInvalid": "Valige kuni 5 MB suurune PNG-, JPEG- või WebP-pilt.",
+      "mainCountry": "Peamine",
+      "makeMain": "Määra peamiseks",
       "matterNumbering": "Toimikute nummerdamine",
       "memoryExtraction": {
         "description": "Kui see on sisse lülitatud, vaatab stella taustal kokkuvõtlikke vestlusi ja pakub mälukirjeid, mille inimene peab kinnitama, enne kui need assistenti mõjutavad. See kasutab teie meeskonna enda AI-teenusepakkuja võtit, seega jätke see välja, kui te ei soovi, et see taustal toimuv AI-kasutus arvestataks teie võtmele.",
         "summary": "Pakub varasematest vestlustest mälukirjeid, mille kinnitab inimene. Kasutus arvestatakse teie enda teenusepakkuja võtmele.",
         "title": "Mälu ekstraktimine"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "Teavitusmeilid ja push-teavitused ütlevad ainult, mis juhtus, mitte seda, millise ülesande, toimiku või inimesega on tegu.",
         "title": "Peitke teavituste üksikasjad"
       },
       "organizationData": "Büroo andmed",
-      "organizationIdHint": "Ei muutu kunagi. Vajalik toe ja liidestuste jaoks.",
+      "organizationIdHint": "Ainult siis, kui kasutajatugi või IT seda küsib.",
       "pastInvitations": "Varasemad kutsed",
       "pendingInvitations": "Ootel kutsed",
+      "practiceCountries": "Riigid, kus tegutsete",
+      "practiceCountriesDetail": "Otsingus on esikohal peamise riigi õigus. Selle riigi järgi määratakse ajavöönd ja viitamisstiil, kui te ise teisi ei vali. Soovitame ka selle riigi äriregistrit. Vestlus arvestab valitud riikidega. Salvestatud andmed ei muutu.",
       "practiceJurisdictions": "Jurisdiktsioonid",
-      "practiceJurisdictionsDescription": "Peamine on esimene.",
+      "practiceJurisdictionsDescription": "Nende õigusaktid on otsingus ees. Soovitame nende registreid.",
       "privacyAndDetails": "Privaatsus ja andmed",
       "promptCaching": {
         "description": "Tehniline nimetus on promptide vahemällu salvestamine. Sisselülitamisel lisab stella vahemälu markerid, et korduvad AI-päringud sama dokumendi või vestluse kohta maksaksid ~10× vähem ja lõpeksid kiiremini. Vahemällu salvestatud promptid jäävad AI teenusepakkuja juurde kuni 5 minutiks ning on piiratud teie organisatsiooniga. Väljalülitamisel ei saada stella enam vahemälu markereid, kuid teenusepakkujad võivad endiselt oportunistlikult vahemällu salvestada; ainult Zero Data Retention leping teenusepakkujaga lülitab serveripoolse vahemälu täielikult välja.",
@@ -1511,6 +1524,7 @@
           "testTitle": "Testsisselogimine"
         }
       },
+      "supportId": "ID kasutajatoele",
       "timePolicy": {
         "editWindow": "Mitu päeva saab kannet veel muuta",
         "editWindowHelp": "Arvestatakse töö tegemise päevast. Kui väärtus on 0, siis ainult samal päeval.",
@@ -1526,10 +1540,14 @@
         "title": "Ajaarvestus"
       },
       "timeZone": {
-        "description": "Kalendripäev lukustatud kuude, arvete kuupäevade ja tähtajalise töö jaoks.",
+        "choose": "Valige ajavöönd",
+        "description": "Määrab päeva arvetel, tähtaegadel ja kuu sulgemisel.",
+        "detail": "Valige linn, kui teie päev algab muul ajal kui peamises riigis. Salvestatud andmed ei muutu.",
         "followJurisdiction": "Järgi peamist jurisdiktsiooni",
-        "followingJurisdiction": "Järgi peamist jurisdiktsiooni ({timeZone})",
+        "followingJurisdiction": "{timeZone} · põhiriigi järgi",
+        "prague": "Praha",
         "title": "Ajavöönd",
+        "untilChosen": "Seni kehtib UTC.",
         "updated": "Ajavöönd on uuendatud"
       },
       "twoFactor": {

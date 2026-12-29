@@ -660,7 +660,6 @@
     },
     "plainText": "Testo semplice",
     "plainTextPreview": "Anteprima del testo semplice",
-    "registryActiveTradeLicences": "Licenze commerciali attive",
     "registryAddCompanyFormat": "Aggiungi un modello di dati identificativi dell’impresa",
     "registryAddRegistryFormat": "Aggiungi un modello di risultato del registro",
     "registryClearDefaultFormat": "Cancella il mio formato predefinito",
@@ -684,7 +683,6 @@
     "registryFormatting": "Formattazione del risultato del registro…",
     "registryIdentifierSearchHint": "Inserisci {identifiers}.",
     "registryLoading": "Caricamento delle connessioni ai registri…",
-    "registryNoActiveTradeLicences": "In ARES non risulta alcuna licenza commerciale attiva.",
     "registryPreview": "Anteprima del registro",
     "registryPreviewAddress": "Sede legale",
     "registryPreviewCompact": "Compatto",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Ragione sociale o numero di registrazione",
     "registrySearching": "Ricerca in corso…",
     "registrySelect": "Seleziona il registro",
-    "registryTradeLicence": "Licenza commerciale",
-    "registryTradeRegisterUnavailable": "I dati del registro delle licenze commerciali non sono temporaneamente disponibili.",
     "registryUnavailable": "Nessun registro è abilitato per le giurisdizioni del tuo studio.",
     "registryUseAsDefaultFormat": "Usa sempre questo formato",
     "removeSourceAppExclusion": "Salva di nuovo gli elementi da <bdi>{source}</bdi>",
@@ -889,6 +885,7 @@
       "title": "Formatta le citazioni normative"
     },
     "cleanup": {
+      "appType": "Condivide il tipo di app, mai il nome.",
       "description": "Corregge gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica.",
       "descriptionCloud": "stella AI corregge anche gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica.",
       "title": "Pulisci con l’AI",
@@ -909,12 +906,14 @@
       "withdrawn": "Il modello che hai scelto non è più disponibile, quindi la pulizia usa Automatico."
     },
     "cleanupPlace": {
+      "appCloud": "La correzione invia il testo al cloud.",
+      "claudeAndCloud": "Il testo va a Claude Code e a volte nel cloud.",
       "cloud": "Cloud",
       "cloudDescription": "Il testo, non l’audio, viene inviato attraverso stella al provider AI della tua organizzazione, insieme alle tue parole personalizzate, alle tue istruzioni e a ciò che condividi qui sotto; stella non lo conserva.",
-      "computer": "Il tuo computer",
-      "computerDescription": "Il testo, non l’audio, viene inviato al tuo account Claude tramite Claude Code su questo computer, insieme alle tue parole personalizzate, alle tue istruzioni e a ciò che condividi qui sotto. Se Claude Code non è utilizzabile o impiega troppo tempo, il tutto viene inviato attraverso stella al provider AI della tua organizzazione; stella non lo conserva.",
+      "computerDescription": "Claude Code usa il tuo account Claude. Se non risponde entro 1,5 secondi o segnala un errore, stella invia il testo anche al fornitore di AI della tua organizzazione. Entrambi i servizi potrebbero riceverlo. Viene inviato il testo senza audio, con le tue parole personalizzate, le istruzioni e il contesto che condividi qui sotto. stella non lo conserva.",
       "lastInCloud": "L’ultima pulizia è stata eseguita nel cloud.",
-      "nowInCloud": "Per ora la pulizia viene eseguita nel cloud.",
+      "modelCloud": "Con questo modello, il testo va nel cloud.",
+      "nowInCloud": "Il testo viene inviato al cloud.",
       "reason": {
         "answerRefused": "La risposta di Claude Code non era utilizzabile.",
         "failed": "Claude Code non ha risposto.",
@@ -950,10 +949,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Fino a {limit, number} caratteri del documento in cui ti trovi, così la dettatura si adatta a ciò che stai scrivendo.",
+        "summary": "Fino a {limit, number} caratteri.",
         "title": "Condividi il testo prima del cursore"
       },
       "windowTitle": {
         "description": "Aiuta a distinguere un contratto da un promemoria. I titoli delle finestre possono contenere nomi di clienti o di pratiche.",
+        "summary": "Il titolo può contenere nomi di clienti o pratiche.",
         "title": "Condividi il titolo della finestra"
       }
     },
@@ -1376,7 +1377,7 @@
     "earlierEditsKeptBody": "{fileName}: una copia precedente con modifiche non salvate potrebbe essere ancora aperta. Dopo averla chiusa, la trovi in Impostazioni › Modifiche accantonate e puoi caricarla in stella come nuova versione.",
     "earlierEditsKeptTitle": "Modifiche precedenti conservate",
     "editingEndedTitle": "Modifica terminata in stella",
-    "editsSetAsideBody": "Le modifiche non salvate sono conservate su questo computer in Impostazioni › Modifiche accantonate. Apri lì la cartella e carica la copia in stella come nuova versione.",
+    "editsSetAsideBody": "Le modifiche non salvate sono conservate su questo computer in Impostazioni › Modifiche accantonate, per l'account con cui le hai fatte. Se il documento è ancora in stella, apri lì la cartella e carica la copia come nuova versione.",
     "editsSetAsideTitle": "Modifiche messe da parte",
     "finalizeDelayedPreserved": "La tua copia su questo computer viene conservata e stella riproverà",
     "finalizeDelayedResumed": "stella riproverà a breve",

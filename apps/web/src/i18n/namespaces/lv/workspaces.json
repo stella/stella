@@ -245,7 +245,11 @@
     "noLabel": "Nav apzīmējuma",
     "peopleInDocument": "{count, plural, zero {Dokumentā ir # cilvēku} one {Dokumentā ir # cilvēks} other {Dokumentā ir # cilvēki}}",
     "recoveryDraftExpiry": "Kopiju var lejupielādēt līdz {expiresAt}.",
+    "recoveryDraftKeptUntil": "Pieejams līdz {keptUntil}",
+    "recoveryDraftSavedAt": "Saglabāts {savedAt}",
+    "recoveryDraftStartedFrom": "Sākts no {version, number}. versijas",
     "recoveryDrafts": "Saglabātie melnraksti",
+    "recoveryDraftsEmpty": "Šajā lietā jums nav saglabātu melnrakstu.",
     "recoveryDraftsFailed": "Neizdevās ielādēt saglabātos melnrakstus.",
     "redlinePreview": "Izsekotās izmaiņas",
     "removeLabel": "Noņemt apzīmējumu",
@@ -268,9 +272,6 @@
     "wordsRemoved": "vārdi noņemti"
   },
   "inbox": {
-    "ask": "Jautāt par šo",
-    "askPrompt": "Pastāsti vairāk par šo iesūtnes ierakstu un ko man darīt tālāk.\n\n{title}\n{summary}",
-    "assignTo": "Piešķirt",
     "confidence": "Ticamība {percent}",
     "dismissReason": "Iemesls (neobligāti)",
     "evidence": {
@@ -281,7 +282,6 @@
       "dueAt": "Termiņš",
       "findings": "Konstatējumi",
       "hearingType": "Sēdes veids",
-      "noAttachments": "Nav pielikumu",
       "previous": "Iepriekš",
       "quote": "Citētais fragments",
       "title": "Pierādījumi",
@@ -302,6 +302,7 @@
       "source": "Ārējs avots"
     },
     "personal": {
+      "answeredElsewhere": "Šis vienums jūs vairs negaida. Iespējams, ar to jau ir ticis galā kāds cits.",
       "asks": "Lūdz {name}",
       "bringBack": "Atgriezt",
       "empty": "Pašlaik nekas nav jādara.",
@@ -312,7 +313,6 @@
       "newHearing": "Jauns paziņojums par tiesas sēdi",
       "nextDays": "Nākamās 7 dienas",
       "noDate": "Bez datuma",
-      "openTask": "Atvērt uzdevumu",
       "optionalDate": "Termiņš (nav obligāts)",
       "passOn": "Nodot",
       "passedBy": "Nodeva {name}",
@@ -337,9 +337,6 @@
       "notice": "Paziņojums",
       "warning": "Brīdinājums"
     },
-    "snooze": "Atlikt",
-    "snoozeNextWeek": "Līdz nākamajai nedēļai",
-    "snoozeTomorrow": "Līdz rītdienai",
     "snoozedUntil": "Atlikts līdz {date}",
     "suggestion": {
       "assign": "Piešķirt"

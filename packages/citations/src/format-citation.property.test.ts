@@ -380,6 +380,8 @@ const removals = (cited: Cited): Removal[] => {
 
 const DOUBLED_RE =
   /\.\.|,,|;;|::|[?!…]\.|,\s*,|,\s*\.|\(\s*\)|\s{2}|\s[,.;)]|\(\s/u;
+/** A separator with no detail on one of its sides. */
+const LOOSE_SEPARATOR_RE = /^[\s,;:]|[\s,;:]$/u;
 
 describe("every source, style and form", () => {
   test("gives a citation or a named gap", async () => {
@@ -458,7 +460,7 @@ describe("every source, style and form", () => {
         const citation = citationOf(formatCitation(request));
         fc.pre(citation !== null);
         expect(citation.plain).not.toMatch(DOUBLED_RE);
-        expect(citation.plain).toBe(citation.plain.trim());
+        expect(citation.plain).not.toMatch(LOOSE_SEPARATOR_RE);
         expect(closedCitation(citation).plain).not.toMatch(DOUBLED_RE);
       }),
       { numRuns: 1500 },

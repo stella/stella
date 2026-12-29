@@ -20,6 +20,7 @@ import {
 } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 
+import { ChatTurnDuration } from "@/components/chat/chat-turn-duration";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools-types";
 import type { CreateDocumentDraft } from "@/components/chat/create-document-draft.logic";
 import { useMessageExport } from "@/components/chat/message-export-menu";
@@ -214,6 +215,16 @@ const ChatMessageActions = ({
       })
     : null;
 
+  const timing = message.metadata?.turnTiming;
+  const heading =
+    message.role === "assistant" && timing?.status === "finished" ? (
+      <>
+        {timestamp}
+        <ChatTurnDuration timing={timing} />
+      </>
+    ) : (
+      timestamp
+    );
   // One list for the message's "…" button and its right-click menu.
   const forkActions: EntityAction[] = canFork
     ? FORK_DESTINATIONS.map((destination) => {
@@ -287,7 +298,7 @@ const ChatMessageActions = ({
     <ChatMessageActionsRowContext value={row}>
       <EntityActions
         actions={actions}
-        heading={timestamp ?? undefined}
+        heading={heading ?? undefined}
         label={t("common.actions")}
       >
         {children}

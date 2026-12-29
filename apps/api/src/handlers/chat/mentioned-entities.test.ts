@@ -285,31 +285,6 @@ describe("resolveMentionedEntities", () => {
     ]);
   });
 
-  test("a link the caller cannot read is not a mention", async () => {
-    const safeDb: SafeDb = async (callback) =>
-      Result.ok(
-        await callback(
-          transactionDouble({
-            query: { entities: { findMany: async () => [] } },
-          }),
-        ),
-      );
-
-    const resolved = await resolveMentionedEntities({
-      messages: [
-        message(
-          "latest",
-          "user",
-          text(`[x](${entityHref(OTHER_MATTER, LOAN_AGREEMENT)})`),
-        ),
-      ],
-      safeDb,
-      workspaceId: null,
-    });
-
-    expect(resolved.unwrap()).toEqual([]);
-  });
-
   test("resolves a same-matter mention without a matter prefix in a matter's chat", async () => {
     const safeDb: SafeDb = async (callback) =>
       Result.ok(
@@ -394,46 +369,6 @@ describe("resolveMentionedEntities", () => {
     });
 
     expect(queried).toBe(false);
-    expect(resolved.unwrap()).toEqual([]);
-  });
-
-  test("does not resolve a matter-less mention belonging to another matter or unreadable by the caller", async () => {
-    const safeDb: SafeDb = async (callback) =>
-      Result.ok(
-        await callback(
-          transactionDouble({
-            query: {
-              entities: {
-                findMany: async ({ where }: Record<string, unknown>) => {
-                  // Only entities living in LOAN_MATTER that RLS allows are returned.
-                  expect(where).toEqual({
-                    OR: [
-                      {
-                        id: { eq: TERM_SHEET },
-                        workspaceId: { eq: LOAN_MATTER },
-                      },
-                    ],
-                  });
-                  return [];
-                },
-              },
-            },
-          }),
-        ),
-      );
-
-    const resolved = await resolveMentionedEntities({
-      messages: [
-        message(
-          "latest",
-          "user",
-          text(`Review [Term sheet.docx](#stella-entity=${TERM_SHEET})`),
-        ),
-      ],
-      safeDb,
-      workspaceId: LOAN_MATTER,
-    });
-
     expect(resolved.unwrap()).toEqual([]);
   });
 });

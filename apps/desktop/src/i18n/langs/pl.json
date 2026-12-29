@@ -660,7 +660,6 @@
     },
     "plainText": "Zwykły tekst",
     "plainTextPreview": "Podgląd zwykłego tekstu",
-    "registryActiveTradeLicences": "Aktywne uprawnienia do prowadzenia działalności",
     "registryAddCompanyFormat": "Dodaj szablon danych spółki",
     "registryAddRegistryFormat": "Dodaj szablon wyniku z rejestru",
     "registryClearDefaultFormat": "Wyczyść mój domyślny format",
@@ -684,7 +683,6 @@
     "registryFormatting": "Formatowanie wyniku z rejestru…",
     "registryIdentifierSearchHint": "Wprowadź {identifiers}.",
     "registryLoading": "Wczytywanie połączeń z rejestrami…",
-    "registryNoActiveTradeLicences": "ARES nie wykazuje żadnych aktywnych uprawnień do prowadzenia działalności.",
     "registryPreview": "Podgląd rejestru handlowego",
     "registryPreviewAddress": "Zarejestrowany adres",
     "registryPreviewCompact": "Kompaktowy",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Nazwa firmy lub numer rejestracyjny",
     "registrySearching": "Wyszukiwanie…",
     "registrySelect": "Wybierz rejestr",
-    "registryTradeLicence": "Uprawnienie do prowadzenia działalności",
-    "registryTradeRegisterUnavailable": "Dane z rejestru uprawnień do prowadzenia działalności są tymczasowo niedostępne.",
     "registryUnavailable": "Brak włączonych rejestrów dla jurysdykcji, w których prowadzisz praktykę.",
     "registryUseAsDefaultFormat": "Zawsze używaj tego formatu",
     "removeSourceAppExclusion": "Ponownie zapisuj nowe wycinki z <bdi>{source}</bdi>",
@@ -889,6 +885,7 @@
       "title": "Formatuj odesłania do przepisów"
     },
     "cleanup": {
+      "appType": "Udostępnia typ aplikacji, nigdy jej nazwę.",
       "description": "Poprawia błędy rozpoznawania i podyktowane formatowanie, na przykład „nowa linia” lub „pogrubienie”, oraz dopasowuje tekst do aplikacji, na przykład poczty e-mail.",
       "descriptionCloud": "stella AI dodatkowo poprawia błędy rozpoznawania i podyktowane formatowanie, na przykład „nowa linia” lub „pogrubienie”, oraz dopasowuje tekst do aplikacji, na przykład poczty e-mail.",
       "title": "Popraw za pomocą AI",
@@ -909,12 +906,14 @@
       "withdrawn": "Wybrany model nie jest już dostępny, więc poprawianie działa automatycznie."
     },
     "cleanupPlace": {
+      "appCloud": "Korekta wysyła tekst do chmury.",
+      "claudeAndCloud": "Tekst trafia do Claude Code, czasem też do chmury.",
       "cloud": "Chmura",
       "cloudDescription": "Tekst, nie dźwięk, trafia za pośrednictwem aplikacji stella do dostawcy AI Twojej organizacji, razem z własnymi słowami, instrukcjami i tym, co udostępniasz poniżej; stella tego nie zapisuje.",
-      "computer": "Twój komputer",
-      "computerDescription": "Tekst, nie dźwięk, trafia przez Claude Code na tym komputerze na Twoje własne konto Claude, razem z własnymi słowami, instrukcjami i tym, co udostępniasz poniżej. Jeśli Claude Code nie można użyć lub trwa to zbyt długo, to samo jest wysyłane za pośrednictwem aplikacji stella do dostawcy AI Twojej organizacji; stella tego nie zapisuje.",
+      "computerDescription": "Claude Code korzysta z Twojego konta Claude. Jeśli nie odpowie w ciągu 1,5 sekundy lub zgłosi błąd, stella wyśle tekst także do dostawcy AI Twojej organizacji. Wtedy obie usługi mogą otrzymać tekst. Wysyłany jest tekst bez nagrania, wraz z własnymi słowami, instrukcjami i kontekstem udostępnionym poniżej. stella go nie przechowuje.",
       "lastInCloud": "Ostatnie poprawianie odbyło się w chmurze.",
-      "nowInCloud": "Na razie poprawianie odbywa się w chmurze.",
+      "modelCloud": "Z tym modelem tekst trafia do chmury.",
+      "nowInCloud": "Tekst trafia do chmury.",
       "reason": {
         "answerRefused": "Nie udało się użyć odpowiedzi z Claude Code.",
         "failed": "Claude Code nie odpowiedział.",
@@ -950,10 +949,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Do {limit, number} znaków dokumentu, w którym jesteś, aby dyktowany tekst pasował do tego, co piszesz.",
+        "summary": "Do {limit, number} znaków.",
         "title": "Udostępniaj tekst przed kursorem"
       },
       "windowTitle": {
         "description": "Pomaga odróżnić umowę od notatki. Tytuły okien mogą zawierać nazwy klientów lub spraw.",
+        "summary": "Tytuł może zawierać nazwę klienta lub sprawy.",
         "title": "Udostępniaj tytuł okna"
       }
     },
@@ -1376,7 +1377,7 @@
     "earlierEditsKeptBody": "{fileName}: starsza kopia z niezapisanymi zmianami może być nadal otwarta. Po jej zamknięciu znajdziesz ją w Ustawieniach › Odłożone zmiany i możesz przesłać ją do stella jako nową wersję.",
     "earlierEditsKeptTitle": "Zachowano wcześniejsze zmiany",
     "editingEndedTitle": "Edycja w stella zakończona",
-    "editsSetAsideBody": "Niezapisane zmiany pozostają na tym komputerze w Ustawieniach › Odłożone zmiany. Otwórz tam folder i prześlij kopię do stella jako nową wersję.",
+    "editsSetAsideBody": "Niezapisane zmiany pozostają na tym komputerze w Ustawieniach › Odłożone zmiany, na koncie, na którym powstały. Jeśli dokument nadal jest w stella, otwórz tam folder i prześlij kopię jako nową wersję.",
     "editsSetAsideTitle": "Zmiany odłożone",
     "finalizeDelayedPreserved": "Twoja kopia na tym komputerze pozostaje zachowana, a stella spróbuje ponownie",
     "finalizeDelayedResumed": "stella wkrótce spróbuje ponownie",

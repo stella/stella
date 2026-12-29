@@ -18,8 +18,8 @@ import { usePaletteEntities } from "@/components/use-palette-entities";
 import { useScan } from "@/components/use-scan";
 import { useTextStart } from "@/components/use-text-start";
 import {
-  AlarmClockIcon,
   CaseLawIcon,
+  ClockIcon,
   CogIcon,
   LayersIcon,
   MessageSquareIcon,
@@ -102,7 +102,7 @@ const PaletteScreen = () => {
       title: t("matters.newMatter"),
     },
     {
-      glyph: AlarmClockIcon,
+      glyph: ClockIcon,
       key: "start-timer",
       kind: "action",
       group: "create",

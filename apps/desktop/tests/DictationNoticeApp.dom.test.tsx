@@ -1,7 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
-import { nextMacrotask } from "@stll/concurrency/event-loop";
+import {
+  drainReactScheduler,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
 
@@ -13,14 +16,13 @@ const { default: DictationNoticeApp } =
   await import("../src/mainview/DictationNoticeApp");
 
 afterEach(async () => {
-  await act(nextMacrotask);
+  await act(drainReactScheduler);
   cleanup();
   clearMocks();
 });
 
 afterAll(async () => {
-  await nextMacrotask();
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 test("a silent input notice names the microphone and offers only its chooser", async () => {

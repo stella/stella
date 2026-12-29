@@ -26,7 +26,7 @@
 
 import { panic } from "better-result";
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import type { Column, SQL, SQLWrapper, Subquery } from "drizzle-orm";
+import type { Column, SQL, Subquery } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
 import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
@@ -76,7 +76,11 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
-import { caseNumberKeyAmongSql } from "@/api/lib/case-law/case-number-match-key";
+import {
+  caseNumberKeyAmongSql,
+  caseNumberMatchKey,
+  caseNumberMatchKeySql,
+} from "@/api/lib/case-law/case-number-match-key";
 import {
   courtPresentation,
   readCourtRegistry,
@@ -539,23 +543,6 @@ const ownColumnCondition = (own: OwnColumnKeys | null) => {
   }
 };
 
-const usLegacyIdentifierSource = (
-  tx: Pick<CaseLawPublicReadTransaction, "select">,
-  sourceId: SQLWrapper,
-) =>
-  inArray(
-    sourceId,
-    tx
-      .select({ id: caseLawSources.id })
-      .from(caseLawSources)
-      .where(
-        and(
-          eq(caseLawSources.adapterKey, IMPORT_SOURCE_KEYS.COURTLISTENER),
-          sql`${caseLawSources.decisionIdentifierBackfillVersion} IS DISTINCT FROM ${DECISION_IDENTIFIER_BACKFILL_VERSION}`,
-        ),
-      ),
-  );
-
 /**
  * What the canonical decision of a named id must also be, beyond published,
  * for the evidence to name it: nothing more, a United States decision (a
@@ -578,33 +565,23 @@ type NamedEvidence = {
 };
 
 const canonicalRequirementSql = (
-  tx: Pick<CaseLawPublicReadTransaction, "select">,
   requirement: CanonicalRequirement,
   canonicalId: SQL,
 ): SQL | undefined => {
+  // A scalar subquery keeps the lookup correlated even when the planner
+  // expects many matching spellings. A missing published row yields NULL.
+  const decision = publishedCaseLawDecisions;
+  const byId = (condition: SQL) => sql`(SELECT ${condition}
+    FROM ${decision} WHERE ${decision.id} = ${canonicalId})`;
   switch (requirement) {
     case CANONICAL_REQUIREMENTS.NONE:
       return undefined;
     case CANONICAL_REQUIREMENTS.UNITED_STATES:
-      return inArray(
-        canonicalId,
-        tx
-          .select({ id: publishedCaseLawDecisions.id })
-          .from(publishedCaseLawDecisions)
-          .where(
-            eq(publishedCaseLawDecisions.country, US_REPORTER_JURISDICTION),
-          ),
-      );
+      return byId(eq(decision.country, US_REPORTER_JURISDICTION));
     case CANONICAL_REQUIREMENTS.LEGACY_US_SOURCE:
-      return inArray(
-        canonicalId,
-        tx
-          .select({ id: publishedCaseLawDecisions.id })
-          .from(publishedCaseLawDecisions)
-          .where(
-            usLegacyIdentifierSource(tx, publishedCaseLawDecisions.sourceId),
-          ),
-      );
+      return byId(sql`(SELECT ${caseLawSources.adapterKey} = ${IMPORT_SOURCE_KEYS.COURTLISTENER}
+        AND ${caseLawSources.decisionIdentifierBackfillVersion} IS DISTINCT FROM ${DECISION_IDENTIFIER_BACKFILL_VERSION}
+        FROM ${caseLawSources} WHERE ${caseLawSources.id} = ${decision.sourceId})`);
     default: {
       requirement satisfies never;
       return panic(`Unhandled canonical requirement: ${String(requirement)}`);
@@ -630,7 +607,7 @@ const canonicalIdsNamedBy = (
     return tx
       .select({ id: sql<SafeId<"caseLawDecision">>`${id}`.as("id") })
       .from(named)
-      .where(canonicalRequirementSql(tx, canonical, id));
+      .where(canonicalRequirementSql(canonical, id));
   };
   const [second, ...others] = rest;
   const firstQuery = read(first);
@@ -779,7 +756,17 @@ const namedEvidenceOf = ({
     ),
     tx,
   });
-  const ownCondition = ownColumnCondition(ownColumn);
+  // An unscoped docket expands to many possible printed suffixes. Without
+  // expression statistics PostgreSQL sums their selectivities and scans
+  // every published decision. Materialize the search keys once instead.
+  const ownCondition =
+    country === undefined &&
+    ownColumn?.column === "citation-key" &&
+    ownColumn.keys.length > 1
+      ? sql`${caseNumberMatchKeySql(publishedCaseLawDecisions.citationKey)} = ANY (
+          ARRAY(SELECT unnest(${sql.param([...new Set(ownColumn.keys.map(caseNumberMatchKey))])}::text[]))
+        )`
+      : ownColumnCondition(ownColumn);
   const family =
     familyKey === null || ownCondition === null
       ? null
@@ -870,21 +857,24 @@ const namedEvidenceOf = ({
 export const decisionIdsNamedBy = (options: DecisionIdsNamedByOptions) =>
   canonicalIdsNamedBy(options.tx, namedEvidenceOf(options));
 
-/**
- * The published decisions a reference names, as a read's condition, each
- * named id taken to its canonical decision (`decisionIdsNamedBy`). A canonical
- * decision that is not published names nothing; the retired copy does not
- * stand in for it. Every public read of decisions by identity filters
- * through this.
- *
- * The ids are gathered into an array before the decisions are read, so the
- * rows are probed by id. As a set to join, an overestimate of how many rows
- * one ECLI holds makes reading every decision of the country look cheaper.
- */
+// A scalar subquery tests scope on the row found by id. An indexable
+// scope beside the ids can start a scan of a whole country or source
+// when statistics underestimate its population.
+export const decisionScopeValue = (scope: SQL) => sql`(SELECT ${scope})`;
+
+// Collect every canonical id before probing published decisions. Only
+// scoped matches count towards the caller's limit, even for a shared key.
 export const namedPublishedDecisionsCondition = (
   options: DecisionIdsNamedByOptions,
 ): SQL =>
-  sql`${publishedCaseLawDecisions.id} = ANY(ARRAY(${decisionIdsNamedBy(options)}))`;
+  and(
+    sql`${publishedCaseLawDecisions.id} = ANY(ARRAY(${decisionIdsNamedBy(options)}))`,
+    options.country === undefined
+      ? undefined
+      : decisionScopeValue(
+          eq(publishedCaseLawDecisions.country, options.country),
+        ),
+  ) ?? panic("An identity read has an id condition");
 
 /**
  * The sheet a decision sits on, as the source's adapter recorded it when it
@@ -1256,15 +1246,12 @@ export const lookupDecisionsByIdentity = async ({
         ? sql<boolean>`false`
         : sql<boolean>`${nonemptyDisjunction([firstExactSet, ...otherExactSets])}`;
     const readCondition = ({ country, locator }: JurisdictionIdentityRead) =>
-      and(
-        namedPublishedDecisionsCondition({
-          country,
-          familyKey: docketFamilyKeyToRead({ country, locator }),
-          locator,
-          tx,
-        }),
-        eq(publishedCaseLawDecisions.country, country),
-      ) ?? panic("An identity read has a condition");
+      namedPublishedDecisionsCondition({
+        country,
+        familyKey: docketFamilyKeyToRead({ country, locator }),
+        locator,
+        tx,
+      });
     const [firstRead, ...laterReads] = reads;
     const scannedDecisions = await tx
       .select({

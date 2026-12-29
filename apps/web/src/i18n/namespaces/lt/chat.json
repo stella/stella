@@ -905,6 +905,9 @@
       "quotedText": "„{quote}“",
       "toolbarLabel": "Pažymėtas tekstas"
     },
+    "sendDraftLimit": "Neišsiųsta. Išnaudojote DI limitą.",
+    "sendDraftRefused": "Neišsiųsta. Bandykite dar kartą.",
+    "sendDraftUnknown": "Atsakymo dar nėra. Jūsų žinutė vis dar čia.",
     "sendError": "Siunčiant žinutę kilo problema. Jei klaida kartojasi, susisiekite su palaikymo komanda.",
     "sendErrorActiveFileNoText": "Atidarytame faile nėra teksto, kurį stella galėtų perskaityti. Uždarykite jį arba atidarykite kitą failą.",
     "sendErrorActiveFileTooLarge": "Atidarytas failas per didelis pokalbiui. Uždarykite jį arba atidarykite mažesnį failą.",

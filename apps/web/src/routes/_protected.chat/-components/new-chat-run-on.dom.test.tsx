@@ -469,7 +469,11 @@ const serve = ({
         } satisfies WebApiRoutes["skills"]["get"]["response"][200]);
       }
       if (pathname.endsWith("/chat/skill-availability")) {
-        return Response.json({ unavailable: [] });
+        return Response.json({
+          unavailable: [],
+          unavailableHere: [],
+          catalogIds: [],
+        });
       }
       if (pathname.endsWith("/chat/model-options")) {
         return Response.json({
