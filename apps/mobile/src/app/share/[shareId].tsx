@@ -18,7 +18,7 @@ import { Text } from "@stll/ui/text";
 import { useChanged } from "@/components/changes";
 import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
 import { MatterPicker } from "@/components/matter-picker";
-import { PickerRow } from "@/components/picker-row";
+import { PickerCard, PickerRow } from "@/components/picker-row";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import { epochMilliseconds } from "@/connection/clock";
@@ -282,7 +282,7 @@ const ShareSheet = ({
       >
         <SharedItemList items={items} />
         {destinations.length > 1 ? (
-          <View className="border-border bg-card rounded-xl border px-3">
+          <PickerCard>
             {destinations.map((choice, index) => (
               <ChoiceRow
                 key={choice}
@@ -294,7 +294,7 @@ const ShareSheet = ({
                 selected={choice === destination}
               />
             ))}
-          </View>
+          </PickerCard>
         ) : null}
         {destination === "matter" ? (
           <>

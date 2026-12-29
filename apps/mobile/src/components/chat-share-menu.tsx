@@ -18,7 +18,7 @@ import {
 import { Text } from "@stll/ui/text";
 
 import { MatterTile } from "@/components/matter-tile";
-import { PickerRow } from "@/components/picker-row";
+import { PickerCard, PickerRow } from "@/components/picker-row";
 import { useTextStart } from "@/components/use-text-start";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -87,37 +87,39 @@ export const ShareMenu = ({
             <ConfirmMatter {...scope} choice={choice} onApply={onApply} />
           ) : (
             <>
-              <View accessibilityRole="radiogroup" accessibilityLabel={title}>
-                {CHAT_THREAD_PARTICIPANT_ROLES.map((role) => (
-                  <PickerRow
-                    key={role}
-                    last={false}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: choice.role === role }}
-                    onPress={() => {
-                      const action = chooseRole(choice, role);
-                      if ("change" in action) {
-                        void onApply(action.change);
-                      } else {
-                        onChoice("next" in action ? action.next : null);
-                      }
-                    }}
-                  >
-                    <View className="flex-1 gap-1">
-                      <Text variant="rowTitle">
-                        {role === "view" ? t("roleView") : t("roleCowork")}
-                      </Text>
-                      <Text variant="caption">
-                        {role === "view"
-                          ? t("roleViewDescription")
-                          : t("roleCoworkDescription")}
-                      </Text>
-                    </View>
-                    {choice.role === role ? (
-                      <CheckIcon color={ui.foreground} size={20} />
-                    ) : null}
-                  </PickerRow>
-                ))}
+              <View accessibilityLabel={title} accessibilityRole="radiogroup">
+                <PickerCard>
+                  {CHAT_THREAD_PARTICIPANT_ROLES.map((role, index, roles) => (
+                    <PickerRow
+                      key={role}
+                      last={index === roles.length - 1}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: choice.role === role }}
+                      onPress={() => {
+                        const action = chooseRole(choice, role);
+                        if ("change" in action) {
+                          void onApply(action.change);
+                        } else {
+                          onChoice("next" in action ? action.next : null);
+                        }
+                      }}
+                    >
+                      <View className="flex-1 gap-1">
+                        <Text variant="rowTitle">
+                          {role === "view" ? t("roleView") : t("roleCowork")}
+                        </Text>
+                        <Text variant="caption">
+                          {role === "view"
+                            ? t("roleViewDescription")
+                            : t("roleCoworkDescription")}
+                        </Text>
+                      </View>
+                      {choice.role === role ? (
+                        <CheckIcon color={ui.foreground} size={20} />
+                      ) : null}
+                    </PickerRow>
+                  ))}
+                </PickerCard>
               </View>
               {choice.type === "add" ? (
                 <>
