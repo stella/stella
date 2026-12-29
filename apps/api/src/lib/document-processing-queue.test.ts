@@ -1381,7 +1381,7 @@ describe("repair sweep rest", () => {
     sweep.failReady(true);
 
     const rejection: unknown = await rejectionOf(sweep.run());
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toMatchObject({ message: "redis unavailable" });
 
     sweep.failReady(false);
     await sweep.run();
