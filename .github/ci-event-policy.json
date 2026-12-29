@@ -186,6 +186,7 @@
     "railway-template-source.yml/drift": "main",
     "disarm-auto-merge.yml/disarm": "pr-fast",
     "bot-refresh-auto-merge.yml/arm": "pr-fast",
+    "failed-queue-entry.yml/remove": "main",
     "autofix-generated-conflicts.yml/dispatch": "main",
     "migration-restamp-armed.yml/dispatch": "pr-fast",
     "generated-conflicts-resolve.yml/resolve": "main",

@@ -33,6 +33,7 @@ const WORKFLOW_RUN_WORKFLOWS = [
   "bot-refresh-auto-merge.yml",
   "ci-runner-loss-retry.yml",
   "cla.yml",
+  "failed-queue-entry.yml",
   "publish-npm.yml",
   "release-desktop.yml",
   "release-npm-catch-up.yml",
@@ -356,6 +357,8 @@ const UNALERTED_UNATTENDED_WORKFLOWS: Record<string, string> = {
     "Runs after a failed pull request run; if the retry fails, that pull request's own red CI still shows on it.",
   "cla.yml":
     "Its workflow_run leg posts the signature status on the contributor's pull request, where a failure shows.",
+  "failed-queue-entry.yml":
+    "A trial watched through its run summaries; without it GitHub empties the queue itself.",
   "scheduled-run-alerts.yml":
     "The alerting workflow itself cannot report its own failed delivery.",
 };

@@ -395,6 +395,10 @@
     "kind": "priority",
     "qualifier": "Disarms auto-merge on pull requests; holds contents write."
   },
+  "candidate:.github/workflows/failed-queue-entry.yml/remove": {
+    "kind": "ordinary",
+    "qualifier": "Removes a failed pull request from the merge queue with a pull-request write token while the trial variable allows it; adds, arms and merges nothing."
+  },
   "candidate:.github/workflows/flaky-test-quarantine.yml/expiry": {
     "kind": "ordinary",
     "qualifier": "Checks quarantine expiry on scheduled or manual default-branch runs; no publication or deployment."
