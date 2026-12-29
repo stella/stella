@@ -210,7 +210,7 @@
       "apiKeyUpdatePlaceholder": "Wprowadź nowy klucz, aby go zaktualizować",
       "azure": {
         "addDeployment": "Dodaj wdrożenie",
-        "chooseDeployments": "W sekcji Zaawansowane wybierz wdrożenie Azure dla każdego wymaganego trybu.",
+        "chooseDeployments": "W sekcji Modele według zadania wybierz wdrożenie Azure dla każdego wymaganego trybu.",
         "chooseFamily": "Najpierw wybierz rodzinę modeli wdrożenia.",
         "deploymentDuplicate": "{deployment} jest już na liście.",
         "deploymentInvalid": "Nazwa wdrożenia zaczyna się od litery lub cyfry i zawiera tylko litery, cyfry, kropki, łączniki i podkreślenia, maksymalnie 64 znaki.",
@@ -229,6 +229,7 @@
       "baseUrl": "Bazowy URL",
       "bedrockModelNotEnabled": "Sprawdź dostępność modelu w wybranym regionie AWS, dostęp do modelu i swoje uprawnienia IAM. Włącz model lub wybierz dostępny model i spróbuj ponownie.",
       "changedMeanwhile": "Ustawienia AI zmieniły się w międzyczasie. Sprawdź je i zapisz ponownie.",
+      "changedModels": "Zmieniono: {count, number}",
       "chooseModelsSubtitle": "Wybierz model dla każdej roli. Ceny aktualizują się po prawej.",
       "chooseModelsTitle": "Wybierz modele",
       "configure": "Skonfiguruj",
@@ -260,21 +261,22 @@
       "editProviders": "Edytuj dostawców",
       "endpoint": "Punkt końcowy",
       "endpointDescription": "Użyj endpointu Azure OpenAI lub Azure Foundry /openai/v1. stella zapisze znormalizowany endpoint.",
+      "fromStella": "Modele od stella",
       "googleApiNotEnabled": "Włącz Generative Language API w projekcie Google Cloud, do którego należy ten klucz, i spróbuj ponownie.",
       "googleKeyRestricted": "Sprawdź ograniczenia tego klucza dotyczące API, adresów IP i witryn odsyłających w Google Cloud. Zezwól na wymagane API i żądania swojego serwera, a następnie spróbuj ponownie.",
       "keyFormatHint": "Ten klucz ma nietypowy format dla dostawcy {provider}. Zapisz go, aby sprawdzić go u dostawcy.",
       "keyNeed": {
         "builtIn": "Opcjonalne. Bez własnego klucza AI w tej organizacji działa na modelach udostępnianych przez aplikację stella.",
-        "keyRequired": "AI w tej organizacji potrzebuje klucza dostawcy. Dodaj go, aby włączyć AI.",
+        "keyRequired": "Do działania AI potrzebny jest klucz dostawcy.",
         "ownKeys": "AI w tej organizacji działa na kluczach poniżej."
       },
       "modelForRole": "Model dla roli {role}",
       "modelIdPlaceholder": "Szukaj modeli",
+      "modelsByTask": "Modele według zadania",
       "modelsDescription": "Dla każdej kategorii AI wybierz dostawcę i jeden oferowany model multimodalny.",
       "modelsPanel": "Tryby",
       "newApiKey": "Nowy klucz API",
       "noModelResults": "Brak pasujących oferowanych modeli",
-      "noProviders": "Nie dodano jeszcze kluczy dostawców.",
       "openAICompatible": {
         "addModel": "Dodaj model",
         "checkFailed": "Serwer nie przeszedł weryfikacji. Sprawdź jego bazowy URL, klucz i modele.",
@@ -309,6 +311,7 @@
       "openrouterNoCredits": "Doładuj środki w rozliczeniach OpenRouter i spróbuj ponownie.",
       "overrideRoles": "Nadpisz role",
       "overrideRolesDescription": "Wybierz, które role używają tego klucza, a potem wybierz model dla każdej roli. Niezaznaczone role używają domyślnych ustawień platformy.",
+      "ownProvider": "Własny dostawca",
       "prices": {
         "azureManaged": "Ceny wdrożenia są zarządzane w Azure.",
         "empty": "Dodaj dostawcę, aby zobaczyć ceny modeli",
@@ -327,7 +330,7 @@
       "providerKeyInvalid": "{provider} odrzucił klucz. Sprawdź go przed zapisaniem.",
       "providerKeyInvalidShort": "Nieprawidłowy",
       "providerModes": "Używany w trybach: {modes}",
-      "providerModesNone": "Nieużywany w żadnym trybie. Przypisz go do trybu w sekcji Zaawansowane.",
+      "providerModesNone": "Nieużywany w żadnym trybie. Przypisz go do trybu w sekcji Modele według zadania.",
       "providerSetupConsole": "Otwórz ustawienia dostawcy",
       "providersPanel": "Dostawcy",
       "removeLastProviderConfirm": "Usunąć {provider}? Spowoduje to również zresetowanie niestandardowego wyboru modeli AI.",
@@ -346,14 +349,15 @@
       "selectAtLeastOneRole": "Wybierz co najmniej jedną rolę dla tego klucza.",
       "selectModelForEachRole": "Dodaj dostawcę i wybierz model dla każdej kategorii.",
       "selectedProvider": "{provider}",
-      "usingDefaults": "Używane są ustawienia domyślne"
+      "usingDefaults": "Używane są ustawienia domyślne",
+      "yourAI": "Twoja AI"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} znaków",
       "description": "Te instrukcje obowiązują we wszystkich czatach z AI w Twojej organizacji i mają pierwszeństwo przed osobistymi preferencjami. Zmiany obowiązują od następnej wiadomości. Używaj ich do określania zasad zgodności z przepisami, przetwarzania danych i formatowania.",
-      "placeholder": "Na przykład: Zawsze podawaj dokładny przepis. Nie umieszczaj nazwisk klientów w projektach pism.",
+      "placeholder": "Na przykład: Odpowiadaj krótko. Nie umieszczaj nazwisk klientów w projektach pism.",
       "summary": "Obowiązują we wszystkich czatach z AI i mają pierwszeństwo przed osobistymi preferencjami.",
-      "title": "Instrukcje organizacji",
+      "title": "Instrukcje kancelarii",
       "tooLong": "Instrukcje mogą zawierać maksymalnie {maxLength} znaków."
     },
     "createdSwitchPrompt": "Organizacja <bdi>{name}</bdi> została utworzona. Przełącz się na nią, aby ją skonfigurować i zaprosić członków.",
@@ -800,12 +804,20 @@
       "aiClientsPolicyDescription": "Wybierz, kto może połączyć asystentów AI z danymi tej organizacji: Claude, ChatGPT, Claude Code, Codex, stella CLI i klucze API. Nie dotyczy to aplikacji stella. Właściciele i administratorzy mogą to robić zawsze.",
       "aiPage": {
         "addKey": "Dodaj klucz",
-        "behaviour": "Jak działa AI",
+        "behaviour": "Zasady kancelarii",
+        "cloud": "Chmura stella",
+        "computers": "Najpierw komputery członków",
+        "instructionsSet": "Ustawiono",
+        "keyless": "Bez klucza",
+        "nativeReader": "Gdy wyszukiwanie w internecie jest dostępne, stella odczytuje strony bez dodatkowej usługi.",
+        "readPages": "Odczytywanie stron internetowych",
         "runs": "Gdzie działa AI",
         "saveIncomplete": "Niektóre zmiany nie zostały zapisane.",
+        "searchWeb": "Wyszukiwanie w internecie",
         "services": "Inne usługi",
-        "sharedKey": "Używany jest wspólny klucz",
-        "unsavedSections": "Niezapisane zmiany: {sections}"
+        "translateDocuments": "Tłumaczenie dokumentów",
+        "unsavedSections": "Niezapisane zmiany: {sections}",
+        "viaStella": "Przez stella"
       },
       "anonymization": {
         "addPlaceholder": "Nazwisko, nazwa lub słowo",
@@ -1079,7 +1091,7 @@
         "firm": "Wytyczne kancelarii",
         "ledes": "Fakturowanie elektroniczne (LEDES)",
         "openSkills": "Otwórz umiejętności",
-        "title": "Projekty rozliczeń",
+        "title": "Twórz projekty faktur za pomocą AI",
         "toggle": "Twórz projekty z pomocą AI"
       },
       "citationStyle": {
@@ -1173,8 +1185,8 @@
         "description": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie, najwyżej pięć razy dziennie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii. Sugestia powstaje na komputerze członka, który wyraził na to zgodę, a w przeciwnym razie z użyciem własnego klucza AI Twojej organizacji.",
         "nobodyAgreed": "Sugestie nie powstają: Twoja organizacja nie ma własnego klucza AI, a żaden członek nie zgodził się na użycie swojego komputera.",
         "summary": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii.",
-        "title": "Sugestie przy zmianie prawa",
-        "unavailable": "Dodaj własny klucz AI swojej organizacji albo zezwól na działania AI na komputerach członków.",
+        "title": "Proponuj zmiany po zmianie prawa",
+        "unavailable": "Dodaj klucz AI swojej kancelarii lub zezwól na działania AI na komputerach członków.",
         "usedUpToday": "Dzisiejsze {limit} sugestii zostało wykorzystane. Kolejne pojawią się jutro."
       },
       "leaveOnly": "Opuść organizację",

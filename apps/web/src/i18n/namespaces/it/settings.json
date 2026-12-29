@@ -210,7 +210,7 @@
       "apiKeyUpdatePlaceholder": "Inserisci una nuova chiave per aggiornarla",
       "azure": {
         "addDeployment": "Aggiungi deployment",
-        "chooseDeployments": "Scegli un deployment di Azure per ogni modalità richiesta in Avanzato.",
+        "chooseDeployments": "Scegli un deployment di Azure per ogni modalità richiesta in Modelli per attività.",
         "chooseFamily": "Scegli prima la famiglia di modelli del deployment.",
         "deploymentDuplicate": "{deployment} è già nell’elenco.",
         "deploymentInvalid": "Il nome di un deployment inizia con una lettera o una cifra e usa solo lettere, cifre, punti, trattini e trattini bassi, fino a 64 caratteri.",
@@ -229,6 +229,7 @@
       "baseUrl": "URL di base",
       "bedrockModelNotEnabled": "Verifica la disponibilità del modello nella regione AWS selezionata, l’accesso al modello e le tue autorizzazioni IAM. Abilita o scegli un modello accessibile, poi riprova.",
       "changedMeanwhile": "Le impostazioni AI sono cambiate nel frattempo. Controllale e salva di nuovo.",
+      "changedModels": "Modifiche: {count, number}",
       "chooseModelsSubtitle": "Scegli un modello per ogni ruolo. I prezzi si aggiornano a destra.",
       "chooseModelsTitle": "Scegli i modelli",
       "configure": "Configura",
@@ -260,21 +261,22 @@
       "editProviders": "Modifica provider",
       "endpoint": "Endpoint",
       "endpointDescription": "Usa l’endpoint /openai/v1 di Azure OpenAI o Azure Foundry. stella memorizza l’endpoint normalizzato.",
+      "fromStella": "Modelli di stella",
       "googleApiNotEnabled": "Abilita la Generative Language API nel progetto Google Cloud a cui appartiene questa chiave, poi riprova.",
       "googleKeyRestricted": "Controlla le restrizioni di API, indirizzo IP e referrer di questa chiave in Google Cloud. Consenti l’API richiesta e le richieste del tuo server, poi riprova.",
       "keyFormatHint": "Questa chiave ha un formato insolito per {provider}. Salva per verificarla con il provider.",
       "keyNeed": {
         "builtIn": "Facoltativo. Senza una chiave tua, l’AI in questa organizzazione usa i modelli forniti da stella.",
-        "keyRequired": "L’AI in questa organizzazione richiede una chiave del provider. Aggiungine una per attivare l’AI.",
+        "keyRequired": "Per funzionare, l’AI richiede una chiave del fornitore.",
         "ownKeys": "L’AI in questa organizzazione usa le chiavi qui sotto."
       },
       "modelForRole": "Modello {role}",
       "modelIdPlaceholder": "Cerca modelli",
+      "modelsByTask": "Modelli per attività",
       "modelsDescription": "Scegli un provider e un modello multimodale offerto per ogni categoria AI.",
       "modelsPanel": "Modalità",
       "newApiKey": "Nuova chiave API",
       "noModelResults": "Nessun modello offerto corrispondente",
-      "noProviders": "Nessuna chiave di provider aggiunta.",
       "openAICompatible": {
         "addModel": "Aggiungi modello",
         "checkFailed": "Il server non ha superato il controllo. Verifica URL di base, chiave e modelli.",
@@ -309,6 +311,7 @@
       "openrouterNoCredits": "Aggiungi crediti nella fatturazione di OpenRouter, poi riprova.",
       "overrideRoles": "Sostituisci ruoli",
       "overrideRolesDescription": "Scegli quali ruoli usano questa chiave, poi scegli un modello per ciascun ruolo. I ruoli non selezionati usano il predefinito della piattaforma.",
+      "ownProvider": "Il tuo fornitore",
       "prices": {
         "azureManaged": "I prezzi del deployment sono gestiti in Azure.",
         "empty": "Aggiungi un provider per vedere i prezzi dei modelli",
@@ -327,7 +330,7 @@
       "providerKeyInvalid": "{provider} ha rifiutato la chiave. Verificala prima di salvare.",
       "providerKeyInvalidShort": "Non valida",
       "providerModes": "Usato per: {modes}",
-      "providerModesNone": "Non usato per nessuna modalità. Assegnalo a una modalità in Avanzato.",
+      "providerModesNone": "Non usato per nessuna modalità. Assegnalo a una modalità in Modelli per attività.",
       "providerSetupConsole": "Apri le impostazioni del provider",
       "providersPanel": "Provider",
       "removeLastProviderConfirm": "Rimuovere {provider}? Verranno reimpostate anche le scelte personalizzate dei modelli AI.",
@@ -346,14 +349,15 @@
       "selectAtLeastOneRole": "Seleziona almeno un ruolo per questa chiave.",
       "selectModelForEachRole": "Aggiungi un provider e seleziona un modello per ogni categoria.",
       "selectedProvider": "{provider}",
-      "usingDefaults": "Impostazioni predefinite in uso"
+      "usingDefaults": "Impostazioni predefinite in uso",
+      "yourAI": "La tua AI"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} caratteri",
       "description": "Queste istruzioni si applicano a ogni chat AI della tua organizzazione e hanno la precedenza sulle preferenze personali. Le modifiche valgono dal messaggio successivo. Usale per regole di compliance, trattamento dei dati e standard di formattazione.",
-      "placeholder": "Ad esempio: Cita sempre la disposizione esatta. Non inserire i nomi dei clienti nelle bozze.",
+      "placeholder": "Ad esempio: Rispondi in modo conciso. Non inserire i nomi dei clienti nelle bozze.",
       "summary": "Si applicano a tutte le chat con l'AI e hanno la priorità sulle preferenze personali.",
-      "title": "Istruzioni dell’organizzazione",
+      "title": "Istruzioni dello studio",
       "tooLong": "Le istruzioni possono contenere al massimo {maxLength} caratteri."
     },
     "createdSwitchPrompt": "<bdi>{name}</bdi> è stata creata. Passa a questa organizzazione per configurarla e invitare i membri.",
@@ -800,12 +804,20 @@
       "aiClientsPolicyDescription": "Scegli chi può collegare assistenti AI ai dati di questa organizzazione: Claude, ChatGPT, Claude Code, Codex, la CLI di stella e le chiavi API. Le app di stella non sono interessate. Titolari e amministratori possono sempre collegarli.",
       "aiPage": {
         "addKey": "Aggiungi chiave",
-        "behaviour": "Come lavora l'AI",
+        "behaviour": "Regole dello studio",
+        "cloud": "Cloud di stella",
+        "computers": "Prima i computer dei membri",
+        "instructionsSet": "Impostate",
+        "keyless": "Chiave non necessaria",
+        "nativeReader": "Quando la ricerca sul web è disponibile, stella legge le pagine web senza un servizio aggiuntivo.",
+        "readPages": "Leggi pagine web",
         "runs": "Dove viene eseguita l'AI",
         "saveIncomplete": "Alcune modifiche non sono state salvate.",
+        "searchWeb": "Cerca sul web",
         "services": "Altri servizi",
-        "sharedKey": "Chiave condivisa in uso",
-        "unsavedSections": "Modifiche non salvate: {sections}"
+        "translateDocuments": "Traduci documenti",
+        "unsavedSections": "Modifiche non salvate: {sections}",
+        "viaStella": "Tramite stella"
       },
       "anonymization": {
         "addPlaceholder": "Nome o parola",
@@ -1079,7 +1091,7 @@
         "firm": "Linee guida dello studio",
         "ledes": "Fatturazione elettronica (LEDES)",
         "openSkills": "Apri le skill",
-        "title": "Bozze di fatturazione",
+        "title": "Prepara bozze di fatture con l’AI",
         "toggle": "Scrivi le bozze con l'AI"
       },
       "citationStyle": {
@@ -1173,8 +1185,8 @@
         "description": "Quando cambia una disposizione citata in una skill, stella suggerisce una nuova formulazione, al massimo 5 volte al giorno. Nulla cambia finché qualcuno non approva il suggerimento. Viene scritto sul computer di un membro che ha acconsentito, altrimenti con la chiave AI della tua organizzazione.",
         "nobodyAgreed": "Non viene scritto alcun suggerimento: la tua organizzazione non ha una propria chiave AI e nessun membro ha acconsentito all’uso del proprio computer.",
         "summary": "Quando cambia una disposizione citata in una skill, stella suggerisce una nuova formulazione. Nulla cambia finché qualcuno non approva il suggerimento.",
-        "title": "Suggerimenti quando cambia la legge",
-        "unavailable": "Aggiungi la chiave AI della tua organizzazione o consenti le azioni AI sui computer dei membri.",
+        "title": "Suggerisci modifiche quando cambia la legge",
+        "unavailable": "Aggiungi la chiave AI del tuo studio o consenti le azioni AI sui computer dei membri.",
         "usedUpToday": "I {limit} suggerimenti di oggi sono esauriti. I prossimi arriveranno domani."
       },
       "leaveOnly": "Lascia l’organizzazione",

@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
@@ -18,6 +20,7 @@ import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 
+import { AIFirmRule } from "./ai-firm-rule";
 import {
   DESKTOP_AI_ACTIONS_ROW_ID,
   DesktopAIActionsFrame,
@@ -29,7 +32,11 @@ import {
  * coding-agent subscription signed in there, when it can take them. On for
  * every organization until an administrator turns it off.
  */
-export const DesktopAIActionsCard = () => {
+export const DesktopAIActionsCard = ({
+  children,
+}: {
+  children?: ReactNode;
+}) => {
   const t = useTranslations();
   const ids = settingsRowIds(DESKTOP_AI_ACTIONS_ROW_ID);
   const user = useAuthenticatedUser();
@@ -79,33 +86,54 @@ export const DesktopAIActionsCard = () => {
   });
 
   if (settingsView.type === "pending") {
-    return <DesktopAIActionsPending />;
+    return (
+      <>
+        <DesktopAIActionsPending />
+        {children}
+      </>
+    );
   }
   if (settingsView.type !== "items") {
     return (
-      <DesktopAIActionsFrame
-        notice={<QueryViewFeedback view={settingsView} />}
-      />
+      <>
+        <DesktopAIActionsFrame
+          notice={<QueryViewFeedback view={settingsView} />}
+        />
+        {children}
+      </>
     );
   }
 
   return (
-    <DesktopAIActionsFrame>
-      <Switch
-        aria-describedby={ids.description}
-        aria-labelledby={ids.label}
-        checked={settingsView.items.desktopAIActions === "preferred"}
-        disabled={!canEdit || mutation.isPending}
-        disabledReason={
-          canEdit
-            ? t("common.saving")
-            : t("settings.organization.desktopAIActions.adminOnly")
-        }
-        id={ids.control}
-        onCheckedChange={(checked) =>
-          mutation.mutate(checked ? "preferred" : "off")
-        }
-      />
-    </DesktopAIActionsFrame>
+    <AIFirmRule
+      title={t("settings.organization.aiPage.runs")}
+      detail={t("settings.organization.desktopAIActions.description")}
+      status={
+        settingsView.items.desktopAIActions === "preferred"
+          ? t("settings.organization.aiPage.computers")
+          : t("settings.organization.aiPage.cloud")
+      }
+    >
+      <ul>
+        <DesktopAIActionsFrame>
+          <Switch
+            aria-describedby={ids.description}
+            aria-labelledby={ids.label}
+            checked={settingsView.items.desktopAIActions === "preferred"}
+            disabled={!canEdit || mutation.isPending}
+            disabledReason={
+              canEdit
+                ? t("common.saving")
+                : t("settings.organization.desktopAIActions.adminOnly")
+            }
+            id={ids.control}
+            onCheckedChange={(checked) =>
+              mutation.mutate(checked ? "preferred" : "off")
+            }
+          />
+        </DesktopAIActionsFrame>
+        {children}
+      </ul>
+    </AIFirmRule>
   );
 };

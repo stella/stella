@@ -9,14 +9,13 @@ import {
 export const WhereAIRunsRows = () => {
   const ceiling = useLocalRunApprovalCeiling();
   return (
-    <>
-      <DesktopAIActionsCard />
+    <DesktopAIActionsCard>
       {ceiling.status === "offered" && (
         <LocalRunApprovalCeilingCard
           reread={ceiling.reread}
           selected={ceiling.selected}
         />
       )}
-    </>
+    </DesktopAIActionsCard>
   );
 };

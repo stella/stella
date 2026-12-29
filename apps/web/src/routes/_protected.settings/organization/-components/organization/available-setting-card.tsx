@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { settingsRowIds } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
@@ -9,6 +10,7 @@ import {
   type VERIFICATION_DECISION_MODEL_COPY,
 } from "@/routes/_protected.settings/organization/-components/organization/available-setting-card.pending";
 
+import { AIFirmRule, useRuleValue } from "./ai-firm-rule";
 import {
   availableSettingSwitch,
   offersAvailableSetting,
@@ -35,6 +37,7 @@ export const AvailableSettingControl = ({
   onChange,
 }: AvailableSettingControlProps) => {
   const t = useTranslations();
+  const value = useRuleValue();
   const ids = settingsRowIds(copy.id);
   if (copy.whileUnavailable === "leftOut" && !offersAvailableSetting(setting)) {
     return null;
@@ -46,8 +49,28 @@ export const AvailableSettingControl = ({
     saving: "common.saving",
     unavailable: copy.unavailable,
   } as const satisfies Record<AvailableSettingDisabledBy, string>;
-  return (
+  const reason =
+    line === undefined ? undefined : (
+      <p className="text-muted-foreground text-xs text-pretty">{line}</p>
+    );
+  const showWhileClosed =
+    copy.section === null && view.checked && reason !== undefined;
+  const row = (
     <AvailableSettingFrame
+      detail={
+        copy.section !== null ? (
+          <span className="ms-1">
+            <DottedDetail
+              title={t(copy.title)}
+              detail={t(
+                "settings.organization.verificationDecisionModel.description",
+              )}
+            >
+              {t("common.details")}
+            </DottedDetail>
+          </span>
+        ) : undefined
+      }
       control={
         <Switch
           aria-describedby={ids.description}
@@ -64,14 +87,26 @@ export const AvailableSettingControl = ({
         />
       }
       id={copy.id}
-      notice={
-        line === undefined ? undefined : (
-          <p className="text-muted-foreground text-xs text-pretty">{line}</p>
-        )
-      }
+      notice={showWhileClosed ? undefined : reason}
+      titleInTrigger={copy.section === null}
       section={copy.section}
       summary={copy.summary}
       title={copy.title}
     />
+  );
+  if (copy.section !== null) {
+    return row;
+  }
+  return (
+    <AIFirmRule
+      title={t(copy.title)}
+      detail={t("settings.organization.lawSuggestions.description")}
+      status={value(view.checked)}
+      notice={
+        showWhileClosed ? <div className="px-4 pb-3">{reason}</div> : undefined
+      }
+    >
+      <ul>{row}</ul>
+    </AIFirmRule>
   );
 };

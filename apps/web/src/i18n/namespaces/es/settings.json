@@ -210,7 +210,7 @@
       "apiKeyUpdatePlaceholder": "Introduce una clave nueva para actualizarla",
       "azure": {
         "addDeployment": "Añadir implementación",
-        "chooseDeployments": "En Avanzado, elige una implementación de Azure para cada modo obligatorio.",
+        "chooseDeployments": "En Modelos por tarea, elige una implementación de Azure para cada modo obligatorio.",
         "chooseFamily": "Elija primero la familia de modelos de la implementación.",
         "deploymentDuplicate": "{deployment} ya está en la lista.",
         "deploymentInvalid": "El nombre de una implementación empieza por una letra o un dígito y solo contiene letras, dígitos, puntos, guiones y guiones bajos, hasta 64 caracteres.",
@@ -229,6 +229,7 @@
       "baseUrl": "URL base",
       "bedrockModelNotEnabled": "Revisa la disponibilidad del modelo en la región de AWS seleccionada, el acceso al modelo y tus permisos de IAM. Habilita un modelo o elige uno accesible y vuelve a intentarlo.",
       "changedMeanwhile": "La configuración de IA cambió mientras tanto. Revísala y vuelve a guardar.",
+      "changedModels": "Cambios: {count, number}",
       "chooseModelsSubtitle": "Elige un modelo para cada rol. Los precios se actualizan a la derecha.",
       "chooseModelsTitle": "Elegir modelos",
       "configure": "Configurar",
@@ -260,21 +261,22 @@
       "editProviders": "Editar proveedores",
       "endpoint": "Punto de conexión",
       "endpointDescription": "Usa el punto de conexión /openai/v1 de Azure OpenAI o Azure Foundry. stella guarda el punto de conexión normalizado.",
+      "fromStella": "Modelos de stella",
       "googleApiNotEnabled": "Habilita la Generative Language API en el proyecto de Google Cloud al que pertenece esta clave y vuelve a intentarlo.",
       "googleKeyRestricted": "Revisa las restricciones de API, direcciones IP y sitios de referencia de esta clave en Google Cloud. Permite la API necesaria y las solicitudes de tu servidor y vuelve a intentarlo.",
       "keyFormatHint": "Esta clave tiene un formato inusual para {provider}. Guárdala para comprobarla con el proveedor.",
       "keyNeed": {
         "builtIn": "Opcional. Sin una clave propia, la IA de esta organización usa modelos proporcionados por stella.",
-        "keyRequired": "La IA de esta organización necesita una clave de proveedor. Añade una para activarla.",
+        "keyRequired": "La IA necesita una clave de proveedor para funcionar.",
         "ownKeys": "La IA de esta organización usa las claves de abajo."
       },
       "modelForRole": "Modelo para {role}",
       "modelIdPlaceholder": "Buscar modelos",
+      "modelsByTask": "Modelos por tarea",
       "modelsDescription": "Elige un proveedor y un modelo multimodal ofrecido para cada categoría de IA.",
       "modelsPanel": "Modos",
       "newApiKey": "Nueva clave API",
       "noModelResults": "No hay modelos ofrecidos que coincidan",
-      "noProviders": "Aún no hay claves de proveedores.",
       "openAICompatible": {
         "addModel": "Añadir modelo",
         "checkFailed": "El servidor no superó la comprobación. Revisa su URL base, su clave y sus modelos.",
@@ -309,6 +311,7 @@
       "openrouterNoCredits": "Añade saldo en la sección de facturación de OpenRouter y vuelve a intentarlo.",
       "overrideRoles": "Anular roles",
       "overrideRolesDescription": "Elige qué roles usan esta clave y luego el modelo de cada rol. Los roles no seleccionados usan el valor predeterminado de la plataforma.",
+      "ownProvider": "Tu propio proveedor",
       "prices": {
         "azureManaged": "Los precios de la implementación se gestionan en Azure.",
         "empty": "Añade un proveedor para ver precios de modelos",
@@ -327,7 +330,7 @@
       "providerKeyInvalid": "{provider} rechazó la clave. Compruébela antes de guardar.",
       "providerKeyInvalidShort": "No válida",
       "providerModes": "Se usa para: {modes}",
-      "providerModesNone": "No se usa en ningún modo. Asígnala a un modo en Avanzado.",
+      "providerModesNone": "No se usa en ningún modo. Asígnala a un modo en Modelos por tarea.",
       "providerSetupConsole": "Abrir los ajustes del proveedor",
       "providersPanel": "Proveedores",
       "removeLastProviderConfirm": "¿Eliminar {provider}? Esto también restablece la selección personalizada de modelos de IA.",
@@ -346,14 +349,15 @@
       "selectAtLeastOneRole": "Selecciona al menos un rol para esta clave.",
       "selectModelForEachRole": "Añade un proveedor y elige un modelo para cada categoría.",
       "selectedProvider": "{provider}",
-      "usingDefaults": "Se usan los valores predeterminados"
+      "usingDefaults": "Se usan los valores predeterminados",
+      "yourAI": "Tu IA"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} caracteres",
       "description": "Estas instrucciones se aplican a todos los chats con IA de tu organización y tienen prioridad sobre las preferencias personales. Los cambios se aplican a partir del siguiente mensaje. Úsalas para reglas de cumplimiento, tratamiento de datos y normas de formato.",
-      "placeholder": "Por ejemplo: Cita siempre la disposición exacta. No incluyas nombres de clientes en los borradores.",
+      "placeholder": "Por ejemplo: Responde de forma breve. No incluyas nombres de clientes en los borradores.",
       "summary": "Se aplican a todos los chats con IA y tienen prioridad sobre las preferencias personales.",
-      "title": "Instrucciones de la organización",
+      "title": "Instrucciones del despacho",
       "tooLong": "Las instrucciones deben tener como máximo {maxLength} caracteres."
     },
     "createdSwitchPrompt": "La organización <bdi>{name}</bdi> se ha creado. Cambia a ella para configurarla e invitar a miembros.",
@@ -800,12 +804,20 @@
       "aiClientsPolicyDescription": "Elige quién puede conectar asistentes de IA a los datos de esta organización: Claude, ChatGPT, Claude Code, Codex, la CLI de stella y las claves de API. Las aplicaciones de stella no se ven afectadas. Los propietarios y administradores siempre pueden hacerlo.",
       "aiPage": {
         "addKey": "Añadir clave",
-        "behaviour": "Cómo funciona la IA",
+        "behaviour": "Reglas del despacho",
+        "cloud": "Nube de stella",
+        "computers": "Primero en los equipos de los miembros",
+        "instructionsSet": "Definidas",
+        "keyless": "Sin clave",
+        "nativeReader": "Cuando la búsqueda en Internet está disponible, stella lee páginas web sin un servicio adicional.",
+        "readPages": "Leer páginas web",
         "runs": "Dónde se ejecuta la IA",
         "saveIncomplete": "Algunos cambios no se han guardado.",
+        "searchWeb": "Buscar en Internet",
         "services": "Otros servicios",
-        "sharedKey": "Clave compartida en uso",
-        "unsavedSections": "Cambios sin guardar: {sections}"
+        "translateDocuments": "Traducir documentos",
+        "unsavedSections": "Cambios sin guardar: {sections}",
+        "viaStella": "A través de stella"
       },
       "anonymization": {
         "addPlaceholder": "Nombre o palabra",
@@ -1079,7 +1091,7 @@
         "firm": "Directrices del despacho",
         "ledes": "Facturación electrónica (LEDES)",
         "openSkills": "Abrir habilidades",
-        "title": "Borradores de facturación",
+        "title": "Preparar borradores de facturas con IA",
         "toggle": "Redactar borradores con IA"
       },
       "citationStyle": {
@@ -1173,8 +1185,8 @@
         "description": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción, como máximo 5 veces al día. Nada cambia hasta que alguien aprueba la sugerencia. Se redacta en el ordenador de un miembro que haya aceptado; si no, con la clave de IA propia de tu organización.",
         "nobodyAgreed": "No se redacta ninguna sugerencia: tu organización no tiene clave de IA propia y ningún miembro ha aceptado que se use su ordenador.",
         "summary": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción. Nada cambia hasta que alguien aprueba la sugerencia.",
-        "title": "Sugerencias cuando cambia la ley",
-        "unavailable": "Añade la clave de IA propia de tu organización o permite las acciones de IA en los ordenadores de los miembros.",
+        "title": "Sugerir cambios cuando cambie la ley",
+        "unavailable": "Añade la clave de IA de tu despacho o permite las acciones de IA en los ordenadores de los miembros.",
         "usedUpToday": "Se han agotado las {limit} sugerencias de hoy. Las próximas llegarán mañana."
       },
       "leaveOnly": "Salir de la organización",

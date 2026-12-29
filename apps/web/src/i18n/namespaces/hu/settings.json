@@ -210,7 +210,7 @@
       "apiKeyUpdatePlaceholder": "A frissítéshez adjon meg új kulcsot",
       "azure": {
         "addDeployment": "Üzembe helyezés hozzáadása",
-        "chooseDeployments": "A Speciális részben válasszon Azure-üzembe helyezést minden kötelező módhoz.",
+        "chooseDeployments": "A Modellek feladatonként részben válasszon Azure-üzembe helyezést minden kötelező módhoz.",
         "chooseFamily": "Először válassza ki az üzembe helyezés modellcsaládját.",
         "deploymentDuplicate": "{deployment} már szerepel a listában.",
         "deploymentInvalid": "Az üzembe helyezés neve betűvel vagy számjeggyel kezdődik, és csak betűket, számjegyeket, pontokat, kötőjeleket és aláhúzásjeleket tartalmaz, legfeljebb 64 karaktert.",
@@ -229,6 +229,7 @@
       "baseUrl": "Alap-URL",
       "bedrockModelNotEnabled": "Ellenőrizze a modell elérhetőségét a kiválasztott AWS-régióban, a modellhez való hozzáférést és az IAM-jogosultságait. Engedélyezzen vagy válasszon hozzáférhető modellt, majd próbálja újra.",
       "changedMeanwhile": "Az AI-beállítások időközben megváltoztak. Ellenőrizze őket, majd mentse újra.",
+      "changedModels": "Módosítva: {count, number}",
       "chooseModelsSubtitle": "Válasszon modellt minden szerephez. Az árak jobbra frissülnek.",
       "chooseModelsTitle": "Modellek kiválasztása",
       "configure": "Beállítás",
@@ -260,21 +261,22 @@
       "editProviders": "Szolgáltatók szerkesztése",
       "endpoint": "Végpont",
       "endpointDescription": "Használja az Azure OpenAI vagy Azure Foundry /openai/v1 végpontot. A stella a normalizált végpontot menti.",
+      "fromStella": "A stella modelljei",
       "googleApiNotEnabled": "Engedélyezze a Generative Language API-t abban a Google Cloud-projektben, amelyhez a kulcs tartozik, majd próbálja újra.",
       "googleKeyRestricted": "Ellenőrizze a kulcs API-, IP-cím- és hivatkozówebhely-korlátozásait a Google Cloudban. Engedélyezze a szükséges API-t és a kiszolgáló kéréseit, majd próbálja újra.",
       "keyFormatHint": "Ez a kulcs a(z) {provider} esetében szokatlan formátumú. Mentse a szolgáltatónál történő ellenőrzéshez.",
       "keyNeed": {
         "builtIn": "Nem kötelező. Saját kulcs nélkül a szervezet AI-funkciói a stella által biztosított modelleket használják.",
-        "keyRequired": "A szervezet AI-funkcióihoz szolgáltatói kulcs kell. Adjon meg egyet az AI bekapcsolásához.",
+        "keyRequired": "Az AI működéséhez szolgáltatói kulcs szükséges.",
         "ownKeys": "A szervezet AI-funkciói az alábbi kulcsokat használják."
       },
       "modelForRole": "{role} modellje",
       "modelIdPlaceholder": "Modellek keresése",
+      "modelsByTask": "Modellek feladatonként",
       "modelsDescription": "Válasszon szolgáltatót és egy felkínált multimodális modellt minden AI-kategóriához.",
       "modelsPanel": "Módok",
       "newApiKey": "Új API-kulcs",
       "noModelResults": "Nincs egyező felkínált modell",
-      "noProviders": "Még nincs szolgáltatói kulcs megadva.",
       "openAICompatible": {
         "addModel": "Modell hozzáadása",
         "checkFailed": "A szerver nem ment át az ellenőrzésen. Ellenőrizze az alap-URL-t, a kulcsot és a modelleket.",
@@ -309,6 +311,7 @@
       "openrouterNoCredits": "Töltsön fel egyenleget az OpenRouter számlázási részében, majd próbálja újra.",
       "overrideRoles": "Szerepkörök felülírása",
       "overrideRolesDescription": "Válassza ki, mely szerepkörök használják ezt a kulcsot, majd válasszon modellt minden szerepkörhöz. A ki nem választott szerepkörök a platform alapértelmezését használják.",
+      "ownProvider": "Saját szolgáltató",
       "prices": {
         "azureManaged": "Az üzembe helyezés árazása az Azure-ban kezelhető.",
         "empty": "Adjon hozzá szolgáltatót a modellárak megtekintéséhez",
@@ -327,7 +330,7 @@
       "providerKeyInvalid": "A {provider} elutasította a kulcsot. Kérjük, ellenőrizze.",
       "providerKeyInvalidShort": "Érvénytelen",
       "providerModes": "Ezekhez használja: {modes}",
-      "providerModesNone": "Egyik módhoz sincs használatban. Rendelje hozzá egy módhoz a Speciális részben.",
+      "providerModesNone": "Egyik módhoz sincs használatban. Rendelje hozzá egy módhoz a Modellek feladatonként részben.",
       "providerSetupConsole": "Szolgáltatói beállítások megnyitása",
       "providersPanel": "Szolgáltatók",
       "removeLastProviderConfirm": "Eltávolítja a(z) {provider} szolgáltatót? Ezzel az egyéni AI-modellválasztás is visszaáll az alapértelmezésre.",
@@ -346,14 +349,15 @@
       "selectAtLeastOneRole": "Válasszon legalább egy szerepkört ehhez a kulcshoz.",
       "selectModelForEachRole": "Adjon hozzá szolgáltatót, és válasszon modellt minden kategóriához.",
       "selectedProvider": "{provider}",
-      "usingDefaults": "Alapértelmezett beállítások használatban"
+      "usingDefaults": "Alapértelmezett beállítások használatban",
+      "yourAI": "Az Ön AI-ja"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} karakter",
       "description": "Ezek az utasítások a szervezet minden AI-csevegésére vonatkoznak, és elsőbbséget élveznek a személyes beállításokkal szemben. A módosítások a következő üzenettől érvényesek. Használja őket a megfelelőségi szabályok, az adatkezelés és a formázási előírások meghatározására.",
-      "placeholder": "Például: Mindig a pontos rendelkezésre hivatkozz. A tervezetekben ne szerepeljen ügyfélnév.",
+      "placeholder": "Például: Válaszolj röviden. A tervezetekben ne szerepeljen ügyfélnév.",
       "summary": "Minden AI-csevegésre érvényesek, és elsőbbséget élveznek a személyes beállításokkal szemben.",
-      "title": "Szervezeti utasítások",
+      "title": "Irodai utasítások",
       "tooLong": "Az utasítások legfeljebb {maxLength} karaktert tartalmazhatnak."
     },
     "createdSwitchPrompt": "A(z) <bdi>{name}</bdi> szervezet létrejött. Váltson át rá, hogy beállíthassa és tagokat hívhasson meg.",
@@ -800,12 +804,20 @@
       "aiClientsPolicyDescription": "Válassza ki, ki csatlakoztathat AI-asszisztenseket a szervezet adataihoz: Claude, ChatGPT, Claude Code, Codex, a stella CLI és API-kulcsok. A stella saját alkalmazásait ez nem érinti. A tulajdonosok és az adminisztrátorok mindig csatlakoztathatják őket.",
       "aiPage": {
         "addKey": "Kulcs hozzáadása",
-        "behaviour": "Hogyan működik az AI",
+        "behaviour": "Irodai szabályok",
+        "cloud": "A stella felhője",
+        "computers": "Először a tagok számítógépein",
+        "instructionsSet": "Beállítva",
+        "keyless": "Nem kell kulcs",
+        "nativeReader": "Ha elérhető a webes keresés, a stella külön szolgáltatás nélkül olvassa a weboldalakat.",
+        "readPages": "Weboldalak olvasása",
         "runs": "Hol fut az AI",
         "saveIncomplete": "Néhány módosítás nem lett mentve.",
+        "searchWeb": "Webes keresés",
         "services": "További szolgáltatások",
-        "sharedKey": "Megosztott kulcs van használatban",
-        "unsavedSections": "Nem mentett módosítások: {sections}"
+        "translateDocuments": "Dokumentumok fordítása",
+        "unsavedSections": "Nem mentett módosítások: {sections}",
+        "viaStella": "A stella segítségével"
       },
       "anonymization": {
         "addPlaceholder": "Név vagy szó",
@@ -1079,7 +1091,7 @@
         "firm": "Irodai irányelvek",
         "ledes": "Elektronikus számlázás (LEDES)",
         "openSkills": "Készségek megnyitása",
-        "title": "Számlázási vázlatok",
+        "title": "Számlatervezetek készítése AI-jal",
         "toggle": "Vázlatok írása AI-jal"
       },
       "citationStyle": {
@@ -1173,8 +1185,8 @@
         "description": "Ha megváltozik egy készségben hivatkozott rendelkezés, a stella új szöveget javasol, naponta legfeljebb öt alkalommal. Semmi sem változik, amíg valaki jóvá nem hagyja a javaslatot. A javaslat egy ehhez hozzájáruló tag számítógépén készül, egyébként a szervezet saját AI-kulcsával.",
         "nobodyAgreed": "Nem készülnek javaslatok: a szervezetnek nincs saját AI-kulcsa, és egyetlen tag sem járult hozzá a számítógépe használatához.",
         "summary": "Ha megváltozik egy készségben hivatkozott rendelkezés, a stella új szöveget javasol. Semmi sem változik, amíg valaki jóvá nem hagyja a javaslatot.",
-        "title": "Javaslatok jogszabályváltozáskor",
-        "unavailable": "Adja hozzá a szervezet saját AI-kulcsát, vagy engedélyezze az AI-műveleteket a tagok számítógépein.",
+        "title": "Módosítások javaslata jogszabályváltozáskor",
+        "unavailable": "Adja hozzá az iroda AI-kulcsát, vagy engedélyezze az AI-műveleteket a tagok számítógépein.",
         "usedUpToday": "A mai {limit} javaslat elfogyott. A következők holnap érkeznek."
       },
       "leaveOnly": "Kilépés a szervezetből",

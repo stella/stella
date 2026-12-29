@@ -210,7 +210,7 @@
       "apiKeyUpdatePlaceholder": "Zadejte nový klíč pro aktualizaci",
       "azure": {
         "addDeployment": "Přidat nasazení",
-        "chooseDeployments": "V části Pokročilé zvolte pro každý povinný mód nasazení Azure.",
+        "chooseDeployments": "V části Modely podle úloh zvolte pro každý povinný mód nasazení Azure.",
         "chooseFamily": "Nejprve zvolte rodinu modelů nasazení.",
         "deploymentDuplicate": "{deployment} už v seznamu je.",
         "deploymentInvalid": "Název nasazení začíná písmenem nebo číslicí a obsahuje jen písmena, číslice, tečky, pomlčky a podtržítka, nejvýše 64 znaků.",
@@ -229,6 +229,7 @@
       "baseUrl": "Základní URL",
       "bedrockModelNotEnabled": "Zkontrolujte dostupnost modelu ve vybrané oblasti AWS, přístup k modelu a oprávnění IAM. Povolte model nebo vyberte dostupný model a zkuste to znovu.",
       "changedMeanwhile": "Nastavení AI se mezitím změnilo. Zkontrolujte ho a znovu uložte.",
+      "changedModels": "Změněno: {count, number}",
       "chooseModelsSubtitle": "Pro každou roli zvolte model. Ceny se aktualizují vpravo.",
       "chooseModelsTitle": "Vyberte modely",
       "configure": "Konfigurovat",
@@ -260,21 +261,22 @@
       "editProviders": "Upravit poskytovatele",
       "endpoint": "Endpoint",
       "endpointDescription": "Použijte Azure OpenAI nebo Azure Foundry endpoint /openai/v1. stella uloží normalizovaný endpoint.",
+      "fromStella": "Modely od aplikace stella",
       "googleApiNotEnabled": "V projektu Google Cloud, kterému tento klíč patří, povolte Generative Language API a zkuste to znovu.",
       "googleKeyRestricted": "V Google Cloud zkontrolujte omezení klíče podle API, IP adres a odkazujících webů. Povolte potřebné API a požadavky svého serveru a zkuste to znovu.",
       "keyFormatHint": "Tento klíč má pro {provider} neobvyklý formát. Uložením jej ověříte u poskytovatele.",
       "keyNeed": {
         "builtIn": "Nepovinné. Bez vlastního klíče běží AI v této organizaci na modelech, které poskytuje stella.",
-        "keyRequired": "AI v této organizaci potřebuje klíč poskytovatele. Přidejte ho a AI se zapne.",
+        "keyRequired": "Aby AI fungovala, potřebuje klíč poskytovatele.",
         "ownKeys": "AI v této organizaci běží na klíčích níže."
       },
       "modelForRole": "Model pro roli {role}",
       "modelIdPlaceholder": "Hledat modely",
+      "modelsByTask": "Modely podle úloh",
       "modelsDescription": "Pro každou kategorii AI vyberte poskytovatele a jeden nabízený multimodální model.",
       "modelsPanel": "Módy",
       "newApiKey": "Nový API klíč",
       "noModelResults": "Žádné odpovídající nabízené modely",
-      "noProviders": "Zatím nejsou přidané žádné klíče poskytovatelů.",
       "openAICompatible": {
         "addModel": "Přidat model",
         "checkFailed": "Server kontrolou neprošel. Zkontrolujte jeho základní URL, klíč a modely.",
@@ -309,6 +311,7 @@
       "openrouterNoCredits": "Doplňte kredit ve fakturaci OpenRouter a zkuste to znovu.",
       "overrideRoles": "Přepsat role",
       "overrideRolesDescription": "Vyberte, které role použijí tento klíč, a pro každou zvolte model. Nevybrané role použijí výchozí nastavení platformy.",
+      "ownProvider": "Vlastní poskytovatel",
       "prices": {
         "azureManaged": "Ceny nasazení se spravují v Azure.",
         "empty": "Přidejte poskytovatele a uvidíte ceny modelů",
@@ -327,7 +330,7 @@
       "providerKeyInvalid": "{provider} odmítl klíč. Zkontrolujte ho před uložením.",
       "providerKeyInvalidShort": "Neplatný",
       "providerModes": "Používá se pro: {modes}",
-      "providerModesNone": "Nepoužívá se pro žádný mód. Přiřaďte ho módu v části Pokročilé.",
+      "providerModesNone": "Nepoužívá se pro žádný mód. Přiřaďte ho módu v části Modely podle úloh.",
       "providerSetupConsole": "Otevřít nastavení poskytovatele",
       "providersPanel": "Poskytovatelé",
       "removeLastProviderConfirm": "Odebrat {provider}? Tím se také obnoví výchozí výběr modelů AI.",
@@ -346,14 +349,15 @@
       "selectAtLeastOneRole": "Vyberte pro tento klíč alespoň jednu roli.",
       "selectModelForEachRole": "Přidejte poskytovatele a pro každou kategorii vyberte model.",
       "selectedProvider": "{provider}",
-      "usingDefaults": "Používá výchozí nastavení"
+      "usingDefaults": "Používá výchozí nastavení",
+      "yourAI": "Vaše AI"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} znaků",
       "description": "Tyto pokyny platí pro všechny chaty s AI ve vaší organizaci a mají přednost před osobními preferencemi. Změny se projeví od další zprávy. Použijte je pro pravidla dodržování předpisů, nakládání s daty a formátování.",
-      "placeholder": "Například: Vždy cituj přesné ustanovení. V návrzích neuváděj jména klientů.",
+      "placeholder": "Například: Odpovídej stručně. V návrzích neuváděj jména klientů.",
       "summary": "Platí pro všechny chaty s AI a mají přednost před osobními preferencemi.",
-      "title": "Pokyny organizace",
+      "title": "Pokyny kanceláře",
       "tooLong": "Pokyny mohou obsahovat nejvýše {maxLength} znaků."
     },
     "createdSwitchPrompt": "Organizace <bdi>{name}</bdi> byla vytvořena. Přepněte se do ní, abyste ji mohli nastavit a pozvat členy.",
@@ -800,12 +804,20 @@
       "aiClientsPolicyDescription": "Vyberte, kdo může k datům této organizace připojit AI asistenty: Claude, ChatGPT, Claude Code, Codex, stella CLI a API klíče. Vlastní aplikace stella se to netýká. Vlastníci a administrátoři je mohou připojit vždy.",
       "aiPage": {
         "addKey": "Přidat klíč",
-        "behaviour": "Jak AI pracuje",
+        "behaviour": "Pravidla kanceláře",
+        "cloud": "Cloud stella",
+        "computers": "Nejprve počítače členů",
+        "instructionsSet": "Nastaveno",
+        "keyless": "Bez klíče",
+        "nativeReader": "Když je dostupné vyhledávání na webu, stella čte webové stránky bez další služby.",
+        "readPages": "Čtení webových stránek",
         "runs": "Kde AI běží",
         "saveIncomplete": "Některé změny se neuložily.",
+        "searchWeb": "Vyhledávání na webu",
         "services": "Další služby",
-        "sharedKey": "Používá se sdílený klíč",
-        "unsavedSections": "Neuložené změny: {sections}"
+        "translateDocuments": "Překlad dokumentů",
+        "unsavedSections": "Neuložené změny: {sections}",
+        "viaStella": "Přes aplikaci stella"
       },
       "anonymization": {
         "addPlaceholder": "Jméno nebo slovo",
@@ -1079,7 +1091,7 @@
         "firm": "Pravidla kanceláře",
         "ledes": "Elektronická fakturace (LEDES)",
         "openSkills": "Otevřít dovednosti",
-        "title": "Návrhy výkazů práce",
+        "title": "Navrhovat popisy práce pomocí AI",
         "toggle": "Připravovat návrhy pomocí AI"
       },
       "citationStyle": {
@@ -1173,8 +1185,8 @@
         "description": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění, nejvýše pětkrát denně. Nic se nezmění, dokud návrh někdo neschválí. Návrh vzniká na počítači člena, který s tím souhlasil, jinak pomocí vlastního AI klíče vaší organizace.",
         "nobodyAgreed": "Návrhy nevznikají: vaše organizace nemá vlastní AI klíč a žádný člen nesouhlasil s použitím svého počítače.",
         "summary": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění. Nic se nezmění, dokud návrh někdo neschválí.",
-        "title": "Návrhy při změně zákona",
-        "unavailable": "Přidejte vlastní AI klíč vaší organizace, nebo povolte akce AI na počítačích členů.",
+        "title": "Navrhovat úpravy při změně zákona",
+        "unavailable": "Přidejte AI klíč kanceláře nebo povolte akce AI na počítačích členů.",
         "usedUpToday": "Dnešních {limit} návrhů je vyčerpáno. Další přijdou zítra."
       },
       "leaveOnly": "Opustit organizaci",
