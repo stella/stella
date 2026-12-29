@@ -1,0 +1,62 @@
+name: Desktop feed on Windows proof
+on:
+  push:
+    branches: [proof/desktop-starts-bash-2]
+permissions: {}
+defaults:
+  run:
+    shell: bash
+jobs:
+  read:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      CHANNEL: prod
+      APP_VERSION: 0.9.147
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          path: new
+          persist-credentials: false
+          sparse-checkout: |
+            find-bash.py
+            scripts/desktop-starts
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: 522fc6e0806e8e8e0f7c3f678699c71410a82f7b
+          path: old
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/desktop-starts
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
+      - name: Which bash each way finds
+        run: python3 new/find-bash.py
+      - name: Old code, the release step
+        id: old
+        continue-on-error: true
+        timeout-minutes: 5
+        run: python3 old/scripts/desktop-starts/assets.py before-upload
+      - name: New code, the release step
+        id: new
+        timeout-minutes: 5
+        run: python3 new/scripts/desktop-starts/assets.py before-upload
+      - name: New code, the served version
+        timeout-minutes: 5
+        run: python3 new/scripts/desktop-starts/assets.py served
+      - name: New code, both installers
+        timeout-minutes: 7
+        env:
+          DESKTOP_PAIR: '{"previous":{"version":"0.9.145"},"candidate":{"version":"0.9.146"}}'
+        run: python3 new/scripts/desktop-starts/assets.py download
+      - name: Sizes
+        run: ls -l ./*.exe
+      - name: The old code must have failed
+        if: ${{ steps.old.outcome != 'failure' }}
+        run: exit 1
