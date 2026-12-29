@@ -1,0 +1,58 @@
+name: Windows setup
+
+on:
+  push:
+    branches: [chore/windows-setup]
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-setup-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  setup:
+    name: setup (submodules ${{ matrix.submodules }})
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        submodules: [true, false]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: ${{ matrix.submodules }}
+      - uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          bun-version-file: package.json
+          executable-cache: warm
+          install-cache: none
+      - name: Line endings
+        run: git config --get core.autocrlf; git ls-files --eol | awk '$1!=$2 && $2=="w/crlf"' | head; git status --short | head
+      - name: Install without scripts
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Workspace lint
+        if: ${{ !cancelled() }}
+        run: bun run lint:ws
+      - name: Build MCP apps
+        if: ${{ !cancelled() }}
+        run: bun scripts/prepare-mcp-apps.ts
+      - name: Generate
+        if: ${{ !cancelled() }}
+        run: bun run generate
+      - name: Install
+        if: ${{ !cancelled() }}
+        run: bun install --frozen-lockfile
+      - name: Fast verification
+        if: ${{ !cancelled() }}
+        run: |
+          echo "" >> packages/spreadsheet/src/xlsx.ts
+          bun run verify:fast --base origin/main
