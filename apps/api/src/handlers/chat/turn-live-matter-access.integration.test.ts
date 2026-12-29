@@ -13,6 +13,7 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { createTestState } from "@stll/test-state";
 
+import { member } from "@/api/db/auth-schema";
 import {
   chatThreads,
   chatToolGrants,
@@ -76,12 +77,21 @@ beforeEach(() => {
 afterEach(async () => {
   s3.stop();
   await testDb
-    .insert(workspaceMembers)
+    .insert(member)
     .values({
-      id: ids.memberA1wsA1,
+      createdAt: new Date("2026-01-05T09:00:00.000Z"),
+      id: ids.memberA1org,
+      organizationId: ids.orgA,
+      role: "member",
       userId: ids.userA1,
-      workspaceId: ids.wsA1,
     })
+    .onConflictDoNothing();
+  await testDb
+    .insert(workspaceMembers)
+    .values([
+      { id: ids.memberA1wsA1, userId: ids.userA1, workspaceId: ids.wsA1 },
+      { id: ids.memberA1wsA2, userId: ids.userA1, workspaceId: ids.wsA2 },
+    ])
     .onConflictDoNothing();
 });
 
@@ -282,6 +292,57 @@ describe("a chat turn whose sender leaves the matter while it runs", () => {
         expect.objectContaining({ content: "Not saved.", type: "text" }),
       );
       expect(await turnStatuses(threadId)).toEqual(["completed"]);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  // real-time: the turn ends at a beat of its own run, 5 seconds apart.
+  test("ends as their own stop once they left the organization, with what was written", async () => {
+    const { harness, threadId } = await openMatterChat();
+    await grantInChat(threadId, CREATE_MATTER_DOCUMENT_TOOL_NAME);
+    try {
+      harness.script(threadId, [
+        {
+          pause: {
+            at: "before-tool-end",
+            wait: async () => {
+              await testDb.delete(member).where(eq(member.id, ids.memberA1org));
+            },
+          },
+          quietUntilAborted: "before-tool-end",
+          text: "I draft the letter.",
+          toolCalls: [saveCall("Later draft")],
+          type: "step",
+        },
+      ]);
+      expect(
+        await harness.send(
+          harness.sendContext({
+            message: question("Draft a letter"),
+            runId: `run-${Bun.randomUUIDv7()}`,
+            threadId,
+          }),
+          { ended: "stopped" },
+        ),
+      ).toEqual({ status: "streamed" });
+
+      expect(
+        await testDb
+          .select({
+            reason: chatTurns.cancellationReason,
+            status: chatTurns.status,
+          })
+          .from(chatTurns)
+          .where(eq(chatTurns.threadId, threadId)),
+      ).toEqual([{ reason: "user-stop", status: "cancelled" }]);
+      expect((await harness.lastAssistant(threadId)).parts).toContainEqual(
+        expect.objectContaining({
+          content: "I draft the letter.",
+          type: "text",
+        }),
+      );
+      expect(await documentNames()).not.toContain("Later draft.docx");
     } finally {
       await harness.close();
     }

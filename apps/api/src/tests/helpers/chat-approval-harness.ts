@@ -1192,9 +1192,12 @@ export const createApprovalHarness = ({
   const sendAndCheck = async (
     ctx: SendMessageCtx,
     {
+      ended = "complete",
       onAccepted,
       readAfterSettling = false,
     }: {
+      /** `stopped` for a turn its own run ends as the sender's stop. */
+      ended?: "complete" | "stopped";
       onAccepted?: () => Promise<void>;
       readAfterSettling?: boolean;
     } = {},
@@ -1235,7 +1238,7 @@ export const createApprovalHarness = ({
           ...unsettled,
           ...findRunViolations({
             ctx,
-            ended: "complete",
+            ended,
             snapshot,
             turnId: result.headers.get(CHAT_RESPONSE_HEADER.turnId),
           }),
@@ -1256,7 +1259,7 @@ export const createApprovalHarness = ({
           ...(await findSettledTurnViolations({
             before,
             chunks,
-            ended: "complete",
+            ended,
             snapshot,
             reload,
             threadId,
@@ -1276,7 +1279,7 @@ export const createApprovalHarness = ({
    */
   const send = async (
     ctx: SendMessageCtx,
-    options?: { readAfterSettling?: boolean },
+    options?: { ended?: "complete" | "stopped"; readAfterSettling?: boolean },
   ): Promise<
     { status: "streamed" } | { rejection: unknown; status: "rejected" }
   > => {
