@@ -1196,7 +1196,7 @@
   "notification.earlierEditsKeptBody": "{fileName}: An older copy with unsaved edits may still be open. After you close it, find it in Settings › Set-aside edits and upload it to stella as a new version.",
   "notification.earlierEditsKeptTitle": "Earlier edits kept",
   "notification.editingEndedTitle": "Editing ended in stella",
-  "notification.editsSetAsideBody": "Unsaved edits are kept on this computer in Settings › Set-aside edits. Open the folder there and upload the copy to stella as a new version.",
+  "notification.editsSetAsideBody": "Unsaved edits are kept on this computer in Settings › Set-aside edits, for the account you made them with. If the document is still in stella, open the folder there and upload the copy as a new version.",
   "notification.editsSetAsideTitle": "Edits set aside",
   "notification.finalizeDelayedPreserved": "Your copy on this computer is kept, and stella will try again",
   "notification.finalizeDelayedResumed": "stella will try again shortly",

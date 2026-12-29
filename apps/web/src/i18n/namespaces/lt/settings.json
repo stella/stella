@@ -107,6 +107,7 @@
       "chatComment": "<bdi>{actorName}</bdi> pakomentavo pokalbyje",
       "chatShared": "<bdi>{actorName}</bdi> pasidalijo su jumis pokalbiu",
       "comment": "<bdi>{actorName}</bdi> pakomentavo užduotį",
+      "draftKept": "<bdi>{actorName}</bdi> ištrynė dokumentą arba versiją, kurią redagavote. Jūsų įrašytas juodraštis saugomas iki {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: el. laiškas nebuvo išsaugotas byloje",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> perdavė jums elementą",
       "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
@@ -147,6 +148,10 @@
         "comment": {
           "description": "Kai kas nors pakomentuoja jūsų užduotį arba užduotį, kurią komentavote.",
           "title": "Užduočių komentarai"
+        },
+        "draftKept": {
+          "description": "Kai kas nors ištrina dokumentą arba versiją, kurią redagavote, o jūsų įrašytas juodraštis išsaugomas.",
+          "title": "Išsaugoti juodraščiai"
         },
         "inboundEmailRefused": {
           "description": "Kai į bylą išsiųstas el. laiškas neišsaugomas.",

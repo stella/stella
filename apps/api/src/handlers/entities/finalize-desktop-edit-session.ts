@@ -490,15 +490,22 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
 
     if (!editSession) {
       const lapsed = await readLapsedDesktopEditSession(tx, sessionId);
-      return {
-        error:
-          lapsed.status === "token-expired"
-            ? { ...TOKEN_EXPIRED_BODY, statusCode: 401 as const }
-            : {
-                ...missingDesktopEditSessionBody(lapsed),
-                statusCode: 404 as const,
-              },
-      };
+      switch (lapsed.status) {
+        case "token-expired":
+          return { error: { ...TOKEN_EXPIRED_BODY, statusCode: 401 as const } };
+        case "permission-revoked":
+          return { error: PERMISSION_REVOKED };
+        case "missing":
+          return {
+            error: {
+              ...missingDesktopEditSessionBody(lapsed),
+              statusCode: 404 as const,
+            },
+          };
+        default:
+          lapsed satisfies never;
+          return panic("Unhandled end of a desktop edit");
+      }
     }
     const lockedEntities = await tx
       .select({

@@ -1138,6 +1138,7 @@
       "chatComment": "<bdi>{actorName}</bdi> a commenté dans une conversation",
       "chatShared": "<bdi>{actorName}</bdi> a partagé une conversation avec vous",
       "comment": "<bdi>{actorName}</bdi> a commenté une tâche",
+      "draftKept": "<bdi>{actorName}</bdi> a supprimé le document ou la version que vous modifiiez. Votre brouillon enregistré est conservé jusqu’au {keptUntil}.",
       "inboundEmailRefused": "Un e-mail de <bdi>{actorName}</bdi> n’a pas été classé",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> vous a transmis un élément",
       "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
@@ -1180,6 +1181,10 @@
         "comment": {
           "description": "Quand quelqu’un commente votre tâche ou une tâche que vous avez commentée.",
           "title": "Commentaires sur les tâches"
+        },
+        "draftKept": {
+          "description": "Quand quelqu’un supprime le document ou la version que vous modifiiez et que votre brouillon enregistré est conservé.",
+          "title": "Brouillons conservés"
         },
         "inboundEmailRefused": {
           "description": "Quand un e-mail envoyé à un dossier n’a pas été classé.",

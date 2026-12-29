@@ -291,6 +291,10 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
     },
   }),
   staticRoute("/knowledge/library"),
+  {
+    template: "/workspaces/$workspaceId/saved-drafts",
+    path: (world) => `/workspaces/${world.workspace.id}/saved-drafts`,
+  },
 ];
 
 // The routes the phone layout walk visits. Redirect aliases are skipped: each

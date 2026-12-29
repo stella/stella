@@ -1138,6 +1138,7 @@
       "chatComment": "<bdi>{actorName}</bdi> hat in einem Chat kommentiert",
       "chatShared": "<bdi>{actorName}</bdi> hat einen Chat mit Ihnen geteilt",
       "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
+      "draftKept": "<bdi>{actorName}</bdi> hat das Dokument oder die Version gelöscht, die Sie bearbeitet haben. Ihr gespeicherter Entwurf bleibt bis {keptUntil} erhalten.",
       "inboundEmailRefused": "Eine E-Mail von <bdi>{actorName}</bdi> wurde nicht abgelegt",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> hat Ihnen einen Eintrag weitergegeben",
       "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
@@ -1180,6 +1181,10 @@
         "comment": {
           "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
           "title": "Kommentare zu Aufgaben"
+        },
+        "draftKept": {
+          "description": "Wenn jemand das Dokument oder die Version löscht, die Sie bearbeitet haben, und Ihr gespeicherter Entwurf erhalten bleibt.",
+          "title": "Aufbewahrte Entwürfe"
         },
         "inboundEmailRefused": {
           "description": "Wenn eine an eine Akte gesendete E-Mail nicht abgelegt wurde.",

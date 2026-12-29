@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: lehet, hogy egy korábbi, nem mentett szerkesztéseket tartalmazó másolat még nyitva van. Bezárása után a Beállítások › Félretett szerkesztések részben találja, és új verzióként feltöltheti a stella alkalmazásba.",
     "earlierEditsKeptTitle": "A korábbi szerkesztések megmaradtak",
     "editingEndedTitle": "A szerkesztés véget ért a stella alkalmazásban",
-    "editsSetAsideBody": "A nem mentett szerkesztések ezen a számítógépen maradnak a Beállítások › Félretett szerkesztések részben. Nyissa meg ott a mappát, és töltse fel a másolatot új verzióként a stella alkalmazásba.",
+    "editsSetAsideBody": "A nem mentett szerkesztések ezen a számítógépen maradnak a Beállítások › Félretett szerkesztések részben, annál a fióknál, amellyel készültek. Ha a dokumentum még megvan a stella alkalmazásban, nyissa meg ott a mappát, és töltse fel a másolatot új verzióként.",
     "editsSetAsideTitle": "Szerkesztések félretéve",
     "finalizeDelayedPreserved": "Az ezen a számítógépen lévő másolata megmarad, és a stella újra megpróbálja",
     "finalizeDelayedResumed": "A stella hamarosan újra megpróbálja",

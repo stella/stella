@@ -64,6 +64,7 @@
     "line": {
       "announcement": "Atveriet stella, lai to izlasītu.",
       "chatShared": "Atveriet stella, lai izlasītu tērzēšanu.",
+      "draftKept": "Atveriet stella, lai lejupielādētu savu melnrakstu, pirms tas tiek noņemts.",
       "inboxItem": "Atveriet stella, lai skatītu informāciju.",
       "localRunLimitReset": "Atveriet stella, lai turpinātu tērzēšanu.",
       "mention": "Atveriet stella, lai izlasītu komentāru.",
@@ -95,6 +96,7 @@
     "chatComment": "Tērzēšanā pievienots jauns komentārs",
     "chatShared": "Ar jums kopīgota tērzēšana",
     "comment": "Uzdevumam pievienots jauns komentārs",
+    "draftKept": "Jūsu saglabātais melnraksts pēc dzēšanas ir paturēts",
     "inboundEmailRefused": "Uz lietu nosūtīts e-pasts netika saglabāts",
     "inboxItemPassedOn": "Jums nodots vienums",
     "localRunLimitReset": "Programmēšanas aģents jūsu datorā var turpināt jūsu tērzēšanu",

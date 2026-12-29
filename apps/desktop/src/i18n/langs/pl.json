@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: starsza kopia z niezapisanymi zmianami może być nadal otwarta. Po jej zamknięciu znajdziesz ją w Ustawieniach › Odłożone zmiany i możesz przesłać ją do stella jako nową wersję.",
     "earlierEditsKeptTitle": "Zachowano wcześniejsze zmiany",
     "editingEndedTitle": "Edycja w stella zakończona",
-    "editsSetAsideBody": "Niezapisane zmiany pozostają na tym komputerze w Ustawieniach › Odłożone zmiany. Otwórz tam folder i prześlij kopię do stella jako nową wersję.",
+    "editsSetAsideBody": "Niezapisane zmiany pozostają na tym komputerze w Ustawieniach › Odłożone zmiany, na koncie, na którym powstały. Jeśli dokument nadal jest w stella, otwórz tam folder i prześlij kopię jako nową wersję.",
     "editsSetAsideTitle": "Zmiany odłożone",
     "finalizeDelayedPreserved": "Twoja kopia na tym komputerze pozostaje zachowana, a stella spróbuje ponownie",
     "finalizeDelayedResumed": "stella wkrótce spróbuje ponownie",

@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: varasem salvestamata muudatustega koopia võib olla veel avatud. Pärast sulgemist leiate selle jaotisest Seaded › Kõrvale pandud muudatused ja saate selle uue versioonina rakendusse stella üles laadida.",
     "earlierEditsKeptTitle": "Varasemad muudatused on alles",
     "editingEndedTitle": "Muutmine rakenduses stella on lõppenud",
-    "editsSetAsideBody": "Salvestamata muudatused on selles arvutis alles jaotises Seaded › Kõrvale pandud muudatused. Avage seal kaust ja laadige koopia uue versioonina rakendusse stella üles.",
+    "editsSetAsideBody": "Salvestamata muudatused on selles arvutis alles jaotises Seaded › Kõrvale pandud muudatused selle konto all, millega need tegite. Kui dokument on rakenduses stella endiselt olemas, avage seal kaust ja laadige koopia uue versioonina üles.",
     "editsSetAsideTitle": "Muudatused pandi kõrvale",
     "finalizeDelayedPreserved": "Teie koopia selles arvutis jääb alles ja stella proovib uuesti",
     "finalizeDelayedResumed": "stella proovib varsti uuesti",

@@ -107,6 +107,7 @@
       "chatComment": "<bdi>{actorName}</bdi> ha commentato in una chat",
       "chatShared": "<bdi>{actorName}</bdi> ha condiviso una chat con te",
       "comment": "<bdi>{actorName}</bdi> ha commentato un’attività",
+      "draftKept": "<bdi>{actorName}</bdi> ha eliminato il documento o la versione che stavi modificando. La tua bozza salvata resta disponibile fino al {keptUntil}.",
       "inboundEmailRefused": "Un’email di <bdi>{actorName}</bdi> non è stata archiviata",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> ti ha passato un elemento",
       "localRunLimitReset": "L’agente di programmazione sul tuo computer può continuare la tua chat",
@@ -147,6 +148,10 @@
         "comment": {
           "description": "Quando qualcuno commenta una tua attività o una che hai commentato.",
           "title": "Commenti alle attività"
+        },
+        "draftKept": {
+          "description": "Quando qualcuno elimina il documento o la versione che stavi modificando e la tua bozza salvata viene conservata.",
+          "title": "Bozze conservate"
         },
         "inboundEmailRefused": {
           "description": "Quando un’email inviata a una pratica non viene archiviata.",

@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName} : une copie plus ancienne avec des modifications non enregistrées est peut-être encore ouverte. Après sa fermeture, vous la trouverez dans Paramètres › Modifications mises de côté et pourrez la téléverser dans stella comme nouvelle version.",
     "earlierEditsKeptTitle": "Modifications précédentes conservées",
     "editingEndedTitle": "Modification terminée dans stella",
-    "editsSetAsideBody": "Les modifications non enregistrées sont conservées sur cet ordinateur dans Paramètres › Modifications mises de côté. Ouvrez-y le dossier et téléversez la copie dans stella comme nouvelle version.",
+    "editsSetAsideBody": "Les modifications non enregistrées sont conservées sur cet ordinateur dans Paramètres › Modifications mises de côté, pour le compte avec lequel vous les avez faites. Si le document est toujours dans stella, ouvrez-y le dossier et téléversez la copie comme nouvelle version.",
     "editsSetAsideTitle": "Modifications mises de côté",
     "finalizeDelayedPreserved": "Votre copie sur cet ordinateur est conservée et stella réessaiera",
     "finalizeDelayedResumed": "stella réessaiera sous peu",

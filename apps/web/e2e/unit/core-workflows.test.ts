@@ -751,6 +751,48 @@ test("checkpoint and finish evidence must belong to one editing session", async 
   ]);
 });
 
+test("a document stored from a kept draft counts only once that draft was fetched", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.savedDraft], annotations }) ??
+    panic("Missing observer");
+  const respond = (method: string, path: string, reply: unknown = {}) =>
+    workflow.response({
+      ok: () => true,
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost/v1/${path}`,
+      }),
+      json: async () => reply,
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const store = (matter: string, entityId: string) =>
+    respond("POST", `uploads/${matter}/upload/finalize`, {
+      finalizedResult: { type: "entity_create", entityId },
+    });
+  try {
+    openDocument(workflow, "edit", "deleted");
+    respond("POST", "desktop-edit-sessions/edit/checkpoint");
+    store("m", "too-early");
+    respond("GET", "entities/m/recovery-drafts");
+    store("m", "after-the-list");
+    respond("GET", "entities/m/recovery-drafts/another-edit");
+    respond("GET", "entities/other/recovery-drafts/edit");
+    store("m", "after-another-draft");
+    respond("GET", "entities/m/recovery-drafts/edit");
+    store("other", "elsewhere");
+    store("m", "recovered");
+    store("m", "another");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "checkpoint",
+    "recover-draft",
+    "upload",
+  ]);
+});
+
 test("only real post-write reads and completed downloads count", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =

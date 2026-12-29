@@ -57,6 +57,7 @@ export const NOTIFICATION_CHANNEL_DEFAULTS = {
   [NOTIFICATION_KIND.REQUEST_REOPENED]: channels(true, false, false),
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: channels(true, true, false),
   [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: channels(true, true, false),
+  [NOTIFICATION_KIND.DRAFT_KEPT]: channels(true, true, true),
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: channels(true, false, true),
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: channels(true, false, true),
   [NOTIFICATION_KIND.ANNOUNCEMENT]: channels(true, false, false),
@@ -133,6 +134,7 @@ export const resolveNotificationPreferences = (
     [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: entry(
       NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED,
     ),
+    [NOTIFICATION_KIND.DRAFT_KEPT]: entry(NOTIFICATION_KIND.DRAFT_KEPT),
     [NOTIFICATION_KIND.ANNOUNCEMENT]: entry(NOTIFICATION_KIND.ANNOUNCEMENT),
   };
 };

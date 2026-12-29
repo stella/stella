@@ -183,6 +183,10 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
     "/_protected/workspaces/$workspaceId/reports/$exportId": {
       reason: "The report viewer owns its dynamic presentation.",
     },
+    "/_protected/workspaces/$workspaceId/saved-drafts": {
+      reason: "The matter layout owns the document title.",
+      fields: ["title"],
+    },
     "/_protected/workspaces/$workspaceId/timesheets": {
       reason: "The matter layout owns the document title.",
       fields: ["title"],

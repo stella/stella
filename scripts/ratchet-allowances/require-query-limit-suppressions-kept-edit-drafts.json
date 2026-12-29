@@ -1,0 +1,5 @@
+{
+  "metric": "require-query-limit-suppressions",
+  "delta": 2,
+  "reason": "Two row locks in the lock owner hold every edit of the documents or the version one request names. A cap would leave an edit out of the act that ends it, and its text would go with the document."
+}

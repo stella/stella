@@ -64,6 +64,7 @@
     "line": {
       "announcement": "Ava stella, et seda lugeda.",
       "chatShared": "Ava stella, et vestlust lugeda.",
+      "draftKept": "Ava stella, et mustand enne selle eemaldamist alla laadida.",
       "inboxItem": "Ava stella, et üksikasju näha.",
       "localRunLimitReset": "Ava stella, et vestlust jätkata.",
       "mention": "Ava stella, et kommentaari lugeda.",
@@ -95,6 +96,7 @@
     "chatComment": "Vestlusesse lisati uus kommentaar",
     "chatShared": "Teiega jagati vestlust",
     "comment": "Ülesandele lisati uus kommentaar",
+    "draftKept": "Teie salvestatud mustand säilib pärast kustutamist",
     "inboundEmailRefused": "Toimikusse saadetud e-kirja ei salvestatud",
     "inboxItemPassedOn": "Teile anti üksus edasi",
     "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",

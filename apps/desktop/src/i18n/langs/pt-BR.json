@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: uma cópia anterior com edições não salvas ainda pode estar aberta. Depois de fechá-la, você a encontrará em Configurações › Edições deixadas de lado e poderá enviá-la à stella como nova versão.",
     "earlierEditsKeptTitle": "Edições anteriores mantidas",
     "editingEndedTitle": "Edição encerrada na stella",
-    "editsSetAsideBody": "As edições não salvas ficam neste computador em Configurações › Edições deixadas de lado. Abra a pasta ali e envie a cópia à stella como nova versão.",
+    "editsSetAsideBody": "As edições não salvas ficam neste computador em Configurações › Edições deixadas de lado, na conta com que você as fez. Se o documento ainda estiver na stella, abra a pasta ali e envie a cópia como nova versão.",
     "editsSetAsideTitle": "Edições deixadas de lado",
     "finalizeDelayedPreserved": "Sua cópia neste computador é mantida, e a stella tentará novamente",
     "finalizeDelayedResumed": "A stella tentará novamente em breve",

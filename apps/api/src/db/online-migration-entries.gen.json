@@ -340,6 +340,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-kept-edit-drafts",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-legal-list-purpose-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3719,6 +3724,11 @@
   {
     "id": "repairs-invoice-sent-at-backfill",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-kept-edit-drafts",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

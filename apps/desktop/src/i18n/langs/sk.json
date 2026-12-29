@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: staršia kópia s neuloženými úpravami môže byť stále otvorená. Keď ju zatvoríte, nájdete ju v Nastaveniach › Odložené úpravy a môžete ju nahrať do aplikácie stella ako novú verziu.",
     "earlierEditsKeptTitle": "Skoršie úpravy zostali zachované",
     "editingEndedTitle": "Úpravy v aplikácii stella sa skončili",
-    "editsSetAsideBody": "Neuložené úpravy zostávajú v tomto počítači v Nastaveniach › Odložené úpravy. Otvorte tam priečinok a nahrajte kópiu do aplikácie stella ako novú verziu.",
+    "editsSetAsideBody": "Neuložené úpravy zostávajú v tomto počítači v Nastaveniach › Odložené úpravy, a to pre účet, v ktorom vznikli. Ak je dokument v aplikácii stella naďalej k dispozícii, otvorte tam priečinok a nahrajte kópiu ako novú verziu.",
     "editsSetAsideTitle": "Úpravy odložené",
     "finalizeDelayedPreserved": "Vaša kópia v tomto počítači zostáva zachovaná a stella to skúsi znova",
     "finalizeDelayedResumed": "stella to o chvíľu skúsi znova",
