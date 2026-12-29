@@ -1745,6 +1745,10 @@
         "startDate": "Alguskuupäev",
         "week": "Nädal"
       },
+      "unknownFilter": "Tundmatu filter või rühm",
+      "unknownFilterDetail": "Tundmatud filtrid ja nende rühmad jäetakse tervikuna välja. Eemaldamine kustutab need kõik.",
+      "unknownFilterNotApplied": "Üks filter või terve rühm jäi rakendamata.",
+      "unknownFiltersNotApplied": "Mõned filtrid või terved rühmad jäid rakendamata.",
       "useTemplate": "Kasuta eelseadet…",
       "view": "Vaade",
       "viewSettings": "Vaate seaded",

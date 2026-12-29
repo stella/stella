@@ -14,13 +14,16 @@ import {
   parseStoredViewLayout,
   parseViewLayout,
   parseViewLayoutSafe,
+  preserveUnknownFilters,
   tCreateViewInputSchema,
   tUpdateViewBodySchema,
   tViewLayoutSchema,
   tViewTemplatePropertySchema,
+  unknownFilterCount,
   viewLayoutSchema,
 } from "@/api/lib/views-schema";
 import type { ViewLayout } from "@/api/lib/views-schema";
+import { convertLayout } from "@/api/lib/views/utils";
 
 test("workspace views can be created unnamed and cleared by an update", () => {
   const view = {
@@ -39,6 +42,15 @@ test("workspace views can be created unnamed and cleared by an update", () => {
   expect(v.parse(tCreateViewInputSchema, { ...view, name: "" }).name).toBe("");
   expect(v.is(tCreateViewInputSchema, view)).toBe(false);
   expect(v.parse(tUpdateViewBodySchema, { name: "" })).toEqual({ name: "" });
+  expect(v.is(tUpdateViewBodySchema, { removeUnknownFilters: true })).toBe(
+    true,
+  );
+  expect(
+    v.is(tUpdateViewBodySchema, {
+      removeUnknownFilters: true,
+      layout: { type: "table", filters: [] },
+    }),
+  ).toBe(false);
   expect(v.parse(tUpdateViewBodySchema, {})).toEqual({});
 });
 
@@ -499,6 +511,63 @@ const declaredLayoutKeys = new Set([
   "showTable",
   "listId",
 ]);
+
+test("any edit or conversion preserves unknown filters and their enclosing groups verbatim", async () => {
+  await assertProperty(
+    "any edit or conversion preserves unknown filters and their enclosing groups verbatim",
+    fc.property(
+      arbFilter,
+      arbPredicateNode,
+      fc.string().map((key) => `future-${key}`),
+      fc.jsonValue(),
+      fc.constantFrom("and" as const, "or" as const),
+      fc.boolean(),
+      fc.array(arbFilter, { maxLength: 4 }),
+      (known, leaf, key, value, combinator, negated, edited) => {
+        const extra = { ...leaf, [key]: value };
+        const group = {
+          type: "group" as const,
+          combinator,
+          negated,
+          children: [
+            known,
+            { ...leaf, operand: { ...leaf.operand, [key]: value } },
+          ],
+        };
+        const stored: ViewLayout = {
+          type: "filesystem",
+          version: 1,
+          filters: [extra, known, group],
+          sorts: [],
+          hiddenProperties: [],
+          calculations: [],
+        };
+        const snapshot = JSON.stringify([extra, group]);
+        const visible = parseStoredViewLayout(stored);
+        expect(unknownFilterCount(stored)).toBe(2);
+        expect(visible.filters).toEqual([known]);
+        const patch = applyViewLayoutPatch(visible, {
+          type: "filesystem",
+          filters: edited,
+        });
+        const saved = preserveUnknownFilters(stored, patch);
+        const converted = preserveUnknownFilters(
+          saved,
+          convertLayout(parseStoredViewLayout(saved), "table"),
+        );
+        for (const row of [saved, converted]) {
+          expect(
+            JSON.stringify(
+              row.filters.filter((node) => !v.is(conditionNodeSchema, node)),
+            ),
+          ).toBe(snapshot);
+          expect(parseViewLayoutSafe(row).filters).toEqual(edited);
+        }
+      },
+    ),
+    {},
+  );
+});
 
 describe("conditionNodeSchema — properties", () => {
   test("the stored and wire schemas agree on every well-formed condition node", async () => {

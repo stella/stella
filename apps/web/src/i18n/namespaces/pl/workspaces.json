@@ -1745,6 +1745,10 @@
         "startDate": "Data rozpoczęcia",
         "week": "Tydzień"
       },
+      "unknownFilter": "Nieznany filtr lub grupa",
+      "unknownFilterDetail": "Nieznane filtry i całe ich grupy są pomijane. Usunięcie obejmie je wszystkie.",
+      "unknownFilterNotApplied": "Pominięto jeden filtr lub całą grupę.",
+      "unknownFiltersNotApplied": "Pominięto niektóre filtry lub całe grupy.",
       "useTemplate": "Użyj ustawienia wstępnego…",
       "view": "Widok",
       "viewSettings": "Ustawienia widoku",
