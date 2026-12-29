@@ -2,7 +2,10 @@
 //! committed together. A remembered document-edit profile is not a login.
 
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, OnceLock};
+use std::sync::{
+  Arc, OnceLock,
+  atomic::{AtomicU64, Ordering},
+};
 use tauri::{Emitter, State, WebviewWindow};
 use tokio::sync::Mutex;
 
@@ -12,6 +15,18 @@ use crate::types::{
   DesktopLinkFailure, LinkAccountRequest, LinkedAccountSnapshot,
   is_valid_linked_account,
 };
+
+// Presigned uploads run outside the account request lease. Retire them as
+// soon as a link starts ending, even before a window receives notification.
+static LINK_REVISION: AtomicU64 = AtomicU64::new(0);
+
+fn retire_filings() {
+  LINK_REVISION.fetch_add(1, Ordering::Release);
+}
+
+pub(crate) fn link_revision() -> u64 {
+  LINK_REVISION.load(Ordering::Acquire)
+}
 
 pub const CHANGED_EVENT: &str = "desktop-account-changed";
 const ACCOUNT_PROTOCOL_HEADER: &str = "X-Stella-Desktop-Account-Protocol";
@@ -499,7 +514,10 @@ impl AccountStore {
   )]
   async fn clear(&mut self) -> Result<(), String> {
     match self {
-      Self::Keychain => crate::keychain::delete_account_connection().await,
+      Self::Keychain => {
+        retire_filings();
+        crate::keychain::delete_account_connection().await
+      }
       #[cfg(test)]
       Self::Memory(saved) => {
         *saved = None;
@@ -517,7 +535,8 @@ impl AccountStore {
 
   async fn clear_ended_link(&mut self) -> Result<(), String> {
     if matches!(self, Self::Keychain) {
-      crate::device_proof::unlink(self.clear()).await
+      retire_filings();
+      crate::device_proof::unlink(crate::keychain::delete_account_connection()).await
     } else {
       self.clear().await
     }
@@ -603,7 +622,10 @@ impl AccountStore {
   )]
   async fn expire(&mut self) -> Result<(), String> {
     match self {
-      Self::Keychain => crate::keychain::mark_account_expired().await,
+      Self::Keychain => {
+        retire_filings();
+        crate::keychain::mark_account_expired().await
+      }
       #[cfg(test)]
       Self::Fixture(fixture) => {
         *fixture = AccountFixture {
@@ -1175,6 +1197,7 @@ pub async fn link(
     Some(account) => {
       let mut store = state.lock().await;
       store.stage(None).await?;
+      retire_filings();
       store.save(account).await?;
       drop(store);
       LinkOutcome::Linked
@@ -1293,7 +1316,8 @@ fn next_reconnect_cause(
     LinkObservation::DeviceProofReadable => {
       current.filter(|cause| *cause != ReconnectCause::DeviceProof)
     }
-    LinkObservation::DeviceProofLost => Some(ReconnectCause::DeviceProof),
+    // A temporary device read failure never supersedes a server refusal.
+    LinkObservation::DeviceProofLost => current.or(Some(ReconnectCause::DeviceProof)),
     LinkObservation::ServerAccepted | LinkObservation::LinkReplaced => None,
     LinkObservation::ServerRefused => Some(ReconnectCause::Server),
   }
@@ -1321,6 +1345,12 @@ pub(crate) fn observe_link(app: &tauri::AppHandle, observation: LinkObservation)
     std::mem::replace(&mut *cause, next) != next
   };
   if changed {
+    if matches!(
+      observation,
+      LinkObservation::DeviceProofLost | LinkObservation::ServerRefused
+    ) {
+      retire_filings();
+    }
     crate::activity::refresh_tray(app);
   }
 }
@@ -1464,6 +1494,7 @@ pub(crate) fn display_name(name: Option<String>, email: String) -> String {
 
 #[tauri::command]
 pub async fn account_get_display_identity(
+  app: tauri::AppHandle,
   window: WebviewWindow,
   state: State<'_, AccountState>,
 ) -> Result<AccountDisplayIdentity, String> {
@@ -1471,6 +1502,7 @@ pub async fn account_get_display_identity(
   let _lease = lock_requests().await;
   match current(&state).await {
     Ok(Some(saved)) => {
+      observe_link(&app, LinkObservation::DeviceProofReadable);
       if reconnect_cause() == Some(ReconnectCause::Server) {
         return Ok(AccountDisplayIdentity::ReconnectRequired);
       }
@@ -1485,6 +1517,7 @@ pub async fn account_get_display_identity(
       }
     }
     Err(error) if error == crate::device_proof::RECONNECT => {
+      observe_link(&app, LinkObservation::DeviceProofLost);
       Ok(AccountDisplayIdentity::ReconnectRequired)
     }
     Err(error) => Err(error),
@@ -1651,6 +1684,8 @@ async fn end_link(
   sessions: &crate::commands::AppState,
   account: Option<&LinkedAccount>,
 ) -> Result<(), String> {
+  // Revocation may succeed even if a later local operation fails.
+  retire_filings();
   if let Some(saved) = account {
     let pending = state.lock().await.pending().await?;
     let mut keys = vec![saved.credential.key.clone()];
@@ -3207,6 +3242,18 @@ mod tests {
   }
 
   #[test]
+  fn reading_device_proof_again_cannot_replace_server_acceptance() {
+    use LinkObservation::{
+      DeviceProofLost, DeviceProofReadable, ServerAccepted, ServerRefused,
+    };
+    let refused = next_reconnect_cause(None, ServerRefused);
+    let unreadable = next_reconnect_cause(refused, DeviceProofLost);
+    let readable = next_reconnect_cause(unreadable, DeviceProofReadable);
+    assert_eq!(readable, Some(ReconnectCause::Server));
+    assert_eq!(next_reconnect_cause(readable, ServerAccepted), None);
+  }
+
+  #[test]
   fn a_refused_credential_needs_reconnecting_until_the_server_accepts_a_link() {
     use LinkObservation::{
       DeviceProofLost, DeviceProofReadable, LinkReplaced, ServerAccepted, ServerRefused,
@@ -3223,7 +3270,11 @@ mod tests {
       );
       assert_eq!(
         next_reconnect_cause(current, DeviceProofLost),
-        Some(ReconnectCause::DeviceProof)
+        if current == Some(ReconnectCause::Server) {
+          Some(ReconnectCause::Server)
+        } else {
+          Some(ReconnectCause::DeviceProof)
+        }
       );
       assert_eq!(next_reconnect_cause(current, ServerAccepted), None);
       assert_eq!(next_reconnect_cause(current, LinkReplaced), None);
@@ -3553,6 +3604,26 @@ mod tests {
       .to_rfc3339(),
       identity: account.identity.clone(),
     }
+  }
+
+  #[tokio::test]
+  async fn renewal_keeps_the_transcript_filing_owner_and_link() {
+    let original = fixture("stella_dr_original", 60);
+    let owner = original.local_data_namespace();
+    let revision = link_revision();
+    let reply = renewal_reply(&original);
+    let mut store = AccountStore::fixture(original.clone());
+    let renewed = rotate_account(
+      &mut store,
+      original,
+      "stella_dr_next".into(),
+      &QueuedRenewal::new(vec![Ok(reply)]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(renewed.credential.key, "stella_dr_next");
+    assert_eq!(renewed.local_data_namespace(), owner);
+    assert_eq!(link_revision(), revision);
   }
 
   fn rotation_fixture(account: LinkedAccount) -> AccountStore {

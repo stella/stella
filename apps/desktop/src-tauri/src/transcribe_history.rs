@@ -1269,12 +1269,11 @@ fn binding(app: &AppHandle) -> Result<(u64, String), String> {
     .ok_or_else(|| NO_ACCOUNT.to_string())
 }
 
-/// Runs `apply` on the current account's history away from the main thread.
-async fn run<T: Send + 'static>(
-  app: AppHandle,
-  apply: impl FnOnce(&mut History<'_>, i64) -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-  let (generation, namespace) = binding(&app)?;
+/// The window belongs to a verified account generation. A fresh press
+/// can use a new credential for that owner. Each upload separately pins
+/// the link revision it began with, including during a reconnect.
+pub(crate) fn filing_binding(app: &AppHandle) -> Result<(u64, String), String> {
+  let current = binding(app)?;
   same_account(
     app
       .state::<TranscribeHistoryState>()
@@ -1282,8 +1281,17 @@ async fn run<T: Send + 'static>(
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
       .as_ref(),
-    &(generation, namespace.clone()),
+    &current,
   )?;
+  Ok(current)
+}
+
+/// Runs `apply` on the current account's history away from the main thread.
+async fn run<T: Send + 'static>(
+  app: AppHandle,
+  apply: impl FnOnce(&mut History<'_>, i64) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+  let (generation, namespace) = filing_binding(&app)?;
   tauri::async_runtime::spawn_blocking(move || {
     let now = now_ms();
     let root = storage_root();
