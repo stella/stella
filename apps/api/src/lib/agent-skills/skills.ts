@@ -44,7 +44,7 @@ import {
   skillNotPublished,
 } from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { readBounded, readLeading } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -425,7 +425,7 @@ type ChatSkillCatalogOptions = Omit<ChatSkillContext, "safeDb"> & {
   diagnostics?: { curated: SQL; custom: SQL };
 };
 
-export const readChatSkillCatalog = async (
+const readChatSkillRows = async (
   tx: Transaction,
   {
     forMenu,
@@ -433,7 +433,6 @@ export const readChatSkillCatalog = async (
     organizationId,
     userId,
     catalog,
-    builtIn,
     diagnostics,
   }: ChatSkillCatalogOptions,
 ) => {
@@ -452,6 +451,37 @@ export const readChatSkillCatalog = async (
   // a leading window before precedence, even for members over today's caps.
   // C orders ASCII slugs like compareSkillMenuPosition. UUID order matches
   // their canonical text representation.
+  const order = [
+    sql`${agentSkills.scope} collate "C"`,
+    sql`${agentSkills.slug} collate "C"`,
+    agentSkills.id,
+  ] as const;
+  const limit = LIMITS.agentSkillsChatMetadataMax;
+  const fields = {
+    id: agentSkills.id,
+    icon: agentSkills.icon,
+    origin: agentSkills.origin,
+    long: forMenu ? instructionsTooLong : sql<boolean>`false`,
+    scope: agentSkills.scope,
+    name: agentSkills.name,
+    slug: agentSkills.slug,
+    command: agentSkills.command,
+    description: agentSkills.description,
+    invocation: agentSkills.invocation,
+    version: agentSkills.version,
+    license: agentSkills.license,
+    compatibility: agentSkills.compatibility,
+    metadata: agentSkills.metadata,
+  };
+  if (diagnostics === undefined) {
+    const query = tx.select(fields).from(agentSkills).where(eligible);
+    return catalog === "team"
+      ? await query
+      : await readLeading(query.orderBy(...order), limit);
+  }
+
+  // Keep the independently bounded ID sets in SQL. Only one copy of each
+  // row crosses the wire even when it belongs to several sets.
   const inCatalog =
     catalog === "team"
       ? eligible
@@ -461,59 +491,39 @@ export const readChatSkillCatalog = async (
             .select({ id: agentSkills.id })
             .from(agentSkills)
             .where(eligible)
-            .orderBy(
-              sql`${agentSkills.scope} collate "C"`,
-              sql`${agentSkills.slug} collate "C"`,
-              agentSkills.id,
-            )
-            .limit(LIMITS.agentSkillsChatMetadataMax),
+            .orderBy(...order)
+            .limit(limit),
         );
-  // Keep the independently bounded ID sets in SQL. Only one copy of each
-  // row crosses the wire even when it belongs to several sets.
   const idsFor = (condition: SQL | undefined) =>
     tx
       .select({ id: agentSkills.id })
       .from(agentSkills)
       .where(and(visible, condition));
-  const included =
-    diagnostics === undefined
-      ? inCatalog
-      : inArray(
-          agentSkills.id,
-          unionAll(
-            idsFor(inCatalog),
-            idsFor(diagnostics.custom),
-            idsFor(diagnostics.curated),
-          ),
-        );
-  const rows = await tx
-    .select({
-      id: agentSkills.id,
-      icon: agentSkills.icon,
-      origin: agentSkills.origin,
-      long: forMenu ? instructionsTooLong : sql<boolean>`false`,
-      scope: agentSkills.scope,
-      name: agentSkills.name,
-      slug: agentSkills.slug,
-      command: agentSkills.command,
-      description: agentSkills.description,
-      invocation: agentSkills.invocation,
-      version: agentSkills.version,
-      license: agentSkills.license,
-      compatibility: agentSkills.compatibility,
-      metadata: agentSkills.metadata,
-      inCatalog:
-        diagnostics === undefined
-          ? sql<boolean>`true`
-          : sql<boolean>`${inCatalog}`,
-    })
+  return await tx
+    .select({ ...fields, inCatalog: sql<boolean>`${inCatalog}` })
     .from(agentSkills)
-    .where(included);
+    .where(
+      inArray(
+        agentSkills.id,
+        unionAll(
+          idsFor(inCatalog),
+          idsFor(diagnostics.custom),
+          idsFor(diagnostics.curated),
+        ),
+      ),
+    );
+};
+
+export const readChatSkillCatalog = async (
+  tx: Transaction,
+  options: ChatSkillCatalogOptions,
+) => {
+  const rows = await readChatSkillRows(tx, options);
   return {
     rows,
     skills: resolveSkillPrecedence(
-      rows.filter((row) => row.inCatalog),
-      builtIn,
+      rows.filter((row) => !("inCatalog" in row) || row.inCatalog === true),
+      options.builtIn,
     ),
   };
 };
@@ -525,13 +535,13 @@ export const listAvailableChatSkillMetadata = async ({
   (
     await safeDb(
       async (tx) =>
-        await readChatSkillCatalog(tx, {
+        await readChatSkillRows(tx, {
           ...context,
           forMenu: false,
           catalog: "caller",
         }),
     )
-  ).map(({ skills }) => skills);
+  ).map(resolveSkillPrecedence);
 
 // A person can explicitly choose a manual skill. Give the picker just its
 // display and selection data, never a catalog for the model.
@@ -571,7 +581,7 @@ export const listChatSkillChoices = async ({
 > => {
   const available = await context.safeDb(
     async (tx) =>
-      await readChatSkillCatalog(tx, {
+      await readChatSkillRows(tx, {
         ...context,
         forMenu: true,
         catalog: "caller",
@@ -581,11 +591,11 @@ export const listChatSkillChoices = async ({
     return Result.err(available.error);
   }
   const details = new Map(
-    available.value.rows.map(
+    available.value.map(
       (row) => [row.id, { long: row.long, icon: skillIconOf(row) }] as const,
     ),
   );
-  const skills = available.value.skills.map((skill) =>
+  const skills = resolveSkillPrecedence(available.value).map((skill) =>
     chatSkillChoice(skill, details),
   );
   if (!forActiveSkill) {
