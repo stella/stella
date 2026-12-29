@@ -591,7 +591,9 @@
     "hardDeadline": "Kötelező határidő",
     "hardDeadlineOverdue": "Kötelező határidő lejárt",
     "linkEntity": "Elem kapcsolása",
+    "linkFailed": "Nem sikerült összekapcsolni az elemet",
     "linkedEntities": "Kapcsolt elemek",
+    "links": "Hivatkozások",
     "markDone": "Megjelölés készként",
     "myTasksTitle": "Feladataim",
     "myWorkTitle": "Saját munkám",
@@ -1264,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# tevékenység} other {# tevékenység}}",
         "sources": {
-          "chat": "Csevegés",
           "mcp": "Csatlakoztatott eszköz"
         },
         "targetDeleted": "törölve",

@@ -591,7 +591,9 @@
     "hardDeadline": "Siduv tähtaeg",
     "hardDeadlineOverdue": "Siduv tähtaeg on möödunud",
     "linkEntity": "Seo üksus",
+    "linkFailed": "Üksust ei saanud siduda",
     "linkedEntities": "Seotud üksused",
+    "links": "Lingid",
     "markDone": "Märgi valmis",
     "myTasksTitle": "Minu ülesanded",
     "myWorkTitle": "Minu töö",
@@ -1264,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# tegevus} other {# tegevust}}",
         "sources": {
-          "chat": "Vestlus",
           "mcp": "Ühendatud tööriist"
         },
         "targetDeleted": "kustutatud",

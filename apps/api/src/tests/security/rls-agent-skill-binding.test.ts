@@ -5,6 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   agentSkillComments,
+  agentSkillGrants,
   agentSkillProposals,
   agentSkillResources,
   agentSkillRevisions,
@@ -380,6 +381,21 @@ describe("bound agent skill RLS", () => {
         userId: ids.userAdmin,
       });
       await insertSkillDiscussion(skillId);
+      expect(
+        await childRowsVisibleTo({
+          skillId,
+          userId: ids.userA2,
+          workspaceIds: [ids.wsA1],
+        }),
+      ).toEqual({ comments: 0, proposals: 0, resources: 1, revisions: 1 });
+      await testDb.insert(agentSkillGrants).values({
+        organizationId: ids.orgA,
+        skillId,
+        granteeType: "user",
+        granteeUserId: ids.userA2,
+        tier: "edit",
+        createdBy: ids.userAdmin,
+      });
 
       expect(
         await childRowsVisibleTo({

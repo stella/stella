@@ -1,4 +1,4 @@
-import { usePageGrant } from "@/hooks/use-permission-grant";
+import { usePermissions } from "@/hooks/use-permissions";
 
 /**
  * Whether the reader may change a contact. Every editor on the contact page
@@ -6,4 +6,4 @@ import { usePageGrant } from "@/hooks/use-permission-grant";
  * failed to refresh keeps the last answer, so no draft leaves with it.
  */
 export const useCanEditContact = (): boolean =>
-  usePageGrant({ contact: ["update"] }).type === "granted";
+  usePermissions({ contact: ["update"] });

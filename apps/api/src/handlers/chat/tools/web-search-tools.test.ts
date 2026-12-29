@@ -53,6 +53,23 @@ const recordingFetcher = (content: string) => {
   return { fetcher, reads };
 };
 
+test("search only recommends a registered reader", () => {
+  const searchOnly = createWebSearchTools({
+    webSearchProvider: searchProvider,
+    urlFetcher: null,
+  });
+  expect(searchOnly[WEB_SEARCH_TOOL_NAME].description).not.toContain(
+    FETCH_URL_TOOL_NAME,
+  );
+  const withReader = createWebSearchTools({
+    webSearchProvider: searchProvider,
+    urlFetcher: recordingFetcher(PAGE_TEXT).fetcher,
+  });
+  expect(withReader[WEB_SEARCH_TOOL_NAME].description).toContain(
+    FETCH_URL_TOOL_NAME,
+  );
+});
+
 const toolsFor = (
   latestUserMessageUrls: readonly string[],
   pageText: string = PAGE_TEXT,

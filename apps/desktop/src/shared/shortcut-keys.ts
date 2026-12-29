@@ -95,6 +95,7 @@ const MODIFIER_LABELS = {
 } as const satisfies Record<DesktopPlatform, Record<ShortcutModifier, string>>;
 
 type LocalKeyNames = Partial<Record<ShortcutModifier, string>> & {
+  spokenMac?: Partial<Record<ShortcutModifier, string>>;
   space: string;
 };
 
@@ -207,6 +208,22 @@ export const shortcutKeycaps = ({
   })),
   { id: "key", label: keyLabel({ code: keys.code, layout, locale }) },
 ];
+
+/** macOS displays symbols. Speak the modifier names in keyboard order,
+ * using the standard key name when the language shares it. */
+export const spokenShortcut = (options: ShortcutLabelOptions) => {
+  const { keys, platform, locale } = options;
+  const modifiers = orderModifiers(keys.modifiers, platform);
+  const names = localKeyNames(locale)?.spokenMac;
+  return [
+    ...modifiers.map((modifier) =>
+      platform === "mac"
+        ? (names?.[modifier] ?? keyNames.en.spokenMac[modifier])
+        : modifierLabel({ locale, modifier, platform }),
+    ),
+    keyLabel({ ...options, code: keys.code }),
+  ].join(" ");
+};
 
 /** One string for a shortcut inside a sentence: `⇧⌘V`, `Ctrl+Shift+V`. */
 export const formatShortcut = (options: ShortcutLabelOptions) =>

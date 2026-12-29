@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { ValiError } from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -275,7 +275,7 @@ describe("a share opened in a new conversation over one still being sent", () =>
   test(SHARE_OWNERSHIP, async () => {
     await assertProperty(
       SHARE_OWNERSHIP,
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom(
             "accept",

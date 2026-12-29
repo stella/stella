@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -40,8 +40,8 @@ describe("withAttestedLetterSpacing", () => {
     expect(withAttestedLetterSpacing(blocks)).toEqual(blocks);
   });
 
-  test("never changes a character that is not whitespace, and is idempotent", () => {
-    assertProperty(
+  test("never changes a character that is not whitespace, and is idempotent", async () => {
+    await assertProperty(
       "never changes a character that is not whitespace, and is idempotent",
       fc.property(
         fc.constantFrom("m ů že", "m ůže", "m ů ž e", "mů ž e", "může"),

@@ -197,6 +197,12 @@ const savedConfig = {
   decision: null,
 } satisfies OrganizationAIConfig;
 let responseConfig: OrganizationAIConfig = savedConfig;
+let readerConfig:
+  | { configured: false; platformFallback: boolean }
+  | { configured: true; apiKeyMasked: string; platformFallback: boolean } = {
+  configured: false,
+  platformFallback: true,
+};
 const NO_DEEPL_KEY = { configured: false };
 const STORED_DEEPL_KEY = {
   configured: true,
@@ -204,6 +210,7 @@ const STORED_DEEPL_KEY = {
   tier: "free",
 };
 let deeplConfig: typeof NO_DEEPL_KEY | typeof STORED_DEEPL_KEY = NO_DEEPL_KEY;
+let availabilityBarrier: Promise<void> | undefined;
 let aiAvailability: OrganizationAIAvailability = aiAvailableResponse();
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -284,6 +291,7 @@ globalThis.fetch = Object.assign(
       );
     }
     if (pathname.endsWith("/ai-availability")) {
+      await availabilityBarrier;
       return Response.json(aiAvailability);
     }
     if (pathname.endsWith("/deepl-config")) {
@@ -292,7 +300,7 @@ globalThis.fetch = Object.assign(
     if (pathname.endsWith("/web-search-config")) {
       return Response.json({
         search: { configured: false, platformFallback: true },
-        fetch: { configured: false, platformFallback: true },
+        fetch: readerConfig,
       });
     }
     if (pathname.endsWith("/deepl") || pathname.endsWith("/web-search-key")) {
@@ -408,9 +416,11 @@ afterEach(() => {
   storedMeanwhile = undefined;
   reflectProviderOrder = false;
   previewBarrier = undefined;
+  availabilityBarrier = undefined;
   previewDefaults = undefined;
   previewRequests.length = 0;
   responseConfig = savedConfig;
+  readerConfig = { configured: false, platformFallback: true };
   deeplConfig = NO_DEEPL_KEY;
   aiAvailability = aiAvailableResponse();
 });
@@ -517,20 +527,54 @@ const mount = async (
     // An organization without keys starts with no rows; the scenarios below
     // begin from the first row an admin adds.
     const addProvider = await screen.findByRole("button", {
-      name: messages.organization.aiConfig.addProvider,
+      name: messages.organization.aiConfig.ownProvider,
     });
     await act(async () => fireEvent.click(addProvider));
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
     await waitFor(() =>
       expect(
         providerQueries().getByLabelText(messages.organization.aiConfig.apiKey),
       ).toBeDefined(),
     );
   }
+  const instructions = await screen.findByRole("button", {
+    name: new RegExp(`${messages.organization.aiInstructions.title} .+`, "u"),
+  });
+  expect(instructions.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(instructions);
+  for (const name of [
+    messages.settings.organization.promptCaching.title,
+    messages.settings.organization.documentProcessing.title,
+    messages.settings.organization.memoryExtraction.title,
+  ]) {
+    const rule = screen.queryByRole("button", {
+      name: new RegExp(`${name} .+`, "u"),
+    });
+    if (rule) {
+      fireEvent.click(rule);
+    }
+  }
   await screen.findByRole("switch", {
     name: messages.settings.organization.promptCaching.title,
   });
   // Every service's stored key is read: each row offers its key.
   for (const service of SERVICES) {
+    if (service === "Jina" && !readerConfig.platformFallback) {
+      await screen.findByText(messages.settings.organization.aiPage.readPages);
+      continue;
+    }
+    if (service !== "DeepL" || deeplConfig.configured) {
+      const status = {
+        DeepL: messages.common.connected,
+        Tavily: messages.settings.organization.aiPage.viaStella,
+        Jina: messages.settings.organization.aiPage.keyless,
+      }[service];
+      const details = await serviceRow(service).findByRole("button", {
+        name: status,
+      });
+      expect(details.getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(details);
+    }
     await serviceRow(service).findByRole("button", {
       name:
         service === "DeepL" && deeplConfig.configured
@@ -549,7 +593,7 @@ const modelPickerQueries = () =>
 const providerQueries = () => {
   const section = screen
     .getByRole("heading", {
-      name: messages.organization.aiConfig.providersPanel,
+      name: messages.organization.aiConfig.yourAI,
     })
     .closest("section");
   if (section === null) {
@@ -704,8 +748,10 @@ test("clearing organization instructions declares its settings capability", asyn
     aiInstructions: "Řiďte se českým právem.",
   };
   await mount();
-  const controls = settingsSectionQueries(
-    messages.organization.aiInstructions.title,
+  const controls = within(
+    screen.getByRole("region", {
+      name: messages.organization.aiInstructions.title,
+    }),
   );
   fireEvent.click(
     controls.getByRole("button", { name: messages.common.remove }),
@@ -814,7 +860,7 @@ test("the page's save names the changes it covers, not the texts saved on their 
   expect(covered()).toBe(
     unsaved.replace(
       "{sections}",
-      () => `${messages.organization.aiConfig.providersPanel} and DeepL`,
+      () => `${messages.organization.aiConfig.yourAI} and DeepL`,
     ),
   );
 });
@@ -908,7 +954,10 @@ test("a save refused over another admin's decision key keeps it with its region"
   await mount(stored);
   fireEvent.click(
     screen.getByRole("button", {
-      name: `${messages.common.advanced} ${messages.common.custom}`,
+      name: new RegExp(
+        `${messages.organization.aiConfig.modelsByTask} [1-9] changed`,
+        "u",
+      ),
     }),
   );
   const modelField = within(decisionRow()).getByLabelText(
@@ -1003,6 +1052,7 @@ test("clearing a draft workspace ID back to absent clears row dirty state and th
       name: messages.organization.aiConfig.addProvider,
     }),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Anthropic" }));
   const input = providerQueries()
     .getAllByLabelText(messages.organization.aiConfig.apiKey)
     .at(1);
@@ -1032,7 +1082,7 @@ test("clearing a draft workspace ID back to absent clears row dirty state and th
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
-test("Advanced gives each role its own provider and model controls", async () => {
+test("Models by task gives each role its own provider and model controls", async () => {
   const defaults = {
     ...savedConfig,
     overrideModels: null,
@@ -1040,7 +1090,9 @@ test("Advanced gives each role its own provider and model controls", async () =>
   responseConfig = defaults;
   await mount(defaults);
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.advanced }),
+    screen.getByRole("button", {
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+    }),
   );
   const { roles, modelForRole, providerForRole } =
     messages.organization.aiConfig;
@@ -1067,7 +1119,7 @@ test("Advanced shows catalog defaults, saves only explicit overrides and resets 
   responseConfig = defaults;
   await mount(defaults);
   const advanced = screen.getByRole("button", {
-    name: messages.common.advanced,
+    name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
   });
   expect(advanced.getAttribute("aria-expanded")).toBe("false");
   expect(
@@ -1126,7 +1178,7 @@ test("Advanced shows catalog defaults, saves only explicit overrides and resets 
     chat: { provider: "google", modelId: overrideId },
   });
   fireEvent.click(advanced);
-  expect(advanced.textContent).toContain(messages.common.custom);
+  expect(advanced.textContent).toContain("1 changed");
   expect(screen.queryByLabelText(modelLabel)).toBeNull();
   fireEvent.click(advanced);
   fireEvent.click(
@@ -1144,23 +1196,30 @@ test("Advanced shows catalog defaults, saves only explicit overrides and resets 
   expect(
     requests.filter(({ method }) => method === "POST").at(1)?.body,
   ).toContain('"overrideModels":null');
-  expect(advanced.textContent).not.toContain(messages.common.custom);
+  expect(advanced.textContent).toContain(
+    messages.appearance.regionalFormatAuto,
+  );
 });
 
-test("provider title and trailing add action share the section header", async () => {
+test("availability for a previous key does not promise models from stella", async () => {
+  aiAvailability = { ...aiAvailableResponse(), orgConfigured: true };
   await mount();
-  const title = screen.getByText(messages.organization.aiConfig.providersPanel);
-  const add = screen.getByRole("button", {
-    name: messages.organization.aiConfig.addProvider,
-  });
-  const header = title.closest('[data-slot="list-group-header"]');
-  expect(header === null).toBe(false);
-  expect(header?.contains(add)).toBe(true);
   expect(
-    header?.contains(
-      await screen.findByText(messages.organization.aiConfig.keyNeed.builtIn),
-    ),
-  ).toBe(true);
+    providerQueries().queryByText(messages.organization.aiConfig.fromStella),
+  ).toBeNull();
+});
+
+test("the saved source stays selected while adding a provider", async () => {
+  await mount();
+  const section = providerQueries();
+  expect(
+    section.getByText(messages.common.selected).closest("li")?.textContent,
+  ).toContain(messages.organization.aiConfig.fromStella);
+  expect(
+    section
+      .getByRole("button", { name: messages.organization.aiConfig.addProvider })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
 });
 
 test("Advanced displays defaults returned by the server even when catalog recommendations differ", async () => {
@@ -1189,7 +1248,9 @@ test("Advanced displays defaults returned by the server even when catalog recomm
     ],
   });
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.advanced }),
+    screen.getByRole("button", {
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+    }),
   );
   const modelLabel = messages.organization.aiConfig.modelForRole.replace(
     "{role}",
@@ -1208,7 +1269,7 @@ test("draft defaults load from the server without replacing explicit overrides o
   await mount(savedConfig);
   fireEvent.click(
     screen.getByRole("button", {
-      name: new RegExp(messages.common.advanced, "u"),
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
     }),
   );
   previewBarrier = promise;
@@ -1218,12 +1279,13 @@ test("draft defaults load from the server without replacing explicit overrides o
       name: messages.organization.aiConfig.addProvider,
     }),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Anthropic" }));
   await waitFor(() =>
     expect(previewRequests).toEqual([{ providers: ["google", "anthropic"] }]),
   );
   expect(await screen.findByRole("status")).toBeDefined();
   const advanced = screen.getByRole("button", {
-    name: new RegExp(messages.common.advanced, "u"),
+    name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
   });
   expect(advanced.getAttribute("aria-expanded")).toBe("true");
   await act(async () => resolve(undefined));
@@ -1265,7 +1327,9 @@ test("switching providers uses the server's per-provider default model", async (
     ],
   });
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.advanced }),
+    screen.getByRole("button", {
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+    }),
   );
   const row = screen.getByRole("group", {
     name: messages.organization.aiConfig.roles.fast,
@@ -1300,10 +1364,10 @@ test("switching providers uses the server's per-provider default model", async (
 test("stored overrides keep Advanced collapsed and mark Custom even when equal to defaults", async () => {
   await mount(savedConfig);
   const advanced = screen.getByRole("button", {
-    name: new RegExp(messages.common.advanced, "u"),
+    name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
   });
   expect(advanced.getAttribute("aria-expanded")).toBe("false");
-  expect(advanced.textContent).toContain(messages.common.custom);
+  expect(advanced.textContent).toContain("5 changed");
   expect(
     screen.queryByText(messages.organization.aiConfig.modelsPanel),
   ).toBeNull();
@@ -1369,7 +1433,9 @@ test.each([false, true])(
       overrideModels: null,
     });
     fireEvent.click(
-      screen.getByRole("button", { name: messages.common.advanced }),
+      screen.getByRole("button", {
+        name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+      }),
     );
     expect(
       await screen.findByText(
@@ -1423,7 +1489,9 @@ test("replacing the first saved key preserves provider order and every default r
   responseConfig = twoProviders;
   reflectProviderOrder = true;
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.advanced }),
+    screen.getByRole("button", {
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+    }),
   );
   const providerLabels = Object.values(
     messages.organization.aiConfig.roles,
@@ -1483,7 +1551,7 @@ test("resetting and reselecting the saved override clears dirty state and the le
   });
   fireEvent.click(
     screen.getByRole("button", {
-      name: new RegExp(messages.common.advanced, "u"),
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
     }),
   );
   const resetChat = screen
@@ -1560,7 +1628,9 @@ const selectDecisionProvider = async (): Promise<"typesafe"> => {
 test("Advanced has a row per model role and the default decision in the same table", async () => {
   await mount({ ...savedConfig, overrideModels: null });
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.advanced }),
+    screen.getByRole("button", {
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+    }),
   );
   const row = decisionRow();
   const table = row.parentElement;
@@ -1620,7 +1690,9 @@ test("decision changes and reset save the exact decision override", async () => 
   const defaults = { ...savedConfig, overrideModels: null };
   await mount(defaults);
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.advanced }),
+    screen.getByRole("button", {
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+    }),
   );
   const provider = await selectDecisionProvider();
   const modelId = "fixture-decision-version";
@@ -1700,7 +1772,9 @@ test("one page save, offered only after a change, writes credential, model and d
   await mount({ ...savedConfig, overrideModels: null });
   expect(pageSave()).toBeNull();
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.advanced }),
+    screen.getByRole("button", {
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+    }),
   );
   fireEvent.click(
     screen.getByRole("button", {
@@ -1780,7 +1854,9 @@ test("one page save, offered only after a change, writes credential, model and d
 test("leaving with an edited decision model prompts before navigation", async () => {
   const appRouter = await mount({ ...savedConfig, overrideModels: null });
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.advanced }),
+    screen.getByRole("button", {
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+    }),
   );
   await selectDecisionProvider();
   expect(hasUnsavedWork()).toBe(true);
@@ -1816,6 +1892,7 @@ test("each refused key is described by its own provider's refusal", async () => 
       name: messages.organization.aiConfig.addProvider,
     }),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Anthropic" }));
   const keys = providerQueries().getAllByLabelText(
     messages.organization.aiConfig.apiKey,
   );
@@ -1864,6 +1941,7 @@ test("page save reveals Anthropic workspace recovery and preserves the complete 
       name: messages.organization.aiConfig.addProvider,
     }),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Anthropic" }));
   const inputs = providerQueries().getAllByLabelText(
     messages.organization.aiConfig.apiKey,
   );
@@ -1954,7 +2032,9 @@ test("page save reveals Anthropic workspace recovery and preserves the complete 
 test("decision model picker offers its provider default and accepts an arbitrary model ID", async () => {
   await mount({ ...savedConfig, overrideModels: null });
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.advanced }),
+    screen.getByRole("button", {
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+    }),
   );
   const provider = await selectDecisionProvider();
   const model = within(decisionRow()).getByLabelText(
@@ -1985,6 +2065,7 @@ test("one page Save commits both provider drafts and all auxiliary sections", as
       name: messages.organization.aiConfig.addProvider,
     }),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Anthropic" }));
   const anthropic = providerQueries()
     .getAllByLabelText(messages.organization.aiConfig.apiKey)
     .at(1);
@@ -2160,6 +2241,52 @@ test("a failed auxiliary section retains its draft while successful sections cle
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("the built-in reader offers no external account when none is configured", async () => {
+  readerConfig = { configured: false, platformFallback: false };
+  await mount(savedConfig);
+  const row =
+    screen
+      .getByText(messages.settings.organization.aiPage.readPages)
+      .closest("li") ?? panic("Reader row missing");
+  expect(within(row).getByText("stella")).toBeDefined();
+  expect(
+    within(row).getByText(messages.settings.organization.aiPage.keyless),
+  ).toBeDefined();
+  expect(
+    within(row).queryByRole("button", {
+      name: messages.settings.organization.aiPage.addKey,
+    }),
+  ).toBeNull();
+  expect(screen.queryByText("Jina")).toBeNull();
+});
+
+test("a saved external key can still be removed without switching away from the built-in reader", async () => {
+  readerConfig = {
+    configured: true,
+    apiKeyMasked: "****1234",
+    platformFallback: false,
+  };
+  await mount(savedConfig);
+  const row =
+    screen
+      .getByText(messages.settings.organization.aiPage.readPages)
+      .closest("li") ?? panic("Reader row missing");
+  const reader = within(row);
+  expect(reader.queryByText(messages.common.connected)).toBeNull();
+  fireEvent.click(
+    reader.getByRole("button", {
+      name: messages.settings.organization.aiPage.keyless,
+    }),
+  );
+  expect(reader.getByText("Jina")).toBeDefined();
+  expect(reader.getByText("****1234")).toBeDefined();
+  fireEvent.click(reader.getByRole("button", { name: messages.common.remove }));
+  expect(reader.getByText("stella")).toBeDefined();
+  fireEvent.click(reader.getByRole("button", { name: messages.common.undo }));
+  expect(reader.getByText("****1234")).toBeDefined();
+  expect(writes()).toEqual([]);
+});
+
 test("a stored service key is replaced or removed only on Save, and either can be taken back", async () => {
   deeplConfig = STORED_DEEPL_KEY;
   await mount(savedConfig);
@@ -2279,7 +2406,7 @@ test("removing the last provider stages a delete and keeps the leave prompt unti
   await mount(savedConfig);
   fireEvent.click(
     screen.getByRole("button", {
-      name: new RegExp(messages.common.advanced, "u"),
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
     }),
   );
   fireEvent.click(
@@ -2304,7 +2431,34 @@ test("removing the last provider stages a delete and keeps the leave prompt unti
   );
   expect(writes()).toEqual([]);
   expect(hasUnsavedWork()).toBe(true);
+  const beforeRemoval = requests.length;
+  const refresh = Promise.withResolvers<undefined>();
+  availabilityBarrier = refresh.promise;
+  aiAvailability = {
+    ...aiAvailableResponse(),
+    available: false,
+    unavailableReason: "own_key_required",
+  };
   savePage();
+  try {
+    await waitFor(() => {
+      expect(writes().at(0)?.method).toBe("DELETE");
+      expect(
+        requests
+          .slice(beforeRemoval)
+          .some(({ url }) => url.endsWith("/ai-availability")),
+      ).toBe(true);
+      expect(hasUnsavedWork()).toBe(false);
+    });
+    expect(
+      providerQueries().queryByText(messages.organization.aiConfig.fromStella),
+    ).toBeNull();
+  } finally {
+    refresh.resolve(undefined);
+  }
+  await providerQueries().findByText(
+    messages.organization.aiConfig.keyNeed.keyRequired,
+  );
   await waitFor(() => expect(hasUnsavedWork()).toBe(false));
   expect(writes()).toHaveLength(1);
   expect(writes().at(0)?.method).toBe("DELETE");
@@ -2389,7 +2543,10 @@ const removeOnlyProvider = async () => {
 const openCustomAdvanced = () =>
   fireEvent.click(
     screen.getByRole("button", {
-      name: `${messages.common.advanced} ${messages.common.custom}`,
+      name: new RegExp(
+        `${messages.organization.aiConfig.modelsByTask} [1-9] changed`,
+        "u",
+      ),
     }),
   );
 const expectDecisionShown = (modelId: string) =>
@@ -2466,7 +2623,9 @@ test("a removal that gives way takes the member's unsaved decision model with it
   };
   await mount(stored);
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.advanced }),
+    screen.getByRole("button", {
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+    }),
   );
   // Another provider than theirs, so an edit left in place would replace it.
   await selectDecisionProvider();
@@ -2524,7 +2683,9 @@ test("a member who removed only some providers keeps the typed decision model wh
   } satisfies OrganizationAIConfig;
   await mount(stored);
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.advanced }),
+    screen.getByRole("button", {
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+    }),
   );
   const provider = await selectDecisionProvider();
   fireEvent.change(
@@ -2754,7 +2915,7 @@ test("recovering readable AI settings cancels pending removal and preserves auxi
   expect(await screen.findByText("AIza****1234")).toBeDefined();
   fireEvent.click(
     screen.getByRole("button", {
-      name: new RegExp(messages.common.advanced, "u"),
+      name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
     }),
   );
   expect(
@@ -2828,7 +2989,9 @@ test("an Azure resource saved before validation lists its deployments, picks one
   // No catalog default exists, so the mode pickers open and say why saving waits.
   expect(
     screen
-      .getByRole("button", { name: messages.common.advanced })
+      .getByRole("button", {
+        name: new RegExp(messages.organization.aiConfig.modelsByTask, "u"),
+      })
       .getAttribute("aria-expanded"),
   ).toBe("true");
   expect(screen.getByText(labels.azure.chooseDeployments)).toBeDefined();

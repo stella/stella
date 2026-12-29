@@ -360,6 +360,7 @@ export const LIMITS = {
   desktopEditSessionStreams: 8,
   clauseVariantsPerClause: 10,
   clauseVersionsPerClause: 50,
+  clauseAutosavesPerClause: 50,
   /** OOXML numbering levels are zero-based and bounded to nine levels. */
   clauseNumberingLevelMin: CLAUSE_NUMBERING_LEVEL_LIMITS.min,
   clauseNumberingLevelMax: CLAUSE_NUMBERING_LEVEL_LIMITS.max,

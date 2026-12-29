@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   COURT_TIER_LABELS,
@@ -368,8 +368,8 @@ test("court/year presentation shares hit abbreviations and keeps unavailable sig
   });
 });
 
-test("every matrix court belongs to the filter rail and preserves its decision count", () => {
-  assertProperty(
+test("every matrix court belongs to the filter rail and preserves its decision count", async () => {
+  await assertProperty(
     "every matrix court belongs to the filter rail and preserves its decision count",
     fc.property(
       fc.uniqueArray(

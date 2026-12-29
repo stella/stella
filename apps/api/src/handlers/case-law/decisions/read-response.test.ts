@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { DECISION_BODY_TEXT_SOURCE } from "@stll/api-contract/case-law-body-source";
@@ -233,8 +233,8 @@ test("a decision reader preserves each language version's reference type", () =>
   expect(response.languageAlternates).toMatchObject(references);
 });
 
-test("decision readers bound every non-document Unicode field and retain official text", () => {
-  assertProperty(
+test("decision readers bound every non-document Unicode field and retain official text", async () => {
+  await assertProperty(
     "decision readers bound every non-document Unicode field and retain official text",
     fc.property(
       fc.array(
@@ -582,8 +582,8 @@ const blocksOf = (documentAst: unknown): unknown[] =>
 const totalBytes = (items: readonly unknown[]) =>
   items.reduce<number>((total, item) => total + serializedBytes(item), 0);
 
-test("a head read bounds the decision's blocks and keeps a short one whole", () => {
-  assertProperty(
+test("a head read bounds the decision's blocks and keeps a short one whole", async () => {
+  await assertProperty(
     "a head read bounds the decision's blocks and keeps a short one whole",
     fc.property(
       fc.array(fc.integer({ min: 1, max: 300 }), {
@@ -831,7 +831,7 @@ test("exact metadata keys win in either order and each clipped or skipped branch
   expect(response.metadataOmitted).toBe(3);
 });
 
-test("decision metadata survives the wire whole or reports a positive omission count", () => {
+test("decision metadata survives the wire whole or reports a positive omission count", async () => {
   const info = spyOn(logger, "info").mockImplementation(() => undefined);
   const observed = spyOn(observation, "observeFailure").mockImplementation(
     () => undefined,
@@ -854,7 +854,7 @@ test("decision metadata survives the wire whole or reports a positive omission c
       fc.array(fc.integer(), { maxLength: 45 }),
       fc.constant({ a: { b: { c: { d: { e: 1 } } } } }),
     );
-    assertProperty(
+    await assertProperty(
       "decision metadata survives the wire whole or reports a positive omission count",
       fc.property(
         fc.oneof(
@@ -1063,7 +1063,7 @@ test("archive projection preserves non-citation fields without requiring massime
 test("case-law-provision-quotation-byte-budget", async () => {
   await assertProperty(
     "case-law-provision-quotation-byte-budget",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom("a", "é", "字", "😀"), {
         minLength: 1,
         maxLength: 8,
@@ -1178,8 +1178,8 @@ test("invalid text affects only unverified citations and child titles never cons
   });
 });
 
-test("case-law-provision-byte-offsets", () => {
-  assertProperty(
+test("case-law-provision-byte-offsets", async () => {
+  await assertProperty(
     "case-law-provision-byte-offsets",
     fc.property(
       fc.array(fc.constantFrom("a", "😀", "字", "é", "\ud800", "\udc00"), {
@@ -1249,7 +1249,7 @@ test("case-law-overlapping-multibyte-offsets", async () => {
   await check("é", 10_000);
   await assertProperty(
     "case-law-overlapping-multibyte-offsets",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom("字", "é😀", "😀"),
       fc.integer({ min: 1, max: 10_000 }),
       check,

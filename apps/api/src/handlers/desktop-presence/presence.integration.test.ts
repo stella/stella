@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { DESKTOP_HANDOFF_MIN_SUPPORTED_PROTOCOL } from "@stll/api-contract/desktop-handoff";
@@ -430,7 +430,7 @@ test("installation rotation retains the newest ten observations", async () => {
   const { testDb, ids } = fixture;
   await assertProperty(
     "installation rotation retains the newest ten observations",
-    fc.asyncProperty(
+    fc.property(
       fc.uniqueArray(fc.uuid(), { minLength: 11, maxLength: 25 }),
       async (installationIds) => {
         await testDb

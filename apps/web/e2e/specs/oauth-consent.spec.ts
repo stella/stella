@@ -180,7 +180,21 @@ test("OAuth consent keeps its decision in view on a laptop and a phone", async (
     }
     await csp.assertClean();
     // A registered client is unverified: its own name, no product mark.
-    await expect(page.getByText("Unverified app")).toBeVisible();
+    const warning = page.getByRole("button", {
+      name: "Not verified by stella",
+    });
+    await expect(warning).toBeVisible();
+    await expect(
+      page.getByText("oauth-client.example", { exact: true }),
+    ).toBeVisible();
+    await warning.click();
+    await expect(
+      page.getByText("This app chose its own name.", { exact: false }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByText("This app chose its own name.", { exact: false }),
+    ).toBeHidden();
     await expect(
       page.locator('[data-slot="verified-client-mark"]'),
     ).toHaveCount(0);
@@ -631,9 +645,9 @@ test("consent discloses permissions on demand and brands only verified locations
       await expect(
         page.locator('[data-slot="verified-client-mark"]'),
       ).toHaveCount(1);
-      await expect(page.getByText("Unverified app")).toHaveCount(0);
+      await expect(page.getByText("Not verified by stella")).toHaveCount(0);
     } else {
-      await expect(page.getByText("Unverified app")).toBeVisible();
+      await expect(page.getByText("Not verified by stella")).toBeVisible();
       await expect(
         page.locator('[data-slot="verified-client-mark"]'),
       ).toHaveCount(0);

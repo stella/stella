@@ -32,6 +32,7 @@ import {
 } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
+import { aiRunFailure } from "@stll/api-contract/ai-errors";
 import {
   BROWSE_WEB_TOOL_NAME,
   BROWSER_CONTROL_TOOL_NAME,
@@ -64,6 +65,7 @@ import {
   type ChatLocalRunModel,
   chatLocalRunModelSchema,
 } from "@stll/api-contract/chat-run-target";
+import { toolCallStepOf } from "@stll/api-contract/chat-tool-call-step";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import {
@@ -151,10 +153,14 @@ import {
   isCutByStopOrOwnerLoss,
 } from "@/api/handlers/chat/chat-turn-run-cut";
 import {
+  ChatTurnUnsettledToolCallError,
+  closeCallsLeftOpen,
   CUT_SHORT_OUTCOME,
+  findCallsLeftOpen,
   findHandedOutInteraction,
   isFailedCall,
   isStoppedOutcome,
+  UNRESOLVED_CALL_ERROR,
 } from "@/api/handlers/chat/chat-turn-settlement";
 import type { CutShortOutcome } from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatTurnFailureCode } from "@/api/handlers/chat/chat-turn-state";
@@ -217,13 +223,13 @@ import {
 import {
   assistantMessageStartChunk,
   attachSnapshotMessageOwners,
+  createChunkMessageIdRemapper,
   createTurnMessageIdMapper,
   ensureAssistantMessageStart,
   findDeniedApprovals,
   keepDeniedApprovalsOnScreen,
   normalizeFinalAssistantMessageId,
   presentStoredHistory,
-  remapOutgoingMessageIds,
 } from "@/api/handlers/chat/stream-message-identity";
 import type {
   DeniedApproval,
@@ -237,6 +243,7 @@ import {
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import {
   boundaryRestorationReader,
+  deanonymizeJsonFromBoundary,
   deanonymizeUnknownStringsFromBoundary,
   declaredPlacesOf,
   declaredSchemasOf,
@@ -3498,8 +3505,7 @@ const normalizeRunErrorChunk = (chunk: RunErrorChunk): RunErrorChunk => {
   return {
     type: EventType.RUN_ERROR,
     ...(chunk.timestamp === undefined ? {} : { timestamp: chunk.timestamp }),
-    message: kind,
-    code: kind,
+    ...aiRunFailure(kind),
     ...(usage === undefined ? {} : { usage }),
     ...(providerDiagnostic === undefined && limit === undefined
       ? {}
@@ -3613,6 +3619,83 @@ const restoreInterruptedToolCallInputs = (
       }
       return candidate;
     }),
+  };
+};
+
+const TOOL_STEP_WITHOUT_RESULT = failureSink({
+  event: "chat.turn.tool_step_without_result",
+  expected: [],
+});
+
+type CloseAnswerCallsOptions = {
+  /** The run's final finish events; none when it was cut before them. */
+  finished: readonly PublicStreamChunk[];
+  message: ChatMessage | null;
+  outcome: ChatTurnOutcome;
+};
+
+/** The step of the last call `parts` hold, as its metadata names it. */
+const lastCallStepOf = (parts: readonly ChatPart[]): string | undefined => {
+  const last = parts.findLast((part) => part.type === "tool-call");
+  return last === undefined || !("metadata" in last)
+    ? undefined
+    : toolCallStepOf(last.metadata);
+};
+
+/**
+ * The answer with the calls its turn left open closed, and the events that
+ * tell the page the same before the run's finish reaches it. Every response
+ * hands its calls to the engine except one the provider's filter ended, so
+ * any other call left open lost its result and is reported. The filtered
+ * response's own calls are those of the message's last step.
+ */
+const closeAnswerCalls = ({
+  finished,
+  message,
+  outcome,
+}: CloseAnswerCallsOptions): {
+  message: ChatMessage | null;
+  results: PublicStreamChunk[];
+} => {
+  const parts = message === null ? [] : message.parts;
+  const left = findCallsLeftOpen({ outcome: outcome.type, parts });
+  if (message === null || left.length === 0) {
+    return { message, results: [] };
+  }
+  const lastFinish = finished.at(-1);
+  const filteredStep =
+    lastFinish?.type === EventType.RUN_FINISHED &&
+    finishReasonOf(lastFinish) === "content_filter"
+      ? { id: lastCallStepOf(parts) }
+      : null;
+  const lost = left.filter(
+    (part) =>
+      filteredStep === null ||
+      ("metadata" in part ? toolCallStepOf(part.metadata) : undefined) !==
+        filteredStep.id,
+  );
+  if (lost.length > 0) {
+    observeFailure(
+      new ChatTurnUnsettledToolCallError({
+        message: "The engine finished a tool step without a call's result",
+      }),
+      { sink: TOOL_STEP_WITHOUT_RESULT },
+    );
+  }
+  return {
+    message: {
+      ...message,
+      parts: closeCallsLeftOpen({ outcome: outcome.type, parts }),
+    },
+    results: left.map(({ id }) => ({
+      type: EventType.TOOL_CALL_RESULT,
+      timestamp: Temporal.Now.instant().epochMilliseconds,
+      messageId: message.id,
+      toolCallId: id,
+      content: JSON.stringify({ error: UNRESOLVED_CALL_ERROR }),
+      role: "tool",
+      metadata: { tanstack: { state: "output-error" } },
+    })),
   };
 };
 
@@ -3801,6 +3884,7 @@ type StreamSettlementOptions = Pick<
   /** Whether the run streamed an answer (see `processServerChatStream`). */
   getProducedAnswer: () => boolean;
   terminal: { state: "open" | "settled" };
+  remapChunk: ReturnType<typeof createChunkMessageIdRemapper>;
 };
 
 const createStreamSettlement = ({
@@ -3814,6 +3898,7 @@ const createStreamSettlement = ({
   onFinish,
   onRelease,
   processor,
+  remapChunk,
   deferredRunFinishedChunks,
   rawArgumentsByIncompleteToolCallId,
   toolCallsWithCompleteInput,
@@ -3874,23 +3959,32 @@ const createStreamSettlement = ({
       refusal: actionAdmissionRefusal(abortSignal.reason),
     };
   };
+  /** What the source still holds back, given its ids as every chunk read from
+   *  the source is. */
+  const heldChunks = (): PublicStreamChunk[] =>
+    arrayOrEmpty(flushPendingSource?.()).map(remapChunk);
+  /** Stores how the turn ended. What comes back is stored text, and the
+   *  results of calls it closed, that viewers have not been sent yet. */
   const terminalize = async ({
+    finished = [],
     flushProcessor = false,
     outcome,
   }: {
+    finished?: CloseAnswerCallsOptions["finished"];
     flushProcessor?: boolean;
     outcome: ChatTurnOutcome;
-  }): Promise<void> => {
+  }): Promise<PublicStreamChunk[]> => {
     if (terminal.state === "settled") {
-      return;
+      return [];
     }
-    if (isStoppedOutcome(outcome) && flushPendingSource !== undefined) {
-      for (const chunk of flushPendingSource()) {
-        trackIncompleteToolCallInput(chunk, rawArgumentsByIncompleteToolCallId);
-        processor.processChunk(chunk);
-      }
+    // Text held back until it can be read whole is the answer's however the
+    // turn ends. A source that ends by itself has released its own.
+    const held = heldChunks();
+    for (const chunk of held) {
+      trackIncompleteToolCallInput(chunk, rawArgumentsByIncompleteToolCallId);
+      processor.processChunk(chunk);
     }
-    if (flushProcessor) {
+    if (flushProcessor || held.length > 0) {
       finalizeResponseProcessor(processor);
     }
     // An empty completion is a provider outcome: the model streamed no
@@ -3908,12 +4002,16 @@ const createStreamSettlement = ({
         "Persistence processor dropped an assistant turn that streamed an answer",
       );
     }
-    const responseMessage = isStoppedOutcome(outcome)
-      ? restoreInterruptedToolCallInputs(
-          getResponseMessage(),
-          rawArgumentsByIncompleteToolCallId,
-        )
-      : getResponseMessage();
+    const { message: responseMessage, results } = closeAnswerCalls({
+      finished,
+      message: isStoppedOutcome(outcome)
+        ? restoreInterruptedToolCallInputs(
+            getResponseMessage(),
+            rawArgumentsByIncompleteToolCallId,
+          )
+        : getResponseMessage(),
+      outcome,
+    });
     const checkpoint = admissionLost()
       ? getRestorableCheckpoint?.()
       : undefined;
@@ -3935,6 +4033,7 @@ const createStreamSettlement = ({
           });
     terminal.state = "settled";
     await onFinish({ outcome, responseMessage: terminalResponseMessage });
+    return checkpoint === undefined ? [...held, ...results] : [];
   };
   const admissionFailureChunks = function* (
     outcome: ChatTurnOutcome,
@@ -3959,7 +4058,10 @@ const createStreamSettlement = ({
       const outcome = admissionCutByControl()
         ? cutShortOutcome()
         : admissionLossOutcome();
-      await terminalize({ flushProcessor: admissionCutByControl(), outcome });
+      yield* await terminalize({
+        flushProcessor: admissionCutByControl(),
+        outcome,
+      });
       yield* deferredRunFinishedChunks.splice(0);
       yield* admissionFailureChunks(outcome);
     };
@@ -4501,6 +4603,15 @@ type ReadSourceUntilCutArgs = Pick<
   "initialMessages" | "mapMessageId" | "source"
 > & { signal: AbortSignal };
 
+const mapChunks = async function* (
+  source: AsyncIterable<PublicStreamChunk>,
+  map: (chunk: PublicStreamChunk) => PublicStreamChunk,
+): AsyncIterable<PublicStreamChunk> {
+  for await (const chunk of source) {
+    yield map(chunk);
+  }
+};
+
 /** A provider that ignores cancellation cannot hold the turn's settlement.
  * @yields Source chunks until the run is cut short.
  */
@@ -4519,11 +4630,7 @@ const readSourceUntilCut = async function* ({
       mapMessageId(ASSISTANT_RESPONSE_MESSAGE_ID_SENTINEL),
     source: keepDeniedApprovalsOnScreen({
       deniedApprovals: findDeniedApprovals(initialMessages),
-      source: remapOutgoingMessageIds({
-        existingMessageIds: new Set(initialMessages.map(({ id }) => id)),
-        mapMessageId,
-        source,
-      }),
+      source,
     }),
   })[Symbol.asyncIterator]();
   let ended = false;
@@ -4779,6 +4886,10 @@ export const processServerChatStream = async function* ({
   // persistence so a callback failure cannot re-enter and double-write a
   // different outcome from catch/finally.
   const terminal: { state: "open" | "settled" } = { state: "open" };
+  const remapChunk = createChunkMessageIdRemapper({
+    existingMessageIds: new Set(initialMessages.map(({ id }) => id)),
+    mapMessageId,
+  });
   const {
     admissionLost,
     admissionCutByControl,
@@ -4799,6 +4910,7 @@ export const processServerChatStream = async function* ({
     onFinish,
     onRelease,
     processor,
+    remapChunk,
     deferredRunFinishedChunks,
     rawArgumentsByIncompleteToolCallId,
     toolCallsWithCompleteInput,
@@ -4812,7 +4924,7 @@ export const processServerChatStream = async function* ({
     for await (const sourceRead of readSourceUntilCut({
       initialMessages,
       mapMessageId,
-      source: releasable.source,
+      source: mapChunks(releasable.source, remapChunk),
       signal: runSignal,
     })) {
       if (Result.isError(sourceRead)) {
@@ -4864,7 +4976,7 @@ export const processServerChatStream = async function* ({
       if (lifecycle === "failed") {
         const failure = failedRunDetails({ chunk, sourceChunk });
         runState.usage = failure.usage ?? runState.usage;
-        await terminalize({
+        yield* await terminalize({
           flushProcessor: true,
           outcome: failure.outcome,
         });
@@ -4896,17 +5008,12 @@ export const processServerChatStream = async function* ({
       runCancelled: runState.cancelled,
       toolCallsWithCompleteInput,
     });
-    await terminalize({
-      // A stopped outcome flushes the pending source into the processor,
-      // which has to be finalized again for that content to reach the message.
-      flushProcessor: isStoppedOutcome(outcome),
-      outcome,
-    });
+    yield* await terminalize({ finished: finalRunFinishedChunks, outcome });
     yield* closingChunks(outcome, responseMessageId, finalRunFinishedChunks);
   } catch (error) {
     if (admissionLost()) {
       const outcome = admissionLossOutcome();
-      await terminalize({ outcome });
+      yield* await terminalize({ outcome });
       yield* deferredRunFinishedChunks.splice(0);
       yield* admissionFailureChunks(outcome);
       return;
@@ -4914,7 +5021,7 @@ export const processServerChatStream = async function* ({
     const kind = classifyAIError(error);
     if (abortSignal.aborted) {
       reportCancelledStreamFailure(error, kind);
-      await terminalize({
+      yield* await terminalize({
         flushProcessor: true,
         outcome: cutShortOutcome(),
       });
@@ -4925,12 +5032,12 @@ export const processServerChatStream = async function* ({
       kind,
       fingerprintKey: "chat.streamRun",
     });
-    await terminalize({
+    yield* await terminalize({
       flushProcessor: true,
       outcome: { type: "failed", error: kind },
     });
     yield* clientAssistantOwner.announceBeforeFailure();
-    yield runErrorNow({ code: kind, message: kind });
+    yield runErrorNow(aiRunFailure(kind));
   } finally {
     // Stop, budgets, ownership loss or transport failure can return the
     // generator before natural completion. Preserve its accumulated message.
@@ -5499,19 +5606,20 @@ const createOutgoingChunkTransformer = ({
   const emittedPlaceholders = new Set(initialRestorationPlaceholders);
   const toolNamesByCallId = new Map<string, string>();
   const unsentPairs: ChatAnonRestoration[] = [];
-  // The only restoration this stream has: it records each pair as it writes
-  // the pair's text, so no restored text is stored without it.
+  // Every restoration this stream has records each pair as it writes the
+  // pair's text, so no restored text is stored without it.
+  const recordPair = (pair: ChatAnonRestoration): void => {
+    if (emittedPlaceholders.has(pair.placeholder)) {
+      return;
+    }
+    emittedPlaceholders.add(pair.placeholder);
+    restorationPairs.push(pair);
+    unsentPairs.push(pair);
+  };
   const restore: BoundaryRestorer = (value, mode) =>
-    deanonymizeUnknownStringsFromBoundary(boundary, value, mode, (pair) => {
-      if (emittedPlaceholders.has(pair.placeholder)) {
-        return;
-      }
-      emittedPlaceholders.add(pair.placeholder);
-      restorationPairs.push(pair);
-      unsentPairs.push(pair);
-    });
-  const restoreText = (text: string, mode: "lenient" | "strict"): string => {
-    const restored = restore(text, mode);
+    deanonymizeUnknownStringsFromBoundary(boundary, value, mode, recordPair);
+  const restoreText = (text: string): string => {
+    const restored = restore(text, "strict");
     return typeof restored === "string"
       ? restored
       : panic("Restoring a text changed its type");
@@ -5545,7 +5653,7 @@ const createOutgoingChunkTransformer = ({
     const resolved = resolveAssistantTextRefs
       ? resolveAssistantTextRefs(text)
       : text;
-    return restoreText(resolved, "strict");
+    return restoreText(resolved);
   };
 
   /** `text` released as `chunk`'s delta, restored for the reader. */
@@ -5567,7 +5675,7 @@ const createOutgoingChunkTransformer = ({
           {
             type: EventType.TOOL_CALL_ARGS,
             toolCallId: chunk.toolCallId,
-            delta: restoreText(text, "lenient"),
+            delta: deanonymizeJsonFromBoundary(boundary, text, recordPair),
             timestamp,
             ...routing,
           },
@@ -5813,33 +5921,46 @@ const createOutgoingChunkTransformer = ({
     return [chunk];
   };
 
-  const transform = (chunk: PublicStreamChunk): StreamChunk[] =>
-    withRestorations(
+  const releaseAll = (): StreamChunk[] => {
+    const chunks: StreamChunk[] = [
+      ...closeChunkMessage(),
+      ...[...buffers.values()].flatMap((held) => releaseHeld(held)),
+    ];
+    buffers.clear();
+    return chunks;
+  };
+
+  const transform = (chunk: PublicStreamChunk): StreamChunk[] => {
+    if (chunk.type === EventType.RUN_ERROR) {
+      return withRestorations([...releaseAll(), chunk]);
+    }
+    return withRestorations(
       holdStellaHrefs &&
         (chunk.type === EventType.TEXT_MESSAGE_CHUNK ||
           chunk.type === EventType.REASONING_MESSAGE_CHUNK)
         ? holdChunkText(chunk)
         : [...closeChunkMessage(), ...transformChunk(chunk)],
     );
-
-  transform.flush = (): StreamChunk[] => {
-    const chunks: StreamChunk[] = [
-      ...closeChunkMessage(),
-      ...[...buffers.values()].flatMap((held) => releaseHeld(held)),
-    ];
-    buffers.clear();
-    return withRestorations(chunks);
   };
+
+  transform.flush = (): StreamChunk[] => withRestorations(releaseAll());
 
   return transform;
 };
 
-const PARTIAL_PLACEHOLDER_TAIL = /\[[A-Z][A-Z0-9_]*$|\[$/u;
+/** The start of a placeholder at the end of a text, as Markdown or a JSON
+ *  string may write it. */
+const PARTIAL_PLACEHOLDER_TAIL =
+  /(?<!\\)\\*\[(?:[A-Z][A-Z0-9_\\]*)?$|(?<!\\)\\+$/u;
+/** More than any placeholder takes, each underscore escaped twice. */
+const PARTIAL_PLACEHOLDER_LENGTH_MAX = 256;
 const PLACEHOLDER_TOKEN = /\[[A-Z][A-Z0-9_]*\]/gu;
 
 const getDeanonymisablePrefixLength = (text: string): number => {
   const match = PARTIAL_PLACEHOLDER_TAIL.exec(text);
-  return match ? match.index : text.length;
+  return match === null || match[0].length > PARTIAL_PLACEHOLDER_LENGTH_MAX
+    ? text.length
+    : match.index;
 };
 
 export const collectInitialRestorationPlaceholders = ({

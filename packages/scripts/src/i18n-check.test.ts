@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -440,8 +440,8 @@ describe("source lock", () => {
     fc.string({ maxLength: 8 }),
   );
 
-  test("sync never clears a changed source and is a fixed point", () => {
-    assertProperty(
+  test("sync never clears a changed source and is a fixed point", async () => {
+    await assertProperty(
       "sync never clears a changed source and is a fixed point",
       fc.property(messages, messages, (source, locked) => {
         const lock = new Map(Object.entries(locked));
@@ -513,11 +513,11 @@ describe("source lock", () => {
   });
 });
 
-test("catalog sync preserves inputs and is a fixed point", () => {
+test("catalog sync preserves inputs and is a fixed point", async () => {
   const key = fc.stringMatching(/^[a-z]{1,6}$/u);
   const leaf = fc.string({ maxLength: 12 });
   const catalog = fc.dictionary(key, fc.oneof(leaf, fc.dictionary(key, leaf)));
-  assertProperty(
+  await assertProperty(
     "catalog sync preserves inputs and is a fixed point",
     fc.property(catalog, catalog, (source, target) => {
       const originalSource = structuredClone(source);

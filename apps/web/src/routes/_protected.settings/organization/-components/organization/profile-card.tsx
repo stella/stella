@@ -12,7 +12,9 @@ import { Button } from "@stll/ui/button";
 import { Field, FieldError } from "@stll/ui/field";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { Form } from "@stll/ui/form";
+import { EllipsisIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -149,21 +151,33 @@ export const OrganizationProfileCard = () => {
           canChange ? (
             <>
               {data.logo ? (
-                <Button
-                  disabled={updateMutation.isPending}
-                  disabledReason={t("common.saving")}
-                  onClick={() => {
-                    updateMutation.mutate({
-                      organizationId: data.id,
-                      fields: { logo: null },
-                    });
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  {t("common.remove")}
-                </Button>
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <Button
+                        aria-label={t("common.actions")}
+                        disabled={updateMutation.isPending}
+                        disabledReason={t("common.saving")}
+                        size="icon-sm"
+                        variant="ghost"
+                      />
+                    }
+                  >
+                    <EllipsisIcon />
+                  </MenuTrigger>
+                  <MenuPopup align="end">
+                    <MenuItem
+                      onClick={() => {
+                        updateMutation.mutate({
+                          organizationId: data.id,
+                          fields: { logo: null },
+                        });
+                      }}
+                    >
+                      {t("common.remove")}
+                    </MenuItem>
+                  </MenuPopup>
+                </Menu>
               ) : null}
               <Button
                 loading={updateMutation.isPending}
@@ -177,7 +191,7 @@ export const OrganizationProfileCard = () => {
                 }}
                 size="sm"
                 type="button"
-                variant="ghost"
+                variant="outline"
               >
                 {t("settings.organization.uploadLogo")}
               </Button>

@@ -10,16 +10,22 @@ import {
 } from "@stll/decision-reader/decision-body-state.logic";
 import type { MissingBodyReason } from "@stll/decision-reader/decision-body-state.logic";
 
+import { OpenOriginalButton } from "@/components/legal-reader/open-original-button";
 import { WebReaderPresentationProvider } from "@/components/legal-reader/web-reader-presentation";
 import { MissingDecisionBody } from "@/features/case-law/components/case-viewer/decision-body-state";
+import { buildDecisionFacts } from "@/features/case-law/components/case-viewer/decision-facts.logic";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 
-const renderPane = (reason: MissingBodyReason): string =>
+const renderPane = (
+  reason: MissingBodyReason,
+  originalUrl?: string | null,
+): string =>
   renderToStaticMarkup(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <WebReaderPresentationProvider>
+          <OpenOriginalButton href={originalUrl} />
           <MissingDecisionBody onRetry={() => undefined} reason={reason} />
         </WebReaderPresentationProvider>
       </FormattingProvider>
@@ -73,6 +79,23 @@ describe("MissingDecisionBody", () => {
 
     expect(markup).toContain(messages.caseLaw.viewer.textLeftCorpus);
     expect(markup).not.toContain(messages.common.retry);
+  });
+
+  test("an identity without a publisher page offers no original link", () => {
+    const facts = buildDecisionFacts({
+      decisionType: null,
+      judges: [],
+      metadata: {},
+      source: { name: "Court" },
+      sourceUrl: null,
+    });
+    const markup = renderPane(
+      MISSING_BODY_REASON.leftCorpus,
+      facts.source?.url ?? null,
+    );
+    expect(markup).toContain(messages.caseLaw.viewer.textLeftCorpus);
+    expect(markup).not.toContain(messages.inspector.external.openOriginal);
+    expect(markup).not.toContain("href=");
   });
 
   // The list page's "configure a source and run a sync" line used to stand

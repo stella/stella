@@ -34,7 +34,10 @@ import {
   mcpCredentialAiClientLookup,
 } from "@/api/lib/auth/ai-client-connection";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
-import type { AdmittedMcpSession } from "@/api/lib/auth/oauth-grant-admission";
+import {
+  type AdmittedMcpSession,
+  plannedRunCredential,
+} from "@/api/lib/auth/oauth-grant-admission";
 import { toSafeId } from "@/api/lib/branded-types";
 import { DESKTOP_REGISTRY_KEY_CONFIG } from "@/api/lib/business-registries/desktop/config";
 import { defineEndpoint } from "@/api/lib/endpoints";
@@ -565,10 +568,7 @@ describe("an organization's AI assistant policy", () => {
         headers: associate.headers(),
       });
       expect(productRoute.status).toBe(200);
-      const agentRun = {
-        type: "agent_run",
-        runId: Bun.randomUUIDv7(),
-      } as const;
+      const agentRun = plannedRunCredential(Bun.randomUUIDv7());
       expect(mcpCredentialAiClientLookup(agentRun)).toBe("not_ai_client");
       expect(
         Result.isOk(

@@ -591,7 +591,9 @@
     "hardDeadline": "Prazo final",
     "hardDeadlineOverdue": "Prazo final vencido",
     "linkEntity": "Vincular item",
+    "linkFailed": "Não foi possível vincular o item",
     "linkedEntities": "Itens vinculados",
+    "links": "Vínculos",
     "markDone": "Marcar como concluída",
     "myTasksTitle": "Minhas tarefas",
     "myWorkTitle": "Meu trabalho",
@@ -1264,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# atividade} other {# atividades} many {# atividades}}",
         "sources": {
-          "chat": "Conversa no chat",
           "mcp": "Ferramenta conectada"
         },
         "targetDeleted": "excluído",

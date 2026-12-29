@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   plNsaParagraphs,
@@ -61,8 +61,8 @@ const visible = (text: string): string => text.replaceAll(/\s+/gu, "");
 
 test(
   "pl-nsa paragraphs keep every character of prose",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "pl-nsa paragraphs keep every character of prose",
       fc.property(prose, (generated) => {
         const text = generated.join("\n\n");
@@ -79,8 +79,8 @@ test(
 
 test(
   "pl-nsa paragraphs read their own output unchanged",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "pl-nsa paragraphs read their own output unchanged",
       fc.property(columns, (generated) => {
         const text = generated.join("\n\n");

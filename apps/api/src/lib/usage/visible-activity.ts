@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { Temporal } from "@stll/time";
@@ -13,10 +13,15 @@ export type ActivityReader = {
   organizationId: SafeId<"organization">;
   activeWorkspaceIds: readonly SafeId<"workspace">[];
   month: Temporal.PlainYearMonth;
-  audience: { type: "self"; userId: string } | { type: "organization" };
+  audience:
+    | { type: "self"; userId: string }
+    | { type: "organization"; protectIndividuals: boolean };
 };
 
 export const MIN_CONTRIBUTORS = 5;
+
+export const isProtected = ({ audience }: ActivityReader) =>
+  audience.type === "organization" && audience.protectIndividuals;
 
 export const isOpenFirmMonth = (reader: ActivityReader) =>
   reader.audience.type === "organization" &&
@@ -31,31 +36,36 @@ export const visibleActivity = ({
   activeWorkspaceIds,
   month,
   today,
-  zone,
+  zone: organizationZone,
   audience,
 }: ActivityReader) => {
+  const zone =
+    audience.type === "organization" && audience.protectIndividuals
+      ? "UTC"
+      : organizationZone;
   const events = usageEvents;
   const startOfMonth = (period: Temporal.PlainYearMonth) =>
     period.toPlainDate({ day: 1 }).toZonedDateTime(zone).toInstant();
   const next = startOfMonth(month.add({ months: 1 }));
-  const cutoff = today.toZonedDateTime(zone).toInstant();
+  const endDay = audience.type === "self" ? today.add({ days: 1 }) : today;
+  const cutoff = endDay.toZonedDateTime(zone).toInstant();
   return {
     matter: and(
       eq(workspaces.organizationId, organizationId),
       eq(workspaces.id, events.workspaceId),
       ne(workspaces.status, WORKSPACE_STATUS.deleting),
-      // Use the common firm scope even for administrators with extra grants.
-      audience.type === "organization"
-        ? eq(workspaces.visibility, "all_members")
-        : undefined,
+      inArray(workspaces.id, [...activeWorkspaceIds]),
     ),
 
     where: and(
       eq(events.organizationId, organizationId),
-      audience.type === "self" ? eq(events.userId, audience.userId) : undefined,
-      // Deleting a matter clears its reference. Unlinked calls cannot
-      // safely be distinguished from calls on a former private matter.
-      inArray(workspaces.id, [...activeWorkspaceIds]),
+      // A firm counts linked work even when the matter itself is not visible.
+      // Only a successful authorized join can supply a name. Personal reads
+      // still require a visible matter as well as the caller's own user id.
+      or(isNotNull(events.workspaceId), isNotNull(events.formerMatterGroup)),
+      audience.type === "self"
+        ? and(eq(events.userId, audience.userId), isNotNull(workspaces.id))
+        : undefined,
       compareTimestampFilterBound(events.createdAt, "gte", {
         type: "usage-window",
         instant: startOfMonth(month),

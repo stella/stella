@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Il tuo assistente chiederà questo indirizzo",
     "copy": "Copia le istruzioni per l’assistente",
-    "description": "Chiedi a Claude o ChatGPT delle tue pratiche e dei tuoi documenti. Scegli il tuo assistente per una breve guida; basta circa un minuto.",
     "instructions": "Connettimi a stella, il mio spazio di lavoro legale. Segui le «Instructions for AI agents» all’indirizzo {guideUrl} e usa questo indirizzo del server: {mcpUrl}",
     "openGuide": "Apri la guida per {assistant}",
     "pasteHint": "Incollale in una chat con il tuo assistente.",
-    "selfSetupHint": "Usi Claude Code o Codex?",
     "title": "Usa stella nel tuo assistente AI"
   },
   "ai": {
@@ -71,16 +69,12 @@
   },
   "chat": {
     "acceptAllCount": "Accetta tutte ({count})",
-    "actionExpand": {
-      "toastDescription": "La chat a pagina intera arriverà con conversazioni persistenti.",
-      "toastTitle": "Vista completa non ancora disponibile"
-    },
     "activity": {
       "newerVersion": "Questo contenuto è mostrato in una versione più recente.",
       "review": "Rivedi aggiornamento"
     },
     "aiPrompt": "Compositore di messaggi AI",
-    "aiThread": "Conversazione AI",
+    "aiThread": "Chat AI",
     "alreadyInNewChat": "Sei già in una nuova chat.",
     "analyzingSources": "Analisi delle fonti",
     "anonymizationPreview": {
@@ -163,7 +157,7 @@
       "tracked": "Sì, con revisioni"
     },
     "approval": {
-      "allowInConversation": "Consenti in questa conversazione",
+      "allowInConversation": "Consenti in questa chat",
       "allowOnce": "Consenti una volta",
       "allowed": "Consentito",
       "alwaysAllow": "Consenti sempre",
@@ -215,7 +209,7 @@
       "answerRequired": "Completa le risposte obbligatorie.",
       "custom": "Scrivi la tua risposta",
       "edit": "Modifica risposte",
-      "editWarning": "La riesecuzione eliminerà le risposte successive di questa conversazione.",
+      "editWarning": "La riesecuzione eliminerà le risposte successive di questa chat.",
       "noAnswer": "Nessuna risposta",
       "noOptionsSelected": "Non ci sono opzioni selezionate da deselezionare.",
       "placeholder": "La tua risposta",
@@ -294,6 +288,7 @@
     "composerMenu": {
       "context": "Contesto",
       "editMode": "Modalità di modifica",
+      "mattersLoadFailed": "Impossibile caricare le pratiche",
       "mcpServers": "Server MCP",
       "models": "Modelli",
       "noFiles": "Nessun file in questa pratica",
@@ -322,7 +317,7 @@
     "connectConnector": {
       "checkAction": "Verifica connessione",
       "continuing": "Ripresa della chat…",
-      "description": "L’assistente chiede di connettere {connector} per usare i suoi strumenti in questa conversazione.",
+      "description": "L’assistente chiede di connettere {connector} per usare i suoi strumenti in questa chat.",
       "error": "Non è stato possibile avviare la connessione. Riprova.",
       "notConnected": "Non ancora connesso. Completa l’accesso, poi verifica di nuovo.",
       "openTools": "Apri strumenti",
@@ -358,9 +353,9 @@
     "contextMeter": {
       "attachments": "Documenti allegati",
       "autoCompact": "Al 100% stella riepiloga automaticamente i messaggi più vecchi per liberare spazio.",
-      "cache": "Le domande di approfondimento rapide riutilizzano la conversazione già in cache. La parte fissa (istruzioni di sistema, strumenti) è sempre in cache.",
+      "cache": "Le domande di approfondimento rapide riutilizzano la chat già in cache. La parte fissa (istruzioni di sistema, strumenti) è sempre in cache.",
       "cached": "in cache",
-      "conversation": "Conversazione",
+      "conversation": "Messaggi della chat",
       "full": "{percent}% pieno",
       "instructions": "Istruzioni di sistema",
       "percent": "{percent}%",
@@ -368,10 +363,10 @@
       "reportedTokens": "{used} / {total} token",
       "summary": "Riepilogo dei messaggi più vecchi",
       "summaryWithCount": "Riepilogo di {count, plural, one {# messaggio più vecchio} many {# messaggi più vecchi} other {# messaggi più vecchi}}",
-      "title": "Contesto della conversazione",
+      "title": "Contesto della chat",
       "tokens": "~{used} / {total} token",
       "tools": "Strumenti",
-      "triggerLabel": "Contesto della conversazione: {percent}% pieno"
+      "triggerLabel": "Contesto della chat: {percent}% pieno"
     },
     "contextPlaceholder": "Chatta su {context}, / per le skill, @ per aggiungere contesto",
     "createDocument": {
@@ -397,9 +392,9 @@
     "credentialPasteRequest": "Richiedi questa credenziale usando una scheda privata.",
     "credentialPasteTitle": "Inserimento di credenziali sospeso",
     "credentialSendAction": "Invia comunque",
-    "credentialSendDescription": "Invia solo se intendi condividere questo valore nella conversazione.",
+    "credentialSendDescription": "Invia solo se intendi condividere questo valore nella chat.",
     "credentialSendTitle": "Questo messaggio potrebbe contenere una credenziale",
-    "deleteThread": "Elimina conversazione",
+    "deleteThread": "Elimina chat",
     "describeWork": "Descrivi il lavoro",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop sul tuo computer chiede conferma per ogni sito web, anche per quelli sempre consentiti, finché non viene aggiornata."
@@ -436,7 +431,7 @@
     "editableFilePlaceholderAction": "Chatta o modifica",
     "editorLoading": "Caricamento dell’editor…",
     "emptyThreadDescription": "Fai domande su questa pratica, redigi un testo o richiedi una breve nota di ricerca.",
-    "emptyThreadTitle": "Inizia una conversazione",
+    "emptyThreadTitle": "Inizia una chat",
     "enterAuthorName": "Inserisci il nome da usare per le modifiche con revisioni.",
     "extractingContent": "Estrazione del contenuto…",
     "fileThreadRebound": "La chat di questo file è stata avviata in un’altra sessione. Il tuo messaggio è stato conservato; invialo di nuovo per continuare lì.",
@@ -475,7 +470,7 @@
     "generatedViewDrill": "Cerca decisioni con il filtro autorità giudiziaria {court} e anno {year}.",
     "greeting": "Su cosa vuoi lavorare?",
     "greetingSubtitle": "Inizia da una pratica, un documento o una semplice domanda.",
-    "hideThread": "Nascondi conversazione",
+    "hideThread": "Nascondi chat",
     "history": {
       "matterUnavailable": "Questa pratica non è disponibile",
       "older": "Meno recenti",
@@ -486,7 +481,7 @@
       "overflow": "+{count, number}",
       "unnamed": "{count, plural, one {# altro} many {# altri} other {# altri}}"
     },
-    "historyTrimmed": "Non è stato possibile riepilogare i messaggi precedenti, quindi questa risposta ha tenuto conto solo della parte più recente della conversazione.",
+    "historyTrimmed": "Non è stato possibile riepilogare i messaggi precedenti, quindi questa risposta ha tenuto conto solo della parte più recente della chat.",
     "improvePrompt": "Migliora il prompt",
     "improvePromptDraftChanged": "La bozza è cambiata, quindi il miglioramento non è stato applicato.",
     "improvePromptEmpty": "Scrivi un prompt per migliorarlo.",
@@ -541,7 +536,7 @@
     "localRun": {
       "approvalAgentRemembers": "L’agente sul computer decide che cosa ricordare di questa risposta.",
       "approvalAlsoAllows": "Consentendo questa azione consenti anche:",
-      "approvalAlsoAllowsInConversation": "Consentendola nella conversazione consenti anche, senza altre richieste:",
+      "approvalAlsoAllowsInConversation": "Consentendola nella chat consenti anche, senza altre richieste:",
       "approvalChangeAdd": "Crea file",
       "approvalChangeMove": "Sposta file",
       "approvalChangeUpdate": "Modifica file",
@@ -627,7 +622,7 @@
       "refusalPermissionAboveLimit": "La tua organizzazione non consente questi permessi. Scegli un’altra opzione in Permessi.",
       "refusalPermissionUnavailable": "L’agente di programmazione sul tuo computer non può funzionare con questi permessi. Scegli un’altra opzione in Permessi.",
       "refusalReasoningEffortUnavailable": "L’agente di programmazione sul tuo computer non offre questo livello di ragionamento per il modello. Scegline un altro in Livello di ragionamento.",
-      "refusalTooLarge": "Questa conversazione è troppo lunga per essere passata al tuo computer. Avvia una nuova chat per eseguirla lì.",
+      "refusalTooLarge": "Questa chat è troppo lunga per essere passata al tuo computer. Avvia una nuova chat per eseguirla lì.",
       "refusalUnavailable": "L’esecuzione delle chat sul tuo computer non è disponibile per il tuo account.",
       "request": {
         "cancelled": "Senza risposta: questo turno è stato interrotto.",
@@ -657,11 +652,11 @@
       "secretPlaceholder": "La tua risposta resta nascosta"
     },
     "makeSkill": {
-      "command": "Crea una skill da questa conversazione",
+      "command": "Crea una skill da questa chat",
       "drafted": "Bozza della skill pronta. Controllala, poi pubblicala.",
-      "drafting": "Creazione della bozza di una skill da questa conversazione…",
-      "emptyThread": "Invia prima un messaggio: solo dopo si potrà creare una skill dalla conversazione.",
-      "failed": "Non è stato possibile creare una skill da questa conversazione",
+      "drafting": "Creazione della bozza di una skill da questa chat…",
+      "emptyThread": "Invia prima un messaggio: solo dopo si potrà creare una skill dalla chat.",
+      "failed": "Non è stato possibile creare una skill da questa chat",
       "review": {
         "description": "La bozza della skill contiene questi nomi. Chiunque abbia accesso a questa skill può vederli.",
         "replaceHint": "Deseleziona un nome per sostituirlo con un segnaposto generico.",
@@ -747,10 +742,9 @@
     "newChatRequiresMessage": "Invia prima un messaggio in questa chat.",
     "nextSteps": "Prossimi passaggi",
     "noPromptPresetOnly": "Nessun messaggio, solo preimpostazione",
-    "noThreads": "Ancora nessuna conversazione",
+    "noThreads": "Ancora nessuna chat",
     "officeCitationUnavailable": "Questa citazione non è più disponibile.",
     "openCitation": "Apri citazione {label}",
-    "openThread": "Apri conversazione",
     "openingChat": "Apertura della chat…",
     "overlayLoadFailed": "Non è stato possibile caricare la chat del documento.",
     "overlayUpdated": "stella è stata aggiornata. Ricarica la pagina per usare la chat del documento.",
@@ -824,12 +818,12 @@
     "ranOnModel": "Eseguito su {model}",
     "reasoning": "Traccia del ragionamento",
     "reasoningTokens": "{count, plural, one {# reasoning token} many {# reasoning tokens} other {# reasoning tokens}}",
-    "recapLoading": "Riepilogo della conversazione in corso…",
+    "recapLoading": "Riepilogo della chat in corso…",
     "removeSuggestion": "(rimuovi)",
-    "renameThread": "Rinomina conversazione",
-    "renameUnavailableEmptyThread": "Invia prima un messaggio, poi la conversazione potrà essere rinominata.",
+    "renameThread": "Rinomina chat",
+    "renameUnavailableEmptyThread": "Invia prima un messaggio, poi la chat potrà essere rinominata.",
     "replyKept": {
-      "answerUnconfirmed": "La tua risposta potrebbe essere arrivata. Controlla la conversazione prima di inviarla di nuovo.",
+      "answerUnconfirmed": "La tua risposta potrebbe essere arrivata. Controlla la chat prima di inviarla di nuovo.",
       "messageRefused": "Le tue scelte sono state inviate, ma il messaggio no",
       "messageUnconfirmed": "L’agente potrebbe non aver ricevuto il tuo messaggio. Controlla la sua risposta prima di inviarlo di nuovo.",
       "notSent": "La tua risposta non è stata inviata. Riprova.",
@@ -866,7 +860,7 @@
       "valueLabel": "Credenziale"
     },
     "resend": "Invia di nuovo",
-    "resizeThread": "Ridimensiona conversazione",
+    "resizeThread": "Ridimensiona chat",
     "richContentLoading": "Caricamento del contenuto interattivo…",
     "richContentTitle": "Contenuto interattivo",
     "richContentUnavailable": "Questo contenuto non può essere visualizzato in sicurezza.",
@@ -933,7 +927,7 @@
     "sendErrorLoopDetected": "La risposta dell’AI si è ripetuta troppe volte. Riprova con una richiesta più mirata.",
     "sendErrorMessageEmpty": "Questo messaggio non contiene testo da inviare. Scrivi la tua domanda o allega un file, poi invia.",
     "sendErrorModelUnavailable": "Il modello AI configurato non è più disponibile. Chiedi all’amministratore di aggiornare il modello nelle impostazioni dell’organizzazione.",
-    "sendErrorNotStarted": "La conversazione è ancora occupata. Attendi un momento e riprova.",
+    "sendErrorNotStarted": "La chat è ancora occupata. Attendi un momento e riprova.",
     "sendErrorPdfHiddenText": "Un PDF contiene testo che non si vede e stella non è riuscita a escluderlo. Chiedi una copia pulita o invia il messaggio senza il file.",
     "sendErrorPreparationFailed": "Non è stato possibile preparare il tuo messaggio. Riapri la chat e riprova.",
     "sendErrorProviderBilling": "Il provider AI ha segnalato un problema di fatturazione. Contatta il tuo amministratore.",
@@ -951,28 +945,36 @@
     "share": {
       "accessRemoved": "Accesso rimosso",
       "action": "Condividi",
-      "addPerson": "Aggiungi un collega",
+      "addPeople": "Aggiungi persone",
       "alreadyHasAccess": "Ha già accesso",
       "answeredAgainBy": "{name} ha chiesto una nuova risposta",
       "answering": "in risposta a {name}",
       "answeringEdit": "in risposta alla modifica di {name}",
+      "confirmAllMatters": "Chi ha o avrà accesso a tutte le pratiche usate in questa chat potrà leggere tutti i messaggi, anche quelli precedenti.",
+      "confirmAllMattersCowork": "Chi ha o avrà accesso a tutte le pratiche usate in questa chat potrà leggere tutti i messaggi, anche quelli precedenti, e scrivere nella chat.",
       "confirmMatter": "Tutti i membri di questa pratica, ora e in futuro, potranno leggere ogni messaggio di questa chat, compresi quelli precedenti.",
+      "confirmMatterCowork": "Tutti i membri di questa pratica, ora e in futuro, potranno leggere ogni messaggio di questa chat, compresi quelli precedenti, e scrivere nella chat.",
+      "confirmMatters": "Chi ha accesso a tutte queste pratiche, ora o in futuro, potrà leggere tutti i messaggi, anche quelli precedenti.",
+      "confirmMattersCowork": "Chi ha accesso a tutte queste pratiche, ora o in futuro, potrà leggere tutti i messaggi, anche quelli precedenti, e scrivere nella chat.",
       "confirmMember": "{name} potrà leggere ogni messaggio di questa chat, compresi quelli precedenti.",
+      "confirmMemberCowork": "{name} potrà leggere ogni messaggio di questa chat, compresi quelli precedenti, e scrivere nella chat.",
       "confirmTitle": "Condividere l’intera chat?",
       "continueInOwnChat": "Continua in una mia chat",
       "coworkPlaceholder": "Scrivi qui il tuo messaggio, @ per aggiungere contesto",
-      "description": "Scegli che cosa può fare ogni persona: vedere la chat, oppure collaborarvi e inviare messaggi a proprio nome. Solo tu puoi cambiarne le impostazioni o condividerla con altri.",
       "earlierVersion": "Mostra una versione precedente",
       "earlierVersions": "Versioni precedenti",
       "editOthersMessage": "Modifica il messaggio di {name}",
       "editOthersMessageNotice": "Stai modificando un messaggio di {name}. L’invio sostituisce questo messaggio e tutti quelli successivi, e ti indica come autore della modifica.",
       "editedBy": "Modificato da {name}",
       "everyoneInMatter": "Tutti i membri di questa pratica",
+      "everyoneInMatters": "Tutti in queste pratiche",
       "leave": "Esci",
       "leaveDescription": "Non vedrai più questa chat, a meno che non venga condivisa di nuovo con te.",
       "leaveTitle": "Uscire da questa chat?",
       "leaving": "Uscita in corso…",
       "left": "Hai lasciato la chat",
+      "mattersChanged": "Le pratiche sono cambiate. Verifica chi ha accesso.",
+      "mattersFailed": "Impossibile caricare le pratiche.",
       "newShareRole": "Accesso per la prossima condivisione",
       "noLongerShared": "Questa chat non è più condivisa con te.",
       "onlyYou": "Solo tu puoi vedere questa chat.",
@@ -982,7 +984,6 @@
       "readerFooter": "Puoi leggere questa chat. Solo {name} può inviarvi messaggi.",
       "readerFooterFormerOwner": "Puoi leggere questa chat. Solo il suo proprietario può inviarvi messaggi.",
       "refusalLacksMatterAccess": "{name} non può aprire tutte le pratiche da cui attinge questa chat ({matters}). Concedi prima l’accesso, poi condividi la chat.",
-      "removeAccessFor": "Rimuovi l’accesso di {name}",
       "roleCowork": "Collaboratore",
       "roleCoworkDescription": "Invia anche messaggi nella chat, a proprio nome.",
       "roleFor": "Accesso per {name}",
@@ -991,9 +992,7 @@
       "roleViewDescription": "Legge la chat e la segue mentre procede.",
       "seeEarlierAnswer": "Vedi la risposta precedente",
       "seeOriginalMessage": "Vedi il messaggio originale",
-      "selectPerson": "Scegli un collega con cui condividere la chat.",
       "sendsAs": "Qui invii messaggi come {name}.",
-      "shareWithMatter": "Condividi con tutti i membri di questa pratica",
       "shared": "Condivisa",
       "sharedBy": "Condivisa da {name}",
       "sharedByFormerMember": "Condivisa da un ex membro",
@@ -1001,9 +1000,8 @@
       "sharedWithMe": "Condivise con me",
       "sharedWithPerson": "Condivisa con {name}",
       "sharing": "Condivisione in corso…",
-      "stopSharingWithMatter": "Interrompi la condivisione con tutti i membri di questa pratica",
       "title": "Condividi questa chat",
-      "whoHasAccess": "Chi ha accesso"
+      "unavailableMatters": "{count, plural, one {Un’altra pratica che non puoi aprire} many {# altre pratiche che non puoi aprire} other {# altre pratiche che non puoi aprire}}"
     },
     "signInToChat": "Accedi per chattare su questo documento",
     "signInToChatAbout": "Accedi per chattare su",
@@ -1068,7 +1066,7 @@
       }
     },
     "suggestTitle": "Suggerisci un titolo",
-    "suggestTitleUnavailableAnonymized": "I suggerimenti di titolo non sono disponibili per le conversazioni anonimizzate.",
+    "suggestTitleUnavailableAnonymized": "I suggerimenti di titolo non sono disponibili per le chat anonimizzate.",
     "suggestingTitle": "Suggerimento del titolo…",
     "suggestionSeverity": {
       "style": "Stile",
@@ -1205,7 +1203,6 @@
       "spawn_subagents": "Delega ai sottoagenti",
       "suggestChangesApplied": "{applied, plural, one {# modifica applicata} many {# modifiche applicate} other {# modifiche applicate}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modifica applicata} many {# modifiche applicate} other {# modifiche applicate}} ({skipped, plural, one {# ignorata} many {# ignorate} other {# ignorate}})",
-      "suggestChangesAuthorNameDialogDescription": "Le modifiche automatiche al documento sono attribuite a te come autore delle revisioni. Indica un nome per continuare.",
       "suggestChangesAuthorNameDialogTitle": "Indica il tuo nome per le revisioni",
       "suggestChangesRepresentationDirect": "Riscrittura",
       "suggestChangesRepresentationTrackedChanges": "Revisioni",
@@ -1238,7 +1235,7 @@
       "interrupted": "Interrotto prima del completamento",
       "localOutput": {
         "arriving": "Ancora in arrivo dal computer che ha eseguito questo passaggio",
-        "conversation": "Conversazione del subagente",
+        "conversation": "Chat del subagente",
         "conversationPrompt": "Compito assegnato",
         "conversationReport": "Rapporto",
         "cut": "Mostrati i primi {kept} di {total}",
@@ -1297,7 +1294,7 @@
       "answerDisclaimer": "Sintetizzato dai risultati web pubblici qui sotto. Verifica le fonti collegate.",
       "fetchedFrom": "da {source}",
       "sources": "Fonti",
-      "toggleDescription": "Consenti al modello di cercare sul web pubblico e leggere pagine per questa conversazione.",
+      "toggleDescription": "Consenti al modello di cercare sul web pubblico e leggere pagine per questa chat.",
       "toggleOff": "Disattiva la ricerca web",
       "toggleOn": "Attiva la ricerca web"
     },
@@ -1323,6 +1320,11 @@
       "doneToast": "L’informazione ora vale in tutte le tue pratiche",
       "title": "Usare questa informazione in tutte le tue pratiche?"
     },
+    "exampleDate": "Scrivi le date come 28 dicembre 2026.",
+    "exampleEmail": "Inizia le email ai clienti con la risposta.",
+    "examples": "Esempi",
+    "firmInstruction": "Le istruzioni dello studio valgono anche a memoria disattivata.",
+    "intro": "Cosa ricorda stella del tuo modo di lavorare",
     "kinds": {
       "decision": "Decisione",
       "instruction": "Istruzione",
@@ -1332,9 +1334,13 @@
     "matterPicker": {
       "empty": "Seleziona una pratica per vederne la memoria."
     },
+    "off": "Valgono solo le istruzioni dello studio. La chat non salverà nulla in memoria né proporrà cosa salvare.",
     "pageTitle": "Memoria",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Solo in: {matters}",
+    "readOnly": "Sola lettura",
+    "remember": "Ricorda",
+    "remove": "Rimuovi dalla memoria",
     "restoredToast": "Memoria ripristinata",
     "searchEmpty": "Nessun elemento della memoria corrisponde a «{query}».",
     "searchPlaceholder": "Cerca nella memoria…",
@@ -1346,13 +1352,8 @@
     "suggestions": {
       "reviewing": "Registrazione della tua decisione…"
     },
-    "suggestionsDescription": "L’assistente ha proposto di ricordare questi elementi. Accetta per conservarli, rifiuta per scartarli.",
-    "suggestionsTitle": "Suggerimenti",
-    "tabs": {
-      "firm": "Libreria dello studio",
-      "matter": "Questa pratica"
-    },
-    "useInAnswers": "Usa la memoria nelle risposte",
+    "suggestionsTitle": "Vuoi che lo ricordi?",
+    "useInAnswers": "Usa nelle risposte",
     "useInAnswersDescription": "L’assistente si basa sulla memoria salvata e può salvare o suggerire nuovi elementi. Se disattivato, non fa né l’una né l’altra cosa, ma continua a seguire le istruzioni del tuo studio.",
     "views": {
       "archived": "Archiviate"

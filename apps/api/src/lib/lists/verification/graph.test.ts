@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -160,8 +160,8 @@ const shuffled = <T>(items: readonly T[], seed: number): T[] =>
     .map(({ item }) => item);
 
 describe("buildVerificationGraph", () => {
-  test("every claim links each fact it cites or conflicts on exactly once", () => {
-    assertProperty(
+  test("every claim links each fact it cites or conflicts on exactly once", async () => {
+    await assertProperty(
       "every claim links each fact it cites or conflicts on exactly once",
       fc.property(graphInputArbitrary, (input) => {
         const graph = buildVerificationGraph(input);
@@ -194,8 +194,8 @@ describe("buildVerificationGraph", () => {
     );
   });
 
-  test("a record conflict draws both records, never one", () => {
-    assertProperty(
+  test("a record conflict draws both records, never one", async () => {
+    await assertProperty(
       "a record conflict draws both records, never one",
       fc.property(graphInputArbitrary, (input) => {
         const graph = buildVerificationGraph(input);
@@ -228,8 +228,8 @@ describe("buildVerificationGraph", () => {
     );
   });
 
-  test("held facts are flagged and facts off the list are marked", () => {
-    assertProperty(
+  test("held facts are flagged and facts off the list are marked", async () => {
+    await assertProperty(
       "held facts are flagged and facts off the list are marked",
       fc.property(graphInputArbitrary, (input) => {
         const graph = buildVerificationGraph(input);
@@ -247,8 +247,8 @@ describe("buildVerificationGraph", () => {
     );
   });
 
-  test("every fact source becomes one provenance edge to its document", () => {
-    assertProperty(
+  test("every fact source becomes one provenance edge to its document", async () => {
+    await assertProperty(
       "every fact source becomes one provenance edge to its document",
       fc.property(graphInputArbitrary, (input) => {
         const graph = buildVerificationGraph(input);
@@ -283,8 +283,8 @@ describe("buildVerificationGraph", () => {
     );
   });
 
-  test("every claim keeps the printed number of the paragraph it sits in", () => {
-    assertProperty(
+  test("every claim keeps the printed number of the paragraph it sits in", async () => {
+    await assertProperty(
       "every claim keeps the printed number of the paragraph it sits in",
       fc.property(graphInputArbitrary, (input) => {
         const graph = buildVerificationGraph(input);
@@ -297,8 +297,8 @@ describe("buildVerificationGraph", () => {
     );
   });
 
-  test("the same rows in any order give the same graph", () => {
-    assertProperty(
+  test("the same rows in any order give the same graph", async () => {
+    await assertProperty(
       "the same rows in any order give the same graph",
       fc.property(graphInputArbitrary, fc.nat(), (input, seed) => {
         const reordered: GraphInput = {
@@ -313,8 +313,8 @@ describe("buildVerificationGraph", () => {
     );
   });
 
-  test("facts follow the list, and facts off it come after", () => {
-    assertProperty(
+  test("facts follow the list, and facts off it come after", async () => {
+    await assertProperty(
       "facts follow the list, and facts off it come after",
       fc.property(graphInputArbitrary, (input) => {
         const graph = buildVerificationGraph(input);

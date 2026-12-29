@@ -591,7 +591,9 @@
     "hardDeadline": "Nieprzekraczalny termin",
     "hardDeadlineOverdue": "Nieprzekraczalny termin minął",
     "linkEntity": "Powiąż element",
+    "linkFailed": "Nie udało się powiązać elementu",
     "linkedEntities": "Powiązane elementy",
+    "links": "Linki",
     "markDone": "Oznacz jako ukończone",
     "myTasksTitle": "Moje zadania",
     "myWorkTitle": "Moja praca",
@@ -1264,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# aktywność} few {# aktywności} many {# aktywności} other {# aktywności}}",
         "sources": {
-          "chat": "Rozmowa na czacie",
           "mcp": "Połączone narzędzie"
         },
         "targetDeleted": "usunięto",

@@ -86,7 +86,7 @@ export const resolveChatSandboxPlan = async (
   }
 
   const { token } = await mintAgentRunToken({
-    kind: "standalone",
+    kind: "sandbox",
     userId: context.userId,
     organizationId: context.organizationId,
     runId: context.runId,

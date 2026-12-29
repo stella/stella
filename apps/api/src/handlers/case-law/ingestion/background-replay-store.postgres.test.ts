@@ -72,7 +72,6 @@ import {
   type ReplayRowReport,
   selectScopeEnd,
 } from "@/api/handlers/case-law/ingestion/replay";
-import { BACKGROUND_REPLAY_LIMITS } from "@/api/handlers/case-law/ingestion/replay-enrolment";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -86,6 +85,7 @@ import {
   EVIDENCE_RETRY_STATE,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
 import {
   buildCaseLawReplayCompactionQuery,
   lockCaseLawReplayDailyBudget,
@@ -429,19 +429,29 @@ if (!databaseUrl || !enabled) {
         batches: await db
           .select()
           .from(caseLawReplayBatches)
-          .where(eq(caseLawReplayBatches.sourceId, source.id)),
+          .where(eq(caseLawReplayBatches.sourceId, source.id))
+          .orderBy(caseLawReplayBatches.id),
         audit: await db
           .select()
           .from(caseLawReplayAuditEvents)
-          .where(eq(caseLawReplayAuditEvents.sourceId, source.id)),
+          .where(eq(caseLawReplayAuditEvents.sourceId, source.id))
+          .orderBy(caseLawReplayAuditEvents.id),
         daily: await db
           .select()
           .from(caseLawReplayDailyRows)
-          .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
+          .where(eq(caseLawReplayDailyRows.sourceId, source.id))
+          .orderBy(
+            caseLawReplayDailyRows.batchId,
+            caseLawReplayDailyRows.budgetDay,
+          ),
         receipts: await db
           .select()
           .from(caseLawReplayBlocked)
-          .where(eq(caseLawReplayBlocked.sourceId, source.id)),
+          .where(eq(caseLawReplayBlocked.sourceId, source.id))
+          .orderBy(
+            caseLawReplayBlocked.decisionId,
+            caseLawReplayBlocked.parserVersionTo,
+          ),
         progress: await db
           .select()
           .from(caseLawReplaySourceProgress)
@@ -449,7 +459,8 @@ if (!databaseUrl || !enabled) {
         decisions: await db
           .select()
           .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.sourceId, source.id)),
+          .where(eq(caseLawDecisions.sourceId, source.id))
+          .orderBy(caseLawDecisions.id),
         checkpoint: await db
           .select()
           .from(databaseBackfillStates)

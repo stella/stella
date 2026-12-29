@@ -63,10 +63,12 @@ import {
   skillDetailOptions,
   skillMonitorOptions,
   skillProposalOptions,
+  skillProposalsOptions,
   skillReviewOptions,
   skillsOptions,
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
+import { skillAccessOptions } from "@/lib/knowledge/skill-access";
 import {
   skillBlindTestOptions,
   skillBlindTestsOptions,
@@ -826,7 +828,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     kind: "keyed",
     calls: ['api.me["oauth-connections"].get'],
     files: ["routes/_protected.settings/-queries/connections.ts"],
-    keys: () => [connectedAppsOptions(USER).queryKey],
+    keys: () => [connectedAppsOptions(ORG, USER).queryKey],
   },
   "me/professional-use.ts": {
     kind: "keyed",
@@ -1066,6 +1068,25 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     files: ["lib/knowledge/skill-build-queries.ts"],
     keys: () => [threadSkillBuildOptions(ORG, USER, "thread").queryKey],
   },
+  "skills/access/list.ts": {
+    kind: "keyed",
+    calls: ["api.skills.access.list.get"],
+    files: ["lib/knowledge/skill-access.ts"],
+    keys: () => [
+      skillAccessOptions({
+        type: "skill",
+        organizationId: ORG,
+        userId: USER,
+        skillId: "skill",
+      }).queryKey,
+      skillAccessOptions({
+        type: "group",
+        organizationId: ORG,
+        userId: USER,
+        groupId: "group",
+      }).queryKey,
+    ],
+  },
   "skills/commands/list.ts": {
     kind: "no-web-caller",
     calls: ["api.skills.commands.get"],
@@ -1117,6 +1138,12 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     calls: ["api.skills().proposals().get"],
     files: ["lib/knowledge/queries.ts"],
     keys: () => [skillProposalOptions(ORG, USER, "skill", "proposal").queryKey],
+  },
+  "skills/proposals/list.ts": {
+    kind: "keyed",
+    calls: ["api.skills().proposals.get"],
+    files: ["lib/knowledge/queries.ts"],
+    keys: () => [skillProposalsOptions(ORG, USER, "skill").queryKey],
   },
   "tasks/list.ts": { kind: "no-web-caller", calls: ["api.tasks.get"] },
   "templates/condition-decisions/get.ts": {

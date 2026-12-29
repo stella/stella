@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -320,7 +320,7 @@ const expectEveryMarkListedOnce = async (readings: readonly Reading[]) => {
 test("library marks are listed once in every reading of the book", async () => {
   await assertProperty(
     "library marks are listed once in every reading of the book",
-    fc.asyncProperty(
+    fc.property(
       fc.array(reading, { minLength: 2, maxLength: 3 }),
       expectEveryMarkListedOnce,
     ),

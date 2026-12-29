@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ENTITY_KINDS, isEntityKind } from "@stll/api-contract";
 import { MATTER_VISIBILITIES } from "@stll/api-contract/matter-visibility";
@@ -509,7 +509,7 @@ const readPages = async (query: GlobalSearchQuery, db: ScopedDb) => {
 test(PAGES_PROPERTY_ID, async () => {
   await assertProperty(
     PAGES_PROPERTY_ID,
-    fc.asyncProperty(
+    fc.property(
       officeArb,
       fc.array(
         fc.record({
@@ -541,7 +541,7 @@ test(PAGES_PROPERTY_ID, async () => {
 test(COUNTS_PROPERTY_ID, async () => {
   await assertProperty(
     COUNTS_PROPERTY_ID,
-    fc.asyncProperty(
+    fc.property(
       officeArb,
       fc.array(queryArb, { maxLength: 6, minLength: 6 }),
       async (office, queries) => {

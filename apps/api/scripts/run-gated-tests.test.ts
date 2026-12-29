@@ -7,6 +7,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   assertPostgresWorkerBudget,
+  type CloneTracking,
   planPostgresWorkers,
   POSTGRES_IDENTIFIER_BYTES,
   type PostgresAdmin,
@@ -437,15 +438,18 @@ test.each([0, 7])(
 );
 
 const runWorkerFixture = async ({
+  tracking,
   exitCode = 0,
   signal,
 }: {
+  tracking?: CloneTracking;
   exitCode?: number;
   signal?: (handler: (signal: NodeJS.Signals) => void) => void;
 } = {}) => {
   const fixture = adminFixture();
   let signalHandler: ((signal: NodeJS.Signals) => void) | undefined;
   const status = await runPostgresWorkers({
+    ...(tracking ? { tracking } : {}),
     files: ["ordinary.test.ts"],
     durations: { "ordinary.test.ts": 2 },
     exclusivePaths: new Set(),
@@ -498,6 +502,58 @@ test("template cloning precedes workers and databases drop in cleanup on success
   expect(drop).toBeGreaterThan(terminate);
   expect(calls.at(-1)).toBe("CLOSE");
 });
+
+test("losing the optional clone registration connection preserves the test result and cleanup", async () => {
+  const names: string[] = [];
+  const { calls, status } = await runWorkerFixture({
+    tracking: {
+      open: async () => async (name) => {
+        names.push(name);
+        throw new Error("lost connection");
+      },
+      close: async () => {},
+    },
+  });
+  expect(names).toHaveLength(1);
+  expect(status).toBe(0);
+  expect(calls).toContain(`DROP DATABASE IF EXISTS "${names.at(0) ?? ""}" []`);
+});
+
+test.each(["open", "onClone"] as const)(
+  "a silent %s closes tracking before tests continue and preserves cleanup",
+  async (phase) => {
+    const calls: string[] = [];
+    const silent = async () => await new Promise<never>(() => {});
+    const { status, calls: admin } = await runWorkerFixture({
+      tracking: {
+        timeoutMs: 20, // timeout under test
+        open: async () => {
+          calls.push("open");
+          if (phase === "open") {
+            return await silent();
+          }
+          return async () => {
+            calls.push("onClone");
+            await silent();
+          };
+        },
+        close: async () => {
+          calls.push("close");
+        },
+      },
+      signal: () => {
+        calls.push("test");
+      },
+    });
+    expect(status).toBe(0);
+    expect(calls).toEqual(
+      phase === "open"
+        ? ["open", "close", "test"]
+        : ["open", "onClone", "close", "test"],
+    );
+    expect(admin.some((call) => call.startsWith("DROP DATABASE"))).toBe(true);
+  },
+);
 
 test("worker failure still drops its cloned database", async () => {
   const { calls, status } = await runWorkerFixture({ exitCode: 7 });

@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { sql, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -160,7 +160,7 @@ if (!databaseUrl || !runPostgresTests) {
         const { db } = openClient();
         await assertProperty(
           "the stored column equals the derivation after any sequence of writes",
-          fc.asyncProperty(
+          fc.property(
             fc.integer({ min: 0, max: METADATA.length - 1 }),
             fc.constantFrom(true, false, null),
             fc.array(writeArbitrary, { minLength: 1, maxLength: 8 }),

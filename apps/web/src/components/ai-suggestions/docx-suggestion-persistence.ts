@@ -11,6 +11,8 @@
  * review list and the editor accordingly:
  *
  *   - "synced"  the write landed; server and editor agree.
+ *   - "maybe-in-draft"  a rejection landed, and the person's own unfinished
+ *               draft may still contain the text.
  *   - "failed"  the request itself failed (network / server error), or could
  *               not be sent because the open draft was not saved.
  *   - a refusal the server left the row as it is and says why. The card takes
@@ -50,10 +52,13 @@ import {
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
 import { APIError, apiRetryDelayMs, unwrapApiResponse } from "@/lib/errors/api";
+import { isUnauthorizedError } from "@/lib/errors/auth";
 import { createSubmitIntent } from "@/lib/idempotency/idempotent-submit.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { uploadFailureDisposition } from "@/lib/upload-queue";
 import { createUuid } from "@/lib/uuid";
 import {
+  mayBeInOwnDraft,
   rejectRefusalsIn,
   resolveRefusalIn,
   revertRefusalIn,
@@ -64,7 +69,8 @@ import type {
 } from "@/lib/workspaces/queries/docx-suggestion-answers.logic";
 import { readDocxSuggestionCreatedAt } from "@/lib/workspaces/queries/docx-suggestions";
 
-export type DocxResolveResult = "synced" | "failed" | DocxSuggestionRefusal;
+export type DocxResolveResult =
+  "synced" | "maybe-in-draft" | "failed" | DocxSuggestionRefusal;
 
 /** The open draft still holds the suggestion, and its save did not land. */
 class SavedDraftHoldsSuggestionError extends TaggedError(
@@ -124,15 +130,34 @@ const sendWithReceipt = async <T>(
 type CreateDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
   chatThreadId: ChatThreadId | undefined;
   suggestions: readonly ReviewSuggestion[];
+  /** Whether an earlier round of the same request may have stored them. The
+   *  rows may have been decided on since, so the pending list is read again. */
+  mayBeStored?: boolean;
   /** Whether a save whose response was lost may be sent again; always, unless
    *  given. */
   mayReplay?: (() => boolean) | undefined;
 };
 
+const HTTP_BAD_REQUEST = 400;
+const HTTP_REQUEST_TIMEOUT = 408;
+const HTTP_SERVER_ERROR_MIN = 500;
+
+/** Whether the server turned the request down itself. After any other failure,
+ *  one a gateway reports included, it may have done what was asked. */
+const isAnsweredNo = (error: unknown): boolean =>
+  APIError.is(error) &&
+  error.status >= HTTP_BAD_REQUEST &&
+  error.status < HTTP_SERVER_ERROR_MIN &&
+  error.status !== HTTP_REQUEST_TIMEOUT;
+
 export const CREATE_DOCX_SUGGESTIONS_ERROR = {
   pendingLimit: "pending-limit",
+  /** Possibly stored. */
   uncertain: "uncertain",
+  /** Not stored; the same request may pass later. */
   failed: "failed",
+  /** Not stored, and the same request will not pass. */
+  refused: "refused",
 } as const;
 
 export type CreateDocxSuggestionsError =
@@ -141,7 +166,8 @@ export type CreateDocxSuggestionsError =
       cause: unknown;
     }
   | { type: typeof CREATE_DOCX_SUGGESTIONS_ERROR.uncertain; cause: unknown }
-  | { type: typeof CREATE_DOCX_SUGGESTIONS_ERROR.failed; cause: unknown };
+  | { type: typeof CREATE_DOCX_SUGGESTIONS_ERROR.failed; cause: unknown }
+  | { type: typeof CREATE_DOCX_SUGGESTIONS_ERROR.refused; cause: unknown };
 
 type CreatedDocxSuggestions = {
   /** Server id for each client ref. */
@@ -167,6 +193,7 @@ export const createDocxSuggestionsRequest = async ({
   entityId,
   chatThreadId,
   suggestions,
+  mayBeStored = false,
   mayReplay,
 }: CreateDocxSuggestionsRequestArgs): Promise<CreateDocxSuggestionsResult> => {
   const body = suggestions.flatMap((item) =>
@@ -202,6 +229,14 @@ export const createDocxSuggestionsRequest = async ({
       return unwrapApiResponse(response);
     },
     async ({ items, createdAt }) => {
+      if (mayBeStored) {
+        await refetchDocxSuggestionsList({
+          queryClient,
+          workspaceId,
+          entityId,
+        });
+        return;
+      }
       await writeDocxSuggestionsCache({
         queryClient,
         workspaceId,
@@ -230,10 +265,25 @@ export const createDocxSuggestionsRequest = async ({
     const pendingLimit =
       APIError.is(result.error) &&
       result.error.code === DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE;
+    if (pendingLimit) {
+      return Result.err({
+        type: CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit,
+        cause: result.error,
+      });
+    }
+    if (!isAnsweredNo(result.error)) {
+      return Result.err({
+        type: CREATE_DOCX_SUGGESTIONS_ERROR.uncertain,
+        cause: result.error,
+      });
+    }
+    const mayPassLater =
+      isUnauthorizedError(result.error) ||
+      uploadFailureDisposition(result.error) === "retryable";
     return Result.err({
-      type: pendingLimit
-        ? CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit
-        : CREATE_DOCX_SUGGESTIONS_ERROR.failed,
+      type: mayPassLater
+        ? CREATE_DOCX_SUGGESTIONS_ERROR.failed
+        : CREATE_DOCX_SUGGESTIONS_ERROR.refused,
       cause: result.error,
     });
   }
@@ -362,7 +412,7 @@ export const resolveDocxSuggestionRequest = async ({
         draftApply,
       );
     }
-    return "synced";
+    return mayBeInOwnDraft(result.value) ? "maybe-in-draft" : "synced";
   }
   const answer =
     Result.isOk(result) && !result.value.updated
@@ -455,6 +505,12 @@ type RejectPendingDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
   suggestionIds: readonly string[];
 };
 
+type RejectedPending = {
+  refused: readonly RefusedSuggestion[];
+  /** What the ones that landed came to, together. */
+  landed: "synced" | "maybe-in-draft";
+};
+
 /**
  * Reject every listed suggestion that is still open and in no saved draft. The
  * others come back with the reason, and the list is read again for them.
@@ -465,10 +521,7 @@ export const rejectPendingDocxSuggestionsRequest = async ({
   entityId,
   suggestionIds,
 }: RejectPendingDocxSuggestionsRequestArgs): Promise<
-  Result<
-    { refused: readonly RefusedSuggestion[] },
-    UnhandledException | SavedDraftHoldsSuggestionError
-  >
+  Result<RejectedPending, UnhandledException | SavedDraftHoldsSuggestionError>
 > => {
   const saved = await readSavedDrafts(suggestionIds);
   if (saved.type === "failed") {
@@ -482,7 +535,7 @@ export const rejectPendingDocxSuggestionsRequest = async ({
   const sentIds = suggestionIds.filter((id) => !kept.has(id));
   if (sentIds.length === 0) {
     await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
-    return Result.ok({ refused: saved.refused });
+    return Result.ok({ refused: saved.refused, landed: "synced" });
   }
   // No chunking: create caps a document's pending rows at the same bound the
   // bulk reject body accepts, so every pending id fits in one request.
@@ -516,5 +569,8 @@ export const rejectPendingDocxSuggestionsRequest = async ({
       },
     });
   }
-  return Result.ok({ refused });
+  return Result.ok({
+    refused,
+    landed: mayBeInOwnDraft(result.value) ? "maybe-in-draft" : "synced",
+  });
 };

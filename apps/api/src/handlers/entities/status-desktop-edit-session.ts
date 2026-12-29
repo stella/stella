@@ -7,6 +7,7 @@ import {
   authorizeDesktopEditSession,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
+  missingDesktopEditSessionBody,
 } from "@/api/lib/desktop-edit-sessions";
 
 export const statusDesktopEditSessionParamsSchema = v.object({
@@ -44,9 +45,7 @@ export const statusDesktopEditSessionHandler = async ({
   });
 
   if (authorizedSession.status === "missing") {
-    return status(404, {
-      message: "Desktop edit session not found.",
-    });
+    return status(404, missingDesktopEditSessionBody(authorizedSession));
   }
 
   if (authorizedSession.status === "token-mismatch") {

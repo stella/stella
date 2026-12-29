@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -58,8 +58,8 @@ const problemOf = (name: string) => {
 };
 
 describe("SharePoint file names", () => {
-  test("a name of allowed characters with clean ends is accepted as given", () => {
-    assertProperty(
+  test("a name of allowed characters with clean ends is accepted as given", async () => {
+    await assertProperty(
       "a name of allowed characters with clean ends is accepted as given",
       fc.property(validName, (name) => {
         expect(checkSharepointFileName(name)).toEqual({ type: "valid", name });
@@ -67,8 +67,8 @@ describe("SharePoint file names", () => {
     );
   });
 
-  test("an accepted name holds no forbidden character, edge space or trailing dot", () => {
-    assertProperty(
+  test("an accepted name holds no forbidden character, edge space or trailing dot", async () => {
+    await assertProperty(
       "an accepted name holds no forbidden character, edge space or trailing dot",
       fc.property(fc.string({ unit: "binary", maxLength: 300 }), (name) => {
         const checked = checkSharepointFileName(name);
@@ -91,8 +91,8 @@ describe("SharePoint file names", () => {
     );
   });
 
-  test("a forbidden character anywhere refuses the name", () => {
-    assertProperty(
+  test("a forbidden character anywhere refuses the name", async () => {
+    await assertProperty(
       "a forbidden character anywhere refuses the name",
       fc.property(validName, FORBIDDEN, fc.nat(), (name, character, at) => {
         expect(problemOf(insertAt(name, at, character))).toBe(
@@ -102,8 +102,8 @@ describe("SharePoint file names", () => {
     );
   });
 
-  test("a space at either end or a trailing dot refuses the name", () => {
-    assertProperty(
+  test("a space at either end or a trailing dot refuses the name", async () => {
+    await assertProperty(
       "a space at either end or a trailing dot refuses the name",
       fc.property(validName, fc.integer({ min: 1, max: 3 }), (name, count) => {
         expect(problemOf(`${" ".repeat(count)}${name}`)).toBe(
@@ -119,8 +119,8 @@ describe("SharePoint file names", () => {
     );
   });
 
-  test("a name longer than the limit is refused whatever it holds", () => {
-    assertProperty(
+  test("a name longer than the limit is refused whatever it holds", async () => {
+    await assertProperty(
       "a name longer than the limit is refused whatever it holds",
       fc.property(
         fc.string({
@@ -138,8 +138,8 @@ describe("SharePoint file names", () => {
     );
   });
 
-  test("reserved names are refused in any case, with or without an extension", () => {
-    assertProperty(
+  test("reserved names are refused in any case, with or without an extension", async () => {
+    await assertProperty(
       "reserved names are refused in any case, with or without an extension",
       fc.property(
         fc.constantFrom(

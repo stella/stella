@@ -2006,6 +2006,7 @@ const FileChatOverlayInner = ({
           ? null
           : { workspaceId, entityId: activeFile.entityId },
       settleWrites: settleReviewWrites,
+      readEditor: () => docxEditorRef?.current ?? null,
       t,
     }));
   const dismissPendingReview = useLatestCallback(async () => {

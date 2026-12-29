@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   API_VERSION_CONFLICT_ERROR_CODE,
@@ -729,7 +729,7 @@ test.each(UP_TO_TEN_STEPS)(
   async (lengths) => {
     await assertProperty(
       "any run of $minLength to $maxLength edits, publications and discards keeps both folders exact",
-      fc.asyncProperty(fc.array(step, lengths), async (steps) => {
+      fc.property(fc.array(step, lengths), async (steps) => {
         const skillId = await seed();
         let live = new Map<string, string>();
         let draft = new Map<string, string>();
@@ -847,7 +847,7 @@ test.each(UP_TO_TEN_STEPS)(
   async (lengths) => {
     await assertProperty(
       "none of $minLength to $maxLength writes to the published files removes what the draft holds",
-      fc.asyncProperty(
+      fc.property(
         fc.array(textOf, { minLength: 1, maxLength: PATHS.length }),
         fc.array(fc.oneof(editStep, publishedWrite), lengths),
         async (texts, steps) => {
@@ -1009,7 +1009,7 @@ test.each(
   async ({ publication, ...lengths }) => {
     await assertProperty(
       "in $minLength to $maxLength steps on a skill that starts $publication, nobody saves over text they have not read, and a fresh read can always save",
-      fc.asyncProperty(fc.array(twoPersonStep, lengths), async (steps) => {
+      fc.property(fc.array(twoPersonStep, lengths), async (steps) => {
         const skillId = await seed(undefined, publication);
         /** What the two of them work on: the text, and one file. */
         const working = async () => {

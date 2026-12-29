@@ -7,13 +7,17 @@ import {
   DECISION_BODY_UNAVAILABLE_REASON,
   DECISION_TEXT_WITHHELD_REASON,
 } from "@stll/api-contract/case-law-text-field";
+import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { TEXT_ABSENCE_REASON } from "@stll/case-law-ingestion-core/decision-text";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 
 import { databaseRelations } from "@/api/db/database-relations";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawCitations,
+  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
@@ -26,8 +30,10 @@ import { projectDecisionReader } from "@/api/handlers/case-law/decisions/read-re
 import { createSafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import type { DecisionTextState } from "@/api/lib/case-law/decision-text-availability";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { GateSurface } from "@/api/lib/case-law/public-subject";
+import { recordDocumentFetchRequest } from "@/api/lib/legal-search/deferred-document-state";
 import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import { COMPAT_TOOL_SET } from "@/api/mcp/compat-tools";
 import { isReadCaseLawDecisionSuccess } from "@/api/mcp/public-law-handlers";
@@ -38,6 +44,7 @@ import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
+  createIngestionRoleScopedDb,
   createTestPglite,
   withPublicLawReaderRole,
 } from "@/api/tests/pglite-test-db";
@@ -53,6 +60,13 @@ const STORED_ANALYSIS_TEXT = "Stored analysis of the decision.";
 const REVISED_CONTENT_HASH = "f".repeat(64);
 
 const WITHHELD_EXPECTATIONS = {
+  "text no longer shown": {
+    absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
+    textIncompleteReason: "not_served",
+    textWithheldReason: null,
+    allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
+  },
   "publication changed": {
     absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
     textIncompleteReason: "not_served",
@@ -130,6 +144,7 @@ const LICENCE_ANSWERS = {
 // prepared: the MCP read, fetch and verify_quote. The HTTP read is the web and
 // mobile readers' input; their panes follow its body reason.
 const MID_READ_ANSWERS = {
+  "text no longer shown": LEFT_CORPUS_ANSWER,
   "redistribution revoked": LICENCE_ANSWERS,
   "permission withdrawn": LICENCE_ANSWERS,
   "publication changed": LEFT_CORPUS_ANSWER,
@@ -161,32 +176,61 @@ const MID_READ_ANSWERS = {
 >;
 
 /** The completed read as the HTTP read, MCP read, fetch and verify_quote answer it. */
-const publicAnswersOf = async (
+const midReadAnswers = async (
   read: Parameters<typeof projectDecisionReader>[0],
-) => {
-  const context = asTestRaw<AuthorizedMcpRequestContext>({
-    testDependencies: {
-      readGatedDecisionWithDocument: async () => await Promise.resolve(read),
-      readsSharedPublicLawCorpus: () => false,
-    },
-  });
-  return {
-    http: projectDecisionReader(read),
-    read: await mcpToolHandler(
+  id: string,
+) => ({
+  http: projectDecisionReader(read),
+  ...(await toolAnswers(
+    id,
+    asTestRaw<AuthorizedMcpRequestContext>({
+      testDependencies: {
+        readGatedDecisionWithDocument: async () => await Promise.resolve(read),
+        readGatedDecisionCitationDigest: async () =>
+          await Promise.resolve(null),
+        readsSharedPublicLawCorpus: () => false,
+      },
+    }),
+  )),
+});
+
+const toolsFor = (id: string, context: AuthorizedMcpRequestContext) => ({
+  read: async () =>
+    await mcpToolHandler(
       STELLA_TOOL_SET,
       "read_case_law_decision",
-    )({ args: { decision_ids: [read.id], include: [], full: true }, context }),
-    fetch: await mcpToolHandler(
+    )({
+      args: {
+        decision_ids: [id],
+        include: ["details", "citations", "textFields", "metadata", "source"],
+        full: true,
+      },
+      context,
+    }),
+  fetch: async () =>
+    await mcpToolHandler(
       COMPAT_TOOL_SET,
       "fetch",
-    )({ args: { id: `decision:${read.id}` }, context }),
-    quote: await mcpToolHandler(
+    )({ args: { id: `decision:${id}` }, context }),
+  quote: async () =>
+    await mcpToolHandler(
       VERIFY_QUOTE_TOOL_SET,
       "verify_quote",
     )({
-      args: { decision_id: read.id, text: "Transient fetched decision text." },
+      args: { decision_id: id, text: "Transient fetched decision text." },
       context,
     }),
+});
+
+const toolAnswers = async (
+  id: string,
+  context: AuthorizedMcpRequestContext,
+) => {
+  const handlers = toolsFor(id, context);
+  return {
+    read: await handlers.read(),
+    fetch: await handlers.fetch(),
+    quote: await handlers.quote(),
   };
 };
 
@@ -232,8 +276,192 @@ const fetchedAst = {
   ],
 } satisfies DocumentAst;
 
+type Availability = DecisionTextState["availability"]["type"] | "listing-only";
+const NOT_FOUND = { status: "error", error: { code: "not_found" } };
+const MISSING = {
+  http: null,
+  read: { status: "success", data: { items: [{ status: "not_found" }] } },
+  fetch: NOT_FOUND,
+  quote: NOT_FOUND,
+};
+const identityAnswers = ({
+  decisionId,
+  sourceId,
+}: {
+  decisionId: string;
+  sourceId: string;
+}) => {
+  const absent = { type: "absent", reason: TEXT_ABSENCE_REASON.MISSING_TEXT };
+  const appealReviews = {
+    basis: "available_corpus",
+    reason: "no_link_in_corpus",
+    reviewedBy: [],
+    reviewedByTruncated: false,
+    reviews: [],
+    reviewsTruncated: false,
+    status: "none_found",
+  };
+  const identity = {
+    caseNumber: "deferred-document",
+    country: "CZE",
+    court: "Court",
+    language: "cs",
+    appealReviews,
+  };
+  const url = expect.stringMatching(
+    /\/law\/cze\/cases\/court\/deferred-document$/u,
+  );
+  const home = ADAPTER_MANIFESTS[ADAPTER_KEYS.SK_COURTS].publicHomeUrl;
+  return {
+    http: {
+      ...identity,
+      id: decisionId,
+      resolution: { type: "direct" },
+      caseNumberType: "case-number",
+      slug: "deferred-document",
+      identifiers: [{ type: "case-number", value: "deferred-document" }],
+      courtTier: "other",
+      courtId: null,
+      courtAbbreviation: null,
+      ecli: null,
+      languageGroupKey: null,
+      decisionDate: null,
+      decisionType: null,
+      judges: [],
+      languageAlternates: [],
+      createdAt: expect.any(String),
+      updatedAt: expect.any(String),
+      source: {
+        id: sourceId,
+        adapterKey: ADAPTER_KEYS.SK_COURTS,
+        name: "Deferred test source",
+        allowsDerivedAi: false,
+      },
+      sourceAttributionUrl: home,
+      sourceLanguages: null,
+      sourceUrl: null,
+      documentUrl: null,
+      caseFile: { items: [], limit: 50, nextCursor: null },
+      citationCount: null,
+      citationsFrom: [],
+      citationsTo: [],
+      citationsNextCursor: null,
+      aiUse: { text: false, publisherFields: false },
+      extractionWarnings: [],
+      metadata: {},
+      headnote: absent,
+      textFields: {
+        abstract: absent,
+        headnote: absent,
+        legalSentence: absent,
+        summary: absent,
+      },
+      textIncompleteReason: "not_served",
+      textWithheldReason: null,
+      bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
+      bodySource: { textSource: "host" },
+      hasDocument: false,
+      documentPending: false,
+      documentReadFailed: false,
+      documentUnavailable: true,
+      documentWindow: { kind: "whole" },
+      documentAst: null,
+      documentAstSource: null,
+      fulltext: null,
+      sections: null,
+      projectionDigest: null,
+    },
+    read: {
+      status: "success",
+      data: {
+        items: [
+          {
+            decisionId,
+            status: "found",
+            decision: {
+              ...identity,
+              decisionId,
+              url,
+              source: "Deferred test source",
+              source_url: new URL(home).href,
+              extractionWarnings: [],
+              textUnavailableReason:
+                LEFT_CORPUS_ANSWER.read.textUnavailableReason,
+            },
+          },
+        ],
+      },
+    },
+    fetch: {
+      ...LEFT_CORPUS_ANSWER.fetch,
+      egress: "compatFetch",
+      id: `decision:${decisionId}`,
+      maxChars: 8000,
+      reference: {
+        caseNumber: "deferred-document",
+        caseNumberType: "case-number",
+      },
+      title: "Court deferred-document",
+      url,
+      cursor: undefined,
+    },
+    quote: {
+      status: "success",
+      data: {
+        decisionId,
+        verified: false,
+        status: "cannot_verify",
+        textState: "unavailable",
+        hint: "This decision is not available from this corpus any more, so no stored text can verify this quote.",
+      },
+    },
+  };
+};
+const STORED = {
+  http: { hasDocument: true },
+  read: { status: "success", data: { items: [{ status: "found" }] } },
+  fetch: { subject: { kind: "decision" } },
+  quote: { status: "success" },
+};
+type PublicAnswers = Record<
+  keyof Awaited<ReturnType<typeof midReadAnswers>>,
+  unknown
+>;
+const PUBLIC_ANSWERS = {
+  shown: { state: "shown", expected: STORED },
+  withdrawn: { state: "withdrawn", expected: identityAnswers },
+  redacted: { state: "redacted", expected: MISSING },
+  retired: { state: "retired", expected: STORED },
+  "listing-only": { state: "listing-only", expected: MISSING },
+} as const satisfies {
+  [State in Availability]: {
+    state: State;
+    expected: PublicAnswers | typeof identityAnswers;
+  };
+};
+
+// An identity response is closed over all fields, including nested tool
+// payloads. Other states only pin the outcome of the publication gate.
+const assertPublicAnswer = (
+  actual: unknown,
+  expected: object | null,
+  state: Availability,
+) => {
+  if (state === "withdrawn" || expected === null) {
+    expect(actual).toEqual(expected);
+  } else {
+    expect(actual).toMatchObject(expected);
+  }
+};
+
 const checkDeferredRead = async (
-  change: DeferredReadChange,
+  change:
+    | DeferredReadChange
+    | {
+        state: Availability;
+        restore?: boolean;
+        path?: "id" | "slug" | keyof ReturnType<typeof toolsFor>;
+      },
   caller: Parameters<
     typeof completeDecisionDocumentRead
   >[0]["caller"] = "attributed",
@@ -254,12 +482,13 @@ const checkDeferredRead = async (
     const citedDecisionId = createSafeId<"caseLawDecision">();
     const citationId = createSafeId<"caseLawCitation">();
     const storedMetadata = {
+      keywords: ["Stored keyword"],
       headnote: "Stored publisher headnote.",
       abstract: "Stored publisher abstract.",
     };
     await db.insert(caseLawSources).values(
       caseLawSourceRow({
-        adapterKey: "sk-courts",
+        adapterKey: ADAPTER_KEYS.SK_COURTS,
         descriptor: INITIAL_DESCRIPTOR,
         id: sourceId,
         name: "Deferred test source",
@@ -269,10 +498,12 @@ const checkDeferredRead = async (
       id: decisionId,
       sourceId,
       caseNumber: "deferred-document",
+      slug: "deferred-document",
       court: "Court",
       country: "CZE",
       language: "cs",
       documentUrl: "https://example.test/deferred-document",
+      sourceUrl: "https://example.test/decision.pdf",
       metadata: storedMetadata,
       sections: initialSections,
       documentAst: null,
@@ -297,6 +528,160 @@ const checkDeferredRead = async (
       citationText: "deferred-document-cited",
     });
 
+    const requested: string[] = [];
+    const requestDocument = ({ decisionId: id }: { decisionId: string }) => {
+      requested.push(id);
+    };
+    const since = new Date("2026-01-01");
+    if (typeof change === "object") {
+      const { state, restore, path } = change;
+      const scenario = PUBLIC_ANSWERS[state];
+      const expected =
+        scenario.state === "withdrawn"
+          ? scenario.expected({ decisionId, sourceId })
+          : scenario.expected;
+      const target = state === "retired" ? citedDecisionId : decisionId;
+      if (state === "retired") {
+        await db.insert(caseLawDecisionAliases).values({
+          retiredDecisionId: decisionId,
+          canonicalDecisionId: target,
+          pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+        });
+      }
+      await db
+        .update(caseLawDecisions)
+        .set({
+          documentUrl: "https://example.test/deferred-document",
+          ...(state === "redacted"
+            ? {}
+            : {
+                documentAst: fetchedAst,
+                fulltext: "Transient fetched decision text.",
+                contentHash: REVISED_CONTENT_HASH,
+              }),
+          citationCount: 3,
+          textWithdrawnAt: state === "withdrawn" ? since : null,
+          redactedAt: state === "redacted" ? since : null,
+          ...(state === "redacted" ? { sections: null, analysis: null } : {}),
+          metadata:
+            state === "listing-only"
+              ? metadataMarkedListingOnly(caseLawDecisions.metadata)
+              : storedMetadata,
+        })
+        .where(eq(caseLawDecisions.id, target));
+      const prepare = async (kind: "id" | "slug") =>
+        await withRedistributableSubject(
+          caseLawDb,
+          TEST_SURFACE,
+          kind === "id"
+            ? { kind, id: decisionId }
+            : {
+                kind,
+                country: "CZE",
+                slug: "deferred-document",
+                language: "cs",
+              },
+          async (subject) => await prepareDecisionDocumentRead({ subject }),
+        );
+      if (!restore && path !== "id" && path !== "slug") {
+        const context = asTestRaw<AuthorizedMcpRequestContext>({
+          testDependencies: {
+            caseLawPublicReadDb: caseLawDb,
+            readsSharedPublicLawCorpus: () => false,
+          },
+        });
+        if (path) {
+          const actual = await toolsFor(decisionId, context)[path]();
+          assertPublicAnswer(actual, expected[path], state);
+          return;
+        }
+        const answers = await toolAnswers(decisionId, context);
+        expect(answers).toMatchObject({
+          read: expected.read,
+          fetch: expected.fetch,
+          quote: expected.quote,
+        });
+      }
+      const byId = path === "slug" ? null : await prepare("id");
+      const bySlug = path === "id" ? null : await prepare("slug");
+      if (restore) {
+        await db
+          .update(caseLawDecisions)
+          .set({ textWithdrawnAt: null })
+          .where(eq(caseLawDecisions.id, target));
+      }
+      const answer = async (prepared: Awaited<ReturnType<typeof prepare>>) => {
+        if (prepared === null) {
+          expect(expected.http).toBeNull();
+          return;
+        }
+        if (prepared.type !== "decision") {
+          panic("Expected a readable decision");
+        }
+        const read = await completeDecisionDocumentRead({
+          prepared,
+          caseLawDb,
+          caller,
+          requestDocument,
+          replaceDocument: async (original) =>
+            state === "withdrawn"
+              ? panic("A hidden read cannot replace the document")
+              : await Promise.resolve(original),
+        });
+        if (!isReadCaseLawDecisionSuccess(read)) {
+          panic("Expected a completed decision");
+        }
+        expect(read.id).toBe(target);
+        assertPublicAnswer(projectDecisionReader(read), expected.http, state);
+      };
+      if (path !== "slug") {
+        await answer(byId);
+      }
+      if (path !== "id") {
+        await answer(bySlug);
+      }
+      expect(requested).toEqual([]);
+      if (restore) {
+        const fresh = await prepare("id");
+        if (fresh?.type !== "decision") {
+          panic("Expected a fresh decision");
+        }
+        expect(
+          await completeDecisionDocumentRead({
+            prepared: fresh,
+            caseLawDb,
+            caller,
+            requestDocument,
+          }),
+        ).toMatchObject({
+          hasDocument: true,
+          documentAst: { blocks: [{ id: "fetched-paragraph" }] },
+        });
+      }
+      if (state === "shown" && byId?.type === "decision") {
+        // Demand can reach the writer after the copy has been retired.
+        await db.insert(caseLawDecisionAliases).values({
+          retiredDecisionId: decisionId,
+          canonicalDecisionId: citedDecisionId,
+          pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+        });
+        await recordDocumentFetchRequest({
+          decisionId,
+          textRevisionFingerprint: byId.completion.textRevisionFingerprint,
+          documentUrl: byId.read.documentUrl,
+          scopedDb: createIngestionRoleScopedDb(db),
+        });
+        const [row] = await db
+          .select({
+            requestedAt: caseLawDecisions.documentFetchRequestedAt,
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, decisionId));
+        expect(row?.requestedAt).toBeNull();
+      }
+      return;
+    }
+
     const prepared = await withRedistributableSubject(
       caseLawDb,
       TEST_SURFACE,
@@ -308,7 +693,6 @@ const checkDeferredRead = async (
     }
     expect(prepared.read.documentPending).toBe(true);
 
-    const requested: string[] = [];
     const hydrated = await completeDecisionDocumentRead({
       prepared,
       caseLawDb:
@@ -324,10 +708,14 @@ const checkDeferredRead = async (
             )
           : caseLawDb,
       caller,
-      requestDocument: ({ decisionId: requestedId }) => {
-        requested.push(requestedId);
-      },
+      requestDocument,
       replaceDocument: async (decision) => {
+        if (change === "text no longer shown") {
+          await db
+            .update(caseLawDecisions)
+            .set({ textWithdrawnAt: since })
+            .where(eq(caseLawDecisions.id, decisionId));
+        }
         if (change === "publication changed") {
           await db
             .update(caseLawDecisions)
@@ -428,6 +816,10 @@ const checkDeferredRead = async (
       expect(hydrated).toMatchObject({
         id: decisionId,
         caseNumber: "deferred-document",
+        documentUrl:
+          expected.textIncompleteReason === "not_served"
+            ? null
+            : prepared.read.documentUrl,
         textIncompleteReason: expected.textIncompleteReason,
         textWithheldReason: expected.textWithheldReason,
         extractionWarnings: [],
@@ -476,7 +868,7 @@ const checkDeferredRead = async (
       if (!isReadCaseLawDecisionSuccess(hydrated)) {
         panic("Expected a completed decision read");
       }
-      const answers = await publicAnswersOf(hydrated);
+      const answers = await midReadAnswers(hydrated, decisionId);
       expect(answers.http).toMatchObject({
         textIncompleteReason: expected.textIncompleteReason,
         bodyUnavailableReason: expected.bodyUnavailableReason,
@@ -515,6 +907,27 @@ const checkDeferredRead = async (
     await client.close();
   }
 };
+
+for (const { state } of Object.values(PUBLIC_ANSWERS)) {
+  if (state === "withdrawn") {
+    for (const path of ["id", "slug", "read", "fetch", "quote"] as const) {
+      test(`identity only via ${path}`, async () =>
+        await checkDeferredRead({ state, path }));
+    }
+    continue;
+  }
+  test(`public decision answers by id and slug for ${state}`, async () => {
+    await checkDeferredRead({ state });
+  });
+}
+
+test("a newly available text needs a fresh read", async () => {
+  await checkDeferredRead({ state: "withdrawn", restore: true });
+});
+
+test("a text no longer shown at completion leaves the corpus", async () => {
+  await checkDeferredRead("text no longer shown");
+});
 
 test("a deferred document remains transient when completion is unchanged", async () => {
   await checkDeferredRead("unchanged");

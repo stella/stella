@@ -16,6 +16,7 @@ import { getMcpResourceUrl } from "@/api/mcp/constants";
 import {
   McpAuthenticationError,
   McpOrganizationAccessError,
+  McpRunEndedError,
   McpTokenVerificationError,
 } from "@/api/mcp/errors";
 import { serveForTest } from "@/api/tests/helpers/test-server";
@@ -329,6 +330,24 @@ test("legal resolve captures live user-session outages and retains the audit pri
     body: { error: "access_unavailable" },
   });
   expect(captured).toHaveLength(1);
+});
+
+test("a token whose run ended is told so, and not to look for another", async () => {
+  const message = "This run has ended. Do not call again.";
+  await using app = routeApp(async () =>
+    Result.err(new McpRunEndedError({ message })),
+  );
+  for (const path of [
+    "/case/CZE/decisions/resolve?identifier=decision",
+    "/law/CZE/citations/resolve?citation=law",
+  ]) {
+    const response = await app.fetch(
+      new Request(`http://localhost${path}`, { headers: authorizationHeader }),
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "run_ended", message });
+    expect(response.headers.has("WWW-Authenticate")).toBe(false);
+  }
 });
 
 test.each([undefined, "Bearer rejected"])(

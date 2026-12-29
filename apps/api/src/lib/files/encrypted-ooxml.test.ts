@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 
 import {
@@ -239,7 +239,7 @@ describe("properties", () => {
   test("an OOXML zip is never flagged encrypted", async () => {
     await assertProperty(
       "an OOXML zip is never flagged encrypted",
-      fc.asyncProperty(
+      fc.property(
         ooxmlZip,
         fc.constantFrom(...OOXML_MIME_TYPES),
         async (zipBytes, mimeType) => {
@@ -261,8 +261,8 @@ describe("properties", () => {
     );
   });
 
-  test("bytes without the CFB signature are never flagged encrypted", () => {
-    assertProperty(
+  test("bytes without the CFB signature are never flagged encrypted", async () => {
+    await assertProperty(
       "bytes without the CFB signature are never flagged encrypted",
       fc.property(fc.uint8Array({ maxLength: 4096 }), (bytes) => {
         fc.pre(bytes[0] !== 0xd0);
@@ -274,9 +274,9 @@ describe("properties", () => {
     );
   });
 
-  test("a damaged encrypted container never throws and never reads past its bytes", () => {
+  test("a damaged encrypted container never throws and never reads past its bytes", async () => {
     const container = encryptedContainer();
-    assertProperty(
+    await assertProperty(
       "a damaged encrypted container never throws and never reads past its bytes",
       fc.property(
         fc.array(
@@ -306,7 +306,7 @@ describe("properties", () => {
     );
   });
 
-  test("a container is encrypted exactly when its root holds both streams", () => {
+  test("a container is encrypted exactly when its root holds both streams", async () => {
     const streamName = fc.constantFrom(
       "EncryptionInfo",
       "EncryptedPackage",
@@ -315,7 +315,7 @@ describe("properties", () => {
       "\u0006DataSpaces",
       "Other",
     );
-    assertProperty(
+    await assertProperty(
       "a container is encrypted exactly when its root holds both streams",
       fc.property(
         fc.uniqueArray(

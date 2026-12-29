@@ -28,6 +28,7 @@ test("custom words and transfer actions have space above them", async ({
     language: "en",
     scheme: "light",
   });
+  await page.getByRole("tab", { name: "Words and fixes" }).click();
   const word = page.getByRole("button", { name: "Libeňská, 2 misheard forms" });
   await word.scrollIntoViewIfNeeded();
   const group = page.locator("[data-slot=list-group]").filter({ has: word });
@@ -106,6 +107,11 @@ for (const platform of ["windows", "mac"] as const) {
         scheme: "light",
         width: SETTINGS_WINDOW_MIN_WIDTH,
       });
+      await page
+        .getByRole("tab", {
+          name: language === "en" ? "Per app" : "حسب التطبيق",
+        })
+        .click();
       const row = page.locator("[data-slot=settings-row]").filter({
         has: page.getByRole("combobox").nth(1),
       });
@@ -163,3 +169,112 @@ for (const platform of ["windows", "mac"] as const) {
     });
   }
 }
+
+for (const platform of ["mac", "windows"] as const) {
+  for (const language of ["en", "ar"] as const) {
+    test(`dictation tabs follow the keyboard and preserve drafts (${language}, ${platform})`, async ({
+      page,
+    }) => {
+      await openSettingsWindow(page, "dictation", {
+        language,
+        platform,
+        scheme: "dark",
+        width: SETTINGS_WINDOW_MIN_WIDTH,
+      });
+      const tabs = page.getByRole("tablist").getByRole("tab");
+      await expect(tabs).toHaveCount(5);
+      const warning = language === "en" ? "Keeps your audio" : "يحتفظ بصوتك";
+      const transcription = tabs.nth(1);
+      const visibleLabel = async (index: number) => {
+        const tab = tabs.nth(index);
+        const label = (await tab.textContent())?.trim() ?? "";
+        expect(label).not.toBe("");
+        await expect(tab).toHaveText(label, { useInnerText: true });
+        return label;
+      };
+      const warningLabel = `${await visibleLabel(1)}, ${warning}`;
+      await expect(transcription).toHaveAccessibleName(warningLabel);
+      await transcription.hover();
+      await expect(page.locator("[data-slot=tooltip-popup]")).toContainText(
+        "ElevenLabs",
+      );
+      await page.mouse.move(0, 0);
+      await tabs.first().focus();
+      for (let index = 0; index < 5; index += 1) {
+        const tab = tabs.nth(index);
+        if (index > 0) {
+          await page.keyboard.press(
+            language === "ar" ? "ArrowLeft" : "ArrowRight",
+          );
+          await expect(tab).toBeFocused();
+          await page.keyboard.press(index % 2 === 0 ? "Enter" : "Space");
+        }
+        await expect(tab).toHaveAttribute("aria-selected", "true");
+        // The scroller rounds its offset to whole pixels. Check the
+        // complete label, independent of the tab's fractional border.
+        await expect(tab).toBeInViewport();
+        await expect
+          .poll(async () =>
+            tab.evaluate((element) => {
+              const strip = element.parentElement?.getBoundingClientRect();
+              const range = document.createRange();
+              range.selectNodeContents(element);
+              const label = range.getBoundingClientRect();
+              return (
+                strip !== undefined &&
+                label.left >= strip.left &&
+                label.right <= strip.right
+              );
+            }),
+          )
+          .toBe(true);
+        const panel = page.getByRole("tabpanel");
+        await expect(panel).toHaveAccessibleName(
+          index === 1 ? warningLabel : await visibleLabel(index),
+        );
+        await expect(
+          transcription.locator("span[aria-hidden=true]"),
+        ).toBeInViewport();
+        if (index === 1) {
+          await expect(panel.getByRole("alert")).toBeVisible();
+          if (language === "en") {
+            await expect(panel.getByText("Outside your region")).toBeVisible();
+            await expect(
+              panel.getByRole("combobox", { name: "Transcription model" }),
+            ).toHaveAccessibleDescription(/Outside your region.*ElevenLabs/u);
+          }
+        }
+        await expect(
+          panel.locator("[data-slot=settings-row]").first(),
+        ).toBeVisible();
+      }
+      const input = page.getByRole("tabpanel").getByRole("textbox").first();
+      await input.fill("Libeň");
+      await tabs.first().click();
+      await tabs.last().click();
+      await expect(input).toHaveValue("Libeň");
+    });
+  }
+}
+
+test("dictation phrase help opens from the keyboard without changing the setting", async ({
+  page,
+}) => {
+  await openSettingsWindow(page, "dictation", {
+    language: "en",
+    platform: "mac",
+    scheme: "light",
+  });
+  const name = "Finish by voice";
+  const toggle = page.getByRole("switch", { name, exact: true });
+  const help = page.getByRole("button", { name, exact: true });
+  await expect(toggle).toHaveAccessibleDescription(/One phrase per line/u);
+  await help.focus();
+  await page.keyboard.press("Enter");
+  const card = page.locator("[data-slot=dotted-detail-card]");
+  await expect(card).toContainText("One phrase per line");
+  await page.keyboard.press("Escape");
+  await expect(card).toBeHidden();
+  await expect(help).toBeFocused();
+  await expect(toggle).toBeChecked();
+});

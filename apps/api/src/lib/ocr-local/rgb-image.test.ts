@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -47,7 +47,7 @@ describe("OCR RGB image primitives", () => {
     ).toEqual(new Uint8Array([10, 20, 30, 40, 50, 60]));
   });
 
-  test("preserves every valid image under an identity resize", () => {
+  test("preserves every valid image under an identity resize", async () => {
     const image = fc
       .tuple(fc.integer({ min: 1, max: 8 }), fc.integer({ min: 1, max: 8 }))
       .chain(([width, height]) =>
@@ -58,7 +58,7 @@ describe("OCR RGB image primitives", () => {
           })
           .map((data) => ({ data, width, height })),
       );
-    assertProperty(
+    await assertProperty(
       "preserves every valid image under an identity resize",
       fc.property(image, ({ data, height, width }) => {
         expect(

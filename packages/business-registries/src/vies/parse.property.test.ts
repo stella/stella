@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -31,8 +31,8 @@ const response = fc.record({
 
 test(
   "validation responses retain source dates and expose a typed status",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "validation responses retain source dates and expose a typed status",
       fc.property(response, registryExtras, (raw, extra) => {
         const vatNumber = { country: "DE", vat: "136695976" };
@@ -69,7 +69,7 @@ test(
   async () => {
     await assertProperty(
       "JSON boundary rejects missing and mistyped response fields with registry errors",
-      fc.asyncProperty(response, async (raw) => {
+      fc.property(response, async (raw) => {
         const original = await expectRegistryResponse(raw, async () =>
           validateVat("DE136695976", { observer: "unobserved" }),
         );
@@ -99,8 +99,8 @@ test(
 
 test(
   "participant lookup only reads explicitly declared country rules",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "participant lookup only reads explicitly declared country rules",
       fc.property(registryString, (country) => {
         expect(isViesParticipant(country)).toBe(

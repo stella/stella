@@ -1171,12 +1171,41 @@ const isKnownEnvName = (name: string) =>
   AMBIENT_ENV_KEYS.has(name) ||
   /^(?:ACTIONS_|BUN_|GITHUB_|INPUT_|npm_|RAILWAY_|RUNNER_)/u.test(name);
 
+const reportUncataloged = (usages: readonly EnvUsage[]) => {
+  const unique = new Map(
+    usages.map((usage) => [`${usage.file}:${usage.line}:${usage.name}`, usage]),
+  );
+  for (const { file, line, name } of unique.values()) {
+    console.error(`${file}:${line}: uncataloged env ${name}`);
+  }
+  return unique.size === 0;
+};
+
+const uncatalogedUsages = (file: string, text: string) =>
+  findEnvUsages(file, text).filter(({ name }) => !isKnownEnvName(name));
+
+const isAuditedFile = (file: string) =>
+  !isIgnoredAuditPath(file) && !AUDIT_IGNORE_FILES.has(file);
+
+/** The audit's per-file half: a deleted file reads nothing. */
+export const uncatalogedUsagesIn = (root: string, files: readonly string[]) =>
+  files
+    .filter(
+      (file) =>
+        isAuditedFile(file) &&
+        AUDIT_GLOBS.some((pattern) => new Bun.Glob(pattern).match(file)) &&
+        existsSync(path.join(root, file)),
+    )
+    .flatMap((file) =>
+      uncatalogedUsages(file, readFileSync(path.join(root, file), "utf-8")),
+    );
+
 const auditEnvironment = async () => {
   const files = new Set<string>();
   for (const pattern of AUDIT_GLOBS) {
     const glob = new Bun.Glob(pattern);
     for await (const file of glob.scan({ cwd: REPO_ROOT, onlyFiles: true })) {
-      if (!isIgnoredAuditPath(file) && !AUDIT_IGNORE_FILES.has(file)) {
+      if (isAuditedFile(file)) {
         files.add(file);
       }
     }
@@ -1218,10 +1247,7 @@ const auditEnvironment = async () => {
   const context = { envModules, rustEnvHelpers, sources: texts };
   const reads = new Set<string>();
   for (const [file, text] of texts) {
-    pushEach(
-      unknown,
-      findEnvUsages(file, text).filter(({ name }) => !isKnownEnvName(name)),
-    );
+    pushEach(unknown, uncatalogedUsages(file, text));
     if (file.endsWith(".rs") && isReaderSource(file)) {
       pushEach(
         unknown,
@@ -1269,22 +1295,11 @@ const auditEnvironment = async () => {
   if (unread.length === 0) {
     console.log("Every schema key has a reader.");
   }
-  const unique = [
-    ...new Map(
-      unknown.map((usage) => [
-        `${usage.file}:${usage.line}:${usage.name}`,
-        usage,
-      ]),
-    ).values(),
-  ];
-  if (unique.length === 0) {
-    console.log("All static environment-variable reads are cataloged.");
-    return unread.length === 0;
+  if (!reportUncataloged(unknown)) {
+    return false;
   }
-  for (const usage of unique) {
-    console.error(`${usage.file}:${usage.line}: uncataloged env ${usage.name}`);
-  }
-  return false;
+  console.log("All static environment-variable reads are cataloged.");
+  return unread.length === 0;
 };
 
 const sourceLabel = (name: string, fileValues: Record<string, string>) => {
@@ -1696,6 +1711,14 @@ const main = async () => {
     }
     return;
   }
+  if (command === "usages") {
+    if (
+      !reportUncataloged(uncatalogedUsagesIn(REPO_ROOT, process.argv.slice(3)))
+    ) {
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (command === "audit") {
     if (!(await auditEnvironment())) {
       process.exitCode = 1;
@@ -1725,7 +1748,7 @@ const main = async () => {
     }
     return;
   }
-  console.error("Usage: env-tool.ts <generate|check|audit|doctor>");
+  console.error("Usage: env-tool.ts <generate|check|audit|usages|doctor>");
   process.exitCode = 1;
 };
 

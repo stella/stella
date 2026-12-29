@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { parseSkillFile } from "@stll/skills/frontmatter";
@@ -51,10 +51,10 @@ describe("renderSkillFile", () => {
     expect(skillFileName("contract-review")).toBe("contract-review");
   });
 
-  test("reads back to the columns it was written from", () => {
+  test("reads back to the columns it was written from", async () => {
     const text = fc.string({ maxLength: 40 });
     const nonBlank = text.filter((value) => value.trim().length > 0);
-    assertProperty(
+    await assertProperty(
       "reads back to the columns it was written from",
       fc.property(
         fc.record({

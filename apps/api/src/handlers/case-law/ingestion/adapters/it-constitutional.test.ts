@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -196,13 +196,13 @@ test("annual nested ZIPs replay distinct records with provenance and a dated dec
   expect((await opened.read(2002)).isErr()).toBe(true);
 });
 
-test("ita-constitutional-mixed-text", () => {
+test("ita-constitutional-mixed-text", async () => {
   const segment = fc
     .array(fc.constantFrom("è", "a", " ", "\n", "&", "<", "§", "名"), {
       maxLength: 30,
     })
     .map((chars) => chars.join(""));
-  assertProperty(
+  await assertProperty(
     "ita-constitutional-mixed-text",
     fc.property(fc.array(segment, { minLength: 1, maxLength: 12 }), (parts) => {
       const xml = parts
@@ -252,7 +252,7 @@ test("ita-constitutional-ast-replay", async () => {
     .map((chars) => chars.join(""));
   await assertProperty(
     "ita-constitutional-ast-replay",
-    fc.asyncProperty(
+    fc.property(
       fc.array(part, { minLength: 2, maxLength: 8 }),
       part,
       async (parts, tail) => {
@@ -520,7 +520,7 @@ test("ita-constitutional-provision-lists", async () => {
     itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing Italian replay");
   await assertProperty(
     "ita-constitutional-provision-lists",
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         lead: fc.constantFrom("artt.", "articoli", "Artt."),
         first: qualified,
@@ -677,7 +677,7 @@ test("ita-constitutional-linear-citation-metadata", async () => {
   await checkSize(10_000);
   await assertProperty(
     "ita-constitutional-linear-citation-metadata",
-    fc.asyncProperty(fc.integer({ min: 1, max: 512 }), checkSize),
+    fc.property(fc.integer({ min: 1, max: 512 }), checkSize),
     { numRuns: 25 },
   );
 });
@@ -702,7 +702,7 @@ test("ita-constitutional-exposed-citation-spans", async () => {
   });
   await assertProperty(
     "ita-constitutional-exposed-citation-spans",
-    fc.asyncProperty(
+    fc.property(
       whitespace,
       async ({ leading, inside, beforeLaw, between, comma }) => {
         const citation = `artt.${inside}2 e 3, commi 1 e 2${comma}${beforeLaw}della legge n. 12/1999`;
@@ -797,8 +797,8 @@ test("Italian references retain individual list and range spans and reversible X
   });
 });
 
-test("ita-constitutional-key", () => {
-  assertProperty(
+test("ita-constitutional-key", async () => {
+  await assertProperty(
     "ita-constitutional-key",
     fc.property(
       fc.integer({ min: 1, max: 9999 }),
@@ -1135,13 +1135,13 @@ test("ita-constitutional-linear-massima-headers", async () => {
   await checkSize(10_000);
   await assertProperty(
     "ita-constitutional-linear-massima-headers",
-    fc.asyncProperty(fc.integer({ min: 1, max: 128 }), checkSize),
+    fc.property(fc.integer({ min: 1, max: 128 }), checkSize),
     { numRuns: 10 },
   );
 });
 
-test("ita-constitutional-identity-bounds", () => {
-  assertProperty(
+test("ita-constitutional-identity-bounds", async () => {
+  await assertProperty(
     "ita-constitutional-identity-bounds",
     fc.property(
       fc.integer({ min: 5, max: 40_960 }),

@@ -237,7 +237,7 @@ describe("extractMcpSession", () => {
         workspace_ids: ["workspace_1"],
       }),
     ).toEqual({
-      credential: { runId: "run_123", type: "agent_run" },
+      credential: { place: "computer", runId: "run_123", type: "agent_run" },
       organizationId: "org_123",
       scopes: ["stella:read"],
       userId: "user_123",

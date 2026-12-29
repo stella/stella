@@ -3,6 +3,7 @@
 import { useId } from "react";
 import type * as React from "react";
 
+import { CircleIcon } from "../icons";
 import { cn } from "../lib/utils";
 import {
   List,
@@ -24,6 +25,31 @@ import type { ListGroupTitleTone } from "./list-shell";
  * `SettingsPanel` on the same surface. No Base UI and no popup, so a pending
  * view draws the same section and rows the page that loads does.
  */
+
+/** Marks the saved choice when opening an alternative only starts setup. */
+export const SettingsSelectionMark = ({
+  selected,
+  selectedLabel,
+}: {
+  selected: boolean;
+  selectedLabel: string;
+}) => (
+  <>
+    <span
+      aria-hidden="true"
+      className="grid size-5 shrink-0 place-items-center"
+    >
+      {selected ? (
+        <span className="border-foreground bg-foreground grid size-4 place-items-center rounded-full border-4">
+          <span className="bg-background size-1.5 rounded-full" />
+        </span>
+      ) : (
+        <CircleIcon className="text-muted-foreground size-5" />
+      )}
+    </span>
+    {selected && <span className="sr-only">{selectedLabel}</span>}
+  </>
+);
 
 type SettingsSectionProps = Omit<React.ComponentProps<"section">, "title"> & {
   /** The section's name; none when the page header already names it. */
@@ -114,19 +140,20 @@ const FOOTER_PAST_MEDIA_CLASS = {
 } as const satisfies Record<SettingsRowDepth, string>;
 
 /**
- * How the control sits in a narrow window. `end`: at the end of the row,
- * beside the text while it fits (a switch, an action). `fill`: on a line of
- * its own from the text's start edge to the row's end, its first part taking
- * the width (a value with its action after it). A field or a picker fills
- * without being asked to. In a wide window all sit at the end of the row.
+ * In a narrow window, a field or picker takes its own line by default.
+ * A short value or chooser stays beside its name when it fits. Use fill
+ * for a group that always needs a full line, such as an ID with Copy.
  */
-type SettingsRowControl = "end" | "fill";
+// Keep the original end option for callers that request it explicitly.
+type SettingsRowControl = "field" | "value" | "fill" | "end";
 
 const FIELD_FILLS_CLASS =
   "max-sm:has-[[data-slot=select-trigger],input:not([type=checkbox],[type=radio],[type=file])]:w-full max-sm:has-[[data-slot=select-trigger],input:not([type=checkbox],[type=radio],[type=file])]:*:first:min-w-24 max-sm:has-[[data-slot=select-trigger],input:not([type=checkbox],[type=radio],[type=file])]:*:first:flex-1";
 
 const ROW_CONTROL_CLASS = {
+  field: FIELD_FILLS_CLASS,
   end: FIELD_FILLS_CLASS,
+  value: "",
   // The first part keeps a readable width; actions with no room wrap.
   fill: "max-sm:w-full max-sm:*:first:min-w-24 max-sm:*:first:flex-1",
 } as const satisfies Record<SettingsRowControl, string>;
@@ -175,7 +202,7 @@ type SettingsRowProps = SettingsRowInteraction & {
 const SettingsRow = (props: SettingsRowProps) => {
   const {
     children,
-    control = "end",
+    control = "field",
     depth = "top",
     description,
     disabled = false,
@@ -194,7 +221,7 @@ const SettingsRow = (props: SettingsRowProps) => {
   const text = (
     <>
       <span
-        className="text-foreground max-w-full self-start text-sm font-medium text-pretty wrap-break-word"
+        className="text-foreground max-w-full self-start text-sm font-medium text-pretty wrap-break-word [&_[data-slot=dotted-detail]]:text-inherit"
         data-slot="settings-row-title"
         dir="auto"
         id={ids?.label}

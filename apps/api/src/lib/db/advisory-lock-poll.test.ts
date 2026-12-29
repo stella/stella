@@ -4,6 +4,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   type AdvisoryLockLine,
+  callGivingWay,
   jitteredAdvisoryLockPollMs,
   maxAdvisoryLockPollMs,
   pollAdvisoryLock,
@@ -23,6 +24,143 @@ const fakeTime = () => {
     },
   };
 };
+
+describe("callGivingWay", () => {
+  /** Answers each question in turn, then ends the call through `answered`. */
+  const questions = (answers: readonly (boolean | Error)[]) => {
+    const remaining = [...answers];
+    const answered = Promise.withResolvers<undefined>();
+    const failures: unknown[] = [];
+    return {
+      answered: answered.promise,
+      failures,
+      options: {
+        captureQuestionFailure: async (failure: unknown) => {
+          failures.push(failure);
+          await Promise.resolve();
+        },
+        isWaitedFor: async () => {
+          const answer = remaining.shift() ?? false;
+          if (remaining.length === 0) {
+            answered.resolve(undefined);
+          }
+          return answer instanceof Error
+            ? await Promise.reject(answer)
+            : await Promise.resolve(answer);
+        },
+        pause: async () => await Promise.resolve(),
+      },
+    };
+  };
+  const untilStopped = async (stop: AbortSignal) => {
+    const stopped = Promise.withResolvers<undefined>();
+    stop.addEventListener("abort", () => {
+      stopped.resolve(undefined);
+    });
+    await stopped.promise;
+  };
+
+  test("stops the call for a waiter and returns once it has ended", async () => {
+    const { options } = questions([false, true]);
+    const events: string[] = [];
+    const outcome = await callGivingWay({
+      ...options,
+      call: async (stop) => {
+        await untilStopped(stop);
+        events.push("call ended");
+        stop.throwIfAborted();
+      },
+    });
+    events.push("returned");
+    expect(outcome).toEqual({ status: "gave-way" });
+    expect(events).toEqual(["call ended", "returned"]);
+  });
+
+  test("keeps an answer that was complete when the stop came", async () => {
+    const { options } = questions([true]);
+    const outcome = await callGivingWay({
+      ...options,
+      call: async (stop) => {
+        await untilStopped(stop);
+        return "complete";
+      },
+    });
+    expect(outcome).toEqual({ status: "settled", value: "complete" });
+  });
+
+  test("a question that fails is recorded once and stops nothing", async () => {
+    const lost = new TypeError("The question failed");
+    const { answered, failures, options } = questions([lost, lost, lost]);
+    const outcome = await callGivingWay({
+      ...options,
+      call: async (stop) => {
+        await answered;
+        return stop.aborted;
+      },
+    });
+    expect(outcome).toEqual({ status: "settled", value: false });
+    expect(failures).toEqual([lost]);
+  });
+
+  test("a call that fails while nobody waits fails as itself", async () => {
+    const refused = new TypeError("The provider refused");
+    const { options } = questions([]);
+    const failure = await rejectionOf(
+      callGivingWay({
+        ...options,
+        call: async () => await Promise.reject(refused),
+      }),
+    );
+    expect(failure).toBe(refused);
+  });
+
+  test("a call that fails while a question is under way fails as itself", async () => {
+    const refused = new TypeError("The provider refused");
+    const asking = Promise.withResolvers<undefined>();
+    const callEnded = Promise.withResolvers<undefined>();
+    const failure = await rejectionOf(
+      callGivingWay({
+        call: async () => {
+          await asking.promise;
+          return await Promise.reject(refused);
+        },
+        captureQuestionFailure: async () => await Promise.resolve(),
+        // Its answer comes only after the call has failed.
+        isWaitedFor: async () => {
+          asking.resolve(undefined);
+          await callEnded.promise;
+          return true;
+        },
+        pause: async (_milliseconds, ended) => {
+          ended.addEventListener("abort", () => {
+            callEnded.resolve(undefined);
+          });
+          await Promise.resolve();
+        },
+      }),
+    );
+    expect(failure).toBe(refused);
+  });
+
+  test("asks nothing after the call has ended", async () => {
+    let asked = 0;
+    const outcome = await callGivingWay({
+      call: async () => await Promise.resolve("done"),
+      captureQuestionFailure: async () => await Promise.resolve(),
+      isWaitedFor: async () => {
+        asked += 1;
+        return await Promise.resolve(true);
+      },
+      // As the real pause: it ends with the call, by rejecting.
+      pause: async (_milliseconds, ended) => {
+        await untilStopped(ended);
+        ended.throwIfAborted();
+      },
+    });
+    expect(outcome).toEqual({ status: "settled", value: "done" });
+    expect(asked).toBe(0);
+  });
+});
 
 describe("pollAdvisoryLock", () => {
   test("a free lock is taken at the first try without sleeping", async () => {

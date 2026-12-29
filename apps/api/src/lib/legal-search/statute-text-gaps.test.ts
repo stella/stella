@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Block } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN, TEXT_GAP_KINDS } from "@stll/legal-ast/inline";
@@ -45,8 +45,8 @@ const LONGEST_MARKER = Math.max(
 );
 
 describe("a statute text served to a model", () => {
-  test("windows put together are the whole text, each gap marked once and in one window", () => {
-    assertProperty(
+  test("windows put together are the whole text, each gap marked once and in one window", async () => {
+    await assertProperty(
       "windows put together are the whole text, each gap marked once and in one window",
       fc.property(
         textArbitrary,
@@ -77,8 +77,8 @@ describe("a statute text served to a model", () => {
     );
   });
 
-  test("words quoted from a served text are the stored words again", () => {
-    assertProperty(
+  test("words quoted from a served text are the stored words again", async () => {
+    await assertProperty(
       "words quoted from a served text are the stored words again",
       fc.property(textArbitrary, (part) => {
         expect(storedExcerpt(servedText(part))).toBe(part.text);
@@ -87,7 +87,7 @@ describe("a statute text served to a model", () => {
     );
   });
 
-  test("any text and gaps placeGaps can return stay within window bounds for any limit >= 1", () => {
+  test("any text and gaps placeGaps can return stay within window bounds for any limit >= 1", async () => {
     const placedByPlaceGapsArb = fc
       .record({
         textParts: fc.array(fc.string({ maxLength: 25 }), {
@@ -112,7 +112,7 @@ describe("a statute text served to a model", () => {
         return placeGaps(text, [block]);
       });
 
-    assertProperty(
+    await assertProperty(
       "any text and gaps placeGaps can return stay within window bounds for any limit >= 1",
       fc.property(
         placedByPlaceGapsArb,

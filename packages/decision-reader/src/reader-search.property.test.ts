@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -221,9 +221,9 @@ const wordScanResults = (
 };
 
 describe("indexed reader search", () => {
-  test("random citation run splits preserve its text and choose one badge owner", () => {
+  test("random citation run splits preserve its text and choose one badge owner", async () => {
     const citation = "sp.\u00a0zn. II. ÚS 1852/22";
-    assertProperty(
+    await assertProperty(
       "random citation run splits preserve its text and choose one badge owner",
       fc.property(
         fc.uniqueArray(fc.integer({ min: 1, max: citation.length - 1 }), {
@@ -251,8 +251,8 @@ describe("indexed reader search", () => {
     );
   });
 
-  test("indexed search marks exactly what a scan of the folded text marks", () => {
-    assertProperty(
+  test("indexed search marks exactly what a scan of the folded text marks", async () => {
+    await assertProperty(
       "indexed search marks exactly what a scan of the folded text marks",
       fc.property(piecesArb, queryArb, (pieces, query) => {
         const piecesBefore = structuredClone(pieces);
@@ -271,8 +271,8 @@ describe("indexed reader search", () => {
    * The results table marks a headnote with `queryMarkRanges`; the reader
    * marks the decision with its index. Same text, same query, same runs.
    */
-  test("the reader's find marks exactly what a headnote mark marks", () => {
-    assertProperty(
+  test("the reader's find marks exactly what a headnote mark marks", async () => {
+    await assertProperty(
       "the reader's find marks exactly what a headnote mark marks",
       fc.property(piecesArb, queryArb, (pieces, query) => {
         const index = createReaderSearchIndex(pieces);

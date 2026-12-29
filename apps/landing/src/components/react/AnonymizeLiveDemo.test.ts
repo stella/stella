@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { escapeRegExp } from "@stll/text-normalize";
@@ -120,8 +120,8 @@ const originalText = fc
   .array(characters, { maxLength: 8 })
   .map((parts) => parts.join(""));
 
-test("demo engine agrees with longest-first scalar regex oracle", () => {
-  assertProperty(
+test("demo engine agrees with longest-first scalar regex oracle", async () => {
+  await assertProperty(
     "demo engine agrees with longest-first scalar regex oracle",
     fc.property(
       demoText,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_UNDECIDED_REASONS } from "@stll/api-contract/ai-decision-provider";
 import type { ResolvedAiCondition } from "@stll/docx-engine/resolve-ai-conditions";
@@ -108,8 +108,8 @@ const undecided = (
 });
 
 describe("template fill completion policy", () => {
-  test("a fill is complete iff every diagnostic it carries is non-blocking", () => {
-    assertProperty(
+  test("a fill is complete iff every diagnostic it carries is non-blocking", async () => {
+    await assertProperty(
       "a fill is complete iff every diagnostic it carries is non-blocking",
       fc.property(
         diagnosticsArbitrary,

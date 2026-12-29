@@ -15,6 +15,7 @@ import {
 } from "@/api/lib/db/service-client-contract";
 import type {
   McpAuthenticationError,
+  McpRunEndedError,
   McpTokenVerificationError,
 } from "@/api/mcp/errors";
 
@@ -87,7 +88,10 @@ export const verifyOAuthToken = async (
     admissionOptions,
   }: VerifyOAuthTokenOptions,
 ): Promise<
-  Result<VerifiedOAuthToken, McpAuthenticationError | McpTokenVerificationError>
+  Result<
+    VerifiedOAuthToken,
+    McpAuthenticationError | McpRunEndedError | McpTokenVerificationError
+  >
 > => {
   const verified = await Result.tryPromise({
     // Inside the try: an auth server that cannot be built is a verification

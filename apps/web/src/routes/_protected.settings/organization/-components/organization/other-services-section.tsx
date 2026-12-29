@@ -1,15 +1,23 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import {
+  DeepLLogoIcon,
+  JinaLogoIcon,
+  TavilyLogoIcon,
+} from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
-import { Trash2Icon } from "@stll/ui/icons";
+import { DottedDetail } from "@stll/ui/dotted-detail";
+import { ChevronDownIcon, ChevronRightIcon, Trash2Icon } from "@stll/ui/icons";
 import { settingsRowIds } from "@stll/ui/settings";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { SecretInput } from "@/components/secret-input";
+import { StellaMark } from "@/components/stella-mark";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { deepLConfigOptions } from "@/lib/deepl/queries";
 import { queryView } from "@/lib/query-view.logic";
@@ -105,6 +113,19 @@ const WebSearchKeyRow = ({
     );
   }
   const config = view.items[kind];
+  if (kind === "fetch" && !config.platformFallback) {
+    return (
+      <NativeReader
+        controller={controller}
+        notice={<QueryViewFeedback view={view} />}
+        stored={
+          config.configured
+            ? { type: "own", masked: config.apiKeyMasked }
+            : { type: "none" }
+        }
+      />
+    );
+  }
   const withoutOwnKey = config.platformFallback ? "shared" : "none";
   return (
     <ServiceKeyRow
@@ -135,30 +156,146 @@ type ServiceKeyRowProps = {
   notice: ReactNode;
 };
 
+// A saved external key can still be managed after switching to the built-in
+// reader. It is not evidence that the deployment selected that reader.
+const NativeReader = ({
+  controller,
+  notice,
+  stored,
+}: Omit<ServiceKeyRowProps, "copy">) => {
+  const t = useTranslations();
+  const [open, setOpen] = useState(false);
+  const copy = WEB_SEARCH_KEYS.fetch;
+  const title = t(copy.job);
+  const detail = t("settings.organization.aiPage.nativeReader");
+  const manage =
+    stored.type === "own" || controller.draft.action !== "untouched";
+  return (
+    <ServiceKeyFrame
+      copy={{ ...copy, name: "stella" }}
+      media={<StellaMark className="size-5" />}
+      title={
+        <DottedDetail title={title} detail={detail}>
+          <span className="text-foreground font-medium">{title}</span>
+        </DottedDetail>
+      }
+      footer={
+        <>
+          {notice}
+          {manage && open && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <span className="me-auto text-sm">{copy.name}</span>
+              <ServiceKeyControls
+                controller={controller}
+                copy={copy}
+                stored={stored}
+              />
+            </div>
+          )}
+          <AISettingsSectionFeedback feedback={controller.feedback} />
+        </>
+      }
+    >
+      {manage ? (
+        <span className="-me-2">
+          <Button
+            variant="muted"
+            size="sm"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {t("settings.organization.aiPage.keyless")}
+            <ChevronDownIcon aria-hidden="true" className="size-4" />
+          </Button>
+        </span>
+      ) : (
+        <span className="text-muted-foreground text-sm">
+          {t("settings.organization.aiPage.keyless")}
+        </span>
+      )}
+    </ServiceKeyFrame>
+  );
+};
+
+const marks = {
+  stella: StellaMark,
+  DeepL: DeepLLogoIcon,
+  Tavily: TavilyLogoIcon,
+  Jina: JinaLogoIcon,
+};
+
 const ServiceKeyRow = ({
   controller,
   copy,
   notice,
   stored,
-}: ServiceKeyRowProps) => (
-  <ServiceKeyFrame
-    // With no key yet, the row holds only the action that adds one.
-    control={
-      controller.draft.action === "untouched" && stored.type === "none"
-        ? "end"
-        : "fill"
-    }
-    copy={copy}
-    footer={
+}: ServiceKeyRowProps) => {
+  const t = useTranslations();
+  const [open, setOpen] = useState(false);
+  const Mark = marks[copy.name];
+  const job = t(copy.job);
+  const detail =
+    copy.name === "Tavily" ? (
       <>
-        {notice}
-        <AISettingsSectionFeedback feedback={controller.feedback} />
+        {t(copy.description)} {t("webSearch.settings.description")}
       </>
-    }
-  >
+    ) : (
+      t(copy.description)
+    );
+  const hasDetails =
+    stored.type !== "none" && controller.draft.action === "untouched";
+  const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
+  const savedStatus =
+    copy.name === "Tavily" ? t("common.saved") : t("common.connected");
+  const sharedStatus =
+    copy.id === WEB_SEARCH_KEYS.fetch.id
+      ? t("settings.organization.aiPage.keyless")
+      : t("settings.organization.aiPage.viaStella");
+  const status = stored.type === "own" ? savedStatus : sharedStatus;
+  const controls = (
     <ServiceKeyControls controller={controller} copy={copy} stored={stored} />
-  </ServiceKeyFrame>
-);
+  );
+  return (
+    <ServiceKeyFrame
+      media={<Mark aria-hidden="true" className="size-5" />}
+      title={
+        <DottedDetail title={job} detail={detail}>
+          <span className="text-foreground font-medium">{job}</span>
+        </DottedDetail>
+      }
+      control={controller.draft.action === "untouched" ? "end" : "fill"}
+      copy={copy}
+      footer={
+        <>
+          {hasDetails && open && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {controls}
+            </div>
+          )}
+          {notice}
+          <AISettingsSectionFeedback feedback={controller.feedback} />
+        </>
+      }
+    >
+      {hasDetails ? (
+        <span className="-me-2">
+          <Button
+            variant="muted"
+            size="sm"
+            aria-expanded={open}
+            aria-describedby={settingsRowIds(copy.id).label}
+            onClick={() => setOpen(!open)}
+          >
+            {status}
+            <Chevron aria-hidden="true" className="size-4 rtl:-scale-x-100" />
+          </Button>
+        </span>
+      ) : (
+        controls
+      )}
+    </ServiceKeyFrame>
+  );
+};
 
 const ServiceKeyControls = ({
   controller: { disabled, draft, onCancel, onChange, onEdit, onRemove },
@@ -233,18 +370,13 @@ const ServiceKeyControls = ({
               )}
             </>
           )}
-          {stored.type === "shared" && (
-            <span className="text-muted-foreground text-xs">
-              {t("settings.organization.aiPage.sharedKey")}
-            </span>
-          )}
           <Button
             aria-describedby={ids.label}
             disabled={disabled}
             disabledReason={saving}
             onClick={onEdit}
             size="sm"
-            variant="ghost"
+            variant="outline"
           >
             {stored.type === "own"
               ? t("organization.aiConfig.replaceKey")

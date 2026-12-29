@@ -95,10 +95,10 @@
         "title": "Un agente AI che lavora su pratiche, file e strumenti."
       },
       "anonymization": {
-        "blurb": "Rimuovi nomi, organizzazioni e dati identificativi prima che il materiale arrivi all’AI, direttamente da chat e revisione dei documenti, con un risultato anonimizzato che puoi verificare prima di procedere.",
+        "blurb": "Sostituisce i nomi, le organizzazioni e i dati identificativi che trova. Verifichi il risultato prima di inviarlo.",
         "discover": "Scopri l’anonimizzazione",
         "eyebrow": "Anonimizzazione",
-        "title": "Prepara il materiale per l’AI senza esporre i dati identificativi."
+        "title": "Sostituisci nomi e altri dati prima che l’AI li veda."
       },
       "cli-mcp": {
         "blurb": "Cerca, leggi e lavora con stella dalla riga di comando o da qualsiasi client compatibile con MCP. Le due interfacce condividono lo stesso registro delle funzionalità, gli stessi permessi e i dati dello spazio di lavoro.",
@@ -207,7 +207,7 @@
       "sections": {
         "0": {
           "bullets": {
-            "0": "Chatta su pratiche, documenti e contatti in un’unica conversazione",
+            "0": "Pratiche, documenti e contatti in un’unica chat",
             "1": "Porta dati di società e registri nella stessa conversazione",
             "2": "Affida una revisione tabellare all’agente AI per le domande successive"
           },
@@ -248,8 +248,8 @@
       },
       "capabilities": {
         "0": {
-          "body": "Rimuove nomi, organizzazioni e dati identificativi prima che il materiale arrivi a un passaggio AI.",
-          "title": "Tiene fuori i dati identificativi"
+          "body": "Sostituisce i nomi, le organizzazioni e i dati identificativi che trova.",
+          "title": "Sostituisce nomi e altri dati"
         },
         "1": {
           "body": "Funziona direttamente in chat e nella revisione dei documenti, senza uno strumento a parte.",
@@ -265,7 +265,7 @@
         }
       },
       "cta": {
-        "heading": "Tieni i dati identificativi fuori dai tuoi flussi di lavoro con l’AI."
+        "heading": "Prima l’anonimizzazione, poi l’AI."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "L’anonimizzazione è già disponibile?"
         },
         "1": {
-          "answer": "A preparare il materiale per i flussi di lavoro con l’AI senza esporre nomi, organizzazioni o dati identificativi, lasciando il risultato anonimizzato disponibile per la verifica.",
+          "answer": "A preparare il materiale per l’AI. Sostituisce i nomi e gli altri dati che trova, e tu verifichi il risultato prima di inviarlo.",
           "question": "A che cosa serve?"
         }
       },
-      "metaDescription": "Rimuovi nomi, organizzazioni e dati identificativi prima che il materiale arrivi all’AI, da chat e revisione dei documenti, con un risultato da verificare.",
+      "metaDescription": "Sostituisce i nomi, le organizzazioni e i dati identificativi che trova. In chat e nella revisione dei documenti. Verifichi il risultato prima di inviarlo.",
       "metaTitle": "Anonimizzazione di documenti per l’AI legale | stella",
       "quickAnswer": {
-        "answer": "Rimuove nomi, organizzazioni e dati identificativi prima che il materiale entri in un flusso di lavoro con l’AI e ti mostra il risultato anonimizzato, così confermi ciò che esce dalla pratica. È integrata direttamente nella chat e nella revisione dei documenti.",
+        "answer": "Prima che il materiale arrivi all’AI, stella sostituisce i nomi, le organizzazioni e i dati identificativi che trova e ti mostra il risultato da verificare. Funziona direttamente in chat e nella revisione dei documenti.",
         "question": "Che cos’è l’anonimizzazione in stella?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Tiene nomi, organizzazioni e dati identificativi fuori dai passaggi AI",
+            "0": "Sostituisce i nomi, le organizzazioni e i dati identificativi che trova",
             "1": "Pensata per i flussi di lavoro legali con l’AI, non per un generico mascheramento dei documenti",
             "2": "Lascia un documento anonimizzato da verificare prima del passaggio successivo"
           },
@@ -511,7 +511,7 @@
           "body": "Chatta su pratiche, file e fonti, con approvazioni e citazioni."
         },
         "product:anonymization": {
-          "body": "Prepara il materiale sensibile per l’AI senza esporre i dati identificativi."
+          "body": "Sostituisci nomi e altri dati nel materiale sensibile prima che l’AI lo veda."
         },
         "product:tabular-review": {
           "body": "Trasforma un insieme di documenti in una tabella di revisione nella pratica."
@@ -602,7 +602,7 @@
           "body": "Chatta su pratiche, file e fonti collegate, con approvazioni e anteprime delle fonti."
         },
         "product:anonymization": {
-          "body": "Prepara il materiale sensibile per l’AI senza esporre i dati identificativi."
+          "body": "Sostituisci nomi e altri dati nel materiale sensibile prima che l’AI lo veda."
         },
         "product:public-data": {
           "body": "Giurisprudenza ufficiale e registri delle imprese, portati in una pratica."
@@ -833,7 +833,7 @@
           "question": "Posso modificare i documenti Word in stella?"
         },
         "1": {
-          "answer": "Documenti, contatti, tabelle di revisione, conversazioni in chat e cronologia dei documenti. Tutto ciò che aggiungi a una pratica resta collegato ad essa, così il contesto c’è quando torni.",
+          "answer": "Documenti, contatti, tabelle di revisione, chat e cronologia dei documenti. Tutto ciò che aggiungi a una pratica resta collegato ad essa, così il contesto c’è quando torni.",
           "question": "Che cosa c’è dentro una pratica?"
         },
         "2": {

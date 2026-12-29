@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -745,7 +745,7 @@ if (!databaseUrl || !runPostgresTests) {
         try {
           await assertProperty(
             "interleaved receipts, claims, settlements, crashes and the backlog walk lose no task and settle none twice",
-            fc.asyncProperty(
+            fc.property(
               fc.array(opArbitrary, { minLength: 1, maxLength: 24 }),
               async (ops) => {
                 const indexId = await seedIndex(db, suite, ENTITIES_PER_RUN);

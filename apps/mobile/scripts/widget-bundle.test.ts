@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -140,7 +140,7 @@ const podfileContents = fc.oneof(
 test("widget Podfile generation preserves contents and reaches a fixed point", async () => {
   await assertProperty(
     "widget Podfile generation preserves contents and reaches a fixed point",
-    fc.asyncProperty(podfileContents, async (contents) => {
+    fc.property(podfileContents, async (contents) => {
       const config = { name: "stella", slug: "stella" };
       const expected = contents.includes(WIDGETS_BUNDLE_HOOK)
         ? contents

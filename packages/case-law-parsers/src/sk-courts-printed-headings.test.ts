@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { readPdfTextPages } from "@stll/case-law-parsers/court-pdf-text";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -107,7 +107,7 @@ describe("numbered reasons", () => {
     async ({ heading, numberType }) => {
       await assertProperty(
         "every number is the paragraph's own: $numberType numbers under $heading",
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.integer({ min: 1, max: 4 }), {
             minLength: 3,
             maxLength: 8,

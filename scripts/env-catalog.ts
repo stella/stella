@@ -257,6 +257,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "USAGE_ENFORCEMENT_ENABLED",
   "USE_MOCK_AI",
   "VISUAL_PREVIEW_FUNCTION_NAME",
+  "WEB_EXA_ENABLED",
 ]);
 
 const EXAMPLE_VALUES: Record<string, string> = {
@@ -759,7 +760,7 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
   SECURITY_EMAIL_FROM:
     "Optional verified sender address on a dedicated security-mail subdomain for OTPs, new-device notices, and account security alerts. Falls back to TRANSACTIONAL_EMAIL_FROM.",
   TRANSACTIONAL_EMAIL_FROM:
-    "Verified sender address used for transactional email (and security mail when SECURITY_EMAIL_FROM is unset).",
+    "Verified sender address used for transactional email (and security mail when SECURITY_EMAIL_FROM is unset). Holds one address, bare or as Name <address>; mail always shows the name stella.",
   TYPESAFE_API_KEY:
     "Instance decision model key (TypeSafe System One). An organization may set its own in AI settings; unset and without one, typed decisions fall back to the generative model.",
   TYPESAFE_MODEL:
@@ -1213,6 +1214,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   VITE_SELFHOST: ENV_CREDENTIAL_KIND.notCredential,
   VITE_SEO_INDEXABLE: ENV_CREDENTIAL_KIND.notCredential,
   VITE_TERMS_URL: ENV_CREDENTIAL_KIND.notCredential,
+  WEB_EXA_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   WEB_FETCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
   WEB_SEARCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
 } as const satisfies Record<
@@ -1529,6 +1531,10 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "STELLA_GENERATED_STORE",
   "STELLA_GENERATION_READS",
   "STELLA_MARKETING_CAPTURE",
+  // Operator-run migration service (apps/web/scripts/migrations/env.ts).
+  "STELLA_MIGRATION_CODE",
+  "STELLA_MIGRATION_ORIGIN",
+  "STELLA_MIGRATION_PORT",
   "STELLA_PGLITE_SNAPSHOT_CACHE_DIR",
   "STELLA_SEED_EMAIL_WORKSPACE_ID",
   "STELLA_SERVER_URL",

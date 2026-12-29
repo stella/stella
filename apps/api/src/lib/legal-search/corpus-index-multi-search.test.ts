@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -159,8 +159,8 @@ describe("splitting a multi-search at the body limit", () => {
     ]);
   });
 
-  test("searches keep their order, and only a search alone exceeds the limit", () => {
-    assertProperty(
+  test("searches keep their order, and only a search alone exceeds the limit", async () => {
+    await assertProperty(
       "searches keep their order, and only a search alone exceeds the limit",
       fc.property(
         fc.array(fc.integer({ min: 1, max: MULTI_SEARCH_MAX_BYTES / 2 + 10 }), {

@@ -10,8 +10,9 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { SkillDraftReview } from "@/features/knowledge/skill-changes/skill-draft-review";
 import { SkillReviewHeader } from "@/features/knowledge/skill-changes/skill-review-header";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { isMissingResourceError } from "@/lib/errors/route-resource";
 import { skillReviewOptions } from "@/lib/knowledge/queries";
-import { queryView } from "@/lib/query-view.logic";
+import { queryView, queryViewError } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
 import {
@@ -53,6 +54,9 @@ const MemberSkillChanges = ({ skillId }: { skillId: string }) => {
     useQuery(skillReviewOptions(user.activeOrganizationId, user.id, skillId)),
   );
   useQueryViewError(view, "MemberSkillChanges:query");
+  if (isMissingResourceError(queryViewError(view))) {
+    return <ToolEntryNotFound />;
+  }
   if (view.type === "pending") {
     return <SkillChangesPending />;
   }

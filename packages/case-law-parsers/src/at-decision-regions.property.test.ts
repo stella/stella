@@ -6,7 +6,7 @@
  * which closes only itself.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ParagraphRole } from "@stll/legal-ast/document-ast";
 import {
@@ -107,8 +107,8 @@ const lineArb: fc.Arbitrary<AtPrintedLine> = fc.oneof(
 );
 
 describe("Austrian decision regions", () => {
-  test("a paragraph never returns to a part the reader has left", () => {
-    assertProperty(
+  test("a paragraph never returns to a part the reader has left", async () => {
+    await assertProperty(
       "a paragraph never returns to a part the reader has left",
       fc.property(fc.array(lineArb, { maxLength: 40 }), (lines) => {
         const roles = readAtDecisionRoles(lines, [DOCKET]);

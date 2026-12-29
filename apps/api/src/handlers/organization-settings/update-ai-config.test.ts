@@ -35,6 +35,7 @@ import { decryptAIConfig as decryptAIConfigResult } from "@/api/lib/ai-config-cr
 import * as outbound from "@/api/lib/auth/authorized-outbound-fetch";
 import { toSafeId } from "@/api/lib/branded-types";
 import * as aggregateLock from "@/api/lib/db/aggregate-lock";
+import * as rateLimit from "@/api/lib/rate-limit/validate-provider-rate-limit";
 import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
@@ -85,6 +86,7 @@ const STORED_REVISION = aiConfigRevision(STORED_IV);
 // and the comparison under it.
 let lockedRow: Mock<typeof aggregateLock.withAggregateRowQuery>;
 beforeEach(() => {
+  spyOn(rateLimit, "consumeValidateProviderRateLimit").mockResolvedValue(true);
   lockedRow = spyOn(aggregateLock, "withAggregateRowQuery");
   lockedRow.mockImplementation(async () =>
     asTestRaw(

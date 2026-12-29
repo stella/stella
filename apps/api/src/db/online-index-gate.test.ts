@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Signal } from "@stll/db-load-gate/health";
 import {
@@ -314,8 +314,8 @@ describe("online index table lock blockers", () => {
     ).toEqual([]);
   });
 
-  test("a holder is a blocker exactly when one threshold is reached", () => {
-    assertProperty(
+  test("a holder is a blocker exactly when one threshold is reached", async () => {
+    await assertProperty(
       "a holder is a blocker exactly when one threshold is reached",
       fc.property(
         fc.record({
@@ -562,7 +562,7 @@ describe("online index gate", () => {
     );
     await assertProperty(
       "never starts below the configured floor and cancels within one poll after two real low readings",
-      fc.asyncProperty(
+      fc.property(
         fc.array(metric, { minLength: 3, maxLength: 12 }),
         async (sequence) => {
           const gateConfig = config();

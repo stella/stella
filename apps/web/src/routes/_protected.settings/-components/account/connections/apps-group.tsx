@@ -1,10 +1,7 @@
+import type { ReactNode } from "react";
 import { useState } from "react";
 
-import {
-  useMutation,
-  useQueryClient,
-  useSuspenseQuery,
-} from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
@@ -18,11 +15,14 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { ItemRow, RowsEmpty, RowsSection } from "@stll/ui/rows";
+import { DottedDetail } from "@stll/ui/dotted-detail";
+import { AppWindowIcon } from "@stll/ui/icons";
+import { ListItemStatus } from "@stll/ui/list";
+import { SettingsRow, SettingsSection } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
+import { VerifiedClientMark } from "@/components/oauth-consent/verified-client-mark";
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
-import { matchesConnectionQuery } from "@/lib/account/connections.logic";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -33,63 +33,158 @@ import {
   translateOAuthScopeEntry,
 } from "@/lib/oauth-scopes";
 import { FULL_DATE_MEDIUM_TIME_FORMAT } from "@/lib/relative-time";
-import type { ConnectedApp } from "@/routes/_protected.settings/-queries/connections";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 import {
-  connectedAppsKeys,
   connectedAppsOptions,
+  staleInactiveConnections,
 } from "@/routes/_protected.settings/-queries/connections";
 
-/** Apps the user let into their account (OAuth consents: Claude, Cursor, the
- * CLI). Access is summarised as a count; the full list opens on demand, so a
- * long scope list can never widen the row. */
-export type ConnectedAppsData = {
-  all: readonly ConnectedApp[];
-  visible: readonly ConnectedApp[];
-};
+import {
+  type AppGrant,
+  appList,
+  assistantFor,
+  needsSetup,
+} from "./app-list.logic";
+import { AssistantRow } from "./assistant-row";
 
-export const useConnectedApps = (query: string): ConnectedAppsData => {
-  const { id: userId } = useAuthenticatedUser();
-  const { data } = useSuspenseQuery(connectedAppsOptions(userId));
-  const visible = data.connections.filter((connection) =>
-    matchesConnectionQuery(query, [
-      connection.clientName ?? connection.clientId,
-      connection.organizationName,
-    ]),
+export const useConnectedApps = (query: string) => {
+  const { id: userId, activeOrganizationId } = useAuthenticatedUser();
+  const { data } = useSuspenseQuery(
+    connectedAppsOptions(activeOrganizationId, userId),
   );
-  return { all: data.connections, visible };
+  return {
+    ...appList(data.connections, query),
+    restricted:
+      "aiClientAccess" in data && data.aiClientAccess === "not_allowed",
+  };
 };
 
 export const AppsGroup = ({
-  apps: { all, visible },
+  apps: { connected, standard, restricted },
+  developerApps,
 }: {
-  apps: ConnectedAppsData;
+  developerApps: ReactNode;
+  apps: ReturnType<typeof useConnectedApps>;
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
-
+  const title = t("settings.connections.connectedAppsTitle");
   return (
-    <RowsSection
-      title={t("settings.connections.connectedAppsTitle")}
-      description={t("settings.connections.connectedAppsDescription")}
-      count={all.length > 0 ? format.number(visible.length) : undefined}
+    <SettingsSection
+      title={
+        <DottedDetail
+          title={title}
+          detail={t("settings.connections.accessLimit")}
+        >
+          {title}
+        </DottedDetail>
+      }
+      description={
+        restricted
+          ? t("settings.connections.restricted")
+          : t("settings.connections.connectedAppsDescription")
+      }
     >
-      {visible.map((connection) => (
-        <ConnectedAppRow connection={connection} key={connection.id} />
+      {connected.map(([key, group]) => (
+        <ConnectedAppRow key={key} group={group} restricted={restricted} />
       ))}
-      {all.length === 0 && (
-        <RowsEmpty message={t("settings.connections.connectedAppsEmpty")} />
-      )}
-    </RowsSection>
+      {standard.map((brand) => (
+        <AssistantRow key={brand} brand={brand} restricted={restricted} />
+      ))}
+      {developerApps}
+    </SettingsSection>
   );
 };
 
-const ConnectedAppRow = ({ connection }: { connection: ConnectedApp }) => {
+type Group = ReturnType<typeof appList>["connected"][number][1];
+
+const ConnectedAppRow = ({
+  group,
+  restricted,
+}: {
+  group: Group;
+  restricted: boolean;
+}) => {
+  const { activeOrganizationId } = useAuthenticatedUser();
+  const brand = assistantFor(group.brand);
+  const setup =
+    brand && needsSetup(group.grants, activeOrganizationId) && !restricted ? (
+      <AssistantRow brand={brand} actionOnly restricted={restricted} />
+    ) : null;
+  const t = useTranslations();
+  const [expanded, setExpanded] = useState(false);
+  const [first] = group.grants;
+  if (!first) {
+    return null;
+  }
+  if (group.grants.length === 1) {
+    return (
+      <GrantRow key={first.id} connection={first} group={group} setup={setup} />
+    );
+  }
+  return (
+    <>
+      <SettingsRow
+        media={
+          group.brand && (
+            <VerifiedClientMark brand={group.brand} className="size-4" />
+          )
+        }
+        title={
+          <span className="flex min-w-0 flex-col items-start gap-0.5">
+            {group.name}
+            <ListItemStatus tone="success">
+              {t("settings.connections.hasAccess")}
+            </ListItemStatus>
+          </span>
+        }
+        description={group.grants
+          .map(
+            ({ organizationName }) =>
+              organizationName &&
+              `\u2068${stripDirectionalControls(organizationName)}\u2069`,
+          )
+          .filter(Boolean)
+          .join(" · ")}
+      >
+        {setup}
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {t("common.details")}
+        </Button>
+      </SettingsRow>
+      {expanded &&
+        group.grants.map((connection) => (
+          <GrantRow
+            key={connection.id}
+            connection={connection}
+            group={group}
+            setup={null}
+          />
+        ))}
+    </>
+  );
+};
+
+const GrantRow = ({
+  connection,
+  group,
+  setup,
+}: {
+  setup: ReactNode;
+  connection: AppGrant;
+  group: Group;
+}) => {
   const t = useTranslations();
   const format = useFormatter();
   const relativeTime = useRelativeTime();
-  const clientName = stripDirectionalControls(
-    connection.clientName ?? connection.clientId,
-  );
+  const clientName = group.name || t("consent.defaultClientName");
+  const targets = connection.returnTargets
+    ? format.list(connection.returnTargets)
+    : "";
   const labels = toOAuthScopeDisplayEntries(connection.scopes).map((entry) =>
     translateOAuthScopeEntry(t, entry),
   );
@@ -113,7 +208,11 @@ const ConnectedAppRow = ({ connection }: { connection: ConnectedApp }) => {
   const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
 
-  const disconnect = useMutation({
+  const disconnect = useResourceMutation({
+    resource: {
+      mutation: "disconnectOAuthConnection",
+      scope: { type: "organization" },
+    },
     mutationFn: async () => {
       const response = await api.me["oauth-connections"]({
         consentId: connection.id,
@@ -126,9 +225,7 @@ const ConnectedAppRow = ({ connection }: { connection: ConnectedApp }) => {
         title: t("settings.connections.disconnectSuccess", { clientName }),
         type: "success",
       });
-      await queryClient.invalidateQueries({
-        queryKey: connectedAppsKeys.all,
-      });
+      await queryClient.invalidateQueries(staleInactiveConnections);
       setIsOpen(false);
     },
     // On error the dialog stays open so the user keeps the per-app
@@ -144,32 +241,84 @@ const ConnectedAppRow = ({ connection }: { connection: ConnectedApp }) => {
 
   return (
     <Dialog onOpenChange={setIsOpen} open={isOpen}>
-      <ItemRow
-        media={{ type: "avatar", name: clientName }}
-        title={clientName}
-        description={details}
-        help={{
-          label: t("common.permissionCount", { count: labels.length }),
-          title: t("settings.connections.accessTitle", { clientName }),
-          content: format.list(labels),
-        }}
-        actions={[
-          {
-            kind: "button",
-            label: t("common.disconnect"),
-            onPress: () => setIsOpen(true),
-          },
-        ]}
-      />
+      <SettingsRow
+        media={
+          group.grants.length === 1 ? (
+            <span className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-lg">
+              {group.brand ? (
+                <VerifiedClientMark brand={group.brand} className="size-4" />
+              ) : (
+                <AppWindowIcon aria-hidden="true" className="size-4" />
+              )}
+            </span>
+          ) : undefined
+        }
+        title={
+          <span className="flex min-w-0 flex-col items-start gap-0.5">
+            <DottedDetail
+              title={t("settings.connections.accessTitle", { clientName })}
+              detail={
+                <>
+                  {format.list(labels)}
+                  <br />
+                  {details}
+                  {targets && (
+                    <>
+                      <br />
+                      <bdi dir="ltr">{targets}</bdi>
+                    </>
+                  )}
+                </>
+              }
+            >
+              <bdi>{clientName}</bdi>
+            </DottedDetail>
+            {group.verified ? (
+              <ListItemStatus tone="success">
+                {t("settings.connections.hasAccess")}
+              </ListItemStatus>
+            ) : (
+              <DottedDetail
+                title={t("consent.unverifiedNamed")}
+                detail={t("consent.unverifiedExplanation")}
+              >
+                <ListItemStatus
+                  tone="warning"
+                  className="text-start whitespace-normal"
+                >
+                  {t("consent.unverifiedNamed")}
+                </ListItemStatus>
+              </DottedDetail>
+            )}
+            {group.brand === null && targets && (
+              <bdi
+                className="text-muted-foreground max-w-full text-xs font-normal wrap-anywhere"
+                dir="ltr"
+              >
+                {targets}
+              </bdi>
+            )}
+            {(group.grants.length > 1 || setup !== null) && (
+              <span className="text-muted-foreground text-xs font-normal">
+                {details}
+              </span>
+            )}
+          </span>
+        }
+      >
+        {setup}
+        <Button size="sm" variant="ghost" onClick={() => setIsOpen(true)}>
+          {t("common.removeAccess")}
+        </Button>
+      </SettingsRow>
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>
             {t("settings.connections.disconnectConfirmTitle", { clientName })}
           </DialogTitle>
           <DialogDescription>
-            {t("settings.connections.disconnectConfirmDescription", {
-              clientName,
-            })}
+            {details} {targets && <bdi dir="ltr">{targets} </bdi>}
+            {t("settings.connections.disconnectConfirmDescription")}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -183,7 +332,7 @@ const ConnectedAppRow = ({ connection }: { connection: ConnectedApp }) => {
             }}
             variant="destructive"
           >
-            {t("common.disconnect")}
+            {t("common.removeAccess")}
           </Button>
         </DialogFooter>
       </DialogPopup>

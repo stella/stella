@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { type FieldMeta, isFieldMeta } from "@stll/docx-engine/types";
@@ -128,7 +128,7 @@ describe("deriving a manifest from the document that declares it", () => {
   test("a configuration written into the markers reads back as itself", async () => {
     await assertProperty(
       "a configuration written into the markers reads back as itself",
-      fc.asyncProperty(configuration, async (fields) => {
+      fc.property(configuration, async (fields) => {
         const document = await makeDocx(documentParagraphs);
         const { file, written } = await writeFieldFilters(
           document,
@@ -154,7 +154,7 @@ describe("deriving a manifest from the document that declares it", () => {
   test("writing the read-back configuration changes nothing", async () => {
     await assertProperty(
       "writing the read-back configuration changes nothing",
-      fc.asyncProperty(configuration, async (fields) => {
+      fc.property(configuration, async (fields) => {
         const document = await makeDocx(documentParagraphs);
         const once = await writeFieldFilters(document, rewritesFor(fields));
         const first = await deriveManifestFromDocx(once.file);

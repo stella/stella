@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { GazetteerEntry } from "@stll/anonymize";
 import {
@@ -225,8 +225,8 @@ const isRedactionOf = (output: string, input: string): boolean => {
 };
 
 describe("joined anonymization fields", () => {
-  test("split returns exactly the joined fields", () => {
-    assertProperty(
+  test("split returns exactly the joined fields", async () => {
+    await assertProperty(
       "split returns exactly the joined fields",
       fc.property(fields, (input) => {
         const joined = joinFieldsForAnonymization({ fields: input });
@@ -243,8 +243,8 @@ describe("joined anonymization fields", () => {
     );
   });
 
-  test("output in which any delimiter was rewritten is refused", () => {
-    assertProperty(
+  test("output in which any delimiter was rewritten is refused", async () => {
+    await assertProperty(
       "output in which any delimiter was rewritten is refused",
       fc.property(
         fields,
@@ -286,7 +286,7 @@ describe("anonymizing several fields through the pipeline", () => {
       let redactedRuns = 0;
       await assertProperty(
         "keeps every field boundary and each field's own text",
-        fc.asyncProperty(fields, async (input) => {
+        fc.property(fields, async (input) => {
           const anonymized = await anonymizeTextFields({
             catalogs: {
               type: "preloaded",
@@ -324,7 +324,7 @@ describe("anonymizing several fields through the pipeline", () => {
     async () => {
       await assertProperty(
         "redacts a short deny-list name at a field edge and keeps every boundary",
-        fc.asyncProperty(
+        fc.property(
           shortEntryAtFieldEdge,
           async ({ edge, entries, fieldIndex, input, name, spacing }) => {
             const anonymized = await anonymizeTextFields({

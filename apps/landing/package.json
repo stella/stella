@@ -28,9 +28,9 @@
     "test:e2e": "bun --bun playwright test --config e2e/playwright.config.ts --project landing"
   },
   "dependencies": {
-    "@astrojs/react": "^7.1.10",
+    "@astrojs/react": "^7.1.11",
     "@astrojs/sitemap": "^3.7.8",
-    "@astrojs/starlight": "^0.43.3",
+    "@astrojs/starlight": "^0.43.4",
     "@resvg/resvg-js": "^2.6.2",
     "@stll/aho-corasick": "catalog:",
     "@stll/aho-corasick-wasm": "catalog:",
@@ -47,7 +47,7 @@
     "@stll/ui": "workspace:*",
     "@stll/workspace-ui": "workspace:*",
     "@tailwindcss/vite": "catalog:",
-    "astro": "^7.5.2",
+    "astro": "^7.5.3",
     "better-result": "catalog:",
     "prosemirror-commands": "catalog:",
     "prosemirror-dropcursor": "catalog:",

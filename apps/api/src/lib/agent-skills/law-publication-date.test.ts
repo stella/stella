@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
 import { publicationTiming } from "./law-publication-date";
 
-test("a scheduled proposal cannot publish before the legal day starts", () => {
-  assertProperty(
+test("a scheduled proposal cannot publish before the legal day starts", async () => {
+  await assertProperty(
     "a scheduled proposal cannot publish before the legal day starts",
     fc.property(
       fc.integer({ min: 0, max: 36_524 }),

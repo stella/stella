@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -145,7 +145,12 @@ test("the context menu reports its navigation read failure instead of no matters
     />,
   );
   await waitFor(() => expect(ui.getByRole("alert")).toBeDefined());
-  expect(ui.getByRole("button", { name: messages.common.retry })).toBeDefined();
+  expect(ui.getByRole("alert").textContent).toContain(
+    messages.chat.composerMenu.mattersLoadFailed,
+  );
+  expect(
+    ui.getByRole("button", { name: messages.common.tryAgain }),
+  ).toBeDefined();
   expect(ui.queryByText(messages.chat.composerMenu.noMatters)).toBeNull();
   client.clear();
 });
@@ -396,6 +401,68 @@ const RegisteredMentionSources = ({
     />
   );
 };
+
+test("retrying matters keeps a case law result and the search in place", async () => {
+  const client = createClient();
+  const { queryKey } = workspacesNavigationOptions({
+    organizationId,
+    userId: user.id,
+  });
+  const page = { items: [], workspaces: [], features: { timeBilling: false } };
+  client.setQueryData(queryKey, page);
+  markFailed(client, queryKey);
+  const decision = {
+    category: "decision",
+    kind: "decision",
+    label: "Contract interpretation",
+    mimeType: null,
+    resource: resourceRef({
+      type: RESOURCE_TYPE.CASE_LAW_DECISION,
+      id: toSafeId<"caseLawDecision">("contract-decision"),
+    }),
+  } satisfies ChatMentionOption;
+  const paths: string[] = [];
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        paths.push(new URL(new Request(input, init).url).pathname);
+        return Response.json(page);
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  try {
+    const ui = mount(
+      client,
+      <RegisteredMentionSources
+        sources={[
+          {
+            id: "case-law",
+            labelKey: "common.caseLaw",
+            getItems: () => [decision],
+          },
+        ]}
+      />,
+    );
+    const search = await ui.findByPlaceholderText(
+      messages.chat.composerMenu.searchMatters,
+    );
+    fireEvent.change(search, { target: { value: "contract" } });
+    await ui.findByText(decision.label);
+    expect(ui.queryByText(messages.common.noResults)).toBeNull();
+    fireEvent.click(ui.getByRole("button", { name: messages.common.tryAgain }));
+    await waitFor(() => {
+      expect(client.getQueryState(queryKey)?.status).toBe("success");
+      expect(ui.queryByRole("alert") === null).toBe(true);
+    });
+    expect(paths).toEqual(["/v1/workspaces/navigation"]);
+    expect(ui.getByDisplayValue("contract")).toBe(search);
+    expect(ui.getByText(decision.label)).toBeDefined();
+  } finally {
+    transport.mockRestore();
+    client.clear();
+  }
+});
 
 for (const { failingRead, failure, withHealthy = true } of [
   { failingRead: "getItems", failure: new Error("Local source unavailable") },

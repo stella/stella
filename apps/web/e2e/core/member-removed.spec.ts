@@ -105,9 +105,10 @@ test(
     });
     const theirs = colleague.page;
     try {
-      const nameField = paneOf(theirs).locator(
-        '[data-slot="inline-rename-input"]',
-      );
+      const nameField = paneOf(theirs).getByRole("textbox", {
+        name: "Name",
+        exact: true,
+      });
       const startRename = async (from: string, to: string) => {
         await paneOf(theirs)
           .locator('[data-slot="inspector-title"]')
@@ -128,9 +129,13 @@ test(
       await page.goto("/settings/organization/members", {
         waitUntil: "commit",
       });
-      const memberRow = page.getByRole("row").filter({ hasText: email });
+      const memberRow = page.getByRole("listitem").filter({ hasText: email });
       await memberRow
-        .getByRole("button", { name: "Actions", exact: true })
+        .getByRole("button")
+        .filter({ hasText: email })
+        .click(ready);
+      await memberRow
+        .getByRole("button", { name: "More actions", exact: true })
         .click(ready);
       await page
         .getByRole("menuitem", { name: "Remove member", exact: true })

@@ -88,6 +88,7 @@ describe("projectOrganizationSettingsRow", () => {
         citationStyle: null,
         matterNumberingEnabled: false,
         notificationDetailsHidden: false,
+        protectAiActivity: false,
         practiceJurisdictions: [
           { countryCode: "CZ", isPrimary: true },
           { countryCode: "SK", isPrimary: false },

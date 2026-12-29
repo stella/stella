@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -308,8 +308,8 @@ describe("diffRankedDocuments", () => {
     { maxLength: 25 },
   );
 
-  test("swapping base and candidate mirrors the diff", () => {
-    assertProperty(
+  test("swapping base and candidate mirrors the diff", async () => {
+    await assertProperty(
       "swapping base and candidate mirrors the diff",
       fc.property(
         rankedIds,

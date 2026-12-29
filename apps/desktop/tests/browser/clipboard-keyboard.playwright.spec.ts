@@ -15,7 +15,10 @@ import type {
   ClipboardSnapshot,
 } from "../../src/clipboard/clipboard-types";
 import arMessages from "../../src/i18n/langs/ar.json" with { type: "json" };
+import deMessages from "../../src/i18n/langs/de.json" with { type: "json" };
 import enMessages from "../../src/i18n/langs/en.json" with { type: "json" };
+import { measureGroupRow } from "./clipboard-group-row";
+import { DESKTOP_USER_AGENTS } from "./desktop-window-harness";
 import { emitTauriEvent, installTauriIpc, tauriInvocations } from "./tauri-ipc";
 
 const CLIPBOARD_ITEMS = Array.from({ length: 14 }, (_, index) => {
@@ -63,8 +66,9 @@ const SNAPSHOT = {
 type DictationOffer = "available" | "unavailable";
 
 type NativeBoundaryOptions = {
-  language: "ar" | "en";
+  language: "ar" | "de" | "en";
   groups?: ClipboardSnapshot["groups"];
+  refuseGroup?: boolean;
   copyLifecycle?: "keepVisible" | "hideUntilReopened";
   dictation?: DictationOffer;
   /** Whether native code kept the deleted clip for its Undo. */
@@ -77,6 +81,7 @@ const installNativeBoundary = async (
   {
     language,
     groups = SNAPSHOT.groups,
+    refuseGroup = false,
     copyLifecycle = "keepVisible",
     dictation = "unavailable",
     deletionUndo = "available",
@@ -90,6 +95,7 @@ const installNativeBoundary = async (
     arg: {
       clipboardSnapshot: { ...SNAPSHOT, groups, welcomeStatus },
       nativeLanguage: language,
+      refuseGroup,
       nativeCopyLifecycle: copyLifecycle,
       nativeDictation: dictation,
       nativeDeletionUndo: deletionUndo,
@@ -99,6 +105,7 @@ const installNativeBoundary = async (
       {
         clipboardSnapshot,
         nativeLanguage,
+        refuseGroup: groupRefused,
         nativeCopyLifecycle,
         nativeDictation,
         nativeDeletionUndo,
@@ -195,6 +202,9 @@ const installNativeBoundary = async (
         },
         clipboard_get_snapshot: () => structuredClone(clipboardSnapshot),
         clipboard_create_group: (args) => {
+          if (groupRefused) {
+            throw new Error("Not saved");
+          }
           const groupId = "created-group";
           const itemId = args["itemId"];
           const name = args["name"];
@@ -271,7 +281,6 @@ const installNativeBoundary = async (
         get_desktop_appearance: () => "system",
         get_desktop_language: () => nativeLanguage,
         registry_get_state: () => ({ status: "disconnected" }),
-        is_autostart_enabled: () => false,
       };
     },
   });
@@ -280,7 +289,9 @@ const installNativeBoundary = async (
 const openClipboard = async (page: Page, options: NativeBoundaryOptions) => {
   await installNativeBoundary(page, options);
   await page.goto("/");
-  const messages = options.language === "ar" ? arMessages : enMessages;
+  const messages = { ar: arMessages, de: deMessages, en: enMessages }[
+    options.language
+  ];
   // Direction and card focus can settle before the async message catalog.
   // Geometry needs both the requested language and its rendered labels.
   await expect(page.locator("html")).toHaveAttribute("lang", options.language);
@@ -880,31 +891,118 @@ for (const {
       ).toBeInViewport();
     });
 
-    test("color swatches and selection rings fit without scrollbars", async ({
-      page,
-    }) => {
-      const messages = language === "ar" ? arMessages : enMessages;
-      await openClipboard(page, { language });
-      await page
-        .getByRole("button", {
+    for (const platform of ["mac", "windows"] as const) {
+      test(`new group row keeps the field, colours and actions aligned on ${platform}`, async ({
+        page,
+      }, testInfo) => {
+        await page.addInitScript(
+          (userAgent) =>
+            Object.defineProperty(navigator, "userAgent", {
+              get: () => userAgent,
+            }),
+          DESKTOP_USER_AGENTS[platform],
+        );
+        const messages = language === "ar" ? arMessages : enMessages;
+        await openClipboard(page, { language });
+        await page
+          .getByRole("button", {
+            name: messages.clipboard.createGroup,
+            exact: true,
+          })
+          .click();
+        const dialog = page.getByRole("dialog", {
           name: messages.clipboard.createGroup,
-          exact: true,
-        })
-        .click();
-      const dialog = page.getByRole("dialog", {
-        name: messages.clipboard.createGroup,
+        });
+        await expect(dialog).toBeVisible();
+        const input = dialog.getByRole("textbox", {
+          name: messages.clipboard.groupName,
+        });
+        const submit = dialog.getByRole("button", {
+          name: messages.clipboard.createGroupAction,
+        });
+        await expect(input).toHaveAttribute(
+          "placeholder",
+          messages.clipboard.newGroupName,
+        );
+        await expect(
+          dialog.getByRole("group", { name: messages.clipboard.groupColor }),
+        ).toBeVisible();
+        for (const width of [1100, 640]) {
+          await page.setViewportSize({ width, height: 326 });
+          const before = await measureGroupRow(dialog);
+          const panel = await dialog.boundingBox();
+          const field = before.at(0);
+          const action = before.at(-1);
+          if (!panel || !field || !action) {
+            throw new TypeError("Group controls missing");
+          }
+          expect(panel.x).toBeCloseTo(16, 0);
+          expect(width - panel.x - panel.width).toBeCloseTo(16, 0);
+          const left = Math.min(field.x, action.x) - panel.x;
+          const right =
+            panel.x +
+            panel.width -
+            Math.max(field.x + field.width, action.x + action.width);
+          const top = field.y - panel.y;
+          const bottom = panel.y + panel.height - field.y - field.height;
+          for (const gap of [left, right, top, bottom]) {
+            expect(gap).toBeGreaterThanOrEqual(12);
+            expect(gap).toBeLessThanOrEqual(16);
+          }
+          expect(Math.abs(top - bottom)).toBeLessThanOrEqual(1);
+          expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
+          await testInfo.attach(`group-empty-${String(width)}`, {
+            body: await page.screenshot(),
+            contentType: "image/png",
+          });
+          const tick = dialog.locator("[aria-pressed=true] svg");
+          await expect(tick).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+          await input.fill(" wOrK ");
+          await expect(dialog.getByRole("alert")).toHaveText(
+            messages.clipboard.groupNameTaken,
+          );
+          await expect(submit).toBeDisabled();
+          expect(await measureGroupRow(dialog)).toEqual(before);
+          const expanded = await dialog.boundingBox();
+          const alert = await dialog.getByRole("alert").boundingBox();
+          if (!expanded || !alert) {
+            throw new TypeError("Missing validation bounds");
+          }
+          expect(expanded).toMatchObject({
+            x: panel.x,
+            y: panel.y,
+            width: panel.width,
+          });
+          expect(expanded.height).toBeGreaterThan(panel.height);
+          expect(alert.y).toBeGreaterThanOrEqual(field.y + field.height);
+          expect(
+            expanded.y + expanded.height - alert.y - alert.height,
+          ).toBeGreaterThanOrEqual(12);
+          await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+          await testInfo.attach(`group-${String(width)}`, {
+            contentType: "image/png",
+            body: await page.screenshot(),
+          });
+          await input.fill("");
+        }
+        await page.setViewportSize({ width: 350, height: 326 });
+        await input.fill("Work");
+        await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+        for (const control of await dialog.locator("input,button").all()) {
+          await expect(control).toBeInViewport({ ratio: 1 });
+        }
+        await page.setViewportSize({ width: 640, height: 326 });
+        await input.fill("");
+        const picker = dialog.locator('[data-slot="color-picker"]');
+        await expect(picker.getByRole("button")).toHaveCount(
+          CLIPBOARD_GROUP_COLOR_PRESETS.length,
+        );
+        await picker.getByRole("button", { name: "#D87495" }).click();
+        await expect
+          .poll(async () => readPickerOverflow(picker))
+          .toEqual({ clipped: [], horizontal: false, vertical: false });
       });
-      await expect(dialog).toBeVisible();
-      const picker = dialog.locator('[data-slot="color-picker"]');
-      await expect(picker.getByRole("button")).toHaveCount(
-        CLIPBOARD_GROUP_COLOR_PRESETS.length,
-      );
-      await picker.getByRole("button", { name: "#D87495" }).click();
-      await expect
-        .poll(async () => readPickerOverflow(picker))
-        .toEqual({ clipped: [], horizontal: false, vertical: false });
-    });
-
+    }
     test("delete-group choices sit side by side in a short window", async ({
       page,
     }) => {
@@ -1661,6 +1759,58 @@ test("Escape closes a footer overlay whose trigger still holds focus", async ({
   }
 });
 
+test("a new group failure keeps the name and the reason inside the dialog", async ({
+  page,
+}) => {
+  await openClipboard(page, { language: "en", refuseGroup: true });
+  await page.getByRole("button", { name: "New group", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New group" });
+  const name = dialog.getByRole("textbox");
+  await name.fill("Lease");
+  await name.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText(
+    enMessages.clipboard.errorUpdateHistory,
+  );
+  await expect(name).toHaveValue("Lease");
+  await expect(name).toBeFocused();
+  await name.fill("Updated");
+  await expect(dialog.getByRole("alert")).toBeEmpty();
+});
+
+test("holding Enter through new group creation leaves the clipboard alone", async ({
+  page,
+}) => {
+  await openClipboard(page, { language: "en" });
+  await page.getByRole("button", { name: "New group", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New group" });
+  await dialog.getByRole("textbox").fill("Lease");
+  await page.keyboard.down("Enter");
+  await expect(dialog).toBeHidden();
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  expect(await invocationCount(page, "clipboard_create_group")).toBe(1);
+  expect(await invocationCount(page, "clipboard_copy_item")).toBe(0);
+});
+
+test("the German new group row fits across its size changes", async ({
+  page,
+}) => {
+  await openClipboard(page, { language: "de" });
+  await page
+    .getByRole("button", {
+      name: deMessages.clipboard.createGroup,
+      exact: true,
+    })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: deMessages.clipboard.createGroup,
+  });
+  for (const width of [640, 680, 781, 821, 881]) {
+    await page.setViewportSize({ width, height: 326 });
+    await measureGroupRow(dialog);
+  }
+});
+
 test("creates a group from a clip with a colour of the palette", async ({
   page,
 }) => {
@@ -1703,11 +1853,11 @@ test("creates a group from a clip with a colour of the palette", async ({
   expect(clipping).toEqual(
     Array.from({ length: 9 }, () => ({
       bottom: false,
-      height: 44,
+      height: 34,
       left: false,
       right: false,
       top: false,
-      width: 44,
+      width: 34,
     })),
   );
   const preset = picker.getByRole("button", { name: "#59A1D4" });
@@ -1719,7 +1869,7 @@ test("creates a group from a clip with a colour of the palette", async ({
     horizontal: false,
     vertical: false,
   });
-  await dialog.getByRole("button", { name: "Create" }).click();
+  await dialog.getByRole("button", { name: "Create group" }).click();
 
   await expect(dialog).toBeHidden();
   await expect(

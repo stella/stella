@@ -27,7 +27,12 @@ const MATTER = {
 
 type Variant = {
   localReady?: boolean;
-  model?: { id: string; displayName: string; provider: string | null };
+  model?: {
+    id: string;
+    displayName: string;
+    provider: string | null;
+    retainsData?: boolean;
+  };
   /** Snapshot reads fail until the spec lets them answer. */
   snapshotFails?: boolean;
   /** The stella AI model cannot be read. */
@@ -217,8 +222,8 @@ const open = async (
             throw new Error("The model list is not readable");
           }
           return {
-            ...model,
             retainsData: false,
+            ...model,
             ticket: (modelReads += 1),
           };
         },
@@ -1792,6 +1797,44 @@ test("switching cleanup style in the Cleaned up pane re-runs cleanup with the se
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });
+
+for (const provider of ["ElevenLabs", null]) {
+  test(`a recording provider that keeps audio shows only the warning (${provider ?? "model name"})`, async ({
+    page,
+  }) => {
+    await open(page, "light", {
+      model: {
+        id: "elevenlabs-direct/scribe-v3",
+        displayName: "Scribe v3",
+        provider,
+        retainsData: true,
+      },
+    });
+    const warning = page.getByRole("alert");
+    const name = provider ?? "Scribe v3";
+    const summary = en.dictation.destination.retentionSummary.replace(
+      "{provider}",
+      () => name,
+    );
+    const trigger = warning.getByRole("button", { name: summary });
+    await expect(trigger).toBeVisible();
+    await trigger.press("Enter");
+    await expect(
+      page.getByText(
+        en.transcribe.destination.retainsData.replace("{provider}", () => name),
+      ),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText(/stella does not store/u)).toHaveCount(0);
+    await page
+      .getByRole("button", { name: en.transcribe.destination.thisComputer })
+      .click();
+    await expect(warning).toHaveCount(0);
+    await expect(
+      page.getByText(en.transcribe.destination.localDescription),
+    ).toBeVisible();
+  });
+}
 
 test("a routed model names its maker when local transcription needs a download", async ({
   page,

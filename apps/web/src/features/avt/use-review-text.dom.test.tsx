@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -62,7 +62,7 @@ test("a review save owns one submission and only closes its unchanged revision",
   await exercise(["Amended", "Signed copy"], true, 2);
   await assertProperty(
     "a review save owns one submission and only closes its unchanged revision",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom("Signed copy", "Revised", ""), { maxLength: 5 }),
       fc.boolean(),
       fc.integer({ min: 1, max: 4 }),

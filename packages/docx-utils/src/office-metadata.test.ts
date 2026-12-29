@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { OOXML_NS } from "./namespaces.ts";
-import { inspectDocxExport } from "./office-metadata.ts";
+import { inspectDocxExport, inspectDocxForSharing } from "./office-metadata.ts";
 
 for (const namespace of [
   OOXML_NS.w,
@@ -48,4 +48,78 @@ test("unreadable downloads never receive a clean inspection", async () => {
   expect(await inspectDocxExport(new ArrayBuffer(0))).toEqual({
     status: "unavailable",
   });
+});
+
+test("sharing reports collaboration details without extracting the document text", async () => {
+  const zip = new ZipArchive();
+  const xml = (body: string) =>
+    `<w:document xmlns:w="${OOXML_NS.w}"><w:body><w:p>${body}</w:p></w:body></w:document>`;
+  const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
+  const inspect = async () =>
+    inspectDocxForSharing(
+      (await zip.generate({ compression: "store" })).buffer,
+    );
+  zip.set("word/document.xml", xml(run("Rent")));
+  expect(await inspect()).toEqual({
+    status: "inspected",
+    findings: {
+      comments: 0,
+      alternativeText: false,
+      changes: 0,
+      notes: 0,
+      embedded: 0,
+      authors: [],
+      incomplete: false,
+      properties: false,
+      hidden: false,
+    },
+  });
+  zip.set(
+    "word/document.xml",
+    xml(
+      `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice>${run("Lease")}</mc:Choice><mc:Fallback>${run("Alternative")}</mc:Fallback></mc:AlternateContent>`,
+    ),
+  );
+  expect(await inspect()).toMatchObject({ findings: { incomplete: true } });
+  zip.set(
+    "word/document.xml",
+    xml(
+      `${run("Lease")}<w:drawing><wp:docPr xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" descr="Floor plan"/></w:drawing>`,
+    ),
+  );
+  expect(await inspect()).toMatchObject({
+    findings: { alternativeText: true },
+  });
+  zip.set(
+    "word/document.xml",
+    xml(
+      `<w:del>${run("earlier")}</w:del><w:ins>${run("Rent")}</w:ins><w:r><w:rPr><w:vanish/></w:rPr><w:t>aside</w:t></w:r>`,
+    ),
+  );
+  zip.set("word/comments.xml", xml('<w:comment w:author="Reviewer"/>'));
+  zip.set("word/footnotes.xml", xml("<w:footnote/>"));
+  zip.set("word/embeddings/file.bin", "attachment");
+  zip.set(
+    "docProps/custom.xml",
+    "<properties><property name='subject'>Topic</property></properties>",
+  );
+  expect(await inspect()).toEqual({
+    status: "inspected",
+    findings: {
+      comments: 1,
+      alternativeText: false,
+      changes: 2,
+      notes: 1,
+      embedded: 1,
+      authors: ["Reviewer"],
+      incomplete: false,
+      properties: true,
+      hidden: true,
+    },
+  });
+  zip.set(
+    "word/styles.xml",
+    xml("<w:style><w:rPr><w:vanish/></w:rPr></w:style>"),
+  );
+  expect(await inspect()).toMatchObject({ findings: { hidden: true } });
 });

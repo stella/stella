@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -23,8 +23,8 @@ const writing = ({
   format,
 });
 
-test("citation format wins within each author's writing regardless of publisher order", () => {
-  assertProperty(
+test("citation format wins within each author's writing regardless of publisher order", async () => {
+  await assertProperty(
     "citation format wins within each author's writing regardless of publisher order",
     fc.property(
       fc.constantFrom(

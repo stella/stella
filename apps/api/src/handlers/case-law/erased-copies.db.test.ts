@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
@@ -1090,7 +1090,7 @@ test(
   async () => {
     await assertProperty(
       "case-law-copies.erasure-leaves-nothing-readable",
-      fc.asyncProperty(
+      fc.property(
         corpusArbitrary(DECISIONS),
         fc.array(stepArbitrary, { minLength: 1, maxLength: 6 }),
         async (inserted, steps) => {

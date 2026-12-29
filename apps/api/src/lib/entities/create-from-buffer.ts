@@ -5,7 +5,11 @@ import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
-import { safeDbFromScoped } from "@/api/db/safe-db";
+import {
+  defaultDatabaseRetry,
+  safeDbFromScoped,
+  toSafeDbError,
+} from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { entities, fields, pendingUploads, workspaces } from "@/api/db/schema";
 import type { PendingUploadFinalizedResult } from "@/api/db/schema";
@@ -32,7 +36,10 @@ import {
   settleObjectCleanupIntentsAfterWriter,
   startBufferIntentHeartbeat,
 } from "@/api/lib/buffer-intent-reconciliation";
-import { transactionResult } from "@/api/lib/db/transaction-abort";
+import {
+  abortTransaction,
+  transactionResult,
+} from "@/api/lib/db/transaction-abort";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { allocateEntityStamp } from "@/api/lib/document-counter";
 import type { DocumentSource } from "@/api/lib/document-source";
@@ -217,6 +224,22 @@ type CopySearch =
   /** Also before anything is reserved or stored, so that a matter without
    *  room for another document still names the one it has. */
   | "before-reserving";
+
+/**
+ * The same transactions, repeated when PostgreSQL ended one for another's
+ * sake. Any other failure is the one the transaction rejected with.
+ */
+const repeatedAfterConflict =
+  (scopedDb: ScopedDb): ScopedDb =>
+  async (run) => {
+    const attempted = await Result.tryPromise(
+      { try: async () => await scopedDb(run), catch: toSafeDbError },
+      defaultDatabaseRetry,
+    );
+    return attempted.isErr()
+      ? abortTransaction(attempted.error.cause)
+      : attempted.value;
+  };
 
 /**
  * Both creators' one implementation: `createEntityFromBuffer`, and
@@ -484,7 +507,11 @@ const createDocument = async ({
         });
       }
     };
-    const creating = transactionResult(scopedDb, async (tx) => {
+    // The bytes are stored and counted above, so a repeat writes only rows.
+    const transact = repeatedAfterConflict(scopedDb);
+    const creating = transactionResult(transact, async (tx) => {
+      // Only a rolled back attempt is repeated, and its rows went with it.
+      transactionState.durableReferencePrepared = false;
       // Delayed actors must lock their current authority before the
       // workspace cap/lifecycle row. This preserves the canonical member →
       // assignment → workspace lock order used by role and access changes.

@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Votre assistant vous demandera cette adresse",
     "copy": "Copiez-lui les instructions",
-    "description": "Interrogez Claude ou ChatGPT sur vos dossiers et documents. Choisissez votre assistant pour un guide court ; cela prend environ une minute.",
     "instructions": "Connecte-moi à stella, mon espace de travail juridique. Suis les « Instructions for AI agents » sur {guideUrl} et utilise cette adresse de serveur : {mcpUrl}",
     "openGuide": "Ouvrir le guide pour {assistant}",
     "pasteHint": "Collez-les dans une conversation avec votre assistant.",
-    "selfSetupHint": "Vous utilisez Claude Code ou Codex ?",
     "title": "Utilisez stella dans votre assistant IA"
   },
   "ai": {
@@ -71,10 +69,6 @@
   },
   "chat": {
     "acceptAllCount": "Tout accepter ({count})",
-    "actionExpand": {
-      "toastDescription": "L’affichage des conversations en plein écran arrivera avec leur enregistrement.",
-      "toastTitle": "Vue plein écran pas encore disponible"
-    },
     "activity": {
       "newerVersion": "Ce contenu s’affiche dans une version plus récente.",
       "review": "Mise à jour de la révision"
@@ -294,6 +288,7 @@
     "composerMenu": {
       "context": "Contexte",
       "editMode": "Mode d'édition",
+      "mattersLoadFailed": "Impossible de charger les dossiers",
       "mcpServers": "Serveurs MCP",
       "models": "Modèles",
       "noFiles": "Aucun fichier dans ce dossier",
@@ -360,7 +355,7 @@
       "autoCompact": "À 100 %, stella résume automatiquement les anciens messages pour libérer de la place.",
       "cache": "Les suites rapides réutilisent la conversation mise en cache. La partie fixe (instructions système, outils) est toujours en cache.",
       "cached": "en cache",
-      "conversation": "Conversation",
+      "conversation": "Messages de la conversation",
       "full": "{percent} % plein",
       "instructions": "Instructions système",
       "percent": "{percent} %",
@@ -750,7 +745,6 @@
     "noThreads": "Aucune conversation",
     "officeCitationUnavailable": "Cette citation n’est plus disponible.",
     "openCitation": "Ouvrir la citation {label}",
-    "openThread": "Ouvrir la conversation",
     "openingChat": "Ouverture de la conversation…",
     "overlayLoadFailed": "Impossible de charger la conversation du document.",
     "overlayUpdated": "stella a été mise à jour. Rechargez la page pour utiliser la conversation du document.",
@@ -951,28 +945,36 @@
     "share": {
       "accessRemoved": "Accès retiré",
       "action": "Partager",
-      "addPerson": "Ajouter une personne",
+      "addPeople": "Ajouter des personnes",
       "alreadyHasAccess": "A déjà accès",
       "answeredAgainBy": "{name} a demandé une nouvelle réponse",
       "answering": "réponse pour {name}",
       "answeringEdit": "réponse à la modification de {name}",
+      "confirmAllMatters": "Toute personne ayant accès, maintenant ou plus tard, à tous les dossiers utilisés dans cette conversation pourra lire tous les messages, y compris les précédents.",
+      "confirmAllMattersCowork": "Toute personne ayant accès, maintenant ou plus tard, à tous les dossiers utilisés dans cette conversation pourra lire tous les messages, y compris les précédents, et écrire dans la conversation.",
       "confirmMatter": "Toutes les personnes de ce dossier, maintenant et à l’avenir, pourront lire chaque message de cette conversation, y compris les précédents.",
+      "confirmMatterCowork": "Toutes les personnes de ce dossier, maintenant et à l’avenir, pourront lire chaque message de cette conversation, y compris les précédents, et écrire dans la conversation.",
+      "confirmMatters": "Toute personne ayant accès à tous ces dossiers, maintenant ou plus tard, pourra lire tous les messages, même les précédents.",
+      "confirmMattersCowork": "Toute personne ayant accès à tous ces dossiers, maintenant ou plus tard, pourra lire tous les messages, même les précédents, et écrire dans la conversation.",
       "confirmMember": "{name} pourra lire chaque message de cette conversation, y compris les précédents.",
+      "confirmMemberCowork": "{name} pourra lire chaque message de cette conversation, y compris les précédents, et écrire dans la conversation.",
       "confirmTitle": "Partager toute la conversation ?",
       "continueInOwnChat": "Continuer dans ma propre conversation",
       "coworkPlaceholder": "Saisissez votre message ici, @ pour ajouter du contexte",
-      "description": "Choisissez ce que chaque personne peut faire : lire la conversation, ou y collaborer et envoyer des messages en son propre nom. Vous seul pouvez modifier ses paramètres ou la partager à votre tour.",
       "earlierVersion": "Afficher une version antérieure",
       "earlierVersions": "Versions antérieures",
       "editOthersMessage": "Modifier le message de {name}",
       "editOthersMessageNotice": "Vous modifiez un message de {name}. L’envoi le remplace, ainsi que tous les messages qui suivent, et vous désigne comme auteur de la modification.",
       "editedBy": "Modifié par {name}",
       "everyoneInMatter": "Toutes les personnes de ce dossier",
+      "everyoneInMatters": "Tout le monde dans ces dossiers",
       "leave": "Quitter",
       "leaveDescription": "Vous ne verrez plus cette conversation, sauf si elle est de nouveau partagée avec vous.",
       "leaveTitle": "Quitter cette conversation ?",
       "leaving": "Départ en cours…",
       "left": "Vous avez quitté la conversation",
+      "mattersChanged": "Les dossiers ont changé. Vérifiez qui y a accès.",
+      "mattersFailed": "Impossible de charger les dossiers.",
       "newShareRole": "Accès pour le prochain partage",
       "noLongerShared": "Cette conversation n’est plus partagée avec vous.",
       "onlyYou": "Cette conversation n’est visible que par vous.",
@@ -982,7 +984,6 @@
       "readerFooter": "Vous pouvez lire cette conversation. Seule la personne à qui elle appartient, {name}, peut y envoyer des messages.",
       "readerFooterFormerOwner": "Vous pouvez lire cette conversation. Seule la personne à qui elle appartient peut y envoyer des messages.",
       "refusalLacksMatterAccess": "{name} ne peut pas ouvrir tous les dossiers sur lesquels s’appuie cette conversation ({matters}). Donnez-lui d’abord accès, puis partagez la conversation.",
-      "removeAccessFor": "Retirer l’accès de {name}",
       "roleCowork": "Collaboration",
       "roleCoworkDescription": "Y envoie aussi des messages, en son propre nom.",
       "roleFor": "Accès pour {name}",
@@ -991,9 +992,7 @@
       "roleViewDescription": "Lit la conversation et la suit au fil de l'eau.",
       "seeEarlierAnswer": "Voir la réponse précédente",
       "seeOriginalMessage": "Voir le message d’origine",
-      "selectPerson": "Choisissez une personne avec qui partager la conversation.",
       "sendsAs": "Vous envoyez ici des messages en tant que {name}.",
-      "shareWithMatter": "Partager avec toutes les personnes de ce dossier",
       "shared": "Partagée",
       "sharedBy": "Partagée par {name}",
       "sharedByFormerMember": "Partagée par un ancien membre",
@@ -1001,9 +1000,8 @@
       "sharedWithMe": "Partagées avec moi",
       "sharedWithPerson": "Partagée avec {name}",
       "sharing": "Partage en cours…",
-      "stopSharingWithMatter": "Ne plus partager avec toutes les personnes de ce dossier",
       "title": "Partager cette conversation",
-      "whoHasAccess": "Qui a accès"
+      "unavailableMatters": "{count, plural, one {Un autre dossier que vous ne pouvez pas ouvrir} many {# autres dossiers que vous ne pouvez pas ouvrir} other {# autres dossiers que vous ne pouvez pas ouvrir}}"
     },
     "signInToChat": "Connectez-vous pour discuter de ce document",
     "signInToChatAbout": "Connectez-vous pour discuter de",
@@ -1205,7 +1203,6 @@
       "spawn_subagents": "Délégation à des sous-agents",
       "suggestChangesApplied": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}} ({skipped, plural, one {# ignorée} other {# ignorées} many {# ignorées}})",
-      "suggestChangesAuthorNameDialogDescription": "Les modifications automatiques du document vous sont attribuées en tant qu’auteur des modifications suivies. Définissez un nom préféré pour continuer.",
       "suggestChangesAuthorNameDialogTitle": "Définir votre nom pour le suivi des modifications",
       "suggestChangesRepresentationDirect": "Réécrire",
       "suggestChangesRepresentationTrackedChanges": "Suivre les modifications",
@@ -1323,6 +1320,11 @@
       "doneToast": "L’information s'applique désormais à tous vos dossiers",
       "title": "Utiliser cette information dans tous vos dossiers ?"
     },
+    "exampleDate": "Écris les dates sous la forme 28 décembre 2026.",
+    "exampleEmail": "Commence les e-mails aux clients par la réponse.",
+    "examples": "Exemples",
+    "firmInstruction": "Les consignes du cabinet s’appliquent même si la mémoire est désactivée.",
+    "intro": "Ce que stella retient de votre façon de travailler",
     "kinds": {
       "decision": "Décision",
       "instruction": "Instruction",
@@ -1332,9 +1334,13 @@
     "matterPicker": {
       "empty": "Sélectionnez un dossier pour afficher sa mémoire."
     },
+    "off": "Seules les consignes du cabinet s’appliquent. La conversation ne mémorise rien et ne propose rien à mémoriser.",
     "pageTitle": "Mémoire",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Uniquement dans : {matters}",
+    "readOnly": "Lecture seule",
+    "remember": "Mémoriser",
+    "remove": "Retirer de la mémoire",
     "restoredToast": "Mémoire restaurée",
     "searchEmpty": "Rien en mémoire ne correspond à « {query} ».",
     "searchPlaceholder": "Rechercher dans la mémoire…",
@@ -1346,13 +1352,8 @@
     "suggestions": {
       "reviewing": "Enregistrement de votre décision…"
     },
-    "suggestionsDescription": "L'assistant a proposé de mémoriser ces éléments. Acceptez pour les conserver ou refusez pour les ignorer.",
-    "suggestionsTitle": "Suggestions",
-    "tabs": {
-      "firm": "Bibliothèque de l'équipe",
-      "matter": "Ce dossier"
-    },
-    "useInAnswers": "Utiliser la mémoire dans les réponses",
+    "suggestionsTitle": "Mémoriser ceci ?",
+    "useInAnswers": "Utiliser dans les réponses",
     "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre, mais suit toujours les instructions de votre cabinet.",
     "views": {
       "archived": "Archivées"

@@ -302,7 +302,8 @@ body:has(.clipboard-editor-window) .font-sans {
 .clipboard-window:not(
     :has(.clipboard-controls :is(:focus, [aria-expanded="true"]))
   )
-  .clipboard-card[aria-current="true"] {
+  .clipboard-card[aria-current="true"],
+.clipboard-examples .clipboard-card[aria-current="true"] {
   box-shadow:
     inset 0 0 0 1.5px color-mix(in srgb, var(--foreground) 30%, transparent),
     0 12px 30px color-mix(in srgb, var(--shadow-tint) 16%, transparent);

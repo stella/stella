@@ -13,7 +13,7 @@ import type {
 } from "@tanstack/ai";
 import { panic, TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
@@ -221,7 +221,7 @@ describe("a call that ends with the output ceiling's code", () => {
 test("sequential gated and ungated calls execute in document order after approval", async () => {
   await assertProperty(
     "sequential gated and ungated calls execute in document order after approval",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom("read_document", "write_document"), {
         maxLength: 2,
       }),

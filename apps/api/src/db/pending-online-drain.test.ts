@@ -22,11 +22,13 @@ const step = (name: string) =>
 const COMPLETE = { type: "complete" } as const;
 const IDLE = { type: "idle", proven: [] } as const;
 
+type RanOutcome = Extract<PendingOnlineUnitOutcome, { type: "ran" }>;
+
 const ran = (
   name: string,
-  outcome: Extract<PendingOnlineUnitOutcome, { type: "ran" }>["outcome"],
+  outcome: RanOutcome["outcome"],
   proven: readonly string[] = [],
-): PendingOnlineUnitOutcome => ({
+): RanOutcome => ({
   type: "ran",
   step: step(name),
   outcome,
@@ -245,6 +247,102 @@ describe("pending online drain", () => {
     expect(result.units).toBe(2);
     expect(result.skips).toEqual([[], ["repair:a"], ["repair:a"]]);
     expect(result.blocked).toEqual([{ step: step("a"), outcome: unread }]);
+  });
+
+  const index = {
+    kind: "index",
+    name: "needs_a",
+    introducedBy: "20261116000000_fixture",
+  } as const;
+
+  test("a blocked repair takes only the index that waits for it aside, and names both", async () => {
+    const result = await drain([
+      { ...ran("a", BLOCKED), heldBack: index },
+      ran("c", COMPLETE),
+      IDLE,
+    ]);
+    expect(result.units).toBe(2);
+    expect(result.skips.at(-1)).toEqual(["repair:a", "index:needs_a"]);
+    expect(result.blocked).toEqual([
+      { step: step("a"), outcome: BLOCKED },
+      {
+        step: index,
+        outcome: {
+          type: "waits_for_repair",
+          repair: "a",
+          reason:
+            "not built: it needs the repair a first; resolve what that repair reports, then run the drain again",
+        },
+      },
+    ]);
+  });
+
+  const waiting = {
+    type: "waiting",
+    step: { ...index, name: "also_needs_a" },
+    repair: step("a"),
+    proven: [],
+  } as const;
+
+  test("another index of a blocked repair is named without walking it again", async () => {
+    const result = await drain([
+      { ...ran("a", BLOCKED), heldBack: index },
+      waiting,
+      IDLE,
+    ]);
+    expect(result.units).toBe(1);
+    expect(result.skips.at(-1)).toEqual([
+      "repair:a",
+      "index:needs_a",
+      "index:also_needs_a",
+    ]);
+    expect(result.blocked.at(-1)).toMatchObject({
+      step: waiting.step,
+      outcome: { type: "waits_for_repair", repair: "a" },
+    });
+  });
+
+  test("another index of a held repair waits with it", async () => {
+    const result = await drain([
+      {
+        ...ran("a", { type: "held", reason: "under pressure", heldBy: [] }),
+        heldBack: index,
+      },
+      waiting,
+      IDLE,
+      IDLE,
+    ]);
+    expect(result.skips.at(2)).toEqual([
+      "repair:a",
+      "index:needs_a",
+      "index:also_needs_a",
+    ]);
+    expect(result.skips.at(-1)).toEqual([]);
+    expect(result.blocked).toEqual([]);
+  });
+
+  test("a repair read complete before is read again for its index", async () => {
+    const result = await drain([
+      { ...ran("c", COMPLETE), proven: ["repair:a"] },
+      waiting,
+      IDLE,
+    ]);
+    expect(result.skips).toEqual([[], ["repair:a"], []]);
+    expect(result.blocked).toEqual([]);
+  });
+
+  test("a held repair's index is tried again with it", async () => {
+    const result = await drain([
+      {
+        ...ran("a", { type: "held", reason: "under pressure", heldBy: [] }),
+        heldBack: index,
+      },
+      IDLE,
+      ran("a", COMPLETE),
+      IDLE,
+    ]);
+    expect(result.skips).toEqual([[], ["repair:a", "index:needs_a"], [], []]);
+    expect(result.blocked).toEqual([]);
   });
 });
 

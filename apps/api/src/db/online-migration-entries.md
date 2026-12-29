@@ -82,6 +82,14 @@ and adds the reader with its contract. `bun scripts/migration-index-readers.ts`
 refuses a name that a plan already scans, that the base already held to a
 reader, or that five promoted releases have shipped.
 
+Indexes build before repairs run. An `indexes` entry whose rows a repair must
+settle first names it: `requiredRepair: "repairs_<entry id with underscores>"`.
+Every run then completes that repair before it builds those indexes, so a
+database that skipped releases takes the same order. The repair entry holds one
+repair and belongs to an earlier migration, and a finalized index names only a
+finalized repair. Only a unique index names one, and no other repair may walk
+that index. A repair that stops holds its index back and is named with it.
+
 `migrate` builds every entry by default. `migrate --online=finalized` builds
 only finalized entries and leaves pending ones to be built after the rollout.
 Startup records an incomplete pending step as pending whatever migration is

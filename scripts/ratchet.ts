@@ -98,6 +98,7 @@ import {
   syntaxDialect,
 } from "./parse-memo";
 import { isPublishedPackageFile } from "./published-packages";
+import { localRatchetInputs, measuredBase } from "./ratchet-base-cache";
 import {
   isResultConventionExcludedFile,
   RESULT_CONVENTION_SOURCE_GLOBS,
@@ -5641,8 +5642,26 @@ const formatDelta = (delta: number): string => {
   return "0";
 };
 
+const prepareBaseScan = () => {
+  const inputs = () =>
+    localRatchetInputs([LOCAL_RUN_BACKLOG_REL, CHAT_PAGE_ACTION_GAPS_REL]);
+  const initial = inputs();
+  return (base: string, head: TreeScan): Baseline =>
+    measuredBase({
+      base,
+      initial,
+      inputs,
+      validate: (raw) => {
+        const result = inspectConfiguration(RATCHET_METRICS, raw);
+        return result.status === "valid" ? result.baseline : undefined;
+      },
+      measure: () => scanMergeBase({ ref: base, previous: head }),
+    });
+};
+
 const runReport = (): number => {
   const started = performance.now();
+  const readBase = prepareBaseScan();
   // The index includes staged additions and keeps local source edits visible,
   // without letting untracked files enter either file or repository metrics.
   const trackedFiles = new Set(trackedPaths(REPO_ROOT));
@@ -5651,7 +5670,7 @@ const runReport = (): number => {
   const current = head.snapshot;
   const headFinished = performance.now();
   const base = comparisonBase();
-  const baseline = scanMergeBase({ ref: base, previous: head });
+  const baseline = readBase(base, head);
   console.log(
     `ratchet timing: head ${(headFinished - started).toFixed(0)}ms; base export + scan ${(performance.now() - headFinished).toFixed(0)}ms (${base})`,
   );
@@ -6132,11 +6151,12 @@ const runCheck = (): number => {
   const headOption = revisionOption("--head");
   const headRef =
     headOption === undefined ? undefined : resolveCommit(headOption);
+  const readBase = prepareBaseScan();
   const head = scanCheckedHead(headRef);
   const current = head.snapshot;
   const headFinished = performance.now();
   const base = comparisonBase(headRef);
-  const baseline = scanMergeBase({ ref: base, previous: head });
+  const baseline = readBase(base, head);
   console.log(
     `ratchet timing: head ${(headFinished - started).toFixed(0)}ms; base export + scan ${(performance.now() - headFinished).toFixed(0)}ms (${base})`,
   );

@@ -591,7 +591,9 @@
     "hardDeadline": "Pevná lhůta",
     "hardDeadlineOverdue": "Pevná lhůta překročena",
     "linkEntity": "Propojit položku",
+    "linkFailed": "Položku se nepodařilo propojit",
     "linkedEntities": "Propojené položky",
+    "links": "Odkazy",
     "markDone": "Označit jako hotový",
     "myTasksTitle": "Moje úkoly",
     "myWorkTitle": "Moje práce",
@@ -1264,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# aktivita} few {# aktivity} other {# aktivit} many {# aktivity}}",
         "sources": {
-          "chat": "Konverzace v chatu",
           "mcp": "Připojený nástroj"
         },
         "targetDeleted": "odstraněno",

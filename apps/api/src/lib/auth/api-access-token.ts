@@ -37,7 +37,7 @@ import {
   SERVICE_CLIENT_PRINCIPAL_CLAIM,
 } from "@/api/lib/db/service-client-contract";
 import { getApiOAuthResourceIdentifier } from "@/api/lib/oauth-resource-policy";
-import { McpAuthenticationError } from "@/api/mcp/errors";
+import { McpTokenVerificationError } from "@/api/mcp/errors";
 
 /**
  * Every REST route an API access token may open, by route pattern,
@@ -800,9 +800,9 @@ export const authenticateApiAccessToken = async (
       new ApiAccessTokenError({
         message: verified.error.message,
         reason:
-          verified.error instanceof McpAuthenticationError
-            ? "rejected"
-            : "unavailable",
+          verified.error instanceof McpTokenVerificationError
+            ? "unavailable"
+            : "rejected",
         cause: verified.error,
       }),
     );

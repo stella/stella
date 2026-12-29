@@ -215,6 +215,11 @@ test("desktop time entry endpoints require desktop account credentials", async (
       },
     },
     {
+      path: "time-entries/batch/undo",
+      method: "PUT",
+      body: { idempotencyKey: "test", entryId: UNKNOWN_MATTER },
+    },
+    {
       path: "time-entries/batch/status",
       method: "PUT",
       body: { idempotencyKey: "test" },

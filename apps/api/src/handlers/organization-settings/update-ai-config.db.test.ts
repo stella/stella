@@ -7,6 +7,7 @@ import {
   expect,
   type Mock,
   mock,
+  setSystemTime,
   spyOn,
   test,
 } from "bun:test";
@@ -36,6 +37,8 @@ import { HttpStatusResponse } from "@/api/http/status";
 import { decryptAIConfig } from "@/api/lib/ai-config-crypto";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import * as outbound from "@/api/lib/auth/authorized-outbound-fetch";
+import * as rateLimit from "@/api/lib/rate-limit/validate-provider-rate-limit";
+import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import {
   createTestHandlerContext,
   NO_DB,
@@ -56,6 +59,7 @@ const clock = createTestClock();
 let testDb: TestDatabase;
 let ids: TestIds;
 let probe: Mock<typeof outbound.safeOutboundFetchBytes>;
+let budget: Mock<typeof rateLimit.consumeValidateProviderRateLimit>;
 const testState = createTestState({ file: import.meta.path, config: env });
 
 testState.beforeAll(async () => {
@@ -67,6 +71,10 @@ beforeEach(async () => {
   await testDb
     .delete(organizationSettings)
     .where(eq(organizationSettings.organizationId, ids.orgA));
+  budget = spyOn(
+    rateLimit,
+    "consumeValidateProviderRateLimit",
+  ).mockResolvedValue(true);
   probe = spyOn(outbound, "safeOutboundFetchBytes").mockImplementation(
     async () =>
       await Promise.resolve(
@@ -80,6 +88,7 @@ beforeEach(async () => {
   );
 });
 afterEach(() => {
+  setSystemTime();
   mock.restore();
 });
 afterAll(releaseTestDb);
@@ -311,5 +320,168 @@ describe("a save names the AI configuration it was made from", () => {
     const { revision } = v.parse(deleteAIConfig.config.body, {});
     expect(await remove(revision)).toMatchObject(refused);
     expect(await storedKeys()).toEqual([GOOGLE]);
+  });
+});
+
+describe("a save sends a message with each new OpenAI or OpenRouter key", () => {
+  const OPENROUTER = {
+    provider: "openrouter",
+    apiKey: "openrouter-key",
+  } as const;
+
+  const reply = (status: number, body: unknown) =>
+    Result.ok({
+      body: new TextEncoder().encode(JSON.stringify(body)).buffer,
+      headers: new Headers(),
+      ok: status < 300,
+      status,
+    });
+
+  /** The free checks pass; `message` answers the message. */
+  const messagesAnswer = (
+    message: () => Awaited<ReturnType<typeof outbound.safeOutboundFetchBytes>>,
+  ) => {
+    probe.mockImplementation(
+      async ({ method }) =>
+        await Promise.resolve(
+          method === "POST" ? message() : reply(200, { data: [] }),
+        ),
+    );
+  };
+  const requests = () =>
+    probe.mock.calls.map(
+      ([{ method, url }]) => `${method ?? "GET"} ${new URL(url).host}`,
+    );
+
+  test("after its free check, and none for a kept key or another provider", async () => {
+    messagesAnswer(() => reply(200, {}));
+    await save({
+      revision: ABSENT_AI_CONFIG_REVISION,
+      providers: [OPENAI, OPENROUTER, GOOGLE],
+    });
+    expect(requests()).toEqual([
+      "GET api.openai.com",
+      "GET eu.openrouter.ai",
+      "GET generativelanguage.googleapis.com",
+      "POST api.openai.com",
+      "POST openrouter.ai",
+    ]);
+    probe.mockClear();
+    await save({
+      revision: (await read()).revision,
+      providers: [
+        { provider: "openai" },
+        { provider: "openrouter" },
+        ANTHROPIC,
+      ],
+    });
+    expect(requests()).toEqual(["GET api.anthropic.com"]);
+  });
+
+  test("none where any free check refuses", async () => {
+    probe.mockImplementation(
+      async ({ url }) =>
+        await Promise.resolve(
+          reply(new URL(url).host === "api.anthropic.com" ? 401 : 200, {}),
+        ),
+    );
+    expect(
+      await save({
+        revision: ABSENT_AI_CONFIG_REVISION,
+        providers: [OPENAI, ANTHROPIC],
+      }),
+    ).toMatchObject({ code: 400 });
+    expect(requests()).toEqual(["GET api.openai.com", "GET api.anthropic.com"]);
+  });
+
+  test("a refused message keeps the stored key", async () => {
+    messagesAnswer(() => reply(200, {}));
+    await save({ revision: ABSENT_AI_CONFIG_REVISION, providers: [OPENAI] });
+    const { revision } = await read();
+    probe.mockClear();
+    messagesAnswer(() => reply(429, { error: { code: "insufficient_quota" } }));
+
+    expect(
+      await save({
+        revision,
+        providers: [{ provider: "openai", apiKey: "replacement-key" }],
+      }),
+    ).toMatchObject({
+      code: 400,
+      response: { code: "ai_config_openai_insufficient_quota" },
+    });
+    expect(requests()).toEqual(["GET api.openai.com", "POST api.openai.com"]);
+    expect(await storedKeys()).toEqual([OPENAI]);
+    expect((await read()).revision).toBe(revision);
+  });
+
+  test("an unanswered message stores the key", async () => {
+    messagesAnswer(() =>
+      Result.err(new SafeOutboundFetchError({ message: "Request timed out" })),
+    );
+    await save({ revision: ABSENT_AI_CONFIG_REVISION, providers: [OPENAI] });
+    expect(requests()).toEqual(["GET api.openai.com", "POST api.openai.com"]);
+    expect(await storedKeys()).toEqual([OPENAI]);
+  });
+
+  test("none, and no check, for a key of only spaces, which keeps the stored one", async () => {
+    messagesAnswer(() => reply(200, {}));
+    const workspace = { ...ANTHROPIC, anthropicWorkspaceId: "wrkspc_fixture" };
+    await save({
+      revision: ABSENT_AI_CONFIG_REVISION,
+      providers: [OPENAI, workspace],
+    });
+    const before = await read();
+    probe.mockClear();
+
+    const saved = await save({
+      revision: before.revision,
+      providers: [
+        { provider: "openai", apiKey: "   " },
+        { provider: "anthropic", apiKey: "   " },
+      ],
+    });
+    expect(requests()).toEqual([]);
+    expect(saved).toMatchObject({ revision: expect.any(String) });
+    const { revision: _revision, ...kept } = before;
+    expect(await read()).toMatchObject(kept);
+    expect(await storedKeys()).toEqual([OPENAI, ANTHROPIC]);
+  });
+
+  test("none once the free checks used up the time, and the key is stored", async () => {
+    const started = new Date("2026-01-01T00:00:00.000Z");
+    setSystemTime(started);
+    probe.mockImplementation(async () => {
+      setSystemTime(new Date(started.getTime() + 20_000));
+      return await Promise.resolve(reply(200, { data: [] }));
+    });
+    await save({ revision: ABSENT_AI_CONFIG_REVISION, providers: [OPENAI] });
+    expect(requests()).toEqual(["GET api.openai.com"]);
+    expect(await storedKeys()).toEqual([OPENAI]);
+  });
+});
+
+describe("a save that asks a provider draws on the budget of provider checks", () => {
+  test("past it nothing is asked or stored", async () => {
+    budget.mockResolvedValue(false);
+    expect(
+      await save({ revision: ABSENT_AI_CONFIG_REVISION, providers: [OPENAI] }),
+    ).toMatchObject({ code: 429, response: { code: "rate_limited" } });
+    expect(budget.mock.calls).toEqual([[{ userId: ids.userA1 }]]);
+    expect(probe).not.toHaveBeenCalled();
+    expect((await read()).revision).toBe(ABSENT_AI_CONFIG_REVISION);
+  });
+
+  test("a save that keeps its keys does not count", async () => {
+    await save({ revision: ABSENT_AI_CONFIG_REVISION, providers: [OPENAI] });
+    budget.mockClear();
+    budget.mockResolvedValue(false);
+    expect(
+      await save({
+        revision: (await read()).revision,
+        providers: [{ provider: "openai" }],
+      }),
+    ).toMatchObject({ providers: [{ provider: "openai" }] });
+    expect(budget).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/ingestion/reread-list.ts",
+  "delta": 1,
+  "reason": "Restore preview checks each decision in its own transaction to match the lock scope and independent outcome of applying that restore."
+}
