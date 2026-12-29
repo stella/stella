@@ -343,6 +343,7 @@
         "amountTooHigh": "Summa pārsniedz neapmaksāto atlikumu {amount}.",
         "confirmVoid": "Maksājums paliks uzskaitē kā anulēts un vairs netiks ieskaitīts šī rēķina apmaksā.",
         "credited": "Kreditēts",
+        "legacySettlement": "Iepriekšējs norēķins",
         "method": "Maksājuma veids",
         "methods": {
           "bank_transfer": "Bankas pārskaitījums",
@@ -361,6 +362,7 @@
         "remainingAfter": "Pēc šī maksājuma vēl būtu jāsamaksā {amount}.",
         "title": "Maksājumi",
         "unconfirmed": "Šis maksājums, iespējams, jau ir reģistrēts. Pirms mēģināt vēlreiz, pārbaudiet šī rēķina maksājumus.",
+        "unverified": "Maksājuma datums un veids nav pārbaudīti",
         "void": "Anulēt maksājumu",
         "voidPreview": "Pēc šī maksājuma anulēšanas · {balance}.",
         "voidTitle": "Vai anulēt maksājumu {amount} apmērā?",

@@ -343,6 +343,7 @@
         "amountTooHigh": "The amount is more than the outstanding {amount}.",
         "confirmVoid": "The payment stays on record as voided and no longer counts towards this invoice.",
         "credited": "Credited",
+        "legacySettlement": "Legacy settlement",
         "method": "Payment method",
         "methods": {
           "bank_transfer": "Bank transfer",
@@ -361,6 +362,7 @@
         "remainingAfter": "After this payment, {amount} would remain due.",
         "title": "Payments",
         "unconfirmed": "This payment may already be recorded. Check the payments on this invoice before trying again.",
+        "unverified": "Payment date and method unverified",
         "void": "Void payment",
         "voidPreview": "After voiding this payment · {balance}.",
         "voidTitle": "Void the payment of {amount}?",

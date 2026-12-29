@@ -343,6 +343,7 @@
         "amountTooHigh": "L’importo supera il residuo di {amount}.",
         "confirmVoid": "Il pagamento resta registrato come annullato e non viene più conteggiato per questa fattura.",
         "credited": "Accreditato",
+        "legacySettlement": "Saldo pregresso",
         "method": "Metodo di pagamento",
         "methods": {
           "bank_transfer": "Bonifico bancario",
@@ -361,6 +362,7 @@
         "remainingAfter": "Dopo questo pagamento resterebbero da saldare {amount}.",
         "title": "Pagamenti",
         "unconfirmed": "Il pagamento potrebbe essere già stato registrato. Controlla i pagamenti di questa fattura prima di riprovare.",
+        "unverified": "Data e metodo di pagamento non verificati",
         "void": "Annulla pagamento",
         "voidPreview": "Dopo l’annullamento del pagamento · {balance}.",
         "voidTitle": "Annullare il pagamento di {amount}?",

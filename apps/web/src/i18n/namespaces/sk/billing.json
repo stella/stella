@@ -343,6 +343,7 @@
         "amountTooHigh": "Čiastka prevyšuje zostávajúcu dlžnú čiastku {amount}.",
         "confirmVoid": "Platba zostane v evidencii ako zrušená a do úhrady tejto faktúry sa už nezapočíta.",
         "credited": "Dobropisovaná",
+        "legacySettlement": "Prevzaté vyrovnanie",
         "method": "Spôsob platby",
         "methods": {
           "bank_transfer": "Bankový prevod",
@@ -361,6 +362,7 @@
         "remainingAfter": "Po tejto platbe by zostalo uhradiť {amount}.",
         "title": "Platby",
         "unconfirmed": "Platba už môže byť zaevidovaná. Pred opätovným zadaním skontrolujte platby na tejto faktúre.",
+        "unverified": "Dátum a spôsob úhrady nie sú overené",
         "void": "Zrušiť platbu",
         "voidPreview": "Po stornovaní tejto platby · {balance}.",
         "voidTitle": "Zrušiť platbu {amount}?",

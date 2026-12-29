@@ -343,6 +343,7 @@
         "amountTooHigh": "Le montant dépasse le reste dû de {amount}.",
         "confirmVoid": "Le paiement reste enregistré comme annulé et n'est plus imputé sur cette facture.",
         "credited": "Avoir émis",
+        "legacySettlement": "Règlement antérieur",
         "method": "Mode de paiement",
         "methods": {
           "bank_transfer": "Virement bancaire",
@@ -361,6 +362,7 @@
         "remainingAfter": "Après ce paiement, il resterait {amount} à régler.",
         "title": "Paiements",
         "unconfirmed": "Ce paiement a peut-être déjà été enregistré. Vérifiez les paiements de cette facture avant de réessayer.",
+        "unverified": "Date et mode de paiement non vérifiés",
         "void": "Annuler le paiement",
         "voidPreview": "Après annulation de ce paiement · {balance}.",
         "voidTitle": "Annuler le paiement de {amount} ?",

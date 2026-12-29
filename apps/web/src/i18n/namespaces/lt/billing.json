@@ -343,6 +343,7 @@
         "amountTooHigh": "Suma viršija likusią mokėti sumą {amount}.",
         "confirmVoid": "Mokėjimas liks užregistruotas kaip anuliuotas ir nebebus įskaitomas į šios sąskaitos apmokėjimą.",
         "credited": "Kredituota",
+        "legacySettlement": "Ankstesnis atsiskaitymas",
         "method": "Mokėjimo būdas",
         "methods": {
           "bank_transfer": "Banko pavedimas",
@@ -361,6 +362,7 @@
         "remainingAfter": "Po šio mokėjimo liktų sumokėti {amount}.",
         "title": "Mokėjimai",
         "unconfirmed": "Šis mokėjimas jau gali būti užregistruotas. Prieš bandydami dar kartą patikrinkite šios sąskaitos mokėjimus.",
+        "unverified": "Mokėjimo data ir būdas nepatvirtinti",
         "void": "Anuliuoti mokėjimą",
         "voidPreview": "Anuliavus šį mokėjimą · {balance}.",
         "voidTitle": "Anuliuoti {amount} mokėjimą?",

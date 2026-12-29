@@ -343,6 +343,7 @@
         "amountTooHigh": "El importe supera el pendiente de {amount}.",
         "confirmVoid": "El pago queda registrado como anulado y deja de computarse en esta factura.",
         "credited": "Abonada",
+        "legacySettlement": "Liquidación anterior",
         "method": "Forma de pago",
         "methods": {
           "bank_transfer": "Transferencia bancaria",
@@ -361,6 +362,7 @@
         "remainingAfter": "Tras este pago, quedarían {amount} por pagar.",
         "title": "Pagos",
         "unconfirmed": "Es posible que el pago ya se haya registrado. Revisa los pagos de esta factura antes de volver a intentarlo.",
+        "unverified": "Fecha y método de pago sin verificar",
         "void": "Anular pago",
         "voidPreview": "Tras anular este pago · {balance}.",
         "voidTitle": "¿Anular el pago de {amount}?",

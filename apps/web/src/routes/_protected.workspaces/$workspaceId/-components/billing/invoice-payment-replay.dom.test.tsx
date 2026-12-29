@@ -783,6 +783,7 @@ const paymentRow = (reference: string) =>
 
 type Detail = Parameters<typeof InvoicePaymentsSection>[0]["invoice"];
 const deposit = {
+  evidence: "recorded",
   id: toSafeId<"invoicePayment">("deposit"),
   invoiceId: toSafeId<"invoice">(INVOICE),
   amount: cents(3500),
@@ -837,6 +838,40 @@ const renderReceipts = (invoice: Detail, canUpdate = true) => {
     </QueryClientProvider>,
   );
 };
+
+test("keeps a legacy settlement distinct from a recorded payment by another method", () => {
+  renderReceipts({
+    ...paid,
+    payments: [
+      { ...deposit, evidence: "settlement", method: "other", recordedBy: null },
+      { ...settlement, method: "other" },
+    ],
+  });
+  const labels = messages.billing.invoices.payments;
+  const legacy = paymentRow("Deposit").textContent;
+  expect(legacy).toContain(labels.legacySettlement);
+  expect(legacy).toContain(labels.unverified);
+  expect(legacy).not.toContain(labels.methods.other);
+  expect(legacy).not.toContain(SHOWN["2026-01-05"]);
+  expect(legacy).toContain(formatCurrencyAmount(deposit.amount, paid.currency));
+  const recorded = paymentRow("Settlement").textContent;
+  expect(recorded).toContain(labels.methods.other);
+  expect(recorded).toContain(SHOWN["2026-01-06"]);
+  expect(recorded).not.toContain(labels.legacySettlement);
+});
+
+test("a cached payment without evidence cannot claim a day, method or legacy origin", () => {
+  const cached = { ...deposit };
+  Reflect.deleteProperty(cached, "evidence");
+  renderReceipts({ ...paid, payments: [cached, settlement] }, false);
+  const labels = messages.billing.invoices.payments;
+  const row = paymentRow("Deposit");
+  expect(row.textContent).toContain(labels.unverified);
+  expect(row.textContent).not.toContain(labels.legacySettlement);
+  expect(row.textContent).not.toContain(labels.methods.bank_transfer);
+  expect(row.textContent).not.toContain(SHOWN["2026-01-05"]);
+  expect(within(row).queryByRole("button")).toBeNull();
+});
 
 const previewFor = async (invoice: Detail, reference: string) => {
   renderReceipts(invoice);
