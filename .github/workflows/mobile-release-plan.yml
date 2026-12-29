@@ -9,18 +9,9 @@ defaults:
 # update when this commit's native fingerprint matches the variant's latest
 # TestFlight build, or a new TestFlight build first when it does not.
 #
-# Preview releases itself: after a merge, once this commit's bundles start in
-# the app's engine, the last job starts the preview release the plan names, so
-# internal testers run every merge. Nothing here
-# builds, publishes or holds a secret; it only dispatches Release Mobile iOS
-# or Publish Mobile Update on main, which hold the signing secrets in their
-# own environments. Production stays a manual, reviewed release, and the job
-# summary names the workflow to run for it.
-#
-# A merge that lands while a preview build runs is planned against the build
-# before it, so it may ask for a build too; each release workflow keeps one
-# run pending per variant, so that costs at most one more build, which
-# carries the newest commit.
+# A merge or a completed promotion selects the newest main snapshot that
+# matches the published API. Both delivery workflows check it again and
+# serialize preview uploads. Manual plans only report.
 #
 # Each fingerprint is computed at its own commit with that commit's packages,
 # installed cold as in the release jobs, under its own variant (a variant's
@@ -31,17 +22,22 @@ on:
     branches: [main]
     paths:
       - "apps/mobile/**"
+      - "packages/**"
       - "bun.lock"
       - "package.json"
       - "patches/**"
   workflow_dispatch:
+    inputs:
+      promotion:
+        type: string
+        description: "Published stable tag for automatic replanning (leave empty for a report)"
 
 permissions: {}
 
 # Only the newest commit's plan matters.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref || inputs.promotion && github.ref || 'report' }}
+  cancel-in-progress: false
 
 jobs:
   builds:
@@ -50,9 +46,32 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
+      candidate: ${{ steps.select.outputs.candidate }}
       builds: ${{ steps.builds.outputs.result }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Resolve main when this job starts, including after a queue wait.
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          install-cache: none
+          bun-version-file: "package.json"
+
+      - name: Select a preview commit
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROMOTION: ${{ inputs.promotion }}
+        run: bun scripts/mobile-preview.ts plan "$PROMOTION"
+
       - id: builds
         name: Find each variant's latest TestFlight build
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
@@ -73,7 +92,7 @@ jobs:
             for (const run of data.workflow_runs) {
               const variant = run.display_title.split(" ").at(-1);
               if (["preview", "production"].includes(variant) && !(variant in builds)) {
-                builds[variant] = { sha: run.head_sha, url: run.html_url };
+                builds[variant] = { sha: /^Release Mobile iOS ([0-9a-f]{40}) preview$/.exec(run.display_title)?.[1] ?? run.head_sha, url: run.html_url };
               }
             }
             return builds;
@@ -81,6 +100,7 @@ jobs:
   plan:
     name: Release plan
     needs: builds
+    if: needs.builds.outputs.candidate != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -96,7 +116,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Every build's commit is on main.
+          # Resolve main when this job starts, including after a queue wait.
+          ref: main
           fetch-depth: 0
           persist-credentials: false
 
@@ -153,7 +174,9 @@ jobs:
             '{ sha: $sha, url: $url, fingerprint: $fingerprint }' > "$RUNNER_TEMP/plan/build-production.json"
 
       - name: Check out this commit
-        run: git checkout --quiet "$GITHUB_SHA"
+        env:
+          CANDIDATE: ${{ needs.builds.outputs.candidate }}
+        run: git checkout --quiet "$CANDIDATE"
 
       - name: Install this commit's mobile dependencies
         timeout-minutes: 10
@@ -173,6 +196,8 @@ jobs:
   # engine the app ships (apps/mobile/scripts/bundle-start.ts).
   bundle-start:
     name: Bundles start
+    needs: builds
+    if: needs.builds.outputs.candidate != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -181,6 +206,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.builds.outputs.candidate }}
           persist-credentials: false
 
       - name: Setup Bun
@@ -208,17 +234,38 @@ jobs:
 
   release-preview:
     name: Release preview
-    needs: [plan, bundle-start]
-    # Merges only; a manual run of the plan just reports.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [builds, plan, bundle-start]
+    if: (github.event_name == 'push' || inputs.promotion != '') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      contents: read
       actions: write # dispatches the release workflow, nothing else
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Resolve main when this job starts, including after a queue wait.
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          install-cache: none
+          bun-version-file: "package.json"
+
+      - name: Confirm the preview before dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_SHA: ${{ needs.builds.outputs.candidate }}
+        run: bun scripts/mobile-preview.ts dispatch "$PREVIEW_SHA"
+
       - name: Start the preview release this merge needs
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
+          PREVIEW_SHA: ${{ needs.builds.outputs.candidate }}
           PREVIEW_PLAN: ${{ needs.plan.outputs.preview }}
         with:
           retries: 3
@@ -250,6 +297,7 @@ jobs:
               repo,
               ref: "main",
               ...release,
+              inputs: { ...release.inputs, preview_sha: process.env.PREVIEW_SHA },
             });
             await core.summary
               .addRaw(`Started ${release.workflow_id} (preview) on main.\n`)

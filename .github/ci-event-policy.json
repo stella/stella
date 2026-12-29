@@ -106,6 +106,7 @@
     "release-desktop.yml/release-complete": "main",
     "release-mobile-ios.yml/testflight": "main",
     "publish-mobile-update.yml/publish": "main",
+    "mobile-preview-promotion.yml/replan": "main",
     "mobile-release-plan.yml/builds": "main",
     "mobile-release-plan.yml/plan": "main",
     "mobile-release-plan.yml/bundle-start": "main",
@@ -299,7 +300,7 @@
     },
     "mobile-release-plan.yml": {
       "role": "analysis",
-      "cancelInProgress": true
+      "cancelInProgress": false
     },
     "typecheck-base.yml": {
       "role": "analysis",
