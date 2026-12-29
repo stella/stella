@@ -26,6 +26,7 @@ import { finalizeToolEgress } from "@/api/mcp/egress";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import { FEEDBACK_TOOL_HANDLERS } from "@/api/mcp/feedback-tools";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/gateway/list-tools";
+import { templateSkillReader } from "@/api/mcp/gateway/skill-prompts";
 import {
   agentInputValidationError,
   normalizeObjectInputAtBoundary,
@@ -444,6 +445,7 @@ export const executeRegistryRead = async ({
     return { type: "refused", error: scoped.error };
   }
   const authorization = authorizeMcpToolContext({
+    templateSkillReader,
     mode: "default",
     context,
     dataAccess: context,

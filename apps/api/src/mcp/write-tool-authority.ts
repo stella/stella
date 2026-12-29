@@ -16,6 +16,7 @@ import {
   type McpEffectiveAuthority,
   mcpMemberAuthority,
 } from "@/api/mcp/effective-authority";
+import type { templateSkillReader as createTemplateSkillReader } from "@/api/mcp/gateway/skill-prompts";
 
 /** One operation a write tool's input can select, with the grant it needs. */
 export type McpWriteToolOperation = {
@@ -310,27 +311,6 @@ type McpToolAuthorityRefusal = {
   hint?: string;
 };
 
-// The gateway catalog imports this authorization module to check static tools.
-// Load it only when a stored instruction actually names a skill.
-const templateSkillReader = (
-  context: McpRequestContext & McpRequestDataAccess,
-  mode: McpMode,
-): LinkedSkillReader => {
-  let reader: LinkedSkillReader | undefined;
-  return async (names) => {
-    if (reader === undefined) {
-      const gateway = await Result.tryPromise(
-        async () => await import("@/api/mcp/gateway/skill-prompts"),
-      );
-      if (Result.isError(gateway)) {
-        return Result.err(gateway.error);
-      }
-      reader ??= gateway.value.templateSkillReader(context, mode);
-    }
-    return await reader(names);
-  };
-};
-
 const authorizedMcpRequestContextBrand: unique symbol = Symbol(
   "AuthorizedMcpRequestContext",
 );
@@ -343,7 +323,7 @@ export type AuthorizedMcpRequestContext = McpRequestContext &
 
 /** Constructs an authorized context for tests without weakening the production brand. */
 export const authorizedMcpContextForTest =
-  (mode: McpMode) =>
+  (templateSkillReader: typeof createTemplateSkillReader, mode: McpMode) =>
   <TContext extends McpRequestContext & McpRequestDataAccess>(
     context: TContext,
   ): AuthorizedMcpRequestContext & TContext => ({
@@ -425,6 +405,7 @@ export const mcpToolAuthorityRefusal = ({
 };
 
 type AuthorizeMcpToolContextOptions = {
+  templateSkillReader: typeof createTemplateSkillReader;
   mode: McpMode;
   context: McpRequestContext;
   dataAccess: McpRequestDataAccess;
@@ -439,6 +420,7 @@ export type AuthorizeMcpToolContextResult =
 
 /** The sole boundary that grants tool handlers access to request-scoped data. */
 export const authorizeMcpToolContext = ({
+  templateSkillReader,
   mode,
   context,
   dataAccess,

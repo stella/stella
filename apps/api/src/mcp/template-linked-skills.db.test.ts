@@ -10,15 +10,16 @@ import { templates } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
-import { CAPABILITY_TOOL_HANDLERS } from "@/api/mcp/capability-tools";
+import { CAPABILITY_TOOL_SET } from "@/api/mcp/capability-tools";
 import type { McpMode } from "@/api/mcp/constants";
 import { SKILL_TOOL_SCOPE } from "@/api/mcp/gateway/mode-policy";
-import { TEMPLATE_TOOL_HANDLERS } from "@/api/mcp/template-tools";
+import { TEMPLATE_TOOL_SET } from "@/api/mcp/template-tools";
 import { insertTestSkill } from "@/api/tests/helpers/agent-skill-db";
 import { createAiTextWork } from "@/api/tests/helpers/ai-text-work";
 import { contextForMode } from "@/api/tests/helpers/authorized-mcp-context";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { installFileComparisonCapacity } from "@/api/tests/helpers/file-comparison-capacity";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -168,13 +169,17 @@ for (const path of [
       // Exercise the executor itself even when discovery hides it on this surface.
       const result =
         path === "preview_template_conditions"
-          ? await TEMPLATE_TOOL_HANDLERS.preview_template_conditions({
+          ? await mcpToolHandler(
+              TEMPLATE_TOOL_SET,
+              "preview_template_conditions",
+            )({
               context: caller,
               args: { template_id: templateId, values: {} },
             })
-          : await CAPABILITY_TOOL_HANDLERS[
-              create ? "write_capability" : "read_capability"
-            ]({
+          : await mcpToolHandler(
+              CAPABILITY_TOOL_SET,
+              create ? "write_capability" : "read_capability",
+            )({
               context: caller,
               args: {
                 capability: path,

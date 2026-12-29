@@ -20,6 +20,7 @@ import {
 } from "@/api/mcp/feature-access";
 import { FEEDBACK_TOOL_HANDLERS } from "@/api/mcp/feedback-tools";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/gateway/list-tools";
+import { templateSkillReader } from "@/api/mcp/gateway/skill-prompts";
 import {
   agentInputValidationError,
   normalizeObjectInputAtBoundary,
@@ -347,6 +348,7 @@ export const runRegistryWriteTool = async (
 
   // The exact grant of the operation the normalized input selects.
   const authorization = authorizeMcpToolContext({
+    templateSkillReader,
     mode: "default",
     context,
     dataAccess: context,

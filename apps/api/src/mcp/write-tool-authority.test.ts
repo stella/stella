@@ -22,6 +22,7 @@ import { isMemberRole, type MemberRole } from "@/api/lib/member-roles";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { MCP_MODES } from "@/api/mcp/constants";
 import type { McpRequestResources } from "@/api/mcp/context";
+import { templateSkillReader } from "@/api/mcp/gateway/skill-prompts";
 import { listOfferedStaticMcpToolDefinitions } from "@/api/mcp/gateway/static-tool-visibility";
 import {
   listStaticMcpToolDefinitions,
@@ -102,6 +103,7 @@ test("declared authorization issues no database statements before refusal or han
 
   await runWithQueryCounter(async (counter) => {
     const refused = authorizeMcpToolContext({
+      templateSkillReader,
       mode: "default",
       context: mcpContextFor("intern"),
       dataAccess: inaccessibleData,
@@ -115,6 +117,7 @@ test("declared authorization issues no database statements before refusal or han
 
   await runWithQueryCounter(async (counter) => {
     const admitted = authorizeMcpToolContext({
+      templateSkillReader,
       mode: "default",
       context: mcpContextFor("owner"),
       dataAccess: inaccessibleData,
