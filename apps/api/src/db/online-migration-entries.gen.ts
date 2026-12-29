@@ -235,6 +235,7 @@ export { default as indexes_invoices_id_workspace_unique } from "./online-migrat
 export { default as indexes_invoices_org_client_created_idx } from "./online-migration-entries/indexes-invoices-org-client-created-idx";
 export { default as indexes_invoices_original_credit_idx } from "./online-migration-entries/indexes-invoices-original-credit-idx";
 export { default as indexes_invoices_seller_number_idx } from "./online-migration-entries/indexes-invoices-seller-number-idx";
+export { default as indexes_invoices_seller_number_uidx } from "./online-migration-entries/indexes-invoices-seller-number-uidx";
 export { default as indexes_invoices_ws_original_idx } from "./online-migration-entries/indexes-invoices-ws-original-idx";
 export { default as indexes_legal_holds_released_org_idx } from "./online-migration-entries/indexes-legal-holds-released-org-idx";
 export { default as indexes_legal_list_claims_asserted_on_pending_idx } from "./online-migration-entries/indexes-legal-list-claims-asserted-on-pending-idx";

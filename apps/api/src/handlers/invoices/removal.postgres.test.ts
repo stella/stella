@@ -702,6 +702,7 @@ if (!databaseUrl || !runPostgres) {
         workspaceId: hiddenMatter,
         sellerProfileId: scenario.plainSeller,
         invoiceNumber: "inv-001",
+        numberDuplicate: true,
         invoiceDate: "2026-12-01",
         currency: "EUR",
         status: INVOICE_STATUS.FINALIZED,
@@ -1053,6 +1054,7 @@ if (!databaseUrl || !runPostgres) {
         .update(invoices)
         .set({
           invoiceNumber: "INV-001",
+          numberDuplicate: true,
           status: INVOICE_STATUS.FINALIZED,
           finalizedAt: new Date(testClock.now()),
         })

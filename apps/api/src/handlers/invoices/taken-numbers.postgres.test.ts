@@ -1,13 +1,15 @@
 import { panic } from "better-result";
 import type { ReservedSQL, SQL } from "bun";
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { systemClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
+import { INVOICE_SELLER_NUMBER_UNIQUE_INDEXES } from "@/api/db/online-unique-indexes";
 import {
+  contacts,
   featureEnrolments,
   INVOICE_STATUS,
   invoices,
@@ -49,6 +51,10 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import {
+  installRecordingAnalytics,
+  installRecordingLogger,
+} from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
@@ -203,6 +209,8 @@ if (!databaseUrl || !runPostgres) {
       documentType?: "invoice" | "advance" | "credit_note";
       /** When it was issued; a draft that never was without it. */
       issuedAt?: Date;
+      /** Marked by the repair as a later invoice of a repeated number. */
+      numberDuplicate?: boolean;
     };
     const invoiceRow = (
       firm: Firm,
@@ -212,6 +220,7 @@ if (!databaseUrl || !runPostgres) {
         seller = firm.seller,
         documentType = "invoice",
         issuedAt,
+        numberDuplicate = false,
       }: SeedInvoiceOptions,
     ) => ({
       id: createSafeId<"invoice">(),
@@ -220,6 +229,7 @@ if (!databaseUrl || !runPostgres) {
       sellerProfileId: seller,
       documentType,
       invoiceNumber: number,
+      numberDuplicate,
       invoiceDate: "2026-10-02",
       currency: "EUR",
       ...(issuedAt === undefined
@@ -349,6 +359,33 @@ if (!databaseUrl || !runPostgres) {
         async ({ connection }) =>
           await INVOICE_NUMBER_DUPLICATE_REPAIR.readCompletion(connection),
       );
+
+    const [numberIndex] = INVOICE_SELLER_NUMBER_UNIQUE_INDEXES;
+    let indexDropped = false;
+    const dropNumberIndex = async () => {
+      indexDropped = true;
+      await withRepairSession(async ({ connection }) => {
+        await connection.execute(
+          `DROP INDEX IF EXISTS public.${numberIndex.name}`,
+        );
+      });
+    };
+    /** Restores the index; the build fails if a repeat is left unmarked. */
+    const buildNumberIndex = async () => {
+      await withRepairSession(async ({ connection }) => {
+        await connection.execute(numberIndex.createSql);
+      });
+      indexDropped = false;
+    };
+    // A test that failed before its build leaves the index to the next one.
+    afterEach(async () => {
+      if (!indexDropped) {
+        return;
+      }
+      await dropNumberIndex();
+      await runRepair();
+      await buildNumberIndex();
+    });
 
     type CorrectedPair = {
       originalId: SafeId<"invoice">;
@@ -617,6 +654,7 @@ if (!databaseUrl || !runPostgres) {
         number: "same -1",
         matter: firm.hiddenMatter,
         issuedAt,
+        numberDuplicate: true,
       });
       const alone = await seedInvoice(firm, { number: "ALONE-1", issuedAt });
       const ask = async (
@@ -649,6 +687,7 @@ if (!databaseUrl || !runPostgres) {
     });
 
     test("the repair never holds an invoice while it waits for its credit note", async () => {
+      await dropNumberIndex();
       const firm = await seedFirm();
       const day = (date: number) => new Date(Date.UTC(2026, 8, date));
       const earlierOriginal = await seedInvoice(firm, {
@@ -683,6 +722,7 @@ if (!databaseUrl || !runPostgres) {
       expect(
         await Promise.all([original.id, creditNote.id].map(stored)),
       ).toMatchObject([{ numberDuplicate: true }, { numberDuplicate: true }]);
+      await buildNumberIndex();
     });
 
     /** Links the numbers O2 and C2 while the credit note C2 is held. */
@@ -762,6 +802,7 @@ if (!databaseUrl || !runPostgres) {
     });
 
     test("an invoice that becomes the only one of its number while the repair waits stays unmarked, and the next is still marked", async () => {
+      await dropNumberIndex();
       const firm = await seedFirm();
       const day = (date: number) => new Date(Date.UTC(2026, 8, date));
       const seedPair = async (number: string) => ({
@@ -821,9 +862,12 @@ if (!databaseUrl || !runPostgres) {
           (row) => row?.numberDuplicate,
         ),
       ).toEqual([true, false, true]);
+      await buildNumberIndex();
     });
 
     test("one number typed in two matters is issued once, however close the two issues are", async () => {
+      // Until the index is built, only the check under the seller's lock holds.
+      await dropNumberIndex();
       const firm = await seedFirm();
       const { matter, secondMatter } = firm;
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
@@ -854,6 +898,197 @@ if (!databaseUrl || !runPostgres) {
           ).toMatchObject([refusal("invoice_number_taken")]);
         }
       });
+      await buildNumberIndex();
+    });
+
+    test.each([
+      { from: "typed", number: "HELD-1", held: "HELD-1" },
+      { from: "given by the series", number: null, held: "INV-001" },
+    ])(
+      "an issue the seller's number index refuses changes nothing, is reported once, and can be tried again: a number $from",
+      async ({ number, held }) => {
+        const firm = await seedFirm();
+        const draft = await seedInvoice(firm, { number });
+        const readState = async () => ({
+          invoice: await stored(draft),
+          counter: await counterOf(firm, firm.series),
+          given: await db
+            .select({ number: numberSeriesAllocations.number })
+            .from(numberSeriesAllocations)
+            .where(eq(numberSeriesAllocations.seriesId, firm.series)),
+        });
+        const before = await readState();
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const observer = openClient().sql;
+          const holder = openClient();
+          const issuer = openClient();
+          const pair = {
+            waitingPid: await pidOf(issuer.sql),
+            holdingPid: await pidOf(holder.sql),
+          };
+          const analytics = installRecordingAnalytics();
+          const logs = installRecordingLogger();
+          const pending: ReturnType<typeof transition>[] = [];
+          try {
+            // Written past the seller's lock, so the issue cannot see it.
+            await holder.db.transaction(async (tx) => {
+              await tx.insert(invoices).values(
+                invoiceRow(firm, {
+                  number: held,
+                  matter: firm.secondMatter,
+                  issuedAt: new Date("2026-10-01T10:00:00Z"),
+                }),
+              );
+              pending.push(transition(firm, draft, { connection: issuer.db }));
+              await waitForBlockedPid(observer, pair);
+            });
+            // Tried again by itself it would find the number, now committed.
+            expect(await Promise.all(pending)).toMatchObject([{ code: 500 }]);
+            expect(
+              logs
+                .at("ERROR")
+                .filter(({ message }) => message === "request.failed"),
+            ).toHaveLength(1);
+            expect(analytics.exceptions()).toHaveLength(1);
+          } finally {
+            await Promise.allSettled(pending);
+            logs.restore();
+            analytics.restore();
+          }
+        });
+        expect(await readState()).toEqual(before);
+
+        if (number === null) {
+          expect(await transition(firm, draft)).toHaveProperty("id");
+          expect(await numberOf(draft)).toBe("INV-002");
+          return;
+        }
+        expect(await transition(firm, draft)).toMatchObject(
+          refusal("invoice_number_taken"),
+        );
+        await db
+          .update(invoices)
+          .set({ invoiceNumber: "HELD-2" })
+          .where(eq(invoices.id, draft));
+        expect(await transition(firm, draft)).toHaveProperty("id");
+      },
+    );
+
+    test("without any number index, a client's invoices issued at the same moment never share a number", async () => {
+      const firm = await seedFirm();
+      const clientId = createSafeId<"contact">();
+      await firm.scoped(
+        async (tx) =>
+          await tx.insert(contacts).values({
+            id: clientId,
+            organizationId: firm.orgId,
+            type: "organization",
+            displayName: "Client",
+          }),
+      );
+      await db
+        .update(workspaces)
+        .set({ clientId })
+        .where(inArray(workspaces.id, [firm.matter, firm.secondMatter]));
+      // Through one matter each: an issue also locks the matter it goes through.
+      const matters = [firm.matter, firm.secondMatter] as const;
+      const seedClientInvoice = async (number: string | null) => {
+        const row = {
+          ...invoiceRow(firm, { number }),
+          workspaceId: null,
+          clientId,
+        };
+        await db.insert(invoices).values(row);
+        return row.id;
+      };
+      await dropNumberIndex();
+      try {
+        await withRepairSession(async ({ connection }) => {
+          await connection.execute(
+            "DROP INDEX IF EXISTS public.invoices_client_number_uidx",
+          );
+        });
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const sessions = [openClient().db, openClient().db] as const;
+          const issueAtOnce = async (
+            numbers: readonly [string | null, string | null],
+          ) => {
+            const ids = await Promise.all(numbers.map(seedClientInvoice));
+            const outcomes = await Promise.all(
+              ids.map(
+                async (id, index) =>
+                  await transition(firm, id, {
+                    connection:
+                      sessions[index] ?? panic("Expected a session per draft"),
+                    matter:
+                      matters[index] ?? panic("Expected a matter per draft"),
+                  }),
+              ),
+            );
+            return outcomes.map((outcome, index) => ({
+              id: ids[index] ?? panic("Expected an invoice per outcome"),
+              outcome,
+              issued: "id" in outcome,
+            }));
+          };
+          for (let race = 0; race < RACES; race += 1) {
+            const typed = await issueAtOnce([
+              `TYPED-${String(race)}`,
+              `TYPED-${String(race)}`,
+            ]);
+            expect(typed.filter(({ issued }) => issued)).toHaveLength(1);
+            expect(
+              typed
+                .filter(({ issued }) => !issued)
+                .map(({ outcome }) => outcome),
+            ).toMatchObject([refusal("invoice_number_taken")]);
+
+            // Both numbers come from the seller's series.
+            const given = await issueAtOnce([null, null]);
+            expect(given.every(({ issued }) => issued)).toBe(true);
+            const numbers = await Promise.all(
+              given.map(async ({ id }) => await numberOf(id)),
+            );
+            expect(new Set(numbers).size).toBe(2);
+
+            // One is typed as the very number the series gives next. Whichever
+            // comes second gives way: it is refused, or steps over.
+            const next = (await counterOf(firm, firm.series)) ?? 0;
+            const mixed = await issueAtOnce([
+              `INV-${String(next + 1).padStart(3, "0")}`,
+              null,
+            ]);
+            const [typedNext, fromSeries] = mixed;
+            expect(fromSeries?.issued).toBe(true);
+            if (typedNext?.issued !== true) {
+              expect(typedNext?.outcome).toMatchObject(
+                refusal("invoice_number_taken"),
+              );
+            }
+          }
+          const issued = await db
+            .select({ number: invoices.invoiceNumber })
+            .from(invoices)
+            .where(
+              and(
+                eq(invoices.sellerProfileId, firm.seller),
+                eq(invoices.status, INVOICE_STATUS.FINALIZED),
+              ),
+            );
+          expect(new Set(issued.map(({ number }) => number)).size).toBe(
+            issued.length,
+          );
+        });
+      } finally {
+        // The refused drafts keep their numbers, which the client index forbids.
+        await db.delete(invoices).where(eq(invoices.clientId, clientId));
+        await withRepairSession(async ({ connection }) => {
+          await connection.execute(
+            "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS invoices_client_number_uidx ON public.invoices USING btree (organization_id, client_id, invoice_number) WHERE workspace_id IS NULL",
+          );
+        });
+      }
+      await buildNumberIndex();
     });
 
     test("two credit notes of one invoice and its replacement are issued at once without a deadlock", async () => {
@@ -1085,6 +1320,7 @@ if (!databaseUrl || !runPostgres) {
     });
 
     test("the repair marks all but the earliest of a repeated number and changes nothing else", async () => {
+      await dropNumberIndex();
       const firm = await seedFirm();
       const day = (date: number) => new Date(Date.UTC(2026, 8, date));
       const [third, first, second] = [
@@ -1139,6 +1375,7 @@ if (!databaseUrl || !runPostgres) {
       // A marked invoice still holds its number once the earliest is gone.
       await db.delete(invoices).where(eq(invoices.id, first));
       expect((await runRepair()).type).toBe("complete");
+      await buildNumberIndex();
       const next = await seedInvoice(firm, {
         number: "R1",
         matter: firm.secondMatter,
