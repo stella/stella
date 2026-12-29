@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
@@ -21,19 +23,23 @@ const assertLightweightPush = (config: unknown) => {
   // Rename detection reads file contents, which a partial clone would fetch
   // one by one; without it the filter reads only trees.
   const pushFiles = "git diff --no-renames --name-only origin/main...HEAD";
+  const checkout = (run: string) => ({
+    use_stdin: true,
+    run: `bash scripts/pre-push-checkout.sh ${run}`,
+  });
   expect(push).toEqual({
     parallel: true,
     commands: {
-      changeset: { run: "bun scripts/changeset-guard.ts" },
+      changeset: checkout("bun scripts/changeset-guard.ts"),
       "migration-order": {
         files: pushFiles,
         glob: "{apps/api/drizzle/**,apps/api/src/lib/db/migration-alias-inventory.json,apps/api/src/lib/db/migration-ledger.ts,scripts/check-migration-order.ts}",
-        run: "bun scripts/check-migration-order.ts origin/main",
+        ...checkout("bun scripts/check-migration-order.ts origin/main"),
       },
       "parser-versions": {
         files: pushFiles,
         glob: `{${PARSER_VERSION_HOOK_GLOBS.join(",")}}`,
-        run: "bun scripts/check-parser-versions.ts",
+        ...checkout("bun scripts/check-parser-versions.ts"),
       },
       secrets: { use_stdin: true, run: "bun run secrets:check:pushed" },
       // Reads one commit header per published commit; no compiler work.
@@ -44,13 +50,13 @@ const assertLightweightPush = (config: unknown) => {
       "ai-skills": {
         files: pushFiles,
         glob: "{.ai/**,.agents/skills/**,.claude/skills/**,.claude/commands/**,.gitmodules,.coderabbit.yaml,scripts/check-ai-skill-sync.sh,scripts/check-ai-skill-sources.sh,AGENTS.md,GEMINI.md,**/AGENTS.md,**/GEMINI.md}",
-        run: "bash scripts/check-ai-skill-sources.sh",
+        ...checkout("bash scripts/check-ai-skill-sources.sh"),
       },
-      lockfiles: { run: "bun run check:standalone-lockfiles" },
+      lockfiles: checkout("bun run check:standalone-lockfiles"),
       "job-classification": {
         files: pushFiles,
         glob: `{${CLASSIFICATION_INPUT_GLOBS.join(",")}}`,
-        run: "bash scripts/pre-push-job-classification.sh",
+        ...checkout("bash scripts/pre-push-job-classification.sh"),
       },
     },
   });
@@ -139,5 +145,62 @@ test("hooks skip Git LFS only while no attribute sends files through it", () => 
     expect(readFileSync(path.join(root, file), "utf-8"), file).not.toMatch(
       /\b(?:filter|diff|merge)=lfs\b/u,
     );
+  }
+});
+
+test("checkout checks inspect every branch update before running", () => {
+  const cwd = mkdtempSync(path.join(tmpdir(), "push-refs-"));
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+  );
+  env.CI = "";
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd, env, encoding: "utf-8" }).trim();
+  try {
+    git("init", "-q", "-b", "topic");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.org");
+    const tree = git("write-tree");
+    const older = git("commit-tree", tree, "-m", "older");
+    const head = git("commit-tree", tree, "-p", older, "-m", "head");
+    const other = git("commit-tree", tree, "-p", older, "-m", "other");
+    git("update-ref", "HEAD", head);
+    const zero = "0".repeat(head.length);
+    const ref = (oid: string, dest = "heads/topic") =>
+      `HEAD ${oid} refs/${dest} ${zero}\n`;
+    const push = (refs: string, ci = "") => {
+      const result = Bun.spawnSync(
+        [
+          "bash",
+          path.join(import.meta.dirname, "pre-push-checkout.sh"),
+          "echo",
+          "checked",
+        ],
+        {
+          cwd,
+          env: { ...env, CI: ci },
+          stdin: Buffer.from(refs),
+        },
+      );
+      return [
+        result.exitCode,
+        result.stdout.toString().trim(),
+        result.stderr.toString().trim(),
+      ];
+    };
+    expect(push(ref(head) + ref(other, "heads/other"))).toEqual([
+      1,
+      "",
+      expect.stringContaining(
+        "pushed commit is not checked out here, push from its checkout",
+      ),
+    ]);
+    const deletion = `(delete) ${zero} refs/heads/old ${older}\n`;
+    expect(push(deletion + ref(other, "tags/v1"))).toEqual([0, "", ""]);
+    expect(push(ref(older))).toEqual([0, "", ""]);
+    expect(push(deletion + ref(head))).toEqual([0, "checked", ""]);
+    expect(push(ref(other), "true")).toEqual([0, "checked", ""]);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
   }
 });
