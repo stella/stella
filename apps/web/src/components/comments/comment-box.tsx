@@ -12,7 +12,7 @@ import {
   ReactNodeViewRenderer,
   useEditor,
 } from "@tiptap/react";
-import type { NodeViewProps } from "@tiptap/react";
+import type { Editor, NodeViewProps } from "@tiptap/react";
 import type { SuggestionProps } from "@tiptap/suggestion";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -72,6 +72,14 @@ const PersonChipNode = ({ node }: NodeViewProps) => (
 const PersonMentionNode = MentionExtension.extend({
   addNodeView: () => ReactNodeViewRenderer(PersonChipNode, { as: "span" }),
 });
+
+/** Empties the box after a save, which is nothing the person typed. A box on
+ *  the page from the start has no editor on its first render. */
+const emptyEditor = (editor: Editor | null) => {
+  if (editor !== null && !editor.isDestroyed) {
+    editor.commands.clearContent(false);
+  }
+};
 
 type PickerState = {
   query: string;
@@ -252,11 +260,8 @@ export const CommentBox = ({
   }, [editor, takesFocus]);
 
   const finish = useLatestCallback(() => {
-    if (!editor.isDestroyed) {
-      // Emptied by the save, which is nothing the person typed.
-      editor.commands.clearContent(false);
-      setContent(NO_COMMENT);
-    }
+    emptyEditor(editor);
+    setContent(NO_COMMENT);
     onSaved?.();
   });
   const hearAnswer = useLatestCallback(

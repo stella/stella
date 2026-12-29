@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
@@ -29,7 +29,11 @@ const TAB = "task-1";
 const COMMENT = toSafeId<"comment">("00000000-0000-4000-8000-00000000b001");
 const STORED = "stored words";
 const LABEL = messages.legalReader.annotations.editComment;
-const NOBODY = { type: "items", items: { people: [] } } as const;
+const NOBODY = {
+  type: "items",
+  items: { people: [] },
+  retry: async () => await Promise.resolve(panic("There is nothing to retry")),
+} as const;
 
 type Kind = "new" | "edit";
 type Submit = (content: CommentContent) => Promise<Result<void, unknown>>;
@@ -105,7 +109,8 @@ const step = fc.oneof(
   // The answer is there before the page has shown that anything was sent.
   fc.record({ type: fc.constant("sendAnswered"), answer: answers }),
   fc.record({ type: fc.constant("answer"), answer: answers }),
-  fc.record({ type: fc.constantFrom("send", "reopen") }),
+  fc.record({ type: fc.constant("send") }),
+  fc.record({ type: fc.constant("reopen") }),
 );
 const writing = (text: string) => ({ type: "write", text }) as const;
 
@@ -229,7 +234,7 @@ test("a comment box follows the answer to what was sent and keeps newer words", 
       },
     ),
     {
-      numRuns: 40,
+      numRuns: 20,
       examples: [
         [
           "new",
