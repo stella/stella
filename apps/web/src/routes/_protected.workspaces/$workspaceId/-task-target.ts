@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { loadRouteResource } from "@/lib/errors/route-resource";
+import { ensureRouteQueryData } from "@/lib/react-query";
 import { taskDetailOptions } from "@/lib/workspaces/queries/tasks";
 
 // A copied link must still be readable by the current member, even if a
@@ -21,7 +22,7 @@ export const loadTaskTarget = async ({
   await loadRouteResource({
     ids: comment ? [workspaceId, task, comment] : [workspaceId, task],
     load: async () =>
-      await queryClient.query({
+      await ensureRouteQueryData(queryClient, {
         ...taskDetailOptions({ organizationId, workspaceId, taskId: task }),
         staleTime: 0,
       }),

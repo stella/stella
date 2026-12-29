@@ -1,8 +1,9 @@
-import { QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClient } from "@tanstack/react-query";
 import { isNotFound } from "@tanstack/react-router";
 import { Result } from "better-result";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { createTestState } from "@stll/test-state";
 
 import type { ViewLayout, WorkspaceView } from "@/lib/types";
@@ -73,6 +74,51 @@ describe("a copied task address", () => {
   const task = "019a0000-0000-7000-8000-000000000502";
   const comment = "019a0000-0000-7000-8000-000000000503";
   const organizationId = "019a0000-0000-7000-8000-000000000504";
+
+  test("offline task access reaches the route error boundary and retries online", async () => {
+    const { loadTaskTarget } = await import("./-task-target");
+    const { CriticalQueryTimeoutError } = await import("@/lib/react-query");
+    const { taskDetailOptions } =
+      await import("@/lib/workspaces/queries/tasks");
+    const { queryKey } = taskDetailOptions({
+      organizationId,
+      workspaceId,
+      taskId: task,
+    });
+    const queryClient = new QueryClient();
+    const address = { queryClient, workspaceId, task, comment, organizationId };
+    const read = mock(async () => Response.json({ name: "Review" }));
+    globalThis.fetch = Object.assign(read, {
+      preconnect: originalFetch.preconnect,
+    });
+    const wasOnline = onlineManager.isOnline();
+    jest.useFakeTimers();
+    try {
+      onlineManager.setOnline(false);
+      const pending = Result.tryPromise({
+        try: async () => await loadTaskTarget(address),
+        catch: (error: unknown) => error,
+      });
+      expect(queryClient.getQueryState(queryKey)?.fetchStatus).toBe("paused");
+      jest.advanceTimersByTime(10_000);
+      const result = await pending;
+      expect(result.isErr() && CriticalQueryTimeoutError.is(result.error)).toBe(
+        true,
+      );
+      expect(queryClient.getQueryState(queryKey)?.fetchStatus).toBe("idle");
+      expect(read).not.toHaveBeenCalled();
+      onlineManager.setOnline(true);
+      expect(await loadTaskTarget(address)).toEqual({
+        taskId: task,
+        commentId: comment,
+      });
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      queryClient.clear();
+      onlineManager.setOnline(wasOnline);
+      restoreRealTimers();
+    }
+  });
 
   test.each([403, 404])(
     "checks access again after a successful visit and maps %s to not found",
