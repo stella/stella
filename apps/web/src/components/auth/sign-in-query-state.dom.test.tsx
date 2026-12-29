@@ -1,9 +1,13 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
-import { ORGANIZATION_SIGN_IN_HEADER } from "@stll/api-contract/sso-entry";
+import {
+  ORGANIZATION_SIGN_IN_HEADER,
+  ORGANIZATION_SIGN_IN_REQUIRED_CODE,
+} from "@stll/api-contract/sso-entry";
 import { AUTH_EMAIL_CODE_LENGTH } from "@stll/auth-model";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   otpSearchSchema,
@@ -168,6 +172,49 @@ test("a capability refetch failure keeps the confirmed sign-in options beside re
     ui.queryAllByRole("alert").map((alert) => alert.textContent),
   ).not.toContain(messages.common.somethingWentWrong);
 });
+
+test.each([
+  {
+    reason: "an empty company list",
+    respond: () =>
+      Response.json([], {
+        headers: { [ORGANIZATION_SIGN_IN_HEADER]: "company" },
+      }),
+    code: ORGANIZATION_SIGN_IN_REQUIRED_CODE,
+    status: 403,
+  },
+  {
+    reason: "a membership refusal",
+    respond: () => Response.json({ code: "MEMBER_NOT_FOUND" }, { status: 404 }),
+    code: "MEMBER_NOT_FOUND",
+    status: 404,
+  },
+])(
+  "the picker receives the sign-in error for $reason",
+  async ({ respond, code, status }) => {
+    const { AuthClientError } = await import("@/lib/errors/auth");
+    const { organizationListOptions } =
+      await import("@/lib/organization/list-options");
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request) => {
+        expect(new URL(new Request(input).url).pathname).toBe(
+          "/api/auth/organization/list",
+        );
+        return respond();
+      },
+      { preconnect: () => undefined },
+    );
+    const error = await rejectionOf(
+      client.query(organizationListOptions(MEMBER_SESSION.user.id)),
+    );
+    expect(error).toBeInstanceOf(AuthClientError);
+    expect(error).toMatchObject({ code, status });
+  },
+);
 
 const returnFromPicker = async (discovery: "found" | "slow" | "failed") => {
   const delayed = Promise.withResolvers<Response>();

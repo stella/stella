@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 
+import { readQueryResult } from "@/lib/errors/query-result";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { organizationListKey } from "@/lib/resource-query-roots.logic";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
@@ -19,7 +20,7 @@ export const organizationListOptions = (userId: string) =>
       queryKey: organizationListKey(userId),
       queryFn: async () => {
         const { listOrganizations } = await import("./list-request");
-        return await listOrganizations();
+        return readQueryResult(await listOrganizations());
       },
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
