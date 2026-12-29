@@ -202,6 +202,7 @@ const homeCurrencyVatBlock = ({
   }
   const converted = homeCurrencyVat({
     country,
+    currency: invoice.currency,
     rate: invoice.vatExchangeRate,
     source,
     vatBreakdown: totals.vatBreakdown,
