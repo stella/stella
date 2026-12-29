@@ -263,6 +263,10 @@
         "chooseLine": "Wybierz co najmniej jedną pozycję do korekty",
         "create": "Utwórz fakturę korygującą",
         "description": "Pozycja skorygowana w całości po wystawieniu faktury korygującej znów może zostać zafakturowana. Przy kwocie częściowej praca pozostaje zafakturowana.",
+        "exceedsOriginal": "Faktury korygujące razem przekroczyłyby kwotę pierwotnej faktury.",
+        "exceedsOriginalChangedLine": "Ta pozycja może wynosić najwyżej {amount} netto. Przy wyższej kwocie faktury korygujące przekroczyłyby pierwotną fakturę.",
+        "exceedsOriginalLastLine": "Ostatnia korygowana pozycja może wynosić najwyżej {amount} netto. Przy wyższej kwocie faktury korygujące przekroczyłyby pierwotną fakturę.",
+        "exceedsOriginalNothingLeft": "Faktury korygujące wyczerpują już kwotę pierwotnej faktury, więc nic więcej nie można skorygować.",
         "full": "W całości",
         "none": "Bez korekty"
       },
@@ -296,6 +300,7 @@
       },
       "deleteDraftTitle": "Usunąć tę wersję roboczą faktury?",
       "dueDate": "Termin płatności",
+      "dueLater": "Płatne później",
       "editInvoice": "Edytuj fakturę",
       "emptyDescription": "Zamień czas zapisany w tej sprawie w fakturę.",
       "export": {
@@ -462,7 +467,8 @@
       "unsavedLineEdits": "Przed sfinalizowaniem zapisz lub cofnij niezapisane zmiany pozycji.",
       "void": "Unieważnij",
       "voidInvoice": "Unieważnij fakturę",
-      "voidTitle": "Unieważnić tę fakturę?"
+      "voidTitle": "Unieważnić tę fakturę?",
+      "withoutDueDate": "Bez terminu płatności"
     },
     "loading": "Ładowanie…",
     "markBillableSelected": "Oznacz jako rozliczalne",

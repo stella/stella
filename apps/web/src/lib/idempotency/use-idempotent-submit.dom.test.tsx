@@ -102,7 +102,7 @@ const step = fc.oneof(
 test("a keyed submission keeps one id per body until its answer or its visitor's leave", async () => {
   await assertProperty(
     "a keyed submission keeps one id per body until its answer or its visitor's leave",
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.record({
           event: step,
@@ -176,7 +176,7 @@ const day = fc
 test("a keyed dated submission keeps its id and its first day until its answer or its visitor's leave", async () => {
   await assertProperty(
     "a keyed dated submission keeps its id and its first day until its answer or its visitor's leave",
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.record({
           event: step,

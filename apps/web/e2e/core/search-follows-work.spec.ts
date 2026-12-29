@@ -198,7 +198,7 @@ test(
         .locator('[data-slot="inspector-title"]')
         .getByRole("button", { name: TASK })
         .click(ready);
-      const taskName = pane.locator('[data-slot="inline-rename-input"]');
+      const taskName = pane.getByRole("textbox", { name: "Name", exact: true });
       await expect(taskName).toHaveValue(TASK, ready);
       await taskName.fill(RENAMED_TASK);
       const [taskRenamed] = await Promise.all([

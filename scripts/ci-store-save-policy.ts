@@ -261,7 +261,7 @@ export const storeSaverCensus = ({
           if (group === undefined) {
             group = {
               scope: `${platform}/${arch}/${globalStoreMode} ${JSON.stringify(flags)}`,
-              archive: installStoreArchive({ flags, platform, arch }),
+              archive: installStoreArchive({ flags, platform }),
               callers: [],
               savers: [],
             };

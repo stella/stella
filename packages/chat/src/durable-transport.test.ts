@@ -342,7 +342,7 @@ describe("durable chat transport", () => {
   test("chat rejoin preserves events at generated disconnect boundaries", async () => {
     await assertProperty(
       "chat rejoin preserves events at generated disconnect boundaries",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: events.length - 1 }),
         async (cut) => {
           const uninterrupted = setup();

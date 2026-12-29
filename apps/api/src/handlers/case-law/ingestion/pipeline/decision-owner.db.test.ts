@@ -1205,7 +1205,7 @@ describe("an observation reaching another source's decision", () => {
   test("no observation changes a decision another source owns", async () => {
     await assertProperty(
       "no observation changes a decision another source owns",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           observer: fc.constantFrom("court", "republisher"),
           linked: fc.boolean(),

@@ -237,6 +237,12 @@ for (const platform of ["mac", "windows"] as const) {
         ).toBeInViewport();
         if (index === 1) {
           await expect(panel.getByRole("alert")).toBeVisible();
+          if (language === "en") {
+            await expect(panel.getByText("Outside your region")).toBeVisible();
+            await expect(
+              panel.getByRole("combobox", { name: "Transcription model" }),
+            ).toHaveAccessibleDescription(/Outside your region.*ElevenLabs/u);
+          }
         }
         await expect(
           panel.locator("[data-slot=settings-row]").first(),

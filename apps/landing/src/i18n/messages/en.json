@@ -95,10 +95,10 @@
         "title": "An AI agent that works across your matters, files, and tools."
       },
       "anonymization": {
-        "blurb": "Remove names, organisations, and identifying details before material reaches AI, directly from chat and document review, with a redacted result you can check before anything moves on.",
+        "blurb": "Replaces the names, organisations, and identifying details it finds. You can check the result before you send it.",
         "discover": "Discover Anonymization",
         "eyebrow": "Anonymization",
-        "title": "Prepare material for AI without exposing identifying details."
+        "title": "Replace names and other details before AI sees them."
       },
       "cli-mcp": {
         "blurb": "Search, read, and work with stella from the command line or any MCP-compatible client. Both surfaces share the same capability registry, permissions, and workspace data.",
@@ -248,8 +248,8 @@
       },
       "capabilities": {
         "0": {
-          "body": "Removes names, organisations, and identifying details before material reaches an AI step.",
-          "title": "Keeps identifying details out"
+          "body": "Replaces the names, organisations, and identifying details it finds.",
+          "title": "Replaces names and other details"
         },
         "1": {
           "body": "Runs directly in chat and in document review, not in a separate tool.",
@@ -265,7 +265,7 @@
         }
       },
       "cta": {
-        "heading": "Keep identifying details out of your AI workflows."
+        "heading": "Anonymization first, then AI."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "Is anonymization available now?"
         },
         "1": {
-          "answer": "Preparing material for AI workflows without exposing names, organisations, or identifying details, while keeping the redacted result available for review.",
+          "answer": "Preparing material for AI. It replaces the names and other details it finds, and you can check the result before you send it.",
           "question": "What does it help with?"
         }
       },
-      "metaDescription": "Remove names, organisations, and identifying details before material reaches AI, directly from chat and document review, with a redacted result you can check.",
+      "metaDescription": "Replaces the names, organisations, and identifying details it finds. Right in chat and document review. You can check the result before you send it.",
       "metaTitle": "Document anonymization for legal AI | stella",
       "quickAnswer": {
-        "answer": "It removes names, organisations, and identifying details before material enters an AI workflow, and shows you the redacted result so you can confirm what leaves the matter. It is integrated directly into chat and document review.",
+        "answer": "Before material goes to AI, stella replaces the names, organisations, and identifying details it finds and shows you the result to check. It works right in chat and document review.",
         "question": "What is anonymization in stella?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Keeps names, organisations, and identifying details out of AI steps",
+            "0": "Replaces the names, organisations, and identifying details it finds",
             "1": "Built for legal AI workflows rather than generic document masking",
             "2": "Leaves a reviewable redacted document before the next step"
           },
@@ -511,7 +511,7 @@
           "body": "Chat across matters, files, and sources with approvals and citations."
         },
         "product:anonymization": {
-          "body": "Prepare sensitive material for AI without exposing identifying details."
+          "body": "Replace names and other details in sensitive material before AI sees it."
         },
         "product:tabular-review": {
           "body": "Turn a document set into a review table in the matter."
@@ -602,7 +602,7 @@
           "body": "Chat across matters, files, and connected sources with approvals and source previews."
         },
         "product:anonymization": {
-          "body": "Prepare sensitive material for AI without exposing identifying details."
+          "body": "Replace names and other details in sensitive material before AI sees it."
         },
         "product:public-data": {
           "body": "Official case law and company registries, pulled into a matter."

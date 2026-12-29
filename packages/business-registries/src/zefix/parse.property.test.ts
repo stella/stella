@@ -100,7 +100,7 @@ const expectTypedOutput = (output: ZefixCompany) => {
 test("firm response mutations retain typed projections or registry failures", async () => {
   await assertProperty(
     "firm response mutations retain typed projections or registry failures",
-    fc.asyncProperty(
+    fc.property(
       firm,
       fc.nat(),
       registryMutation,

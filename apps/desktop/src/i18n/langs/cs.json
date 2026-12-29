@@ -1014,6 +1014,7 @@
       "retainsData": "Uchovává váš zvuk",
       "retainsDataTitle": "{provider} si ponechává, co diktujete",
       "retainsDataWarning": "Tento model běží na účtu bez nulového uchovávání dat. {provider} ukládá zvuk i přepis všeho, co nadiktujete, podle vlastních podmínek a mimo kontrolu stella. Nediktujte s ním důvěrné ani klientské informace.",
+      "retentionSummary": "{provider} ukládá zvuk. Neposílejte údaje klientů.",
       "title": "Převádět pomocí",
       "unavailable": "Převod pomocí stella AI teď není k dispozici. Zkuste to později.",
       "unavailableProvider": "Poskytovatel AI vaší organizace převod řeči nenabízí.",
@@ -1748,7 +1749,7 @@
       "localMissing": "Abyste mohli přepisovat v tomto počítači, stáhněte si v Nastavení v části Diktování řečový model.",
       "localMissingCloud": "Stáhněte si v Nastavení v části Diktování řečový model, nebo přepisujte pomocí stella AI.",
       "modelFailed": "Model stella AI se nepodařilo načíst, takže stella AI teď nemůže přepisovat. Zkuste to znovu, nebo přepisujte na tomto počítači.",
-      "retainsData": "Berte prosím na vědomí podmínky zpracování společnosti {provider}.",
+      "retainsData": "{provider} ukládá nahrávku a přepis podle vlastních podmínek mimo kontrolu aplikace stella. Neposílejte důvěrné informace ani údaje klientů.",
       "thisComputer": "Tento počítač",
       "title": "Přepsat pomocí",
       "useLocal": "Pro přepis nahrávky vyberte tento počítač."

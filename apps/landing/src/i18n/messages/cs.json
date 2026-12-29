@@ -95,10 +95,10 @@
         "title": "AI agent, který pracuje s vašimi spisy, soubory i nástroji."
       },
       "anonymization": {
-        "blurb": "Odeberte jména, organizace a identifikační údaje dříve, než se podklady dostanou k AI, a to přímo z chatu i z revize dokumentů. Výsledek si před dalším použitím zkontrolujete.",
+        "blurb": "Nahradí jména, organizace a identifikační údaje, které najde. Výsledek si před odesláním sami zkontrolujete.",
         "discover": "Objevte Anonymizaci",
         "eyebrow": "Anonymizace",
-        "title": "Připravte podklady pro AI bez odhalení identifikačních údajů."
+        "title": "Než dáte podklady AI, nahraďte v nich jména a další údaje."
       },
       "cli-mcp": {
         "blurb": "Vyhledávejte, čtěte a pracujte s aplikací stella z příkazové řádky nebo z libovolného klienta kompatibilního s MCP. Obě rozhraní sdílejí stejný registr schopností, oprávnění i data pracovního prostoru.",
@@ -248,8 +248,8 @@
       },
       "capabilities": {
         "0": {
-          "body": "Odebere jména, organizace a identifikační údaje dříve, než se podklady dostanou k AI.",
-          "title": "Identifikační údaje zůstanou stranou"
+          "body": "Nahradí jména, organizace a identifikační údaje, které najde.",
+          "title": "Nahradí jména a další údaje"
         },
         "1": {
           "body": "Běží přímo v chatu a v revizi dokumentů, ne v samostatném nástroji.",
@@ -265,7 +265,7 @@
         }
       },
       "cta": {
-        "heading": "Udržte identifikační údaje mimo své postupy s AI."
+        "heading": "Nejdřív anonymizace, pak AI."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "Je anonymizace dostupná už teď?"
         },
         "1": {
-          "answer": "S přípravou podkladů pro postupy s AI, aniž byste odhalili jména, organizace nebo identifikační údaje, a upravený výsledek přitom zůstává ke kontrole.",
+          "answer": "S přípravou podkladů pro AI. Nahradí jména a další údaje, které najde, a výsledek si před odesláním sami zkontrolujete.",
           "question": "S čím pomáhá?"
         }
       },
-      "metaDescription": "Odeberte jména, organizace a identifikační údaje dříve, než se podklady dostanou k AI, přímo z chatu i z revize dokumentů, s výsledkem ke kontrole.",
+      "metaDescription": "Nahradí jména, organizace a identifikační údaje, které najde. Přímo v chatu i v revizi dokumentů. Výsledek si před odesláním sami zkontrolujete.",
       "metaTitle": "Anonymizace dokumentů pro právní AI | stella",
       "quickAnswer": {
-        "answer": "Odebere jména, organizace a identifikační údaje dříve, než podklady vstoupí do pracovního postupu s AI, a ukáže vám upravený výsledek, takže si potvrdíte, co ze spisu odchází. Je zabudovaná přímo do chatu a revize dokumentů.",
+        "answer": "Než podklady odejdou do AI, stella v nich nahradí jména, organizace a identifikační údaje, které najde, a výsledek vám ukáže ke kontrole. Funguje to přímo v chatu i v revizi dokumentů.",
         "question": "Co je anonymizace v aplikaci stella?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Drží jména, organizace a identifikační údaje mimo kroky s AI",
+            "0": "Nahradí jména, organizace a identifikační údaje, které najde",
             "1": "Stavěno pro právní postupy s AI, ne pro obecné maskování dokumentů",
             "2": "Před dalším krokem zůstává upravený dokument ke kontrole"
           },
@@ -511,7 +511,7 @@
           "body": "Komunikujte napříč spisy, soubory i zdroji, se schvalováním a citacemi."
         },
         "product:anonymization": {
-          "body": "Připravte citlivé podklady pro AI bez odhalení identifikačních údajů."
+          "body": "Než dáte AI citlivé podklady, nahraďte v nich jména a další údaje."
         },
         "product:tabular-review": {
           "body": "Proměňte sadu dokumentů v revizní tabulku přímo ve spisu."
@@ -602,7 +602,7 @@
           "body": "Komunikujte napříč spisy, soubory i připojenými zdroji, se schvalováním a náhledy zdrojů."
         },
         "product:anonymization": {
-          "body": "Připravte citlivé podklady pro AI bez odhalení identifikačních údajů."
+          "body": "Než dáte AI citlivé podklady, nahraďte v nich jména a další údaje."
         },
         "product:public-data": {
           "body": "Oficiální judikatura a obchodní rejstříky načtené do spisu."

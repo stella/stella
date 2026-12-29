@@ -142,7 +142,7 @@ describe("a value stored as JSON", () => {
     );
     await assertProperty(
       "a value stored as JSON is sent as the value itself is prepared",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...Object.values(JSON_PLACES)),
         fc.object({ key: text, maxDepth: 3, values: [text, fc.integer()] }),
         async (partOf, value) => {

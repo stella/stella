@@ -1145,7 +1145,7 @@ describe("compat search reaching the public corpus", () => {
     };
     await assertProperty(
       "the tiers hold the admitted countries, each once, whatever the practice jurisdictions",
-      fc.asyncProperty(
+      fc.property(
         fc.option(
           fc.array(
             fc.record({ countryCode: alpha2, isPrimary: fc.boolean() }),

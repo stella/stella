@@ -606,7 +606,7 @@ test(
   async () => {
     await assertProperty(
       "a walk killed at any page numbers every decision once, in the same date order as a walk never killed",
-      fc.asyncProperty(walkPlans, async ({ decisions, pages }) => {
+      fc.property(walkPlans, async ({ decisions, pages }) => {
         const expected = dateOrder(decisions);
 
         // The walk never killed.

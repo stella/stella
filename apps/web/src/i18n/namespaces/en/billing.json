@@ -263,6 +263,10 @@
         "chooseLine": "Choose at least one line to credit",
         "create": "Create credit note",
         "description": "A line credited in full becomes billable again once the credit note is issued. A partial amount leaves its work billed.",
+        "exceedsOriginal": "Together, the credit notes would come to more than the original invoice.",
+        "exceedsOriginalChangedLine": "This line can be at most {amount} before tax. With more, the credit notes would exceed the original invoice.",
+        "exceedsOriginalLastLine": "The last credited line can be at most {amount} before tax. With more, the credit notes would exceed the original invoice.",
+        "exceedsOriginalNothingLeft": "The credit notes already use up the total of the original invoice, so nothing more can be credited.",
         "full": "In full",
         "none": "Not credited"
       },
@@ -296,6 +300,7 @@
       },
       "deleteDraftTitle": "Delete this draft invoice?",
       "dueDate": "Due date",
+      "dueLater": "Due later",
       "editInvoice": "Edit invoice",
       "emptyDescription": "Turn the time recorded on this matter into an invoice.",
       "export": {
@@ -462,7 +467,8 @@
       "unsavedLineEdits": "Save or reset unsaved line changes before finalizing.",
       "void": "Void",
       "voidInvoice": "Void invoice",
-      "voidTitle": "Void this invoice?"
+      "voidTitle": "Void this invoice?",
+      "withoutDueDate": "No due date"
     },
     "loading": "Loading…",
     "markBillableSelected": "Mark billable",

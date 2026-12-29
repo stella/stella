@@ -610,7 +610,7 @@ test(
   async () => {
     await assertProperty(
       "a generation's desired content follows its own content, and no projection write moves the decision's freshness",
-      fc.asyncProperty(
+      fc.property(
         fc.array(stepArb, { minLength: 1, maxLength: 8 }),
         async (steps) => {
           await reset();

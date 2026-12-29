@@ -59,6 +59,11 @@ import type { SuggestChangesInput } from "@/components/ai-suggestions/run-docume
 import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blocks";
 import { SUGGEST_CHANGES_TOOL_NAME } from "@/components/chat/chat-ui-tools";
 import { getTranslator } from "@/i18n/i18n-store";
+import {
+  belongsToAnotherUser,
+  storageOwner,
+} from "@/lib/account/user-scoped-storage";
+import type { StorageOwner } from "@/lib/account/user-scoped-storage";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { WEB_API_REQUEST_TIMEOUT_MS } from "@/lib/api";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
@@ -374,6 +379,14 @@ type PersistQueuedSuggestionsOptions = {
   items: readonly ReviewSuggestion[];
 };
 
+/** What a round that the person asks for knows of the ones before it. */
+type EarlierRounds = {
+  /** Who was signed in when the suggestions were made. */
+  owner: StorageOwner;
+  /** Whether one of them may have stored the suggestions. */
+  mayBeStored: boolean;
+};
+
 const captureCreateError = ({ cause }: CreateDocxSuggestionsError) => {
   getAnalytics().captureError(cause, {
     fingerprintKey: "persistQueuedSuggestions:cause",
@@ -381,21 +394,64 @@ const captureCreateError = ({ cause }: CreateDocxSuggestionsError) => {
   });
 };
 
-const notifyCreateError = (error: CreateDocxSuggestionsError) => {
+/** What a notice adds about suggestions that stay listed in this page. */
+type ListedSuggestionsNotice = {
+  description?: string;
+  action?: { label: string; onClick: () => void };
+};
+
+const notifyCreateError = (
+  error: CreateDocxSuggestionsError,
+  listed: ListedSuggestionsNotice = {},
+) => {
   switch (error.type) {
     case CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit:
       notifyUserError(error, getTranslator()("docxReview.pendingLimitReached"));
       return;
     case CREATE_DOCX_SUGGESTIONS_ERROR.uncertain:
     case CREATE_DOCX_SUGGESTIONS_ERROR.failed:
+    case CREATE_DOCX_SUGGESTIONS_ERROR.refused:
       notifyUserProblem(
         "reported",
         getTranslator()("docxReview.persistFailed"),
+        listed,
       );
       return;
     default:
       error satisfies never;
       panic("Unhandled DOCX suggestion create error");
+  }
+};
+
+type ListedSuggestionsNoticeOptions = {
+  error: CreateDocxSuggestionsError;
+  /** A refusal then does not say where the suggestions are. */
+  mayBeStored: boolean;
+  tryAgain: () => void;
+};
+
+const listedSuggestionsNotice = ({
+  error,
+  mayBeStored,
+  tryAgain,
+}: ListedSuggestionsNoticeOptions): ListedSuggestionsNotice => {
+  const t = getTranslator();
+  switch (error.type) {
+    case CREATE_DOCX_SUGGESTIONS_ERROR.failed:
+    case CREATE_DOCX_SUGGESTIONS_ERROR.uncertain:
+      return {
+        action: { label: t("common.tryAgain"), onClick: tryAgain },
+        description: t("docxReview.suggestionsKeepOpen"),
+      };
+    case CREATE_DOCX_SUGGESTIONS_ERROR.refused:
+      return mayBeStored
+        ? {}
+        : { description: t("docxReview.suggestionsNotSavable") };
+    case CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit:
+      return {};
+    default:
+      error satisfies never;
+      return panic("Unhandled DOCX suggestion create error");
   }
 };
 
@@ -405,37 +461,72 @@ const notifyCreateError = (error: CreateDocxSuggestionsError) => {
  *
  * Fire-and-forget and non-blocking: the in-memory review flow works
  * without this. Only acknowledged server ids can be resolved or reverted.
- * A lost acknowledgement triggers a bounded replay and a warning if
- * the outcome remains unknown.
+ * A lost acknowledgement triggers a bounded replay. When the batch is still
+ * not known to be stored, the person is told and may try again: the same
+ * request, so nothing is stored twice, and the decisions made by then follow.
  * Client ids are echoed as `ref`; `adoptServerIds` maps them back.
  * Returns the server ids, none when the batch is not known to be stored.
  */
-const persistQueuedSuggestions = async ({
-  queryClient,
-  workspaceId,
-  entityId,
-  chatThreadId,
-  items,
-}: PersistQueuedSuggestionsOptions): Promise<readonly string[]> => {
+const persistQueuedSuggestions = async (
+  options: PersistQueuedSuggestionsOptions,
+  earlierRounds?: EarlierRounds,
+): Promise<readonly string[]> => {
+  const { queryClient, workspaceId, entityId, chatThreadId, items } = options;
+  const earlier = earlierRounds ?? {
+    owner: storageOwner(),
+    mayBeStored: false,
+  };
   const result = await createDocxSuggestionsRequest({
     queryClient,
     workspaceId,
     entityId,
     chatThreadId,
     suggestions: items,
+    mayBeStored: earlier.mayBeStored,
   });
   if (Result.isError(result)) {
-    captureCreateError(result.error);
-    // The cards stay in this page, so a plain failure takes nothing away.
-    if (result.error.type !== CREATE_DOCX_SUGGESTIONS_ERROR.failed) {
-      notifyCreateError(result.error);
-    }
+    const { error } = result;
+    const mayBeStored =
+      earlier.mayBeStored ||
+      error.type === CREATE_DOCX_SUGGESTIONS_ERROR.uncertain;
+    const tryAgain = () => {
+      const session = useReviewStore.getState().sessions[entityId];
+      const listedIds = new Set(session?.map(({ id }) => id));
+      const listed = items.filter(({ id }) => listedIds.has(id));
+      // The list may have been cleared, or somebody else have signed in.
+      if (listed.length === 0 || belongsToAnotherUser(earlier.owner)) {
+        return;
+      }
+      detached(
+        trackReviewSessionWrite(
+          entityId,
+          persistQueuedSuggestions(
+            // Only the unchanged request is known as one that was stored.
+            { ...options, items: mayBeStored ? items : listed },
+            { owner: earlier.owner, mayBeStored },
+          ).then(() => undefined),
+        ),
+        "suggest-changes-queue.persist",
+      );
+    };
+    captureCreateError(error);
+    notifyCreateError(
+      error,
+      listedSuggestionsNotice({ error, mayBeStored, tryAgain }),
+    );
     return [];
   }
   if (result.value === null) {
     return [];
   }
   const { refToId, createdAt } = result.value;
+  // A decision on a stored copy read back meanwhile was sent when it was made.
+  const unsentIds = new Set(
+    useReviewStore
+      .getState()
+      .sessions[entityId]?.filter(({ status }) => status !== "pending")
+      .map(({ id }) => refToId[id]),
+  );
   adoptServerIds({ entityId, refToId, createdAt });
 
   // Persist-window replay: the user can accept / reject a suggestion in the
@@ -462,7 +553,7 @@ const persistQueuedSuggestions = async ({
   }
   const replayTargets = session.filter(
     (item): item is ReviewSuggestion & { status: "accepted" | "rejected" } =>
-      serverIds.has(item.id) &&
+      unsentIds.has(item.id) &&
       (item.status === "accepted" || item.status === "rejected"),
   );
   if (replayTargets.length === 0) {

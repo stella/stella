@@ -244,7 +244,7 @@ const expectTypedOutput = (output: RechercheEntreprisesCompany) => {
 test("legal entity response mutations retain typed nested data or registry failures", async () => {
   await assertProperty(
     "legal entity response mutations retain typed nested data or registry failures",
-    fc.asyncProperty(
+    fc.property(
       company,
       fc.nat(),
       registryMutation,

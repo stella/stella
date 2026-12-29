@@ -263,6 +263,10 @@
         "chooseLine": "Elija al menos una línea para abonar",
         "create": "Crear nota de crédito",
         "description": "Una línea abonada en su totalidad vuelve a ser facturable cuando se emite la nota de crédito. Con un importe parcial, el trabajo sigue facturado.",
+        "exceedsOriginal": "En conjunto, las notas de crédito superarían el importe de la factura original.",
+        "exceedsOriginalChangedLine": "Esta línea puede ser como máximo de {amount} sin impuestos. Con un importe mayor, las notas de crédito superarían la factura original.",
+        "exceedsOriginalLastLine": "La última línea abonada puede ser como máximo de {amount} sin impuestos. Con un importe mayor, las notas de crédito superarían la factura original.",
+        "exceedsOriginalNothingLeft": "Las notas de crédito ya agotan el importe de la factura original, por lo que no se puede abonar nada más.",
         "full": "En su totalidad",
         "none": "Sin abonar"
       },
@@ -296,6 +300,7 @@
       },
       "deleteDraftTitle": "¿Eliminar este borrador de factura?",
       "dueDate": "Fecha de vencimiento",
+      "dueLater": "Vencimiento posterior",
       "editInvoice": "Editar factura",
       "emptyDescription": "Convierte en factura el tiempo registrado en este asunto.",
       "export": {
@@ -462,7 +467,8 @@
       "unsavedLineEdits": "Guarda o restablece los cambios sin guardar de las líneas antes de finalizar.",
       "void": "Anular",
       "voidInvoice": "Anular factura",
-      "voidTitle": "¿Anular esta factura?"
+      "voidTitle": "¿Anular esta factura?",
+      "withoutDueDate": "Sin fecha de vencimiento"
     },
     "loading": "Cargando…",
     "markBillableSelected": "Marcar como facturable",

@@ -7,7 +7,6 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import { GENERATED_MERGE_HEADLINE } from "./generated-conflicts";
-import { MAIN_ONLY_BUN_CACHE_SAVE } from "./workflow-cache-policy";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 
 const read = (name: string) =>
@@ -823,7 +822,7 @@ describe("resolve", () => {
     for (const step of job?.steps ?? []) {
       expect(step.uses?.startsWith("actions/cache") ?? false).toBe(false);
       if (step.uses?.includes("setup-bun-cached")) {
-        expect(step.with?.["save"]).toBe(MAIN_ONLY_BUN_CACHE_SAVE);
+        expect(step.with?.["install-cache"]).toBe("none");
       }
     }
     const upload = job?.steps.find(

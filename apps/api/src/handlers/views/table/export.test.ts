@@ -775,7 +775,7 @@ describe("table export", () => {
     async () => {
       await assertProperty(
         "xlsx uses the same flag color family as table metadata flags",
-        fc.asyncProperty(fc.constantFrom(...cellFlagIds), async (flagId) => {
+        fc.property(fc.constantFrom(...cellFlagIds), async (flagId) => {
           const columns = buildExportColumns(tableLayout(), [
             { id: "p1", name: "AI status", tool: manualTool },
           ]);
@@ -838,7 +838,7 @@ describe("table export", () => {
     async () => {
       await assertProperty(
         "xlsx property: arbitrary text remains inline string data",
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.string({ maxLength: 80 }), {
             minLength: 1,
             maxLength: 20,
@@ -890,7 +890,7 @@ describe("table export", () => {
     async () => {
       await assertProperty(
         "xlsx property: long arbitrary values are capped before XML output",
-        fc.asyncProperty(
+        fc.property(
           fc
             .integer({ min: 1, max: 200 })
             .map((extraChars) =>
@@ -926,7 +926,7 @@ describe("table export", () => {
     async () => {
       await assertProperty(
         "xlsx property: generated column widths stay readable and bounded",
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.string({ minLength: 1, maxLength: 40 }), {
             minLength: 1,
             maxLength: 8,

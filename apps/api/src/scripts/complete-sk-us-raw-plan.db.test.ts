@@ -223,7 +223,7 @@ test("source page walks partition tied microsecond rows without skips or duplica
 
   await assertProperty(
     "source page walks partition tied microsecond rows without skips or duplicates",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.integer({ min: 1, max: 200 }), {
         minLength: 1,
         maxLength: 8,

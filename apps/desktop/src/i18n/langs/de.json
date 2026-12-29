@@ -1014,6 +1014,7 @@
       "retainsData": "Speichert Ihre Aufnahmen",
       "retainsDataTitle": "{provider} speichert, was Sie diktieren",
       "retainsDataWarning": "Dieses Modell läuft über ein Konto ohne Zero Data Retention. {provider} speichert Audio und Transkript von allem, was Sie diktieren, nach eigenen Bedingungen und außerhalb der Kontrolle von stella. Diktieren Sie damit keine vertraulichen Informationen oder Mandantendaten.",
+      "retentionSummary": "{provider} speichert Ton. Keine Mandantendaten senden.",
       "title": "Umwandeln mit",
       "unavailable": "Die Umwandlung mit stella KI ist gerade nicht verfügbar. Versuchen Sie es später erneut.",
       "unavailableProvider": "Der KI-Anbieter Ihrer Organisation bietet keine Umwandlung an.",
@@ -1748,7 +1749,7 @@
       "localMissing": "Laden Sie das Sprachmodell in den Einstellungen unter Diktieren herunter, um auf diesem Computer zu transkribieren.",
       "localMissingCloud": "Laden Sie das Sprachmodell in den Einstellungen unter Diktieren herunter, oder transkribieren Sie mit stella KI.",
       "modelFailed": "Das Modell von stella KI konnte nicht gelesen werden, daher kann stella KI gerade nicht transkribieren. Versuchen Sie es erneut oder transkribieren Sie auf diesem Computer.",
-      "retainsData": "Bitte beachten Sie die Verarbeitungsbedingungen von {provider}.",
+      "retainsData": "{provider} speichert Aufnahme und Transkript zu eigenen Bedingungen außerhalb der Kontrolle von stella. Senden Sie keine vertraulichen Informationen oder Mandantendaten.",
       "thisComputer": "Dieser Computer",
       "title": "Transkribieren mit",
       "useLocal": "Wählen Sie diesen Computer aus, um die Aufnahme zu transkribieren."

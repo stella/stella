@@ -494,7 +494,7 @@ const action: fc.Arbitrary<Action> = fc.oneof(
 test("chat turn positions stay unique, stable and ordered under any interleaving of inserts, deletes and the backfill", async () => {
   await assertProperty(
     "chat turn positions stay unique, stable and ordered under any interleaving of inserts, deletes and the backfill",
-    fc.asyncProperty(
+    fc.property(
       // Two threads of turns stored before positions, at a few microsecond
       // offsets so starts collide and differ below a millisecond.
       fc.tuple(

@@ -15,6 +15,7 @@ publicHoistPattern = ["*"]
 # scripts/check-standalone-lockfiles.ts enforces.
 minimumReleaseAge = 432_000
 minimumReleaseAgeExcludes = [
+  "node-forge", # quarantine-expires: 2027-01-01T18:29:25.212Z
   # Temporary third-party exceptions must carry the exact instant at which
   # the normal five-day quarantine admits the currently pinned release.
   # A "cargo:<crate>" entry exempts a crates.io crate in a tracked Cargo.lock

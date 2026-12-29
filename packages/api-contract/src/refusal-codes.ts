@@ -150,6 +150,7 @@ import type { RecordingTranscriptionRunErrorCode } from "./recording-transcripti
 import type {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   ChatLocalRunRefusal,
+  CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
   MEMBER_ACCESS_LOST_CODE,
   MEMBER_AI_REFUSAL_CODE,
   REQUEST_OUT_OF_TIME_CODE,
@@ -411,6 +412,7 @@ export type StructuralApiRefusalCode =
   | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "correction_credit_note_first"
+  | typeof CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE
   | "credit_note_lines_mixed"
   | "credit_note_released_work"
   | "credit_note_replacement_issued"

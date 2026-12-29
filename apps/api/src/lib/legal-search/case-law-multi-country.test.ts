@@ -386,7 +386,7 @@ describe("a country a budget stopped", () => {
   test("keeps every later page from reading complete", async () => {
     await assertProperty(
       "keeps every later page from reading complete",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.array(fc.constantFrom(...ANSWERS), { maxLength: 4 }), {
           minLength: COUNTRIES.length,
           maxLength: COUNTRIES.length,

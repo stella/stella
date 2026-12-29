@@ -192,7 +192,7 @@ test(
   async () => {
     await assertProperty(
       "missed listings reopen on corrected input and unchanged input preserves their retry state",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           publisherValue: fc.jsonValue({ maxDepth: 3 }),
           language: fc.string({ minLength: 1, maxLength: 20 }),

@@ -672,7 +672,7 @@ if (databaseUrl && postgresGate === "true") {
     test("interleaved appends only store contiguous sequence numbers under the current term", async () => {
       await assertProperty(
         "interleaved appends only store contiguous sequence numbers under the current term",
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.oneof(
               fc.constant({ type: "takeOver" } as const),

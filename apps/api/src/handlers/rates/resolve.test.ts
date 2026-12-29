@@ -247,7 +247,7 @@ describe("effective-dated rate resolution", () => {
     async () => {
       await assertProperty(
         "resolves person over role over single within inclusive effective dates",
-        fc.asyncProperty(
+        fc.property(
           entriesArb,
           fc.integer({ min: 0, max: 3650 }),
           async (entries, queryOffset) => {

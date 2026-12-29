@@ -29,7 +29,7 @@ test(
         .getByRole("button", { name: original, exact: true })
         .click(ready);
       await title.getByRole("button", { name: original }).click(ready);
-      const input = pane.locator('[data-slot="inline-rename-input"]');
+      const input = pane.getByRole("textbox", { name: "Name", exact: true });
       await expect(input).toHaveValue(original);
       await input.fill(edited);
       await expect(input).toBeFocused();

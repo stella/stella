@@ -969,7 +969,7 @@ const draftAgreesWithText = async (history: {
     "unsent",
   );
   const review = await mountReview();
-  return fc.asyncProperty(
+  return fc.property(
     fc.record({
       mode: fc.constantFrom("direct", "tracked-changes"),
       isStaged: fc.boolean(),

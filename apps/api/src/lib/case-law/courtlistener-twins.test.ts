@@ -1431,13 +1431,13 @@ describe("compareTwinCandidates", () => {
     return { left, right, verdict };
   };
 
-  test("generated copy pairs mostly reach the shingle count", () => {
+  test("generated copy pairs mostly reach the shingle count", async () => {
     // Guards the property below against a domain that the screen refuses outright.
-    const reached = fc
-      .sample(copyPair, { numRuns: 60, seed: 20_261_209 })
-      .filter(
-        (pair) => compareCopy(pair).verdict.evidence.containmentExact !== null,
-      );
+    const reached = (
+      await fc.sample(copyPair, { numRuns: 60, seed: 20_261_209 })
+    ).filter(
+      (pair) => compareCopy(pair).verdict.evidence.containmentExact !== null,
+    );
     expect(reached.length).toBeGreaterThanOrEqual(15);
   });
 

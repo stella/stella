@@ -40,7 +40,7 @@ test("the drafting invoke has exactly one consent-gated transport owner", () => 
 test("billing-draft.current-consent-gates-every-random-transport-action", async () => {
   await assertProperty(
     "billing-draft.current-consent-gates-every-random-transport-action",
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.constantFrom(
           "grant",

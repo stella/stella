@@ -244,7 +244,7 @@ describe("readIsirDocument", () => {
   test("answers carry the whole text once, in order, for one request", async () => {
     await assertProperty(
       "answers carry the whole text once, in order, for one request",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             word: fc.constantFrom(

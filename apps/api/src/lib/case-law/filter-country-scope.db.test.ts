@@ -547,7 +547,7 @@ test(
     try {
       await assertProperty(
         "population scope equals the published-view probes on fresh counts and never refuses more on stale ones",
-        fc.asyncProperty(
+        fc.property(
           fc.array(stepArbitrary, { minLength: 1, maxLength: 24 }),
           async (steps) => {
             run += 1;

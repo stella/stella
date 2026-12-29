@@ -1014,6 +1014,7 @@
       "retainsData": "Przechowuje Twój dźwięk",
       "retainsDataTitle": "{provider} przechowuje to, co dyktujesz",
       "retainsDataWarning": "Ten model działa na koncie bez zerowej retencji danych. {provider} przechowuje dźwięk i transkrypcję wszystkiego, co dyktujesz, na własnych warunkach, poza kontrolą stella. Nie dyktuj za jego pomocą informacji poufnych ani danych klientów.",
+      "retentionSummary": "{provider} zapisuje dźwięk. Nie wysyłaj danych klientów.",
       "title": "Przetwarzaj za pomocą",
       "unavailable": "Przetwarzanie przez stella AI jest teraz niedostępne. Spróbuj ponownie później.",
       "unavailableProvider": "Dostawca AI Twojej organizacji nie oferuje przetwarzania mowy.",
@@ -1748,7 +1749,7 @@
       "localMissing": "Aby transkrybować na tym komputerze, pobierz model mowy w Ustawieniach, w sekcji Dyktowanie.",
       "localMissingCloud": "Pobierz model mowy w Ustawieniach, w sekcji Dyktowanie, albo transkrybuj za pomocą stella AI.",
       "modelFailed": "Nie udało się odczytać modelu stella AI, więc stella AI nie może teraz transkrybować. Spróbuj ponownie lub transkrybuj na tym komputerze.",
-      "retainsData": "Zapoznaj się z warunkami przetwarzania danych przez {provider}.",
+      "retainsData": "{provider} przechowuje nagranie i transkrypcję na własnych warunkach, poza kontrolą stella. Nie wysyłaj informacji poufnych ani danych klientów.",
       "thisComputer": "Ten komputer",
       "title": "Transkrybuj za pomocą",
       "useLocal": "Wybierz ten komputer, aby przepisać nagranie."

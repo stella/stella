@@ -835,7 +835,7 @@ describe("Austrian Findok adapter", () => {
       });
       await assertProperty(
         "Findok occurrence inventory round-trips mixed publisher trees across both reads",
-        fc.asyncProperty(
+        fc.property(
           fc.array(layer, { maxLength: 5 }),
           fc.tuple(
             attribute,
@@ -983,7 +983,7 @@ describe("Austrian Findok adapter", () => {
       await check(100);
       await assertProperty(
         "Findok bounds stored metadata after projecting empty groups",
-        fc.asyncProperty(fc.integer({ min: 1, max: 128 }), check),
+        fc.property(fc.integer({ min: 1, max: 128 }), check),
       );
     },
     propertyTestTimeout(60_000),

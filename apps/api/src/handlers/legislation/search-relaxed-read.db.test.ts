@@ -455,7 +455,7 @@ test(
     let laterPages = 0;
     await assertProperty(
       "a lazily read relaxed round answers every page as reading every row does",
-      fc.asyncProperty(scenarioArbitrary, async (scenario) => {
+      fc.property(scenarioArbitrary, async (scenario) => {
         const page = { limit: scenario.limit, projection: "preview" } as const;
         const eagerRows: number[] = [];
         const lazyRows: number[] = [];

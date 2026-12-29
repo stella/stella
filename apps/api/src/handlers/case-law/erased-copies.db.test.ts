@@ -1090,7 +1090,7 @@ test(
   async () => {
     await assertProperty(
       "case-law-copies.erasure-leaves-nothing-readable",
-      fc.asyncProperty(
+      fc.property(
         corpusArbitrary(DECISIONS),
         fc.array(stepArbitrary, { minLength: 1, maxLength: 6 }),
         async (inserted, steps) => {

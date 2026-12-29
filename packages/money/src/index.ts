@@ -268,13 +268,15 @@ export class MoneyTotals {
 
 export {
   currencyMinorUnitDigits,
+  formatMoneyCents,
+  type FormatMoneyCentsParams,
+} from "./display";
+export {
   EMPTY_LOCALE_INPUT_TEXT,
   formatLocaleDecimalInput,
   type FormatLocaleDecimalInputParams,
   formatLocaleMinorUnitsInput,
   type FormatLocaleMinorUnitsInputParams,
-  formatMoneyCents,
-  type FormatMoneyCentsParams,
   type LocaleAmountParseError,
   type LocaleInputSource,
   type LocaleInputText,

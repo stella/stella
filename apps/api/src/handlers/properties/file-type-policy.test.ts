@@ -299,7 +299,7 @@ test("file type refusal precedes AI tool validation", async () => {
 test("file column updates preserve document references", async () => {
   await assertProperty(
     "file column updates preserve document references",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(...Object.values(contents)),
       fc.string({ minLength: 1, maxLength: 32 }),
       fc.boolean(),

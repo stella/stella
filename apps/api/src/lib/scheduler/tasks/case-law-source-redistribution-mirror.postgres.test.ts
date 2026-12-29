@@ -429,7 +429,7 @@ describe.skipIf(!enabled)("case-law source redistribution mirror", () => {
           sources.at(index) ?? panic(`source ${String(index)}`);
         await assertProperty(
           "the mirror follows any sequence of writes and policy changes",
-          fc.asyncProperty(
+          fc.property(
             fc.array(operationArbitrary, { minLength: 1, maxLength: 14 }),
             async (operations) => {
               await db.execute(sql`

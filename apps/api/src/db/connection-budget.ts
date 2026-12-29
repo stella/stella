@@ -277,6 +277,14 @@ const DATABASE_POOLS = [
     processes: ["postgresTestRunner"],
     admission: "pooled",
   },
+  // Local shared runners hold one separate session for the clone registry lock.
+  {
+    file: "scripts/run-postgres-tests.ts",
+    constructor: 2,
+    maximum: { type: "fixed", value: 1 },
+    processes: ["postgresTestRunner"],
+    admission: "pooled",
+  },
   {
     file: "scripts/shared-test-postgres.ts",
     constructor: 1,

@@ -12,6 +12,23 @@ const triggerTag = (markup: string): string =>
   /<button[^>]*>/u.exec(markup)?.[0] ?? "";
 
 describe("DatePickerPopover trigger", () => {
+  test("today is opt-in and never replaces an overdue warning", () => {
+    const trigger = (isToday: boolean, isOverdue: boolean) =>
+      triggerTag(
+        renderToStaticMarkup(
+          <DatePickerPopover
+            onChange={noop}
+            isToday={isToday}
+            isOverdue={isOverdue}
+            value="2026-03-05"
+          />,
+        ),
+      );
+    expect(trigger(false, false)).not.toContain("text-warning");
+    expect(trigger(true, false)).toContain("text-warning");
+    expect(trigger(true, true)).toContain("text-destructive");
+  });
+
   test("a disabled picker cannot be opened", () => {
     const trigger = triggerTag(
       renderToStaticMarkup(

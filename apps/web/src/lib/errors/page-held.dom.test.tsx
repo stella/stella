@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
@@ -25,6 +25,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/contacts" });
 const SHOWN = { id: "org_1", name: "Novak Legal" };
 const OTHER = { id: "org_2", name: "Other Office" };
 const TYPED = "Test contact";
+const threadReads: (string | null)[] = [];
 
 const sessionIn = (activeOrganizationId: string | null) => ({
   ...MEMBER_SESSION,
@@ -76,6 +77,23 @@ globalThis.fetch = Object.assign(
     const request = new Request(input, init);
     const { pathname } = new URL(request.url);
     switch (pathname) {
+      case `/v1/chat/threads/${threadRef.threadId}/messages`: {
+        threadReads.push(request.headers.get(PAGE_ORGANIZATION_HEADER));
+        const content =
+          threadReads.length === 1 ? "First part" : "First part and conclusion";
+        return Response.json({
+          ...buildThreadData(),
+          threadRevision: String(threadReads.length),
+          messages: [
+            {
+              id: "answer",
+              role: "assistant",
+              createdAt: "2026-03-16T00:00:00.000Z",
+              parts: [{ type: "text", content }],
+            },
+          ],
+        });
+      }
       case "/api/auth/get-session":
         return Response.json(sessionIn(server.open));
       case "/api/auth/organization/set-active":
@@ -101,7 +119,17 @@ globalThis.fetch = Object.assign(
 
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
-const { QueryClientProvider } = await import("@tanstack/react-query");
+const { QueryClientProvider, useSuspenseQuery } =
+  await import("@tanstack/react-query");
+const { CLOUD_CHAT_SURFACE } =
+  await import("@/__fixtures__/chat-surface-context");
+const { useChatThreadRuntime } =
+  await import("@/features/chat/hooks/use-chat-thread-runtime");
+const { __resetChatRequestStateForTests } =
+  await import("@/features/chat/chat-runtime-registry");
+const { buildThreadData, threadRef } =
+  await import("@/features/chat/member-wait-test-fixtures");
+const { chatThreadOptions } = await import("@/features/chat/queries");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { registerOpenWork, registerOpenWorkQuestion } =
@@ -167,6 +195,7 @@ afterEach(async () => {
   server.open = SHOWN.id;
   server.switchAnswer = "opened";
   server.saved = [];
+  threadReads.length = 0;
   server.switches = [];
 });
 
@@ -235,10 +264,12 @@ const openForm = ({
       async () => await queryClient.query({ ...sessionOptions, staleTime: 0 }),
     );
   };
-  return { readSession, save };
+  return { queryClient, readSession, save };
 };
 
-const switchBack = () => fireEvent.click(screen.getByText(texts.switchBack));
+// The notice appears before its actions and organization names load.
+const switchBack = async () =>
+  fireEvent.click(await screen.findByText(texts.switchBack));
 
 const expectTypedText = () =>
   expect(screen.getByLabelText("Name")).toHaveProperty("value", TYPED);
@@ -267,12 +298,57 @@ test("a refused save shows one notice that names the way back", async () => {
   expect(server.saved).toEqual([]);
 });
 
+const OpenThread = () => {
+  const surface = {
+    activeOrganizationId: SHOWN.id,
+    context: {
+      ...CLOUD_CHAT_SURFACE,
+      allowMissingThread: true,
+      getContextMatterIds: () => [],
+    },
+    key: threadRef,
+  };
+  const { data } = useSuspenseQuery(chatThreadOptions(surface));
+  const runtime = useChatThreadRuntime({ ...surface, data });
+  const part = runtime.getSnapshot().messages.at(-1)?.parts.at(0);
+  return <p>{part?.type === "text" ? part.content : null}</p>;
+};
+
+test.each(["button", "other tab"])(
+  "a return through the %s reads the open chat again",
+  async (via) => {
+    const { queryClient, readSession } = openForm();
+    uninstall.push(__resetChatRequestStateForTests);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Suspense>
+          <OpenThread />
+        </Suspense>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("First part");
+    server.open = OTHER.id;
+    await readSession();
+    await screen.findByText(STILL_SHOWN);
+    expect(threadReads).toEqual([SHOWN.id]);
+    if (via === "button") {
+      await switchBack();
+    } else {
+      server.open = SHOWN.id;
+      await readSession();
+    }
+    await expectNoNotice();
+    await screen.findByText("First part and conclusion");
+    expect(threadReads).toEqual([SHOWN.id, SHOWN.id]);
+  },
+);
+
 test("switching back saves nothing by itself, and the next save takes the same text", async () => {
   const { save } = openForm();
   server.open = OTHER.id;
   await save();
 
-  switchBack();
+  await switchBack();
   await expectNoNotice();
 
   expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
@@ -287,12 +363,13 @@ test("a notice the person closed comes back with the next refused save", async (
   const { save } = openForm();
   server.open = OTHER.id;
   await save();
+  await screen.findByText(WAY_BACK);
   await act(async () => stellaToast.dismiss());
   await expectNoNotice();
 
   await save();
 
-  expect(screen.getByText(WAY_BACK)).toBeDefined();
+  await screen.findByText(WAY_BACK);
 });
 
 test("a refused way back is no longer offered, and what was typed stays", async () => {
@@ -301,7 +378,7 @@ test("a refused way back is no longer offered, and what was typed stays", async 
   server.switchAnswer = "not-a-member";
   await save();
 
-  switchBack();
+  await switchBack();
   await screen.findByText(texts.unsaved);
 
   const expectNoWayBack = () => {
@@ -322,14 +399,14 @@ test("a session that ended meanwhile asks to sign in first", async () => {
   server.switchAnswer = "session-ended";
   await save();
 
-  switchBack();
+  await switchBack();
   await screen.findByText(messages.session.expired);
   await expectNoNotice();
   expectTypedText();
 
   // Signed in again, the page offers the way back with its next refused save.
   await save();
-  expect(screen.getByText(WAY_BACK)).toBeDefined();
+  await screen.findByText(WAY_BACK);
 });
 
 test("a way back that got no answer can be tried again", async () => {
@@ -338,13 +415,13 @@ test("a way back that got no answer can be tried again", async () => {
   server.switchAnswer = "lost";
   await save();
 
-  switchBack();
+  await switchBack();
   await waitFor(() => expect(server.switches).toHaveLength(1));
   await screen.findByText(texts.switchBackFailed);
-  expect(screen.getByText(WAY_BACK)).toBeDefined();
+  await screen.findByText(WAY_BACK);
 
   server.switchAnswer = "opened";
-  switchBack();
+  await switchBack();
   await expectNoNotice();
   await save();
   expect(server.saved).toEqual([SHOWN.id]);
@@ -356,7 +433,7 @@ test("a page that does not know its organization's name still offers the way bac
   await save();
 
   expect(screen.getByText(texts.unsaved)).toBeDefined();
-  switchBack();
+  await switchBack();
   await expectNoNotice();
   await save();
   expect(server.saved).toEqual([SHOWN.id]);
@@ -383,7 +460,7 @@ test("ways on that could not be loaded come when the person is back on the page"
     window.dispatchEvent(new Event("focus"));
   });
   await screen.findByText(WAY_BACK);
-  switchBack();
+  await switchBack();
   await expectNoNotice();
   expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
   expectTypedText();
@@ -404,12 +481,12 @@ test("a page nothing was saved on says whose it still is", async () => {
   server.open = OTHER.id;
   await readSession();
 
-  expect(screen.getByText(STILL_SHOWN)).toBeDefined();
+  await screen.findByText(STILL_SHOWN);
   expect(screen.queryByText(WAY_BACK)).toBeNull();
   expectTypedText();
 
   await save();
-  expect(screen.getByText(WAY_BACK)).toBeDefined();
+  await screen.findByText(WAY_BACK);
   expect(screen.queryByText(STILL_SHOWN)).toBeNull();
   expectTypedText();
 });
@@ -419,7 +496,7 @@ test("continuing in the other organization opens a new document", async () => {
   server.open = OTHER.id;
   await readSession();
 
-  fireEvent.click(screen.getByText(CONTINUE));
+  fireEvent.click(await screen.findByText(CONTINUE));
 
   await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   expect(server.switches).toEqual([]);
@@ -439,11 +516,11 @@ test("whoever stays with open work keeps the page and its notice", async () => {
   server.open = OTHER.id;
   await readSession();
 
-  fireEvent.click(screen.getByText(CONTINUE));
+  fireEvent.click(await screen.findByText(CONTINUE));
   await act(async () => await Promise.resolve());
 
   expect(opened).toEqual([]);
-  expect(screen.getByText(STILL_SHOWN)).toBeDefined();
+  await screen.findByText(STILL_SHOWN);
   expect(screen.getByText(CONTINUE)).toBeDefined();
   expectTypedText();
 });

@@ -136,7 +136,7 @@ const worldArb: fc.Arbitrary<World> = fc.record({
 test("the prune deletes every row below the live routes' horizon, and nothing at or above it", async () => {
   await assertProperty(
     "the prune deletes every row below the live routes' horizon, and nothing at or above it",
-    fc.asyncProperty(
+    fc.property(
       worldArb,
       fc.integer({ min: 1, max: 7 }),
       async (world, limit) => {

@@ -134,7 +134,7 @@ describe.skipIf(!enabled)("the listing walk", () => {
         const { db } = openClient({ max: 1 });
         await assertProperty(
           "lists what the published walk lists once the mirror has settled, and never more",
-          fc.asyncProperty(
+          fc.property(
             fc.array(fc.boolean(), { minLength: 3, maxLength: 3 }),
             fc.array(operationArbitrary, { minLength: 1, maxLength: 10 }),
             async (initialPolicies, operations) => {

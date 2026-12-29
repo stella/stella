@@ -953,7 +953,7 @@ test("a 100 s file in a 300 s budget is repeated, and the report says why not mo
 test("files that keep their measured time run every repeat planned for them, in any order", async () => {
   await assertProperty(
     "files that keep their measured time run every repeat planned for them, in any order",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.integer({ min: 1, max: 120_000 }), {
         minLength: 1,
         maxLength: MAX_REPEATED_TEST_FILES,

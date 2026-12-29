@@ -1811,8 +1811,20 @@ for (const provider of ["ElevenLabs", null]) {
       },
     });
     const warning = page.getByRole("alert");
-    await expect(warning).toContainText(en.dictation.destination.retainsData);
-    await expect(warning).toContainText(provider ?? "Scribe v3");
+    const name = provider ?? "Scribe v3";
+    const summary = en.dictation.destination.retentionSummary.replace(
+      "{provider}",
+      () => name,
+    );
+    const trigger = warning.getByRole("button", { name: summary });
+    await expect(trigger).toBeVisible();
+    await trigger.press("Enter");
+    await expect(
+      page.getByText(
+        en.transcribe.destination.retainsData.replace("{provider}", () => name),
+      ),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.getByText(/stella does not store/u)).toHaveCount(0);
     await page
       .getByRole("button", { name: en.transcribe.destination.thisComputer })

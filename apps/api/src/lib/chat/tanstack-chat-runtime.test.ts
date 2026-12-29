@@ -221,7 +221,7 @@ describe("a call that ends with the output ceiling's code", () => {
 test("sequential gated and ungated calls execute in document order after approval", async () => {
   await assertProperty(
     "sequential gated and ungated calls execute in document order after approval",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom("read_document", "write_document"), {
         maxLength: 2,
       }),

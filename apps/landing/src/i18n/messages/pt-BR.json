@@ -95,10 +95,10 @@
         "title": "Um agente de IA que atua nos seus casos, arquivos e ferramentas."
       },
       "anonymization": {
-        "blurb": "Remova nomes, organizações e dados identificadores antes que o material chegue à IA, direto do chat e da revisão de documentos, com um resultado tarjado que você confere antes de qualquer coisa seguir adiante.",
+        "blurb": "Substitui os nomes, organizações e dados identificadores que encontra. Você confere o resultado antes de enviar.",
         "discover": "Descubra a Anonimização",
         "eyebrow": "Anonimização",
-        "title": "Prepare o material para a IA sem expor dados identificadores."
+        "title": "Substitua nomes e outros dados antes que a IA os veja."
       },
       "cli-mcp": {
         "blurb": "Pesquise, leia e trabalhe com a stella pela linha de comando ou por qualquer cliente compatível com MCP. As duas superfícies compartilham o mesmo registro de capacidades, as mesmas permissões e os mesmos dados do espaço de trabalho.",
@@ -248,8 +248,8 @@
       },
       "capabilities": {
         "0": {
-          "body": "Remove nomes, organizações e dados identificadores antes que o material chegue a uma etapa de IA.",
-          "title": "Sem dados identificadores"
+          "body": "Substitui os nomes, organizações e dados identificadores que encontra.",
+          "title": "Substitui nomes e outros dados"
         },
         "1": {
           "body": "Roda direto no chat e na revisão de documentos, não em uma ferramenta à parte.",
@@ -265,7 +265,7 @@
         }
       },
       "cta": {
-        "heading": "Mantenha os dados identificadores fora dos seus fluxos de IA."
+        "heading": "Primeiro a anonimização, depois a IA."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "A anonimização já está disponível?"
         },
         "1": {
-          "answer": "Para preparar material para fluxos de IA sem expor nomes, organizações ou dados identificadores, mantendo o resultado tarjado disponível para conferência.",
+          "answer": "Para preparar material para a IA. Ela substitui os nomes e outros dados que encontra, e você confere o resultado antes de enviar.",
           "question": "Para que ela serve?"
         }
       },
-      "metaDescription": "Remova nomes, organizações e dados identificadores antes que o material chegue à IA, direto do chat e da revisão, com um resultado tarjado para conferir.",
+      "metaDescription": "Substitui os nomes, organizações e dados identificadores que encontra. Direto no chat e na revisão de documentos. Você confere o resultado antes de enviar.",
       "metaTitle": "Anonimização de documentos para IA jurídica | stella",
       "quickAnswer": {
-        "answer": "Ela remove nomes, organizações e dados identificadores antes que o material entre em um fluxo de IA e mostra o resultado tarjado, para você confirmar o que sai do caso. Está integrada diretamente ao chat e à revisão de documentos.",
+        "answer": "Antes que o material chegue à IA, a stella substitui os nomes, organizações e dados identificadores que encontra e mostra o resultado para você conferir. Funciona direto no chat e na revisão de documentos.",
         "question": "O que é a anonimização na stella?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Nomes, organizações e dados identificadores ficam fora das etapas de IA",
+            "0": "Substitui os nomes, organizações e dados identificadores que encontra",
             "1": "Feita para fluxos jurídicos de IA, não para mascaramento genérico",
             "2": "Deixa um documento tarjado para conferir antes da etapa seguinte"
           },
@@ -511,7 +511,7 @@
           "body": "Converse sobre casos, arquivos e fontes, com aprovações e citações."
         },
         "product:anonymization": {
-          "body": "Prepare material sensível para a IA sem expor dados identificadores."
+          "body": "Substitua nomes e outros dados do material sensível antes que a IA o veja."
         },
         "product:tabular-review": {
           "body": "Transforme um conjunto de documentos em uma tabela de revisão dentro do caso."
@@ -602,7 +602,7 @@
           "body": "Converse sobre casos, arquivos e fontes conectadas, com aprovações e prévias da fonte."
         },
         "product:anonymization": {
-          "body": "Prepare material sensível para a IA sem expor dados identificadores."
+          "body": "Substitua nomes e outros dados do material sensível antes que a IA o veja."
         },
         "product:public-data": {
           "body": "Jurisprudência oficial e registros de empresas, trazidos para o caso."

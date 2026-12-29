@@ -414,7 +414,7 @@ describe("input digest", () => {
   test("is injective on its inputs and independent of session settings", async () => {
     await assertProperty(
       "is injective on its inputs and independent of session settings",
-      fc.asyncProperty(
+      fc.property(
         fc.array(inputVariant, { minLength: 2, maxLength: 8 }),
         fc.constantFrom(...SESSION_SETTINGS),
         async (variants, settings) => {
@@ -626,7 +626,7 @@ describe("enqueue trigger", () => {
     await setScope("SVK", "cs", "active");
     await assertProperty(
       "makes the state due iff the input digest changed",
-      fc.asyncProperty(plans, async (plan) => {
+      fc.property(plans, async (plan) => {
         const id = await insertDecision({ contentHash: null });
         await settle(id);
         const before = await digestOf(id);

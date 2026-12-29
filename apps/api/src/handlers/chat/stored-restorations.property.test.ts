@@ -544,7 +544,7 @@ describe("the restorations stored with an anonymized answer", () => {
   test("name every text put back, whenever its name first appears", async () => {
     await assertProperty(
       "name every text put back, whenever its name first appears",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           continued: fc.array(step, { maxLength: 3 }),
           history: threadHistory,

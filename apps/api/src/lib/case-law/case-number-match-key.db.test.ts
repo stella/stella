@@ -126,7 +126,7 @@ test("the SQL rendering and caseNumberMatchKey fold every boundary key alike", a
 });
 
 test("the SQL rendering and caseNumberMatchKey agree on sampled keys", async () => {
-  const samples = drawPropertySamples(keyArbitrary, { numRuns: 500 });
+  const samples = await drawPropertySamples(keyArbitrary, { numRuns: 500 });
   const rows = await foldInSql(samples.map(({ value }) => value));
   expect(rows).toHaveLength(samples.length);
   for (const [index, { key, folded }] of rows.entries()) {

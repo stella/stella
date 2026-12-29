@@ -594,7 +594,7 @@ describe("writing a linked file to SharePoint", () => {
   test("a write lands whole or not at all, and never sends the token off Graph", async () => {
     await assertProperty(
       "a write lands whole or not at all, and never sends the token off Graph",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...LENGTHS),
         fc.array(faultArbitrary, { maxLength: 4 }),
         async (length, faults) => {

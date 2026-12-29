@@ -711,7 +711,7 @@ const DictationTabs = ({
       </TabsPanel>
       <TabsPanel keepMounted value="transcription">
         <div className="flex flex-col gap-6">
-          <SettingsSection title={t("groups.transcription")}>
+          <SettingsSection aria-label={transcription}>
             {snapshot.cloudAccess === "available" ? (
               <DictationDestination
                 cloudModel={snapshot.cloudModel}
@@ -1459,9 +1459,14 @@ const DictationCitationsRow = ({
   const ids = settingsRowIds("dictation-citations");
   return (
     <SettingsRow
-      description={t("description")}
       id="dictation-citations"
-      title={t("title")}
+      title={
+        <DictationDetail
+          descriptionId={ids.description}
+          detail={t("description")}
+          title={t("title")}
+        />
+      }
     >
       <Switch
         aria-describedby={ids.description}
@@ -1539,9 +1544,14 @@ const DictationLanguageRow = ({
 
   return (
     <SettingsRow
-      description={t("description")}
       id="dictation-language-row"
-      title={t("title")}
+      title={
+        <DictationDetail
+          descriptionId={ids.description}
+          detail={t("description")}
+          title={t("title")}
+        />
+      }
     >
       <Combobox<string>
         autoHighlight

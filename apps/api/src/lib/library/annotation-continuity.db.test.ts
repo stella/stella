@@ -320,7 +320,7 @@ const expectEveryMarkListedOnce = async (readings: readonly Reading[]) => {
 test("library marks are listed once in every reading of the book", async () => {
   await assertProperty(
     "library marks are listed once in every reading of the book",
-    fc.asyncProperty(
+    fc.property(
       fc.array(reading, { minLength: 2, maxLength: 3 }),
       expectEveryMarkListedOnce,
     ),

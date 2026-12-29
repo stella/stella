@@ -68,7 +68,7 @@ test("absent and empty sections keep their shape without reading blocks", async 
 test("section block references preserve every classified citation choice", async () => {
   await assertProperty(
     "section block references preserve every classified citation choice",
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.constantFrom(
           "Rozsudek 12 Cdo 123/2026.",

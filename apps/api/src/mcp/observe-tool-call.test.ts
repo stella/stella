@@ -545,7 +545,7 @@ describe("MCP tool refusal logs", () => {
     const reasons = Object.values(AGENT_INPUT_REFUSAL_REASON);
     await assertProperty(
       "no caller value reaches a refusal log line",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...tools).chain((tool) => {
           const names = declared[tool];
           const path = fc.oneof(

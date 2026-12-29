@@ -550,7 +550,7 @@ describe.each(ADAPTERS)("an approval of $name", ({ name, drive, worksIn }) => {
   test("names every file it lets the call touch, and no other", async () => {
     await assertProperty(
       "names every file it lets the call touch, and no other",
-      fc.asyncProperty(
+      fc.property(
         fc.array(file, { minLength: 1, maxLength: 3 }),
         fc.oneof(
           fc.array(file, { minLength: 1, maxLength: 4 }),
@@ -1029,7 +1029,7 @@ describe("what a call was given", () => {
   test("an approval holds all a native call was given", async () => {
     await assertProperty(
       "an approval holds all a native call was given",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(
           "SandboxNetworkAccess",
           "SomeLaterTool",

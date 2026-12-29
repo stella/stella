@@ -238,7 +238,7 @@ describe("replay walk boundary", () => {
     async () => {
       await assertProperty(
         "every stored decision is served exactly once, at any page size",
-        fc.asyncProperty(
+        fc.property(
           fc.uniqueArray(fc.integer({ min: 0, max: 999 }), {
             minLength: 2,
             maxLength: 6,

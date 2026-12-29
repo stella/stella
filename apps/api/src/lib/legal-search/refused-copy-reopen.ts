@@ -19,7 +19,9 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { decisionTextReadableSql } from "@/api/lib/case-law/decision-text-availability";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import {
@@ -77,8 +79,8 @@ export const refusedCopyPageQuery = (
 /** A row the queue would refill if it stored no document. */
 const storesOnlyCorpusDocument = (): SQL | undefined =>
   and(
-    isNull(caseLawDecisions.redactedAt),
-    isNull(caseLawDecisions.textWithdrawnAt),
+    decisionTextReadableSql(caseLawDecisions),
+    loadableDecisionSql(),
     isNull(caseLawDecisions.fulltext),
     isNull(caseLawDecisions.sections),
     isNotNull(caseLawDecisions.documentUrl),

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { load } from "@stll/html";
 import { isTag } from "@stll/html/nodes";
@@ -39,8 +39,8 @@ const markup = fc
 const visibleText = (html: string) =>
   load(html, undefined, false).root().text();
 
-test("a second HTML allowlist pass preserves the first result", () => {
-  assertProperty(
+test("a second HTML allowlist pass preserves the first result", async () => {
+  await assertProperty(
     "a second HTML allowlist pass preserves the first result",
     fc.property(markup, (input) => {
       const once = sanitize(input);
@@ -49,8 +49,8 @@ test("a second HTML allowlist pass preserves the first result", () => {
   );
 });
 
-test("inline HTML keeps its text when wrappers are removed", () => {
-  assertProperty(
+test("inline HTML keeps its text when wrappers are removed", async () => {
+  await assertProperty(
     "inline HTML keeps its text when wrappers are removed",
     fc.property(markup, (input) => {
       expect(visibleText(sanitize(input))).toBe(visibleText(input));
@@ -92,8 +92,8 @@ const richFragment = fc.oneof(
     ),
 );
 
-test("reparsed inline fragments retain text and only configured links and formatting", () => {
-  assertProperty(
+test("reparsed inline fragments retain text and only configured links and formatting", async () => {
+  await assertProperty(
     "reparsed inline fragments retain text and only configured links and formatting",
     fc.property(
       fc.array(richFragment, { minLength: 1, maxLength: 24 }),

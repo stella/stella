@@ -939,7 +939,7 @@ describe.skipIf(!enabled)("incremental coverage counts (postgres)", () => {
       try {
         await assertProperty(
           "maintained coverage counts equal fresh aggregation after arbitrary decision writes",
-          fc.asyncProperty(
+          fc.property(
             fc.array(operation, { minLength: 5, maxLength: 25 }),
             async (operations) => {
               await db

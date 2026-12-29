@@ -26,6 +26,7 @@ import {
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
   organizationSettings,
+  organizationToolCredentials,
   usageEntitlements,
   usagePolicies,
   usageSeatAssignments,
@@ -51,7 +52,10 @@ import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/cont
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
-import { encryptContent } from "@/api/lib/content-encryption";
+import {
+  encryptContent,
+  toolCredentialCipher,
+} from "@/api/lib/content-encryption";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -149,6 +153,15 @@ const requestScope = (
       userId,
     }),
   );
+
+const webDeployment = {
+  featureEnabled: true,
+  exaEnabled: true,
+  searchProvider: "tavily",
+  fetchProvider: "jina",
+  platformSearchApiKey: undefined,
+  platformFetchApiKey: undefined,
+} as const;
 
 const storeSettings = async ({
   config,
@@ -451,11 +464,77 @@ describe("organization settings under the request scope", () => {
     const scope = requestScope(ids.orgA, ids.userA1);
 
     expect(
-      await scope(async (tx) => await loadWebSearchKeys(tx, ids.orgA)),
+      await scope(
+        async (tx) => await loadWebSearchKeys(tx, ids.orgA, webDeployment),
+      ),
     ).toEqual({ searchApiKey: "search-a", fetchApiKey: "fetch-a" });
     expect(
-      await scope(async (tx) => await loadWebSearchKeys(tx, ids.orgB)),
+      await scope(
+        async (tx) => await loadWebSearchKeys(tx, ids.orgB, webDeployment),
+      ),
     ).toEqual({ searchApiKey: null, fetchApiKey: null });
+  });
+
+  test("a firm can read with Exa while search keeps its own key and other firms stay separate", async () => {
+    const scope = requestScope(ids.orgA, ids.userA1);
+    const encrypted = await toolCredentialCipher(ids.orgA, "exa", "eu").encrypt(
+      "fixture-exa",
+    );
+    await testDb.insert(organizationToolCredentials).values({
+      organizationId: ids.orgA,
+      supplier: "exa",
+      region: "eu",
+      ciphertext: encrypted.ciphertext,
+      iv: encrypted.iv,
+      updatedBy: ids.userA1,
+    });
+    try {
+      await scope(async (tx) => {
+        await tx
+          .update(organizationSettings)
+          .set({ readService: "exa" })
+          .where(eq(organizationSettings.organizationId, ids.orgA));
+        expect(await loadWebSearchKeys(tx, ids.orgA, webDeployment)).toEqual({
+          choices: { readService: "exa", searchService: null },
+          exa: { apiKey: "fixture-exa", region: "eu" },
+          searchApiKey: "search-a",
+          fetchApiKey: null,
+        });
+        expect(await loadWebSearchKeys(tx, ids.orgB, webDeployment)).toEqual({
+          searchApiKey: null,
+          fetchApiKey: null,
+        });
+      });
+    } finally {
+      await testDb
+        .delete(organizationToolCredentials)
+        .where(eq(organizationToolCredentials.organizationId, ids.orgA));
+      await testDb
+        .update(organizationSettings)
+        .set({ readService: null })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+    }
+  });
+
+  test("organization search policy also applies to direct registry provider loads", async () => {
+    const scope = requestScope(ids.orgA, ids.userA1);
+    await scope(async (tx) => {
+      const [previous] = await tx
+        .select({ overrides: organizationSettings.nativeToolOverrides })
+        .from(organizationSettings)
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+      await tx
+        .update(organizationSettings)
+        .set({ nativeToolOverrides: { "web-search": false } })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+      expect(
+        await loadWebSearchProvidersForOrg(tx, ids.orgA, webDeployment),
+      ).toEqual({ webSearchProvider: null, urlFetcher: null });
+      await tx
+        .update(organizationSettings)
+        .set({ nativeToolOverrides: previous?.overrides ?? {} })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+    });
   });
 
   test("loadWebSearchProvidersForOrg resolves from the keys its own scope reads", async () => {
@@ -610,7 +689,9 @@ describe("absent and unreadable settings", () => {
       managedAIResidency: "eu",
     });
     expect(
-      await scope(async (tx) => await loadWebSearchKeys(tx, unsetOrgId)),
+      await scope(
+        async (tx) => await loadWebSearchKeys(tx, unsetOrgId, webDeployment),
+      ),
     ).toEqual({ searchApiKey: null, fetchApiKey: null });
   });
 

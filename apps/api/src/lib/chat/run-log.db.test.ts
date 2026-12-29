@@ -857,7 +857,7 @@ describe("chat run log database contract", () => {
   test("delivery disconnect and rejoin preserve every chunk without invoking the producer again", async () => {
     await assertProperty(
       "delivery disconnect and rejoin preserve every chunk without invoking the producer again",
-      fc.asyncProperty(
+      fc.property(
         fc
           .array(fc.string({ minLength: 1, maxLength: 30 }), {
             minLength: 2,

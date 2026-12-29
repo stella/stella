@@ -91,7 +91,7 @@ describe("decision write extension", () => {
   test("any deferred or thrown result rolls back only extension output", async () => {
     await assertProperty(
       "any deferred or thrown result rolls back only extension output",
-      fc.asyncProperty(
+      fc.property(
         fc.boolean(),
         fc.boolean(),
         fc.integer({ min: 0, max: 5000 }),

@@ -228,7 +228,7 @@ describe("a value of an anonymized thread", () => {
   test("a value replaced once is never sent as written by a later request", async () => {
     await assertProperty(
       "a value replaced once is never sent as written by a later request",
-      fc.asyncProperty(
+      fc.property(
         fc.array(step, { maxLength: 14, minLength: 4 }),
         async (steps) => {
           const threadId = await seedThread();

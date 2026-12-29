@@ -14,6 +14,8 @@ import { caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
+import { decisionTextReadableSql } from "@/api/lib/case-law/decision-text-availability";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   movedPackDecisionIds,
@@ -90,8 +92,8 @@ export const recordDocumentFetchRequest = async ({
             sections: caseLawDecisions.sections,
           })} = ${textRevisionFingerprint}`,
           sql`${caseLawDecisions.documentUrl} IS NOT DISTINCT FROM ${documentUrl}`,
-          isNull(caseLawDecisions.redactedAt),
-          isNull(caseLawDecisions.textWithdrawnAt),
+          decisionTextReadableSql(caseLawDecisions),
+          loadableDecisionSql(),
           isNull(caseLawDecisions.documentFetchRequestedAt),
         ),
       }),

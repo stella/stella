@@ -263,6 +263,10 @@
         "chooseLine": "Escolha pelo menos um item para creditar",
         "create": "Criar nota de crédito",
         "description": "Um item creditado integralmente volta a ser faturável quando a nota de crédito é emitida. Com um valor parcial, o trabalho continua faturado.",
+        "exceedsOriginal": "Juntas, as notas de crédito ultrapassariam o valor da fatura original.",
+        "exceedsOriginalChangedLine": "Esta linha pode ser de no máximo {amount} antes dos impostos. Com um valor maior, as notas de crédito ultrapassariam a fatura original.",
+        "exceedsOriginalLastLine": "A última linha creditada pode ser de no máximo {amount} antes dos impostos. Com um valor maior, as notas de crédito ultrapassariam a fatura original.",
+        "exceedsOriginalNothingLeft": "As notas de crédito já esgotam o valor da fatura original, portanto nada mais pode ser creditado.",
         "full": "Integralmente",
         "none": "Não creditar"
       },
@@ -296,6 +300,7 @@
       },
       "deleteDraftTitle": "Excluir este rascunho de fatura?",
       "dueDate": "Data de vencimento",
+      "dueLater": "Vencimento futuro",
       "editInvoice": "Editar fatura",
       "emptyDescription": "Transforme em fatura o tempo registrado neste caso.",
       "export": {
@@ -462,7 +467,8 @@
       "unsavedLineEdits": "Salve ou redefina as alterações não salvas nas linhas antes de finalizar.",
       "void": "Anular",
       "voidInvoice": "Anular fatura",
-      "voidTitle": "Anular esta fatura?"
+      "voidTitle": "Anular esta fatura?",
+      "withoutDueDate": "Sem data de vencimento"
     },
     "loading": "Carregando…",
     "markBillableSelected": "Marcar como faturável",

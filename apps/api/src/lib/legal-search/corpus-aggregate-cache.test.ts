@@ -135,7 +135,7 @@ describe("what an aggregation is keyed by", () => {
   test("corpus aggregate cache key covers the request and target", async () => {
     await assertProperty(
       "corpus aggregate cache key covers the request and target",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           generation: fc.stringMatching(/^[a-z0-9_]{1,12}$/u),
           indexId: fc.stringMatching(/^[a-z0-9_]{1,16}$/u),

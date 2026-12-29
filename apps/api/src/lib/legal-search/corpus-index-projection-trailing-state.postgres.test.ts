@@ -316,7 +316,7 @@ if (!databaseUrl || !runPostgresTests) {
         try {
           await assertProperty(
             "no state leads the canonical epoch, a changed tuple takes the canonical epoch, and a trailing state still takes bookkeeping",
-            fc.asyncProperty(
+            fc.property(
               fc.array(operation, { minLength: 1, maxLength: 24 }),
               async (operations) => {
                 const entityId = await seedDocument(db, sourceId);

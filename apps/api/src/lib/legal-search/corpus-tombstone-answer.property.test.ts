@@ -73,7 +73,7 @@ test(PROPERTY, async () => {
   let served = 0;
   await assertProperty(
     PROPERTY,
-    fc.asyncProperty(
+    fc.property(
       scenario,
       async ({ source, erasedAt, waits, queries, layers, reads }) => {
         let nowMs = 0;

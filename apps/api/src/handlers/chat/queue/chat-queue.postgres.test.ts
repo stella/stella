@@ -813,7 +813,7 @@ const suite = (
       const owner = await seedOwner();
       await assertProperty(
         "chat-queue-exactly-once",
-        fc.asyncProperty(
+        fc.property(
           fc.array(operation, { minLength: 5, maxLength: 40 }),
           async (operations) => {
             const threadId = await seedThread(owner);

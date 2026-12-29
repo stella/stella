@@ -79,3 +79,13 @@ test("clearing a task name commits an empty value", async () => {
   });
   expect(saved).toEqual([""]);
 });
+
+test("Enter saves a pasted multiline title as one line", async () => {
+  const saved: string[] = [];
+  renderField((value) => {
+    saved.push(value);
+  });
+  const field = await editName("First\r\nsecond\u2028third");
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(saved).toEqual(["First second third"]);
+});

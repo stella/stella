@@ -119,7 +119,7 @@ describe("a bounded step started before it is needed", () => {
   test("a step started early answers as the same step started at settle, or completes where that one ran out", async () => {
     await assertProperty(
       "a step started early answers as the same step started at settle, or completes where that one ran out",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           // Odd durations and even budgets and leads never tie a deadline.
           durationMs: fc

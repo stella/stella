@@ -1252,7 +1252,7 @@ test("decision-provision-quotation-replay", async () => {
   );
   await assertProperty(
     "decision-provision-quotation-replay",
-    fc.asyncProperty(
+    fc.property(
       fc.tuple(part, part, part, part),
       fc.boolean(),
       async (parts, parsedFirst) => {

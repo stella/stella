@@ -1066,7 +1066,7 @@ describe("streamed chunks keep what they do not change", () => {
     const reached = new Set<SessionPath>();
     await assertProperty(
       "every chunk leaves the messages and parts it does not touch as the same objects",
-      fc.asyncProperty(sessionArb, async (session) => {
+      fc.property(sessionArb, async (session) => {
         const { changed, emits, stopped } = await streamSession({ session });
         expectStableStreamIdentity({
           changed,

@@ -189,7 +189,54 @@ describe("settling the calls a turn left open", () => {
       errorToolResult("approved", CHAT_APPROVED_CALL_ENDED_ERROR[start]),
     ] satisfies ChatPart[];
 
-  test.each(["cancelled", "completed", "failed", "interrupted"] as const)(
+  // A call in every state a run can leave one in, so a new state is covered.
+  const callIn = {
+    "approval-requested": pendingApproval,
+    "approval-responded": approvedWithoutOutput,
+    "awaiting-input": call("awaiting", { state: "awaiting-input" }),
+    complete: completed,
+    error: failed,
+    "input-complete": call("whole", { state: "input-complete" }),
+    "input-streaming": streaming,
+  } as const satisfies Record<ToolCallState, ToolCallPart>;
+
+  test.each(["completed", "paused"] as const)(
+    "a %s turn keeps no call open, whatever state its run left it in",
+    (outcome) => {
+      const said = { content: "Here is", type: "text" } satisfies ChatPart;
+      const settled = settleOpenToolCallsForOutcome({
+        outcome,
+        parts: [...Object.values(callIn), said],
+        unstarted: NO_UNSTARTED_APPROVALS,
+      });
+
+      expect(openIds(outcome, settled)).toEqual([]);
+      const closed = ["pending", "awaiting", "whole", "streaming"];
+      for (const id of closed) {
+        const part = settled.find(
+          (each) => each.type === "tool-call" && each.id === id,
+        );
+        expect(part).toMatchObject({
+          input: { name: "NDA" },
+          output: { error: UNRESOLVED_CALL_ERROR },
+          state: "error",
+        });
+      }
+      expect(settled.slice(settled.indexOf(said) + 1)).toEqual(
+        closed.map((id) => errorToolResult(id, UNRESOLVED_CALL_ERROR)),
+      );
+      // Settling a settled message changes nothing.
+      expect(
+        settleOpenToolCallsForOutcome({
+          outcome,
+          parts: settled,
+          unstarted: NO_UNSTARTED_APPROVALS,
+        }),
+      ).toEqual(settled);
+    },
+  );
+
+  test.each(["cancelled", "failed", "interrupted"] as const)(
     "a %s turn turns an approved call without its result into a stored error that it may have run",
     (outcome) => {
       const settled = settleOpenToolCallsForOutcome({

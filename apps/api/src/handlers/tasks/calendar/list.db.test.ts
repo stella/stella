@@ -492,7 +492,7 @@ const defineCalendarRangeSuite = ({ label, connect }: CalendarSuiteDatabase) =>
       );
       await assertProperty(
         "calendar-range-offset-invariance",
-        fc.asyncProperty(
+        fc.property(
           instant,
           instant,
           offset,
