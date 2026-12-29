@@ -31,12 +31,14 @@ import {
   classifyChatPartForPersistence,
   toPersistableChatMessage,
 } from "./chat-message-parts";
+import { UNRESOLVED_CALL_ERROR } from "./chat-turn-settlement";
 import {
   SnapshotPartReconciler,
   type SnapshotReconciliationError,
 } from "./snapshot-reconciliation";
 import { processServerChatStream, toChatMessage } from "./stream-chat";
 import { createChatMessageIdMapper } from "./stream-message-identity";
+import type { ChatTurnOutcome } from "./types";
 
 // Compare the SDK union, including synthetic tool names outside Stella's registry.
 const sdkParts = (message: UIMessage) => message.parts;
@@ -55,6 +57,27 @@ const snapshot = (parts: UIMessage["parts"]): StreamChunk => {
       messages: [message],
     } satisfies StreamChunk,
   );
+};
+
+/** `parts` as a turn that ran to its end settles them: `call`, which nothing
+ *  answered, is closed as an error, its result last. */
+const settledWithout = (
+  call: ToolCallPart,
+  parts: UIMessage["parts"],
+): UIMessage["parts"] => {
+  const output = { error: UNRESOLVED_CALL_ERROR };
+  return [
+    ...parts.map((part) =>
+      part === call ? { ...call, output, state: "error" as const } : part,
+    ),
+    {
+      type: "tool-result",
+      toolCallId: call.id,
+      state: "error",
+      content: JSON.stringify(output),
+      error: UNRESOLVED_CALL_ERROR,
+    },
+  ];
 };
 
 const scheduleArbitrary = fc.record({
@@ -186,9 +209,10 @@ const collectTurn = async (
     initialMessages: [],
     capture: toChatMessage,
   });
-  const terminal: { response: ReturnType<typeof toChatMessage> } = {
-    response: null,
-  };
+  const terminal: {
+    outcome: ChatTurnOutcome["type"] | null;
+    response: ReturnType<typeof toChatMessage>;
+  } = { outcome: null, response: null };
   const source = async function* () {
     yield* chunks;
   };
@@ -202,7 +226,8 @@ const collectTurn = async (
       toSafeId<"chatMessage">(MESSAGE_ID),
     ),
     getResponseMessage: capture.message,
-    onFinish: ({ responseMessage }) => {
+    onFinish: ({ outcome, responseMessage }) => {
+      terminal.outcome = outcome.type;
       terminal.response = responseMessage;
     },
     processor: capture.processor,
@@ -251,7 +276,7 @@ const collectTurn = async (
         }),
     ),
   ).toEqual(view(reload.parts));
-  return { emitted, persisted, reload };
+  return { emitted, outcome: terminal.outcome, persisted, reload };
 };
 
 const expectTerminalMonotonicity = (emitted: StreamChunk[]) => {
@@ -456,7 +481,7 @@ test(
             snapshot([requested]),
           ],
         ];
-        const expected = [
+        const produced = [
           { type: "text", content: finalText },
           { type: "thinking", content: finalThinking },
           call,
@@ -511,7 +536,13 @@ test(
           threadId: "property-thread",
           finishReason: "stop",
         });
-        const { emitted, persisted, reload } = await collectTurn(chunks);
+        const { emitted, outcome, persisted, reload } =
+          await collectTurn(chunks);
+        // A client call whose input never ended fails the turn, and storing a
+        // failed turn closes its calls. One that completed closed them itself.
+        expect(outcome).toBeOneOf(["completed", "failed"]);
+        const expected =
+          outcome === "completed" ? settledWithout(call, produced) : produced;
         expect(
           persisted.parts.flatMap((part) =>
             part.type === "tool-call" ? [part.id] : [],
@@ -1482,6 +1513,7 @@ test(
           parseResultOutput: ({ content }) => content,
         });
         expect(actual).toEqual(expected);
+        const settled = settledWithout(call, expected);
         const { reload, emitted } = await collectTurn(
           [
             {
@@ -1499,10 +1531,10 @@ test(
             },
           ],
           (persistedParts) => {
-            expect(persistedParts).toEqual(expected);
+            expect(persistedParts).toEqual(settled);
           },
         );
-        expect(sdkParts(reload)).toEqual(expected);
+        expect(sdkParts(reload)).toEqual(settled);
         const live = createStreamMessageCapture({
           initialMessages: [],
           capture: (message) => message,
@@ -1514,7 +1546,14 @@ test(
           live.processor
             .getMessages()
             .flatMap(({ parts: messageParts }) => messageParts),
-        ).toEqual(expected);
+        ).toEqual(
+          // The live result keeps the mark its event carried.
+          settled.map((part) =>
+            part.type === "tool-result"
+              ? { ...part, metadata: { tanstack: { state: "output-error" } } }
+              : part,
+          ),
+        );
         expectTerminalMonotonicity(emitted);
       }),
       { numRuns: 100 },

@@ -160,6 +160,7 @@ import {
 } from "@/api/tests/helpers/chat-fixtures";
 import { diffLiveAgainstReload } from "@/api/tests/helpers/chat-live-reload-invariants";
 import { memberDocumentWriteAccess } from "@/api/tests/helpers/document-write-access";
+import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -4230,6 +4231,92 @@ describe("outgoing chat stream message ids", () => {
     ]);
     expect(persistedToolCalls).toEqual(clientToolCalls);
   });
+
+  test.each([
+    { finishReason: "content_filter", reports: 0 },
+    { finishReason: "tool_calls", reports: 1 },
+  ] as const)(
+    "closes a call left open by a $finishReason finish before the finish and reports it $reports times",
+    async ({ finishReason, reports }) => {
+      const messageId = toSafeId<"chatMessage">(
+        "11111111-1111-4111-8111-111111111111",
+      );
+      let responseMessage: ChatMessage | null = null;
+      let stored: ChatMessage["parts"] = [];
+      const analytics = installRecordingAnalytics();
+      try {
+        const chunks = await collectChunks(
+          processServerChatStream({
+            abortSignal: new AbortController().signal,
+            deadlineSignal: new AbortController().signal,
+            getResponseMessage: () => responseMessage,
+            initialMessages: [],
+            mapMessageId: createChatMessageIdMapper(() => messageId),
+            onFinish: ({ responseMessage: finished }) => {
+              stored = finished.parts;
+            },
+            processor: new StreamProcessor({
+              events: {
+                onStreamEnd: (message) => {
+                  responseMessage = toChatMessage(message);
+                },
+              },
+            }),
+            source: streamChunks([
+              {
+                type: EventType.RUN_STARTED,
+                runId: "run-1",
+                threadId: "thread-1",
+              },
+              {
+                metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "server" },
+                type: EventType.TOOL_CALL_START,
+                parentMessageId: "provider-message",
+                toolCallId: "call-1",
+                toolCallName: "list_templates",
+              },
+              {
+                type: EventType.TOOL_CALL_ARGS,
+                delta: '{"category":"contract"}',
+                toolCallId: "call-1",
+              },
+              { type: EventType.TOOL_CALL_END, toolCallId: "call-1" },
+              {
+                type: EventType.RUN_FINISHED,
+                finishReason,
+                runId: "run-1",
+                threadId: "thread-1",
+              },
+            ]),
+          }),
+        );
+
+        expect(chunks.slice(-2)).toMatchObject([
+          {
+            messageId,
+            metadata: { tanstack: { state: "output-error" } },
+            toolCallId: "call-1",
+            type: EventType.TOOL_CALL_RESULT,
+          },
+          { type: EventType.RUN_FINISHED },
+        ]);
+        expect(stored).toMatchObject([
+          { id: "call-1", state: "error", type: "tool-call" },
+          { state: "error", toolCallId: "call-1", type: "tool-result" },
+        ]);
+        expect(
+          analytics
+            .exceptions()
+            .filter(
+              ({ properties }) =>
+                properties.$exception_type === "ChatTurnUnsettledToolCallError",
+            ),
+        ).toHaveLength(reports);
+      } finally {
+        analytics.restore();
+      }
+    },
+  );
 
   test("persists approval requests emitted after a model run finishes", async () => {
     const messageId = toSafeId<"chatMessage">(
