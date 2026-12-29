@@ -1060,18 +1060,31 @@ describe("a producing run's sender", () => {
     const { execution, threadId } = await seedRunningTurn();
     let reads = 0;
     let accessReads: "answer" | "fail" | "hang" = "answer";
+    let hangingLooks = 0;
+    const released = Promise.withResolvers<undefined>();
     const ownerDb: SafeDb = async (callback, retry) => {
-      const readsAccess = reads % 2 === 1;
-      if (readsAccess && accessReads === "hang") {
-        reads += 1;
-        return await Promise.withResolvers<never>().promise;
-      }
-      const result =
-        readsAccess && accessReads === "fail"
-          ? Result.err(new DatabaseError({ message: "The database is away" }))
-          : await safeDb(callback, retry);
+      const result = await safeDb(callback, retry);
       reads += 1;
-      return result;
+      const value: unknown = Result.isOk(result) ? result.value : undefined;
+      // Which of the two reads this was shows in its answer.
+      if (value !== "kept" && value !== "ended") {
+        return result;
+      }
+      switch (accessReads) {
+        case "answer":
+          return result;
+        case "fail":
+          return Result.err(
+            new DatabaseError({ message: "The database is away" }),
+          );
+        case "hang":
+          hangingLooks += 1;
+          await released.promise;
+          return await safeDb(callback, retry);
+        default:
+          accessReads satisfies never;
+          return panic("Unknown access read");
+      }
     };
     const { response, run } = produceUntilCut({
       execution,
@@ -1085,6 +1098,10 @@ describe("a producing run's sender", () => {
       signal,
       setAccessReads: (next: "answer" | "fail" | "hang") => {
         accessReads = next;
+      },
+      hangingLooks: () => hangingLooks,
+      answerHangingLook: () => {
+        released.resolve(undefined);
       },
       /** Whether the run goes on after two whole looks from now. */
       staysAfterTwoLooks: async () => {
@@ -1159,7 +1176,7 @@ describe("a producing run's sender", () => {
     }
   });
 
-  test("renews the lease while the look at their access gives no answer", async () => {
+  test("keeps one look open while it gives no answer, renews the lease beside it, and ends the run on the late answer", async () => {
     const watched = await watchedRun({ accessTimeoutMs: 20 });
     try {
       watched.setAccessReads("hang");
@@ -1174,7 +1191,15 @@ describe("a producing run's sender", () => {
           return (leaseExpiresAt?.getTime() ?? 0) > (expired?.getTime() ?? 0);
         },
       });
+      expect(watched.hangingLooks()).toBe(1);
       expect(watched.signal.aborted).toBe(false);
+
+      await testDb.delete(member).where(ofSender());
+      watched.answerHangingLook();
+      expect(await watched.staysAfterTwoLooks()).toBe(false);
+      expect(watched.signal.reason).toBe(RUN_CANCEL_REASON);
+      // The late answer ended it, not a look of a later beat.
+      expect(watched.hangingLooks()).toBe(1);
     } finally {
       await watched.stop();
     }

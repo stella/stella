@@ -674,6 +674,8 @@ export class ChatTurnRun {
     | { status: "closed" } = { status: "not-started" };
   /** A cut requested before the run produced; applied once it does. */
   private pendingAbort: string | undefined;
+  /** The look at the sender's access that has no answer yet. */
+  private accessLook: Promise<void> | undefined;
   /** What the first explained delivery failure said, if delivery failed. */
   private deliveryFailure: AIErrorKind = "unknown";
   private provider: ChatTurnObservation["provider"] = "none";
@@ -1197,31 +1199,45 @@ export class ChatTurnRun {
   }
 
   /**
+   * Look at the sender's access, one look at a time: a look without an answer
+   * keeps its connection, so later beats skip theirs. The beat waits only so
+   * long; an answer that comes later still counts.
+   */
+  private async watchSenderAccess(isStopped: () => boolean): Promise<void> {
+    if (this.accessLook !== undefined) {
+      return;
+    }
+    const {
+      accessTimeoutMs: timeoutMs = CHAT_TURN_RUN_HEARTBEAT.accessTimeoutMs,
+    } = this.options.heartbeat ?? CHAT_TURN_RUN_HEARTBEAT;
+    const look = this.stopWithoutAccess(isStopped).finally(() => {
+      this.accessLook = undefined;
+    });
+    this.accessLook = look;
+    const waited = await Result.tryPromise(
+      async () =>
+        await withTimeout(async () => await look, {
+          label: "chat turn sender access",
+          timeoutMs,
+        }),
+    );
+    if (Result.isError(waited) && !isStopped()) {
+      observeFailure(waited.error, { sink: HEARTBEAT_FAILED_SINK });
+    }
+  }
+
+  /**
    * End the turn as their own stop would once its sender lost what it started
-   * with. Only an answer ends it: after a failed read, or one that gave no
-   * answer in time, the next beat asks again.
+   * with. Only an answer ends it: after a failed read a later beat asks again.
    */
   private async stopWithoutAccess(isStopped: () => boolean): Promise<void> {
-    const {
-      heartbeat: {
-        accessTimeoutMs = CHAT_TURN_RUN_HEARTBEAT.accessTimeoutMs,
-      } = CHAT_TURN_RUN_HEARTBEAT,
-      owner: { safeDb, sender, userId, workspaceId },
-    } = this.options;
-    const answered = await Result.tryPromise(
-      async () =>
-        await withTimeout(
-          async () =>
-            await readChatSenderAccess({
-              safeDb,
-              sender,
-              userId,
-              workspaceId,
-            }),
-          { label: "chat turn sender access", timeoutMs: accessTimeoutMs },
-        ),
-    );
-    const access = Result.isError(answered) ? answered : answered.value;
+    const { safeDb, sender, userId, workspaceId } = this.options.owner;
+    const access = await readChatSenderAccess({
+      safeDb,
+      sender,
+      userId,
+      workspaceId,
+    });
     if (isStopped()) {
       return;
     }
@@ -1267,7 +1283,7 @@ export class ChatTurnRun {
       }
       switch (standing.value) {
         case "owned":
-          await this.stopWithoutAccess(() => stopped);
+          await this.watchSenderAccess(() => stopped);
           return;
         case "stop-requested":
           this.abortForStop();
