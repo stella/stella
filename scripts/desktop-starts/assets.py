@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,8 @@ DMG = "Stella-macos-universal.dmg"
 REQUIRED = {MAC, WINDOWS, ARM, DMG, *(name + ".sig" for name in (MAC, WINDOWS, ARM))}
 FEED = "https://downloads.stll.app/desktop/{channel}/latest.json"
 SCRIPTS = Path(__file__).resolve().parent.parent
+# Windows looks in its system directory before PATH for a bare program name.
+BASH = shutil.which("bash") or "bash"
 
 
 def stable(value):
@@ -50,7 +53,7 @@ def inventory(release, version):
 def api(path):
     return json.loads(
         subprocess.check_output([
-            "bash",
+            BASH,
             SCRIPTS / "gh-retry.sh",
             "api",
             f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}",
@@ -77,7 +80,7 @@ def read_feed(channel):
     if channel not in ("prod", "rc", "alpha", "beta"):
         raise ValueError("Unknown desktop channel")
     response = subprocess.check_output([
-        "bash",
+        BASH,
         SCRIPTS / "retry.sh",
         "curl",
         "--silent",
@@ -87,10 +90,11 @@ def read_feed(channel):
         "--retry",
         "2",
         "--write-out",
-        "\n%{http_code}",
+        # The space makes Python quote this argument on Windows.
+        " %{http_code}",
         FEED.format(channel=channel),
     ])
-    body, _, status = response.rpartition(b"\n")
+    body, _, status = response.rpartition(b" ")
     if status == b"404":
         return None
     if status != b"200":
@@ -177,7 +181,7 @@ def download(pair, name):
         url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{version}/{name}"
         subprocess.run(
             [
-                "bash",
+                BASH,
                 SCRIPTS / "retry.sh",
                 "curl",
                 "--fail",

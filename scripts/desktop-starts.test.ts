@@ -80,7 +80,7 @@ const fixture = () => {
   save("status", 200);
   writeFileSync(
     path.join(cwd, "retry.sh"),
-    'set -eu\necho "$@" > request\ncat feed\necho\ncat status\n',
+    'set -eu\necho "$@" > request\ncat feed\nprintf " "\ncat status\n',
   );
   writeFileSync(
     path.join(cwd, "gh-retry.sh"),
@@ -152,6 +152,37 @@ test("a failed platform can finish a partial upload until the feed serves that v
   expect(assets("before-upload").exitCode).not.toBe(0);
   save("feed", {});
   expect(assets("before-upload").exitCode).not.toBe(0);
+});
+
+test("helper commands use the shell on PATH and quote the status format", () => {
+  const { read, run } = fixture();
+  const probe = `
+import json, shutil, subprocess, sys
+sys.path.insert(0, "desktop-starts")
+import assets
+calls = []
+def record(args, **_):
+    calls.append(args)
+    if "--write-out" not in args:
+        return b"{}"
+    status = args[args.index("--write-out") + 1].replace("%{http_code}", "200")
+    return b'{"platforms":{"sample":{}}}' + status.encode()
+subprocess.check_output = record
+subprocess.run = record
+assets.read_feed("prod")
+assets.api("sample")
+assets.download({"previous": {"version": "1.2.3"}, "candidate": {"version": "1.2.4"}}, assets.WINDOWS)
+json.dump({
+    "bash": shutil.which("bash"),
+    "programs": [call[0] for call in calls],
+    "feed": subprocess.list2cmdline(calls[0]),
+}, open("calls", "w"))
+`;
+  const result = run(["python3", "-c", probe]);
+  expect(result.stderr.toString()).toBe("");
+  const calls = JSON.parse(read("calls"));
+  expect(calls.programs).toEqual(Array.from({ length: 4 }, () => calls.bash));
+  expect(calls.feed).toContain('" %{http_code}"');
 });
 
 test("carrying the served desktop forward does not run the build upload guard", () => {
