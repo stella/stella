@@ -17,7 +17,7 @@
 )]
 
 use std::sync::{
-  Mutex,
+  Mutex, OnceLock,
   atomic::{AtomicBool, Ordering},
 };
 
@@ -130,7 +130,8 @@ const HINT_GRACE: Duration = Duration::from_millis(250);
 #[derive(Debug, Clone, Copy)]
 struct TapHint {
   id: DictationId,
-  due: Instant,
+  /// On the hint clock, which starts with the first tap.
+  due: Duration,
   pointer: u64,
 }
 
@@ -161,7 +162,7 @@ impl Preview {
     &mut self,
     id: DictationId,
     key: String,
-    now: Instant,
+    now: Duration,
     pointer: u64,
   ) -> bool {
     let Some(hint) = self.hint else {
@@ -401,7 +402,14 @@ fn pointer_now() -> u64 {
   pointer_at_press()
 }
 
+/// Times on the hint clock count from the first tap, which no later one precedes.
+fn hint_clock(at: Instant) -> Duration {
+  static FIRST: OnceLock<Instant> = OnceLock::new();
+  at.saturating_duration_since(*FIRST.get_or_init(|| at))
+}
+
 pub fn prepare_hint(app: &AppHandle, id: DictationId, due: Instant, pointer: u64) {
+  let due = hint_clock(due);
   app
     .state::<PreviewState>()
     .update(|preview| preview.prepare_hint(TapHint { id, due, pointer }));
@@ -437,7 +445,12 @@ pub fn show_hint(app: &AppHandle, id: DictationId) {
           }
           apply(&panel, |preview| {
             preview.snapshot.stage != Stage::TapHint
-              && preview.show_hint(id, key.named(), Instant::now(), pointer_now())
+              && preview.show_hint(
+                id,
+                key.named(),
+                hint_clock(Instant::now()),
+                pointer_now(),
+              )
           });
           Some(())
         })
@@ -742,7 +755,7 @@ mod tests {
   #[test]
   fn queued_stale_or_pointer_assisted_taps_never_show() {
     let id = DictationId::for_tests(1);
-    let due = Instant::now();
+    let due = Duration::ZERO;
     let hint = TapHint {
       id,
       due,
@@ -774,7 +787,7 @@ mod tests {
   #[test]
   fn a_hint_has_no_speech_and_only_its_own_timeout_can_hide_it() {
     let mut preview = Preview::default();
-    let due = Instant::now();
+    let due = Duration::ZERO;
     let first = DictationId::for_tests(1);
     let next = DictationId::for_tests(2);
     preview.start();
@@ -813,7 +826,7 @@ mod tests {
   #[test]
   fn a_press_or_password_field_invalidates_even_a_pending_hint() {
     let mut preview = Preview::default();
-    let due = Instant::now();
+    let due = Duration::ZERO;
     let id = DictationId::for_tests(1);
     preview.prepare_hint(TapHint {
       id,
