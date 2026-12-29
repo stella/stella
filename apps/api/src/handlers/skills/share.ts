@@ -33,10 +33,8 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import {
-  SKILL_INSTALL_ERROR_CODE,
-  skillCapacity,
-} from "@/api/lib/skills/install";
+import { skillCapacity } from "@/api/lib/skills/capacity";
+import { SKILL_INSTALL_ERROR_CODE } from "@/api/lib/skills/install";
 
 const config = {
   effect: "write",

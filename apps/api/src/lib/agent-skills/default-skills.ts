@@ -1,74 +1,149 @@
+import { panic, Result } from "better-result";
+import { sql } from "drizzle-orm";
+import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+
 import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 
 import { agentSkills } from "@/api/db/schema";
 import { hashSkillContent } from "@/api/lib/agent-skills/content-hash";
 import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
+import { captureError } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  tryLockPersonalSkillCapacity,
+  withAggregateSavepoint,
+} from "@/api/lib/db/aggregate-lock";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   createBackgroundAuditRecorder,
 } from "@/api/lib/db/audit-recording";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { skillCapacity } from "@/api/lib/skills/capacity";
 
 const DEFAULT_SKILL_SEED_SOURCE = "membership-created";
 
 type SeedDefaultSkillsOptions = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
-  tx: Parameters<AuditRecorder>[0];
+  tx: Parameters<AuditRecorder>[0] &
+    Pick<PgAsyncDatabase<PgQueryResultHKT>, "execute" | "transaction">;
 };
 
-/**
- * Installs the default skills for a new membership. Callers run it once, when
- * the membership is created, so defaults a member later deletes stay deleted.
- * A repeated call for the same member writes nothing: rows conflict on the
- * private (organization, user, slug) unique index.
- */
+/** A failed seed rolls back its rows and audit together, leaving admission intact. */
 export const seedDefaultSkills = async ({
   organizationId,
-  tx,
   userId,
+  tx,
 }: SeedDefaultSkillsOptions): Promise<void> => {
-  const rows = STARTER_SKILLS.map((skill) => ({
-    id: createSafeId<"agentSkill">(),
-    organizationId,
-    userId,
-    scope: "private" as const,
-    origin: "default" as const,
-    slug: skill.slug,
-    name: skill.name,
-    description: skill.description,
-    metadata: {},
-    contentHash: hashSkillContent({
-      body: skill.body,
-      compatibility: null,
-      description: skill.description,
-      license: null,
-      metadata: {},
-      name: skill.name,
-      resources: [],
-      version: null,
-    }),
-    body: skill.body,
-    enabled: INSTALLED_SKILL_USE.enabled,
-    publication: INSTALLED_SKILL_USE.publication,
-    command: skill.command,
-  }));
+  const seeded = await Result.tryPromise(
+    async () =>
+      await withAggregateSavepoint(tx, async (inner) => {
+        if (
+          !(await tryLockPersonalSkillCapacity(inner, {
+            organizationId,
+            userId,
+          }))
+        ) {
+          return;
+        }
+        // Owner transactions do not carry the new member's identity. The capacity
+        // function uses these settings even when the caller itself bypasses RLS.
+        const [previous] = await inner
+          .select({
+            organization: sql<string>`coalesce(current_setting('app.organization_id', true), '')`,
+            user: sql<string>`coalesce(current_setting('app.user_id', true), '')`,
+            timeout: sql<string>`current_setting('lock_timeout')`,
+          })
+          .from(sql`(SELECT 1) AS seed_context`);
+        if (!previous) {
+          return panic("Missing membership transaction settings");
+        }
+        // A concurrent edit may still hold a unique command or slug.
+        await inner.execute(sql`SELECT set_config('app.organization_id', ${organizationId}, true),
+      set_config('app.user_id', ${userId}, true), set_config('lock_timeout', '1ms', true)`);
+        await insertDefaults({ organizationId, userId, tx: inner });
+        await inner.execute(sql`SELECT set_config('app.organization_id', ${previous.organization}, true),
+      set_config('app.user_id', ${previous.user}, true), set_config('lock_timeout', ${previous.timeout}, true)`);
+      }),
+  );
+  if (Result.isError(seeded)) {
+    captureError(
+      seeded.error,
+      handlerErrorContext("skills.seedDefaults", {
+        source: "membership-created",
+      }),
+    );
+  }
+};
 
-  // last-editor: none - starter skills stella seeds for a new member
-  const inserted = await tx
-    .insert(agentSkills)
-    .values(rows)
-    .onConflictDoNothing()
-    .returning({
-      id: agentSkills.id,
-      scope: agentSkills.scope,
-      slug: agentSkills.slug,
-      origin: agentSkills.origin,
-      command: agentSkills.command,
-    });
+const insertDefaults = async ({
+  organizationId,
+  userId,
+  tx,
+}: SeedDefaultSkillsOptions) => {
+  const inserted = [];
+  for (const skill of STARTER_SKILLS) {
+    // The decision includes hidden skills and our own prior inserts. A slug
+    // or command conflict leaves the same slot for the next starter.
+    const capacity = await skillCapacity(
+      tx,
+      "private",
+      [skill.slug],
+      skill.command,
+    );
+    if (capacity.user_full) {
+      break;
+    }
+    if (capacity.available_slug === null || capacity.command_taken) {
+      continue;
+    }
+    // last-editor: none - starter skills stella seeds for a new member
+    const [created] = await tx
+      .insert(agentSkills)
+      .values({
+        id: createSafeId<"agentSkill">(),
+        organizationId,
+        userId,
+        scope: "private",
+        origin: "default",
+        slug: skill.slug,
+        name: skill.name,
+        description: skill.description,
+        metadata: {},
+        contentHash: hashSkillContent({
+          body: skill.body,
+          compatibility: null,
+          description: skill.description,
+          license: null,
+          metadata: {},
+          name: skill.name,
+          resources: [],
+          version: null,
+        }),
+        body: skill.body,
+        enabled: INSTALLED_SKILL_USE.enabled,
+        publication: INSTALLED_SKILL_USE.publication,
+        command: skill.command,
+      })
+      .onConflictDoNothing()
+      .returning({
+        id: agentSkills.id,
+        scope: agentSkills.scope,
+        slug: agentSkills.slug,
+        origin: agentSkills.origin,
+        command: agentSkills.command,
+      });
+
+    if (created !== undefined) {
+      inserted.push(created);
+    }
+  }
+  if (inserted.length === 0) {
+    return;
+  }
 
   const recordAuditEvent = createBackgroundAuditRecorder({
     organizationId,
