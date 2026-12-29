@@ -214,8 +214,12 @@ const SettingsRow = (props: SettingsRowProps) => {
       )}
     </>
   );
+  const hasControl = rendersSomething(children);
+  const field = hasControl && (control === "field" || control === "end");
   const textClass = cn(
     "flex min-w-48 flex-1 basis-48 flex-col justify-center gap-0.5 self-stretch",
+    field &&
+      "in-[[data-slot=settings-page]]:min-w-24 in-[[data-slot=settings-page]]:has-[+[data-slot=settings-row-control]_[data-slot=select-trigger]]:basis-24",
     // A title alone needs less room, so a short action stays on its line.
     !described && "max-sm:min-w-32 max-sm:basis-32",
     disabled && "opacity-64",
@@ -232,6 +236,10 @@ const SettingsRow = (props: SettingsRowProps) => {
         className={cn(
           SETTINGS_ROW_BOX_CLASS,
           ROW_DEPTH_CLASS[depth],
+          // A desktop sidebar can leave a narrow row even in a wide window.
+          // Keep the picker beside its name, including a microphone with Test.
+          field &&
+            "in-[[data-slot=settings-page]]:has-[[data-slot=select-trigger],[data-slot=combobox-input],[data-slot=toggle-group]]:flex-nowrap",
           controlId !== null &&
             "has-[label:hover]:bg-muted/50 has-data-disabled:has-[label:hover]:bg-transparent",
         )}
@@ -250,10 +258,12 @@ const SettingsRow = (props: SettingsRowProps) => {
             {text}
           </label>
         )}
-        {rendersSomething(children) && (
+        {hasControl && (
           <span
             className={cn(
               "ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2",
+              field &&
+                "in-[[data-slot=settings-page]]:shrink in-[[data-slot=settings-page]]:has-[[data-slot=select-trigger]]:min-w-0",
               ROW_CONTROL_CLASS[control],
             )}
             data-slot="settings-row-control"

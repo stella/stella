@@ -50,6 +50,11 @@ export const DESKTOP_WINDOW_SIZES = {
   ),
 } as const satisfies Record<string, DesktopWindowSize>;
 
+export const SETTINGS_WINDOW_MIN_HEIGHT = nativeConstant(
+  nativeSource("lib.rs"),
+  "SETTINGS_WINDOW_MIN_HEIGHT",
+);
+
 /** The narrowest the settings window can be made. */
 export const SETTINGS_WINDOW_MIN_WIDTH = nativeConstant(
   nativeSource("lib.rs"),
