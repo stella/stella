@@ -270,6 +270,7 @@ test(
       });
       await expect(notice.unsaved).toBeVisible(ready);
       await expect(composer).toHaveText(question, ready);
+      await expect(notice.title).toBeVisible(ready);
       await notice.switchBack.click(ready);
       await expect(notice.title).toBeHidden(ready);
       await expect(notice.switchBack).toBeHidden(ready);
