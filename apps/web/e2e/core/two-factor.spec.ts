@@ -149,14 +149,27 @@ test(
         name: `Sign out: ${OTHER_DEVICE.name}`,
         exact: true,
       });
-      await signOut.click(ready);
+      // A device still waiting for review also offers the review, so its row
+      // keeps both actions in a menu.
+      const actions = page.getByRole("button", {
+        name: `More actions: ${OTHER_DEVICE.name}`,
+        exact: true,
+      });
+      const entry = signOut.or(actions);
+      await expect(entry).toBeVisible(ready);
+      if ((await actions.count()) > 0) {
+        await actions.click(ready);
+        await page.getByRole("menuitem", { name: /^Sign out/u }).click(ready);
+      } else {
+        await signOut.click(ready);
+      }
       await expect(page.getByText("Device signed out").first()).toBeVisible(
         ready,
       );
-      await expect(
-        signOut,
-        "the signed-out device leaves the list",
-      ).toHaveCount(0, ready);
+      await expect(entry, "the signed-out device leaves the list").toHaveCount(
+        0,
+        ready,
+      );
       const deviceIds = (devices: typeof before) =>
         devices.map(({ id }) => id).toSorted();
       expect(deviceIds(await readDevices())).toEqual(
