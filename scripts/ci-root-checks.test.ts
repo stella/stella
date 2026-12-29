@@ -648,6 +648,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-install.ts",
     "scripts/install-free-ci.test.ts",
     "scripts/install-free-ci.ts",
+    "scripts/submodule-paths.ts",
   ],
   "ci-checks-rest/Test pre-push secret scan ranges": [
     "scripts/check-pushed-secrets.test.ts",
