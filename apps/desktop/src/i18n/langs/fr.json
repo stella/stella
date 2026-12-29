@@ -875,10 +875,10 @@
   },
   "dictation": {
     "barPlacement": {
-      "byTaskbarIcon": "Près de l’icône de la barre des tâches",
       "floating": "Flottante",
-      "title": "Barre de dictée",
-      "underIcon": "Sous l’icône de la barre des menus"
+      "statusIconMac": "Sous l’icône de la barre des menus",
+      "statusIconPc": "Près de l’icône de la barre des tâches",
+      "title": "Barre de dictée"
     },
     "citations": {
       "description": "Les citations dictées s’écrivent comme dans les textes de loi : « article trois paragraphe deux point a » devient « article 3, paragraphe 2, point a) ».",

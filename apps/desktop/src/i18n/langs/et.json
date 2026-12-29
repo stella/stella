@@ -875,10 +875,10 @@
   },
   "dictation": {
     "barPlacement": {
-      "byTaskbarIcon": "Tegumiriba ikooni juures",
       "floating": "Ujuv",
-      "title": "Dikteerimisriba",
-      "underIcon": "Menüüriba ikooni all"
+      "statusIconMac": "Menüüriba ikooni all",
+      "statusIconPc": "Tegumiriba ikooni juures",
+      "title": "Dikteerimisriba"
     },
     "citations": {
       "description": "Dikteeritud viited kirjutatakse nagu õigusaktides: „paragrahvi kaks lõike üks punkt kolm“ asemel tuleb „§ 2 lõike 1 punkt 3“.",

@@ -875,10 +875,10 @@
   },
   "dictation": {
     "barPlacement": {
-      "byTaskbarIcon": "Am Symbol in der Taskleiste",
       "floating": "Schwebend",
-      "title": "Diktierleiste",
-      "underIcon": "Unter dem Symbol in der Menüleiste"
+      "statusIconMac": "Unter dem Symbol in der Menüleiste",
+      "statusIconPc": "Am Symbol in der Taskleiste",
+      "title": "Diktierleiste"
     },
     "citations": {
       "description": "Diktierte Zitate werden wie in Rechtstexten geschrieben: Aus „Paragraf zwei Absatz eins Buchstabe a“ wird „§ 2 Absatz 1 Buchstabe a“.",

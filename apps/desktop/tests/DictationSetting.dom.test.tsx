@@ -15,6 +15,8 @@ const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
 const { emit } = await import("@tauri-apps/api/event");
 const { DesktopIntlProvider, defaultMessages } = await import("../src/i18n");
 const { DictationSetting } = await import("../src/mainview/DictationSetting");
+const { DESKTOP_PLATFORM } =
+  await import("../src/shared/use-clipboard-shortcut");
 
 /** Yield one turn for mocked IPC promises inside act(). */
 const nextMacrotask = async () =>
@@ -723,17 +725,19 @@ test("the dictation bar can move from floating to the status icon and back", asy
   const { barPlacement } = defaultMessages.dictation;
   const trigger = view.getByRole("combobox", { name: barPlacement.title });
   expect(trigger.textContent).toContain(barPlacement.floating);
-  for (const placement of ["underIcon", "floating"] as const) {
+  const iconLabel =
+    DESKTOP_PLATFORM === "mac"
+      ? barPlacement.statusIconMac
+      : barPlacement.statusIconPc;
+  for (const name of [iconLabel, barPlacement.floating]) {
     const listbox = await openSelect(view, barPlacement.title);
-    const option = within(listbox).getByRole("option", {
-      name: barPlacement[placement],
-    });
+    const option = within(listbox).getByRole("option", { name });
     await act(async () => {
       fireEvent.pointerDown(option, { pointerType: "mouse" });
       fireEvent.click(option);
     });
     await waitFor(() => {
-      expect(trigger.textContent).toContain(barPlacement[placement]);
+      expect(trigger.textContent).toContain(name);
     });
   }
   expect(calls).toEqual([

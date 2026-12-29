@@ -875,10 +875,10 @@
   },
   "dictation": {
     "barPlacement": {
-      "byTaskbarIcon": "By the taskbar icon",
       "floating": "Floating",
-      "title": "Dictation bar",
-      "underIcon": "Under the menu bar icon"
+      "statusIconMac": "Under the menu bar icon",
+      "statusIconPc": "By the taskbar icon",
+      "title": "Dictation bar"
     },
     "citations": {
       "description": "Citations you dictate are written the way legal texts write them: “section two subsection one paragraph a” becomes “section 2(1)(a)”.",

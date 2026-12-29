@@ -931,9 +931,9 @@ const DictationShortcutSection = ({
               {t("barPlacement.floating")}
             </SelectItem>
             <SelectItem value="underIcon">
-              {DESKTOP_PLATFORM === "windows"
-                ? t("barPlacement.byTaskbarIcon")
-                : t("barPlacement.underIcon")}
+              {DESKTOP_PLATFORM === "mac"
+                ? t("barPlacement.statusIconMac")
+                : t("barPlacement.statusIconPc")}
             </SelectItem>
           </SelectPopup>
         </Select>

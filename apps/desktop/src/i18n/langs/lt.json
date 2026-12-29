@@ -875,10 +875,10 @@
   },
   "dictation": {
     "barPlacement": {
-      "byTaskbarIcon": "Prie užduočių juostos piktogramos",
       "floating": "Slankioji",
-      "title": "Diktavimo juosta",
-      "underIcon": "Po meniu juostos piktograma"
+      "statusIconMac": "Po meniu juostos piktograma",
+      "statusIconPc": "Prie užduočių juostos piktogramos",
+      "title": "Diktavimo juosta"
     },
     "citations": {
       "description": "Padiktuotos nuorodos rašomos kaip teisės aktuose: „antro straipsnio pirmos dalies trečias punktas“ tampa „2 straipsnio 1 dalies 3 punktas“.",

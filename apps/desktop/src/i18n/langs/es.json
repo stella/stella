@@ -875,10 +875,10 @@
   },
   "dictation": {
     "barPlacement": {
-      "byTaskbarIcon": "Junto al icono de la barra de tareas",
       "floating": "Flotante",
-      "title": "Barra de dictado",
-      "underIcon": "Bajo el icono de la barra de menús"
+      "statusIconMac": "Bajo el icono de la barra de menús",
+      "statusIconPc": "Junto al icono de la barra de tareas",
+      "title": "Barra de dictado"
     },
     "citations": {
       "description": "Las citas dictadas se escriben como en los textos legales: «artículo seis apartado dos letra a» pasa a ser «artículo 6.2.a)».",

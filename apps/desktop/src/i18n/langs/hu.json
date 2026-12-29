@@ -875,10 +875,10 @@
   },
   "dictation": {
     "barPlacement": {
-      "byTaskbarIcon": "A tálcaikon mellett",
       "floating": "Lebegő",
-      "title": "Diktálási sáv",
-      "underIcon": "A menüsor ikonja alatt"
+      "statusIconMac": "A menüsor ikonja alatt",
+      "statusIconPc": "A tálcaikon mellett",
+      "title": "Diktálási sáv"
     },
     "citations": {
       "description": "A diktált hivatkozások a jogszabályokban szokásos formában íródnak: a „második paragrafus első bekezdés a pont” alakból „2. § (1) bekezdés a) pont” lesz.",

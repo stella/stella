@@ -875,10 +875,10 @@
   },
   "dictation": {
     "barPlacement": {
-      "byTaskbarIcon": "Accanto all’icona nella barra delle applicazioni",
       "floating": "Mobile",
-      "title": "Barra di dettatura",
-      "underIcon": "Sotto l’icona nella barra dei menu"
+      "statusIconMac": "Sotto l’icona nella barra dei menu",
+      "statusIconPc": "Accanto all’icona nella barra delle applicazioni",
+      "title": "Barra di dettatura"
     },
     "citations": {
       "description": "Le citazioni dettate vengono scritte come nei testi normativi: «articolo due comma uno lettera a» diventa «articolo 2, comma 1, lettera a)».",
