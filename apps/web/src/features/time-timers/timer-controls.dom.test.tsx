@@ -4,10 +4,14 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, test } from "bun:test";
 
+import type { OrganizationRoleName } from "@stll/auth-model";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { useFakeTimers } from "@stll/test-kit";
 
-import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { TimeTimer } from "@/features/time-timers/timer.logic";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
@@ -35,7 +39,7 @@ const { MEMBER_SESSION } =
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { SidebarProvider } = await import("@/components/sidebar");
-const { TimerHeaderChip, TimerNavControls } =
+const { StartTimerButton, TimerHeaderChip, TimerNavControls } =
   await import("@/features/time-timers/timer-controls");
 
 const { useTimerMutation } = await import("@/features/time-timers/mutations");
@@ -55,7 +59,10 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const serveNoTimers = (start?: Promise<Response>) => {
+const serveNoTimers = (
+  start?: Promise<Response>,
+  timeLockedThroughMonth: string | null = null,
+) => {
   const paths: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
@@ -74,7 +81,11 @@ const serveNoTimers = (start?: Promise<Response>) => {
         return Response.json({ global: [], workspaces: [], nextCursor: null });
       }
       if (url.pathname === "/v1/organization-settings") {
-        return Response.json({ timeNarrativeRequired: false });
+        return Response.json({
+          timeNarrativeRequired: false,
+          timeEditWindowDays: null,
+          timeLockedThroughMonth,
+        });
       }
       if (start && url.pathname === "/v1/time-timers/start") {
         return await start;
@@ -92,12 +103,15 @@ const serveNoTimers = (start?: Promise<Response>) => {
 const mountTimer = (
   onRender: () => void,
   children: ReactNode = <TimerNavControls />,
-  { sidebarOpen = true }: { sidebarOpen?: boolean } = {},
+  {
+    role = "owner",
+    sidebarOpen = true,
+  }: { role?: OrganizationRoleName; sidebarOpen?: boolean } = {},
 ) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  queryClient.setQueryData(roleOptions.queryKey, "owner");
+  queryClient.setQueryData(roleOptions.queryKey, role);
   queryClient.setQueryData(sessionOptions.queryKey, {
     ...MEMBER_SESSION,
     user: { ...MEMBER_SESSION.user, id: "member" },
@@ -715,4 +729,38 @@ test("the header shows a chip only while a timer is active", async () => {
   );
   await waitFor(() => expect(reporting.queryClient.isFetching()).toBe(0));
   expect(reporting.view.queryAllByRole("button")).toHaveLength(0);
+});
+
+test("the timesheet starts a timer from its own button", async () => {
+  serveNoTimers();
+  const { view } = mountTimer(() => undefined, <StartTimerButton />);
+  fireEvent.click(view.getByRole("button", { name: startTimer }));
+  await view.findByLabelText(messages.billing.narrative);
+});
+
+test("a member who cannot create time is offered no timer", async () => {
+  const paths = serveNoTimers();
+  const { view, queryClient } = mountTimer(
+    () => undefined,
+    <>
+      <StartTimerButton />
+      <TimerNavControls />
+    </>,
+    { role: "external" },
+  );
+  await waitFor(() => expect(paths).toContain(TIME_TIMERS_PATH));
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expect(view.queryAllByRole("button")).toHaveLength(0);
+});
+
+test("a locked day closes the start button and says why", async () => {
+  serveNoTimers(undefined, "2099-12-31");
+  const { view } = mountTimer(() => undefined, <StartTimerButton />);
+  const button = () => view.getByRole("button", { name: startTimer });
+  await waitFor(() => expect(isDisabledControl(button())).toBe(true));
+  expect(button().getAttribute("aria-describedby")).toBe(
+    view.getByText(/^Time is locked through/u).id,
+  );
+  fireEvent.click(button());
+  expect(view.queryByRole("dialog")).toBeNull();
 });

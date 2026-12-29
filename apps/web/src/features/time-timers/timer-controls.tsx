@@ -15,6 +15,7 @@ import {
 import { PopoverTrigger } from "@stll/ui/popover";
 import { cn } from "@stll/ui/utils";
 
+import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import { useSidebar, useSidebarLayout } from "@/components/sidebar";
 import {
   useTimerCommandPending,
@@ -249,12 +250,37 @@ export const TimerHeaderChip = ({ mode }: TimerHeaderChipProps) => {
   );
 };
 
+/**
+ * Starts a timer from the timesheet. Like logging time by hand, it is not
+ * offered without the right to create time, and is closed with the reason on
+ * a day that takes none: a timer's entry lands on the day it starts.
+ */
 export const StartTimerButton = () => {
   const t = useTranslations("billing");
+  const { timezoneId } = useAuthenticatedUser();
+  const canCreate = usePermissions({ timeEntry: ["create"] });
+  const { day, refusalOf } = useTimeEntryDates({
+    timezoneId,
+    recordedDay: null,
+  });
+  const refusal = refusalOf(day.today);
+  if (!canCreate) {
+    return null;
+  }
   return (
     <TimerPopover opensAt="start">
       {() => (
-        <PopoverTrigger render={<Button size="sm" variant="outline" />}>
+        <PopoverTrigger
+          disabled={refusal !== null}
+          render={
+            <Button
+              disabled={refusal !== null}
+              disabledReason={refusal}
+              size="sm"
+              variant="outline"
+            />
+          }
+        >
           <PlayIcon />
           {t("startTimer")}
         </PopoverTrigger>
