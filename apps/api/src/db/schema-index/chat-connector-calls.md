@@ -18,17 +18,17 @@ chat_placeholder_origins.value          text         not null          chat-conn
 chat_placeholder_origins.created_at     timestamptz  default,not null  chat-connector-calls.ts:39
 ```
 
-## chat_waiting_call_inputs · `chatWaitingCallInputs` · chat-connector-calls.ts:71 · rls
+## chat_waiting_call_inputs · `chatWaitingCallInputs` · chat-connector-calls.ts:80 · rls
 
 What a call to a connected service that waits for its member's answer will send, as the approval window shows it.
 
 ```text
-chat_waiting_call_inputs.id            pUuid        pk,not null       chat-connector-calls.ts:74
-chat_waiting_call_inputs.turn_id       safeUuid     not null          chat-connector-calls.ts:76  Its turn, without a key: under a hold the row outlives it.
-chat_waiting_call_inputs.tool_call_id  text         not null          chat-connector-calls.ts:77
-chat_waiting_call_inputs.thread_id     safeUuid     fk,not null       chat-connector-calls.ts:78
-chat_waiting_call_inputs.source_key    varchar      not null          chat-connector-calls.ts:82  The service as it was when the call was shown, as in the origins.
-chat_waiting_call_inputs.input_json    text         null              chat-connector-calls.ts:85  The arguments as JSON text, which keeps what `jsonb` refuses; null once the call took them.
-chat_waiting_call_inputs.settled_at    timestamptz  null              chat-connector-calls.ts:87  When the call stopped waiting: sent, refused or replaced.
-chat_waiting_call_inputs.created_at    timestamptz  default,not null  chat-connector-calls.ts:88
+chat_waiting_call_inputs.id            pUuid        pk,not null       chat-connector-calls.ts:83
+chat_waiting_call_inputs.turn_id       safeUuid     not null          chat-connector-calls.ts:85  Its turn, without a key: under a hold the row outlives it.
+chat_waiting_call_inputs.tool_call_id  text         not null          chat-connector-calls.ts:86
+chat_waiting_call_inputs.thread_id     safeUuid     fk,not null       chat-connector-calls.ts:87
+chat_waiting_call_inputs.source_key    varchar      not null          chat-connector-calls.ts:91  The service as it was when the call was shown, as in the origins.
+chat_waiting_call_inputs.input_json    text         null              chat-connector-calls.ts:94  The arguments as JSON text, which keeps what `jsonb` refuses; null once the call took them.
+chat_waiting_call_inputs.state         varchar      not null          chat-connector-calls.ts:95
+chat_waiting_call_inputs.created_at    timestamptz  default,not null  chat-connector-calls.ts:96
 ```

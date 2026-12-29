@@ -85,6 +85,7 @@ export const readPlaceholderOriginsOnTx = async ({
         and(
           eq(chatPlaceholderOrigins.threadId, threadId),
           eq(chatPlaceholderOrigins.sourceKey, account.sourceKey),
+          isNotNull(chatPlaceholderOrigins.connectionId),
           sql`(${chatPlaceholderOrigins.label}, ${chatPlaceholderOrigins.number}) IN (${sql.join(
             placeholders.map(
               ({ label, number }) => sql`(${label}, ${number}::bigint)`,

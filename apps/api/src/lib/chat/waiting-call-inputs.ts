@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { chatThreads, chatWaitingCallInputs } from "@/api/db/schema";
@@ -36,8 +36,8 @@ type TurnExecution = { executionId: string; id: SafeId<"chatTurn"> };
 
 /** The calls of one turn that wait for their member's answer. */
 export type WaitingCallInputs = {
-  /** Keeps `waiting` as all of the turn's waiting calls; nothing once the
-   *  turn has ended. */
+  /** Keeps `waiting` as all of the turn's waiting calls, without those taken
+   *  before; nothing once the turn has ended. */
   replace: (
     waiting: readonly WaitingCallInput[],
   ) => Promise<Result<"ended" | "kept", ChatToolError | SafeDbError>>;
@@ -76,7 +76,7 @@ export const readWaitingCallInput = async (
           and(
             eq(chatWaitingCallInputs.threadId, threadId),
             eq(chatWaitingCallInputs.toolCallId, toolCallId),
-            isNull(chatWaitingCallInputs.settledAt),
+            eq(chatWaitingCallInputs.state, "waiting"),
             eq(chatThreads.organizationId, organizationId),
             eq(chatThreads.userId, userId),
           ),
@@ -141,6 +141,7 @@ export const createWaitingCallInputs = ({
         id: createSafeId<"chatWaitingCallInput">(),
         inputJson: JSON.stringify(input),
         sourceKey,
+        state: "waiting" as const,
         threadId,
         toolCallId,
         turnId: execution.id,
@@ -169,11 +170,18 @@ export const createWaitingCallInputs = ({
           .delete(chatWaitingCallInputs)
           .where(ofTurn)
           .returning();
-        // A call made in this turn stays marked as made.
-        const kept = former
-          .filter(({ settledAt }) => turn.retained || settledAt !== null)
-          .map((row) => ({ ...row, settledAt: row.settledAt ?? sql`now()` }));
-        const next = [...kept, ...rows];
+        const taken = former.filter(({ state }) => state === "taken");
+        const withdrawn = turn.retained
+          ? former
+              .filter(({ state }) => state !== "taken")
+              .map((row) => ({ ...row, state: "withdrawn" as const }))
+          : [];
+        const takenIds = new Set(taken.map(({ toolCallId }) => toolCallId));
+        const next = [
+          ...taken,
+          ...withdrawn,
+          ...rows.filter(({ toolCallId }) => !takenIds.has(toolCallId)),
+        ];
         if (next.length > 0) {
           // audit: skip — internal turn coordination; the call's execution is audited when it runs
           await tx.insert(chatWaitingCallInputs).values(next);
@@ -193,19 +201,19 @@ export const createWaitingCallInputs = ({
           .where(and(ofTurn, eq(chatWaitingCallInputs.toolCallId, toolCallId)))
           .returning();
         if (rows.length === 0) {
-          // Marks the call as made, so that a repeated one is refused.
+          // Marks the call as taken, so that a repeated one is refused.
           // audit: skip — internal turn coordination; the call's execution is audited when it runs
           await tx.insert(chatWaitingCallInputs).values({
             id: createSafeId<"chatWaitingCallInput">(),
-            settledAt: sql`now()`,
             sourceKey,
+            state: "taken",
             threadId,
             toolCallId,
             turnId: execution.id,
           });
           return { type: "none" };
         }
-        const waiting = rows.find(({ settledAt }) => settledAt === null);
+        const waiting = rows.find(({ state }) => state === "waiting");
         // audit: skip — internal turn coordination; the call's execution is audited when it runs
         await tx.insert(chatWaitingCallInputs).values(
           rows.map((row) =>
@@ -213,7 +221,7 @@ export const createWaitingCallInputs = ({
               ? {
                   ...row,
                   inputJson: turn.retained ? row.inputJson : null,
-                  settledAt: sql`now()`,
+                  state: "taken" as const,
                 }
               : row,
           ),

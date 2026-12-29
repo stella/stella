@@ -17,6 +17,7 @@ import {
   caseLawSitemapDrainProgress,
   chatSubagentRuns,
   chatThreadCompactions,
+  chatWaitingCallInputs,
   desktopEditSessions,
   desktopTimeEntryBatches,
   docxSuggestions,
@@ -220,6 +221,21 @@ const UNMANAGED_REASONS = {
   coordinatedTimers:
     "Timer state and its entry projection are coordinated by the timer transaction owner pending migration.",
 } as const;
+
+// A call to a connected service waits once: asking it again adds a row. The
+// server may not update the table, so it writes a move as a replaced row; the
+// end of a turn moves its rows in the database.
+const CHAT_WAITING_CALL_TRANSITIONS = defineLifecycle({
+  table: chatWaitingCallInputs,
+  key: "id",
+  graphs: {
+    state: {
+      edges: { waiting: ["taken", "withdrawn"], taken: [], withdrawn: [] },
+      terminal: ["taken", "withdrawn"],
+    },
+  },
+  options: {},
+});
 
 // A time entry's review lifecycle: a timekeeper submits a draft, an approver
 // approves it or returns it to draft, invoicing bills an approved entry and a
@@ -791,6 +807,7 @@ export const TRANSITIONS = {
   chatSubagentRuns: CHAT_SUBAGENT_RUN_TRANSITIONS,
   chatThreadCompactions: CHAT_THREAD_COMPACTION_TRANSITIONS,
   chatTurns: { unmanaged: UNMANAGED_REASONS.workerRun },
+  chatWaitingCallInputs: CHAT_WAITING_CALL_TRANSITIONS,
   contactExtractionUploads: { unmanaged: UNMANAGED_REASONS.fileLifecycle },
   contacts: CONTACT_MONITORING_TRANSITIONS,
   corpusIndexGenerations: { unmanaged: UNMANAGED_REASONS.projection },

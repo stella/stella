@@ -61,6 +61,15 @@ export const chatPlaceholderOrigins = p.pgTable(
   ],
 );
 
+/** `taken` once the call was answered: made or refused, it never waits again
+ *  in its turn. `withdrawn` where its turn asked anew or ended while it
+ *  waited; the same call may be asked again. */
+export const CHAT_WAITING_CALL_STATES = [
+  "waiting",
+  "taken",
+  "withdrawn",
+] as const;
+
 /**
  * What a call to a connected service that waits for its member's answer will
  * send, as the approval window shows it. The answered call sends exactly this
@@ -83,22 +92,28 @@ export const chatWaitingCallInputs = p.pgTable(
     /** The arguments as JSON text, which keeps what `jsonb` refuses; null once
      *  the call took them. */
     inputJson: p.text("input_json"),
-    /** When the call stopped waiting: sent, refused or replaced. */
-    settledAt: timestamptz("settled_at"),
+    state: p.varchar({ length: 16, enum: CHAT_WAITING_CALL_STATES }).notNull(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
     p
-      .uniqueIndex("chat_waiting_call_inputs_waiting_uidx")
+      .uniqueIndex("chat_waiting_call_inputs_call_uidx")
       .on(table.turnId, table.toolCallId)
-      .where(sql`${table.settledAt} IS NULL`),
+      .where(sql`${table.state} <> 'withdrawn'`),
+    p.check(
+      "chat_waiting_call_inputs_state_check",
+      sql`${table.state} IN (${sql.join(
+        CHAT_WAITING_CALL_STATES.map((state) => sql.raw(`'${state}'`)),
+        sql`, `,
+      )})`,
+    ),
     p.check(
       "chat_waiting_call_inputs_waiting_check",
-      sql`${table.settledAt} IS NOT NULL OR ${table.inputJson} IS NOT NULL`,
+      sql`${table.state} <> 'waiting' OR ${table.inputJson} IS NOT NULL`,
     ),
     p
       .index("chat_waiting_call_inputs_thread_id_idx")
-      .on(table.threadId, table.toolCallId),
+      .on(table.threadId, table.turnId, table.toolCallId),
     ...chatWaitingCallInputPolicies(),
   ],
 );

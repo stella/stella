@@ -144,13 +144,14 @@ CREATE TABLE "chat_waiting_call_inputs" (
 	"thread_id" uuid NOT NULL,
 	"source_key" varchar(64) NOT NULL,
 	"input_json" text,
-	"settled_at" timestamptz,
+	"state" varchar(16) NOT NULL,
 	"created_at" timestamptz DEFAULT now() NOT NULL,
-	CONSTRAINT "chat_waiting_call_inputs_waiting_check" CHECK ("settled_at" IS NOT NULL OR "input_json" IS NOT NULL)
+	CONSTRAINT "chat_waiting_call_inputs_state_check" CHECK ("state" IN ('waiting', 'taken', 'withdrawn')),
+	CONSTRAINT "chat_waiting_call_inputs_waiting_check" CHECK ("state" <> 'waiting' OR "input_json" IS NOT NULL)
 );--> statement-breakpoint
 ALTER TABLE "chat_waiting_call_inputs" ADD CONSTRAINT "chat_waiting_call_inputs_thread_id_chat_threads_id_fkey" FOREIGN KEY ("thread_id") REFERENCES "chat_threads"("id") ON DELETE CASCADE;--> statement-breakpoint
-CREATE UNIQUE INDEX "chat_waiting_call_inputs_waiting_uidx" ON "chat_waiting_call_inputs" ("turn_id", "tool_call_id") WHERE "settled_at" IS NULL;--> statement-breakpoint
-CREATE INDEX "chat_waiting_call_inputs_thread_id_idx" ON "chat_waiting_call_inputs" ("thread_id", "tool_call_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "chat_waiting_call_inputs_call_uidx" ON "chat_waiting_call_inputs" ("turn_id", "tool_call_id") WHERE "state" <> 'withdrawn';--> statement-breakpoint
+CREATE INDEX "chat_waiting_call_inputs_thread_id_idx" ON "chat_waiting_call_inputs" ("thread_id", "turn_id", "tool_call_id");--> statement-breakpoint
 -- Not forced: a function below deletes as the table's owner.
 ALTER TABLE "chat_waiting_call_inputs" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 GRANT SELECT, INSERT, DELETE ON TABLE "chat_waiting_call_inputs" TO stella;--> statement-breakpoint
@@ -330,7 +331,9 @@ END)
 -- after sharing the organization's hold fence (`LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE`
 -- in aggregate-lock.ts), as every deletion that asks. Its caller already
 -- holds rows the fence goes before, so it never waits: while a hold is being
--- placed or released the chat counts as retained.
+-- placed or released the chat counts as retained. A fence that an unrelated
+-- hold keeps busy may so keep a value of a chat that no hold retains: it goes
+-- with the chat, and nobody gets it.
 CREATE FUNCTION public."stella_chat_retained_now"(p_organization_id text, p_thread_id uuid)
 RETURNS boolean
 LANGUAGE plpgsql
@@ -376,10 +379,10 @@ BEGIN
 	END IF;
 	IF public.stella_chat_retained_now(ended.organization_id, ended.thread_id) THEN
 		UPDATE public.chat_waiting_call_inputs AS waiting
-		SET settled_at = now()
+		SET state = 'withdrawn'
 		WHERE waiting.thread_id = ended.thread_id
 			AND waiting.turn_id = ended.id
-			AND waiting.settled_at IS NULL;
+			AND waiting.state = 'waiting';
 	ELSE
 		DELETE FROM public.chat_waiting_call_inputs AS waiting
 		WHERE waiting.thread_id = ended.thread_id AND waiting.turn_id = ended.id;

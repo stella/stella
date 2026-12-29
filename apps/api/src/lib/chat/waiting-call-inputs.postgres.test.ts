@@ -27,6 +27,7 @@ import deleteThread from "@/api/handlers/chat/threads/delete";
 import { deleteChatThreadsAndFileLinks } from "@/api/lib/account-deletion-steps";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
+import { readPlaceholderOriginsOnTx } from "@/api/lib/chat/placeholder-origins";
 import {
   createWaitingCallInputs,
   readWaitingCallInput,
@@ -400,6 +401,73 @@ describe.skipIf(!runPostgresTests)("what a waiting call will send", () => {
     });
   });
 
+  const raw = { ...CALL, toolCallId: "call-raw" };
+  const WAYS = [
+    {
+      call: CALL,
+      first: { type: "kept", input: SENT } as const,
+      way: "shown",
+    },
+    { call: raw, first: { type: "none" } as const, way: "asked raw" },
+  ];
+  test.each(
+    WAYS.flatMap((way) => [
+      { ...way, held: true, where: "under a hold" },
+      { ...way, held: false, where: "without one" },
+    ]),
+  )(
+    "never waits again once made, $way and $where",
+    async ({ call, first, held }) => {
+      await withChat(async (chat) => {
+        if (held) {
+          await chat.placeAndCommit();
+        }
+        expect((await chat.inputs.take(call)).unwrap()).toEqual(first);
+        expect(
+          (await chat.inputs.replace([{ ...call, input: SENT }])).unwrap(),
+        ).toBe("kept");
+        expect(await chat.shown()).toBeNull();
+        expect((await chat.inputs.take(call)).unwrap()).toEqual({
+          type: "refused",
+        });
+      });
+    },
+  );
+
+  test.each([
+    { held: true, where: "under a hold" },
+    { held: false, where: "without one" },
+  ])(
+    "is asked again where another call was answered first, $where",
+    async ({ held }) => {
+      await withChat(async ({ inputs, placeAndCommit, shown }) => {
+        if (held) {
+          await placeAndCommit();
+        }
+        const a = { ...CALL, input: SENT };
+        const b = {
+          ...CALL,
+          input: { note: "Tomáš Vrbický" },
+          toolCallId: "b",
+        };
+        (await inputs.replace([a, b])).unwrap();
+        expect((await inputs.take(b)).unwrap()).toEqual({
+          type: "kept",
+          input: b.input,
+        });
+        (await inputs.replace([a])).unwrap();
+        expect(await shown()).toEqual({ input: SENT });
+        expect((await inputs.take(a)).unwrap()).toEqual({
+          type: "kept",
+          input: SENT,
+        });
+        (await inputs.replace([a, b])).unwrap();
+        expect((await inputs.take(a)).unwrap()).toEqual({ type: "refused" });
+        expect((await inputs.take(b)).unwrap()).toEqual({ type: "refused" });
+      });
+    },
+  );
+
   test("goes with its call and its turn where no hold retains the chat", async () => {
     await withChat(async (chat, { db }) => {
       expect((await chat.inputs.take(CALL)).unwrap()).toEqual({
@@ -524,6 +592,25 @@ describe.skipIf(!runPostgresTests)("what a connected service returned", () => {
       .where(eq(mcpUserConnections.id, chat.connectionId));
   };
 
+  /** What a call to the service may get back. */
+  const returnedTo = async (chat: Chat) =>
+    (
+      await chat.safeDb(
+        async (tx) =>
+          await readPlaceholderOriginsOnTx({
+            account: {
+              connectionId: chat.connectionId,
+              sourceKey: CALL.sourceKey,
+            },
+            placeholders: [{ label: "PERSON", number: 1 }],
+            threadId: chat.threadId,
+            tx,
+          }),
+      )
+    )
+      .unwrap()
+      .map(({ value }) => value);
+
   test("goes with the connection where no hold retains the chat", async () => {
     await withChat(async (chat, { db }) => {
       await disconnect(chat, db);
@@ -534,8 +621,10 @@ describe.skipIf(!runPostgresTests)("what a connected service returned", () => {
   test("stays without the connection where a hold retains the chat", async () => {
     await withChat(async (chat, { db }) => {
       await chat.placeAndCommit();
+      expect(await returnedTo(chat)).toEqual([SENT.query]);
       await disconnect(chat, db);
       expect(await chat.origins()).toEqual([{ value: SENT.query }]);
+      expect(await returnedTo(chat)).toEqual([]);
     });
   });
 

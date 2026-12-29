@@ -6796,6 +6796,7 @@ function waitingCallInputIsolationCases(): IsolationCase[] {
         id: createSafeId<"chatWaitingCallInput">(),
         inputJson: JSON.stringify(input),
         sourceKey: "source",
+        state: "waiting",
         threadId: chatTurnThreadB,
         toolCallId,
         turnId: chatTurnB,
