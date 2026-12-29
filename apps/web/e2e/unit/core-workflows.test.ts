@@ -1035,7 +1035,7 @@ test("a refused or unrelated time entry cannot count as submitted or approved", 
   expect(seen()).toEqual([...REQUIRED_EVIDENCE[tag]]);
 });
 
-test("another invoice cannot stand for the created one", async () => {
+const issueAndDelete = async (deleted: string) => {
   const tag = CORE_WORKFLOW.invoiceIssue;
   const annotations: TestInfo["annotations"] = [];
   const workflow =
@@ -1043,7 +1043,7 @@ test("another invoice cannot stand for the created one", async () => {
   const ok = () => true;
   const read = async (path: string) =>
     await observeRead("GET", async () => ({
-      response: { ok, url: () => `http://localhost/v1/invoices/${path}` },
+      response: { ok, url: () => `http://localhost/v1/${path}` },
       value: undefined,
     }));
   try {
@@ -1057,18 +1057,34 @@ test("another invoice cannot stand for the created one", async () => {
       serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
     });
     for (const other of ["m/two", "other/one"]) {
-      await read(other);
+      await read(`invoices/${other}`);
     }
-    await read("m/one");
+    await read("invoices/m/one");
     workflow.navigation({ ok, url: () => "http://localhost/invoices/one" });
-    await read("m/two");
-    await read("m/one");
+    await read("invoices/m/two");
+    await read("invoices/m/one");
+    workflow.response({
+      ok,
+      request: () => ({
+        method: () => "DELETE",
+        url: () => `http://localhost/v1/invoices/${deleted}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+    await read("time-entries/m/time");
+    workflow.navigation({ ok, url: () => "http://localhost/invoices/two" });
   } finally {
     await workflow.stop();
   }
-  expect(annotations.map(({ description }) => description)).toEqual([
-    ...REQUIRED_EVIDENCE[tag],
-  ]);
+  return annotations.map(({ description }) => description);
+};
+
+test("another invoice cannot stand for the created one", async () => {
+  const required = [...REQUIRED_EVIDENCE[CORE_WORKFLOW.invoiceIssue]];
+  expect(await issueAndDelete("m/one")).toEqual(required);
+  expect(await issueAndDelete("m/two")).toEqual(
+    required.filter((kind) => kind !== "delete-invoice"),
+  );
 });
 
 test("another invoice cannot stand for the paid one", async () => {
