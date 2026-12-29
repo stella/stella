@@ -1842,10 +1842,17 @@ const assertEveryRouteTyped = (output: string): void => {
 const megabytes = (bytes: number) => Math.round(bytes / 1024 / 1024);
 
 // The compiler process's largest resident size seen by any generation.
-let compilerPeakRssMiB = 0;
+let compilerPeakRssMiB: number | undefined;
+const compilerPeakRss = () =>
+  compilerPeakRssMiB === undefined
+    ? "not measured"
+    : `${compilerPeakRssMiB} MiB`;
 const sampleCompilerRss = () => {
-  compilerPeakRssMiB = Math.max(compilerPeakRssMiB, childPeakRssMiB());
-  return compilerPeakRssMiB;
+  const sampled = childPeakRssMiB();
+  if (sampled !== undefined) {
+    compilerPeakRssMiB = Math.max(compilerPeakRssMiB ?? 0, sampled);
+  }
+  return compilerPeakRss();
 };
 
 // Builds the API program and returns strings only, then closes the compiler
@@ -1892,7 +1899,7 @@ const printWithProgram = async ({
     console.log(
       `generate-web-api-types: ${stage}: program ${Math.round(programCreated - programStarted)} ms, ` +
         `check/print ${Math.round(printedAt - programCreated)} ms, ` +
-        `RSS ${megabytes(process.memoryUsage().rss)} MiB, compiler RSS ${sampleCompilerRss()} MiB`,
+        `RSS ${megabytes(process.memoryUsage().rss)} MiB, compiler RSS ${sampleCompilerRss()}`,
     );
 
     for (const [reason, occurrences] of result.fallbacks) {
@@ -1943,7 +1950,7 @@ const printWithProgram = async ({
     ]);
     console.log(
       `generate-web-api-types: identity: check ${Math.round(performance.now() - identityStarted)} ms, ` +
-        `RSS ${megabytes(process.memoryUsage().rss)} MiB, compiler RSS ${sampleCompilerRss()} MiB`,
+        `RSS ${megabytes(process.memoryUsage().rss)} MiB, compiler RSS ${sampleCompilerRss()}`,
     );
     return {
       output,
@@ -2215,7 +2222,7 @@ const main = async () => {
       `(${Buffer.byteLength(output)} bytes) in ${Math.round(performance.now() - started)} ms, ` +
       // maxRSS is in kilobytes on every platform Node and Bun report it for.
       `peak RSS ${Math.round(process.resourceUsage().maxRSS / 1024)} MiB, ` +
-      `compiler peak RSS ${compilerPeakRssMiB} MiB`,
+      `compiler peak RSS ${compilerPeakRss()}`,
   );
 };
 

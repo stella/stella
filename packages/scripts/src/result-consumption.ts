@@ -65,8 +65,13 @@ export const scanResultConsumption = async ({
   program,
   checker,
   repositoryRoot,
-  sourceFiles,
+  sourceFiles: requested,
 }: ScanProgramOptions): Promise<ResultConsumptionDiagnostic[]> => {
+  // The program names its files with forward slashes on every platform.
+  const sourceFiles =
+    requested === undefined
+      ? undefined
+      : new Set([...requested].map((file) => portablePath(file)));
   const diagnostics: ResultConsumptionDiagnostic[] = [];
   const reportedDiscardedExpressions = new Set<ts.Expression>();
 
@@ -1254,7 +1259,7 @@ const run = async (): Promise<number> => {
           : await scanResultConsumption({
               ...program,
               repositoryRoot,
-              sourceFiles: new Set(rootNames.map((file) => portablePath(file))),
+              sourceFiles: new Set(rootNames),
             });
       for (const diagnostic of diagnostics) {
         const key = `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}:${diagnostic.rule}`;

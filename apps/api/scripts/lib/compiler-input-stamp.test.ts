@@ -14,6 +14,8 @@ import path from "node:path";
 import { API } from "tsrs/async";
 import * as v from "valibot";
 
+import { portablePath } from "@stll/portable-path";
+
 import {
   type CompilerInputRecorder,
   type CompilerInputStamp,
@@ -26,6 +28,9 @@ import {
 
 const CONTEXT = "context";
 let directory = "";
+
+/** A file of the program as the compiler, and so the stamp, names it. */
+const named = (file: string) => portablePath(path.join(directory, file));
 
 const write = (file: string, source: string) => {
   const destination = path.join(directory, file);
@@ -84,9 +89,7 @@ afterEach(() => {
 
 test("an untouched program is current", async () => {
   const stamp = await recordProgram();
-  expect(Object.keys(stamp.contents)).toContain(
-    path.join(directory, "src/b.ts"),
-  );
+  expect(Object.keys(stamp.contents)).toContain(named("src/b.ts"));
   expect(await isCompilerInputStampCurrent(stamp, CONTEXT)).toBe(true);
 });
 
@@ -109,14 +112,14 @@ test("prior differences only reject candidates and never authorize reuse", async
     await isCompilerInputStampCurrent(stamp, CONTEXT, differences);
   write("src/b.ts", "export type B = number;\n");
   expect(await current()).toBe(false);
-  expect(differences.has(path.join(directory, "src/b.ts"))).toBe(true);
+  expect(differences.has(named("src/b.ts"))).toBe(true);
   expect(await current()).toBe(false);
   write("src/b.ts", "export type B = string;\n");
-  differences.add(path.join(directory, "unrelated.ts"));
+  differences.add(named("unrelated.ts"));
   expect(await current()).toBe(true);
   write("src/a.ts", "export type A = number;\n");
   expect(await current()).toBe(false);
-  expect(differences.has(path.join(directory, "src/a.ts"))).toBe(true);
+  expect(differences.has(named("src/a.ts"))).toBe(true);
 });
 
 test("an edited tsconfig is not current", async () => {
