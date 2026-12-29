@@ -205,7 +205,6 @@ export function ChatIndexPage() {
   const controller = useChatEditor({
     threadRef,
   });
-  const suggestedSkills = useSuggestedSkills();
   const pinnedOrder = usePinnedStore((s) => s.pinnedOrder);
   const canCreateMatter = usePermissions({ workspace: ["create"] });
   const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
@@ -258,6 +257,20 @@ export function ChatIndexPage() {
     queryKey: draftMetaQueryKey,
     holdRead: holdDraftMeta,
   });
+  const skillChat = {
+    contextMatterIds,
+    document: null,
+    runTarget: composerModels.runTarget,
+    threadRef,
+    webSearch:
+      chatDraftMeta === undefined
+        ? null
+        : {
+            available: chatDraftMeta.webSearchAvailable,
+            enabled: chatDraftMeta.webSearchEnabled,
+          },
+  };
+  const suggestedSkills = useSuggestedSkills(skillChat);
   const sendGate = useChatSendGate(composerModels);
   // The capability set `ChatThreadPage` passes, so the runtime the first
   // send registers is the one the thread page reattaches to. It answers for
@@ -611,19 +624,7 @@ export function ChatIndexPage() {
               hasSentMessages: false,
               hasSentOrQueuedMessages: false,
             }}
-            skillChat={{
-              contextMatterIds,
-              document: null,
-              runTarget: composerModels.runTarget,
-              threadRef,
-              webSearch:
-                chatDraftMeta === undefined
-                  ? null
-                  : {
-                      available: chatDraftMeta.webSearchAvailable,
-                      enabled: chatDraftMeta.webSearchEnabled,
-                    },
-            }}
+            skillChat={skillChat}
             skillsOrganizationId={activeOrganizationId}
             dock={
               chatDraftMeta === undefined ? (

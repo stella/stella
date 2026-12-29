@@ -136,7 +136,7 @@ import {
   oneClickSkillNeeds,
   slashItemSkillId,
 } from "@/lib/prompts/chat-skill-availability.logic";
-import { useComposerSkillAvailability } from "@/lib/prompts/use-chat-unavailable-skills";
+import { useComposerSkillAvailabilityResult } from "@/lib/prompts/use-chat-unavailable-skills";
 import { queryView } from "@/lib/query-view.logic";
 import type { ReservedChatCommandContext } from "@/lib/reserved-chat-commands";
 import { toSafeId } from "@/lib/safe-id";
@@ -727,7 +727,7 @@ export const ComposerSkillsMenu = ({
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = skillsQuery;
   const data = skillsView.type === "items" ? skillsView.items : undefined;
 
-  const availability = useComposerSkillAvailability({
+  const { availability } = useComposerSkillAvailabilityResult({
     chat,
     enabled,
     organizationId: activeOrganizationId,

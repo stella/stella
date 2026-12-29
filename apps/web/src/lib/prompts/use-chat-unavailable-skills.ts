@@ -8,7 +8,6 @@ import { chatUnavailableSkillsOptions } from "@/lib/knowledge/queries";
 import {
   chatCanUseBrowser,
   chatSkillAvailabilityQuery,
-  type ChatSkillMenuAvailability,
   chatSkillMenuAvailability,
   type ComposerSkillChatContext,
 } from "@/lib/prompts/chat-skill-availability.logic";
@@ -83,7 +82,7 @@ export const useChatUnavailableSkillIds = (
  * that does not say which chat it is) it answers for the widest chat, as the
  * menus did before. `undefined` while the answer for this chat is loading.
  */
-export const useComposerSkillAvailability = ({
+export const useComposerSkillAvailabilityResult = ({
   chat,
   enabled,
   organizationId,
@@ -94,7 +93,7 @@ export const useComposerSkillAvailability = ({
   enabled: boolean;
   organizationId: string;
   userId: string;
-}): ChatSkillMenuAvailability => {
+}) => {
   const anonymized = useOptionalChatAnonymized(chat?.threadRef);
   const extensionStatus = useBrowserExtensionState().status;
   const query =
@@ -120,5 +119,8 @@ export const useComposerSkillAvailability = ({
       ? dataView.items
       : undefined;
   // A chat not known yet reads no answer, not the widest chat's cached one.
-  return known ? chatSkillMenuAvailability(data) : undefined;
+  return {
+    availability: known ? chatSkillMenuAvailability(data) : undefined,
+    pending: !known || dataView.type === "pending",
+  };
 };

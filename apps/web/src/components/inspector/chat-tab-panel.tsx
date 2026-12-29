@@ -164,8 +164,6 @@ type ChatTabPanelProps = {
   onLabelContextMenu: (details: ContextMenuSurfaceOpenEvent) => void;
 };
 
-type SuggestedSkillPrompts = ReturnType<typeof offeredSuggestedSkills>;
-
 const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
   tab.workspaceId === undefined
     ? { scope: "global", threadId: tab.id }
@@ -175,50 +173,34 @@ const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
         workspaceId: tab.workspaceId,
       };
 
-/**
- * A chat tab: its shell until the messages are in, then the whole chat. Both
- * offer the same skills, read here: a read of the shell's own would stop with
- * the shell and start again in the chat.
- */
-export const ChatTabPanel = (props: ChatTabPanelProps) => {
-  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
-  return (
-    // A boundary of its own, so the thread read of a new tab does not reach
-    // the route's pending view.
-    <ChatThreadGate
-      frame={(notice) => (
-        <ChatTabPanelChrome
-          onClose={props.onClose}
-          onLabelContextMenu={props.onLabelContextMenu}
-          onStartRename={noop}
-          rename={inactiveRename(props.tab.label)}
-          tab={props.tab}
-        >
-          {notice}
-        </ChatTabPanelChrome>
-      )}
-      threadRef={chatTabThreadRef(props.tab)}
-    >
-      <Suspense
-        fallback={
-          <ChatTabPanelShell
-            suggestedSkills={suggestedSkills}
-            tab={props.tab}
-          />
-        }
+export const ChatTabPanel = (props: ChatTabPanelProps) => (
+  // A boundary of its own, so the thread read of a new tab does not reach
+  // the route's pending view.
+  <ChatThreadGate
+    frame={(notice) => (
+      <ChatTabPanelChrome
+        onClose={props.onClose}
+        onLabelContextMenu={props.onLabelContextMenu}
+        onStartRename={noop}
+        rename={inactiveRename(props.tab.label)}
+        tab={props.tab}
       >
-        <LoadedChatTabPanel {...props} suggestedSkills={suggestedSkills} />
-      </Suspense>
-    </ChatThreadGate>
-  );
-};
+        {notice}
+      </ChatTabPanelChrome>
+    )}
+    threadRef={chatTabThreadRef(props.tab)}
+  >
+    <Suspense fallback={<ChatTabPanelShell tab={props.tab} />}>
+      <LoadedChatTabPanel {...props} />
+    </Suspense>
+  </ChatThreadGate>
+);
 
 const LoadedChatTabPanel = ({
   tab,
   onClose,
   onLabelContextMenu,
-  suggestedSkills,
-}: ChatTabPanelProps & { suggestedSkills: SuggestedSkillPrompts }) => {
+}: ChatTabPanelProps) => {
   // The inspector pane mounts under a workspace route, but the
   // *thread* itself can be either workspace-scoped (chat lives
   // under a matter) or global (chat lives at /chat/$threadId).
@@ -339,6 +321,17 @@ const LoadedChatTabPanel = ({
     holdRead: (client) => holdQueryRead(threadQueryOptions, client),
   });
   const { getRunTarget } = composerModels;
+  const skillChat = {
+    contextMatterIds: tab.contextMatterIds,
+    document: null,
+    runTarget: composerModels.runTarget,
+    threadRef,
+    webSearch: {
+      available: data.webSearchAvailable,
+      enabled: data.webSearchEnabled,
+    },
+  };
+  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills(skillChat));
   const sendGate = useChatSendGate(composerModels);
   const surface = {
     activeOrganizationId,
@@ -977,16 +970,7 @@ const LoadedChatTabPanel = ({
             queueWhileGenerating
             reservedCommands={{ hasSentMessages, hasSentOrQueuedMessages }}
             models={composerModels.models}
-            skillChat={{
-              contextMatterIds: tab.contextMatterIds,
-              document: null,
-              runTarget: composerModels.runTarget,
-              threadRef,
-              webSearch: {
-                available: data.webSearchAvailable,
-                enabled: data.webSearchEnabled,
-              },
-            }}
+            skillChat={skillChat}
             skillsOrganizationId={activeOrganizationId}
             status={isGenerating ? "generating" : "idle"}
             dock={
@@ -1235,13 +1219,7 @@ const inactiveRename = (
  * interface immediately and the data hydrates a frame later, no
  * spinner flash, no layout shift.
  */
-const ChatTabPanelShell = ({
-  suggestedSkills,
-  tab,
-}: {
-  suggestedSkills: SuggestedSkillPrompts;
-  tab: ChatTab;
-}) => {
+const ChatTabPanelShell = ({ tab }: { tab: ChatTab }) => {
   const decisionPrompts = useDecisionChatPrompts(tab.activeLegalKey);
   const threadRef = chatTabThreadRef(tab);
   return (
@@ -1259,9 +1237,7 @@ const ChatTabPanelShell = ({
             activeSkill={tab.activeSkill}
             onSelectPrompt={noop}
             prompts={
-              tab.activeSkill !== undefined
-                ? []
-                : (decisionPrompts ?? suggestedSkills)
+              tab.activeSkill !== undefined ? [] : (decisionPrompts ?? [])
             }
           />
         </ConversationContent>

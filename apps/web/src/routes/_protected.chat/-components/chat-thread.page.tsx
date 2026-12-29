@@ -242,7 +242,6 @@ const OpenChatThreadPage = ({
   const makeSkillFromChat = useMakeSkillFromChat(saveDraftedSkill);
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const suggestions = useSuggestedSkills();
   const activeOrganizationId = protectedRouteApi.useRouteContext({
     select: (ctx) => ctx.user.activeOrganizationId,
   });
@@ -347,6 +346,17 @@ const OpenChatThreadPage = ({
     }),
   );
   const { getRunTarget } = composerModels;
+  const skillChat = {
+    contextMatterIds: selectedContextMatterIds,
+    document: null,
+    runTarget: composerModels.runTarget,
+    threadRef,
+    webSearch: {
+      available: data.webSearchAvailable,
+      enabled: data.webSearchEnabled,
+    },
+  };
+  const suggestions = useSuggestedSkills(skillChat);
   const sendGate = useChatSendGate(composerModels);
   const chatThreadContext = {
     allowMissingThread: true,
@@ -1116,16 +1126,7 @@ const OpenChatThreadPage = ({
                         hasSentMessages,
                         hasSentOrQueuedMessages,
                       }}
-                      skillChat={{
-                        contextMatterIds: selectedContextMatterIds,
-                        document: null,
-                        runTarget: composerModels.runTarget,
-                        threadRef,
-                        webSearch: {
-                          available: data.webSearchAvailable,
-                          enabled: data.webSearchEnabled,
-                        },
-                      }}
+                      skillChat={skillChat}
                       skillsOrganizationId={ownerOnly(activeOrganizationId)}
                       onNewThread={messages.length > 0 ? startNewThread : null}
                       dock={

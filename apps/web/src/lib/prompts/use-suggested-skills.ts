@@ -1,12 +1,16 @@
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import { suggestedSkillsFromPages } from "@/components/chat-editor-slash-items";
+import type { suggestedSkillsFromPages } from "@/components/chat-editor-slash-items";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useSkillsPages } from "@/lib/knowledge/built-in-skills";
-import { suggestedSkillsFrom } from "@/lib/prompts/suggested-skills.logic";
-import { useChatUnavailableSkillIds } from "@/lib/prompts/use-chat-unavailable-skills";
+import type { ComposerSkillChatContext } from "@/lib/prompts/chat-skill-availability.logic";
+import {
+  suggestedSkillsFrom,
+  suggestionsForChat,
+} from "@/lib/prompts/suggested-skills.logic";
+import { useComposerSkillAvailabilityResult } from "@/lib/prompts/use-chat-unavailable-skills";
 import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -47,7 +51,9 @@ const NO_MEMBER_SUGGESTIONS: SuggestedSkills = {
  * composer. Deterministic order avoids the flicker that random
  * sampling causes across stale→fresh refetches.
  */
-export const useSuggestedSkills = (): SuggestedSkills => {
+export const useSuggestedSkills = (
+  chat: ComposerSkillChatContext,
+): SuggestedSkills => {
   // Sourced from the auth context, not the /_protected route context:
   // this hook also renders inside the public law workspace, where no
   // /_protected match exists. Anonymous visitors (pre-signup AI
@@ -85,12 +91,17 @@ export const useSuggestedSkills = (): SuggestedSkills => {
     hasNextPage,
     isFetchingNextPage,
   ]);
-  const { ids: unavailableSkillIds, pending: availabilityPending } =
-    useChatUnavailableSkillIds(activeOrganizationId, userId);
+  const { availability, pending: availabilityPending } =
+    useComposerSkillAvailabilityResult({
+      chat,
+      enabled: activeOrganizationId !== undefined && userId !== undefined,
+      organizationId: activeOrganizationId ?? "",
+      userId: userId ?? SIGNED_OUT_QUERY_OWNER,
+    });
   if (activeOrganizationId === undefined || userId === undefined) {
     return NO_MEMBER_SUGGESTIONS;
   }
-  const rows = suggestedSkillsFromPages(skillPages?.pages, unavailableSkillIds);
+  const rows = suggestionsForChat(skillPages?.pages, availability);
   return suggestedSkillsFrom({
     availabilityPending,
     hasNextPage,
