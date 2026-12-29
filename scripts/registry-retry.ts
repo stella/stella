@@ -2,9 +2,9 @@ export const REGISTRY_ATTEMPT_MS = 30_000;
 export const REGISTRY_BACKOFF_MS = [2000, 5000];
 
 /**
- * How one pinned image pull is retried. A pull that times out has usually
- * been making progress, and the layers it finished stay in the local store,
- * so each attempt may run longer than the one before; the waits between
+ * How one pinned image pull is retried. A pull that is ended starts again from
+ * its first byte, the layers it had finished included, so each attempt may run
+ * longer than the one before; the waits between
  * attempts let a short registry outage pass. Callers' steps declare a
  * timeout of at least `pullScheduleBudgetMs`, which
  * scripts/check-ci-network-steps.ts checks.
