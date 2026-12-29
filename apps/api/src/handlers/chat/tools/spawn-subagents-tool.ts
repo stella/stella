@@ -372,6 +372,11 @@ type CreateSpawnSubagentsToolProps = {
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
   safeDb: SafeDb;
+  /**
+   * The turn's own handle, for how a run ended: a run that began is recorded
+   * also when its member lost the matter meanwhile.
+   */
+  turnSafeDb: SafeDb;
   userId: SafeId<"user">;
   /** The request's scope workspace, for subagent metering — may be null (global chat). */
   workspaceId: SafeId<"workspace"> | null;
@@ -1042,7 +1047,7 @@ const releaseUnran = async ({
   status: SettledSubagentRunStatus;
 }) => {
   const released = await runs.release({
-    safeDb: props.safeDb,
+    safeDb: props.turnSafeDb,
     owner: ownerOf(props),
     run,
     status,
@@ -1086,7 +1091,7 @@ const settleAndReport = async ({
   transcript: readonly ChatMessage[];
 }): Promise<SubagentSettlement> => {
   const settled = await runs.settle({
-    safeDb: props.safeDb,
+    safeDb: props.turnSafeDb,
     owner: ownerOf(props),
     run,
     status,

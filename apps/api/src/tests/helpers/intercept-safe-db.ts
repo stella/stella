@@ -4,6 +4,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import {
   attenuateSafeDb,
   composeSafeDb,
+  onLiveMembership,
   readInSnapshot,
   withSnapshotRunner,
 } from "@/api/db/scoped";
@@ -11,7 +12,8 @@ import type { SnapshotSafeDb } from "@/api/db/scoped";
 
 /**
  * Wrap every call of a handle and keep what else it can do: a snapshot read
- * and a handle narrowed to fewer matters go through `intercept` too.
+ * and a handle over fewer matters or on live membership go through
+ * `intercept` too.
  * `intercept` receives what the call would have run on.
  */
 export const interceptSafeDb = <TTransaction>(
@@ -23,6 +25,7 @@ export const interceptSafeDb = <TTransaction>(
     runInSnapshot: intercept(async (fn) => await readInSnapshot(base, fn)),
     narrow: (workspaceIds) =>
       interceptSafeDb(attenuateSafeDb(base, workspaceIds), intercept),
+    live: () => interceptSafeDb(onLiveMembership(base), intercept),
   });
 
 const unreachableDb: SafeDb = async () =>

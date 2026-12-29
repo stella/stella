@@ -279,6 +279,7 @@ const spawnHarness = ({
       orgAIConfig: null,
       managedAIResidency: "eu",
       safeDb: toSafeDbMock(scopedDb),
+      turnSafeDb: toSafeDbMock(scopedDb),
       userId: USER_ID,
       workspaceId: MATTER,
       threadId: THREAD_ID,

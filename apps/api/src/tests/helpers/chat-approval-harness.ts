@@ -2432,11 +2432,12 @@ export const createApprovalHarness = ({
 /** The approval-gated call among `parts` still waiting for its answer. */
 export const pendingApprovalCallOf = (
   parts: readonly ChatPart[],
+  toolName: string = APPROVAL_TOOL_NAME,
 ): ApprovalCall => {
   const call = parts.find(
     (part): part is ApprovalCall =>
       part.type === "tool-call" &&
-      part.name === APPROVAL_TOOL_NAME &&
+      part.name === toolName &&
       "approval" in part &&
       part.state === "approval-requested",
   );
