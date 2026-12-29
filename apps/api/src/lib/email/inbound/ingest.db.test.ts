@@ -812,11 +812,9 @@ if (!databaseUrl || !runPostgresTests) {
         ({ bodyText }) => bodyText === "Please file this message.",
       );
       expect(new Set(alike.map(({ messageId }) => messageId)).size).toBe(1);
-      expect(alike.map(({ intake }) => intake).toSorted()).toEqual([
-        "direct",
-        "direct",
-        "forwarded_attachment",
-      ]);
+      expect(
+        alike.map(({ intake }) => intake ?? "none").toSorted(compareCodeUnit),
+      ).toEqual(["direct", "direct", "forwarded_attachment"]);
       const links = await coverings();
       expect(links).toHaveLength(2);
       const originals = new Set(links.map(({ originalId }) => originalId));
