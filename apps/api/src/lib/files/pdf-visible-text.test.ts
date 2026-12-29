@@ -66,7 +66,7 @@ describe("text a PDF page does not show", () => {
     for (const rotation of [0, 90]) {
       test(`${name}, turned ${rotation}`, async () => {
         const source = fixture(add, rotation);
-        // The premise: the converter behind extraction does read it.
+        // The premise: a reader that does not check the pages does read it.
         expect(await markdown(source)).toContain("Liability");
 
         const scan = (await scanVisiblePdf(source)).unwrap();

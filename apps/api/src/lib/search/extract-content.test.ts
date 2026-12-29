@@ -1,7 +1,9 @@
+import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
 import {
+  DOC_MIME_TYPE,
   OCTET_STREAM_MIME_TYPE,
   PDF_MIME_TYPE,
   PPTX_MIME_TYPE,
@@ -9,7 +11,11 @@ import {
 } from "@stll/api-contract/mime-types";
 import { OFFICE_ARCHIVE_FORMATS } from "@stll/docx-utils/office-formats";
 import { encodeText } from "@stll/mojibake/charsets";
-import { PdfFixture } from "@stll/pdf-engine/test-fixture";
+import {
+  markedPdf,
+  PDF_MARKINGS,
+  PdfFixture,
+} from "@stll/pdf-engine/test-fixture";
 
 import { dataBoxDocumentText } from "@/api/lib/email/correspondence/data-box/document-text";
 import { parseDataBoxDocument } from "@/api/lib/email/correspondence/data-box/zfo";
@@ -175,7 +181,7 @@ describe("extractFileText", () => {
     ).toBeNull();
   });
 
-  test("extracts PDF text through anydoc, including Form XObject text", async () => {
+  test("extracts PDF text, including Form XObject text", async () => {
     const text = await extractFixtureText(
       await readFixture("xobject-text.pdf"),
       "application/pdf",
@@ -420,5 +426,78 @@ describe("a PDF that holds text its pages do not show", () => {
       })
     ).unwrap();
     expect(text).toContain("Liability cap");
+  });
+});
+
+describe("a PDF's text is what its pages draw", () => {
+  const DRAWN = "Drawn words";
+  const attached = (pdf: Uint8Array) =>
+    new TextEncoder().encode(
+      [
+        "From: Jane Lawyer <jane@example.com>",
+        "To: client@example.org",
+        "Subject: Filing",
+        "MIME-Version: 1.0",
+        'Content-Type: multipart/mixed; boundary="BND"',
+        "",
+        "--BND",
+        "Content-Type: text/plain; charset=utf-8",
+        "",
+        "Email body.",
+        "--BND",
+        "Content-Type: application/pdf",
+        "Content-Transfer-Encoding: base64",
+        'Content-Disposition: attachment; filename="filing.pdf"',
+        "",
+        ...(pdf.toBase64().match(/.{1,76}/gu) ?? []),
+        "--BND--",
+        "",
+      ].join("\r\n"),
+    );
+  const CARRIERS: Record<
+    string,
+    (pdf: Uint8Array) => { bytes: Uint8Array; mimeType: string }
+  > = {
+    "as the file": (bytes) => ({ bytes, mimeType: PDF_MIME_TYPE }),
+    "in an e-mail": (pdf) => ({
+      bytes: attached(pdf),
+      mimeType: "message/rfc822",
+    }),
+    "under a Word type": (bytes) => ({ bytes, mimeType: DOC_MIME_TYPE }),
+  };
+  const read = async (carrier: string, pdf: Uint8Array) => {
+    const file = CARRIERS[carrier]?.(pdf) ?? panic("Unknown carrier");
+    return (
+      await extractFileTextResult(
+        testScannedFile({
+          bytes: new Uint8Array(file.bytes).buffer,
+          mimeType: file.mimeType,
+        }),
+        { zipNameCodePage: "ibm437" },
+      )
+    ).unwrap();
+  };
+
+  for (const carrier of Object.keys(CARRIERS)) {
+    test.each(PDF_MARKINGS)(`${carrier}, marked in the %s`, async (marking) => {
+      const text = await read(
+        carrier,
+        markedPdf({ drawn: DRAWN, property: "PROPERTY", marking }),
+      );
+      expect(text).toContain(DRAWN);
+      expect(text).not.toContain("PROPERTY");
+    });
+  }
+
+  test("a long PDF in an e-mail is read to its end", async () => {
+    const pdf = new PdfFixture();
+    for (let page = 1; page <= 61; page += 1) {
+      pdf
+        .addPage()
+        .drawText(`Page number ${page}.`, { x: 72, y: 700, size: 12 });
+    }
+    const text = await read("in an e-mail", pdf.bytes());
+    expect(text).toContain("Page number 1.");
+    expect(text).toContain("Page number 61.");
   });
 });

@@ -29,6 +29,7 @@ export default {
       "@stll/pdf-engine/image-header",
       "@stll/pdf-engine/image-pdf",
       "@stll/pdf-engine/png-pixels",
+      "@stll/pdf-engine/test-fixture",
     ],
     allowed: [
       {
