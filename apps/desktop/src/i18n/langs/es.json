@@ -1168,6 +1168,9 @@
       "openSettingsPc": "Abrir Configuración",
       "openSoundMac": "Abrir ajustes de Sonido",
       "openSoundPc": "Abrir configuración de sonido",
+      "pasteReplacedBody": "El contenido del portapapeles cambió al pegar. Comprueba qué se ha pegado antes de volver a dictar.",
+      "pasteTitle": "Revisa el texto dictado",
+      "pasteUnreadBody": "El texto está en el portapapeles. Si no ha aparecido, pulsa {shortcut} para pegarlo.",
       "title": "stella no oye tu micrófono"
     },
     "perApp": {

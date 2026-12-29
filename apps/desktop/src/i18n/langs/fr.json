@@ -1168,6 +1168,9 @@
       "openSettingsPc": "Ouvrir les Paramètres",
       "openSoundMac": "Ouvrir les réglages Son",
       "openSoundPc": "Ouvrir les paramètres de son",
+      "pasteReplacedBody": "Le contenu du presse-papiers a changé pendant le collage. Vérifiez le texte inséré avant de reprendre la dictée.",
+      "pasteTitle": "Vérifiez votre dictée",
+      "pasteUnreadBody": "Le texte est dans le presse-papiers. S’il n’apparaît pas, appuyez sur {shortcut} pour le coller.",
       "title": "stella n'entend pas votre micro"
     },
     "perApp": {

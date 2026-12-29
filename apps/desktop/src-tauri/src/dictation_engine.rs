@@ -47,7 +47,6 @@ use crate::{
   dictation_local_cleanup,
   dictation_media::{self, MediaGuard},
   dictation_microphone::{self, Choice, InputDevice},
-  dictation_pacing::Pacing,
   dictation_pauses::Segmenter,
   dictation_preview,
   dictation_retype::LastDictation,
@@ -57,7 +56,7 @@ use crate::{
   dictation_stream_format::{
     self, Candidate, Candidates, Format, Heard, Platform, Sample, SilenceProbe,
   },
-  dictation_trace::{self, Cleanup, Line, Outcome, Trace},
+  dictation_trace::{self, Cleanup, InsertionTrace, Line, Method, Outcome, Trace},
   dictation_voice_commands::{self, Instructed},
   dictation_worker::{self, LocalProcess, LocalWorkers, Response, Seat},
   dictation_worker_slot::{KeepsWorker, WorkerSlot},
@@ -266,10 +265,12 @@ const fn listen_every(opening: Opening) -> Duration {
 
 /// What a dictation that did not fail came to.
 enum Delivered {
-  Typed,
-  /// The microphone stopped while the key was down: what it heard before
-  /// was typed, and the speaker is still told it stopped.
-  CutShort(Failed),
+  Inserted {
+    method: Method,
+    /// The microphone stopped while the key was down. The speaker is
+    /// told even when everything heard before it stopped went through.
+    cut_short: Option<Failed>,
+  },
   /// No words to type.
   Empty,
   Cancelled,
@@ -588,10 +589,15 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
     worker,
     &mut moved,
   ) {
-    Ok(Delivered::Typed) => Outcome::Typed,
-    Ok(Delivered::CutShort(failed)) => {
-      dictation::report_input_failure(app, failed, device);
-      Outcome::Typed
+    Ok(Delivered::Inserted { method, cut_short }) => {
+      if let Some(failed) = cut_short {
+        dictation::report_input_failure(app, failed, device);
+      }
+      match method {
+        Method::Typed(_) => Outcome::Typed,
+        Method::Pasted { .. } => Outcome::Pasted,
+        Method::Refused => unreachable!("a successful insertion has a method"),
+      }
     }
     Ok(Delivered::Empty) => Outcome::Empty,
     Ok(Delivered::Cancelled) => Outcome::Cancelled,
@@ -602,7 +608,18 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
   };
   // Told after the text, which matters more; a lost microphone is told by
   // its own failure.
-  if ending == Ending::Capture(CaptureEnd::Full) {
+  let full = ending == Ending::Capture(CaptureEnd::Full);
+  let full = full
+    && !matches!(
+      outcome,
+      Outcome::Failed(Failed {
+        failure: Failure::PasteUnread
+          | Failure::PasteUnreadInsert
+          | Failure::PasteReplaced,
+        ..
+      })
+    );
+  if full {
     crate::dictation_notice::on_length_limit(app);
   }
   dictation::set_phase(app, Phase::Idle);
@@ -1050,10 +1067,10 @@ fn finish(
       moved,
     )
   });
-  let (result, focus_read, kept_in_history) = delivered;
+  let (result, insertion_trace, kept_in_history) = delivered;
   Line::Insert {
     duration: insert_took,
-    focus_read,
+    trace: insertion_trace,
     kept_in_history,
   }
   .log();
@@ -1064,7 +1081,7 @@ fn finish(
   {
     crate::dictation_notice::on_instruction_not_applied(app);
   }
-  result.map(|()| typed(lost, kept_in_history))
+  result.map(|()| inserted(insertion_trace.method, lost, kept_in_history))
 }
 
 /// Whether a spoken instruction reached the typed text: sent with the
@@ -1073,15 +1090,13 @@ const fn instruction_applied(sent: bool, cleanup: Cleanup) -> bool {
   sent && matches!(cleanup, Cleanup::Applied)
 }
 
-/// What typing came to: a microphone that stopped midway is still told.
-const fn typed(lost: bool, kept_in_history: bool) -> Delivered {
-  if lost {
-    Delivered::CutShort(Failed {
+fn inserted(method: Method, lost: bool, kept_in_history: bool) -> Delivered {
+  Delivered::Inserted {
+    method,
+    cut_short: lost.then_some(Failed {
       failure: Failure::Microphone,
       kept_in_history,
-    })
-  } else {
-    Delivered::Typed
+    }),
   }
 }
 
@@ -1093,12 +1108,16 @@ fn deliver(
   cleaned: Option<&[Segment]>,
   target: Target<'_>,
   moved: &mut Option<dictation_focus::Moved>,
-) -> (Result<(), Failed>, Option<Duration>, bool) {
+) -> (Result<(), Failed>, InsertionTrace, bool) {
   let Target { focus, joining } = target;
   // Focus may have moved to a password field meanwhile: such text is
   // neither kept nor typed.
   if dictation_focus::in_password_field(dictation_focus::current(app).as_ref()) {
-    return (Err(Failure::PasswordField.into()), None, false);
+    return (
+      Err(Failure::PasswordField.into()),
+      InsertionTrace::default(),
+      false,
+    );
   }
   let identifier = focus.and_then(|target| target.identifier.as_deref());
   let plain = dictation_cleanup::typed_text(text, cleaned);
@@ -1115,13 +1134,13 @@ fn deliver(
       },
     );
   }
-  let mut focus_read = None;
+  let mut insertion_trace = InsertionTrace::default();
   let typed = type_into_focus(
     app,
     text,
     cleaned,
     Target { focus, joining },
-    &mut focus_read,
+    &mut insertion_trace,
     moved,
   );
   if let (Ok(typed), Some(target)) = (&typed, focus) {
@@ -1132,7 +1151,7 @@ fn deliver(
     failure,
     kept_in_history,
   });
-  (result, focus_read, kept_in_history)
+  (result, insertion_trace, kept_in_history)
 }
 
 /// Types the last dictation again into `asked_in`, the app focused when it
@@ -1149,7 +1168,7 @@ fn retype(app: &AppHandle, asked_in: Option<&FocusTarget>) {
     return;
   }
   // The app focused when it was asked for is the only one typed into.
-  let mut focus_read = None;
+  let mut insertion_trace = InsertionTrace::default();
   let mut moved = None;
   let alone = dictation_continuation::Joining {
     previous: None,
@@ -1164,10 +1183,25 @@ fn retype(app: &AppHandle, asked_in: Option<&FocusTarget>) {
       focus: asked_in,
       joining: &alone,
     },
-    &mut focus_read,
+    &mut insertion_trace,
     &mut moved,
   ) {
-    Ok(_typed) => tracing::info!("dictation retype: typed"),
+    Ok(_typed) => {
+      tracing::info!(method = ?insertion_trace.method, "dictation retype: inserted")
+    }
+    Err(
+      failure @ (Failure::PasteUnread
+      | Failure::PasteUnreadInsert
+      | Failure::PasteReplaced),
+    ) => {
+      dictation::report_failure(
+        app,
+        Failed {
+          failure,
+          kept_in_history: true,
+        },
+      );
+    }
     Err(failure) => tracing::info!(?failure, "dictation retype: nothing typed"),
   }
 }
@@ -1231,11 +1265,11 @@ fn type_into_focus(
   text: &str,
   cleaned: Option<&[Segment]>,
   target: Target<'_>,
-  focus_read: &mut Option<Duration>,
+  insertion_trace: &mut InsertionTrace,
   moved: &mut Option<dictation_focus::Moved>,
 ) -> Result<String, Failure> {
   let Target { focus, joining } = target;
-  let typed = type_checked(app, text, cleaned, target, focus_read, moved);
+  let typed = type_checked(app, text, cleaned, target, insertion_trace, moved);
   match &typed {
     Ok(strokes) => dictation_continuation::typed(focus, strokes, joining.previous),
     Err(_) => dictation_continuation::forget(),
@@ -1248,7 +1282,7 @@ fn type_checked(
   text: &str,
   cleaned: Option<&[Segment]>,
   target: Target<'_>,
-  focus_read: &mut Option<Duration>,
+  insertion_trace: &mut InsertionTrace,
   moved: &mut Option<dictation_focus::Moved>,
 ) -> Result<Vec<Stroke>, Failure> {
   let Target { focus, joining } = target;
@@ -1259,7 +1293,7 @@ fn type_checked(
   // The wait above can let a password field take focus in the same window,
   // so the field is checked again just before anything is typed.
   let (current, read) = dictation_trace::timed(|| dictation_focus::current(app));
-  *focus_read = Some(read);
+  insertion_trace.focus_read = Some(read);
   if dictation_focus::in_password_field(current.as_ref()) {
     return Err(Failure::PasswordField);
   }
@@ -1273,7 +1307,19 @@ fn type_checked(
     Insertion::FocusMoved => return Err(Failure::FocusChanged),
     Insertion::FocusUnconfirmed => return Err(Failure::FocusUnconfirmed),
   }
-  let class = AppClass::of(focus.and_then(|target| target.identifier.as_deref()));
+  // An unidentified press never enables formatting. A client identified
+  // only at delivery can still require remote pacing or terminal shortcuts.
+  let class = match focus {
+    Some(target) => AppClass::of(target.identifier.as_deref()),
+    None => match AppClass::of(
+      current
+        .as_ref()
+        .and_then(|target| target.identifier.as_deref()),
+    ) {
+      class @ (AppClass::Remote | AppClass::Terminal) => class,
+      _ => AppClass::Other,
+    },
+  };
   let strokes = dictation_continuation::join(
     dictation_cleanup::strokes(text, cleaned, class),
     joining,
@@ -1281,8 +1327,13 @@ fn type_checked(
   );
   // The field changes now: a watch of the dictation before ends unlearned.
   crate::dictation_edits::stop();
-  dictation_input::send(&strokes, Pacing::of(class))
-    .map_err(|_typing| Failure::Accessibility)?;
+  crate::dictation_paste::delivery::send(
+    app,
+    current.as_ref(),
+    class,
+    &strokes,
+    &mut insertion_trace.method,
+  )?;
   Ok(strokes)
 }
 
@@ -3175,13 +3226,23 @@ mod tests {
 
   #[test]
   fn a_microphone_that_stopped_is_told_even_when_its_words_were_typed() {
-    assert!(matches!(typed(false, true), Delivered::Typed));
+    let method = Method::Typed(dictation_trace::TypingReason::Remote);
     assert!(matches!(
-      typed(true, true),
-      Delivered::CutShort(Failed {
-        failure: Failure::Microphone,
-        kept_in_history: true,
-      })
+      inserted(method, false, true),
+      Delivered::Inserted {
+        cut_short: None,
+        ..
+      }
+    ));
+    assert!(matches!(
+      inserted(method, true, true),
+      Delivered::Inserted {
+        cut_short: Some(Failed {
+          failure: Failure::Microphone,
+          kept_in_history: true,
+        }),
+        ..
+      }
     ));
   }
 

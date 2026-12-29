@@ -4,7 +4,7 @@
 # that ends a process with everything it started.
 set -euo pipefail
 target="$1"
-filters=(clipboard_turn process_job)
+filters=(clipboard_turn process_job windows_pasteboard)
 for filter in "${filters[@]}"; do
   listed="$(cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml \
     -p stella-desktop-macos --lib --target "$target" --frozen \

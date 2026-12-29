@@ -106,6 +106,27 @@ describe("dictation notice", () => {
     }
   });
 
+  test("only an unread paste offers the shortcut for that app", () => {
+    for (const [platform, kind, shortcut] of [
+      ["mac", "pasteUnread", "Command+V"],
+      ["windows", "pasteUnread", "Ctrl+V"],
+      ["windows", "pasteUnreadInsert", "Shift+Insert"],
+      ["windows", "pasteReplaced", null],
+    ] as const) {
+      const snapshot = { fix: null, inputDevice: null, kind, missing: null };
+      expect(isDictationNoticeSnapshot(snapshot)).toBe(true);
+      const copy = dictationNoticeCopy(snapshot, platform);
+      expect(copy.title).toBe("pasteTitle");
+      expect(copy.action).toBeNull();
+      expect(copy.body === "pasteUnreadBody" ? copy.shortcut : null).toBe(
+        shortcut,
+      );
+      expect(copy.body).toBe(
+        shortcut === null ? "pasteReplacedBody" : "pasteUnreadBody",
+      );
+    }
+  });
+
   test("only the native side's states are accepted", () => {
     const valid = {
       fix: "request",

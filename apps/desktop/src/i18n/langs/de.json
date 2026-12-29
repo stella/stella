@@ -1168,6 +1168,9 @@
       "openSettingsPc": "Einstellungen öffnen",
       "openSoundMac": "Ton-Einstellungen öffnen",
       "openSoundPc": "Soundeinstellungen öffnen",
+      "pasteReplacedBody": "Der Inhalt der Zwischenablage hat sich beim Einfügen geändert. Prüfen Sie vor dem nächsten Diktat, was eingefügt wurde.",
+      "pasteTitle": "Prüfen Sie Ihren diktierten Text",
+      "pasteUnreadBody": "Der Text liegt in der Zwischenablage. Falls er noch fehlt, fügen Sie ihn mit {shortcut} ein.",
       "title": "stella kann Ihr Mikrofon nicht hören"
     },
     "perApp": {

@@ -1168,6 +1168,9 @@
       "openSettingsPc": "Apri Impostazioni",
       "openSoundMac": "Apri le impostazioni Suono",
       "openSoundPc": "Apri le impostazioni Audio",
+      "pasteReplacedBody": "Il contenuto degli appunti è cambiato durante l’inserimento. Verifica cosa è stato incollato prima di riprendere la dettatura.",
+      "pasteTitle": "Controlla il testo dettato",
+      "pasteUnreadBody": "Il testo è negli appunti. Se non è apparso, premi {shortcut} per incollarlo.",
       "title": "stella non è riuscita a sentire il tuo microfono"
     },
     "perApp": {

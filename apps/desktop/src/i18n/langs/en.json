@@ -1168,6 +1168,9 @@
       "openSettingsPc": "Open Settings",
       "openSoundMac": "Open Sound settings",
       "openSoundPc": "Open sound settings",
+      "pasteReplacedBody": "The clipboard changed during the paste. Check which words appeared before you dictate again.",
+      "pasteTitle": "Check your dictation",
+      "pasteUnreadBody": "Your text is on the clipboard. If it hasn’t appeared, press {shortcut} to paste it.",
       "title": "stella could not hear your microphone"
     },
     "perApp": {

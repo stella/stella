@@ -1168,6 +1168,9 @@
       "openSettingsPc": "Otwórz Ustawienia",
       "openSoundMac": "Otwórz ustawienia Dźwięku",
       "openSoundPc": "Otwórz ustawienia dźwięku",
+      "pasteReplacedBody": "Zawartość schowka zmieniła się podczas wklejania. Zanim ponownie zaczniesz dyktować, sprawdź, co zostało wklejone.",
+      "pasteTitle": "Sprawdź podyktowany tekst",
+      "pasteUnreadBody": "Tekst jest w schowku. Jeśli się nie pojawił, naciśnij {shortcut}, aby go wkleić.",
       "title": "stella nie słyszy mikrofonu"
     },
     "perApp": {

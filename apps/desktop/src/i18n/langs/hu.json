@@ -1168,6 +1168,9 @@
       "openSettingsPc": "Beállítások megnyitása",
       "openSoundMac": "Hangbeállítások megnyitása",
       "openSoundPc": "Hangbeállítások megnyitása",
+      "pasteReplacedBody": "Beillesztés közben megváltozott a vágólap tartalma. Mielőtt újra diktálna, ellenőrizze, mi került a szövegbe.",
+      "pasteTitle": "Ellenőrizze a diktált szöveget",
+      "pasteUnreadBody": "A szöveg a vágólapon van. Ha nem jelent meg, illessze be a {shortcut} billentyűkombinációval.",
       "title": "A stella nem hallja a mikrofont"
     },
     "perApp": {

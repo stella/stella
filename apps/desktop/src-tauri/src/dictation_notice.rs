@@ -83,6 +83,9 @@ pub enum NoticeKind {
   /// A spoken instruction for AI cleanup was left out: cleanup was off,
   /// failed or did not take it, and the text was typed without it.
   InstructionNotApplied,
+  PasteUnread,
+  PasteUnreadInsert,
+  PasteReplaced,
 }
 
 impl NoticeKind {
@@ -91,6 +94,9 @@ impl NoticeKind {
     match failure {
       Failure::Microphone => Some(Self::Microphone),
       Failure::NothingHeard => Some(Self::NothingHeard),
+      Failure::PasteUnread => Some(Self::PasteUnread),
+      Failure::PasteUnreadInsert => Some(Self::PasteUnreadInsert),
+      Failure::PasteReplaced => Some(Self::PasteReplaced),
       Failure::Accessibility
       | Failure::ModelMissing
       | Failure::Transcription
@@ -104,14 +110,32 @@ impl NoticeKind {
     }
   }
 
-  const fn index(self) -> usize {
+  pub(crate) fn is_paste(self) -> bool {
+    matches!(
+      self,
+      Self::PasteUnread | Self::PasteUnreadInsert | Self::PasteReplaced
+    )
+  }
+
+  fn paste_shortcut(self, mac: bool) -> Option<&'static str> {
     match self {
-      Self::Microphone => 0,
-      Self::NothingHeard => 1,
-      Self::MicrophoneMissing => 2,
-      Self::ModelWithdrawn => 3,
-      Self::LengthLimit => 4,
-      Self::InstructionNotApplied => 5,
+      Self::PasteUnread if mac => Some("Command+V"),
+      Self::PasteUnread => Some("Ctrl+V"),
+      Self::PasteUnreadInsert => Some("Shift+Insert"),
+      _ => None,
+    }
+  }
+
+  const fn repeat_slot(self) -> Option<usize> {
+    match self {
+      Self::Microphone => Some(0),
+      Self::NothingHeard => Some(1),
+      Self::MicrophoneMissing => Some(2),
+      Self::ModelWithdrawn => Some(3),
+      Self::LengthLimit => Some(4),
+      Self::InstructionNotApplied => Some(5),
+      // Each paste has different text to recover.
+      Self::PasteUnread | Self::PasteUnreadInsert | Self::PasteReplaced => None,
     }
   }
 }
@@ -125,7 +149,7 @@ pub struct NoticeGate {
 
 impl NoticeGate {
   /// The notice a dictation that failed with `failure` at `now` shows: one
-  /// per failed attempt, at most once per `REPEAT_WINDOW` for each kind.
+  /// per failed attempt, with repeated settings advice throttled.
   #[cfg(test)]
   pub fn admit(&mut self, failure: Failure, now: Duration) -> Option<NoticeKind> {
     self.admit_kind(NoticeKind::of(failure)?, now)
@@ -133,7 +157,10 @@ impl NoticeGate {
 
   /// `admit` for a notice that is not a failure.
   pub fn admit_kind(&mut self, kind: NoticeKind, now: Duration) -> Option<NoticeKind> {
-    let last = &mut self.last_shown[kind.index()];
+    let Some(slot) = kind.repeat_slot() else {
+      return Some(kind);
+    };
+    let last = &mut self.last_shown[slot];
     let due = last.is_none_or(|last| now.saturating_sub(last) >= REPEAT_WINDOW);
     if due {
       *last = Some(now);
@@ -253,6 +280,14 @@ pub const fn notice_text(
   mac: bool,
 ) -> (&'static str, &'static str) {
   match (kind, microphone) {
+    (NoticeKind::PasteUnread | NoticeKind::PasteUnreadInsert, _) => (
+      "dictation.notice.pasteTitle",
+      "dictation.notice.pasteUnreadBody",
+    ),
+    (NoticeKind::PasteReplaced, _) => (
+      "dictation.notice.pasteTitle",
+      "dictation.notice.pasteReplacedBody",
+    ),
     (NoticeKind::NothingHeard, _) => (
       "dictation.notice.nothingTitle",
       "dictation.notice.nothingBody",
@@ -312,6 +347,12 @@ pub fn listen_for_clicks(app: &AppHandle) {
         .shown()
         .map(|shown| shown.kind);
       match kind {
+        // Keep focus where the speaker can paste.
+        Some(
+          NoticeKind::PasteUnread
+          | NoticeKind::PasteUnreadInsert
+          | NoticeKind::PasteReplaced,
+        ) => {}
         Some(
           NoticeKind::ModelWithdrawn
           | NoticeKind::LengthLimit
@@ -352,7 +393,12 @@ fn notify(app: &AppHandle, shown: &Shown) -> bool {
   } else {
     device
   };
-  let vars = [("device", using), ("missing", missing)];
+  let shortcut = shown.kind.paste_shortcut(cfg!(target_os = "macos"));
+  let vars = [
+    ("device", using),
+    ("missing", missing),
+    ("shortcut", shortcut.unwrap_or_default()),
+  ];
   let title = crate::i18n::t_fmt(title, &vars);
   let mut text = crate::i18n::t_fmt(body, &vars);
   if shown.kind != NoticeKind::MicrophoneMissing && !device.is_empty() {
@@ -379,7 +425,7 @@ pub fn on_failure(app: &AppHandle, failure: Failure, input_device: Option<String
       app,
       Shown {
         kind,
-        input_device,
+        input_device: if kind.is_paste() { None } else { input_device },
         missing: None,
       },
     );
@@ -555,7 +601,11 @@ pub async fn dictation_notice_respond(
       Ok(())
     }
     // Offers nothing to fix.
-    NoticeKind::LengthLimit | NoticeKind::InstructionNotApplied => Ok(()),
+    NoticeKind::LengthLimit
+    | NoticeKind::InstructionNotApplied
+    | NoticeKind::PasteUnread
+    | NoticeKind::PasteUnreadInsert
+    | NoticeKind::PasteReplaced => Ok(()),
   })
   .await
   .map_err(crate::logging::with_cause_logged(
@@ -621,6 +671,53 @@ mod tests {
       gate.admit(Failure::NothingHeard, at(135)),
       Some(NoticeKind::NothingHeard)
     );
+  }
+
+  #[test]
+  fn only_an_unread_paste_still_on_the_clipboard_offers_the_target_shortcut() {
+    let mut gate = NoticeGate::default();
+    for (failure, kind, mac, shortcut) in [
+      (
+        Failure::PasteUnread,
+        NoticeKind::PasteUnread,
+        true,
+        Some("Command+V"),
+      ),
+      (
+        Failure::PasteUnread,
+        NoticeKind::PasteUnread,
+        false,
+        Some("Ctrl+V"),
+      ),
+      (
+        Failure::PasteUnreadInsert,
+        NoticeKind::PasteUnreadInsert,
+        false,
+        Some("Shift+Insert"),
+      ),
+      (
+        Failure::PasteReplaced,
+        NoticeKind::PasteReplaced,
+        false,
+        None,
+      ),
+    ] {
+      assert_eq!(kind.paste_shortcut(mac), shortcut);
+      assert_eq!(gate.admit(failure, at(100)), Some(kind));
+      assert_eq!(gate.admit(failure, at(101)), Some(kind));
+      assert_eq!(fix_for(kind, PermissionStatus::Denied, true), None);
+      let (title, body) = notice_text(kind, PermissionStatus::Denied, mac);
+      for locale in crate::i18n::shipped_locales() {
+        assert!(!crate::i18n::message_in(locale, title).unwrap().is_empty());
+        let message = crate::i18n::message_in(locale, body).unwrap();
+        assert!(!message.is_empty());
+        assert_eq!(
+          message.contains("{shortcut}"),
+          shortcut.is_some(),
+          "{locale}"
+        );
+      }
+    }
   }
 
   #[test]

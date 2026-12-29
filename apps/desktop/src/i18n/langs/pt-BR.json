@@ -1168,6 +1168,9 @@
       "openSettingsPc": "Abrir Configurações",
       "openSoundMac": "Abrir ajustes de Som",
       "openSoundPc": "Abrir configurações de som",
+      "pasteReplacedBody": "O conteúdo da área de transferência mudou durante a colagem. Confira o que foi colado antes de ditar de novo.",
+      "pasteTitle": "Confira o texto ditado",
+      "pasteUnreadBody": "O texto está na área de transferência. Se ele não apareceu, pressione {shortcut} para colá-lo.",
       "title": "A stella não consegue ouvir seu microfone"
     },
     "perApp": {
