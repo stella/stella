@@ -377,6 +377,32 @@ describe("invoice summary settlement", () => {
     ).toEqual([text("Neověřeno"), text(""), text(""), text("")]);
   });
 
+  test("only a witnessed Other payment supplies a day and method", () => {
+    const other = { ...receipt, method: "other" as const };
+    const ledger = new Map([
+      [
+        DOMESTIC_INVOICE.id,
+        {
+          payments: [other, { ...other, origin: "legacy" as const }],
+          creditedAmount: 0,
+        },
+      ],
+    ]);
+    const { rows } = buildInvoicePaymentsTable(
+      { records: [DOMESTIC_INVOICE], ledger },
+      "en",
+    );
+    expect(rows.map((row) => row.slice(-4))).toEqual([
+      [
+        text("Recorded"),
+        text(receipt.paidOn),
+        text("Other"),
+        amount(receipt.amount),
+      ],
+      [text("Legacy settlement"), text(""), text(""), amount(receipt.amount)],
+    ]);
+  });
+
   test("invoice payment rows conserve signed cash by document", async () => {
     await assertProperty(
       "invoice payment rows conserve signed cash by document",

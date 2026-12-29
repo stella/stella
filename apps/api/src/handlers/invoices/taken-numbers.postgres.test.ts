@@ -23,6 +23,7 @@ import transitionInvoice from "@/api/handlers/invoices/transition";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { readTakenInvoiceNumbers } from "@/api/lib/billing/invoice-number";
 import { INVOICE_NUMBER_DUPLICATE_REPAIR } from "@/api/lib/billing/invoice-number-duplicates";
+import { NUMBER_ALLOCATION_OWNER_BACKFILL } from "@/api/lib/billing/number-allocation-owner-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -339,6 +340,48 @@ if (!databaseUrl || !runPostgres) {
           await INVOICE_NUMBER_DUPLICATE_REPAIR.readCompletion(connection),
       );
 
+    type CorrectedPair = {
+      originalId: SafeId<"invoice">;
+      creditNoteId: SafeId<"invoice">;
+    };
+    /** Runs the repair of both beside an operation on the credit note. */
+    const expectOneInvoiceHeld = async (
+      { repair }: Pick<typeof INVOICE_NUMBER_DUPLICATE_REPAIR, "repair">,
+      { originalId, creditNoteId }: CorrectedPair,
+      whileItWaits: () => Promise<unknown> = async () => undefined,
+    ) => {
+      // The repair takes ids in order, so it reaches the original first.
+      expect(originalId < creditNoteId).toBe(true);
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient().sql;
+        const holder = openClient();
+        const holdingPid = await pidOf(holder.sql);
+        await withRepairSession(async ({ connection, pid: waitingPid }) => {
+          const pending: Promise<unknown>[] = [];
+          try {
+            await holder.db.transaction(async (tx) => {
+              const row = (id: SafeId<"invoice">) =>
+                tx
+                  .select({ id: invoices.id })
+                  .from(invoices)
+                  .where(eq(invoices.id, id));
+              // The order of an operation on a credit note.
+              await row(creditNoteId).for("update");
+              pending.push(repair(connection));
+              await waitForBlockedPid(observer, { waitingPid, holdingPid });
+              expect(
+                await row(originalId).for("update", { noWait: true }),
+              ).toHaveLength(1);
+              await whileItWaits();
+            });
+            expect(await Promise.all(pending)).toEqual([{ type: "complete" }]);
+          } finally {
+            await Promise.allSettled(pending);
+          }
+        });
+      });
+    };
+
     test("an issue waits for another one under its seller, and then sees its number", async () => {
       const firm = await seedFirm();
       const { secondMatter } = firm;
@@ -423,40 +466,91 @@ if (!databaseUrl || !runPostgres) {
         }),
         originalInvoiceId: original.id,
       };
-      // The repair takes ids in order, so it reaches the original first.
-      expect(original.id < creditNote.id).toBe(true);
       await db.insert(invoices).values(original);
       await db.insert(invoices).values(creditNote);
-      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-        const observer = openClient().sql;
-        const holder = openClient();
-        const holdingPid = await pidOf(holder.sql);
-        await withRepairSession(async ({ connection, pid: waitingPid }) => {
-          const pending: Promise<unknown>[] = [];
-          try {
-            await holder.db.transaction(async (tx) => {
-              const row = (id: SafeId<"invoice">) =>
-                tx
-                  .select({ id: invoices.id })
-                  .from(invoices)
-                  .where(eq(invoices.id, id));
-              // The order of an operation on a credit note.
-              await row(creditNote.id).for("update");
-              pending.push(INVOICE_NUMBER_DUPLICATE_REPAIR.repair(connection));
-              await waitForBlockedPid(observer, { waitingPid, holdingPid });
-              expect(
-                await row(original.id).for("update", { noWait: true }),
-              ).toHaveLength(1);
-            });
-            expect(await Promise.all(pending)).toEqual([{ type: "complete" }]);
-          } finally {
-            await Promise.allSettled(pending);
-          }
-        });
+      await expectOneInvoiceHeld(INVOICE_NUMBER_DUPLICATE_REPAIR, {
+        originalId: original.id,
+        creditNoteId: creditNote.id,
       });
       expect(
         await Promise.all([original.id, creditNote.id].map(stored)),
       ).toMatchObject([{ numberDuplicate: true }, { numberDuplicate: true }]);
+    });
+
+    /** Links the numbers O2 and C2 while the credit note C2 is held. */
+    const linkAllocatedPair = async (
+      whileItWaits?: (firm: Firm) => Promise<unknown>,
+    ) => {
+      const firm = await seedFirm();
+      const issuedAt = new Date(Date.UTC(2026, 8, 1));
+      const originalId = await seedInvoice(firm, { number: "O2", issuedAt });
+      const creditNote = {
+        ...invoiceRow(firm, {
+          number: "C2",
+          documentType: "credit_note",
+          issuedAt,
+        }),
+        originalInvoiceId: originalId,
+      };
+      await db.insert(invoices).values(creditNote);
+      const allocated = [
+        { documentType: "invoice", number: "O2" },
+        { documentType: "credit_note", number: "C2" },
+      ] as const;
+      await firm.scoped(
+        async (tx) =>
+          await tx.insert(numberSeriesAllocations).values(
+            allocated.map((allocation) => ({
+              ...allocation,
+              organizationId: firm.orgId,
+              seriesId: firm.series,
+              issuedAt,
+            })),
+          ),
+      );
+      await expectOneInvoiceHeld(
+        NUMBER_ALLOCATION_OWNER_BACKFILL,
+        { originalId, creditNoteId: creditNote.id },
+        async () => await whileItWaits?.(firm),
+      );
+      const linked = await firm.scoped(
+        async (tx) =>
+          await tx
+            .select({
+              number: numberSeriesAllocations.number,
+              invoiceId: numberSeriesAllocations.invoiceId,
+            })
+            .from(numberSeriesAllocations)
+            .where(eq(numberSeriesAllocations.organizationId, firm.orgId)),
+      );
+      return {
+        links: new Map(linked.map((row) => [row.number, row.invoiceId])),
+        originalId,
+        creditNoteId: creditNote.id,
+      };
+    };
+
+    test("linking allocated numbers never holds an invoice while it waits for its credit note", async () => {
+      const { links, originalId, creditNoteId } = await linkAllocatedPair();
+      expect(links).toEqual(
+        new Map([
+          ["O2", originalId],
+          ["C2", creditNoteId],
+        ]),
+      );
+    });
+
+    test("a number that a second invoice takes while the repair waits is linked to neither", async () => {
+      const { links, originalId } = await linkAllocatedPair(
+        async (firm) =>
+          await seedInvoice(firm, { number: "C2", matter: firm.secondMatter }),
+      );
+      expect(links).toEqual(
+        new Map([
+          ["O2", originalId],
+          ["C2", null],
+        ]),
+      );
     });
 
     test("an invoice that becomes the only one of its number while the repair waits stays unmarked, and the next is still marked", async () => {

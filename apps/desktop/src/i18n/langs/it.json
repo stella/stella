@@ -443,6 +443,7 @@
     "writeDescription": "Inserisci una descrizione per questa voce."
   },
   "agentSubscriptions": {
+    "actions": "Azioni per {name}",
     "antigravity": {
       "checkAgain": "Controlla di nuovo",
       "checkFailed": "Non è stato possibile verificare l’accesso. Riprova tra un momento.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Completamento dell’accesso…",
     "install": {
       "activeStays": "La versione {version} resta in uso.",
+      "cancel": "Annulla installazione",
       "downloading": "Download di {name} {version}: {percent}%",
       "failure": {
         "download": "Non è stato possibile scaricare {name}. Controlla la connessione a Internet e riprova.",
@@ -509,8 +511,7 @@
       "verifying": "Verifica di {name} {version}"
     },
     "manageUsage": "Gestisci l’utilizzo",
-    "needsReconnect": "La connessione a ChatGPT è scaduta. Accedi di nuovo per continuare a usare il tuo piano.",
-    "notSignedIn": "Accesso non effettuato",
+    "needsReconnect": "Sessione scaduta. Accedi di nuovo.",
     "notice": {
       "actionFailed": "Operazione non riuscita. Riprova.",
       "pasteRejected": "Questo indirizzo non appartiene all’accesso in corso. Copia l’indirizzo completo dalla scheda del browser che si è aperta.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Se dopo l’accesso il browser mostra una pagina di errore, copia il suo indirizzo e incollalo qui.",
     "pasteSubmit": "Completa l’accesso",
-    "sectionDescription": "Usa i tuoi piani AI per gli agenti locali in stella. L’utilizzo viene conteggiato su ciascun piano, separatamente dal tuo abbonamento a stella.",
+    "sectionDescription": "Gli agenti locali usano i tuoi piani AI. L’uso viene scalato da ciascun piano, non dal tuo abbonamento a stella.",
     "signIn": "Accedi",
     "signOut": "Esci",
     "signedIn": "Accesso effettuato",
-    "signedInAs": "Accesso effettuato come {email}",
     "signingIn": "Completa l’accesso nel browser.",
     "title": "Abbonamenti AI",
     "useDifferentAccount": "Usa un altro account"
@@ -723,7 +723,7 @@
     "searchOptionsReset": "Reimposta le opzioni di ricerca",
     "searchPlaceholder": "Cerca nella cronologia degli appunti",
     "selectionCount": "{count, plural, one {# elemento selezionato} other {# elementi selezionati}}",
-    "shorterRetentionConfirmation": "Gli elementi più vecchi del nuovo periodo vengono eliminati subito. Quelli con un nome, in un gruppo o conservati da un gruppo eliminato restano. L’operazione non può essere annullata.",
+    "shorterRetentionConfirmation": "Gli elementi più vecchi del nuovo periodo vengono eliminati subito. Restano gli elementi a cui dai un nome, che inserisci in un gruppo o che conservi quando elimini un gruppo. L’operazione non può essere annullata.",
     "showInRecordings": "Mostra nelle registrazioni",
     "strikethrough": "Barrato",
     "timeline": "Cronologia degli appunti",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Sposta su",
     "recordingsDescription": "Consenti a schermate, registrazioni e condivisione dello schermo di mostrare gli appunti.",
     "reorderGroup": "Sposta {name}",
-    "retentionDescription": "Gli elementi meno recenti vengono eliminati. Gli elementi in un gruppo vengono conservati."
+    "retentionDescription": "Gli elementi meno recenti vengono eliminati. Restano gli elementi a cui dai un nome, che inserisci in un gruppo o che conservi quando elimini un gruppo."
   },
   "dialog": {
     "accountEmail": "Account",
@@ -1071,6 +1071,7 @@
     },
     "holdKey": {
       "description": "Le altre scorciatoie con questo tasto continuano a funzionare.",
+      "keyboardAction": "Nelle impostazioni Tastiera, scegli «Nessuna azione» per {shortcut}.",
       "openKeyboardSettings": "Apri le impostazioni Tastiera",
       "right": "{key} destro",
       "systemRespondsMac": "Anche macOS usa {shortcut}, ad esempio per le emoji. Imposta «Nessuna azione» nelle impostazioni Tastiera.",
@@ -1078,6 +1079,7 @@
       "unavailable": "stella non può rilevare {shortcut} su questo computer. Scegli un altro tasto.",
       "waiting": "stella rileverà {shortcut} non appena avrà l’accesso Accessibilità."
     },
+    "holdToSpeak": "Tieni premuto <key>{shortcut}</key> e parla.",
     "instructionPhrases": {
       "description": "Verso la fine di una dettatura, pronuncia una di queste frasi e poi come scrivere il testo, per esempio «rendilo più formale». La pulizia segue l’istruzione solo per quella dettatura. L’istruzione non viene mai digitata e, con la pulizia disattivata, viene tralasciata.",
       "phrases": "Frasi che avviano un’istruzione",
@@ -1229,6 +1231,7 @@
     "transcribeRecording": {
       "description": "Trasforma in testo una nota vocale o una riunione fino a 4 ore.",
       "failed": "Non è stato possibile aprire la finestra. Riprova.",
+      "limit": "Fino a quattro ore.",
       "open": "Apri",
       "title": "Trascrivi una registrazione"
     },

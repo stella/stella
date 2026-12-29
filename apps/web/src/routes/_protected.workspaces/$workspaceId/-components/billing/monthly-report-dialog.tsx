@@ -10,6 +10,7 @@ import {
   type InvoiceReportFormat,
 } from "@stll/api-contract/invoice-report";
 import { invoicePaymentDays } from "@stll/invoicing/payment-amounts";
+import { parsePlainDate } from "@stll/time";
 import {
   Accordion,
   AccordionItem,
@@ -118,11 +119,26 @@ const reconcileReport = (report: InvoiceReport) => {
     const payments = invoicePaymentDays(group.payments);
     if (
       !payments ||
+      !Array.isArray(group.legacySettlements) ||
       payments.days.some(({ paidOn }) => paidOn.slice(0, 7) !== report.month) ||
       payments.received !== group.received ||
       payments.refunded !== group.refunded
     ) {
       return null;
+    }
+    const ids = new Set(group.payments.map(({ id }) => id));
+    for (const { id, recordDate, amount } of group.legacySettlements) {
+      if (
+        !id ||
+        ids.has(id) ||
+        !Number.isSafeInteger(amount) ||
+        amount === 0 ||
+        !parsePlainDate(recordDate) ||
+        recordDate.slice(0, 7) !== report.month
+      ) {
+        return null;
+      }
+      ids.add(id);
     }
     groups.push({ ...group, paymentSummary: payments });
   }
@@ -541,6 +557,39 @@ const ReportGroup = ({
                       <TableCell dir="auto">{payment.reference}</TableCell>
                       <TableCell numeric align="end">
                         {money(payment.amount)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </AccordionPanel>
+          </AccordionItem>
+        </Accordion>
+      )}
+      {group.legacySettlements.length > 0 && (
+        <Accordion>
+          <AccordionItem value="legacy">
+            <AccordionTrigger size="compact">
+              {t("billing.accountant.legacySettlements")} (
+              {formatter.number(group.legacySettlements.length)})
+            </AccordionTrigger>
+            <AccordionPanel size="compact">
+              <p>{t("billing.accountant.legacyHint")}</p>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("billing.numberSeries.invoice")}</TableHead>
+                    <TableHead>{t("billing.accountant.recordDate")}</TableHead>
+                    <TableHead align="end">{t("billing.amount")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {group.legacySettlements.map((entry) => (
+                    <TableRow key={entry.id}>
+                      <TableCell dir="auto">{entry.number}</TableCell>
+                      <TableCell>{date(entry.recordDate)}</TableCell>
+                      <TableCell numeric align="end">
+                        {money(entry.amount)}
                       </TableCell>
                     </TableRow>
                   ))}

@@ -443,6 +443,7 @@
     "writeDescription": "Introduzca una descripción para este registro."
   },
   "agentSubscriptions": {
+    "actions": "Acciones de {name}",
     "antigravity": {
       "checkAgain": "Comprobar de nuevo",
       "checkFailed": "No se pudo comprobar el inicio de sesión. Vuelve a comprobarlo en un momento.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Finalizando el inicio de sesión…",
     "install": {
       "activeStays": "Se sigue usando la versión {version}.",
+      "cancel": "Cancelar instalación",
       "downloading": "Descargando {name} {version}: {percent} %",
       "failure": {
         "download": "No se pudo descargar {name}. Comprueba tu conexión a internet e inténtalo de nuevo.",
@@ -509,8 +511,7 @@
       "verifying": "Comprobando {name} {version}"
     },
     "manageUsage": "Gestionar uso",
-    "needsReconnect": "Tu conexión con ChatGPT ha caducado. Vuelve a iniciar sesión para seguir usando tu plan.",
-    "notSignedIn": "Sin sesión iniciada",
+    "needsReconnect": "Sesión caducada. Vuelve a iniciar sesión.",
     "notice": {
       "actionFailed": "No ha funcionado. Inténtalo de nuevo.",
       "pasteRejected": "Esta dirección no corresponde al inicio de sesión actual. Copia la dirección completa de la pestaña del navegador que se abrió.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Si el navegador muestra una página de error después de iniciar sesión, copia su dirección y pégala aquí.",
     "pasteSubmit": "Terminar inicio de sesión",
-    "sectionDescription": "Usa tus propios planes de IA para los agentes locales de stella. El uso se descuenta de cada plan, aparte de tu suscripción a stella.",
+    "sectionDescription": "Los agentes locales usan tus planes de IA. El uso se descuenta de cada plan, no de tu suscripción a stella.",
     "signIn": "Iniciar sesión",
     "signOut": "Cerrar sesión",
     "signedIn": "Sesión iniciada",
-    "signedInAs": "Sesión iniciada como {email}",
     "signingIn": "Termina de iniciar sesión en tu navegador.",
     "title": "Suscripciones de IA",
     "useDifferentAccount": "Usar otra cuenta"
@@ -723,7 +723,7 @@
     "searchOptionsReset": "Restablecer opciones de búsqueda",
     "searchPlaceholder": "Buscar en el historial del portapapeles",
     "selectionCount": "{count, plural, one {# clip seleccionado} other {# clips seleccionados}}",
-    "shorterRetentionConfirmation": "Los elementos anteriores al nuevo periodo se eliminan ahora. Los que tienen nombre, están en un grupo o se conservaron de un grupo eliminado permanecen. Esta acción no se puede deshacer.",
+    "shorterRetentionConfirmation": "Los elementos anteriores al nuevo periodo se eliminan ahora. Se conservan los recortes que nombres, añadas a un grupo o guardes al eliminar un grupo. Esta acción no se puede deshacer.",
     "showInRecordings": "Mostrar en grabaciones",
     "strikethrough": "Tachado",
     "timeline": "Cronología del portapapeles",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Mover arriba",
     "recordingsDescription": "Permite que las capturas de pantalla, las grabaciones y la pantalla compartida muestren el portapapeles.",
     "reorderGroup": "Reordenar {name}",
-    "retentionDescription": "Los recortes más antiguos se eliminan. Los recortes de un grupo se conservan."
+    "retentionDescription": "Los recortes más antiguos se eliminan. Se conservan los recortes que nombres, añadas a un grupo o guardes al eliminar un grupo."
   },
   "dialog": {
     "accountEmail": "Cuenta",
@@ -1071,6 +1071,7 @@
     },
     "holdKey": {
       "description": "Los demás atajos que usan esta tecla siguen funcionando.",
+      "keyboardAction": "En los ajustes de Teclado, elige «No hacer nada» para {shortcut}.",
       "openKeyboardSettings": "Abrir ajustes de Teclado",
       "right": "{key} derecha",
       "systemRespondsMac": "macOS también usa {shortcut}, por ejemplo para los emojis. Elija «No hacer nada» en los ajustes de Teclado.",
@@ -1078,6 +1079,7 @@
       "unavailable": "stella no puede detectar {shortcut} en este ordenador. Elige otra tecla.",
       "waiting": "stella detecta {shortcut} en cuanto tiene acceso a Accesibilidad."
     },
+    "holdToSpeak": "Mantén pulsado <key>{shortcut}</key> y habla.",
     "instructionPhrases": {
       "description": "Al final de un dictado, diga una de estas frases y luego cómo escribir el texto, por ejemplo «más formal». La corrección la sigue solo en ese dictado. Nunca se escribe y, con la corrección desactivada, se omite.",
       "phrases": "Frases que inician una instrucción",
@@ -1229,6 +1231,7 @@
     "transcribeRecording": {
       "description": "Convierte en texto una nota de voz o una reunión de hasta 4 horas.",
       "failed": "No se pudo abrir la ventana. Inténtalo de nuevo.",
+      "limit": "Hasta cuatro horas.",
       "open": "Abrir",
       "title": "Transcribir una grabación"
     },

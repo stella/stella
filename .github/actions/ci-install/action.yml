@@ -1,5 +1,5 @@
 name: Install scoped Bun dependencies
-description: Restore a sealed scope-specific package store and run one frozen install.
+description: Run one frozen install, from a sealed scope-specific package store where restoring one is faster.
 inputs:
   flags:
     description: Ordered JSON array of frozen install flags and filters.
@@ -32,8 +32,23 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Derive complete install-store identity
+      id: identity
+      shell: bash
+      env:
+        STELLA_CI_INSTALL_FLAGS: ${{ inputs.flags }}
+      run: |
+        bun scripts/ci-install-store.ts key >> "$GITHUB_OUTPUT"
+        key=$(bun scripts/ci-install-store.ts key | sed -n 's/^key=//p')
+        if [[ -z "$key" ]]; then
+          echo "::error title=install-store-identity::kind=infra class=install-store-identity Missing install-store key"
+          exit 1
+        fi
+        echo "artifact-id=$(bun -e 'console.log(crypto.randomUUID())')" >> "$GITHUB_OUTPUT"
+        echo "start=$(bun -e 'console.log(Date.now())')" >> "$GITHUB_OUTPUT"
     - name: Require zstd for install-store archives
       id: compression
+      if: steps.identity.outputs.archive == 'cached'
       continue-on-error: true
       shell: bash
       run: |
@@ -53,20 +68,6 @@ runs:
           echo "::warning title=install-store-compression::zstd unavailable; skipping install-store cache."
           exit 1
         fi
-    - name: Derive complete install-store identity
-      id: identity
-      shell: bash
-      env:
-        STELLA_CI_INSTALL_FLAGS: ${{ inputs.flags }}
-      run: |
-        bun scripts/ci-install-store.ts key >> "$GITHUB_OUTPUT"
-        key=$(bun scripts/ci-install-store.ts key | sed -n 's/^key=//p')
-        if [[ -z "$key" ]]; then
-          echo "::error title=install-store-identity::kind=infra class=install-store-identity Missing install-store key"
-          exit 1
-        fi
-        echo "artifact-id=$(bun -e 'console.log(crypto.randomUUID())')" >> "$GITHUB_OUTPUT"
-        echo "start=$(bun -e 'console.log(Date.now())')" >> "$GITHUB_OUTPUT"
     - name: Alias the hosted work directory inside job containers
       if: steps.identity.outputs.alias-link != ''
       shell: bash

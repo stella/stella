@@ -443,6 +443,7 @@
     "writeDescription": "Zadajte opis tohto záznamu."
   },
   "agentSubscriptions": {
+    "actions": "Akcie pre {name}",
     "antigravity": {
       "checkAgain": "Skontrolovať znova",
       "checkFailed": "Prihlásenie sa nepodarilo overiť. O chvíľu to skontrolujte znova.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Dokončuje sa prihlásenie…",
     "install": {
       "activeStays": "Naďalej sa používa verzia {version}.",
+      "cancel": "Zrušiť inštaláciu",
       "downloading": "Sťahovanie {name} {version}: {percent} %",
       "failure": {
         "download": "{name} sa nepodarilo stiahnuť. Skontrolujte pripojenie na internet a skúste to znova.",
@@ -509,8 +511,7 @@
       "verifying": "Kontrola {name} {version}"
     },
     "manageUsage": "Spravovať využitie",
-    "needsReconnect": "Pripojenie k ChatGPT vypršalo. Prihláste sa znova, aby ste mohli plán ďalej používať.",
-    "notSignedIn": "Neprihlásené",
+    "needsReconnect": "Platnosť vypršala. Prihláste sa znova.",
     "notice": {
       "actionFailed": "Nepodarilo sa to. Skúste to znova.",
       "pasteRejected": "Táto adresa nepatrí k aktuálnemu prihláseniu. Skopírujte celú adresu z karty prehliadača, ktorá sa otvorila.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Ak prehliadač po prihlásení zobrazí chybovú stránku, skopírujte jej adresu a vložte ju sem.",
     "pasteSubmit": "Dokončiť prihlásenie",
-    "sectionDescription": "Lokálni agenti v aplikácii stella môžu využívať vaše vlastné plány AI. Využitie sa započítava do daného plánu, oddelene od predplatného aplikácie stella.",
+    "sectionDescription": "Lokálni agenti používajú vaše plány AI. Využitie sa počíta do príslušného plánu, nie do predplatného stella.",
     "signIn": "Prihlásiť sa",
     "signOut": "Odhlásiť sa",
     "signedIn": "Prihlásené",
-    "signedInAs": "Prihlásené ako {email}",
     "signingIn": "Dokončite prihlásenie v prehliadači.",
     "title": "Predplatné AI",
     "useDifferentAccount": "Použiť iný účet"
@@ -723,7 +723,7 @@
     "searchOptionsReset": "Obnoviť možnosti vyhľadávania",
     "searchPlaceholder": "Hľadať v histórii schránky",
     "selectionCount": "{count, plural, one {# vybraný klip} few {# vybrané klipy} other {# vybraných klipov}}",
-    "shorterRetentionConfirmation": "Položky staršie ako nové obdobie sa hneď odstránia. Pomenované položky, položky v skupine a položky ponechané z odstránenej skupiny zostanú. Túto akciu nemožno vrátiť späť.",
+    "shorterRetentionConfirmation": "Položky staršie ako nové obdobie sa hneď odstránia. Zostanú výstrižky, ktoré pomenujete, zaradíte do skupiny alebo si ponecháte pri odstránení skupiny. Túto akciu nemožno vrátiť späť.",
     "showInRecordings": "Zobraziť v nahrávkach",
     "strikethrough": "Prečiarknuté",
     "timeline": "Časová os schránky",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Posunúť nahor",
     "recordingsDescription": "Umožní zobraziť schránku na snímkach obrazovky, v nahrávkach a pri zdieľaní obrazovky.",
     "reorderGroup": "Zmeniť poradie skupiny {name}",
-    "retentionDescription": "Staršie výstrižky sa mažú. Výstrižky v skupine zostávajú."
+    "retentionDescription": "Staršie výstrižky sa mažú. Zostanú výstrižky, ktoré pomenujete, zaradíte do skupiny alebo si ponecháte pri odstránení skupiny."
   },
   "dialog": {
     "accountEmail": "Účet",
@@ -1071,6 +1071,7 @@
     },
     "holdKey": {
       "description": "Ostatné skratky s týmto klávesom fungujú ďalej.",
+      "keyboardAction": "V nastaveniach Klávesnice vyberte pre {shortcut} možnosť „Neurobí nič“.",
       "openKeyboardSettings": "Otvoriť nastavenia Klávesnice",
       "right": "Pravý {key}",
       "systemRespondsMac": "{shortcut} používa aj macOS, napríklad na emoji. V nastaveniach Klávesnice vyberte „Neurobí nič“.",
@@ -1078,6 +1079,7 @@
       "unavailable": "stella na tomto počítači nemôže sledovať {shortcut}. Vyberte iný kláves.",
       "waiting": "stella zaznamená {shortcut}, keď bude mať prístup k Prístupnosti."
     },
+    "holdToSpeak": "Podržte <key>{shortcut}</key> a hovorte.",
     "instructionPhrases": {
       "description": "Na konci diktovania povedzte jednu z týchto fráz a potom, ako text napísať, napríklad „formálnejšie“. Úprava sa ním riadi len pri tomto diktovaní. Pokyn sa nikdy nenapíše, a keď je úprava vypnutá, vynechá sa.",
       "phrases": "Frázy, ktorými sa začína pokyn",
@@ -1229,6 +1231,7 @@
     "transcribeRecording": {
       "description": "Hlasovú poznámku alebo rokovanie do 4 hodín prevedie na text.",
       "failed": "Okno sa nepodarilo otvoriť. Skúste to znova.",
+      "limit": "Najviac štyri hodiny.",
       "open": "Otvoriť",
       "title": "Prepísať nahrávku"
     },

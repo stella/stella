@@ -250,3 +250,25 @@ for (const platform of ["mac", "windows"] as const) {
     });
   }
 }
+
+test("dictation phrase help opens from the keyboard without changing the setting", async ({
+  page,
+}) => {
+  await openSettingsWindow(page, "dictation", {
+    language: "en",
+    platform: "mac",
+    scheme: "light",
+  });
+  const name = "Finish by voice";
+  const toggle = page.getByRole("switch", { name, exact: true });
+  const help = page.getByRole("button", { name, exact: true });
+  await expect(toggle).toHaveAccessibleDescription(/One phrase per line/u);
+  await help.focus();
+  await page.keyboard.press("Enter");
+  const card = page.locator("[data-slot=dotted-detail-card]");
+  await expect(card).toContainText("One phrase per line");
+  await page.keyboard.press("Escape");
+  await expect(card).toBeHidden();
+  await expect(help).toBeFocused();
+  await expect(toggle).toBeChecked();
+});

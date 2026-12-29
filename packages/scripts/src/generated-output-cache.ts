@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   utimesSync,
@@ -24,6 +25,10 @@ const cacheManifestSchema = v.record(
   v.string(),
   v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u)),
 );
+const outputRecordSchema = v.strictObject({
+  identity: v.string(),
+  files: cacheManifestSchema,
+});
 const GENERATED_OUTPUT_CACHE_IDENTITY_LIMIT = 2;
 const ATOMIC_GENERATED_FILE_TEMP_SUFFIX =
   /\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/u;
@@ -62,9 +67,8 @@ const gitIgnoredPredicate = (root: string): ((file: string) => boolean) => {
 const generationLockPath = (root: string, name: string) =>
   path.join(root, ".cache/generated-output", `${name}.sqlite`);
 
-// A generator removes its outputs before it writes the new ones. A check that
-// reads them while another process may generate holds the generator's lock, so
-// it sees one complete set.
+// Outputs change one file at a time. A check that reads them while another
+// process may generate holds the generator's lock, so it sees one complete set.
 export const withGeneratedOutputsAtRest = async <T>(
   { root, name }: { root: string; name: string },
   read: () => Promise<T>,
@@ -79,13 +83,134 @@ export const withGeneratedOutputsAtRest = async <T>(
   return result.value;
 };
 
+type OutputGenerator =
+  | {
+      /** Writes the outputs in place, after the old ones were removed. */
+      generate: () => Promise<void>;
+    }
+  | {
+      /**
+       * Writes the outputs under another root. The current outputs stay
+       * readable meanwhile, and only files that differ are replaced.
+       */
+      generateInto: (outputRoot: string) => Promise<void>;
+    };
+
 type GeneratedOutputCacheOptions = {
   root: string;
   name: string;
   environment: string;
   inputs: readonly string[];
   outputs: readonly string[];
-  generate: () => Promise<void>;
+  /**
+   * Repository path of a record that travels with the outputs. It names the
+   * inputs and the hash of each output, so outputs restored without the local
+   * store are recognized and kept.
+   */
+  record?: string;
+} & OutputGenerator;
+
+type Artifact = { file: string; bytes: Uint8Array };
+
+/** Copies outputs into the local store and returns the hash of each. */
+const storeArtifacts = (store: string, artifacts: readonly Artifact[]) => {
+  for (const { file, bytes } of artifacts) {
+    const destination = path.join(store, file);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    writeFileSync(destination, bytes);
+  }
+  return Object.fromEntries(
+    artifacts.map(({ file, bytes }) => [file, sha256Hex(bytes)]),
+  );
+};
+
+type OutputFilesOptions = {
+  root: string;
+  staging: string;
+  record: string | undefined;
+  scanOutputs: () => string[];
+};
+
+/** Puts finished outputs and their record in place, and recognizes them. */
+const outputFiles = ({
+  root,
+  staging,
+  record,
+  scanOutputs,
+}: OutputFilesOptions) => {
+  const place = (file: string, bytes: Uint8Array | string) => {
+    const destination = path.join(root, file);
+    if (
+      existsSync(destination) &&
+      sha256Hex(readFileSync(destination)) === sha256Hex(bytes)
+    ) {
+      return;
+    }
+    const staged = path.join(staging, "place");
+    mkdirSync(staging, { recursive: true });
+    writeFileSync(staged, bytes);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    renameSync(staged, destination);
+  };
+  // Replaces what differs and removes what is no longer an output last. Files
+  // in subdirectories come first: an index never names a missing part.
+  const install = (artifacts: readonly Artifact[]) => {
+    const depth = (file: string) => file.replaceAll(/[^/]/gu, "").length;
+    for (const { file, bytes } of artifacts.toSorted(
+      (left, right) => depth(right.file) - depth(left.file),
+    )) {
+      place(file, bytes);
+    }
+    const current = new Set(artifacts.map(({ file }) => file));
+    for (const file of scanOutputs()) {
+      if (!current.has(file)) {
+        rmSync(path.join(root, file));
+      }
+    }
+  };
+  const writeRecord = (identity: string, files: Record<string, string>) => {
+    if (record !== undefined) {
+      place(record, JSON.stringify({ identity, files }));
+    }
+  };
+  const recordHolds = (identity: string) => {
+    if (record === undefined) {
+      return false;
+    }
+    const read = Result.try(() =>
+      v.parse(
+        outputRecordSchema,
+        JSON.parse(readFileSync(path.join(root, record), "utf-8")),
+      ),
+    );
+    if (read.isErr() || read.value.identity !== identity) {
+      return false;
+    }
+    const { files } = read.value;
+    const present = scanOutputs();
+    return (
+      present.length > 0 &&
+      present.length === Object.keys(files).length &&
+      present.every(
+        (file) =>
+          sha256Hex(readFileSync(path.join(root, file))) === files[file],
+      )
+    );
+  };
+  /** Returns the root that holds the new outputs. */
+  const runGenerator = async (generator: OutputGenerator) => {
+    if ("generateInto" in generator) {
+      const outputRoot = path.join(staging, "outputs");
+      await generator.generateInto(outputRoot);
+      return outputRoot;
+    }
+    for (const file of scanOutputs()) {
+      rmSync(path.join(root, file));
+    }
+    await generator.generate();
+    return root;
+  };
+  return { install, recordHolds, runGenerator, writeRecord };
 };
 
 export const withGeneratedOutputCache = async ({
@@ -94,13 +219,14 @@ export const withGeneratedOutputCache = async ({
   environment,
   inputs,
   outputs,
-  generate,
+  record,
+  ...generator
 }: GeneratedOutputCacheOptions) => {
-  const scan = (patterns: readonly string[]) =>
+  const scan = (patterns: readonly string[], cwd = root) =>
     [
       ...new Set(
         patterns.flatMap((pattern) => [
-          ...new Bun.Glob(pattern).scanSync({ cwd: root, onlyFiles: true }),
+          ...new Bun.Glob(pattern).scanSync({ cwd, onlyFiles: true }),
         ]),
       ),
     ].toSorted();
@@ -144,6 +270,14 @@ export const withGeneratedOutputCache = async ({
     return hash.digest("hex");
   };
   const cacheRoot = path.join(root, ".cache/generated-output", name);
+  // On the outputs' volume, so a finished file moves into place in one step.
+  const staging = path.join(cacheRoot, "staging");
+  const { install, recordHolds, runGenerator, writeRecord } = outputFiles({
+    root,
+    staging,
+    record,
+    scanOutputs: () => scan(outputs),
+  });
   const prune = (currentIdentity: string) => {
     const entries = readdirSync(cacheRoot, { withFileTypes: true });
     const successful: { identity: string; completedAt: number }[] = [];
@@ -204,89 +338,76 @@ export const withGeneratedOutputCache = async ({
   const result = await withGenerationLock({
     lockPath: generationLockPath(root, name),
     run: async () => {
-      // Hash under the lock: sources can change while another caller holds
-      // it, and a hash taken before waiting would restore stale outputs.
-      const identity = inputHash();
-      const cache = path.join(cacheRoot, identity);
-      const manifestPath = path.join(cache, "manifest.json");
-      if (await Bun.file(manifestPath).exists()) {
-        const manifest = v.parse(
-          cacheManifestSchema,
-          await Bun.file(manifestPath).json(),
-        );
-        const files = Object.keys(manifest);
-        if (
-          files.length === 0 ||
-          !files.every(
-            (file) =>
-              generated.some((glob) => glob.match(file)) &&
-              repoRelativePath(root, path.resolve(root, file)) === file,
-          )
-        ) {
-          panic("Invalid generated output cache inventory");
+      // An ended run can have left its files.
+      rmSync(staging, { recursive: true, force: true });
+      try {
+        // Hash under the lock: sources can change while another caller holds
+        // it, and a hash taken before waiting would restore stale outputs.
+        const identity = inputHash();
+        if (recordHolds(identity)) {
+          console.error(`${name}: current`);
+          return;
         }
-        const artifacts = files.map((file) => {
-          const bytes = readFileSync(path.join(cache, file));
-          if (sha256Hex(bytes) !== manifest[file]) {
-            panic(`Generated cache output differs: ${file}`);
-          }
-          return { file, bytes };
-        });
-        for (const file of scan(outputs)) {
-          if (!files.includes(file)) {
-            rmSync(path.join(root, file));
-          }
-        }
-        for (const { file, bytes } of artifacts) {
-          const destination = path.join(root, file);
+        const cache = path.join(cacheRoot, identity);
+        const manifestPath = path.join(cache, "manifest.json");
+        if (await Bun.file(manifestPath).exists()) {
+          const manifest = v.parse(
+            cacheManifestSchema,
+            await Bun.file(manifestPath).json(),
+          );
+          const files = Object.keys(manifest);
           if (
-            (await Bun.file(destination).exists()) &&
-            sha256Hex(readFileSync(destination)) === sha256Hex(bytes)
+            files.length === 0 ||
+            !files.every(
+              (file) =>
+                generated.some((glob) => glob.match(file)) &&
+                repoRelativePath(root, path.resolve(root, file)) === file,
+            )
           ) {
-            continue;
+            panic("Invalid generated output cache inventory");
           }
-          mkdirSync(path.dirname(destination), { recursive: true });
-          writeFileSync(destination, bytes);
+          const artifacts = files.map((file) => {
+            const bytes = readFileSync(path.join(cache, file));
+            if (sha256Hex(bytes) !== manifest[file]) {
+              panic(`Generated cache output differs: ${file}`);
+            }
+            return { file, bytes };
+          });
+          install(artifacts);
+          writeRecord(identity, manifest);
+          const now = new Date();
+          utimesSync(manifestPath, now, now);
+          prune(identity);
+          console.error(`${name}: cached`);
+          return;
         }
-        const now = new Date();
-        utimesSync(manifestPath, now, now);
+        const started = performance.now();
+        rmSync(cache, { recursive: true, force: true });
+        const outputRoot = await runGenerator(generator);
+        if (inputHash() !== identity) {
+          panic(`Generator ${name} changed its source inputs`);
+        }
+        const files = existsSync(outputRoot) ? scan(outputs, outputRoot) : [];
+        if (files.length === 0) {
+          panic(`Generator ${name} wrote no outputs`);
+        }
+        const artifacts = files.map((file) => ({
+          file,
+          bytes: readFileSync(path.join(outputRoot, file)),
+        }));
+        const manifest = storeArtifacts(cache, artifacts);
+        if (outputRoot !== root) {
+          install(artifacts);
+        }
+        writeFileSync(manifestPath, JSON.stringify(manifest));
+        writeRecord(identity, manifest);
         prune(identity);
-        console.error(`${name}: cached`);
-        return;
+        console.error(
+          `${name}: generated in ${Math.round(performance.now() - started)} ms`,
+        );
+      } finally {
+        rmSync(staging, { recursive: true, force: true });
       }
-      const started = performance.now();
-      rmSync(cache, { recursive: true, force: true });
-      for (const file of scan(outputs)) {
-        rmSync(path.join(root, file));
-      }
-      await generate();
-      if (inputHash() !== identity) {
-        panic(`Generator ${name} changed its source inputs`);
-      }
-      const files = scan(outputs);
-      if (files.length === 0) {
-        panic(`Generator ${name} wrote no outputs`);
-      }
-      for (const file of files) {
-        const destination = path.join(cache, file);
-        mkdirSync(path.dirname(destination), { recursive: true });
-        writeFileSync(destination, readFileSync(path.join(root, file)));
-      }
-      writeFileSync(
-        manifestPath,
-        JSON.stringify(
-          Object.fromEntries(
-            files.map((file) => [
-              file,
-              sha256Hex(readFileSync(path.join(root, file))),
-            ]),
-          ),
-        ),
-      );
-      prune(identity);
-      console.error(
-        `${name}: generated in ${Math.round(performance.now() - started)} ms`,
-      );
     },
   });
   if (result.isErr()) {

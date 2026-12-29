@@ -443,6 +443,7 @@
     "writeDescription": "Insira uma descrição para este registro."
   },
   "agentSubscriptions": {
+    "actions": "Ações para {name}",
     "antigravity": {
       "checkAgain": "Verificar novamente",
       "checkFailed": "Não foi possível verificar o login. Verifique de novo em instantes.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Concluindo o acesso…",
     "install": {
       "activeStays": "A versão {version} continua em uso.",
+      "cancel": "Cancelar instalação",
       "downloading": "Baixando o {name} {version}: {percent}%",
       "failure": {
         "download": "Não foi possível baixar o {name}. Verifique sua conexão com a internet e tente de novo.",
@@ -509,8 +511,7 @@
       "verifying": "Verificando o {name} {version}"
     },
     "manageUsage": "Gerenciar uso",
-    "needsReconnect": "Sua conexão com o ChatGPT expirou. Faça login de novo para continuar usando seu plano.",
-    "notSignedIn": "Não conectado",
+    "needsReconnect": "Sessão expirada. Entre de novo.",
     "notice": {
       "actionFailed": "Não funcionou. Tente de novo.",
       "pasteRejected": "Este endereço não é do login atual. Copie o endereço completo da guia do navegador que foi aberta.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Se o navegador mostrar uma página de erro depois do login, copie o endereço dela e cole aqui.",
     "pasteSubmit": "Concluir login",
-    "sectionDescription": "Use seus próprios planos de IA nos agentes locais da stella. O uso conta para cada plano, separado da sua assinatura da stella.",
+    "sectionDescription": "Os agentes locais usam seus planos de IA. O uso conta para cada plano, não para sua assinatura da stella.",
     "signIn": "Entrar",
     "signOut": "Sair",
     "signedIn": "Conectado",
-    "signedInAs": "Conectado como {email}",
     "signingIn": "Conclua o login no navegador.",
     "title": "Assinaturas de IA",
     "useDifferentAccount": "Usar outra conta"
@@ -723,7 +723,7 @@
     "searchOptionsReset": "Redefinir opções de pesquisa",
     "searchPlaceholder": "Pesquisar no histórico da área de transferência",
     "selectionCount": "{count, plural, one {# recorte selecionado} other {# recortes selecionados}}",
-    "shorterRetentionConfirmation": "Os itens mais antigos que o novo período são excluídos agora. Os que têm nome, estão em um grupo ou foram mantidos de um grupo excluído permanecem. Isso não pode ser desfeito.",
+    "shorterRetentionConfirmation": "Os itens mais antigos que o novo período são excluídos agora. Os recortes que você nomear, colocar em um grupo ou guardar ao excluir um grupo serão mantidos. Isso não pode ser desfeito.",
     "showInRecordings": "Mostrar em gravações de tela",
     "strikethrough": "Tachado",
     "timeline": "Linha do tempo da área de transferência",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Mover para cima",
     "recordingsDescription": "Permite que capturas de tela, gravações e o compartilhamento de tela mostrem a área de transferência.",
     "reorderGroup": "Reordenar {name}",
-    "retentionDescription": "Recortes mais antigos são excluídos. Recortes em um grupo são mantidos."
+    "retentionDescription": "Recortes mais antigos são excluídos. Os recortes que você nomear, colocar em um grupo ou guardar ao excluir um grupo serão mantidos."
   },
   "dialog": {
     "accountEmail": "Conta",
@@ -1071,6 +1071,7 @@
     },
     "holdKey": {
       "description": "Outros atalhos que usam esta tecla continuam funcionando.",
+      "keyboardAction": "Nos ajustes de Teclado, escolha “Não Fazer Nada” para {shortcut}.",
       "openKeyboardSettings": "Abrir ajustes de Teclado",
       "right": "{key} direita",
       "systemRespondsMac": "O macOS também usa {shortcut}, por exemplo para emojis. Escolha “Não Fazer Nada” nos ajustes de Teclado.",
@@ -1078,6 +1079,7 @@
       "unavailable": "stella não consegue detectar {shortcut} neste computador. Escolha outra tecla.",
       "waiting": "stella detecta {shortcut} assim que tiver acesso à Acessibilidade."
     },
+    "holdToSpeak": "Segure <key>{shortcut}</key> e fale.",
     "instructionPhrases": {
       "description": "No fim de um ditado, diga uma destas frases e depois como escrever o texto, por exemplo “mais formal”. A revisão a segue só nesse ditado. Ela nunca é digitada e, com a revisão desativada, é deixada de fora.",
       "phrases": "Frases que iniciam uma instrução",
@@ -1229,6 +1231,7 @@
     "transcribeRecording": {
       "description": "Converte em texto um memorando de voz ou uma reunião de até 4 horas.",
       "failed": "Não foi possível abrir a janela. Tente novamente.",
+      "limit": "Até quatro horas.",
       "open": "Abrir",
       "title": "Transcrever uma gravação"
     },
