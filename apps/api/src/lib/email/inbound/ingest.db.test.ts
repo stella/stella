@@ -970,9 +970,20 @@ if (!databaseUrl || !runPostgresTests) {
         ),
       );
       expect(decode(colleague)).not.toBe(decode(original));
+      const statuses = [];
       for (const raw of [original, colleague, original, colleague]) {
-        expect((await deliver(raw)).isOk()).toBe(true);
+        const outcome = await deliver(raw);
+        statuses.push(
+          outcome.isOk() ? outcome.value.map(({ status }) => status) : "failed",
+        );
       }
+      // The colleague's own words are new, though the original is there already.
+      expect(statuses).toEqual([
+        ["filed"],
+        ["filed"],
+        ["duplicate"],
+        ["duplicate"],
+      ]);
       const filed = (await records()).toSorted((left, right) =>
         compareCodeUnit(left.from.address, right.from.address),
       );
