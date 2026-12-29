@@ -7,6 +7,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { MatterIconLocaleProvider } from "@stll/ui/matter-icon";
 
 import { PendingTextIntlScope } from "@/components/pending-text";
+import { registerOpenWork } from "@/hooks/open-work";
 import { registerTypedText } from "@/hooks/typed-text";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import {
@@ -20,9 +21,21 @@ import {
 } from "@/i18n/i18n-store";
 import { intlErrorHandlers } from "@/i18n/intl-errors";
 import { useHydrationSafeTimeZone } from "@/i18n/time-zone";
+import { isPageHeld } from "@/lib/account/page-document";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 
-const holdDirtyForm = () => registerTypedText(() => true);
+const holdDirtyForm = () => {
+  const release = registerTypedText(() => true);
+  // Continuing from a held page replaces its document without closing the dialog.
+  const forget = registerOpenWork({
+    asks: "with-the-rest",
+    isUnsaved: isPageHeld,
+  });
+  return () => {
+    forget();
+    release();
+  };
+};
 
 export const DialogTranslations = ({ children }: PropsWithChildren) => {
   const t = useTranslations();

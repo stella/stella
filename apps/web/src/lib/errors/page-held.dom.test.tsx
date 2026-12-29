@@ -45,6 +45,7 @@ type SwitchAnswer =
   "opened" | "company" | "not-a-member" | "session-ended" | "lost";
 
 /** The browser's one session and what the server was asked to do in it. */
+let contactAnswer: Promise<undefined> | null = null;
 let listResponse: Promise<Response> | null = null;
 const server = {
   /** Null once the person has no organization open. */
@@ -144,6 +145,7 @@ globalThis.fetch = Object.assign(
         }
         server.contacts.set(server.open, await request.json());
         server.saved.push(server.open);
+        await contactAnswer;
         return Response.json({ id: "contact-1" });
       default:
         throw new TypeError(`Unexpected request: ${pathname}`);
@@ -171,8 +173,11 @@ const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { isTypedTextHeld } = await import("@/hooks/typed-text");
 const { Dialog } = await import("@stll/ui/dialog");
 const { Form } = await import("@stll/ui/form");
-const { registerOpenWork, registerOpenWorkQuestion } =
-  await import("@/hooks/open-work");
+const { OpenWorkQuestionHost } =
+  await import("@/routes/-open-work-question-host");
+const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { leaveOpenWork, settleBeforeSessionChange } =
+  await import("@/hooks/settle-open-work");
 const { leaveHeldPage } = await import("@/lib/account/page-document");
 const { claimPageForSession, installPageDocument } =
   await import("@/lib/account/page-document-install");
@@ -200,15 +205,20 @@ const CONTINUE = texts.continueIn.replace("{organization}", () => OTHER.name);
 
 const ContactForm = () => {
   const createContact = useCreateContact();
+  const [stored, setStored] = useState("");
+  const [open, setOpen] = useState(true);
   const [displayName, setDisplayName] = useState("");
   return (
     <DialogTranslations>
-      <Dialog open>
+      <Dialog open={open}>
         <Form
-          dirty={displayName !== ""}
+          dirty={displayName !== stored}
           onSubmit={(event) => {
             event.preventDefault();
-            createContact.mutate({ type: "person", displayName });
+            createContact.mutate(
+              { type: "person", displayName },
+              { onSuccess: () => setStored(displayName) },
+            );
           }}
         >
           <input
@@ -217,6 +227,9 @@ const ContactForm = () => {
             onChange={(event) => setDisplayName(event.target.value)}
             value={displayName}
           />
+          <button type="button" onClick={() => setOpen(false)}>
+            {messages.common.cancel}
+          </button>
           <button type="submit">{messages.common.save}</button>
         </Form>
       </Dialog>
@@ -231,6 +244,7 @@ let opened: string[] = [];
 afterEach(async () => {
   await act(async () => stellaToast.dismiss());
   cleanup();
+  await leaveOpenWork(async () => await Promise.resolve());
   for (const remove of uninstall) {
     remove();
   }
@@ -241,6 +255,7 @@ afterEach(async () => {
   server.sessionId = MEMBER_SESSION.session.id;
   server.contacts.clear();
   listResponse = null;
+  contactAnswer = null;
   server.switchAnswer = "opened";
   server.saved = [];
   threadReads.length = 0;
@@ -295,10 +310,11 @@ const openForm = ({
     installPageHeldNotice(queryClient, notice),
   ];
   claimPageForSession(queryClient);
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <ContactForm />
+        <OpenWorkQuestionHost />
         <ToastProvider closeLabel="Close notification" />
       </IntlProvider>
     </QueryClientProvider>,
@@ -318,7 +334,7 @@ const openForm = ({
     expect(server.contacts.has(OTHER.id)).toBe(false);
     expect(reload).not.toHaveBeenCalled();
   };
-  return { queryClient, readSession, save, expectStored };
+  return { queryClient, readSession, save, expectStored, unmount };
 };
 
 // The notice appears before its actions and organization names load.
@@ -682,39 +698,116 @@ test("a page nothing was saved on says whose it still is", async () => {
   expectTypedText();
 });
 
-test("continuing in the other organization opens a new document", async () => {
+const continueFrom = async (label: string) => {
+  const button = await screen.findByText(label);
+  await act(async () => fireEvent.click(button));
+};
+
+const destinations = [
+  { goal: "B", target: OTHER.id, button: CONTINUE },
+  { goal: "selection", target: null, button: messages.onboarding.continue },
+];
+test.each(
+  destinations.flatMap((destination) => [
+    { ...destination, answer: messages.common.goBackToEditing },
+    { ...destination, answer: messages.common.confirm },
+  ]),
+)(
+  "continuing to $goal asks once about the open dialog before $answer",
+  async ({ target, button, answer }) => {
+    const { readSession, unmount } = openForm();
+    server.open = target;
+    await readSession();
+    await continueFrom(button);
+    await waitFor(() =>
+      expect(opened.length > 0 || screen.queryByText(answer) !== null).toBe(
+        true,
+      ),
+    );
+    expect(opened).toEqual([]);
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    await continueFrom(answer);
+    if (answer === messages.common.goBackToEditing) {
+      await screen.findByText(button);
+      expect(opened).toEqual([]);
+      expectTypedText();
+      fireEvent.change(screen.getByLabelText("Name"), {
+        target: { value: "Edited" },
+      });
+      expect(screen.getByLabelText("Name")).toHaveProperty("value", "Edited");
+      return;
+    }
+    await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
+    expect(server.switches).toEqual([]);
+    unmount();
+    expect(isTypedTextHeld()).toBe(false);
+  },
+);
+
+test("one answer covers the dialog and other open work together", async () => {
   const { readSession } = openForm();
+  uninstall.push(holdUnsavedWork("chat-draft"));
   server.open = OTHER.id;
   await readSession();
-
-  fireEvent.click(await screen.findByText(CONTINUE));
-
+  await continueFrom(CONTINUE);
+  await continueFrom(messages.common.confirm);
   await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
-  expect(server.switches).toEqual([]);
 });
 
-test("whoever stays with open work keeps the page and its notice", async () => {
-  uninstall.push(
-    registerOpenWork({ asks: "with-the-rest", isUnsaved: () => true }),
-    registerOpenWorkQuestion({
-      ask: async () => await Promise.resolve("stay" as const),
-      showWait: () => () => undefined,
-    }),
-  );
-  const taken = uninstall;
-  const { readSession } = openForm();
-  uninstall.push(...taken);
+test.each(["cleared", "closed", "stored"])(
+  "a %s dialog can leave without a question",
+  async (state) => {
+    const { readSession, save } = openForm();
+    if (state === "cleared") {
+      fireEvent.change(screen.getByLabelText("Name"), {
+        target: { value: "" },
+      });
+    } else if (state === "closed") {
+      fireEvent.click(screen.getByText(messages.common.cancel));
+    } else {
+      await save();
+    }
+    await waitFor(() => expect(isTypedTextHeld()).toBe(false));
+    server.open = OTHER.id;
+    await readSession();
+    await continueFrom(CONTINUE);
+    await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
+  },
+);
+
+test("continuing waits for the contact already sent without sending twice", async () => {
+  const { readSession, expectStored } = openForm();
+  const answer = Promise.withResolvers<undefined>();
+  contactAnswer = answer.promise;
+  fireEvent.click(screen.getByText(messages.common.save));
+  await waitFor(() => expect(server.saved).toEqual([SHOWN.id]));
   server.open = OTHER.id;
   await readSession();
-
-  fireEvent.click(await screen.findByText(CONTINUE));
-  await act(async () => await Promise.resolve());
-
+  await continueFrom(CONTINUE);
   expect(opened).toEqual([]);
-  await screen.findByText(STILL_SHOWN);
-  expect(screen.getByText(CONTINUE)).toBeDefined();
-  expectTypedText();
+  try {
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  } finally {
+    await act(async () => answer.resolve(undefined));
+  }
+  await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
+  expect(server.saved).toEqual([SHOWN.id]);
+  expectStored();
 });
+
+test.each([{ kind: "organization" }, { kind: "sign-out" }] as const)(
+  "ordinary $kind keeps its existing settlement",
+  async ({ kind }) => {
+    openForm();
+    await act(async () => {
+      const outcome = await settleBeforeSessionChange(
+        async () => await Promise.resolve("changed"),
+        kind,
+      );
+      expect(outcome).toEqual({ type: "ran", result: "changed" });
+    });
+  },
+);
 
 test("a page nothing can be saved on any more keeps the text to be copied", async () => {
   const { readSession, save } = openForm();
@@ -732,7 +825,8 @@ test("a page nothing can be saved on any more keeps the text to be copied", asyn
   expectTypedText();
   expect(opened).toEqual([]);
 
-  fireEvent.click(screen.getByText(messages.onboarding.continue));
+  await continueFrom(messages.onboarding.continue);
+  await continueFrom(messages.common.confirm);
   await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   expect(server.switches).toEqual([]);
 });

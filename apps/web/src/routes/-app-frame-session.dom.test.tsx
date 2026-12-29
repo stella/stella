@@ -456,58 +456,60 @@ test.each([
   const mounted = await mount(<PasswordDialog />);
   const { queryClient } = mounted;
   fillPassword();
-  await act(async () => {
-    if (change === "sign-out here") {
-      const navigate = spyOn(mounted.appRouter, "navigate").mockImplementation(
-        async () => {
-          expect(document.documentElement.hidden).toBe(true);
-        },
-      );
-      try {
-        fireEvent.click(screen.getByText(messages.common.signOut));
-        await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
-        const destination = navigate.mock.calls.at(0)?.[0];
-        expect(destination?.to).toBe("/auth");
-        expect(destination?.reloadDocument).toBe(true);
-        expect(
-          requests.filter((path) => path === "/api/auth/sign-out"),
-        ).toHaveLength(1);
-        // A full document navigation disposes the old React root.
-        mounted.unmount();
-      } finally {
-        navigate.mockRestore();
-      }
-    } else if (change === "sign-out elsewhere") {
-      stored = null;
-      installed.push(
-        installSessionChangeListener(queryClient, {
-          listen: (signal) => {
-            signal(SESSION_CHANGE.signedOut);
-            return () => undefined;
-          },
-          onRestore: () => () => undefined,
-          isHidden: () => true,
-          onVisible: () => () => undefined,
-          endPage: endSessionPage,
-          reloadDocument: () => {
-            opened.push(PAGE);
-          },
-        }),
-      );
-    } else {
-      if (change === "another person") {
-        stored = memberSessionFor({
-          userId: "user_2",
-          locale: "en",
-          sessionId: "session_2",
-        });
-      } else {
-        await sendPageMove(async () => Response.json({ id: "org_2" }));
-        stored = sessionIn("org_2");
-      }
-      await rereadSession(mounted);
+  if (change === "sign-out here") {
+    const navigate = spyOn(mounted.appRouter, "navigate").mockImplementation(
+      async () => {
+        expect(document.documentElement.hidden).toBe(true);
+      },
+    );
+    try {
+      fireEvent.click(screen.getByText(messages.common.signOut));
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+      const destination = navigate.mock.calls.at(0)?.[0];
+      expect(destination?.to).toBe("/auth");
+      expect(destination?.reloadDocument).toBe(true);
+      expect(
+        requests.filter((path) => path === "/api/auth/sign-out"),
+      ).toHaveLength(1);
+      // A full document navigation disposes the old React root.
+      mounted.unmount();
+    } finally {
+      navigate.mockRestore();
     }
-  });
+  } else {
+    await act(async () => {
+      if (change === "sign-out elsewhere") {
+        stored = null;
+        installed.push(
+          installSessionChangeListener(queryClient, {
+            listen: (signal) => {
+              signal(SESSION_CHANGE.signedOut);
+              return () => undefined;
+            },
+            onRestore: () => () => undefined,
+            isHidden: () => true,
+            onVisible: () => () => undefined,
+            endPage: endSessionPage,
+            reloadDocument: () => {
+              opened.push(PAGE);
+            },
+          }),
+        );
+      } else {
+        if (change === "another person") {
+          stored = memberSessionFor({
+            userId: "user_2",
+            locale: "en",
+            sessionId: "session_2",
+          });
+        } else {
+          await sendPageMove(async () => Response.json({ id: "org_2" }));
+          stored = sessionIn("org_2");
+        }
+        await rereadSession(mounted);
+      }
+    });
+  }
   if (change.startsWith("sign-out")) {
     expect(document.documentElement.hidden).toBe(true);
   }
