@@ -1,0 +1,148 @@
+name: Rehearsal candidate proof
+"on":
+  push:
+    branches:
+      - proof/rehearsal-served-release
+permissions: {}
+defaults:
+  run:
+    shell: bash
+env:
+  GIT_CONFIG_COUNT: "3"
+  GIT_CONFIG_KEY_0: maintenance.auto
+  GIT_CONFIG_VALUE_0: "false"
+  GIT_CONFIG_KEY_1: gc.auto
+  GIT_CONFIG_VALUE_1: "0"
+  GIT_CONFIG_KEY_2: gc.autoDetach
+  GIT_CONFIG_VALUE_2: "false"
+  TURBO_CACHE: "local:rw,remote:r"
+  DB_LOAD_GATE_EBS_SIGNAL: disabled
+  DB_LOAD_GATE_BUSY_WINDOWS: "[]"
+  FORCE_COLOR: "0"
+jobs:
+  ci-plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      postgres: "${{ steps.images.outputs.postgres }}"
+      redis: "${{ steps.images.outputs.redis }}"
+    steps:
+      - name: Checkout
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          persist-credentials: false
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - id: images
+        run: 'bun scripts/ci-service-images.ts --resolve >> "$GITHUB_OUTPUT"'
+  migration-upgrade-rehearsal:
+    needs: ci-plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 105
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          persist-credentials: false
+          filter: ""
+          submodules: true
+          ref: "${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}"
+      - name: Checkout workflow actions
+        timeout-minutes: 3
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          ref: "${{ github.workflow_sha }}"
+          path: .git/workflow-actions
+          persist-credentials: false
+          first-attempt-timeout-seconds: "50"
+          second-attempt-timeout-seconds: "50"
+          sparse-checkout: ".github/actions\npackages/sha256/src/node.ts\nscripts/ci-store-save.ts\nscripts/retry.sh\n"
+          sparse-checkout-cone-mode: false
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - name: Install dependencies
+        uses: ./.git/workflow-actions/.github/actions/ci-install
+        with:
+          flags: '["--frozen-lockfile","--ignore-scripts"]'
+        env:
+          NPM_TOKEN: ""
+      - name: Checkout workflow tooling
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          ref: "${{ github.workflow_sha }}"
+          path: .workflow-tooling
+          persist-credentials: false
+          sparse-checkout: "scripts/retry.sh\nscripts/ci-service-images.ts\nscripts/ci-service-images.json\nscripts/ci/start-service-containers.sh\n.github/ci-test-services.yml\nscripts/docker-login-action.ts\nscripts/registry-retry.ts\nscripts/migration-rehearsal-base.ts\nscripts/api-health.ts\nscripts/promoted-release-policy.ts\npackages/scripts/src/child-exit-status.ts\npackages/scripts/src/git-tracked-paths.ts\npackages/portable-path/src/index.ts\n"
+          sparse-checkout-cone-mode: false
+      - name: Resolve the release production serves
+        id: base
+        timeout-minutes: 7
+        env:
+          MIGRATION_REHEARSAL_BASE: "${{ vars.MIGRATION_REHEARSAL_BASE }}"
+        run: bun .workflow-tooling/scripts/migration-rehearsal-base.ts choose
+      - name: Login to GitHub Container Registry
+        if: "github.event.pull_request.head.repo.fork != true && github.token != ''"
+        timeout-minutes: 2
+        env:
+          INPUT_REGISTRY: ghcr.io
+          INPUT_USERNAME: "${{ github.actor }}"
+          INPUT_PASSWORD: "${{ secrets.GITHUB_TOKEN }}"
+          INPUT_LOGOUT: "false"
+        run: bun .workflow-tooling/scripts/docker-login-action.ts
+      - name: "Pull the promoted release's API image"
+        timeout-minutes: 3
+        env:
+          BASE_IMAGE: "ghcr.io/${{ github.repository_owner }}/stella-api:${{ steps.base.outputs.ref }}"
+        run: "bash .workflow-tooling/scripts/retry.sh docker pull --quiet \"$BASE_IMAGE\"\n"
+      - name: Start pinned test services
+        id: test-services
+        timeout-minutes: 6
+        env:
+          POSTGRES_IMAGE: "${{ needs.ci-plan.outputs.postgres }}"
+          REDIS_IMAGE: "${{ needs.ci-plan.outputs.redis }}"
+        run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
+      - name: Prepare pinned rehearsal images
+        timeout-minutes: 10
+        if: "github.event.pull_request.head.repo.fork != true && github.token != ''"
+        env:
+          CI_IMAGE_MIRROR_ENABLED: "true"
+        run: bun .workflow-tooling/scripts/ci-service-images.ts --pull-inventory rustfs gotenberg aws-cli bun
+      - name: Pull the OCR models for the candidate build
+        timeout-minutes: 5
+        if: "github.event.pull_request.head.repo.fork != true && github.token != ''"
+        run: bun .workflow-tooling/scripts/ci-service-images.ts --pull-stage-images apps/api/Dockerfile
+      - name: Drop the registry credential
+        if: always()
+        run: docker logout ghcr.io
+      - name: Configure test Postgres parity
+        run: "bash scripts/configure-test-postgres.sh \"${{ steps.test-services.outputs.postgres }}\" stella_owner\n"
+      - name: Rehearse the upgrade from the promoted release at scale
+        timeout-minutes: 52
+        env:
+          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
+          REHEARSAL_BASE_IMAGE_REPOSITORY: "ghcr.io/${{ github.repository_owner }}/stella-api"
+          REHEARSAL_BASE_REF: "${{ steps.base.outputs.ref }}"
+          REHEARSAL_CI_TOOLING: "${{ github.workspace }}/.workflow-tooling"
+          CI_IMAGE_MIRROR_ENABLED: "${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}"
+          CI_IMAGE_MIRROR_LOOKUP: local
+        run: bash scripts/rehearse-migration-upgrade.sh
+      - name: Confirm production still serves the rehearsed release
+        timeout-minutes: 7
+        env:
+          REHEARSED_REF: "${{ steps.base.outputs.ref }}"
+          REHEARSED_COMMIT: "${{ steps.base.outputs.commit }}"
+          REHEARSED_SOURCE: "${{ steps.base.outputs.source }}"
+          RELEASE_CANDIDATE: "true"
+        run: bun .workflow-tooling/scripts/migration-rehearsal-base.ts confirm
+      - name: Remove workflow tooling
+        if: always()
+        run: rm -rf .workflow-tooling
