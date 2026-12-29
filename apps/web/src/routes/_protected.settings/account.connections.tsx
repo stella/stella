@@ -36,7 +36,7 @@ export const Route = createFileRoute(
     await Promise.all([
       ensureRouteQueryData(
         context.queryClient,
-        connectedAppsOptions(context.user.id),
+        connectedAppsOptions(organizationId, context.user.id),
       ),
       ensureRouteQueryData(
         context.queryClient,

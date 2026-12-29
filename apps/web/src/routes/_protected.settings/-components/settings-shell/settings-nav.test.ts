@@ -39,6 +39,7 @@ const ALL_CLOSED = {
   timeBilling: false,
   usage: false,
   sharepoint: false,
+  addService: false,
   browserExtension: false,
   browserSites: false,
   deleteOrganization: false,
@@ -56,6 +57,7 @@ const CLOSES = {
   timeBillingPreview: { previews: [] },
   activityPreview: { previews: [] },
   billing: { timeBilling: false },
+  addService: { addService: false },
   browserExtension: { browserExtension: false },
   browserSites: { browserSites: false },
   citationCheck: { citationCheck: false },
@@ -457,6 +459,16 @@ describe("the settings search", () => {
         setting: "admin.leaveOrganization",
       }),
     ).toEqual(["settings.organization.accessSummary"]);
+  });
+
+  test("existing connection links land on the grouped headings", () => {
+    const pathname = "/settings/account/connections";
+    expect(settingTitles({ pathname, setting: "agentSetup.title" })).toContain(
+      "settings.connections.connectedAppsTitle",
+    );
+    expect(settingTitles({ pathname, setting: "sharepoint.title" })).toContain(
+      "settings.connections.filesElsewhere",
+    );
   });
 
   test("ignores case and accents", () => {

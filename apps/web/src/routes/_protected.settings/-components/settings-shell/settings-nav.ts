@@ -52,6 +52,8 @@ export type SettingsNavAccess = {
   localRuns: boolean;
   /** The released browser extension connects to this deployment. */
   browserExtension: boolean;
+  /** The member may add a service by address in Library. */
+  addService: boolean;
   /** The organization may check citations. */
   citationCheck: boolean;
   /** Chat's browser works on some websites, as far as is known. */

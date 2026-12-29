@@ -48,7 +48,7 @@ const { LawSuggestionsOnComputerGroup } =
   await import("./law-suggestions-on-computer-group");
 
 const text = messages.lawSuggestionsOnComputer;
-const ORGANIZATION_OFF = messages.chat.localRun.stateOrganizationOff;
+const ORGANIZATION_OFF = messages.admin.toolHints.setByOrganization;
 const AGENTS_OFF = messages.settings.account.betaRequiresFeatures.replace(
   "{features}",
   () => messages.settings.account.betaLocalAgents,
@@ -98,7 +98,10 @@ test("a member who was never asked agrees, turns it off, and agrees again", asyn
   const { server } = mount();
   await waitFor(() => expect(isDisabledControl(readSwitch())).toBe(false));
   expect(isOn()).toBe(false);
-  expect(screen.getByText(text.description)).toBeDefined();
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: text.title }),
+  );
+  await screen.findByText(text.description);
 
   await press();
   await waitFor(() => expect(isOn()).toBe(true));
@@ -249,7 +252,11 @@ test.each([
 ])("while $name it can be turned off, not on", async ({ options, reason }) => {
   mount({ ...options, state: { ...options.state, answer: "declined" } });
   await screen.findByText(reason);
-  expect(isDisabledControl(readSwitch())).toBe(true);
+  if (reason === ORGANIZATION_OFF) {
+    expect(screen.queryByRole("switch", { name: text.title })).toBeNull();
+  } else {
+    expect(isDisabledControl(readSwitch())).toBe(true);
+  }
   cleanup();
 
   const { server } = mount({

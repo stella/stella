@@ -279,15 +279,15 @@ test(
         .filter({ hasText: fullClientName });
       await expect(appRow).toBeVisible(ready);
       await appRow
-        .getByRole("button", { name: "Disconnect", exact: true })
+        .getByRole("button", { name: "Remove access", exact: true })
         .click(ready);
       const confirmDialog = page.getByRole("dialog", {
-        name: `Disconnect ${fullClientName}?`,
+        name: `Remove this connection to ${fullClientName}?`,
         exact: true,
       });
       await expect(confirmDialog).toBeVisible(ready);
       await confirmDialog
-        .getByRole("button", { name: "Disconnect", exact: true })
+        .getByRole("button", { name: "Remove access", exact: true })
         .click(ready);
       await expect(confirmDialog).toBeHidden(ready);
       await expect(appRow, "the disconnected app leaves the list").toHaveCount(
