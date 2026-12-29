@@ -51,6 +51,13 @@ jobs:
       - name: Install
         if: ${{ !cancelled() }}
         run: bun install --frozen-lockfile
+      - name: Windows script tests
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/ci/test-windows-scripts.ps1
+      - name: Compiler input tests
+        if: ${{ !cancelled() }}
+        run: cd apps/api && bun --env-file=.env.example test scripts/lib/compiler-input-stamp.test.ts scripts/generate-web-api-types.test.ts
       - name: Fast verification
         if: ${{ !cancelled() }}
         run: |

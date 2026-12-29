@@ -1887,6 +1887,7 @@ export const OUTPUT_RULES = {
       bool(
         p([
           "packages/scripts/*",
+          "packages/portable-path/*",
           // The agent's process tree on Windows, which only runs there.
           "packages/agent-engine/src/harness/process-tree.ts",
           "packages/agent-engine/src/harness/windows-process-job*.ts",

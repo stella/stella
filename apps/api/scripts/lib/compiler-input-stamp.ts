@@ -22,7 +22,7 @@ import type {
 import { serverFS } from "tsrs/fs";
 import * as v from "valibot";
 
-import { repoRelativePath } from "@stll/portable-path";
+import { portablePath, repoRelativePath } from "@stll/portable-path";
 import { createSha256, sha256Hex } from "@stll/sha256/bun";
 
 const pathListSchema = v.array(v.string());
@@ -55,7 +55,7 @@ export const compilerInputStampSchema = v.strictObject({
 
 export type CompilerInputStamp = v.InferOutput<typeof compilerInputStampSchema>;
 
-const NODE_MODULES = `${path.sep}node_modules${path.sep}`;
+const NODE_MODULES = "/node_modules/";
 
 const readBytes = (fileName: string): Buffer | undefined => {
   const read = Result.try(() => readFileSync(fileName));
@@ -153,7 +153,7 @@ const isDirectoryOnDisk = (directory: string) =>
   statSync(directory, { throwIfNoEntry: false })?.isDirectory() === true;
 
 const realpathOnDisk = (fileName: string) =>
-  Result.try(() => realpathSync(fileName)).unwrapOr(fileName);
+  Result.try(() => portablePath(realpathSync(fileName))).unwrapOr(fileName);
 
 export type CompilerInputRecorder = {
   /**
@@ -464,7 +464,7 @@ export const createCompilerInputRecorder = (): CompilerInputRecorder => {
   // is built.
   const recordRead = (fileName: string) => {
     const bytes = readBytes(fileName);
-    if (fileName.includes(NODE_MODULES)) {
+    if (portablePath(fileName).includes(NODE_MODULES)) {
       installed.set(
         fileName,
         bytes === undefined
@@ -607,8 +607,8 @@ function* checks(
   }
   for (const [fileName, real] of Object.entries(stamp.realpaths)) {
     yield async () => {
-      const resolved = await Result.tryPromise(
-        async () => await realpath(fileName),
+      const resolved = await Result.tryPromise(async () =>
+        portablePath(await realpath(fileName)),
       );
       return (resolved.isOk() ? resolved.value : fileName) === real;
     };

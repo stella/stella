@@ -82,7 +82,7 @@ import * as v from "valibot";
 import { liveBrowserRoutes } from "@stll/api-contract/browser-routes";
 import { pushEach } from "@stll/collections";
 import { printError } from "@stll/errors";
-import { repoRelativePath } from "@stll/portable-path";
+import { portablePath, repoRelativePath } from "@stll/portable-path";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { withGenerationLock } from "../../../packages/scripts/src/generation-lock";
@@ -1945,7 +1945,16 @@ const printWithProgram = async ({
       `generate-web-api-types: identity: check ${Math.round(performance.now() - identityStarted)} ms, ` +
         `RSS ${megabytes(process.memoryUsage().rss)} MiB, compiler RSS ${sampleCompilerRss()} MiB`,
     );
-    return { output, diagnostics, sources: virtualFiles };
+    return {
+      output,
+      diagnostics,
+      // Diagnostics name files as the compiler does.
+      sources: new Map(
+        [...virtualFiles].map(
+          ([file, text]) => [portablePath(file), text] as const,
+        ),
+      ),
+    };
   });
   sampleCompilerRss();
   await program.close();
