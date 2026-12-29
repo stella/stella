@@ -526,7 +526,7 @@ test.each(["open", "onClone"] as const)(
     const silent = async () => await new Promise<never>(() => {});
     const { status, calls: admin } = await runWorkerFixture({
       tracking: {
-        timeoutMs: 20,
+        timeoutMs: 20, // timeout under test
         open: async () => {
           calls.push("open");
           if (phase === "open") {
