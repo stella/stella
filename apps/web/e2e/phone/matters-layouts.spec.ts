@@ -363,9 +363,15 @@ const expectLongDateInColumn = async (page: Page) => {
     .locator("main table tbody tr")
     .first()
     .evaluate((row) => {
-      const cell = row.querySelector("td:nth-last-child(2)");
+      // The phone shows one column of figures; the hidden ones have no width.
+      const shownCells = [...row.querySelectorAll("td")].filter(
+        (td) =>
+          td.getBoundingClientRect().width > 0 &&
+          td.querySelector(".tabular-nums") !== null,
+      );
+      const cell = shownCells.at(0);
       const date = cell?.querySelector(".tabular-nums")?.firstChild;
-      if (!cell || !(date instanceof Text)) {
+      if (shownCells.length !== 1 || !cell || !(date instanceof Text)) {
         return null;
       }
       const shown = date.data;
