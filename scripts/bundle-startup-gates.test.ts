@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -678,6 +678,7 @@ describe("deferred boot modules at startup", () => {
       startup({
         "../../packages/legal-ast/src/document-window-budget.ts": 60,
         "../../packages/money/src/cents.ts": 120,
+        "../../packages/money/src/display.ts": 1500,
         "../../packages/money/src/minor-unit-amount.ts": 60,
       }),
     ).toEqual([]);
@@ -885,8 +886,8 @@ describe("merge-base comparison", () => {
     ).toBe("fail");
   });
 
-  test("only a change's own growth past the noise fails an over-budget total", () => {
-    assertProperty(
+  test("only a change's own growth past the noise fails an over-budget total", async () => {
+    await assertProperty(
       "only a change's own growth past the noise fails an over-budget total",
       fc.property(
         fc.integer({ min: 0, max: 2_000_000 }),

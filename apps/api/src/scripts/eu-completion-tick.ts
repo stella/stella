@@ -17,7 +17,6 @@ import {
   type EuCompletionReport,
   EuCompletionStop,
 } from "@/api/handlers/case-law/ingestion/eu-completion";
-import { replayHealthConfig } from "@/api/handlers/case-law/ingestion/replay-enrolment";
 import { classifyReplayFailure } from "@/api/handlers/case-law/ingestion/replay-failure";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -26,6 +25,7 @@ import {
   enterCaseLawMaintenanceLane,
   failOverranMaintenancePass,
 } from "@/api/lib/case-law/maintenance-lane";
+import { replayHealthConfig } from "@/api/lib/case-law/replay-policy";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { isLocalTestRun } from "@/api/runtime-mode";

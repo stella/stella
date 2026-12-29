@@ -1,11 +1,12 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { SkillBuildCheck } from "@stll/api-contract/skill-build";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
+  agentSkillGrants,
   agentSkills,
   chatThreads,
   organizationSettings,
@@ -197,6 +198,45 @@ describe("one build per chat", () => {
       checks: [],
     });
     expect(await read(threadId)).toEqual(created);
+  });
+
+  test("the build of a skill its author may no longer open is closed to them until they may edit again", async () => {
+    const skillId = await insertTestSkill(testDb, {
+      ...colleague(),
+      scope: "team",
+    });
+    const threadId = createSafeId<"chatThread">();
+    const created = await start(threadId);
+    await storeChecks(created.id, { skillId });
+    const grants = await testDb
+      .delete(agentSkillGrants)
+      .where(eq(agentSkillGrants.skillId, skillId))
+      .returning();
+    expect(await read(threadId)).toBeNull();
+    expect(handlerFailure(await patch(created, { country: "SVK" }))?.code).toBe(
+      404,
+    );
+    // The chat keeps its one build, so a second one is refused, with why.
+    const again = await createSkillBuild.handler(
+      skillHandlerContext(
+        contextFor(author(), { body: { mode: "stella", threadId } }),
+      ),
+    );
+    expect(handlerFailure(again)).toMatchObject({
+      code: 404,
+      message: expect.stringContaining("no longer available"),
+    });
+    expect(await buildCount(created.id)).toBe(1);
+    await testDb.insert(agentSkillGrants).values(grants);
+    expect(await read(threadId)).toBeNull();
+    await testDb.insert(agentSkillGrants).values({
+      organizationId: ids.orgA,
+      skillId,
+      granteeType: "user",
+      granteeUserId: author().userId,
+      tier: "edit",
+    });
+    expect(await read(threadId)).toMatchObject({ id: created.id, skillId });
   });
 
   test("a second start is a conflict and keeps the first build", async () => {
@@ -441,7 +481,7 @@ describe("what a build outlives", () => {
 
 describe("what a skill's readers learn", () => {
   test("the build author confirms one matching sentence, other readers see its attribution", async () => {
-    const editor = { organizationId: ids.orgA, userId: ids.userAdmin };
+    const editor = author();
     const basis = "b".repeat(64);
     const sentence = "The notice period in clause 8.2 is six months.";
     const body = `${sentence} See clause 9 for rent.`;
@@ -451,6 +491,14 @@ describe("what a skill's readers learn", () => {
       body,
       contentHash: basis,
     });
+    const editGrant = {
+      organizationId: ids.orgA,
+      skillId,
+      granteeType: "user" as const,
+      granteeUserId: editor.userId,
+      tier: "edit" as const,
+    };
+    await testDb.insert(agentSkillGrants).values(editGrant);
     const build = await start(createSafeId<"chatThread">(), editor);
     await storeChecks(build.id, { skillId, checkBasis: basis });
     const checks = [
@@ -479,7 +527,10 @@ describe("what a skill's readers learn", () => {
     const readReview = async (caller: Caller) =>
       succeeded(
         await readCitationReview.handler(
-          skillHandlerContext(contextFor(caller, { params: { skillId } })),
+          skillHandlerContext({
+            ...contextFor(caller, { params: { skillId } }),
+            role: "member",
+          }),
         ),
       ).review;
     const events: AuditEvent[] = [];
@@ -495,17 +546,25 @@ describe("what a skill's readers learn", () => {
             params: { skillId },
             body: { key, checked, expectedCopyVersion },
           }),
+          role: "member",
           auditEvents: events,
         }),
       );
     const current = await readReview(editor);
-    const readOnly = await readCitationReview.handler(
-      skillHandlerContext({
-        ...contextFor(editor, { params: { skillId } }),
-        role: "member",
-      }),
-    );
-    expect(succeeded(readOnly).review?.canCheck).toBe(false);
+    expect(current?.canCheck).toBe(true);
+    // Before any decision the checks still belong to the private build.
+    const withdrawEdit = async () => {
+      await testDb
+        .delete(agentSkillGrants)
+        .where(
+          and(
+            eq(agentSkillGrants.skillId, skillId),
+            eq(agentSkillGrants.granteeUserId, editor.userId),
+          ),
+        );
+    };
+    await withdrawEdit();
+    expect(await readReview(editor)).toBeNull();
     const item = current?.items.at(0) ?? panic("Expected an open citation");
     expect(current?.files).toEqual([{ path: "SKILL.md", content: body }]);
     expect(item.wording).toBeNull();
@@ -531,6 +590,7 @@ describe("what a skill's readers learn", () => {
     );
     expect(handlerFailure(declined)?.code).toBe(404);
     expect(events).toHaveLength(0);
+    await testDb.insert(agentSkillGrants).values(editGrant);
     const measureRead = async () =>
       await skillCitationReviewScalingScenario.measure(
         skillHandlerContext(contextFor(colleague(), { params: { skillId } })),
@@ -542,11 +602,18 @@ describe("what a skill's readers learn", () => {
             params: { skillId },
             body: { key, checked: true, expectedCopyVersion: version },
           }),
+          role: "member",
           auditEvents: events,
         }),
       );
     const firstWrite = await measureCheck(item.key);
     const firstRead = await measureRead();
+    await withdrawEdit();
+    expect(await readReview(editor)).toMatchObject({
+      checked: 1,
+      canCheck: false,
+    });
+    await testDb.insert(agentSkillGrants).values(editGrant);
     expect(events).toHaveLength(1);
     expect(JSON.stringify(events)).not.toContain(sentence);
     const other = await readReview(colleague());

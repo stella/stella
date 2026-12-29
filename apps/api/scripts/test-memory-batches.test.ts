@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
@@ -243,8 +243,8 @@ test("impossible plans fail before running and name their files and class cap", 
     }),
   ).toThrow("unknown requires 2717 MB, class budget 2560 MB");
 });
-test("calibrated splitting preserves every file and never exceeds its composition model", () => {
-  assertProperty(
+test("calibrated splitting preserves every file and never exceeds its composition model", async () => {
+  await assertProperty(
     "calibrated splitting preserves every file and never exceeds its composition model",
     fc.property(
       fc.integer({ min: 500, max: 5000 }),

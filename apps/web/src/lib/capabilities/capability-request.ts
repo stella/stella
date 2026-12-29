@@ -137,6 +137,7 @@ export type AppOnlyWriteId =
   | "skill-builds.update"
   | "skills.from-chat.read"
   | "skills.save-draft.create"
+  | "skills.share.create"
   | "uploads.entity-create.preflight"
   | "usage.hosted.management.create"
   | "workspaces.bounding-boxes.create"

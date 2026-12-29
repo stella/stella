@@ -6,7 +6,7 @@ import { numberFromString } from "@stll/api-contract/http-input";
 
 import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { clauses } from "@/api/db/schema";
+import { clauses, clauseVersions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isClauseBody, normalizeClauseBody } from "@/api/lib/clauses/types";
 import {
@@ -247,7 +247,7 @@ export const getClauseHandler = async function* ({
         organizationId,
         clauseId,
       });
-      return await tx.query.clauses.findFirst({
+      const detail = await tx.query.clauses.findFirst({
         where: {
           id: { eq: clauseId },
           organizationId: { eq: organizationId },
@@ -281,15 +281,72 @@ export const getClauseHandler = async function* ({
           },
           versions: {
             columns: {
+              kind: true,
+              bodyUpdatedAt: true,
               id: true,
               version: true,
               createdAt: true,
             },
             orderBy: { version: "desc" },
-            limit: LIMITS.clauseVersionsPerClause,
+            // Publications are positive and autosaves are negative. Read both
+            // bounded sets before returning each in newest-first order.
+            limit:
+              LIMITS.clauseVersionsPerClause + LIMITS.clauseAutosavesPerClause,
           },
         },
       });
+      if (!detail) {
+        return undefined;
+      }
+      const { versions, ...fields } = detail;
+      const saved = versions
+        .filter((row) => row.kind === "autosave")
+        .slice(-LIMITS.clauseAutosavesPerClause);
+      const joins = libraryEditorJoins(
+        clauseVersions.bodyUpdatedBy,
+        organizationId,
+      );
+      const authors =
+        saved.length === 0
+          ? []
+          : await tx
+              .select({
+                id: clauseVersions.id,
+                name: LIBRARY_EDITOR_COLUMNS.updatedByName,
+              })
+              .from(clauseVersions)
+              .leftJoin(joins.member[0], joins.member[1])
+              .leftJoin(joins.user[0], joins.user[1])
+              .where(
+                allOf([
+                  eq(clauseVersions.organizationId, organizationId),
+                  eq(clauseVersions.clauseId, clauseId),
+                  inArray(
+                    clauseVersions.id,
+                    saved.map((row) => row.id),
+                  ),
+                ]),
+              );
+      const names = new Map(authors.map((row) => [row.id, row.name]));
+      return {
+        ...fields,
+        versions: versions
+          .filter((row) => row.kind === null)
+          .slice(0, LIMITS.clauseVersionsPerClause)
+          .map(({ id, version, createdAt }) => ({ id, version, createdAt })),
+        ...(saved.length
+          ? {
+              autosaves: saved
+                .toReversed()
+                .map(({ id, bodyUpdatedAt, createdAt }) => ({
+                  id,
+                  bodyUpdatedAt,
+                  createdAt,
+                  authorName: names.get(id) ?? null,
+                })),
+            }
+          : {}),
+      };
     }),
   );
 
@@ -358,6 +415,7 @@ export const getClauseVersionHandler = async function* ({
         columns: {
           id: true,
           version: true,
+          kind: true,
           body: true,
           createdAt: true,
         },

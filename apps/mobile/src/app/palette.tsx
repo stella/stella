@@ -38,59 +38,6 @@ import {
 import type { PaletteItem } from "@/state/palette";
 import { useUiColors } from "@/theme";
 
-type Glyph = ComponentType<{ color: string; size: number }>;
-
-type Runnable = PaletteItem & { readonly run: () => void } & (
-    | { kind: "action"; group: "create" | "go"; glyph: Glyph }
-    | { kind: "chat"; glyph: Glyph }
-    | { kind: "matter"; matter: MatterIdentity }
-  );
-
-const TimeGlyph: Glyph = ({ color, size }) => (
-  <LucideGlyphs name="timer" color={color} size={size} />
-);
-const PaletteRow = ({
-  item,
-  selected,
-}: {
-  item: Runnable;
-  selected: boolean;
-}) => {
-  const locale = useLocale();
-  const textAlign = useTextStart();
-  const ui = useUiColors();
-  return (
-    <Button
-      accessibilityState={{ selected }}
-      onPress={item.run}
-      size="row"
-      className="min-h-12 rounded-xl px-3 py-2"
-      variant="ghost"
-    >
-      <View className="flex-1 flex-row items-center gap-3">
-        {item.kind === "matter" ? (
-          <MatterIcon locale={locale} matter={item.matter} size={18} />
-        ) : (
-          <item.glyph color={ui.mutedForeground} size={18} />
-        )}
-        <View className="flex-1 items-start">
-          <Text variant="rowTitle" style={{ textAlign }}>
-            {item.title}
-          </Text>
-          {item.detail === undefined || item.detail === "" ? null : (
-            <Text variant="caption" style={{ textAlign }}>
-              {item.detail}
-            </Text>
-          )}
-        </View>
-        {item.kind === "action" && item.group === "go" ? (
-          <OnwardIcon color={ui.mutedForeground} size={16} />
-        ) : null}
-      </View>
-    </Button>
-  );
-};
-
 /**
  * The command palette, as t3code opens one with ⌘K on an iPad: a field to
  * type in, and under it what the app can do and the matters and chats that
@@ -398,6 +345,59 @@ const PaletteScreen = () => {
         />
       </View>
     </KeyCommands>
+  );
+};
+
+type Glyph = ComponentType<{ color: string; size: number }>;
+
+type Runnable = PaletteItem & { readonly run: () => void } & (
+    | { kind: "action"; group: "create" | "go"; glyph: Glyph }
+    | { kind: "chat"; glyph: Glyph }
+    | { kind: "matter"; matter: MatterIdentity }
+  );
+
+const TimeGlyph: Glyph = ({ color, size }) => (
+  <LucideGlyphs name="timer" color={color} size={size} />
+);
+const PaletteRow = ({
+  item,
+  selected,
+}: {
+  item: Runnable;
+  selected: boolean;
+}) => {
+  const locale = useLocale();
+  const textAlign = useTextStart();
+  const ui = useUiColors();
+  return (
+    <Button
+      accessibilityState={{ selected }}
+      onPress={item.run}
+      size="row"
+      className="min-h-12 rounded-xl px-3 py-2"
+      variant="ghost"
+    >
+      <View className="flex-1 flex-row items-center gap-3">
+        {item.kind === "matter" ? (
+          <MatterIcon locale={locale} matter={item.matter} size={18} />
+        ) : (
+          <item.glyph color={ui.mutedForeground} size={18} />
+        )}
+        <View className="flex-1 items-start">
+          <Text variant="rowTitle" style={{ textAlign }}>
+            {item.title}
+          </Text>
+          {item.detail === undefined || item.detail === "" ? null : (
+            <Text variant="caption" style={{ textAlign }}>
+              {item.detail}
+            </Text>
+          )}
+        </View>
+        {item.kind === "action" && item.group === "go" ? (
+          <OnwardIcon color={ui.mutedForeground} size={16} />
+        ) : null}
+      </View>
+    </Button>
   );
 };
 

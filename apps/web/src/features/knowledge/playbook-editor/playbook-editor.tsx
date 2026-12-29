@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, RefObject } from "react";
 import { useId, useRef, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,11 +31,13 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
-import { ChevronDownIcon, PlusIcon } from "@stll/ui/icons";
+import { ChevronDownIcon, PencilIcon, PlusIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { ReorderHandle, ReorderList } from "@stll/ui/reorder-handle";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
+import { ReviewSeverityDot } from "@stll/ui/review-severity-dot";
 import {
   Select,
   SelectItem,
@@ -43,16 +45,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
-import { Step, Steps } from "@stll/ui/steps";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { useReferencePassageTexts } from "@/components/ai-suggestions/document-review-passage-texts";
+import {
+  POSITION_SEVERITY_LEVEL,
+  SEVERITY_LABEL_KEYS,
+} from "@/components/ai-suggestions/review-position-row";
 import { BlockingFields } from "@/components/blocking-form";
 import { EditConflict } from "@/components/edit-conflict";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import Tooltip from "@/components/tooltip";
 import { LeaveConfirmDialog } from "@/features/knowledge/leave-confirm-dialog";
 import type { PlaybookSnapshot } from "@/features/knowledge/playbook-editor/playbook-editor-sync.logic";
 import {
@@ -104,10 +110,7 @@ import type {
 } from "@/features/knowledge/playbook-editor/use-playbook-save-queue";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
-import {
-  useFormattingLocale,
-  useStepsMarkerStyle,
-} from "@/i18n/formatting-context";
+import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
@@ -118,13 +121,12 @@ import {
   duplicatePosition,
   extractToGraded,
   gradedToExtract,
-  moveAdjacent,
+  movePlaybookItem,
   newExtractPosition,
   newGradedPosition,
   type Position,
   type PositionErrors,
   positionReferencePassages,
-  type PositionSeverity,
   positionTiers,
   validatePosition,
 } from "@/lib/knowledge/playbook-types";
@@ -175,7 +177,7 @@ type ToastFailure = { title: string; description: string };
  * The pane has none: a second copy of a target would confuse the tour.
  */
 type PlaybookEditorTourAnchors = {
-  /** The back button; `isDirty` marks it unsafe for the tour to press. */
+  /** The list breadcrumb; `isDirty` marks it unsafe for the tour to press. */
   back: (isDirty: boolean) => TourAttributes;
   basics: TourAttributes;
   addPosition: TourAttributes;
@@ -750,6 +752,7 @@ const seedFromServer = ({ server, isNew }: SeedFromServerArgs): FormSeed => {
     baseline: createPlaybookBaseline(draft),
     status: server.status,
     approvedAt: server.approvedAt,
+    detailsOpen: isNew,
     openIds: new Set(positions.slice(0, 1).map((p) => p.sourceId)),
     revealedIds: new Set(),
     leaveState: "saved",
@@ -878,6 +881,93 @@ const CreationFields = ({
   );
 };
 
+const PlaybookTitle = ({
+  name,
+  nameId,
+  nameInputRef,
+  attemptedSave,
+  onNameChange,
+}: {
+  name: string;
+  nameId: string;
+  nameInputRef: RefObject<HTMLInputElement | null>;
+  attemptedSave: boolean;
+  onNameChange: (value: string) => void;
+}) => {
+  const t = useTranslations();
+  const nameMissing = name.trim() === "";
+  return (
+    <div className="flex items-center gap-1">
+      <Label className="sr-only" htmlFor={nameId}>
+        {t("common.name")}
+      </Label>
+      <div className="relative min-w-0 text-xl font-medium sm:text-2xl">
+        <span
+          aria-hidden
+          className="invisible block overflow-hidden whitespace-pre"
+        >
+          {name || t("knowledge.playbooks.namePlaceholder")}
+        </span>
+        <Input
+          aria-invalid={attemptedSave && nameMissing}
+          inline
+          className="absolute inset-0 w-full min-w-0 [&_input]:mx-0 [&_input]:px-0"
+          id={nameId}
+          maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+          onChange={(e) => {
+            onNameChange(e.target.value);
+          }}
+          ref={nameInputRef}
+          placeholder={t("knowledge.playbooks.namePlaceholder")}
+          value={name}
+        />
+      </div>
+      <Button
+        variant="muted"
+        size="icon-xs"
+        aria-label={t("common.edit")}
+        onClick={() => nameInputRef.current?.focus()}
+      >
+        <PencilIcon className="text-muted-foreground size-3.5" />
+      </Button>
+    </div>
+  );
+};
+
+const PlaybookDetailsToggle = ({
+  documentTypes,
+  documentTypeKey,
+  detailsOpen,
+  onToggle,
+}: {
+  documentTypes: readonly { key: string; label: string }[];
+  documentTypeKey: string | null;
+  detailsOpen: boolean;
+  onToggle: () => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <>
+      {documentTypeKey === null
+        ? t("billing.invoices.allDocuments")
+        : (documentTypes.find((type) => type.key === documentTypeKey)?.label ??
+          t("common.unavailable"))}
+      <span aria-hidden>·</span>
+      <Button
+        variant="muted"
+        size="inline"
+        aria-expanded={detailsOpen}
+        onClick={onToggle}
+      >
+        {t("common.details")}
+        <ChevronDownIcon
+          className={cn("size-3.5", detailsOpen && "rotate-180")}
+        />
+      </Button>
+    </>
+  );
+};
+
 const PlaybookEditorForm = ({
   readFailure,
   autosaveQueryKey,
@@ -962,6 +1052,7 @@ const PlaybookEditorForm = ({
   const [approvedAt, setApprovedAt] = useState(initial.approvedAt);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [positions, setPositions] = useState(initial.draft.positions);
+  const [detailsOpen, setDetailsOpen] = useState(initial.detailsOpen);
   const [openIds, setOpenIds] = useState(initial.openIds);
   // Cards that show their errors before any save attempt (see
   // `revealErrorsOnLeave`).
@@ -1121,9 +1212,19 @@ const PlaybookEditorForm = ({
       id: playbookId ?? "new",
       name: displayName,
       exit: requestBack,
+      exitAttributes: tourAnchors.back(isDirty),
     });
     return () => clearNav();
-  }, [host.type, playbookId, displayName, requestBack, setNavOpen, clearNav]);
+  }, [
+    host.type,
+    playbookId,
+    displayName,
+    requestBack,
+    setNavOpen,
+    clearNav,
+    tourAnchors,
+    isDirty,
+  ]);
 
   const invalidIds = invalidPositionIds({
     positions,
@@ -1268,27 +1369,17 @@ const PlaybookEditorForm = ({
     setConvertConfirmId(null);
   };
 
-  const reorderPosition = (draggedSourceId: string, targetSourceId: string) => {
+  const movePosition = (from: number, to: number) => {
+    const source = positions[from];
+    const target = positions[to];
+    if (!canSave || !source || !target || source === target) {
+      return;
+    }
     scheduleAutosaveFromEdit();
     setPositions((prev) => {
-      const from = prev.findIndex((p) => p.sourceId === draggedSourceId);
-      const to = prev.findIndex((p) => p.sourceId === targetSourceId);
-      if (from === -1 || to === -1 || from === to) {
-        return prev;
-      }
-      const dragged = prev[from];
-      if (!dragged) {
-        return prev;
-      }
-      return prev.toSpliced(from, 1).toSpliced(to, 0, dragged);
-    });
-  };
-
-  const movePosition = (sourceId: string, direction: "up" | "down") => {
-    scheduleAutosaveFromEdit();
-    setPositions((prev) => {
-      const index = prev.findIndex((p) => p.sourceId === sourceId);
-      return moveAdjacent(prev, index, direction) ?? prev;
+      const start = prev.findIndex((p) => p.sourceId === source.sourceId);
+      const end = prev.findIndex((p) => p.sourceId === target.sourceId);
+      return movePlaybookItem(prev, start, end) ?? prev;
     });
   };
 
@@ -1639,6 +1730,7 @@ const PlaybookEditorForm = ({
       status,
       approvedAt,
       openIds,
+      detailsOpen,
       revealedIds,
       unacknowledgedDrafts,
     },
@@ -1787,234 +1879,269 @@ const PlaybookEditorForm = ({
     approveMutation.mutate({ id: playbookId, expectedUpdatedAt: updatedAt });
   };
 
-  const editor = (
-    <div
-      className="@container flex min-h-0 flex-1 flex-col overflow-y-auto"
-      // Read when the pane parks: the node is detached before unmount
-      // cleanup runs.
-      onScroll={(event) => {
-        scrollTopRef.current = event.currentTarget.scrollTop;
-      }}
-      ref={scrollRef}
-    >
-      <div className="mx-auto flex w-full max-w-5xl gap-8 p-4 @lg:p-6">
-        <div className="min-w-0 flex-1 space-y-6">
-          <PlaybookEditorToolbar
-            // The pane's save status stands in for the Save button and warns
-            // before a close loses edits, so it stays in view while scrolling.
-            className={cn(
-              host.type === "pane" && "bg-background sticky top-0 z-10 py-2",
-            )}
-            approvedAt={approvedAt}
-            approving={approveMutation.isPending}
-            busy={saving}
-            busyReason={saveDisabledReason}
-            canApprove={canApprove}
-            canDelete={canDelete}
-            deleteOpen={deleteOpen}
-            isDirty={isDirty}
-            isEdit={isEdit}
-            onApprove={handleApprove}
-            backTourAttributes={tourAnchors.back(isDirty)}
-            onBack={onBack === null ? null : requestBack}
-            onDelete={() => {
-              detached(handleDelete(), "playbook-editor.delete");
-            }}
-            onDeleteOpenChange={setDeleteOpen}
-            onOpenVersionHistory={() => setVersionHistoryOpen(true)}
-            save={
-              autosaves
-                ? {
-                    type: "autosave",
-                    status: resolvePaneSaveStatus({
-                      isDirty,
-                      request: saveRequest,
-                      nameMissing,
-                      invalidPositions: invalidIds.length,
-                    }),
-                    onRetry: () => {
-                      detached(
-                        runAutosave("retry"),
-                        "playbook-editor.autosave-retry",
-                      );
-                    },
-                    onShowProblems: showProblems,
-                  }
-                : {
-                    type: "button",
-                    disabled: !canSave || !isDirty || saving || choice !== null,
-                    disabledReason:
-                      choice === null
-                        ? saveDisabledReason
-                        : t("clauses.playbookConflictTitle"),
-                    loading: saving,
-                    onSave: () => {
-                      detached(saveAndLeave(), "playbook-editor.save");
-                    },
-                  }
+  const toolbar = (
+    <PlaybookEditorToolbar
+      title={
+        <PlaybookTitle
+          name={name}
+          nameId={nameId}
+          nameInputRef={nameInputRef}
+          attemptedSave={attemptedSave}
+          onNameChange={(value) => {
+            setName(value);
+            scheduleAutosaveFromEdit();
+          }}
+        />
+      }
+      details={
+        <PlaybookDetailsToggle
+          documentTypes={documentTypes}
+          documentTypeKey={documentTypeKey}
+          detailsOpen={detailsOpen}
+          onToggle={() => {
+            if (!detailsOpen && host.type === "pane" && scrollRef.current) {
+              scrollRef.current.scrollTop = 0;
+              scrollTopRef.current = 0;
             }
-            status={status}
-          />
-
-          {/* Once the fresher copy has loaded, a form without edits has already
-              followed it; the notice stays only over unsaved edits. */}
-          <PlaybookConflictNotice
-            readFailure={readFailure}
-            choice={choice}
-            mine={draft}
-            documentTypes={documentTypes}
-            busy={saving}
-            staleDetail={staleDetail}
-            behind={serverFollow === "behind"}
-            isDirty={isDirty}
-            onReload={onReload}
-            onKeep={(shown) => {
-              detached(saveAndLeave(shown), "playbook-editor.keep-mine");
-            }}
-            onTake={takeChoice}
-            canSave={canSave}
-            onRetry={retryChoice}
-            persistedIds={baseline.persistedIds}
-          />
-
-          {isEdit &&
-            canApprove &&
-            status === "draft" &&
-            positionSources !== undefined &&
-            hasResolvedPositionSources(positions, positionSources) && (
-              <p className="text-muted-foreground text-end text-xs text-pretty">
-                {t("knowledge.playbooks.approval.sourcesNotice")}
-              </p>
-            )}
-
+            setDetailsOpen(!detailsOpen);
+          }}
+        />
+      }
+      approvedAt={approvedAt}
+      approving={approveMutation.isPending}
+      busy={saving}
+      busyReason={saveDisabledReason}
+      canApprove={canApprove}
+      canDelete={canDelete}
+      deleteOpen={deleteOpen}
+      isDirty={isDirty}
+      isEdit={isEdit}
+      onApprove={handleApprove}
+      onDelete={() => {
+        detached(handleDelete(), "playbook-editor.delete");
+      }}
+      onDeleteOpenChange={setDeleteOpen}
+      onOpenVersionHistory={() => setVersionHistoryOpen(true)}
+      save={
+        autosaves
+          ? {
+              type: "autosave",
+              status: resolvePaneSaveStatus({
+                isDirty,
+                request: saveRequest,
+                nameMissing,
+                invalidPositions: invalidIds.length,
+              }),
+              onRetry: () => {
+                detached(
+                  runAutosave("retry"),
+                  "playbook-editor.autosave-retry",
+                );
+              },
+              onShowProblems: showProblems,
+            }
+          : {
+              type: "button",
+              disabled: !canSave || !isDirty || saving || choice !== null,
+              disabledReason:
+                choice === null
+                  ? saveDisabledReason
+                  : t("clauses.playbookConflictTitle"),
+              loading: saving,
+              onSave: () => {
+                detached(saveAndLeave(), "playbook-editor.save");
+              },
+            }
+      }
+      status={status}
+    />
+  );
+  const editor = (
+    <div className="@container flex min-h-0 flex-1 flex-col">
+      {host.type === "pane" && (
+        <div className="mx-auto w-full max-w-5xl shrink-0 px-4 py-2 @lg:px-6">
+          {toolbar}
+        </div>
+      )}
+      <div
+        className="min-h-0 flex-1 overflow-y-auto"
+        onScroll={(event) => {
+          scrollTopRef.current = event.currentTarget.scrollTop;
+        }}
+        ref={scrollRef}
+      >
+        <div className="mx-auto w-full max-w-5xl space-y-6 p-4 @lg:p-6">
           <div className="space-y-6" {...tourAnchors.basics}>
-            <div className="grid gap-1.5">
-              <Label htmlFor={nameId}>{t("common.name")}</Label>
-              <Input
-                aria-invalid={attemptedSave && name.trim() === ""}
-                id={nameId}
-                maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  scheduleAutosaveFromEdit();
-                }}
-                ref={nameInputRef}
-                placeholder={t("knowledge.playbooks.namePlaceholder")}
-                value={name}
-              />
-            </div>
+            {host.type === "page" && toolbar}
+            {/* Once the fresher copy has loaded, a form without edits has already
+              followed it; the notice stays only over unsaved edits. */}
+            <PlaybookConflictNotice
+              readFailure={readFailure}
+              choice={choice}
+              mine={draft}
+              documentTypes={documentTypes}
+              busy={saving}
+              staleDetail={staleDetail}
+              behind={serverFollow === "behind"}
+              isDirty={isDirty}
+              onReload={onReload}
+              onKeep={(shown) => {
+                detached(saveAndLeave(shown), "playbook-editor.keep-mine");
+              }}
+              onTake={takeChoice}
+              canSave={canSave}
+              onRetry={retryChoice}
+              persistedIds={baseline.persistedIds}
+            />
 
-            <div className="grid gap-1.5">
-              <Label htmlFor={descriptionId}>{t("common.description")}</Label>
-              <Textarea
-                className="min-h-[60px]"
-                id={descriptionId}
-                onChange={(e) => {
-                  setDescription(e.target.value);
-                  scheduleAutosaveFromEdit();
-                }}
-                placeholder={t("knowledge.playbooks.descriptionPlaceholder")}
-                value={description}
-              />
-            </div>
+            {isEdit &&
+              canApprove &&
+              status === "draft" &&
+              positionSources !== undefined &&
+              hasResolvedPositionSources(positions, positionSources) && (
+                <p className="text-muted-foreground text-end text-xs text-pretty">
+                  {t("knowledge.playbooks.approval.sourcesNotice")}
+                </p>
+              )}
 
-            <QueryViewFeedback view={documentTypesDataView} />
-            {documentTypes.length > 0 && (
-              <div className="grid gap-1.5">
-                <Label htmlFor={documentTypeId}>{t("common.type")}</Label>
-                <Select
-                  onValueChange={(next) => {
-                    scheduleAutosaveFromEdit();
-                    setDocumentTypeKey(
-                      next === null || next === SCOPE_ALL_VALUE ? null : next,
-                    );
-                  }}
-                  value={documentTypeKey ?? SCOPE_ALL_VALUE}
-                >
-                  <SelectTrigger id={documentTypeId}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectPopup>
-                    <SelectItem value={SCOPE_ALL_VALUE}>
-                      {t("common.all")}
-                    </SelectItem>
-                    {documentTypes.map((documentType) => (
-                      <SelectItem
-                        key={documentType.key}
-                        value={documentType.key}
-                      >
-                        {documentType.label}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
-                <Link
-                  className="text-muted-foreground hover:text-foreground text-xs"
-                  to="/settings/organization/document-types"
-                >
-                  {t("knowledge.playbooks.manageTypes")}
-                </Link>
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Heading level={2} variant="label">
-                {t("knowledge.playbooks.positions")}
-              </Heading>
-              <AddPositionMenu
-                onAdd={addPosition}
-                tourAttributes={tourAnchors.addPosition}
-              />
-            </div>
-
-            {positions.length === 0 ? (
-              <p className="text-muted-foreground py-4 text-center text-sm">
-                {t("knowledge.playbooks.noPositions")}
-              </p>
-            ) : (
-              <ul className="space-y-3">
-                {positions.map((position, index) => (
-                  <PositionEditor
-                    decision={positionDecisions?.get(position.sourceId)}
-                    errors={errorsById.get(position.sourceId) ?? {}}
-                    index={index}
-                    key={position.sourceId}
-                    onChange={(next) => updatePosition(position.sourceId, next)}
-                    onConvertMode={() => convertMode(position.sourceId)}
-                    onFocusLeave={() => revealErrorsOnLeave(position.sourceId)}
-                    onDuplicate={() => duplicateAt(position.sourceId)}
-                    onMoveDown={() => movePosition(position.sourceId, "down")}
-                    onMoveUp={() => movePosition(position.sourceId, "up")}
-                    onOpenChange={(open) => setOpen(position.sourceId, open)}
-                    onRemove={() => removePosition(position.sourceId)}
-                    onReorder={reorderPosition}
-                    open={openIds.has(position.sourceId)}
-                    organizationId={organizationId}
-                    passageTexts={passageTexts}
-                    position={position}
-                    showErrors={
-                      attemptedSave || revealedIds.has(position.sourceId)
-                    }
-                    sources={
-                      positionSources === undefined
-                        ? []
-                        : resolvePositionSources(position, positionSources)
-                    }
-                    total={positions.length}
+            <div hidden={!detailsOpen} className="space-y-2">
+              <div className="space-y-3">
+                <div className="grid gap-1.5">
+                  <Label htmlFor={descriptionId}>
+                    {t("common.description")}
+                  </Label>
+                  <Textarea
+                    className="min-h-[60px]"
+                    id={descriptionId}
+                    onChange={(e) => {
+                      setDescription(e.target.value);
+                      scheduleAutosaveFromEdit();
+                    }}
+                    placeholder={t(
+                      "knowledge.playbooks.descriptionPlaceholder",
+                    )}
+                    value={description}
                   />
-                ))}
-              </ul>
+                </div>
+
+                <QueryViewFeedback view={documentTypesDataView} />
+                {documentTypes.length > 0 && (
+                  <div className="grid gap-1.5">
+                    <Label htmlFor={documentTypeId}>{t("common.type")}</Label>
+                    <Select
+                      onValueChange={(next) => {
+                        scheduleAutosaveFromEdit();
+                        setDocumentTypeKey(
+                          next === null || next === SCOPE_ALL_VALUE
+                            ? null
+                            : next,
+                        );
+                      }}
+                      value={documentTypeKey ?? SCOPE_ALL_VALUE}
+                    >
+                      <SelectTrigger id={documentTypeId}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectPopup>
+                        <SelectItem value={SCOPE_ALL_VALUE}>
+                          {t("common.all")}
+                        </SelectItem>
+                        {documentTypes.map((documentType) => (
+                          <SelectItem
+                            key={documentType.key}
+                            value={documentType.key}
+                          >
+                            {documentType.label}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                    <Link
+                      className="text-muted-foreground hover:text-foreground text-xs"
+                      to="/settings/organization/document-types"
+                    >
+                      {t("knowledge.playbooks.manageTypes")}
+                    </Link>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-start gap-8">
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex items-center justify-between">
+                <Heading level={2} variant="label">
+                  {t("knowledge.playbooks.starters.positionCount", {
+                    count: positions.length,
+                  })}
+                </Heading>
+                <AddPositionMenu
+                  onAdd={addPosition}
+                  tourAttributes={tourAnchors.addPosition}
+                />
+              </div>
+
+              {positions.length > 0 && (
+                <ReorderList
+                  disabled={!canSave}
+                  disabledReason={t("errors.api.forbidden")}
+                  itemIds={positions.map((p) => p.sourceId)}
+                  moveUpLabel={t("common.moveUp")}
+                  moveDownLabel={t("common.moveDown")}
+                  onMove={movePosition}
+                >
+                  <ul className="divide-y border-y">
+                    {positions.map((position, index) => (
+                      <PositionEditor
+                        canReorder={canSave}
+                        decision={positionDecisions?.get(position.sourceId)}
+                        errors={errorsById.get(position.sourceId) ?? {}}
+                        index={index}
+                        key={position.sourceId}
+                        onChange={(next) =>
+                          updatePosition(position.sourceId, next)
+                        }
+                        onConvertMode={() => convertMode(position.sourceId)}
+                        onFocusLeave={() =>
+                          revealErrorsOnLeave(position.sourceId)
+                        }
+                        onDuplicate={() => duplicateAt(position.sourceId)}
+                        onOpenChange={(open) =>
+                          setOpen(position.sourceId, open)
+                        }
+                        onRemove={() => removePosition(position.sourceId)}
+                        open={openIds.has(position.sourceId)}
+                        organizationId={organizationId}
+                        passageTexts={passageTexts}
+                        position={position}
+                        showErrors={
+                          attemptedSave || revealedIds.has(position.sourceId)
+                        }
+                        sources={
+                          positionSources === undefined
+                            ? []
+                            : resolvePositionSources(position, positionSources)
+                        }
+                        total={positions.length}
+                      />
+                    ))}
+                  </ul>
+                </ReorderList>
+              )}
+            </div>
+
+            {positions.length > 0 && (
+              <OutlineRail
+                canReorder={canSave}
+                onJump={jumpToPosition}
+                positions={positions}
+                onMove={movePosition}
+                openIds={openIds}
+              />
             )}
           </div>
         </div>
-
-        {positions.length > 0 && (
-          <OutlineRail onJump={jumpToPosition} positions={positions} />
-        )}
       </div>
-
       <AlertDialog
         onOpenChange={(open) => {
           if (!open) {
@@ -2133,73 +2260,128 @@ const AddPositionMenu = ({
 
 // ── Sticky outline rail ───────────────────────────────
 
-const SEVERITY_DOT_VAR = {
-  blocker: "--color-destructive",
-  high: "--color-warning",
-  medium: "--color-primary",
-  low: "--color-muted-foreground",
-} as const satisfies Record<PositionSeverity, string>;
-
 const OutlineRail = ({
+  canReorder,
   positions,
   onJump,
+  onMove,
+  openIds,
 }: {
+  canReorder: boolean;
   positions: readonly Position[];
-  onJump: (sourceId: string) => void;
+  onJump: (id: string) => void;
+  onMove: (from: number, to: number) => void;
+  openIds: ReadonlySet<string>;
 }) => {
   const t = useTranslations();
-  const formattingLocale = useFormattingLocale();
-  const markerStyle = useStepsMarkerStyle();
   return (
     <nav
       aria-label={t("knowledge.playbooks.outline")}
-      className="sticky top-6 hidden h-fit w-48 shrink-0 @3xl:block"
+      className="sticky top-6 hidden h-fit w-60 shrink-0 @3xl:block"
     >
-      <p className="text-foreground-label mb-2 px-2 text-xs font-semibold">
+      <p className="text-muted-foreground mb-2 px-2 text-xs">
         {t("knowledge.playbooks.outline")}
       </p>
-      <Steps
-        lang={formattingLocale}
-        markerStyle={markerStyle}
-        variant="compact"
+      <ReorderList
+        disabled={!canReorder}
+        disabledReason={t("errors.api.forbidden")}
+        itemIds={positions.map((p) => p.sourceId)}
+        onMove={onMove}
+        moveUpLabel={t("common.moveUp")}
+        moveDownLabel={t("common.moveDown")}
       >
-        {positions.map((position) => {
-          const issue = position.issue.trim();
-          return (
-            <Step key={position.sourceId}>
-              <Button
-                className={cn(
-                  "hover:bg-muted h-8 w-full items-center justify-start rounded-md px-2 text-start font-normal focus-visible:ring-offset-0 focus-visible:ring-inset sm:h-8",
-                  !position.enabled && "opacity-50",
-                )}
-                onClick={() => onJump(position.sourceId)}
-                size="xs"
-                variant="ghost"
-              >
-                <TruncatedText
-                  className={cn(
-                    "flex-1 text-sm leading-5",
-                    issue
-                      ? "text-foreground font-medium"
-                      : "text-muted-foreground italic",
-                  )}
-                  dir="auto"
-                >
-                  {issue || t("knowledge.playbooks.untitledPosition")}
-                </TruncatedText>
-                {position.mode === "graded" && (
-                  <span
-                    className="size-2 shrink-0 rounded-full"
-                    style={{
-                      backgroundColor: `var(${SEVERITY_DOT_VAR[position.severity]})`,
-                    }}
-                  />
-                )}
-              </Button>
-            </Step>
-          );
-        })}
-      </Steps>
+        <ol className="space-y-1">
+          {positions.map((position, index) => (
+            <OutlinePosition
+              key={position.sourceId}
+              position={position}
+              index={index}
+              count={positions.length}
+              expanded={openIds.has(position.sourceId)}
+              onJump={onJump}
+            />
+          ))}
+        </ol>
+      </ReorderList>
     </nav>
+  );
+};
+
+const OutlinePosition = ({
+  position,
+  index,
+  count,
+  expanded,
+  onJump,
+}: {
+  position: Position;
+  index: number;
+  count: number;
+  expanded: boolean;
+  onJump: (id: string) => void;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const rowRef = useRef<HTMLLIElement>(null);
+  const name =
+    position.issue.trim() || t("knowledge.playbooks.untitledPosition");
+  const rank = format.number(index + 1);
+  const importance =
+    position.mode === "graded"
+      ? t(SEVERITY_LABEL_KEYS[position.severity])
+      : t("knowledge.playbooks.extractOnlyBadge");
+  return (
+    <li
+      ref={rowRef}
+      className={cn(
+        "flex items-center gap-1 rounded-md pe-2",
+        expanded && "bg-muted",
+      )}
+    >
+      <ReorderHandle
+        itemId={position.sourceId}
+        rowRef={rowRef}
+        label={`${t("knowledge.playbooks.reorderPosition")} ${name}`}
+        positionLabel={t("common.dragAndDrop.movedToPosition", {
+          itemName: name,
+          position: rank,
+          total: format.number(count),
+        })}
+      />
+      <Tooltip
+        content={importance}
+        render={
+          <Button
+            onClick={() => onJump(position.sourceId)}
+            variant="ghost"
+            size="sm"
+            className="min-w-0 flex-1"
+          />
+        }
+      >
+        <span className="flex min-w-0 flex-1 items-center gap-2 py-2 text-start text-xs">
+          <span className="text-muted-foreground w-4 shrink-0 text-xs tabular-nums">
+            {rank}
+          </span>
+          <TruncatedText
+            className={cn(
+              "flex-1",
+              expanded ? "font-medium" : "text-muted-foreground",
+            )}
+            dir="auto"
+          >
+            {name}
+          </TruncatedText>
+          {!position.enabled && <span>{t("knowledge.mcp.off")}</span>}
+          {position.enabled && position.mode === "graded" && (
+            <span className="flex shrink-0" role="img" aria-label={importance}>
+              <ReviewSeverityDot
+                level={POSITION_SEVERITY_LEVEL[position.severity]}
+              />
+            </span>
+          )}
+        </span>
+      </Tooltip>
+    </li>
   );
 };

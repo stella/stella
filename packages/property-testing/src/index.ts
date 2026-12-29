@@ -547,7 +547,7 @@ export function runProperty<Ts>({
     for (const run of runs) {
       fc.assert(property, run);
     }
-    return;
+    return Promise.resolve();
   }
   return (async () => {
     for (const run of runs) {
@@ -561,16 +561,17 @@ export function assertProperty<Ts>(
   property: fc.IAsyncProperty<Ts>,
   params?: PropertyParameters<Ts>,
 ): Promise<void>;
+// `PromiseLike`, so calls that do not await yet keep linting until every run is asynchronous.
 export function assertProperty<Ts>(
   id: string,
   property: fc.IProperty<Ts>,
   params?: PropertyParameters<Ts>,
-): void;
+): PromiseLike<void>;
 export function assertProperty<Ts>(
   id: string,
   property: fc.IRawProperty<Ts>,
   params: PropertyParameters<Ts> = {},
-): void | Promise<void> {
+): void | PromiseLike<void> {
   if (id.trim() === "") {
     throw new PropertyTestConfigError(
       "assertProperty requires a non-empty explicit id",

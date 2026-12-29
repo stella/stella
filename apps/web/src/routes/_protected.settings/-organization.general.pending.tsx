@@ -7,13 +7,12 @@ import { OrganizationCitationStyleCardPending } from "@/features/organization/co
 import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { DELETE_ORGANIZATION } from "@/routes/_protected.settings/-components/settings-availability.logic";
+import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
 import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 import { OrganizationDangerZonePending } from "@/routes/_protected.settings/organization/-components/organization-danger-zone.pending";
-import { CopyControlFace } from "@/routes/_protected.settings/organization/-components/organization/copy-control-face.pending";
 import { OrganizationDataBoxesSectionPending } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card.pending";
-import { IdentifierRowPending } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
 import { OrganizationJurisdictionsCardPending } from "@/routes/_protected.settings/organization/-components/organization/jurisdictions-card.pending";
 import { OrganizationNotificationDetailsCardPending } from "@/routes/_protected.settings/organization/-components/organization/notification-details-card.pending";
 import { OrganizationProfileCardPending } from "@/routes/_protected.settings/organization/-components/organization/profile-card.pending";
@@ -62,11 +61,11 @@ export const OrganizationGeneralPageShell = ({
       {citationStyle}
       {timeZone}
     </SettingsSectionPending>
-    <SettingsSectionPending title="notifications.title">
+    <SettingsSectionPending title="settings.organization.privacyAndDetails">
       {notificationDetails}
+      {dataBoxes}
+      {identifiers}
     </SettingsSectionPending>
-    {dataBoxes}
-    <SettingsSection>{identifiers}</SettingsSection>
     {dangerZone}
   </>
 );
@@ -86,17 +85,7 @@ const OrganizationGeneralPendingView = () => {
         jurisdictions={<OrganizationJurisdictionsCardPending />}
         notificationDetails={<OrganizationNotificationDetailsCardPending />}
         identifiers={
-          <>
-            <IdentifierRowPending
-              action={<CopyControlFace />}
-              title="settings.organization.slug.title"
-            />
-            <IdentifierRowPending
-              action={<CopyControlFace />}
-              description="settings.organization.organizationIdHint"
-              title="admin.organizationId"
-            />
-          </>
+          <SettingsFoldPending label="settings.organization.handleAndId" />
         }
         profile={<OrganizationProfileCardPending />}
         timeZone={<OrganizationTimeZoneCardPending />}

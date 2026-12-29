@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { load } from "@stll/html";
 import type { AnyNode } from "@stll/html/nodes";
@@ -36,7 +36,7 @@ const UNFINISHED = [
 const boundOf = (xml: string) => xmlNodesWithin(xml, Number.POSITIVE_INFINITY);
 
 describe("the nodes of an XML text, counted before it is parsed", () => {
-  test("no text builds more, however broken its markup", () => {
+  test("no text builds more, however broken its markup", async () => {
     const piece = fc.constantFrom(
       ..."< > / ! ? - [ ] & ; = \" ' a x".split(" "),
       " ",
@@ -75,7 +75,7 @@ describe("the nodes of an XML text, counted before it is parsed", () => {
         fc.constantFrom("", " ", "x", " x", " x='", " x='y", "-", "]]", "?"),
       )
       .map((parts) => parts.join(""));
-    assertProperty(
+    await assertProperty(
       "no text builds more, however broken its markup",
       fc.property(start, fc.oneof(fc.constant(""), tail), (before, after) => {
         const xml = before + after;
@@ -112,7 +112,7 @@ describe("the nodes of an XML text, counted before it is parsed", () => {
     expect(xmlNodesWithin(xml, 500)).toBeNull();
   });
 
-  test("a well-formed text builds that many", () => {
+  test("a well-formed text builds that many", async () => {
     const text = fc.constantFrom("", "x", " ", "a &gt; b", "&lt;");
     const { body } = fc.letrec<{ body: string; part: string }>((tie) => ({
       body: fc
@@ -124,7 +124,7 @@ describe("the nodes of an XML text, counted before it is parsed", () => {
         fc.tuple(text, tie("body")).map((inner) => `<a>${inner.join("")}</a>`),
       ),
     }));
-    assertProperty(
+    await assertProperty(
       "a well-formed text builds that many",
       fc.property(text, body, (before, after) => {
         // A `<` printed in CDATA counts, though it starts no node.

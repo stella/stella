@@ -85,7 +85,10 @@ export const reviewState = async (
     const canCheck =
       owned !== undefined &&
       snapshot.reviewerId === access.userId &&
-      skillEditAccess({ ...access, skill }) === "content";
+      skillEditAccess({
+        memberRole: access.memberRole,
+        skill: { origin: skill.origin, tier: folder.tier },
+      }) === "content";
     // Only the published positions participate, including after an
     // unrelated edit. A draft's pending positions remain inaccessible.
     const rows = citationRows(snapshot, texts);

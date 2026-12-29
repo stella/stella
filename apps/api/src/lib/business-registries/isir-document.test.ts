@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { deflateSync } from "node:zlib";
 
 import type { CzInsolvencyFileNumber } from "@stll/business-registries/entity-checks";

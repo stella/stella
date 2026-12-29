@@ -11,7 +11,7 @@ import { panic, Result } from "better-result";
 import type { SQL } from "bun";
 import { describe, expect, spyOn, test } from "bun:test";
 import { sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { waitForExternalState } from "@stll/property-testing/external-state";

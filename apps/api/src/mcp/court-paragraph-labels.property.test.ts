@@ -11,7 +11,7 @@
  */
 
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { decisionParagraphNumbering } from "@stll/legal-ast/court-paragraph-number";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -124,8 +124,8 @@ const decision = fc
     });
   });
 
-test("court paragraph labels are the court's numbers, in order and each once, whatever precedes them", () => {
-  assertProperty(
+test("court paragraph labels are the court's numbers, in order and each once, whatever precedes them", async () => {
+  await assertProperty(
     "court paragraph labels are the court's numbers, in order and each once, whatever precedes them",
     fc.property(decision, (blocks) => {
       // An empty decision serves no text at all.

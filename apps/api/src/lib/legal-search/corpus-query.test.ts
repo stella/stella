@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ITALIAN_DECISION_TYPES } from "@stll/case-law-parsers/it-constitutional";
 import { flattenInlineText, type Inline } from "@stll/legal-ast/inline";
@@ -598,7 +598,7 @@ test("a phrase carries a stemmed phrase, word for word", () => {
  * rejects one sent to it. A stemmed phrase therefore reaches only the stem
  * fields that keep positions, while a one-word stem still reaches every field.
  */
-test("a stemmed phrase never reaches a field indexed without positions", () => {
+test("a stemmed phrase never reaches a field indexed without positions", async () => {
   const stemming = {
     ...CS_STEMMING,
     positionlessFields: ["text_stem"],
@@ -610,7 +610,7 @@ test("a stemmed phrase never reaches a field indexed without positions", () => {
   expect(corpusFreeTextClause("nájemního", { stemming })).toBe(
     '(("nájemního" OR text_stem:"nájemn" OR headnote_stem:"nájemn"))',
   );
-  assertProperty(
+  await assertProperty(
     "a stemmed phrase never reaches a field indexed without positions",
     fc.property(
       fc.array(fc.constantFrom("nájemního", "bytu", "smlouvy", "výpovědi"), {
@@ -808,8 +808,8 @@ const queryArbitrary = fc.record({
  * The condition is the stem pass's own cost: one surface leaf per word, plus
  * one stem leaf per word per stem field.
  */
-test("every word keeps its stem leaves while the stem pass fits", () => {
-  assertProperty(
+test("every word keeps its stem leaves while the stem pass fits", async () => {
+  await assertProperty(
     "every word keeps its stem leaves while the stem pass fits",
     fc.property(queryArbitrary, ({ fields, words }) => {
       const stemming: CorpusStemming = {
@@ -975,8 +975,8 @@ test("faithful groups spend headroom whole and never displace a baseline grant",
   }
 });
 
-test("non-SVK queries stay byte-identical for every morphology language", () => {
-  assertProperty(
+test("non-SVK queries stay byte-identical for every morphology language", async () => {
+  await assertProperty(
     "non-SVK queries stay byte-identical for every morphology language",
     fc.property(
       fc.constantFrom(...MORPHOLOGY_LANGUAGES),
@@ -1023,8 +1023,8 @@ test("non-SVK queries stay byte-identical for every morphology language", () => 
   );
 });
 
-test("Slovak compatibility preserves all baseline leaves and the actual leaf ceiling", () => {
-  assertProperty(
+test("Slovak compatibility preserves all baseline leaves and the actual leaf ceiling", async () => {
+  await assertProperty(
     "Slovak compatibility preserves all baseline leaves and the actual leaf ceiling",
     fc.property(
       fc.array(
@@ -1381,8 +1381,8 @@ const INDEX_DIGIT = fc.constantFrom(
   { plain: "9", superscript: "⁹" },
 );
 
-test("corpus-query/numeric-superscript-index-roundtrip", () => {
-  assertProperty(
+test("corpus-query/numeric-superscript-index-roundtrip", async () => {
+  await assertProperty(
     "corpus-query/numeric-superscript-index-roundtrip",
     fc.property(
       fc.nat({ max: Number.MAX_SAFE_INTEGER }).map(String),

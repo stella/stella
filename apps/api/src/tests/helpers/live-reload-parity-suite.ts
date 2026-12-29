@@ -9,7 +9,7 @@ import {
   test as bunTest,
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 
 import { getOutputTokenLimit } from "@stll/ai-catalog";

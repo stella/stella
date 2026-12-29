@@ -8,7 +8,6 @@ import * as v from "valibot";
 import { CACHE_SAVE_REVISION } from "./ci-store-save";
 import { storeSaverCensus } from "./ci-store-save-policy";
 import { guardEnforcesLine } from "./guard-rollouts";
-import { mainHeavyJobs } from "./main-heavy-plan";
 import {
   BUN_SETUP_EXEMPTIONS,
   CACHE_SAVE_EXEMPTIONS,
@@ -673,34 +672,20 @@ const census = (workflows: Record<string, unknown>) =>
     root: fileURLToPath(new URL("..", import.meta.url)),
   });
 
-test("every scoped install key has exactly one declared saver across all workflows and matrix rows", () => {
+test("every archived install key has exactly one declared saver and every other key none", () => {
   const workflows = storeWorkflows();
   const groups = census(workflows);
   expect(groups.length).toBeGreaterThan(0);
   for (const group of groups) {
-    expect(group.savers, group.scope).toHaveLength(1);
+    expect(group.savers, group.scope).toHaveLength(
+      group.archive === "cached" ? 1 : 0,
+    );
   }
-  // Main can reuse the queued proof and skip generated-sources. The browser
-  // store must still have a writer in the main-heavy partition itself.
-  // The suite axis is plan-generated, so the census names the job without a
-  // matrix row.
-  const browserStore = groups.find((group) =>
-    group.callers.some(
-      (caller) =>
-        caller === "ci.yml/ci-browser" ||
-        caller.startsWith("ci.yml/ci-browser "),
-    ),
-  );
-  if (browserStore === undefined) {
-    expect.unreachable("Missing browser store callers");
-  }
-  const saver = browserStore.savers.at(0);
-  if (saver === undefined) {
-    expect.unreachable("Missing browser store saver");
-  }
-  expect(mainHeavyJobs(workflows["ci.yml"])).toContain(
-    saver.replace("ci.yml/", ""),
-  );
+  // Browser jobs install everything on Linux x64, where a restore is slower.
+  expect(
+    groups.find((group) => group.callers.includes("ci.yml/ci-browser"))
+      ?.archive,
+  ).toBe("none");
 });
 
 test("the census catches duplicate writers, missing writers and per-row mode drift", () => {
@@ -830,6 +815,11 @@ test("scoped store saves are non-fatal in-step saves, and containers cannot rest
   );
   expect(compression?.["run"]).toContain("zstd --version");
   expect(compression?.["continue-on-error"]).toBe(true);
+  // A store that is not archived skips the archive tool, and with it the rest.
+  expect(compression?.["if"]).toBe(
+    "steps.identity.outputs.archive == 'cached'",
+  );
+  expect(save?.["if"]).toContain("steps.compression.outcome == 'success'");
   expect(restore?.["if"]).toBe("steps.compression.outcome == 'success'");
   // One phase: the save runs inside the install step, never as a post hook.
   const cleanup = v.parse(

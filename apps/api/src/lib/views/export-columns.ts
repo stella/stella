@@ -1,3 +1,5 @@
+import { orderedColumns } from "@stll/spreadsheet/ordered-columns";
+
 import type { PropertyTool } from "@/api/db/schema-validators";
 import { viewIncludesListItems } from "@/api/lib/views";
 import type { ViewLayout } from "@/api/lib/views-schema";
@@ -101,20 +103,8 @@ export const buildExportColumns = (
     ...metadataColumns,
   ];
 
-  if (layout.columnOrder.length === 0) {
-    return defaultColumns;
-  }
-
-  const byId = new Map(defaultColumns.map((column) => [column.id, column]));
-  const ordered: ExportColumn[] = [];
-  for (const columnId of layout.columnOrder) {
-    const column = byId.get(columnId);
-    if (!column) {
-      continue;
-    }
-    ordered.push(column);
-    byId.delete(columnId);
-  }
-
-  return [...ordered, ...byId.values()];
+  return orderedColumns({
+    columns: defaultColumns,
+    orderIds: layout.columnOrder,
+  });
 };

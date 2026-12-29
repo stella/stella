@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -104,8 +104,8 @@ const layoutArbitrary = fc
 describe("PDF anonymization geometry (properties)", () => {
   test(
     "covers exactly the matched characters, in the overlay and the export alike",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "covers exactly the matched characters, in the overlay and the export alike",
         fc.property(layoutArbitrary, ({ termIndex, ...layout }) => {
           const extraction = layOut(layout);

@@ -86,7 +86,8 @@ import type {
   ClipboardEditorSession,
 } from "./clipboard-types";
 import {
-  ClipboardGroupFields,
+  groupNameError,
+  NewGroupRow,
   nextClipboardGroupColor,
 } from "./ClipboardGroupFields";
 import type { ClipboardGroupDraft } from "./ClipboardGroupFields";
@@ -660,16 +661,23 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   const restoreCaret = useClipTextFocus();
   // "New group" opens a form that takes focus itself.
   const choseNewGroupRef = useRef(false);
+  const returnToGroup = useRef(false);
   const formatter = useFormatter();
   const editorRef = useRef<HTMLDivElement>(null);
-  // React applies `autoFocus` to form controls only, so the clip text, a
-  // contenteditable, takes focus when each open mounts it.
-  // The React Compiler leaves this ref callback uncached; a new one each
-  // render would re-attach and pull focus back from the name field.
+  // A session gets one chance to focus the contenteditable. A late mount
+  // or a replay of the ref must leave the user's chosen field alone.
+  const initialFocusHandled = useRef(false);
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
   const attachEditor = useCallback((node: HTMLDivElement | null) => {
     editorRef.current = node;
-    node?.focus({ preventScroll: true });
+    if (node === null || initialFocusHandled.current) {
+      return;
+    }
+    initialFocusHandled.current = true;
+    // A launcher outside this editor can still have keyboard focus.
+    if (node.closest("main")?.contains(document.activeElement) !== true) {
+      node.focus({ preventScroll: true });
+    }
   }, []);
   // Text and HTML are regenerated from the DOM on save and never round-trip
   // byte-for-byte, so an untouched editor submits the stored content instead:
@@ -984,7 +992,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
       active === document.body ||
       active.closest("[data-clip-group-form]") !== null
     ) {
-      restoreCaret();
+      returnToGroup.current = true;
     }
   };
 
@@ -1017,7 +1025,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
     }
     const { color, name } = state.groupDraft;
     const groupName = name.trim();
-    if (!groupName) {
+    if (!groupName || groupNameError(state.context.groups, groupName)) {
       return;
     }
     const { context, groupId } = state;
@@ -1101,7 +1109,18 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
       });
   };
 
+  const groupEnter = useRef(false);
   const handleKeyDown = useLatestCallback((event: KeyboardEvent) => {
+    // The caret can return to the clip before the submission key is released.
+    if (event.key === "Enter") {
+      if (!event.repeat) {
+        groupEnter.current =
+          state.type === "ready" && state.groupDraft.type === "open";
+      } else if (groupEnter.current) {
+        event.preventDefault();
+        return;
+      }
+    }
     // An open question takes every key; the one that answered it is spent.
     if (
       event.isComposing ||
@@ -1129,6 +1148,9 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
     });
     if (primaryModifier && event.key === "Enter") {
       event.preventDefault();
+      if (event.repeat) {
+        return;
+      }
       if (groupDraftOpen) {
         createGroup();
         return;
@@ -1287,7 +1309,9 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
                   })
                 ) {
                   event.preventDefault();
-                  save();
+                  if (!event.repeat) {
+                    save();
+                  }
                 }
               }}
               placeholder={clipboardUntitledName(item, {
@@ -1347,144 +1371,122 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             </>
           )}
 
-          <div className="flex shrink-0 items-center gap-3">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
-              <Label
-                className="shrink-0 text-xs font-normal"
-                htmlFor={groupFieldId}
-              >
-                <span className="text-muted-foreground">{t("group")}</span>
-              </Label>
-              <Select
-                disabled={groupCreationPending}
-                onValueChange={(value) => {
-                  if (value === NEW_GROUP_OPTION_VALUE) {
-                    choseNewGroupRef.current = true;
-                    setGroupDraft({
-                      color: nextClipboardGroupColor(state.context.groups),
-                      name: "",
-                      type: "open",
-                    });
-                    return;
-                  }
-                  setState({
-                    context: state.context,
-                    groupDraft: { type: "closed" },
-                    groupId: value || null,
-                    name: state.name,
-                    save: { type: "idle" },
-                    type: "ready",
-                  });
-                }}
-                value={state.groupId ?? ""}
-              >
-                <SelectTrigger
-                  className="h-10 w-44 min-w-0 rounded-xl"
-                  id={groupFieldId}
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectPopup
-                  alignItemWithTrigger={false}
-                  className="max-h-56"
-                  // The keyboard stays on the control it was working; a
-                  // press goes back to the text.
-                  finalFocus={(closeType) => {
-                    if (choseNewGroupRef.current) {
-                      choseNewGroupRef.current = false;
-                      return false;
-                    }
-                    return closeType === "keyboard" || !restoreCaret();
-                  }}
-                  side="top"
-                  sideOffset={8}
-                >
-                  <SelectItem value="">{t("noGroup")}</SelectItem>
-                  {state.context.groups.map((group) => (
-                    <SelectItem key={group.id} value={group.id}>
-                      <span
-                        aria-hidden="true"
-                        className="size-2 shrink-0 rounded-full"
-                        style={{
-                          backgroundColor: group.color,
-                        }}
-                      />
-                      <span dir="auto">{group.name}</span>
-                    </SelectItem>
-                  ))}
-                  <SelectSeparator />
-                  <SelectItem
-                    disabled={
-                      state.context.groups.length >= state.context.groupLimit
-                    }
-                    value={NEW_GROUP_OPTION_VALUE}
-                  >
-                    {t("newGroupOption")}
-                  </SelectItem>
-                </SelectPopup>
-              </Select>
-            </div>
-            <Button
-              disabled={groupCreationPending}
-              disabledReason={t("creatingGroup")}
-              onClick={() => requestClose(null)}
-              type="button"
-              variant="ghost"
-            >
-              {t("cancel")}
-            </Button>
-            <Button
-              disabled={state.save.type === "saving"}
-              disabledReason={t("savingChanges")}
-              onClick={save}
-              type="button"
-            >
-              {/* Markup never replaces the picture it was drawn on. */}
-              {markup.steps.length > 0 ? t("saveAsNewClip") : t("save")}
-            </Button>
-          </div>
           {state.groupDraft.type === "open" ? (
-            <fieldset
-              aria-label={t("createGroup")}
-              className="border-border shrink-0 rounded-2xl border p-4"
-              data-clip-group-form=""
-              disabled={groupCreationPending}
-            >
-              <ClipboardGroupFields
-                autoFocus
-                color={state.groupDraft.color}
-                name={state.groupDraft.name}
-                onChange={({ color, name }) => {
-                  setGroupDraft({ color, name, type: "open" });
-                }}
-              />
-              <div className="mt-4 flex items-center justify-end gap-3">
-                <Button
-                  disabled={groupCreationPending}
-                  disabledReason={t("creatingGroup")}
-                  onClick={() => setGroupDraft({ type: "closed" })}
-                  type="button"
-                  variant="ghost"
+            <NewGroupRow
+              color={state.groupDraft.color}
+              name={state.groupDraft.name}
+              groups={state.context.groups}
+              onChange={(fields) => setGroupDraft({ ...fields, type: "open" })}
+              onCancel={() => setGroupDraft({ type: "closed" })}
+              onCreate={createGroup}
+              pending={groupCreationPending}
+            />
+          ) : (
+            <div className="flex shrink-0 items-center gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <Label
+                  className="shrink-0 text-xs font-normal"
+                  htmlFor={groupFieldId}
                 >
-                  {t("cancel")}
-                </Button>
-                <Button
-                  disabled={
-                    !state.groupDraft.name.trim() || groupCreationPending
-                  }
-                  disabledReason={
-                    groupCreationPending
-                      ? t("creatingGroup")
-                      : t("enterGroupName")
-                  }
-                  onClick={createGroup}
-                  type="button"
+                  <span className="text-muted-foreground">{t("group")}</span>
+                </Label>
+                <Select
+                  onValueChange={(value) => {
+                    if (value === NEW_GROUP_OPTION_VALUE) {
+                      choseNewGroupRef.current = true;
+                      setGroupDraft({
+                        color: nextClipboardGroupColor(state.context.groups),
+                        name: "",
+                        type: "open",
+                      });
+                      return;
+                    }
+                    setState({
+                      context: state.context,
+                      groupDraft: { type: "closed" },
+                      groupId: value || null,
+                      name: state.name,
+                      save: { type: "idle" },
+                      type: "ready",
+                    });
+                  }}
+                  value={state.groupId ?? ""}
                 >
-                  {t("create")}
-                </Button>
+                  <SelectTrigger
+                    className="h-10 w-44 min-w-0 rounded-xl"
+                    ref={(node) => {
+                      if (node && returnToGroup.current) {
+                        returnToGroup.current = false;
+                        if (
+                          !restoreCaret() ||
+                          document.activeElement === document.body
+                        ) {
+                          node.focus();
+                        }
+                      }
+                    }}
+                    id={groupFieldId}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup
+                    alignItemWithTrigger={false}
+                    className="max-h-56"
+                    // The keyboard stays on the control it was working; a
+                    // press goes back to the text.
+                    finalFocus={(closeType) => {
+                      if (choseNewGroupRef.current) {
+                        choseNewGroupRef.current = false;
+                        return false;
+                      }
+                      return closeType === "keyboard" || !restoreCaret();
+                    }}
+                    side="top"
+                    sideOffset={8}
+                  >
+                    <SelectItem value="">{t("noGroup")}</SelectItem>
+                    {state.context.groups.map((group) => (
+                      <SelectItem key={group.id} value={group.id}>
+                        <span
+                          aria-hidden="true"
+                          className="size-2 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: group.color,
+                          }}
+                        />
+                        <span dir="auto">{group.name}</span>
+                      </SelectItem>
+                    ))}
+                    <SelectSeparator />
+                    <SelectItem
+                      disabled={
+                        state.context.groups.length >= state.context.groupLimit
+                      }
+                      value={NEW_GROUP_OPTION_VALUE}
+                    >
+                      {t("newGroupOption")}
+                    </SelectItem>
+                  </SelectPopup>
+                </Select>
               </div>
-            </fieldset>
-          ) : null}
+              <Button
+                onClick={() => requestClose(null)}
+                type="button"
+                variant="ghost"
+              >
+                {t("cancel")}
+              </Button>
+              <Button
+                disabled={state.save.type === "saving"}
+                disabledReason={t("savingChanges")}
+                onClick={save}
+                type="button"
+              >
+                {/* Markup never replaces the picture it was drawn on. */}
+                {markup.steps.length > 0 ? t("saveAsNewClip") : t("save")}
+              </Button>
+            </div>
+          )}
           {state.save.type === "error" ? (
             <p className="text-destructive text-xs" role="alert">
               {state.save.message}

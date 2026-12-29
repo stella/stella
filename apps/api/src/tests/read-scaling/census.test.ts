@@ -56,6 +56,7 @@ import { dataExportReadScalingScenarios } from "./data-exports";
 import { decisionAnchorRedirectsScalingScenario } from "./decision-anchor-redirects";
 import { decisionFilterValidationScalingScenario } from "./decision-filter-validation";
 import { decisionSummaryScalingScenario } from "./decision-summary";
+import { desktopBatchUndoScalingScenario } from "./desktop-batch-undo";
 import { desktopCalendarEventsScalingScenario } from "./desktop-calendar-events";
 import { desktopDayEntriesScalingScenario } from "./desktop-day-entries";
 import { desktopRunnerUpgradeScalingScenario } from "./desktop-runner-upgrade";
@@ -137,6 +138,7 @@ import { sharepointWriteRunScalingScenario } from "./sharepoint-write-runs";
 import { signaturePreviewScalingScenario } from "./signature-preview";
 import { signedDossierPreviewScalingScenario } from "./signed-dossier";
 import { similarDocumentsScalingScenarios } from "./similar-documents";
+import { skillAccessScalingScenarios } from "./skill-access";
 import {
   skillBlindTestDetailScalingScenario,
   skillBlindTestListScalingScenario,
@@ -199,6 +201,7 @@ const measuredApiScenarios = [
   skillCitationReviewScalingScenario,
   skillCitationDecisionScalingScenario,
   ...dataExportReadScalingScenarios,
+  ...skillAccessScalingScenarios,
   ...skillExportScalingScenarios,
   ...skillMonitorScalingScenarios,
   skillProposalBaseScenario,
@@ -307,6 +310,7 @@ const measuredApiScenarios = [
   sharepointMatterReadersScalingScenario,
   sharepointAccessPolicyScalingScenario,
   desktopDayEntriesScalingScenario,
+  desktopBatchUndoScalingScenario,
   memoryGetScalingScenario,
   ...rateCardScalingScenarios,
   ...internalLibraryScalingScenarios,

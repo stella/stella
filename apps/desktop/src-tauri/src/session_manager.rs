@@ -25,9 +25,11 @@ use crate::diagnostics::{
   DiagnosticUpdate, DiagnosticsInput, render_diagnostics,
 };
 use crate::document_sessions::{
-  self, AccountOwner, CheckpointLanding, CopyRetirement, EditorState, RetiredSession,
+  self, AccountOwner, CheckpointLanding, CopyRetirement, EditorState, KeptNotice,
+  RetiredSession,
 };
 use crate::http_client::DesktopHttpClient;
+use crate::remote_refusal::{RemoteEnd, RemoteRefusal, read_refusal};
 use crate::session_store::{self, PersistedDesktopSession, StoreLoadIssue};
 use crate::types::*;
 use zip::ZipArchive;
@@ -80,7 +82,6 @@ const KEYCHAIN_RESTORE_TIMEOUT: Duration = Duration::from_secs(10);
 const OPEN_PROBE_INTERVAL: Duration = Duration::from_secs(1);
 const OPEN_PROBE_IDLE_INTERVAL: Duration = Duration::from_secs(15);
 const CLOSED_RECHECK_COUNT: u8 = 5;
-const TAKEN_OVER_CODE: &str = "desktop_edit_session_taken_over";
 const LIBRE_OFFICE_LOCK_PREFIX: &str = ".~lock.";
 const LIBRE_OFFICE_LOCK_SUFFIX: &str = "#";
 const MICROSOFT_OFFICE_LOCK_PREFIX: &str = "~$";
@@ -125,7 +126,7 @@ struct DesktopSession {
   generation: uuid::Uuid,
   last_observed_file: Option<FileFingerprint>,
   upload_copy: Option<UploadCopy>,
-  pending_remote_close: Option<(uuid::Uuid, String)>,
+  pending_remote_close: Option<(uuid::Uuid, RemoteEnd)>,
   local_open_seen: bool,
   closed_recheck_count: u8,
   retry_notice_shown: bool,
@@ -182,6 +183,8 @@ impl SessionFileSystem for LocalSessionFileSystem {
 struct SessionCosts {
   writes: std::sync::atomic::AtomicUsize,
   emits: std::sync::atomic::AtomicUsize,
+  /// The store refuses this write and every later one, as on a full disk.
+  refused_from: std::sync::OnceLock<usize>,
 }
 
 struct SyncCheckpointInput {
@@ -211,6 +214,45 @@ impl DesktopSession {
       .upload_copy
       .get_or_insert_with(|| uploads.track(Path::new(&self.file_path)))
       .under(&self.session_token)
+  }
+
+  fn restored(
+    persisted: PersistedDesktopSession,
+    account_owner: AccountOwner,
+    session_token: String,
+  ) -> Self {
+    Self {
+      phase: SessionPhase::restored(&persisted),
+      editor_state: EditorState::Unknown,
+      account_owner,
+      download_sha: persisted.download_sha,
+      api_base_url: persisted.api_base_url,
+      base_version_number: persisted.base_version_number,
+      entity_id: persisted.entity_id,
+      file_type: persisted.file_type,
+      file_name: persisted.file_name,
+      file_path: persisted.file_path,
+      id: persisted.id,
+      key: persisted.key,
+      last_checkpoint_at: persisted.last_checkpoint_at,
+      last_checkpoint_sha: persisted.last_checkpoint_sha,
+      last_error: persisted.last_error,
+      last_local_sha: persisted.last_local_sha,
+      property_id: persisted.property_id,
+      session_token,
+      workspace_id: persisted.workspace_id,
+      generation: uuid::Uuid::new_v4(),
+      last_observed_file: None,
+      upload_copy: None,
+      pending_remote_close: None,
+      local_open_seen: false,
+      closed_recheck_count: 0,
+      retry_notice_shown: false,
+      watcher: None,
+      checkpoint_timer: None,
+      open_probe_timer: None,
+      sse_listener: None,
+    }
   }
 
   /// Starts over on the same copy with what the server says of the session;
@@ -274,15 +316,21 @@ impl DesktopSession {
     }
   }
 
+  /// The task that ends the session may be one of these. It goes on, or what it
+  /// is about to store would be cut off, and stops by itself afterwards.
   fn cancel_timers(&mut self) {
-    if let Some(handle) = self.checkpoint_timer.take() {
-      handle.abort();
-    }
-    if let Some(handle) = self.open_probe_timer.take() {
-      handle.abort();
-    }
-    if let Some(handle) = self.sse_listener.take() {
-      handle.abort();
+    let current = tokio::task::try_id();
+    for handle in [
+      self.checkpoint_timer.take(),
+      self.open_probe_timer.take(),
+      self.sse_listener.take(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+      if current != Some(handle.id()) {
+        handle.abort();
+      }
     }
   }
 }
@@ -316,6 +364,7 @@ struct RetiredEditorProbeTarget {
 pub enum RemoteClose {
   Closed,
   AwaitingFinalize,
+  Outdated,
 }
 
 pub struct SessionManager {
@@ -327,6 +376,8 @@ pub struct SessionManager {
   open_file_probe: Arc<dyn OpenFileProbe>,
   #[cfg(test)]
   costs: Arc<SessionCosts>,
+  #[cfg(test)]
+  notices: std::sync::Mutex<Vec<(String, String)>>,
   sessions: HashMap<String, DesktopSession>,
   session_ids_by_key: HashMap<String, String>,
   unconfirmed_sessions: HashMap<String, PersistedDesktopSession>,
@@ -504,77 +555,40 @@ fn validate_office_download_bytes(
   Err(non_office_download_body_error(file_type))
 }
 
-async fn align_managed_copy_file_name(
-  file_path: &str,
-  file_name: &str,
-) -> Result<String, String> {
-  let path = Path::new(file_path);
-  let current_name = path
-    .file_name()
-    .and_then(|name| name.to_str())
-    .unwrap_or_default();
-
-  if current_name == file_name {
-    return Ok(file_path.to_string());
-  }
-
-  let parent = path.parent().ok_or_else(|| {
-    "stella desktop could not resolve the managed Office file folder.".to_string()
-  })?;
-  let aligned_path = parent.join(file_name);
-
-  if tokio::fs::try_exists(&aligned_path).await.map_err(|e| {
-    format!("stella desktop could not inspect the managed Office file: {e}")
-  })? {
-    return Err(
-      "stella desktop could not align the managed Office file name.".to_string(),
-    );
-  }
-
-  crate::local_store::rename_private(path, &aligned_path).map_err(|e| {
-    format!("stella desktop could not rename the managed Office file: {e}")
-  })?;
-
-  Ok(aligned_path.to_string_lossy().to_string())
-}
-
-/// Reduces a string to a single safe path segment so callers can't widen the
-/// scope of a `Path::join` by accident. Operates on the raw string (no
-/// `Path::new`) so the result is identical on Linux, macOS and Windows even
-/// when the input contains either separator. Replaces every ASCII control
-/// character so a sneaky `\u{1}` or DEL can't slip through.
-fn sanitize_path_segment(value: &str) -> String {
-  let replaced = value
-    .replace(
-      |c: char| {
-        c.is_ascii_control()
-          || ['/', '"', '\\', '<', '>', '|', '*', '?', ':'].contains(&c)
-      },
-      "_",
-    )
-    .replace("..", "__");
-
-  let trimmed = replaced.trim_matches(|c: char| c == '.' || c == ' ');
-  if trimmed.is_empty() {
-    "session".to_string()
-  } else {
-    trimmed.to_string()
-  }
-}
-
 fn hash_bytes(data: &[u8]) -> String {
   hex::encode(Sha256::digest(data))
+}
+
+fn newer_version_note(remote: &OpenFileRemoteSession) -> Option<String> {
+  let newer = remote.newer_version_number?;
+  Some(crate::i18n::t_fmt(
+    "notification.openedNewerVersion",
+    &[
+      ("baseVersion", &remote.base_version_number.to_string()),
+      ("currentVersion", &newer.to_string()),
+    ],
+  ))
+}
+
+/// Whether the copy is still the version it was opened with.
+fn is_unedited(session: &DesktopSession, observed_local_sha: Option<&str>) -> bool {
+  session.last_checkpoint_sha.is_none()
+    && observed_local_sha.is_some()
+    && observed_local_sha == session.download_sha.as_deref()
 }
 
 /// An unedited copy is not kept, so its notice names only the file.
 fn closed_session_body(
   session: &DesktopSession,
   observed_local_sha: Option<&str>,
+  end: RemoteEnd,
 ) -> String {
+  if is_unedited(session, observed_local_sha) {
+    return session.file_name.clone();
+  }
   let key = match (session.last_checkpoint_sha.as_deref(), observed_local_sha) {
-    (None, Some(local)) if Some(local) == session.download_sha.as_deref() => {
-      return session.file_name.clone();
-    }
+    // Only a document the person still reaches takes a new version.
+    _ if !end.leaves_the_document() => "notification.sessionClosedSaved",
     (Some(checkpoint), Some(local)) if local == checkpoint => {
       "notification.sessionClosedSaved"
     }
@@ -594,6 +608,20 @@ fn did_remote_checkpoint_advance(
     return true;
   };
   remote > local
+}
+
+/// Whether the edit stella sent goes on in this copy.
+fn goes_on_with(
+  copy: &PersistedDesktopSession,
+  remote: &OpenFileRemoteSession,
+) -> bool {
+  copy.id == remote.session_id
+    && copy.file_type == remote.file_type
+    && Path::new(&copy.file_path).exists()
+    && !did_remote_checkpoint_advance(
+      &copy.last_checkpoint_at,
+      &remote.last_checkpoint_at,
+    )
 }
 
 fn is_microsoft_office_lock_file_for(candidate: &str, file_name: &str) -> bool {
@@ -809,6 +837,8 @@ impl SessionManager {
       open_file_probe: default_open_file_probe(),
       #[cfg(test)]
       costs: Arc::new(SessionCosts::default()),
+      #[cfg(test)]
+      notices: std::sync::Mutex::default(),
       sessions: HashMap::new(),
       session_ids_by_key: HashMap::new(),
       unconfirmed_sessions: HashMap::new(),
@@ -1042,14 +1072,19 @@ impl SessionManager {
       })
       .await
       .map_err(|error| format!("document retirement task failed: {error}"))?;
-      let (record, result) = result;
+      let (mut record, result) = result;
       if let Err(error) = result {
         tracing::warn!(error = %error, "document retirement remains pending");
       }
-      set_aside |= matches!(
+      if matches!(
         self.retired_sessions[index].copy,
         CopyRetirement::Pending { .. }
-      ) && matches!(record.copy, CopyRetirement::Quarantined { .. });
+      ) && matches!(record.copy, CopyRetirement::Quarantined { .. })
+        && record.notice == KeptNotice::Due
+      {
+        record.notice = KeptNotice::Given;
+        set_aside = true;
+      }
       recovery_changed |= self.retired_sessions[index].copy != record.copy
         || self.retired_sessions[index].token != record.token;
       self.retired_sessions[index] = record;
@@ -1058,18 +1093,19 @@ impl SessionManager {
     self.retired_sessions.retain(|record| {
       !(record.finished() && matches!(record.copy, CopyRetirement::Removed { .. }))
     });
-    if changed {
-      self.persist_sessions_result().await?;
-    }
-    if recovery_changed {
-      self.emit_state_change();
-    }
+    // The copy is in its new place already, whether or not the store takes it.
     if set_aside {
       self.show_notification(
         NotifType::SyncIssues,
         crate::i18n::t("notification.editsSetAsideTitle"),
         Some(crate::i18n::t("notification.editsSetAsideBody")),
       );
+    }
+    if changed {
+      self.persist_sessions_result().await?;
+    }
+    if recovery_changed {
+      self.emit_state_change();
     }
     Ok(())
   }
@@ -1261,38 +1297,7 @@ impl SessionManager {
         }
       };
 
-      let session = DesktopSession {
-        phase: SessionPhase::restored(&persisted),
-        editor_state: EditorState::Unknown,
-        account_owner: owned.owner,
-        download_sha: persisted.download_sha,
-        api_base_url: persisted.api_base_url,
-        base_version_number: persisted.base_version_number,
-        entity_id: persisted.entity_id,
-        file_type: persisted.file_type,
-        file_name: persisted.file_name,
-        file_path: persisted.file_path,
-        id: persisted.id,
-        key: persisted.key,
-        last_checkpoint_at: persisted.last_checkpoint_at,
-        last_checkpoint_sha: persisted.last_checkpoint_sha,
-        last_error: persisted.last_error,
-        last_local_sha: persisted.last_local_sha,
-        property_id: persisted.property_id,
-        session_token,
-        workspace_id: persisted.workspace_id,
-        generation: uuid::Uuid::new_v4(),
-        last_observed_file: None,
-        upload_copy: None,
-        pending_remote_close: None,
-        local_open_seen: false,
-        closed_recheck_count: 0,
-        retry_notice_shown: false,
-        watcher: None,
-        checkpoint_timer: None,
-        open_probe_timer: None,
-        sse_listener: None,
-      };
+      let session = DesktopSession::restored(persisted, owned.owner, session_token);
 
       let key = session.key.clone();
       let id = session.id.clone();
@@ -1373,6 +1378,50 @@ impl SessionManager {
     })
   }
 
+  /// While the keychain cannot be read, an earlier copy waits without a
+  /// session. Opening its document makes it one again: `reopened` is the edit
+  /// stella has just sent the token of, to go on with. Without it, these are
+  /// the document's other edits, which are only set aside.
+  fn settle_unconfirmed(
+    &mut self,
+    key: &str,
+    reopened: Option<&OpenFileRemoteSession>,
+    owner: &AccountOwner,
+  ) -> Result<(), String> {
+    let earlier: Vec<String> = self
+      .unconfirmed_sessions
+      .values()
+      .filter(|session| match reopened {
+        // With the token, a copy behind the edit's last save would replace it.
+        Some(remote) => goes_on_with(session, remote),
+        None => session.key == key,
+      })
+      .map(|session| session.id.clone())
+      .collect();
+    for id in earlier {
+      let persisted = self.unconfirmed_sessions[&id].clone();
+      if self.sessions.contains_key(&id) {
+        self.unconfirmed_sessions.remove(&id);
+      } else if self.session_ids_by_key.contains_key(key) {
+        let record = RetiredSession::plan(
+          persisted,
+          CheckpointLanding::Unconfirmed,
+          &self.quarantine_root(),
+        )?;
+        self.retired_sessions.push(record);
+        self.unconfirmed_sessions.remove(&id);
+      } else {
+        let token =
+          reopened.map_or_else(String::new, |remote| remote.session_token.clone());
+        let session = DesktopSession::restored(persisted, owner.clone(), token);
+        self.sessions.insert(id.clone(), session);
+        self.session_ids_by_key.insert(key.to_string(), id.clone());
+        self.unconfirmed_sessions.remove(&id);
+      }
+    }
+    Ok(())
+  }
+
   pub async fn open_file(
     &mut self,
     OpenDocument {
@@ -1395,45 +1444,33 @@ impl SessionManager {
       .await?;
 
     let remote = &request.remote_session;
+    let owner = AccountOwner::for_account(account);
+    self.settle_unconfirmed(&key, Some(remote), &owner)?;
     let file_type = remote.file_type;
     let managed_file_name = sanitize_file_name(&remote.file_name, file_type);
 
     // Check for reusable existing session
     let existing_id = self.session_ids_by_key.get(&key).cloned();
-    let can_reuse = if let Some(ref eid) = existing_id {
-      if let Some(existing) = self.sessions.get(eid) {
-        existing.id == remote.session_id
-          && existing.file_type == file_type
-          && Path::new(&existing.file_path).exists()
-          && !did_remote_checkpoint_advance(
-            &existing.last_checkpoint_at,
-            &remote.last_checkpoint_at,
-          )
-      } else {
-        false
-      }
-    } else {
-      false
-    };
+    let can_reuse = existing_id
+      .as_ref()
+      .and_then(|eid| self.sessions.get(eid))
+      .is_some_and(|existing| goes_on_with(&existing.to_persisted(), remote));
 
     if can_reuse {
       let eid = existing_id.unwrap();
-      let file_path = {
-        let existing = self.sessions.get(&eid).unwrap();
-        align_managed_copy_file_name(&existing.file_path, &managed_file_name).await?
-      };
+      self.settle_unconfirmed(&key, None, &owner)?;
 
       // Update keychain with the (potentially refreshed) token
       if let Err(e) = crate::keychain::store_token(&eid, &remote.session_token) {
         tracing::error!(error = %e, "failed to update session token in keychain");
       }
 
-      // Update session fields, then extract what we need before dropping the borrow
+      // Update session fields, then extract what we need before dropping the
+      // borrow. The copy keeps its name even when the document has a new one:
+      // an editor may have it open and save to that path at any time.
       let (file_path, session_id, file_name) = {
         let session = self.sessions.get_mut(&eid).unwrap();
         session.api_base_url = normalize_api_base_url(&request.api_base_url);
-        session.file_name = managed_file_name;
-        session.file_path = file_path;
         session.reopen(remote);
         (
           session.file_path.clone(),
@@ -1442,16 +1479,22 @@ impl SessionManager {
         )
       };
 
-      self.persist_sessions().await;
+      if let Err(error) = self.persist_sessions_result().await {
+        self.emit_state_change();
+        return Err(error);
+      }
       self.emit_state_change();
 
       open_path_native(&file_path)?;
 
-      self.show_notification(
-        NotifType::DocumentReady,
-        crate::i18n::t("settings.stellaDesktop"),
-        Some(&file_name),
-      );
+      match newer_version_note(remote) {
+        Some(note) => self.show_opened(&file_name, &note),
+        None => self.show_notification(
+          NotifType::DocumentReady,
+          crate::i18n::t("settings.stellaDesktop"),
+          Some(&file_name),
+        ),
+      }
 
       return Ok(OpenFileResponse {
         already_open: true,
@@ -1460,35 +1503,39 @@ impl SessionManager {
       });
     }
 
-    // Determine folder name for managed copy
-    let folder_name = if let Some(ref eid) = existing_id {
-      if let Some(existing) = self.sessions.get(eid) {
-        if existing.id == remote.session_id && Path::new(&existing.file_path).exists() {
-          format!("{}-{}", remote.session_id, uuid::Uuid::new_v4())
-        } else {
-          remote.session_id.clone()
-        }
-      } else {
-        remote.session_id.clone()
-      }
-    } else {
-      remote.session_id.clone()
-    };
-
     // Use prefetched buffer (downloaded outside the lock) or download now
     let buffer = prefetched_buffer;
     let local_sha = hash_bytes(&buffer);
 
     // Write to local disk
-    let file_path = self
-      .write_managed_copy(&folder_name, &managed_file_name, &buffer)
-      .await?;
+    let file_path = self.write_managed_copy(&managed_file_name, &buffer).await?;
 
-    // Clean up existing session if any
-    if let Some(eid) = existing_id {
+    // Clean up existing session if any. Nothing may fail between the two steps:
+    // an edit whose token is unknown must not stay among the open ones.
+    self.settle_unconfirmed(&key, None, &owner)?;
+    if let Some(eid) = self.session_ids_by_key.get(&key).cloned() {
+      let edited_file = self.unsaved_file_name(&eid).await;
       self
         .cleanup_session_internal(&eid, CheckpointLanding::Unconfirmed)
         .await?;
+      // A copy set aside at once has its own notice. One that waits for its
+      // editor to close would otherwise give way to the new copy unannounced.
+      let waiting = self.retired_sessions.iter_mut().find(|record| {
+        record.session_id == eid
+          && record.notice == KeptNotice::Due
+          && matches!(record.copy, CopyRetirement::Pending { .. })
+      });
+      if let (Some(file_name), Some(record)) = (edited_file, waiting) {
+        record.notice = KeptNotice::Given;
+        self.show_notification(
+          NotifType::SyncIssues,
+          crate::i18n::t("notification.earlierEditsKeptTitle"),
+          Some(&crate::i18n::t_fmt(
+            "notification.earlierEditsKeptBody",
+            &[("fileName", &file_name)],
+          )),
+        );
+      }
     }
 
     if self.retired_sessions.iter().any(|record| {
@@ -1549,11 +1596,12 @@ impl SessionManager {
     self.unconfirmed_sessions.remove(&session_id);
     self.sessions.insert(session_id.clone(), session);
     self.session_ids_by_key.insert(key, session_id.clone());
-    self.persist_sessions().await;
+    // No editor opens a copy that a restart would not know about.
+    let recorded = self.persist_sessions_result().await;
     self.emit_state_change();
 
     // Open in default app
-    if let Err(e) = open_path_native(&file_path) {
+    if let Err(e) = recorded.and_then(|()| open_path_native(&file_path)) {
       if let Err(error) = self
         .cleanup_session_internal(&session_id, CheckpointLanding::Unconfirmed)
         .await
@@ -1569,28 +1617,45 @@ impl SessionManager {
     self.persist_sessions().await;
     self.emit_state_change();
 
-    let subtitle = if remote.took_over_existing_session {
-      crate::i18n::t("notification.openedResumed")
-    } else if remote.resumed_from_checkpoint {
-      crate::i18n::t("notification.openedRecovered")
-    } else {
-      crate::i18n::t("notification.openedSaveNormally")
-    };
-
-    self.show_notification(
-      NotifType::DocumentReady,
-      crate::i18n::t("notification.openedTitle"),
-      Some(&crate::i18n::t_fmt(
-        "notification.openedBody",
-        &[("fileName", &file_name), ("subtitle", subtitle)],
-      )),
-    );
+    let subtitle = newer_version_note(remote).unwrap_or_else(|| {
+      crate::i18n::t(if remote.took_over_existing_session {
+        "notification.openedResumed"
+      } else if remote.resumed_from_checkpoint {
+        "notification.openedRecovered"
+      } else {
+        "notification.openedSaveNormally"
+      })
+      .to_string()
+    });
+    self.show_opened(&file_name, &subtitle);
 
     Ok(OpenFileResponse {
       already_open: false,
       file_path,
       session_id,
     })
+  }
+
+  fn show_opened(&self, file_name: &str, subtitle: &str) {
+    self.show_notification(
+      NotifType::DocumentReady,
+      crate::i18n::t("notification.openedTitle"),
+      Some(&crate::i18n::t_fmt(
+        "notification.openedBody",
+        &[("fileName", file_name), ("subtitle", subtitle)],
+      )),
+    );
+  }
+
+  /// The file name of an edit whose local copy stella does not hold.
+  async fn unsaved_file_name(&self, session_id: &str) -> Option<String> {
+    let session = self.sessions.get(session_id)?;
+    let local = hash_bytes(&tokio::fs::read(&session.file_path).await.ok()?);
+    let saved = session
+      .last_checkpoint_sha
+      .as_ref()
+      .or(session.download_sha.as_ref());
+    (saved != Some(&local)).then(|| session.file_name.clone())
   }
 
   pub fn open_session_file(&mut self, session_id: &str) -> bool {
@@ -1871,22 +1936,40 @@ impl SessionManager {
     true
   }
 
+  /// The answer to a status request sent with `probed_token`. The document may
+  /// have been opened again since, which the answer says nothing about.
+  pub async fn accept_probed_end(
+    &mut self,
+    session_id: &str,
+    probed_token: &str,
+    end: RemoteEnd,
+  ) -> RemoteClose {
+    if self
+      .sessions
+      .get(session_id)
+      .is_some_and(|session| session.session_token != probed_token)
+    {
+      return RemoteClose::Outdated;
+    }
+    self.close_remote_session_public(session_id, end).await
+  }
+
   /// A finalize in flight closes the remote session itself, and only its
   /// answer says whether the edit became a version.
   pub async fn close_remote_session_public(
     &mut self,
     session_id: &str,
-    message: &str,
+    end: RemoteEnd,
   ) -> RemoteClose {
     if let Some(session) = self
       .sessions
       .get_mut(session_id)
       .filter(|session| session.phase.finalize_in_flight())
     {
-      session.pending_remote_close = Some((session.generation, message.to_string()));
+      session.pending_remote_close = Some((session.generation, end));
       return RemoteClose::AwaitingFinalize;
     }
-    self.close_remote_session(session_id, message).await;
+    self.close_remote_session(session_id, end).await;
     RemoteClose::Closed
   }
 
@@ -2165,11 +2248,13 @@ impl SessionManager {
         self.mark_session_taken_over(session_id, &message).await;
         false
       }
-      CheckpointResult::SessionClosed(message) => {
-        self.close_remote_session(session_id, &message).await;
+      CheckpointResult::SessionClosed(end) => {
+        self.close_remote_session(session_id, end).await;
         false
       }
-      CheckpointResult::Refused(message) | CheckpointResult::Error(message) => {
+      CheckpointResult::Refused(message)
+      | CheckpointResult::Unexplained(message)
+      | CheckpointResult::Error(message) => {
         let session = self.sessions.get_mut(session_id).unwrap();
         session.last_error = Some(message);
         session.phase.failed();
@@ -2280,25 +2365,24 @@ impl SessionManager {
       let status = response.status();
       let error_body: Option<ErrorResponse> = response.json().await.ok();
 
-      if status.as_u16() == 409 {
-        if let Some(ref err) = error_body
-          && err.code.as_deref() == Some(TAKEN_OVER_CODE)
-        {
-          return CheckpointResult::TakenOver(err.message.clone().unwrap_or_else(
-            || crate::i18n::t("notification.takenOverLocalError").to_string(),
-          ));
+      let refusal = read_refusal(status.as_u16(), error_body.as_ref());
+      let message = error_body.and_then(|e| e.message);
+      match refusal {
+        RemoteRefusal::TakenOver => {
+          return CheckpointResult::TakenOver(message.unwrap_or_else(|| {
+            crate::i18n::t("notification.takenOverLocalError").to_string()
+          }));
         }
-        return CheckpointResult::SessionClosed(
-          error_body
-            .and_then(|e| e.message)
-            .unwrap_or_else(|| "Desktop edit session is already closed.".to_string()),
-        );
+        RemoteRefusal::Ended(end) => return CheckpointResult::SessionClosed(end),
+        RemoteRefusal::Unexplained | RemoteRefusal::Other => {}
       }
 
-      let message = error_body.and_then(|e| e.message).unwrap_or_else(|| {
+      let message = message.unwrap_or_else(|| {
         "stella desktop could not save the latest checkpoint.".to_string()
       });
-      return if matches!(status.as_u16(), 400 | 413 | 422) {
+      return if refusal == RemoteRefusal::Unexplained {
+        CheckpointResult::Unexplained(message)
+      } else if matches!(status.as_u16(), 400 | 413 | 422) {
         CheckpointResult::Refused(message)
       } else {
         CheckpointResult::Error(message)
@@ -2416,13 +2500,13 @@ impl SessionManager {
       .pending_remote_close
       .take()
       .filter(|(close_gen, _)| *close_gen == generation)
-      .map(|(_, close_message)| close_message);
+      .map(|(_, end)| end);
 
     match result {
       FinalizeResult::Finalized { version_number } => {
         if changed_during_save {
-          if let Some(close_message) = pending_remote_close {
-            self.close_remote_session(session_id, &close_message).await;
+          if let Some(end) = pending_remote_close {
+            self.close_remote_session(session_id, end).await;
             return false;
           }
           session.last_error = Some(
@@ -2460,8 +2544,8 @@ impl SessionManager {
       }
       FinalizeResult::NoChanges => {
         if changed_during_save {
-          if let Some(close_message) = pending_remote_close {
-            self.close_remote_session(session_id, &close_message).await;
+          if let Some(end) = pending_remote_close {
+            self.close_remote_session(session_id, end).await;
             return false;
           }
           session.last_error = Some(
@@ -2491,13 +2575,13 @@ impl SessionManager {
         self.mark_session_taken_over(session_id, &message).await;
         false
       }
-      FinalizeResult::SessionClosed(message) => {
-        self.close_remote_session(session_id, &message).await;
+      FinalizeResult::SessionClosed(end) => {
+        self.close_remote_session(session_id, end).await;
         false
       }
-      FinalizeResult::Error(message) => {
-        if let Some(close_message) = pending_remote_close {
-          self.close_remote_session(session_id, &close_message).await;
+      FinalizeResult::Unexplained(message) | FinalizeResult::Error(message) => {
+        if let Some(end) = pending_remote_close {
+          self.close_remote_session(session_id, end).await;
           return false;
         }
         let session = self.sessions.get_mut(session_id).unwrap();
@@ -2554,24 +2638,26 @@ impl SessionManager {
       let status = response.status();
       let error_body: Option<ErrorResponse> = response.json().await.ok();
 
-      if status.as_u16() == 409 {
-        if let Some(ref err) = error_body
-          && err.code.as_deref() == Some(TAKEN_OVER_CODE)
-        {
-          return FinalizeResult::TakenOver(err.message.clone().unwrap_or_else(|| {
+      let refusal = read_refusal(status.as_u16(), error_body.as_ref());
+      let message = error_body.and_then(|e| e.message);
+      return match refusal {
+        RemoteRefusal::TakenOver => {
+          FinalizeResult::TakenOver(message.unwrap_or_else(|| {
             crate::i18n::t("notification.takenOverLocalError").to_string()
-          }));
+          }))
         }
-        return FinalizeResult::SessionClosed(
-          error_body
-            .and_then(|e| e.message)
-            .unwrap_or_else(|| "Desktop edit session is already closed.".to_string()),
-        );
-      }
-
-      return FinalizeResult::Error(error_body.and_then(|e| e.message).unwrap_or_else(
-        || "stella desktop could not finalize this edit.".to_string(),
-      ));
+        RemoteRefusal::Ended(end) => FinalizeResult::SessionClosed(end),
+        RemoteRefusal::Unexplained | RemoteRefusal::Other => {
+          let message = message.unwrap_or_else(|| {
+            "stella desktop could not finalize this edit.".to_string()
+          });
+          if refusal == RemoteRefusal::Unexplained {
+            FinalizeResult::Unexplained(message)
+          } else {
+            FinalizeResult::Error(message)
+          }
+        }
+      };
     }
 
     match response.json::<FinalizeResponse>().await {
@@ -2677,6 +2763,12 @@ impl SessionManager {
     let Some(session) = self.sessions.get_mut(session_id) else {
       return;
     };
+    // The live event and a status answer can both report the same takeover. The
+    // first one told the person; its write may have failed.
+    if session.phase.taken_over() {
+      self.persist_sessions().await;
+      return;
+    }
 
     session.cancel_timers();
     session.generation = uuid::Uuid::new_v4();
@@ -2699,20 +2791,31 @@ impl SessionManager {
     );
   }
 
-  async fn close_remote_session(&mut self, session_id: &str, message: &str) {
+  async fn close_remote_session(&mut self, session_id: &str, end: RemoteEnd) {
+    let mut notice = KeptNotice::Due;
     if let Some(file_path) = self.sessions.get(session_id).map(|s| s.file_path.clone())
     {
-      let observed_local_sha = tokio::fs::read(&file_path)
-        .await
-        .ok()
-        .map(|bytes| hash_bytes(&bytes));
+      let read = tokio::fs::read(&file_path).await;
+      let missing = matches!(&read, Err(error) if error.kind() == ErrorKind::NotFound);
+      let observed_local_sha = read.ok().map(|bytes| hash_bytes(&bytes));
       if let Some(session) = self.sessions.get(session_id) {
-        let body = closed_session_body(session, observed_local_sha.as_deref());
-        self.show_notification(NotifType::SyncIssues, message, Some(&body));
+        let local_sha = observed_local_sha.as_deref();
+        // An unedited or missing copy can still leave one behind: a save whose
+        // answer never came, or a file its editor writes again. That one is
+        // announced when it is set aside.
+        if !missing && !is_unedited(session, local_sha) {
+          notice = KeptNotice::Given;
+        }
+        let body = if missing {
+          session.file_name.clone()
+        } else {
+          closed_session_body(session, local_sha, end)
+        };
+        self.show_notification(NotifType::SyncIssues, end.title(), Some(&body));
       }
     }
     if let Err(error) = self
-      .cleanup_session_internal(session_id, CheckpointLanding::Unconfirmed)
+      .retire_session(session_id, CheckpointLanding::Unconfirmed, notice)
       .await
     {
       tracing::warn!(error = %error, "document cleanup remains pending");
@@ -2724,11 +2827,23 @@ impl SessionManager {
     session_id: &str,
     landing: CheckpointLanding,
   ) -> Result<(), String> {
+    self
+      .retire_session(session_id, landing, KeptNotice::Due)
+      .await
+  }
+
+  async fn retire_session(
+    &mut self,
+    session_id: &str,
+    landing: CheckpointLanding,
+    notice: KeptNotice,
+  ) -> Result<(), String> {
     let Some(session) = self.sessions.get(session_id) else {
       return Ok(());
     };
-    let record =
+    let mut record =
       RetiredSession::plan(session.to_persisted(), landing, &self.quarantine_root())?;
+    record.notice = notice;
     self.retired_sessions.push(record);
     let mut session = self
       .sessions
@@ -2826,27 +2941,15 @@ impl SessionManager {
       return;
     }
 
-    let handle = crate::sse::spawn_sse_listener(
-      Arc::clone(manager_arc),
-      session_id.to_string(),
-      session.api_base_url.clone(),
-    );
-    session.sse_listener = Some(handle);
+    let events =
+      crate::sse::follow_events(Arc::clone(manager_arc), session_id.to_string());
+    session.sse_listener = Some(tokio::spawn(events));
   }
 
-  fn holds_pending_recovery(&self, folder: &Path) -> bool {
-    self.retired_sessions.iter().any(|record| {
-      matches!(
-        &record.copy,
-        document_sessions::CopyRetirement::Pending { source, .. }
-          if source.starts_with(folder)
-      )
-    })
-  }
-
+  /// Every copy gets a folder of its own. An earlier copy may hold unsent work
+  /// that nothing here knows of, or be out of sight while its editor saves it.
   async fn write_managed_copy(
     &self,
-    folder_name: &str,
     file_name: &str,
     buffer: &[u8],
   ) -> Result<String, String> {
@@ -2855,15 +2958,7 @@ impl SessionManager {
       .as_ref()
       .ok_or("Connect your account to edit documents")?;
     let edit_root = self.edit_root.join(owner.as_str());
-    let mut session_folder = edit_root.join(sanitize_path_segment(folder_name));
-    // A retired editor may still hold unsynced work in this folder until its
-    // copy is quarantined; a new copy never replaces it.
-    if self.holds_pending_recovery(&session_folder) {
-      session_folder = edit_root.join(sanitize_path_segment(&format!(
-        "{folder_name}-{}",
-        uuid::Uuid::new_v4()
-      )));
-    }
+    let session_folder = edit_root.join(uuid::Uuid::new_v4().to_string());
     let file_path = session_folder.join(file_name);
     let buffer = buffer.to_vec();
     tokio::task::spawn_blocking(move || {
@@ -2884,10 +2979,20 @@ impl SessionManager {
       return Err(crate::i18n::t("settings.errorReadState").into());
     }
     #[cfg(test)]
-    self
-      .costs
-      .writes
-      .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    {
+      let earlier = self
+        .costs
+        .writes
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+      if self
+        .costs
+        .refused_from
+        .get()
+        .is_some_and(|from| earlier >= *from)
+      {
+        return Err("the store is full".into());
+      }
+    }
     let mut persisted: Vec<PersistedDesktopSession> = self
       .unconfirmed_sessions
       .values()
@@ -2952,6 +3057,13 @@ impl SessionManager {
     if !enabled {
       return;
     }
+
+    #[cfg(test)]
+    self
+      .notices
+      .lock()
+      .unwrap()
+      .push((title.to_string(), body.unwrap_or_default().to_string()));
 
     if let Some(ref handle) = self.app_handle {
       let mut builder =
@@ -3018,9 +3130,11 @@ enum CheckpointResult {
     rotated_token: Option<String>,
   },
   TakenOver(String),
-  SessionClosed(String),
+  SessionClosed(RemoteEnd),
   /// Refused for its content, so never stored.
   Refused(String),
+  /// The edit's status decides whether it goes on.
+  Unexplained(String),
   Error(String),
 }
 
@@ -3033,10 +3147,14 @@ struct FinalizeInput {
 }
 
 enum FinalizeResult {
-  Finalized { version_number: i64 },
+  Finalized {
+    version_number: i64,
+  },
   NoChanges,
   TakenOver(String),
-  SessionClosed(String),
+  SessionClosed(RemoteEnd),
+  /// The edit's status decides whether it goes on.
+  Unexplained(String),
   Error(String),
 }
 
@@ -3297,6 +3415,9 @@ pub async fn retry_session(manager: Arc<Mutex<SessionManager>>, session_id: &str
             .await;
         // Its copy is written by now, so an answer may end the session at once.
         drop(input.upload);
+        if matches!(result, CheckpointResult::Unexplained(_)) {
+          crate::sse::follow_remote_status(&manager, session_id).await;
+        }
         let mut mgr = manager.lock().await;
         mgr
           .apply_checkpoint(session_id, input.fingerprint, input.generation, result)
@@ -3337,6 +3458,9 @@ pub async fn retry_session(manager: Arc<Mutex<SessionManager>>, session_id: &str
           &input.session_token,
         )
         .await;
+        if matches!(result, FinalizeResult::Unexplained(_)) {
+          crate::sse::follow_remote_status(&manager, session_id).await;
+        }
         manager
           .lock()
           .await
@@ -3447,8 +3571,25 @@ pub async fn download_file_standalone(
 
 // --- Platform helpers ---
 
+#[cfg(not(test))]
 fn open_path_native(path: &str) -> Result<(), String> {
   opener::open(path).map_err(|e| format!("stella desktop could not open the file: {e}"))
+}
+
+#[cfg(test)]
+thread_local! {
+  /// What an editor would have been started with.
+  static OPENED_PATHS: std::cell::RefCell<Vec<String>> = const {
+    std::cell::RefCell::new(Vec::new())
+  };
+}
+
+/// A test never starts an editor.
+#[cfg(test)]
+#[allow(clippy::unnecessary_wraps, reason = "mirrors the native opener")]
+fn open_path_native(path: &str) -> Result<(), String> {
+  OPENED_PATHS.with_borrow_mut(|opened| opened.push(path.into()));
+  Ok(())
 }
 
 fn reveal_in_folder(path: &str) {
@@ -3567,6 +3708,7 @@ mod tests {
   use std::io::{Cursor, Write};
   use zip::write::SimpleFileOptions;
 
+  mod reopening;
   mod transitions;
 
   fn test_manager() -> SessionManager {
@@ -3590,7 +3732,7 @@ mod tests {
       std::env::temp_dir().join(format!("stella-edit-{}", uuid::Uuid::new_v4()));
     let path = PathBuf::from(
       manager
-        .write_managed_copy("session", "document.docx", b"document")
+        .write_managed_copy("document.docx", b"document")
         .await
         .unwrap(),
     );
@@ -3609,32 +3751,21 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn a_new_copy_never_replaces_a_retired_editors_unsynced_work() {
+  async fn a_new_copy_never_replaces_an_earlier_one() {
     let mut manager = test_manager();
     manager.edit_root =
       std::env::temp_dir().join(format!("stella-edit-{}", uuid::Uuid::new_v4()));
-    // Account A's editor was retired by a switch to B and back; its working
-    // copy is still waiting to be quarantined.
+    // No record says that this copy exists.
     let preserved = PathBuf::from(
       manager
-        .write_managed_copy("session", "document.docx", b"unsynced edits")
+        .write_managed_copy("document.docx", b"unsynced edits")
         .await
         .unwrap(),
     );
-    let mut stored = persisted_session_for_test("session");
-    stored.file_path = preserved.to_string_lossy().into_owned();
-    let mut record = RetiredSession::plan(
-      stored,
-      CheckpointLanding::Unconfirmed,
-      &manager.quarantine_root(),
-    )
-    .unwrap();
-    record.token = document_sessions::TokenRetirement::Deleted;
-    manager.retired_sessions.push(record);
 
     let reopened = PathBuf::from(
       manager
-        .write_managed_copy("session", "document.docx", b"server version")
+        .write_managed_copy("document.docx", b"server version")
         .await
         .unwrap(),
     );
@@ -3953,14 +4084,14 @@ mod tests {
       let finalized = match self {
         Self::Finalized => FinalizeResult::Finalized { version_number: 2 },
         Self::NoChanges => FinalizeResult::NoChanges,
-        Self::FinalizeRefused => FinalizeResult::SessionClosed("closed".into()),
+        Self::FinalizeRefused => FinalizeResult::SessionClosed(RemoteEnd::Closed),
         Self::CheckpointRefused => {
           let fingerprint = FileFingerprint {
             size: 0,
             modified: std::time::UNIX_EPOCH,
             identity: 0,
           };
-          let closed = CheckpointResult::SessionClosed("closed".into());
+          let closed = CheckpointResult::SessionClosed(RemoteEnd::Closed);
           manager
             .apply_checkpoint(id, fingerprint, generation.unwrap(), closed)
             .await;
@@ -3968,7 +4099,9 @@ mod tests {
         }
         Self::RemoteClosed => {
           assert_eq!(
-            manager.close_remote_session_public(id, "closed").await,
+            manager
+              .close_remote_session_public(id, RemoteEnd::Closed)
+              .await,
             RemoteClose::Closed
           );
           return;
@@ -4197,7 +4330,7 @@ mod tests {
     manager.prepare_finalize(&edit.id).await.unwrap();
     assert_eq!(
       manager
-        .close_remote_session_public(&edit.id, "closed")
+        .close_remote_session_public(&edit.id, RemoteEnd::Closed)
         .await,
       RemoteClose::AwaitingFinalize
     );
@@ -4224,7 +4357,7 @@ mod tests {
     let input = manager.prepare_finalize(&edit.id).await.unwrap();
     assert_eq!(
       manager
-        .close_remote_session_public(&edit.id, "closed")
+        .close_remote_session_public(&edit.id, RemoteEnd::Closed)
         .await,
       RemoteClose::AwaitingFinalize
     );
@@ -4251,7 +4384,7 @@ mod tests {
       let observed = std::fs::read(&session.file_path)
         .ok()
         .map(|bytes| hash_bytes(&bytes));
-      let body = closed_session_body(&session, observed.as_deref());
+      let body = closed_session_body(&session, observed.as_deref(), RemoteEnd::Closed);
       if edit.landing_is_proven(CloseReason::RemoteClosed) {
         assert_eq!(body, session.file_name);
         continue;
@@ -4275,10 +4408,11 @@ mod tests {
     };
     let session = unedited.session(&root, EditorState::Closed);
     let changed_sha = hash_bytes(b"edited-before-first-checkpoint");
-    let changed_body = closed_session_body(&session, Some(&changed_sha));
+    let changed_body =
+      closed_session_body(&session, Some(&changed_sha), RemoteEnd::Closed);
     assert_ne!(changed_body, session.file_name);
     assert!(changed_body.contains("unsaved"));
-    let unreadable_body = closed_session_body(&session, None);
+    let unreadable_body = closed_session_body(&session, None, RemoteEnd::Closed);
     assert_ne!(unreadable_body, session.file_name);
     assert!(unreadable_body.contains("unsaved"));
 
@@ -4961,6 +5095,69 @@ mod tests {
     assert_eq!(rotated_token.as_deref(), Some("recovered"));
     server.abort();
     std::fs::remove_dir_all(manager.lock().await.store_path.parent().unwrap()).unwrap();
+  }
+
+  #[tokio::test]
+  async fn a_save_the_server_ended_with_an_error_stays_here_and_is_sent_again() {
+    for edited in [false, true] {
+      let (manager, fs, _) = idle_test_manager();
+      let failed = || Some((500, serde_json::json!({"message": "unexpected"})));
+      let saved = || {
+        Some((
+          200,
+          serde_json::json!({
+            "checkpointedAt": "2026-01-01T00:00:00Z",
+            "noop": false,
+          }),
+        ))
+      };
+      let (base_url, sent, server) =
+        upload_server(vec![failed(), failed(), saved(), saved()]).await;
+      let (path, token) = {
+        let mut mgr = manager.lock().await;
+        let session = mgr.sessions.get_mut("idle-0").unwrap();
+        session.api_base_url = base_url;
+        let found = (session.file_path.clone(), session.session_token.clone());
+        drop(mgr);
+        found
+      };
+      crate::local_store::create_private_dir(Path::new(&path).parent().unwrap())
+        .unwrap();
+      fs.put(&path, b"first edit", 2);
+      let upload = UnansweredUpload::beside(Path::new(&path), &token);
+      for _ in 0..2 {
+        retry_session(Arc::clone(&manager), "idle-0").await;
+        assert!(upload.is_waiting().await);
+        let mgr = manager.lock().await;
+        let session = &mgr.sessions["idle-0"];
+        assert_eq!(session.phase.status(), SessionStatus::Error);
+        assert_eq!(session.last_error.as_deref(), Some("unexpected"));
+        drop(mgr);
+      }
+
+      if edited {
+        fs.put(&path, b"second edit", 3);
+      }
+      for _ in 0..3 {
+        retry_session(Arc::clone(&manager), "idle-0").await;
+      }
+      let mut expected = vec![(token.clone(), b"first edit".to_vec()); 3];
+      if edited {
+        expected.push((token.clone(), b"second edit".to_vec()));
+      }
+      assert_eq!(*sent.lock().unwrap(), expected);
+      assert!(!upload.is_waiting().await);
+      let mgr = manager.lock().await;
+      let session = &mgr.sessions["idle-0"];
+      assert_eq!(session.phase.status(), SessionStatus::Ready);
+      assert_eq!(session.last_error, None);
+      let newest = &expected.last().unwrap().1;
+      assert_eq!(session.last_checkpoint_sha, Some(hash_bytes(newest)));
+      let root = mgr.store_path.parent().unwrap().to_path_buf();
+      drop(mgr);
+      server.abort();
+      std::fs::remove_dir_all(root).unwrap();
+    }
   }
 
   #[tokio::test]
@@ -5691,28 +5888,6 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn reused_managed_copy_is_renamed_to_sanitized_office_name() {
-    let dir = std::env::temp_dir()
-      .join(format!("stella-desktop-test-{}", uuid::Uuid::new_v4()));
-    let source = dir.join("Agreement");
-    let target = dir.join("Agreement.docx");
-
-    tokio::fs::create_dir_all(&dir).await.unwrap();
-    tokio::fs::write(&source, b"test").await.unwrap();
-
-    let aligned_path =
-      align_managed_copy_file_name(&source.to_string_lossy(), "Agreement.docx")
-        .await
-        .unwrap();
-
-    assert_eq!(aligned_path, target.to_string_lossy());
-    assert!(!source.exists());
-    assert!(target.exists());
-
-    tokio::fs::remove_dir_all(dir).await.unwrap();
-  }
-
-  #[tokio::test]
   async fn a_paused_account_read_uses_the_completed_link_owner() {
     let linked = |label: &str| crate::account::LinkedAccount {
       api_base_url: "https://api.example.test".into(),
@@ -6094,54 +6269,6 @@ mod tests {
     }
 
     archive.finish().unwrap().into_inner()
-  }
-
-  #[test]
-  fn sanitize_path_segment_replaces_separators_consistently() {
-    // Pure-string semantics — identical on Linux, macOS and Windows.
-    assert_eq!(sanitize_path_segment("a/b"), "a_b");
-    assert_eq!(sanitize_path_segment("a\\b"), "a_b");
-    assert_eq!(sanitize_path_segment("a..b"), "a__b");
-    assert_eq!(sanitize_path_segment("session-1234"), "session-1234");
-  }
-
-  #[test]
-  fn sanitize_path_segment_neutralises_traversal_and_absolute_paths() {
-    let traversal = sanitize_path_segment("../foo");
-    assert!(!traversal.contains(".."));
-    assert!(!traversal.contains('/'));
-
-    let absolute = sanitize_path_segment("/etc/passwd");
-    assert!(!absolute.starts_with('/'));
-    assert!(!absolute.contains('/'));
-
-    let dotdot = sanitize_path_segment("..");
-    assert!(!dotdot.contains('.'));
-  }
-
-  #[test]
-  fn sanitize_path_segment_strips_trailing_dots_and_spaces() {
-    // Windows treats trailing dots and spaces as if absent.
-    assert_eq!(sanitize_path_segment("foo."), "foo");
-    assert_eq!(sanitize_path_segment("foo "), "foo");
-    assert_eq!(sanitize_path_segment("foo. . "), "foo");
-  }
-
-  #[test]
-  fn sanitize_path_segment_replaces_all_ascii_control_chars() {
-    // Windows forbids every ASCII control character (0x00–0x1F, 0x7F)
-    // in filenames, not just the obvious newline/tab/null.
-    assert_eq!(sanitize_path_segment("a\u{1}b"), "a_b");
-    assert_eq!(sanitize_path_segment("a\u{7f}b"), "a_b");
-    assert_eq!(sanitize_path_segment("\tfoo\nbar\r"), "_foo_bar_");
-    assert_eq!(sanitize_path_segment("a\u{0}b"), "a_b");
-  }
-
-  #[test]
-  fn sanitize_path_segment_falls_back_when_input_strips_to_empty() {
-    assert_eq!(sanitize_path_segment(""), "session");
-    assert_eq!(sanitize_path_segment("."), "session");
-    assert_eq!(sanitize_path_segment("   "), "session");
   }
 
   #[test]

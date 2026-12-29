@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   existsSync,
   mkdirSync,
@@ -281,8 +281,8 @@ describe("changeset gate decision", () => {
     });
   });
 
-  test("adding any changeset entry flips a failing verdict to a passing one", () => {
-    assertProperty(
+  test("adding any changeset entry flips a failing verdict to a passing one", async () => {
+    await assertProperty(
       "adding any changeset entry flips a failing verdict to a passing one",
       fc.property(
         fc.uniqueArray(fc.constantFrom(...GATED_FILES), { minLength: 1 }),
@@ -321,8 +321,8 @@ describe("changeset gate decision", () => {
     ).toBe(true);
   });
 
-  test("never asks for a changeset when nothing gated changed", () => {
-    assertProperty(
+  test("never asks for a changeset when nothing gated changed", async () => {
+    await assertProperty(
       "never asks for a changeset when nothing gated changed",
       fc.property(
         fc.array(fc.tuple(fc.constantFrom(...UNGATED_PREFIXES), SLUG)),
@@ -344,8 +344,8 @@ describe("changeset package relevance", () => {
     contents: `---\n${names.map((name) => `"${name}": patch`).join("\n")}\n---\n\nA public change.\n`,
   });
 
-  test("requires path evidence for every named package across the release policy", () => {
-    assertProperty(
+  test("requires path evidence for every named package across the release policy", async () => {
+    await assertProperty(
       "requires path evidence for every named package across the release policy",
       fc.property(
         fc.constantFrom(...policy.packageFiles),

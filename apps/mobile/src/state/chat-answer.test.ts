@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
@@ -396,7 +396,7 @@ describe("a coding agent's steps in an answer on the phone", () => {
     ]);
   });
 
-  test("every step shows exactly once, and one waiting on an approval never inside a subagent's row", () => {
+  test("every step shows exactly once, and one waiting on an approval never inside a subagent's row", async () => {
     const ids = ["c0", "c1", "c2", "c3", "c4", "c5", "c6"] as const;
     const parent = fc.option(fc.constantFrom(...ids, "missing"), {
       nil: undefined,
@@ -451,7 +451,7 @@ describe("a coding agent's steps in an answer on the phone", () => {
         block.type === "subagent" ? block.steps.flatMap(markerOf) : [],
       ),
     });
-    assertProperty(
+    await assertProperty(
       "every step shows exactly once, and one waiting on an approval never inside a subagent's row",
       fc.property(
         fc

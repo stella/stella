@@ -449,6 +449,7 @@ const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
     segment: "packages/money/src/",
     leaves: [
       "packages/money/src/cents.ts",
+      "packages/money/src/display.ts",
       "packages/money/src/minor-unit-amount.ts",
     ],
   },

@@ -82,6 +82,15 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { documentTypesOptions, playbookDetailOptions } =
   await import("@/lib/knowledge/queries");
 const { toSafeId } = await import("@/lib/safe-id");
+const { PlaybooksBreadcrumb } =
+  await import("@/components/breadcrumbs/playbooks-breadcrumb");
+const {
+  guideAnchor,
+  guideReverseBlocked,
+  guideAnchorSelector,
+  GUIDE_REVERSE_BLOCKED_ATTRIBUTE,
+} = await import("@/features/guides/guide-anchor");
+const { GUIDE_ANCHORS } = await import("@/features/guides/guide-anchors");
 const { PlaybookEditor } = await import("./playbook-editor");
 
 const detail = (): PlaybookDetailData => ({
@@ -129,16 +138,28 @@ const mountPage = async ({
     getParentRoute: () => root,
     path: "/editor",
     component: () => (
-      <PlaybookEditor
-        host={{
-          type: "page",
-          onBack: toList,
-          onSaved: toList,
-          tourAnchors: { back: () => ({}), basics: {}, addPosition: {} },
-        }}
-        organizationId={ORGANIZATION_ID}
-        playbookId={creating ? null : PLAYBOOK_ID}
-      />
+      <>
+        <ol>
+          <PlaybooksBreadcrumb />
+        </ol>
+        <PlaybookEditor
+          host={{
+            type: "page",
+            onBack: toList,
+            onSaved: toList,
+            tourAnchors: {
+              back: (dirty) => ({
+                ...guideAnchor(GUIDE_ANCHORS.playbooksBack),
+                ...guideReverseBlocked(dirty),
+              }),
+              basics: {},
+              addPosition: {},
+            },
+          }}
+          organizationId={ORGANIZATION_ID}
+          playbookId={creating ? null : PLAYBOOK_ID}
+        />
+      </>
     ),
   });
   const list = createRoute({
@@ -191,6 +212,11 @@ afterAll(async () => {
 test("a new playbook accepts no more edits between creation and leaving", async () => {
   creation = Promise.withResolvers<Response>();
   const { view, client } = await mountPage({ creating: true });
+  expect(
+    view
+      .getByRole("button", { name: messages.common.details })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
   const name = view.getByLabelText(messages.common.name);
   expect(name.closest("[inert]")).toBeNull();
   await act(async () => {
@@ -234,20 +260,46 @@ test("a refused creation leaves the same editable draft and selection", async ()
   client.clear();
 });
 
-test("Back on an unedited playbook shows the list without asking", async () => {
+test("The Playbooks breadcrumb on an unedited playbook shows the list without asking", async () => {
   const { view, client } = await mountPage({ edited: false });
   await act(async () => {
-    fireEvent.click(view.getByRole("button", { name: messages.common.back }));
+    expect(
+      view
+        .getByRole("button", { name: messages.common.playbooks })
+        .closest("li")?.nextElementSibling,
+    ).toBeNull();
+    const crumb = view.getByRole("button", { name: messages.common.playbooks });
+    expect(
+      crumb.matches(guideAnchorSelector(GUIDE_ANCHORS.playbooksBack)),
+    ).toBe(true);
+    expect(crumb.hasAttribute(GUIDE_REVERSE_BLOCKED_ATTRIBUTE)).toBe(false);
+    expect(
+      view.queryByRole("button", { name: messages.common.back }),
+    ).toBeNull();
+    fireEvent.click(crumb);
   });
   await waitFor(() => expect(view.getByText(LIST_TEXT)).toBeDefined());
   expect(view.queryAllByRole("alertdialog")).toHaveLength(0);
   client.clear();
 });
 
-test("Back on an edited playbook asks once, and Discard shows the list", async () => {
+test("The Playbooks breadcrumb on an edited playbook asks once, and Discard shows the list", async () => {
   const { view, client } = await mountPage();
   await act(async () => {
-    fireEvent.click(view.getByRole("button", { name: messages.common.back }));
+    expect(
+      view
+        .getByRole("button", { name: messages.common.playbooks })
+        .closest("li")?.nextElementSibling,
+    ).toBeNull();
+    const crumb = view.getByRole("button", { name: messages.common.playbooks });
+    expect(
+      crumb.matches(guideAnchorSelector(GUIDE_ANCHORS.playbooksBack)),
+    ).toBe(true);
+    expect(crumb.hasAttribute(GUIDE_REVERSE_BLOCKED_ATTRIBUTE)).toBe(true);
+    expect(
+      view.queryByRole("button", { name: messages.common.back }),
+    ).toBeNull();
+    fireEvent.click(crumb);
   });
   const dialog = await waitFor(() => {
     const open = view.getAllByRole("alertdialog");

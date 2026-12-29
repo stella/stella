@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty } from "@stll/property-testing";
@@ -14,8 +14,8 @@ const parameter = fc
 const padding = fc.constantFrom("", " ", "  ", "\t");
 
 describe("scan media type", () => {
-  test("a declared type compares equal to its essence however it is spelled", () => {
-    assertProperty(
+  test("a declared type compares equal to its essence however it is spelled", async () => {
+    await assertProperty(
       "a declared type compares equal to its essence however it is spelled",
       fc.property(
         token,

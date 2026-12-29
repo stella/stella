@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import "@/api/tests/setup-env";
+import { RESOURCE_TYPE, SKILL_ACCESS_RESOURCE_TYPES } from "@stll/api-contract";
 import { ORGANIZATION_GROUP_ERROR } from "@stll/api-contract/organization-groups";
 
 import { member } from "@/api/db/auth-schema";
@@ -32,6 +33,7 @@ import {
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+import setSkillAccess from "../../skills/access/update";
 import createGroup from "./create";
 import deleteGroup from "./delete";
 import listGroups from "./list";
@@ -415,4 +417,20 @@ test("group cursors round-trip at the page boundary and reject invalid keys", as
     code: 400,
     response: { code: ORGANIZATION_GROUP_ERROR.invalidCursor },
   });
+});
+
+test("whoever joins or leaves a group has their skills refreshed as by a grant", () => {
+  expect(setSkillAccess.config.realtime).toEqual({
+    scope: "organization",
+    resourceTypes: SKILL_ACCESS_RESOURCE_TYPES,
+  });
+  for (const { config } of [addMember, removeMember, deleteGroup]) {
+    expect(config.realtime).toEqual({
+      scope: "organization",
+      resourceTypes: [
+        RESOURCE_TYPE.ORGANIZATION,
+        ...SKILL_ACCESS_RESOURCE_TYPES,
+      ],
+    });
+  }
 });

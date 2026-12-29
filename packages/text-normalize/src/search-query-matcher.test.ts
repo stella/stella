@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -89,8 +89,8 @@ describe("createSearchQueryMatcher", () => {
    * Every trimmed slice of a text, in any case, finds that text: the fold is
    * applied per character, so cutting the text never splits a match key.
    */
-  test("finds every slice of a text, in either case", () => {
-    assertProperty(
+  test("finds every slice of a text, in either case", async () => {
+    await assertProperty(
       "finds every slice of a text, in either case",
       fc.property(
         text,
@@ -112,8 +112,8 @@ describe("createSearchQueryMatcher", () => {
 
 describe("candidate key cache", () => {
   /** Cached or not, a verdict is the folded containment the contract names. */
-  test("agrees with folding both sides on every call", () => {
-    assertProperty(
+  test("agrees with folding both sides on every call", async () => {
+    await assertProperty(
       "agrees with folding both sides on every call",
       fc.property(text, text, (candidate, query) => {
         const expected = foldSearchMatchText(candidate.toWellFormed()).includes(

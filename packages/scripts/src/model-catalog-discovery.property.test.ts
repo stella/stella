@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -61,8 +61,8 @@ const makeIneligible = (
 };
 
 describe("model catalog discovery invariants", () => {
-  test("every relevant unclassified upstream launch fails discovery", () => {
-    assertProperty(
+  test("every relevant unclassified upstream launch fails discovery", async () => {
+    await assertProperty(
       "every relevant unclassified upstream launch fails discovery",
       fc.property(relevantModel, (model) => {
         expect(
@@ -77,8 +77,8 @@ describe("model catalog discovery invariants", () => {
     );
   });
 
-  test("offering or explicitly reviewing a launch is the only way to clear it", () => {
-    assertProperty(
+  test("offering or explicitly reviewing a launch is the only way to clear it", async () => {
+    await assertProperty(
       "offering or explicitly reviewing a launch is the only way to clear it",
       fc.property(relevantModel, fc.boolean(), (model, offerModel) => {
         const key = `${model.provider}:${model.modelId}`;
@@ -102,8 +102,8 @@ describe("model catalog discovery invariants", () => {
     );
   });
 
-  test("missing release dates cannot bypass discovery", () => {
-    assertProperty(
+  test("missing release dates cannot bypass discovery", async () => {
+    await assertProperty(
       "missing release dates cannot bypass discovery",
       fc.property(relevantModel, (model) => {
         const undatedModel = { ...model, releaseDate: null };
@@ -120,8 +120,8 @@ describe("model catalog discovery invariants", () => {
     );
   });
 
-  test("month-only dates in the discovery epoch cannot bypass discovery", () => {
-    assertProperty(
+  test("month-only dates in the discovery epoch cannot bypass discovery", async () => {
+    await assertProperty(
       "month-only dates in the discovery epoch cannot bypass discovery",
       fc.property(relevantModel, (model) => {
         const monthPrecisionModel = { ...model, releaseDate: "2026-06" };
@@ -138,8 +138,8 @@ describe("model catalog discovery invariants", () => {
     );
   });
 
-  test("specialized and unsupported model classes do not create noise", () => {
-    assertProperty(
+  test("specialized and unsupported model classes do not create noise", async () => {
+    await assertProperty(
       "specialized and unsupported model classes do not create noise",
       fc.property(
         relevantModel,

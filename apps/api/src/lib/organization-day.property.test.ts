@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { parseTimeZoneId, Temporal } from "@stll/time";
@@ -216,8 +216,8 @@ describe("organization day (properties)", () => {
 
   test(
     "the LEDES invoice is dated on the organization's day",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the LEDES invoice is dated on the organization's day",
         fc.property(moment, ({ zone, at, oracle }) => {
           const ledes = renderLedes({
@@ -236,8 +236,8 @@ describe("organization day (properties)", () => {
 
   test(
     "the PDF timesheet is generated on the organization's day",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the PDF timesheet is generated on the organization's day",
         fc.property(moment, ({ zone, at, oracle }) => {
           const pdf = renderTimesheetPdf({
@@ -280,8 +280,8 @@ describe("organization day (properties)", () => {
 
   test(
     "the attention scout counts deadline days from the organization's day",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the attention scout counts deadline days from the organization's day",
         fc.property(
           moment,

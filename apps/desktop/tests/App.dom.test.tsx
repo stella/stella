@@ -3,7 +3,7 @@ import type { InvokeArgs } from "@tauri-apps/api/core";
 import type { RenderResult } from "@testing-library/react";
 import { panic } from "better-result";
 import { afterAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { responseOrderProperty } from "@stll/property-testing/response-order";

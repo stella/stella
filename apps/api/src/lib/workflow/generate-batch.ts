@@ -339,6 +339,7 @@ export const generateBatch = async (
       Result.tryPromise({
         try: async () =>
           await resolveTeamSkillRefs(scopedDb, {
+            workspaceId,
             organizationId,
             prompts: aiInputProperties.map((property) => property.tool.prompt),
           }),

@@ -1387,6 +1387,18 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
+  "POST /v1/skills/:skillId/share": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/skills/access/remove": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/skills/access/set": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/skills/discover-url": {
     type: "non-replay",
     reason: "current-state",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MAILBOX_MAX_MESSAGES } from "@stll/api-contract/mailbox";
 import { assertProperty } from "@stll/property-testing";
@@ -363,8 +363,8 @@ const messageArbitrary = fc
   );
 
 describe("any mailbox", () => {
-  test("any mailbox reads back every message after unquoting, in any chunks", () => {
-    assertProperty(
+  test("any mailbox reads back every message after unquoting, in any chunks", async () => {
+    await assertProperty(
       "any mailbox reads back every message after unquoting, in any chunks",
       fc.property(
         fc.array(messageArbitrary, { maxLength: 6 }),
@@ -401,8 +401,8 @@ describe("any mailbox", () => {
     );
   });
 
-  test("boundaries never fall inside a body its count bounds", () => {
-    assertProperty(
+  test("boundaries never fall inside a body its count bounds", async () => {
+    await assertProperty(
       "boundaries never fall inside a body its count bounds",
       fc.property(
         fc.array(messageArbitrary, { minLength: 1, maxLength: 6 }),

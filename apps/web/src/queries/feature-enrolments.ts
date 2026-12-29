@@ -19,6 +19,8 @@ import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
+import { featureEnrolmentsKey } from "./feature-enrolments-key.logic";
+
 type FeatureEnrolmentsCaller = {
   userId: string;
   organizationId: string;
@@ -30,7 +32,7 @@ export const featureEnrolmentsOptions = ({
 }: FeatureEnrolmentsCaller) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: ["feature-enrolments", userId, organizationId] as const,
+      queryKey: featureEnrolmentsKey({ userId, organizationId }),
       queryFn: async ({ signal }) =>
         unwrapApiResponse(
           await api["organization-settings"]["feature-enrolments"].get({

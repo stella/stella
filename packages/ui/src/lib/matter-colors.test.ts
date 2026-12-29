@@ -31,8 +31,8 @@ describe("getMatterSwatch", () => {
     }
   });
 
-  test("a matter with no stored colour is never drawn in the error red", () => {
-    assertProperty(
+  test("a matter with no stored colour is never drawn in the error red", async () => {
+    await assertProperty(
       "a matter with no stored colour is never drawn in the error red",
       fc.property(fc.string(), (id) => {
         expect(resolveMatterColor(id, null)).not.toBe("var(--option-red)");
@@ -151,7 +151,7 @@ describe("topic swatches", () => {
     expect(spread.size).toBe(TOPIC_SWATCHES.length);
   });
 
-  test("topic tones never equal a matter tone", () => {
+  test("topic tones never equal a matter tone", async () => {
     expect(OPTION_NAMES.length).toBeGreaterThan(MATTER_SWATCHES.length);
     const storedColor = fc.oneof(
       fc.constant(null),
@@ -161,7 +161,7 @@ describe("topic swatches", () => {
         .integer({ min: 0, max: 0xff_ff_ff })
         .map((value) => `#${value.toString(16).padStart(6, "0")}`),
     );
-    assertProperty(
+    await assertProperty(
       "topic tones never equal a matter tone",
       fc.property(
         fc.string(),

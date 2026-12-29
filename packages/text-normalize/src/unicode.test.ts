@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -46,8 +46,8 @@ const historicalMarkPatterns = {
   [Class in UnicodeMarkClass]: { markClass: Class; pattern: RegExp };
 };
 
-test("Unicode owner preserves native results for arbitrary UTF-16 text", () => {
-  assertProperty(
+test("Unicode owner preserves native results for arbitrary UTF-16 text", async () => {
+  await assertProperty(
     "Unicode owner preserves native results for arbitrary UTF-16 text",
     fc.property(utf16Text, (text) => {
       for (const form of UNICODE_NORMALIZATION_FORMS) {

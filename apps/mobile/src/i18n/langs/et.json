@@ -38,6 +38,12 @@
     "statedInFile": "Nagu failis märgitud"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} teatab arveldusprobleemist. Kontrollige teenusepakkuja juures krediiti ja makseandmeid ning proovige uuesti.",
+      "key": "{provider} ei aktsepteeri API-võtit. Vahetage see AI seadetes välja.",
+      "openAICompatible": "OpenAI-ühilduv server",
+      "whereToChange": "AI seadeid saate muuta stella veebiversioonis."
+    },
     "alreadyAnswered": "Sellele on juba vastatud.",
     "answerAwaitingInput": "See vastus vajab teie sisendit.",
     "answerFailed": "Vastust ei õnnestunud lõpetada.",
@@ -300,7 +306,7 @@
     "noMatchesDescription": "Ükski vestluse pealkiri ega toimik ei sisalda teksti „{search}”.",
     "noMatchesTitle": "Sobivaid vestlusi pole",
     "openChatWeb": "Ava vestlus veebis",
-    "pickDescription": "Vali loendist lõim või alusta uut nupuga +.",
+    "pickDescription": "Vali loendist vestlus või alusta uut nupuga +.",
     "pickFailed": "Failivalijat ei õnnestunud avada. Proovi uuesti.",
     "pickTitle": "Vali vestlus",
     "pin": "Kinnita",
@@ -482,7 +488,6 @@
     "submitAnswers": "Esita vastused",
     "takePhoto": "Tee foto",
     "threadLoadFailed": "Seda vestlust ei õnnestunud laadida.",
-    "threadTitle": "Vestlus",
     "tool": {
       "add_comment": "Kommentaari lisamine",
       "add_matter_member": "Lisa toimiku liige",
@@ -655,6 +660,7 @@
       "read": "Kirjutuskaitstud",
       "releaseRequest": "Keegi teine soovib seda dokumenti redigeerida. Kas lõpetad redigeerimise, et ta saaks alustada?",
       "resumed": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. Äsja kirjutatut ei säilitatud.",
+      "resumedBehind": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. See põhineb versioonil {baseVersion}; praegune on juba versioon {currentVersion}. Äsja kirjutatut ei säilitatud.",
       "saved": "Salvestatud",
       "saving": "Salvestamine…",
       "start": "Muuda otse",

@@ -26,6 +26,7 @@ import {
   type EvidenceRetryHoldReason,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
 import {
   lockCaseLawDecisionRows,
   lockCaseLawFailureEvidenceClaim,
@@ -48,7 +49,6 @@ import type {
   FailureEvidenceReservation,
   FailureEvidenceSettlement,
 } from "./failure-evidence-retry-types";
-import { BACKGROUND_REPLAY_LIMITS } from "./replay-enrolment";
 
 export {
   backfillLegacyFailureEvidenceRefusals,

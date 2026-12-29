@@ -35,6 +35,7 @@ import {
   type EmailEventsInput,
   resolveEmailEvents,
 } from "@/api/lib/email/deliverability-config";
+import { checkTransactionalEmailFrom } from "@/api/lib/email/from";
 import {
   type InboundMailReceivingInput,
   resolveInboundMailReceiving,
@@ -1669,13 +1670,19 @@ export const envApiInvariantViolation = ({
   ) {
     return "MICROSOFT_AUTH_TENANT_ID is required when Microsoft OAuth is configured.";
   }
+  if (
+    EMAIL_PROVIDER !== undefined &&
+    checkTransactionalEmailFrom(TRANSACTIONAL_EMAIL_FROM) !== "usable"
+  ) {
+    return "TRANSACTIONAL_EMAIL_FROM must hold one email address for the selected EMAIL_PROVIDER, such as noreply@example.com or stella <noreply@example.com>.";
+  }
   if (EMAIL_PROVIDER === "ses") {
-    return SES_REGION && TRANSACTIONAL_EMAIL_FROM
+    return SES_REGION
       ? null
       : "Missing required env vars for the selected EMAIL_PROVIDER.";
   }
   if (EMAIL_PROVIDER === "smtp") {
-    return SMTP_HOST && SMTP_PORT !== undefined && TRANSACTIONAL_EMAIL_FROM
+    return SMTP_HOST && SMTP_PORT !== undefined
       ? null
       : "Missing required env vars for the selected EMAIL_PROVIDER.";
   }

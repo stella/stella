@@ -9,7 +9,7 @@ import type {
 } from "@tanstack/ai";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MCP_APP_RESOURCE_MIME_TYPE } from "@stll/api-contract";
 import {
@@ -567,8 +567,8 @@ const activityUpdatesArbitrary = fc.array(
 // reconciliation owner; this does not change the standalone event protocol.
 test(
   "activity part provenance preserves SDK deltas against later snapshots",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "activity part provenance preserves SDK deltas against later snapshots",
       fc.property(activityUpdatesArbitrary, (updates) => {
         const owner = new SnapshotPartReconciler([]);
@@ -902,10 +902,18 @@ test(
           },
           snapshot([
             ...scenario.text.map(
-              (content) => ({ type: "text", content }) as const,
+              (content) =>
+                ({
+                  type: "text",
+                  content,
+                }) as const,
             ),
             ...scenario.thinking.map(
-              (content) => ({ type: "thinking", content }) as const,
+              (content) =>
+                ({
+                  type: "thinking",
+                  content,
+                }) as const,
             ),
           ]),
         ];
@@ -1305,12 +1313,22 @@ test(
           const parts: UIMessage["parts"] = [];
           for (const [index, gap] of gaps.entries()) {
             const text = partitionContent(gap.text, gap.textCuts).map(
-              (content) => ({ type: "text", content }) as const,
+              (content) =>
+                ({
+                  type: "text",
+                  content,
+                }) as const,
             );
             const thinking = partitionContent(
               gap.thinking,
               gap.thinkingCuts,
-            ).map((content) => ({ type: "thinking", content }) as const);
+            ).map(
+              (content) =>
+                ({
+                  type: "thinking",
+                  content,
+                }) as const,
+            );
             parts.push(
               ...(gap.thinkingFirst
                 ? [...thinking, ...text]

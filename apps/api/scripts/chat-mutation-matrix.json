@@ -879,7 +879,7 @@
       "behaviour": "A stream that ends without the provider stating why it stopped reads as unfinished, not as a finished answer.",
       "status": "active",
       "file": "src/lib/chat/provider-stop-reasons.ts",
-      "search": "    return \"unfinished\";",
+      "search": "    return WITHOUT_STOP_REASON[provider];",
       "replace": "    return \"ended\";",
       "scenario": {
         "file": "src/lib/chat/provider-stop-reasons.test.ts",

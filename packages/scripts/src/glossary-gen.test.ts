@@ -86,6 +86,20 @@ describe("generate", () => {
 });
 
 describe("parseGlossary", () => {
+  test.each([
+    [
+      "matter",
+      "Project",
+      'concept "matter" already has English label "Matter"',
+    ],
+    ["project", "matter", 'belongs to both "matter" and "project"'],
+  ])("rejects a conflicting glossary entry %s / %s", (id, en, message) => {
+    const nouns = [{ id, en, translations: fill("M") }];
+    expect(() => parseGlossary(JSON.stringify({ ...glossary, nouns }))).toThrow(
+      message,
+    );
+  });
+
   test("reports the first invalid locale before later invalid fields", () => {
     const invalid = JSON.stringify({
       verbs: [

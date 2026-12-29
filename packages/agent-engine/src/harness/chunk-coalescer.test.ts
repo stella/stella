@@ -5,7 +5,7 @@ import {
   type UIMessage,
 } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { assertProperty } from "@stll/property-testing";

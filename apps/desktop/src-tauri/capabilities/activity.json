@@ -28,6 +28,7 @@
     "allow-time-entry-submit-batch-confirmed",
     "allow-activity-assign-ranges",
     "allow-activity-set-skipped",
+    "allow-activity-dismiss-closed-batch",
     "allow-billing-draft-get-settings",
     "allow-billing-draft-grant-consent",
     "allow-billing-draft-withdraw-consent",

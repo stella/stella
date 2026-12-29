@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 

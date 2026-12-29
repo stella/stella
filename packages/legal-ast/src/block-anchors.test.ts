@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
 import { createBlockAnchorAllocator } from "./block-anchors.js";
 
-test("any preferred anchor sequence receives unique document anchors", () => {
-  assertProperty(
+test("any preferred anchor sequence receives unique document anchors", async () => {
+  await assertProperty(
     "any preferred anchor sequence receives unique document anchors",
     fc.property(
       fc.array(

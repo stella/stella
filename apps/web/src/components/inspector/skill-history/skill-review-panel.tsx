@@ -33,6 +33,7 @@ import type { SkillBodyReview } from "./use-skill-body-review";
 type ShownReview = Pick<
   SkillBodyReview,
   | "authorName"
+  | "canManage"
   | "canPropose"
   | "noteActions"
   | "notes"
@@ -192,46 +193,48 @@ const SkillReviewPanel = ({
           proposals={proposals}
         />
       )}
-      <section className={cn(proposals.length > 0 && "border-t")}>
-        <Heading className="mx-3 mt-3" level={3} tone="muted" variant="note">
-          {t("common.notes")}
-        </Heading>
-        {review.views.comments.type === "items" ? null : (
-          <div className="px-3 py-2">
-            <QueryViewFeedback view={review.views.comments} />
-          </div>
-        )}
-        {review.views.comments.type === "items" && notes.length === 0 && (
-          <p className="text-muted-foreground px-3 py-2 text-xs">
-            {t("skillHistory.notesEmpty")}
-          </p>
-        )}
-        {isPicking && review.canPropose && (
-          <p className="text-muted-foreground px-3 pt-1 text-xs">
-            {t("skillHistory.noteLimit", {
-              limit: format.number(SKILL_PROPOSAL_COMMENTS_MAX),
-              open: format.number(candidates.length),
-              selected: format.number(chosen.length),
-            })}
-          </p>
-        )}
-        <SkillNoteList
-          actions={review.noteActions}
-          notes={notes}
-          onOpen={(note) => onLeave(() => review.openNote(note))}
-          picker={
-            isPicking && review.canPropose
-              ? {
-                  canPick: ({ id }) =>
-                    chosenIds.has(id) ||
-                    chosen.length < SKILL_PROPOSAL_COMMENTS_MAX,
-                  isPicked: ({ id }) => chosenIds.has(id),
-                  onPick: pick,
-                }
-              : null
-          }
-        />
-      </section>
+      {review.canManage && (
+        <section className={cn(proposals.length > 0 && "border-t")}>
+          <Heading className="mx-3 mt-3" level={3} tone="muted" variant="note">
+            {t("common.notes")}
+          </Heading>
+          {review.views.comments.type === "items" ? null : (
+            <div className="px-3 py-2">
+              <QueryViewFeedback view={review.views.comments} />
+            </div>
+          )}
+          {review.views.comments.type === "items" && notes.length === 0 && (
+            <p className="text-muted-foreground px-3 py-2 text-xs">
+              {t("skillHistory.notesEmpty")}
+            </p>
+          )}
+          {isPicking && review.canPropose && (
+            <p className="text-muted-foreground px-3 pt-1 text-xs">
+              {t("skillHistory.noteLimit", {
+                limit: format.number(SKILL_PROPOSAL_COMMENTS_MAX),
+                open: format.number(candidates.length),
+                selected: format.number(chosen.length),
+              })}
+            </p>
+          )}
+          <SkillNoteList
+            actions={review.noteActions}
+            notes={notes}
+            onOpen={(note) => onLeave(() => review.openNote(note))}
+            picker={
+              isPicking && review.canPropose
+                ? {
+                    canPick: ({ id }) =>
+                      chosenIds.has(id) ||
+                      chosen.length < SKILL_PROPOSAL_COMMENTS_MAX,
+                    isPicked: ({ id }) => chosenIds.has(id),
+                    onPick: pick,
+                  }
+                : null
+            }
+          />
+        </section>
+      )}
     </>
   );
   const preparing = t("skillHistory.proposalBeingPrepared");

@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -344,7 +344,15 @@ describe("table export", () => {
       tableLayout({
         hiddenProperties: ["p3", "_updated-at"],
         calculations: [],
-        columnOrder: ["_version", "p2", "missing", "p1"],
+        columnOrder: [
+          "_version",
+          "p2",
+          "missing",
+          "p2",
+          "p3",
+          "_updated-at",
+          "p1",
+        ],
       }),
       [
         { id: "p1", name: "A", tool: manualTool },

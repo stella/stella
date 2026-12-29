@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -21,8 +21,8 @@ import {
 const text = fc.string({ unit: "binary", maxLength: 700 });
 
 describe("what a local run's native step shows", () => {
-  test("shown text is one line within its limit, and showing it again changes nothing", () => {
-    assertProperty(
+  test("shown text is one line within its limit, and showing it again changes nothing", async () => {
+    await assertProperty(
       "shown text is one line within its limit, and showing it again changes nothing",
       fc.property(text, fc.integer({ min: 2, max: 600 }), (raw, limit) => {
         const shown = chatLocalRunShownText(raw, limit);
@@ -51,7 +51,7 @@ describe("what a local run's native step shows", () => {
     expect(shown).toBe(`${"a".repeat(8)}…`);
   });
 
-  test("a call keeps only its schema's fields, and parsing what it kept gives the same call", () => {
+  test("a call keeps only its schema's fields, and parsing what it kept gives the same call", async () => {
     const extra = fc.dictionary(
       fc.constantFrom(
         "output",
@@ -123,7 +123,7 @@ describe("what a local run's native step shows", () => {
         }),
       }),
     );
-    assertProperty(
+    await assertProperty(
       "a call keeps only its schema's fields, and parsing what it kept gives the same call",
       fc.property(calls, extra, (call, added) => {
         const parsed = parseChatLocalRunToolCall(call.name, {
@@ -184,8 +184,8 @@ describe("what a local run's native step shows", () => {
     );
   });
 
-  test("a move names both of its paths or is no change, and no other kind names a second one", () => {
-    assertProperty(
+  test("a move names both of its paths or is no change, and no other kind names a second one", async () => {
+    await assertProperty(
       "a move names both of its paths or is no change, and no other kind names a second one",
       fc.property(
         fc.constantFrom("add", "delete", "update", "move"),
@@ -252,8 +252,8 @@ describe("what a local run's native step shows", () => {
     ).toBeNull();
   });
 
-  test("a call names the subagent step that made it whole or not at all", () => {
-    assertProperty(
+  test("a call names the subagent step that made it whole or not at all", async () => {
+    await assertProperty(
       "a call names the subagent step that made it whole or not at all",
       fc.property(
         fc.oneof(
@@ -283,8 +283,8 @@ describe("what a local run's native step shows", () => {
     }
   });
 
-  test("a native step's result keeps how it ended and never what it produced", () => {
-    assertProperty(
+  test("a native step's result keeps how it ended and never what it produced", async () => {
+    await assertProperty(
       "a native step's result keeps how it ended and never what it produced",
       fc.property(
         fc.constantFrom(...Object.values(CHAT_LOCAL_RUN_TOOL_NAMES)),

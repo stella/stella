@@ -992,7 +992,9 @@
       "fileCount": "{count, plural, one {# fail} other {# faili}}",
       "matchingFileCount": "{count, plural, one {# vastav fail} other {# vastavat faili}}",
       "moveToRoot": "Lohistage siia, et liigutada juuretasemele",
-      "newSubfolder": "Uus alamkaust"
+      "newSubfolder": "Uus alamkaust",
+      "sharedColumns": "Muudatusi näevad kõik selle vaate kasutajad.",
+      "standardColumns": "Kasuta standardveerge"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1264,6 @@
         },
         "runCount": "{count, plural, one {# tegevus} other {# tegevust}}",
         "sources": {
-          "chat": "Vestlus",
           "mcp": "Ühendatud tööriist"
         },
         "targetDeleted": "kustutatud",

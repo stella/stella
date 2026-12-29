@@ -381,7 +381,7 @@ test("observed organization terms stay read-only across detections and exception
     });
     store.markAnonymizationPipelineRan(FIELD);
   });
-  await view.findByText("Matching workspace terms (1)");
+  await view.findByText("Matching matter terms (1)");
   view.getByRole("heading", {
     name: "Organization terms in this document (2)",
   });

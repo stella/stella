@@ -201,13 +201,13 @@
       "metaDescription": "Converse com seus casos, documentos, registros e ferramentas conectadas. O agente de IA age com aprovações, responde com citações e cresce com habilidades.",
       "metaTitle": "Agente de IA: assistente jurídico para seus casos | stella",
       "quickAnswer": {
-        "answer": "O agente de IA conversa com seus casos, arquivos, registros de empresas e ferramentas conectadas. Ele pede aprovação antes de agir, mostra uma prévia da fonte do que lê e fundamenta as respostas em citações. Você pode ampliá-lo com habilidades reutilizáveis e conectores externos compatíveis com MCP.",
+        "answer": "No chat, o agente de IA usa seus casos, arquivos, registros de empresas e ferramentas conectadas para responder. Ele pede aprovação antes de agir, mostra uma prévia da fonte do que lê e fundamenta as respostas em citações. Você pode ampliá-lo com habilidades reutilizáveis e conectores externos compatíveis com MCP.",
         "question": "O que o agente de IA faz?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Casos, documentos e contatos em uma única conversa",
+            "0": "Casos, documentos e contatos em um só chat",
             "1": "Traga dados de empresas e de registros para o mesmo tópico",
             "2": "Entregue uma revisão tabular ao agente de IA para novas perguntas"
           },
@@ -618,7 +618,7 @@
           "title": "Com citação à fonte"
         },
         "2": {
-          "body": "As revisões ficam dentro do caso, ao lado dos documentos, contatos e conversas a que se referem.",
+          "body": "As revisões ficam dentro do caso, ao lado dos documentos, contatos e chats a que se referem.",
           "title": "Dentro do caso"
         },
         "3": {
@@ -833,7 +833,7 @@
           "question": "Dá para editar documentos do Word na stella?"
         },
         "1": {
-          "answer": "Documentos, contatos, tabelas de revisão, conversas e o histórico dos documentos. Tudo o que entra em um caso fica vinculado a ele, então o contexto está lá quando você voltar.",
+          "answer": "Documentos, contatos, tabelas de revisão, chats e o histórico dos documentos. Tudo o que entra em um caso fica vinculado a ele, então o contexto está lá quando você voltar.",
           "question": "O que fica dentro de um caso?"
         },
         "2": {
@@ -877,10 +877,10 @@
     "controlBody": "A stella é um software jurídico de <gh>código aberto</gh> que você pode auto-hospedar: inspecione o código, rode do seu jeito e exporte tudo em formatos padrão.",
     "controlTitle": "Mantenha o controle da infraestrutura.",
     "dataBody": "Leia jurisprudência tcheca com notas de IA sobre questões jurídicas, trechos destacados e sublinhados, comentários de um advogado e respostas com citações. Consulte empresas nos registros oficiais conectados e acesse as fontes a partir de um caso.",
-    "dataConstitutionalAlt": "Decisão do Tribunal Constitucional tcheco IV.ÚS 1394/24 com parágrafos numerados, uma nota de IA sobre a questão jurídica, um trecho destacado, um trecho sublinhado, um comentário de um advogado e uma conversa com duas perguntas e respostas com citações.",
+    "dataConstitutionalAlt": "Decisão do Tribunal Constitucional tcheco IV.ÚS 1394/24 com parágrafos numerados, uma nota de IA sobre a questão jurídica, um trecho destacado, um trecho sublinhado, um comentário de um advogado e um chat com duas perguntas e respostas com citações.",
     "dataEyebrow": "Dados jurídicos",
-    "dataMainAlt": "Decisão da Suprema Corte tcheca 27 Cdo 59/2022 com parágrafos numerados, uma nota de IA sobre a questão jurídica, um trecho destacado, um trecho sublinhado, um comentário de um advogado e uma conversa com duas perguntas e respostas com citações.",
-    "dataSupremeAlt": "Decisão da Suprema Corte tcheca 27 Cdo 1525/2025 com parágrafos numerados, uma nota de IA sobre a questão jurídica, um trecho destacado, um trecho sublinhado, um comentário de um advogado e uma conversa com duas perguntas e respostas com citações.",
+    "dataMainAlt": "Decisão da Suprema Corte tcheca 27 Cdo 59/2022 com parágrafos numerados, uma nota de IA sobre a questão jurídica, um trecho destacado, um trecho sublinhado, um comentário de um advogado e um chat com duas perguntas e respostas com citações.",
+    "dataSupremeAlt": "Decisão da Suprema Corte tcheca 27 Cdo 1525/2025 com parágrafos numerados, uma nota de IA sobre a questão jurídica, um trecho destacado, um trecho sublinhado, um comentário de um advogado e um chat com duas perguntas e respostas com citações.",
     "dataTitle": "Jurisprudência e registros à mão.",
     "exploreAgent": "Explorar o agente de IA",
     "exploreAnonymization": "Explorar a anonimização",

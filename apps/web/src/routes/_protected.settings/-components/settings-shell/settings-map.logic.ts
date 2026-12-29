@@ -20,6 +20,9 @@ import { MEMORY_TABS } from "@/routes/_protected.settings/-components/account/me
 /** What a member may see beyond the role that opens the organization. */
 export type SettingsGate =
   | "beta"
+  | "agentsPreview"
+  | "activityPreview"
+  | "timeBillingPreview"
   | "billing"
   | "browserExtension"
   | "browserSites"
@@ -33,6 +36,7 @@ export type SettingsGate =
   | "providerSettings"
   | "sharepoint"
   | "ssoProvider"
+  | "personalUsage"
   | "usage";
 
 export const SETTINGS_MENU = [
@@ -43,17 +47,36 @@ export const SETTINGS_MENU = [
       {
         type: "page",
         to: "/settings/account/profile",
+        detail: {
+          to: "/settings/account/activity",
+          labelKey: "settings.organization.activity.own",
+          gate: "personalUsage",
+          finds: [],
+        },
         labelKey: "common.profile",
         finds: [
           { labelKey: "common.displayName" },
           { labelKey: "settings.organization.timeZone.title" },
-          { labelKey: "settings.account.preferredName" },
-          { labelKey: "settings.account.wordEditShortcut" },
+          {
+            labelKey: "settings.account.documentsAndChat",
+            words: ["common.documents", "navigation.chat"],
+          },
+          {
+            labelKey: "settings.account.nameInWord",
+            words: ["settings.account.preferredName"],
+          },
+          {
+            labelKey: "settings.account.initialsInWord",
+            words: ["settings.account.wordEditShortcut"],
+          },
           {
             labelKey: "settings.account.checkCitationsWhileWriting",
             gate: "citationCheck",
           },
-          { labelKey: "settings.account.localePreferences" },
+          {
+            labelKey: "settings.account.datesAndNumbers",
+            words: ["settings.account.localePreferences"],
+          },
           { labelKey: "common.language" },
           {
             labelKey: "appearance.regionalFormat",
@@ -68,6 +91,16 @@ export const SETTINGS_MENU = [
             words: ["settings.words.closeAccount"],
           },
           { labelKey: "settings.account.beta", gate: "beta" },
+          { labelKey: "common.timeBilling", gate: "timeBillingPreview" },
+          {
+            labelKey: "settings.account.betaActivity",
+            gate: "activityPreview",
+          },
+          {
+            labelKey: "settings.account.betaLocalAgents",
+            gate: "agentsPreview",
+          },
+          { labelKey: "settings.account.betaInbox", gate: "beta" },
         ],
       },
       {
@@ -155,18 +188,44 @@ export const SETTINGS_MENU = [
             words: ["common.country"],
           },
           { labelKey: "settings.organization.timeZone.title" },
-          { labelKey: "settings.organization.notificationDetails.title" },
+          {
+            labelKey: "settings.organization.notificationDetails.title",
+            words: [
+              "settings.organization.privacyAndDetails",
+              "notifications.title",
+            ],
+          },
           {
             labelKey: "settings.organization.dataBoxes.title",
             gate: "dataBoxes",
           },
           {
             labelKey: "settings.organization.slug.title",
-            words: ["settings.words.webAddress"],
+            words: [
+              "settings.words.webAddress",
+              "settings.organization.handleAndId",
+            ],
           },
           { labelKey: "admin.organizationId" },
-          { labelKey: "admin.leaveOrganization" },
-          { labelKey: "admin.deleteOrganization", gate: "deleteOrganization" },
+          {
+            labelKey: "admin.leaveOrganization",
+            shownAs: "settings.organization.accessSummary",
+            landOnRow: true,
+            words: ["settings.organization.leaveOnly"],
+          },
+          {
+            labelKey: "admin.auditArchiveRequest",
+            shownAs: "settings.organization.activityLog",
+            gate: "deleteOrganization",
+          },
+          {
+            labelKey: "admin.deleteOrganization",
+            gate: "deleteOrganization",
+            words: [
+              "settings.organization.organizationData",
+              "settings.organization.leaveOrDelete",
+            ],
+          },
         ],
       },
       {
@@ -212,6 +271,10 @@ export const SETTINGS_MENU = [
                 names: ["SAML", "OIDC"],
                 finds: [
                   {
+                    labelKey: "settings.organization.autoConnect.title",
+                    words: ["settings.organization.autoConnect.separateAccess"],
+                  },
+                  {
                     labelKey: "settings.organization.sso.domains.title",
                     // Its name until a provider is connected.
                     shownAs: "settings.organization.sso.overview.domainTitle",
@@ -219,6 +282,18 @@ export const SETTINGS_MENU = [
                   {
                     labelKey:
                       "settings.organization.sso.active.provisioningTitle",
+                    gate: "ssoProvider",
+                  },
+                  {
+                    labelKey: "settings.organization.sso.active.seatLimitLabel",
+                    gate: "ssoProvider",
+                  },
+                  {
+                    labelKey: "settings.organization.sso.active.signInLink",
+                    gate: "ssoProvider",
+                  },
+                  {
+                    labelKey: "settings.organization.sso.active.firstSignIn",
                     gate: "ssoProvider",
                   },
                   {
@@ -306,7 +381,7 @@ export const SETTINGS_MENU = [
               {
                 to: "/settings/organization/tools",
                 labelKey: "knowledge.sections.tools.title",
-                finds: [],
+                finds: [{ labelKey: "admin.toolHints.other" }],
               },
             ],
           },
@@ -419,6 +494,12 @@ export const SETTINGS_MENU = [
       {
         type: "page",
         to: "/settings/organization/usage",
+        detail: {
+          to: "/settings/organization/activity",
+          labelKey: "settings.organization.activity.firm",
+          gate: "usage",
+          finds: [{ labelKey: "settings.organization.activity.protect" }],
+        },
         labelKey: "admin.planAndUsage",
         words: [
           "settings.words.subscription",
@@ -447,15 +528,21 @@ export type SettingsDetail<
   { to: Group }
 >["sections"][number]["pages"][number];
 
-export type SettingsPagePath = SettingsPageEntry["to"] | SettingsDetail["to"];
+type LinkedPage = Extract<SettingsPageEntry, { detail: unknown }>["detail"];
+export type SettingsPagePath =
+  LinkedPage["to"] | SettingsPageEntry["to"] | SettingsDetail["to"];
 /** Every address the settings area has a page at. */
-export type SettingsPath = SettingsMenuEntry["to"] | SettingsDetail["to"];
+export type SettingsPath =
+  LinkedPage["to"] | SettingsMenuEntry["to"] | SettingsDetail["to"];
 /** The name of a page. */
 export type SettingsPageLabelKey =
-  SettingsMenuEntry["labelKey"] | SettingsDetail["labelKey"];
+  | LinkedPage["labelKey"]
+  | SettingsMenuEntry["labelKey"]
+  | SettingsDetail["labelKey"];
 /** The name of a page, or of a setting on one. */
 export type SettingsLabelKey =
   | SettingsPageLabelKey
+  | LinkedPage["finds"][number]["labelKey"]
   | SettingsPageEntry["finds"][number]["labelKey"]
   | SettingsDetail["finds"][number]["labelKey"];
 
@@ -465,6 +552,9 @@ export type SettingsFind = SettingsWords & {
   gate?: SettingsGate;
   /** Another name the page may show it by, found as well. */
   shownAs?: SettingsShownAsKey;
+  /** A closed fold can have the same name as the action inside it.
+   * In that case land on the row title alone, so the fold opens. */
+  landOnRow?: boolean;
 };
 
 /** What people look for in the settings that has no setting here: `line` is
@@ -563,6 +653,10 @@ const SETTINGS_POSITIONS: ReadonlyMap<string, SettingsPosition> = new Map(
         }
       }
     }
+    if ("detail" in entry) {
+      const { to, labelKey } = entry.detail;
+      positions.push([to, { page: { to, labelKey }, parent: page }]);
+    }
     return positions;
   }),
 );
@@ -593,10 +687,16 @@ const SETTINGS_FINDS: ReadonlyMap<string, readonly SettingsFind[]> = new Map(
     .flatMap((entry): { finds: readonly SettingsFind[]; to: string }[] =>
       entry.type === "group"
         ? entry.sections.flatMap(({ pages }) => [...pages])
-        : [entry],
+        : [entry, ...("detail" in entry ? [entry.detail] : [])],
     )
     .map(({ finds, to }) => [to, finds]),
 );
+
+const profileLinks = [
+  ["settings.account.preferredName", "settings.account.nameInWord"],
+  ["settings.account.wordEditShortcut", "settings.account.initialsInWord"],
+  ["settings.account.localePreferences", "settings.account.datesAndNumbers"],
+] as const satisfies readonly (readonly [SettingsWordKey, SettingsLabelKey])[];
 
 /** The setting an address points at (`#settings.account.beta`), if its page
  *  has it. */
@@ -606,9 +706,25 @@ export const settingAt = ({
 }: {
   hash: string;
   pathname: string;
-}): SettingsLabelKey | undefined =>
-  SETTINGS_FINDS.get(pathname)?.find(({ labelKey }) => labelKey === hash)
-    ?.labelKey;
+}): SettingsLabelKey | undefined => {
+  // Bookmarks made before Memory reused the shared scope labels.
+  if (pathname === "/settings/account/memory") {
+    if (hash === "memory.tabs.mine") {
+      return "common.you";
+    }
+    if (hash === "memory.tabs.matter") {
+      return "common.matter";
+    }
+    if (hash === "memory.tabs.firm") {
+      return "settings.menu.yourFirm";
+    }
+  }
+  const target =
+    profileLinks.find(([previous]) => previous === hash)?.[1] ?? hash;
+  return SETTINGS_FINDS.get(pathname)?.find(
+    ({ labelKey }) => labelKey === target,
+  )?.labelKey;
+};
 
 /** Every name the page may show a setting by. */
 export const settingTitles = ({
@@ -618,10 +734,14 @@ export const settingTitles = ({
   pathname: string;
   setting: SettingsLabelKey;
 }): readonly (SettingsLabelKey | SettingsShownAsKey)[] => {
-  const shownAs = SETTINGS_FINDS.get(pathname)?.find(
+  const match = SETTINGS_FINDS.get(pathname)?.find(
     ({ labelKey }) => labelKey === setting,
-  )?.shownAs;
-  return shownAs === undefined ? [setting] : [setting, shownAs];
+  );
+  const shownAs = match?.shownAs;
+  if (shownAs === undefined) {
+    return [setting];
+  }
+  return match?.landOnRow === true ? [shownAs] : [setting, shownAs];
 };
 
 /** A grouped page's name and sections. */

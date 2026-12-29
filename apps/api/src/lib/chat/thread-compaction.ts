@@ -71,6 +71,7 @@ import {
 import type { ThreadStoredContentSendMode } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import type { TimestampIdCursor } from "@/api/lib/db-pagination";
+import type { ChatStoredContentEgressHold } from "@/api/lib/db/aggregate-lock";
 import { ProviderCallError } from "@/api/lib/errors/provider-call-error";
 import { resolveThreadMemoryExtractionAccess } from "@/api/lib/memory/memory-access";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
@@ -164,7 +165,12 @@ export type ChatCompactionOutcome =
    * The thread's turns ran on the member's computer by then, so neither
    * happened: a cloud model writes the summary, and none reads such a thread.
    */
-  | { type: "member-computer" };
+  | { type: "member-computer" }
+  /**
+   * A transaction waited for the owner's fence or the thread's while the model
+   * was writing, so the call was stopped and nothing of it was kept.
+   */
+  | { type: "gave-way" };
 
 type RunChatThreadCompactionOptions = {
   abortSignal: AbortSignal;
@@ -199,6 +205,8 @@ type RunChatThreadCompactionOptions = {
 type ChatCompactionSummarize = (
   prompt: IncrementalSummaryPrompt,
   authority: ChatCompactionDispatchAuthority,
+  /** Ends the call: the run's own signal, or a waiter for either fence. */
+  abortSignal: AbortSignal,
 ) => Promise<string>;
 
 /**
@@ -228,7 +236,8 @@ export const runChatThreadCompaction = async (
     signal: options.abortSignal,
     threadId: options.threadId,
     userId: options.userId,
-    work: async () => await runChatThreadCompactionUnderEgressFence(options),
+    work: async (hold) =>
+      await runChatThreadCompactionUnderEgressFence(options, hold),
   });
   if (fenced.isErr()) {
     return Result.err(
@@ -244,6 +253,7 @@ export const runChatThreadCompaction = async (
 
 const runChatThreadCompactionUnderEgressFence = async (
   options: RunChatThreadCompactionOptions,
+  hold: ChatStoredContentEgressHold,
 ): Promise<Result<ChatCompactionOutcome, ChatCompactionError | SafeDbError>> =>
   await Result.gen(async function* () {
     const { safeDb, threadId } = options;
@@ -319,7 +329,7 @@ const runChatThreadCompactionUnderEgressFence = async (
         return panic(`Unhandled compaction dispatch: ${String(dispatch)}`);
     }
 
-    const summaryMarkdown = yield* Result.await(
+    const summarized = yield* Result.await(
       summarizeDelta({
         authority: dispatch,
         availableMessages:
@@ -329,14 +339,16 @@ const runChatThreadCompactionUnderEgressFence = async (
                 ...deltaSnapshot.delta.messages,
                 deltaSnapshot.delta.nextMessage,
               ],
+        hold,
         options,
         plan,
         priorSummary: checkpoint,
       }),
     );
-    if (summaryMarkdown === null) {
-      return Result.ok<ChatCompactionOutcome>({ type: "no-summary" });
+    if (summarized.type !== "summary") {
+      return Result.ok<ChatCompactionOutcome>({ type: summarized.type });
     }
+    const { summaryMarkdown } = summarized;
 
     const advanced = yield* Result.await(
       safeDb(
@@ -823,40 +835,52 @@ const trimToUserTurn = (preserved: readonly DeltaMessage[]): DeltaMessage[] => {
 type SummarizeDeltaOptions = {
   authority: ChatCompactionDispatchAuthority;
   availableMessages: readonly DeltaMessage[];
+  hold: ChatStoredContentEgressHold;
   options: RunChatThreadCompactionOptions;
   plan: Extract<IncrementalCompactionPlan, { type: "compact" }>;
   priorSummary: ChatCompactionCheckpointRow | null;
 };
 
+type SummarizedDelta =
+  | { type: "summary"; summaryMarkdown: string }
+  | { type: "no-summary" }
+  | { type: "gave-way" };
+
 /**
- * Returns `null` rather than an error when the model produces nothing usable.
- * The stored checkpoint stays put and the delta stays intact; the caller turns
- * that into a `no-summary` outcome so the thread is retried rather than settled
- * as complete.
+ * Returns `no-summary` rather than an error when the model produces nothing
+ * usable, and `gave-way` when the call was stopped for a waiter. Either way
+ * the stored checkpoint stays put and the delta stays intact, so the thread is
+ * retried rather than settled as complete.
  */
 const summarizeDelta = async ({
   authority,
   availableMessages,
+  hold,
   options,
   plan,
   priorSummary,
 }: SummarizeDeltaOptions): Promise<
-  Result<string | null, ChatCompactionError>
+  Result<SummarizedDelta, ChatCompactionError>
 > => {
   const summarize = options.summarize ?? createModelSummarizer(options);
   const summaryResult = await Result.tryPromise({
     try: async () => {
       const availableParts = availableMessages.map(deltaMessageParts);
       const projection = createSkillSummaryProjection(availableParts);
-      return await summarize(
-        {
-          newMessages: renderDeltaTranscript(
-            plan.messagesToSummarize,
-            projection.parts,
+      const prompt = {
+        newMessages: renderDeltaTranscript(
+          plan.messagesToSummarize,
+          projection.parts,
+        ),
+        previousCheckpoint: priorSummary?.summaryMarkdown ?? null,
+      };
+      return await hold.giveWay(
+        async (stop) =>
+          await summarize(
+            prompt,
+            authority,
+            AbortSignal.any([options.abortSignal, stop]),
           ),
-          previousCheckpoint: priorSummary?.summaryMarkdown ?? null,
-        },
-        authority,
       );
     },
     catch: (cause) =>
@@ -870,17 +894,24 @@ const summarizeDelta = async ({
     return Result.err(summaryResult.error);
   }
 
-  const summaryMarkdown = summaryResult.value.trim();
-  return Result.ok(summaryMarkdown.length === 0 ? null : summaryMarkdown);
+  if (summaryResult.value.status === "gave-way") {
+    return Result.ok({ type: "gave-way" });
+  }
+  const summaryMarkdown = summaryResult.value.value.trim();
+  return Result.ok(
+    summaryMarkdown.length === 0
+      ? { type: "no-summary" }
+      : { type: "summary", summaryMarkdown },
+  );
 };
 
 const createModelSummarizer =
   (options: RunChatThreadCompactionOptions): ChatCompactionSummarize =>
-  async (prompt, authority) =>
+  async (prompt, authority, abortSignal) =>
     await generateTanStackTextForTask({
       userId: options.admission.userId,
       dataClass: "customer",
-      abortSignal: options.abortSignal,
+      abortSignal,
       analytics: createTanStackAIAnalyticsCallbacks({
         dataClass: "customer",
         feature: "chat.thread_compaction",

@@ -71,10 +71,6 @@
   },
   "chat": {
     "acceptAllCount": "Tout accepter ({count})",
-    "actionExpand": {
-      "toastDescription": "L’affichage des conversations en plein écran arrivera avec leur enregistrement.",
-      "toastTitle": "Vue plein écran pas encore disponible"
-    },
     "activity": {
       "newerVersion": "Ce contenu s’affiche dans une version plus récente.",
       "review": "Mise à jour de la révision"
@@ -202,7 +198,7 @@
       "externalMcpToolQuestion": "stella peut-elle exécuter « {tool} » dans {provider} ?",
       "memory": {
         "noMatter": "Non enregistré : cette conversation n’est liée à aucun dossier",
-        "onlyYou": "Mes notes, visibles uniquement par vous",
+        "onlyYou": "Votre mémoire, visible uniquement par vous",
         "replaces": "Remplace",
         "savedIn": "Enregistré dans"
       },
@@ -360,7 +356,7 @@
       "autoCompact": "À 100 %, stella résume automatiquement les anciens messages pour libérer de la place.",
       "cache": "Les suites rapides réutilisent la conversation mise en cache. La partie fixe (instructions système, outils) est toujours en cache.",
       "cached": "en cache",
-      "conversation": "Conversation",
+      "conversation": "Messages de la conversation",
       "full": "{percent} % plein",
       "instructions": "Instructions système",
       "percent": "{percent} %",
@@ -750,7 +746,6 @@
     "noThreads": "Aucune conversation",
     "officeCitationUnavailable": "Cette citation n’est plus disponible.",
     "openCitation": "Ouvrir la citation {label}",
-    "openThread": "Ouvrir la conversation",
     "openingChat": "Ouverture de la conversation…",
     "overlayLoadFailed": "Impossible de charger la conversation du document.",
     "overlayUpdated": "stella a été mise à jour. Rechargez la page pour utiliser la conversation du document.",
@@ -1002,8 +997,7 @@
       "sharedWithPerson": "Partagée avec {name}",
       "sharing": "Partage en cours…",
       "stopSharingWithMatter": "Ne plus partager avec toutes les personnes de ce dossier",
-      "title": "Partager cette conversation",
-      "whoHasAccess": "Qui a accès"
+      "title": "Partager cette conversation"
     },
     "signInToChat": "Connectez-vous pour discuter de ce document",
     "signInToChatAbout": "Connectez-vous pour discuter de",
@@ -1205,7 +1199,6 @@
       "spawn_subagents": "Délégation à des sous-agents",
       "suggestChangesApplied": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}} ({skipped, plural, one {# ignorée} other {# ignorées} many {# ignorées}})",
-      "suggestChangesAuthorNameDialogDescription": "Les modifications automatiques du document vous sont attribuées en tant qu’auteur des modifications suivies. Définissez un nom préféré pour continuer.",
       "suggestChangesAuthorNameDialogTitle": "Définir votre nom pour le suivi des modifications",
       "suggestChangesRepresentationDirect": "Réécrire",
       "suggestChangesRepresentationTrackedChanges": "Suivre les modifications",
@@ -1304,7 +1297,7 @@
     "workedFor": "Temps de traitement : {duration}"
   },
   "memory": {
-    "addPlaceholder": "Ajoutez une note dont l'assistant se souviendra…",
+    "addPlaceholder": "Ajouter à la mémoire",
     "alreadyExistsToast": "Cette mémoire est déjà enregistrée",
     "archivedEmpty": "Aucune mémoire archivée.",
     "archivedToast": "Mémoire archivée",
@@ -1317,12 +1310,17 @@
     "enterMemory": "Saisissez le texte à conserver en mémoire.",
     "everywhere": {
       "action": "Utiliser dans tous mes dossiers",
-      "alreadySaved": "La même note est déjà enregistrée pour tous vos dossiers. Supprimez cette copie, ou restaurez l'autre si elle est archivée.",
-      "changed": "Cette note a changé entre-temps. Vérifiez-la, puis réessayez.",
-      "description": "L'assistant pourra utiliser cette note dans tous les dossiers sur lesquels vous travaillez. Vous seul pouvez la voir. Vérifiez qu'elle ne contient rien de confidentiel propre à un dossier.",
-      "doneToast": "La note s'applique désormais à tous vos dossiers",
-      "title": "Utiliser cette note dans tous vos dossiers ?"
+      "alreadySaved": "La même information est déjà enregistrée pour tous vos dossiers. Supprimez cette copie, ou restaurez l'autre si elle est archivée.",
+      "changed": "Cette information a changé entre-temps. Vérifiez-la, puis réessayez.",
+      "description": "L'assistant pourra utiliser cette information dans tous les dossiers sur lesquels vous travaillez. Vous seul pouvez la voir. Vérifiez qu'elle ne contient rien de confidentiel propre à un dossier.",
+      "doneToast": "L’information s'applique désormais à tous vos dossiers",
+      "title": "Utiliser cette information dans tous vos dossiers ?"
     },
+    "exampleDate": "Écris les dates sous la forme 28 décembre 2026.",
+    "exampleEmail": "Commence les e-mails aux clients par la réponse.",
+    "examples": "Exemples",
+    "firmInstruction": "Les consignes du cabinet s’appliquent même si la mémoire est désactivée.",
+    "intro": "Ce que stella retient de votre façon de travailler",
     "kinds": {
       "decision": "Décision",
       "instruction": "Instruction",
@@ -1332,9 +1330,13 @@
     "matterPicker": {
       "empty": "Sélectionnez un dossier pour afficher sa mémoire."
     },
+    "off": "Seules les consignes du cabinet s’appliquent. La conversation ne mémorise rien et ne propose rien à mémoriser.",
     "pageTitle": "Mémoire",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Uniquement dans : {matters}",
+    "readOnly": "Lecture seule",
+    "remember": "Mémoriser",
+    "remove": "Retirer de la mémoire",
     "restoredToast": "Mémoire restaurée",
     "searchEmpty": "Rien en mémoire ne correspond à « {query} ».",
     "searchPlaceholder": "Rechercher dans la mémoire…",
@@ -1346,14 +1348,8 @@
     "suggestions": {
       "reviewing": "Enregistrement de votre décision…"
     },
-    "suggestionsDescription": "L'assistant a proposé de mémoriser ces éléments. Acceptez pour les conserver ou refusez pour les ignorer.",
-    "suggestionsTitle": "Suggestions",
-    "tabs": {
-      "firm": "Bibliothèque de l'équipe",
-      "matter": "Ce dossier",
-      "mine": "Mes notes"
-    },
-    "useInAnswers": "Utiliser la mémoire dans les réponses",
+    "suggestionsTitle": "Mémoriser ceci ?",
+    "useInAnswers": "Utiliser dans les réponses",
     "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre, mais suit toujours les instructions de votre cabinet.",
     "views": {
       "archived": "Archivées"

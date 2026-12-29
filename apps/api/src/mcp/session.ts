@@ -1,11 +1,13 @@
 import type { PermissionInput } from "@stll/permissions";
 
+import type { AgentRunPlace } from "@/api/mcp/constants";
+
 export type McpSession = {
   userId: string;
   organizationId: string;
   scopes: string[];
   credential?:
-    | { type: "agent_run"; runId: string }
+    | { type: "agent_run"; runId: string; place: AgentRunPlace }
     | {
         type: "oauth_client";
         clientId: string;
@@ -62,8 +64,24 @@ export type AdmittedOAuthCredential = OAuthCredential & {
   readonly registrationId: string | null;
 };
 
+export const admittedRunCredential = Symbol("admittedRunCredential");
+
+export type RunCredential = Extract<
+  NonNullable<McpSession["credential"]>,
+  { type: "agent_run" }
+>;
+
+/** A run's credential whose run was read, or that the server opened itself. */
+export type AdmittedRunCredential = RunCredential & {
+  readonly [admittedRunCredential]: true;
+};
+
 export type AdmittedMcpSession = Omit<McpSession, "credential"> & {
   credential?:
-    | Exclude<NonNullable<McpSession["credential"]>, OAuthCredential>
-    | AdmittedOAuthCredential;
+    | Exclude<
+        NonNullable<McpSession["credential"]>,
+        OAuthCredential | RunCredential
+      >
+    | AdmittedOAuthCredential
+    | AdmittedRunCredential;
 };
