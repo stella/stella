@@ -261,6 +261,8 @@
     "ci.yml/ci-result": "pr-fast",
     "security-txt-guard.yml/check": "pr-fast",
     "api-served-mcp.yml/journeys": "pr-fast",
+    "changed-journeys.yml/select": "pr-fast",
+    "changed-journeys.yml/journeys": "pr-fast",
     "local-run-e2e.yml/stand-in": "pr-fast",
     "local-run-e2e.yml/local-runs": "pr-fast",
     "dependency-audit.yml/audit": "main",
