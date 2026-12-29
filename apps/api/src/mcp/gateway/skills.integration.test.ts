@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills, auditLogs } from "@/api/db/schema";
+import { noModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -23,6 +24,7 @@ import {
   loadServedSkillTools,
   loadVisibleSkillTools,
   readSkillTool,
+  type ResolvedSkillTool,
   resolveSkillTool,
 } from "@/api/mcp/gateway/skills";
 import { handleMcpToolCall } from "@/api/mcp/tools";
@@ -766,6 +768,7 @@ describe("skill tools for an agent run on the default surface", () => {
       byName.get(slugs.team)?.exposedName,
     );
 
+    const emptyOffer = noModelOfferedSkills<ResolvedSkillTool>();
     // Any other credential on the default surface gets none.
     for (const sessionCredentialType of [
       "oauth_client",
@@ -781,12 +784,12 @@ describe("skill tools for an agent run on the default surface", () => {
           mode: "default",
           scopes: AGENT_RUN_DEFAULT_SCOPES,
         }),
-      ).toEqual([]);
+      ).toEqual(emptyOffer);
     }
     // Nor does an agent run without the skills scope.
     expect(
       await loadServedSkillTools({ context, mode: "default", scopes: [] }),
-    ).toEqual([]);
+    ).toEqual(emptyOffer);
   });
 
   test("a call audits the read, and a skill disabled after listing is an unknown tool", async () => {

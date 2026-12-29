@@ -226,7 +226,10 @@ const sharedRead = <T>(load: () => Promise<T>) => {
     return result;
   };
   let pending: ReturnType<typeof attempt> | undefined;
-  return () => (pending ??= attempt());
+  return async () => {
+    pending ??= attempt();
+    return await pending;
+  };
 };
 
 export const templateSkillReader = (
