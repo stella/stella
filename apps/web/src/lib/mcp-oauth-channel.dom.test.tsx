@@ -354,7 +354,8 @@ test("the sweep removes expired and invalid unread redirect records", async () =
   storage.setItem(validKey, JSON.stringify({ expiresAt: Date.now() + 60_000 }));
   storage.setItem(unrelatedKey, "{}");
   try {
-    const { sweepStaleRedirectRequests } = await import("./mcp-oauth-channel");
+    const { sweepStaleRedirectRequests } =
+      await import("./mcp-oauth-redirect-storage");
     sweepStaleRedirectRequests();
     expect(storage.getItem(expiredKey)).toBeNull();
     expect(storage.getItem(invalidKey)).toBeNull();

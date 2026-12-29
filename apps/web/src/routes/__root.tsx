@@ -75,7 +75,7 @@ import {
   isPublicKnowledgeCrawlAllowed,
   isPublicKnowledgeEnabled,
 } from "@/lib/knowledge/public-knowledge-launch";
-import { sweepStaleRedirectRequests } from "@/lib/mcp-oauth-channel";
+import { sweepStaleRedirectRequests } from "@/lib/mcp-oauth-redirect-storage";
 import { isPublicLawCrawlAllowed } from "@/lib/public-law-launch";
 import { isPublicSsrPath } from "@/lib/public-ssr-paths";
 import { requireFreshDocument } from "@/lib/session-cache-guard";
