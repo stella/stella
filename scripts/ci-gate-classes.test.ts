@@ -105,8 +105,15 @@ test("correctness guards are never classed or softened in any job", () => {
   }
 });
 
+/** How late a limit ends a connection, and the checkout's wait before the next. */
+const CONNECTION_END_SECONDS = 3;
+const LONGEST_WAIT_SECONDS = 20;
+/** A whole healthy checkout; half of them take 22 seconds or less. */
+const HEALTHY_DOWNLOAD_SECONDS = 30;
+
 test("checkout retries read the same source and fail the job on a second failure", () => {
   const LIMIT = "first-attempt-timeout-seconds";
+  const SECOND_LIMIT = "second-attempt-timeout-seconds";
   for (const [job, gate] of Object.entries(CI_GATES)) {
     if (!gate.steps?.["Checkout"]) {
       continue;
@@ -123,7 +130,7 @@ test("checkout retries read the same source and fail the job on a second failure
     const limited = definition["runs-on"].startsWith("ubuntu-");
     const source = Object.fromEntries(
       Object.entries(v.parse(v.looseObject({}), first?.["with"])).filter(
-        ([name]) => name !== LIMIT,
+        ([name]) => name !== LIMIT && name !== SECOND_LIMIT,
       ),
     );
     expect(source, job).toMatchObject({
@@ -141,7 +148,10 @@ test("checkout retries read the same source and fail the job on a second failure
           ? /^stella\/\.github\/actions\/partial-clone-checkout@/u
           : /^actions\/checkout@/u,
       ),
-      with: { ...source, ...(limited && { [LIMIT]: "60" }) },
+      with: {
+        ...source,
+        ...(limited && { [LIMIT]: "50", [SECOND_LIMIT]: "50" }),
+      },
     });
     expect(retry, job).toEqual({
       name: "Retry checkout",
@@ -151,6 +161,25 @@ test("checkout retries read the same source and fail the job on a second failure
       uses: first?.["uses"],
       with: { ...source, ...(limited && { [LIMIT]: "100" }) },
     });
+    if (limited) {
+      // The limit counts for each connection. The last one still has time for a
+      // healthy download when the others were ended and every wait was long.
+      for (const [step, connections] of [
+        [first, 3],
+        [retry, 2],
+      ] as const) {
+        const inputs = v.parse(
+          v.looseObject({ [LIMIT]: v.string() }),
+          step?.["with"],
+        );
+        const ended = Number(inputs[LIMIT]) + CONNECTION_END_SECONDS;
+        expect(
+          (connections - 1) * (ended + LONGEST_WAIT_SECONDS) +
+            HEALTHY_DOWNLOAD_SECONDS,
+          `${job}: ${String(step?.["name"])}`,
+        ).toBeLessThanOrEqual(Number(step?.["timeout-minutes"]) * 60);
+      }
+    }
     for (const step of rest) {
       const condition = step["if"];
       if (

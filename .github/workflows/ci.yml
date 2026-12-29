@@ -2128,7 +2128,10 @@ jobs:
     steps:
       # Only the first step may fail without failing the job. A slow or silent
       # download ends after its limit and starts again on a new connection. The
-      # second step gives its first one longer, for a machine that is only slow.
+      # limit counts for each connection: the action's first attempt ends two and
+      # lets a third run, 10 to 20 seconds apart, so that one still has time for
+      # a healthy download. The second attempt runs where the first fails early.
+      # The second step gives its first one longer, for a machine that is only slow.
       - &timed_checkout
         name: Checkout
         id: checkout
@@ -2139,7 +2142,8 @@ jobs:
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           filter: ""
-          first-attempt-timeout-seconds: "60"
+          first-attempt-timeout-seconds: "50"
+          second-attempt-timeout-seconds: "50"
 
       - &timed_checkout_retry
         name: Retry checkout
@@ -4809,7 +4813,8 @@ jobs:
         with:
           persist-credentials: false
           filter: ""
-          first-attempt-timeout-seconds: "60"
+          first-attempt-timeout-seconds: "50"
+          second-attempt-timeout-seconds: "50"
 
       - name: Retry checkout
         id: checkout-retry

@@ -1565,6 +1565,39 @@ describe("checkout retry budget", () => {
     }
   });
 
+  test("a job holds the deadlines of all its checkouts", () => {
+    const limited = (minutes: number, condition?: string) => ({
+      name: "Checkout",
+      uses: CHECKOUT,
+      if: condition,
+      "timeout-minutes": minutes,
+      with: { "first-attempt-timeout-seconds": "60" },
+    });
+    const errors = (limit: number | undefined, steps: readonly object[]) =>
+      check({
+        [WORKFLOW]: JSON.stringify({
+          on: "pull_request",
+          jobs: {
+            build: {
+              "runs-on": "ubuntu-latest",
+              "timeout-minutes": limit,
+              steps,
+            },
+          },
+        }),
+      }).errors;
+    const retry = limited(3, "steps.checkout.outcome != 'success'");
+
+    expect(errors(1, [limited(3)])).toEqual([
+      expect.stringContaining("timeout-minutes of at least 4: 3 for its"),
+    ]);
+    expect(errors(3, [limited(3)])).toHaveLength(1);
+    expect(errors(4, [limited(3)])).toEqual([]);
+    expect(errors(6, [limited(3), retry])).toHaveLength(1);
+    expect(errors(7, [limited(3), retry])).toEqual([]);
+    expect(errors(undefined, [limited(3), retry])).toEqual([]);
+  });
+
   test("a checkout with a deadline counts beside one without", () => {
     const steps = [
       {

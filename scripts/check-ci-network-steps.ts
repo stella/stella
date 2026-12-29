@@ -42,9 +42,10 @@ import { pushEach } from "@stll/collections";
 //   unconditionally, the longest deadline of a conditional step, and a minute
 //   for the steps without one. A checkout with a limit on its first download
 //   may have a shorter deadline that holds the limit and one more download;
-//   beside a checkout without one it counts like any other step. Each of those deadlines is a number, or a
-//   computed one COMPUTED_DEADLINES knows, on a step outside a parallel group,
-//   so the sum can be read.
+//   beside a checkout without one it counts like any other step. A job whose
+//   checkouts all have deadlines holds their sum and a minute. Each of those
+//   deadlines is a number, or a computed one COMPUTED_DEADLINES knows, on a
+//   step outside a parallel group, so the sum can be read.
 // - prefetch: a blobless clone fetches each blob a later read lacks on its
 //   own, with no retry or deadline. A job whose partial-clone checkout holds
 //   the whole tree and history (no sparse-checkout, a fetch-depth other than
@@ -1128,12 +1129,22 @@ const checkoutRetryShortfall = (
     };
   }
 
-  // A checkout with a deadline counts with it, like any other step.
+  // A checkout with a deadline counts with it, like any other step. Where each
+  // has one, the job holds them all: a retry step runs after a lost first one.
   const unbounded = (step: Record<string, unknown>) =>
     step["timeout-minutes"] === undefined &&
     flattenWorkflowSteps([step]).some(isCheckout);
   if (!steps.some(unbounded)) {
-    return undefined;
+    const checkouts = steps
+      .filter(isCheckout)
+      .reduce((total, step) => total + (stepMinutes(step) ?? 0), 0);
+    const least = checkouts + STEP_HEADROOM_MS / MINUTE_MS;
+    return short(job["timeout-minutes"], least)
+      ? {
+          step: stepName(firstStep, first),
+          message: `the job needs a numeric timeout-minutes of at least ${String(least)}: ${String(checkouts)} for its checkouts' deadlines and a minute for the rest`,
+        }
+      : undefined;
   }
 
   const unmeasured = steps.findIndex(
