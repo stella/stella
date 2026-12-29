@@ -362,6 +362,10 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
       Ok(Command::Key(id, action, account)) => {
         active = match active.take() {
           Some(current) if current.id == id => act(app, current, action, &mut worker),
+          None if action == Action::UnrecordedTap => {
+            dictation_preview::show_hint(app, id);
+            None
+          }
           None if action == Action::Start => press(app, id, account, &mut worker),
           Some(current) if action == Action::Start => {
             // The key's gesture is the one source of what the key did: a
@@ -475,7 +479,7 @@ fn act(
 ) -> Option<Active> {
   match action {
     // A repeated start of this dictation.
-    Action::Start => Some(active),
+    Action::Start | Action::UnrecordedTap => Some(active),
     Action::Confirm => {
       active.open(app, OpeningEvent::HoldReached);
       active.warm_up(app);
@@ -501,8 +505,12 @@ fn act(
       None
     }
     // Escape, a tap or a shortcut on the key: nothing is transcribed.
-    Action::Cancel | Action::Discard => {
+    Action::Cancel | Action::Discard | Action::SingleTap => {
+      let id = active.id;
       cancel(app, active, worker);
+      if action == Action::SingleTap {
+        dictation_preview::show_hint(app, id);
+      }
       None
     }
   }
@@ -632,7 +640,10 @@ fn log_hold(
 /// Discards a dictation in progress and logs it as cancelled.
 fn cancel(app: &AppHandle, active: Active, worker: &mut LocalSpeech) {
   let Active {
-    capture, mut trace, ..
+    id,
+    capture,
+    mut trace,
+    ..
   } = active;
   let held = trace.release();
   let frames = capture.recorded + capture.recorder.waiting_frames();
@@ -645,7 +656,8 @@ fn cancel(app: &AppHandle, active: Active, worker: &mut LocalSpeech) {
   );
   capture.cancel(worker);
   dictation::set_phase(app, Phase::Idle);
-  end(app, &trace, Outcome::Cancelled, None);
+  dictation_preview::discard(app, id);
+  log_end(&trace, Outcome::Cancelled, None);
 }
 
 /// Logs how the dictation ended; whatever the end, the preview goes.
@@ -656,6 +668,10 @@ fn end(
   moved: Option<dictation_focus::Moved>,
 ) {
   dictation_preview::end(app);
+  log_end(trace, outcome, moved);
+}
+
+fn log_end(trace: &Trace, outcome: Outcome, moved: Option<dictation_focus::Moved>) {
   Line::End {
     duration: trace.since_press(),
     outcome,

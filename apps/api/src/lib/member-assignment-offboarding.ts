@@ -1797,11 +1797,11 @@ export const memberEditClosure = ({
   return {
     status,
     closedAt,
+    closeReason: status === "revoked" ? "access_removed" : null,
     columns: desktopEditClosureColumns(),
+    // Also for an edit its author left behind: nobody recovers it, but its
+    // file must not stay stored for good.
     scheduleCleanup: async (sessions: readonly ClosedEdit[]) => {
-      if (status !== "revoked") {
-        return;
-      }
       await scheduleDesktopEditCheckpointCleanup(tx, {
         now: closedAt,
         sessions: sessions.map((edit) => ({ ...edit, organizationId })),
@@ -1847,7 +1847,10 @@ const cancelMemberDesktopSessions = async ({
       options: {
         from: ["open"],
         to: closure.status,
-        set: { closedAt: closure.closedAt },
+        set: {
+          closedAt: closure.closedAt,
+          closeReason: closure.closeReason,
+        },
       },
       recordTransitionAuditEvent: async (auditTx, rows) => {
         const ids = new Set(rows.map(({ id }) => id));

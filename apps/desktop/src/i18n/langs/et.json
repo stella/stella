@@ -660,7 +660,6 @@
     },
     "plainText": "Lihttekst",
     "plainTextPreview": "Lihtteksti eelvaade",
-    "registryActiveTradeLicences": "Kehtivad tegevusload",
     "registryAddCompanyFormat": "Lisa ettevõtte andmete mall",
     "registryAddRegistryFormat": "Lisa registritulemuse mall",
     "registryClearDefaultFormat": "Eemalda minu vaikevorming",
@@ -684,7 +683,6 @@
     "registryFormatting": "Registritulemuse vormindamine…",
     "registryIdentifierSearchHint": "Sisestage {identifiers}.",
     "registryLoading": "Registriühenduste laadimine…",
-    "registryNoActiveTradeLicences": "ARESi andmetes pole ühtegi kehtivat tegevusluba.",
     "registryPreview": "Äriregistri eelvaade",
     "registryPreviewAddress": "Registreeritud aadress",
     "registryPreviewCompact": "Kompaktne",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Ettevõtte nimi või registrikood",
     "registrySearching": "Otsimine…",
     "registrySelect": "Vali register",
-    "registryTradeLicence": "Tegevusluba",
-    "registryTradeRegisterUnavailable": "Tegevuslubade registri andmed pole ajutiselt kättesaadavad.",
     "registryUnavailable": "Teie tegevusjurisdiktsioonide jaoks pole registreid lubatud.",
     "registryUseAsDefaultFormat": "Kasuta alati seda vormingut",
     "removeSourceAppExclusion": "Salvesta rakenduse <bdi>{source}</bdi> uusi lõikeid taas",
@@ -883,6 +879,7 @@
       "title": "Õigusviidete vormindamine"
     },
     "cleanup": {
+      "appType": "Jagatakse rakenduse tüüpi, mitte nime.",
       "description": "Parandab tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
       "descriptionCloud": "stella AI parandab ka tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
       "title": "Paranda tehisintellektiga",
@@ -903,12 +900,14 @@
       "withdrawn": "Valitud mudel pole enam saadaval, seega kasutab parandamine automaatset valikut."
     },
     "cleanupPlace": {
+      "appCloud": "Parandamine saadab teksti pilve.",
+      "claudeAndCloud": "Tekst läheb Claude Code’i ja vahel ka pilve.",
       "cloud": "Pilv",
       "cloudDescription": "Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",
-      "computer": "Teie arvuti",
-      "computerDescription": "Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, selles arvutis oleva Claude Code’i kaudu teie enda Claude’i kontole. Kui Claude Code’i ei saa kasutada või see võtab liiga kaua aega, saadetakse sama stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",
+      "computerDescription": "Claude Code kasutab teie Claude’i kontot. Kui vastust ei tule 1,5 sekundi jooksul või tekib tõrge, saadab stella teksti ka teie organisatsiooni tehisintellekti teenusepakkujale. Nii võivad teksti saada mõlemad teenused. Saadetakse tekst ilma helita koos teie sõnade, juhiste ja allpool jagatud kontekstiga. stella ei salvesta teksti.",
       "lastInCloud": "Viimane parandamine toimus pilves.",
-      "nowInCloud": "Praegu toimub parandamine pilves.",
+      "modelCloud": "Selle mudeliga saadetakse tekst pilve.",
+      "nowInCloud": "Tekst saadetakse pilve.",
       "reason": {
         "answerRefused": "Claude Code’i vastust ei saanud kasutada.",
         "failed": "Claude Code ei vastanud.",
@@ -944,10 +943,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Kuni {limit, number} märki dokumendist, milles olete, et dikteeritu sobiks kirjutatavaga.",
+        "summary": "Kuni {limit, number} märki.",
         "title": "Jaga kursorieelset teksti"
       },
       "windowTitle": {
         "description": "Aitab eristada lepingut memost. Akna pealkirjad võivad sisaldada klientide või toimikute nimesid.",
+        "summary": "Akna pealkirjad võivad sisaldada klientide või toimikute nimesid.",
         "title": "Jaga akna pealkirja"
       }
     },
@@ -1207,7 +1208,8 @@
       "label": "Seni dikteeritud tekst",
       "listening": "Kuulan…",
       "locked": "Kuulan, käed vabad…",
-      "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc."
+      "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc.",
+      "tapHint": "Käed vabad dikteerimiseks vajutage kaks korda {key}"
     },
     "removeFailed": "Kõnemudelit ei õnnestunud eemaldada. Proovige uuesti.",
     "removeModel": "Eemalda",
@@ -1360,7 +1362,7 @@
     "earlierEditsKeptBody": "{fileName}: varasem salvestamata muudatustega koopia võib olla veel avatud. Pärast sulgemist leiate selle jaotisest Seaded › Kõrvale pandud muudatused ja saate selle uue versioonina rakendusse stella üles laadida.",
     "earlierEditsKeptTitle": "Varasemad muudatused on alles",
     "editingEndedTitle": "Muutmine rakenduses stella on lõppenud",
-    "editsSetAsideBody": "Salvestamata muudatused on selles arvutis alles jaotises Seaded › Kõrvale pandud muudatused. Avage seal kaust ja laadige koopia uue versioonina rakendusse stella üles.",
+    "editsSetAsideBody": "Salvestamata muudatused on selles arvutis alles jaotises Seaded › Kõrvale pandud muudatused selle konto all, millega need tegite. Kui dokument on rakenduses stella endiselt olemas, avage seal kaust ja laadige koopia uue versioonina üles.",
     "editsSetAsideTitle": "Muudatused pandi kõrvale",
     "finalizeDelayedPreserved": "Teie koopia selles arvutis jääb alles ja stella proovib uuesti",
     "finalizeDelayedResumed": "stella proovib varsti uuesti",

@@ -20,6 +20,9 @@ import {
   SettingsSection,
 } from "@stll/ui/settings";
 
+import { CleanupNotice } from "./DictationCleanupPlace";
+import { DictationDetail } from "./DictationDetail";
+
 const APP_KINDS = [
   "email",
   "chat",
@@ -65,11 +68,13 @@ const targetKey = (target: DictationAppTarget): string =>
  * whether the native side stored the new list.
  */
 export const DictationAppSettings = ({
+  cloudOnlyForApps,
   languages,
   onChange,
   recentApps,
   settings,
 }: {
+  cloudOnlyForApps: boolean;
   /** The languages the speech model lists. */
   languages: readonly string[];
   onChange: (settings: DictationAppSetting[]) => Promise<boolean>;
@@ -101,18 +106,29 @@ export const DictationAppSettings = ({
     settings.map((setting, at) => (at === index ? next : setting));
 
   return (
-    <SettingsSection title={t("group")}>
+    <SettingsSection aria-label={t("group")}>
       <SettingsRow
-        description={t("description")}
         footer={
-          failed ? (
-            <p className="text-destructive-foreground text-xs" role="alert">
-              {t("failed")}
-            </p>
-          ) : null
+          <>
+            {cloudOnlyForApps &&
+              settings.some(({ cleanup }) => cleanup === "on") && (
+                <CleanupNotice route="appCloud" />
+              )}
+            {failed && (
+              <p className="text-destructive-foreground text-xs" role="alert">
+                {t("failed")}
+              </p>
+            )}
+          </>
         }
         id={ROW_ID}
-        title={t("title")}
+        title={
+          <DictationDetail
+            title={t("title")}
+            detail={t("description")}
+            descriptionId={ids.description}
+          />
+        }
       >
         {addable.length > 0 && (
           <Select<string | null>
@@ -129,7 +145,11 @@ export const DictationAppSettings = ({
             }}
             value={null}
           >
-            <SelectTrigger aria-labelledby={ids.label} className="w-44">
+            <SelectTrigger
+              aria-describedby={ids.description}
+              aria-labelledby={ids.label}
+              className="w-44"
+            >
               <SelectValue placeholder={t("add")} />
             </SelectTrigger>
             <SelectPopup>
@@ -220,6 +240,10 @@ const DictationAppSettingRow = ({
       : displayLanguageName(value);
   };
   const languageItems = [DEFAULT, AUTOMATIC_LANGUAGE, ...languages];
+  const selectedLanguage =
+    setting.language !== null && languageItems.includes(setting.language)
+      ? setting.language
+      : DEFAULT;
 
   return (
     <SettingsRow
@@ -245,7 +269,9 @@ const DictationAppSettingRow = ({
                 aria-labelledby={`${cleanupId} ${rowLabel}`}
                 className="w-full"
               >
-                <SelectValue />
+                <SelectValue>
+                  {cleanupLabels[setting.cleanup ?? DEFAULT]}
+                </SelectValue>
               </SelectTrigger>
               <SelectPopup>
                 {([DEFAULT, "on", "off"] as const).map((value) => (
@@ -267,18 +293,13 @@ const DictationAppSettingRow = ({
                   language: value === DEFAULT ? null : value,
                 });
               }}
-              value={
-                setting.language !== null &&
-                languageItems.includes(setting.language)
-                  ? setting.language
-                  : DEFAULT
-              }
+              value={selectedLanguage}
             >
               <SelectTrigger
                 aria-labelledby={`${languageId} ${rowLabel}`}
                 className="w-full"
               >
-                <SelectValue />
+                <SelectValue>{languageLabel(selectedLanguage)}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
                 {languageItems.map((value) => (

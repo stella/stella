@@ -905,6 +905,9 @@
       "quotedText": "„{quote}”",
       "toolbarLabel": "Atlasītais teksts"
     },
+    "sendDraftLimit": "Nav nosūtīts. Jūsu AI limits ir izsmelts.",
+    "sendDraftRefused": "Nav nosūtīts. Mēģiniet vēlreiz.",
+    "sendDraftUnknown": "Atbildes vēl nav. Jūsu ziņojums joprojām ir šeit.",
     "sendError": "Nosūtot ziņu, radās problēma. Ja kļūda nepazūd, sazinieties ar atbalsta dienestu.",
     "sendErrorActiveFileNoText": "Atvērtajā failā nav teksta, ko stella varētu izlasīt. Aizveriet to vai atveriet citu failu.",
     "sendErrorActiveFileTooLarge": "Atvērtais fails ir pārāk liels tērzēšanai. Aizveriet to vai atveriet mazāku failu.",

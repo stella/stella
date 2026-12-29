@@ -1,11 +1,15 @@
 import { and, eq, inArray } from "drizzle-orm";
 
 import { SKILL_REF_HREF_PREFIX } from "@stll/api-contract";
+import { loadSkill, readSkillDisplayName } from "@stll/skills";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { agentSkills } from "@/api/db/schema";
 import { extractSkillRefSlugs } from "@/api/lib/agent-skills/skill-refs";
-import { ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS } from "@/api/lib/agent-skills/skills";
+import {
+  ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS,
+  resolvesToBuiltInSkill,
+} from "@/api/lib/agent-skills/skills";
 import type { SafeId } from "@/api/lib/branded-types";
 
 import {
@@ -28,11 +32,11 @@ type LoadedTeamSkill = {
 };
 
 export type TeamSkillRefs = {
-  /** Linked, enabled team skills whose instructions the batch carries. */
+  /** Linked team or built-in skills whose instructions the batch carries. */
   loaded: LoadedTeamSkill[];
-  /** Linked enabled team skills past the preload bound. */
+  /** Linked skills past the preload bound. */
   notPreloaded: string[];
-  /** Linked skills that are not enabled team skills of the organization. */
+  /** Links that match neither an eligible team skill nor a built-in. */
   unavailable: string[];
 };
 
@@ -44,7 +48,7 @@ type ResolveTeamSkillRefsOptions = {
 
 /**
  * Resolves the skill links (`[label](#stella-skill-ref=slug)`) in property
- * prompts against the organization's enabled team skills. Extraction writes
+ * prompts against enabled team skills, then built-ins. Extraction writes
  * shared matter data, so a member's private skill never shapes it, whoever
  * authored the prompt.
  */
@@ -80,6 +84,16 @@ export const resolveTeamSkillRefs = async (
       );
   });
   const bySlug = new Map(rows.map((row) => [row.slug, row]));
+  for (const slug of referenced) {
+    if (resolvesToBuiltInSkill(slug, bySlug)) {
+      const skill = loadSkill(slug);
+      bySlug.set(slug, {
+        body: skill.body,
+        name: readSkillDisplayName(skill),
+        slug,
+      });
+    }
+  }
   const available = referenced.flatMap((slug) => {
     const row = bySlug.get(slug);
     return row === undefined ? [] : [row];

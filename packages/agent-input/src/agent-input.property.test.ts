@@ -639,11 +639,22 @@ describe("countries", () => {
     );
   });
 
-  test("a non-string is always asked about", async () => {
+  test("a non-string that lists no country is always asked about", async () => {
     await assertProperty(
-      "a non-string is always asked about",
+      "a non-string that lists no country is always asked about",
       fc.property(
-        fc.oneof(fc.integer(), fc.boolean(), fc.array(fc.string())),
+        fc.oneof(
+          fc.integer(),
+          fc.boolean(),
+          // A list of countries reads as the one its items share.
+          fc
+            .array(fc.string())
+            .filter(
+              (items) =>
+                items.length === 0 ||
+                items.some((item) => !normalizeCountry(item).ok),
+            ),
+        ),
         (candidate) => {
           expect(normalizeCountry(candidate).ok).toBe(false);
         },

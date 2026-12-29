@@ -30,6 +30,13 @@ const workflowAction = (name: (typeof WORKFLOW_REVISION_ACTIONS)[number]) =>
 export const CI_INSTALL_ACTION = workflowAction("ci-install");
 export const CI_STORE_SAVE_ACTION = workflowAction("ci-store-save");
 
+export const SETUP_BUN_CACHED = "stella/.github/actions/setup-bun-cached@";
+
+/** Both actions install the Bun version that `bun-version-file` names. */
+export const isBunSetup = (uses: unknown): uses is string =>
+  typeof uses === "string" &&
+  (uses.startsWith("oven-sh/setup-bun@") || uses.startsWith(SETUP_BUN_CACHED));
+
 /** The repository path of an action from that checkout; other paths stay. */
 export const repositoryActionPath = (uses: string) =>
   uses.startsWith(WORKFLOW_ACTIONS_PREFIX)

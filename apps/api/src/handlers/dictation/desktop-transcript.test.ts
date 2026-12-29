@@ -21,16 +21,17 @@ import {
   entities,
   fields,
   pendingUploads,
+  properties,
   workspaces,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readDesktopTranscriptMatter } from "@/api/lib/dictation/desktop-transcript-access";
-import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
+import { createEntityFromBufferWithId } from "@/api/lib/entities/create-from-buffer";
 import type { CreateEntityFromBufferDependencies } from "@/api/lib/entities/create-from-buffer";
 import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
 import { createFileKey } from "@/api/lib/files/utils";
@@ -94,7 +95,7 @@ const AUDIO = {
 let database: TestDatabase;
 let ids: TestIds;
 let store: FakeS3;
-let server: TestServer | undefined;
+let servers: TestServer[] = [];
 
 // timeout: migrates and seeds the shared test database on a first run.
 beforeAll(async () => {
@@ -111,8 +112,8 @@ beforeEach(async () => {
 afterEach(async () => {
   disconnectOwner();
   store.stop();
-  await server?.stop();
-  server = undefined;
+  await Promise.all(servers.map(async (server) => await server.stop()));
+  servers = [];
 });
 
 afterAll(async () => {
@@ -132,17 +133,22 @@ const dependencies: CreateEntityFromBufferDependencies = {
 
 type Desktop = {
   emailVerified?: boolean;
+  matters?: SafeId<"workspace">[];
   readMatter?: typeof readDesktopTranscriptMatter;
   readOnly?: boolean;
+  userId?: SafeId<"user">;
 };
 
-/** Saves from member A1's linked desktop, which sees only matter A1. */
+/** Saves from a linked desktop: member A1's, which sees only matter A1,
+ *  unless the test says otherwise. */
 const save = async (
   body: Record<string, unknown>,
   {
     emailVerified = true,
+    matters = [ids.wsA1],
     readMatter = readDesktopTranscriptMatter,
     readOnly = false,
+    userId = ids.userA1,
   }: Desktop = {},
 ) => {
   const credential = "desktop-transcript-fixture";
@@ -161,7 +167,7 @@ const save = async (
             enrolments: [],
             identity: { email: "member@example.test", emailVerified },
             organizationId: ids.orgA,
-            userId: ids.userA1,
+            userId,
           }),
           keyId: "linked-desktop",
           memberRole: readOnly
@@ -174,22 +180,21 @@ const save = async (
               })
             : sessionMemberRole("member"),
           organizationId: ids.orgA,
-          scopedDb: createScopedDb(database, [ids.wsA1], ids.orgA, ids.userA1),
-          userId: ids.userA1,
+          scopedDb: createScopedDb(database, matters, ids.orgA, userId),
+          userId,
         }),
     ),
     createEntity: async (input) =>
-      await createEntityFromBuffer({ ...input, dependencies }),
+      await createEntityFromBufferWithId({ ...input, dependencies }),
     readMatter,
   });
-  await server?.stop();
   const running = serveForTest(
     createHttpApp({
       middleware: [errorBoundary],
       routes: routes({ "/transcripts": { POST: endpoint } }),
     }),
   );
-  server = running;
+  servers.push(running);
   const response = await running.fetch(
     new Request("http://localhost/transcripts", {
       body: JSON.stringify({
@@ -491,6 +496,182 @@ test("a transcript whose file cannot be stored leaves only the empty folder", as
     ),
   ).toBe(0);
 });
+
+/** Everything the matters of the organization hold. */
+const matterEntries = async () =>
+  await database
+    .select({
+      id: entities.id,
+      name: entities.name,
+      parentId: entities.parentId,
+    })
+    .from(entities)
+    .where(inArray(entities.workspaceId, [ids.wsA1, ids.wsA2]))
+    .orderBy(entities.id);
+
+const BOTH_TEXTS = { cleaned: CLEANED, folder: FOLDER };
+
+test.each([
+  { desktop: "a desktop", body: BOTH_TEXTS },
+  { desktop: "an older desktop", body: {} },
+])(
+  "a save $desktop repeats finds what the first one filed, also in a full matter",
+  async ({ body }) => {
+    const first = await save(body);
+    expect(first.status).toBe(200);
+    await leaveRoomFor(0);
+    const entries = await matterEntries();
+    const requests = store.requests.length;
+
+    expect(await save(body)).toEqual(first);
+
+    expect(await matterEntries()).toEqual(entries);
+    expect(store.requests).toHaveLength(requests);
+  },
+);
+
+test("a repeated save gives the recording a fresh upload into the same folder", async () => {
+  const first = await save({ ...BOTH_TEXTS, audio: AUDIO });
+  const again = await save({ ...BOTH_TEXTS, audio: AUDIO });
+
+  const { audio: firstUpload } = v.parse(uploadAnswerSchema, first.answer);
+  const { audio: secondUpload } = v.parse(uploadAnswerSchema, again.answer);
+  expect(secondUpload.uploadId).not.toBe(firstUpload.uploadId);
+  const folderId = await folderNamed(TITLE);
+  expect(
+    await database
+      .select({ purposeData: pendingUploads.purposeData })
+      .from(pendingUploads)
+      .where(
+        inArray(pendingUploads.id, [
+          toSafeId<"pendingUpload">(firstUpload.uploadId),
+          toSafeId<"pendingUpload">(secondUpload.uploadId),
+        ]),
+      ),
+  ).toMatchObject([
+    { purposeData: { parentId: folderId } },
+    { purposeData: { parentId: folderId } },
+  ]);
+});
+
+test("a repeated save names what the member renamed and moved, and leaves it there", async () => {
+  await save(BOTH_TEXTS);
+  const transcript = await documentNamed(`${FOLDER.transcriptName}.docx`);
+  await database
+    .update(entities)
+    .set({ name: "Znalec" })
+    .where(eq(entities.id, await folderNamed(TITLE)));
+  await database
+    .update(entities)
+    .set({ name: "Porada.docx", parentId: null })
+    .where(eq(entities.id, transcript.id));
+  const entries = await matterEntries();
+
+  expect(await save(BOTH_TEXTS)).toEqual({
+    answer: {
+      fileName: "Porada.docx",
+      folderName: "Znalec",
+      files: [
+        { kind: "transcript", fileName: "Porada.docx" },
+        { kind: "cleaned", fileName: `${FOLDER.cleanedName}.docx` },
+      ],
+    },
+    status: 200,
+  });
+  expect(await matterEntries()).toEqual(entries);
+});
+
+test("a repeated save files only what is missing: a text that failed, a document since deleted", async () => {
+  const { saving, transcript } = await saveUpToTranscript();
+  store.failNext({
+    code: "AccessDenied",
+    keyIncludes: ids.wsA1,
+    method: "PUT",
+    status: 403,
+  });
+  transcript.release();
+  expect((await saving).answer).toHaveProperty("notFiled");
+  const incomplete = await matterEntries();
+
+  expect((await save(BOTH_TEXTS)).answer).not.toHaveProperty("notFiled");
+  const complete = await matterEntries();
+  expect(complete).toHaveLength(incomplete.length + 1);
+  expect(complete).toEqual(expect.arrayContaining(incomplete));
+
+  const filed = await documentNamed(`${FOLDER.transcriptName}.docx`);
+  await database.delete(entities).where(eq(entities.id, filed.id));
+  expect((await save(BOTH_TEXTS)).status).toBe(200);
+  expect(await matterEntries()).toEqual(complete);
+  expect((await documentNamed(`${FOLDER.transcriptName}.docx`)).text).toContain(
+    "They propose a joint expert.",
+  );
+});
+
+test("a save repeated while the first still runs leaves one folder with one of each document", async () => {
+  const before = await matterEntries();
+  const held = store.holdNext({ keyIncludes: ids.wsA1, method: "PUT" });
+  const first = save(BOTH_TEXTS);
+  await held.reached;
+  const again = await save(BOTH_TEXTS);
+  held.release();
+
+  expect(again.status).toBe(200);
+  expect(await first).toEqual(again);
+  expect(await matterEntries()).toHaveLength(before.length + 3);
+  // The file the first save stored too late is gone with it.
+  expect(store.objects.size).toBe(2);
+});
+
+type OtherSave = {
+  because: string;
+  second: () => { body?: Record<string, unknown>; desktop?: Desktop };
+};
+
+const OTHER_SAVES: OtherSave[] = [
+  {
+    because: "another transcript",
+    second: () => ({
+      body: { paragraphs: [{ startMs: 0, text: "They propose an expert." }] },
+    }),
+  },
+  {
+    because: "another cleaned-up text",
+    second: () => ({
+      body: { cleaned: { ...CLEANED, markdown: "Dobrý den, souhlasím." } },
+    }),
+  },
+  {
+    because: "another member",
+    second: () => ({
+      desktop: { matters: [ids.wsA1], userId: ids.userA2 },
+    }),
+  },
+  {
+    because: "another matter",
+    second: () => ({
+      body: { matterId: ids.wsA2 },
+      desktop: { matters: [ids.wsA2] },
+    }),
+  },
+];
+
+test.each(OTHER_SAVES)(
+  "a save of $because is filed on its own",
+  async ({ second }) => {
+    await database.insert(properties).values({
+      content: { type: "file", version: 1 },
+      name: "File",
+      status: "fresh",
+      tool: { type: "manual-input", version: 1 },
+      workspaceId: ids.wsA2,
+    });
+    const before = await matterEntries();
+    expect((await save(BOTH_TEXTS)).status).toBe(200);
+    const { body, desktop } = second();
+    expect((await save({ ...BOTH_TEXTS, ...body }, desktop)).status).toBe(200);
+    expect(await matterEntries()).toHaveLength(before.length + 6);
+  },
+);
 
 test("a matter archived after the save was allowed receives nothing", async () => {
   const { changes, result } = await changedRows(database, {

@@ -83,6 +83,7 @@ export {
   buildPeppolSkFiles,
   buildUblFiles,
   invoiceWorkbookAmount,
+  invoiceWorkbookQuantity,
   quantityText,
   variableSymbolOf,
   type InvoiceExportAdvanceDeduction,

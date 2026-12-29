@@ -1068,6 +1068,7 @@ const OpenFileChatOverlay = ({
   const {
     activitySession,
     clientStatus,
+    draftNotice,
     error,
     hasSentMessages,
     hasSentOrQueuedMessages,
@@ -1149,7 +1150,9 @@ const OpenFileChatOverlay = ({
       destination,
       prompt,
       files,
+      source = "composer",
     }: {
+      source?: "composer" | "action";
       destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
@@ -1203,9 +1206,14 @@ const OpenFileChatOverlay = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      return await sendMessage(message.value, destination, {
-        body: { runTarget },
-      });
+      return await sendMessage(
+        message.value,
+        destination,
+        {
+          body: { runTarget },
+        },
+        source,
+      );
     },
   );
   const sendDisabledReason = documentSendBlock({
@@ -1217,7 +1225,8 @@ const OpenFileChatOverlay = ({
     isPageReady: !readerTargetPending && sendDisabledReason === undefined,
     onSubmitError: capturePromptSubmitError,
     sendGate,
-    submit: handlePromptSubmit,
+    submit: async (draft) =>
+      await handlePromptSubmit({ ...draft, source: "action" }),
     threadRef,
   });
 
@@ -2384,6 +2393,7 @@ const OpenFileChatOverlay = ({
           workspaceId={workspaceId ?? threadRef.threadId}
         />
         <PromptBar
+          draftNotice={draftNotice}
           anonymized={anonymized}
           attachmentsEnabled
           attentionPulseSeq={attentionPulseSeq}

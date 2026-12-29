@@ -905,6 +905,9 @@
       "quotedText": "„{quote}”",
       "toolbarLabel": "Kijelölt szöveg"
     },
+    "sendDraftLimit": "Nincs elküldve. Elfogyott az AI-kereted.",
+    "sendDraftRefused": "Nincs elküldve. Próbálja újra.",
+    "sendDraftUnknown": "Még nincs válasz. Az üzenete még itt van.",
     "sendError": "Probléma történt az üzenet elküldésekor. Ha a hiba továbbra is fennáll, lépjen kapcsolatba az ügyfélszolgálattal.",
     "sendErrorActiveFileNoText": "A megnyitott fájl nem tartalmaz olyan szöveget, amelyet a stella el tud olvasni. Zárja be, vagy nyisson meg egy másik fájlt.",
     "sendErrorActiveFileTooLarge": "A megnyitott fájl túl nagy a csevegéshez. Zárja be, vagy nyisson meg egy kisebb fájlt.",

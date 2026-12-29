@@ -292,11 +292,15 @@ const cleanupInCloudDescription = `${cleanupDescription} ${defaultMessages.dicta
 test("offers AI cleanup, on by default, with a truthful description", async () => {
   const { getByRole, getByText } = await renderTab("cleanup", ENABLED_SNAPSHOT);
 
-  const toggle = getByRole("switch", {
+  const region = getByRole("region", { name: tabNames.cleanup });
+  const toggle = within(region).getByRole("switch", {
     name: defaultMessages.dictation.cleanup.title,
   });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   const description = getByText(cleanupInCloudDescription);
+  expect(
+    getByText(defaultMessages.dictation.cleanupPlace.nowInCloud).closest("li"),
+  ).toBe(toggle.closest("li"));
   expect(description.textContent).toContain("not the audio");
   expect(description.textContent).toContain(
     "through stella to your organization’s AI provider",
@@ -319,7 +323,7 @@ test("the transcription row says speech stays on this computer and leaves cleanu
   ).not.toContain("AI provider");
   // Where the text goes is said once, on the switch that sends it.
   expect(
-    container.querySelector("#dictation-cleanup-description")?.textContent,
+    container.querySelector("#dictation-cleanup-detail")?.textContent,
   ).toContain("through stella to your organization’s AI provider");
 });
 
@@ -977,6 +981,40 @@ test("deleting the learned fixes comes after the switches pressed before it", as
   expect(sent).toEqual(["switch", "switch", "delete"]);
 });
 
+test.each([
+  ["a cloud override", false, "on", "notConnected", true],
+  [
+    "the general choice already uses cleanup",
+    true,
+    "on",
+    "notConnected",
+    false,
+  ],
+  ["no override", false, null, "notConnected", false],
+  ["cleanup explicitly off", false, "off", "notConnected", false],
+  ["Claude Code available", false, "on", null, false],
+  ["AI unavailable for this role", false, "on", "notPermitted", false],
+  ["server update needed", false, "on", "serverUpdate", false],
+] as const)(
+  "per-app cloud notice for %s",
+  async (_case, generalCleanup, override, cleanupComputerMiss, shown) => {
+    const view = await renderTab("perApp", {
+      ...ENABLED_SNAPSHOT,
+      cleanup: generalCleanup,
+      cleanupComputerMiss,
+      appSettings: ["code", "email"].map((kind) => ({
+        cleanup: override,
+        language: null,
+        target: { type: "kind", kind },
+      })),
+    });
+    const notices = view.queryAllByText(
+      defaultMessages.dictation.cleanupPlace.appCloud,
+    );
+    expect(notices.length).toBe(shown ? 1 : 0);
+  },
+);
+
 test("removing an app's own settings stores the rest", async () => {
   const calls: unknown[] = [];
   const code = {
@@ -1001,8 +1039,13 @@ test("removing an app's own settings stores the rest", async () => {
     },
   );
 
+  const region = getByRole("region", { name: tabNames.perApp });
+  within(region).getByRole("combobox", {
+    name: defaultMessages.dictation.perApp.title,
+    description: defaultMessages.dictation.perApp.description,
+  });
   fireEvent.click(
-    getByRole("button", {
+    within(region).getByRole("button", {
       name: `Remove ${defaultMessages.dictation.perApp.kinds.code}`,
     }),
   );
@@ -2979,7 +3022,7 @@ test("where cleanup runs is not offered without local agents, unless this comput
     chosen.getByRole("combobox", { name: cleanupPlace.title }),
   ).toBeTruthy();
   expect(chosen.getByRole("note").textContent).toBe(
-    `${cleanupPlace.nowInCloud} ${cleanupPlace.reason.notOffered}`,
+    cleanupPlace.reason.notOffered,
   );
 });
 
@@ -3004,6 +3047,8 @@ test("an older server names the feature that needs an update", async () => {
 test("a role without AI is told that no cleanup runs, not that the cloud does it", async () => {
   const withheld = { ...ENABLED_SNAPSHOT, cleanupComputerMiss: "notPermitted" };
   const view = await renderTab("cleanup", withheld);
+  expect(view.getByText(cleanupPlace.reason.notPermitted)).toBeTruthy();
+  expect(view.queryByText(cleanupPlace.nowInCloud)).toBeNull();
   expect(view.queryByRole("combobox", { name: cleanupPlace.title })).toBeNull();
   cleanup();
 
@@ -3029,6 +3074,7 @@ test("the speaker chooses where cleanup runs, and the line says where the text g
       return { ...PLACED_SNAPSHOT, cleanupPlace: asked(payload, "place") };
     },
   );
+  expect(view.getByText(cleanupPlace.claudeAndCloud)).toBeTruthy();
   // Automatic follows Claude Code here, so the text goes to its account.
   expect(placeDescription(view)?.textContent).toBe(
     cleanupPlace.computerDescription,
@@ -3041,7 +3087,9 @@ test("the speaker chooses where cleanup runs, and the line says where the text g
   expect(options).toHaveLength(3);
   expect(options[0]?.getAttribute("aria-selected")).toBe("true");
   expect(options[0]?.textContent).toContain(cleanupModel.automatic);
-  expect(options[1]?.textContent).toBe(cleanupPlace.computer);
+  expect(options[1]?.textContent).toBe(
+    defaultMessages.agentSubscriptions.claudeCode.title,
+  );
   expect(options[2]?.textContent).toBe(cleanupPlace.cloud);
   const cloud = within(listbox).getByRole("option", {
     name: cleanupPlace.cloud,
@@ -3069,6 +3117,94 @@ test.each([
     cleanupPlace.cloudDescription,
   );
   expect(view.queryByRole("note")).toBeNull();
+});
+
+test("only the chosen model explains a switch from Claude Code to the cloud", async () => {
+  const view = await renderTab(
+    "cleanup",
+    {
+      ...PLACED_SNAPSHOT,
+      cleanupModel: "anthropic::claude-sonnet-4-5",
+    },
+    (command) =>
+      command === "dictation_get_cleanup_models" ? CLEANUP_MODELS : undefined,
+  );
+  const picker = await view.findByRole("combobox", {
+    name: cleanupModel.title,
+  });
+  expect(view.getByText(cleanupPlace.modelCloud).closest("li")).toBe(
+    picker.closest("li"),
+  );
+  expect(view.queryByText(cleanupPlace.nowInCloud)).toBeNull();
+  expect(view.queryByText(cleanupPlace.claudeAndCloud)).toBeNull();
+});
+
+test("re-enabling cleanup waits for the current model list before naming a model", async () => {
+  const snapshot = {
+    ...PLACED_SNAPSHOT,
+    cleanupModel: "anthropic::claude-sonnet-4-5",
+  };
+  const pending = Promise.withResolvers<unknown>();
+  let reads = 0;
+  const view = await renderTab(
+    "cleanup",
+    snapshot,
+    async (command, payload) => {
+      if (command === "dictation_get_cleanup_models") {
+        reads += 1;
+        return reads === 1 ? CLEANUP_MODELS : pending.promise;
+      }
+      if (command === "dictation_set_cleanup") {
+        return { ...snapshot, cleanup: asked(payload, "enabled") };
+      }
+      return undefined;
+    },
+  );
+  await view.findByText(cleanupPlace.modelCloud);
+  const toggle = view.getByRole("switch", {
+    name: defaultMessages.dictation.cleanup.title,
+  });
+  for (const enabled of [false, true]) {
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe(String(enabled)),
+    );
+  }
+  expect(reads).toBe(2);
+  expect(view.queryByRole("combobox", { name: cleanupModel.title })).toBeNull();
+  expect(view.getByText(cleanupPlace.nowInCloud)).toBeTruthy();
+  await act(async () => {
+    pending.resolve({ models: [] });
+    await pending.promise;
+  });
+  await view.findByText(cleanupModel.withdrawn);
+  expect(view.queryByText(cleanupPlace.modelCloud)).toBeNull();
+});
+
+test("a withdrawn choice leaves the cloud notice on the location row", async () => {
+  const view = await renderTab(
+    "cleanup",
+    {
+      ...PLACED_SNAPSHOT,
+      cleanupModel: "openai::gpt-5",
+    },
+    (command) =>
+      command === "dictation_get_cleanup_models" ? CLEANUP_MODELS : undefined,
+  );
+  await view.findByText(cleanupModel.withdrawn);
+  expect(view.getByText(cleanupPlace.nowInCloud).closest("li")).toBe(
+    view.getByRole("combobox", { name: cleanupPlace.title }).closest("li"),
+  );
+  expect(view.queryByText(cleanupPlace.modelCloud)).toBeNull();
+});
+
+test("disabled cleanup has no transfer notice", async () => {
+  const view = await renderTab("cleanup", {
+    ...PLACED_SNAPSHOT,
+    cleanup: false,
+  });
+  expect(view.queryByText(cleanupPlace.claudeAndCloud)).toBeNull();
+  expect(view.queryByText(cleanupPlace.nowInCloud)).toBeNull();
 });
 
 test.each([
@@ -3102,8 +3238,9 @@ test("a reason that still stands is said before any cleanup ran, and one that is
     cleanupFallback: "slower",
     cleanupPlace: "computer",
   });
+  expect(standing.getByText(cleanupPlace.nowInCloud)).toBeTruthy();
   expect(standing.getByRole("note").textContent).toBe(
-    `${cleanupPlace.nowInCloud} ${cleanupPlace.reason.notConnected}`,
+    cleanupPlace.reason.notConnected,
   );
   cleanup();
 

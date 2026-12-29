@@ -46,14 +46,14 @@ type AnswerFormatKind =
   (typeof CHAT_MESSAGE_EDIT_FORMAT)[keyof typeof CHAT_MESSAGE_EDIT_FORMAT];
 type AnswerTextStyle = (typeof CHAT_MESSAGE_EDIT_STYLES)[number];
 
-const parseMarkdown = (source: string) =>
+export const parseMarkdown = (source: string) =>
   fromMarkdown(source, {
     extensions: [gfm()],
     mdastExtensions: [gfmFromMarkdown()],
   });
 type MarkdownNode = Parameters<CompileContext["enter"]>[0];
 
-const descendants = (root: MarkdownNode) => {
+export const descendants = (root: MarkdownNode) => {
   const nodes: MarkdownNode[] = [];
   const pending = [root];
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {

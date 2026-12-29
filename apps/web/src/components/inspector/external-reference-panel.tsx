@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { FetchBoundaryError } from "@stll/errors";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -612,20 +613,25 @@ const GenericExternalReferencePanel = ({
               {confirmHref}
             </div>
           </DialogPanel>
-          <DialogFooter
-            className="grid grid-cols-2 gap-2 sm:grid-cols-2"
-            variant="bare"
-          >
-            <CopyControl
-              iconClassName="size-4"
-              label={t("common.copyLink")}
-              text={confirmHref ?? ""}
-              variant="outline"
+          <DialogFooter variant="bare">
+            <DecisionBar
+              footer
+              others={[
+                <CopyControl
+                  key="copy"
+                  iconClassName="size-4"
+                  label={t("common.copyLink")}
+                  text={confirmHref ?? ""}
+                  variant="outline"
+                />,
+              ]}
+              main={
+                <Button onClick={openConfirmedExternal}>
+                  <ExternalLinkIcon className="size-4" />
+                  {t("inspector.external.openLink")}
+                </Button>
+              }
             />
-            <Button onClick={openConfirmedExternal}>
-              <ExternalLinkIcon className="size-4" />
-              {t("inspector.external.openLink")}
-            </Button>
           </DialogFooter>
         </DialogPopup>
       </Dialog>

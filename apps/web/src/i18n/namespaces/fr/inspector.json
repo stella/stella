@@ -737,8 +737,7 @@
       "decision": "Décision",
       "decisionFailed": "Impossible d’enregistrer votre décision",
       "decisions": {
-        "accepted": "Accepté",
-        "dismissed": "Écarté"
+        "accepted": "Accepté"
       },
       "dismissFinding": "Convient en l’état",
       "documentChanged": "Ce document a changé depuis cette révision.",

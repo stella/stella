@@ -283,6 +283,8 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/entities/:workspaceId/entity/:entityId/field/:fieldId/hidden-text":
     "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/similar": "crud",
+  "GET /v1/entities/:workspaceId/recovery-drafts": "crud",
+  "GET /v1/entities/:workspaceId/recovery-drafts/:sessionId": "download",
   "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts/:sessionId":
     "download",
@@ -334,6 +336,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/files/:workspaceId/zip/:fieldId": "crud",
   "GET /v1/inbox": "crud",
   "GET /v1/inbox/count": "crud",
+  "GET /v1/inbox/item": "crud",
   "GET /v1/inbox/recipients": "crud",
   "GET /v1/invoice-reports/monthly": "crud",
   "GET /v1/invoices/:workspaceId": "crud",

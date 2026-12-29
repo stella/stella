@@ -16,16 +16,21 @@
 )]
 
 use std::sync::{
-  Mutex,
+  Mutex, OnceLock,
   atomic::{AtomicBool, Ordering},
 };
+
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, Manager, State};
 
 use crate::{
+  dictation,
   dictation_audio::SILENT_DBFS,
   dictation_cleanup_skip::{CleanupId, SkipKey},
+  dictation_focus,
+  dictation_gesture::DictationId,
   window_placement::WorkArea,
 };
 
@@ -52,6 +57,8 @@ pub enum Stage {
   /// No dictation, or nothing to show.
   #[default]
   Hidden,
+  /// A single tap timed out. No microphone or transcript.
+  TapHint,
   /// The key is down; the text grows as stretches are answered.
   Listening,
   /// Hands-free: the key is up, and its next press finishes. Shown before
@@ -109,8 +116,7 @@ pub struct PreviewSnapshot {
   pub stage: Stage,
   pub text: String,
   pub anchor: Anchor,
-  /// The key whose next press finishes a locked dictation, as the windows
-  /// name it.
+  /// The key named in the single-tap or hands-free instructions.
   pub finish_key: Option<String>,
   /// The input device that is currently producing no sound.
   pub no_sound_device: Option<String>,
@@ -119,11 +125,25 @@ pub struct PreviewSnapshot {
   pub skip_key: SkipKey,
 }
 
+/// Allow normal teardown and focus lookup, never a hint delayed behind transcription.
+const HINT_GRACE: Duration = Duration::from_millis(250);
+
+#[derive(Debug, Clone, Copy)]
+struct TapHint {
+  id: DictationId,
+  /// On the hint clock, which starts with the first tap.
+  due: Duration,
+  pointer: u64,
+}
+
 /// What the panel shows for the dictation in progress. Pure: the engine and
 /// the transcription thread drive it, and the window follows `visible`.
 #[derive(Debug, Default)]
 pub struct Preview {
   snapshot: PreviewSnapshot,
+  /// Reserved on the gesture thread, before the engine discards the audio.
+  /// A new press invalidates both a pending focus check and a visible hint.
+  hint: Option<TapHint>,
   password: PasswordBlock,
   /// The cleanup the panel shows, and whose Escape it may offer.
   cleanup: Option<CleanupId>,
@@ -140,8 +160,51 @@ enum PasswordBlock {
 }
 
 impl Preview {
+  fn prepare_hint(&mut self, hint: TapHint) {
+    if self.password == PasswordBlock::Clear
+      && matches!(self.snapshot.stage, Stage::Hidden | Stage::Listening)
+    {
+      self.hint = Some(hint);
+    }
+  }
+
+  fn show_hint(
+    &mut self,
+    id: DictationId,
+    key: String,
+    now: Duration,
+    pointer: u64,
+  ) -> bool {
+    let Some(hint) = self.hint else {
+      return false;
+    };
+    if hint.id != id
+      || self.password != PasswordBlock::Clear
+      || self.snapshot.stage != Stage::Hidden
+      || self.snapshot.cancel != CancelPrompt::Hidden
+    {
+      return false;
+    }
+    if pointer != hint.pointer || now > hint.due + HINT_GRACE {
+      self.hint = None;
+      return false;
+    }
+    self.snapshot.finish_key = Some(key);
+    self.set(Stage::TapHint, String::new())
+  }
+
+  fn dismiss_hint(&mut self) -> bool {
+    self.hint = None;
+    self.snapshot.stage == Stage::TapHint && self.end()
+  }
+
+  fn expire_hint(&mut self, id: DictationId) -> bool {
+    self.hint.is_some_and(|hint| hint.id == id) && self.dismiss_hint()
+  }
+
   /// A dictation started: nothing to show until its first text.
   pub fn start(&mut self) -> bool {
+    self.hint = None;
     self.password = PasswordBlock::Clear;
     self.snapshot.finish_key = None;
     self.snapshot.cancel = CancelPrompt::Hidden;
@@ -170,7 +233,7 @@ impl Preview {
     match self.snapshot.stage {
       Stage::Listening | Stage::Locked => true,
       Stage::Hidden => self.password == PasswordBlock::Listening,
-      Stage::Finishing | Stage::CleaningUp => false,
+      Stage::TapHint | Stage::Finishing | Stage::CleaningUp => false,
     }
   }
 
@@ -199,7 +262,9 @@ impl Preview {
   /// The text so far, in recording order. Empty when a fallback or a
   /// failure discarded what was shown.
   pub fn text(&mut self, text: &str) -> bool {
-    if self.password != PasswordBlock::Clear || self.snapshot.stage == Stage::Hidden {
+    if self.password != PasswordBlock::Clear
+      || matches!(self.snapshot.stage, Stage::Hidden | Stage::TapHint)
+    {
       return false;
     }
     self.set(self.snapshot.stage, text.trim().to_string())
@@ -212,7 +277,7 @@ impl Preview {
       self.password = PasswordBlock::Finishing;
       return self.no_sound(None) || prompt;
     }
-    if self.snapshot.stage == Stage::Hidden {
+    if matches!(self.snapshot.stage, Stage::Hidden | Stage::TapHint) {
       return prompt;
     }
     let text = self.snapshot.text.clone();
@@ -255,6 +320,7 @@ impl Preview {
 
   /// A password field has focus: no transcript is shown for this dictation.
   pub fn block(&mut self) -> bool {
+    self.hint = None;
     self.password = if self.can_warn_about_sound() {
       PasswordBlock::Listening
     } else {
@@ -263,8 +329,17 @@ impl Preview {
     self.set(Stage::Hidden, String::new())
   }
 
+  /// Only the tapped recording may hand its reservation across teardown.
+  fn discard(&mut self, id: DictationId) -> bool {
+    let hint = self.hint.filter(|hint| hint.id == id);
+    let changed = self.end();
+    self.hint = hint;
+    changed
+  }
+
   /// The dictation ended: typed, failed or cancelled.
   pub fn end(&mut self) -> bool {
+    self.hint = None;
     self.password = PasswordBlock::Clear;
     self.snapshot.finish_key = None;
     let prompt = self.set_cancel(CancelPrompt::Hidden);
@@ -281,7 +356,7 @@ impl Preview {
     }
     match self.snapshot.stage {
       Stage::Hidden => false,
-      Stage::Locked | Stage::CleaningUp => true,
+      Stage::TapHint | Stage::Locked | Stage::CleaningUp => true,
       Stage::Listening | Stage::Finishing => !self.snapshot.text.is_empty(),
     }
   }
@@ -309,6 +384,10 @@ impl Preview {
   /// Whether anything the panel shows changed.
   fn set(&mut self, stage: Stage, text: String) -> bool {
     let changed = self.snapshot.stage != stage || self.snapshot.text != text;
+    if self.snapshot.stage == Stage::TapHint && stage != Stage::TapHint {
+      self.hint = None;
+      self.snapshot.finish_key = None;
+    }
     self.snapshot.stage = stage;
     self.snapshot.text = text;
     if stage != Stage::CleaningUp {
@@ -353,6 +432,89 @@ fn apply(app: &AppHandle, change: impl FnOnce(&mut Preview) -> bool) {
     app.emit_to(PREVIEW_WINDOW_LABEL, CHANGED_EVENT, ()),
     "dictation preview change was not announced",
   );
+}
+
+pub fn pointer_at_press() -> u64 {
+  #[cfg(target_os = "macos")]
+  return stella_desktop_macos::pointer_count();
+  // Clear earlier button presses before checking again at display time.
+  #[cfg(target_os = "windows")]
+  stella_desktop_macos::mouse_pressed();
+  #[cfg(not(target_os = "macos"))]
+  0
+}
+
+fn pointer_now() -> u64 {
+  #[cfg(target_os = "windows")]
+  return u64::from(stella_desktop_macos::mouse_pressed());
+  #[cfg(not(target_os = "windows"))]
+  pointer_at_press()
+}
+
+/// Times on the hint clock count from the first tap, which no later one precedes.
+fn hint_clock(at: Instant) -> Duration {
+  static FIRST: OnceLock<Instant> = OnceLock::new();
+  at.saturating_duration_since(*FIRST.get_or_init(|| at))
+}
+
+pub fn prepare_hint(app: &AppHandle, id: DictationId, due: Instant, pointer: u64) {
+  let due = hint_clock(due);
+  app
+    .state::<PreviewState>()
+    .update(|preview| preview.prepare_hint(TapHint { id, due, pointer }));
+}
+
+pub fn discard(app: &AppHandle, id: DictationId) {
+  apply(app, |preview| preview.discard(id));
+}
+
+pub fn dismiss_hint(app: &AppHandle) {
+  apply(app, Preview::dismiss_hint);
+}
+
+const HINT_DURATION: Duration = Duration::from_secs(3);
+const HINT_FOCUS_INTERVAL: Duration = Duration::from_millis(250);
+
+/// No recording ticks remain to watch focus. Keep these reads off both the
+/// gesture and recording threads, and stop if a newer press won the race.
+pub fn show_hint(app: &AppHandle, id: DictationId) {
+  let app = app.clone();
+  tauri::async_runtime::spawn(async move {
+    let watch = async {
+      while app
+        .state::<PreviewState>()
+        .update(|preview| preview.hint.is_some_and(|hint| hint.id == id))
+      {
+        let panel = app.clone();
+        let Ok(Some(())) = tauri::async_runtime::spawn_blocking(move || {
+          let key = dictation::tap_hint_key(&panel)?;
+          let focus = dictation_focus::current(&panel)?;
+          if dictation_focus::in_password_field(Some(&focus)) {
+            return None;
+          }
+          apply(&panel, |preview| {
+            preview.snapshot.stage != Stage::TapHint
+              && preview.show_hint(
+                id,
+                key.named(),
+                hint_clock(Instant::now()),
+                pointer_now(),
+              )
+          });
+          Some(())
+        })
+        .await
+        else {
+          break;
+        };
+        tokio::time::sleep(HINT_FOCUS_INTERVAL).await;
+      }
+    };
+    let _elapsed_or_dismissed = tokio::time::timeout(HINT_DURATION, watch).await;
+    tauri::async_runtime::spawn_blocking(move || {
+      apply(&app, |preview| preview.expire_hint(id));
+    });
+  });
 }
 
 pub fn start(app: &AppHandle) {
@@ -645,6 +807,105 @@ mod tests {
       height,
       scale_factor: 1.0,
     }
+  }
+
+  #[test]
+  fn queued_stale_or_pointer_assisted_taps_never_show() {
+    let id = DictationId::for_tests(1);
+    let due = Duration::ZERO;
+    let hint = TapHint {
+      id,
+      due,
+      pointer: 7,
+    };
+    let mut preview = Preview::default();
+    for (now, pointer) in [(due, 8), (due + HINT_GRACE + Duration::from_millis(1), 7)] {
+      preview.prepare_hint(hint);
+      assert!(!preview.show_hint(id, "fn".into(), now, pointer));
+      assert!(preview.hint.is_none());
+    }
+    preview.prepare_hint(hint);
+    preview.start();
+    assert!(preview.hint.is_none());
+    preview.prepare_hint(hint);
+    preview.end();
+    assert!(preview.hint.is_none());
+    preview.start();
+    preview.release();
+    preview.prepare_hint(hint);
+    assert!(preview.hint.is_none());
+    preview.clean_up(CleanupId::next());
+    preview.prepare_hint(hint);
+    assert!(preview.hint.is_none());
+    preview.end();
+    assert!(!preview.show_hint(id, "fn".into(), due, 7));
+  }
+
+  #[test]
+  fn a_hint_has_no_speech_and_only_its_own_timeout_can_hide_it() {
+    let mut preview = Preview::default();
+    let due = Duration::ZERO;
+    let first = DictationId::for_tests(1);
+    let next = DictationId::for_tests(2);
+    preview.start();
+    preview.text("earlier words");
+    preview.prepare_hint(TapHint {
+      id: first,
+      due,
+      pointer: 0,
+    });
+    assert!(!preview.show_hint(first, "fn".into(), due, 0));
+    preview.discard(first);
+    assert!(preview.show_hint(first, "fn".into(), due, 0));
+    assert!(preview.visible());
+    assert!(!preview.accepts_level());
+    assert!(!preview.text("late words"));
+    assert!(preview.snapshot().text.is_empty());
+    assert_eq!(preview.snapshot().finish_key.as_deref(), Some("fn"));
+    assert!(preview.start());
+    preview.lock("Right ⌘".into());
+    assert!(!preview.expire_hint(first));
+    assert_eq!(preview.snapshot().stage, Stage::Locked);
+    preview.end();
+    preview.prepare_hint(TapHint {
+      id: next,
+      due,
+      pointer: 0,
+    });
+    assert!(preview.show_hint(next, "Right ⌘".into(), due, 0));
+    assert!(!preview.expire_hint(first));
+    assert!(preview.visible());
+    assert!(preview.expire_hint(next));
+    assert!(!preview.visible());
+    assert_eq!(preview.snapshot().finish_key, None);
+  }
+
+  #[test]
+  fn a_press_or_password_field_invalidates_even_a_pending_hint() {
+    let mut preview = Preview::default();
+    let due = Duration::ZERO;
+    let id = DictationId::for_tests(1);
+    preview.prepare_hint(TapHint {
+      id,
+      due,
+      pointer: 0,
+    });
+    preview.dismiss_hint();
+    assert!(!preview.show_hint(id, "fn".into(), due, 0));
+    preview.prepare_hint(TapHint {
+      id,
+      due,
+      pointer: 0,
+    });
+    assert!(preview.show_hint(id, "fn".into(), due, 0));
+    assert!(preview.block());
+    assert!(!preview.visible());
+    preview.prepare_hint(TapHint {
+      id,
+      due,
+      pointer: 0,
+    });
+    assert!(!preview.show_hint(id, "fn".into(), due, 0));
   }
 
   #[test]

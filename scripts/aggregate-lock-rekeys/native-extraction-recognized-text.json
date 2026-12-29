@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/search/process-extraction.ts",
+    "from": "9641d0304b7564b05f1af93b1152c13570b38e2dafa782c0d0bda7264f4703f0",
+    "to": "ca5faa1834805cac24f8dfd723781cb01b2d512e55a5bf026732709eadaec012",
+    "reason": "The native extraction statement also keeps recognized text of the same file over an empty one. Its lock order and transaction scope are unchanged."
+  }
+]

@@ -26,6 +26,7 @@ import {
   type Inline,
 } from "@stll/legal-ast/document-ast";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { collapseLetterSpacing } from "@stll/text-normalize";
 
 import { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
 
@@ -679,6 +680,9 @@ describe("the portal's typesetting, read as a browser lays it out", () => {
             maxLength: 30,
           }),
           (runs) => {
+            const words = runs.map(([text]) => text).join(" ");
+            // Single letters in a row are one letter-spaced word.
+            fc.pre(collapseLetterSpacing(words) === words);
             const body = runs
               .map(([text, separator, italic], index) => {
                 const run = italic
@@ -707,7 +711,6 @@ describe("the portal's typesetting, read as a browser lays it out", () => {
               documentUrl: undefined,
               textHtml: ruling?.textHtml ?? "",
             });
-            const words = runs.map(([text]) => text).join(" ");
             const [paragraph] = documentAst.blocks;
 
             expect(paragraph?.plainText).toBe(words);

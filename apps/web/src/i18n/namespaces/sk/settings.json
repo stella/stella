@@ -107,6 +107,7 @@
       "chatComment": "<bdi>{actorName}</bdi>: nový komentár v chate",
       "chatShared": "<bdi>{actorName}</bdi>: zdieľanie chatu s vami",
       "comment": "<bdi>{actorName}</bdi>: nový komentár k úlohe",
+      "draftKept": "<bdi>{actorName}</bdi>: vymazanie dokumentu alebo verzie, ktorú ste upravovali. Váš uložený koncept zostane k dispozícii do {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nebol uložený do spisu",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: odovzdaná položka pre vás",
       "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",
@@ -147,6 +148,10 @@
         "comment": {
           "description": "Keď niekto okomentuje vašu úlohu alebo úlohu, ktorú ste komentovali.",
           "title": "Komentáre k úlohám"
+        },
+        "draftKept": {
+          "description": "Keď niekto vymaže dokument alebo verziu, ktorú ste upravovali, a váš uložený koncept zostane zachovaný.",
+          "title": "Uložené koncepty"
         },
         "inboundEmailRefused": {
           "description": "Keď sa e-mail zaslaný do spisu neuloží.",
@@ -275,6 +280,7 @@
         "keyRequired": "Aby AI fungovala, potrebuje kľúč poskytovateľa.",
         "ownKeys": "AI v tejto organizácii beží na kľúčoch nižšie."
       },
+      "keyNotChecked": "Kľúč sa nepodarilo overiť. Skúste to prosím znova.",
       "modelForRole": "Model pre rolu {role}",
       "modelIdPlaceholder": "Hľadať modely",
       "modelsByTask": "Modely podľa úloh",
@@ -1100,7 +1106,10 @@
         "toggle": "Pripravovať návrhy pomocou AI"
       },
       "citationStyle": {
+        "detail": "Každý si môže zvoliť vlastný štýl kopírovania citácií z chatu, predpisov a knižnice. Uložené údaje sa nezmenia.",
         "example": "Ukážka:",
+        "hint": "Takto bude vyzerať skopírovaná citácia.",
+        "shortCzech": "Český štýl",
         "styles": {
           "cz": "Český štýl (ISO 690)",
           "eu": "Štýl inštitúcií EÚ",
@@ -1112,7 +1121,6 @@
       "connections": {
         "noneOffered": "SharePoint a OneDrive nie sú pre túto inštaláciu nastavené. Požiadajte toho, kto ju spravuje, aby ich nastavil."
       },
-      "copyHandle": "Kopírovať krátky názov",
       "copyOrganizationId": "Kopírovať ID",
       "dataBoxes": {
         "description": "Správy odoslané z týchto schránok sa zakladajú ako odchádzajúce, správy do nich ako prichádzajúce. Zmeny sa prejavia aj pri už založených správach.",
@@ -1205,22 +1213,27 @@
       },
       "logo": "Logo",
       "logoInvalid": "Vyberte obrázok PNG, JPEG alebo WebP s veľkosťou do 5 MB.",
+      "mainCountry": "Predvolená",
+      "makeMain": "Nastaviť ako predvolenú",
       "matterNumbering": "Číslovanie spisov",
       "memoryExtraction": {
         "description": "Keď je zapnuté, stella na pozadí prechádza zhrnuté chaty a navrhuje záznamy do pamäte, ktoré musí človek potvrdiť, než ovplyvnia asistenta. Beží to na vlastnom kľúči poskytovateľa AI vášho tímu, takže to nechajte vypnuté, pokiaľ nechcete, aby sa toto využitie AI na pozadí účtovalo na váš kľúč.",
         "summary": "Z predchádzajúcich chatov navrhuje záznamy do pamäte, ktoré potvrdzuje človek. Účtuje sa na váš vlastný kľúč poskytovateľa.",
         "title": "Extrakcia pamäte"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "E-maily a push oznámenia uvedú len, čo sa stalo, nie akej úlohy, spisu alebo osoby sa to týka.",
         "title": "Skryť podrobnosti v upozorneniach"
       },
       "organizationData": "Údaje kancelárie",
-      "organizationIdHint": "Nikdy sa nemení. Slúži na podporu a integrácie.",
+      "organizationIdHint": "Len ak oň požiada podpora alebo vaše IT.",
       "pastInvitations": "Predchádzajúce pozvánky",
       "pendingInvitations": "Čakajúce pozvánky",
+      "practiceCountries": "Krajiny, kde pôsobíte",
+      "practiceCountriesDetail": "Právo predvolenej krajiny nájdete vo výsledkoch ako prvé. Podľa nej sa nastaví aj časové pásmo a citačný štýl, ak si nevyberiete iné. Ponúkneme vám aj jej obchodný register. Vybrané krajiny pozná aj chat. Uložené údaje sa nezmenia.",
       "practiceJurisdictions": "Jurisdikcie",
-      "practiceJurisdictionsDescription": "Hlavná je uvedená ako prvá.",
+      "practiceJurisdictionsDescription": "Ich právo nájdete ako prvé. Ponúkneme aj ich registre.",
       "privacyAndDetails": "Súkromie a údaje",
       "promptCaching": {
         "description": "Technicky sa tomu hovorí cachovanie promptov. Po zapnutí stella pridáva cache značky tak, aby opakované AI dotazy nad rovnakým dokumentom alebo chatom stáli ~10× menej a boli rýchlejšie. Cachované prompty zostávajú u poskytovateľa AI až 5 minút a sú obmedzené na vašu organizáciu. Vypnutie zastaví zasielanie cache značiek, ale poskytovatelia môžu prompty stále cachovať oportunisticky; iba zmluva Zero Data Retention s poskytovateľom úplne vypne cachovanie na strane servera.",
@@ -1511,6 +1524,7 @@
           "testTitle": "Otestujte prihlásenie"
         }
       },
+      "supportId": "ID pre podporu",
       "timePolicy": {
         "editWindow": "Koľko dní možno záznam ešte upraviť",
         "editWindowHelp": "Počíta sa odo dňa, keď bola práca vykonaná. Pri hodnote 0 len v ten istý deň.",
@@ -1526,10 +1540,14 @@
         "title": "Vykazovanie času"
       },
       "timeZone": {
-        "description": "Podľa neho sa počíta kalendárny deň uzamknutých mesiacov, dátumov faktúr a splatnej práce.",
-        "followJurisdiction": "Podľa hlavnej jurisdikcie",
-        "followingJurisdiction": "Podľa hlavnej jurisdikcie ({timeZone})",
+        "choose": "Vyberte pásmo",
+        "description": "Určuje dnešný dátum pre faktúry, termíny a uzávierky.",
+        "detail": "Ak sa váš deň začína inokedy ako v predvolenej krajine, vyberte si mesto. Uložené údaje sa nezmenia.",
+        "followJurisdiction": "Podľa predvolenej krajiny",
+        "followingJurisdiction": "{timeZone} · podľa predvolenej krajiny",
+        "prague": "Praha",
         "title": "Časové pásmo",
+        "untilChosen": "Dovtedy platí UTC.",
         "updated": "Časové pásmo bolo aktualizované"
       },
       "twoFactor": {

@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract/desktop-dictation-transcription";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
+import type { Transaction } from "@/api/db/types";
 import {
   finalizeOwnPendingUpload,
   UPLOAD_NOT_FOUND_CODE,
@@ -18,6 +19,7 @@ import {
   safePublicHandlerResponseSchemasWithStatusText,
 } from "@/api/lib/api-handlers";
 import { createAuditRecorder } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
@@ -31,6 +33,8 @@ import {
 } from "@/api/lib/entities/authorize-document-write";
 import { HandlerError, unreachable } from "@/api/lib/errors/tagged-errors";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
+import type { EntityCreatePurposeData } from "@/api/lib/uploads/entity-create";
+import { findExactDuplicates } from "@/api/lib/uploads/exact-duplicates";
 
 /** The recording a desktop uploaded into a transcript's folder. */
 const desktopDictationTranscriptAudioBodySchema = v.strictObject({
@@ -42,8 +46,39 @@ type AudioBody = v.InferOutput<
   typeof desktopDictationTranscriptAudioBodySchema
 >;
 
+/** The document in the member's upload's own folder that already has the
+ *  bytes the upload declared: a save repeated after a lost answer. */
+const findRecordingInFolder = async (
+  tx: Transaction,
+  { matterId, uploadId, userId }: AudioBody & { userId: SafeId<"user"> },
+) => {
+  const upload = await tx.query.pendingUploads.findFirst({
+    columns: { declaredSha256: true, purposeData: true },
+    where: {
+      id: { eq: uploadId },
+      userId: { eq: userId },
+      workspaceId: { eq: matterId },
+    },
+  });
+  if (upload?.purposeData.type !== "entity_create") {
+    return undefined;
+  }
+  const { parentId }: EntityCreatePurposeData = upload.purposeData;
+  if (!parentId) {
+    return undefined;
+  }
+  const filed = await findExactDuplicates({
+    tx,
+    workspaceId: matterId,
+    folderId: parentId,
+    sha256Hexes: [upload.declaredSha256],
+  });
+  return filed.at(0);
+};
+
 /** Finalizes the member's own recording upload: only a new document, the
- *  one purpose the transcript route reserves. */
+ *  one purpose the transcript route reserves. A recording its folder
+ *  already holds is answered with that document and not filed again. */
 const finalizeAudioUpload = async ({
   account,
   request,
@@ -51,8 +86,22 @@ const finalizeAudioUpload = async ({
   uploadId,
 }: AudioBody & { account: DesktopTranscriptAccount; request: Request }) =>
   await Result.gen(async function* () {
+    const safeDb = safeDbFromScoped(account.scopedDb);
+    const filed = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          await findRecordingInFolder(tx, {
+            matterId,
+            uploadId,
+            userId: account.userId,
+          }),
+      ),
+    );
+    if (filed !== undefined) {
+      return Result.ok({ fileName: filed.entityName });
+    }
     const finalized = yield* finalizeOwnPendingUpload({
-      safeDb: safeDbFromScoped(account.scopedDb),
+      safeDb,
       organizationId: account.organizationId,
       workspaceId: matterId,
       userId: account.userId,

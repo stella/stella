@@ -167,6 +167,37 @@ test("ordinary installs reject raw setup and accept the cached owner", () => {
   ).toEqual([]);
 });
 
+test("Windows and macOS jobs let main alone save the Bun executable", () => {
+  const problems = (runner: string, step: object, matrix?: object) =>
+    workflowCacheProblems({
+      on: ["pull_request"],
+      jobs: {
+        fixture: {
+          "runs-on": runner,
+          strategy: { matrix },
+          steps: [step, { uses: CI_INSTALL_ACTION }],
+        },
+      },
+    });
+  const warm = {
+    ...cached,
+    with: { ...cached.with, "executable-cache": "warm" },
+  };
+  const perRef = { uses: raw.uses };
+  const matrix = { include: [{ os: "windows-latest" }] };
+  for (const [runner, rows] of [
+    ["windows-latest"],
+    ["macos-15"],
+    ["xcode-27"],
+    [`\${{ matrix.os }}`, matrix],
+  ] as const) {
+    expect(problems(runner, perRef, rows), runner).toHaveLength(1);
+    expect(problems(runner, cached, rows), runner).toHaveLength(1);
+    expect(problems(runner, warm, rows), runner).toEqual([]);
+  }
+  expect(problems("ubuntu-latest", perRef)).toEqual([]);
+});
+
 test("raw pinned Bun setup is allowed only alongside the scoped install owner", () => {
   const pinnedRaw = {
     uses: "oven-sh/setup-bun@0123456789abcdef0123456789abcdef01234567",
@@ -678,15 +709,15 @@ const census = (workflows: Record<string, unknown>) =>
     root: fileURLToPath(new URL("..", import.meta.url)),
   });
 
-test("every archived install key has exactly one declared saver and every other key none", () => {
-  const workflows = storeWorkflows();
-  const groups = census(workflows);
+test("no install store is saved while the shared cache has no room for them", () => {
+  const groups = census(storeWorkflows());
   expect(groups.length).toBeGreaterThan(0);
-  for (const group of groups) {
-    expect(group.savers, group.scope).toHaveLength(
-      group.archive === "cached" ? 1 : 0,
-    );
-  }
+  // The dispatched install benchmark measures its own save.
+  expect(
+    groups
+      .flatMap((group) => group.savers)
+      .filter((saver) => !saver.startsWith("manual-checks.yml/")),
+  ).toEqual([]);
   // Browser jobs install everything on Linux x64, where a restore is slower.
   expect(
     groups.find((group) => group.callers.includes("ci.yml/ci-browser"))

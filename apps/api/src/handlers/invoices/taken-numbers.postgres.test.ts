@@ -21,6 +21,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import readInvoiceById from "@/api/handlers/invoices/get";
 import transitionInvoice from "@/api/handlers/invoices/transition";
 import updateNumberSeries from "@/api/handlers/number-series/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
@@ -684,6 +685,64 @@ if (!databaseUrl || !runPostgres) {
           PG_ERROR.INSUFFICIENT_PRIVILEGE,
         );
       }
+    });
+
+    test("a draft says before its issue whether its number is taken, also by a matter the member cannot open", async () => {
+      const firm = await seedFirm();
+      await seedInvoice(firm, {
+        number: "HELD-1",
+        matter: firm.hiddenMatter,
+        issuedAt: new Date("2026-10-01T10:00:00Z"),
+      });
+      await seedInvoice(firm, {
+        number: "DRAFTED-1",
+        matter: firm.secondMatter,
+      });
+      const draftNumber = async (invoiceId: SafeId<"invoice">) => {
+        const read = await readInvoiceById.handler(
+          asTestRaw<Parameters<typeof readInvoiceById.handler>[0]>({
+            params: { workspaceId: firm.matter, invoiceId },
+            workspaceId: firm.matter,
+            safeDb: createSafeDb(
+              markRlsDatabase(db),
+              [firm.matter],
+              firm.orgId,
+              firm.userId,
+            ),
+            user: { id: firm.userId, email: `${firm.userId}@example.test` },
+            memberRole: sessionMemberRole("owner"),
+            session: { activeOrganizationId: firm.orgId },
+            request: new Request(
+              `https://example.test/v1/invoices/${firm.matter}/${invoiceId}`,
+            ),
+            route:
+              "/v1/invoices/:workspaceId/:invoiceId" satisfies ApiRoutePath,
+          }),
+        );
+        return "draftNumber" in read
+          ? read.draftNumber
+          : panic(`Expected an invoice, got ${JSON.stringify(read)}`);
+      };
+
+      const typed = await seedInvoice(firm, { number: "held - 1" });
+      expect(await draftNumber(typed)).toBe("taken");
+      expect(await transition(firm, typed)).toMatchObject(
+        refusal("invoice_number_taken"),
+      );
+      // Another draft holds no number yet.
+      const free = await seedInvoice(firm, { number: "DRAFTED-1" });
+      expect(await draftNumber(free)).toBe("available");
+      expect(await transition(firm, free)).toHaveProperty("id");
+
+      expect(await draftNumber(free)).toBeNull();
+      expect(
+        await draftNumber(await seedInvoice(firm, { number: null })),
+      ).toBeNull();
+      // Issued before, it keeps its number and is not asked again.
+      expect(
+        await transition(firm, free, { action: "revert_to_draft" }),
+      ).toHaveProperty("id");
+      expect(await draftNumber(free)).toBeNull();
     });
 
     test("the repair never holds an invoice while it waits for its credit note", async () => {

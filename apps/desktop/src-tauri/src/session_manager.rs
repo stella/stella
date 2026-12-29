@@ -1515,15 +1515,22 @@ impl SessionManager {
     self.settle_unconfirmed(&key, None, &owner)?;
     if let Some(eid) = self.session_ids_by_key.get(&key).cloned() {
       let edited_file = self.unsaved_file_name(&eid).await;
+      let edited_path = self
+        .sessions
+        .get(&eid)
+        .map(|session| PathBuf::from(&session.file_path));
       self
         .cleanup_session_internal(&eid, CheckpointLanding::Unconfirmed)
         .await?;
       // A copy set aside at once has its own notice. One that waits for its
       // editor to close would otherwise give way to the new copy unannounced.
+      // One edit can leave several copies, so the file tells them apart.
       let waiting = self.retired_sessions.iter_mut().find(|record| {
-        record.session_id == eid
-          && record.notice == KeptNotice::Due
-          && matches!(record.copy, CopyRetirement::Pending { .. })
+        record.notice == KeptNotice::Due
+          && matches!(
+            &record.copy,
+            CopyRetirement::Pending { source, .. } if Some(source) == edited_path.as_ref()
+          )
       });
       if let (Some(file_name), Some(record)) = (edited_file, waiting) {
         record.notice = KeptNotice::Given;

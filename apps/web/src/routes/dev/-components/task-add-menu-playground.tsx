@@ -21,6 +21,10 @@ export const TaskAddMenuPlayground = () => {
       ? "مراجعة تجديد عقد الإيجار وتأكيد مهلة الإشعار المعدلة مع المستأجر قبل توقيع الاتفاقية النهائية"
       : "Review the lease renewal and confirm the revised notice period with the tenant before signing the final agreement",
   );
+  const rename = async (next: string) => {
+    setName(next);
+    return await Promise.resolve(null);
+  };
   return (
     <section
       className="mx-auto w-full max-w-[464px] px-4 pt-24"
@@ -29,7 +33,8 @@ export const TaskAddMenuPlayground = () => {
       <TaskNameField
         autoEdit={false}
         name={name}
-        onRename={setName}
+        onRename={rename}
+        tabId="playground"
         updatedAt="2026-01-03T09:00:00.000Z"
       />
       <TaskFacts>

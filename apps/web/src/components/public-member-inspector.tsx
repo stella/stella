@@ -9,7 +9,7 @@ import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-t
 import { toggleInspectorPane } from "@/components/inspector/inspector-tab-selection";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorBroadcastScope } from "@/components/inspector/inspector-tabs-store";
-import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-draft-leave-confirmation";
+import { TabDraftLeaveConfirmation } from "@/components/inspector/tab-draft-leave-confirmation";
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
 import { useInspectorScopeAttached } from "@/components/inspector/use-inspector-scope-attached";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
@@ -62,7 +62,7 @@ export const PublicMemberInspector = ({
     <>
       {/* Beside the dock, not in it: a closed mobile sheet mounts nothing. */}
       <MemberInspectorPersistence scope={scope} />
-      <MarkdownDraftLeaveConfirmation />
+      <TabDraftLeaveConfirmation />
       <PlaybookPaneLeaveConfirmation />
       {restored ? (
         // The pane widens only for a tab; with none the rail stands alone and

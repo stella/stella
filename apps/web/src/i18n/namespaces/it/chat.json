@@ -905,6 +905,9 @@
       "quotedText": "«{quote}»",
       "toolbarLabel": "Testo selezionato"
     },
+    "sendDraftLimit": "Messaggio non inviato. Hai esaurito il limite di AI.",
+    "sendDraftRefused": "Messaggio non inviato. Riprova.",
+    "sendDraftUnknown": "Ancora nessuna risposta. Il messaggio è ancora qui.",
     "sendError": "Si è verificato un problema durante l’invio del messaggio. Contatta l’assistenza se l’errore persiste.",
     "sendErrorActiveFileNoText": "Il file aperto non contiene testo leggibile da stella. Chiudilo o apri un altro file.",
     "sendErrorActiveFileTooLarge": "Il file aperto è troppo grande per la chat. Chiudilo o apri un file più piccolo.",

@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -89,15 +90,17 @@ const VersionOrNewFileDialogBody = ({
       </DialogHeader>
 
       <DialogFooter>
-        <Button
-          disabled={isUploadPending}
-          disabledReason={t("common.uploading")}
-          onClick={onCancel}
-          variant="ghost"
-        >
-          {t("common.cancel")}
-        </Button>
         <DecisionActions
+          cancel={
+            <Button
+              disabled={isUploadPending}
+              disabledReason={t("common.uploading")}
+              onClick={onCancel}
+              variant="outline"
+            >
+              {t("common.cancel")}
+            </Button>
+          }
           decision={decision}
           isUploadPending={isUploadPending}
           onChoose={onChoose}
@@ -182,6 +185,7 @@ const DecisionNote = ({
 };
 
 type DecisionActionsProps = {
+  cancel: ReactElement;
   decision: VersionOrNewFileDecision | null;
   onChoose: (choice: VersionOrNewFileChoice) => void;
   isUploadPending: boolean;
@@ -192,6 +196,7 @@ type DecisionActionsProps = {
  * which action that is; without one, matching extensions do.
  */
 const DecisionActions = ({
+  cancel,
   decision,
   onChoose,
   isUploadPending,
@@ -200,46 +205,102 @@ const DecisionActions = ({
 
   if (decision === null) {
     return (
-      <Button disabled disabledReason={t("common.loading")} loading>
-        {t("workspaces.files.versionOrNewFile.replaceOption")}
-      </Button>
+      <DecisionBar
+        footer
+        cancel={cancel}
+        main={
+          <Button disabled disabledReason={t("common.loading")} loading>
+            {t("workspaces.files.versionOrNewFile.replaceOption")}
+          </Button>
+        }
+      />
     );
   }
 
   switch (decision.type) {
     case "extension": {
       return (
-        <>
-          <Button
-            disabled={isUploadPending}
-            disabledReason={t("common.uploading")}
-            onClick={() => onChoose(VERSION_OR_NEW_FILE_CHOICE.newDocument)}
-            variant="outline"
-          >
-            {t("workspaces.files.versionOrNewFile.createNewOption")}
-          </Button>
-          <Button
-            disabled={!decision.canReplace || isUploadPending}
-            disabledReason={
-              isUploadPending
-                ? t("common.uploading")
-                : t("workspaces.files.versionOrNewFile.incompatibleFileType")
-            }
-            loading={isUploadPending}
-            onClick={() => onChoose(VERSION_OR_NEW_FILE_CHOICE.versionHere)}
-          >
-            {t("workspaces.files.versionOrNewFile.replaceOption")}
-          </Button>
-        </>
+        <DecisionBar
+          footer
+          cancel={cancel}
+          others={[
+            <Button
+              key="new"
+              disabled={isUploadPending}
+              disabledReason={t("common.uploading")}
+              onClick={() => onChoose(VERSION_OR_NEW_FILE_CHOICE.newDocument)}
+              variant="outline"
+            >
+              {t("workspaces.files.versionOrNewFile.createNewOption")}
+            </Button>,
+          ]}
+          main={
+            <Button
+              disabled={!decision.canReplace || isUploadPending}
+              disabledReason={
+                isUploadPending
+                  ? t("common.uploading")
+                  : t("workspaces.files.versionOrNewFile.incompatibleFileType")
+              }
+              loading={isUploadPending}
+              onClick={() => onChoose(VERSION_OR_NEW_FILE_CHOICE.versionHere)}
+            >
+              {t("workspaces.files.versionOrNewFile.replaceOption")}
+            </Button>
+          }
+        />
       );
     }
     case "reference-here":
     case "reference-elsewhere": {
+      // Keep the bar mounted while the reference resolves so Cancel retains focus.
+      const isElsewhere = decision.type === "reference-elsewhere";
+      const leadsWithNewDocument =
+        decision.defaultAction === REFERENCE_UPLOAD_ACTION.newDocument;
+
+      const versionButton = (
+        <Button
+          disabled={isUploadPending}
+          disabledReason={t("common.uploading")}
+          loading={isUploadPending}
+          onClick={() =>
+            onChoose(
+              isElsewhere
+                ? VERSION_OR_NEW_FILE_CHOICE.versionElsewhere
+                : VERSION_OR_NEW_FILE_CHOICE.versionHere,
+            )
+          }
+          variant={leadsWithNewDocument ? "outline" : "default"}
+        >
+          {isElsewhere
+            ? t("workspaces.files.versionOrNewFile.addAsVersionThere", {
+                version: decision.document.nextVersionNumber,
+              })
+            : t("workspaces.files.versionOrNewFile.addAsVersion", {
+                version: decision.document.nextVersionNumber,
+              })}
+        </Button>
+      );
+
+      const newDocumentButton = (
+        <Button
+          disabled={isUploadPending}
+          disabledReason={t("common.uploading")}
+          onClick={() => onChoose(VERSION_OR_NEW_FILE_CHOICE.newDocument)}
+          variant={leadsWithNewDocument ? "default" : "outline"}
+        >
+          {isElsewhere
+            ? t("workspaces.files.versionOrNewFile.uploadAsNewDocumentHere")
+            : t("workspaces.files.versionOrNewFile.createNewOption")}
+        </Button>
+      );
+
       return (
-        <ReferenceActions
-          decision={decision}
-          isUploadPending={isUploadPending}
-          onChoose={onChoose}
+        <DecisionBar
+          footer
+          cancel={cancel}
+          others={[leadsWithNewDocument ? versionButton : newDocumentButton]}
+          main={leadsWithNewDocument ? newDocumentButton : versionButton}
         />
       );
     }
@@ -247,85 +308,6 @@ const DecisionActions = ({
       return panic(`Unhandled decision: ${String(decision satisfies never)}`);
     }
   }
-};
-
-type ReferenceDecision = Extract<
-  VersionOrNewFileDecision,
-  { type: "reference-here" | "reference-elsewhere" }
->;
-
-type ReferenceActionsProps = {
-  decision: ReferenceDecision;
-  onChoose: (choice: VersionOrNewFileChoice) => void;
-  isUploadPending: boolean;
-};
-
-/**
- * Both offers, ordered by the one the file's own evidence argues for. The
- * version upload carries the pending state either way: it is the only choice
- * that sends bytes from this dialog.
- */
-const ReferenceActions = ({
-  decision,
-  onChoose,
-  isUploadPending,
-}: ReferenceActionsProps): ReactNode => {
-  const t = useTranslations();
-  const isElsewhere = decision.type === "reference-elsewhere";
-  const leadsWithNewDocument =
-    decision.defaultAction === REFERENCE_UPLOAD_ACTION.newDocument;
-
-  const versionButton = (
-    <Button
-      disabled={isUploadPending}
-      disabledReason={t("common.uploading")}
-      loading={isUploadPending}
-      onClick={() =>
-        onChoose(
-          isElsewhere
-            ? VERSION_OR_NEW_FILE_CHOICE.versionElsewhere
-            : VERSION_OR_NEW_FILE_CHOICE.versionHere,
-        )
-      }
-      variant={leadsWithNewDocument ? "outline" : "default"}
-    >
-      {isElsewhere
-        ? t("workspaces.files.versionOrNewFile.addAsVersionThere", {
-            version: decision.document.nextVersionNumber,
-          })
-        : t("workspaces.files.versionOrNewFile.addAsVersion", {
-            version: decision.document.nextVersionNumber,
-          })}
-    </Button>
-  );
-
-  const newDocumentButton = (
-    <Button
-      disabled={isUploadPending}
-      disabledReason={t("common.uploading")}
-      onClick={() => onChoose(VERSION_OR_NEW_FILE_CHOICE.newDocument)}
-      variant={leadsWithNewDocument ? "default" : "outline"}
-    >
-      {isElsewhere
-        ? t("workspaces.files.versionOrNewFile.uploadAsNewDocumentHere")
-        : t("workspaces.files.versionOrNewFile.createNewOption")}
-    </Button>
-  );
-
-  if (leadsWithNewDocument) {
-    return (
-      <>
-        {versionButton}
-        {newDocumentButton}
-      </>
-    );
-  }
-  return (
-    <>
-      {newDocumentButton}
-      {versionButton}
-    </>
-  );
 };
 
 /**

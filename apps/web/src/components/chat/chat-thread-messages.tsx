@@ -65,6 +65,7 @@ import { chatElapsedReading } from "@stll/api-contract/chat-turn-duration";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { desktopAgentSettingsUrl } from "@stll/api-contract/desktop-account-link";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { thumbnailPlaceholderOf } from "@stll/api-contract/user-file-url";
 import { Temporal } from "@stll/time";
 import {
@@ -106,10 +107,8 @@ import {
   ChevronRightIcon,
   CircleDashedIcon,
   ClockIcon,
-  EllipsisIcon,
   PaperclipIcon,
   RotateCcwIcon,
-  XIcon,
 } from "@stll/ui/icons";
 import { StatusMark } from "@stll/ui/status-mark";
 import { SwapText } from "@stll/ui/swap-text";
@@ -186,7 +185,6 @@ import {
   stickyUserHeaderLayout,
 } from "@/components/chat/chat-thread-messages.logic";
 import { ChatTranscriptCopy } from "@/components/chat/chat-transcript-copy";
-import { ChatTurnDuration } from "@/components/chat/chat-turn-duration";
 import { ChatTurnStatus } from "@/components/chat/chat-turn-status";
 import { turnPhaseFromParts } from "@/components/chat/chat-turn-status.logic";
 import type {
@@ -302,6 +300,7 @@ import {
 } from "@/features/chat/chat-queue.logic";
 import {
   chatErrorTranslationKey,
+  findDraftSendFailure,
   offersSendWithoutAnonymization,
 } from "@/features/chat/chat-request-error";
 import {
@@ -314,10 +313,12 @@ import {
   EarlierVersionComments,
   MessageCommentButton,
   MessageComments,
+  useMessageCommentCount,
 } from "@/features/chat/comments/thread-comments";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
 import type { ChatComputerWait } from "@/features/chat/desktop-launch.logic";
+import { draftNoticeKey } from "@/features/chat/draft-notice";
 import {
   ChatAnswerAttribution,
   ChatMessageSender,
@@ -629,6 +630,7 @@ type ChatMessageNodeProps = {
   followUps: ChatThreadMessagesProps["followUps"];
   isAwaitingUser: boolean;
   isGenerating: boolean;
+  isLastAnswer: boolean;
   isLatestAssistantMessage: boolean;
   message: ChatUIMessage;
   onAnswerEdited: ChatThreadMessagesProps["onAnswerEdited"];
@@ -671,6 +673,7 @@ const ChatMessageNodeImpl = ({
   followUps,
   isAwaitingUser,
   isGenerating,
+  isLastAnswer,
   isLatestAssistantMessage,
   message,
   onAnswerEdited,
@@ -704,7 +707,13 @@ const ChatMessageNodeImpl = ({
       surface="chat-message"
     >
       <Message
-        className="group/answer"
+        className={cn(
+          "group/answer",
+          // Only the standalone transcript reserves space between turns.
+          // Keep the full height when sources, comments or suggestions follow.
+          !isLatestAssistantMessage &&
+            "last:has-[[data-chat-answer-footer]:last-child>[data-chat-answer-actions]:only-child]:-mb-(--answer-gap-credit)",
+        )}
         from={message.role}
         data-chat-message-id={message.id}
       >
@@ -770,7 +779,7 @@ const ChatMessageNodeImpl = ({
                           onContinue={continuePaused}
                         >
                           <AnswerFooterMeta
-                            latest={isLatestAssistantMessage}
+                            latest={isLastAnswer}
                             attribution={attribution}
                             canFork={canFork}
                             canRetry={canRetry}
@@ -843,6 +852,7 @@ const areAssistantStatePropsEqual = (
   prev.followUps === next.followUps &&
   prev.isAwaitingUser === next.isAwaitingUser &&
   prev.isGenerating === next.isGenerating &&
+  prev.isLastAnswer === next.isLastAnswer &&
   prev.isLatestAssistantMessage === next.isLatestAssistantMessage &&
   prev.readOnly === next.readOnly &&
   prev.revisionThreadId === next.revisionThreadId &&
@@ -897,6 +907,16 @@ const areChatMessageNodePropsEqual = (
  * streamed chunk appended to the active turn.
  */
 const ChatMessageNode = memo(ChatMessageNodeImpl, areChatMessageNodePropsEqual);
+
+// The page-wide Switch back notice owns this refusal. Keep the runtime
+// error so the thread can rejoin a live turn after the switch.
+const showThreadError = (error: Error | undefined): error is Error => {
+  if (!error || hasChatErrorCode(error, PAGE_MEMBER_CHANGED_CODE)) {
+    return false;
+  }
+  const draft = findDraftSendFailure(error);
+  return !draft || draftNoticeKey(draft.cause, draft.delivery) === undefined;
+};
 
 export const ChatThreadMessages = ({
   activeSkill,
@@ -964,10 +984,8 @@ export const ChatThreadMessages = ({
     turnActionFor,
   );
   const generationActive = error === undefined && isGenerating;
-  const retryableAssistantMessageId = useMemo(
-    () => getRetryableAssistantMessageId(messages),
-    [messages],
-  );
+  const { lastAnswerId, retryableAssistantMessageId } =
+    useAnswerTargets(messages);
   const continuePaused = generationActive ? undefined : onContinuePausedTurn;
   const shouldShowToolCalls = showToolCallDetails ?? showToolCalls ?? false;
   const turns = buildMessageTurns(messages);
@@ -1035,6 +1053,7 @@ export const ChatThreadMessages = ({
         followUps={followUps}
         isAwaitingUser={awaitedAssistantMessageId === message.id}
         isGenerating={generationActive}
+        isLastAnswer={message.id === lastAnswerId}
         isLatestAssistantMessage={message.id === retryableAssistantMessageId}
         key={chatMessageRowKey(activitySession, message.id)}
         message={message}
@@ -1196,7 +1215,7 @@ export const ChatThreadMessages = ({
             </ConsultDisclosureScope>
           );
         })}
-        {error && (
+        {showThreadError(error) && (
           <ChatErrorMessage
             error={error}
             isGenerating={generationActive}
@@ -1331,6 +1350,12 @@ const StickyUserTurn = ({
       part.content.trim().length > 0,
   );
 
+  // A clamped paragraph would hide a focusable pencil. Put it beside
+  // Show more until the last word is actually visible.
+  const pencil = messageEdit.editing ? null : messageEdit.editor;
+  const inlinePencil =
+    textDensity === "default" && hasVisibleText && (!longQuestion || expanded);
+
   // The compact pinned header must be a visual change only. If collapsing
   // its text also changes this turn's in-flow height, Chrome's scroll
   // anchoring moves the sentinel back below the sticky boundary; that
@@ -1419,7 +1444,7 @@ const StickyUserTurn = ({
 
   return (
     <section
-      className="group/question relative flex flex-col gap-3"
+      className="group/question relative flex flex-col gap-4"
       data-chat-turn-id={headerMessage.id}
       ref={turnRef}
     >
@@ -1503,9 +1528,6 @@ const StickyUserTurn = ({
                 textDensity === "compact" && COMPACT_QUESTION_CLASS,
                 messageEdit.editing && "hidden",
                 textDensity === "default" && THREAD_QUESTION_CLASS,
-                textDensity === "default" &&
-                  messageEdit.editor &&
-                  "group-[.is-user]:pe-9",
               )}
             >
               {/* Only a turn with files draws the row: an empty one would
@@ -1523,9 +1545,6 @@ const StickyUserTurn = ({
               )}
               <div
                 className={cn(
-                  // The idle edit action is anchored to the bubble itself
-                  // (`MessageContent`), as in the flat layout's
-                  // `EditableUserMessage`, so it sits outside the text.
                   // Two of the bubble's 24px lines.
                   "group-data-[stuck=true]/sticky:max-h-12 group-data-[stuck=true]/sticky:overflow-hidden",
                   // Fade the clipped overflow so a long pinned message dissolves
@@ -1540,7 +1559,19 @@ const StickyUserTurn = ({
                   hint={false}
                   render={<div ref={questionRef} />}
                   lines={textDensity === "default" && !expanded ? 3 : "none"}
-                  className={cn(expanded && "text-base/6 font-normal")}
+                  className={cn(
+                    expanded && "text-base/6 font-normal",
+                    // Reserve the pencil even when clamped, so measuring the
+                    // overflow never changes the line breaks. Follow the last
+                    // Streamdown block's direction even in a different UI language.
+                    pencil !== null &&
+                      textDensity === "default" && [
+                        "pe-8 [&>span]:-me-7",
+                        "[&>[data-chat-prose]:last-of-type>div]:inline [&>[data-chat-prose]:last-of-type>div>div[dir]:last-child]:inline",
+                        "[&>[data-chat-prose]:last-of-type>div>div[dir]:last-child>p:last-child]:inline [&>[data-chat-prose]:last-of-type>div>p:last-child]:inline",
+                        "has-[>[data-chat-prose]:last-of-type>div>div[dir=ltr]:last-child]:[direction:ltr] has-[>[data-chat-prose]:last-of-type>div>div[dir=rtl]:last-child]:[direction:rtl]",
+                      ],
+                  )}
                 >
                   {headerMessage.parts.map((part, partIndex) =>
                     part.type === "text" && !isChatPastedTextPart(part) ? (
@@ -1552,6 +1583,7 @@ const StickyUserTurn = ({
                       />
                     ) : null,
                   )}
+                  {inlinePencil && pencil}
                 </TruncatedText>
                 {longQuestion && (
                   <Button
@@ -1564,7 +1596,7 @@ const StickyUserTurn = ({
                     {expanded ? t("common.showLess") : t("common.showMore")}
                   </Button>
                 )}
-                {!messageEdit.editing && messageEdit.editor}
+                {!inlinePencil && pencil}
               </div>
             </MessageContent>
             {messageEdit.editing && messageEdit.editor}
@@ -2058,13 +2090,7 @@ const ScopeLockedWayOut = ({
     />
   ) : null;
 
-export const ChatErrorMessage = ({
-  error,
-  isGenerating,
-  onResend,
-  onSendWithoutAnonymization,
-  threadRef,
-}: {
+type ChatErrorMessageProps = {
   error: Error;
   isGenerating: boolean;
   /** The chat the error belongs to; offers the limit reminder when set. */
@@ -2072,11 +2098,27 @@ export const ChatErrorMessage = ({
   onResend?:
     ((options?: ChatResendOptions) => void | PromiseLike<void>) | undefined;
   onSendWithoutAnonymization?: (() => void | PromiseLike<void>) | undefined;
-}) => {
+};
+
+const errorActions = (props: ChatErrorMessageProps) => {
+  // These actions regenerate the last stored answer, which belongs to a
+  // different question when the new message is back in the composer.
+  const draft = findDraftSendFailure(props.error);
+  return {
+    onResend: draft ? undefined : props.onResend,
+    onSendWithoutAnonymization:
+      !draft && offersSendWithoutAnonymization(props.error)
+        ? props.onSendWithoutAnonymization
+        : undefined,
+    unconfirmed: draft?.delivery === "unknown",
+  };
+};
+
+export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
+  const { error, isGenerating, threadRef } = props;
   const t = useTranslations();
-  const canSendWithoutAnonymization =
-    onSendWithoutAnonymization !== undefined &&
-    offersSendWithoutAnonymization(error);
+  const { onResend, onSendWithoutAnonymization, unconfirmed } =
+    errorActions(props);
   const providerDiagnostic = providerDiagnosticFromThrown(error);
   const settingsFailure = aiSettingsFailureKind(error);
   const settingsStep = useAISettingsStep({
@@ -2164,12 +2206,15 @@ export const ChatErrorMessage = ({
             <LocalRunLimitResetMessage resetsAt={limitResetsAt} />
           )}
         </p>
+        {unconfirmed && (
+          <p className="text-sm">{t("chat.replyKept.messageUnconfirmed")}</p>
+        )}
         {desktopSettingsFix && (
           <p className="text-sm">{t("chat.localRun.desktopSettingsSteps")}</p>
         )}
         <ProviderSetupGuidanceNotice code={setupCode} />
         <div className="flex flex-wrap gap-2">
-          {canSendWithoutAnonymization && (
+          {onSendWithoutAnonymization && (
             <Button
               disabled={isGenerating}
               disabledReason={t("chat.answerEdit.waitForAnswer")}
@@ -2282,7 +2327,16 @@ const AnswerFooter = ({
   followUps: SuggestedFollowupsProps | undefined;
 }) => (
   <>
-    <ActionRow data-chat-answer-footer data-chat-copy-exclude density={density}>
+    <ActionRow
+      data-chat-answer-footer
+      data-chat-turn-finished={
+        notice.message.metadata?.turnTiming?.status === "finished"
+          ? ""
+          : undefined
+      }
+      data-chat-copy-exclude
+      density={density}
+    >
       <PausedTurnNotice {...notice} />
       {children}
     </ActionRow>
@@ -2352,8 +2406,7 @@ const AssistantMessageActions = ({
 }) => {
   const t = useTranslations();
   const text = useMemo(() => getMessageText(message), [message]);
-  const [showCopy, setShowCopy] = useState(false);
-  const quiet = !latest && !showCopy;
+  const comments = useMessageCommentCount(message.id);
   const canRetry = Boolean(onResend) && retryOffered;
   const canFork = Boolean(threadRef) && forkOffered;
   const outcome = message.metadata?.turnOutcome;
@@ -2378,72 +2431,67 @@ const AssistantMessageActions = ({
           {t("chat.answerNotFinished")}
         </ActionRowMeta>
       )}
-      {text && !latest && (
-        <span className="pointer-fine:hidden">
-          <ActionRowButton
-            aria-label={showCopy ? t("common.showLess") : t("common.showMore")}
-            aria-expanded={showCopy}
-            onClick={() => setShowCopy(!showCopy)}
-          >
-            {showCopy ? <XIcon /> : <EllipsisIcon />}
-          </ActionRowButton>
-        </span>
-      )}
-      {text && (
-        <span
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-1",
+          !unfinished && !stoppedByUser && "-ms-2",
+        )}
+      >
+        {!turnRunning && comments > 0 && (
+          <MessageCommentButton messageId={message.id} />
+        )}
+        <div
+          data-chat-answer-controls
           className={cn(
-            "inline-flex",
-            quiet &&
-              "hidden group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 pointer-coarse:opacity-100 pointer-fine:inline-flex pointer-fine:opacity-0",
+            "flex min-w-0 flex-wrap items-center gap-1",
+            !latest &&
+              !unfinished &&
+              !stoppedByUser &&
+              "group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-fine:opacity-0",
           )}
         >
-          <ActionRowCopyControl text={text} />
-        </span>
-      )}
-      {canRetry && (
-        <ActionRowButton
-          aria-label={t("common.retry")}
-          onClick={() => {
-            detached(
-              onResend?.({ messageId: message.id }),
-              "chat-thread-messages.resend",
-            );
-          }}
-        >
-          <RotateCcwIcon />
-          {t("common.retry")}
-        </ActionRowButton>
-      )}
-      {!turnRunning && <MessageCommentButton messageId={message.id} />}
-      {text && !turnRunning && !unfinished && !stoppedByUser && (
-        <TurnSkillActions />
-      )}
-      {canFork && (
-        <span
-          className={cn(
-            "inline-flex",
-            text &&
-              quiet &&
-              "hidden group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 pointer-coarse:opacity-100 pointer-fine:inline-flex pointer-fine:opacity-0",
+          {text && <ActionRowCopyControl text={text} />}
+          {canRetry && (
+            <ActionRowButton
+              aria-label={t("common.retry")}
+              onClick={() => {
+                detached(
+                  onResend?.({ messageId: message.id }),
+                  "chat-thread-messages.resend",
+                );
+              }}
+            >
+              <RotateCcwIcon />
+              {t("common.retry")}
+            </ActionRowButton>
           )}
-        >
-          <ChatMessageActionsButton />
-        </span>
-      )}
+          {!turnRunning && comments === 0 && (
+            <MessageCommentButton messageId={message.id} />
+          )}
+          {text && !turnRunning && !unfinished && !stoppedByUser && (
+            <TurnSkillActions />
+          )}
+          {canFork && <ChatMessageActionsButton />}
+        </div>
+      </div>
     </ActionRowGroup>
   );
 };
 
-const getRetryableAssistantMessageId = (
-  messages: readonly PersistedChatMessage[],
-) => {
-  const message = messages.at(-1);
-  if (message?.role === "assistant") {
-    return message.id;
-  }
-
-  return null;
-};
+// A new question can already be on screen before its answer arrives.
+// Its predecessor still shows its controls, without enabling Retry.
+const useAnswerTargets = (messages: readonly ChatUIMessage[]) =>
+  useMemo(() => {
+    const final = messages.at(-1);
+    const retryableAssistantMessageId =
+      final?.role === "assistant" ? final.id : null;
+    const lastAnswerId =
+      retryableAssistantMessageId ??
+      messages.findLast(
+        (item) => item.role === "assistant" && hasNonBlankTextPart(item),
+      )?.id;
+    return { lastAnswerId, retryableAssistantMessageId };
+  }, [messages]);
 
 type ChatThreadMessagesProps = {
   activeSkill?: { skillId?: string | undefined } | undefined;
@@ -3078,7 +3126,6 @@ const AnswerFooterMeta = ({
       onResend={onResend}
       threadRef={threadRef}
     />
-    {!turnRunning && <ChatTurnDuration timing={message.metadata?.turnTiming} />}
     <ChatRanOnModel metadata={message.metadata} />
     <ChatAnswerAttribution attribution={attribution} />
     {!turnRunning && <ChatMemoryAttribution message={message} />}
@@ -4377,7 +4424,10 @@ const AssistantProcessGroup = ({
   return (
     <div
       data-slot="chat-step-list"
-      className={cn(appearedLive && "motion-safe:animate-text-fade")}
+      className={cn(
+        "mb-2 last:mb-0",
+        appearedLive && "motion-safe:animate-text-fade",
+      )}
     >
       {intent}
       <Collapsible onOpenChange={onOpenChange} open={isOpen}>
@@ -4386,7 +4436,7 @@ const AssistantProcessGroup = ({
         >
           <span
             className={cn(
-              "inline-flex min-h-8 max-w-full min-w-0 items-center gap-1 text-xs pointer-coarse:min-h-11",
+              "inline-flex min-h-6 max-w-full min-w-0 items-center gap-1 text-sm",
               "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -4461,7 +4511,7 @@ const NarratedIntent = ({
   text: string;
 }) => (
   <TruncatedText
-    className="text-muted-foreground mb-0.5 text-sm text-pretty"
+    className="text-muted-foreground mb-2 text-sm/6 text-pretty"
     data-chat-narrated-intent
     lines={3}
     render={<div />}

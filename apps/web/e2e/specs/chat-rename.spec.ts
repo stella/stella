@@ -74,6 +74,28 @@ test(
     });
     const wand = breadcrumb.getByRole("button", { name: "Suggest a title" });
     await expect(wand).toBeEnabled();
+    // The suggestion follows the visible field even for a very short title.
+    const checkTitleGap = async () => {
+      const end = await renameInput.evaluate(
+        (field) => field.getBoundingClientRect().right,
+      );
+      const start = await wand.evaluate(
+        (button) => button.getBoundingClientRect().left,
+      );
+      expect(start - end).toBeGreaterThanOrEqual(4);
+      expect(start - end).toBeLessThanOrEqual(8);
+    };
+    await renameInput.fill("Hi");
+    const shortWidth = await renameInput.evaluate(
+      (field) => field.getBoundingClientRect().width,
+    );
+    await renameInput.fill("Title");
+    expect(
+      await renameInput.evaluate(
+        (field) => field.getBoundingClientRect().width,
+      ),
+    ).toBeGreaterThan(shortWidth);
+    await checkTitleGap();
     await renameInput.press("Tab");
     await expect(wand).toBeFocused();
     await wand.press("Enter");
@@ -84,6 +106,7 @@ test(
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
     await expect(renameInput).toHaveValue(suggestedTitle);
+    await checkTitleGap();
 
     // Commit a deterministic title on top of the suggestion so the
     // propagation assertions below cannot depend on mock-model output.

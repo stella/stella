@@ -1151,15 +1151,54 @@ const MAX_SAVED_REPLY_BYTES: usize = 64 * 1024;
 /// it reads the whole file, up to the largest matter document.
 const AUDIO_FINALIZE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
+/// Capture the window binding before preparing any documents. Each signed
+/// request checks it again under the request lease. The presigned stream
+/// checks between reads without holding that lease for a long upload.
+#[derive(Clone)]
+pub(crate) struct TranscriptFiling {
+  pub app: AppHandle,
+  owner: (u64, String),
+  revision: u64,
+}
+
+fn filing_link_active(started: u64, current: u64, reconnect: bool) -> bool {
+  started == current && !reconnect
+}
+
+impl TranscriptFiling {
+  pub fn begin(app: &AppHandle) -> Result<Self, String> {
+    Ok(Self {
+      app: app.clone(),
+      revision: crate::account::link_revision(),
+      owner: crate::transcribe_history::filing_binding(app)?,
+    })
+  }
+
+  fn binding(&self) -> Option<(u64, String)> {
+    if !filing_link_active(
+      self.revision,
+      crate::account::link_revision(),
+      crate::account::reconnect_needed(),
+    ) {
+      return None;
+    }
+    crate::transcribe_history::filing_binding(&self.app).ok()
+  }
+
+  pub fn current(&self) -> bool {
+    self.binding().as_ref() == Some(&self.owner)
+  }
+}
+
 /// Saves a transcribed recording to a matter for the dictation account,
 /// whose lease is held until the reply has been read. Returns the reply.
 pub(crate) async fn save_transcript(
-  app: &AppHandle,
+  filing: &TranscriptFiling,
   body: &impl Serialize,
   failure: &'static str,
 ) -> Result<Vec<u8>, String> {
   post_for_account(
-    app,
+    filing,
     transcripts_path(),
     body,
     Duration::from_secs(60),
@@ -1171,12 +1210,12 @@ pub(crate) async fn save_transcript(
 /// Finalizes the recording uploaded into a transcript's folder, for the
 /// dictation account. Returns the reply.
 pub(crate) async fn finalize_transcript_audio(
-  app: &AppHandle,
+  filing: &TranscriptFiling,
   body: &impl Serialize,
   failure: &'static str,
 ) -> Result<Vec<u8>, String> {
   post_for_account(
-    app,
+    filing,
     &contract().transcript_audio_path,
     body,
     AUDIO_FINALIZE_TIMEOUT,
@@ -1186,19 +1225,20 @@ pub(crate) async fn finalize_transcript_audio(
 }
 
 async fn post_for_account(
-  app: &AppHandle,
+  filing: &TranscriptFiling,
   path: &str,
   body: &impl Serialize,
   timeout: Duration,
   failure: &'static str,
 ) -> Result<Vec<u8>, String> {
-  let account = dictation_account(app).await?;
+  let account = dictation_account(&filing.app).await?;
+  let current = filing.binding().ok_or(failure)?;
   let client = DesktopHttpClient::new(HttpClientOptions {
     redirect: reqwest::redirect::Policy::none(),
     timeout: Some(timeout),
   })
   .map_err(request_cause_logged(failure))?;
-  let response = save_request(&account, &client, path, body)?
+  let response = save_request(&filing.owner, &current, &account, &client, path, body)?
     .send()
     .await
     .map_err(request_cause_logged(failure))?;
@@ -1217,11 +1257,16 @@ async fn post_for_account(
 }
 
 fn save_request(
+  owner: &(u64, String),
+  current: &(u64, String),
   account: &AccountRequest,
   client: &DesktopHttpClient,
   path: &str,
   body: &impl Serialize,
 ) -> Result<crate::http_client::DeviceProofRequest, String> {
+  if owner != current || account.local_data_namespace() != owner.1 {
+    return Err("the transcript account changed".to_owned());
+  }
   crate::http_client::device_proof_request(
     client
       .post(format!("{}{}", account.api_base_url, path))
@@ -1416,6 +1461,68 @@ mod tests {
         }
       })
       .collect()
+  }
+
+  #[test]
+  fn reconnect_allows_a_new_press_without_restarting_an_old_upload() {
+    assert!(filing_link_active(5, 5, false));
+    assert!(!filing_link_active(5, 5, true));
+    assert!(!filing_link_active(5, 6, false));
+    assert!(filing_link_active(6, 6, false));
+  }
+
+  #[tokio::test]
+  async fn transcript_filing_checks_the_original_account_before_each_signed_request() {
+    fn linked(server: &str, user: &str, org: &str) -> crate::account::LinkedAccount {
+      serde_json::from_value(serde_json::json!({
+        "apiBaseUrl":server, "webOrigin":"https://example.test",
+        "account":{"email":"sample@example.test","verifiedAt":"2026-01-01T00:00:00Z"},
+        "identity":{"userId":user,"organizationId":org},
+        "credential":{"key":"sample","expiresAt":"2099-01-01T00:00:00Z"}
+      }))
+      .unwrap()
+    }
+    let server = "https://first.example.test";
+    let original = (7, linked(server, "one", "firm").local_data_namespace());
+    let client = DesktopHttpClient::new(HttpClientOptions::default()).unwrap();
+    // Model the lease obtained after hashing or uploading. No requests are sent.
+    for (generation, account, allowed) in [
+      (7, linked(server, "one", "firm"), true),
+      (8, linked(server, "two", "firm"), false),
+      (8, linked(server, "one", "other"), false),
+      (
+        8,
+        linked("https://other.example.test", "one", "firm"),
+        false,
+      ),
+      (9, linked(server, "one", "firm"), false),
+    ] {
+      let lease = AccountRequest::fixture(account).await;
+      let current = (generation, lease.local_data_namespace());
+      assert_eq!(current == original, allowed);
+      for path in [transcripts_path(), &contract().transcript_audio_path] {
+        let request = save_request(
+          &original,
+          &current,
+          &lease,
+          &client,
+          path,
+          &serde_json::json!({}),
+        );
+        assert_eq!(request.is_ok(), allowed);
+        // The account lease may already differ while a previous decision
+        // is still installed. Check it independently of the generation.
+        let stale = save_request(
+          &original,
+          &original,
+          &lease,
+          &client,
+          path,
+          &serde_json::json!({}),
+        );
+        assert_eq!(stale.is_ok(), lease.local_data_namespace() == original.1);
+      }
+    }
   }
 
   fn models_fixture(default: Option<&str>) -> CloudModels {

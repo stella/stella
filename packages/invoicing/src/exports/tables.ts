@@ -23,14 +23,32 @@ import {
   variableSymbolOf,
 } from "./record";
 
-/** A spreadsheet cell: text, a plain number, or an amount in its currency. */
+/** A spreadsheet cell: text, a plain number, a decimal quantity, or an amount in its currency. */
 export type InvoiceTableCell =
   | { type: "text"; value: string }
   | { type: "number"; value: number }
+  | { type: "quantity"; value: string | null }
   | { type: "amount"; amountMinor: number; currency: string };
 
 // A numeric Excel cell carries at most 15 significant decimal digits.
 const EXCEL_PRECISION = 15;
+
+/** Compare with the stored decimal before either JS or Excel can round it. */
+export const invoiceWorkbookQuantity = (
+  cell: Extract<InvoiceTableCell, { type: "quantity" }>,
+) => {
+  const displayValue = quantityText(cell.value);
+  const value = Number(displayValue);
+  const fractionDigits = Number.isInteger(value) ? 0 : 4;
+  if (
+    !Number.isFinite(value) ||
+    quantityText(value.toPrecision(EXCEL_PRECISION)) !== displayValue ||
+    quantityText(value.toFixed(fractionDigits)) !== displayValue
+  ) {
+    return null;
+  }
+  return { value, displayValue, currency: null, fractionDigits };
+};
 
 /** Return a numeric workbook cell only if the currency amount round-trips
  * at both workbook precision and the displayed number of decimal places. */
@@ -532,7 +550,7 @@ export const buildInvoiceLinesTable = (
         numberCell(index + 1),
         textCell(line.date),
         textCell(line.description),
-        numberCell(Number(quantityText(line.quantity))),
+        { type: "quantity", value: line.quantity },
         textCell(line.unit),
         amountCell(line.unitPriceMinor ?? line.netAmountMinor, record.currency),
         numberCell(effectiveVatRateBps(line) / 100),

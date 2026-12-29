@@ -339,7 +339,12 @@ describe("what the window may start", () => {
                 native.job = false;
                 break;
               case "endSession":
-                if (native.job || desk.getSnapshot().phase !== "session") {
+                if (
+                  native.job ||
+                  // The view that ends a live recording opens on its answer.
+                  wire.live === "started" ||
+                  desk.getSnapshot().phase !== "session"
+                ) {
                   break;
                 }
                 while (wire.announced.length > 0) {

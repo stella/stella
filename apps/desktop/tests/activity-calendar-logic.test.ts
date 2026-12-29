@@ -814,6 +814,66 @@ describe("worked minutes", () => {
             }
           },
         ),
+        {
+          examples: [
+            // A stretch around an entry already made: the minutes its segments
+            // claim are not its own time rounded.
+            [
+              [
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 1.0783430923073583,
+                  matterId: "lease",
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 0.636573572324803,
+                  matterId: "lease",
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 0.17114091137362455,
+                  matterId: undefined,
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 0.09361141967055142,
+                  matterId: "lease",
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 0.09637067878297345,
+                  matterId: "services",
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 0.13421032350618337,
+                  matterId: "lease",
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 0.9676993776764944,
+                  matterId: "elsewhere",
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 4.879300622323505,
+                  matterId: "lease",
+                },
+              ],
+              [[3, 1]],
+              "none",
+            ],
+          ],
+        },
       );
     },
     propertyTestTimeout(10_000),

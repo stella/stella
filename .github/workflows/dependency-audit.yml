@@ -83,15 +83,20 @@ jobs:
         timeout-minutes: 10
         uses: ./.github/actions/cargo-deny
 
-      # The cache keeps each fetch incremental; the newest entry is restored and
-      # a fresh one saved, so the check still reads a current database.
+      # The cache only keeps the fetch below incremental. That fetch always
+      # updates the database, so one saved copy a day is enough.
+      - name: Name the advisory database of the day
+        id: advisory-day
+        run: echo "key=cargo-advisory-db-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
       - name: Restore advisory database
+        id: advisories
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/advisory-dbs
             ~/.cargo/registry/index
-          key: cargo-advisory-db-${{ github.run_id }}
+          key: ${{ steps.advisory-day.outputs.key }}
           restore-keys: cargo-advisory-db-
 
       # Offline metadata needs every dependency's manifest; the crate archives
@@ -123,13 +128,13 @@ jobs:
           key: ${{ steps.crates.outputs.cache-primary-key }}
 
       - name: Save advisory database
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.advisories.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/advisory-dbs
             ~/.cargo/registry/index
-          key: cargo-advisory-db-${{ github.run_id }}
+          key: ${{ steps.advisories.outputs.cache-primary-key }}
 
       - name: Desktop advisories
         run: cargo deny --offline --manifest-path apps/desktop/src-tauri/Cargo.toml check --config apps/desktop/src-tauri/deny.toml --hide-inclusion-graph advisories

@@ -408,6 +408,7 @@ export const ENUM_COLUMN_ROLES = {
     failure_reason: ATTRIBUTE,
   },
   desktop_edit_sessions: {
+    close_reason: ATTRIBUTE,
     entity_feature_gate: ATTRIBUTE,
     file_type: ATTRIBUTE,
     on_expiry: ATTRIBUTE,

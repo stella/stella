@@ -737,8 +737,7 @@
       "decision": "Otsus",
       "decisionFailed": "Otsust ei õnnestunud salvestada",
       "decisions": {
-        "accepted": "Aktsepteeritud",
-        "dismissed": "Kõrvale jäetud"
+        "accepted": "Aktsepteeritud"
       },
       "dismissFinding": "Sobib nii",
       "documentChanged": "See dokument on pärast seda ülevaatust muutunud.",
