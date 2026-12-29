@@ -7,7 +7,10 @@ import { getAuthIssuerUrl } from "@/api/lib/auth/auth-paths";
 import type { SafeId } from "@/api/lib/branded-types";
 import { requireSessionCredentialIssuer } from "@/api/lib/synthetic-principal/credential-policy";
 import {
+  AGENT_RUN_PLACE,
+  AGENT_RUN_PLACE_CLAIM,
   AGENT_RUN_TOKEN_PURPOSE,
+  type AgentRunPlace,
   getMcpResourceUrl,
   MCP_OAUTH_SCOPES,
   type McpOAuthScope,
@@ -23,7 +26,9 @@ import {
  *
  * It is signed by the same key the MCP server already verifies via JWKS, so the
  * MCP verification path (`authenticateMcpRequest`) accepts it UNCHANGED — no
- * second auth path, no new attack surface on the verifier.
+ * second auth path, no new attack surface on the verifier. The token of a run
+ * on a member's computer is good while that run is open, which admission reads
+ * for each request (`admitMcpSession`).
  *
  * Signing goes through `auth.api.signJWT`, a server-only better-auth endpoint
  * (never reachable over HTTP), so minting happens only where the API has
@@ -32,10 +37,10 @@ import {
 
 /**
  * `desktop_chat` is a run a chat turn started on the member's computer: the
- * server holds its record and its chat. A sandbox run and a second opinion
- * are `standalone`.
+ * server holds its record and its chat. A second opinion, which runs there
+ * without a chat, is `standalone`. A `sandbox` run works beside the API.
  */
-export type AgentRunKind = "desktop_chat" | "standalone";
+export type AgentRunKind = "desktop_chat" | "standalone" | "sandbox";
 
 /**
  * Least-privilege scopes for an agent run: read/search + the write surfaces a
@@ -104,6 +109,7 @@ export const agentRunScopes = (
         (scope) => AGENT_RUN_SCOPE_DISPOSITION[scope] !== "excluded",
       );
     case "standalone":
+    case "sandbox":
       return AGENT_RUN_DEFAULT_SCOPES;
     default:
       kind satisfies never;
@@ -125,9 +131,11 @@ export type AgentRunTokenClaims = {
   run_id: string;
   workspace_ids: string[];
   purpose: typeof AGENT_RUN_TOKEN_PURPOSE;
+  [AGENT_RUN_PLACE_CLAIM]: AgentRunPlace;
 };
 
 type BuildAgentRunTokenClaimsInput = {
+  place: AgentRunPlace;
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
   runId: string;
@@ -144,6 +152,7 @@ type BuildAgentRunTokenClaimsInput = {
  * testable. `mintAgentRunToken` supplies audience/issuer/time and signs.
  */
 export const buildAgentRunTokenClaims = ({
+  place,
   userId,
   organizationId,
   runId,
@@ -164,6 +173,7 @@ export const buildAgentRunTokenClaims = ({
   run_id: runId,
   workspace_ids: [...workspaceIds],
   purpose: AGENT_RUN_TOKEN_PURPOSE,
+  [AGENT_RUN_PLACE_CLAIM]: place,
 });
 
 export type MintAgentRunTokenInput = {
@@ -188,6 +198,10 @@ export const mintAgentRunToken = async (
     Temporal.Now.instant().epochMilliseconds / 1000,
   );
   const claims = buildAgentRunTokenClaims({
+    place:
+      input.kind === "sandbox"
+        ? AGENT_RUN_PLACE.sandbox
+        : AGENT_RUN_PLACE.computer,
     userId: input.userId,
     organizationId: input.organizationId,
     runId: input.runId,

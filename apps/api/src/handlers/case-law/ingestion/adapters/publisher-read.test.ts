@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BodyLengthMismatchError,
@@ -449,7 +449,7 @@ describe("readPublisherBytes", () => {
 test("no publisher status other than 404 and 410 reads as an absence, and only 401, 403 and 451 as a refusal", async () => {
   await assertProperty(
     "no publisher status other than 404 and 410 reads as an absence, and only 401, 403 and 451 as a refusal",
-    fc.asyncProperty(
+    fc.property(
       fc.oneof(
         fc.integer({ min: 200, max: 599 }).filter((status) => status !== 429),
         fc.constantFrom(204, 401, 403, 404, 410, 451),

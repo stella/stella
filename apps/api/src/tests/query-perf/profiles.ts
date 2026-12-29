@@ -10,6 +10,7 @@ export type QueryPerfProfileId =
   | "calendar"
   | "citation_window"
   | "corpus"
+  | "coverage"
   | "global_search"
   | "account_deletion"
   | "owed_work"

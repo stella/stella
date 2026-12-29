@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { readTrackedLine } from "@stll/case-law-parsers/court-pdf-text";
 import type { PdfTextLine } from "@stll/case-law-parsers/court-pdf-text";
@@ -187,13 +187,13 @@ describe("readTrackedLine", () => {
     expect(readTrackedLine(input)).toBe(input);
   });
 
-  test("leaves a line alone when no space is drawn over a letter", () => {
+  test("leaves a line alone when no space is drawn over a letter", async () => {
     const glyph = fc.record({
       blank: fc.boolean(),
       width: fc.double({ min: 1, max: 10, noNaN: true }),
       advance: fc.double({ min: 0, max: 8, noNaN: true }),
     });
-    assertProperty(
+    await assertProperty(
       "leaves a line alone when no space is drawn over a letter",
       fc.property(fc.array(glyph, { maxLength: 24 }), (shapes) => {
         let x = 0;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { statuteCitedBySchema } from "@stll/api-contract/statute-citation-tracking";
@@ -108,8 +108,8 @@ const citingItem = (text: string) =>
     { items: unknown[] }
   >["items"][number];
 
-test("public decision provision previews bound serialized Unicode and disclose display truncation", () => {
-  assertProperty(
+test("public decision provision previews bound serialized Unicode and disclose display truncation", async () => {
+  await assertProperty(
     "public decision provision previews bound serialized Unicode and disclose display truncation",
     fc.property(unicode, (part) => {
       const text = part.repeat(16_385);
@@ -192,8 +192,8 @@ test("a preview cut before its missing words still says that words are missing",
   expect(preview.truncated).toBe(true);
 });
 
-test("public provision citing decisions bound serialized Unicode and retain withheld excerpts", () => {
-  assertProperty(
+test("public provision citing decisions bound serialized Unicode and retain withheld excerpts", async () => {
+  await assertProperty(
     "public provision citing decisions bound serialized Unicode and retain withheld excerpts",
     fc.property(unicode, (part) => {
       const text = part.repeat(16_385);
@@ -218,8 +218,8 @@ test("public provision citing decisions bound serialized Unicode and retain with
   );
 });
 
-test("public provision citation counts bound serialized Unicode anchors", () => {
-  assertProperty(
+test("public provision citation counts bound serialized Unicode anchors", async () => {
+  await assertProperty(
     "public provision citation counts bound serialized Unicode anchors",
     fc.property(unicode, (part) => {
       const input = {

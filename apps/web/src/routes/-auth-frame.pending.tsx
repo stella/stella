@@ -5,7 +5,7 @@ import { BRAND_CLAIM } from "@stll/brand/claim";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { GlobeIcon, MonitorIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
-import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { StellaWordmark } from "@stll/ui/stella-wordmark";
 import { useScreenHeight } from "@stll/ui/use-screen-height";
 
 import {
@@ -53,7 +53,7 @@ export const AuthFrameShell = ({
   children,
   note,
   pickers,
-  wordmark: Wordmark = StellaWordmarkLatin,
+  wordmark: Wordmark = StellaWordmark,
 }: {
   children: ReactNode;
   note?: ReactNode;
@@ -87,9 +87,12 @@ export const AuthFrameShell = ({
             <PendingText barClassName="w-64" id="auth.subtitle" />
           </p>
         </div>
+        {/* Scrolls on its own only beside the tagline. Below `lg` the page
+            scrolls: a second scroller there takes the swipe, and the answers
+            stay out of reach under the browser's toolbar. */}
         <ScrollArea
           axis="vertical"
-          className="lg:col-start-2 lg:row-span-2 lg:row-start-1"
+          className="lg:col-start-2 lg:row-span-2 lg:row-start-1 max-lg:[&>[data-slot=scroll-area-scrollbar]]:hidden max-lg:[&>[data-slot=scroll-area-viewport]]:overflow-visible!"
         >
           <div className="flex w-full min-w-0 justify-center pt-(--auth-step-anchor) lg:min-h-full lg:items-start">
             {children}

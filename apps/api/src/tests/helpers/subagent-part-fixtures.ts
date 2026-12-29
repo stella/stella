@@ -26,8 +26,12 @@ export const SUBAGENT_PARENT_CALL_ID = "call-browse-1";
 const PAGE_FILLER_LENGTH = BROWSER_CONTROL_LIMITS.pageTextChars - 40;
 const PAGE_FILLER = "ž".repeat(PAGE_FILLER_LENGTH);
 
-/** A page snapshot whose text names `label`, so a stored copy is findable. */
-export const pageResult = (label: string): BrowserControlResult =>
+/** A page snapshot whose text names `label`, so a stored copy is findable, or
+ *  is the `text` it is given. */
+export const pageResult = (
+  label: string,
+  text = `Stránka ${label} ${PAGE_FILLER}`,
+): BrowserControlResult =>
   v.parse(browserControlResultSchema, {
     protocolVersion: BROWSER_CONTROL_PROTOCOL_VERSION,
     snapshot: {
@@ -38,7 +42,7 @@ export const pageResult = (label: string): BrowserControlResult =>
       revision: `rev-${label}`,
       tabId: 7,
       tabs: [{ active: true, tabId: 7, url: `https://example.cz/${label}` }],
-      text: `Stránka ${label} ${PAGE_FILLER}`,
+      text,
       title: `Page ${label}`,
       url: `https://example.cz/${label}`,
       window: {

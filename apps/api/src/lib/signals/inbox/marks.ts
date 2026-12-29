@@ -33,20 +33,28 @@ import { signalVisibilityCondition } from "@/api/lib/signals/read";
  * One row of the Inbox. Each kind has its own key: the check that a request
  * names only visible records reads the kind of an ID from its schema.
  */
-export const inboxItemRefSchema = v.variant("type", [
-  v.strictObject({
+export const INBOX_ITEM_REF_ENTRIES = {
+  [INBOX_ITEM_TYPE.TASK]: {
     type: v.literal(INBOX_ITEM_TYPE.TASK),
     taskId: resourceIdSchema("entity"),
-  }),
-  v.strictObject({
+  },
+  [INBOX_ITEM_TYPE.SIGNAL]: {
     type: v.literal(INBOX_ITEM_TYPE.SIGNAL),
     signalId: resourceIdSchema("signal"),
-  }),
+  },
+} as const;
+export const inboxItemRefSchema = v.variant("type", [
+  v.strictObject(INBOX_ITEM_REF_ENTRIES[INBOX_ITEM_TYPE.TASK]),
+  v.strictObject(INBOX_ITEM_REF_ENTRIES[INBOX_ITEM_TYPE.SIGNAL]),
 ]);
 export type InboxItemRef = v.InferOutput<typeof inboxItemRefSchema>;
 
 export const itemId = (item: InboxItemRef) =>
   item.type === INBOX_ITEM_TYPE.TASK ? item.taskId : item.signalId;
+
+/** The row of `item` among those `INBOX_ITEM_COLUMNS` is selected from. */
+export const isInboxItem = (item: InboxItemRef) =>
+  sql`${INBOX_ITEM_COLUMNS.type} = ${item.type} AND ${INBOX_ITEM_COLUMNS.id} = ${itemId(item)}::uuid`;
 
 export const inboxItemNotFound = () =>
   new HandlerError({
@@ -68,9 +76,7 @@ export const waitingItem = async (
       finishable: INBOX_ITEM_COLUMNS.finishable,
     })
     .from(waitingInboxItems(reader))
-    .where(
-      sql`${INBOX_ITEM_COLUMNS.type} = ${item.type} AND ${INBOX_ITEM_COLUMNS.id} = ${itemId(item)}::uuid`,
-    )
+    .where(isInboxItem(item))
     .limit(1);
   return row ?? null;
 };

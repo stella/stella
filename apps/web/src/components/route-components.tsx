@@ -57,64 +57,93 @@ type DefaultErrorComponentProps = ErrorComponentProps & {
   className?: string;
 };
 
-/** Max number of automatic recovery attempts before
- *  falling back to the manual "Try again" button.
- *  Module-scoped so the counter survives error boundary
- *  remounts (which re-create the component instance). */
-const AUTO_RETRY_LIMIT = 5;
-const AUTO_RETRY_DELAY_MS = 3000;
+/** How often a failure that may pass by itself is retried before the person is
+ *  left with "Try again". A cancelled read was dropped by a newer one, so the
+ *  next attempt usually finds the answer and need not wait for a connection. */
+const AUTO_RETRY = {
+  network: { limit: 5, delayMs: 3000 },
+  cancelled: { limit: 3, delayMs: 250 },
+} as const;
+
+type PassingFailure = keyof typeof AUTO_RETRY;
+
 /** A retried loader takes the error page away until it answers. A page that
  *  stays away this long has recovered, and its next failure starts over. */
 const RECOVERED_AFTER_MS = 30_000;
 const PENDING_ERROR_REFERENCE = "—";
-let networkRetryCount = 0;
+const NO_AUTO_RETRIES: Readonly<Record<PassingFailure, number>> = {
+  network: 0,
+  cancelled: 0,
+};
+/** Module-scoped so the counts survive error boundary remounts (which
+ *  re-create the component instance). */
+let autoRetryCounts = NO_AUTO_RETRIES;
 let recoveredTimer: ReturnType<typeof setTimeout> | undefined;
 
-type UseNetworkRetryOptions = {
-  networkError: boolean;
+type UseAutoRetryOptions = {
+  /** `undefined` for a failure that no retry clears. */
+  failure: PassingFailure | undefined;
+  /** Whether a retry, automatic or not, is running now. */
+  isRetrying: boolean;
   retry: () => void;
 };
 
-/** Drive the auto-retry lifecycle for transient network errors, and say
- *  whether every automatic retry is used up.
- *  - Resets the module-scoped counter when the error is cleared
+/** Drive the auto-retry lifecycle for failures that may pass by themselves,
+ *  and say whether every automatic retry has run without clearing the error.
+ *  - Resets the module-scoped counters when the error is cleared
  *    or the component stays unmounted (i.e. recovery succeeded).
- *  - Schedules a single delayed retry per render where the error
- *    is still network-shaped and the counter is below the limit.
- *  - Cleans up the pending timer on unmount or when the network
- *    flag flips, so a stale retry never fires after recovery.
- *  A retry is pending exactly while the error is network-shaped and the
- *  counter is below the limit, so that is read off the counter at render
- *  rather than kept as state the effect writes. */
-const useNetworkRetry = ({
-  networkError,
+ *  - Schedules one delayed retry whenever none is running, the error may
+ *    still pass and the counter is below its limit. A retry counts when it
+ *    runs, so scheduling it again spends nothing.
+ *  - Cleans up the pending timer on unmount or when the failure
+ *    changes, so a stale retry never fires after recovery. */
+const useAutoRetry = ({
+  failure,
+  isRetrying,
   retry,
-}: UseNetworkRetryOptions): boolean => {
+}: UseAutoRetryOptions): boolean => {
+  const runRetry = useLatestCallback(retry);
+
   useExternalSyncEffect(() => {
-    if (!networkError) {
-      networkRetryCount = 0;
+    if (failure === undefined) {
+      autoRetryCounts = NO_AUTO_RETRIES;
       return undefined;
     }
 
-    if (networkRetryCount >= AUTO_RETRY_LIMIT) {
+    const { delayMs, limit } = AUTO_RETRY[failure];
+    const count = autoRetryCounts[failure];
+    if (isRetrying || count >= limit) {
       return undefined;
     }
 
-    networkRetryCount += 1;
-    const timer = setTimeout(retry, AUTO_RETRY_DELAY_MS);
+    const timer = setTimeout(() => {
+      autoRetryCounts = { ...autoRetryCounts, [failure]: count + 1 };
+      runRetry();
+    }, delayMs);
     return () => clearTimeout(timer);
-  }, [networkError, retry]);
+  }, [failure, isRetrying, runRetry]);
 
   useMountEffect(() => {
     clearTimeout(recoveredTimer);
     return () => {
       recoveredTimer = setTimeout(() => {
-        networkRetryCount = 0;
+        autoRetryCounts = NO_AUTO_RETRIES;
       }, RECOVERED_AFTER_MS);
     };
   });
 
-  return networkError && networkRetryCount >= AUTO_RETRY_LIMIT;
+  return (
+    failure !== undefined &&
+    !isRetrying &&
+    autoRetryCounts[failure] >= AUTO_RETRY[failure].limit
+  );
+};
+
+const passingFailureOf = (error: unknown): PassingFailure | undefined => {
+  if (error instanceof CancelledError) {
+    return "cancelled";
+  }
+  return isNetworkError(error) ? "network" : undefined;
 };
 
 /**
@@ -174,10 +203,11 @@ const RouteErrorDetails = ({
   });
   const queryClient = useQueryClient();
   const [isPending, startTransition] = useTransition();
-  const isCancelledError = error instanceof CancelledError;
+  // The error page stays, with its reference, while its own retry runs.
+  const [retriedFromErrorPage, setRetriedFromErrorPage] = useState(false);
   const showUnauthorizedError =
     isUnauthorizedError(error) || isMemberError(error);
-  const networkError = isNetworkError(error);
+  const failure = passingFailureOf(error);
 
   const retryErroredQueries = () => {
     startTransition(async () => {
@@ -204,23 +234,24 @@ const RouteErrorDetails = ({
       } else {
         reset();
       }
-      // Don't reset networkRetryCount here. If the error
+      // Don't reset autoRetryCounts here. If the error
       // persists, the error boundary re-catches and the
-      // counter keeps accumulating toward AUTO_RETRY_LIMIT.
-      // The counter resets when a non-network error occurs
+      // counter keeps accumulating toward its limit.
+      // The counter resets when another kind of error occurs
       // or when recovery succeeds (component unmounts).
     });
   };
 
-  const retriesExhausted = useNetworkRetry({
-    networkError,
+  const retriesExhausted = useAutoRetry({
+    failure,
+    isRetrying: isPending,
     retry: retryErroredQueries,
   });
 
   // Capture exhausted network failures. Unexpected errors are captured by
   // their recovery panel so the visible support reference can be attached.
   useExternalSyncEffect(() => {
-    if (showUnauthorizedError || isCancelledError || !networkError) {
+    if (showUnauthorizedError || failure !== "network") {
       return;
     }
 
@@ -236,8 +267,7 @@ const RouteErrorDetails = ({
     error,
     analytics,
     showUnauthorizedError,
-    networkError,
-    isCancelledError,
+    failure,
     retriesExhausted,
     routeTemplate,
   ]);
@@ -263,7 +293,26 @@ const RouteErrorDetails = ({
     return <UnauthorizedError />;
   }
 
-  if (networkError) {
+  if (failure === "cancelled" && !retriesExhausted && !retriedFromErrorPage) {
+    return (
+      <MessagePage
+        actions={
+          <Button
+            disabled={isPending}
+            disabledReason={t("common.retrying")}
+            onClick={retryErroredQueries}
+          >
+            {t("common.tryAgain")}
+          </Button>
+        }
+        className={className}
+        description={t("common.retrying")}
+        title={t("common.loading")}
+      />
+    );
+  }
+
+  if (failure === "network") {
     return (
       <MessagePage
         actions={
@@ -277,7 +326,7 @@ const RouteErrorDetails = ({
         }
         className={className}
         description={
-          retriesExhausted && !isPending
+          retriesExhausted
             ? t("common.reconnectFailed")
             : t("common.reconnecting")
         }
@@ -291,7 +340,10 @@ const RouteErrorDetails = ({
       className={className}
       error={error}
       isPending={isPending}
-      retry={retryErroredQueries}
+      retry={() => {
+        setRetriedFromErrorPage(true);
+        retryErroredQueries();
+      }}
     />
   );
 };

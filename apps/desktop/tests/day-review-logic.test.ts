@@ -96,6 +96,35 @@ const review = (
   });
 
 describe("local matter day review", () => {
+  test("closed ranges stay recorded without being offered or counted as saved", () => {
+    for (const matterId of ["a", null]) {
+      const day = matchDay({
+        segments: timedSegments([segment(0, 900, "", matterId)]),
+        candidates,
+        resolved: [],
+        learning: EMPTY_MATTER_LEARNING,
+        nowMs: NOW_MS,
+        captureDetails: false,
+        manualAssignments: [],
+        draftedEntries: [],
+        closedRanges: [
+          { start: at(300), end: at(540) },
+          { start: at(480), end: at(600) },
+        ],
+      });
+      expect(day.groups.reduce((sum, row) => sum + row.durationMs, 0)).toBe(
+        600_000,
+      );
+      expect(day.segments.every((piece) => !piece.drafted)).toBe(true);
+      expect(
+        day.segments
+          .filter((piece) => piece.unconfirmed)
+          .reduce((sum, piece) => sum + piece.endMs - piece.startMs, 0),
+      ).toBe(300_000);
+      expect(day.groups.flatMap((row) => row.slivers)).toEqual([]);
+    }
+  });
+
   test("recorded matter IDs outside the candidate shortlist never become heuristic matches", () => {
     for (const captureDetails of [false, true]) {
       const result = review(
@@ -724,7 +753,7 @@ describe("local matter day review", () => {
     ]);
   });
 
-  test("no suggestion ever names a matter outside the accessible set of the same read", () => {
+  test("no suggestion ever names a matter outside the accessible set of the same read", async () => {
     const pool = ["a", "b", "c", "d", "e"].map((id, index) => ({
       ...ALPHA,
       id,
@@ -761,7 +790,7 @@ describe("local matter day review", () => {
       matterId: fc.option(pooledId, { nil: null }),
       title: windowTitle,
     });
-    assertProperty(
+    await assertProperty(
       "no suggestion ever names a matter outside the accessible set of the same read",
       fc.property(
         fc.array(standing, { minLength: pool.length, maxLength: pool.length }),
@@ -1080,8 +1109,8 @@ describe("time recorded elsewhere on a suggestion's matter", () => {
     ).toEqual({ type: "unknown" });
   });
 
-  test("this computer's own entries never add to the warning", () => {
-    assertProperty(
+  test("this computer's own entries never add to the warning", async () => {
+    await assertProperty(
       "this computer's own entries never add to the warning",
       fc.property(
         fc.uniqueArray(
@@ -1232,14 +1261,14 @@ describe("work no matter claimed, as pieces of work", () => {
     ).toBe(29);
   });
 
-  test("the day's rows claim its recorded minutes once: matched or not, brief or not", () => {
+  test("the day's rows claim its recorded minutes once: matched or not, brief or not", async () => {
     const stretch = fc.record({
       gap: fc.integer({ min: 0, max: 400 }),
       seconds: fc.integer({ min: 1, max: 900 }),
       kind: fc.constantFrom("window", "matter", "app"),
       which: fc.integer({ min: 0, max: 2 }),
     });
-    assertProperty(
+    await assertProperty(
       "the day's rows claim its recorded minutes once: matched or not, brief or not",
       fc.property(fc.array(stretch, { maxLength: 30 }), (stretches) => {
         let second = 0;
@@ -1264,17 +1293,33 @@ describe("work no matter claimed, as pieces of work", () => {
         );
         expect(claimed).toBe(Math.floor(recordedSeconds / 60));
       }),
+      {
+        examples: [
+          [
+            [
+              { gap: 0, seconds: 331, kind: "window", which: 0 },
+              { gap: 120, seconds: 593, kind: "window", which: 0 },
+              { gap: 74, seconds: 340, kind: "window", which: 0 },
+              { gap: 294, seconds: 882, kind: "window", which: 0 },
+              { gap: 198, seconds: 875, kind: "window", which: 0 },
+              { gap: 138, seconds: 656, kind: "window", which: 0 },
+              { gap: 0, seconds: 821, kind: "window", which: 0 },
+              { gap: 0, seconds: 1, kind: "window", which: 0 },
+            ],
+          ],
+        ],
+      },
     );
   });
 
-  test("no recorded work is ever dropped: each stretch is in exactly one row", () => {
+  test("no recorded work is ever dropped: each stretch is in exactly one row", async () => {
     const stretch = fc.record({
       gap: fc.integer({ min: 0, max: 8 }),
       length: fc.integer({ min: 1, max: 25 }),
       kind: fc.constantFrom("document", "window", "call", "matter", "app"),
       which: fc.integer({ min: 0, max: 2 }),
     });
-    assertProperty(
+    await assertProperty(
       "no recorded work is ever dropped: each stretch is in exactly one row",
       fc.property(fc.array(stretch, { maxLength: 30 }), (stretches) => {
         let minute = 0;
@@ -1367,8 +1412,8 @@ describe("the day line", () => {
     expect(line.timesheet).toEqual({ type: "failed" });
   });
 
-  test("its parts never exceed what holds them", () => {
-    assertProperty(
+  test("its parts never exceed what holds them", async () => {
+    await assertProperty(
       "its parts never exceed what holds them",
       fc.property(
         fc.array(

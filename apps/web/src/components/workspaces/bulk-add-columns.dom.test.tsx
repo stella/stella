@@ -76,7 +76,11 @@ test("member can change a manual bulk draft's content type and save while AI dra
         request.method === "POST" &&
         path.endsWith("/chat/skill-availability")
       ) {
-        return Response.json({ unavailable: [] });
+        return Response.json({
+          unavailable: [],
+          unavailableHere: [],
+          catalogIds: [],
+        });
       }
       unexpectedRequests.push(`${request.method} ${path}`);
       return Response.json(

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -19,6 +19,9 @@ import {
   settingsRowIds,
   SettingsSection,
 } from "@stll/ui/settings";
+
+import { CleanupNotice } from "./DictationCleanupPlace";
+import { DictationDetail } from "./DictationDetail";
 
 const APP_KINDS = [
   "email",
@@ -65,11 +68,13 @@ const targetKey = (target: DictationAppTarget): string =>
  * whether the native side stored the new list.
  */
 export const DictationAppSettings = ({
+  cloudOnlyForApps,
   languages,
   onChange,
   recentApps,
   settings,
 }: {
+  cloudOnlyForApps: boolean;
   /** The languages the speech model lists. */
   languages: readonly string[];
   onChange: (settings: DictationAppSetting[]) => Promise<boolean>;
@@ -101,18 +106,29 @@ export const DictationAppSettings = ({
     settings.map((setting, at) => (at === index ? next : setting));
 
   return (
-    <SettingsSection title={t("group")}>
+    <SettingsSection aria-label={t("group")}>
       <SettingsRow
-        description={t("description")}
         footer={
-          failed ? (
-            <p className="text-destructive-foreground text-xs" role="alert">
-              {t("failed")}
-            </p>
-          ) : null
+          <>
+            {cloudOnlyForApps &&
+              settings.some(({ cleanup }) => cleanup === "on") && (
+                <CleanupNotice route="appCloud" />
+              )}
+            {failed && (
+              <p className="text-destructive-foreground text-xs" role="alert">
+                {t("failed")}
+              </p>
+            )}
+          </>
         }
         id={ROW_ID}
-        title={t("title")}
+        title={
+          <DictationDetail
+            title={t("title")}
+            detail={t("description")}
+            descriptionId={ids.description}
+          />
+        }
       >
         {addable.length > 0 && (
           <Select<string | null>
@@ -129,7 +145,11 @@ export const DictationAppSettings = ({
             }}
             value={null}
           >
-            <SelectTrigger aria-labelledby={ids.label} className="w-44">
+            <SelectTrigger
+              aria-describedby={ids.description}
+              aria-labelledby={ids.label}
+              className="w-44"
+            >
               <SelectValue placeholder={t("add")} />
             </SelectTrigger>
             <SelectPopup>
@@ -201,6 +221,11 @@ const DictationAppSettingRow = ({
 }) => {
   const t = useTranslations("dictation.perApp");
   const tLanguage = useTranslations("dictation.language");
+  const tGroups = useTranslations("dictation.groups");
+  const cleanupId = useId();
+  const languageId = useId();
+  const rowId = useId();
+  const rowLabel = settingsRowIds(rowId).label;
   const cleanupLabels = {
     [DEFAULT]: t("cleanup.default"),
     off: t("cleanup.off"),
@@ -215,74 +240,87 @@ const DictationAppSettingRow = ({
       : displayLanguageName(value);
   };
   const languageItems = [DEFAULT, AUTOMATIC_LANGUAGE, ...languages];
+  const selectedLanguage =
+    setting.language !== null && languageItems.includes(setting.language)
+      ? setting.language
+      : DEFAULT;
 
   return (
     <SettingsRow
       depth="nested"
-      id={`dictation-app-${targetKey(setting.target)}`}
+      id={rowId}
       title={name}
+      footer={
+        <div className="grid grid-cols-2 items-end gap-2">
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="text-muted-foreground text-xs" id={cleanupId}>
+              {tGroups("cleanup")}
+            </span>
+            <Select<string>
+              onValueChange={(value) => {
+                onChange({
+                  ...setting,
+                  cleanup: value === "on" || value === "off" ? value : null,
+                });
+              }}
+              value={setting.cleanup ?? DEFAULT}
+            >
+              <SelectTrigger
+                aria-labelledby={`${cleanupId} ${rowLabel}`}
+                className="w-full"
+              >
+                <SelectValue>
+                  {cleanupLabels[setting.cleanup ?? DEFAULT]}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {([DEFAULT, "on", "off"] as const).map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {cleanupLabels[value]}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="text-muted-foreground text-xs" id={languageId}>
+              {tLanguage("title")}
+            </span>
+            <Select<string>
+              onValueChange={(value) => {
+                onChange({
+                  ...setting,
+                  language: value === DEFAULT ? null : value,
+                });
+              }}
+              value={selectedLanguage}
+            >
+              <SelectTrigger
+                aria-labelledby={`${languageId} ${rowLabel}`}
+                className="w-full"
+              >
+                <SelectValue>{languageLabel(selectedLanguage)}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {languageItems.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {languageLabel(value)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+        </div>
+      }
     >
-      <div className="flex items-center gap-2">
-        <Select<string>
-          onValueChange={(value) => {
-            onChange({
-              ...setting,
-              cleanup: value === "on" || value === "off" ? value : null,
-            });
-          }}
-          value={setting.cleanup ?? DEFAULT}
-        >
-          <SelectTrigger
-            aria-label={t("cleanup.label", { name })}
-            className="w-40"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            {([DEFAULT, "on", "off"] as const).map((value) => (
-              <SelectItem key={value} value={value}>
-                {cleanupLabels[value]}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-        <Select<string>
-          onValueChange={(value) => {
-            onChange({
-              ...setting,
-              language: value === DEFAULT ? null : value,
-            });
-          }}
-          value={
-            setting.language !== null &&
-            languageItems.includes(setting.language)
-              ? setting.language
-              : DEFAULT
-          }
-        >
-          <SelectTrigger
-            aria-label={t("language.label", { name })}
-            className="w-40"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            {languageItems.map((value) => (
-              <SelectItem key={value} value={value}>
-                {languageLabel(value)}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-        <Button
-          aria-label={t("remove", { name })}
-          onClick={onRemove}
-          size="icon"
-          variant="ghost"
-        >
-          <XIcon />
-        </Button>
-      </div>
+      <Button
+        aria-label={t("remove", { name })}
+        onClick={onRemove}
+        size="icon"
+        variant="ghost"
+      >
+        <XIcon />
+      </Button>
     </SettingsRow>
   );
 };

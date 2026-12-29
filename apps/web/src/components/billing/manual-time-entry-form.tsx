@@ -28,7 +28,7 @@ import { useStoredTimeEntry } from "@/components/billing/use-stored-time-entry";
 import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import type { RecordedDay } from "@/components/billing/use-time-entry-dates";
 import {
-  useMissingRateMessage,
+  useMissingRateFieldMessage,
   useTimeEntryRate,
 } from "@/components/billing/use-time-entry-rate";
 import type { TimeEntryRateStatus } from "@/components/billing/use-time-entry-rate";
@@ -219,7 +219,7 @@ export const ManualTimeEntryForm = ({
     billable,
   });
   const missingRate = rate.status === "missing";
-  const missingRateMessage = useMissingRateMessage();
+  const missingRateMessage = useMissingRateFieldMessage();
 
   const storedMinutes = recordedDuration({
     recordedDay,
@@ -364,7 +364,6 @@ export const ManualTimeEntryForm = ({
             <MissingRateNotice
               id={`${fieldId}-rate-error`}
               matterId={workspaceId}
-              onLogNonBillable={() => setBillable(false)}
               onRetry={rate.retry}
               size="default"
             />

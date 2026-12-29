@@ -235,7 +235,7 @@ export const emitVerificationRunFailureMetric = (
         errorCode,
         VerificationRunFailures: 1,
       });
-      return;
+      break;
     case "pin_unresolved":
     case "pin_content_changed":
     case "unsupported_format":
@@ -953,6 +953,10 @@ export const ANONYMIZATION_REFUSAL_REASONS = [
   "unsupported_content",
   // The mode does not allow the capability at all.
   "mode_policy",
+  // The thread could not read or store the names it gave.
+  "placeholder_store",
+  // The thread has as many values as it can keep a name for.
+  "value_limit",
 ] as const;
 export type AnonymizationRefusalReason =
   (typeof ANONYMIZATION_REFUSAL_REASONS)[number];

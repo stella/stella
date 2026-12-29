@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 const fixturePath = "/src/components/fixtures/middle-truncate.fixture.html";
 
@@ -195,19 +195,20 @@ const nameOf = (word: fc.Arbitrary<string>) =>
         `${first}${rest.map((part) => part.join("")).join("")}${end}`,
     );
 
-const NAMES = [
-  "Share_Acquisition_Agreement.pdf",
-  "عقد-klienta-final.docx",
-  "عقد الخدمات 20261223",
-  ...fc.sample(
-    fc.oneof(
-      nameOf(latinWord),
-      nameOf(arabicWord),
-      nameOf(fc.oneof(latinWord, arabicWord)),
-    ),
-    { seed: 20_261_223, numRuns: 80 },
-  ),
-].filter((name, index, all) => all.indexOf(name) === index);
+const drawNames = async (): Promise<string[]> =>
+  [
+    "Share_Acquisition_Agreement.pdf",
+    "عقد-klienta-final.docx",
+    "عقد الخدمات 20261223",
+    ...(await fc.sample(
+      fc.oneof(
+        nameOf(latinWord),
+        nameOf(arabicWord),
+        nameOf(fc.oneof(latinWord, arabicWord)),
+      ),
+      { seed: 20_261_223, numRuns: 80 },
+    )),
+  ].filter((name, index, all) => all.indexOf(name) === index);
 
 /**
  * What each name breaks at the widths its frames have now: the ellipsis shows
@@ -292,10 +293,11 @@ const brokenNames = async (page: Page) =>
   );
 
 test("a cut name always shows its ellipsis and its end", async ({ page }) => {
-  const query = new URLSearchParams(NAMES.map((name) => ["name", name]));
+  const names = await drawNames();
+  const query = new URLSearchParams(names.map((name) => ["name", name]));
   await openFixture(page, `?${query.toString()}`);
   await expect(page.locator("[data-slot=middle-truncate]")).toHaveCount(
-    NAMES.length,
+    names.length,
   );
   for (const width of [420, 260, 200, 160, 130, 112, 96, 80, 64, 52, 40]) {
     await page.getByTestId("frame").evaluateAll(async (frames, inlineSize) => {

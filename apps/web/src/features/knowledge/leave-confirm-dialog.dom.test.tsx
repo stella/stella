@@ -127,6 +127,13 @@ for (const { name, choose, answer } of [
   });
 }
 
+test("opening keeps the first key press on going back to editing", async () => {
+  openDialog(navigation());
+  await waitFor(() => {
+    expect(document.activeElement).toBe(button(goBackToEditing));
+  });
+});
+
 test("Escape goes back to editing while nothing is saved", async () => {
   const asked = navigation();
   openDialog(asked);

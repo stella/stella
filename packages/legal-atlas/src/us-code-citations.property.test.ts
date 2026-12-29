@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -755,8 +755,8 @@ test("non-section addresses never supply a section key", () => {
   }
 });
 
-test("publisher spelling and printed citations converge on one section", () => {
-  assertProperty(
+test("publisher spelling and printed citations converge on one section", async () => {
+  await assertProperty(
     "publisher spelling and printed citations converge on one section",
     fc.property(generated, ({ code, section, title }) => {
       const address =
@@ -822,8 +822,8 @@ test("numbered runs span gaps and page resets", () => {
   }
 });
 
-test("an open section list keeps the small numbers its lines start with", () => {
-  assertProperty(
+test("an open section list keeps the small numbers its lines start with", async () => {
+  await assertProperty(
     "an open section list keeps the small numbers its lines start with",
     fc.property(
       fc.integer({ min: 1, max: 80 }),
@@ -858,8 +858,8 @@ test("an open section list keeps the small numbers its lines start with", () => 
   ).toEqual([]);
 });
 
-test("line numbers change no citation around an open section list", () => {
-  assertProperty(
+test("line numbers change no citation around an open section list", async () => {
+  await assertProperty(
     "line numbers change no citation around an open section list",
     fc.property(
       fc.array(fc.constantFrom("Order", "Facts", "See the record"), {
@@ -912,8 +912,8 @@ test("a code at the margin uses the preceding title only when it wraps", () => {
   expect(targets(`${prefix}under 51\n28 CFR § 1.1`)).toEqual(["28 C.F.R. 1.1"]);
 });
 
-test("titles at numbered line starts retain their section and span", () => {
-  assertProperty(
+test("titles at numbered line starts retain their section and span", async () => {
+  await assertProperty(
     "titles at numbered line starts retain their section and span",
     fc.property(
       generated,
@@ -944,8 +944,8 @@ test("titles at numbered line starts retain their section and span", () => {
   );
 });
 
-test("a short run preserves the printed section and its span", () => {
-  assertProperty(
+test("a short run preserves the printed section and its span", async () => {
+  await assertProperty(
     "a short run preserves the printed section and its span",
     fc.property(
       fc.integer({ min: 1, max: 99 }),
@@ -972,8 +972,8 @@ test("a short run preserves the printed section and its span", () => {
   );
 });
 
-test("numbering every line preserves citation targets", () => {
-  assertProperty(
+test("numbering every line preserves citation targets", async () => {
+  await assertProperty(
     "numbering every line preserves citation targets",
     fc.property(
       fc.array(generated, { minLength: 3, maxLength: 10 }),
@@ -1031,8 +1031,8 @@ test("range endpoints cannot form a single work", () => {
 describe("US code citation properties", () => {
   test(
     "a generated citation is read back whole, with its identity and path",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a generated citation is read back whole, with its identity and path",
         fc.property(
           generated,
@@ -1063,8 +1063,8 @@ describe("US code citation properties", () => {
 
   test(
     "every listed section of a citation is read, in order",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "every listed section of a citation is read, in order",
         fc.property(
           fc.integer({ min: 1, max: 54 }),
@@ -1085,8 +1085,8 @@ describe("US code citation properties", () => {
 
   test(
     "the two ends of a range are read alike, whatever separates them and however the far end is printed",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the two ends of a range are read alike, whatever separates them and however the far end is printed",
         fc.property(
           rangeEnds,
@@ -1138,8 +1138,8 @@ describe("US code citation properties", () => {
 
   test(
     "a dashed section is one section in every position of a list",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a dashed section is one section in every position of a list",
         fc.property(
           fc.constantFrom(...DASHED_SECTIONS),
@@ -1173,8 +1173,8 @@ describe("US code citation properties", () => {
 
   test(
     "two numbers and a dash give no section the list does not bear out",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "two numbers and a dash give no section the list does not bear out",
         fc.property(
           fc.constantFrom(...LISTED),
@@ -1245,8 +1245,8 @@ describe("US code citation properties", () => {
 
   test(
     "a section before a dash stands or is counted, and so is the end",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a section before a dash stands or is counted, and so is the end",
         fc.property(
           firstSection,
@@ -1325,8 +1325,8 @@ describe("US code citation properties", () => {
 
   test(
     "a dash is inside a regulation's section only where the list has it",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a dash is inside a regulation's section only where the list has it",
         fc.property(
           fc.oneof(
@@ -1387,8 +1387,8 @@ describe("US code citation properties", () => {
 
   test(
     "a parenthesis or a letter beside a regulation's dash gives no section the list does not have",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a parenthesis or a letter beside a regulation's dash gives no section the list does not have",
         fc.property(
           fc.constantFrom(...DASHED_REGULATIONS),
@@ -1426,8 +1426,8 @@ describe("US code citation properties", () => {
 
   test(
     "a bare number that reads on is no section, and is counted",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a bare number that reads on is no section, and is counted",
         fc.property(
           firstSection,
@@ -1473,8 +1473,8 @@ describe("US code citation properties", () => {
 
   test(
     "a key the print could continue is read only as the whole listed form, and every other number is counted",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a key the print could continue is read only as the whole listed form, and every other number is counted",
         fc.property(
           printedAfter,
@@ -1503,8 +1503,8 @@ describe("US code citation properties", () => {
 
   test(
     "a point and digits after a section are a note's mark or leave it open",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a point and digits after a section are a note's mark or leave it open",
         fc.property(
           firstSection,
@@ -1541,8 +1541,8 @@ describe("US code citation properties", () => {
 
   test(
     "a page links the provisions the index is keyed by",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a page links the provisions the index is keyed by",
         fc.property(
           fc.array(
@@ -1606,8 +1606,8 @@ describe("US code citation properties", () => {
 
   test(
     "a term or a count after a citation is no section, and the sections before it stay",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a term or a count after a citation is no section, and the sections before it stay",
         fc.property(
           fc.constantFrom(" §§ 2 and ", " §§ 2, 3, and ", " § "),
@@ -1663,8 +1663,8 @@ describe("US code citation properties", () => {
 
   test(
     "a connector against a number ends it, and no other word is read into it",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a connector against a number ends it, and no other word is read into it",
         fc.property(
           rangeEnds,
@@ -1696,8 +1696,8 @@ describe("US code citation properties", () => {
 
   test(
     "any text yields only ordered, in-bounds citations of real sections",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "any text yields only ordered, in-bounds citations of real sections",
         fc.property(hostileText, (text) => {
           const found = locateUsCodeCitations(text);
@@ -1733,8 +1733,8 @@ describe("US code citation properties", () => {
 
   test(
     "text before a citation moves it and changes nothing else",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "text before a citation moves it and changes nothing else",
         fc.property(
           generated,
@@ -1761,9 +1761,9 @@ describe("US code citation properties", () => {
   );
 });
 
-test("a list of paths stays linear: no entry nests deeper than a code does", () => {
+test("a list of paths stays linear: no entry nests deeper than a code does", async () => {
   const label = fc.constantFrom(...LABELS);
-  assertProperty(
+  await assertProperty(
     "a list of paths stays linear: no entry nests deeper than a code does",
     fc.property(
       fc.array(label, { minLength: 1, maxLength: 12 }),
@@ -1862,10 +1862,10 @@ const printedFrom = (
 const printedPath = (markers: readonly string[]): string =>
   markers.map((marker) => `(${marker})`).join("");
 
-test("a printed list of paths reads back as those paths or is counted undecided", () => {
+test("a printed list of paths reads back as those paths or is counted undecided", async () => {
   let placed = 0;
   let undecided = 0;
-  assertProperty(
+  await assertProperty(
     "a printed list of paths reads back as those paths or is counted undecided",
     fc.property(
       fc.constantFrom("42 U.S.C. § 1983", "20 C.F.R. § 404.1520"),
@@ -1921,9 +1921,9 @@ test("a printed list of paths reads back as those paths or is counted undecided"
   expect(placed).toBeGreaterThan(undecided * 4);
 });
 
-test("a scanned 1 reads as 1 at a numeral level and as a letter at a letter level", () => {
+test("a scanned 1 reads as 1 at a numeral level and as a letter at a letter level", async () => {
   let scannedOnes = 0;
-  assertProperty(
+  await assertProperty(
     "a scanned 1 reads as 1 at a numeral level and as a letter at a letter level",
     fc.property(
       fc.constantFrom("42 U.S.C. § 1983", "20 C.F.R. § 404.1520"),
@@ -1978,7 +1978,7 @@ test("a scanned 1 reads as 1 at a numeral level and as a letter at a letter leve
   expect(scannedOnes).toBeGreaterThan(100);
 });
 
-test("a citation followed by another form yields only its own section", () => {
+test("a citation followed by another form yields only its own section", async () => {
   const year = fc.integer({ min: 1900, max: 2030 }).map(String);
   const volume = fc.integer({ min: 1, max: 999 }).map(String);
   const page = fc.integer({ min: 1, max: 9999 }).map(String);
@@ -2014,7 +2014,7 @@ test("a citation followed by another form yields only its own section", () => {
     form((_, __, y) => `6/12/${y}`),
     form((_, __, y) => `${y}-06-12`),
   );
-  assertProperty(
+  await assertProperty(
     "a citation followed by another form yields only its own section",
     fc.property(
       generated,

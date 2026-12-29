@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { buildKanbanBoardMatrix, resolveKanbanGrouping } from "@stll/ui/kanban";
@@ -39,8 +39,8 @@ const rowArbitrary: fc.Arbitrary<Row> = fc.record({
 });
 
 describe("kanban board matrix invariants", () => {
-  test("no input card is lost or duplicated, and every cell preserves input order", () => {
-    assertProperty(
+  test("no input card is lost or duplicated, and every cell preserves input order", async () => {
+    await assertProperty(
       "no input card is lost or duplicated, and every cell preserves input order",
       fc.property(fc.array(rowArbitrary, { maxLength: 80 }), (rows) => {
         const matrix = buildKanbanBoardMatrix({

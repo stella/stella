@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { assertProperty } from "@stll/property-testing";
@@ -622,7 +622,7 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
           try {
             await assertProperty(
               "every projection answers the same pages of a generated search",
-              fc.asyncProperty(
+              fc.property(
                 fc.record({
                   first: topic,
                   // A second topic's word: no decision holds every word.

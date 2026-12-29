@@ -9,6 +9,8 @@ import {
   caseLawAnalysisProgressSchema,
   type CaseLawAnalysisUnavailableCode,
 } from "@stll/api-contract";
+import { isFixedInAISettings } from "@stll/api-contract/ai-errors";
+import type { AISettingsFailureKind } from "@stll/api-contract/ai-errors";
 import {
   type ProviderDiagnostic,
   providerDiagnosticSchema,
@@ -41,6 +43,8 @@ export type AnalysisError =
       code: AnalysisFailureCode;
       key: AnalysisFailureKey;
       providerDiagnostic?: ProviderDiagnostic;
+      /** Set where the organization fixes the failure in its AI settings. */
+      settingsFailure?: AISettingsFailureKind;
       /** The time before which the server starts no new run, retry included. */
       retryAt?: Date;
     }
@@ -111,10 +115,12 @@ const parseAnalysisError = (value: Record<string, unknown>): AnalysisError => {
     if (key === null || retryAt === null) {
       return UNREADABLE;
     }
+    const settingsFailure = value["settingsFailure"];
     const failed = {
       kind: "failed",
       code,
       key,
+      ...(isFixedInAISettings(settingsFailure) ? { settingsFailure } : {}),
       ...(retryAt === undefined ? {} : { retryAt }),
     } as const;
     const diagnostic = value["providerDiagnostic"];

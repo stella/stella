@@ -12,6 +12,7 @@ import { useTranslations } from "use-intl";
 import { PROPERTY_DEPENDENCIES_PER_PROPERTY_MAX } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -389,7 +390,7 @@ type BulkColumnsFormProps = React.PropsWithChildren<{
   action: ActionDescriptor;
   mode: ColumnDialogMode;
   /** The matter's document-type gate; the organization's columns have none. */
-  footerExtra?: React.ReactNode;
+  footerExtra?: React.ReactElement | null;
   isPending: boolean;
   dirty: boolean;
   /** Omitted while one existing column is being reworded. */
@@ -438,27 +439,35 @@ const BulkColumnsForm = ({
         )}
       </div>
 
-      <DialogFooter className="px-5 py-3 sm:items-center sm:justify-between">
-        {footerExtra ?? <span />}
-        <div className="flex items-center gap-2">
-          <DialogClose render={<Button size="sm" variant="ghost" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <CapabilityAction action={action} surface="control">
-            {(capabilityProps) => (
-              <Button
-                disabled={!canSubmit}
-                disabledReason={submitDisabledReason}
-                loading={isPending}
-                onClick={onSubmit}
-                size="sm"
-                {...capabilityProps}
-              >
-                {t(copy.primary)}
-              </Button>
-            )}
-          </CapabilityAction>
-        </div>
+      <DialogFooter className="px-5 py-3">
+        <DecisionBar
+          footer
+          start={footerExtra ?? null}
+          others={[
+            <DialogClose
+              key="cancel"
+              render={<Button size="sm" variant="outline" />}
+            >
+              {t("common.cancel")}
+            </DialogClose>,
+          ]}
+          main={
+            <CapabilityAction action={action} surface="control">
+              {(capabilityProps) => (
+                <Button
+                  disabled={!canSubmit}
+                  disabledReason={submitDisabledReason}
+                  loading={isPending}
+                  onClick={onSubmit}
+                  size="sm"
+                  {...capabilityProps}
+                >
+                  {t(copy.primary)}
+                </Button>
+              )}
+            </CapabilityAction>
+          }
+        />
       </DialogFooter>
     </>
   );
@@ -681,7 +690,7 @@ const PropertyColumnsBody = ({
               </SelectPopup>
             </Select>
           </div>
-        ) : undefined
+        ) : null
       }
       mode={{ type: "add" }}
       isPending={batch.isPending}

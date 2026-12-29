@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   mkdirSync,
   mkdtempSync,
@@ -1238,8 +1238,8 @@ test("classification generation reaches a fixed point and preserves human decisi
   expect(fixtureDecisions(second.value)).toEqual(decisions);
 }, 15_000);
 
-test("job digests bind exactly the reachable local action closure", () => {
-  assertProperty(
+test("job digests bind exactly the reachable local action closure", async () => {
+  await assertProperty(
     "job digests bind exactly the reachable local action closure",
     fc.property(fc.string({ minLength: 1, maxLength: 40 }), (value) => {
       const f = fixture();
@@ -1846,8 +1846,8 @@ const parsedWorkflow = (document: Record<string, unknown>) => {
   return parsed.value;
 };
 
-test("job digests isolate sibling edits and bind document headers", () => {
-  assertProperty(
+test("job digests isolate sibling edits and bind document headers", async () => {
+  await assertProperty(
     "job digests isolate sibling edits and bind document headers",
     fc.property(
       fc.dictionary(fc.stringMatching(/^[a-z][a-z0-9]{0,8}$/u), fc.string(), {

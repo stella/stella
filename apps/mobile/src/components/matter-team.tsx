@@ -9,12 +9,10 @@ import { Loader } from "@stll/ui/loader";
 import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
-import {
-  DetailFieldRow,
-  useDetailTextAlign,
-} from "@/components/detail-field-row";
+import { DetailFieldRow } from "@/components/detail-field-row";
 import { MemberChooser } from "@/components/member-chooser";
 import { useMatterWrite } from "@/components/use-matter-write";
+import { useTextStart } from "@/components/use-text-start";
 import { UserAvatar } from "@/components/user-avatar";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
@@ -127,7 +125,7 @@ const TeamLead = ({
   const t = useTranslations("matterInfo");
   const ui = useUiColors();
   const nameOf = useMemberName(source);
-  const textAlign = useDetailTextAlign();
+  const textAlign = useTextStart();
   const { saving, write } = mutation;
   const [choosingLead, setChoosingLead] = useState(false);
   const result = use(members);
@@ -232,7 +230,7 @@ const LoadedTeam = ({
   mutation,
 }: TeamProps) => {
   const nameOf = useMemberName(source);
-  const textAlign = useDetailTextAlign();
+  const textAlign = useTextStart();
   const t = useTranslations("matterInfo");
   const ui = useUiColors();
   const { end } = useSession();

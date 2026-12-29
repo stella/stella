@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -9,8 +9,8 @@ import {
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import { toSafeId } from "@/api/lib/branded-types";
 
-test("source phases stay stable across time and bound the next refresh", () => {
-  assertProperty(
+test("source phases stay stable across time and bound the next refresh", async () => {
+  await assertProperty(
     "source phases stay stable across time and bound the next refresh",
     fc.property(
       fc.uuid(),
@@ -54,8 +54,8 @@ test("a hundred fixed sources do not cluster more than five counts into one minu
   expect(Math.max(...windows.values())).toBeLessThanOrEqual(5);
 });
 
-test("a successful slot's next future phase has a gap of at most one day", () => {
-  assertProperty(
+test("a successful slot's next future phase has a gap of at most one day", async () => {
+  await assertProperty(
     "a successful slot's next future phase has a gap of at most one day",
     fc.property(
       fc.uuid(),
@@ -75,8 +75,8 @@ test("a successful slot's next future phase has a gap of at most one day", () =>
   );
 });
 
-test("late successful refreshes return to their fixed source phase instead of shifting by a day", () => {
-  assertProperty(
+test("late successful refreshes return to their fixed source phase instead of shifting by a day", async () => {
+  await assertProperty(
     "late successful refreshes return to their fixed source phase instead of shifting by a day",
     fc.property(
       fc.uuid(),

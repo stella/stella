@@ -152,13 +152,6 @@ describe("delete-version chain-of-custody guard", () => {
             "Desktop-edit finalize: reads the base version to merge into a new version. Tombstoning cancels open sessions, so an open session's base is live; write path, not a content read.",
         },
       ],
-      "handlers/entities/open-desktop-edit-session.ts": [
-        {
-          anchor: "existingSession.baseVersionId",
-          reason:
-            "Session-resume staleness check: reads versionNumber only. The byte-serving chokepoint (readVersionDocxTarget) separately requires deletedAt IS NULL.",
-        },
-      ],
       "mcp/stella-tools.ts": [
         {
           anchor:

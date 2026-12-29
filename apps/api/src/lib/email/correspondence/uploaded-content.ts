@@ -23,6 +23,21 @@ import { announceCorrespondenceChanged } from "@/api/lib/email/correspondence/re
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sanitizeEmailBodyHtml } from "@/api/lib/files/email-to-html";
 
+type DeliveredCorrespondenceKeyOptions = Pick<
+  Extract<ParsedCorrespondence, { source: "delivery" }>,
+  "intake" | "messageId" | "contentHash"
+>;
+
+/** The key a delivered email's record has in its matter. */
+export const deliveredCorrespondenceKey = ({
+  intake,
+  messageId,
+  contentHash,
+}: DeliveredCorrespondenceKeyOptions) =>
+  hashSha256Hex(
+    JSON.stringify([intake, messageId?.trim() ?? null, contentHash]),
+  );
+
 // The system issues a data-box message ID once, so every file of one message
 // converges on one record in the matter.
 //
@@ -39,13 +54,7 @@ const correspondenceDedupKey = (parsed: ParsedCorrespondence) => {
   }
   switch (parsed.source) {
     case "delivery":
-      return hashSha256Hex(
-        JSON.stringify([
-          parsed.intake,
-          parsed.messageId?.trim() ?? null,
-          parsed.contentHash,
-        ]),
-      );
+      return deliveredCorrespondenceKey(parsed);
     case "upload":
       return hashSha256Hex(
         JSON.stringify([parsed.source, parsed.sourceEntityId]),

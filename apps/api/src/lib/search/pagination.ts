@@ -144,20 +144,10 @@ export const globalSearchCursorSql = ({
     return sql``;
   }
 
+  // One comparison of three values, so each is worked out once per row.
   return sql`
-    AND (
-      ${tier} < ${cursor.tier}
-      OR (
-        ${tier} = ${cursor.tier}
-        AND (
-          ${score} < ${cursor.score}
-          OR (
-            ${score} = ${cursor.score}
-            AND (${id}) COLLATE "C" < ${cursor.id}::text COLLATE "C"
-          )
-        )
-      )
-    )
+    AND (${tier}, ${score}, (${id}) COLLATE "C")
+      < (${cursor.tier}::int, ${cursor.score}::float8, ${cursor.id}::text COLLATE "C")
   `;
 };
 

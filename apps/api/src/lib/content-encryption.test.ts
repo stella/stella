@@ -12,6 +12,7 @@ import {
   encryptContent,
   keyedContentLookupKey,
   providerSettingsCipher,
+  toolCredentialCipher,
 } from "@/api/lib/content-encryption";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { currentReadWork } from "@/api/lib/observability/request-work";
@@ -328,4 +329,20 @@ describe("organization provider settings", () => {
       providerKeyViolation({ AI_CONFIG_WRITE_KEY: "provider" }, undefined),
     ).toContain("require AI_CONFIG_ENCRYPTION_KEY");
   });
+});
+
+test("supplier credentials belong to one firm, supplier and region", async () => {
+  const cipher = toolCredentialCipher(organizationId, "exa", "eu");
+  const { ciphertext, iv } = await cipher.encrypt(plaintext);
+  expect(await cipher.decrypt(ciphertext, iv)).toBe(plaintext);
+  for (const wrong of [
+    toolCredentialCipher(otherOrganizationId, "exa", "eu"),
+    toolCredentialCipher(organizationId, "different", "eu"),
+    toolCredentialCipher(organizationId, "exa", "standard"),
+    toolCredentialCipher(organizationId, "exa", null),
+  ]) {
+    expect(await rejectionOf(wrong.decrypt(ciphertext, iv))).toBeInstanceOf(
+      DOMException,
+    );
+  }
 });

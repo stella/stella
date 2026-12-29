@@ -5,6 +5,7 @@ import type { AdmittedMcpSession } from "@/api/lib/auth/oauth-grant-admission";
 import type { LegalResolveSession } from "@/api/lib/db/service-client-contract";
 import type { McpSession, verifyMcpAccessToken } from "@/api/mcp/auth";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
+import type { RunCredential } from "@/api/mcp/session";
 
 // Compile-only: raw OAuth credentials cannot cross either admission boundary.
 type OAuthAdmissionProofOptions = {
@@ -32,6 +33,12 @@ export const apiAdmissionProof = (
   // @ts-expect-error API sessions require admission evidence from the owner.
   const apiSession: ApiAccessTokenSession = raw;
   return apiSession;
+};
+
+export const runAdmissionProof = (credential: RunCredential) => {
+  // @ts-expect-error A run's credential needs its run read by the owner.
+  const session: AdmittedMcpSession["credential"] = credential;
+  return session;
 };
 
 type VerifiedMcpToken = InferOk<

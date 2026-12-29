@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { UI_LOCALES } from "@stll/locales";
 
 import { isShownStage, STAGE_LABELS } from "../../src/dictation/preview-stages";
-import type { ShownStage } from "../../src/dictation/preview-stages";
+import type { PreviewStage } from "../../src/dictation/preview-stages";
 import { messageIn } from "../catalog-messages";
 import { bubbleFaults } from "./dictation-bubble";
 import {
@@ -21,10 +21,10 @@ const CHANGED_EVENT = "dictation-preview-changed";
 const SNAPSHOT_GLOBAL = "__dictationPreviewSnapshot";
 
 type Snapshot = {
-  stage: "hidden" | ShownStage;
+  stage: PreviewStage;
   text: string;
   anchor: "top" | "bottom";
-  /** Absent: none, as outside a locked dictation. */
+  /** Present for a tap hint or locked dictation. */
   finishKey?: string;
   /** Absent: hidden, as before a long dictation's first cancel. */
   cancel?: "hidden" | "pressAgain";

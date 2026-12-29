@@ -354,6 +354,6 @@ if (targetEnv === "prod") {
 
 // Validate the rendered manifest against Microsoft's official XSD set so a
 // schema-invalid manifest fails the build instead of failing at sideload.
-validateManifestFile(path.resolve(DIST_DIR, "manifest.xml"));
+await validateManifestFile(path.resolve(DIST_DIR, "manifest.xml"));
 
 console.log(`Built Outlook add-in (${targetEnv}) to ${DIST_DIR}`);

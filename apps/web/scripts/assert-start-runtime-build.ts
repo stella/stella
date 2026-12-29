@@ -2,7 +2,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  DEPENDENCY_WASI_WORKERS,
   referencedAssetPath,
   resolveSourceWorkerEntry,
   SOURCE_WORKER_FILE_GLOB,
@@ -142,39 +141,10 @@ const RUNTIME_ASSET_CONTRACTS = [
   },
   {
     expectedCount: 1,
-    label: "Aho-Corasick search WASM",
-    pattern: "dist/client/assets/aho-corasick.wasm32-wasi-????????.wasm",
-  },
-  {
-    expectedCount: 1,
-    // Loaded instead of the threaded build on pages without cross-origin
-    // isolation (Safari, the desktop webview).
-    label: "Aho-Corasick single-thread search WASM",
-    pattern: "dist/client/assets/aho-corasick.single-thread-????????.wasm",
-  },
-  ...Object.values(DEPENDENCY_WASI_WORKERS).map(({ assetStem, label }) => ({
-    expectedCount: 1,
-    label,
-    pattern: `dist/client/assets/${assetStem}-????????.js`,
-  })),
-  {
-    expectedCount: 1,
     // @vscode/diff (the markdown editor's baseline diff) loads its binary via
     // `new URL(..., import.meta.url)`, so Vite emits it as a hashed asset.
     label: "markdown editor diff WASM",
     pattern: "dist/client/assets/diff_wasm_bg-*.wasm",
-  },
-  {
-    expectedCount: 1,
-    label: "RegexSet search WASM",
-    pattern: "dist/client/assets/regex-set.wasm32-wasi-????????.wasm",
-  },
-  {
-    expectedCount: 1,
-    // Loaded instead of the threaded build on pages without cross-origin
-    // isolation (Safari, the desktop webview).
-    label: "RegexSet single-thread search WASM",
-    pattern: "dist/client/assets/regex-set.single-thread-????????.wasm",
   },
   {
     expectedCount: 1,

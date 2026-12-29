@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { docketReaderEntryArbitrary } from "@stll/api-contract/decision-docket-identity.fixtures";
 import { parseUsReporterReference } from "@stll/api-contract/us-reporter-citation";
@@ -169,8 +169,8 @@ const contextualPin = (
   citedDecisionDate: null,
 });
 
-test("retained citation fallback covers typed main docket fixtures", () => {
-  assertProperty(
+test("retained citation fallback covers typed main docket fixtures", async () => {
+  await assertProperty(
     "retained citation fallback covers typed main docket fixtures",
     fc.property(
       docketReaderEntryArbitrary,
@@ -956,8 +956,8 @@ describe("case captions", () => {
     ).toBe("missing-antecedent");
   });
 
-  test("prose particles before government parties preserve repeated captions", () => {
-    assertProperty(
+  test("prose particles before government parties preserve repeated captions", async () => {
+    await assertProperty(
       "prose particles before government parties preserve repeated captions",
       fc.property(
         fc.constantFrom("de", "la", "du", "von", "van"),
@@ -1232,8 +1232,8 @@ const unsupportedAuthority = fc.oneof(
 const separator = fc.constantFrom(". ", "; ", "; see ");
 
 describe("occurrences (properties)", () => {
-  test("any unsupported authority between a case and Id. stops it", () => {
-    assertProperty(
+  test("any unsupported authority between a case and Id. stops it", async () => {
+    await assertProperty(
       "any unsupported authority between a case and Id. stops it",
       fc.property(
         reference,
@@ -1258,8 +1258,8 @@ describe("occurrences (properties)", () => {
     );
   });
 
-  test("spacing and spelling variants read as the same bases", () => {
-    assertProperty(
+  test("spacing and spelling variants read as the same bases", async () => {
+    await assertProperty(
       "spacing and spelling variants read as the same bases",
       fc.property(
         fc.array(reference, { minLength: 1, maxLength: 4 }),
@@ -1281,8 +1281,8 @@ describe("occurrences (properties)", () => {
     );
   });
 
-  test("a pin never changes what a reference names", () => {
-    assertProperty(
+  test("a pin never changes what a reference names", async () => {
+    await assertProperty(
       "a pin never changes what a reference names",
       fc.property(reference, pinText, ({ printed }, pin) => {
         const bare = targetsOf([paragraph("p", `${printed}. Id.`)]);
@@ -1295,8 +1295,8 @@ describe("occurrences (properties)", () => {
     );
   });
 
-  test("renaming an opinion never links across opinions", () => {
-    assertProperty(
+  test("renaming an opinion never links across opinions", async () => {
+    await assertProperty(
       "renaming an opinion never links across opinions",
       fc.property(
         fc.uniqueArray(fc.stringMatching(/^[a-z]{1,6}$/u), {
@@ -1323,8 +1323,8 @@ describe("occurrences (properties)", () => {
     );
   });
 
-  test("repeating a reference or its short forms adds occurrences, never edges", () => {
-    assertProperty(
+  test("repeating a reference or its short forms adds occurrences, never edges", async () => {
+    await assertProperty(
       "repeating a reference or its short forms adds occurrences, never edges",
       fc.property(
         reference,

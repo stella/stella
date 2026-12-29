@@ -22,6 +22,7 @@ const STATUSES = keysOf({
   saved: true,
   saveFailed: true,
   saving: true,
+  synced: true,
   viewOnly: true,
 } satisfies Record<DocxDocumentStatus, true>);
 const SURFACES = keysOf(DOCX_TIMING_SURFACE);

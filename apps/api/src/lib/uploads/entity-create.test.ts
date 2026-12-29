@@ -1,7 +1,7 @@
 import { Result } from "better-result";
-import { afterAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { FINALIZE_CLAIM_TIMEOUT_MS } from "@stll/api-contract";
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -9,6 +9,7 @@ import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import { organization, user } from "@/api/db/auth-schema";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
@@ -21,7 +22,7 @@ import {
 import { env } from "@/api/env";
 import uploadEntity from "@/api/handlers/entities/upload";
 import type { AuditRecorder } from "@/api/lib/audit-log";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -31,11 +32,7 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
-import {
-  testTransaction,
-  transactionDouble,
-} from "@/api/tests/helpers/test-transaction";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
   TestDatabase,
@@ -46,15 +43,11 @@ import {
   checkEntityCreateCapacityForInsert,
   countActiveEntityCreateReservations,
   resolveEntityCreateFileName,
-  validateEntityCreate,
   validateEntityCreateCapacity,
 } from "./entity-create";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
-const workspaceId = toSafeId<"workspace">("workspace_upload");
-const propertyId = toSafeId<"property">("property_upload");
-const parentId = toSafeId<"entity">("entity_folder");
 const SHA_256_HEX = "a".repeat(64);
 
 let testDb: TestDatabase;
@@ -66,109 +59,6 @@ testState.beforeAll(async () => {
 afterAll(async () => {
   await releaseTestDb();
 });
-
-const fileProperty = {
-  id: propertyId,
-  content: { type: "file" },
-};
-
-const createValidationTx = ({
-  entityCount = 0,
-  reservedUploadCount = 0,
-  parent,
-}: {
-  entityCount?: number;
-  reservedUploadCount?: number;
-  parent?: { id: string; kind: string } | null;
-}) => ({
-  $count: mock(async (table) =>
-    table === pendingUploads ? reservedUploadCount : entityCount,
-  ),
-  query: {
-    properties: {
-      findFirst: mock(async () => fileProperty),
-    },
-    entities: {
-      findFirst: mock(async () => parent ?? null),
-    },
-  },
-});
-
-const runValidation = async ({
-  safeDb,
-  parentIdInput,
-}: {
-  safeDb: SafeDb;
-  parentIdInput: typeof parentId | null;
-}) =>
-  await Result.gen(() =>
-    validateEntityCreate({
-      safeDb,
-      workspaceId,
-      propertyId,
-      parentId: parentIdInput,
-    }),
-  );
-
-const runCapacityValidation = async ({
-  entityCount,
-  safeDb,
-  parentIdInput,
-}: {
-  entityCount: number;
-  safeDb: SafeDb;
-  parentIdInput: typeof parentId | null;
-}) =>
-  await Result.gen(() =>
-    validateEntityCreateCapacity({
-      safeDb,
-      workspaceId,
-      propertyId,
-      parentId: parentIdInput,
-      entityCount,
-    }),
-  );
-
-const createCapacityInsertTx = (
-  existingEntityCount: number,
-  reservedUploadCount = 0,
-) => {
-  // `checkEntityCreateCapacityForInsert` acquires its workspace-row
-  // lock via the shared `lockWorkspacesForEntityCap` helper, which
-  // issues a raw `tx.execute(sql\`... FOR UPDATE\`)` per workspace id
-  // (see apps/api/src/lib/entity-cap-lock.ts).
-  const execute = mock(async () => [{ id: workspaceId }]);
-  const countEntities = mock(async (table) =>
-    table === pendingUploads ? reservedUploadCount : existingEntityCount,
-  );
-
-  return {
-    execute,
-    tx: {
-      execute,
-      $count: countEntities,
-    },
-  };
-};
-
-const runCapacityInsertCheck = async (
-  existingEntityCount: number,
-  reservedUploadCount = 0,
-  excludeUploadId?: SafeId<"pendingUpload">,
-) => {
-  const { execute, tx } = createCapacityInsertTx(
-    existingEntityCount,
-    reservedUploadCount,
-  );
-  const result = await checkEntityCreateCapacityForInsert({
-    tx: transactionDouble(tx),
-    workspaceId,
-    entityCount: 1,
-    excludeUploadId,
-  });
-
-  return { execute, result };
-};
 
 type RolledBackTxCallback<T> = (tx: TestDatabaseTransaction) => Promise<T>;
 
@@ -348,129 +238,190 @@ const resolveFileNameInTestTx = async ({
     name: sanitizeFilename(fileName),
   });
 
+type UploadTarget = {
+  workspaceId: SafeId<"workspace">;
+  propertyId: SafeId<"property">;
+  parentId: SafeId<"entity"> | null;
+  entityCount?: number;
+};
+
+/** Why an upload is refused before it starts, on the rows `tx` holds. */
+const refusalBeforeUpload = async (
+  tx: TestDatabaseTransaction,
+  { entityCount = 1, ...target }: UploadTarget,
+) => {
+  const result = await Result.gen(() =>
+    validateEntityCreateCapacity({
+      ...target,
+      entityCount,
+      safeDb: safeDbFromScoped(async (run) => await run(testTransaction(tx))),
+    }),
+  );
+  return Result.isError(result) ? result.error.message : null;
+};
+
+/** What both checks answer to one, two and three new entries. */
+const answersForOneToThree = async (
+  tx: TestDatabaseTransaction,
+  { folderAId, propertyId, workspaceId }: SeedWorkspaceResult,
+  excludeUploadId?: SafeId<"pendingUpload">,
+) => {
+  const beforeUpload: (string | null)[] = [];
+  const onInsert: (string | null)[] = [];
+  for (const entityCount of [1, 2, 3]) {
+    beforeUpload.push(
+      await refusalBeforeUpload(tx, {
+        workspaceId,
+        propertyId,
+        parentId: folderAId,
+        entityCount,
+      }),
+    );
+    const inserted = await checkEntityCreateCapacityForInsert({
+      tx: testTransaction(tx),
+      workspaceId,
+      entityCount,
+      excludeUploadId,
+    });
+    onInsert.push(Result.isError(inserted) ? inserted.error : null);
+  }
+  return { beforeUpload, onInsert };
+};
+
+const insertUploadUnderWay = async (
+  tx: TestDatabaseTransaction,
+  { organizationId, propertyId, userId, workspaceId }: SeedWorkspaceResult,
+) => {
+  const id = createSafeId<"pendingUpload">();
+  await tx.insert(pendingUploads).values({
+    id,
+    organizationId,
+    workspaceId,
+    userId,
+    purpose: "entity_create",
+    purposeData: { type: "entity_create", propertyId },
+    declaredName: "under-way.md",
+    declaredMime: MARKDOWN_MIME_TYPE,
+    declaredSize: 8,
+    declaredSha256: SHA_256_HEX,
+    status: "pending",
+    expiresAt: sql<Date>`NOW() + interval '1 minute'`,
+    createdAt: sql<Date>`NOW()`,
+  });
+  return id;
+};
+
+/** Fills a matter up to `room` entries below its limit. */
+const fillMatter = async (
+  tx: TestDatabaseTransaction,
+  workspaceId: SafeId<"workspace">,
+  { room }: { room: number },
+) => {
+  const stored = await tx.$count(
+    entities,
+    eq(entities.workspaceId, workspaceId),
+  );
+  // Without the per-row triggers, which only cost time here.
+  await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+  await tx.execute(sql`
+    INSERT INTO entities (id, workspace_id, kind, name, entity_feature_gate)
+    SELECT gen_random_uuid(), ${workspaceId}, 'task', 'Task ' || n, 'open'
+    FROM generate_series(1, ${LIMITS.entitiesCount - room - stored}::int) AS n
+  `);
+  await tx.execute(sql`SET LOCAL session_replication_role = origin`);
+};
+
 describe("entity-create presigned upload validation", () => {
-  test("accepts a folder parent in the same workspace", async () => {
-    const tx = createValidationTx({
-      parent: { id: parentId, kind: "folder" },
+  test("an upload goes to the root or a folder of its own matter, into a file column", async () => {
+    const refusals = await runRolledBack(async (tx) => {
+      const matter = await seedWorkspace(tx);
+      const other = await seedWorkspace(tx);
+      const { entityId: documentId } = await seedFileEntity({
+        tx,
+        seededWorkspaceId: matter.workspaceId,
+        seededPropertyId: matter.propertyId,
+        seededParentId: null,
+        fileName: "brief.md",
+      });
+      const textColumnId = createSafeId<"property">();
+      await tx.insert(properties).values({
+        id: textColumnId,
+        workspaceId: matter.workspaceId,
+        name: "Notes",
+        content: { type: "text", version: 1 },
+        tool: { type: "manual-input", version: 1 },
+        status: "fresh",
+      });
+      const refusal = async (
+        target: Partial<Pick<UploadTarget, "parentId" | "propertyId">>,
+      ) =>
+        await refusalBeforeUpload(tx, {
+          workspaceId: matter.workspaceId,
+          propertyId: matter.propertyId,
+          parentId: matter.folderAId,
+          ...target,
+        });
+      return {
+        folder: await refusal({}),
+        root: await refusal({ parentId: null }),
+        document: await refusal({ parentId: documentId }),
+        folderElsewhere: await refusal({ parentId: other.folderAId }),
+        textColumn: await refusal({ propertyId: textColumnId }),
+        columnElsewhere: await refusal({ propertyId: other.propertyId }),
+      };
     });
-    const { safeDb } = createScopedDbMock(tx);
 
-    const result = await runValidation({
-      safeDb,
-      parentIdInput: parentId,
+    expect(refusals).toEqual({
+      folder: null,
+      root: null,
+      document: "Parent entity must be a folder",
+      folderElsewhere: "Parent entity not found in this workspace",
+      textColumn: "Property isn't of type file",
+      columnElsewhere: "Property not found in workspace",
     });
-
-    expect(Result.isOk(result)).toBe(true);
-    expect(tx.query.entities.findFirst).toHaveBeenCalledTimes(1);
   });
 
-  test("rejects a non-folder parent", async () => {
-    const tx = createValidationTx({
-      parent: { id: parentId, kind: "document" },
-    });
-    const { safeDb } = createScopedDbMock(tx);
+  test("a matter with room for two entries takes two, one of them held by an upload under way", async () => {
+    const answers = await runRolledBack(async (tx) => {
+      const matter = await seedWorkspace(tx);
+      const other = await seedWorkspace(tx);
+      await insertUploadUnderWay(tx, other);
+      await fillMatter(tx, matter.workspaceId, { room: 2 });
 
-    const result = await runValidation({
-      safeDb,
-      parentIdInput: parentId,
-    });
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error.message).toBe("Parent entity must be a folder");
-    }
-  });
-
-  test("treats root uploads as explicit null without querying a parent", async () => {
-    const tx = createValidationTx({});
-    const { safeDb } = createScopedDbMock(tx);
-
-    const result = await runValidation({
-      safeDb,
-      parentIdInput: null,
+      const untouched = await answersForOneToThree(tx, matter);
+      const uploadId = await insertUploadUnderWay(tx, matter);
+      const withUpload = await answersForOneToThree(tx, matter);
+      const forThatUpload = await answersForOneToThree(tx, matter, uploadId);
+      await insertUploadUnderWay(tx, matter);
+      return {
+        untouched,
+        withUpload,
+        forThatUpload,
+        full: await answersForOneToThree(tx, matter),
+      };
     });
 
-    expect(Result.isOk(result)).toBe(true);
-    expect(tx.query.entities.findFirst).not.toHaveBeenCalled();
-  });
-
-  test("rejects planned folder trees that exceed remaining entity capacity", async () => {
-    const tx = createValidationTx({
-      entityCount: LIMITS.entitiesCount - 2,
-      parent: { id: parentId, kind: "folder" },
+    const beforeUpload = "Entities limit reached";
+    const onInsert = "entities-limit-reached";
+    expect(answers).toEqual({
+      untouched: {
+        beforeUpload: [null, null, beforeUpload],
+        onInsert: [null, null, onInsert],
+      },
+      withUpload: {
+        beforeUpload: [null, beforeUpload, beforeUpload],
+        onInsert: [null, onInsert, onInsert],
+      },
+      // Its own place is not counted against it when it is stored.
+      forThatUpload: {
+        beforeUpload: [null, beforeUpload, beforeUpload],
+        onInsert: [null, null, onInsert],
+      },
+      full: {
+        beforeUpload: [beforeUpload, beforeUpload, beforeUpload],
+        onInsert: [onInsert, onInsert, onInsert],
+      },
     });
-    const { safeDb } = createScopedDbMock(tx);
-
-    const result = await runCapacityValidation({
-      entityCount: 3,
-      safeDb,
-      parentIdInput: parentId,
-    });
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error.message).toBe("Entities limit reached");
-    }
-  });
-
-  test("counts pending entity-create reservations during capacity preflight", async () => {
-    const tx = createValidationTx({
-      entityCount: LIMITS.entitiesCount - 2,
-      reservedUploadCount: 1,
-      parent: { id: parentId, kind: "folder" },
-    });
-    const { safeDb } = createScopedDbMock(tx);
-
-    const result = await runCapacityValidation({
-      entityCount: 2,
-      safeDb,
-      parentIdInput: parentId,
-    });
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error.message).toBe("Entities limit reached");
-    }
-  });
-
-  test("accepts planned folder trees that exactly fit remaining capacity", async () => {
-    const tx = createValidationTx({
-      entityCount: LIMITS.entitiesCount - 2,
-      parent: { id: parentId, kind: "folder" },
-    });
-    const { safeDb } = createScopedDbMock(tx);
-
-    const result = await runCapacityValidation({
-      entityCount: 2,
-      safeDb,
-      parentIdInput: parentId,
-    });
-
-    expect(Result.isOk(result)).toBe(true);
-  });
-
-  test("rejects finalization writes that no longer fit entity capacity", async () => {
-    const { execute, result } = await runCapacityInsertCheck(
-      LIMITS.entitiesCount,
-    );
-
-    expect(Result.isError(result)).toBe(true);
-    expect(execute).toHaveBeenCalledTimes(1);
-  });
-
-  test("accepts finalization writes that exactly fit remaining capacity", async () => {
-    const { result } = await runCapacityInsertCheck(LIMITS.entitiesCount - 1);
-
-    expect(Result.isOk(result)).toBe(true);
-  });
-
-  test("rejects finalization writes when another pending upload reserves the last slot", async () => {
-    const { result } = await runCapacityInsertCheck(
-      LIMITS.entitiesCount - 1,
-      1,
-    );
-
-    expect(Result.isError(result)).toBe(true);
   });
 
   test("counts only active entity-create reservations", async () => {
@@ -689,7 +640,7 @@ test("upload names are free among exact current siblings", async () => {
     const other = await seedWorkspace(propertyTx);
     await assertProperty(
       "upload names are free among exact current siblings",
-      fc.asyncProperty(
+      fc.property(
         fc.string({ minLength: 1, maxLength: 80 }),
         fc.array(fc.string({ minLength: 1, maxLength: 80 }), { maxLength: 8 }),
         fc.boolean(),

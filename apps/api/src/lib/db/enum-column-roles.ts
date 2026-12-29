@@ -86,6 +86,7 @@ export const ENUM_COLUMN_ROLES = {
   case_law_analysis_failures: {
     code: ATTRIBUTE,
     key_source: ATTRIBUTE,
+    settings_failure: ATTRIBUTE,
   },
   case_law_browse_facet_counts: {
     kind: ATTRIBUTE,
@@ -407,6 +408,7 @@ export const ENUM_COLUMN_ROLES = {
     failure_reason: ATTRIBUTE,
   },
   desktop_edit_sessions: {
+    close_reason: ATTRIBUTE,
     entity_feature_gate: ATTRIBUTE,
     file_type: ATTRIBUTE,
     on_expiry: ATTRIBUTE,
@@ -805,8 +807,13 @@ export const ENUM_COLUMN_ROLES = {
     local_run_network_mode: ATTRIBUTE,
     managed_ai_residency: ATTRIBUTE,
     personal_api_key_policy: ATTRIBUTE,
+    read_service: ATTRIBUTE,
     sanctions_monitoring_mode: ATTRIBUTE,
+    search_service: ATTRIBUTE,
     sharepoint_access_policy: ATTRIBUTE,
+  },
+  organization_tool_credentials: {
+    region: ATTRIBUTE,
   },
   owed_work: {
     kind: ATTRIBUTE,

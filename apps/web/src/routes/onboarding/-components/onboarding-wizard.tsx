@@ -21,6 +21,8 @@ import {
   serializeProviderDrafts,
 } from "@/components/ai-config-role-models.logic";
 import type { ProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
+import { AIProviderRefusal } from "@/components/ai-provider-refusal";
+import { providerRefusalsFromThrown } from "@/components/ai-provider-refusal.logic";
 import { picturedCountries } from "@/components/setup/country-sources.logic";
 import { DownloadStep } from "@/components/setup/download-step";
 import {
@@ -312,7 +314,15 @@ export const OnboardingWizard = () => {
                 handlerId: "OnboardingWizard:failure-4",
               },
             });
+            // Setup has moved past the key's fields, so the notice carries
+            // what the provider said.
+            const refusal = providerRefusalsFromThrown(
+              savedAIProviders.error,
+            ).at(0);
             stellaToast.add({
+              ...(refusal === undefined
+                ? {}
+                : { description: <AIProviderRefusal {...refusal} /> }),
               title: t("onboarding.aiConfigFailed"),
               type: "warning",
             });

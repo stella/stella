@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CHAT_LOCAL_RUN_DOCUMENT_CALL_CLAIM_MS,
@@ -506,7 +506,7 @@ describe("a run's change to its open document", () => {
     );
     await assertProperty(
       "one change sent any number of times reaches one page once",
-      fc.asyncProperty(
+      fc.property(
         fc.array(step, { minLength: 1, maxLength: 12 }),
         async (steps) => {
           const { runId, document, page } = await seedCall();

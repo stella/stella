@@ -5,7 +5,10 @@ import { docxSuggestions } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { syncReviewFindingsForSuggestions } from "@/api/lib/document-review/suggestion-finding-sync";
-import { lockSuggestionStates } from "@/api/lib/docx/suggestion-draft";
+import {
+  lockSuggestionStates,
+  readOwnDraftText,
+} from "@/api/lib/docx/suggestion-draft";
 import {
   moveSuggestion,
   SUGGESTION_REFUSAL,
@@ -21,7 +24,7 @@ import { tRejectPendingDocxSuggestionsBody } from "./schemas";
  * belongs to another entity, is being applied by someone else, is saved in an
  * unfinished edit, or is invisible to this workspace is skipped rather than
  * overwritten. `rejectedIds` are the rows this call rejected; `refused` names
- * every other one with its reason.
+ * every other one with its reason. `ownDraftText` answers once for all of them.
  */
 const rejectPendingDocxSuggestions = createSafeHandler(
   {
@@ -115,9 +118,17 @@ const rejectPendingDocxSuggestions = createSafeHandler(
       }),
     );
 
+    const rejectedIds = outcome.rows.map((row) => row.id);
     return Result.ok({
-      rejectedIds: outcome.rows.map((row) => row.id),
+      rejectedIds,
       refused: outcome.refused,
+      ownDraftText: await readOwnDraftText({
+        safeDb,
+        workspaceId,
+        entityId: params.entityId,
+        userId: user.id,
+        rejectedIds,
+      }),
     });
   },
 );

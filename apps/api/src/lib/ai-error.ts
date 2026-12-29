@@ -399,11 +399,14 @@ const errorCause = (error: unknown): unknown => {
   return error["cause"];
 };
 
-const namesUnavailableModel = (source: unknown): boolean =>
+const someProviderErrorBody = (
+  source: unknown,
+  matches: (body: Record<string, unknown>) => boolean,
+): boolean =>
   [
     providerErrorBodyOf(source),
     providerErrorBodyOf(providerMessageBody(source)),
-  ].some((body) => body !== undefined && isProviderModelUnavailable(body));
+  ].some((body) => body !== undefined && matches(body));
 
 const providerResponseKind = (error: unknown): AIErrorKind | null => {
   const response = selectProviderResponse(error, "classification");
@@ -426,8 +429,18 @@ const providerResponseKind = (error: unknown): AIErrorKind | null => {
   }
   // A 403 whose body names the model as the refused resource is the same
   // configuration state as a 404: the key cannot use the configured model.
-  if (statusCode === 403 && namesUnavailableModel(response?.source)) {
+  if (
+    statusCode === 403 &&
+    someProviderErrorBody(response?.source, isProviderModelUnavailable)
+  ) {
     return "model_unavailable";
+  }
+  // A 403 also refuses a spending limit that is spent.
+  if (
+    statusCode === 403 &&
+    someProviderErrorBody(response?.source, isProviderAccountOutOfCredit)
+  ) {
+    return "provider_billing";
   }
   return providerStatusKind(statusCode) ?? "unknown";
 };

@@ -21,6 +21,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { requestedSellerRefusal } from "@/api/lib/billing/credit-note-seller";
 import { INVOICE_ENTRIES_MODIFIED_MESSAGE } from "@/api/lib/billing/invoice-concurrent-modification";
 import type { createInvoiceBodySchema } from "@/api/lib/billing/invoice-create-contract";
 import {
@@ -1128,6 +1129,13 @@ export const createDraftInvoice = async (
     originalScope,
     creditLines,
   } = checked.value;
+  const otherSeller = requestedSellerRefusal(
+    originalScope,
+    body.sellerProfileId,
+  );
+  if (otherSeller !== null) {
+    return Result.err(otherSeller);
+  }
   const defaults = await resolveCreationDefaults(tx, {
     organizationId,
     workspaceId,

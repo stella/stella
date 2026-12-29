@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { CzInsolvencyFileNumber } from "@stll/business-registries/entity-checks";
 import { assertProperty } from "@stll/property-testing";
@@ -150,7 +150,7 @@ describe("readIsirDocketPage", () => {
   test("reads back every filing and dispute a page lists", async () => {
     await assertProperty(
       "reads back every filing and dispute a page lists",
-      fc.asyncProperty(
+      fc.property(
         fc.array(filing, { maxLength: 6 }),
         fc.array(filing, { maxLength: 6 }),
         fc.array(fc.array(filing, { minLength: 1, maxLength: 4 }), {

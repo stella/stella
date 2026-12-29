@@ -15,7 +15,7 @@ import Text from "@tiptap/extension-text";
 import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import type { Command as PMCommand } from "@tiptap/pm/state";
 import type { EditorProps } from "@tiptap/pm/view";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import type { Editor } from "@tiptap/react";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -38,6 +38,12 @@ import {
   XIcon,
 } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@stll/ui/menu";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { cn } from "@stll/ui/utils";
@@ -622,6 +628,24 @@ export const ClauseEditor = ({
     editor.chain().focus().redo().run();
   };
 
+  const manualNumber = useEditorState({
+    editor,
+    selector: ({ editor: current }) => {
+      if (!current?.isFocused) {
+        return false;
+      }
+      const { empty, $from } = current.state.selection;
+      const { parent } = $from;
+      return (
+        empty &&
+        parent.type.name === "paragraph" &&
+        parent.content.size === 2 &&
+        $from.parentOffset === 2 &&
+        /^\p{Decimal_Number}\.$/u.test(parent.textContent) &&
+        !current.isActive("orderedList")
+      );
+    },
+  });
   const canUndo = editorReady && editor.can().undo();
   const canRedo = editorReady && editor.can().redo();
   const reviewing = aiEdit.status === "reviewing";
@@ -650,7 +674,7 @@ export const ClauseEditor = ({
       ref={containerRef}
     >
       {/* Toolbar */}
-      <div className="flex items-center gap-0.5 border-b px-1 py-0.5">
+      <div className="flex flex-wrap items-center gap-0.5 border-b px-2.5 py-2">
         <Button
           aria-label={t("folio.undo")}
           disabled={!canUndo || editingLocked}
@@ -707,54 +731,84 @@ export const ClauseEditor = ({
           <ItalicIcon className="size-3.5" />
         </Button>
         <div className="bg-border mx-1 h-4 w-px" />
-        <Button
-          aria-label="H1"
-          className={cn(
-            editorReady &&
-              editor.isActive("heading", { level: 1 }) &&
-              "bg-muted",
-          )}
-          disabled={!editorReady || editingLocked}
-          disabledReason={formattingDisabledReason}
-          onClick={() => toggleHeading(1)}
-          size="icon-xs"
-          type="button"
-          variant="ghost"
-        >
-          <Heading1Icon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label="H2"
-          className={cn(
-            editorReady &&
-              editor.isActive("heading", { level: 2 }) &&
-              "bg-muted",
-          )}
-          disabled={!editorReady || editingLocked}
-          disabledReason={formattingDisabledReason}
-          onClick={() => toggleHeading(2)}
-          size="icon-xs"
-          type="button"
-          variant="ghost"
-        >
-          <Heading2Icon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label="H3"
-          className={cn(
-            editorReady &&
-              editor.isActive("heading", { level: 3 }) &&
-              "bg-muted",
-          )}
-          disabled={!editorReady || editingLocked}
-          disabledReason={formattingDisabledReason}
-          onClick={() => toggleHeading(3)}
-          size="icon-xs"
-          type="button"
-          variant="ghost"
-        >
-          <Heading3Icon className="size-3.5" />
-        </Button>
+        <div className="hidden items-center gap-0.5 sm:flex">
+          <Button
+            aria-label="H1"
+            className={cn(
+              editorReady &&
+                editor.isActive("heading", { level: 1 }) &&
+                "bg-muted",
+            )}
+            disabled={!editorReady || editingLocked}
+            disabledReason={formattingDisabledReason}
+            onClick={() => toggleHeading(1)}
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
+            <Heading1Icon className="size-3.5" />
+          </Button>
+          <Button
+            aria-label="H2"
+            className={cn(
+              editorReady &&
+                editor.isActive("heading", { level: 2 }) &&
+                "bg-muted",
+            )}
+            disabled={!editorReady || editingLocked}
+            disabledReason={formattingDisabledReason}
+            onClick={() => toggleHeading(2)}
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
+            <Heading2Icon className="size-3.5" />
+          </Button>
+          <Button
+            aria-label="H3"
+            className={cn(
+              editorReady &&
+                editor.isActive("heading", { level: 3 }) &&
+                "bg-muted",
+            )}
+            disabled={!editorReady || editingLocked}
+            disabledReason={formattingDisabledReason}
+            onClick={() => toggleHeading(3)}
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
+            <Heading3Icon className="size-3.5" />
+          </Button>
+        </div>
+        <div className="sm:hidden">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  aria-label="H1, H2, H3"
+                  disabled={!editorReady || editingLocked}
+                  disabledReason={formattingDisabledReason}
+                  size="icon-xs"
+                  type="button"
+                  variant="ghost"
+                />
+              }
+            >
+              H
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              {([1, 2, 3] as const).map((level) => (
+                <DropdownMenuItem
+                  key={level}
+                  onClick={() => toggleHeading(level)}
+                >
+                  H{level}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
         <div className="bg-border mx-1 h-4 w-px" />
         <Button
           aria-label={t("folio.bulletList")}
@@ -772,6 +826,11 @@ export const ClauseEditor = ({
         </Button>
         <Button
           aria-label={t("folio.numberedList")}
+          tooltip={
+            <span className="block max-w-64 text-wrap">
+              {t("clauses.formattingPreviewHint")}
+            </span>
+          }
           className={cn(
             editorReady && editor.isActive("orderedList") && "bg-muted",
           )}
@@ -793,7 +852,7 @@ export const ClauseEditor = ({
         />
       </div>
 
-      <EditorContent editor={editor} />
+      <EditorContent className={cn(aiActive && "pb-16")} editor={editor} />
 
       {hunkMenu && reviewing ? (
         <HunkMenu
@@ -804,14 +863,14 @@ export const ClauseEditor = ({
         />
       ) : null}
 
-      <p
-        className={cn(
-          "text-muted-foreground border-t px-2 py-1 text-xs",
-          aiActive && "pb-16",
-        )}
-      >
-        {t("clauses.formattingPreviewHint")}
-      </p>
+      {manualNumber && !aiActive && (
+        <p
+          role="status"
+          className="text-muted-foreground border-t px-4 py-3 text-xs leading-relaxed"
+        >
+          {t("clauses.formattingPreviewHint")}
+        </p>
+      )}
 
       {aiEdit.status === "idle" ? null : (
         <AiEditBar

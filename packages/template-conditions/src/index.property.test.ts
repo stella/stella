@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -385,8 +385,8 @@ const renderExpression = (node: ExprNode, parentPrecedence = 0): string => {
 };
 
 describe("evaluateCondition property checks", () => {
-  test("matches an independent evaluator for generated boolean expressions", () => {
-    assertProperty(
+  test("matches an independent evaluator for generated boolean expressions", async () => {
+    await assertProperty(
       "matches an independent evaluator for generated boolean expressions",
       fc.property(exprNode, conditionData, (node, data) => {
         expect(evaluateCondition(renderExpression(node), data)).toBe(
@@ -397,8 +397,8 @@ describe("evaluateCondition property checks", () => {
     );
   });
 
-  test("mixed named chains preserve the depth bound and independent sibling resolutions", () => {
-    assertProperty(
+  test("mixed named chains preserve the depth bound and independent sibling resolutions", async () => {
+    await assertProperty(
       "mixed named chains preserve the depth bound and independent sibling resolutions",
       fc.property(
         fc.array(fc.constantFrom("expression", "node"), {

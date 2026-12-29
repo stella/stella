@@ -11,6 +11,7 @@ import {
   CASE_LAW_RESEARCH_ANSWER_TYPES,
 } from "@stll/api-contract";
 import type { CaseLawResearchColumnTool } from "@stll/api-contract";
+import { AI_SETTINGS_FAILURE_KINDS } from "@stll/api-contract/ai-errors";
 import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
 import { DECISION_JUDGE_ROLES } from "@stll/api-contract/case-law-judges";
 import {
@@ -5883,6 +5884,10 @@ export const caseLawSearchBackfillFailures = p.pgTable(
 const CASE_LAW_ANALYSIS_FAILURE_CODE_SQL_VALUES =
   CASE_LAW_ANALYSIS_FAILURE_CODES.map((code) => sql.raw(`'${code}'`));
 
+const AI_SETTINGS_FAILURE_KIND_SQL_VALUES = AI_SETTINGS_FAILURE_KINDS.map(
+  (kind) => sql.raw(`'${kind}'`),
+);
+
 /**
  * How a reader's last analysis run of a decision failed, one row per decision
  * and reader key. Kept apart from the decision row, which every reader
@@ -5905,6 +5910,10 @@ export const caseLawAnalysisFailures = p.pgTable.withRLS(
     providerDiagnostic: jsonb(
       "provider_diagnostic",
     ).$type<ProviderDiagnostic>(),
+    /** What the organization fixes in its AI settings, where that ended the run. */
+    settingsFailure: p.text("settings_failure", {
+      enum: AI_SETTINGS_FAILURE_KINDS,
+    }),
     recordedAt: timestamptz("recorded_at").notNull(),
     /** Time the provider asked not to be called before; no run starts until then. */
     retryAfter: timestamptz("retry_after"),
@@ -5925,6 +5934,10 @@ export const caseLawAnalysisFailures = p.pgTable.withRLS(
     p.check(
       "case_law_analysis_failures_code_values",
       sql`${t.code} IN (${sql.join(CASE_LAW_ANALYSIS_FAILURE_CODE_SQL_VALUES, sql`, `)})`,
+    ),
+    p.check(
+      "case_law_analysis_failures_settings_failure_values",
+      sql`${t.settingsFailure} IN (${sql.join(AI_SETTINGS_FAILURE_KIND_SQL_VALUES, sql`, `)})`,
     ),
     p.check(
       "case_law_analysis_failures_key_shape",

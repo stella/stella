@@ -2,6 +2,7 @@ import { getRouteApi } from "@tanstack/react-router";
 
 import { todayIn } from "@/components/billing/work-week.logic";
 import { MyWeek } from "@/features/my-week/my-week";
+import { StartTimerButton } from "@/features/time-timers/timer-controls";
 import { detached } from "@/lib/detached";
 
 import { MyWeekShell } from "./-my-week.pending";
@@ -28,6 +29,7 @@ export function MyWeekPage() {
         }
         onToday={() => detached(navigate({ search: {} }), "my-week.today")}
         organizationId={organizationId}
+        startTimer={<StartTimerButton />}
         timezoneId={timezoneId}
         userId={userId}
       />

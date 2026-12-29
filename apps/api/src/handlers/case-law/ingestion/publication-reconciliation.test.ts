@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
@@ -302,7 +302,7 @@ const ageHours = fc.oneof(
 test("publication planner follows the independent placement table across generated ledgers", async () => {
   await assertProperty(
     "publication planner follows the independent placement table across generated ledgers",
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         dayOfMonth: fc.integer({ min: 1, max: 31 }),
         ageHours,

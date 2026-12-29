@@ -52,12 +52,14 @@ export const SearchCaseLawGroup = ({
         size="row"
         variant="ghost"
       >
-        <DirectionalIcon
-          className={cn("size-4", expanded && "rotate-90")}
-          flip={!expanded}
-          icon={ChevronRightIcon}
-        />
-        {t("common.caseLaw")}
+        <span className="flex size-5 items-center justify-center">
+          <DirectionalIcon
+            className={cn("size-4", expanded && "rotate-90")}
+            flip={!expanded}
+            icon={ChevronRightIcon}
+          />
+        </span>
+        {t("search.kinds.caseLaw")}
       </Button>
       <div id={contentId}>
         {expanded && <SearchCaseLawResults {...resultsProps} />}

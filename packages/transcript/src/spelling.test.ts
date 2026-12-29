@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -85,8 +85,8 @@ const textOf = (words: readonly string[]) =>
     );
 
 describe("misheard forms", () => {
-  test("writing misheard forms as their words is idempotent", () => {
-    assertProperty(
+  test("writing misheard forms as their words is idempotent", async () => {
+    await assertProperty(
       "writing misheard forms as their words is idempotent",
       fc.property(textOf([...HEARD, ...ORDINARY]), (text) => {
         const once = respell(text, WORDS);
@@ -95,8 +95,8 @@ describe("misheard forms", () => {
     );
   });
 
-  test("text without a misheard form or a near miss stays as it is", () => {
-    assertProperty(
+  test("text without a misheard form or a near miss stays as it is", async () => {
+    await assertProperty(
       "text without a misheard form or a near miss stays as it is",
       fc.property(textOf(ORDINARY), (text) => {
         expect(respell(text, WORDS)).toBe(text);

@@ -21,6 +21,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { createDocx, createEmptyDocument } from "@stll/folio-core/server";
 import { sha256Hex } from "@stll/sha256/node";
 import { createTestClock, settledWithin } from "@stll/test-kit";
@@ -1321,6 +1322,31 @@ test.each([
   ]);
 });
 
+const archiveMatter = async ({ workspaceId }: Room) =>
+  await testDb
+    .update(workspaces)
+    .set({ status: WORKSPACE_STATUS.archived })
+    .where(eq(workspaces.id, workspaceId));
+
+const MATTER_NOT_WRITABLE = {
+  code: 409,
+  response: { message: "This document cannot be published right now." },
+};
+
+test("a matter archived while the checkpoint is read stores and publishes nothing", async () => {
+  const room = await openRoom();
+  const read = store.holdNext({ method: "GET", keyIncludes: room.workspaceId });
+
+  const publishing = publish(room, Bun.randomUUIDv7());
+  await read.reached;
+  await archiveMatter(room);
+  read.release();
+
+  expect(await publishing).toMatchObject(MATTER_NOT_WRITABLE);
+  expect(store.requests.filter(({ method }) => method === "PUT")).toEqual([]);
+  expect((await readDocument(room)).versions).toHaveLength(1);
+});
+
 test("a key used for one checkpoint publishes no other", async () => {
   const room = await openRoom();
   const key = Bun.randomUUIDv7();
@@ -1378,6 +1404,11 @@ test.each([
         .set({ readOnly: true })
         .where(eq(entities.id, entityId)),
     answer: { code: 409 },
+  },
+  {
+    change: "the matter is archived",
+    apply: archiveMatter,
+    answer: MATTER_NOT_WRITABLE,
   },
 ])(
   "nothing is published when $change in the meantime",

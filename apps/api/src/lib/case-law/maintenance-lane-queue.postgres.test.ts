@@ -11,7 +11,7 @@ import { panic, Result } from "better-result";
 import type { SQL } from "bun";
 import { describe, expect, spyOn, test } from "bun:test";
 import { sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { waitForExternalState } from "@stll/property-testing/external-state";
@@ -1130,7 +1130,7 @@ if (!databaseUrl || !runPostgresTests) {
           const observer = openClient().sql;
           await assertProperty(
             "waiters take the lane in the order they arrived",
-            fc.asyncProperty(
+            fc.property(
               fc.record({
                 arrivals: fc.shuffledSubarray(["a", "b", "c", "d"], {
                   minLength: 2,

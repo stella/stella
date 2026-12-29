@@ -64,6 +64,7 @@
     "line": {
       "announcement": "Abra stella para leerlo.",
       "chatShared": "Abra stella para leer el chat.",
+      "draftKept": "Abra stella para descargar su borrador antes de que se elimine.",
       "inboxItem": "Abra stella para ver los detalles.",
       "localRunLimitReset": "Abra stella para continuar el chat.",
       "mention": "Abra stella para leer el comentario.",
@@ -95,6 +96,8 @@
     "chatComment": "Hay un comentario nuevo en un chat",
     "chatShared": "Se ha compartido un chat contigo",
     "comment": "Hay un comentario nuevo en una tarea",
+    "draftKept": "Tu borrador guardado se conserva tras una eliminación",
+    "inboundEmailRefused": "No se ha archivado un correo enviado a un asunto",
     "inboxItemPassedOn": "Se te ha pasado un elemento",
     "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
     "mention": "Te han mencionado en un comentario",

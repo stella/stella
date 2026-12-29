@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_LANGUAGE_IDENTITY } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
@@ -84,8 +84,8 @@ const normalizationProperty = (
   );
 };
 
-test("caseNumber storage is exact or a typed refusal for generated Unicode values", () => {
-  assertProperty(
+test("caseNumber storage is exact or a typed refusal for generated Unicode values", async () => {
+  await assertProperty(
     "caseNumber storage is exact or a typed refusal for generated Unicode values",
     normalizationProperty(
       "caseNumber",
@@ -94,14 +94,14 @@ test("caseNumber storage is exact or a typed refusal for generated Unicode value
   );
 });
 
-test("court storage is exact or a typed refusal for generated Unicode values", () => {
-  assertProperty(
+test("court storage is exact or a typed refusal for generated Unicode values", async () => {
+  await assertProperty(
     "court storage is exact or a typed refusal for generated Unicode values",
     normalizationProperty("court", UNPERSISTABLE_DECISION_FIELDS.COURT_LENGTH),
   );
 });
 
-test("generated decision candidates normalize intact and are judged against the aggregate UTF8 budget", () => {
+test("generated decision candidates normalize intact and are judged against the aggregate UTF8 budget", async () => {
   const unicode = (maximum: number) =>
     fc
       .array(fc.constantFrom("x", "é", "😀", "\u0301"), {
@@ -109,7 +109,7 @@ test("generated decision candidates normalize intact and are judged against the 
         maxLength: maximum,
       })
       .map((characters) => characters.join(""));
-  assertProperty(
+  await assertProperty(
     "generated decision candidates normalize intact and are judged against the aggregate UTF8 budget",
     fc.property(
       unicode(CITATION_STORAGE_WIDTHS.court),

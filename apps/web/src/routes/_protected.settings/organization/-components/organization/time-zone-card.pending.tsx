@@ -14,27 +14,39 @@ import { PendingText } from "@/components/pending-text";
 
 /** The row in both phases. */
 export const OrganizationTimeZoneRow = ({
+  title,
+  hint,
   children,
 }: {
+  title?: ReactNode;
+  hint?: ReactNode;
   /** The picker, which names itself, or its face. */
   children: ReactNode;
 }) => (
   <SettingsRow
-    control="fill"
-    description={
-      <PendingText
-        barClassName="w-80 max-w-full"
-        id="settings.organization.timeZone.description"
-      />
+    control="value"
+    footer={
+      <div className="text-muted-foreground flex flex-col gap-1 text-xs">
+        <span>
+          {hint ?? (
+            <PendingText
+              barClassName="w-52 max-w-full"
+              id="settings.organization.timeZone.description"
+            />
+          )}
+        </span>
+      </div>
     }
     title={
-      <PendingText
-        barClassName="w-20"
-        id="settings.organization.timeZone.title"
-      />
+      title ?? (
+        <PendingText
+          barClassName="w-20"
+          id="settings.organization.timeZone.title"
+        />
+      )
     }
   >
-    <div className="w-64 max-w-full">{children}</div>
+    {children}
   </SettingsRow>
 );
 

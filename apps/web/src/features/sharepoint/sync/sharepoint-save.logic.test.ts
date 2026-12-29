@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   SHAREPOINT_REFUSAL_CODE,
@@ -59,8 +59,8 @@ describe("a copy's name beside its original", () => {
     )
     .map((parts) => parts.join(""));
 
-  test("sharepoint copy name keeps the extension and stays a name SharePoint takes", () => {
-    assertProperty(
+  test("sharepoint copy name keeps the extension and stays a name SharePoint takes", async () => {
+    await assertProperty(
       "sharepoint copy name keeps the extension and stays a name SharePoint takes",
       fc.property(name, (original) => {
         const copy = sharepointCopyName(original);

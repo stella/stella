@@ -227,7 +227,7 @@ export const useDocxAnonymizationHighlights = ({
  * anonymization facet, returned as the matching `DocxEditor` props.
  */
 export const useDocxAnonymizationSelection = (fieldId: string) => {
-  // Bridge document selections → inspector "Term to anonymize"
+  // Bridge document selections → inspector "Name or word to look for"
   // input. Folio fires `onSelectionTextChange` with the range
   // and the resolved text on every selection-bearing
   // transaction, so we just have to length-gate and publish.

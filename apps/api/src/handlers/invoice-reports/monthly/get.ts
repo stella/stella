@@ -15,7 +15,7 @@ const getMonthlyInvoiceReport = createSafeRootHandler(
     contract: "patch",
     moneyResponse: INVOICE_REPORT_SCHEMA,
     description:
-      "Preview monthly issued documents and cash movements across accessible matters, grouped by seller and currency. Amounts are minor units. Outstanding is current for the selected documents. Returns the revision needed by invoice-reports.monthly.export.",
+      "Preview monthly issued documents and cash movements across accessible matters, grouped by seller and currency. Received and refunded count recorded payments only. Legacy settlements list their record date separately. Amounts are minor units. Outstanding is current for the selected documents. Returns the revision needed by invoice-reports.monthly.export.",
     permissions: BILLING_MATTER_READ_PERMISSION,
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
