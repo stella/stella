@@ -1,5 +1,23 @@
 # @stll/ui
 
+## 0.141.0
+
+### Minor Changes
+
+- [#13313](https://github.com/stella/stella/pull/13313) [`18e6b63`](https://github.com/stella/stella/commit/18e6b6336d8879ff9af01c330784b809cc3443ad) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add provider and service marks for settings lists.
+
+- [#13340](https://github.com/stella/stella/pull/13340) [`d8b8692`](https://github.com/stella/stella/commit/d8b86921f694dd91b41414d4879c0ed887a6d1f7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Render the wordmark in the interface language on web and native screens.
+
+- [#13455](https://github.com/stella/stella/pull/13455) [`ea27d96`](https://github.com/stella/stella/commit/ea27d96c4b9072a22da754feae52f66d2d2c21d3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show the lone item of a row action menu as its own button.
+
+### Patch Changes
+
+- [#13455](https://github.com/stella/stella/pull/13455) [`ea27d96`](https://github.com/stella/stella/commit/ea27d96c4b9072a22da754feae52f66d2d2c21d3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Size the comment card's avatar to the author line and center it there.
+
+- [#13455](https://github.com/stella/stella/pull/13455) [`ea27d96`](https://github.com/stella/stella/commit/ea27d96c4b9072a22da754feae52f66d2d2c21d3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a disabled item row's text at full strength and show its reason under the title.
+
+- [#13419](https://github.com/stella/stella/pull/13419) [`cb3e340`](https://github.com/stella/stella/commit/cb3e340e9068206837438bb4cdbe44992ebc2677) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep pickers beside their labels in narrow desktop settings windows.
+
 ## 0.140.0
 
 ### Minor Changes
