@@ -1,6 +1,11 @@
 import { useState } from "react";
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  hashKey,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
@@ -16,12 +21,14 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import {
   SkillAccessList,
   SkillAccessPending,
 } from "@/components/skill-access-list";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { APIError, isVersionConflict } from "@/lib/errors/api";
@@ -131,11 +138,40 @@ const useShareReview = (
   });
   const review = queryView(preview);
   const save = useSaveSkillAccess(skillId);
-  const [consent, setConsent] = useState<{
-    reviewId: string;
-    paths: string[];
-  }>();
+  const [consent, setConsent] = useState<
+    | {
+        reviewId: string;
+        paths: string[];
+      }
+    | undefined
+  >(() =>
+    preview.data ? { reviewId: preview.data.reviewId, paths: [] } : undefined,
+  );
   const reviewId = reviewing ? preview.data?.reviewId : null;
+  // Keep the first response even when no file needs acknowledgement.
+  // A later draft may change who sees what without adding a file.
+  const client = useQueryClient();
+  useExternalSyncEffect(() => {
+    if (!reviewing || consent) {
+      return undefined;
+    }
+    const { queryKey } = sharingOptions(organizationId, userId, skillId);
+    const hash = hashKey(queryKey);
+    return client.getQueryCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.action.type === "success" &&
+        event.query.queryHash === hash
+      ) {
+        const data = client.getQueryData(queryKey);
+        if (data) {
+          setConsent(
+            (current) => current ?? { reviewId: data.reviewId, paths: [] },
+          );
+        }
+      }
+    });
+  }, [client, reviewing, consent, organizationId, userId, skillId]);
   const accepted =
     consent && consent.reviewId === reviewId ? consent.paths : [];
   const remaining = reviewing
@@ -165,8 +201,7 @@ const useShareReview = (
     accepted,
     setConsent,
     needsReview,
-    staleReview:
-      staleReview && preview.fetchStatus === "idle" && preview.isSuccess,
+    staleReview: staleReview && preview.isSuccess,
     hasDraft,
     draftMessage,
     disabledReason,
@@ -202,10 +237,30 @@ const ShareFiles = ({
         <>
           {staleReview && (
             <p role="alert" tabIndex={-1} ref={focusReview} className="text-sm">
+              {save.isError && (
+                <span className="block">
+                  {t("knowledge.agentSkills.accessNotChanged")}
+                </span>
+              )}
               {needsReview
                 ? t("knowledge.agentSkills.share.reviewAgain")
                 : t("knowledge.agentSkills.share.reviewUpdated")}
             </p>
+          )}
+          {staleReview && !needsReview && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="self-end"
+              disabled={save.isPending}
+              disabledReason={t("common.saving")}
+              onClick={() => {
+                save.reset();
+                setConsent({ reviewId: review.items.reviewId, paths: [] });
+              }}
+            >
+              {t("common.confirm")}
+            </Button>
           )}
           <div inert={save.isPending} className="empty:hidden">
             <SkillAccessFiles
@@ -292,34 +347,49 @@ const useShareState = ({
     !conflict &&
     accessAvailable &&
     admin &&
-    (!reviewing || preview.fetchStatus === "idle") &&
+    // The server compares the submitted review ID under the same rules as
+    // the preview. Only the initial read needs to finish before Save.
+    (!reviewing ||
+      (preview.isFetchedAfterMount &&
+        preview.fetchStatus !== "paused" &&
+        !files.staleReview)) &&
     [view, organization, groups, ...(reviewing ? [review] : [])].every(
       (item) => item.type === "items" && item.refetchError === undefined,
     );
+  const submit = useSingleFlight();
   const confirm = () => {
     if (!ready || reviewId === undefined || needsReview || !changes.length) {
       return;
     }
-    save.mutate(
-      { reviewId, acknowledged: accepted, changes },
-      {
-        onSuccess: () => {
-          onSaved?.();
-          setChanges([]);
-          close();
-        },
-        onError: (error) => {
-          if (!needsFreshReview(error)) {
-            notifyUserError(error, t("knowledge.agentSkills.accessNotChanged"));
-          }
-          // Retain the reviewed version when the grant decision clears the error.
-          setConsent(reviewId ? { reviewId, paths: [] } : undefined);
-          if (reviewing) {
-            detached(preview.refetch(), "skill-share.review");
-          }
-          detached(access.refetch(), "skill-share.access");
-        },
-      },
+    detached(
+      submit.runSettled((settled) => {
+        save.mutate(
+          { reviewId, acknowledged: accepted, changes },
+          {
+            onSettled: settled,
+            onSuccess: () => {
+              onSaved?.();
+              setChanges([]);
+              close();
+            },
+            onError: (error) => {
+              if (!needsFreshReview(error)) {
+                notifyUserError(
+                  error,
+                  t("knowledge.agentSkills.accessNotChanged"),
+                );
+              }
+              // Retain the reviewed version when the grant decision clears the error.
+              setConsent(reviewId ? { reviewId, paths: [] } : undefined);
+              if (reviewing) {
+                detached(preview.refetch(), "skill-share.review");
+              }
+              detached(access.refetch(), "skill-share.access");
+            },
+          },
+        );
+      }),
+      "skill-share.save",
     );
   };
   const unresolved = new Set(conflicts.map((item) => item.change));
@@ -382,6 +452,9 @@ const ShareContent = (props: ShareProps) => {
   );
 
   const readReason = failedRead ? t("common.loadFailed") : t("common.loading");
+  const saveReason = files.staleReview
+    ? t("knowledge.agentSkills.share.reviewUpdated")
+    : readReason;
   return (
     <>
       <DialogHeader>
@@ -516,7 +589,7 @@ const ShareContent = (props: ShareProps) => {
             disabled={!ready || needsReview || !changes.length}
             disabledReason={
               disabledReason ??
-              (changes.length ? readReason : t("common.noChangesToSave"))
+              (changes.length ? saveReason : t("common.noChangesToSave"))
             }
             loading={save.isPending}
             onClick={confirm}

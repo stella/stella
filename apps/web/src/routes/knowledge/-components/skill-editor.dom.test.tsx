@@ -64,7 +64,8 @@ const { skillCitationCheckOptions } =
   await import("@/lib/knowledge/skill-build-queries");
 const { organizationGroupsOptions, organizationOptions } =
   await import("@/lib/organization/queries");
-const { skillAccessOptions } = await import("@/lib/knowledge/skill-access");
+const { sharingOptions, skillAccessOptions } =
+  await import("@/lib/knowledge/skill-access");
 const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
@@ -319,6 +320,8 @@ type MountOptions = {
   patchConflict?: "command" | "version";
   holdDescription?: Promise<undefined>;
   holdDetailRead?: Promise<undefined>;
+  refuseShare?: boolean;
+  previewShare?: () => Promise<Response>;
   accessList?: () => Promise<Response>;
   descriptionResponse?: "lost";
   resourceConflict?: boolean;
@@ -420,6 +423,8 @@ const mount = ({
   patchConflict = "version",
   holdDescription,
   holdDetailRead,
+  refuseShare,
+  previewShare,
   accessList,
   descriptionResponse,
   resourceConflict = false,
@@ -626,6 +631,13 @@ const mount = ({
     });
   };
   const accessOrHistory = async (request: Request, pathname: string) => {
+    if (
+      previewShare &&
+      request.method === "GET" &&
+      pathname === `/v1/skills/${SKILL_ID}/share`
+    ) {
+      return await previewShare();
+    }
     if (accessList && pathname === "/v1/skills/access/list") {
       return await accessList();
     }
@@ -636,6 +648,12 @@ const mount = ({
     ) {
       const body: unknown = await request.json();
       requests.push({ method: request.method, pathname, body });
+      if (refuseShare) {
+        return Response.json(
+          { message: "Refused", code: "version_conflict" },
+          { status: 409 },
+        );
+      }
       return Response.json({ ok: true });
     }
     return historyAnswer(pathname, proposal);
@@ -1206,12 +1224,22 @@ test("a skill bound to a matter names that matter", async () => {
   expect(screen.getByText("Novák v. Horák")).toBeTruthy();
 });
 
-const stageLowerAccess = async () => {
+const stageSkillChange = async (
+  mode: "lower" | "raise" | "refused" | "clean" | "cached" = "lower",
+) => {
+  const raise = mode !== "lower";
+  let refused = false;
   let held = Promise.withResolvers<Response>();
-  const { client, requests } = mount({
-    scope: "team",
-    accessList: async () => await held.promise,
-  });
+  const path = "references/guide.md";
+  const preview = {
+    reviewId: "a".repeat(64),
+    hasDraft: false,
+    files:
+      mode === "clean" || mode === "cached"
+        ? []
+        : [{ path, status: "unchecked", findings: null }],
+  };
+  let refreshing = false;
   const { queryKey } = skillAccessOptions({
     organizationId: user.activeOrganizationId,
     userId: user.id,
@@ -1223,7 +1251,7 @@ const stageLowerAccess = async () => {
     granteeUserId: "colleague",
     granteeGroupId: null,
   };
-  const grants = (tier: "admin" | "edit") => ({
+  const grants = (tier: "admin" | "edit" | "view") => ({
     canAdmin: true,
     nextCursor: null,
     grants: [
@@ -1244,7 +1272,31 @@ const stageLowerAccess = async () => {
       },
     ],
   });
-  client.setQueryData(queryKey, grants("admin"));
+  const { client, requests } = mount({
+    scope: "team",
+    accessList: async () =>
+      raise ? Response.json(grants("view")) : await held.promise,
+    refuseShare: mode === "refused",
+    previewShare: async () =>
+      refreshing
+        ? await held.promise
+        : Response.json(
+            refused ? { ...preview, reviewId: "c".repeat(64) } : preview,
+          ),
+  });
+  if (mode === "cached") {
+    client.setQueryData(
+      sharingOptions(user.activeOrganizationId, user.id, SKILL_ID).queryKey,
+      {
+        ...preview,
+        reviewId: "d".repeat(64),
+        hasDraft: true,
+        files: [],
+        copyVersion: "copy-1",
+      },
+    );
+  }
+  client.setQueryData(queryKey, grants(raise ? "view" : "admin"));
   await openSettings();
   fireEvent.click(
     await screen.findByRole("button", { name: messages.common.whoHasAccess }),
@@ -1252,21 +1304,39 @@ const stageLowerAccess = async () => {
   const dialog = within(await screen.findByRole("dialog"));
   fireEvent.click(await dialog.findByRole("button", { name: "Alex Reed" }));
   fireEvent.click(
-    await screen.findByRole("menuitemradio", { name: /^Can see/u }),
+    await screen.findByRole("menuitemradio", {
+      name: raise ? /^Can edit/u : /^Can see/u,
+    }),
   );
+  if (raise && mode !== "clean" && mode !== "cached") {
+    fireEvent.click(
+      await dialog.findByRole("button", { name: messages.avt.mode.review }),
+    );
+    fireEvent.click(
+      await dialog.findByRole("button", {
+        name: messages.knowledge.agentSkills.accessAsIs,
+      }),
+    );
+  }
   const save = () => dialog.getByRole("button", { name: messages.common.save });
-  await waitFor(() => expect(isDisabledControl(save())).toBe(false));
+  if (mode !== "cached") {
+    await waitFor(() => expect(isDisabledControl(save())).toBe(false));
+  }
   const refresh = async () => {
+    refreshing = true;
+    const key = raise
+      ? sharingOptions(user.activeOrganizationId, user.id, SKILL_ID).queryKey
+      : queryKey;
     held = Promise.withResolvers<Response>();
     let read: Promise<void> | undefined;
     await act(async () => {
-      read = client.refetchQueries({ queryKey, exact: true });
-      // Run behind the notification that the access list is being read.
+      read = client.refetchQueries({ queryKey: key, exact: true });
+      // Run behind the notification that the background read started.
       const told = Promise.withResolvers<undefined>();
       notifyManager.schedule(() => told.resolve(undefined));
       await told.promise;
     });
-    expect(client.isFetching({ queryKey })).toBe(1);
+    expect(client.isFetching({ queryKey: key })).toBe(1);
     return async (response: Response) => {
       await act(async () => {
         held.resolve(response);
@@ -1282,11 +1352,82 @@ const stageLowerAccess = async () => {
           call.pathname === `/v1/skills/${SKILL_ID}/share`,
       )
       .map((call) => call.body);
-  return { refresh, save, writes, dialog, grants, target };
+  refused = mode === "refused";
+  return { refresh, save, writes, dialog, grants, target, preview, path };
 };
 
+test("skill sharing sends the accepted preview once while it refreshes", async () => {
+  const { refresh, save, writes, target, preview, path } =
+    await stageSkillChange("raise");
+  const finish = await refresh();
+  try {
+    await act(async () => {
+      fireEvent.click(save());
+    });
+    expect(writes()).toEqual([
+      {
+        reviewId: preview.reviewId,
+        acknowledged: [path],
+        changes: [{ ...target, previous: "view", tier: "edit" }],
+      },
+    ]);
+  } finally {
+    await finish(Response.json(preview));
+  }
+  expect(writes()).toHaveLength(1);
+});
+
+test("skill sharing asks again when the reviewed file changes", async () => {
+  const { refresh, save, writes, dialog, preview } =
+    await stageSkillChange("raise");
+  const finish = await refresh();
+  await finish(Response.json({ ...preview, reviewId: "b".repeat(64) }));
+  await dialog.findByText(messages.knowledge.agentSkills.share.reviewAgain);
+  expect(isDisabledControl(save())).toBe(true);
+  expect(writes()).toEqual([]);
+});
+
+test("skill sharing requires confirmation when a draft appears without flagged files", async () => {
+  const { refresh, save, dialog, preview, writes } =
+    await stageSkillChange("clean");
+  const finish = await refresh();
+  await finish(
+    Response.json({ ...preview, reviewId: "b".repeat(64), hasDraft: true }),
+  );
+  await dialog.findByText(messages.knowledge.agentSkills.accessPendingDraft);
+  expect(dialog.getByRole("alert").textContent).toBe(
+    messages.knowledge.agentSkills.share.reviewUpdated,
+  );
+  expect(isDisabledControl(save())).toBe(true);
+  fireEvent.click(
+    dialog.getByRole("button", { name: messages.common.confirm }),
+  );
+  await waitFor(() => expect(isDisabledControl(save())).toBe(false));
+  expect(writes()).toEqual([]);
+});
+
+test("skill sharing flags a change from the cached preview on opening", async () => {
+  const { save, dialog, writes } = await stageSkillChange("cached");
+  expect((await dialog.findByRole("alert")).textContent).toBe(
+    messages.knowledge.agentSkills.share.reviewUpdated,
+  );
+  expect(isDisabledControl(save())).toBe(true);
+  expect(writes()).toEqual([]);
+});
+
+test("skill sharing keeps the dialog open after the server requires a new review", async () => {
+  const { save, dialog, writes } = await stageSkillChange("refused");
+  fireEvent.click(save());
+  await dialog.findByText(messages.knowledge.agentSkills.share.reviewAgain);
+  expect(isDisabledControl(save())).toBe(true);
+  expect(
+    dialog.getByText(messages.knowledge.agentSkills.accessNotChanged),
+  ).toBeTruthy();
+  expect(writes()).toHaveLength(1);
+});
+
 test("skill sharing sends one save during an access list refresh", async () => {
-  const { refresh, save, writes, grants, target } = await stageLowerAccess();
+  const { refresh, save, writes, grants, target } = await stageSkillChange();
   const finish = await refresh();
   try {
     await act(async () => {
@@ -1306,7 +1447,7 @@ test("skill sharing sends one save during an access list refresh", async () => {
 });
 
 test("skill sharing keeps the original choice and conflict visible across refreshes", async () => {
-  const { refresh, dialog, writes, grants, save } = await stageLowerAccess();
+  const { refresh, dialog, writes, grants, save } = await stageSkillChange();
   const finish = await refresh();
   await finish(Response.json(grants("edit")));
   const conflict = () => dialog.getByRole("alert").textContent;
@@ -1349,7 +1490,7 @@ test("skill sharing keeps the original choice and conflict visible across refres
 });
 
 test("skill sharing keeps Save disabled after a failed access list refresh", async () => {
-  const { refresh, save, writes } = await stageLowerAccess();
+  const { refresh, save, writes } = await stageSkillChange();
   const finish = await refresh();
   await finish(Response.json({ message: "Unavailable" }, { status: 503 }));
   await waitFor(() => expect(isDisabledControl(save())).toBe(true));
