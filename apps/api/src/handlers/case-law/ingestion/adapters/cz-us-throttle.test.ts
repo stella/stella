@@ -293,13 +293,15 @@ describe("the NALUS publisher budget", () => {
     );
     const { fetchNalus, trace } = gatedFetch();
 
+    const foreign =
+      "https://nalus.usoud.cz.attacker.example/Search/Search.aspx";
     const rejection = await rejectionOf(
-      fetchNalus("https://nalus.usoud.cz.attacker.example/Search/Search.aspx", {
-        fetchStage: "listing",
-      }),
+      fetchNalus(foreign, { fetchStage: "listing" }),
     );
 
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toMatchObject({
+      message: `NALUS request escaped the publisher origin or path: ${foreign}`,
+    });
     expect(trace.reservations).toEqual([]);
   });
 });

@@ -119,7 +119,7 @@ test("each reservation checks the login, releases locks, restores settings and r
     expect(closes()).toBe(2);
     expect(
       await rejectionOf(session.run(next, async () => "unexpected")),
-    ).toBeInstanceOf(Error);
+    ).toMatchObject({ message: "Dedicated session closed or in use" });
     expect(opens()).toBe(2);
   } finally {
     await dispose();

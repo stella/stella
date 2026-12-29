@@ -3,6 +3,7 @@ import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { CI_INSTALL_ACTION } from "./workflow-actions";
 import {
   flattenWorkflowSteps,
   isWorkflowBarrier,
@@ -22,7 +23,7 @@ test("shared install flag extraction keeps order and refuses unowned or malforme
     "stella",
   ];
   const step = {
-    uses: "$/.github/actions/ci-install",
+    uses: CI_INSTALL_ACTION,
     with: { flags: JSON.stringify(flags) },
   };
   expect(workflowCiInstallFlags(step)).toEqual(flags);
