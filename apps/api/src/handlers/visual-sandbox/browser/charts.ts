@@ -1,8 +1,9 @@
 import { defineChart } from "@tanstack/charts";
 import { mountChart } from "@tanstack/charts/dom";
 import { treemap } from "@tanstack/charts/hierarchy/treemap";
+import { scaleLinear } from "@tanstack/charts/scales/linear";
+import { scaleOrdinal } from "@tanstack/charts/scales/ordinal";
 import { panic } from "better-result";
-import { scaleLinear, scaleOrdinal } from "d3-scale";
 
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 
@@ -63,10 +64,12 @@ const createNumericColors = ({
   domain,
   colors,
 }: NumericColorsOptions) => {
-  const intensity = scaleLinear()
+  const scale = scaleLinear()
     .domain(domain)
     .range(mode === "citations" ? [0, 1] : [-1, 1])
     .clamp(true);
+  const intensity = (value: number): number =>
+    scale(value) ?? panic("Treemap color value must be finite");
   const numericFill = (value: number | null) => {
     if (value === null) {
       return colors.muted;
@@ -214,9 +217,11 @@ const mountTreemap = ({ win, el, opts }: MountTreemapOptions) => {
     win.navigator.language;
   const config = () => {
     const colors = readChartColors(win, el);
-    const categoryScale = scaleOrdinal(categories, colors.palette).unknown(
+    const paletteScale = scaleOrdinal(categories, colors.palette).unknown(
       colors.muted,
     );
+    const categoryScale = (category: string): string =>
+      paletteScale(category) ?? colors.muted;
     const colorScheme = win.getComputedStyle(el).colorScheme;
     surface.style.colorScheme = colorScheme;
     surface.style.color = colors.foreground;
