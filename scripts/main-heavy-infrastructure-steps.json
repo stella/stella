@@ -650,6 +650,7 @@
       "Checkout workflow actions",
       "Checkout workflow tooling",
       "Configure test Postgres parity",
+      "Confirm production still serves the rehearsed release",
       "Drop the registry credential",
       "Install dependencies",
       "Login to GitHub Container Registry",
@@ -658,7 +659,7 @@
       "Pull the promoted release's API image",
       "Rehearse the upgrade from the promoted release at scale",
       "Remove workflow tooling",
-      "Resolve the promoted release",
+      "Resolve the release production serves",
       "Setup Bun",
       "Start pinned test services"
     ],
