@@ -249,7 +249,7 @@ pub(crate) async fn request_current(
   if result.as_ref().is_err_and(|error| {
     *error == not_connected() || *error == account::keychain_clear_failed()
   }) {
-    account::notify(app);
+    account::notify(app, account::AccountNotice::AccountChanged);
   }
   result
 }

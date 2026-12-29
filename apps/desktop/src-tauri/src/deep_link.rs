@@ -420,7 +420,7 @@ fn start_handoff(run: HandoffRun, manager: Arc<Mutex<SessionManager>>, app: AppH
       }
       Err(crate::handoff::Stop::AccountRequired)
       | Err(crate::handoff::Stop::AccountMismatch(_)) => {
-        crate::account::notify(&app);
+        crate::account::notify(&app, crate::account::AccountNotice::AccountChanged);
         offer_account_link(run, manager, app).await;
       }
       Err(crate::handoff::Stop::Failed(failure)) => {
