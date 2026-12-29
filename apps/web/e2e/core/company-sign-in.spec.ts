@@ -247,6 +247,14 @@ const visitBothOrganizations = async ({
       .getByRole("button", { name: "Use an email code instead" })
       .click(ready);
     await enterMailedCode(another, email);
+    // Let the clean tab finish its reload before choosing B. Otherwise a
+    // fresh document can start in B and never show the picker.
+    await expect(
+      menu.getByText("Select an organization", { exact: true }),
+    ).toBeVisible(ready);
+    await expect(menu.getByRole("button", { name: first.name })).toBeVisible(
+      ready,
+    );
     await another.getByRole("button", { name: second.name }).click(ready);
     await expectOrganizationHome(another);
     expect(

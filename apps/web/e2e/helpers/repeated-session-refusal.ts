@@ -137,6 +137,38 @@ const readRefusalBody = async (response: Response): Promise<RefusalBody> => {
   }
 };
 
+/** A refused send refreshes the sidebar if its list is mounted. */
+export const watchChatListRefresh = (page: Page, organizationId: string) => {
+  const observed = observePage(page);
+  return {
+    [Symbol.dispose]() {
+      observed[Symbol.dispose]();
+    },
+    check() {
+      const failures = observed.responses.filter((response) => {
+        const url = new URL(response.url());
+        return (
+          url.origin === E2E_API_ORIGIN &&
+          url.pathname === "/v1/chat/threads" &&
+          response.status() >= 400
+        );
+      });
+      expect(failures.length).toBeLessThanOrEqual(MAX_OVERLAPPING_READS);
+      for (const response of failures) {
+        expect(response.request().method()).toBe("GET");
+        expect(response.request().headers()[PAGE_ORGANIZATION_HEADER]).toBe(
+          organizationId,
+        );
+        expect(response.status()).toBe(412);
+        expect(response.headers()[SESSION_REFUSED_HEADER]).toBe(
+          SESSION_REFUSED_FOR_PAGE,
+        );
+        observed.matchConsole(response, PAGE_ERROR);
+      }
+    },
+  };
+};
+
 type OriginalTab = { tab: "contacts" | "chat"; organizationId: string };
 
 const checkRefusals = (

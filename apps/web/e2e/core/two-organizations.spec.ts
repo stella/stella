@@ -20,10 +20,13 @@ import {
   apiUploadDocx,
   E2E_API_ORIGIN,
 } from "../helpers/api";
+import { expectSavedTextTurns } from "../helpers/chat-history";
+import { ask, converse } from "../helpers/chat-page";
 import { readDocumentHistory } from "../helpers/docx";
 import { readOrganizationSession } from "../helpers/member-test";
 import {
   matterReadsSentAsPost,
+  watchChatListRefresh,
   watchOwnSwitches,
 } from "../helpers/repeated-session-refusal";
 import type { ApiOk } from "../helpers/route-mock";
@@ -198,6 +201,70 @@ test(
   async ({ browserErrors, organizations, page }) => {
     browserErrors.expectCaptured(REFUSED_SETTINGS);
     await typeWhileAnotherTabSwitches({ page, organizations });
+    await test.step("a chat keeps the question for its own organization", async () => {
+      const { first, second, email, outside } = organizations;
+      await page.goto("about:blank");
+      await activateOrganization(page.request, second.id);
+      const original = "What does this agreement cover?";
+      const thread = await converse(page, [original]);
+      const other = await page.context().newPage();
+      await other.goto("/chat", { waitUntil: "commit" });
+      await switchOrganization(other, { email, name: first.name });
+      await other.close();
+      const notice = otherOrganizationNotice(page, {
+        shown: second.name,
+        open: first.name,
+      });
+      await expect(notice.stillShown).toBeVisible(ready);
+      const question = "Which notice period applies?";
+      browserErrors.expectCaptured(
+        /status of 412 \(Precondition Failed\).*\/v1\/chat\)$/u,
+      );
+      // The composer checks the stored turn before returning the question.
+      browserErrors.expectCaptured(
+        new RegExp(
+          String.raw`status of 412 \(Precondition Failed\).*/v1/chat/threads/${thread.slice(6)}/messages\)$`,
+          "u",
+        ),
+      );
+      using list = watchChatListRefresh(page, second.id);
+      const [answer] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            response.url() === `${E2E_API_ORIGIN}/v1/chat`,
+          ready,
+        ),
+        ask(page, question),
+      ]);
+      expect(answer.request().headers()[PAGE_ORGANIZATION_HEADER]).toBe(
+        second.id,
+      );
+      expect(answer.status()).toBe(412);
+      expect(await answer.json()).toMatchObject({
+        code: PAGE_MEMBER_CHANGED_CODE,
+      });
+      await expect(notice.unsaved).toBeVisible(ready);
+      const composer = page.locator('[role="textbox"][contenteditable="true"]');
+      await expect(composer).toHaveText(question, ready);
+      await notice.switchBack.click(ready);
+      await expect(notice.title).toBeHidden(ready);
+      await expect(composer).toHaveText(question, ready);
+      expect(
+        (await readOrganizationSession(page.request)).session
+          .activeOrganizationId,
+      ).toBe(second.id);
+      await expectSavedTextTurns(await outside(second), thread, [original]);
+      expect(
+        (
+          await apiGet<ApiOk<"v1/chat/threads", "get">>(
+            await outside(first),
+            "/chat/threads",
+          )
+        ).global,
+      ).toEqual([]);
+      list.check();
+    });
   },
 );
 
