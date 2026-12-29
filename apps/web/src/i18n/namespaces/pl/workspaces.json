@@ -93,6 +93,7 @@
     "uploadedFile": "Przesłany plik wiadomości e-mail"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Już rozliczono z VAT",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Załączone pliki",
     "bankCode": "Kod banku",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Podstawa zwolnienia",
     "formatVersion": "{format}, wersja {version}",
+    "grossDifference": "Różnica z VAT",
     "grossTotal": "Razem brutto",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Data wystawienia",
@@ -122,6 +124,7 @@
     "paymentDueDate": "Termin płatności",
     "paymentMeansCode": "Kod formy płatności",
     "paymentReference": "Tytuł płatności",
+    "precedingInvoice": "Poprzednia faktura",
     "prepaidAmount": "Zapłacono zaliczką",
     "quantity": "Ilość i jednostka",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +207,8 @@
     "compareRedlineUnavailable": "Porównanie zostało zapisane, ale nie można było otworzyć jego pliku. Odśwież historię wersji, aby spróbować ponownie.",
     "compareRequestFailed": "Nie można było porównywać wersji.",
     "compareTo": "Porównaj z",
+    "compareUnresolvedBase": "{count, plural, one {# śledzonej zmiany w wersji podstawowej nie udało się zaakceptować ani odrzucić i nadal w niej jest.} few {# śledzonych zmian w wersji podstawowej nie udało się zaakceptować ani odrzucić i nadal w niej są.} many {# śledzonych zmian w wersji podstawowej nie udało się zaakceptować ani odrzucić i nadal w niej jest.} other {# śledzonej zmiany w wersji podstawowej nie udało się zaakceptować ani odrzucić i nadal w niej jest.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# śledzonej zmiany w wersji docelowej nie udało się zaakceptować ani odrzucić i nadal w niej jest.} few {# śledzonych zmian w wersji docelowej nie udało się zaakceptować ani odrzucić i nadal w niej są.} many {# śledzonych zmian w wersji docelowej nie udało się zaakceptować ani odrzucić i nadal w niej jest.} other {# śledzonej zmiany w wersji docelowej nie udało się zaakceptować ani odrzucić i nadal w niej jest.}}",
     "compareUnsupported": "{count, plural, one {# część nie została porównana} few {# części nie zostały porównane} many {# części nie zostało porównanych} other {# części nie zostało porównanych}}",
     "compareUnsupportedDescription": "Nie porównywano tych części dokumentu:",
     "compareUnsupportedReasons": {
@@ -396,9 +401,9 @@
     "conflict": {
       "changed": "Plik zmienił się w SharePoint, zanim dotarła tam wersja zapisana tutaj. Ta wersja pozostaje w historii wersji.",
       "changedInSharepoint": "Ten plik zmienił się w SharePoint. Nowsza wersja zostanie dodana po zakończeniu edycji.",
-      "choose": "Wybierz",
       "compareDescription": "Zapisz porównanie wersji z SharePoint z wersją zapisaną tutaj jako wersję do przejrzenia. Bieżąca wersja się nie zmienia.",
       "compared": "Porównanie zapisano jako wersję {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# śledzonej zmiany nie udało się zaakceptować ani odrzucić i nadal jest w porównywanych wersjach.} few {# śledzonych zmian nie udało się zaakceptować ani odrzucić i nadal są w porównywanych wersjach.} many {# śledzonych zmian nie udało się zaakceptować ani odrzucić i nadal jest w porównywanych wersjach.} other {# śledzonej zmiany nie udało się zaakceptować ani odrzucić i nadal jest w porównywanych wersjach.}}",
       "copyNotSaved": "Kopia nie została zapisana w SharePoint",
       "dismiss": "Zachowaj bieżącą wersję",
       "dismissDescription": "Dokument pozostaje w obecnej postaci. Twoja wersja pozostaje w historii wersji.",

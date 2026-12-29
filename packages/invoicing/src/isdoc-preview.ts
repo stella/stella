@@ -3,16 +3,17 @@ import type { EInvoice } from "@stll/api-contract/e-invoice";
 import {
   addressLines,
   at,
-  attributeOf,
   capLines,
   childrenOf,
+  invoiceAttribute,
+  invoiceFieldsIn,
+  type InvoiceXmlNode,
   joined,
   type ParsedEInvoice,
   statedValues,
   textAt,
   textOf,
-} from "@/api/lib/files/e-invoice-nodes";
-import type { DocumentXmlNode } from "@/api/lib/files/xml-document-package";
+} from "./e-invoice-nodes";
 
 // ISDOC 6.0.2 (Ministry of the Interior of the Czech Republic), element names
 // per the published `isdoc-invoice-6.0.2.xsd`. Amounts are in the local
@@ -43,7 +44,7 @@ const documentTypeOf = (code: string | null): EInvoice["documentType"] => {
   }
 };
 
-const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
+const party = (node: InvoiceXmlNode | undefined): EInvoice["seller"] => {
   const address = at(node, "PostalAddress");
   const taxSchemes = childrenOf(node, "PartyTaxScheme");
   return {
@@ -81,16 +82,25 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
   };
 };
 
-export const readIsdocInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
+/** Project a routed ISDOC root. The caller owns XML limits and attachments. */
+export const readIsdocInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
+  const { all, one, text, id } = invoiceFieldsIn(root.namespaceURI);
+  const originals = one(root, "OriginalDocumentReferences");
   const typeCode = textAt(root, "DocumentType");
   const lines = childrenOf(at(root, "InvoiceLines"), "InvoiceLine");
-  const taxTotal = at(root, "TaxTotal");
-  const total = at(root, "LegalMonetaryTotal");
+  const taxTotal = one(root, "TaxTotal");
+  const total = one(root, "LegalMonetaryTotal");
   const payments = childrenOf(at(root, "PaymentMeans"), "Payment");
   const invoice: EInvoice = {
     documentType: documentTypeOf(typeCode),
     typeCode,
     number: textAt(root, "ID"),
+    precedingInvoices: all(originals, "OriginalDocumentReference").flatMap(
+      (reference) => {
+        const number = id(reference);
+        return number === null ? [] : [{ number, issueDate: null }];
+      },
+    ),
     issueDate: textAt(root, "IssueDate"),
     taxPointDate: textAt(root, "TaxPointDate"),
     dueDate:
@@ -107,7 +117,7 @@ export const readIsdocInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
           id: textAt(line, "ID"),
           description: textAt(line, "Item", "Description"),
           quantity: textOf(quantity),
-          unitCode: attributeOf(quantity, "unitCode"),
+          unitCode: invoiceAttribute(quantity, "unitCode"),
           unitPrice: textAt(line, "UnitPrice"),
           priceBasis: null,
           vatRate: textAt(line, "ClassifiedTaxCategory", "Percent"),
@@ -117,19 +127,21 @@ export const readIsdocInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
       }),
     ),
     lineCount: lines.length,
-    vatBreakdown: childrenOf(taxTotal, "TaxSubTotal").map((subtotal) => ({
+    vatBreakdown: all(taxTotal, "TaxSubTotal").map((subtotal) => ({
       rate: textAt(subtotal, "TaxCategory", "Percent"),
       category: null,
-      taxableAmount: textAt(subtotal, "TaxableAmount"),
-      taxAmount: textAt(subtotal, "TaxAmount"),
+      taxableAmount: text(subtotal, "TaxableAmount"),
+      taxAmount: text(subtotal, "TaxAmount"),
       exemptionReason: null,
     })),
     totals: {
-      netAmount: textAt(total, "TaxExclusiveAmount"),
-      taxAmount: textAt(taxTotal, "TaxAmount"),
-      grossAmount: textAt(total, "TaxInclusiveAmount"),
-      prepaidAmount: textAt(total, "PaidDepositsAmount"),
-      payableAmount: textAt(total, "PayableAmount"),
+      netAmount: text(total, "TaxExclusiveAmount"),
+      taxAmount: text(taxTotal, "TaxAmount"),
+      grossAmount: text(total, "TaxInclusiveAmount"),
+      alreadyClaimedGross: text(total, "AlreadyClaimedTaxInclusiveAmount"),
+      grossDifference: text(total, "DifferenceTaxInclusiveAmount"),
+      prepaidAmount: text(total, "PaidDepositsAmount"),
+      payableAmount: text(total, "PayableAmount"),
     },
     payments: payments.map((payment) => {
       const details = at(payment, "Details");
@@ -147,7 +159,7 @@ export const readIsdocInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
     notes: statedValues(childrenOf(root, "Note").map(textOf)),
   };
   return {
-    version: attributeOf(root, "version"),
+    version: invoiceAttribute(root, "version"),
     invoices: [invoice],
     embedded: [],
   };

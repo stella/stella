@@ -206,7 +206,18 @@ const sampleInvoice = {
 const singleInvoicePreview = {
   syntax: "isdoc",
   version: "6.0.2",
-  invoices: [sampleInvoice],
+  invoices: [
+    {
+      ...sampleInvoice,
+      precedingInvoices: [{ number: "000123", issueDate: null }],
+      totals: {
+        ...sampleInvoice.totals,
+        alreadyClaimedGross: "484.00",
+        grossDifference: "726.00",
+        payableAmount: "726.00",
+      },
+    },
+  ],
   attachments: [
     {
       part: "attachment:0",
@@ -1734,7 +1745,13 @@ test.each([
     expect(mounted.getByText("Showing 1 of 3 lines")).toBeTruthy();
     expect(mounted.getAllByText("21% (S)")).toHaveLength(2);
     expect(mounted.getByText("Total with VAT")).toBeTruthy();
-    expect(mounted.getAllByText("1210.00 CZK")).toHaveLength(2);
+    expect(mounted.getByText("1210.00 CZK")).toBeTruthy();
+    expect(mounted.getByText("Already claimed with VAT")).toBeTruthy();
+    expect(mounted.getByText("484.00 CZK")).toBeTruthy();
+    expect(mounted.getByText("Preceding invoice")).toBeTruthy();
+    expect(mounted.getByText("000123")).toBeTruthy();
+    expect(mounted.getByText("Difference with VAT")).toBeTruthy();
+    expect(mounted.getAllByText("726.00 CZK")).toHaveLength(2);
     expect(mounted.getByText("XX00TEST0000000000000001")).toBeTruthy();
     expect(mounted.getByText("Sample note")).toBeTruthy();
     // A total the file does not state is left out, not shown as empty.
@@ -1774,6 +1791,9 @@ test("shows each invoice of an Italian batch under its own heading", async () =>
     mounted.getByRole("heading", { name: "Credit note CN-TEST-0002" }),
   ).toBeTruthy();
   expect(mounted.getByText("FatturaPA, version FPR12")).toBeTruthy();
+  expect(mounted.queryByText("Already claimed with VAT")).toBeNull();
+  expect(mounted.queryByText("Preceding invoice")).toBeNull();
+  expect(mounted.queryByText("Difference with VAT")).toBeNull();
   expect(mounted.getByText("Document 1 of 2")).toBeTruthy();
   expect(mounted.getByText("Document 2 of 2")).toBeTruthy();
   // The credit note states no lines, so it has no line table of its own.

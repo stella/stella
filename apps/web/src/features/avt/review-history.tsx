@@ -15,6 +15,7 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ArrowRightIcon, ChevronRightIcon, HistoryIcon } from "@stll/ui/icons";
+import { Quote } from "@stll/ui/prose";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import {
   Select,
@@ -492,12 +493,9 @@ const EntryReason = ({ entry }: { entry: ReviewHistoryEntry }) => {
   const text = entryText(entry);
   if (text !== null) {
     return (
-      <p
-        className="text-muted-foreground border-s-2 ps-2 text-xs leading-relaxed whitespace-pre-wrap"
-        dir="auto"
-      >
+      <Quote variant="history" dir="auto">
         {text}
-      </p>
+      </Quote>
     );
   }
   switch (entry.reason.type) {

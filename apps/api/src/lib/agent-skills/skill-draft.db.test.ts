@@ -995,9 +995,11 @@ const twoPersonStep = fc.oneof(
 );
 
 const UP_TO_FOURTEEN_STEPS = [
-  { minLength: 0, maxLength: 4 },
-  { minLength: 5, maxLength: 9 },
-  { minLength: 10, maxLength: 14 },
+  { minLength: 0, maxLength: 4, numRuns: 2 },
+  { minLength: 5, maxLength: 9, numRuns: 2 },
+  // The longest runs take a test each: every step is several handler calls.
+  { minLength: 10, maxLength: 12, numRuns: 1 },
+  { minLength: 13, maxLength: 14, numRuns: 1 },
 ] as const;
 
 test.each(
@@ -1006,7 +1008,7 @@ test.each(
   ),
 )(
   "in $minLength to $maxLength steps on a skill that starts $publication, nobody saves over text they have not read, and a fresh read can always save",
-  async ({ publication, ...lengths }) => {
+  async ({ publication, numRuns, ...lengths }) => {
     await assertProperty(
       "in $minLength to $maxLength steps on a skill that starts $publication, nobody saves over text they have not read, and a fresh read can always save",
       fc.property(fc.array(twoPersonStep, lengths), async (steps) => {
@@ -1168,7 +1170,7 @@ test.each(
           }),
         );
       }),
-      { numRuns: 2 },
+      { numRuns },
     );
   },
 );

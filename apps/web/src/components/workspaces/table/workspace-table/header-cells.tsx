@@ -173,7 +173,7 @@ export const DraggableHeaderCell = <TRow extends TableRowData>({
       aria-colindex={index + 1}
       className={cn(
         "relative",
-        isAddPropertyColumn && "border-s-2 border-e-2",
+        isAddPropertyColumn && "border-x-2",
         isAddPropertyColumn && "hover:bg-transparent",
         isPinnedBoundaryColumn(header.column) && "border-e-0",
         collapseEndBorder && "border-e-0",

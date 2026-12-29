@@ -13,6 +13,58 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+const PRIVACY_MODULE = path.resolve(
+  import.meta.dir,
+  "../modules/device-privacy/android/src/main",
+);
+
+type BackupEdit = {
+  file: "manifest" | "rules";
+  from: string;
+  to: string;
+};
+
+/** What the build leaves for the backup check, from the module's own rules. */
+const writeBackupOutputs = (mobile: string, edit: BackupEdit | null) => {
+  const attributes =
+    /<application([^>]*?)\/>/u.exec(
+      readFileSync(path.join(PRIVACY_MODULE, "AndroidManifest.xml"), "utf-8"),
+    )?.[1] ?? "";
+  const applied = (file: BackupEdit["file"], text: string) =>
+    edit?.file === file ? text.replaceAll(edit.from, () => edit.to) : text;
+  for (const variant of ["debug", "release"]) {
+    const manifests = path.join(
+      mobile,
+      `android/app/build/intermediates/merged_manifest/${variant}/task`,
+    );
+    const rules = path.join(
+      mobile,
+      `modules/device-privacy/android/build/intermediates/packaged_res/${variant}/task/xml`,
+    );
+    mkdirSync(manifests, { recursive: true });
+    mkdirSync(rules, { recursive: true });
+    writeFileSync(
+      path.join(manifests, "AndroidManifest.xml"),
+      applied(
+        "manifest",
+        `<application android:allowBackup="false"${attributes}/>`,
+      ),
+    );
+    for (const name of [
+      "stella_backup_rules.xml",
+      "stella_data_extraction_rules.xml",
+    ]) {
+      writeFileSync(
+        path.join(rules, name),
+        applied(
+          "rules",
+          readFileSync(path.join(PRIVACY_MODULE, "res/xml", name), "utf-8"),
+        ),
+      );
+    }
+  }
+};
+
 for (const [platform, actions, variable, recovers] of [
   ["linux-gnu", "true", "ANDROID_HOME", true],
   ["linux-gnu", "true", "ANDROID_SDK_ROOT", true],
@@ -68,6 +120,7 @@ done
 `,
         { mode: 0o755 },
       );
+      writeBackupOutputs(mobile, null);
       const result = spawnSync("bash", [script], {
         env: {
           PATH: `${root}:/usr/bin:/bin`,
@@ -95,6 +148,101 @@ done
       ).toBe("keep");
       expect(existsSync(path.join(ndk, "other"))).toBe(true);
       expect(existsSync(path.join(ndk, "28.1.1"))).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
+
+const BACKUP_CASES: readonly (readonly [string, BackupEdit | null])[] = [
+  ["the module's own rules", null],
+  [
+    "backup turned on",
+    {
+      file: "manifest",
+      from: 'allowBackup="false"',
+      to: 'allowBackup="true"',
+    },
+  ],
+  [
+    "another library's transfer rules",
+    {
+      file: "manifest",
+      from: "@xml/stella_data_extraction_rules",
+      to: "@xml/secure_store_data_extraction_rules",
+    },
+  ],
+  [
+    "a domain left out",
+    {
+      file: "rules",
+      from: '<exclude domain="device_file" path="."/>',
+      to: "",
+    },
+  ],
+  [
+    "no transfer section",
+    { file: "rules", from: "device-transfer", to: "other" },
+  ],
+  [
+    "included data",
+    {
+      file: "rules",
+      from: '<exclude domain="root" path="."/>',
+      to: '<exclude domain="root" path="."/><include domain="file" path="."/>',
+    },
+  ],
+];
+
+for (const [what, edit] of BACKUP_CASES) {
+  test(`Android build check with ${what}`, () => {
+    const root = mkdtempSync(path.join(tmpdir(), "android backup "));
+    try {
+      const mobile = path.join(root, "apps/mobile");
+      const script = path.join(mobile, "scripts/configure-android.sh");
+      for (const dir of [
+        "scripts",
+        "apps/mobile/scripts",
+        "apps/mobile/android",
+      ]) {
+        mkdirSync(path.join(root, dir), { recursive: true });
+      }
+      copyFileSync(path.join(import.meta.dir, "configure-android.sh"), script);
+      copyFileSync(
+        path.resolve(import.meta.dir, "../../../scripts/retry.sh"),
+        path.join(root, "scripts/retry.sh"),
+      );
+      for (const command of ["bunx", "apps/mobile/android/gradlew"]) {
+        writeFileSync(path.join(root, command), "#!/bin/sh\nexit 0\n", {
+          mode: 0o755,
+        });
+      }
+      for (const variant of ["debug", "release"]) {
+        const labels = path.join(
+          mobile,
+          `modules/keyboard-dictation/android/build/intermediates/packaged_res/${variant}`,
+        );
+        mkdirSync(labels, { recursive: true });
+        writeFileSync(
+          path.join(labels, "timers.xml"),
+          'name="keyboard_timers"',
+        );
+      }
+      writeBackupOutputs(mobile, edit);
+      const result = spawnSync("bash", [script], {
+        env: {
+          PATH: `${root}:/usr/bin:/bin`,
+          RETRY_DELAYS_SECONDS: "0",
+        },
+        encoding: "utf-8",
+        maxBuffer: 2 ** 30,
+      });
+      expect(result.status, result.stdout + result.stderr).toBe(
+        edit === null ? 0 : 1,
+      );
+      if (edit !== null) {
+        expect(result.stdout).toContain("::error::The ");
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -1,15 +1,16 @@
 import type { EInvoice } from "@stll/api-contract/e-invoice";
 import { isVatAddressScheme } from "@stll/api-contract/e-invoice-codes";
-
 import {
   addressLines,
   amountInCurrency,
   at,
-  attributeOf,
   capLines,
   childrenOf,
   documentTypeFromUnCode,
   type EmbeddedInvoiceFile,
+  invoiceAttribute,
+  invoiceFieldsIn,
+  type InvoiceXmlNode,
   isIbanShaped,
   joined,
   type ParsedEInvoice,
@@ -17,13 +18,19 @@ import {
   statedValues,
   textAt,
   textOf,
-} from "@/api/lib/files/e-invoice-nodes";
-import type { DocumentXmlNode } from "@/api/lib/files/xml-document-package";
+} from "@stll/invoicing/e-invoice-nodes";
 
 // OASIS UBL 2.1 Invoice and CreditNote as bound to EN 16931 by
 // CEN/TS 16931-3-2 (Peppol BIS Billing 3.0, XRechnung UBL).
 
-const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
+const aggregate = invoiceFieldsIn(
+  "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
+);
+const basic = invoiceFieldsIn(
+  "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+);
+
+const party = (node: InvoiceXmlNode | undefined): EInvoice["seller"] => {
   const address = at(node, "PostalAddress");
   const legal = at(node, "PartyLegalEntity");
   const legalId = at(legal, "CompanyID");
@@ -52,7 +59,7 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
         : [
             {
               kind: "registration" as const,
-              scheme: attributeOf(legalId, "schemeID"),
+              scheme: invoiceAttribute(legalId, "schemeID"),
               value: textOf(legalId) ?? "",
             },
           ]),
@@ -64,7 +71,7 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
           : [
               {
                 kind: "other" as const,
-                scheme: attributeOf(id, "schemeID"),
+                scheme: invoiceAttribute(id, "schemeID"),
                 value,
               },
             ];
@@ -75,10 +82,10 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
         ? []
         : [
             {
-              kind: isVatAddressScheme(attributeOf(endpoint, "schemeID"))
+              kind: isVatAddressScheme(invoiceAttribute(endpoint, "schemeID"))
                 ? ("vat" as const)
                 : ("other" as const),
-              scheme: attributeOf(endpoint, "schemeID"),
+              scheme: invoiceAttribute(endpoint, "schemeID"),
               value: textOf(endpoint) ?? "",
             },
           ]),
@@ -94,7 +101,7 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
   };
 };
 
-export const readUblInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
+export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const isCreditNote = root.localName === "CreditNote";
   const typeCode = textAt(
     root,
@@ -114,6 +121,18 @@ export const readUblInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
       isCreditNote && documentType === "invoice" ? "creditNote" : documentType,
     typeCode,
     number: textAt(root, "ID"),
+    precedingInvoices: aggregate
+      .all(root, "BillingReference")
+      .flatMap((reference) => {
+        const invoiceReference = aggregate.one(
+          reference,
+          "InvoiceDocumentReference",
+        );
+        const number = basic.id(invoiceReference);
+        return number === null
+          ? []
+          : [{ number, issueDate: basic.text(invoiceReference, "IssueDate") }];
+      }),
     issueDate: textAt(root, "IssueDate"),
     taxPointDate: textAt(root, "TaxPointDate"),
     dueDate:
@@ -134,7 +153,7 @@ export const readUblInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
           id: textAt(line, "ID"),
           description: textAt(item, "Name") ?? textAt(item, "Description"),
           quantity: textOf(quantity),
-          unitCode: attributeOf(quantity, "unitCode"),
+          unitCode: invoiceAttribute(quantity, "unitCode"),
           unitPrice: textAt(line, "Price", "PriceAmount"),
           priceBasis: statedQuantity(at(line, "Price", "BaseQuantity")),
           vatRate: textAt(item, "ClassifiedTaxCategory", "Percent"),
@@ -206,7 +225,7 @@ export const readUblInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
         return [
           {
             fileName:
-              attributeOf(object, "filename") ??
+              invoiceAttribute(object, "filename") ??
               textAt(reference, "ID") ??
               "attachment",
             description:

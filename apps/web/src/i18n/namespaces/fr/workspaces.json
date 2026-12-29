@@ -93,6 +93,7 @@
     "uploadedFile": "Fichier e-mail importé"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Montant déjà déduit TTC",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Fichiers joints",
     "bankCode": "Code banque",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Motif d’exonération",
     "formatVersion": "{format} (version {version})",
+    "grossDifference": "Différence TTC",
     "grossTotal": "Total TTC",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Date d’émission",
@@ -122,6 +124,7 @@
     "paymentDueDate": "Date d’échéance",
     "paymentMeansCode": "Code du moyen de paiement",
     "paymentReference": "Référence de paiement",
+    "precedingInvoice": "Facture précédente",
     "prepaidAmount": "Acompte versé",
     "quantity": "Quantité et unité",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +207,8 @@
     "compareRedlineUnavailable": "La comparaison a été enregistrée, mais son fichier n'a pas pu être ouvert. Actualisez l'historique des versions pour réessayer.",
     "compareRequestFailed": "Les versions n'ont pas pu être comparées.",
     "compareTo": "Comparer à",
+    "compareUnresolvedBase": "{count, plural, one {# modification suivie de la version de base n’a pu être ni acceptée ni refusée et y figure toujours.} many {# modifications suivies de la version de base n’ont pu être ni acceptées ni refusées et y figurent toujours.} other {# modifications suivies de la version de base n’ont pu être ni acceptées ni refusées et y figurent toujours.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# modification suivie de la version cible n’a pu être ni acceptée ni refusée et y figure toujours.} many {# modifications suivies de la version cible n’ont pu être ni acceptées ni refusées et y figurent toujours.} other {# modifications suivies de la version cible n’ont pu être ni acceptées ni refusées et y figurent toujours.}}",
     "compareUnsupported": "{count, plural, one {# partie non comparée} other {# parties non comparées} many {# parties non comparées}}",
     "compareUnsupportedDescription": "Ces parties du document n'ont pas été comparées :",
     "compareUnsupportedReasons": {
@@ -396,9 +401,9 @@
     "conflict": {
       "changed": "Le fichier a été modifié dans SharePoint avant qu’une version enregistrée ici n’y parvienne. Cette version reste dans l’historique des versions.",
       "changedInSharepoint": "Ce fichier a été modifié dans SharePoint. Sa version plus récente sera ajoutée à la fin de la modification.",
-      "choose": "Choisir",
       "compareDescription": "Enregistrer une comparaison entre la version de SharePoint et la version enregistrée ici comme version à examiner. La version actuelle ne change pas.",
       "compared": "Comparaison enregistrée comme version {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# modification suivie n’a pu être ni acceptée ni refusée et figure toujours dans les versions comparées.} many {# modifications suivies n’ont pu être ni acceptées ni refusées et figurent toujours dans les versions comparées.} other {# modifications suivies n’ont pu être ni acceptées ni refusées et figurent toujours dans les versions comparées.}}",
       "copyNotSaved": "La copie n’a pas été enregistrée dans SharePoint",
       "dismiss": "Conserver la version actuelle",
       "dismissDescription": "Le document reste tel qu’il est maintenant. Votre version reste dans l’historique des versions.",

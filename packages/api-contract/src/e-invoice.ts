@@ -51,6 +51,10 @@ export const eInvoiceSchema = v.object({
   /** The source's own type code, such as `380`, `TD01` or ISDOC `1`. */
   typeCode: stated,
   number: stated,
+  /** Document-level references in source order. No link to a stored invoice is implied. */
+  precedingInvoices: v.optional(
+    v.array(v.object({ number: v.string(), issueDate: stated })),
+  ),
   issueDate: stated,
   taxPointDate: stated,
   dueDate: stated,
@@ -91,6 +95,9 @@ export const eInvoiceSchema = v.object({
     netAmount: stated,
     taxAmount: stated,
     grossAmount: stated,
+    // ISDOC states the gross amount already claimed separately from deposits.
+    alreadyClaimedGross: v.optional(stated),
+    grossDifference: v.optional(stated),
     prepaidAmount: stated,
     payableAmount: stated,
   }),

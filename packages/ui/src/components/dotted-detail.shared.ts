@@ -10,7 +10,7 @@ export type DottedDetailContract = {
   children: ReactNode;
   /** The card's one bold line. */
   title: ReactNode;
-  /** One or two short lines under it. */
+  /** The content under the title. */
   detail: ReactNode;
   /** Names the kind of detail on the trigger, for styles and tests. */
   "data-slot"?: string | undefined;

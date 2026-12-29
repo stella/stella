@@ -93,6 +93,7 @@
     "uploadedFile": "Feltöltött e-mail-fájl"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Már elszámolt bruttó összeg",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Csatolt fájlok",
     "bankCode": "Bankkód",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Mentesség oka",
     "formatVersion": "{format}, {version} verzió",
+    "grossDifference": "Bruttó különbözet",
     "grossTotal": "Bruttó végösszeg",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Kiállítás dátuma",
@@ -122,6 +124,7 @@
     "paymentDueDate": "Fizetési határidő",
     "paymentMeansCode": "Fizetési mód kódja",
     "paymentReference": "Közlemény",
+    "precedingInvoice": "Korábbi számla",
     "prepaidAmount": "Előlegként fizetve",
     "quantity": "Mennyiség és egység",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +207,8 @@
     "compareRedlineUnavailable": "Az összehasonlítást elmentettük, de a fájl nem nyitható meg. Az újrapróbálkozáshoz frissítse a verzióelőzményeket.",
     "compareRequestFailed": "A verziókat nem lehetett összehasonlítani.",
     "compareTo": "Összehasonlítás ezzel",
+    "compareUnresolvedBase": "{count, plural, one {Az alapverzióban # követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradt.} other {Az alapverzióban # követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradtak.}}",
+    "compareUnresolvedTarget": "{count, plural, one {A célverzióban # követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradt.} other {A célverzióban # követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradtak.}}",
     "compareUnsupported": "{count, plural, one {# rész nem hasonlítható össze} other {# részeket nem hasonlították össze}}",
     "compareUnsupportedDescription": "Ezeket a dokumentumrészeket nem hasonlították össze:",
     "compareUnsupportedReasons": {
@@ -396,9 +401,9 @@
     "conflict": {
       "changed": "A fájl megváltozott a SharePointban, mielőtt egy itt mentett verzió odakerült volna. Ez a verzió a verzióelőzményekben marad.",
       "changedInSharepoint": "Ez a fájl megváltozott a SharePointban. Az újabb verzió a szerkesztés végén kerül hozzáadásra.",
-      "choose": "Kiválasztás",
       "compareDescription": "A SharePoint-verzió és az itt mentett verzió összehasonlítása áttekinthető verzióként menthető. Az aktuális verzió nem változik.",
       "compared": "Az összehasonlítás {versionNumber, number}. verzióként mentve.",
+      "comparedUnresolved": "{count, plural, one {# követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradt az összehasonlított verziókban.} other {# követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradtak az összehasonlított verziókban.}}",
       "copyNotSaved": "A másolatot nem sikerült menteni a SharePointba",
       "dismiss": "A jelenlegi verzió megtartása",
       "dismissDescription": "A dokumentum a jelenlegi állapotában marad. Az Ön verziója a verzióelőzményekben marad.",

@@ -93,6 +93,7 @@
     "uploadedFile": "Augšupielādēts e-pasta fails"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Jau atskaitīts ar PVN",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Pievienotās datnes",
     "bankCode": "Bankas kods",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Atbrīvojuma iemesls",
     "formatVersion": "{format}, versija {version}",
+    "grossDifference": "Starpība ar PVN",
     "grossTotal": "Kopā ar PVN",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Izrakstīšanas datums",
@@ -122,6 +124,7 @@
     "paymentDueDate": "Apmaksas termiņš",
     "paymentMeansCode": "Maksājuma veida kods",
     "paymentReference": "Maksājuma mērķis",
+    "precedingInvoice": "Iepriekšējais rēķins",
     "prepaidAmount": "Samaksāts avansā",
     "quantity": "Daudzums un mērvienība",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +207,8 @@
     "compareRedlineUnavailable": "Salīdzinājums tika saglabāts, taču tā failu nevarēja atvērt. Atsvaidziniet versiju vēsturi, lai mēģinātu vēlreiz.",
     "compareRequestFailed": "Versijas nevarēja salīdzināt.",
     "compareTo": "Salīdzināt ar",
+    "compareUnresolvedBase": "{count, plural, zero {# izsekotās izmaiņas bāzes versijā nevarēja ne pieņemt, ne noraidīt, un tās tajā ir palikušas.} one {# izsekoto izmaiņu bāzes versijā nevarēja ne pieņemt, ne noraidīt, un tā tajā ir palikusi.} other {# izsekotās izmaiņas bāzes versijā nevarēja ne pieņemt, ne noraidīt, un tās tajā ir palikušas.}}",
+    "compareUnresolvedTarget": "{count, plural, zero {# izsekotās izmaiņas mērķa versijā nevarēja ne pieņemt, ne noraidīt, un tās tajā ir palikušas.} one {# izsekoto izmaiņu mērķa versijā nevarēja ne pieņemt, ne noraidīt, un tā tajā ir palikusi.} other {# izsekotās izmaiņas mērķa versijā nevarēja ne pieņemt, ne noraidīt, un tās tajā ir palikušas.}}",
     "compareUnsupported": "{count, plural, zero {Neviena daļa netika salīdzināta} one {# daļa netika salīdzināta} other {# daļas netika salīdzinātas}}",
     "compareUnsupportedDescription": "Šīs dokumenta daļas netika salīdzinātas:",
     "compareUnsupportedReasons": {
@@ -396,9 +401,9 @@
     "conflict": {
       "changed": "Fails SharePoint mainījās, pirms tajā nonāca šeit saglabāta versija. Šī versija paliek versiju vēsturē.",
       "changedInSharepoint": "Šis fails SharePoint ir mainījies. Jaunākā versija tiks pievienota, kad rediģēšana beigsies.",
-      "choose": "Izvēlēties",
       "compareDescription": "Saglabāt SharePoint versijas un šeit saglabātās versijas salīdzinājumu kā versiju pārskatīšanai. Pašreizējā versija nemainās.",
       "compared": "Salīdzinājums saglabāts kā versija {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, zero {# izsekotās izmaiņas nevarēja ne pieņemt, ne noraidīt, un tās ir palikušas salīdzinātajās versijās.} one {# izsekoto izmaiņu nevarēja ne pieņemt, ne noraidīt, un tā ir palikusi salīdzinātajās versijās.} other {# izsekotās izmaiņas nevarēja ne pieņemt, ne noraidīt, un tās ir palikušas salīdzinātajās versijās.}}",
       "copyNotSaved": "Kopija netika saglabāta pakalpojumā SharePoint",
       "dismiss": "Paturēt pašreizējo versiju",
       "dismissDescription": "Dokuments paliek tāds, kāds tas ir tagad. Jūsu versija paliek versiju vēsturē.",

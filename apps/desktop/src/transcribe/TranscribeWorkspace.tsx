@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   useExternalSyncEffect,
@@ -312,6 +313,8 @@ const CloseWithUnsavedDialog = ({
   onKeepOpen: () => void;
 }) => {
   const t = useTranslations("transcribe");
+  const tClip = useTranslations("clipboard");
+  const stay = useRef<HTMLButtonElement>(null);
   return (
     <AlertDialog
       onOpenChange={(next) => {
@@ -321,7 +324,7 @@ const CloseWithUnsavedDialog = ({
       }}
       open={open}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup initialFocus={stay}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("history.closeTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -329,12 +332,19 @@ const CloseWithUnsavedDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <Button onClick={onClose} variant="destructive-ghost">
-            {t("history.closeAnyway")}
-          </Button>
-          <AlertDialogClose render={<Button />}>
-            {t("history.keepOpen")}
-          </AlertDialogClose>
+          <DecisionBar
+            footer
+            destructive={
+              <Button onClick={onClose} variant="destructive-ghost">
+                {t("history.closeAnyway")}
+              </Button>
+            }
+            main={
+              <AlertDialogClose ref={stay} render={<Button />}>
+                {tClip("keepEditing")}
+              </AlertDialogClose>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
@@ -376,6 +386,16 @@ export const UnsavedChangesDialog = ({
   onStay: () => void;
 }) => {
   const t = useTranslations("transcribe");
+  const tClip = useTranslations("clipboard");
+  const stay = useRef<HTMLButtonElement>(null);
+  const keepEditing = (
+    <AlertDialogClose
+      ref={stay}
+      render={<Button variant={retryable ? "ghost" : "default"} />}
+    >
+      {tClip("keepEditing")}
+    </AlertDialogClose>
+  );
   return (
     <AlertDialog
       onOpenChange={(next) => {
@@ -385,7 +405,7 @@ export const UnsavedChangesDialog = ({
       }}
       open={open}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup initialFocus={stay}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("history.unsavedTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -395,13 +415,22 @@ export const UnsavedChangesDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {t("history.cancel")}
-          </AlertDialogClose>
-          <Button onClick={onDiscard} variant="destructive-ghost">
-            {t("history.discardChanges")}
-          </Button>
-          {retryable ? <Button onClick={onRetry}>{t("retry")}</Button> : null}
+          <DecisionBar
+            footer
+            cancel={retryable ? keepEditing : null}
+            destructive={
+              <Button onClick={onDiscard} variant="destructive-ghost">
+                {t("history.discardChanges")}
+              </Button>
+            }
+            main={
+              retryable ? (
+                <Button onClick={onRetry}>{t("retry")}</Button>
+              ) : (
+                keepEditing
+              )
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

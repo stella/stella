@@ -9,6 +9,7 @@ const tags = {
   invoicePayment: "@core-invoice-payment",
   invoiceCorrection: "@core-invoice-correction",
   expenseToInvoice: "@core-expense-to-invoice",
+  firstMatterRate: "@core-first-matter-rate",
   rateApplies: "@core-rate-applies",
   invoiceExport: "@core-invoice-export",
   clientInvoice: "@core-client-invoice",
@@ -25,6 +26,9 @@ export const moneyArea = {
   tags,
   covers: {
     [tags.timeApproval]: { screens: ["/time", "/time/approvals"] },
+    [tags.firstMatterRate]: {
+      screens: ["/workspaces/$workspaceId/timesheets"],
+    },
     [tags.rateApplies]: { screens: ["/workspaces/$workspaceId/timesheets"] },
     [tags.invoiceIssue]: {
       screens: [
@@ -92,6 +96,12 @@ export const moneyArea = {
       "navigation",
       "invoice",
       "expenses",
+    ],
+    [tags.firstMatterRate]: [
+      "first-matter-rate",
+      "log-time",
+      "navigation",
+      "time-entry",
     ],
     [tags.rateApplies]: [
       "add-rate",
@@ -342,6 +352,10 @@ export const moneyArea = {
     },
     "create-rate-card": {
       pattern: /^PUT \/v1\/rate-cards$/u,
+      domain: "rates",
+    },
+    "first-matter-rate": {
+      pattern: /^PUT \/v1\/rates\/(?<workspaceId>[^/]+)\/first$/u,
       domain: "rates",
     },
     "create-rate-table": {

@@ -13,6 +13,18 @@ import {
   withBillingWorkflow,
 } from "@/api/tests/helpers/billing-workflow";
 
+export const firstRateTerms = {
+  name: "Standard",
+  currency: "EUR",
+  hourlyRate: 13_500,
+  effectiveFrom: "2026-01-05",
+};
+
+export const withUnpricedMatter = async (
+  databaseUrl: string,
+  run: Parameters<typeof withBillingWorkflow>[2],
+) => await withBillingWorkflow(databaseUrl, "rates", run);
+
 type Surface = "rates" | "rate-cards";
 const seedRates = async (
   {

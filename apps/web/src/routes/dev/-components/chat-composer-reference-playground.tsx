@@ -17,9 +17,13 @@ import {
 import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
 import { ChatInputSurface } from "@/components/chat-input-surface";
 import { pastedTextChipContent } from "@/components/chat-pasted-text-extension";
-import { ChatDraftAttachmentChips } from "@/components/chat/chat-draft-attachment-chips";
+import {
+  ChatAttachmentChip,
+  ChatDraftAttachmentChips,
+} from "@/components/chat/chat-draft-attachment-chips";
 import { ThreadContextLine } from "@/components/chat/thread-context-line";
 import { InlinePill } from "@/components/inline-pill";
+import { ReferenceChip } from "@/components/references/reference-chip";
 import type { ChatHistoryItem } from "@/features/chat/queries";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
 import { getChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
@@ -29,6 +33,77 @@ import { composerReferenceVariants } from "../-visual-metadata";
 
 const LONG_LABEL =
   "Rámcová smlouva o poskytování služeb – revize protistrany (002).docx";
+const SCALE_SENTENCE_PREFIX = "Review ";
+const SCALE_SENTENCE_SUFFIX = " for section 2";
+const SCALE_CHIP_LABEL = "Analyse gyŘĚ";
+const SCALE_ROWS = [
+  { id: "question", className: "text-xl/8 font-medium" },
+  { id: "bubble", className: "text-base/6" },
+  { id: "body", className: "text-sm" },
+] as const;
+const NOOP = () => undefined;
+
+const InlineScaleSamples = ({ dir }: { dir: "ltr" | "rtl" }) => (
+  <div className="flex flex-col gap-3" data-scale-dir={dir} dir={dir}>
+    {SCALE_ROWS.map((row) => (
+      <div className="flex flex-col gap-1" data-scale-row={row.id} key={row.id}>
+        <p className={row.className} data-scale-sample="plain">
+          {SCALE_SENTENCE_PREFIX}
+          {SCALE_CHIP_LABEL}
+          {SCALE_SENTENCE_SUFFIX}
+        </p>
+        <p className={row.className} data-scale-sample="skill">
+          {SCALE_SENTENCE_PREFIX}
+          <ReferenceChip
+            interactive={false}
+            reference={{
+              type: "skill",
+              slug: "statute-analysis",
+              label: SCALE_CHIP_LABEL,
+            }}
+          />
+          {SCALE_SENTENCE_SUFFIX}
+        </p>
+        <p className={row.className} data-scale-sample="plain-pill">
+          {SCALE_SENTENCE_PREFIX}
+          <InlinePill truncate>{SCALE_CHIP_LABEL}</InlinePill>
+          {SCALE_SENTENCE_SUFFIX}
+        </p>
+        <p className={row.className} data-scale-sample="interactive-pill">
+          {SCALE_SENTENCE_PREFIX}
+          <InlinePill onActivate={NOOP} truncate>
+            {SCALE_CHIP_LABEL}
+          </InlinePill>
+          {SCALE_SENTENCE_SUFFIX}
+        </p>
+        <p className={row.className} data-scale-sample="linked-pill">
+          {SCALE_SENTENCE_PREFIX}
+          <InlinePill href="/law/cz/28-co-91-2025" truncate>
+            {SCALE_CHIP_LABEL}
+          </InlinePill>
+          {SCALE_SENTENCE_SUFFIX}
+        </p>
+        <p className={row.className} data-scale-sample="pasted">
+          {SCALE_SENTENCE_PREFIX}
+          <ChatAttachmentChip
+            behavior={{
+              type: "draft",
+              onExpand: NOOP,
+              onRemove: NOOP,
+            }}
+            item={{
+              type: "pasted_text",
+              id: `${dir}-${row.id}-quote`,
+              text: SCALE_CHIP_LABEL,
+            }}
+            size="text"
+          />
+          {SCALE_SENTENCE_SUFFIX}
+        </p>
+      </div>
+    ))}
+  </div>
+);
 const SHORT_LABEL = "Plná moc.docx";
 // An unbreakable run, as a pasted link or file path arrives.
 const LONG_TOKEN = `https://example.test/spis/${"0123456789".repeat(8)}`;
@@ -249,6 +324,7 @@ export const ChatComposerReferencePlayground = () => {
           <InlinePill
             ariaLabel="Title fallback"
             className="max-w-24"
+            size="row"
             title="Full matter name from title"
             truncate
           >
@@ -258,13 +334,14 @@ export const ChatComposerReferencePlayground = () => {
             ariaLabel="Rich hint"
             className="max-w-24"
             onActivate={() => setActivations((value) => value + 1)}
+            size="row"
             title="Plain fallback"
             tooltip={<strong>Rich matter context</strong>}
             truncate
           >
             Another matter name longer than its chip
           </InlinePill>
-          <InlinePill>No hint or activation</InlinePill>
+          <InlinePill size="row">No hint or activation</InlinePill>
           <Button data-testid="hint-end">End hint navigation</Button>
           <output data-testid="hint-activations">{activations}</output>
         </section>
@@ -302,6 +379,16 @@ export const ChatComposerReferencePlayground = () => {
             accessibleMatterCount={1}
             context={HISTORY_CONTEXT}
           />
+        </section>
+        {/* In-text chips at each message typography size, in LTR and RTL,
+            paired with a plain sentence so CI measures font inheritance,
+            line-height neutrality, baseline alignment and diacritic clearance. */}
+        <section
+          className="flex flex-col gap-4"
+          data-playground-section="inline-chip-scale"
+        >
+          <InlineScaleSamples dir="ltr" />
+          <InlineScaleSamples dir="rtl" />
         </section>
       </div>
     </ChatEditorProvider>

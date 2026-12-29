@@ -395,6 +395,7 @@
         "./capabilities/rates.entries.delete.json",
         "./capabilities/rates.entries.list.json",
         "./capabilities/rates.entries.update.json",
+        "./capabilities/rates.first.create.json",
         "./capabilities/rates.list.json",
         "./capabilities/rates.resolve.json",
         "./capabilities/rates.update.json",

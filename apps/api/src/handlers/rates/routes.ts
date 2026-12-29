@@ -7,6 +7,7 @@ import createRateEntry from "@/api/handlers/rates/entries/create";
 import deleteRateEntry from "@/api/handlers/rates/entries/delete";
 import readRateEntries from "@/api/handlers/rates/entries/list";
 import updateRateEntry from "@/api/handlers/rates/entries/update";
+import createFirstRate from "@/api/handlers/rates/first/create";
 import readRateTables from "@/api/handlers/rates/list";
 import resolveRate from "@/api/handlers/rates/resolve";
 import updateRateTable from "@/api/handlers/rates/update";
@@ -23,6 +24,7 @@ export const ratesRoute = routes(
       PATCH: updateRateTable,
       DELETE: deleteRateTable,
     },
+    "/first": { PUT: createFirstRate },
     "/resolve": { GET: resolveRate },
     "/:rateTableId/entries": {
       GET: readRateEntries,

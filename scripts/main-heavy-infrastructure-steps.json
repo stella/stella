@@ -454,6 +454,7 @@
       "Checkout",
       "Checkout workflow actions",
       "Code quality",
+      "Configure flaky-test quarantine",
       "Download generated sources",
       "Fetch comparison blobs",
       "Install dependencies",
@@ -461,7 +462,9 @@
       "Restore generated sources",
       "Result consumption",
       "Setup Bun",
-      "Turbo remote cache"
+      "Test API Tear models",
+      "Turbo remote cache",
+      "Upload quarantined test outcomes"
     ],
     "steps": [
       "Checkout",
@@ -1415,6 +1418,7 @@
       "Record completed suite depth",
       "Record the certified comparison base",
       "Report recurring tests",
+      "Require API Tear models",
       "Setup Bun for the failure digest",
       "Upload failure digest",
       "Upload required-jobs record",

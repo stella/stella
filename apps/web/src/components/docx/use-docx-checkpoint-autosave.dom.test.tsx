@@ -2,8 +2,12 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
+import { STORAGE_FULL_CODE } from "@stll/api-contract/request-delivery";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { APIError } from "@/lib/errors/api";
+
+import { SAVE_RETRY_MAX_MS } from "./checkpoint-retry.logic";
 import type { DocxDraft, DraftApply } from "./docx-draft-suggestions";
 import type { SnapshotEditor, UnwrittenText } from "./editor-snapshot";
 import { neverUnwritten, UNWATCHED } from "./editor-snapshot.test-fixtures";
@@ -214,7 +218,6 @@ const delayedUpload = (
 };
 
 test("signing back in while the editor is absent allows its next save", async () => {
-  const { APIError } = await import("@/lib/errors/api");
   const {
     result,
     response,
@@ -522,6 +525,63 @@ test("a replacement session cannot inherit a pending reconnect or late failure",
   });
   expect(save).toHaveBeenCalledTimes(1);
   expect(setAutosaveStatus).not.toHaveBeenCalledWith("failed");
+});
+
+test("full storage is named as the reason, and only a new change is saved again", async () => {
+  jest.useFakeTimers();
+  // The copy beside the document needs room as well.
+  let copy: UnwrittenText = { type: "recover", recover: async () => false };
+  let isFull = true;
+  const setAutosaveStatus = mock(() => {});
+  const saveCheckpoint = mock(async (): Promise<CheckpointOutcome> =>
+    isFull
+      ? {
+          type: "refused",
+          error: new APIError({
+            status: 413,
+            code: STORAGE_FULL_CODE,
+            message: "Full.",
+          }),
+        }
+      : { type: "saved" },
+  );
+  const { result } = renderHook(() =>
+    useDocxCheckpointAutosave({
+      editorRef: {
+        current: editorOf(mock(async () => new ArrayBuffer(4))),
+      },
+      hasSessionChangesRef: { current: false },
+      isCollaborativeEditing: false,
+      isUnlocked: true,
+      keepUnwritten: async () => copy,
+      draft: DRAFT,
+      record: UNWATCHED,
+      saveCheckpoint,
+      setAutosaveStatus,
+      timingSurface: "full-view",
+    }),
+  );
+  act(() => result.current.handleChange());
+  await act(async () => await result.current.flushPendingChanges());
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("storageFull");
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+    // Longer than any wait between two tries of a save that failed.
+    jest.advanceTimersByTime(10 * SAVE_RETRY_MAX_MS);
+  });
+  expect(saveCheckpoint).toHaveBeenCalledTimes(1);
+
+  // A copy that found room is what the person needs to know of.
+  copy = { type: "kept", end: null };
+  act(() => result.current.handleChange());
+  await act(async () => await result.current.flushPendingChanges());
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("kept");
+
+  isFull = false;
+  act(() => result.current.handleChange());
+  await act(async () => await result.current.flushPendingChanges());
+  expect(saveCheckpoint).toHaveBeenCalledTimes(3);
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("synced");
 });
 
 test("reconnecting retries a lost checkpoint once without waiting for another edit", async () => {
