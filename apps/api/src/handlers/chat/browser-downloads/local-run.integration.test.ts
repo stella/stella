@@ -325,11 +325,11 @@ describe("a run filing a download its chat's tab made", () => {
         ? Number(a.duplicate) - Number(b.duplicate)
         : 0,
     );
-    expect(made).toMatchObject({ duplicate: false, type: "document" });
-    expect(named).toMatchObject({ duplicate: true, type: "document" });
-    expect(named).toMatchObject({
-      entityId: made?.type === "document" ? made.entityId : "",
-    });
+    if (made?.type !== "document") {
+      throw new Error("Expected a document");
+    }
+    expect(made.duplicate).toBe(false);
+    expect(named).toEqual({ ...made, duplicate: true });
   });
 
   test("a signed address is kept without its credentials, query or fragment", async () => {

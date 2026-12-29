@@ -91,6 +91,7 @@ afterAll(async () => {
 
 type Uploaded = {
   matterId?: SafeId<"workspace">;
+  parentId?: SafeId<"entity">;
   purpose?: "entity_create" | "entity_version";
   userId?: SafeId<"user">;
 };
@@ -98,6 +99,7 @@ type Uploaded = {
 /** A recording reserved and stored as the desktop does it. */
 const uploadRecording = async ({
   matterId = ids.wsA1,
+  parentId,
   purpose = "entity_create",
   userId = ids.userA1,
 }: Uploaded = {}) => {
@@ -113,7 +115,7 @@ const uploadRecording = async ({
       audit: async () => undefined,
       body:
         purpose === "entity_create"
-          ? { ...file, propertyId: ids.filePropertyA1, purpose }
+          ? { ...file, parentId, propertyId: ids.filePropertyA1, purpose }
           : { ...file, entityId: ids.entityA1, purpose },
       safeDb: createSafeDb(database, [matterId], ids.orgA, userId),
       scopedDb: createScopedDb(database, [matterId], ids.orgA, userId),
@@ -247,6 +249,44 @@ test("the desktop files the recording it uploaded as a document of the matter, o
   expect(stored && sha256Hex(stored.bytes)).toBe(
     sha256Hex(makeM4aAudioBytes()),
   );
+});
+
+test("a recording uploaded again into its folder is answered with the document there, and filed in another folder", async () => {
+  const newFolder = async (name: string) => {
+    const id = createSafeId<"entity">();
+    await database
+      .insert(entities)
+      .values({ id, kind: "folder", name, workspaceId: ids.wsA1 });
+    return id;
+  };
+  const folderId = await newFolder("Memo to file");
+  const finalize = await desktopOf();
+  const fileInto = async (parentId: SafeId<"entity">) =>
+    await finalize({
+      matterId: ids.wsA1,
+      uploadId: await uploadRecording({ parentId }),
+    });
+  const recordingsIn = async (parentId: SafeId<"entity">) =>
+    await database
+      .select({ name: entities.name })
+      .from(entities)
+      .where(eq(entities.parentId, parentId));
+
+  expect((await fileInto(folderId)).status).toBe(200);
+  await database
+    .update(entities)
+    .set({ name: "Expert.m4a" })
+    .where(eq(entities.parentId, folderId));
+
+  expect(await fileInto(folderId)).toEqual({
+    answer: { fileName: "Expert.m4a" },
+    status: 200,
+  });
+  expect(await recordingsIn(folderId)).toEqual([{ name: "Expert.m4a" }]);
+
+  const otherFolderId = await newFolder("Memo to file (2)");
+  expect((await fileInto(otherFolderId)).status).toBe(200);
+  expect(await recordingsIn(otherFolderId)).toEqual([{ name: FILE_NAME }]);
 });
 
 type Refusal = {
