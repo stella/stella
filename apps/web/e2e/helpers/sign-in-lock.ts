@@ -3,7 +3,6 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { withGenerationLock } from "@stll/scripts/src/generation-lock";
 import { sha256Hex } from "@stll/sha256/node";
 
 import { e2eEnv } from "./env";
@@ -48,6 +47,14 @@ export const withSignInLock = async <T>({
 }: SignInLockOptions<T>): Promise<T> => {
   const person = { apiOrigin, email };
   const holderPath = signInHolderPath(person);
+  if (process.versions["bun"] === undefined) {
+    return panic(
+      "Signing in needs Bun for its lock: run the browser tests with `bun --bun`",
+    );
+  }
+  // Loaded late, because Node lists these tests and cannot load `bun:sqlite`.
+  const { withGenerationLock } =
+    await import("@stll/scripts/src/generation-lock");
   const outcome = await withGenerationLock({
     lockPath: lockPathOf(person),
     waitTimeoutMs,
