@@ -22,9 +22,10 @@ const REFUSED_STATUS = 401;
 const REFUSED_CONSOLE_ERROR =
   /^Failed to load resource: the server responded with a status of 401 \(Unauthorized\)$/u;
 
-const repeatedConsoleErrors = new WeakSet<ConsoleMessage>();
+type ResourceError = Pick<ConsoleMessage, "args" | "location" | "text">;
+const repeatedConsoleErrors = new WeakSet<ResourceError>();
 
-export const isRepeatedSessionRefusal = (message: ConsoleMessage): boolean =>
+export const isRepeatedSessionRefusal = (message: ResourceError): boolean =>
   repeatedConsoleErrors.has(message);
 
 const requestOf = (response: Response) =>
@@ -33,6 +34,38 @@ const requestOf = (response: Response) =>
 const isRefusal = (response: Response) =>
   response.status() === REFUSED_STATUS &&
   response.headers()[SESSION_REFUSED_HEADER] === SESSION_REFUSED;
+
+// Chromium can replay a resource error when a clean tab reloads. Only
+// match one echo of the same line at the same location on that tab.
+export const matchRefusalConsole = (
+  errors: ResourceError[],
+  refusal: Pick<Response, "url" | "status">,
+  tab?: OriginalTab["tab"],
+) => {
+  const pattern = refusal.status() === 412 ? PAGE_ERROR : REFUSED_CONSOLE_ERROR;
+  const matches = (message: ResourceError) =>
+    message.location().url === refusal.url() &&
+    (tab !== "chat" || message.args().length === 0) &&
+    pattern.test(message.text()) &&
+    !repeatedConsoleErrors.has(message);
+  const first = errors.find(matches);
+  if (!first) {
+    return;
+  }
+  repeatedConsoleErrors.add(first);
+  if (tab === "chat") {
+    const { line, column } = first.location();
+    const echo = errors.find(
+      (message) =>
+        matches(message) &&
+        message.location().line === line &&
+        message.location().column === column,
+    );
+    if (echo) {
+      repeatedConsoleErrors.add(echo);
+    }
+  }
+};
 
 const observePage = (page: Page) => {
   const responses: Response[] = [];
@@ -49,17 +82,7 @@ const observePage = (page: Page) => {
   page.on("console", onConsole);
   return {
     responses,
-    matchConsole(refusal: Response, pattern: RegExp) {
-      const logged = consoleErrors.find(
-        (message) =>
-          message.location().url === refusal.url() &&
-          pattern.test(message.text()) &&
-          !repeatedConsoleErrors.has(message),
-      );
-      if (logged !== undefined) {
-        repeatedConsoleErrors.add(logged);
-      }
-    },
+    consoleErrors,
     [Symbol.dispose]() {
       page.off("response", onResponse);
       page.off("console", onConsole);
@@ -104,7 +127,7 @@ export const whileSessionIsReplaced = async <T>(
     })
     .toEqual([]);
   for (const refusal of responses.filter(isRefusal)) {
-    observed.matchConsole(refusal, REFUSED_CONSOLE_ERROR);
+    matchRefusalConsole(observed.consoleErrors, refusal);
   }
   return result;
 };
@@ -117,7 +140,7 @@ const MESSAGES =
   /^\/v1\/chat\/threads\/[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\/messages\?allowMissingThread=true&placeChoice=offered$/u;
 
 // The empty composer creates its own UUID on every mount.
-const readKey = (response: Response) => {
+const readKey = (response: Pick<Response, "url">) => {
   const { pathname, search } = new URL(response.url());
   const path = pathname + search;
   return MESSAGES.test(path) ? DRAFT : path;
@@ -163,7 +186,7 @@ export const watchChatListRefresh = (page: Page, organizationId: string) => {
         expect(response.headers()[SESSION_REFUSED_HEADER]).toBe(
           SESSION_REFUSED_FOR_PAGE,
         );
-        observed.matchConsole(response, PAGE_ERROR);
+        matchRefusalConsole(observed.consoleErrors, response);
       }
     },
   };
@@ -171,8 +194,12 @@ export const watchChatListRefresh = (page: Page, organizationId: string) => {
 
 type OriginalTab = { tab: "contacts" | "chat"; organizationId: string };
 
-const checkRefusals = (
-  failures: Response[],
+type RefusedRead = Pick<Response, "url" | "status" | "headers"> & {
+  request: () => Pick<Request, "method" | "headers">;
+};
+
+export const checkRefusals = (
+  failures: RefusedRead[],
   { tab, organizationId }: OriginalTab,
 ) => {
   const counts = new Map<string, number>();
@@ -193,10 +220,12 @@ const checkRefusals = (
     expect(response.headers()[SESSION_REFUSED_HEADER], path).toBe(
       member ? SESSION_REFUSED_FOR_PAGE : SESSION_REFUSED,
     );
-    // A tab can reload before the request returns. Allow overlapping
-    // refreshes, but a loop must still fail the journey.
+    // The held contacts page can have overlapping refreshes. The spare
+    // chat can repeat a console line, never the request.
     const count = (counts.get(path) ?? 0) + 1;
-    expect(count, path).toBeLessThanOrEqual(MAX_OVERLAPPING_READS);
+    expect(count, path).toBeLessThanOrEqual(
+      tab === "chat" ? 1 : MAX_OVERLAPPING_READS,
+    );
     counts.set(path, count);
   }
 };
@@ -270,10 +299,7 @@ export const watchOrganizationReturn = (page: Page, original: OriginalTab) => {
             .map(requestOf),
         ).toEqual([]);
         for (const failure of refused) {
-          observed.matchConsole(
-            failure,
-            failure.status() === 412 ? PAGE_ERROR : REFUSED_CONSOLE_ERROR,
-          );
+          matchRefusalConsole(observed.consoleErrors, failure, original.tab);
         }
       };
     },
