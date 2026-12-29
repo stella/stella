@@ -1,5 +1,6 @@
 import type { ConsoleMessage, Page, Request, Response } from "@playwright/test";
 import { expect } from "@playwright/test";
+import { panic } from "better-result";
 
 import {
   PAGE_MEMBER_CHANGED_CODE,
@@ -12,6 +13,7 @@ import {
 } from "@stll/api-contract/session-refusal";
 
 import { E2E_API_ORIGIN } from "./api";
+import { keepRefusalBodies } from "./refusal-bodies";
 import {
   PLAYWRIGHT_EXPECT_TIMEOUT_1_SECOND_MS,
   PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
@@ -97,6 +99,7 @@ export const whileSessionIsReplaced = async <T>(
   }
 };
 
+const PAGE_REFUSED_STATUS = 412;
 const MAX_OVERLAPPING_READS = 3;
 const PAGE_ERROR =
   /^Failed to load resource: the server responded with a status of 412 \(Precondition Failed\)$/u;
@@ -104,18 +107,19 @@ const PAGE_ERROR =
 // A read overlaps a switch if sent before it ended and still unanswered
 // when it began. Pin each request to the page that sent it, even if its
 // response arrives after another navigation.
-export const watchPageRefusals = (
+export const watchPageRefusals = async (
   page: Page,
   organizations: readonly string[],
   started: () => number,
   ended: () => number,
 ) => {
+  const { bodyOf } = await keepRefusalBodies({
+    page,
+    origin: E2E_API_ORIGIN,
+    status: PAGE_REFUSED_STATUS,
+  });
   const consoleErrors: ConsoleMessage[] = [];
-  const refused: {
-    response: Response;
-    body: Promise<unknown>;
-    organizationId: string;
-  }[] = [];
+  const refused: { response: Response; organizationId: string }[] = [];
   const unexpected: string[] = [];
   const pageAtSend = new WeakMap<Request, number>();
   page.on("request", (request) => {
@@ -131,7 +135,7 @@ export const watchPageRefusals = (
     }
   });
   page.on("response", (response) => {
-    if (response.status() !== 412) {
+    if (response.status() !== PAGE_REFUSED_STATUS) {
       return;
     }
     // Requests already in flight when observation began belong to the first page.
@@ -141,17 +145,13 @@ export const watchPageRefusals = (
       unexpected.push(requestOf(response));
       return;
     }
-    refused.push({
-      response,
-      organizationId,
-      body: response.json().catch(() => null),
-    });
+    refused.push({ response, organizationId });
   });
   return {
     unexpected,
     checkRefusals: async (postReads: ReadonlySet<string>) => {
       const counts = new Map<string, number>();
-      for (const { response, body, organizationId } of refused) {
+      for (const { response, organizationId } of refused) {
         const request = response.request();
         const { origin, pathname } = new URL(response.url());
         expect(origin).toBe(E2E_API_ORIGIN);
@@ -165,7 +165,11 @@ export const watchPageRefusals = (
         expect(response.headers()[SESSION_REFUSED_HEADER], pathname).toBe(
           SESSION_REFUSED_FOR_PAGE,
         );
-        expect(await body, pathname).toMatchObject({
+        const body = bodyOf(response);
+        if (body.type === "unread") {
+          panic(`${pathname}: could not read the refusal: ${body.reason}`);
+        }
+        expect(JSON.parse(body.text), pathname).toMatchObject({
           code: PAGE_MEMBER_CHANGED_CODE,
         });
         const key = `${organizationId}:${pathname}`;

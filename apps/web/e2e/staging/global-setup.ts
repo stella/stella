@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -71,11 +72,14 @@ const fetchCommit = async (url: string): Promise<VersionProbe> => {
     if (!response.ok) {
       return { type: "http-error", status: response.status };
     }
-    const body: unknown = await response.json().catch(() => null);
-    if (!isObject(body)) {
+    // An answer cut off while it is read throws here: that is the network's
+    // error, not wrong JSON.
+    const text = await response.text();
+    const body = Result.try((): unknown => JSON.parse(text));
+    if (body.isErr() || !isObject(body.value)) {
       return { type: "invalid-json" };
     }
-    const commit = body["commit"];
+    const commit = body.value["commit"];
     if (typeof commit === "string") {
       return { type: "ok", commit };
     }

@@ -68,7 +68,7 @@ const openDocument = async (page: Page, request: APIRequestContext) => {
   return { line, url, workspaceId: matter.id, entityId, fieldId };
 };
 
-const watchSwitch = (
+const watchSwitch = async (
   page: Page,
   other: Page,
   workspaceId: string,
@@ -84,13 +84,13 @@ const watchSwitch = (
   let started = 0;
   let switches = 0;
   let navigated = 0;
-  const held = watchPageRefusals(
+  const held = await watchPageRefusals(
     page,
     [firstId],
     () => started,
     () => (switches === 2 ? 1 : 0),
   );
-  const switching = watchPageRefusals(
+  const switching = await watchPageRefusals(
     other,
     [firstId, secondId],
     () => started,
@@ -174,7 +174,13 @@ test("a document resumes saving when the other tab switches back", async ({
   const detach = otherErrors.trackPage(other);
   await other.goto("/chat", { waitUntil: "commit" });
   browserErrors.assertEmpty("before switching organizations");
-  const watch = watchSwitch(page, other, workspaceId, first.id, second.id);
+  const watch = await watchSwitch(
+    page,
+    other,
+    workspaceId,
+    first.id,
+    second.id,
+  );
   await switchOrganization(other, { email, name: second.name });
   const notice = otherOrganizationNotice(page, {
     shown: first.name,
