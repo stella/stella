@@ -462,7 +462,7 @@ const serveSavedBuilder = ({
           unavailable: [],
           unavailableHere: [],
           outsideBinding: [],
-          catalogIds: [],
+          catalogIds: installed.map(({ id }) => id),
         });
       }
       // The composer's where chip: this member runs no turns on a computer.
