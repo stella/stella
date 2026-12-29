@@ -1700,5 +1700,6 @@
   "tray.transcriptionProgress": "Transcription in progress: {done} of {total} min",
   "tray.transcriptionProgressSoFar": "Transcription in progress: {done} min so far",
   "tray.transcriptionReady": "Transcription ready",
-  "tray.updatesManaged": "Updates managed by your organization"
+  "tray.updatesManaged": "Updates managed by your organization",
+  "settings.errorDisconnectSpace": "There isn't enough space on this computer to finish. Free some space, then try again."
 }

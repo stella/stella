@@ -1558,6 +1558,7 @@
     "email": "E-Mail",
     "errorCopyDiagnostics": "Die Diagnose konnte nicht kopiert werden. Versuchen Sie es erneut.",
     "errorDisconnectAccount": "Ihr Konto konnte nicht getrennt werden. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
+    "errorDisconnectSpace": "Auf diesem Computer ist nicht genug Speicherplatz, um den Vorgang abzuschließen. Geben Sie Speicherplatz frei und versuchen Sie es erneut.",
     "errorEmailSupport": "Ihre E-Mail-App konnte nicht geöffnet werden. Prüfen Sie, ob auf diesem Computer eine Standard-E-Mail-App eingerichtet ist, und versuchen Sie es erneut.",
     "errorOpenStellaWeb": "stella web konnte nicht geöffnet werden. Prüfen Sie, ob auf diesem Computer ein Standardbrowser eingerichtet ist, und versuchen Sie es erneut.",
     "errorPermissions": "Diese Berechtigung konnte nicht gelesen oder geändert werden. Ändern Sie sie in Ihren Systemeinstellungen.",

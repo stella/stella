@@ -1558,6 +1558,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "A diagnosztikát nem sikerült másolni. Próbálja újra.",
     "errorDisconnectAccount": "A fiókját nem sikerült leválasztani. Ellenőrizze az internetkapcsolatot, majd próbálja újra.",
+    "errorDisconnectSpace": "Nincs elég hely ezen a számítógépen a művelet befejezéséhez. Szabadítson fel helyet, majd próbálja újra.",
     "errorEmailSupport": "A levelezőalkalmazást nem sikerült megnyitni. Ellenőrizze, hogy van-e alapértelmezett levelezőalkalmazás ezen a számítógépen, majd próbálja újra.",
     "errorOpenStellaWeb": "A stella web nem nyitható meg. Ellenőrizze, hogy van-e alapértelmezett böngésző ezen a számítógépen, majd próbálja újra.",
     "errorPermissions": "Ezt az engedélyt nem sikerült beolvasni vagy módosítani. Módosítsa a rendszerbeállításokban.",

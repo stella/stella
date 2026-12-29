@@ -1558,6 +1558,7 @@
     "email": "El. paštas",
     "errorCopyDiagnostics": "Nepavyko nukopijuoti diagnostikos. Bandykite dar kartą.",
     "errorDisconnectAccount": "Nepavyko atsieti jūsų paskyros. Patikrinkite interneto ryšį ir bandykite dar kartą.",
+    "errorDisconnectSpace": "Šiame kompiuteryje nepakanka vietos veiksmui užbaigti. Atlaisvinkite vietos ir bandykite dar kartą.",
     "errorEmailSupport": "Nepavyko atidaryti jūsų el. pašto programos. Patikrinkite, ar šiame kompiuteryje nustatyta numatytoji el. pašto programa, tada bandykite dar kartą.",
     "errorOpenStellaWeb": "Nepavyko atidaryti stella web. Patikrinkite, ar šiame kompiuteryje nustatyta numatytoji naršyklė, tada bandykite dar kartą.",
     "errorPermissions": "Šio leidimo nepavyko perskaityti arba pakeisti. Pakeiskite jį sistemos nustatymuose.",

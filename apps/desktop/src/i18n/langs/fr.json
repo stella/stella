@@ -1558,6 +1558,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "Impossible de copier les diagnostics. Réessayez.",
     "errorDisconnectAccount": "Impossible de déconnecter votre compte. Vérifiez votre connexion Internet et réessayez.",
+    "errorDisconnectSpace": "Il n’y a pas assez d’espace sur cet ordinateur pour terminer. Libérez de l’espace, puis réessayez.",
     "errorEmailSupport": "Impossible d'ouvrir votre application de messagerie. Vérifiez qu'une application de messagerie par défaut est définie sur cet ordinateur, puis réessayez.",
     "errorOpenStellaWeb": "Impossible d'ouvrir stella web. Vérifiez qu'un navigateur par défaut est défini sur cet ordinateur, puis réessayez.",
     "errorPermissions": "Impossible de lire ou de modifier cette autorisation. Modifiez-la dans les réglages de votre système.",
