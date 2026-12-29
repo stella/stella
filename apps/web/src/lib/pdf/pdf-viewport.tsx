@@ -26,6 +26,7 @@ import { usePDFWheelZoom } from "@/lib/pdf/hooks/use-pdf-wheel-zoom";
 import { useTextSelection } from "@/lib/pdf/hooks/use-text-selection";
 import { PDFBrowserUnsupported } from "@/lib/pdf/pdf-browser-unsupported";
 import { usePDFRecovery, usePDFStore } from "@/lib/pdf/pdf-context";
+import { PDF_ERROR_PRESENTATION } from "@/lib/pdf/pdf-errors";
 import { PDF_PAGE_INLINE_INSET_PX } from "@/lib/pdf/pdf-fit-width.logic";
 import { PDF_BANNER_HEIGHT } from "@/lib/pdf/pdf-layout.logic";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
@@ -116,14 +117,14 @@ export const PDFViewport = ({
     );
   }
 
-  if (result.error.code === "BROWSER_UNSUPPORTED") {
-    return <PDFBrowserUnsupported>{recovery?.download}</PDFBrowserUnsupported>;
+  const mode = PDF_ERROR_PRESENTATION[result.error.code];
+  if (mode === "browser") {
+    return (
+      <PDFBrowserUnsupported>{recovery?.noticeActions}</PDFBrowserUnsupported>
+    );
   }
 
-  if (
-    result.error.code === "PASSWORD_REQUIRED" ||
-    result.error.code === "INCORRECT_PASSWORD"
-  ) {
+  if (mode === "password") {
     return (
       <PDFPasswordPrompt
         onSubmit={(value) => {
@@ -378,7 +379,7 @@ const PDFPasswordPrompt = ({
   onSubmit,
   incorrectPassword,
 }: PDFPasswordPromptProps) => {
-  const download = usePDFRecovery()?.download;
+  const download = usePDFRecovery()?.noticeActions;
   const id = useId();
   const t = useTranslations();
   const [value, setValue] = useState("");

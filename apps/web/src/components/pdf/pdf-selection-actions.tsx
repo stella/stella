@@ -211,6 +211,9 @@ export const PdfSelectionActions = ({
     showMatterNumber && workspaceView.type === "items"
       ? workspaceView.items.reference
       : null;
+  const noticeChat = usePDFStore(
+    (state) => state.noticeChatFieldId === fileFieldId,
+  );
   const pdfDocument = usePDFStore((state) => state.document);
   const setScrollTo = usePDFStore((state) => state.setScrollTo);
   const pageSource = pdfDocument?.pageSource;
@@ -398,7 +401,7 @@ export const PdfSelectionActions = ({
       <div className="flex h-full w-full min-w-0">
         <FileViewerWithAI
           overlayActivation={
-            pdfDocument
+            pdfDocument || noticeChat
               ? FILE_CHAT_OVERLAY_ACTIVATION.active
               : FILE_CHAT_OVERLAY_ACTIVATION.deferred
           }

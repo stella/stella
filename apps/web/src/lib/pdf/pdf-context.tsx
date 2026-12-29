@@ -86,6 +86,7 @@ type PDFState = {
   fieldId: string;
   fileAnonymization: FileAnonymization | null;
   document: PDFDocument | null;
+  noticeChatFieldId: string | null;
   layout: PDFLayout | null;
   pageCount: number;
   firstPageDimensions: PDFDocument["firstPageDimensions"] | null;
@@ -257,6 +258,7 @@ const createPDFStore = ({
     fieldId,
     fileAnonymization: initialAnon,
     document: null,
+    noticeChatFieldId: null,
     pages: new Map(),
     attachmentLabels: new Map(),
     scale: 1,
@@ -496,6 +498,7 @@ const createPDFStore = ({
     pageBuffer.clear();
     store.setState({
       document: null,
+      noticeChatFieldId: null,
       layout: null,
       pageCount: 0,
       firstPageDimensions: null,
@@ -558,7 +561,7 @@ const returnUndefined = (): undefined => undefined;
 const Recovery = createContext<PDFFileRecovery | undefined>(undefined);
 export const usePDFRecovery = () => use(Recovery);
 export type PDFFileRecovery = {
-  download: ReactNode;
+  noticeActions: ReactNode;
   renderFailure: (error: Error, retry: () => void) => ReactNode;
 };
 type PDFProviderProps = PropsWithChildren<{

@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import { ChevronDownIcon, DownloadIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
@@ -14,7 +15,8 @@ import { WaitingForDocxDocument } from "@/components/chat/chat-approval-context"
 import { downloadTabFile } from "@/components/inspector/file-download-service";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { PDFViewerError } from "@/lib/pdf/pdf-errors";
+import { usePDFStoreApi } from "@/lib/pdf/pdf-context";
+import { PDF_ERROR_PRESENTATION, PDFViewerError } from "@/lib/pdf/pdf-errors";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
@@ -163,11 +165,27 @@ export const DocumentUnavailable = ({
   );
 };
 
+// Keep the composer owned by PdfSelectionActions across the prompt and
+// the open document. A text-status update must not remount the input.
+const PDFNoticeActions = ({ file }: { file: UnavailableFile }) => {
+  const store = usePDFStoreApi();
+  const query = useQuery(entityOptions(file.workspaceId, file.entityId));
+  useQueryViewError(queryView(query), "DocumentUnavailable:entity");
+  const ready =
+    !query.isError &&
+    readableTextState(query.data?.fileText, file.fieldId) === "ready";
+  useExternalSyncEffect(() => {
+    store.setState({ noticeChatFieldId: ready ? file.fieldId : null });
+    return () => store.setState({ noticeChatFieldId: null });
+  }, [ready, file.fieldId, store]);
+  return <OriginalDownload file={file} />;
+};
+
 export const pdfFileRecovery = (file: UnavailableFile) => ({
-  download: <OriginalDownload file={file} />,
+  noticeActions: <PDFNoticeActions file={file} />,
   renderFailure: (error: Error, retry: () => void) =>
     PDFViewerError.is(error) &&
-    (error.code === "LOAD_FAILED" || error.code === "NO_RENDERABLE_PAGES") ? (
+    PDF_ERROR_PRESENTATION[error.code] === "retry" ? (
       <DocumentUnavailable file={file} error={error} retry={retry} />
     ) : undefined,
 });
