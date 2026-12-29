@@ -44,23 +44,46 @@ fn try_open(mut attempt: impl FnMut() -> bool, mut wait: impl FnMut()) -> bool {
   attempt()
 }
 
-#[derive(Clone, Copy)]
-struct Generation {
-  published: u32,
-  current: u32,
+// Use the sequence *after* CloseClipboard. The same owner can publish
+// another delayed item before Windows advances the sequence, so distinguish
+// consecutive writes with a serial. Supported Windows targets are 64-bit.
+// Negative tokens cannot collide with external clipboard sequence numbers.
+fn closed_generation<T>(
+  opened: T,
+  serial: u32,
+  sequence: impl FnOnce() -> u32,
+) -> (isize, bool) {
+  drop(opened);
+  let sequence = sequence();
+  let high = (serial & 0x7fff_ffff) as u64;
+  let count = !((high << 32 | u64::from(sequence)) as isize);
+  (count, sequence != 0)
 }
 
-impl Generation {
-  // Supported Windows builds are 64-bit. A negative generation cannot
-  // match an external sequence, even if a window relinquishes ownership
-  // without changing the bytes.
-  fn logical(self, owner_matches: bool, actual: u32) -> isize {
-    if owner_matches && self.current == actual {
-      -(self.published as isize)
-    } else {
-      actual as isize
-    }
+// While our HWND owns the clipboard, WM_RENDERFORMAT and subsequent
+// CF_TEXT / CF_OEMTEXT synthesis can each advance the physical sequence.
+// The window receives WM_DESTROYCLIPBOARD when ownership changes.
+fn logical_count(
+  owned: Option<isize>,
+  owner_matches: bool,
+  actual: u32,
+) -> Option<isize> {
+  if actual == 0 {
+    None
+  } else if owner_matches {
+    owned
+  } else {
+    Some(actual as isize)
   }
+}
+
+// WM_RENDERALLFORMATS can itself spend 200 ms opening the clipboard.
+// Wait for destruction, but never let a stalled owner hold up exit forever.
+fn close_owner(
+  send_close: impl FnOnce(u32) -> bool,
+  destroyed: impl FnOnce() -> bool,
+) -> bool {
+  send_close(500) && destroyed()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,7 +107,7 @@ mod native {
     ptr,
     sync::{
       Arc, Mutex, OnceLock,
-      atomic::{AtomicBool, Ordering},
+      atomic::{AtomicBool, AtomicU32, Ordering},
       mpsc,
     },
     thread,
@@ -107,8 +130,9 @@ mod native {
     },
     UI::WindowsAndMessaging::{
       CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE,
-      MSG, PostMessageW, PostQuitMessage, RegisterClassW, WM_CLOSE, WM_DESTROY,
-      WM_DESTROYCLIPBOARD, WM_RENDERALLFORMATS, WM_RENDERFORMAT, WNDCLASSW,
+      MSG, PostQuitMessage, RegisterClassW, SMTO_BLOCK, SendMessageTimeoutW, WM_CLOSE,
+      WM_DESTROY, WM_DESTROYCLIPBOARD, WM_RENDERALLFORMATS, WM_RENDERFORMAT, WNDCLASSW,
+      WNDPROC,
     },
   };
 
@@ -127,62 +151,63 @@ mod native {
   pub struct Snapshot(Vec<(u32, Vec<u8>)>);
 
   struct Publication {
-    generation: Generation,
-    text: Option<Vec<u8>>,
-    read: Arc<OnceLock<Instant>>,
+    generation: Option<isize>,
+    delayed: Option<Delayed>,
   }
 
   static OWNER: OnceLock<Option<usize>> = OnceLock::new();
   static CLOSED: AtomicBool = AtomicBool::new(false);
   static PUBLICATION: Mutex<Option<Publication>> = Mutex::new(None);
 
-  fn window() -> Option<HWND> {
-    let owner = OWNER.get_or_init(|| {
-      let (send, receive) = mpsc::sync_channel(1);
-      thread::Builder::new()
-        .name("stella-paste".into())
-        .spawn(move || {
-          let class: Vec<_> =
-            "stella.dictation.paste".encode_utf16().chain([0]).collect();
-          // SAFETY: The class name lives through registration and creation;
-          // the callback is static. No user pointer crosses the message loop.
-          unsafe {
-            let instance = GetModuleHandleW(ptr::null());
-            let registration = WNDCLASSW {
-              hInstance: instance,
-              lpszClassName: class.as_ptr(),
-              lpfnWndProc: Some(procedure),
-              ..Default::default()
-            };
-            if RegisterClassW(&registration) == 0 {
-              return;
-            }
-            let hwnd = CreateWindowExW(
-              0,
-              class.as_ptr(),
-              ptr::null(),
-              0,
-              0,
-              0,
-              0,
-              0,
-              HWND_MESSAGE,
-              ptr::null_mut(),
-              instance,
-              ptr::null(),
-            );
-            if hwnd.is_null() || send.send(hwnd as usize).is_err() {
-              return;
-            }
-            let mut message = MSG::default();
-            while GetMessageW(&raw mut message, ptr::null_mut(), 0, 0) > 0 {
-              DispatchMessageW(&raw const message);
-            }
+  fn start_window(name: &'static str, callback: WNDPROC) -> Option<usize> {
+    let (send, receive) = mpsc::sync_channel(1);
+    thread::Builder::new()
+      .name("stella-paste".into())
+      .spawn(move || {
+        let class: Vec<_> = name.encode_utf16().chain([0]).collect();
+        // SAFETY: The class name lives through registration and creation;
+        // the callback is static. No user pointer crosses the message loop.
+        unsafe {
+          let instance = GetModuleHandleW(ptr::null());
+          let registration = WNDCLASSW {
+            hInstance: instance,
+            lpszClassName: class.as_ptr(),
+            lpfnWndProc: callback,
+            ..Default::default()
+          };
+          if RegisterClassW(&registration) == 0 {
+            return;
           }
-        })
-        .ok()?;
-      receive.recv().ok()
-    });
+          let hwnd = CreateWindowExW(
+            0,
+            class.as_ptr(),
+            ptr::null(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE,
+            ptr::null_mut(),
+            instance,
+            ptr::null(),
+          );
+          if hwnd.is_null() || send.send(hwnd as usize).is_err() {
+            return;
+          }
+          let mut message = MSG::default();
+          while GetMessageW(&raw mut message, ptr::null_mut(), 0, 0) > 0 {
+            DispatchMessageW(&raw const message);
+          }
+        }
+      })
+      .ok()?;
+    receive.recv().ok()
+  }
+
+  fn window() -> Option<HWND> {
+    let owner =
+      OWNER.get_or_init(|| start_window("stella.dictation.paste", Some(procedure)));
     owner
       .filter(|_| !CLOSED.load(Ordering::Acquire))
       .map(|value| value as HWND)
@@ -191,18 +216,39 @@ mod native {
   #[test]
   fn message_window_answers_without_taking_clipboard_ownership() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-      SMTO_NORMAL, SendMessageTimeoutW, WM_NULL,
+      SMTO_NORMAL, UnregisterClassW, WM_NULL,
     };
 
-    let hwnd = window().expect("message-only owner window");
+    // A separate class and procedure leave process-wide clipboard state alone.
+    unsafe extern "system" fn test_procedure(
+      hwnd: HWND,
+      message: u32,
+      w: WPARAM,
+      l: LPARAM,
+    ) -> LRESULT {
+      if message == WM_DESTROY {
+        // SAFETY: Only this isolated message loop exits.
+        unsafe { PostQuitMessage(0) };
+        return 0;
+      }
+      // SAFETY: Forward unmodified parameters supplied by the window manager.
+      unsafe { DefWindowProcW(hwnd, message, w, l) }
+    }
+    const CLASS: &str = "stella.dictation.paste.test";
+    let hwnd = start_window(CLASS, Some(test_procedure))
+      .expect("message-only test window") as HWND;
     // SAFETY: WM_NULL has no payload. Windows validates the handle and
     // accepts a null result pointer. This never opens the clipboard.
     let answered = unsafe {
       SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_NORMAL, 2000, ptr::null_mut())
     };
+    assert!(send_close(hwnd, 2000));
+    let class: Vec<_> = CLASS.encode_utf16().chain([0]).collect();
+    // SAFETY: WM_CLOSE destroyed the only window registered for this class.
+    let removed =
+      unsafe { UnregisterClassW(class.as_ptr(), GetModuleHandleW(ptr::null())) };
+    assert_ne!(removed, 0);
     assert_ne!(answered, 0);
-    assert!(quit());
-    assert!(window().is_none());
   }
 
   unsafe extern "system" fn procedure(
@@ -265,19 +311,22 @@ mod native {
     // SAFETY: Both are read-only queries without pointer arguments.
     let (owner, actual) =
       unsafe { (GetClipboardOwner(), GetClipboardSequenceNumber()) };
-    if actual == 0 {
-      return None;
-    }
-    let count = publication.as_ref().map_or(actual as isize, |item| {
-      item
-        .generation
-        .logical(OWNER.get() == Some(&Some(owner as usize)), actual)
-    });
-    Some(count)
+    logical_count(
+      publication.as_ref().and_then(|item| item.generation),
+      OWNER.get() == Some(&Some(owner as usize)),
+      actual,
+    )
   }
 
-  pub fn snapshot(expected: isize, mut cap: usize) -> Option<Snapshot> {
-    if !crate::windows_clipboard_turn::can_snapshot() {
+  pub fn snapshot(
+    expected: isize,
+    mut cap: usize,
+    deadline: Instant,
+  ) -> Option<Snapshot> {
+    if Instant::now() >= deadline
+      || !crate::windows_clipboard_turn::can_snapshot()
+      || Instant::now() >= deadline
+    {
       return None;
     }
     let _opened = Opened::new(ptr::null_mut())?;
@@ -288,6 +337,11 @@ mod native {
     let mut dib = false;
     let mut id = 0;
     loop {
+      // GetClipboardData can outlive our caller when an external renderer
+      // stalls. Release the clipboard before asking for another format.
+      if Instant::now() >= deadline {
+        return None;
+      }
       // SAFETY: The clipboard is open. Zero with no error ends enumeration.
       unsafe {
         SetLastError(0);
@@ -309,7 +363,7 @@ mod native {
       // locked allocation while the clipboard remains open.
       unsafe {
         let handle = GetClipboardData(id);
-        if handle.is_null() {
+        if Instant::now() >= deadline || handle.is_null() {
           return None;
         }
         let size = GlobalSize(handle);
@@ -384,29 +438,41 @@ mod native {
     if unsafe { GetClipboardOwner() != hwnd } {
       return false;
     }
-    let Some(text) = &item.text else { return true };
+    let Some((text, read)) = &item.delayed else {
+      return true;
+    };
     if !Block::new(text).is_some_and(|block| block.set(UNICODE)) {
       return false;
     }
-    // SAFETY: Rendering delayed data can advance the system sequence.
-    item.generation.current = unsafe { GetClipboardSequenceNumber() };
-    item.text = None;
-    reason.signal(&item.read, || requested);
+    reason.signal(read, || requested);
+    item.delayed = None;
     true
   }
 
-  /// Called after materializing any pending text. Never create an owner
-  /// during exit or wait on its message loop from the UI thread.
+  fn send_close(hwnd: HWND, timeout_ms: u32) -> bool {
+    // SAFETY: The dedicated owner has a separate message queue. WM_CLOSE
+    // has no payload. Windows validates the handle and permits a null result.
+    unsafe {
+      SendMessageTimeoutW(
+        hwnd,
+        WM_CLOSE,
+        0,
+        0,
+        SMTO_BLOCK,
+        timeout_ms,
+        ptr::null_mut(),
+      ) != 0
+    }
+  }
+
+  /// WM_CLOSE destroys the window synchronously, giving WM_RENDERALLFORMATS
+  /// a final opportunity to supply the text before the process terminates.
   pub fn quit() -> bool {
     let Some(&Some(hwnd)) = OWNER.get() else {
       return true;
     };
-    if CLOSED.swap(true, Ordering::AcqRel) {
-      return true;
-    }
-    // SAFETY: WM_CLOSE carries no pointers. The owning thread destroys
-    // the window and handles WM_RENDERALLFORMATS if still required.
-    unsafe { PostMessageW(hwnd as HWND, WM_CLOSE, 0, 0) != 0 }
+    let closed = || CLOSED.load(Ordering::Acquire);
+    closed() || close_owner(|ms| send_close(hwnd as HWND, ms), closed)
   }
 
   pub fn materialize(expected: isize) -> bool {
@@ -421,6 +487,7 @@ mod native {
     expected: isize,
     text: &str,
     read: Arc<OnceLock<Instant>>,
+    original: &Snapshot,
   ) -> Result<isize, WriteError> {
     if text.contains('\0') {
       return Err(WriteError::Preparation);
@@ -445,7 +512,7 @@ mod native {
         Block::new(&0u32.to_le_bytes()).ok_or(WriteError::Preparation)?,
       ));
     }
-    replace(expected, formats, Some((text, read)))
+    replace(expected, formats, Some((text, read)), original)
   }
 
   pub fn restore(expected: isize, snapshot: &Snapshot) -> Result<isize, WriteError> {
@@ -458,7 +525,7 @@ mod native {
           .ok_or(WriteError::Preparation)
       })
       .collect::<Result<_, _>>()?;
-    replace(expected, formats, None)
+    replace(expected, formats, None, snapshot)
   }
 
   type Delayed = (Vec<u8>, Arc<OnceLock<Instant>>);
@@ -467,10 +534,11 @@ mod native {
     expected: isize,
     formats: Vec<(u32, Block)>,
     delayed: Option<Delayed>,
+    original: &Snapshot,
   ) -> Result<isize, WriteError> {
     let hwnd = window().ok_or(WriteError::Preparation)?;
     let opened = Opened::new(hwnd).ok_or(WriteError::Busy)?;
-    if change_count() != Some(expected) {
+    if change_count().ok_or(WriteError::Busy)? != expected {
       return Err(WriteError::Replaced);
     }
     // SAFETY: We have exclusive access and a non-null window. No mutex is
@@ -478,7 +546,15 @@ mod native {
     if unsafe { EmptyClipboard() } == 0 {
       return Err(WriteError::Preparation);
     }
-    let mut complete = formats.into_iter().all(|(id, block)| block.set(id));
+    let mut complete = true;
+    for (index, (id, block)) in formats.into_iter().enumerate() {
+      // Retain successful formats on partial restore, retrying only the
+      // failed transfer. A temporary item's formats are unrelated.
+      if !block.set(id) {
+        complete &= delayed.is_none()
+          && Block::new(&original.0[index].1).is_some_and(|retry| retry.set(id));
+      }
+    }
     if complete && delayed.is_some() {
       // SAFETY: NULL requests delayed rendering. Its return value is NULL
       // even on success, so verify that the format was actually advertised.
@@ -487,40 +563,46 @@ mod native {
         IsClipboardFormatAvailable(UNICODE) != 0
       };
     }
-    // SAFETY: The clipboard is still exclusively held by this thread.
-    let published = unsafe { GetClipboardSequenceNumber() };
-    if !complete || published == 0 {
-      return Err(WriteError::Cleared(published as isize));
+    if !complete && delayed.is_some() {
+      // Recover as many original formats as possible before other processes
+      // can open the clipboard. The caller still retries the full snapshot.
+      // SAFETY: This thread retains exclusive access to its failed write.
+      unsafe { EmptyClipboard() };
+      for (id, bytes) in &original.0 {
+        if let Some(block) = Block::new(bytes) {
+          block.set(*id);
+        }
+      }
     }
-    let mut active = PUBLICATION
+    // Install the provider before closing: a request can arrive immediately.
+    *PUBLICATION
       .lock()
-      .map_err(|_| WriteError::Cleared(published as isize))?;
-    *active = delayed.map(|(text, read)| Publication {
-      generation: Generation {
-        published,
-        current: published,
-      },
-      text: Some(text),
-      read,
+      .unwrap_or_else(|error| error.into_inner()) = Some(Publication {
+      generation: None,
+      delayed: delayed.filter(|_| complete),
     });
-    drop(active);
-    // Windows may add synthesized formats on close. Track the resulting
-    // sequence only while this same window owns the clipboard.
-    drop(opened);
+    static SERIAL: AtomicU32 = AtomicU32::new(0);
+    let (count, known) =
+      closed_generation(opened, SERIAL.fetch_add(1, Ordering::Relaxed), || {
+        // SAFETY: Read-only window-station query without arguments.
+        unsafe { GetClipboardSequenceNumber() }
+      });
     let mut active = PUBLICATION
       .lock()
-      .map_err(|_| WriteError::Cleared(published as isize))?;
-    // SAFETY: Both window-station queries take no arguments.
-    let (actual, owner) =
-      unsafe { (GetClipboardSequenceNumber(), GetClipboardOwner()) };
-    if owner != hwnd {
+      .unwrap_or_else(|error| error.into_inner());
+    // SAFETY: Read-only window-station query without arguments.
+    let owner = unsafe { GetClipboardOwner() };
+    let Some(item) = active
+      .as_mut()
+      .filter(|_| owner == hwnd || (!known && owner.is_null()))
+    else {
       return Err(WriteError::Replaced);
-    }
-    if let Some(item) = active.as_mut() {
-      item.generation.current = actual;
-      Ok(item.generation.logical(true, actual))
+    };
+    item.generation = Some(count);
+    if complete && known {
+      Ok(count)
     } else {
-      Ok(actual as isize)
+      Err(WriteError::Cleared(count))
     }
   }
 }
@@ -577,14 +659,49 @@ mod tests {
   }
 
   #[test]
-  fn windows_pasteboard_render_stays_ours_only_for_the_same_window_and_sequence() {
-    let generation = Generation {
-      published: 5,
-      current: 8,
+  fn windows_pasteboard_post_close_generation_survives_synthesis_until_owner_changes() {
+    struct Open<'a>(&'a std::cell::Cell<bool>);
+    impl Drop for Open<'_> {
+      fn drop(&mut self) {
+        self.0.set(false);
+      }
+    }
+    let publish = |sequence, serial| {
+      let open = std::cell::Cell::new(true);
+      closed_generation(Open(&open), serial, || {
+        assert!(!open.get());
+        sequence
+      })
     };
-    assert_eq!(generation.logical(true, 8), -5);
-    assert_eq!(generation.logical(false, 5), 5);
-    assert_eq!(generation.logical(false, 8), 8);
-    assert_eq!(generation.logical(true, 9), 9);
+    let (count, known) = publish(5, 1);
+    assert!(known);
+    assert_ne!(count, publish(5, 2).0);
+    assert_ne!(count, publish(6, 1).0);
+    for raw in [5, 8, 9] {
+      assert_eq!(logical_count(Some(count), true, raw), Some(count));
+      assert_eq!(logical_count(Some(count), false, raw), Some(raw as isize));
+    }
+    for matches in [true, false] {
+      assert_eq!(logical_count(Some(count), matches, 0), None);
+    }
+    assert_eq!(logical_count(None, true, 5), None);
+    let (unknown, known) = publish(0, 2);
+    assert!(!known);
+    assert_eq!(logical_count(Some(unknown), true, 10), Some(unknown));
+  }
+
+  #[test]
+  fn windows_pasteboard_exit_waits_for_destruction_with_a_deadline() {
+    let destroyed = std::cell::Cell::new(false);
+    assert!(close_owner(
+      |limit| {
+        assert_eq!(limit, 500);
+        destroyed.set(true);
+        true
+      },
+      || destroyed.get()
+    ));
+    assert!(!close_owner(|_| true, || false));
+    assert!(!close_owner(|_| false, || panic!("timed out")));
   }
 }

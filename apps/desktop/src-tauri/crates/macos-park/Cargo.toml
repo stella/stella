@@ -27,6 +27,10 @@ url = "2"
 name = "panel_lifecycle"
 harness = false
 
+[[test]]
+name = "pasteboard_lifecycle"
+harness = false
+
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri = "2"
 block2 = "0.6"

@@ -2,7 +2,10 @@
 //! but a timed-out run can outlive it. Only the owner of the current
 //! clipboard generation may restore, even when two dictations have identical text.
 
-use std::time::{Duration, Instant};
+use std::{
+  sync::{Arc, OnceLock, mpsc},
+  time::{Duration, Instant},
+};
 
 use crate::{
   dictation_continuation::typed_text,
@@ -20,6 +23,21 @@ const SETTLE: Duration = Duration::from_millis(100);
 // second for the queued shortcut instead of treating that read as delivery.
 const EARLY_GRACE: Duration = Duration::from_secs(1);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ownership {
+  Ours,
+  Replaced,
+  Unknown,
+}
+
+fn ownership(expected: isize, current: Option<isize>) -> Ownership {
+  match current {
+    None => Ownership::Unknown,
+    Some(now) if now == expected => Ownership::Ours,
+    Some(_) => Ownership::Replaced,
+  }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Next {
   Wait,
@@ -28,9 +46,11 @@ enum Next {
   Continue,
 }
 
-fn next(sent: Instant, read: Option<Instant>, now: Instant, ours: bool) -> Next {
-  if !ours {
-    return Next::Replaced;
+fn next(sent: Instant, read: Option<Instant>, now: Instant, owner: Ownership) -> Next {
+  match owner {
+    Ownership::Unknown => return Next::Wait,
+    Ownership::Replaced => return Next::Replaced,
+    Ownership::Ours => {}
   }
   match read {
     Some(at) if at <= sent && now >= sent + EARLY_GRACE => Next::Continue,
@@ -44,6 +64,83 @@ fn next(sent: Instant, read: Option<Instant>, now: Instant, ours: bool) -> Next 
 struct Pending<S> {
   count: isize,
   original: S,
+  signal: Arc<OnceLock<Instant>>,
+}
+
+// A failed publication or a refusal before the shortcut must roll back
+// without waiting for a read. Once sent, only this run's signal counts.
+#[derive(Clone)]
+struct Run {
+  signal: Arc<OnceLock<Instant>>,
+  sent: Option<Instant>,
+}
+
+impl Run {
+  // A partial write has already changed the clipboard generation. Only
+  // advance this publication, preserving its original data and read.
+  fn cleared<S>(&self, pending: Option<&mut Pending<S>>, count: isize) {
+    if let Some(slot) = pending.filter(|p| Arc::ptr_eq(&p.signal, &self.signal)) {
+      slot.count = count;
+    }
+  }
+
+  fn status<S>(
+    &self,
+    pending: Option<&Pending<S>>,
+    current: Option<isize>,
+    now: Instant,
+  ) -> Next {
+    let Some(backup) = pending.filter(|p| Arc::ptr_eq(&p.signal, &self.signal)) else {
+      return Next::Replaced;
+    };
+    let owner = ownership(backup.count, current);
+    match self.sent {
+      Some(sent) => next(sent, self.signal.get().copied(), now, owner),
+      None => match owner {
+        Ownership::Ours => Next::Continue,
+        Ownership::Unknown => Next::Wait,
+        Ownership::Replaced => Next::Replaced,
+      },
+    }
+  }
+}
+
+const CAPTURE_LIMIT: Duration = Duration::from_secs(1);
+
+// One channel per capture. Dropping the receiver irrevocably abandons a
+// slow provider's result. The worker has no publication or restore handle.
+fn receive_capture<T>(
+  rx: mpsc::Receiver<T>,
+  deadline: Instant,
+  clock: impl Fn() -> Instant,
+) -> Option<T> {
+  let value = rx
+    .recv_timeout(deadline.checked_duration_since(clock())?)
+    .ok()?;
+  (clock() < deadline).then_some(value)
+}
+
+const RESTORE_BACKOFF: [u64; 4] = [50, 100, 200, 400];
+
+#[derive(Debug, PartialEq, Eq)]
+enum Attempt {
+  Finished(crate::dictation_trace::ClipboardEnd),
+  Retry,
+  Wait,
+}
+
+fn retry_restore(
+  used: usize,
+  mut attempt: impl FnMut() -> Attempt,
+  mut pause: impl FnMut(Duration),
+) -> Attempt {
+  for delay in RESTORE_BACKOFF.into_iter().skip(used) {
+    match attempt() {
+      Attempt::Retry => pause(Duration::from_millis(delay)),
+      done => return done,
+    }
+  }
+  attempt()
 }
 
 fn prepare<S: Clone>(
@@ -154,10 +251,7 @@ fn windows_shortcut(
 
 #[cfg(dictation)]
 pub mod delivery {
-  use std::{
-    sync::{Arc, Mutex, OnceLock},
-    thread,
-  };
+  use std::{sync::Mutex, thread};
 
   use pasteboard::{Snapshot, WriteError};
   #[cfg(target_os = "macos")]
@@ -261,85 +355,121 @@ pub mod delivery {
     }
   }
 
-  fn restore(app: &AppHandle, count: isize) -> ClipboardEnd {
-    let started = Instant::now();
-    loop {
-      let attempt = on_board(app, move |app| {
-        let Some(backup) = pending().take() else {
-          return Some(ClipboardEnd::Replaced);
+  fn restore_once(app: &AppHandle, run: &Run) -> Attempt {
+    let signal = &run.signal;
+    let backup = pending().clone();
+    let status =
+      run.status(backup.as_ref(), pasteboard::change_count(), Instant::now());
+    let Some(backup) = backup.filter(|p| Arc::ptr_eq(&p.signal, signal)) else {
+      return Attempt::Finished(ClipboardEnd::Replaced);
+    };
+    let result = match status {
+      Next::Wait | Next::Unread => return Attempt::Wait,
+      Next::Replaced => Attempt::Finished(ClipboardEnd::Replaced),
+      Next::Continue => clipboard::with_dictation_write(app, backup.count, || {
+        let restored = pasteboard::restore(backup.count, &backup.original);
+        let count = written(&restored);
+        let outcome = match restored {
+          Ok(_) => Attempt::Finished(ClipboardEnd::Restored),
+          Err(WriteError::Replaced) => Attempt::Finished(ClipboardEnd::Replaced),
+          Err(WriteError::Cleared(new_count)) => {
+            run.cleared(pending().as_mut(), new_count);
+            Attempt::Retry
+          }
+          Err(WriteError::Preparation) => Attempt::Retry,
+          #[cfg(target_os = "windows")]
+          Err(WriteError::Busy) => Attempt::Retry,
         };
-        if backup.count != count {
-          *pending() = Some(backup);
-          return Some(ClipboardEnd::Replaced);
-        }
-        if pasteboard::change_count().is_some_and(|now| now != count) {
-          return Some(ClipboardEnd::Replaced);
-        }
-        let result = clipboard::with_dictation_write(app, count, || {
-          let restored = pasteboard::restore(count, &backup.original);
-          let end = match &restored {
-            #[cfg(target_os = "windows")]
-            Err(WriteError::Busy) => return (None, None),
-            Ok(_) => ClipboardEnd::Restored,
-            Err(WriteError::Replaced) => ClipboardEnd::Replaced,
-            Err(_) => ClipboardEnd::RestoreFailed,
-          };
-          (Some(end), written(&restored))
-        })
-        .flatten();
-        if result.is_none() {
-          *pending() = Some(backup);
-        }
-        result
-      });
-      match attempt {
-        Ok(Some(end)) => return end,
-        Ok(None) if started.elapsed() >= HISTORY_WAIT => {
-          // A reader may still have the clipboard open. Leave the backup
-          // available for a subsequent dictation and retry off the engine.
-          let app = app.clone();
-          tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            tauri::async_runtime::spawn_blocking(move || {
-              let clipboard = restore(&app, count);
-              tracing::info!(?clipboard, "dictation deferred restore");
-            });
-          });
-          return ClipboardEnd::Left;
-        }
-        Ok(None) => thread::sleep(POLL),
-        Err(_) => return ClipboardEnd::RestoreFailed,
-      }
+        (outcome, count)
+      })
+      .unwrap_or(Attempt::Retry),
+    };
+    if matches!(result, Attempt::Finished(_)) {
+      drop(pending().take_if(|p| Arc::ptr_eq(&p.signal, signal)));
     }
-  }
-
-  struct Run {
-    count: isize,
-    read: Arc<OnceLock<Instant>>,
-    sent: Instant,
+    result
   }
 
   impl Run {
-    fn status(&self) -> Next {
-      next(
-        self.sent,
-        self.read.get().copied(),
-        Instant::now(),
-        pasteboard::change_count() == Some(self.count),
-      )
+    fn poll(&self) -> Next {
+      let backup = pending().clone();
+      self.status(backup.as_ref(), pasteboard::change_count(), Instant::now())
     }
 
-    fn wait_late(self, app: AppHandle) {
+    fn restore(self, app: &AppHandle) -> ClipboardEnd {
+      self.restore_after_wait(app, 0)
+    }
+
+    fn restore_after_wait(self, app: &AppHandle, mut attempts: usize) -> ClipboardEnd {
+      let outcome = retry_restore(
+        attempts,
+        || {
+          let run = self.clone();
+          let result =
+            on_board(app, move |app| restore_once(app, &run)).unwrap_or(Attempt::Retry);
+          attempts += 1;
+          result
+        },
+        thread::sleep,
+      );
+      match outcome {
+        Attempt::Finished(end) => end,
+        Attempt::Wait if attempts <= RESTORE_BACKOFF.len() => {
+          self.wait_late(app.clone(), attempts);
+          ClipboardEnd::Left
+        }
+        Attempt::Retry | Attempt::Wait => {
+          tracing::warn!(
+            attempts,
+            "dictation clipboard restore failed, backup retained"
+          );
+          ClipboardEnd::RestoreFailed
+        }
+      }
+    }
+
+    fn wait_late(self, app: AppHandle, attempts: usize) {
       tauri::async_runtime::spawn(async move {
-        while matches!(self.status(), Next::Wait | Next::Unread) {
+        while matches!(self.poll(), Next::Wait | Next::Unread) {
           tokio::time::sleep(Duration::from_millis(250)).await;
         }
         tauri::async_runtime::spawn_blocking(move || {
-          let clipboard = restore(&app, self.count);
+          let clipboard = self.restore_after_wait(&app, attempts);
           tracing::info!(?clipboard, "dictation late paste ended");
         });
       });
     }
+  }
+
+  fn capture(class: AppClass) -> Result<(isize, Arc<Snapshot>), TypingReason> {
+    // At most one OS read may outlive its deadline. Never queue another
+    // worker behind a hung owner, or hold the board lock while waiting.
+    static CAPTURING: Mutex<()> = Mutex::new(());
+    let deadline = Instant::now() + CAPTURE_LIMIT;
+    let (tx, rx) = mpsc::sync_channel(1);
+    thread::Builder::new()
+      .name("dictation-snapshot".into())
+      .spawn(move || {
+        let Ok(_capture) = CAPTURING.try_lock() else {
+          return;
+        };
+        if Instant::now() >= deadline {
+          return;
+        }
+        let backup = pending().clone();
+        let result = prepare(
+          class,
+          backup.as_ref(),
+          pasteboard::change_count,
+          |count, cap| pasteboard::snapshot(count, cap, deadline).map(Arc::new),
+        );
+        // The receiver goes away on timeout. No late result can be consumed
+        // by the next dictation.
+        drop(tx.send(result));
+      })
+      .map_err(|_spawn| TypingReason::SnapshotUnavailable)?;
+    receive_capture(rx, deadline, Instant::now)
+      .unwrap_or(Err(TypingReason::SnapshotUnavailable))
   }
 
   fn publish(
@@ -357,10 +487,17 @@ pub mod delivery {
       let original = backup.clone();
       let attempt = on_board(app, move |app| {
         clipboard::with_dictation_write(app, expected, || {
-          let result = pasteboard::publish(expected, &text, signal);
+          #[cfg(target_os = "macos")]
+          let result = pasteboard::publish(expected, &text, signal.clone());
+          #[cfg(target_os = "windows")]
+          let result = pasteboard::publish(expected, &text, signal.clone(), &original);
           let count = written(&result);
           if let Some(count) = count {
-            *pending() = Some(Pending { count, original });
+            *pending() = Some(Pending {
+              count,
+              original,
+              signal,
+            });
           }
           (result, count)
         })
@@ -395,22 +532,17 @@ pub mod delivery {
       Ok(shortcut) => shortcut,
       Err(reason) => return type_instead(reason, method, strokes),
     };
-    let prepared = on_board(app, move |_| {
-      // A delayed provider can re-enter the event loop during capture.
-      let pending = pending().clone();
-      prepare(
-        class,
-        pending.as_ref(),
-        pasteboard::change_count,
-        |count, cap| pasteboard::snapshot(count, cap).map(Arc::new),
-      )
-    })?;
+    let prepared = if class == AppClass::Remote {
+      Err(TypingReason::Remote)
+    } else {
+      capture(class)
+    };
     guard(app, focus)?;
     let (mut expected, backup) = match prepared {
       Ok(pair) => pair,
       Err(reason) => return type_instead(reason, method, strokes),
     };
-    let mut owned = None;
+    let mut owned: Option<Run> = None;
     let mut read = None;
     let mut early_read = false;
     let mut remaining = strokes;
@@ -427,73 +559,96 @@ pub mod delivery {
           Step::Paste(text) => text,
         };
         let signal = Arc::new(OnceLock::new());
-        let mut fallback = |reason| {
-          if let Some(count) = owned.take() {
-            restore(app, count);
+        let mut fallback = |reason, owned: Option<Run>| {
+          if let Some(run) = owned {
+            run.restore(app);
           }
           guard(app, focus)?;
           type_instead(reason, method, remaining)
         };
         let Some(published) = publish(app, expected, &backup, text, &signal)? else {
-          return fallback(TypingReason::HistoryBusy);
+          return fallback(TypingReason::HistoryBusy, owned.take());
         };
-        #[cfg(target_os = "windows")]
-        if matches!(published, Err(WriteError::Busy | WriteError::Preparation)) {
-          return fallback(TypingReason::ClipboardBusy);
+        if written(&published).is_some() {
+          owned = Some(Run {
+            signal: signal.clone(),
+            sent: None,
+          });
         }
-        owned = written(&published).or(owned);
-        expected = published.map_err(|_write| Failure::PasteReplaced)?;
-        guard(app, focus)?;
-        let sent = on_board(app, move |_| {
-          if pasteboard::change_count() != Some(expected) {
-            return Err(Failure::PasteReplaced);
+        expected = match published {
+          Ok(count) => count,
+          Err(WriteError::Replaced) => return Err(Failure::PasteReplaced),
+          Err(WriteError::Preparation | WriteError::Cleared(_)) => {
+            return fallback(TypingReason::Preparation, owned.take());
           }
-          #[cfg(target_os = "macos")]
-          pasteboard::press_paste().map_err(|_post| Failure::Accessibility)?;
           #[cfg(target_os = "windows")]
-          if !dictation_input::paste(shortcut) {
-            return Err(Failure::Accessibility);
+          Err(WriteError::Busy) => {
+            return fallback(TypingReason::ClipboardBusy, owned.take());
           }
-          Ok(Instant::now())
-        })?;
-        #[cfg(target_os = "windows")]
-        if sent == Err(Failure::Accessibility) {
-          // SendInput inserted zero events. A higher-integrity destination
-          // can refuse Unicode input too, which the typing path reports.
-          restore(app, expected);
-          owned = None;
+        };
+        let start = Instant::now();
+        let sent = loop {
           guard(app, focus)?;
-          return type_instead(TypingReason::ShortcutBlocked, method, remaining);
-        }
-        let sent = sent?;
+          let posted = on_board(app, move |_| {
+            match ownership(expected, pasteboard::change_count()) {
+              Ownership::Unknown => return Ok(None),
+              Ownership::Replaced => return Err(Failure::PasteReplaced),
+              Ownership::Ours => {}
+            }
+            #[cfg(target_os = "macos")]
+            pasteboard::press_paste().map_err(|_post| Failure::Accessibility)?;
+            #[cfg(target_os = "windows")]
+            if !dictation_input::paste(shortcut) {
+              return Err(Failure::Accessibility);
+            }
+            Ok(Some(Instant::now()))
+          })?;
+          match posted {
+            Ok(Some(at)) => break at,
+            Ok(None) if start.elapsed() < READ_TIMEOUT => thread::sleep(POLL),
+            Ok(None) => {
+              return fallback(TypingReason::SnapshotUnavailable, owned.take());
+            }
+            // SendInput inserted zero events. A higher-integrity destination
+            // can refuse Unicode input too, which the typing path reports.
+            #[cfg(target_os = "windows")]
+            Err(Failure::Accessibility) => {
+              return fallback(TypingReason::ShortcutBlocked, owned.take());
+            }
+            Err(failure) => return Err(failure),
+          }
+        };
         remaining = &remaining[remaining.iter().take_while(|s| pastable(s)).count()..];
         let run = Run {
-          count: expected,
-          read: signal,
-          sent,
+          signal,
+          sent: Some(sent),
+        };
+        owned = Some(run.clone());
+        *method = Method::Pasted {
+          read,
+          early_read,
+          clipboard: ClipboardEnd::Left,
         };
         loop {
-          match run.status() {
-            Next::Wait => thread::sleep(POLL),
+          match run.poll() {
+            Next::Wait if sent.elapsed() < READ_TIMEOUT => thread::sleep(POLL),
             Next::Replaced => return Err(Failure::PasteReplaced),
-            Next::Unread => {
+            // Unknown ownership also moves to the late waiter. Never
+            // authorize a restore merely because the foreground timed out.
+            Next::Unread | Next::Wait if run.signal.get().is_none() => {
               owned = None;
-              *method = Method::Pasted {
-                read,
-                early_read,
-                clipboard: ClipboardEnd::Left,
-              };
-              run.wait_late(app.clone());
+              run.wait_late(app.clone(), 0);
               #[cfg(target_os = "windows")]
               if shortcut == Shortcut::ShiftInsert {
                 return Err(Failure::PasteUnreadInsert);
               }
               return Err(Failure::PasteUnread);
             }
+            Next::Wait | Next::Unread => thread::sleep(POLL),
             Next::Continue => break,
           }
         }
-        if let Some(&at) = run.read.get() {
+        if let Some(&at) = run.signal.get() {
           if at <= sent {
             early_read = true;
           } else {
@@ -503,13 +658,15 @@ pub mod delivery {
       }
       Ok(())
     })();
-    if let Some(count) = owned {
-      let clipboard = restore(app, count);
-      *method = Method::Pasted {
-        read,
-        early_read,
-        clipboard,
-      };
+    if let Some(run) = owned {
+      let clipboard = run.restore(app);
+      if matches!(method, Method::Pasted { .. }) {
+        *method = Method::Pasted {
+          read,
+          early_read,
+          clipboard,
+        };
+      }
     }
     result
   }
@@ -519,6 +676,115 @@ pub mod delivery {
 mod tests {
   use super::*;
   use crate::dictation_format::{Segment, plan};
+
+  #[test]
+  fn unavailable_generation_never_authorizes_restore_even_after_timeout() {
+    let sent = Instant::now();
+    let late = sent + READ_TIMEOUT;
+    let run = Run {
+      signal: Arc::default(),
+      sent: Some(sent),
+    };
+    let backup = Pending {
+      count: 7,
+      original: "original",
+      signal: run.signal.clone(),
+    };
+    assert_eq!(run.status(Some(&backup), None, late), Next::Wait);
+    assert_eq!(run.status(Some(&backup), Some(7), late), Next::Unread);
+    run.signal.set(late).unwrap();
+    assert_eq!(run.status(Some(&backup), Some(7), late), Next::Wait);
+    let now = late + SETTLE;
+    assert_eq!(run.status(Some(&backup), None, now), Next::Wait);
+    assert_eq!(run.status(Some(&backup), Some(7), now), Next::Continue);
+    let other = Run {
+      signal: Arc::default(),
+      sent: Some(sent),
+    };
+    assert_eq!(other.status(Some(&backup), Some(7), now), Next::Replaced);
+    let rollback = Run {
+      signal: backup.signal.clone(),
+      sent: None,
+    };
+    assert_eq!(rollback.status(Some(&backup), None, now), Next::Wait);
+    assert_eq!(rollback.status(Some(&backup), Some(8), now), Next::Replaced);
+  }
+
+  #[test]
+  fn abandoned_capture_cannot_deliver_into_another_turn() {
+    let start = Instant::now();
+    let deadline = start + CAPTURE_LIMIT;
+    let (late, rx) = mpsc::sync_channel(1);
+    assert!(receive_capture(rx, deadline, || deadline).is_none());
+    let (current, rx) = mpsc::sync_channel(1);
+    assert!(late.send(1).is_err());
+    current.send(2).unwrap();
+    assert_eq!(receive_capture(rx, deadline, || start), Some(2));
+    let (tx, rx) = mpsc::sync_channel(1);
+    tx.send(3).unwrap();
+    let clock = std::cell::Cell::new(start);
+    assert_eq!(
+      receive_capture(rx, deadline, || clock.replace(deadline)),
+      None
+    );
+  }
+
+  #[test]
+  fn a_failed_restore_retains_the_original_and_rechecks_ownership() {
+    let now = Instant::now();
+    let run = Run {
+      signal: Arc::default(),
+      sent: Some(now),
+    };
+    run.signal.set(now).unwrap();
+    let mut backup = Pending {
+      count: 7,
+      original: "original",
+      signal: run.signal.clone(),
+    };
+    let settled = now + EARLY_GRACE;
+    run.cleared(Some(&mut backup), 8);
+    assert_eq!(backup.original, "original");
+    assert_eq!(run.status(Some(&backup), Some(8), settled), Next::Continue);
+    assert_eq!(run.status(Some(&backup), Some(9), settled), Next::Replaced);
+    backup.signal = Arc::default();
+    run.cleared(Some(&mut backup), 10);
+    assert_eq!(backup.count, 8);
+  }
+
+  #[test]
+  fn restore_retries_are_bounded_even_across_a_wait() {
+    use crate::dictation_trace::ClipboardEnd;
+    let mut calls = 0;
+    let mut pauses = Vec::new();
+    assert_eq!(
+      retry_restore(
+        0,
+        || {
+          calls += 1;
+          Attempt::Retry
+        },
+        |d| pauses.push(d.as_millis())
+      ),
+      Attempt::Retry
+    );
+    assert_eq!(calls, 5);
+    assert_eq!(pauses, [50, 100, 200, 400]);
+    assert_eq!(
+      retry_restore(0, || Attempt::Wait, |_| panic!("no write")),
+      Attempt::Wait
+    );
+    let mut outcomes =
+      [Attempt::Retry, Attempt::Finished(ClipboardEnd::Restored)].into_iter();
+    assert_eq!(
+      retry_restore(
+        3,
+        || outcomes.next().unwrap(),
+        |d| assert_eq!(d, Duration::from_millis(400))
+      ),
+      Attempt::Finished(ClipboardEnd::Restored)
+    );
+  }
 
   #[test]
   fn windows_shortcuts_match_the_windows_host_and_its_terminal() {
@@ -593,10 +859,16 @@ mod tests {
   fn read_after_command_settles_before_the_next_key_or_restore() {
     let sent = Instant::now();
     let read = sent + Duration::from_millis(30);
-    assert_eq!(next(sent, None, sent, true), Next::Wait);
-    assert_eq!(next(sent, Some(read), read, true), Next::Wait);
-    assert_eq!(next(sent, Some(read), read + SETTLE, true), Next::Continue);
-    assert_eq!(next(sent, Some(read), read + SETTLE, false), Next::Replaced);
+    assert_eq!(next(sent, None, sent, Ownership::Ours), Next::Wait);
+    assert_eq!(next(sent, Some(read), read, Ownership::Ours), Next::Wait);
+    assert_eq!(
+      next(sent, Some(read), read + SETTLE, Ownership::Ours),
+      Next::Continue
+    );
+    assert_eq!(
+      next(sent, Some(read), read + SETTLE, Ownership::Replaced),
+      Next::Replaced
+    );
   }
 
   #[test]
@@ -604,9 +876,12 @@ mod tests {
     let early = Instant::now();
     let sent = early + Duration::from_secs(2);
     for read in [early, sent] {
-      assert_eq!(next(sent, Some(read), sent + SETTLE, true), Next::Wait);
       assert_eq!(
-        next(sent, Some(read), sent + EARLY_GRACE, true),
+        next(sent, Some(read), sent + SETTLE, Ownership::Ours),
+        Next::Wait
+      );
+      assert_eq!(
+        next(sent, Some(read), sent + EARLY_GRACE, Ownership::Ours),
         Next::Continue
       );
     }
@@ -617,11 +892,14 @@ mod tests {
     let sent = Instant::now();
     let late = sent + READ_TIMEOUT * 10;
     for now in [sent + READ_TIMEOUT, late] {
-      assert_eq!(next(sent, None, now, true), Next::Unread);
-      assert_eq!(next(sent, None, now, false), Next::Replaced);
+      assert_eq!(next(sent, None, now, Ownership::Ours), Next::Unread);
+      assert_eq!(next(sent, None, now, Ownership::Replaced), Next::Replaced);
     }
-    assert_eq!(next(sent, Some(late), late, true), Next::Wait);
-    assert_eq!(next(sent, Some(late), late + SETTLE, true), Next::Continue);
+    assert_eq!(next(sent, Some(late), late, Ownership::Ours), Next::Wait);
+    assert_eq!(
+      next(sent, Some(late), late + SETTLE, Ownership::Ours),
+      Next::Continue
+    );
   }
 
   #[test]
@@ -629,6 +907,7 @@ mod tests {
     let pending = Pending {
       count: 6,
       original: "original",
+      signal: Arc::default(),
     };
     for (count, expected) in [(6, "original"), (7, "new copy")] {
       let backup = prepare(

@@ -49,35 +49,58 @@ pub fn change_count() -> Option<isize> {
   autoreleasepool(|_| Some(general()?.changeCount()))
 }
 
-pub fn snapshot(expected: isize, max_bytes: usize) -> Option<Snapshot> {
-  let board = general()?;
-  capture(&board, expected, max_bytes)
+/// A slow owner can block a single AppKit request. The worker may abandon
+/// its result, and we stop before asking that owner for another format.
+pub fn snapshot(
+  expected: isize,
+  max_bytes: usize,
+  deadline: Instant,
+) -> Option<Snapshot> {
+  autoreleasepool(|_| {
+    let board = general()?;
+    capture(&board, expected, max_bytes, deadline)
+  })
 }
 
 fn capture(
   board: &NSPasteboard,
   expected: isize,
   mut remaining: usize,
+  deadline: Instant,
 ) -> Option<Snapshot> {
-  if board.changeCount() != expected {
+  if Instant::now() >= deadline || board.changeCount() != expected {
     return None;
   }
   let mut items = Vec::new();
   for item in board.pasteboardItems()?.iter() {
-    let mut representations = Vec::new();
-    for kind in item.types().iter() {
-      // Include metadata so even empty representations consume the budget.
-      remaining = remaining.checked_sub(size_of::<Representation>() + kind.len())?;
-      let data = item.dataForType(&kind)?;
-      remaining = remaining.checked_sub(data.len())?;
-      representations.push((kind.to_string(), data.to_vec()));
-    }
-    if representations.is_empty() {
-      return None;
-    }
-    items.push(representations);
+    items.push(autoreleasepool(|_| {
+      if Instant::now() >= deadline {
+        return None;
+      }
+      let mut representations = Vec::new();
+      for kind in item.types().iter() {
+        // Drain each potentially large temporary NSData on this worker.
+        let bytes = autoreleasepool(|_| {
+          if Instant::now() >= deadline {
+            return None;
+          }
+          // Include metadata so even empty representations consume the budget.
+          remaining =
+            remaining.checked_sub(size_of::<Representation>() + kind.len())?;
+          let data = item.dataForType(&kind)?;
+          if Instant::now() >= deadline {
+            return None;
+          }
+          remaining = remaining.checked_sub(data.len())?;
+          Some(data.to_vec())
+        })?;
+        representations.push((kind.to_string(), bytes));
+      }
+      (!representations.is_empty()).then_some(representations)
+    })?);
   }
-  (board.changeCount() == expected).then_some(Snapshot(items))
+  (Instant::now() < deadline && board.changeCount() == expected)
+    .then_some(Snapshot(items))
 }
 
 struct Promise {
@@ -197,18 +220,47 @@ pub fn restore(expected: isize, snapshot: &Snapshot) -> Result<isize, WriteError
   restore_to(&board, expected, snapshot)
 }
 
+fn privacy_mark(kind: &str) -> bool {
+  [CONCEALED, TRANSIENT, GENERATED]
+    .iter()
+    .any(|mark| kind.eq_ignore_ascii_case(mark))
+}
+
 // AppKit exposes no getter for the previous writer's contents options.
 // Allow Universal Clipboard again unless any item carries a privacy mark.
 fn restore_options(snapshot: &Snapshot) -> NSPasteboardContentsOptions {
-  if snapshot.0.iter().flatten().any(|(kind, _)| {
-    [CONCEALED, TRANSIENT, GENERATED]
-      .iter()
-      .any(|mark| kind.eq_ignore_ascii_case(mark))
-  }) {
+  if snapshot
+    .0
+    .iter()
+    .flatten()
+    .any(|(kind, _)| privacy_mark(kind))
+  {
     NSPasteboardContentsOptions::CurrentHostOnly
   } else {
     NSPasteboardContentsOptions::empty()
   }
+}
+
+fn writer<'a>(
+  formats: impl Iterator<Item = &'a Representation>,
+) -> Result<Retained<ProtocolObject<dyn NSPasteboardWriting>>, WriteError> {
+  let item = NSPasteboardItem::new();
+  for (kind, bytes) in formats {
+    if !item.setData_forType(&NSData::with_bytes(bytes), &NSString::from_str(kind)) {
+      return Err(WriteError::Preparation);
+    }
+  }
+  Ok(ProtocolObject::from_retained(item))
+}
+
+// Even an emergency single-item restore must respect privacy marks from
+// other items. Full restoration is retried by the original owner.
+fn emergency_formats(snapshot: &Snapshot) -> impl Iterator<Item = &Representation> {
+  snapshot.0.iter().enumerate().flat_map(|(index, formats)| {
+    formats
+      .iter()
+      .filter(move |(kind, _)| index == 0 || privacy_mark(kind))
+  })
 }
 
 fn restore_to(
@@ -216,17 +268,25 @@ fn restore_to(
   expected: isize,
   snapshot: &Snapshot,
 ) -> Result<isize, WriteError> {
-  let mut items = Vec::new();
-  for representations in &snapshot.0 {
-    let item = NSPasteboardItem::new();
-    for (kind, bytes) in representations {
-      if !item.setData_forType(&NSData::with_bytes(bytes), &NSString::from_str(kind)) {
-        return Err(WriteError::Preparation);
-      }
+  let items = snapshot
+    .0
+    .iter()
+    .map(|formats| writer(formats.iter()))
+    .collect::<Result<Vec<_>, _>>()?;
+  let result = replace(board, expected, &items, restore_options(snapshot));
+  if let Err(WriteError::Cleared(ours)) = result
+    && !snapshot.0.is_empty()
+    && board.pasteboardItems().is_none_or(|items| items.is_empty())
+    && let Ok(first) = writer(emergency_formats(snapshot))
+  {
+    let objects = NSArray::from_retained_slice(&[first]);
+    if board.changeCount() != ours {
+      return Err(WriteError::Replaced);
     }
-    items.push(ProtocolObject::from_retained(item));
+    // Append without a second clear. Either outcome still needs a full retry.
+    let _wrote_first = board.writeObjects(&objects);
   }
-  replace(board, expected, &items, restore_options(snapshot))
+  result
 }
 
 fn replace(
@@ -256,7 +316,7 @@ fn replace(
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
   use super::*;
 
   #[test]
@@ -303,7 +363,20 @@ mod tests {
   }
 
   #[test]
-  fn private_pasteboard_preserves_all_items_and_fulfils_only_on_read() {
+  fn emergency_copy_keeps_later_privacy_marks_without_unrelated_data() {
+    let snapshot = Snapshot(vec![
+      vec![("public.png".into(), vec![1])],
+      vec![("public.html".into(), vec![2]), (CONCEALED.into(), vec![3])],
+    ]);
+    let formats = emergency_formats(&snapshot).cloned().collect::<Vec<_>>();
+    assert_eq!(
+      formats,
+      vec![("public.png".into(), vec![1]), (CONCEALED.into(), vec![3])]
+    );
+  }
+
+  /// Called only from the harness-free pasteboard_lifecycle executable.
+  pub fn round_trip(_main: MainThreadMarker) -> bool {
     use objc2_foundation::{NSDate, NSRunLoop};
 
     let read = Arc::new(OnceLock::new());
@@ -330,12 +403,14 @@ mod tests {
         .flatten()
         .map(|(kind, bytes)| size_of::<Representation>() + kind.len() + bytes.len())
         .sum::<usize>();
-      assert!(capture(&board, count, size - 1).is_none());
-      let captured = capture(&board, count, size).unwrap();
+      let deadline = Instant::now() + std::time::Duration::from_secs(10);
+      assert!(capture(&board, count, size, Instant::now()).is_none());
+      assert!(capture(&board, count, size - 1, deadline).is_none());
+      let captured = capture(&board, count, size, deadline).unwrap();
       assert_eq!(captured.0, original.0);
       let ours =
         autoreleasepool(|_| publish_to(&board, count, "zář", read.clone()).unwrap());
-      assert!(capture(&board, count, 1024).is_none());
+      assert!(capture(&board, count, 1024, deadline).is_none());
       assert_eq!(
         restore_to(&board, count, &captured),
         Err(WriteError::Replaced)
@@ -349,7 +424,10 @@ mod tests {
       );
       assert!(read.get().is_some());
       let restored = restore_to(&board, ours, &captured).unwrap();
-      assert_eq!(capture(&board, restored, 1024).unwrap().0, original.0);
+      assert_eq!(
+        capture(&board, restored, 1024, deadline).unwrap().0,
+        original.0
+      );
       // SAFETY: releaseGlobally takes no arguments and returns void. Only
       // this test owns the uniquely named pasteboard.
       unsafe {
@@ -358,14 +436,13 @@ mod tests {
       true
     });
     if !observed {
-      eprintln!("No pasteboard server, private round trip not observed");
-      return;
+      return false;
     }
     drop(read);
     // AppKit may defer the previous owner's release to a run-loop turn.
     for _ in 0..50 {
       if provider_read.upgrade().is_none() {
-        return;
+        return true;
       }
       autoreleasepool(|_| {
         let until = NSDate::dateWithTimeIntervalSinceNow(0.01);

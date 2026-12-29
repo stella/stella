@@ -1101,7 +1101,8 @@ pub struct PersistedClipboardState {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PasteboardTurn {
   Unseen,
-  Reading,
+  Reading(isize),
+  Stopped,
   Observed(isize),
   Dictation(isize),
 }
@@ -1109,23 +1110,101 @@ enum PasteboardTurn {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 impl PasteboardTurn {
   fn begin_read(&mut self, count: isize) -> bool {
-    if *self == Self::Dictation(count) {
-      return false;
+    match *self {
+      Self::Reading(_) => return false,
+      // Windows can return zero when the sequence is unavailable. Never
+      // probe a possible lazy publication to find out whose it is.
+      Self::Dictation(own) if count == 0 || count == own => return false,
+      // An immediate retry can get ahead of the queued notification.
+      Self::Observed(seen) if count != 0 && count == seen => return false,
+      _ => {}
     }
-    *self = Self::Reading;
+    *self = Self::Reading(count);
     true
+  }
+
+  fn still_current(self, count: Option<isize>) -> bool {
+    matches!(self, Self::Reading(expected) if count == Some(expected))
   }
 
   #[cfg(any(dictation, test))]
   fn can_write(self, expected: isize, history_active: bool) -> bool {
     match self {
-      Self::Reading => false,
+      Self::Reading(_) => false,
+      Self::Stopped => true,
       Self::Unseen => !history_active,
       Self::Observed(count) | Self::Dictation(count) => {
         !history_active || count == expected
       }
     }
   }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+struct PasteboardRead<'a> {
+  state: &'a ClipboardAppState,
+  next: PasteboardTurn,
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+impl Drop for PasteboardRead<'_> {
+  fn drop(&mut self) {
+    // The watcher runs on its own thread. An unwind can end it without
+    // poisoning the manager, leaving no reader to finish the turn.
+    let mut manager = self
+      .state
+      .lock()
+      .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if matches!(manager.pasteboard_turn, PasteboardTurn::Reading(_)) {
+      manager.pasteboard_turn = self.next;
+    }
+  }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn watcher_count() -> Option<isize> {
+  // ClipboardTurns processes each Windows notification when no sequence
+  // is available. Such a clipboard is ineligible for borrowing.
+  pasteboard::change_count().or(cfg!(target_os = "windows").then_some(0))
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn observe_clipboard(
+  state: &ClipboardAppState,
+  count: impl Fn() -> Option<isize>,
+  mut read: impl FnMut(),
+) -> Result<(), DesktopTelemetryErrorCode> {
+  // A copy during owner readiness or capture can consume the only
+  // notification for its replacement. Catch up here, but yield to the
+  // watcher's next notification under continuous writes.
+  const MAX_ATTEMPTS: usize = 3;
+  for _ in 0..MAX_ATTEMPTS {
+    let generation = {
+      let mut manager = state
+        .lock()
+        .map_err(|_| DesktopTelemetryErrorCode::LockPoisoned)?;
+      let current = count().ok_or(DesktopTelemetryErrorCode::ClipboardUnavailable)?;
+      if !manager.pasteboard_turn.begin_read(current) {
+        return Ok(());
+      }
+      current
+    };
+    let mut turn = PasteboardRead {
+      state,
+      next: PasteboardTurn::Stopped,
+    };
+    read();
+    let stable = count() == Some(generation);
+    turn.next = if stable && generation != 0 {
+      PasteboardTurn::Observed(generation)
+    } else {
+      PasteboardTurn::Unseen
+    };
+    if stable {
+      return Ok(());
+    }
+  }
+  Ok(())
 }
 
 /// Try from the main thread, never wait on a watcher that may need the main
@@ -1149,7 +1228,7 @@ pub(crate) fn with_dictation_write<R>(
   let active = !crate::managed_policy::current().clipboard_disabled
     && manager.capture_status == ClipboardCaptureStatus::Active;
   if !manager.pasteboard_turn.can_write(expected, active)
-    && pasteboard::change_count() == Some(expected)
+    && pasteboard::change_count().is_none_or(|current| current == expected)
   {
     return None;
   }
@@ -4135,38 +4214,17 @@ fn resolve_clipboard_image_capture(
 impl ClipboardHandler for HistoryClipboardHandler {
   fn on_clipboard_change(&mut self) {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    let count = {
-      let Ok(mut manager) = self.manager.lock() else {
-        self.telemetry.capture(DesktopErrorReport {
-          window: DesktopTelemetryWindow::Clipboard,
-          operation: DesktopTelemetryOperation::ClipboardWatcherRead,
-          code: DesktopTelemetryErrorCode::LockPoisoned,
-        });
-        return;
-      };
-      // ClipboardTurns reads every notification when Windows reports
-      // sequence zero. Such a clipboard is ineligible for borrowing.
-      #[cfg(target_os = "windows")]
-      let count = pasteboard::change_count().unwrap_or(0);
-      #[cfg(target_os = "macos")]
-      let Some(count) = pasteboard::change_count() else {
-        self.telemetry.capture(DesktopErrorReport {
-          window: DesktopTelemetryWindow::Clipboard,
-          operation: DesktopTelemetryOperation::ClipboardWatcherRead,
-          code: DesktopTelemetryErrorCode::ClipboardUnavailable,
-        });
-        return;
-      };
-      if !manager.pasteboard_turn.begin_read(count) {
-        return;
-      }
-      count
-    };
-    self.read_clipboard();
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    if let Ok(mut manager) = self.manager.lock() {
-      manager.pasteboard_turn = PasteboardTurn::Observed(count);
+    if let Err(code) = observe_clipboard(&self.manager.clone(), watcher_count, || {
+      self.read_clipboard();
+    }) {
+      self.telemetry.capture(DesktopErrorReport {
+        window: DesktopTelemetryWindow::Clipboard,
+        operation: DesktopTelemetryOperation::ClipboardWatcherRead,
+        code,
+      });
     }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    self.read_clipboard();
   }
 }
 
@@ -4180,8 +4238,21 @@ impl HistoryClipboardHandler {
       self.report_missed_clips();
       match turn {
         ClipboardTurn::Ready { replaced: false } => source_capture,
-        ClipboardTurn::Ready { replaced: true } => frontmost_source_app(&self.app),
-        ClipboardTurn::AlreadyRead | ClipboardTurn::Unanswered => return,
+        // Ready records the latest Windows sequence before capture. If
+        // the owner changed while waiting, our retry can see AlreadyRead
+        // for an item still awaiting capture. begin_read filters actual
+        // duplicate notifications by the generation that was observed.
+        ClipboardTurn::Ready { replaced: true } | ClipboardTurn::AlreadyRead => {
+          frontmost_source_app(&self.app)
+        }
+        ClipboardTurn::Unanswered => {
+          // ClipboardTurns did not mark this sequence as read. Allow
+          // a later notification to try the same owner again.
+          if let Ok(mut manager) = self.manager.lock() {
+            manager.pasteboard_turn = PasteboardTurn::Unseen;
+          }
+          return;
+        }
       }
     };
     // Re-read formats while holding the publication lock: a stale watcher
@@ -4194,6 +4265,10 @@ impl HistoryClipboardHandler {
       });
       return;
     };
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if !manager.pasteboard_turn.still_current(watcher_count()) {
+      return;
+    }
     let formats = match self.clipboard.available_formats() {
       Ok(formats) => formats,
       Err(error) => {
@@ -4221,6 +4296,10 @@ impl HistoryClipboardHandler {
         },
         DesktopTelemetryReason::ImageExportCleanup,
       );
+    }
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if !manager.pasteboard_turn.still_current(watcher_count()) {
+      return;
     }
     if is_internal_clipboard_write(&formats) {
       manager.clear_suppression();
@@ -4386,6 +4465,12 @@ impl HistoryClipboardHandler {
   fn capture(&self, capture: ClipboardCapture) -> ClipboardCaptureOutcome {
     let (outcome, update) = match self.manager.lock() {
       Ok(mut manager) => {
+        // A replacement may have different privacy marks or source-app
+        // exclusions. Never save its bytes under the preceding formats.
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        if !manager.pasteboard_turn.still_current(watcher_count()) {
+          return ClipboardCaptureOutcome::Ignored;
+        }
         let previous_ids = manager
           .items
           .iter()
@@ -5401,6 +5486,106 @@ mod tests {
         assert!(!turn.can_write(external, true));
       }
     }
+  }
+
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  #[test]
+  fn dictation_paste_releases_a_panicking_watcher_even_with_a_poisoned_lock() {
+    for poison in [false, true] {
+      let state = Arc::new(Mutex::new(ready_manager()));
+      let result = std::panic::catch_unwind(|| {
+        observe_clipboard(
+          &state,
+          || Some(7),
+          || {
+            let _guard = poison.then(|| state.lock().unwrap());
+            panic!("capture stopped");
+          },
+        )
+      });
+      assert!(result.is_err());
+      assert_eq!(state.is_poisoned(), poison);
+      let mut manager = state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+      assert!(manager.pasteboard_turn.can_write(8, true));
+      assert!(manager.pasteboard_turn.begin_read(9));
+    }
+  }
+
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  #[test]
+  fn dictation_paste_rechecks_copies_during_owner_wait_and_capture() {
+    use std::cell::Cell;
+
+    let state = Arc::new(Mutex::new(ready_manager()));
+    let generation = Cell::new(7);
+    let mut captured = Vec::new();
+    observe_clipboard(
+      &state,
+      || Some(generation.get()),
+      || {
+        let turn = state.lock().unwrap().pasteboard_turn;
+        let current = generation.get();
+        assert!(!turn.can_write(current, true));
+        // The Windows owner wait follows a replacement. Then a copy
+        // changes while we assemble its formats, before committing.
+        if current == 7 {
+          generation.set(8);
+        }
+        if !turn.still_current(Some(generation.get())) {
+          return;
+        }
+        if current == 8 {
+          generation.set(9);
+        }
+        if turn.still_current(Some(generation.get())) {
+          captured.push(current);
+        }
+      },
+    )
+    .unwrap();
+    assert_eq!(captured, [9]);
+    let turn = state.lock().unwrap().pasteboard_turn;
+    assert!(turn.can_write(9, true));
+    assert!(!turn.can_write(8, true));
+    observe_clipboard(&state, || Some(9), || panic!("duplicate")).unwrap();
+    state.lock().unwrap().pasteboard_turn = PasteboardTurn::Dictation(10);
+    observe_clipboard(&state, || Some(0), || panic!("read lazy text")).unwrap();
+  }
+
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  #[test]
+  fn dictation_paste_yields_to_continuous_copies_and_never_credits_an_unknown_one() {
+    use std::cell::Cell;
+
+    let state = Arc::new(Mutex::new(ready_manager()));
+    let count = Cell::new(1);
+    observe_clipboard(
+      &state,
+      || Some(count.get()),
+      || {
+        assert!(count.get() < 10, "watcher must yield");
+        count.set(count.get() + 1);
+      },
+    )
+    .unwrap();
+    assert!(count.get() > 2);
+    assert!(
+      !state
+        .lock()
+        .unwrap()
+        .pasteboard_turn
+        .can_write(count.get(), true)
+    );
+    let available = Cell::new(Some(11));
+    assert_eq!(
+      observe_clipboard(&state, || available.get(), || available.set(None)),
+      Err(DesktopTelemetryErrorCode::ClipboardUnavailable)
+    );
+    assert!(!state.lock().unwrap().pasteboard_turn.can_write(11, true));
+    observe_clipboard(&state, || Some(12), || {}).unwrap();
+    assert!(state.lock().unwrap().pasteboard_turn.can_write(12, true));
   }
 
   #[cfg(target_os = "macos")]

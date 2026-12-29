@@ -100,6 +100,7 @@ pub enum Outcome {
 pub enum TypingReason {
   Remote,
   SnapshotUnavailable,
+  Preparation,
   HistoryBusy,
   #[cfg(any(target_os = "windows", test))]
   UnknownShortcut,
