@@ -400,7 +400,6 @@
     "conflict": {
       "changed": "Le fichier a été modifié dans SharePoint avant qu’une version enregistrée ici n’y parvienne. Cette version reste dans l’historique des versions.",
       "changedInSharepoint": "Ce fichier a été modifié dans SharePoint. Sa version plus récente sera ajoutée à la fin de la modification.",
-      "choose": "Choisir",
       "compareDescription": "Enregistrer une comparaison entre la version de SharePoint et la version enregistrée ici comme version à examiner. La version actuelle ne change pas.",
       "compared": "Comparaison enregistrée comme version {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {# modification suivie n’a pu être ni acceptée ni refusée et figure toujours dans les versions comparées.} many {# modifications suivies n’ont pu être ni acceptées ni refusées et figurent toujours dans les versions comparées.} other {# modifications suivies n’ont pu être ni acceptées ni refusées et figurent toujours dans les versions comparées.}}",

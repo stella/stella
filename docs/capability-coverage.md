@@ -583,6 +583,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `rates.entries.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-delete` | `DELETE /v1/rates/:workspaceId/:rateTableId/entries` |
 | `rates.entries.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-list` | `GET /v1/rates/:workspaceId/:rateTableId/entries` |
 | `rates.entries.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-update` | `PATCH /v1/rates/:workspaceId/:rateTableId/entries` |
+| `rates.first.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates first-create` | `PUT /v1/rates/:workspaceId/first` |
 | `rates.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates list` | `GET /v1/rates/:workspaceId` |
 | `rates.resolve` | read | stella:read | FEATURE_TIME_BILLING | curated tool `resolve_rate` | `GET /v1/rates/:workspaceId/resolve` |
 | `rates.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates update` | `PATCH /v1/rates/:workspaceId` |

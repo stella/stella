@@ -400,7 +400,6 @@
     "conflict": {
       "changed": "Fails SharePoint mainījās, pirms tajā nonāca šeit saglabāta versija. Šī versija paliek versiju vēsturē.",
       "changedInSharepoint": "Šis fails SharePoint ir mainījies. Jaunākā versija tiks pievienota, kad rediģēšana beigsies.",
-      "choose": "Izvēlēties",
       "compareDescription": "Saglabāt SharePoint versijas un šeit saglabātās versijas salīdzinājumu kā versiju pārskatīšanai. Pašreizējā versija nemainās.",
       "compared": "Salīdzinājums saglabāts kā versija {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, zero {# izsekotās izmaiņas nevarēja ne pieņemt, ne noraidīt, un tās ir palikušas salīdzinātajās versijās.} one {# izsekoto izmaiņu nevarēja ne pieņemt, ne noraidīt, un tā ir palikusi salīdzinātajās versijās.} other {# izsekotās izmaiņas nevarēja ne pieņemt, ne noraidīt, un tās ir palikušas salīdzinātajās versijās.}}",

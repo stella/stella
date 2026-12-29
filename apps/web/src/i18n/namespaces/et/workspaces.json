@@ -400,7 +400,6 @@
     "conflict": {
       "changed": "Fail muutus SharePointis enne, kui siin salvestatud versioon sinna jõudis. See versioon jääb versiooniajalukku.",
       "changedInSharepoint": "See fail muutus SharePointis. Uuem versioon lisatakse, kui redigeerimine lõpeb.",
-      "choose": "Vali",
       "compareDescription": "Salvestage SharePointi versiooni ja siin salvestatud versiooni võrdlus ülevaatamiseks versioonina. Kehtiv versioon ei muutu.",
       "compared": "Võrdlus salvestati versioonina {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {# jälgitud muudatust ei saanud vastu võtta ega tagasi lükata ja see on võrreldud versioonides alles.} other {# jälgitud muudatust ei saanud vastu võtta ega tagasi lükata ja need on võrreldud versioonides alles.}}",

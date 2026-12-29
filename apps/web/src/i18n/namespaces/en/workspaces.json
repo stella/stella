@@ -400,7 +400,6 @@
     "conflict": {
       "changed": "The file changed in SharePoint before a version saved here reached it. That version stays in the version history.",
       "changedInSharepoint": "This file changed in SharePoint. Its newer version is added when editing ends.",
-      "choose": "Choose",
       "compareDescription": "Save a comparison of SharePoint's version with the version saved here as a version to review. The current version does not change.",
       "compared": "Comparison saved as version {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {# tracked change could not be accepted or rejected and is still in the compared versions.} other {# tracked changes could not be accepted or rejected and are still in the compared versions.}}",

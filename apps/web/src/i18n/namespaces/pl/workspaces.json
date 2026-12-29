@@ -400,7 +400,6 @@
     "conflict": {
       "changed": "Plik zmienił się w SharePoint, zanim dotarła tam wersja zapisana tutaj. Ta wersja pozostaje w historii wersji.",
       "changedInSharepoint": "Ten plik zmienił się w SharePoint. Nowsza wersja zostanie dodana po zakończeniu edycji.",
-      "choose": "Wybierz",
       "compareDescription": "Zapisz porównanie wersji z SharePoint z wersją zapisaną tutaj jako wersję do przejrzenia. Bieżąca wersja się nie zmienia.",
       "compared": "Porównanie zapisano jako wersję {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {# śledzonej zmiany nie udało się zaakceptować ani odrzucić i nadal jest w porównywanych wersjach.} few {# śledzonych zmian nie udało się zaakceptować ani odrzucić i nadal są w porównywanych wersjach.} many {# śledzonych zmian nie udało się zaakceptować ani odrzucić i nadal jest w porównywanych wersjach.} other {# śledzonej zmiany nie udało się zaakceptować ani odrzucić i nadal jest w porównywanych wersjach.}}",

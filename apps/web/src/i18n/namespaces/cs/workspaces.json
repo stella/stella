@@ -400,7 +400,6 @@
     "conflict": {
       "changed": "Soubor se v SharePointu změnil dříve, než do něj dorazila verze uložená zde. Tato verze zůstává v historii verzí.",
       "changedInSharepoint": "Tento soubor se v SharePointu změnil. Novější verze bude přidána po skončení úprav.",
-      "choose": "Vybrat",
       "compareDescription": "Uložit porovnání verze ze SharePointu s verzí uloženou zde jako verzi ke kontrole. Aktuální verze se nemění.",
       "compared": "Porovnání bylo uloženo jako verze {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {# sledovanou změnu nešlo přijmout ani odmítnout a zůstala v porovnaných verzích.} few {# sledované změny nešlo přijmout ani odmítnout a zůstaly v porovnaných verzích.} many {# sledované změny nešlo přijmout ani odmítnout a zůstaly v porovnaných verzích.} other {# sledovaných změn nešlo přijmout ani odmítnout a zůstalo v porovnaných verzích.}}",
