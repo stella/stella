@@ -357,6 +357,29 @@ const expectHeadsMatchCells = async (page: Page) => {
   }
 };
 
+/** A longer date than English has wraps inside its narrow column. */
+const expectLongDateInColumn = async (page: Page) => {
+  const overhang = await page
+    .locator("main table tbody tr")
+    .first()
+    .evaluate((row) => {
+      const cell = row.querySelector("td:nth-last-child(2)");
+      const date = cell?.querySelector(".tabular-nums")?.firstChild;
+      if (!cell || !(date instanceof Text)) {
+        return null;
+      }
+      const shown = date.data;
+      date.data = "la semaine dernière";
+      const range = document.createRange();
+      range.selectNodeContents(date);
+      const past =
+        cell.getBoundingClientRect().left - range.getBoundingClientRect().left;
+      date.data = shown;
+      return Math.max(0, Math.round(past));
+    });
+  expect(overhang, "a long date runs out of its column").toBe(0);
+};
+
 const chooseGrouping = async (page: Page, option: string) => {
   await page
     .getByRole("button", { name: /^(?:No grouping|By client)$/u })
@@ -464,6 +487,7 @@ test.describe("the matters never scroll sideways on a phone", () => {
       page.getByRole("table").getByText(LONG_MATTER_NAME, { exact: true }),
     ).toBeVisible();
     await expectNoSidewaysScroll(page, "table");
+    await expectLongDateInColumn(page);
 
     await chooseGrouping(page, "By client");
     await expectNoSidewaysScroll(page, "table grouped by client");

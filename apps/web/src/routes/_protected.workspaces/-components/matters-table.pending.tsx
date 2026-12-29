@@ -144,7 +144,7 @@ export const matterCellClass = (id: MattersTableColumnId) => {
     return "h-16 @3xl/matters-page:h-14";
   }
   return id === "lastActivityAt"
-    ? "text-end @max-3xl/matters-page:px-0 @max-3xl/matters-page:text-xs"
+    ? "text-end @max-3xl/matters-page:px-0 @max-3xl/matters-page:text-xs @max-3xl/matters-page:whitespace-normal"
     : "@max-3xl/matters-page:hidden";
 };
 
