@@ -272,6 +272,7 @@ test(
       await expect(composer).toHaveText(question, ready);
       await notice.switchBack.click(ready);
       await expect(notice.title).toBeHidden(ready);
+      await expect(notice.switchBack).toBeHidden(ready);
       await expect(composer).toHaveText(question, ready);
       expect(
         (await readOrganizationSession(page.request)).session
@@ -286,6 +287,12 @@ test(
           )
         ).global,
       ).toEqual([]);
+      await composer.press("Enter", ready);
+      await expect(retryOf(page, question)).toBeVisible(ready);
+      await expectSavedTextTurns(await outside(second), thread, [
+        original,
+        question,
+      ]);
       list.check();
     });
   },
