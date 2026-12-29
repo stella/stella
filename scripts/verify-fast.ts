@@ -341,6 +341,19 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
     command: ["bun", "scripts/api-test-timeout-guard.ts"],
   },
   {
+    id: "install-free-ci",
+    name: "Steps before the install",
+    reads:
+      /^\.github\/(?:workflows|actions|ci-checks)\/|^(?:scripts|packages\/scripts)\/.+\.(?:ts|sh)$|^package\.json$/u,
+    command: [
+      "bun",
+      "test",
+      "--timeout",
+      "35000",
+      "scripts/install-free-ci.test.ts",
+    ],
+  },
+  {
     id: "ci-gate-coverage",
     name: "Gated tests run in a workflow",
     reads: new RegExp(
@@ -443,6 +456,30 @@ const packageLaunchSteps = (
           name: `Reviewed process launches (${files.length} ${files.length === 1 ? "file" : "files"})`,
           command: ["bun", "scripts/check-package-launches.ts", ...files],
           unseen: "process launches in apps/api",
+        },
+      ];
+};
+
+const ENV_READER_RE =
+  /\.(?:[cm]?[jt]sx?|rs|ya?ml|sh)$|(?:^|\/)Dockerfile[^/]*$/u;
+
+/** The changed files alone: the whole audit also needs every reader. */
+const envUsageSteps = (changed: readonly string[]): FastPreflightStep[] => {
+  const files = changed.filter((file) => ENV_READER_RE.test(file));
+  return files.length === 0
+    ? []
+    : [
+        {
+          id: "env-usages",
+          name: "Cataloged environment reads",
+          command: [
+            "bun",
+            "--no-env-file",
+            "scripts/env-tool.ts",
+            "usages",
+            ...files,
+          ],
+          unseen: "environment keys that nothing reads",
         },
       ];
 };
@@ -696,6 +733,7 @@ export const planFastPreflightSteps = (
   for (const item of [
     ...pathGuardSteps(normalized),
     ...packageLaunchSteps(normalized),
+    ...envUsageSteps(normalized),
     ...repositoryCheckSteps(normalized),
   ]) {
     steps.push(item);
