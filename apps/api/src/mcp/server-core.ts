@@ -1859,6 +1859,38 @@ export const createMcpHttpRequestHandler = ({
     }
   };
 
+  const serveRequest = async ({
+    authInfo,
+    legacyRequest,
+    mode,
+    parsedBody,
+    request,
+    state,
+  }: {
+    authInfo: AuthInfo;
+    legacyRequest: boolean;
+    mode: McpMode;
+    parsedBody: unknown;
+    request: Request;
+    state: McpFactoryState;
+  }): Promise<Response> =>
+    legacyRequest
+      ? await serveLegacyRequest({
+          authInfo,
+          context: state.context,
+          mode,
+          parsedBody,
+          request,
+          session: state.session,
+        })
+      : await serveModernRequest({
+          authInfo,
+          mode,
+          parsedBody,
+          request,
+          state,
+        });
+
   // Only a genuine token rejection gets a 401 + `WWW-Authenticate`. Anything
   // else (a token-verification infrastructure outage surfaced as
   // `McpTokenVerificationError`, a bug in session resolution, or a transport
@@ -2066,23 +2098,17 @@ export const createMcpHttpRequestHandler = ({
               };
               const dispatch = async () =>
                 factoryState.run(requestFactoryState, async () =>
-                  responseDisposition.run(envelopeDisposition, async () =>
-                    legacyRequest
-                      ? await serveLegacyRequest({
-                          authInfo,
-                          context,
-                          mode,
-                          parsedBody,
-                          request,
-                          session,
-                        })
-                      : await serveModernRequest({
-                          authInfo,
-                          mode,
-                          parsedBody,
-                          request,
-                          state: requestFactoryState,
-                        }),
+                  responseDisposition.run(
+                    envelopeDisposition,
+                    async () =>
+                      await serveRequest({
+                        authInfo,
+                        legacyRequest,
+                        mode,
+                        parsedBody,
+                        request,
+                        state: requestFactoryState,
+                      }),
                   ),
                 );
               const response =
