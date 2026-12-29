@@ -6,8 +6,9 @@ import { INVOICE_SELLER_NUMBER_UNIQUE_INDEXES } from "../online-unique-indexes";
 // build starts. A number still repeated unmarked stops the build: no invoice
 // changes and the index stays INVALID. PostgreSQL does not apply it to writes
 // when the repeat was stored before the build; after one stored during the
-// first scan it does, and refuses changes of the two invoices. The next run
-// rebuilds the index in place after the repair has read the rows again.
+// first scan it does, and can refuse a later change of the repeat that keeps
+// its number. The next run rebuilds the index in place after the repair has
+// read the rows again.
 export default {
   id: "indexes-invoices-seller-number-uidx",
   introducedBy: "20261229025040_invoice_number_unique",
