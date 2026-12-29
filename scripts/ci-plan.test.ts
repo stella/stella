@@ -5709,7 +5709,7 @@ test("the UI playground plan consumes the changed-files output and exposes its s
   expect(step?.run).toContain("bun scripts/ui-playground-shards.ts");
 });
 
-test("Bun cache saves are main-only and trusted Turbo results remain readable", () => {
+test("the Bun setup stores no packages and trusted Turbo results remain readable", () => {
   const configured = v.parse(
     v.object({ env: v.record(v.string(), v.string()) }),
     Bun.YAML.parse(workflow),
@@ -5740,7 +5740,7 @@ test("Bun cache saves are main-only and trusted Turbo results remain readable", 
     );
   expect(cacheSteps.length).toBeGreaterThan(0);
   for (const step of cacheSteps) {
-    expect(step.with?.["save"]).toBe(`\${{ github.ref == 'refs/heads/main' }}`);
+    expect(step.with?.["install-cache"]).toBe("none");
   }
 });
 

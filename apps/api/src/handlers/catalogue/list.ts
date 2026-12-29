@@ -46,7 +46,10 @@ import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { LIMITS } from "@/api/lib/limits";
 import { NATIVE_TOOL_SLUGS } from "@/api/lib/mcp-connectors/catalog-metadata";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
-import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
+import {
+  hasWebSearchCapability,
+  loadOrgWebSearchRow,
+} from "@/api/lib/web-search/load-org-keys";
 
 import { ownSkillOf, resolveCatalogueSkillHandleMaps } from "./skill-handles";
 
@@ -185,19 +188,10 @@ const listCatalogue = createSafeRootHandler(
         // one row read serves both the native-tool-override computation
         // below and web-search provider resolution — replacing a second,
         // independent read of the same organizationSettings row.
-        const settings = await tx.query.organizationSettings.findFirst({
-          where: {
-            organizationId: { eq: session.activeOrganizationId },
-          },
-          columns: {
-            practiceJurisdictions: true,
-            nativeToolOverrides: true,
-            webSearchApiKeyEncrypted: true,
-            webSearchApiKeyIv: true,
-            urlFetchApiKeyEncrypted: true,
-            urlFetchApiKeyIv: true,
-          },
-        });
+        const settings = await loadOrgWebSearchRow(
+          tx,
+          session.activeOrganizationId,
+        );
 
         const visibleSkillRows =
           skillSlugs.length === 0
@@ -389,12 +383,10 @@ const listCatalogue = createSafeRootHandler(
     // Org-aware: available when the deploy supplies a key or the org
     // has its own BYOK key (org-level enable/disable is applied
     // separately below via nativeToolOverrides).
-    const { webSearchProvider } =
-      await resolveWebSearchProvidersFromOrgSettingsRow(
-        session.activeOrganizationId,
-        settings,
-      );
-    const webSearchDeployAvailable = webSearchProvider !== null;
+    const webSearchDeployAvailable = await hasWebSearchCapability(
+      session.activeOrganizationId,
+      settings,
+    );
 
     const response: CatalogueEntryResponse[] = [];
     for (const entry of entries) {

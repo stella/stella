@@ -300,6 +300,7 @@
       },
       "deleteDraftTitle": "Odstrániť tento koncept faktúry?",
       "dueDate": "Dátum splatnosti",
+      "dueLater": "Splatné neskôr",
       "editInvoice": "Upraviť faktúru",
       "emptyDescription": "Z času zaznamenaného v tomto spise vytvorte faktúru.",
       "export": {
@@ -466,7 +467,8 @@
       "unsavedLineEdits": "Pred dokončením uložte alebo vráťte neuložené úpravy položiek.",
       "void": "Zrušiť",
       "voidInvoice": "Zrušiť faktúru",
-      "voidTitle": "Zrušiť túto faktúru?"
+      "voidTitle": "Zrušiť túto faktúru?",
+      "withoutDueDate": "Bez dátumu splatnosti"
     },
     "loading": "Načítava sa…",
     "markBillableSelected": "Označiť ako fakturovateľné",

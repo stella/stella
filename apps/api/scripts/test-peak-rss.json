@@ -11861,14 +11861,6 @@
         "job": "measure-outdated"
       }
     },
-    "src/handlers/dictation/transcript-folder.db.test.ts": {
-      "peakMb": 1003,
-      "baselineMb": 231,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-1"
-      }
-    },
     "src/handlers/display-name-fields.census.test.ts": {
       "peakMb": 746,
       "baselineMb": 229,

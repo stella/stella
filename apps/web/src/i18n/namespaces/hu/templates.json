@@ -180,7 +180,7 @@
     "severityUnspecified": "Nincs megadva",
     "skipped": "Nem sikerült alkalmazni: {reason}",
     "staleResolution": "Ezt a javaslatot már máshol elbírálták.",
-    "standingClauseKept": "Ez a rendelkezés már szerepel a dokumentumban, ezért nem lett újra beszúrva.",
+    "standingClauseKept": "A javaslat szövege már szerepel a dokumentumban, ezért nem lett újra beszúrva.",
     "standingClauseStays": "A javaslat szövege továbbra is a dokumentumban van. Ha nincs rá szüksége, ott törölje.",
     "suggestionOutOfDate": "A szöveg a javaslat létrehozása óta megváltozott.",
     "suggestionsKeepOpen": "Hagyja nyitva ezt az ablakot, amíg a javaslatok mentése meg nem történik.",

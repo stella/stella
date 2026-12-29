@@ -4,16 +4,6 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "imports": {
-    "#aho-corasick": {
-      "browser": "./src/lib/platform/aho-corasick.browser.ts",
-      "default": "@stll/aho-corasick"
-    },
-    "#regex-set": {
-      "browser": "./src/lib/platform/regex-set.browser.ts",
-      "default": "@stll/regex-set"
-    }
-  },
   "scripts": {
     "dev": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun --bun vite dev",
     "build": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun --bun vite build && bun build --target=bun --outfile=dist/runtime.js --external ./server/server.js src/runtime.ts && bun scripts/assert-start-runtime-build.ts",
@@ -70,8 +60,6 @@
     "@silurus/ooxml": "catalog:",
     "@standard-schema/spec": "^1.1.0",
     "@stll/agent-input": "workspace:^",
-    "@stll/aho-corasick": "catalog:",
-    "@stll/aho-corasick-wasm": "catalog:",
     "@stll/ai-catalog": "workspace:*",
     "@stll/analytics-config": "workspace:*",
     "@stll/anonymize-chat": "workspace:*",
@@ -113,8 +101,6 @@
     "@stll/pdf-engine": "workspace:*",
     "@stll/permissions": "workspace:*",
     "@stll/portable-path": "workspace:*",
-    "@stll/regex-set": "catalog:",
-    "@stll/regex-set-wasm": "catalog:",
     "@stll/scan-engine": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/skills": "workspace:*",

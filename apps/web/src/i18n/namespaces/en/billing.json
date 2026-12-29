@@ -300,6 +300,7 @@
       },
       "deleteDraftTitle": "Delete this draft invoice?",
       "dueDate": "Due date",
+      "dueLater": "Due later",
       "editInvoice": "Edit invoice",
       "emptyDescription": "Turn the time recorded on this matter into an invoice.",
       "export": {
@@ -466,7 +467,8 @@
       "unsavedLineEdits": "Save or reset unsaved line changes before finalizing.",
       "void": "Void",
       "voidInvoice": "Void invoice",
-      "voidTitle": "Void this invoice?"
+      "voidTitle": "Void this invoice?",
+      "withoutDueDate": "No due date"
     },
     "loading": "Loading…",
     "markBillableSelected": "Mark billable",
