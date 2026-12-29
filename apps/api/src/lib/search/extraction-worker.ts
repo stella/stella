@@ -281,6 +281,10 @@ const readPdfPages = async (
         return Result.err(page.error);
       }
       pages.push(page.value);
+      if (page.value.trim() === "") {
+        // `pdfTextOf` asks for recognition; the rest changes nothing.
+        break;
+      }
     }
     return Result.ok(pages);
   } finally {
@@ -330,6 +334,13 @@ const extractContainedPdfText = async (
     : { status: "ok", text: normalizeExtractedText(texts.join("\n\n")) };
 };
 
+/** Whatever type a file is stored under. */
+const holdsPdf = (fileBytes: Uint8Array): boolean => {
+  // The converter's formats are a const enum; read as plain text.
+  const format: string | null = formatFromBytes(fileBytes);
+  return format === "pdf";
+};
+
 /**
  * Office formats go through anydoc, which parses each format into a
  * shared document model and serializes Markdown from it.
@@ -346,8 +357,7 @@ const extractContainedPdfText = async (
 const extractOfficeDocumentMarkdown = async (
   fileBytes: Uint8Array,
 ): Promise<string | null> => {
-  const format: string | null = formatFromBytes(fileBytes);
-  if (format === "pdf") {
+  if (holdsPdf(fileBytes)) {
     const pdf = await extractContainedPdfText(fileBytes);
     return pdf.status === "ok" ? pdf.text : null;
   }
@@ -894,7 +904,10 @@ const readEmbeddedPayload = async (
   bytes: Uint8Array,
   mimeType: string,
 ): Promise<{ text: string | null; format: PreviewTextFormat } | null> => {
-  if (mimeType === PDF_MIME_TYPE) {
+  if (
+    mimeType === PDF_MIME_TYPE ||
+    (isOfficeDocumentMimeType(mimeType) && holdsPdf(bytes))
+  ) {
     const pdf = await extractContainedPdfText(bytes);
     return {
       text: pdf.status === "ok" ? pdf.text : null,

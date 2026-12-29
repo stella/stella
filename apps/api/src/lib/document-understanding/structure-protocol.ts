@@ -37,7 +37,5 @@ export const hasDocumentStructureReader = (mimeType: string): boolean => {
 };
 
 /** Formats whose extracted text is converter-written Markdown. */
-export const extractsMarkdownText = (mimeType: string): boolean => {
-  const normalized = normalizeMimeType(mimeType);
-  return normalized === PDF_MIME_TYPE || isOfficeDocumentMimeType(normalized);
-};
+export const extractsMarkdownText = (mimeType: string): boolean =>
+  isOfficeDocumentMimeType(normalizeMimeType(mimeType));

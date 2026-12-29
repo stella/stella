@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract/mime-types";
 
 import type { DocumentStructureReading } from "@/api/lib/document-understanding/layers";
+import { extractsMarkdownText } from "@/api/lib/document-understanding/structure-protocol";
 import { readDocumentStructureResult } from "@/api/lib/search/extract-content";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 
@@ -42,6 +43,21 @@ describe("the extraction worker's structure reading", () => {
     expect(reading?.units).toEqual([
       { kind: "page", number: 1, readability: "text" },
     ]);
+  });
+
+  test("reads a PDF stored under an Office type page by page", async () => {
+    const reading = await read(
+      await fixture(SEARCH_FIXTURES, "xobject-text.pdf"),
+      XLSX_MIME_TYPE,
+    );
+    expect(reading?.units).toEqual([
+      { kind: "page", number: 1, readability: "text" },
+    ]);
+  });
+
+  test("only converted text carries Markdown headings", () => {
+    expect(extractsMarkdownText(XLSX_MIME_TYPE)).toBe(true);
+    expect(extractsMarkdownText(PDF_MIME_TYPE)).toBe(false);
   });
 
   test("marks a scanned page as unreadable until OCR reads it", async () => {

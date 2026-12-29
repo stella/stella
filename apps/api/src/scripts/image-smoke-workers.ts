@@ -125,7 +125,10 @@ const checkNativePdfText = async () => {
       stdin: new Blob([pdf]),
       timeoutMs: 30_000,
     });
-    if (pages.isErr() || pages.value.join("\n").trim() !== drawn) {
+    if (pages.isErr()) {
+      panic("The native PDF reader did not read the sample", pages.error);
+    }
+    if (pages.value.join("\n").trim() !== drawn) {
       panic("The native PDF reader's text differs from the drawn page");
     }
   }
