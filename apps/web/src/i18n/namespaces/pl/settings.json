@@ -268,6 +268,7 @@
         "keyRequired": "AI w tej organizacji potrzebuje klucza dostawcy. Dodaj go, aby włączyć AI.",
         "ownKeys": "AI w tej organizacji działa na kluczach poniżej."
       },
+      "keyNotChecked": "Nie udało się sprawdzić klucza. Spróbuj ponownie.",
       "modelForRole": "Model dla roli {role}",
       "modelIdPlaceholder": "Szukaj modeli",
       "modelsDescription": "Dla każdej kategorii AI wybierz dostawcę i jeden oferowany model multimodalny.",

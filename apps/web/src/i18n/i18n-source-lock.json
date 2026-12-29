@@ -6331,6 +6331,7 @@
   "organization.aiConfig.keyNeed.builtIn": "Optional. Without a key of your own, AI in this organization runs on models provided by stella.",
   "organization.aiConfig.keyNeed.keyRequired": "AI in this organization needs a provider key. Add one to turn AI on.",
   "organization.aiConfig.keyNeed.ownKeys": "AI in this organization runs on the keys below.",
+  "organization.aiConfig.keyNotChecked": "We couldn’t check the key. Please try again.",
   "organization.aiConfig.modelForRole": "{role} model",
   "organization.aiConfig.modelIdPlaceholder": "Search models",
   "organization.aiConfig.modelsDescription": "Choose a provider and one offered multimodal model for each AI category.",

@@ -268,6 +268,7 @@
         "keyRequired": "Šios organizacijos DI reikia teikėjo rakto. Pridėkite jį, kad įjungtumėte DI.",
         "ownKeys": "Šios organizacijos DI naudoja toliau nurodytus raktus."
       },
+      "keyNotChecked": "Rakto patikrinti nepavyko. Bandykite dar kartą.",
       "modelForRole": "{role} modelis",
       "modelIdPlaceholder": "Ieškoti modelių",
       "modelsDescription": "Kiekvienai DI kategorijai pasirinkite teikėją ir vieną siūlomą multimodalinį modelį.",

@@ -268,6 +268,7 @@
         "keyRequired": "L’IA de cette organisation a besoin d’une clé de fournisseur. Ajoutez-en une pour activer l’IA.",
         "ownKeys": "L’IA de cette organisation utilise les clés ci-dessous."
       },
+      "keyNotChecked": "La clé n’a pas pu être vérifiée. Veuillez réessayer.",
       "modelForRole": "Modèle pour {role}",
       "modelIdPlaceholder": "Rechercher des modèles",
       "modelsDescription": "Choisissez un fournisseur et un modèle multimodal proposé pour chaque catégorie IA.",

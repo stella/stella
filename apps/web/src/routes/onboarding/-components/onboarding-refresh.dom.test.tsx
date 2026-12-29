@@ -329,7 +329,7 @@ test.each([
     refusal: "a failure of the check",
     status: 500,
     code: undefined,
-    shown: messages.errors.actionFailed,
+    shown: messages.organization.aiConfig.keyNotChecked,
   },
 ])(
   "$refusal is said as such, not as a refused key, and the key can be checked again",

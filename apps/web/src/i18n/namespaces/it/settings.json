@@ -268,6 +268,7 @@
         "keyRequired": "L’AI in questa organizzazione richiede una chiave del provider. Aggiungine una per attivare l’AI.",
         "ownKeys": "L’AI in questa organizzazione usa le chiavi qui sotto."
       },
+      "keyNotChecked": "Non è stato possibile verificare la chiave. Riprova.",
       "modelForRole": "Modello {role}",
       "modelIdPlaceholder": "Cerca modelli",
       "modelsDescription": "Scegli un provider e un modello multimodale offerto per ogni categoria AI.",

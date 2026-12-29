@@ -268,6 +268,7 @@
         "keyRequired": "La IA de esta organización necesita una clave de proveedor. Añade una para activarla.",
         "ownKeys": "La IA de esta organización usa las claves de abajo."
       },
+      "keyNotChecked": "No se ha podido comprobar la clave. Vuelve a intentarlo.",
       "modelForRole": "Modelo para {role}",
       "modelIdPlaceholder": "Buscar modelos",
       "modelsDescription": "Elige un proveedor y un modelo multimodal ofrecido para cada categoría de IA.",

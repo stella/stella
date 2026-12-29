@@ -102,7 +102,7 @@ export const AIStep = ({
             savedKey,
             message: describeUserError(
               toAPIError(error),
-              t("errors.actionFailed"),
+              t("organization.aiConfig.keyNotChecked"),
             ),
           };
     }

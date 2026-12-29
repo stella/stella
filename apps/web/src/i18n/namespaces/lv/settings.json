@@ -268,6 +268,7 @@
         "keyRequired": "Šīs organizācijas AI ir vajadzīga pakalpojumu sniedzēja atslēga. Pievienojiet to, lai ieslēgtu AI.",
         "ownKeys": "Šīs organizācijas AI izmanto tālāk norādītās atslēgas."
       },
+      "keyNotChecked": "Atslēgu neizdevās pārbaudīt. Lūdzu, mēģiniet vēlreiz.",
       "modelForRole": "{role} modelis",
       "modelIdPlaceholder": "Meklēt modeļus",
       "modelsDescription": "Katrai AI kategorijai izvēlieties pakalpojumu sniedzēju un vienu piedāvāto multimodālo modeli.",
