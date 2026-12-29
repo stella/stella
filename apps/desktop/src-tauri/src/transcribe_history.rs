@@ -2846,7 +2846,7 @@ mod tests {
     let learned = crate::dictation_learned::disconnect_file(&data, &owner);
     let other = crate::dictation_learned::disconnect_file(&data, &"b".repeat(64));
     local_store::write_test_fixture(&other, b"other").unwrap();
-    fs::create_dir(&learned).unwrap();
+    local_store::create_private_dir(&learned).unwrap();
     let state = TranscribeHistoryState::default();
     drop(prepare_at(&state, &owner, &root, false).unwrap());
     assert!(settle_pending(&root, || Ok(None)).is_err());
