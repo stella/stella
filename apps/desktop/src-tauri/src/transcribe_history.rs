@@ -1758,7 +1758,34 @@ fn open_read_only_disk_vault(namespace: &str) -> Result<Option<DiskVault>, Strin
   }
 }
 
-fn read_only_settings(vault: &DiskVault) -> Result<Settings, String> {
+// A switch reads only the existing settings and index for the outgoing
+// link. Do not repair files, create a key, or require an open Transcribe window.
+fn switch_days(vault: &dyn Vault, now: i64) -> Option<u16> {
+  let days = read_only_settings(vault).ok()?.retention_days;
+  let summaries = read_only_summaries(vault, days, now).ok()?;
+  (!summaries.is_empty()).then_some(days)
+}
+
+pub(crate) async fn switch_retention(app: &AppHandle, namespace: &str) -> Option<u16> {
+  let app = app.clone();
+  let namespace = namespace.to_owned();
+  tauri::async_runtime::spawn_blocking(move || {
+    let state = app.try_state::<TranscribeHistoryState>()?;
+    let stores = state.lock();
+    // A memory-only history cannot promise a number of days across restarts.
+    if stores.memory.contains_key(&namespace) {
+      return None;
+    }
+    drop(stores);
+    let vault = open_read_only_disk_vault(&namespace).ok()??;
+    switch_days(&vault, now_ms())
+  })
+  .await
+  .ok()
+  .flatten()
+}
+
+fn read_only_settings(vault: &dyn Vault) -> Result<Settings, String> {
   match vault.load_settings() {
     Ok(settings) => Ok(settings.unwrap_or_default()),
     Err(EncryptedReadError::Unavailable(error)) => Err(error),
@@ -1769,7 +1796,7 @@ fn read_only_settings(vault: &DiskVault) -> Result<Settings, String> {
 }
 
 fn read_only_summaries(
-  vault: &DiskVault,
+  vault: &dyn Vault,
   retention_days: u16,
   now_ms: i64,
 ) -> Result<Vec<Summary>, String> {
@@ -2161,6 +2188,26 @@ mod tests {
       .into_iter()
       .map(|item| item.id)
       .collect()
+  }
+
+  #[test]
+  fn switch_notice_uses_only_unexpired_transcripts_and_their_real_retention() {
+    for days in [7, 30, 90] {
+      let mut vault = MemoryVault::default();
+      assert_eq!(switch_days(&vault, NOW), None);
+      History::open(&mut vault, NOW)
+        .unwrap()
+        .set_retention(days, NOW)
+        .unwrap();
+      put(&mut vault, transcript("memo.mp3", "Dobrý den."), NOW);
+      assert_eq!(switch_days(&vault, NOW), Some(days));
+      assert_eq!(switch_days(&vault, NOW + i64::from(days) * DAY_MS), None);
+      History::open(&mut vault, NOW)
+        .unwrap()
+        .set_retention(0, NOW)
+        .unwrap();
+      assert_eq!(switch_days(&vault, NOW), None);
+    }
   }
 
   #[test]
