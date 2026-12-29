@@ -289,7 +289,11 @@ const compareConflictVersions = async ({
       }),
     );
   }
-  return Result.ok(result.file.versionNumber);
+  const { base, target } = result.unresolvedTrackedChanges;
+  return Result.ok({
+    versionNumber: result.file.versionNumber,
+    unresolvedCount: base + target,
+  });
 };
 
 type ConflictDecisionOptions = {
@@ -361,8 +365,14 @@ const useConflictDecision = ({
           stellaToast.add({
             type: "success",
             title: t("sharepoint.conflict.compared", {
-              versionNumber: comparedVersion ?? 0,
+              versionNumber: comparedVersion?.versionNumber ?? 0,
             }),
+            description:
+              comparedVersion !== null && comparedVersion.unresolvedCount > 0
+                ? t("sharepoint.conflict.comparedUnresolved", {
+                    count: comparedVersion.unresolvedCount,
+                  })
+                : undefined,
           });
           break;
         case SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth:

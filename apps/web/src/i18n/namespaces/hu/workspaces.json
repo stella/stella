@@ -204,6 +204,8 @@
     "compareRedlineUnavailable": "Az összehasonlítást elmentettük, de a fájl nem nyitható meg. Az újrapróbálkozáshoz frissítse a verzióelőzményeket.",
     "compareRequestFailed": "A verziókat nem lehetett összehasonlítani.",
     "compareTo": "Összehasonlítás ezzel",
+    "compareUnresolvedBase": "{count, plural, one {Az alapverzióban # követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradt.} other {Az alapverzióban # követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradtak.}}",
+    "compareUnresolvedTarget": "{count, plural, one {A célverzióban # követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradt.} other {A célverzióban # követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradtak.}}",
     "compareUnsupported": "{count, plural, one {# rész nem hasonlítható össze} other {# részeket nem hasonlították össze}}",
     "compareUnsupportedDescription": "Ezeket a dokumentumrészeket nem hasonlították össze:",
     "compareUnsupportedReasons": {
@@ -397,6 +399,7 @@
       "choose": "Kiválasztás",
       "compareDescription": "A SharePoint-verzió és az itt mentett verzió összehasonlítása áttekinthető verzióként menthető. Az aktuális verzió nem változik.",
       "compared": "Az összehasonlítás {versionNumber, number}. verzióként mentve.",
+      "comparedUnresolved": "{count, plural, one {# követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradt az összehasonlított verziókban.} other {# követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradtak az összehasonlított verziókban.}}",
       "copyNotSaved": "A másolatot nem sikerült menteni a SharePointba",
       "dismiss": "A jelenlegi verzió megtartása",
       "dismissDescription": "A dokumentum a jelenlegi állapotában marad. Az Ön verziója a verzióelőzményekben marad.",

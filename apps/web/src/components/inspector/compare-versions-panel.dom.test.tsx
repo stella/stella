@@ -1,0 +1,145 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import type { EntityVersion } from "@/lib/workspaces/queries/entity-versions";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/" });
+Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+
+const { cleanup, fireEvent, render, screen } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const router = await import("@tanstack/react-router");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const messages = (await import("@/i18n/langs/en.json")).default;
+const { CompareVersionsPanel } = await import("./compare-versions-panel");
+
+const workspaceId = "019a0000-0000-7000-8000-000000000201";
+const entityId = "019a0000-0000-7000-8000-000000000202";
+const propertyId = "019a0000-0000-7000-8000-000000000205";
+
+const version = (versionNumber: number): EntityVersion => ({
+  id: `019a0000-0000-7000-8000-00000000030${versionNumber}`,
+  versionNumber,
+  stamp: null,
+  label: null,
+  description: null,
+  diffWordsAdded: null,
+  diffWordsRemoved: null,
+  sourceKind: "upload",
+  browserDownload: null,
+  unresolvedTrackedChanges: null,
+  createdAt: "2026-10-01T12:00:00.000Z",
+  author: null,
+  file: {
+    fieldId: `019a0000-0000-7000-8000-00000000040${versionNumber}`,
+    propertyId,
+    fileName: "Lease.docx",
+    uploadedFileName: null,
+    mimeType: DOCX_MIME_TYPE,
+    sizeBytes: 3,
+  },
+});
+const base = version(1);
+const target = version(2);
+
+const clients: InstanceType<typeof QueryClient>[] = [];
+afterEach(() => {
+  cleanup();
+  for (const client of clients.splice(0)) {
+    client.clear();
+  }
+  mock.restore();
+});
+afterAll(unregisterDomEnvironment);
+
+/** The panel with an API whose comparison left `counts` in the versions. */
+const mount = (counts: { base: number; target: number }) => {
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () =>
+        await Promise.resolve(
+          Response.json({
+            results: [
+              {
+                status: "previewed",
+                baseVersionId: base.id,
+                targetVersionId: target.id,
+                changes: [],
+                verification: { status: "verified" },
+                unsupported: [],
+                compatibility: { status: "standard-ooxml" },
+                unresolvedTrackedChanges: counts,
+              },
+            ],
+          }),
+        ),
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  const app = router.createRouter({
+    history: router.createMemoryHistory(),
+    routeTree: router.createRootRoute(),
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <router.RouterContextProvider router={app}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <CompareVersionsPanel
+              currentFieldId={target.file?.fieldId ?? ""}
+              entityId={entityId}
+              filePropertyId={propertyId}
+              versions={[target, base]}
+              workspaceId={workspaceId}
+            />
+          </FormattingProvider>
+        </IntlProvider>
+      </router.RouterContextProvider>
+    </QueryClientProvider>,
+  );
+};
+
+const LEFT = /could not be accepted or rejected/u;
+
+const CASES: {
+  counts: { base: number; target: number };
+  sentences: string[];
+}[] = [
+  {
+    counts: { base: 3, target: 1 },
+    sentences: [
+      "3 tracked changes in the base version could not be accepted or rejected and are still in it.",
+      "1 tracked change in the target version could not be accepted or rejected and is still in it.",
+    ],
+  },
+  { counts: { base: 0, target: 0 }, sentences: [] },
+];
+
+test.each(CASES)(
+  "a comparison says how many tracked changes stayed in each version: $counts",
+  async ({ counts, sentences }) => {
+    mount(counts);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.fileDetail.compare }),
+    );
+
+    // The save button belongs to the shown result, with or without a sentence.
+    await screen.findByRole("button", {
+      name: messages.fileDetail.saveComparison,
+    });
+    expect(screen.queryAllByText(LEFT).map((node) => node.textContent)).toEqual(
+      sentences,
+    );
+  },
+);

@@ -204,6 +204,8 @@
     "compareRedlineUnavailable": "La comparación se guardó, pero no se pudo abrir su archivo. Actualiza el historial de versiones para volver a intentarlo.",
     "compareRequestFailed": "Las versiones no se pudieron comparar.",
     "compareTo": "Comparar con",
+    "compareUnresolvedBase": "{count, plural, one {# cambio controlado de la versión base no se pudo aceptar ni rechazar y sigue en ella.} many {# cambios controlados de la versión base no se pudieron aceptar ni rechazar y siguen en ella.} other {# cambios controlados de la versión base no se pudieron aceptar ni rechazar y siguen en ella.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# cambio controlado de la versión de destino no se pudo aceptar ni rechazar y sigue en ella.} many {# cambios controlados de la versión de destino no se pudieron aceptar ni rechazar y siguen en ella.} other {# cambios controlados de la versión de destino no se pudieron aceptar ni rechazar y siguen en ella.}}",
     "compareUnsupported": "{count, plural, one {# parte no comparada} other {# partes no comparadas} many {# partes no comparadas}}",
     "compareUnsupportedDescription": "Estas partes del documento no se compararon:",
     "compareUnsupportedReasons": {
@@ -397,6 +399,7 @@
       "choose": "Elegir",
       "compareDescription": "Guarda una comparación de la versión de SharePoint con la versión guardada aquí como una versión para revisar. La versión actual no cambia.",
       "compared": "Comparación guardada como versión {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# cambio controlado no se pudo aceptar ni rechazar y sigue en las versiones comparadas.} many {# cambios controlados no se pudieron aceptar ni rechazar y siguen en las versiones comparadas.} other {# cambios controlados no se pudieron aceptar ni rechazar y siguen en las versiones comparadas.}}",
       "copyNotSaved": "La copia no se guardó en SharePoint",
       "dismiss": "Mantener la versión actual",
       "dismissDescription": "El documento queda como está ahora. Tu versión permanece en el historial de versiones.",
