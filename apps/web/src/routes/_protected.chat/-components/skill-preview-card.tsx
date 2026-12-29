@@ -13,9 +13,9 @@ import { SkillMark } from "@stll/ui/skill-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import type { SkillLastChange } from "@/components/chat-editor-slash-items";
-import { SkillAuthorByline } from "@/components/chat/skill-author";
 import { useLibraryRecentUsageLabel } from "@/features/knowledge/views/library-usage-mark";
 import type { LibraryUsage } from "@/lib/knowledge/intelligence-library.logic";
+import { SkillAuthorByline } from "@/routes/_protected.chat/-components/skill-author";
 
 /** Long enough that moving past a row does not flash its preview card. */
 const PREVIEW_OPEN_DELAY_MS = 400;

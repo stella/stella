@@ -25,7 +25,7 @@ const { IntlProvider } = await import("use-intl");
 const { Button } = await import("@stll/ui/button");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { SkillPreviewCard } =
-  await import("@/components/chat/skill-preview-card");
+  await import("@/routes/_protected.chat/-components/skill-preview-card");
 
 afterEach(() => {
   restoreRealTimers();

@@ -4,14 +4,14 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { LandingEmpty, LandingItemText } from "@stll/ui/landing";
 
-import { SkillAuthorAvatar } from "@/components/chat/skill-author";
-import { SkillPreviewCard } from "@/components/chat/skill-preview-card";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import type {
   SuggestedSkill,
   SuggestedSkills,
 } from "@/lib/prompts/use-suggested-skills";
 import { LandingQueryFeedback } from "@/routes/_protected.chat/-components/landing-query-feedback";
+import { SkillAuthorAvatar } from "@/routes/_protected.chat/-components/skill-author";
+import { SkillPreviewCard } from "@/routes/_protected.chat/-components/skill-preview-card";
 
 type ChatLandingSkillRowsProps = {
   onSelect: (skill: SuggestedSkill) => void;
