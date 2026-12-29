@@ -38,7 +38,8 @@ const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { SidebarProvider } = await import("@/components/sidebar");
+const { SidebarMenuItem, SidebarProvider, SidebarTrigger } =
+  await import("@/components/sidebar");
 const { StartTimerButton, TimerHeaderChip, TimerNavControls } =
   await import("@/features/time-timers/timer-controls");
 
@@ -100,9 +101,17 @@ const serveNoTimers = (
   return paths;
 };
 
+/** The controls beside the row's own link, as the sidebar places them. */
+const TimesheetsRow = () => (
+  <SidebarMenuItem>
+    <a href="/time">{messages.billing.timesheets}</a>
+    <TimerNavControls />
+  </SidebarMenuItem>
+);
+
 const mountTimer = (
   onRender: () => void,
-  children: ReactNode = <TimerNavControls />,
+  children: ReactNode = <TimesheetsRow />,
   {
     role = "owner",
     sidebarOpen = true,
@@ -667,11 +676,9 @@ test("the most recently changed paused timer is the one resumed", async () => {
 
 test("the rail offers nothing while idle", async () => {
   const paths = serveNoTimers();
-  const { view, queryClient } = mountTimer(
-    () => undefined,
-    <TimerNavControls />,
-    { sidebarOpen: false },
-  );
+  const { view, queryClient } = mountTimer(() => undefined, <TimesheetsRow />, {
+    sidebarOpen: false,
+  });
   await waitFor(() => expect(paths).toContain(TIME_TIMERS_PATH));
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   expect(view.queryAllByRole("button")).toHaveLength(0);
@@ -684,7 +691,7 @@ test.each([
   "the rail shows a $state timer as one control that opens the panel",
   async ({ state, action }) => {
     serveTimers([timerAt("one", state, RESUMED_AT)]);
-    const { view } = mountTimer(() => undefined, <TimerNavControls />, {
+    const { view } = mountTimer(() => undefined, <TimesheetsRow />, {
       sidebarOpen: false,
     });
     const elapsed = await view.findByRole("button", { name: title });
@@ -820,3 +827,151 @@ test("a locked day closes starting in the panel, and leaves resuming to the API"
   fireEvent.click(resumeInPanel);
   await waitFor(() => expect(commands).toEqual(["resume one"]));
 });
+
+/** Serves one paused timer until it is discarded. */
+const serveDiscardable = () => {
+  serveTimers([timerAt("one", "paused", "2026-09-29T12:00:00Z")]);
+  const fallback = globalThis.fetch;
+  let discarded = false;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method === "DELETE") {
+        discarded = true;
+        return Response.json({});
+      }
+      return discarded && new URL(request.url).pathname === TIME_TIMERS_PATH
+        ? Response.json({ items: [], nextCursor: null })
+        : await fallback(request);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+};
+
+type View = ReturnType<typeof mountTimer>["view"];
+
+/** Discards the only timer in the panel, then closes the panel by keyboard. */
+const discardAndClose = async (view: View) => {
+  const trigger = await view.findByRole("button", { name: title });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const panel = within(await view.findByRole("dialog"));
+  const discard = { name: messages.billing.globalTimer.discard };
+  fireEvent.click(await panel.findByRole("button", discard));
+  await panel.findByText(messages.billing.globalTimer.discardConfirmTitle);
+  await pressWhenEnabled(() => panel.getByRole("button", discard));
+  await panel.findByRole("button", { name: startTimer });
+  // The trigger is still there for the open panel.
+  expect(trigger.isConnected).toBe(true);
+  fireEvent.keyDown(document.activeElement ?? document.body, {
+    key: "Escape",
+  });
+  await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+};
+
+const focusedLabel = () =>
+  document.activeElement?.getAttribute("aria-label") ??
+  document.activeElement?.textContent;
+
+test("closing the panel after the last timer returns to the play button", async () => {
+  serveDiscardable();
+  const { view } = mountTimer(() => undefined);
+  await discardAndClose(view);
+  await waitFor(() => expect(focusedLabel()).toBe(startTimer));
+});
+
+test("in the rail, where the control goes, focus moves to the row's link", async () => {
+  serveDiscardable();
+  const { view } = mountTimer(() => undefined, <TimesheetsRow />, {
+    sidebarOpen: false,
+  });
+  await discardAndClose(view);
+  await waitFor(() => expect(focusedLabel()).toBe(messages.billing.timesheets));
+  expect(view.queryAllByRole("button")).toHaveLength(0);
+});
+
+test("in the narrow header, where the chip goes, focus moves to its neighbour", async () => {
+  serveDiscardable();
+  const { view } = mountTimer(
+    () => undefined,
+    <header>
+      <SidebarTrigger />
+      <TimerHeaderChip mode="chip" />
+    </header>,
+  );
+  await discardAndClose(view);
+  await waitFor(() =>
+    expect(document.activeElement?.matches('[data-sidebar="trigger"]')).toBe(
+      true,
+    ),
+  );
+});
+
+test.each([
+  { place: "narrow header", surface: <TimerHeaderChip mode="chip" /> },
+  { place: "sidebar", surface: <TimesheetsRow /> },
+])(
+  "the $place says that timers could not be read, and retries in place",
+  async ({ surface }) => {
+    serveNoTimers();
+    const fallback = globalThis.fetch;
+    const answer = Promise.withResolvers<Response>();
+    let isRetried = false;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (new URL(request.url).pathname !== TIME_TIMERS_PATH) {
+          return await fallback(request);
+        }
+        return isRetried
+          ? await answer.promise
+          : Response.json({ message: "Unavailable" }, { status: 400 });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    const { view } = mountTimer(() => undefined, surface);
+    fireEvent.click(await view.findByRole("button", { name: title }));
+    const retry = await view.findByRole("button", {
+      name: messages.common.retry,
+    });
+    isRetried = true;
+    fireEvent.click(retry);
+    // The panel waits for the answer where it stands.
+    const panel = within(view.getByRole("dialog"));
+    await panel.findByText(messages.common.loading);
+    answer.resolve(Response.json({ items: [], nextCursor: null }));
+    await waitFor(() =>
+      expect(panel.queryByText(messages.common.loading) === null).toBe(true),
+    );
+    expect(panel.queryByText("Unavailable") === null).toBe(true);
+    expect(panel.queryByRole("button", { name: startTimer }) === null).toBe(
+      false,
+    );
+  },
+);
+
+test.each([
+  { place: "row", inPanel: false },
+  { place: "panel", inPanel: true },
+])(
+  "two presses at once in the $place send one command",
+  async ({ inPanel }) => {
+    const commands = serveTimers([timerAt("one", "running", RESUMED_AT)]);
+    const { view, queryClient } = mountTimer(() => undefined);
+    let scope: Pick<View, "findByRole"> = view;
+    if (inPanel) {
+      fireEvent.click(await view.findByRole("button", { name: title }));
+      scope = within(await view.findByRole("dialog"));
+    }
+    const button = await scope.findByRole("button", { name: pause });
+    // One act: React renders nothing between the two presses.
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(commands).toEqual(["pause one"]));
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(commands).toEqual(["pause one"]);
+    expect(view.queryByRole("alert")).toBeNull();
+  },
+);

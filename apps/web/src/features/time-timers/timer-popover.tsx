@@ -14,6 +14,7 @@ import { toMatterOption } from "@/components/workspaces/matter-combobox";
 import {
   useTimerCommandPending,
   useTimerMutation,
+  useTimerToggle,
 } from "@/features/time-timers/mutations";
 import { timeTimersOptions } from "@/features/time-timers/queries";
 import { TimerElapsed } from "@/features/time-timers/timer-elapsed";
@@ -51,7 +52,12 @@ type TimerPopoverProps = {
   anchor?: PopoverAnchor;
   align?: PopoverPlacement["align"];
   side?: PopoverPlacement["side"];
-  /** The `PopoverTrigger`, and what stays beside it. */
+  /** Takes the focus on close where the trigger is about to go; else null. */
+  focusOnClose?: () => HTMLElement | null;
+  /**
+   * The `PopoverTrigger`, and what stays beside it. The trigger stays for as
+   * long as the panel is open, whatever becomes of the timer.
+   */
   children: (open: boolean) => ReactNode;
 };
 
@@ -64,6 +70,7 @@ export const TimerPopover = ({
   anchor,
   align = "end",
   side = "bottom",
+  focusOnClose,
   children,
 }: TimerPopoverProps) => {
   const t = useTranslations();
@@ -89,6 +96,8 @@ export const TimerPopover = ({
         align={align}
         anchor={anchor}
         className="w-96 max-w-[calc(100vw-2rem)]"
+        // `true` returns to the trigger.
+        finalFocus={() => focusOnClose?.() ?? true}
         side={side}
       >
         <PopoverTitle>{t("billing.globalTimer.title")}</PopoverTitle>
@@ -121,6 +130,7 @@ const TimerPanel = ({
     }),
   );
   const mutation = useTimerMutation();
+  const toggle = useTimerToggle(mutation);
   const commandPending = useTimerCommandPending();
   const start = useTimerStart();
   const canUpdate = usePermissions({ timeEntry: ["update"] });
@@ -194,13 +204,7 @@ const TimerPanel = ({
                         className="min-h-11"
                         disabled={commandPending}
                         disabledReason={t("common.saving")}
-                        onClick={() =>
-                          mutation.mutate({
-                            type:
-                              timer.state === "running" ? "pause" : "resume",
-                            id: timer.id,
-                          })
-                        }
+                        onClick={() => toggle(timer)}
                         variant="ghost"
                       >
                         {t(

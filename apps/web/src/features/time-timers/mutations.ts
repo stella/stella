@@ -7,6 +7,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { timeTimersKeys } from "@/features/time-timers/queries";
+import type { TimeTimer } from "@/features/time-timers/timer.logic";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -213,4 +214,31 @@ export const useTimerMutation = () => {
         scope: { type: "handler", handlerId: `timer.${command.type}` },
       }),
   });
+};
+
+type ToggleOptions = Parameters<
+  ReturnType<typeof useTimerMutation>["mutate"]
+>[1];
+
+/**
+ * Pauses a running timer or resumes a paused one, for every control that does.
+ * One command at a time: a second press, before the first renders as pending,
+ * would queue a command for a state the first has already changed.
+ */
+export const useTimerToggle = (
+  mutation: ReturnType<typeof useTimerMutation>,
+) => {
+  const user = useAuthenticatedUser();
+  const queryClient = useQueryClient();
+  const mutationKey = timerCommandsKey(user.activeOrganizationId, user.id);
+  return (timer: TimeTimer, options?: ToggleOptions) => {
+    // The cache counts a command from its press, before any render.
+    if (queryClient.isMutating({ mutationKey }) > 0) {
+      return;
+    }
+    mutation.mutate(
+      { type: timer.state === "running" ? "pause" : "resume", id: timer.id },
+      options,
+    );
+  };
 };

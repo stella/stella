@@ -19,6 +19,7 @@ import { useSidebar, useSidebarLayout } from "@/components/sidebar";
 import {
   useTimerCommandPending,
   useTimerMutation,
+  useTimerToggle,
 } from "@/features/time-timers/mutations";
 import { timeTimersOptions } from "@/features/time-timers/queries";
 import { TimerElapsed } from "@/features/time-timers/timer-elapsed";
@@ -43,13 +44,16 @@ class TimerSnapshotConflictError extends TaggedError(
 
 const useMyTimers = () => {
   const user = useAuthenticatedUser();
-  const { data, isError } = useInfiniteQuery(
+  const { data, errorUpdateCount, isError } = useInfiniteQuery(
     timeTimersOptions(user.activeOrganizationId, user.id),
   );
   return {
     timers: data?.pages.flatMap((page) => page.items),
-    /** The timers were never read, which is not the same as having none. */
-    unread: data === undefined && isError,
+    /**
+     * Reading the timers failed and none are known, which is not the same as
+     * having none. It holds while a retry runs, so an open panel stays.
+     */
+    unread: data === undefined && (isError || errorUpdateCount > 0),
   };
 };
 
@@ -59,7 +63,7 @@ const elapsedTone = (timer: TimeTimer) =>
 /** Pauses or resumes a timer in one press; the panel holds everything else. */
 const TimerToggle = ({ timer }: { timer: TimeTimer }) => {
   const t = useTranslations();
-  const mutation = useTimerMutation();
+  const toggle = useTimerToggle(useTimerMutation());
   const commandPending = useTimerCommandPending();
   const isRunning = timer.state === "running";
   const failedKey = isRunning
@@ -73,14 +77,11 @@ const TimerToggle = ({ timer }: { timer: TimeTimer }) => {
       disabled={commandPending}
       disabledReason={t("common.saving")}
       onClick={() =>
-        mutation.mutate(
-          { type: isRunning ? "pause" : "resume", id: timer.id },
-          {
-            onError: (error) => {
-              notifyUserError(error, t(timerErrorKey(error) ?? failedKey));
-            },
+        toggle(timer, {
+          onError: (error) => {
+            notifyUserError(error, t(timerErrorKey(error) ?? failedKey));
           },
-        )
+        })
       }
       size="icon-xs"
       variant="ghost"
@@ -114,6 +115,10 @@ export const TimerNavControls = () => {
   const isIdle = timer === undefined && !unread;
   const refusal = isIdle && start.type === "offered" ? start.refusal : null;
   const label = t(isIdle ? "billing.startTimer" : "billing.globalTimer.title");
+
+  // An idle rail offers no start, and neither does a member without the right.
+  const isOffered = !isIdle || (start.type === "offered" && !isRail);
+  const staysAfterClose = isOffered && refusal === null;
 
   // One button in every state: an open panel follows its trigger, and would
   // replay its opening if starting a timer swapped the button under it.
@@ -164,7 +169,14 @@ export const TimerNavControls = () => {
       align="start"
       anchor={line}
       opensAt={isIdle ? "start" : "list"}
-      side={isMobile ? "bottom" : "right"}
+      side={isMobile ? "bottom" : "inline-end"}
+      focusOnClose={() =>
+        staysAfterClose
+          ? null
+          : (line.current
+              ?.closest('[data-sidebar="menu-item"]')
+              ?.querySelector<HTMLElement>("a[href]") ?? null)
+      }
     >
       {(open) => (
         <div
@@ -176,10 +188,7 @@ export const TimerNavControls = () => {
           )}
           ref={line}
         >
-          {/* The rail offers no start, but a panel already open there keeps
-              the control it returns to. */}
-          {(!isIdle || (start.type === "offered" && (!isRail || open))) &&
-            trigger}
+          {(isOffered || open) && trigger}
           {timer !== undefined && !isRail && canUpdate && (
             <TimerToggle timer={timer} />
           )}
@@ -201,7 +210,8 @@ export type TimerHeaderChipProps = {
 export const TimerHeaderChip = ({ mode }: TimerHeaderChipProps) => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  const { timers = [] } = useMyTimers();
+  const place = useRef<HTMLSpanElement>(null);
+  const { timers = [], unread } = useMyTimers();
   const runningCount = timers.filter(
     (timer) => timer.state === "running",
   ).length;
@@ -226,32 +236,45 @@ export const TimerHeaderChip = ({ mode }: TimerHeaderChipProps) => {
   if (mode === "reporting") {
     return null;
   }
+  const isShown = timer !== undefined || unread;
   return (
-    <TimerPopover opensAt="list">
-      {(open) =>
-        // An open panel outlives the timer it just confirmed or discarded.
-        (timer !== undefined || open) && (
-          <PopoverTrigger
-            render={
-              <Button
-                aria-label={t("billing.globalTimer.title")}
-                size="sm"
-                tooltip={t("billing.globalTimer.title")}
-                variant="ghost"
-              />
-            }
-          >
-            <ClockIcon />
-            {timer !== undefined && (
-              <TimerElapsed
-                className={cn("text-sm tabular-nums", elapsedTone(timer))}
-                timer={timer}
-              />
-            )}
-          </PopoverTrigger>
-        )
-      }
-    </TimerPopover>
+    // Outlives the chip, to find its neighbour once the chip has gone.
+    <span className="contents" ref={place}>
+      <TimerPopover
+        focusOnClose={() =>
+          isShown
+            ? null
+            : (place.current
+                ?.closest("header")
+                ?.querySelector<HTMLElement>('[data-sidebar="trigger"]') ??
+              null)
+        }
+        opensAt="list"
+      >
+        {(open) =>
+          (isShown || open) && (
+            <PopoverTrigger
+              render={
+                <Button
+                  aria-label={t("billing.globalTimer.title")}
+                  size="sm"
+                  tooltip={t("billing.globalTimer.title")}
+                  variant="ghost"
+                />
+              }
+            >
+              {unread ? <TriangleAlertIcon /> : <ClockIcon />}
+              {timer !== undefined && (
+                <TimerElapsed
+                  className={cn("text-sm tabular-nums", elapsedTone(timer))}
+                  timer={timer}
+                />
+              )}
+            </PopoverTrigger>
+          )
+        }
+      </TimerPopover>
+    </span>
   );
 };
 
@@ -259,28 +282,28 @@ export const TimerHeaderChip = ({ mode }: TimerHeaderChipProps) => {
 export const StartTimerButton = () => {
   const t = useTranslations("billing");
   const start = useTimerStart();
-  if (start.type === "unavailable") {
-    return null;
-  }
-  const { refusal } = start;
+  const isOffered = start.type === "offered";
+  const refusal = isOffered ? start.refusal : null;
   return (
     <TimerPopover opensAt="start">
-      {() => (
-        <PopoverTrigger
-          disabled={refusal !== null}
-          render={
-            <Button
-              disabled={refusal !== null}
-              disabledReason={refusal}
-              size="sm"
-              variant="outline"
-            />
-          }
-        >
-          <PlayIcon />
-          {t("startTimer")}
-        </PopoverTrigger>
-      )}
+      {(open) =>
+        (isOffered || open) && (
+          <PopoverTrigger
+            disabled={refusal !== null}
+            render={
+              <Button
+                disabled={refusal !== null}
+                disabledReason={refusal}
+                size="sm"
+                variant="outline"
+              />
+            }
+          >
+            <PlayIcon />
+            {t("startTimer")}
+          </PopoverTrigger>
+        )
+      }
     </TimerPopover>
   );
 };
