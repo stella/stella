@@ -16,6 +16,7 @@ import {
   buildPohodaXml,
   buildUblFiles,
   invoiceWorkbookAmount,
+  invoiceWorkbookQuantity,
   InvoicingInputError,
 } from "@stll/invoicing";
 import type {
@@ -67,12 +68,14 @@ const exportCell = (cell: InvoiceTableCell): ExportCell | null => {
       value: cell.value,
       displayValue: String(cell.value),
       currency: null,
-      // Quantities have up to four decimal places, VAT rates up to two.
       fractionDigits: Number.isInteger(cell.value) ? 0 : 4,
       style: "default",
     };
   }
-  const amount = invoiceWorkbookAmount(cell);
+  const amount =
+    cell.type === "quantity"
+      ? invoiceWorkbookQuantity(cell)
+      : invoiceWorkbookAmount(cell);
   return amount === null
     ? null
     : { type: "number", ...amount, style: "default" };
@@ -88,11 +91,13 @@ const xlsx = async (
     for (const cell of row) {
       const converted = exportCell(cell);
       if (converted === null) {
-        // Substituting text would silently omit the amount from spreadsheet sums.
+        // Substituting text would silently omit the value from spreadsheet sums.
         return Result.err(
           new InvoicingInputError({
             message:
-              "An invoice amount exceeds Excel's numeric precision. Choose another export format.",
+              cell.type === "quantity"
+                ? "An invoice line quantity exceeds Excel's numeric precision. Choose another export format."
+                : "An invoice amount exceeds Excel's numeric precision. Choose another export format.",
           }),
         );
       }
