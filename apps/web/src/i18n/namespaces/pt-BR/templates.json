@@ -173,6 +173,7 @@
     "openDraft": "Abrir rascunho",
     "pendingLimitReached": "Este documento tem sugestões demais pendentes de revisão. Resolva algumas antes de pedir mais.",
     "persistFailed": "Não foi possível salvar sua alteração de revisão",
+    "previewRefused": "Não é possível mostrar esta alteração no documento. Você pode lê-la aqui.",
     "readOnlyNotice": "As sugestões não podem ser aplicadas a este documento aqui.",
     "reject": "Rejeitar",
     "rejectAll": "Rejeitar tudo",

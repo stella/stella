@@ -173,6 +173,7 @@
     "openDraft": "Otwórz wersję roboczą",
     "pendingLimitReached": "Ten dokument ma zbyt wiele sugestii oczekujących na przegląd. Rozpatrz część z nich, zanim poprosisz o kolejne.",
     "persistFailed": "Nie udało się zapisać zmiany przeglądu",
+    "previewRefused": "Tej zmiany nie można wyświetlić w dokumencie. Możesz ją przeczytać tutaj.",
     "readOnlyNotice": "Propozycji nie można tutaj zastosować do tego dokumentu.",
     "reject": "Odrzuć",
     "rejectAll": "Odrzuć wszystkie",

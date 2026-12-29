@@ -173,6 +173,7 @@
     "openDraft": "Atidaryti juodraštį",
     "pendingLimitReached": "Šiame dokumente per daug pasiūlymų laukia peržiūros. Prieš prašydami naujų, išspręskite dalį jų.",
     "persistFailed": "Nepavyko išsaugoti jūsų peržiūros pakeitimo",
+    "previewRefused": "Šio pakeitimo negalima parodyti dokumente. Jį galite perskaityti čia.",
     "readOnlyNotice": "Pasiūlymų šiam dokumentui čia pritaikyti negalima.",
     "reject": "Atmesti",
     "rejectAll": "Atmesti visus",

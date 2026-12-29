@@ -173,6 +173,7 @@
     "openDraft": "Atvērt melnrakstu",
     "pendingLimitReached": "Šajā dokumentā pārāk daudz ieteikumu gaida pārskatīšanu. Pirms pieprasāt jaunus, izskatiet dažus no tiem.",
     "persistFailed": "Neizdevās saglabāt jūsu pārskatīšanas izmaiņas",
+    "previewRefused": "Šo izmaiņu nevar parādīt dokumentā. To var izlasīt šeit.",
     "readOnlyNotice": "Ieteikumus šim dokumentam šeit nevar piemērot.",
     "reject": "Noraidīt",
     "rejectAll": "Noraidīt visu",

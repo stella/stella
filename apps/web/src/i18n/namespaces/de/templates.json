@@ -173,6 +173,7 @@
     "openDraft": "Entwurf öffnen",
     "pendingLimitReached": "Für dieses Dokument stehen zu viele Vorschläge zur Prüfung aus. Bearbeiten Sie einige, bevor Sie weitere anfordern.",
     "persistFailed": "Ihre Prüfungsänderung konnte nicht gespeichert werden",
+    "previewRefused": "Diese Änderung lässt sich im Dokument nicht anzeigen. Sie können sie hier lesen.",
     "readOnlyNotice": "Vorschläge lassen sich hier nicht auf dieses Dokument anwenden.",
     "reject": "Ablehnen",
     "rejectAll": "Alle ablehnen",
