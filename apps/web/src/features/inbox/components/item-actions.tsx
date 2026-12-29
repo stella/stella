@@ -2,29 +2,34 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { INBOX_ITEM_TYPE, INBOX_LIST } from "@stll/api-contract/inbox";
+import type { InboxList } from "@stll/api-contract/inbox";
 import { SIGNAL_KIND, SUGGESTION_KIND } from "@stll/api-contract/signals";
 import { parsePlainDate } from "@stll/time";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
-import { cn } from "@stll/ui/utils";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { DismissPopover } from "@/components/inbox/dismiss-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { env } from "@/env";
 import { SUGGESTION_LABEL_KEY } from "@/features/inbox/signal-presentation";
+import { useInboxActions } from "@/features/inbox/use-inbox-actions";
+import type { InboxActions } from "@/features/inbox/use-inbox-actions";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import type { InboxSignalDetail } from "@/lib/inbox/queries";
+import type { InboxItem, InboxSignalDetail } from "@/lib/inbox/queries";
 import { inboxRecipientOptions } from "@/lib/inbox/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 
-import { useInboxActions } from "./-actions";
-import type { InboxActions } from "./-actions";
-import type { ItemProps } from "./-item";
+export type ItemProps = {
+  row: InboxItem;
+  view: InboxList;
+  today: string | null;
+};
 
 const Recipients = ({
   row,
@@ -54,12 +59,8 @@ const Recipients = ({
 };
 
 type Props = ItemProps & {
+  /** Opens the row's item. Set on a row, which offers one quick action. */
   onOpen?: () => void;
-  taskPanel?: {
-    setFooter: (node: HTMLDivElement | null) => void;
-    inspectTask: () => void;
-    inHeader: boolean;
-  };
   chosen?: string | null;
   signal?: InboxSignalDetail;
 };
@@ -74,7 +75,6 @@ export const ItemActions = ({
   today,
   view,
   onOpen,
-  taskPanel,
   chosen,
   signal,
 }: Props) => {
@@ -159,6 +159,10 @@ export const ItemActions = ({
     }
     if (task && workspaceId) {
       if (row.taskAction === "acknowledge") {
+        // The open task asks for this itself, above its fields.
+        if (!onOpen && env.VITE_FEATURE_GOVERNED_WORKFLOW) {
+          return null;
+        }
         return primary(
           t("tasks.acknowledge"),
           async () => await actions.acknowledge(workspaceId),
@@ -181,15 +185,12 @@ export const ItemActions = ({
   if (onOpen) {
     return action();
   }
-  if (!taskPanel && (delegated || (deferred && row.snoozedUntil))) {
+  if (delegated || (deferred && row.snoozedUntil)) {
     return null;
   }
   const waiting = !done && !deferred && !delegated;
   return (
-    <div
-      ref={taskPanel?.setFooter}
-      className="relative flex shrink-0 flex-wrap items-center justify-end gap-2 border-t p-3"
-    >
+    <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
       {waiting && !task && canResolve && !hearing && (
         <div className="me-auto">
           <DismissPopover
@@ -218,26 +219,10 @@ export const ItemActions = ({
           }}
         />
       )}
-      {taskPanel && workspaceId && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={taskPanel.inspectTask}
-          className={cn(taskPanel.inHeader && "invisible absolute")}
-        >
-          {t("inbox.personal.openTask")}
-        </Button>
-      )}
       {waiting && canChange && row.signalKind !== SIGNAL_KIND.LAW_CHANGE && (
         <Menu>
           <MenuTrigger
-            render={
-              <Button
-                {...pending}
-                size={taskPanel ? "sm" : "default"}
-                variant="ghost"
-              />
-            }
+            render={<Button {...pending} size="sm" variant="ghost" />}
           >
             {t("inbox.personal.passOn")}
           </MenuTrigger>

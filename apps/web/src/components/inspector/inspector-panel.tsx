@@ -389,8 +389,10 @@ export const InspectorPanel = ({
         // holds the invariant for every view at once, including views added
         // later — the pane's width is the reader's to choose, never the
         // content's to demand.
-        className="flex h-full bg-(--matter-background-tint) shadow-lg [--background:var(--matter-background-tint)] *:min-w-0"
+        className="flex h-full bg-(--matter-background-tint) shadow-lg outline-none [--background:var(--matter-background-tint)] *:min-w-0"
         data-slot="inspector"
+        // A list that opens its items here can hand the pane the focus.
+        tabIndex={-1}
         style={matterChromeStyle(inspectorMatterColor)}
       >
         <div className="hidden md:contents">

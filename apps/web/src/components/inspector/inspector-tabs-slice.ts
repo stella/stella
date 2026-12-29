@@ -45,6 +45,7 @@ import {
   adoptLegalDocumentChatThread,
   ensureLegalDocumentChatThread,
 } from "@/features/chat/legal-document-chat-threads";
+import { AGENDA_TAB } from "@/features/inbox/agenda-origin";
 import { documentOpenTiming } from "@/lib/analytics/document-open-timing";
 import { normalizeOptionalArray } from "@/lib/arrays";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
@@ -313,6 +314,10 @@ const upsertTaskTab = (tabs: InspectorTab[], tab: TaskTab): InspectorTab[] => {
     ...existing,
     label: tab.label || existing.label,
     openedFrom: tab.openedFrom ?? "task",
+    // Opened again from elsewhere, the tab is no longer the Agenda's to reuse.
+    agenda:
+      tab.agenda ??
+      (existing.agenda && { list: existing.agenda.list, tab: AGENDA_TAB.KEPT }),
     isNew: tab.isNew ? true : existing.isNew,
     workspaceId: tab.workspaceId,
   };
@@ -644,6 +649,7 @@ export const createInspectorTabsSlice = (
     label = "",
     isNew = false,
     openedFrom = "task",
+    agenda,
   }) =>
     openTabs(set, {
       targets: [
@@ -654,6 +660,7 @@ export const createInspectorTabsSlice = (
           label,
           isNew,
           openedFrom,
+          agenda,
           workspaceId,
         },
       ],

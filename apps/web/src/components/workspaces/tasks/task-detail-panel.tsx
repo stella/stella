@@ -5,6 +5,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { WORKFLOW_REASON_MAX_LENGTH } from "@stll/api-contract/domain-schemas";
+import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
@@ -78,6 +79,7 @@ import {
 import { TaskNameField } from "@/components/workspaces/tasks/task-name-field";
 import { SubtasksSection } from "@/components/workspaces/tasks/task-subtasks";
 import { env } from "@/env";
+import { AgendaItemFooter } from "@/features/inbox/components/agenda-item-footer";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -205,6 +207,10 @@ const TaskDetailPanelContent = ({
   const creationStatus = useInspectorTabsStore((s) => {
     const found = s.tabs.find((tab) => tab.id === taskId);
     return found?.type === "task" ? found.creationStatus : "ready";
+  });
+  const agendaList = useInspectorTabsStore((s) => {
+    const found = s.tabs.find((tab) => tab.id === taskId);
+    return found?.type === "task" ? found.agenda?.list : undefined;
   });
   const clearNewFlag = useInspectorTabsStore((s) => s.clearTaskNewFlag);
   const handleClose = () => closeTab(taskId);
@@ -1153,6 +1159,12 @@ const TaskDetailPanelContent = ({
         )}
         <TaskComments taskId={taskId} workspaceId={workspaceId} />
       </ScrollArea>
+      {agendaList && (
+        <AgendaItemFooter
+          item={{ type: INBOX_ITEM_TYPE.TASK, id: taskId }}
+          list={agendaList}
+        />
+      )}
     </div>
   );
 };

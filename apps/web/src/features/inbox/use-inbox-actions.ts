@@ -3,8 +3,10 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
+import { useIsMobile } from "@stll/ui/use-mobile";
 
 import { useIdempotentSignalActions } from "@/components/inbox/signal-actions";
+import { closeAnsweredAgendaItem } from "@/features/inbox/agenda-tab";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -91,7 +93,8 @@ export const useInboxActions = (row: InboxItem) => {
         ),
       ),
   });
-  const decide = async (operation: () => Promise<Result<unknown, unknown>>) =>
+  const returnToList = useIsMobile();
+  const run = async (operation: () => Promise<Result<unknown, unknown>>) =>
     (await flight.run(async () => {
       const answer = await operation();
       if (Result.isError(answer)) {
@@ -120,6 +123,15 @@ export const useInboxActions = (row: InboxItem) => {
       ]);
       return Result.isOk(answer);
     })) ?? false;
+  /** An answer takes the item off its list, so its tab goes with it. */
+  const decide = async (operation: () => Promise<Result<unknown, unknown>>) =>
+    await run(async () => {
+      const answer = await operation();
+      if (Result.isOk(answer)) {
+        closeAnsweredAgendaItem({ item: row, returnToList });
+      }
+      return answer;
+    });
   const write = async (operation: () => Promise<unknown>) =>
     await decide(
       async () =>
@@ -127,8 +139,9 @@ export const useInboxActions = (row: InboxItem) => {
     );
   return {
     busy: flight.pending,
+    // Acknowledged work still waits for the reader.
     acknowledge: async (workspaceId: string) =>
-      await decide(
+      await run(
         async () =>
           await submit.run({
             operation: `inbox-acknowledge:${row.id}`,
