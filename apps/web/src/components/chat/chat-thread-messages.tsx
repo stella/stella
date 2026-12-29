@@ -1331,6 +1331,12 @@ const StickyUserTurn = ({
       part.content.trim().length > 0,
   );
 
+  // A clamped paragraph would hide a focusable pencil. Put it beside
+  // Show more until the last word is actually visible.
+  const pencil = messageEdit.editing ? null : messageEdit.editor;
+  const inlinePencil =
+    textDensity === "default" && hasVisibleText && (!longQuestion || expanded);
+
   // The compact pinned header must be a visual change only. If collapsing
   // its text also changes this turn's in-flow height, Chrome's scroll
   // anchoring moves the sentinel back below the sticky boundary; that
@@ -1419,7 +1425,7 @@ const StickyUserTurn = ({
 
   return (
     <section
-      className="group/question relative flex flex-col gap-3"
+      className="group/question relative flex flex-col gap-4"
       data-chat-turn-id={headerMessage.id}
       ref={turnRef}
     >
@@ -1503,9 +1509,6 @@ const StickyUserTurn = ({
                 textDensity === "compact" && COMPACT_QUESTION_CLASS,
                 messageEdit.editing && "hidden",
                 textDensity === "default" && THREAD_QUESTION_CLASS,
-                textDensity === "default" &&
-                  messageEdit.editor &&
-                  "group-[.is-user]:pe-9",
               )}
             >
               {/* Only a turn with files draws the row: an empty one would
@@ -1523,9 +1526,6 @@ const StickyUserTurn = ({
               )}
               <div
                 className={cn(
-                  // The idle edit action is anchored to the bubble itself
-                  // (`MessageContent`), as in the flat layout's
-                  // `EditableUserMessage`, so it sits outside the text.
                   // Two of the bubble's 24px lines.
                   "group-data-[stuck=true]/sticky:max-h-12 group-data-[stuck=true]/sticky:overflow-hidden",
                   // Fade the clipped overflow so a long pinned message dissolves
@@ -1540,7 +1540,19 @@ const StickyUserTurn = ({
                   hint={false}
                   render={<div ref={questionRef} />}
                   lines={textDensity === "default" && !expanded ? 3 : "none"}
-                  className={cn(expanded && "text-base/6 font-normal")}
+                  className={cn(
+                    expanded && "text-base/6 font-normal",
+                    // Reserve the pencil even when clamped, so measuring the
+                    // overflow never changes the line breaks. Follow the last
+                    // Streamdown block's direction even in a different UI language.
+                    pencil !== null &&
+                      textDensity === "default" && [
+                        "pe-8 [&>span]:-me-7",
+                        "[&>[data-chat-prose]:last-of-type>div]:inline [&>[data-chat-prose]:last-of-type>div>div[dir]:last-child]:inline",
+                        "[&>[data-chat-prose]:last-of-type>div>div[dir]:last-child>p:last-child]:inline [&>[data-chat-prose]:last-of-type>div>p:last-child]:inline",
+                        "has-[>[data-chat-prose]:last-of-type>div>div[dir=ltr]:last-child]:[direction:ltr] has-[>[data-chat-prose]:last-of-type>div>div[dir=rtl]:last-child]:[direction:rtl]",
+                      ],
+                  )}
                 >
                   {headerMessage.parts.map((part, partIndex) =>
                     part.type === "text" && !isChatPastedTextPart(part) ? (
@@ -1552,6 +1564,7 @@ const StickyUserTurn = ({
                       />
                     ) : null,
                   )}
+                  {inlinePencil && pencil}
                 </TruncatedText>
                 {longQuestion && (
                   <Button
@@ -1564,7 +1577,7 @@ const StickyUserTurn = ({
                     {expanded ? t("common.showLess") : t("common.showMore")}
                   </Button>
                 )}
-                {!messageEdit.editing && messageEdit.editor}
+                {!inlinePencil && pencil}
               </div>
             </MessageContent>
             {messageEdit.editing && messageEdit.editor}
@@ -4377,7 +4390,10 @@ const AssistantProcessGroup = ({
   return (
     <div
       data-slot="chat-step-list"
-      className={cn(appearedLive && "motion-safe:animate-text-fade")}
+      className={cn(
+        "mb-2 last:mb-0",
+        appearedLive && "motion-safe:animate-text-fade",
+      )}
     >
       {intent}
       <Collapsible onOpenChange={onOpenChange} open={isOpen}>
@@ -4386,7 +4402,7 @@ const AssistantProcessGroup = ({
         >
           <span
             className={cn(
-              "inline-flex min-h-8 max-w-full min-w-0 items-center gap-1 text-xs pointer-coarse:min-h-11",
+              "inline-flex min-h-6 max-w-full min-w-0 items-center gap-1 text-sm",
               "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -4461,7 +4477,7 @@ const NarratedIntent = ({
   text: string;
 }) => (
   <TruncatedText
-    className="text-muted-foreground mb-0.5 text-sm text-pretty"
+    className="text-muted-foreground mb-2 text-sm/6 text-pretty"
     data-chat-narrated-intent
     lines={3}
     render={<div />}
