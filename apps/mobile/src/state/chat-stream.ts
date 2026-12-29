@@ -2,10 +2,6 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
-import {
-  CHAT_SEND_ANNOUNCED_FIELDS,
-  chatSendFieldName,
-} from "@stll/api-contract/announced-request-fields";
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import {
   CHAT_COMMAND_CONFIRMATION_MS,
@@ -90,6 +86,8 @@ import {
 import { contextNoticeIn, shownLocalRunNotices } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
 import { storedToolInput } from "@/state/chat-tool-input";
+import { chatTurnBodyFor } from "@/state/chat-turn-body";
+import type { ChatTurnBody, ServableBody } from "@/state/chat-turn-body";
 
 /** One server-sent event: the id it carried, if any, and its data lines joined. */
 type SseEvent = {
@@ -1334,41 +1332,23 @@ const turnPath = (threadId: string, turnId: string) =>
 const scopeQuery = (matterId: string | undefined) =>
   matterId === undefined ? "" : `?workspaceId=${encodeURIComponent(matterId)}`;
 
-/** The body of a turn's request, as one of the builders above makes it. */
-type ChatTurnBody = {
-  readonly forwardedProps: Readonly<Record<string, unknown>>;
-};
-
-/** The body without the fields the server did not say it takes. */
-const bodyForServer = <TBody extends ChatTurnBody>(
-  body: TBody,
-  { requestFields }: AccessTokenSource,
-) => {
-  const leftOut = new Set<string>(
-    CHAT_SEND_ANNOUNCED_FIELDS.filter(
-      (field) => !requestFields.takes(chatSendFieldName(field)),
-    ),
-  );
-  const forwarded = Object.fromEntries(
-    Object.entries(body.forwardedProps).filter(([name]) => !leftOut.has(name)),
-  );
-  return { ...body, forwardedProps: forwarded, data: forwarded };
-};
-
 /**
  * Posts a turn's request and streams its answer. Every send, answer, retry
- * and edit goes out here, so none carries a field its server refuses.
+ * and edit goes out here, so none carries a field its server refuses: one the
+ * app cannot tell a server takes does not compile (`ServableBody`).
  */
-const postChatTurn = async ({
+const postChatTurn = async <TBody extends ChatTurnBody>({
   body,
   ...request
 }: Omit<
   Parameters<typeof readChatStream>[0],
   "body" | "lastEventId" | "method" | "path"
-> & { readonly body: ChatTurnBody }): Promise<Result<StreamEnd, StreamBreak>> =>
+> & { readonly body: ServableBody<TBody> & TBody }): Promise<
+  Result<StreamEnd, StreamBreak>
+> =>
   await readChatStream({
     ...request,
-    body: JSON.stringify(bodyForServer(body, request.source)),
+    body: chatTurnBodyFor(body, request.source.requestFields),
     method: "POST",
     path: "/v1/chat",
   });
