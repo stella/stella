@@ -22,6 +22,10 @@ import {
 } from "../helpers/api";
 import { readDocumentHistory } from "../helpers/docx";
 import { readOrganizationSession } from "../helpers/member-test";
+import {
+  matterReadsSentAsPost,
+  watchOwnSwitches,
+} from "../helpers/repeated-session-refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { expect } from "../helpers/test";
@@ -287,6 +291,7 @@ test(
     request,
   }) => {
     const matter = await createTestWorkspace(request, "upload-then-switch");
+    const switching = watchOwnSwitches(page, [first.id]);
     await holdReadsOfLeftPage(page, matter);
     const upload = await holdUpload(page);
     await startUpload(page, matter);
@@ -313,6 +318,10 @@ test(
     upload.release();
     await expectOrganizationHome(page);
     expect(await openIn()).toBe(second.id);
+    expect(switching.started()).toBe(1);
+    expect(switching.switched()).toBe(1);
+    await switching.checkRefusals(matterReadsSentAsPost(matter.id));
+    expect(switching.unexpected).toEqual([]);
 
     const theirs = await outside(first);
     await expect
@@ -401,6 +410,7 @@ test(
     const openIn = async () =>
       (await readOrganizationSession(page.request)).session
         .activeOrganizationId;
+    const switching = watchOwnSwitches(page, [first.id]);
 
     await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
       waitUntil: "commit",
@@ -451,9 +461,14 @@ test(
     ).toBeHidden(ready);
 
     // Nothing is left to ask about, so the switch goes straight through.
+    expect(switching.started()).toBe(0);
     await chooseOrganization(page, { email, name: second.name });
     await expectOrganizationHome(page);
     expect(await openIn()).toBe(second.id);
+    expect(switching.started()).toBe(1);
+    expect(switching.switched()).toBe(1);
+    await switching.checkRefusals(matterReadsSentAsPost(matter.id));
+    expect(switching.unexpected).toEqual([]);
 
     const theirs = await outside(first);
     const { versions } = await readDocumentHistory(
@@ -482,8 +497,13 @@ test(
         country: "CZE",
       });
     }
+    const switching = watchOwnSwitches(page, [first.id]);
     await page.goto("/chat", { waitUntil: "commit" });
     await switchOrganization(page, { email, name: second.name });
+    expect(switching.started()).toBe(1);
+    expect(switching.switched()).toBe(1);
+    await switching.checkRefusals(new Set());
+    expect(switching.unexpected).toEqual([]);
     const { session, user } = await readOrganizationSession(page.request);
     expect(session.activeOrganizationId).toBe(second.id);
 

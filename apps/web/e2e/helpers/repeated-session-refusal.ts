@@ -8,6 +8,7 @@ import {
 import {
   SESSION_REFUSED,
   SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_FOR_PAGE_READ,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
 
@@ -101,6 +102,17 @@ const MAX_OVERLAPPING_READS = 3;
 const PAGE_ERROR =
   /^Failed to load resource: the server responded with a status of 412 \(Precondition Failed\)$/u;
 
+/** The browser drops the bodies of a document once the page has left it. */
+type RefusalBody = { type: "read"; text: string } | { type: "gone" };
+
+const readRefusalBody = async (response: Response): Promise<RefusalBody> => {
+  try {
+    return { type: "read", text: await response.text() };
+  } catch {
+    return { type: "gone" };
+  }
+};
+
 // A read overlaps a switch if sent before it ended and still unanswered
 // when it began. Pin each request to the page that sent it, even if its
 // response arrives after another navigation.
@@ -113,13 +125,21 @@ export const watchPageRefusals = (
   const consoleErrors: ConsoleMessage[] = [];
   const refused: {
     response: Response;
-    body: Promise<unknown>;
+    body: Promise<RefusalBody>;
+    document: number;
     organizationId: string;
   }[] = [];
   const unexpected: string[] = [];
-  const pageAtSend = new WeakMap<Request, number>();
+  const pageAtSend = new WeakMap<
+    Request,
+    { index: number; document: number }
+  >();
+  let documents = 0;
+  page.on("domcontentloaded", () => {
+    documents += 1;
+  });
   page.on("request", (request) => {
-    pageAtSend.set(request, ended());
+    pageAtSend.set(request, { index: ended(), document: documents });
   });
   page.on("console", (message) => {
     if (
@@ -135,23 +155,27 @@ export const watchPageRefusals = (
       return;
     }
     // Requests already in flight when observation began belong to the first page.
-    const index = pageAtSend.get(response.request()) ?? 0;
-    const organizationId = organizations[index];
-    if (organizationId === undefined || started() <= index) {
+    const sent = pageAtSend.get(response.request()) ?? {
+      index: 0,
+      document: 0,
+    };
+    const organizationId = organizations[sent.index];
+    if (organizationId === undefined || started() <= sent.index) {
       unexpected.push(requestOf(response));
       return;
     }
     refused.push({
       response,
+      document: sent.document,
       organizationId,
-      body: response.json().catch(() => null),
+      body: readRefusalBody(response),
     });
   });
   return {
     unexpected,
     checkRefusals: async (postReads: ReadonlySet<string>) => {
       const counts = new Map<string, number>();
-      for (const { response, body, organizationId } of refused) {
+      for (const { response, body, document, organizationId } of refused) {
         const request = response.request();
         const { origin, pathname } = new URL(response.url());
         expect(origin).toBe(E2E_API_ORIGIN);
@@ -162,12 +186,21 @@ export const watchPageRefusals = (
         expect(request.headers()[PAGE_ORGANIZATION_HEADER], pathname).toBe(
           organizationId,
         );
-        expect(response.headers()[SESSION_REFUSED_HEADER], pathname).toBe(
-          SESSION_REFUSED_FOR_PAGE,
-        );
-        expect(await body, pathname).toMatchObject({
-          code: PAGE_MEMBER_CHANGED_CODE,
-        });
+        expect(
+          [SESSION_REFUSED_FOR_PAGE, SESSION_REFUSED_FOR_PAGE_READ],
+          pathname,
+        ).toContain(response.headers()[SESSION_REFUSED_HEADER]);
+        const answer = await body;
+        if (answer.type === "read") {
+          expect(JSON.parse(answer.text), pathname).toMatchObject({
+            code: PAGE_MEMBER_CHANGED_CODE,
+          });
+        } else {
+          expect(
+            documents,
+            `${pathname}: unread on the document that sent it`,
+          ).toBeGreaterThan(document);
+        }
         const key = `${organizationId}:${pathname}`;
         const count = (counts.get(key) ?? 0) + 1;
         expect(count, pathname).toBeLessThanOrEqual(MAX_OVERLAPPING_READS);
@@ -176,6 +209,56 @@ export const watchPageRefusals = (
       }
     },
   };
+};
+
+/** The reads of a matter's page that the API takes as POST: stored
+ * justifications by row, and a page of the matter's files. */
+export const matterReadsSentAsPost = (workspaceId: string) =>
+  new Set([
+    `POST ${E2E_API_ORIGIN}/v1/workspaces/${workspaceId}/justifications/query`,
+    `POST ${E2E_API_ORIGIN}/v1/entities/${workspaceId}/query-window`,
+  ]);
+
+/**
+ * Watches a page that switches its organization itself and leaves
+ * `organizations` in order. A read it sent for the one it leaves may still be
+ * on its way when the server opens the next one, which refuses it. A refusal
+ * in the organization it ends in is unexpected.
+ */
+export const watchOwnSwitches = (
+  page: Page,
+  organizations: readonly string[],
+) => {
+  const activate = `${E2E_API_ORIGIN}/api/auth/organization/set-active`;
+  let started = 0;
+  let switched = 0;
+  let navigated = 0;
+  const refusals = watchPageRefusals(
+    page,
+    organizations,
+    () => started,
+    () => navigated,
+  );
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url() === activate) {
+      started += 1;
+    }
+  });
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) {
+      navigated = started;
+    }
+  });
+  page.on("response", (response) => {
+    if (
+      response.request().method() === "POST" &&
+      response.url() === activate &&
+      response.ok()
+    ) {
+      switched += 1;
+    }
+  });
+  return { ...refusals, started: () => started, switched: () => switched };
 };
 
 // The browser reports the response and its console line separately.
