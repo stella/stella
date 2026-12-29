@@ -93,7 +93,10 @@ import { ClauseDiffView } from "@/routes/knowledge/-components/clause-diff-view"
 import type { ClauseRewrite } from "@/routes/knowledge/-components/clause-editor";
 import { ClauseEditor } from "@/routes/knowledge/-components/clause-editor";
 import { ClauseLanguageField } from "@/routes/knowledge/-components/clause-language-field";
-import { FieldSaveConflict } from "@/routes/knowledge/-components/field-save-conflict";
+import {
+  FieldSaveConflict,
+  UnsavedFieldText,
+} from "@/routes/knowledge/-components/field-save-conflict";
 import type { ClauseBodyWrite } from "@/routes/knowledge/-components/use-clause-body-save";
 import { useClauseBodySave } from "@/routes/knowledge/-components/use-clause-body-save";
 import {
@@ -392,7 +395,6 @@ export const DetailContent = ({
   onDeleted: () => void;
 }) => {
   const t = useTranslations();
-  const [notesOpen, setNotesOpen] = useState(false);
   const queryClient = useQueryClient();
   const options = clauseDetailOptions(organizationId, clauseId);
   const fieldRevision = useFieldRevision(organizationId, detail);
@@ -612,33 +614,13 @@ export const DetailContent = ({
               {t("clauses.directivesInvalid")}
             </p>
           )}
-          {(canEdit || detail.usageNotes) && (
-            <div className="mt-6 border-t pt-3">
-              <Button
-                aria-expanded={notesOpen}
-                size="inline"
-                variant="muted"
-                onClick={() => setNotesOpen(!notesOpen)}
-              >
-                <ChevronDownIcon
-                  className={cn(
-                    "size-3.5",
-                    !notesOpen && "-rotate-90 rtl:rotate-90",
-                  )}
-                />
-                {t("clauses.usageNotes")}
-              </Button>
-              <div hidden={!notesOpen}>
-                <ClauseUsageNotesField
-                  revision={fieldRevision}
-                  version={version}
-                  canEdit={canEdit}
-                  clauseId={clauseId}
-                  value={detail.usageNotes}
-                />
-              </div>
-            </div>
-          )}
+          <ClauseUsageNotesField
+            revision={fieldRevision}
+            version={version}
+            canEdit={canEdit}
+            clauseId={clauseId}
+            value={detail.usageNotes}
+          />
         </TabsPanel>
 
         <TabsPanel value="variants">
@@ -1284,7 +1266,7 @@ const ClauseInlineTextField = ({
   });
 
   if (!canEdit) {
-    if (!value) {
+    if (!value && draft.unsaved === null) {
       return null;
     }
     return (
@@ -1292,7 +1274,8 @@ const ClauseInlineTextField = ({
         <span className="text-muted-foreground text-xs font-medium">
           {label}
         </span>
-        <p className="text-muted-foreground text-sm">{value}</p>
+        {value && <p className="text-muted-foreground text-sm">{value}</p>}
+        <UnsavedFieldText text={draft.unsaved} />
       </div>
     );
   }
@@ -1345,18 +1328,11 @@ const ClauseUsageNotesField = ({
     failureTitle: t("clauses.saveFailed"),
   });
 
-  if (!canEdit) {
-    if (!value) {
-      return null;
-    }
-    return (
-      <div className="mt-3">
-        <p className="text-muted-foreground mt-1 text-sm">{value}</p>
-      </div>
-    );
+  const [notesOpen, setNotesOpen] = useState(false);
+  if (!canEdit && !value && draft.unsaved === null) {
+    return null;
   }
-
-  return (
+  const content = canEdit ? (
     <div className="mt-3 grid gap-1.5">
       <Label className="sr-only" htmlFor="clause-usage-notes">
         {t("clauses.usageNotes")}
@@ -1373,6 +1349,27 @@ const ClauseUsageNotesField = ({
         placeholder={t("clauses.usageNotesPlaceholder")}
         value={draft.text}
       />
+    </div>
+  ) : (
+    <div className="mt-3 grid gap-1">
+      {value && <p className="text-muted-foreground mt-1 text-sm">{value}</p>}
+      <UnsavedFieldText text={draft.unsaved} />
+    </div>
+  );
+  return (
+    <div className="mt-6 border-t pt-3">
+      <Button
+        aria-expanded={notesOpen}
+        size="inline"
+        variant="muted"
+        onClick={() => setNotesOpen(!notesOpen)}
+      >
+        <ChevronDownIcon
+          className={cn("size-3.5", !notesOpen && "-rotate-90 rtl:rotate-90")}
+        />
+        {t("clauses.usageNotes")}
+      </Button>
+      <div hidden={!notesOpen}>{content}</div>
     </div>
   );
 };

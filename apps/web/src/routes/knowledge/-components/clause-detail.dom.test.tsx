@@ -24,8 +24,12 @@ const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
-const { clauseCategoriesOptions, clauseListOptions, templateClausesOptions } =
-  await import("@/lib/knowledge/queries");
+const {
+  clauseCategoriesOptions,
+  clauseDetailOptions,
+  clauseListOptions,
+  templateClausesOptions,
+} = await import("@/lib/knowledge/queries");
 const { Editor } = await import("@tiptap/core");
 const { clauseBodyToTipTap } = await import("./clause-editor-tiptap");
 const { ClauseDiffView } = await import("./clause-diff-view");
@@ -379,6 +383,24 @@ test.each(restoredFields)(
 );
 
 test.each(restoredFields)(
+  "a refused $field shows the competing text after one read without reopening",
+  async ({ field, label }) => {
+    const clause = await mountClause(true);
+    openField(field);
+    const note = screen.getByLabelText(label);
+    fireEvent.change(note, { target: { value: "My words" } });
+    clause.replaceField(field, "Their words");
+    fireEvent.blur(note);
+    expect(await screen.findByText("Their words")).toBeTruthy();
+    expect(note).toHaveProperty("value", "My words");
+    expect(clause.revisions).toEqual([STAMP]);
+    expect(
+      clause.requests.filter((r) => r.startsWith("GET ") && r.endsWith(CLAUSE)),
+    ).toHaveLength(1);
+  },
+);
+
+test.each(restoredFields)(
   "a held $field returns with edit permission and disappears when reading ends",
   async ({ field, label }) => {
     const clause = await mountClause(true);
@@ -393,6 +415,16 @@ test.each(restoredFields)(
       expect(screen.queryByLabelText(label) === null).toBe(true),
     );
     expect(screen.getByText(clause.stored[field])).toBeTruthy();
+    expect(screen.getByText("Private words")).toBeTruthy();
+    expect(screen.getByText(messages.common.notSaved)).toBeTruthy();
+    clause.replaceField(field, "");
+    await act(
+      async () =>
+        await clause.client.invalidateQueries({
+          queryKey: clauseDetailOptions(ORG, CLAUSE).queryKey,
+        }),
+    );
+    expect(screen.getByText("Private words")).toBeTruthy();
     expect(isTypedTextHeld()).toBe(true);
     act(() => {
       clause.client.setQueryData(roleOptions.queryKey, "owner");

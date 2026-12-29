@@ -215,6 +215,9 @@ test("both guidance notes wait for edit permission to return", async () => {
   await waitFor(() => expect(g.use).toHaveProperty("readOnly", true));
   expect(g.use).toHaveProperty("value", "Leases");
   expect(g.avoid).toHaveProperty("readOnly", true);
+  expect(screen.getByText("Draft one")).toBeTruthy();
+  expect(screen.getByText("Draft two")).toBeTruthy();
+  expect(screen.getAllByText(messages.common.notSaved)).toHaveLength(2);
   fireEvent.blur(g.use);
   fireEvent.blur(g.avoid);
   await finishWrites();
@@ -575,16 +578,9 @@ test("saving one note leaves the other note's unsaved text and stored value alon
 
 test("a refused note keeps its text and says why", async () => {
   const guidance = await mountGuidance();
-  guidance.answerWith(
-    async () =>
-      await Promise.resolve(
-        Response.json(
-          { code: API_VERSION_CONFLICT_ERROR_CODE, message: "Refused" },
-          { status: 409 },
-        ),
-      ),
-  );
   type(guidance.use, "Office leases");
+  guidance.stored["whenToUse"] = "Their guidance";
+  guidance.advance();
   fireEvent.blur(guidance.use);
   await waitFor(() => expect(guidance.toast).toHaveBeenCalledTimes(1));
   expect(guidance.toast).toHaveBeenCalledWith(
@@ -593,7 +589,10 @@ test("a refused note keeps its text and says why", async () => {
     }),
   );
   expect(guidance.use).toHaveProperty("value", "Office leases");
-  expect(guidance.reads).toEqual([]);
+  expect(await screen.findByText("Their guidance")).toBeTruthy();
+  await guidance.settled();
+  expect(guidance.reads).toEqual([`/v1/templates/${TEMPLATE}`]);
+  expect(guidance.saves).toHaveLength(1);
 });
 
 test("a note changed back after switching tabs during its save is stored last", async () => {
