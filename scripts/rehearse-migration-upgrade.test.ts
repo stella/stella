@@ -55,7 +55,7 @@ test("the rehearsal step and job timeouts derive from the script's own budget", 
   // pending online drain runs in what the deploy's migrate left of the
   // upgrade's, so the two budgets still bound every migration run.
   expect(script.match(/timeout --foreground "\$budget"/gu)).toHaveLength(2);
-  expect(script).toContain("drain_budget=$(( budget - upgrade_seconds ))");
+  expect(script).toContain("drain_budget=$((budget - upgrade_seconds))");
   expect(script.match(/timeout --foreground "\$drain_budget"/gu)).toHaveLength(
     1,
   );
