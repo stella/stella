@@ -559,6 +559,7 @@
     "rates": {
       "addRate": "Dodaj stawkę",
       "askForRate": "Nie ustawiono stawki dla tej sprawy, osoby i daty. Poproś administratora o jej ustawienie lub zapisz czas jako niepodlegający rozliczeniu.",
+      "chooseCurrency": "Wybierz",
       "createRateCard": "Utwórz cennik",
       "createRateTable": "Utwórz tabelę stawek",
       "defaultRate": "Stawka domyślna",
@@ -572,6 +573,7 @@
       "effectiveRateRequired": "Nie ustawiono obowiązującej stawki dla tej sprawy, osoby i daty. Dodaj stawkę lub zapisz czas jako niepodlegający rozliczeniu.",
       "effectiveTo": "Obowiązuje do",
       "entryAsk": "Nie ustawiono stawki dla tej sprawy, osoby i daty. Poproś administratora o jej ustawienie.",
+      "entryAskNamed": "{name} nie ma jeszcze stawki w tej sprawie. Administrator może ją ustawić.",
       "fallback": {
         "client": "Ta sprawa nie ma własnej tabeli stawek. Czas jest w niej wyceniany według cennika klienta ({clientCard}).",
         "clientAndTeam": "Ta sprawa nie ma własnej tabeli stawek. Czas jest w niej wyceniany według cennika klienta ({clientCard}), a następnie cennika zespołu ({teamCard}).",
@@ -581,8 +583,8 @@
       "firstCardIsDefault": "Pierwszy cennik jest domyślny.",
       "firstTableIsDefault": "Pierwsza tabela stawek w sprawie jest domyślna.",
       "hourlyRate": "Stawka godzinowa",
-      "inlineFrom": "Nie ustalono jeszcze stawki. W tej sprawie będzie obowiązywać dla {name} od {from}.",
-      "inlineUntil": "Nie ustalono jeszcze stawki. W tej sprawie będzie obowiązywać dla {name} od {from} do {to}.",
+      "inlineFrom": "{name} nie ma jeszcze stawki w tej sprawie. Nowa stawka obowiązuje od {from}.",
+      "inlineUntil": "{name} nie ma jeszcze stawki w tej sprawie. Nowa stawka obowiązuje od {from} do {to}.",
       "logNonBillable": "Zapisz jako niepodlegający rozliczeniu",
       "noRateCards": "Brak cenników",
       "noRateEntries": "Brak wpisów stawek",

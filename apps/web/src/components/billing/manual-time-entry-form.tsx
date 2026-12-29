@@ -15,6 +15,7 @@ import { MAX_DAY_MINUTES } from "@stll/ui/duration-field";
 import { useKeyedState } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { Label } from "@stll/ui/label";
+import { cn } from "@stll/ui/utils";
 
 import {
   DateAndDurationRow,
@@ -153,6 +154,56 @@ const recordedDuration = ({
     ? undefined
     : (storedValues?.durationMinutes ?? defaultValues.durationMinutes);
 
+const useEntrySave = (
+  {
+    onSubmit,
+    onSaveAndNew,
+    onSaveAndAddExpense,
+  }: Pick<
+    ManualTimeEntryFormProps,
+    "onSubmit" | "onSaveAndNew" | "onSaveAndAddExpense"
+  >,
+  rate: ReturnType<typeof useTimeEntryRate>,
+  values: ManualTimeEntryValues,
+) => {
+  const tErrors = useTranslations("errors");
+  const actions = {
+    save: onSubmit,
+    next: onSaveAndNew,
+    expense: onSaveAndAddExpense,
+  };
+  const [resume, setResume] = useKeyedState<keyof typeof actions>(
+    JSON.stringify(rate.target),
+    "save",
+  );
+  const submit = (kind: keyof typeof actions) => async () => {
+    const action = actions[kind];
+    if (!action) {
+      return;
+    }
+    const result = await action(values);
+    if (result === undefined || Result.isOk(result)) {
+      return;
+    }
+    const failure = rate.saveFailure(result.error);
+    if (failure.type === "missing-rate") {
+      setResume(kind);
+    }
+    if (failure.type === "error") {
+      notifyUserError(failure.error, tErrors("actionFailed"));
+    }
+  };
+  return { submit, resume };
+};
+const entryLayout = (missingRate: boolean) =>
+  ({
+    density: missingRate ? "compact" : "default",
+    fieldsClass: cn(
+      "flex min-w-0 flex-col gap-4",
+      missingRate && "max-sm:gap-2",
+    ),
+  }) as const;
+
 export const ManualTimeEntryForm = ({
   recordedDay,
   timezoneId,
@@ -177,7 +228,6 @@ export const ManualTimeEntryForm = ({
   const fieldId = useId();
   const tBilling = useTranslations("billing");
   const tCommon = useTranslations("common");
-  const tErrors = useTranslations("errors");
   const dates = useTimeEntryDates({ timezoneId, recordedDay });
   const initial = { ...defaultValues, ...editedValues };
   const [dateWorked, setDateWorked] = useState(initial.dateWorked);
@@ -223,6 +273,7 @@ export const ManualTimeEntryForm = ({
     billable,
   });
   const missingRate = rate.status === "missing";
+  const { density, fieldsClass } = entryLayout(missingRate);
   const missingRateMessage = useMissingRateMessage();
 
   const storedMinutes = recordedDuration({
@@ -241,38 +292,17 @@ export const ManualTimeEntryForm = ({
     (!narrativeRequired || narrative.trim().length > 0);
 
   const valid = complete && rate.status === "ready";
-  const actions = {
-    save: onSubmit,
-    next: onSaveAndNew,
-    expense: onSaveAndAddExpense,
-  };
-  const [resume, setResume] = useKeyedState<keyof typeof actions>(
-    JSON.stringify(rate.target),
-    "save",
-  );
-  const submit = (kind: keyof typeof actions) => async () => {
-    const action = actions[kind];
-    if (!action) {
-      return;
-    }
-    const result = await action({
+  const { submit, resume } = useEntrySave(
+    { onSubmit, onSaveAndNew, onSaveAndAddExpense },
+    rate,
+    {
       dateWorked,
       durationMinutes,
       narrative: narrative.trim(),
       narrativeLanguage,
       billable,
-    });
-    if (result === undefined || Result.isOk(result)) {
-      return;
-    }
-    const failure = rate.saveFailure(result.error);
-    if (failure.type === "missing-rate") {
-      setResume(kind);
-    }
-    if (failure.type === "error") {
-      notifyUserError(failure.error, tErrors("actionFailed"));
-    }
-  };
+    },
+  );
   const submission = useBlockingSubmission({
     busy,
     validate: () => complete,
@@ -321,6 +351,7 @@ export const ManualTimeEntryForm = ({
 
   return (
     <Form
+      density={density}
       dirty={dirty}
       onDiscard={() => {
         setDateWorked(defaultValues.dateWorked);
@@ -334,7 +365,7 @@ export const ManualTimeEntryForm = ({
       onSubmit={submission.submit}
     >
       <BlockingFields pending={pending}>
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className={fieldsClass}>
           {leading}
           <DateAndDurationRow>
             <div className="flex flex-col gap-1.5">
@@ -409,6 +440,7 @@ export const ManualTimeEntryForm = ({
           <MissingRateNotice
             id={`${fieldId}-rate-error`}
             rate={rate}
+            picker={submission.picker}
             action={submission.action}
             write={timeRate.write}
             complete={complete}

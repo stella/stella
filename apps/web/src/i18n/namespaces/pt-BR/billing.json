@@ -559,6 +559,7 @@
     "rates": {
       "addRate": "Adicionar taxa",
       "askForRate": "Não há uma taxa definida para este caso, esta pessoa e esta data. Peça a um administrador para definir uma ou registre o tempo como não faturável.",
+      "chooseCurrency": "Escolher",
       "createRateCard": "Criar tarifário",
       "createRateTable": "Criar tabela de taxas",
       "defaultRate": "Taxa padrão",
@@ -572,6 +573,7 @@
       "effectiveRateRequired": "Não há uma taxa vigente para este caso, esta pessoa e esta data. Adicione uma taxa ou registre o tempo como não faturável.",
       "effectiveTo": "Vigente até",
       "entryAsk": "Não há uma taxa definida para este caso, esta pessoa e esta data. Peça a um administrador para definir uma.",
+      "entryAskNamed": "{name} ainda não tem uma tarifa neste caso. Um administrador pode defini-la.",
       "fallback": {
         "client": "Este caso não tem tabela de taxas própria. O tempo dele é valorado pelo tarifário do cliente ({clientCard}).",
         "clientAndTeam": "Este caso não tem tabela de taxas própria. O tempo dele é valorado pelo tarifário do cliente ({clientCard}) e, depois, pelo da equipe ({teamCard}).",
@@ -581,8 +583,8 @@
       "firstCardIsDefault": "O primeiro tarifário é o padrão.",
       "firstTableIsDefault": "A primeira tabela de taxas do caso é a padrão.",
       "hourlyRate": "Valor por hora",
-      "inlineFrom": "A taxa ainda não foi definida. Ela valerá para {name} neste caso a partir de {from}.",
-      "inlineUntil": "A taxa ainda não foi definida. Ela valerá para {name} neste caso de {from} a {to}.",
+      "inlineFrom": "{name} ainda não tem uma tarifa neste caso. A nova tarifa vale de {from}.",
+      "inlineUntil": "{name} ainda não tem uma tarifa neste caso. A nova tarifa vale de {from} até {to}.",
       "logNonBillable": "Registrar como não faturável",
       "noRateCards": "Ainda não há tarifários",
       "noRateEntries": "Ainda não há entradas de taxas",

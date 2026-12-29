@@ -559,6 +559,7 @@
     "rates": {
       "addRate": "Aggiungi tariffa",
       "askForRate": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una o registra questo tempo come non fatturabile.",
+      "chooseCurrency": "Scegli",
       "createRateCard": "Crea listino tariffe",
       "createRateTable": "Crea tabella tariffe",
       "defaultRate": "Tariffa predefinita",
@@ -572,6 +573,7 @@
       "effectiveRateRequired": "Nessuna tariffa in vigore è impostata per questa pratica, persona e data. Aggiungi una tariffa o registra questo tempo come non fatturabile.",
       "effectiveTo": "Valida fino al",
       "entryAsk": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una.",
+      "entryAskNamed": "{name} non ha ancora una tariffa per questa pratica. Un amministratore può impostarla.",
       "fallback": {
         "client": "Questa pratica non ha una propria tabella tariffe. Il suo tempo viene valorizzato in base al listino tariffe del cliente ({clientCard}).",
         "clientAndTeam": "Questa pratica non ha una propria tabella tariffe. Il suo tempo viene valorizzato in base al listino tariffe del cliente ({clientCard}), poi a quello del team ({teamCard}).",
@@ -581,8 +583,8 @@
       "firstCardIsDefault": "Il primo listino tariffe è quello predefinito.",
       "firstTableIsDefault": "La prima tabella tariffaria della pratica è quella predefinita.",
       "hourlyRate": "Tariffa oraria",
-      "inlineFrom": "Nessuna tariffa impostata. Si applicherà a {name} per questa pratica dal {from}.",
-      "inlineUntil": "Nessuna tariffa impostata. Si applicherà a {name} per questa pratica dal {from} al {to}.",
+      "inlineFrom": "{name} non ha ancora una tariffa per questa pratica. La nuova tariffa si applica dal {from}.",
+      "inlineUntil": "{name} non ha ancora una tariffa per questa pratica. La nuova tariffa si applica dal {from} al {to}.",
       "logNonBillable": "Registra come non fatturabile",
       "noRateCards": "Ancora nessun listino tariffe",
       "noRateEntries": "Ancora nessuna voce tariffaria",

@@ -384,6 +384,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
           <MissingRateNotice
             id={`${id}-rate-error`}
             rate={rate}
+            picker={submission.picker}
             action={submission.action}
             write={timeRate.write}
             complete={complete}

@@ -559,6 +559,7 @@
     "rates": {
       "addRate": "Díjszabás hozzáadása",
       "askForRate": "Ehhez az ügyhöz, személyhez és dátumhoz nincs beállítva óradíj. Kérje meg a rendszergazdát a beállítására, vagy rögzítse az időt nem számlázhatóként.",
+      "chooseCurrency": "Válasszon",
       "createRateCard": "Díjszabás létrehozása",
       "createRateTable": "Díjtáblázat létrehozása",
       "defaultRate": "Alapdíj",
@@ -572,6 +573,7 @@
       "effectiveRateRequired": "Ehhez az ügyhöz, személyhez és dátumhoz nincs érvényes óradíj. Adjon hozzá óradíjat, vagy rögzítse az időt nem számlázhatóként.",
       "effectiveTo": "Érvényes (vég)",
       "entryAsk": "Ehhez az ügyhöz, személyhez és dátumhoz nincs beállítva óradíj. Kérje meg a rendszergazdát a beállítására.",
+      "entryAskNamed": "{name} óradíja még nincs beállítva ebben az ügyben. Az óradíjat egy rendszergazda állíthatja be.",
       "fallback": {
         "client": "Ennek az ügynek nincs saját díjtáblázata. Az idő díját az ügyfél díjszabása ({clientCard}) határozza meg.",
         "clientAndTeam": "Ennek az ügynek nincs saját díjtáblázata. Az idő díját az ügyfél díjszabása ({clientCard}), majd a csapat díjszabása ({teamCard}) határozza meg.",
@@ -581,8 +583,8 @@
       "firstCardIsDefault": "Az első díjszabás az alapértelmezett.",
       "firstTableIsDefault": "Az ügy első díjtáblázata az alapértelmezett.",
       "hourlyRate": "Óradíj",
-      "inlineFrom": "Még nincs beállított díj. Ebben az ügyben {name} díja ettől a naptól érvényes: {from}.",
-      "inlineUntil": "Még nincs beállított díj. Ebben az ügyben {name} díja ebben az időszakban érvényes: {from} – {to}.",
+      "inlineFrom": "{name} óradíja még nincs beállítva ebben az ügyben. Az új óradíj kezdőnapja {from}.",
+      "inlineUntil": "{name} óradíja még nincs beállítva ebben az ügyben. Az új óradíj kezdőnapja {from}, utolsó napja {to}.",
       "logNonBillable": "Rögzítés nem számlázhatóként",
       "noRateCards": "Még nincsenek díjszabások",
       "noRateEntries": "Még nincsenek díjtételek",

@@ -559,6 +559,7 @@
     "rates": {
       "addRate": "Add rate",
       "askForRate": "No rate is set for this matter, person and date. Ask an administrator to set one, or log this time as non-billable.",
+      "chooseCurrency": "Choose",
       "createRateCard": "Create rate card",
       "createRateTable": "Create rate table",
       "defaultRate": "Default rate",
@@ -572,6 +573,7 @@
       "effectiveRateRequired": "No effective rate is set for this matter, person and date. Add a rate or log this time as non-billable.",
       "effectiveTo": "Effective to",
       "entryAsk": "No rate is set for this matter, person and date. Ask an administrator to set one.",
+      "entryAskNamed": "{name} has no rate in this matter yet. An administrator can set one.",
       "fallback": {
         "client": "This matter has no rate table of its own. Its time is priced from the client's rate card ({clientCard}).",
         "clientAndTeam": "This matter has no rate table of its own. Its time is priced from the client's rate card ({clientCard}), then the team's rate card ({teamCard}).",
@@ -581,8 +583,8 @@
       "firstCardIsDefault": "The first rate card is the default.",
       "firstTableIsDefault": "The matter's first rate table is its default.",
       "hourlyRate": "Hourly rate",
-      "inlineFrom": "No rate is set yet. It will apply to {name} in this matter from {from}.",
-      "inlineUntil": "No rate is set yet. It will apply to {name} in this matter from {from} to {to}.",
+      "inlineFrom": "{name} has no rate in this matter yet. The new one applies from {from}.",
+      "inlineUntil": "{name} has no rate in this matter yet. The new one applies from {from} to {to}.",
       "logNonBillable": "Log as non-billable",
       "noRateCards": "No rate cards yet",
       "noRateEntries": "No rate entries yet",

@@ -559,6 +559,7 @@
     "rates": {
       "addRate": "Přidat sazbu",
       "askForRate": "Pro tento spis, osobu a datum není nastavena sazba. Požádejte správce o její nastavení, nebo zaznamenejte čas jako nefakturovatelný.",
+      "chooseCurrency": "Vyberte",
       "createRateCard": "Vytvořit sazebník",
       "createRateTable": "Vytvořit tabulku sazeb",
       "defaultRate": "Výchozí sazba",
@@ -572,6 +573,7 @@
       "effectiveRateRequired": "Pro tento spis, osobu a datum není nastavena platná sazba. Přidejte sazbu nebo zaznamenejte čas jako nefakturovatelný.",
       "effectiveTo": "Platnost do",
       "entryAsk": "Pro tento spis, osobu a datum není nastavena sazba. Požádejte správce o její nastavení.",
+      "entryAskNamed": "{name} zatím nemá v tomto spisu sazbu. Nastavit ji může správce.",
       "fallback": {
         "client": "Tento spis nemá vlastní tabulku sazeb. Čas se v něm oceňuje podle sazebníku klienta ({clientCard}).",
         "clientAndTeam": "Tento spis nemá vlastní tabulku sazeb. Čas se v něm oceňuje podle sazebníku klienta ({clientCard}), poté podle sazebníku týmu ({teamCard}).",
@@ -581,8 +583,8 @@
       "firstCardIsDefault": "První sazebník je výchozí.",
       "firstTableIsDefault": "První tabulka sazeb ve spisu je výchozí.",
       "hourlyRate": "Hodinová sazba",
-      "inlineFrom": "Sazba zatím není nastavená. V tomto spisu ji bude mít {name} od {from}.",
-      "inlineUntil": "Sazba zatím není nastavená. V tomto spisu ji bude mít {name} od {from} do {to}.",
+      "inlineFrom": "{name} zatím nemá v tomto spisu sazbu. Nová bude platit od {from}.",
+      "inlineUntil": "{name} zatím nemá v tomto spisu sazbu. Nová bude platit od {from} do {to}.",
       "logNonBillable": "Zaznamenat bez fakturace",
       "noRateCards": "Zatím žádné sazebníky",
       "noRateEntries": "Zatím žádné sazby",

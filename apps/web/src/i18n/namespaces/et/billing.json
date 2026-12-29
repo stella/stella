@@ -559,6 +559,7 @@
     "rates": {
       "addRate": "Lisa määr",
       "askForRate": "Selle toimiku, isiku ja kuupäeva jaoks pole tunnihinda määratud. Paluge administraatoril see määrata või registreerige aeg mittearveldatavana.",
+      "chooseCurrency": "Valige",
       "createRateCard": "Loo hinnakiri",
       "createRateTable": "Loo määratabel",
       "defaultRate": "Vaikemäär",
@@ -572,6 +573,7 @@
       "effectiveRateRequired": "Selle toimiku, isiku ja kuupäeva jaoks pole kehtivat tunnihinda määratud. Lisage tunnihind või registreerige aeg mittearveldatavana.",
       "effectiveTo": "Kehtiv kuni",
       "entryAsk": "Selle toimiku, isiku ja kuupäeva jaoks pole tunnihinda määratud. Paluge administraatoril see määrata.",
+      "entryAskNamed": "{name} on selles asjas veel tunnitasuta. Tunnitasu saab määrata haldur.",
       "fallback": {
         "client": "Sellel toimikul pole oma määratabelit. Selle aega hinnatakse kliendi hinnakirja ({clientCard}) järgi.",
         "clientAndTeam": "Sellel toimikul pole oma määratabelit. Selle aega hinnatakse kliendi hinnakirja ({clientCard}) ja seejärel meeskonna hinnakirja ({teamCard}) järgi.",
@@ -581,8 +583,8 @@
       "firstCardIsDefault": "Esimene hinnakiri on vaikehinnakiri.",
       "firstTableIsDefault": "Toimiku esimene määratabel on vaiketabel.",
       "hourlyRate": "Tunnimäär",
-      "inlineFrom": "Tasu pole veel määratud. Selles asjas kehtib see kasutajale {name} alates {from}.",
-      "inlineUntil": "Tasu pole veel määratud. Selles asjas kehtib see kasutajale {name} ajavahemikul {from} kuni {to}.",
+      "inlineFrom": "{name} on selles asjas veel tunnitasuta. Uus tunnitasu kehtib alates {from}.",
+      "inlineUntil": "{name} on selles asjas veel tunnitasuta. Uus tunnitasu kehtib alates {from} kuni {to}.",
       "logNonBillable": "Registreeri mittearveldatavana",
       "noRateCards": "Hinnakirju pole veel",
       "noRateEntries": "Määrakandeid pole veel",

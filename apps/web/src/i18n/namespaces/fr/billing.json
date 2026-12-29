@@ -559,6 +559,7 @@
     "rates": {
       "addRate": "Ajouter un tarif",
       "askForRate": "Aucun taux n’est défini pour ce dossier, cette personne et cette date. Demandez à un administrateur d’en définir un ou enregistrez ce temps comme non facturable.",
+      "chooseCurrency": "Choisir",
       "createRateCard": "Créer une grille tarifaire",
       "createRateTable": "Créer un barème",
       "defaultRate": "Tarif par défaut",
@@ -572,6 +573,7 @@
       "effectiveRateRequired": "Aucun taux applicable n’est défini pour ce dossier, cette personne et cette date. Ajoutez un taux ou enregistrez ce temps comme non facturable.",
       "effectiveTo": "Applicable jusqu'au",
       "entryAsk": "Aucun taux n’est défini pour ce dossier, cette personne et cette date. Demandez à un administrateur d’en définir un.",
+      "entryAskNamed": "{name} n’a pas encore de tarif pour ce dossier. Un administrateur peut le définir.",
       "fallback": {
         "client": "Ce dossier n’a pas de barème propre. Son temps est valorisé selon la grille tarifaire du client ({clientCard}).",
         "clientAndTeam": "Ce dossier n’a pas de barème propre. Son temps est valorisé selon la grille tarifaire du client ({clientCard}), puis selon celle de l’équipe ({teamCard}).",
@@ -581,8 +583,8 @@
       "firstCardIsDefault": "La première grille tarifaire est celle par défaut.",
       "firstTableIsDefault": "Le premier barème du dossier est son barème par défaut.",
       "hourlyRate": "Taux horaire",
-      "inlineFrom": "Aucun tarif défini. Il s’appliquera à {name} dans ce dossier à partir du {from}.",
-      "inlineUntil": "Aucun tarif défini. Il s’appliquera à {name} dans ce dossier du {from} au {to}.",
+      "inlineFrom": "{name} n’a pas encore de tarif pour ce dossier. Le nouveau tarif s’applique à partir du {from}.",
+      "inlineUntil": "{name} n’a pas encore de tarif pour ce dossier. Le nouveau tarif s’applique à partir du {from} jusqu’au {to}.",
       "logNonBillable": "Enregistrer comme non facturable",
       "noRateCards": "Aucune grille tarifaire",
       "noRateEntries": "Aucune entrée tarifaire",

@@ -2332,7 +2332,7 @@ describe("missing effective rate", () => {
       noRate: true,
     });
     const dialog = await openCreate();
-    await within(dialog).findByText(/No rate is set yet/u, {
+    await within(dialog).findByText(/The new one applies from/u, {
       selector: "p",
     });
     const save = () =>
@@ -2405,7 +2405,7 @@ describe("missing effective rate", () => {
         await refusal.promise;
       });
     }
-    await within(dialog).findByText(/No rate is set yet/u, {
+    await within(dialog).findByText(/The new one applies from/u, {
       selector: "p",
     });
     expect(calls.filter(({ method }) => method === "PUT")).toHaveLength(1);
@@ -2447,7 +2447,7 @@ describe("missing effective rate", () => {
       fireEvent.click(edit);
     });
     const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText(/No rate is set yet/u, {
+    await within(dialog).findByText(/The new one applies from/u, {
       selector: "p",
     });
     expect(

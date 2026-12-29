@@ -10,10 +10,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
-import {
-  CURRENCY_CODE_LENGTH,
-  currencyCodeSchema,
-} from "@stll/api-contract/currency-code";
+import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 import {
   EMPTY_LOCALE_INPUT_TEXT,
   localeInputText,
@@ -29,6 +26,13 @@ import {
 } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@stll/ui/select";
 
 import { plainDateEpoch } from "@/components/billing/format-plain-date";
 import type { useTimeEntryRate } from "@/components/billing/use-time-entry-rate";
@@ -133,6 +137,7 @@ type Props = {
   rate: ReturnType<typeof useTimeEntryRate>;
   onCancel: () => void;
   onLogNonBillable: () => void;
+  picker: ReturnType<typeof useBlockingSubmission>["picker"];
   action: ReturnType<typeof useBlockingSubmission>["action"];
   write: (
     draft: DraftRate,
@@ -184,8 +189,8 @@ const Retry = ({
 }) => {
   const t = useTranslations();
   return (
-    <div className="flex flex-col gap-2">
-      <p role="alert" id={form.id} className="text-sm">
+    <div className="flex flex-col gap-6">
+      <p role="alert" id={form.id} className="text-muted-foreground text-sm">
         {message}
       </p>
       <Footer {...form}>
@@ -381,18 +386,29 @@ const Price = ({
           />
         </div>
         {!tableId && (
-          <div className="flex w-24 flex-col gap-1.5">
+          <div className="flex w-36 flex-col gap-1.5">
             <Label htmlFor={`${id}-currency`}>{t("common.currency")}</Label>
-            <Input
-              dir="ltr"
-              id={`${id}-currency`}
-              maxLength={CURRENCY_CODE_LENGTH}
-              value={currency}
-              onChange={(event) => {
-                setFailed(false);
-                setCurrency(event.currentTarget.value.toUpperCase());
+            <Select
+              {...form.picker("currency")}
+              value={currency || null}
+              onValueChange={(value) => {
+                if (value) {
+                  setFailed(false);
+                  setCurrency(value);
+                }
               }}
-            />
+            >
+              <SelectTrigger className="w-full min-w-0" id={`${id}-currency`}>
+                <SelectValue placeholder={t("billing.rates.chooseCurrency")} />
+              </SelectTrigger>
+              <SelectPopup>
+                {Intl.supportedValuesOf("currency").map((code) => (
+                  <SelectItem key={code} value={code}>
+                    {code}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
           </div>
         )}
       </div>
@@ -413,22 +429,24 @@ const Price = ({
           {t("common.somethingWentWrong")}
         </p>
       )}
-      <Footer {...form}>
-        <Button
-          className="w-full sm:w-auto"
-          size="sm"
-          type="button"
-          disabled={!complete || hourlyRate === null}
-          disabledReason={!complete ? reason : t("billing.rates.hourlyRate")}
-          onClick={action(async () => await submit())}
-        >
-          {t(
-            editing
-              ? "billing.rates.saveRateAndUpdateTime"
-              : "billing.rates.saveRateAndLogTime",
-          )}
-        </Button>
-      </Footer>
+      <div className="mt-3">
+        <Footer {...form}>
+          <Button
+            className="w-full sm:w-auto"
+            size="sm"
+            type="button"
+            disabled={!complete || hourlyRate === null}
+            disabledReason={!complete ? reason : t("billing.rates.hourlyRate")}
+            onClick={action(async () => await submit())}
+          >
+            {t(
+              editing
+                ? "billing.rates.saveRateAndUpdateTime"
+                : "billing.rates.saveRateAndLogTime",
+            )}
+          </Button>
+        </Footer>
+      </div>
     </div>
   );
 };
@@ -489,12 +507,17 @@ export const MissingRateNotice = (form: Props) => {
   const t = useTranslations();
   const allowed = usePermissions({ rate: ["create"] });
   const access = usePermissionGrant(RATE_CARD_READ_PERMISSION);
-  const { workspaceId } = form.rate.target;
+  const { workspaceId, userId } = form.rate.target;
+  const user = useAuthenticatedUser();
   if (!allowed || access.type !== "granted" || !workspaceId) {
     return (
       <Retry
         form={form}
-        message={t("billing.rates.entryAsk")}
+        message={
+          user.id === userId && user.name
+            ? t("billing.rates.entryAskNamed", { name: user.name })
+            : t("billing.rates.entryAsk")
+        }
         retry={form.rate.retry}
       />
     );

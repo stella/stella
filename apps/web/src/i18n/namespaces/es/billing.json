@@ -559,6 +559,7 @@
     "rates": {
       "addRate": "Añadir tarifa",
       "askForRate": "No hay ninguna tarifa establecida para este asunto, esta persona y esta fecha. Pida a un administrador que establezca una o registre el tiempo como no facturable.",
+      "chooseCurrency": "Elegir",
       "createRateCard": "Crear tarifario",
       "createRateTable": "Crear tabla de tarifas",
       "defaultRate": "Tarifa predeterminada",
@@ -572,6 +573,7 @@
       "effectiveRateRequired": "No hay una tarifa vigente para este asunto, esta persona y esta fecha. Añada una tarifa o registre el tiempo como no facturable.",
       "effectiveTo": "Vigente hasta",
       "entryAsk": "No hay ninguna tarifa establecida para este asunto, esta persona y esta fecha. Pida a un administrador que establezca una.",
+      "entryAskNamed": "{name} aún no tiene tarifa en este asunto. Un administrador puede fijarla.",
       "fallback": {
         "client": "Este asunto no tiene tabla de tarifas propia. Su tiempo se valora con el tarifario del cliente ({clientCard}).",
         "clientAndTeam": "Este asunto no tiene tabla de tarifas propia. Su tiempo se valora con el tarifario del cliente ({clientCard}) y, después, con el del equipo ({teamCard}).",
@@ -581,8 +583,8 @@
       "firstCardIsDefault": "El primer tarifario es el predeterminado.",
       "firstTableIsDefault": "La primera tabla de tarifas del asunto es la predeterminada.",
       "hourlyRate": "Tarifa por hora",
-      "inlineFrom": "Aún no hay tarifa. Se aplicará a {name} en este asunto desde el {from}.",
-      "inlineUntil": "Aún no hay tarifa. Se aplicará a {name} en este asunto del {from} al {to}.",
+      "inlineFrom": "{name} aún no tiene tarifa en este asunto. La nueva se aplicará desde el {from}.",
+      "inlineUntil": "{name} aún no tiene tarifa en este asunto. La nueva se aplicará desde el {from} hasta el {to}.",
       "logNonBillable": "Registrar como no facturable",
       "noRateCards": "Aún no hay tarifarios",
       "noRateEntries": "Aún no hay entradas de tarifa",

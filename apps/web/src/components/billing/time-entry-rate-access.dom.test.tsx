@@ -456,10 +456,13 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     mount("member").show();
     await ready();
     await press(subject.submit);
-    await screen.findByText(messages.billing.rates.entryAsk, {
-      selector: "p",
-    });
-    expect(screen.queryByText(/No rate is set yet/u)).toBeNull();
+    await screen.findByText(
+      "Timekeeper has no rate in this matter yet. An administrator can set one.",
+      {
+        selector: "p",
+      },
+    );
+    expect(screen.queryByText(/The new one applies from/u)).toBeNull();
     expect(screen.queryByRole("button", { name: subject.submit })).toBeNull();
     expect(
       screen.queryByText(messages.billing.rates.saveRateAndLogTime),
@@ -526,11 +529,14 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
       messages.billing.rates.hourlyRate,
     );
     const currency = screen.getByLabelText(messages.common.currency);
-    expect(currency.getAttribute("value") ?? "").toBe("");
+    expect(currency.textContent).toContain(
+      messages.billing.rates.chooseCurrency,
+    );
     fireEvent.change(input, { target: { value: "100" } });
     await press(messages.billing.rates.saveRateAndLogTime);
     expect(rateWrites).toHaveLength(0);
-    fireEvent.change(currency, { target: { value: "EUR" } });
+    fireEvent.click(currency);
+    fireEvent.click(await screen.findByRole("option", { name: "EUR" }));
     await press(messages.billing.rates.saveRateAndLogTime);
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(rateWrites).toHaveLength(1);
@@ -603,7 +609,7 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
   test("an owner sees a missing rate before saving", async () => {
     const { rateReads, saves } = serve({ role: "owner", matterHasRate: false });
     mount("owner").show();
-    await screen.findByText(/No rate is set yet/u, {
+    await screen.findByText(/The new one applies from/u, {
       selector: "p",
     });
     expect(rateReads.length).toBeGreaterThan(0);
@@ -644,7 +650,7 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
         });
       });
     await press(subject.submit);
-    await screen.findByText(/No rate is set yet/u, {
+    await screen.findByText(/The new one applies from/u, {
       selector: "p",
     });
     expect(rateReads.length).toBeGreaterThan(readsBefore);
@@ -654,7 +660,7 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     // Another read alone does not take the notice away; the person does.
     await reread.run();
     expect(
-      screen.getByText(/No rate is set yet/u, {
+      screen.getByText(/The new one applies from/u, {
         selector: "p",
       }),
     ).toBeTruthy();
@@ -686,7 +692,7 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
       role.resolve("owner");
       await reading;
     });
-    await screen.findByText(/No rate is set yet/u, {
+    await screen.findByText(/The new one applies from/u, {
       selector: "p",
     });
     expect(saves).toEqual([]);

@@ -559,6 +559,7 @@
     "rates": {
       "addRate": "Pridėti įkainį",
       "askForRate": "Šiai bylai, asmeniui ir datai nenustatytas įkainis. Paprašykite administratoriaus jį nustatyti arba registruokite laiką kaip neapmokestinamą.",
+      "chooseCurrency": "Pasirinkite",
       "createRateCard": "Sukurti įkainių sąrašą",
       "createRateTable": "Sukurti įkainių lentelę",
       "defaultRate": "Numatytasis įkainis",
@@ -572,6 +573,7 @@
       "effectiveRateRequired": "Šiai bylai, asmeniui ir datai nenustatytas galiojantis įkainis. Pridėkite įkainį arba registruokite laiką kaip neapmokestinamą.",
       "effectiveTo": "Galioja iki",
       "entryAsk": "Šiai bylai, asmeniui ir datai nenustatytas įkainis. Paprašykite administratoriaus jį nustatyti.",
+      "entryAskNamed": "{name} šioje byloje dar neturi valandinio įkainio. Įkainį gali nustatyti administratorius.",
       "fallback": {
         "client": "Ši byla neturi savo įkainių lentelės. Jos laikas įkainojamas pagal kliento įkainių sąrašą ({clientCard}).",
         "clientAndTeam": "Ši byla neturi savo įkainių lentelės. Jos laikas įkainojamas pagal kliento įkainių sąrašą ({clientCard}), o paskui pagal komandos įkainių sąrašą ({teamCard}).",
@@ -581,8 +583,8 @@
       "firstCardIsDefault": "Pirmasis įkainių sąrašas yra numatytasis.",
       "firstTableIsDefault": "Pirmoji bylos įkainių lentelė yra numatytoji.",
       "hourlyRate": "Valandinis įkainis",
-      "inlineFrom": "Įkainis dar nenustatytas. Šioje byloje jis bus taikomas asmeniui {name} nuo {from}.",
-      "inlineUntil": "Įkainis dar nenustatytas. Šioje byloje jis bus taikomas asmeniui {name} nuo {from} iki {to}.",
+      "inlineFrom": "{name} šioje byloje dar neturi valandinio įkainio. Naujasis įkainis galios nuo {from}.",
+      "inlineUntil": "{name} šioje byloje dar neturi valandinio įkainio. Naujasis įkainis galios nuo {from} iki {to}.",
       "logNonBillable": "Registruoti kaip neapmokestinamą",
       "noRateCards": "Įkainių sąrašų dar nėra",
       "noRateEntries": "Įkainių įrašų dar nėra",
