@@ -43,7 +43,7 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { defaultScheduler, notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -443,7 +443,7 @@ for (const audience of ["visitor", "member"]) {
   }
 }
 
-test("feedback stays open when the menu closes and the phone turns", async () => {
+const screenSize = async () => {
   const { DetachedWindowAPI } = await import("happy-dom");
   if (
     !("happyDOM" in window) ||
@@ -454,6 +454,11 @@ test("feedback stays open when the menu closes and the phone turns", async () =>
   const browser = window.happyDOM;
   const original = window.innerWidth;
   const resize = (width: number) => act(() => browser.setViewport({ width }));
+  return { resize, original };
+};
+
+test("feedback stays open when the menu closes and the phone turns", async () => {
+  const { resize, original } = await screenSize();
   try {
     resize(390);
     client.setQueryData(sessionOptions.queryKey, null);
@@ -516,4 +521,138 @@ test("feedback stays open when the menu closes and the phone turns", async () =>
   } finally {
     resize(original);
   }
+});
+
+const sidebarDialogs = [
+  { entry: messages.navigation.search, title: messages.common.search },
+  {
+    entry: messages.guides.help.buttonLabel,
+    title: messages.guides.help.title,
+  },
+  { entry: messages.feedback.trigger, title: messages.feedback.title },
+];
+
+for (const width of [390, 1280]) {
+  for (const { entry, title } of sidebarDialogs) {
+    for (const close of ["Escape", "Close"]) {
+      test(`${entry} returns focus after ${close} at ${width}px`, async () => {
+        const { resize, original } = await screenSize();
+        try {
+          resize(width);
+          if (entry === messages.feedback.trigger) {
+            client.setQueryData(sessionOptions.queryKey, null);
+          } else {
+            seedMember();
+          }
+          const page = await renderShell(
+            <KnowledgePublicFrame>
+              <main />
+            </KnowledgePublicFrame>,
+          );
+          const trigger =
+            width === 390
+              ? await page.findByRole("button", {
+                  name: messages.navigation.toggleSidebar,
+                })
+              : null;
+          if (trigger) {
+            act(() => trigger.focus());
+            fireEvent.click(trigger);
+          }
+          const item = await page.findByRole("button", { name: entry });
+          act(() => item.focus());
+          fireEvent.click(item);
+          const popup = await page.findByRole("dialog", { name: title });
+          await waitFor(() =>
+            expect(popup.contains(document.activeElement)).toBe(true),
+          );
+          if (close === "Escape") {
+            fireEvent.keyDown(document.activeElement ?? popup, {
+              key: "Escape",
+              code: "Escape",
+            });
+          } else {
+            fireEvent.click(
+              within(popup).getByRole("button", {
+                name: messages.common.close,
+              }),
+            );
+          }
+          await waitFor(() => expect(popup.isConnected).toBe(false));
+          await waitFor(() =>
+            expect(document.activeElement === (trigger ?? item)).toBe(true),
+          );
+        } finally {
+          resize(original);
+        }
+      });
+    }
+  }
+  test(`Search launched from the keyboard restores the previous focus at ${width}px`, async () => {
+    const { resize, original } = await screenSize();
+    try {
+      resize(width);
+      seedMember();
+      const page = await renderShell(
+        <KnowledgePublicFrame>
+          <button type="button">{messages.common.save}</button>
+        </KnowledgePublicFrame>,
+      );
+      const start = await page.findByRole("button", {
+        name: messages.common.save,
+      });
+      if (width === 1280) {
+        await page.findByText(messages.common.matters);
+      }
+      act(() => start.focus());
+      fireEvent.keyDown(start, { key: "k", code: "KeyK", ctrlKey: true });
+      const popup = await page.findByRole("dialog", {
+        name: messages.common.search,
+      });
+      fireEvent.keyDown(document.activeElement ?? popup, {
+        key: "Escape",
+        code: "Escape",
+      });
+      await waitFor(() => expect(popup.isConnected).toBe(false));
+      await waitFor(() => expect(document.activeElement === start).toBe(true));
+    } finally {
+      resize(original);
+    }
+  });
+}
+
+test("opening Search from its menu replaces an interrupted shortcut's focus target", async () => {
+  seedMember();
+  const page = await renderShell(
+    <KnowledgePublicFrame>
+      <button type="button">{messages.common.save}</button>
+    </KnowledgePublicFrame>,
+  );
+  const item = await page.findByRole("button", {
+    name: messages.navigation.search,
+  });
+  const start = page.getByRole("button", { name: messages.common.save });
+  act(() => {
+    start.focus();
+    for (const key of ["k", "k"]) {
+      fireEvent.keyDown(start, { key, code: "KeyK", ctrlKey: true });
+      fireEvent.keyUp(start, { key, code: "KeyK", ctrlKey: true });
+    }
+  });
+  expect(
+    page.queryByRole("dialog", { name: messages.common.search }),
+  ).toBeNull();
+  act(() => item.focus());
+  fireEvent.contextMenu(item);
+  fireEvent.click(
+    await page.findByRole("menuitem", { name: messages.navigation.search }),
+  );
+  const popup = await page.findByRole("dialog", {
+    name: messages.common.search,
+  });
+  fireEvent.click(
+    within(popup).getByRole("button", { name: messages.common.close }),
+  );
+  await waitFor(() => expect(popup.isConnected).toBe(false));
+  await waitFor(() => expect(document.activeElement === item).toBe(true));
 });

@@ -1,4 +1,5 @@
 import type * as React from "react";
+import { useRef } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useTranslations } from "use-intl";
@@ -105,6 +106,40 @@ const Sidebar = ({
       {...props}
     />
   );
+};
+
+/** The drawer item and the phone's menu button can both be replaced during
+ * rotation. Resolve them at close, but keep a shortcut's original focus. */
+export const useSidebarDialogFocus = () => {
+  const item = useRef<HTMLButtonElement>(null);
+  const previous = useRef<HTMLElement | null>(null);
+  const trigger = (button: HTMLButtonElement | null) => {
+    item.current = button;
+  };
+  const rememberItem = () => {
+    previous.current = item.current;
+  };
+  const rememberShortcut = (event: KeyboardEvent) => {
+    previous.current =
+      event.target instanceof HTMLElement ? event.target : null;
+  };
+  const finalFocus = () => {
+    const original = previous.current;
+    previous.current = null;
+    // Other surfaces can also open Search and Help. Leave their focus to the dialog.
+    if (original === null) {
+      return null;
+    }
+    const owner = original.ownerDocument;
+    if (original.isConnected && original !== owner.body) {
+      return original;
+    }
+    return (
+      item.current ??
+      owner.querySelector<HTMLElement>('[data-sidebar="trigger"]')
+    );
+  };
+  return { trigger, rememberItem, rememberShortcut, finalFocus };
 };
 
 const SidebarTrigger = (

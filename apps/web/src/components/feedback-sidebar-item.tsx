@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -6,7 +6,11 @@ import { MegaphoneIcon } from "@stll/ui/icons";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
 
 import type { FeedbackChannel } from "@/components/feedback-dialog.logic";
-import { SidebarMenuButton, SidebarMenuItem } from "@/components/sidebar";
+import {
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebarDialogFocus,
+} from "@/components/sidebar";
 import { useAnalytics } from "@/lib/analytics/provider";
 
 // Lazy so the form stack stays out of the shell bundle until someone reports
@@ -28,7 +32,11 @@ type DialogState = (typeof DIALOG_STATES)[keyof typeof DIALOG_STATES];
 export const useSidebarFeedback = (channel: FeedbackChannel | null) => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  const trigger = useRef<HTMLButtonElement>(null);
+  const {
+    trigger: feedbackTrigger,
+    finalFocus: feedbackFinalFocus,
+    rememberItem: feedbackRememberItem,
+  } = useSidebarDialogFocus();
   // `idle` until first opened, so the chunk is never fetched for a session
   // that files nothing; `closed` keeps it mounted for the exit transition.
   const [dialogState, setDialogState] = useState<DialogState>(
@@ -39,8 +47,9 @@ export const useSidebarFeedback = (channel: FeedbackChannel | null) => {
   const item = channel !== null && (
     <SidebarMenuItem>
       <SidebarMenuButton
-        ref={trigger}
+        ref={feedbackTrigger}
         onClick={containedEventHandler(() => {
+          feedbackRememberItem();
           analytics.captureFeedbackDialogOpened({ source: "sidebar" });
           setDialogState(DIALOG_STATES.open);
         })}
@@ -56,11 +65,7 @@ export const useSidebarFeedback = (channel: FeedbackChannel | null) => {
     <Suspense fallback={null}>
       <FeedbackDialog
         channel={channel}
-        // Rotation can replace both the menu item and the button that opened the sheet.
-        finalFocus={() =>
-          trigger.current ??
-          document.querySelector<HTMLElement>('[data-sidebar="trigger"]')
-        }
+        finalFocus={feedbackFinalFocus}
         onOpenChange={(nextOpen) =>
           setDialogState(nextOpen ? DIALOG_STATES.open : DIALOG_STATES.closed)
         }

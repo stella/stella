@@ -15,6 +15,7 @@ import { Avatar, AvatarFallback } from "@stll/ui/avatar";
 import { CircleUserRoundIcon } from "@stll/ui/icons";
 import { matterChromeStyle } from "@stll/ui/matter-colors";
 import { SidebarIdentityButton } from "@stll/ui/sidebar";
+import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { WorkspaceShell } from "@stll/ui/workspace-shell";
 
 import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
@@ -43,6 +44,7 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarToggleHotkey,
+  useSidebarDialogFocus,
   useSidebarLayout,
 } from "@/components/sidebar";
 import Tooltip from "@/components/tooltip";
@@ -264,6 +266,12 @@ const PublicSidebar = ({
   );
   const formatHotkey = useFormatHotkey();
   const searchHotkeyLabel = formatHotkey(HOTKEYS.SEARCH);
+  const {
+    trigger: searchTrigger,
+    finalFocus: searchFinalFocus,
+    rememberItem: searchRememberItem,
+    rememberShortcut: searchRememberShortcut,
+  } = useSidebarDialogFocus();
   const [searchOpen, setSearchOpen] = useState(false);
   // The Inbox has no isomorphic gate of its own (a beta host must not show
   // it to every visitor), so this defers the browser toggle past mount
@@ -300,7 +308,12 @@ const PublicSidebar = ({
     requestPrivateFeature(currentHref);
   };
 
-  useHotkey(HOTKEYS.SEARCH, openSearch);
+  useHotkey(HOTKEYS.SEARCH, (event) => {
+    if (authStatus.isAuthenticated && !searchOpen) {
+      searchRememberShortcut(event);
+    }
+    openSearch();
+  });
 
   const navigation = (
     <Sidebar
@@ -324,7 +337,13 @@ const PublicSidebar = ({
                       <SidebarMenuButton
                         aria-label={label}
                         disabled={authStatus.status === "checking"}
-                        onClick={openSearch}
+                        ref={searchTrigger}
+                        onClick={containedEventHandler(() => {
+                          if (authStatus.isAuthenticated) {
+                            searchRememberItem();
+                          }
+                          openSearch();
+                        })}
                         tooltip={label}
                       >
                         <Icon />
@@ -431,6 +450,7 @@ const PublicSidebar = ({
       {authStatus.isAuthenticated && (
         <Suspense fallback={null}>
           <SearchDialog
+            finalFocus={searchFinalFocus}
             initialQuery=""
             onOpenChange={setSearchOpen}
             open={searchOpen}
