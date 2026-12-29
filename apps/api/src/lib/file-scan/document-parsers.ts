@@ -103,16 +103,19 @@ export const openScannedDocxReviewer = async (
 export const openScannedRoomBase = async (file: ScannedFile) =>
   await FolioDocxReviewer.openRoomBase(file.bytes);
 
-/** The document with every tracked change accepted or rejected. */
+/**
+ * The document with its tracked changes accepted or rejected, and the ones
+ * folio cannot resolve, which are still in that document as they were.
+ */
 export const resolveScannedTrackedChanges = async (
   file: ScannedFile,
   resolution: "accept" | "reject",
-): Promise<ScannedFile> => {
+) => {
   const reviewer = await FolioDocxReviewer.fromBuffer(file.bytes);
-  if (resolution === "accept") {
-    reviewer.acceptAll();
-  } else {
-    reviewer.rejectAll();
-  }
-  return derivedScannedFile(file, await reviewer.toBuffer());
+  const { skipped } =
+    resolution === "accept" ? reviewer.acceptAll() : reviewer.rejectAll();
+  return {
+    file: derivedScannedFile(file, await reviewer.toBuffer()),
+    unresolved: skipped,
+  };
 };

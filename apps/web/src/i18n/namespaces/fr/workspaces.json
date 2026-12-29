@@ -204,6 +204,8 @@
     "compareRedlineUnavailable": "La comparaison a été enregistrée, mais son fichier n'a pas pu être ouvert. Actualisez l'historique des versions pour réessayer.",
     "compareRequestFailed": "Les versions n'ont pas pu être comparées.",
     "compareTo": "Comparer à",
+    "compareUnresolvedBase": "{count, plural, one {# modification suivie de la version de base n’a pu être ni acceptée ni refusée et y figure toujours.} many {# modifications suivies de la version de base n’ont pu être ni acceptées ni refusées et y figurent toujours.} other {# modifications suivies de la version de base n’ont pu être ni acceptées ni refusées et y figurent toujours.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# modification suivie de la version cible n’a pu être ni acceptée ni refusée et y figure toujours.} many {# modifications suivies de la version cible n’ont pu être ni acceptées ni refusées et y figurent toujours.} other {# modifications suivies de la version cible n’ont pu être ni acceptées ni refusées et y figurent toujours.}}",
     "compareUnsupported": "{count, plural, one {# partie non comparée} other {# parties non comparées} many {# parties non comparées}}",
     "compareUnsupportedDescription": "Ces parties du document n'ont pas été comparées :",
     "compareUnsupportedReasons": {
@@ -399,6 +401,7 @@
       "choose": "Choisir",
       "compareDescription": "Enregistrer une comparaison entre la version de SharePoint et la version enregistrée ici comme version à examiner. La version actuelle ne change pas.",
       "compared": "Comparaison enregistrée comme version {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# modification suivie n’a pu être ni acceptée ni refusée et figure toujours dans les versions comparées.} many {# modifications suivies n’ont pu être ni acceptées ni refusées et figurent toujours dans les versions comparées.} other {# modifications suivies n’ont pu être ni acceptées ni refusées et figurent toujours dans les versions comparées.}}",
       "copyNotSaved": "La copie n’a pas été enregistrée dans SharePoint",
       "dismiss": "Conserver la version actuelle",
       "dismissDescription": "Le document reste tel qu’il est maintenant. Votre version reste dans l’historique des versions.",

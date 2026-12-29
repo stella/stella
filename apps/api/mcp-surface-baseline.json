@@ -22,14 +22,14 @@
       "default": {"title": 18, "description": 400, "inputSchema": 4251, "outputSchema": 4514, "annotations": 95, "payloadUtf8Bytes": 9432}
     },
     "compare_documents": {
-      "advanced": {"title": 25, "description": 179, "inputSchema": 3505, "outputSchema": 1300, "annotations": 126, "payloadUtf8Bytes": 5282},
-      "default": {"title": 25, "description": 179, "inputSchema": 3505, "outputSchema": 1300, "annotations": 126, "payloadUtf8Bytes": 5282},
-      "documents": {"title": 25, "description": 179, "inputSchema": 3505, "outputSchema": 1300, "annotations": 126, "payloadUtf8Bytes": 5282}
+      "advanced": {"title": 25, "description": 179, "inputSchema": 3505, "outputSchema": 1373, "annotations": 126, "payloadUtf8Bytes": 5355},
+      "default": {"title": 25, "description": 179, "inputSchema": 3505, "outputSchema": 1373, "annotations": 126, "payloadUtf8Bytes": 5355},
+      "documents": {"title": 25, "description": 179, "inputSchema": 3505, "outputSchema": 1373, "annotations": 126, "payloadUtf8Bytes": 5355}
     },
     "compare_documents_download": {
-      "advanced": {"title": 28, "description": 519, "inputSchema": 3221, "outputSchema": 862, "annotations": 106, "payloadUtf8Bytes": 4892},
-      "default": {"title": 28, "description": 519, "inputSchema": 3221, "outputSchema": 862, "annotations": 106, "payloadUtf8Bytes": 4892},
-      "documents": {"title": 28, "description": 519, "inputSchema": 3221, "outputSchema": 862, "annotations": 106, "payloadUtf8Bytes": 4892}
+      "advanced": {"title": 28, "description": 519, "inputSchema": 3221, "outputSchema": 935, "annotations": 106, "payloadUtf8Bytes": 4965},
+      "default": {"title": 28, "description": 519, "inputSchema": 3221, "outputSchema": 935, "annotations": 106, "payloadUtf8Bytes": 4965},
+      "documents": {"title": 28, "description": 519, "inputSchema": 3221, "outputSchema": 935, "annotations": 106, "payloadUtf8Bytes": 4965}
     },
     "configure_template_fields": {
       "advanced": {"title": 25, "description": 320, "inputSchema": 5386, "outputSchema": 2586, "annotations": 125, "payloadUtf8Bytes": 8597},

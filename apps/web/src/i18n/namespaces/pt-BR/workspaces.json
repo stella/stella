@@ -204,6 +204,8 @@
     "compareRedlineUnavailable": "A comparação foi salva, mas seu arquivo não pôde ser aberto. Atualize o histórico da versão para tentar novamente.",
     "compareRequestFailed": "As versões não puderam ser comparadas.",
     "compareTo": "Comparar com",
+    "compareUnresolvedBase": "{count, plural, one {# alteração controlada da versão base não pôde ser aceita nem rejeitada e continua nela.} many {# alterações controladas da versão base não puderam ser aceitas nem rejeitadas e continuam nela.} other {# alterações controladas da versão base não puderam ser aceitas nem rejeitadas e continuam nela.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# alteração controlada da versão de destino não pôde ser aceita nem rejeitada e continua nela.} many {# alterações controladas da versão de destino não puderam ser aceitas nem rejeitadas e continuam nela.} other {# alterações controladas da versão de destino não puderam ser aceitas nem rejeitadas e continuam nela.}}",
     "compareUnsupported": "{count, plural, one {# parte não comparada} other {# partes não comparadas} many {# partes não comparadas}}",
     "compareUnsupportedDescription": "Estas partes do documento não foram comparadas:",
     "compareUnsupportedReasons": {
@@ -399,6 +401,7 @@
       "choose": "Escolher",
       "compareDescription": "Salve uma comparação da versão do SharePoint com a versão salva aqui como uma versão para revisar. A versão atual não muda.",
       "compared": "Comparação salva como versão {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# alteração controlada não pôde ser aceita nem rejeitada e continua nas versões comparadas.} many {# alterações controladas não puderam ser aceitas nem rejeitadas e continuam nas versões comparadas.} other {# alterações controladas não puderam ser aceitas nem rejeitadas e continuam nas versões comparadas.}}",
       "copyNotSaved": "A cópia não foi salva no SharePoint",
       "dismiss": "Manter a versão atual",
       "dismissDescription": "O documento continua como está agora. Sua versão permanece no histórico de versões.",

@@ -204,6 +204,8 @@
     "compareRedlineUnavailable": "The comparison was saved, but its file could not be opened. Refresh the version history to try again.",
     "compareRequestFailed": "The versions could not be compared.",
     "compareTo": "Compare to",
+    "compareUnresolvedBase": "{count, plural, one {# tracked change in the base version could not be accepted or rejected and is still in it.} other {# tracked changes in the base version could not be accepted or rejected and are still in it.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# tracked change in the target version could not be accepted or rejected and is still in it.} other {# tracked changes in the target version could not be accepted or rejected and are still in it.}}",
     "compareUnsupported": "{count, plural, one {# part not compared} other {# parts not compared}}",
     "compareUnsupportedDescription": "These document parts were not compared:",
     "compareUnsupportedReasons": {
@@ -399,6 +401,7 @@
       "choose": "Choose",
       "compareDescription": "Save a comparison of SharePoint's version with the version saved here as a version to review. The current version does not change.",
       "compared": "Comparison saved as version {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# tracked change could not be accepted or rejected and is still in the compared versions.} other {# tracked changes could not be accepted or rejected and are still in the compared versions.}}",
       "copyNotSaved": "The copy was not saved to SharePoint",
       "dismiss": "Keep the current version",
       "dismissDescription": "The document stays as it is now. Your version stays in the version history.",
