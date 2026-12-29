@@ -57,6 +57,7 @@ import type {
 } from "@/components/chat/user-message-edit.logic";
 import { DocumentIcon } from "@/components/document-icon";
 import { UnscannedContentMark } from "@/components/inspector/unscanned-content-notice";
+import { isChatThreadGone } from "@/features/chat/chat-thread-presence";
 import {
   type LocalFilesUndoMessage,
   localFilesUndoOptions,
@@ -143,7 +144,8 @@ export const useUserMessageEditActions = ({
 }): UserMessageEditActions => {
   const t = useTranslations();
   const format = useFormatter();
-  const { restoreMessageDraftIntoThread } = useChatEditorManager();
+  const { restoreMessageDraftIntoThread, returnMessageToThread } =
+    useChatEditorManager();
   const [sessions] = useState(() => createUserMessageEditSessions(createUuid));
   // Bumped when the server answered an edit: the thread then shown, once it
   // has rendered, decides whether that edit's message is still there.
@@ -179,6 +181,19 @@ export const useUserMessageEditActions = ({
   useExternalSyncEffect(() => {
     handOrphansOn(messages);
   }, [answeredEdits, handOrphansOn, messages]);
+  // The page gives way to the notice of a chat that is gone, which shows the
+  // thread's draft: what an open edit holds goes there.
+  const handAllOn = useLatestCallback(() => {
+    if (!isChatThreadGone(threadRef.threadId)) {
+      return;
+    }
+    for (const edit of sessions.takeAll()) {
+      returnMessageToThread(threadRef, userMessageEditHandoff(edit).composer);
+    }
+  });
+  // A layout effect of the page, so it runs before the forms under it end
+  // their sessions.
+  useMountLayoutEffect(() => handAllOn);
   const onStart = useLatestCallback(() => {
     startUserMessageEdit();
   });

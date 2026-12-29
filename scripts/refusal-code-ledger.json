@@ -375,11 +375,6 @@
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
-    "id": "require-refusal-code::apps/api/src/handlers/chat/send-message-thread.ts::loadThreadAttempt::status 404",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
     "id": "require-refusal-code::apps/api/src/handlers/chat/send-message-thread.ts::readThreadValidationState::status 400",
     "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
@@ -520,11 +515,6 @@
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
-    "id": "require-refusal-code::apps/api/src/handlers/chat/threads/update.ts::<module>::status 404",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
     "id": "require-refusal-code::apps/api/src/handlers/chat/tool-grants/create.ts::notGrantable::status 409",
     "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
@@ -552,11 +542,6 @@
   {
     "id": "require-refusal-code::apps/api/src/handlers/chat/update-thread-model.ts::<module>::status 400",
     "count": 2,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/chat/update-thread-model.ts::<module>::status 404",
-    "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {

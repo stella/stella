@@ -303,6 +303,7 @@
     "markUnreadFailed": "La conversation n’a pas pu être marquée comme non lue.",
     "maxAttachmentsReached": "Maximum {count} fichiers par message",
     "newChat": "Nouvelle conversation",
+    "noLongerAvailable": "Cette conversation n’est plus disponible.",
     "noMatchesDescription": "Aucun titre de conversation ni dossier ne contient « {search} ».",
     "noMatchesTitle": "Aucune conversation correspondante",
     "openChatWeb": "Ouvrir la conversation sur le Web",

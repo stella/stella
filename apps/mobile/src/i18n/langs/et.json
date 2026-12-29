@@ -303,6 +303,7 @@
     "markUnreadFailed": "Vestlust ei õnnestunud lugemata märkida.",
     "maxAttachmentsReached": "Maksimaalselt {count} faili sõnumi kohta",
     "newChat": "Uus vestlus",
+    "noLongerAvailable": "See vestlus pole enam saadaval.",
     "noMatchesDescription": "Ükski vestluse pealkiri ega toimik ei sisalda teksti „{search}”.",
     "noMatchesTitle": "Sobivaid vestlusi pole",
     "openChatWeb": "Ava vestlus veebis",

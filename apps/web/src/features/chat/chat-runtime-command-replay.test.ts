@@ -16,6 +16,10 @@ import {
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
 import {
+  isChatStartedHere,
+  markChatStartedHere,
+} from "@/features/chat/chat-started-here";
+import {
   commandRefusal,
   UNREAD_APPROVAL_CEILING,
 } from "@/features/chat/chat-test-fixtures";
@@ -133,6 +137,7 @@ describe("a send whose response was lost and whose retry is a replay", () => {
 
   test("is sent, shows no error, and the page reads the thread to follow its turn", async () => {
     const posted = installServer([lost, replayed]);
+    markChatStartedHere(THREAD_ID);
     const page = openPage();
     const unsubscribe = page.runtime.subscribe(() => undefined);
     try {
@@ -156,6 +161,8 @@ describe("a send whose response was lost and whose retry is a replay", () => {
         turnAbandoned: true,
       });
       expect(page.errors).toEqual([]);
+      // The first message is the server's: the next one goes to that chat.
+      expect(isChatStartedHere(THREAD_ID)).toBe(false);
     } finally {
       unsubscribe();
     }

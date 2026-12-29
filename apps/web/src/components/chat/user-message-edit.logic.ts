@@ -163,6 +163,15 @@ export const createUserMessageEditSessions = (createId: () => string) => {
       }
       return orphans;
     },
+    /** Ends every current session and returns its last draft, also one the
+     *  server has yet to answer: the thread can no longer be opened. */
+    takeAll: (): UserMessageEdit[] => {
+      const drafts = [...current.values()].flatMap(({ draft }) =>
+        draft === null ? [] : [draft],
+      );
+      current.clear();
+      return drafts;
+    },
     hasOpen: (): boolean => current.size > 0,
     /** Runs `request` for `session`, holding its orphan check until the
      *  server answered. */

@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import type { ReasoningEffort } from "@stll/ai-catalog";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 
+import { expectedChatThread } from "@/features/chat/chat-thread-presence";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -39,13 +40,21 @@ export const writeChatThreadModel = async (
       await invokeAppOnlyWrite("chat.threads.model.update", async () => {
         const { data, error } = await api.chat
           .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
-          .model.patch(selection, {
-            query:
-              threadRef.scope === "workspace"
-                ? { workspaceId: toSafeId<"workspace">(threadRef.workspaceId) }
-                : {},
-            fetch: { timeoutMs: MODEL_SELECT_TIMEOUT_MS },
-          });
+          .model.patch(
+            {
+              ...selection,
+              expectedThread: expectedChatThread(threadRef.threadId),
+            },
+            {
+              query:
+                threadRef.scope === "workspace"
+                  ? {
+                      workspaceId: toSafeId<"workspace">(threadRef.workspaceId),
+                    }
+                  : {},
+              fetch: { timeoutMs: MODEL_SELECT_TIMEOUT_MS },
+            },
+          );
         return { data, error };
       }),
   );

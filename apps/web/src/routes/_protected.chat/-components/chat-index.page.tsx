@@ -3,7 +3,6 @@ import type { MouseEvent } from "react";
 
 import {
   useInfiniteQuery,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -57,6 +56,8 @@ import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
+import { startChatThread } from "@/features/chat/chat-started-here";
+import { writeChatWebSearch } from "@/features/chat/chat-web-search-write";
 import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { useChatDraftMeta } from "@/features/chat/hooks/use-chat-draft-meta";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -76,18 +77,15 @@ import { TeamAvatars } from "@/features/workspaces/team-avatars";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { ChatAnonymizationLayer } from "@/lib/anonymize/use-chat-anonymization-layer";
-import { api } from "@/lib/api";
-import { invokeCapability } from "@/lib/capabilities/capability-request";
 import {
   getChatSendMode,
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
-import { createChatThreadId, getChatThreadKey } from "@/lib/chat-thread-ref";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { useChatWebSearchPreferenceStore } from "@/lib/chat-web-search-store";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
 import { usePinnedStore } from "@/lib/pinned-store";
@@ -96,8 +94,8 @@ import { useSuggestedSkills } from "@/lib/prompts/use-suggested-skills";
 import { queryView } from "@/lib/query-view.logic";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
-import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 import type { WorkspaceMemberPreview } from "@/lib/workspaces/queries/workspace-member-previews";
@@ -197,7 +195,7 @@ export function ChatIndexPage() {
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
   const threadIdRef = useRef<ChatThreadRef["threadId"] | null>(null);
-  threadIdRef.current ??= createChatThreadId();
+  threadIdRef.current ??= startChatThread();
   // `/new` rotates the ref above; bump a render so `threadRef` (and the
   // composer bound to it via `useChatEditor`) rebind to the fresh id instead
   // of staying on the abandoned draft.
@@ -286,18 +284,19 @@ export function ChatIndexPage() {
     (state) => state.enabledPreference,
   );
   const analytics = useAnalytics();
-  const { mutate: seedDraftWebSearch } = useMutation({
+  const { mutate: seedDraftWebSearch } = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Changes one setting of a chat no list shows yet; the seed reads it again.",
+    },
     mutationFn: async () =>
-      await invokeCapability("chat.threads.update", async (request) =>
-        unwrapApiResponse(
-          await api.chat
-            .threads({
-              threadId: toSafeId<"chatThread">(
-                threadIdRef.current ?? createChatThreadId(),
-              ),
-            })
-            .patch({ webSearchEnabled: true }, { ...request, query: {} }),
-        ),
+      await writeChatWebSearch(
+        {
+          scope: "global",
+          threadId: threadIdRef.current ?? startChatThread(),
+        },
+        true,
       ),
     onError: (error) => {
       analytics.captureError(error, {
@@ -446,7 +445,7 @@ export function ChatIndexPage() {
           return;
         }
         controller.setContent(composerText(""));
-        threadIdRef.current = createChatThreadId();
+        threadIdRef.current = startChatThread();
         rotateDraftThread((value) => value + 1);
       },
       "rename-chat": () => {

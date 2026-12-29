@@ -7,7 +7,9 @@ import { chatRunTargetSchema } from "@stll/api-contract/chat-run-target";
 import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { chatThreads } from "@/api/db/schema";
+import { expectedThreadSchema } from "@/api/handlers/chat/chat-schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
+import { chatThreadNotFound } from "@/api/handlers/chat/queue/shared";
 import { writeThreadSettings } from "@/api/handlers/chat/threads/write-settings";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -69,6 +71,7 @@ const config = {
   params: v.object({ threadId: resourceIdSchema("chatThread") }),
   query: v.object({ workspaceId: v.optional(resourceIdSchema("workspace")) }),
   body: v.object({
+    expectedThread: expectedThreadSchema,
     model: v.union([v.pipe(v.string(), v.maxLength(256)), v.null()]),
     reasoningEffort: v.optional(
       v.union([
@@ -160,6 +163,7 @@ const updateThreadModel = createSafeRootHandler(
             },
             {
               type: "model",
+              expectedThread: body.expectedThread,
               settings: {
                 chatModel: model,
                 chatReasoningEffort: reasoningEffort,
@@ -172,12 +176,7 @@ const updateThreadModel = createSafeRootHandler(
     );
 
     if (!result) {
-      yield* Result.err(
-        new HandlerError({
-          status: 404,
-          message: "Chat thread not found",
-        }),
-      );
+      yield* Result.err(chatThreadNotFound());
     }
 
     return Result.ok({

@@ -2464,6 +2464,7 @@ const prepareValidatedIncomingMessage = async ({
     const thread = yield* Result.await(
       loadThread({
         caseLawDb,
+        expectedThread: body.expectedThread,
         initialDataWorkspaceIds:
           activeDraftContext === null
             ? []

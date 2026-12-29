@@ -5,10 +5,11 @@ import { useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
 
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { newChatSearch } from "@/features/chat/lib/chat-skill-link";
 import { loadLinkedChat } from "@/features/chat/lib/load-linked-chat";
 import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
-import { chatThreadRoute, createChatThreadId } from "@/lib/chat-thread-ref";
+import { chatThreadRoute } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { pageTitle } from "@/lib/page-title";
@@ -55,7 +56,7 @@ function NewChatNavigator() {
     }
 
     didRedirectRef.current = true;
-    const threadId = createChatThreadId();
+    const threadId = startChatThread();
     const workspaceId =
       selection?.type === "selected" ? selection.workspaceId : null;
     if (selection?.type === "selected") {

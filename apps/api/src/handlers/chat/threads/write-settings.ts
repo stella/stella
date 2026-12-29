@@ -1,6 +1,10 @@
 import { panic } from "better-result";
 
-import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
+import {
+  CHAT_THREAD_EXPECTATION,
+  CHAT_THREAD_PLACEHOLDER_TITLE,
+} from "@stll/api-contract/chat-thread-state";
+import type { ChatThreadExpectation } from "@stll/api-contract/chat-thread-state";
 
 import { CHAT_TITLE_SOURCE, chatThreads } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -38,15 +42,18 @@ const runTargetChange = (
 type LockedSettings = NonNullable<
   Awaited<ReturnType<typeof lockChatThreadSettings>>
 >;
+/** What the writer holds of the thread a setting may store; `stored` never
+ *  inserts one. A rename only ever writes to a stored thread. */
+type StoringChange = { expectedThread: ChatThreadExpectation | undefined };
 type Change =
   | { type: "rename"; title: string }
-  | { type: "webSearch"; webSearchEnabled: boolean }
-  | {
+  | (StoringChange & { type: "webSearch"; webSearchEnabled: boolean })
+  | (StoringChange & {
       type: "model";
       settings: Pick<LockedSettings, "chatModel" | "chatReasoningEffort"> & {
         runTarget: StoredRunTargetColumns | undefined;
       };
-    };
+    });
 
 const settingValues = (change: Change) => {
   switch (change.type) {
@@ -106,7 +113,11 @@ export const writeThreadSettings = async (
   const workspaceId = scope.scope === "workspace" ? scope.workspaceId : null;
   const predicate = readerThreadPredicate(target);
   let previous = await lockChatThreadSettings(tx, predicate);
-  if (!previous && change.type !== "rename") {
+  if (
+    !previous &&
+    change.type !== "rename" &&
+    change.expectedThread !== CHAT_THREAD_EXPECTATION.stored
+  ) {
     const [created] = await tx
       .insert(chatThreads)
       .values({

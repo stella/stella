@@ -303,6 +303,7 @@
     "markUnreadFailed": "Nepavyko pažymėti pokalbio kaip neskaityto.",
     "maxAttachmentsReached": "Daugiausiai {count} failų vienoje žinutėje",
     "newChat": "Naujas pokalbis",
+    "noLongerAvailable": "Šis pokalbis nebepasiekiamas.",
     "noMatchesDescription": "Nė vieno pokalbio pavadinime ar byloje nėra „{search}“.",
     "noMatchesTitle": "Atitinkančių pokalbių nėra",
     "openChatWeb": "Atverti pokalbį naršyklėje",

@@ -17,6 +17,7 @@ import {
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
 import type { ChatThreadSeat } from "@stll/api-contract/chat-thread-seat";
+import type { ChatThreadExpectation } from "@stll/api-contract/chat-thread-state";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 
 import { useChanged } from "@/components/changes";
@@ -48,6 +49,7 @@ import type {
 import {
   type ChatPlace,
   isShownStale,
+  isThreadMissing,
   type MessagePlace,
   queuedShownPlace,
   sendToPlace,
@@ -164,8 +166,13 @@ const showFailureOf =
     setSendError(refusal);
     // What may have arrived is looked for in both the thread and its queue,
     // which are read again so a message already queued settles in the ledger.
-    // A thread that changed since it was shown is read again to be shown.
-    if (failure.undelivered !== "not_sent" || isShownStale(failure)) {
+    // A thread that changed since it was shown is read again to be shown, and
+    // so is one the server did not find, to say so in its place.
+    if (
+      failure.undelivered !== "not_sent" ||
+      isShownStale(failure) ||
+      isThreadMissing(failure)
+    ) {
       void onSettled();
       changed("chatQueues");
     }
@@ -244,6 +251,29 @@ const sendingTo =
       )
     ).mapError((failure) => ({ lastEventId: undefined, ...failure }));
 
+type ChatTurnOptions = {
+  activeTurnId: string | null;
+  /** Whether that turn takes a message mid-turn, as the thread's page says. */
+  activeTurnSteering: ChatTurnSteering;
+  /** The thread has sent anonymized text, so a message sent now is anonymized too. */
+  anonymized: boolean;
+  /** The thread's sends and answers whose outcome is open. */
+  commands: ChatCommandLedger;
+  /** What a message sent now says of the thread, read as it goes. */
+  expectedThread: () => ChatThreadExpectation;
+  matterId: string | undefined;
+  onDraftAccepted: () => void;
+  onSettled: () => Promise<boolean>;
+  /** A message was held back: where its chat starts is to be read again. */
+  onStartUnread: () => void;
+  /** Where the thread's next message runs, as it says above the box. */
+  place: ChatPlace;
+  /** Whether the thread is the member's own, or a colleague's they work in. */
+  seat: ChatThreadSeat["type"];
+  source: AccessTokenSource;
+  threadId: string;
+};
+
 /**
  * One thread's turn: sending a message and streaming the answer, stopping
  * it, and picking it up again. A phone loses its connection whenever the
@@ -259,6 +289,7 @@ export const useChatTurn = ({
   activeTurnSteering,
   anonymized,
   commands,
+  expectedThread,
   matterId,
   onDraftAccepted,
   onSettled,
@@ -267,26 +298,7 @@ export const useChatTurn = ({
   seat,
   source,
   threadId,
-}: {
-  activeTurnId: string | null;
-  /** Whether that turn takes a message mid-turn, as the thread's page says. */
-  activeTurnSteering: ChatTurnSteering;
-  /** The thread has sent anonymized text, so a message sent now is anonymized too. */
-  anonymized: boolean;
-  /** The thread's sends and answers whose outcome is open. */
-  commands: ChatCommandLedger;
-  matterId: string | undefined;
-  onDraftAccepted: () => void;
-  onSettled: () => Promise<boolean>;
-  /** A message was held back: where its chat starts is to be read again. */
-  onStartUnread: () => void;
-  /** Where the thread's next message runs, as it says above the box. */
-  place: ChatPlace;
-  /** Whether the thread is the member's own, or a colleague's they work in. */
-  seat: ChatThreadSeat["type"];
-  source: AccessTokenSource;
-  threadId: string;
-}) => {
+}: ChatTurnOptions) => {
   const { end } = useSession();
   const changed = useChanged();
   // What every request about this thread names.
@@ -344,6 +356,7 @@ export const useChatTurn = ({
             ...draft,
             anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
             commands,
+            expectedThread: expectedThread(),
             fetch: streamingFetch,
             newMessageId: messageId,
             onEvent: turn.applyEvent,

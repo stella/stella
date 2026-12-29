@@ -160,7 +160,10 @@ test("leaving a shared chat shows unsent words before confirming and cleans cach
     expect(takeChatConsult(threadRef)).toBeNull();
 
     const preserved = useChatDraftStore.getState().getDraft(threadKey);
-    expect(preserved?.attachments).toEqual([]);
+    // A file from this device is the member's own; mentions of the chat's go.
+    expect(preserved?.attachments).toMatchObject([
+      { filename: "settlement.docx" },
+    ]);
     const serialized = JSON.stringify(preserved?.doc);
     expect(serialized).not.toContain("ent-secret-9");
     expect(serialized).not.toContain("Settlement Draft.docx");

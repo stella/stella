@@ -7,6 +7,7 @@ import {
   CHAT_SEND_QUEUES_INSTEAD_CODE,
   QUEUED_MESSAGE_FILES_ON_REMOVE,
 } from "@stll/api-contract/chat-queue";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
 import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner";
 
 import type { Fetch } from "@/connection/http";
@@ -58,7 +59,7 @@ describe("a send the server refused", () => {
     }
   });
 
-  test("is queued as the send forwards it, without its thread and run", () => {
+  test("is queued as the send forwards it, without its thread, run and what the phone knows of the thread", () => {
     const message = {
       anonymized: true,
       matterId: "0198c0de-0000-7000-8000-0000000000aa",
@@ -66,7 +67,13 @@ describe("a send the server refused", () => {
       text: "Check the annex.",
     };
     const shownPlace = { kind: "local", harness: "codex" } as const;
-    const { threadId, runId, ...forwarded } = chatSendBody({
+    const {
+      threadId,
+      runId,
+      expectedThread: _expectedThread,
+      ...forwarded
+    } = chatSendBody({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       ...message,
       shownPlace,
       runId: "0198c0de-0000-7000-8000-0000000000cc",
@@ -229,6 +236,7 @@ describe("queueing a message", () => {
     expect(await queue()).toBe("unknown");
     const sentAs: string[] = [];
     await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       ...phone,
       ...SAID,
       fetch: async () => new Response("{}", { status: 409 }),
@@ -253,6 +261,7 @@ describe("queueing a message", () => {
     // stays open in the ledger, queuesInstead refuses to auto-queue it.
     const sentAs: string[] = [];
     const firstRetry = await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       ...phone,
       ...SAID,
       fetch: async () =>
@@ -300,6 +309,7 @@ describe("queueing a message", () => {
 
     // Sending the returned draft again now goes out under a fresh message id.
     await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       ...phone,
       ...SAID,
       fetch: async () => new Response("{}", { status: 409 }),
@@ -343,6 +353,7 @@ describe("queueing a message", () => {
     // Still open under message-1 because the queued row belongs to a colleague.
     const sentAs: string[] = [];
     await sendChatMessage({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       ...phone,
       ...SAID,
       fetch: async () => new Response("{}", { status: 409 }),

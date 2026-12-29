@@ -53,6 +53,8 @@ import {
   CHAT_TURN_STEERING_EVENT,
   chatTurnSteeringEventSchema,
 } from "@stll/api-contract/chat-send-intent";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
+import type { ChatThreadExpectation } from "@stll/api-contract/chat-thread-state";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { SSE_SILENCE_BOUND_MS } from "@stll/api-contract/sse-heartbeat";
 import { hedgedAttempts } from "@stll/concurrency/hedged-attempts";
@@ -609,6 +611,7 @@ export const answerEntry = (
  */
 export const chatSendBody = ({
   anonymized,
+  expectedThread,
   files = [],
   matterId,
   messageId,
@@ -620,6 +623,8 @@ export const chatSendBody = ({
 }: {
   /** The thread has sent anonymized text before. */
   readonly anonymized: boolean;
+  /** Whether this phone has seen the thread stored. */
+  readonly expectedThread: ChatThreadExpectation;
   readonly files?: readonly ReadyFile[];
   /** The thread's matter; the server refuses a matter's thread sent to as global. */
   readonly matterId: string | undefined;
@@ -634,6 +639,7 @@ export const chatSendBody = ({
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    expectedThread,
     ...(runTarget === undefined ? {} : { runTarget }),
     ...(shownPlace === undefined ? {} : { shownPlace }),
     message: userMessage({ files, messageId, text }),
@@ -751,6 +757,7 @@ export const chatContinueBody = ({
   const binding = parentRunId === null ? {} : { parentRunId, resume };
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    expectedThread: CHAT_THREAD_EXPECTATION.stored,
     ...(runTarget === undefined ? {} : { runTarget }),
     message: { id: messageId, role: "assistant", parts },
     ...binding,
@@ -792,6 +799,7 @@ export const chatRegenerateBody = ({
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    expectedThread: CHAT_THREAD_EXPECTATION.stored,
     ...(shownPlace === undefined ? {} : { shownPlace }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.regenerate,
@@ -833,6 +841,7 @@ export const chatEditBody = ({
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    expectedThread: CHAT_THREAD_EXPECTATION.stored,
     ...(shownPlace === undefined ? {} : { shownPlace }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.edit,
@@ -1324,7 +1333,7 @@ const scopeQuery = (matterId: string | undefined) =>
 /** A message the member said, which the server starts a turn with or queues. */
 export type SaidMessage = Omit<
   Parameters<typeof chatSendBody>[0],
-  "messageId" | "runId" | "runTarget" | "shownPlace"
+  "expectedThread" | "messageId" | "runId" | "runTarget" | "shownPlace"
 >;
 
 /**
@@ -1337,7 +1346,13 @@ export const sayMessage = async (
 ) =>
   (
     await sayCommand({
-      bodyUnder: (ids) => chatSendBody({ ...said, ...ids }),
+      // What the phone holds of the thread may change between two tries.
+      bodyUnder: (ids) =>
+        chatSendBody({
+          ...said,
+          ...ids,
+          expectedThread: CHAT_THREAD_EXPECTATION.new,
+        }),
       commands,
       newId,
       noIds: { messageId: "", runId: "" },
@@ -1355,6 +1370,7 @@ export const sayMessage = async (
  */
 export const sendChatMessage = async ({
   commands,
+  expectedThread,
   fetch,
   newMessageId,
   onEvent,
@@ -1370,6 +1386,7 @@ export const sendChatMessage = async ({
   ...said
 }: SaidMessage & {
   readonly commands: ChatCommandLedger;
+  readonly expectedThread: ChatThreadExpectation;
   readonly fetch: StreamFetch;
   /** The message's id, unless this is another try of an earlier send. */
   readonly newMessageId: string;
@@ -1393,7 +1410,14 @@ export const sendChatMessage = async ({
   onMessageId(messageId);
   const ended = await readChatStream({
     body: JSON.stringify(
-      chatSendBody({ ...said, messageId, runId, runTarget, shownPlace }),
+      chatSendBody({
+        ...said,
+        expectedThread,
+        messageId,
+        runId,
+        runTarget,
+        shownPlace,
+      }),
     ),
     command: command.value,
     fetch,

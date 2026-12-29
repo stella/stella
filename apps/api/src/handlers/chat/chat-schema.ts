@@ -55,6 +55,7 @@ import {
   type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
 import {
   CHAT_RUN_MODE,
   CHAT_TURN_INTENT,
@@ -302,8 +303,23 @@ const agUiResumeSchema = v.pipe(
   v.maxLength(CHAT_RESUME_LIMITS.interruptsMax),
 );
 
+/**
+ * What the writer holds of the chat it names. `stored` never stores a chat: one
+ * the writer cannot reach is refused as not found, whether it was deleted,
+ * never existed or is another's. `new` on a chat that is stored writes to that
+ * chat: another try of a first message whose answer was lost finds the chat
+ * its first try stored, and so does the first message of a second tab.
+ *
+ * Optional only for installed phone apps that do not say it, which is read as
+ * `new`. It becomes required once no supported phone version predates it.
+ */
+export const expectedThreadSchema = v.exactOptional(
+  v.picklist([CHAT_THREAD_EXPECTATION.new, CHAT_THREAD_EXPECTATION.stored]),
+);
+
 const sendMessageCommonProperties = {
   threadId: resourceIdSchema("chatThread"),
+  expectedThread: expectedThreadSchema,
   runId: agUiRunIdSchema,
   workspaceId: v.exactOptional(resourceIdSchema("workspace")),
   sendMode: v.union([
@@ -427,7 +443,8 @@ const nativeAssistantContinuationBodySchema = v.strictObject({
 
 /**
  * A send as the member queues it: a new user message with everything the send
- * carries except its thread, its run (minted when it is sent) and the
+ * carries except its thread (only a stored chat has a queue), its run (minted
+ * when it is sent) and the
  * history changes a queued message never makes (edit, regenerate, answering
  * a question again). `shownPlace` says where the member saw that it goes: once
  * its turn comes it runs there (`queuedTurnRunTarget`), and is not refused
@@ -436,6 +453,7 @@ const nativeAssistantContinuationBodySchema = v.strictObject({
 export const queuedChatSendSchema = v.strictObject({
   ...v.omit(noResumeBodySchema, [
     "threadId",
+    "expectedThread",
     "runId",
     "answerAgain",
     "truncateAfterMessageId",

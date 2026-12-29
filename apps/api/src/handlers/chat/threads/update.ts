@@ -2,12 +2,13 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { defaultDatabaseRetry } from "@/api/db/safe-db";
+import { expectedThreadSchema } from "@/api/handlers/chat/chat-schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
+import { chatThreadNotFound } from "@/api/handlers/chat/queue/shared";
 import { writeThreadSettings } from "@/api/handlers/chat/threads/write-settings";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
   effect: "write",
@@ -26,7 +27,10 @@ const config = {
   },
   params: v.object({ threadId: resourceIdSchema("chatThread") }),
   query: v.object({ workspaceId: v.optional(resourceIdSchema("workspace")) }),
-  body: v.object({ webSearchEnabled: v.boolean() }),
+  body: v.object({
+    expectedThread: expectedThreadSchema,
+    webSearchEnabled: v.boolean(),
+  }),
 } satisfies HandlerConfig;
 
 const updateThread = createSafeRootHandler(
@@ -59,19 +63,18 @@ const updateThread = createSafeRootHandler(
               threadId: params.threadId,
               scope,
             },
-            { type: "webSearch", webSearchEnabled: body.webSearchEnabled },
+            {
+              type: "webSearch",
+              expectedThread: body.expectedThread,
+              webSearchEnabled: body.webSearchEnabled,
+            },
           ),
         defaultDatabaseRetry,
       ),
     );
 
     if (!result) {
-      yield* Result.err(
-        new HandlerError({
-          status: 404,
-          message: "Chat thread not found",
-        }),
-      );
+      yield* Result.err(chatThreadNotFound());
     }
 
     return Result.ok({ webSearchEnabled: body.webSearchEnabled });

@@ -52,6 +52,8 @@ const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
 const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { markChatStartedHere } =
+  await import("@/features/chat/chat-started-here");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
@@ -197,6 +199,9 @@ type ServedChat = { thread: ThreadResponse; queue: ChatQueue };
 
 /** The page and its inspector; the conversation loads on `answer`. */
 const openPage = async ({ queue, thread }: ServedChat = EMPTY_CHAT) => {
+  if (!thread.threadExists) {
+    markChatStartedHere(THREAD_ID);
+  }
   const answered = Promise.withResolvers<null>();
   // The suggested skills stay under way behind the conversation.
   const skills = Promise.withResolvers<Response>();

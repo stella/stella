@@ -185,6 +185,7 @@ import {
 } from "@/features/chat/chat-runtime-registry";
 import { notifyChatNotSent } from "@/features/chat/chat-send-notice";
 import type { ChatSendRefusalAction } from "@/features/chat/chat-send-notice";
+import { markChatStartedHere } from "@/features/chat/chat-started-here";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   chatToolGrantsOptions,
@@ -663,14 +664,22 @@ export const useChatSession = ({
           inspector.closeTab(tab.id);
         }
       }
-      if (mode === "explicit") {
+      const openDraftView = () => {
         openedCreateDocumentDraftIdsRef.current.add(id);
+        if (payload.chatThreadBinding === "unbound") {
+          // The draft names its chat, and most have none yet. One the server
+          // holds shows it in the read that opens the chat.
+          markChatStartedHere(payload.chatThreadId);
+        }
         inspector.openView({
           type: CREATE_DOCUMENT_DRAFT_VIEW,
           id,
           label,
           payload,
         });
+      };
+      if (mode === "explicit") {
+        openDraftView();
         return;
       }
       if (existing !== undefined) {
@@ -688,13 +697,7 @@ export const useChatSession = ({
       if (openedCreateDocumentDraftIdsRef.current.has(id)) {
         return;
       }
-      openedCreateDocumentDraftIdsRef.current.add(id);
-      inspector.openView({
-        type: CREATE_DOCUMENT_DRAFT_VIEW,
-        id,
-        label,
-        payload,
-      });
+      openDraftView();
     },
     [t, threadRef],
   );

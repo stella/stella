@@ -39,6 +39,7 @@
             "context": [],
             "forwardedProps": {
               "threadId": "00000000-0000-7000-8000-000000000002",
+              "expectedThread": "new",
               "runId": "run-recorded-1",
               "sendMode": "rawOverride",
               "contextMatterIds": [],
@@ -482,6 +483,7 @@
             "context": [],
             "forwardedProps": {
               "threadId": "00000000-0000-7000-8000-000000000002",
+              "expectedThread": "stored",
               "runId": "run-recorded-2",
               "sendMode": "rawOverride",
               "contextMatterIds": [],
