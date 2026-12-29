@@ -221,19 +221,14 @@ const objectReads = () =>
     request.method === "GET" ? [request.key] : [],
   );
 
-/** Runs the automatic `suggest_changes` against the open document, with the
- *  field id the client sent. */
-const suggestChanges = async (
+const automaticEdit = (
   fileFieldId: SafeId<"field">,
-  target: Pick<
-    SeededFile,
-    "entityId" | "versionId" | "workspaceId"
-  > = activeFile,
-  edit?: { buffer: ArrayBuffer; find: string; replace: string },
+  target: Pick<SeededFile, "entityId" | "versionId" | "workspaceId">,
+  docxEditRepresentation: "direct" | "tracked-changes",
 ) => {
   const scanResult: ScanResult = { findings: [], verdict: "pass" };
   const tools = createAutoApplySuggestChangesTools({
-    docxEditRepresentation: "direct",
+    docxEditRepresentation,
     access: memberDocumentWriteAccess({
       type: "new_version",
       workspaceId: target.workspaceId,
@@ -251,6 +246,20 @@ const suggestChanges = async (
   if (!execute) {
     throw new Error("suggest_changes must be server-executed here");
   }
+  return execute;
+};
+
+/** Runs the automatic `suggest_changes` against the open document, with the
+ *  field id the client sent. */
+const suggestChanges = async (
+  fileFieldId: SafeId<"field">,
+  target: Pick<
+    SeededFile,
+    "entityId" | "versionId" | "workspaceId"
+  > = activeFile,
+  edit?: { buffer: ArrayBuffer; find: string; replace: string },
+) => {
+  const execute = automaticEdit(fileFieldId, target, "direct");
   const reviewer = await FolioDocxReviewer.fromBuffer(edit?.buffer ?? docx);
   const block = reviewer.snapshot().blocks.find(isFolioAIContentBlock);
   if (block === undefined) {
@@ -282,6 +291,69 @@ const suggestChanges = async (
 };
 
 describe("automatic suggest_changes with a client-sent file field", () => {
+  test("a refused tracked batch leaves the stored version and both paragraphs intact", async () => {
+    const { entityId, fieldId, workspaceId, versionId } = activeFile;
+    const source = await Bun.file(
+      new URL("fixtures/nested-links.docx", import.meta.url),
+    ).arrayBuffer();
+    const key = objectKey({ ...activeFile, organizationId: ids.orgA });
+    fake.put(bucket, key, new Uint8Array(source), DOCX_MIME_TYPE);
+    const reviewer = await FolioDocxReviewer.fromBuffer(source);
+    const [, linked, plain] = reviewer.getContent();
+    if (!linked || !plain) {
+      panic("Expected linked and plain paragraphs");
+    }
+    const execute = automaticEdit(fieldId, activeFile, "tracked-changes");
+    const result = await Result.tryPromise({
+      try: async () =>
+        await execute(
+          {
+            documentVersion: versionId,
+            operations: [
+              { id: "linked", type: "deleteBlock", blockId: linked.id },
+              {
+                id: "plain",
+                type: "insertAfterBlock",
+                blockId: plain.id,
+                text: "New",
+              },
+            ],
+          },
+          asTestRaw<Parameters<typeof execute>[1]>({}),
+        ),
+      catch: (error: unknown) => error,
+    });
+    expect(Result.isError(result) ? result.error : null).toMatchObject({
+      kind: "invalid-input",
+      message: expect.stringContaining("No operations could be applied"),
+    });
+    const message =
+      Result.isError(result) && result.error instanceof Error
+        ? result.error.message
+        : "";
+    expect(message).toContain("linked:");
+    expect(message).toContain("plain:");
+    expect(objectReads()).toContain(key);
+    expect(fake.requests.filter(({ method }) => method === "PUT")).toEqual([]);
+    expect(
+      await testDb
+        .select({ id: entityVersions.id })
+        .from(entityVersions)
+        .where(eq(entityVersions.entityId, entityId)),
+    ).toEqual([{ id: versionId }]);
+    const reopened = (
+      await loadEntityVersionDocxBuffer({
+        safeDb,
+        organizationId: ids.orgA,
+        entityId,
+        workspaceId,
+        fileFieldId: fieldId,
+      })
+    ).unwrap();
+    expect(reopened.entityVersionId).toBe(versionId);
+    expect(new Uint8Array(reopened.buffer)).toEqual(new Uint8Array(source));
+  });
+
   test("a successful automatic edit reopens from the current DOCX and keeps the file chat", async () => {
     const { entityId, fieldId, workspaceId, versionId } = activeFile;
     const chatThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());

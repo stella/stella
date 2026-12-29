@@ -8006,8 +8006,11 @@ test("provider diagnostic matches the wire and persisted terminal outcome", asyn
   expect(terminal?.metadata?.["providerDiagnostic"]).toEqual(
     providerDiagnostic,
   );
+  // The refusal is the organization's setup, so the turn names it as one.
+  expect(terminal).toMatchObject(aiRunFailure("provider_credentials_rejected"));
   expect(result.finish?.outcome).toMatchObject({
     type: "failed",
+    error: "provider_credentials_rejected",
     providerDiagnostic,
   });
   const response = result.finish?.responseMessage;

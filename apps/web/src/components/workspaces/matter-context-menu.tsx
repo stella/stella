@@ -173,7 +173,7 @@ type MatterMenuHeaderProps = {
   id: string;
   name: string;
   /** Client display name, or null for a personal matter. */
-  clientName: string | null;
+  clientName: string | null | undefined;
   color: string | null;
 };
 
@@ -201,12 +201,14 @@ export const MatterMenuHeader = ({
       >
         {name}
       </TruncatedText>
-      <TruncatedText
-        className="text-muted-foreground text-xs"
-        render={<BidiText as="div" />}
-      >
-        {clientName ?? t("workspaces.parties.personalLabel")}
-      </TruncatedText>
+      {clientName !== undefined && (
+        <TruncatedText
+          className="text-muted-foreground text-xs"
+          render={<BidiText as="div" />}
+        >
+          {clientName ?? t("workspaces.parties.personalLabel")}
+        </TruncatedText>
+      )}
     </div>
   );
 };
@@ -403,14 +405,15 @@ type MatterContextMenuController = MatterContextMenuChildArgs & {
  */
 export const useMatterContextMenu = (
   target: MatterTarget,
+  initial?: Pick<ContextMenuSurfaceOpenEvent, "anchor" | "returnFocus">,
 ): MatterContextMenuController => {
   const updateWorkspace = useUpdateWorkspace();
 
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuOpener, setMenuOpener] = useState<HTMLElement | null>(null);
+  const [menuOpen, setMenuOpen] = useState(initial !== undefined);
+  const [menuOpener, setMenuOpener] = useState(initial?.returnFocus ?? null);
   const [menuAnchor, setMenuAnchor] = useState<{
     getBoundingClientRect: () => DOMRect;
-  } | null>(null);
+  } | null>(initial?.anchor ?? null);
 
   const [rename, setRename] = useState<
     { status: "idle" } | { status: "editing"; draft: string }
@@ -465,7 +468,9 @@ export const useMatterContextMenu = (
         finalFocus={() => menuOpener}
       >
         <MatterMenuHeader
-          clientName={target.client?.displayName ?? null}
+          clientName={
+            initial ? undefined : (target.client?.displayName ?? null)
+          }
           color={target.color}
           id={target.id}
           name={target.name}

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import config from "../../oxlint.config.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
 
 const RULE = "dotted-detail-owner";
@@ -49,4 +50,37 @@ test("accepts the owner, marks on text, links and dotted borders", async () => {
       'const k = <span style={{ borderStyle: "dotted" }} />;',
     ]),
   ).toEqual([]);
+});
+
+test("the two DottedDetail renderers own the underline on web and mobile", async () => {
+  const applies = (file: string) =>
+    config.overrides.some((override) => {
+      const matches = (pattern: string) => new Bun.Glob(pattern).match(file);
+      return (
+        override.files.some(matches) &&
+        !("excludeFiles" in override && override.excludeFiles.some(matches)) &&
+        Object.entries(override.rules ?? {}).some(
+          ([rule, level]) =>
+            rule === "dotted-detail-owner/dotted-detail-owner" &&
+            level === "error",
+        )
+      );
+    });
+  expect(applies("packages/ui/src/components/dotted-detail.tsx")).toBe(false);
+  expect(applies("packages/ui/src/components/dotted-detail.native.tsx")).toBe(
+    false,
+  );
+  const markup =
+    'const label = <Text style={{ textDecorationLine: "underline", textDecorationStyle: "dotted" }} />;';
+  const files = [
+    "apps/mobile/src/components/label.tsx",
+    "packages/ui/src/components/label.native.tsx",
+  ];
+  expect(files.map(applies)).toEqual([true, true]);
+  const reports = await Promise.all(
+    files.map(
+      async (sourcePath) => await lintSingleRule(RULE, markup, { sourcePath }),
+    ),
+  );
+  expect(reports).toEqual([[1], [1]]);
 });

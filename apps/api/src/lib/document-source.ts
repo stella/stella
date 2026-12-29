@@ -54,6 +54,16 @@ export const documentSourceSchema = v.variant("kind", [
     granularity: v.picklist(["word", "character"]),
     baseTrackedChanges: v.picklist(TRACKED_CHANGE_DISPOSITIONS),
     targetTrackedChanges: v.picklist(TRACKED_CHANGE_DISPOSITIONS),
+    /**
+     * Tracked changes of each version that could be neither accepted nor
+     * rejected; absent when there were none, or not counted yet.
+     */
+    unresolvedTrackedChanges: v.optional(
+      v.strictObject({
+        base: v.pipe(v.number(), v.integer(), v.minValue(0)),
+        target: v.pipe(v.number(), v.integer(), v.minValue(0)),
+      }),
+    ),
   }),
   v.strictObject({
     kind: v.literal("signature"),

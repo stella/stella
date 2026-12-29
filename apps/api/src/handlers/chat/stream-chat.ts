@@ -362,6 +362,7 @@ import type {
   MessageFileAttachment,
 } from "@/api/lib/desktop-runner/control";
 import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
+import { kindWithProviderSetup } from "@/api/lib/errors/provider-call-failure";
 import { streamProviderRequest } from "@/api/lib/errors/provider-request";
 import {
   createProviderDiagnostic,
@@ -3443,7 +3444,10 @@ export const classifyRunErrorChunk = (chunk: RunErrorChunk): AIErrorKind => {
   // cause; choosing either one would discard evidence the adapter preserved.
   // Reporting still receives the original provider detail above, so this
   // synthetic wrapper cannot replace its established telemetry fingerprint.
-  return classifyAIError(errorFromRunErrorChunk(chunk, providerDetail));
+  return kindWithProviderSetup(
+    classifyAIError(errorFromRunErrorChunk(chunk, providerDetail)),
+    providerDiagnosticFromChunk(chunk),
+  );
 };
 
 // Classified kinds (quota, billing, retired model, provider outage) are
