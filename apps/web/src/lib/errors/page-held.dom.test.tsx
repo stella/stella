@@ -173,6 +173,8 @@ const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { isTypedTextHeld } = await import("@/hooks/typed-text");
 const { Dialog } = await import("@stll/ui/dialog");
 const { Form } = await import("@stll/ui/form");
+const { leavePhase, registerOpenWorkQuestion } =
+  await import("@/hooks/open-work");
 const { OpenWorkQuestionHost } =
   await import("@/routes/-open-work-question-host");
 const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
@@ -268,12 +270,14 @@ afterAll(async () => {
 });
 
 type OpenFormOptions = {
+  question?: boolean;
   organizations?: (typeof SHOWN)[];
   notice?: Parameters<typeof installPageHeldNotice>[1];
 };
 
 /** The form of the shown organization, with a name typed into it. */
 const openForm = ({
+  question = true,
   organizations = [SHOWN, OTHER],
   notice,
 }: OpenFormOptions = {}) => {
@@ -314,7 +318,7 @@ const openForm = ({
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <ContactForm />
-        <OpenWorkQuestionHost />
+        {question && <OpenWorkQuestionHost />}
         <ToastProvider closeLabel="Close notification" />
       </IntlProvider>
     </QueryClientProvider>,
@@ -741,6 +745,95 @@ test.each(
     expect(server.switches).toEqual([]);
     unmount();
     expect(isTypedTextHeld()).toBe(false);
+  },
+);
+
+test("a return during a write cancels departure and a later Continue asks anew", async () => {
+  const { readSession } = openForm();
+  const answer = Promise.withResolvers<undefined>();
+  contactAnswer = answer.promise;
+  fireEvent.click(screen.getByText(messages.common.save));
+  await waitFor(() => expect(server.saved).toEqual([SHOWN.id]));
+  fireEvent.change(screen.getByLabelText("Name"), {
+    target: { value: "New words" },
+  });
+  server.open = OTHER.id;
+  await readSession();
+  try {
+    await continueFrom(CONTINUE);
+    await waitFor(() => expect(leavePhase()).toBe("asking"));
+    server.open = SHOWN.id;
+    await readSession();
+  } finally {
+    await act(async () => answer.resolve(undefined));
+  }
+  await waitFor(() => expect(leavePhase()).toBe("idle"));
+  expect(opened).toEqual([]);
+  expect(screen.getByLabelText("Name")).toHaveProperty("value", "New words");
+  server.open = OTHER.id;
+  await readSession();
+  await continueFrom(CONTINUE);
+  await continueFrom(messages.common.goBackToEditing);
+  expect(opened).toEqual([]);
+  expect(server.saved).toEqual([SHOWN.id]);
+});
+
+test("an answer for a previous hold cannot leave a later one", async () => {
+  const { readSession } = openForm();
+  server.open = OTHER.id;
+  await readSession();
+  await continueFrom(CONTINUE);
+  await screen.findByText(messages.common.confirm);
+  server.open = SHOWN.id;
+  await readSession();
+  server.open = OTHER.id;
+  await readSession();
+  await continueFrom(messages.common.confirm);
+  await waitFor(() => expect(leavePhase()).toBe("idle"));
+  expect(opened).toEqual([]);
+  expectTypedText();
+  await continueFrom(CONTINUE);
+  await continueFrom(messages.common.goBackToEditing);
+  expect(opened).toEqual([]);
+});
+
+test.each(["failure", "timeout"])(
+  "a held dialog can retry Continue after a question %s",
+  async (failure) => {
+    const { readSession } = openForm({ question: false });
+    server.open = OTHER.id;
+    await readSession();
+    const remove =
+      failure === "failure"
+        ? registerOpenWorkQuestion({
+            ask: async () => {
+              throw new TypeError("Unavailable");
+            },
+            showWait: () => () => undefined,
+          })
+        : undefined;
+    try {
+      await continueFrom(CONTINUE);
+      await waitFor(() =>
+        expect(
+          opened.length > 0 ||
+            screen.queryByText(messages.errors.api.unknown) !== null,
+        ).toBe(true),
+      );
+      expect(opened).toEqual([]);
+      expectTypedText();
+      expect(leavePhase()).toBe("idle");
+    } finally {
+      remove?.();
+    }
+    render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <OpenWorkQuestionHost />
+      </IntlProvider>,
+    );
+    await continueFrom(CONTINUE);
+    await continueFrom(messages.common.confirm);
+    await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   },
 );
 

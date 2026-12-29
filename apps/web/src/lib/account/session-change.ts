@@ -120,16 +120,16 @@ export const continueInOpenOrganization = async () =>
   await settleBeforeSessionChange(async (left) => {
     left.endPage();
     await openNextDocument(MEMBER_HOME);
-  });
+  }, "held-page");
 
 /** Leaves a held page for the one the person has chosen, which the navigation
  *  loads, unless the person stays with the open work. */
 export const leaveHeldPageWithWork = async () =>
   await settleBeforeSessionChange(async (left) => {
-    await Promise.resolve();
     left.endPage();
     leaveHeldPage();
-  });
+    await Promise.resolve();
+  }, "held-page");
 
 /** Leaves the page of an organization the person has just left or deleted.
  *  Open work has nothing left to be saved to, so nothing is asked. */
