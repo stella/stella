@@ -912,10 +912,7 @@ export const createWebChatClient = async ({
 
   /** The card of a connected service's call shows what is kept for it to
    *  send, as `ToolApprovalCard` does, before its member can answer. */
-  const showWaitingInput = async ({ toolCallId, toolName }: LiveCard) => {
-    if (externalMcpConnectorSlugOf(toolName) === null) {
-      return;
-    }
+  const showWaitingInput = async ({ toolCallId }: LiveCard) => {
     const waiting = await queryClient.query(
       web.waitingCallInputOptions({
         activeOrganizationId,
@@ -937,7 +934,10 @@ export const createWebChatClient = async ({
           ? card.approvalId
           : panic(`${toolCallId} is not an approval card`);
       await act(async () => {
-        await showWaitingInput(card);
+        // Any other card reads nothing, so its answer leaves at once.
+        if (externalMcpConnectorSlugOf(card.toolName) !== null) {
+          await showWaitingInput(card);
+        }
         await runtime().resolveToolApproval({ approved, id: approvalId });
       });
     },
