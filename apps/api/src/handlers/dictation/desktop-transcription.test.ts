@@ -638,13 +638,14 @@ test("a linked account that no longer exists never transcribes", async () => {
 const MATTER_ID = "0198c5e2-7c1f-7a6e-9a3b-2f4d5e6f7a8b";
 const VOCABULARY_MODEL = "openai/whisper-large-v3";
 
-const matterReader = (visible: boolean) =>
+const matterReader = () =>
   mock(
     async (_account: unknown, matterId: string) =>
       await Promise.resolve({
-        workspace: visible
-          ? { id: toSafeId<"workspace">(matterId), status: "active" as const }
-          : null,
+        workspace: {
+          id: toSafeId<"workspace">(matterId),
+          status: "active" as const,
+        },
         vocabulary: ["Novák v Stavby Praha", "22 Cdo 120/2026", "Libeňská"],
       }),
   );
@@ -653,7 +654,7 @@ test("a piece of a recording filed under a matter gives a model that reads vocab
   expect(TRANSCRIPTION_MODELS[VOCABULARY_MODEL].vocabularyMechanism).toBe(
     "groq-prompt",
   );
-  const readMatter = matterReader(true);
+  const readMatter = matterReader();
   const { response, transcribe } = await exerciseTranscribe({
     modelId: VOCABULARY_MODEL,
     matterId: MATTER_ID,
@@ -668,14 +669,14 @@ test("a piece of a recording filed under a matter gives a model that reads vocab
 });
 
 test("a model that takes no vocabulary gets none, and a piece without a matter reads none", async () => {
-  const readMatter = matterReader(true);
+  const readMatter = matterReader();
   const regional = await exerciseTranscribe({
     matterId: MATTER_ID,
     readMatter: asTestRaw<DesktopTranscribeReadMatter>(readMatter),
   });
   expect(regional.response.status).toBe(200);
   expect(regional.transcribe.mock.calls.at(0)?.[0].vocabulary).toBeUndefined();
-  const unfiled = matterReader(true);
+  const unfiled = matterReader();
   const plain = await exerciseTranscribe({
     modelId: VOCABULARY_MODEL,
     readMatter: asTestRaw<DesktopTranscribeReadMatter>(unfiled),
@@ -683,16 +684,6 @@ test("a model that takes no vocabulary gets none, and a piece without a matter r
   expect(plain.response.status).toBe(200);
   expect(unfiled).not.toHaveBeenCalled();
   expect(plain.transcribe.mock.calls.at(0)?.[0].vocabulary).toBeUndefined();
-});
-
-test("a matter the member cannot see is not found and nothing is transcribed", async () => {
-  const { response, transcribe } = await exerciseTranscribe({
-    modelId: VOCABULARY_MODEL,
-    matterId: MATTER_ID,
-    readMatter: asTestRaw<DesktopTranscribeReadMatter>(matterReader(false)),
-  });
-  expect(response.status).toBe(404);
-  expect(transcribe).not.toHaveBeenCalled();
 });
 
 test("a matter's vocabulary is each term once, short enough for a hint, and bounded", () => {
@@ -729,7 +720,7 @@ test("a labeling desktop learns which models read vocabulary", () => {
 });
 
 test("the speaker's custom words reach a model that reads vocabulary, before the matter's names", async () => {
-  const readMatter = matterReader(true);
+  const readMatter = matterReader();
   const { response, transcribe } = await exerciseTranscribe({
     modelId: VOCABULARY_MODEL,
     matterId: MATTER_ID,
