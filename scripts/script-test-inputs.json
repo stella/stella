@@ -307,6 +307,7 @@
     "scripts/derived-output-changes.test.ts": ["**"],
     "scripts/desktop-release-artifacts.test.ts": ["**"],
     "scripts/desktop-release-step.test.ts": ["**"],
+    "scripts/desktop-starts.test.ts": ["**"],
     "scripts/detect-desktop-release-changes.test.sh": ["**"],
     "scripts/detect-e2e-changes.test.ts": ["**"],
     "scripts/detect-route-smoke-changes.test.ts": ["**"],
