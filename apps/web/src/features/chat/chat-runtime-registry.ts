@@ -7,6 +7,7 @@ import { panic, Result } from "better-result";
 import { pendingLocalRunQuestionOf } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { isOwnKey } from "@stll/api-contract/own-key";
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { maxOf } from "@stll/collections";
 
 import {
@@ -232,8 +233,14 @@ const isNewerThreadRead = ({
   entry: ChatRuntimeRegistryEntry;
   seed: ChatRuntimeSeedSignal;
 }): boolean =>
-  !seedSignalsEqual(toChatRuntimeSeedSignal(entry.seed.current), seed) &&
-  data.readAt >= knownAt(entry.runtime);
+  data.readAt >= knownAt(entry.runtime) &&
+  (!seedSignalsEqual(toChatRuntimeSeedSignal(entry.seed.current), seed) ||
+    // The turn can still be running without a single change to its transcript.
+    (data.activeTurnId !== null &&
+      hasChatErrorCode(
+        entry.runtime.getSnapshot().error,
+        PAGE_MEMBER_CHANGED_CODE,
+      )));
 
 /**
  * What the stored thread still has open for the member, under the keys a
@@ -1129,6 +1136,10 @@ export const acquireChatRuntime = ({
     initialMessages: data.messages,
     key,
     onError: (error) => {
+      if (hasChatErrorCode(error, PAGE_MEMBER_CHANGED_CODE)) {
+        // Only a read begun after this refusal can confirm the page is back.
+        learnedAt(runtime, nextChatThreadTick());
+      }
       if (hasChatErrorCode(error, CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit)) {
         // The ceiling was lowered since it was read; the menu shows it.
         detached(

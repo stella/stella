@@ -161,7 +161,12 @@ import type {
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
-import { APIError, chatRefusal, toAPIError } from "@/lib/errors/api";
+import {
+  APIError,
+  chatRefusal,
+  isPageRefusal,
+  toAPIError,
+} from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import {
   providerDiagnosticFromThrown,
@@ -1547,6 +1552,19 @@ export const createChatRuntime = ({
       requestAnswered.resolve(undefined);
       heldByRequest.settle(answer.type === "failed" ? answer : null);
       if (answer.type === "failed") {
+        if (
+          init?.method === "GET" &&
+          APIError.is(answer.error) &&
+          isPageRefusal(answer.error)
+        ) {
+          return await Promise.reject(
+            new ChatReconnectError({
+              code: "refused",
+              cause: answer.error,
+              message: answer.error.message,
+            }),
+          );
+        }
         acceptance?.resolve({
           status: "failed",
           error: answer.error,
@@ -1673,15 +1691,20 @@ export const createChatRuntime = ({
           if (response.status === 404) {
             return { type: "transcript", turnId };
           }
-          const refused = response.status === 401 || response.status === 403;
+          const cause =
+            response.status === 401 ||
+            response.status === 403 ||
+            response.status === 412
+              ? await chatResponseError(response)
+              : null;
           return await Promise.reject(
             new ChatReconnectError({
               // The server's refusal stays the cause, so the page tells an
               // ended session (sign in again) from lost access.
-              ...(refused
+              ...(cause && (response.status !== 412 || isPageRefusal(cause))
                 ? {
                     code: "refused" as const,
-                    cause: await chatResponseError(response),
+                    cause,
                   }
                 : {}),
               message: `Chat resume probe failed (${response.status}).`,

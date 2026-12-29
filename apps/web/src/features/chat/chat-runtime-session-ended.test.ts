@@ -1,8 +1,14 @@
 import type { UIMessage } from "@tanstack/ai-client";
+import { QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
+import {
+  SESSION_REFUSED_FOR_PAGE_READ,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 
 import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
@@ -10,11 +16,19 @@ import { isChatClientRequestActive } from "@/components/chat/chat-ui-tools";
 import { isChatTurnGenerating } from "@/components/chat/chat-user-actions";
 import {
   createChatRuntime,
-  resetChatRequestStateForTests,
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
+import {
+  __resetChatRequestStateForTests,
+  acquireChatRuntime,
+} from "@/features/chat/chat-runtime-registry";
+import { CHAT_SURFACE_PRESENCE } from "@/features/chat/chat-surface-presence";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
+import {
+  activeOrganizationId,
+  buildThreadData,
+} from "@/features/chat/member-wait-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { chatRefusal } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
@@ -240,11 +254,179 @@ const previousFetch = globalThis.fetch;
 
 describe("a chat page whose session ends while an answer streams", () => {
   beforeEach(() => {
-    resetChatRequestStateForTests();
+    __resetChatRequestStateForTests();
   });
   afterEach(() => {
     globalThis.fetch = previousFetch;
   });
+
+  test.each(["send", "resume", "join"])(
+    "a page change at %s keeps the partial answer and a fresh read resumes the same turn",
+    async (step) => {
+      const client = new QueryClient();
+      const log: string[] = [];
+      let back = false;
+      let dropped = false;
+      let refused = false;
+      globalThis.fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const action = requestAction(input);
+          log.push(`${init?.method ?? "GET"} ${action}`);
+          if (step === "send" && !dropped && action === "chat") {
+            dropped = true;
+            return droppedAnswerStream({
+              [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
+            });
+          }
+          if (
+            dropped &&
+            !back &&
+            (step === "send" || step === action || refused)
+          ) {
+            if (refused) {
+              return Response.json({ message: "Forbidden" }, { status: 403 });
+            }
+            refused = true;
+            return Response.json(
+              {
+                code: PAGE_MEMBER_CHANGED_CODE,
+                message:
+                  "Another organization or account is now open in this browser. Open this page's organization again, or reload the page.",
+              },
+              {
+                status: 412,
+                headers: {
+                  [SESSION_REFUSED_HEADER]: SESSION_REFUSED_FOR_PAGE_READ,
+                },
+              },
+            );
+          }
+          if (action === "resume") {
+            return Response.json({
+              type: "running",
+              turnId: TURN_ID,
+              runId: RUN_ID,
+            });
+          }
+          if (action !== "join") {
+            return Response.json(
+              { message: "Unexpected request" },
+              { status: 403 },
+            );
+          }
+          if (!dropped) {
+            dropped = true;
+            return droppedAnswerStream();
+          }
+          return new Response(
+            [
+              ...answerEvents,
+              {
+                type: "TEXT_MESSAGE_CONTENT",
+                messageId: ANSWER_ID,
+                delta: " for a year.",
+              },
+              { type: "TEXT_MESSAGE_END", messageId: ANSWER_ID },
+              { type: "RUN_FINISHED", runId: RUN_ID, threadId: THREAD_ID },
+            ]
+              .map(
+                (event, index) =>
+                  `id: ${index + 1}\ndata: ${JSON.stringify(event)}\n\n`,
+              )
+              .join(""),
+            { headers: { "Content-Type": "text/event-stream" } },
+          );
+        },
+        { preconnect: () => undefined },
+      );
+      const read = () =>
+        buildThreadData({
+          activeTurnId: TURN_ID,
+          messages: [
+            {
+              id: "question",
+              role: "user",
+              parts: [{ type: "text", content: USER_TEXT }],
+            },
+          ],
+        });
+      const open = (data: ReturnType<typeof read>) =>
+        acquireChatRuntime({
+          activeOrganizationId,
+          queryClient: client,
+          data,
+          context: CLOUD_CHAT_SURFACE,
+          key: { scope: "global", threadId: THREAD_ID },
+          presence: CHAT_SURFACE_PRESENCE.shown,
+        });
+      const original = step === "send" ? buildThreadData() : read();
+      const runtime = open(original);
+      const alreadyReading = read();
+      const leave = runtime.subscribe(() => undefined);
+      try {
+        const sent =
+          step === "send"
+            ? Result.tryPromise(
+                async () =>
+                  await sendThreadChatMessage(runtime, {
+                    content: USER_TEXT,
+                    id: toSafeId<"chatMessage">(
+                      "018f0000-0000-7000-8000-0000000000e2",
+                    ),
+                  }),
+              )
+            : undefined;
+        await settle(runtime, sendStopped);
+        await sent;
+        expect(chatRefusal(runtime.getSnapshot().error)).toMatchObject({
+          status: 412,
+          code: PAGE_MEMBER_CHANGED_CODE,
+        });
+        expect(textOf(runtime.getSnapshot().messages, "assistant")).toBe(
+          PARTIAL_ANSWER,
+        );
+        expect(open(original)).toBe(runtime);
+        expect(open(alreadyReading)).toBe(runtime);
+        expect(log).toEqual(
+          step === "send"
+            ? ["POST chat", "GET resume"]
+            : [
+                "GET resume",
+                "GET resume",
+                "GET join",
+                "GET resume",
+                ...(step === "join" ? ["GET join"] : []),
+              ],
+        );
+      } finally {
+        leave();
+      }
+      back = true;
+      const returned = open(read());
+      expect(returned).not.toBe(runtime);
+      const close = returned.subscribe(() => undefined);
+      try {
+        await settle(
+          returned,
+          (s) =>
+            !s.isLoading &&
+            !s.reconnecting &&
+            textOf(s.messages, "assistant").endsWith("for a year."),
+        );
+        expect(textOf(returned.getSnapshot().messages, "assistant")).toBe(
+          `${PARTIAL_ANSWER} for a year.`,
+        );
+        expect(textOf(returned.getSnapshot().messages, "user")).toBe(USER_TEXT);
+        expect(log.slice(-3)).toEqual(["GET resume", "GET resume", "GET join"]);
+        expect(log.filter((request) => request.startsWith("POST"))).toEqual(
+          step === "send" ? ["POST chat"] : [],
+        );
+      } finally {
+        close();
+        client.clear();
+      }
+    },
+  );
 
   for (const refusal of REFUSALS) {
     test(`a ${refusal.status} reconnect after a dropped send stops at once and keeps the transcript`, async () => {
