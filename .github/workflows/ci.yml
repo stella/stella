@@ -2208,7 +2208,6 @@ jobs:
         if: needs.ci-plan.outputs.agent_sandbox_docker_required == 'true'
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/agent-engine...","--filter","stella"]'
         env:
           NPM_TOKEN: ""
@@ -3651,7 +3650,6 @@ jobs:
       - name: Install API script dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/api"]'
           log-file: "${{ runner.temp }}/bun-install/api-test-durations.log"
         env:
@@ -5555,7 +5553,6 @@ jobs:
       - name: Install dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/landing...","--filter","@stll/cli...","--filter","stella"]'
         env:
           # .npmrc references NPM_TOKEN, but PR installs must not expose
@@ -5801,12 +5798,12 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    # Longest leg: network-baseline, 68m of phase deadlines (incl. the 21m
+    # Longest leg: network-baseline, 74m of phase deadlines (incl. the 21m
     # production stack, whose service, browser and artifact pulls retry within
     # their budget, and 10m to fetch the comparison budget) + 2m cancellation
     # and post hooks. Playwright uses measured p95/max plus the task registry
     # margin.
-    timeout-minutes: 73
+    timeout-minutes: 76
     permissions:
       contents: read
       packages: read
@@ -5841,8 +5838,10 @@ jobs:
 
       - *checkout_workflow_actions
 
+      # A stalled cache download is tried up to 4 times, 30 s each; after that
+      # setup-bun downloads Bun from its releases. 4 minutes let that finish.
       - name: Setup Bun
-        timeout-minutes: 1
+        timeout-minutes: 4
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
@@ -6473,7 +6472,6 @@ jobs:
       - name: Install dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/playwright-tools","--filter","!stella"]'
         env:
           NPM_TOKEN: ""
@@ -6755,14 +6753,15 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup Bun with install cache
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           bun-version-file: package.json
+          executable-cache: warm
+          install-cache: none
 
       - name: Install dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: ${{ matrix.target == 'x86_64-pc-windows-msvc' && 'save' || 'restore' }}
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts...","--filter","@stll/desktop...","--filter","!stella"]'
           log-file: "${{ runner.temp }}/bun-install/desktop-windows-dry-run-${{ matrix.target }}.log"
         env:
@@ -6801,16 +6800,38 @@ jobs:
           WINDOWS_BUILD_PROFILE: dry-run;prod;0.0.0;${{ matrix.target }};release;nsis
         run: bun scripts/ci-windows-dry-run-result.ts
 
+      # Every run stamps: the Rust cache key hashes the stamped lockfile.
       - name: Stamp dry-run metadata
-        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true'
         env:
           VERSION: 0.0.0
           CHANNEL: prod
         run: bun scripts/desktop-release-step.ts stamp
 
+      # Only main saves the Rust cache that the merge queue restores, so a reused
+      # receipt must not leave it missing. The cache action reports a failed
+      # lookup as a miss; the cache list tells the two apart.
+      - name: Check that main still has the Rust build cache
+        id: saved-build
+        if: github.ref == 'refs/heads/main' && steps.receipt.outputs.reused == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY: &windows_rust_cache_key ${{ runner.os }}-desktop-rust-${{ github.job }}-${{ matrix.target }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+        run: |
+          if ! entries=$(bash scripts/gh-retry.sh api --method GET "repos/$GITHUB_REPOSITORY/actions/caches" \
+            -f key="$CACHE_KEY" -f ref=refs/heads/main \
+            --jq '[.actions_caches[] | select(.key == env.CACHE_KEY)] | length'); then
+            echo "::warning title=windows-build-cache::Could not list the Rust build cache; the queue receipt stands and nothing is rebuilt."
+          elif [[ "$entries" == 0 ]]; then
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+            echo "The Rust build cache is missing; building to save it again."
+          fi
+
       - name: Restore Rust dependencies and build artifacts
         id: rust-cache
-        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true'
+        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true' || steps.saved-build.outputs.missing == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -6818,26 +6839,26 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/git/db
             apps/desktop/src-tauri/target
-          key: ${{ runner.os }}-desktop-rust-${{ github.job }}-${{ matrix.target }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          key: *windows_rust_cache_key
           restore-keys: |
             ${{ runner.os }}-desktop-rust-${{ github.job }}-${{ matrix.target }}-
 
       # The build action compiles offline; the locked crates download here,
       # retried as a unit. Both targets: an ARM64 build's scripts run on x64.
       - name: Fetch Rust dependencies
-        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true'
+        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true' || steps.saved-build.outputs.missing == 'true'
         timeout-minutes: 10
         run: bash scripts/retry.sh cargo fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc
 
       - name: Install the Vulkan SDK
-        if: matrix.target == 'x86_64-pc-windows-msvc' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true')
+        if: matrix.target == 'x86_64-pc-windows-msvc' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true' || steps.saved-build.outputs.missing == 'true')
         timeout-minutes: 20
         uses: ./.github/actions/setup-vulkan-sdk
         with:
           cache: use
 
       - name: Exercise Windows desktop release build
-        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true'
+        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true' || steps.saved-build.outputs.missing == 'true'
         uses: ./.github/actions/desktop-windows-build
         with:
           dry-run: "true"
@@ -6849,12 +6870,12 @@ jobs:
           script-path: ${{ github.workspace }}/scripts/desktop-release-step.ts
 
       - name: Check the executable delay-loads the Vulkan loader
-        if: matrix.target == 'x86_64-pc-windows-msvc' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true')
+        if: matrix.target == 'x86_64-pc-windows-msvc' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true' || steps.saved-build.outputs.missing == 'true')
         shell: pwsh
         run: ./scripts/ci/check-windows-delay-load.ps1 -Executable apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/stella-desktop.exe
 
-      # A reused receipt skips the restore and builds nothing to save.
       - name: Save Rust dependencies and build artifacts
+        id: rust-save
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -6864,6 +6885,24 @@ jobs:
             ~/.cargo/git/db
             apps/desktop/src-tauri/target
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+
+      # A changed Cargo.lock leaves two sets of Rust builds, more than the cache
+      # limit holds; the list shows whether GitHub drops the old set first.
+      - name: Report the cache room after a lockfile change
+        if: steps.rust-save.outcome == 'success' && steps.rust-cache.outputs.cache-matched-key != ''
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/caches?sort=size_in_bytes&direction=desc&per_page=100" --jq '
+            .actions_caches
+            | (map(.size_in_bytes) | add / 1048576 | floor) as $total
+            | (if $total > 10240
+              then "::warning title=cache-room::The Rust builds of a new Cargo.lock joined the old ones: the 100 largest caches take \($total) of 10240 MiB."
+              else empty end),
+              (.[:15][] | "\(.size_in_bytes / 1048576 | floor) MiB, read \(.last_accessed_at), \(.ref), \(.key)")'
 
       - name: Upload successful queue dry-run receipt
         if: success() && github.event_name == 'merge_group' && steps.receipt.outcome == 'success' && steps.receipt.outputs.key != ''
@@ -6921,12 +6960,16 @@ jobs:
 
       - *native_workflow_actions_retry
 
-      - *setup_bun_package_json
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          bun-version-file: package.json
+          executable-cache: warm
+          install-cache: none
 
       - name: Install scripts workspace dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts","--filter","@stll/agent-engine..."]'
           log-file: "${{ runner.temp }}/bun-install/scripts.log"
         env:
@@ -6971,7 +7014,6 @@ jobs:
       - name: Install dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scan-engine","--filter","stella"]'
           log-file: "${{ runner.temp }}/bun-install/scan-engine-wasm.log"
         env:
@@ -7213,9 +7255,11 @@ jobs:
 
       - name: Setup Bun for the desktop transport smoke
         if: matrix.os == 'macos'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          bun-version-file: "package.json"
+          bun-version-file: package.json
+          executable-cache: warm
+          install-cache: none
 
       # The crate fetch above unpacked the cited crates' sources; this script
       # imports no packages, so it runs before any install.
@@ -7227,7 +7271,6 @@ jobs:
         if: matrix.os == 'macos'
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/api"]'
         env:
           NPM_TOKEN: ""

@@ -287,6 +287,14 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
         class: "advisory",
         owner: "ci",
       },
+      "Check that main still has the Rust build cache": {
+        class: "advisory",
+        owner: "ci",
+      },
+      "Report the cache room after a lockfile change": {
+        class: "advisory",
+        owner: "ci",
+      },
       "Upload successful queue dry-run receipt": {
         class: "advisory",
         owner: "ci",
