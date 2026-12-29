@@ -245,6 +245,8 @@
     "noLabel": "بلا تسمية",
     "peopleInDocument": "{count, plural, zero {لا أحد في المستند} one {شخص واحد في المستند} two {شخصان في المستند} few {# أشخاص في المستند} many {# شخصًا في المستند} other {# شخص في المستند}}",
     "recoveryDraftExpiry": "نزّل نسخة قبل {expiresAt}.",
+    "recoveryDraftKeptUntil": "متاحة حتى {keptUntil}",
+    "recoveryDraftSavedAt": "حُفظت في {savedAt}",
     "recoveryDraftStartedFrom": "بدأت من الإصدار {version, number}",
     "recoveryDrafts": "المسودات المحفوظة",
     "recoveryDraftsEmpty": "لا توجد مسودات محفوظة لك في هذا الملف القانوني.",

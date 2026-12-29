@@ -245,6 +245,8 @@
     "noLabel": "Bez označení",
     "peopleInDocument": "{count, plural, one {V dokumentu je # člověk} few {V dokumentu jsou # lidé} many {V dokumentu je # člověka} other {V dokumentu je # lidí}}",
     "recoveryDraftExpiry": "Kopii si můžete stáhnout do {expiresAt}.",
+    "recoveryDraftKeptUntil": "K dispozici do {keptUntil}",
+    "recoveryDraftSavedAt": "Uloženo {savedAt}",
     "recoveryDraftStartedFrom": "Vychází z verze {version, number}",
     "recoveryDrafts": "Uložené koncepty",
     "recoveryDraftsEmpty": "V tomto spisu pro vás nejsou žádné uložené koncepty.",

@@ -245,6 +245,8 @@
     "noLabel": "Sin etiqueta",
     "peopleInDocument": "{count, plural, one {# persona en el documento} many {# de personas en el documento} other {# personas en el documento}}",
     "recoveryDraftExpiry": "Descarga una copia antes del {expiresAt}.",
+    "recoveryDraftKeptUntil": "Disponible hasta el {keptUntil}",
+    "recoveryDraftSavedAt": "Guardado el {savedAt}",
     "recoveryDraftStartedFrom": "Creado a partir de la versión {version, number}",
     "recoveryDrafts": "Borradores guardados",
     "recoveryDraftsEmpty": "No hay borradores guardados para ti en este asunto.",

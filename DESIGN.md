@@ -486,7 +486,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ListItemMedia` `variant`: `icon`, `initial`
 - `ListItemSkeleton` `trailing`: `text`
 - `ListItemStatus` `tone`: `destructive`, `neutral`, `success`, `warning`
-- `ListItemTitle` `variant`: `name`, `statement`
+- `ListItemTitle` `variant`: `control`, `name`, `statement`
 - `Loader` `animation`: `none`, `spin`
 - `Loader` `size`: `lg`, `md`, `sm`
 - `Loader` `variant`: `decorative`, `status`

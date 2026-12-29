@@ -1184,7 +1184,7 @@
         },
         "draftKept": {
           "description": "Quand quelqu’un supprime le document ou la version que vous modifiiez et que votre brouillon enregistré est conservé.",
-          "title": "Brouillons conservés"
+          "title": "Brouillons enregistrés"
         },
         "inboundEmailRefused": {
           "description": "Quand un e-mail envoyé à un dossier n’a pas été classé.",

@@ -245,6 +245,8 @@
     "noLabel": "Aucun libellé",
     "peopleInDocument": "{count, plural, one {# personne dans le document} many {# de personnes dans le document} other {# personnes dans le document}}",
     "recoveryDraftExpiry": "Téléchargez une copie avant le {expiresAt}.",
+    "recoveryDraftKeptUntil": "Conservé jusqu’au {keptUntil}",
+    "recoveryDraftSavedAt": "Enregistré le {savedAt}",
     "recoveryDraftStartedFrom": "Créé à partir de la version {version, number}",
     "recoveryDrafts": "Brouillons enregistrés",
     "recoveryDraftsEmpty": "Aucun brouillon enregistré pour vous dans ce dossier.",

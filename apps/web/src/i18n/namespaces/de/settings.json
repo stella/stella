@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "Wenn jemand das Dokument oder die Version löscht, die Sie bearbeitet haben, und Ihr gespeicherter Entwurf erhalten bleibt.",
-          "title": "Aufbewahrte Entwürfe"
+          "title": "Gespeicherte Entwürfe"
         },
         "inboundEmailRefused": {
           "description": "Wenn eine an eine Akte gesendete E-Mail nicht abgelegt wurde.",

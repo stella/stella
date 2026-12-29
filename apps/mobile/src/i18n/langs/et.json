@@ -1184,7 +1184,7 @@
         },
         "draftKept": {
           "description": "Kui keegi kustutab dokumendi või versiooni, mida te muutsite, ja teie salvestatud mustand säilib.",
-          "title": "Säilitatud mustandid"
+          "title": "Salvestatud mustandid"
         },
         "inboundEmailRefused": {
           "description": "Kui toimikusse saadetud e-kirja ei salvestatud.",

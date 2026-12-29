@@ -245,6 +245,8 @@
     "noLabel": "Sem rótulo",
     "peopleInDocument": "{count, plural, one {# pessoa no documento} many {# de pessoas no documento} other {# pessoas no documento}}",
     "recoveryDraftExpiry": "Baixe uma cópia até {expiresAt}.",
+    "recoveryDraftKeptUntil": "Mantido até {keptUntil}",
+    "recoveryDraftSavedAt": "Salvo em {savedAt}",
     "recoveryDraftStartedFrom": "Criado a partir da versão {version, number}",
     "recoveryDrafts": "Rascunhos salvos",
     "recoveryDraftsEmpty": "Não há rascunhos salvos para você neste caso.",

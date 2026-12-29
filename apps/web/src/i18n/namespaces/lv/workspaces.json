@@ -245,6 +245,8 @@
     "noLabel": "Nav apzīmējuma",
     "peopleInDocument": "{count, plural, zero {Dokumentā ir # cilvēku} one {Dokumentā ir # cilvēks} other {Dokumentā ir # cilvēki}}",
     "recoveryDraftExpiry": "Kopiju var lejupielādēt līdz {expiresAt}.",
+    "recoveryDraftKeptUntil": "Pieejams līdz {keptUntil}",
+    "recoveryDraftSavedAt": "Saglabāts {savedAt}",
     "recoveryDraftStartedFrom": "Sākts no {version, number}. versijas",
     "recoveryDrafts": "Saglabātie melnraksti",
     "recoveryDraftsEmpty": "Šajā lietā jums nav saglabātu melnrakstu.",
