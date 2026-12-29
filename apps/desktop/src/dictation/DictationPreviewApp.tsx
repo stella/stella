@@ -63,6 +63,7 @@ export type PreviewSnapshot = {
   noSoundDevice: string | null;
   menuOpen: boolean;
   microphoneFailed: boolean;
+  activeChoice: string | null;
   /** A long dictation's first cancel asks for a second. */
   cancel: CancelPrompt;
   /** Whether Escape skips the cleanup that runs. */
@@ -81,6 +82,7 @@ const HIDDEN: PreviewSnapshot = {
   noSoundDevice: null,
   menuOpen: false,
   microphoneFailed: false,
+  activeChoice: null,
   cancel: CANCEL_PROMPTS.hidden,
   skipKey: SKIP_KEYS.notTaken,
 };
@@ -95,6 +97,8 @@ const isSkipKey = (value: unknown): value is SkipKey =>
   Object.keys(SKIP_KEYS).includes(String(value));
 
 const hasMicrophoneState = (value: object) =>
+  "activeChoice" in value &&
+  (value.activeChoice === null || typeof value.activeChoice === "string") &&
   "menuOpen" in value &&
   typeof value.menuOpen === "boolean" &&
   "microphoneFailed" in value &&

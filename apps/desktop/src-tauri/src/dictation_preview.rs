@@ -107,6 +107,7 @@ pub struct PreviewSnapshot {
   pub floating: bool,
   pub menu_open: bool,
   pub microphone_failed: bool,
+  pub active_choice: Option<String>,
   pub id: Option<DictationId>,
   pub paused: bool,
   pub icon: Option<String>,
@@ -217,6 +218,7 @@ impl Preview {
       return false;
     }
     if device.is_none() {
+      self.snapshot.active_choice = None;
       self.snapshot.menu_open = false;
       self.snapshot.microphone_failed = false;
       self.switching = false;
@@ -670,9 +672,18 @@ pub fn start(
 pub(crate) fn no_sound(
   app: &AppHandle,
   device: Option<String>,
+  active_choice: Option<String>,
   cancelled: &AtomicBool,
 ) {
-  apply(app, |preview| preview.no_sound_unless(device, cancelled));
+  apply(app, |preview| {
+    if !preview.no_sound_unless(device, cancelled) {
+      return false;
+    }
+    if preview.snapshot.no_sound_device.is_some() {
+      preview.snapshot.active_choice = active_choice;
+    }
+    true
+  });
 }
 
 /// Shows `text` unless its dictation was cancelled. Checked under the lock

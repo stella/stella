@@ -56,6 +56,7 @@ const openPanel = (first: Snapshot) => {
             paused: false,
             menuOpen: false,
             microphoneFailed: false,
+            activeChoice: null,
             icon: null,
             id: null,
             noSoundDevice: null,

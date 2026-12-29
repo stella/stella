@@ -33,6 +33,7 @@ type Snapshot = {
   paused?: boolean;
   menuOpen?: boolean;
   microphoneFailed?: boolean;
+  activeChoice?: string;
   icon?: string;
   noSoundDevice?: string;
   stage: PreviewStage;
@@ -55,6 +56,7 @@ const answered = (snapshot: Snapshot) => ({
   paused: false,
   menuOpen: false,
   microphoneFailed: false,
+  activeChoice: null,
   icon: null,
   id: null,
   noSoundDevice: null,
@@ -548,6 +550,7 @@ test("dragging from the waveform reports screen deltas and releases capture in R
 const silentHold = {
   ...floating,
   stage: "listening",
+  activeChoice: INPUTS.chosen,
   noSoundDevice: "AirPods Pro 3",
 } as const satisfies Snapshot;
 
@@ -604,6 +607,7 @@ test("a held warning accepts microphone clicks and returns to click-through afte
       global: INPUTS_GLOBAL,
       inputs: {
         ...INPUTS,
+        chosen: null,
         defaultName: usb.name,
         devices: [
           ...INPUTS.devices.filter(({ id }) => id === INPUTS.chosen),
@@ -614,6 +618,9 @@ test("a held warning accepts microphone clicks and returns to click-through afte
   );
   const connected = menu.getByRole("button", { name: usb.name, exact: true });
   await expect(connected).toBeVisible();
+  await expect(menu.getByRole("button", { pressed: true })).toContainText(
+    "AirPods Pro 3",
+  );
   await expect(menu.getByText("Built-in Microphone")).toHaveCount(0);
   await connected.hover();
   await expect(

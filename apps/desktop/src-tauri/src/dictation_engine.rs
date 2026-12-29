@@ -2331,6 +2331,10 @@ fn capture(
   };
   let started = Instant::now();
   let mut startup = Startup::default();
+  // Settings may change independently while this stream is open.
+  let mut active_choice = choice
+    .filter(|_| opened.missing.is_none())
+    .map(|choice| choice.id.clone());
   keep_capturing(
     stream,
     &opened.tape,
@@ -2360,6 +2364,7 @@ fn capture(
           device.as_deref(),
         );
         if switched {
+          active_choice = device;
           *generation += 1;
           startup = Startup::default();
         }
@@ -2410,6 +2415,7 @@ fn capture(
                   |input| input.name.clone(),
                 )
               }),
+              active_choice.clone(),
               cancelled,
             )
           }

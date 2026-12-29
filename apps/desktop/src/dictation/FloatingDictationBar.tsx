@@ -9,10 +9,7 @@ import { AppWindowIcon, CheckIcon, ChevronDownIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { ClipboardSourceIcon } from "../clipboard/ClipboardSourceIcon";
-import {
-  microphoneChoice,
-  selectedMicrophone,
-} from "../mainview/dictation-microphone";
+import { microphoneChoice } from "../mainview/dictation-microphone";
 import { useMicrophones } from "../mainview/use-microphones";
 import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
 import type { PreviewSnapshot } from "./DictationPreviewApp";
@@ -57,7 +54,11 @@ export const FloatingDictationBar = ({
   return (
     <>
       {menuOpen && warning ? (
-        <MicrophoneMenu id={id} microphones={microphones} />
+        <MicrophoneMenu
+          id={id}
+          activeChoice={snapshot.activeChoice}
+          microphones={microphones}
+        />
       ) : (
         <PreviewMessage snapshot={snapshot} />
       )}
@@ -193,8 +194,12 @@ export const FloatingDictationBar = ({
 
 const MicrophoneMenu = ({
   id,
+  activeChoice,
   microphones,
-}: Pick<FloatingDictationBarProps, "microphones"> & { id: number }) => {
+}: Pick<FloatingDictationBarProps, "microphones"> & {
+  id: number;
+  activeChoice: string | null;
+}) => {
   const t = useTranslations("dictation");
   const { snapshot, options, failed } = useMicrophones({
     telemetryWindow: DESKTOP_TELEMETRY_WINDOWS.main,
@@ -213,7 +218,7 @@ const MicrophoneMenu = ({
       {failed ? <p role="status">{t("preview.listFailed")}</p> : null}
       {snapshot && !failed
         ? options.map((option) => {
-            const checked = option.id === selectedMicrophone(snapshot);
+            const checked = microphoneChoice(option.id) === activeChoice;
             return (
               <Button
                 key={option.id}

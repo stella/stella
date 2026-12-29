@@ -88,10 +88,9 @@ export const useMicrophones = ({
     };
   }, [active, pendingChoice, read, refresh, telemetryWindow]);
 
-  const defaultLabel =
-    snapshot === null || snapshot.defaultName === null
-      ? t("systemDefault")
-      : t("systemDefaultNamed", { name: snapshot.defaultName });
+  const defaultLabel = !snapshot?.defaultName
+    ? t("systemDefault")
+    : t("systemDefaultNamed", { name: snapshot.defaultName });
   const options =
     snapshot === null
       ? []
