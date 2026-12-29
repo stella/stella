@@ -15,6 +15,7 @@ type Destination =
     }
   | { kind: "template" | "chat" | "report"; id: string };
 export type DownloadQuestion = {
+  id: number;
   batchName: string | null;
   report: Extract<DownloadReport, { status: "checked" }>;
   target: DesktopOpenTarget | null;
@@ -37,6 +38,7 @@ export const createDownloadVisit = (
   let visible: DownloadQuestion | null = null;
   let visibleName = "";
   let waiting = 0;
+  let sequence = 0;
   let batch = false;
   let cancel: (() => void) | undefined;
   let live = true;
@@ -70,7 +72,9 @@ export const createDownloadVisit = (
     };
     if (report.status === "checked") {
       visibleName = fileName;
+      sequence++;
       visible = {
+        id: sequence,
         report,
         target,
         answer: answer.resolve,

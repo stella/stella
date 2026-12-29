@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
@@ -11,6 +13,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { containedHandler } from "@stll/ui/use-contained-handler";
 
 import { useDesktopFileOpen } from "@/components/inspector/use-desktop-file-open";
 import {
@@ -83,6 +86,8 @@ export const WordDownloadQuestion = ({
 }) => {
   const t = useTranslations("workspaces.files");
   const { report, answer, target } = question;
+  const popup = useRef<HTMLDivElement>(null);
+  const wordButton = useRef<HTMLButtonElement>(null);
   const gate = useDesktopActionGate("edit-file");
   const { open, isOpening } = useDesktopFileOpen(target);
   const download = (
@@ -94,14 +99,15 @@ export const WordDownloadQuestion = ({
     <CapabilityAction action={{ capability: "desktop" }} surface="control">
       {(props) => (
         <Button
+          ref={wordButton}
           disabled={isOpening}
           disabledReason={t("wordDownload.open")}
-          onClick={() =>
+          onClick={containedHandler(wordButton, () =>
             gate.run(() => {
               detached(open(), "word-download.open");
               answer(false);
-            })
-          }
+            }),
+          )}
           {...props}
         >
           {t("wordDownload.open")}
@@ -119,7 +125,17 @@ export const WordDownloadQuestion = ({
           }
         }}
       >
-        <DialogPopup className="max-w-lg">
+        <DialogPopup
+          ref={popup}
+          initialFocus={() => {
+            const button = wordButton.current;
+            return button &&
+              !button.disabled &&
+              button.getAttribute("aria-disabled") !== "true"
+              ? button
+              : popup.current;
+          }}
+        >
           <FindingsHeader report={report} batchName={question.batchName} />
           <DialogFooter>
             <DecisionBar

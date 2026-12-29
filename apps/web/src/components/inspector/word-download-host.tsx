@@ -31,7 +31,7 @@ export const WordDownloadHost = () => {
   useMountLayoutEffect(() => registerDownloadVisit(show, warn));
   return question ? (
     <Suspense fallback={null}>
-      <Prompt question={question} />
+      <Prompt key={question.id} question={question} />
     </Suspense>
   ) : null;
 };

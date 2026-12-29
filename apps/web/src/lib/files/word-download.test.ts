@@ -208,11 +208,13 @@ test("a waiting report names both files without opening two questions", async ()
   const named = await ask();
   expect(named.batchName).toBe(name);
   expect(named.answer).toBe(first.answer);
+  expect(named.id).toBe(first.id);
   expect(prompts).toHaveLength(2);
   named.answer(false);
   expect(await a).toBe(false);
   const report = await ask();
   expect(report.batchName).toBe("Report.docx");
+  expect(report.id).not.toBe(named.id);
   report.answer(true);
   expect(await b).toBe(true);
   expect(saved).toEqual([doc]);
