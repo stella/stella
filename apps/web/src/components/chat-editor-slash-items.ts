@@ -121,6 +121,7 @@ const isOfferedInChat = (
   unavailableSkillIds !== undefined && !unavailableSkillIds.has(skillId);
 
 type BuildChatSlashItemsInput = {
+  catalog?: SkillChipCatalog;
   skillPages: readonly SlashSkillPage[] | undefined;
   unavailableSkillIds: UnavailableSkillIds;
   /**
@@ -150,6 +151,7 @@ export const skillPagesInCatalog = <Row extends SlashSkillRow>(
       }));
 
 export const buildChatSlashItems = ({
+  catalog = SKILL_CHIP_CATALOG.caller,
   skillPages,
   unavailableSkillIds,
   reservedCommands = null,
@@ -164,7 +166,11 @@ export const buildChatSlashItems = ({
   const {
     visibleRows: installedSkillRows,
     shadowSlugs: enabledInstalledSlugs,
-  } = getChatVisibleInstalledSkillRows(skillPages, unavailableSkillIds);
+  } = getChatVisibleInstalledSkillRows(
+    skillPages && skillPagesForChips(skillPages, catalog),
+    unavailableSkillIds,
+    catalog,
+  );
   const firstSkillPage = skillPages?.at(0);
   const builtInSkillRows = firstSkillPage
     ? firstSkillPage.builtIn.filter(
@@ -231,6 +237,7 @@ export const suggestedSkillsFromPages = (
 const getChatVisibleInstalledSkillRows = <Row extends SlashSkillRow>(
   skillPages: readonly { installed: readonly Row[] }[] | undefined,
   unavailableSkillIds: UnavailableSkillIds,
+  catalog: SkillChipCatalog = SKILL_CHIP_CATALOG.caller,
 ) => {
   const installedRows = skillPages?.flatMap((page) => page.installed) ?? [];
   const visibleRows: Row[] = [];
@@ -242,7 +249,12 @@ const getChatVisibleInstalledSkillRows = <Row extends SlashSkillRow>(
   const chatVisibleEnabled = installedRows
     .filter((row) => row.enabled)
     .toSorted(compareSkillMenuPosition)
-    .slice(0, AGENT_SKILLS_CHAT_METADATA_MAX);
+    .slice(
+      0,
+      catalog === SKILL_CHIP_CATALOG.team
+        ? undefined
+        : AGENT_SKILLS_CHAT_METADATA_MAX,
+    );
   // The resolver picks the first slug even if this chat cannot run it.
   for (const row of chatVisibleEnabled) {
     if (shadowSlugs.has(row.slug)) {

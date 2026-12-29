@@ -87,7 +87,12 @@ export const fileOverlaySkillDocument = ({
 };
 
 /** The availability request for one composer's chat. */
-export type ChatSkillAvailabilityQuery = {
+export type SkillAvailabilityQuery =
+  | ChatSkillAvailabilityQuery
+  | { promptCatalog: "caller" }
+  | { promptCatalog: "team"; workspaceId: SafeId<"workspace"> };
+
+type ChatSkillAvailabilityQuery = {
   anonymized: boolean;
   browserExtension: boolean;
   contextMatterIds?: SafeId<"workspace">[];
@@ -283,23 +288,30 @@ export const slashItemSkillId = (item: SlashItem): string | null => {
 
 /** Stable query-key part for one chat's availability. */
 export const chatSkillAvailabilityKey = (
-  query: ChatSkillAvailabilityQuery | undefined,
-): readonly unknown[] =>
-  query === undefined
-    ? ["widest"]
-    : [
-        "chat",
-        query.anonymized,
-        query.browserExtension,
-        query.webSearch,
-        query.contextMatterIds ?? null,
-        query.document ?? null,
-        query.documentId ?? null,
-        query.editApplyMode ?? null,
-        query.fileFieldId ?? null,
-        query.workspaceId ?? null,
-        query.threadId ?? null,
-      ];
+  query: SkillAvailabilityQuery | undefined,
+): readonly unknown[] => {
+  if (query === undefined) {
+    return ["widest"];
+  }
+  if ("promptCatalog" in query) {
+    return query.promptCatalog === "team"
+      ? ["property", query.workspaceId]
+      : ["template"];
+  }
+  return [
+    "chat",
+    query.anonymized,
+    query.browserExtension,
+    query.webSearch,
+    query.contextMatterIds ?? null,
+    query.document ?? null,
+    query.documentId ?? null,
+    query.editApplyMode ?? null,
+    query.fileFieldId ?? null,
+    query.workspaceId ?? null,
+    query.threadId ?? null,
+  ];
+};
 
 /**
  * Whether the chat's next send can use the browser: the extension is

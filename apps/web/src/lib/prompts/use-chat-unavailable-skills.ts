@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 
-import type { UnavailableSkillIds } from "@/components/chat-editor-slash-items";
 import { useBrowserExtensionState } from "@/features/chat/browser-control/browser-extension-bridge";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { useOptionalChatAnonymized } from "@/lib/chat-anonymized-store";
@@ -14,16 +13,11 @@ import {
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
-/**
- * The skills chat cannot offer the caller, keyed by id, with the tools each
- * lacks. Menus leave these out; the tools page says why. `undefined` until
- * the server answers (and when there is no organization), so a menu offers
- * no skill it has not been told chat can finish.
- */
-const useChatUnavailableSkillsResult = (
+/** Missing tools per skill for the tools page, across all chats. */
+export const useChatUnavailableSkills = (
   organizationId: string | undefined,
   userId: string | undefined,
-) => {
+): ReadonlyMap<string, readonly string[]> | undefined => {
   const dataQuery = useQuery({
     ...chatUnavailableSkillsOptions(
       organizationId ?? "",
@@ -33,46 +27,15 @@ const useChatUnavailableSkillsResult = (
   });
   const dataView = queryView(dataQuery);
   useQueryViewError(dataView, "useChatUnavailableSkills:query");
-  return {
-    unavailable:
-      dataView.type === "items" && dataView.refetchError === undefined
-        ? dataView.items.unavailable
-        : undefined,
-    pending: dataView.type === "pending",
-  };
-};
-
-export const useChatUnavailableSkills = (
-  organizationId: string | undefined,
-  userId: string | undefined,
-): ReadonlyMap<string, readonly string[]> | undefined => {
-  const { unavailable } = useChatUnavailableSkillsResult(
-    organizationId,
-    userId,
+  if (dataView.type !== "items" || dataView.refetchError !== undefined) {
+    return undefined;
+  }
+  return new Map(
+    dataView.items.unavailable.map(({ missingTools, skillId }) => [
+      skillId,
+      missingTools,
+    ]),
   );
-  return unavailable === undefined
-    ? undefined
-    : new Map(
-        unavailable.map(({ missingTools, skillId }) => [skillId, missingTools]),
-      );
-};
-
-/** The ids of {@link useChatUnavailableSkills}, as the slash menus take them. */
-export const useChatUnavailableSkillIds = (
-  organizationId: string | undefined,
-  userId: string | undefined,
-): { ids: UnavailableSkillIds; pending: boolean } => {
-  const { unavailable, pending } = useChatUnavailableSkillsResult(
-    organizationId,
-    userId,
-  );
-  return {
-    ids:
-      unavailable === undefined
-        ? undefined
-        : new Set(unavailable.map(({ skillId }) => skillId)),
-    pending,
-  };
 };
 
 /**

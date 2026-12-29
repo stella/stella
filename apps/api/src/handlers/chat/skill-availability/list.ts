@@ -32,7 +32,10 @@ import {
   NO_SKILL_BINDING_SCOPE,
   readSkillBindingScope,
 } from "@/api/lib/agent-skills/binding";
-import { boundSkillCatalog } from "@/api/lib/agent-skills/prompt-skill-catalog";
+import {
+  boundSkillCatalog,
+  promptSkillCatalog,
+} from "@/api/lib/agent-skills/prompt-skill-catalog";
 import { anySkillRequiresTools } from "@/api/lib/agent-skills/required-tools";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -68,6 +71,7 @@ const config = {
    * so the request is a POST with the chat in its body.
    */
   body: v.object({
+    promptCatalog: v.optional(v.picklist(["caller", "team"])),
     anonymized: v.optional(v.boolean()),
     browserExtension: v.optional(v.boolean()),
     contextMatterIds: v.optional(
@@ -255,6 +259,75 @@ const readCatalog = async (
   return { binding, installedSkills };
 };
 
+type PromptCatalogOptions = Pick<
+  ReadCatalogOptions,
+  "organizationId" | "userId"
+> & {
+  home: SafeId<"workspace"> | null;
+  promptCatalog: NonNullable<
+    v.InferOutput<typeof config.body>["promptCatalog"]
+  >;
+  safeDb: SafeDb;
+  builtIn: ReturnType<typeof listSkillMetadata>;
+};
+
+const readPromptCatalog = async ({
+  home,
+  promptCatalog,
+  safeDb,
+  builtIn,
+  organizationId,
+  userId,
+}: PromptCatalogOptions) =>
+  await safeDb(async (tx) => {
+    const { binding, installedSkills } = await readCatalog(tx, {
+      home,
+      threadId: undefined,
+      contextMatterIds: [],
+      organizationId,
+      userId,
+    });
+    const rows = promptSkillCatalog({
+      catalog: promptCatalog,
+      binding,
+      installed: installedSkills,
+      builtIn,
+    });
+    return {
+      ...formatAvailabilityResponse(new Map()),
+      catalogIds: rows.map((row) => row.id),
+      outsideBinding: [],
+    };
+  });
+
+const validateRequest = (body: v.InferOutput<typeof config.body>) => {
+  if (body.promptCatalog !== undefined) {
+    if (
+      Object.keys(body).some(
+        (key) => key !== "promptCatalog" && key !== "workspaceId",
+      )
+    ) {
+      return "Prompt catalogs do not take chat settings";
+    }
+    return undefined;
+  }
+  const switches = [body.anonymized, body.browserExtension, body.webSearch];
+  // Any field names the composer's chat; none asks about the widest.
+  const asksAboutChat = Object.keys(body).length > 0;
+  if (asksAboutChat && switches.includes(undefined)) {
+    return "anonymized, browserExtension and webSearch go together";
+  }
+  const opensFile = body.document === CHAT_SKILL_DOCUMENT.file;
+  if (opensFile !== (body.documentId !== undefined)) {
+    return "documentId goes with document=file, and only with it";
+  }
+  if (!opensFile && body.fileFieldId !== undefined) {
+    return "fileFieldId goes with document=file only";
+  }
+
+  return undefined;
+};
+
 export const createListUnavailableChatSkills = ({
   listBuiltInSkills = listSkillMetadata,
   loadWebSearchProviders,
@@ -275,24 +348,11 @@ export const createListUnavailableChatSkills = ({
       session,
       user,
     }) {
-      const switches = [body.anonymized, body.browserExtension, body.webSearch];
-      // Any field names the composer's chat; none asks about the widest.
+      const invalid = validateRequest(body);
+      if (invalid !== undefined) {
+        return badRequest(invalid);
+      }
       const asksAboutChat = Object.keys(body).length > 0;
-      if (asksAboutChat && switches.includes(undefined)) {
-        return badRequest(
-          "anonymized, browserExtension and webSearch go together",
-        );
-      }
-      const opensFile = body.document === CHAT_SKILL_DOCUMENT.file;
-      if (opensFile !== (body.documentId !== undefined)) {
-        return badRequest(
-          "documentId goes with document=file, and only with it",
-        );
-      }
-      if (!opensFile && body.fileFieldId !== undefined) {
-        return badRequest("fileFieldId goes with document=file only");
-      }
-
       let chatContext: ChatSkillContext | undefined;
       let prefetchedWorkspaces: readonly AccessibleWorkspace[] | undefined;
       if (asksAboutChat) {
@@ -303,6 +363,20 @@ export const createListUnavailableChatSkills = ({
         });
         const workspaceId =
           scope.scope === "workspace" ? scope.workspaceId : null;
+        const { promptCatalog } = body;
+        if (promptCatalog !== undefined) {
+          if ((promptCatalog === "team") !== (workspaceId !== null)) {
+            return badRequest("Only a team property prompt takes a matter");
+          }
+          return await readPromptCatalog({
+            home: workspaceId,
+            promptCatalog,
+            safeDb,
+            builtIn: listBuiltInSkills(),
+            organizationId: session.activeOrganizationId,
+            userId: user.id,
+          });
+        }
         const { contextMatterIds = [], documentId } = body;
         if (documentId !== undefined || contextMatterIds.length > 0) {
           prefetchedWorkspaces = yield* Result.await(

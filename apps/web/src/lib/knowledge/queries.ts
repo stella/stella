@@ -22,7 +22,7 @@ import { visitCursorPages } from "@/lib/infinite-query";
 import { memberKnowledgeKeys } from "@/lib/knowledge/knowledge-cache";
 import {
   chatSkillAvailabilityKey,
-  type ChatSkillAvailabilityQuery,
+  type SkillAvailabilityQuery,
 } from "@/lib/prompts/chat-skill-availability.logic";
 import type { QueryOptionsInput } from "@/lib/react-query";
 import {
@@ -173,7 +173,7 @@ export const knowledgeKeys = {
     chatUnavailable: (
       organizationId: string,
       userId: string,
-      chat?: ChatSkillAvailabilityQuery,
+      chat?: SkillAvailabilityQuery,
     ) => [
       ...knowledgeKeys.skills.user(organizationId, userId),
       "chat-unavailable",
@@ -1139,7 +1139,7 @@ export const skillsOptions = (organizationId: string, userId: string) =>
 export const chatUnavailableSkillsOptions = (
   organizationId: string,
   userId: string,
-  chat?: ChatSkillAvailabilityQuery,
+  chat?: SkillAvailabilityQuery,
 ) =>
   resourceQueryOptions(
     queryOptions({

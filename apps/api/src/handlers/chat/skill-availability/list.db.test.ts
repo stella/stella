@@ -22,7 +22,12 @@ import { WEB_SEARCH_TOOL_NAME } from "@/api/handlers/chat/tools/web-search-tools
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
+import {
+  maybeSkillTools,
+  promptWithLinkedSkills,
+} from "@/api/lib/docx/ai-skill-tools";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { insertTestSkill } from "@/api/tests/helpers/agent-skill-db";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -460,4 +465,90 @@ describe("built-in skills are decided beside installed ones", () => {
       expect((await unavailableIds()).has(name)).toBe(true);
     });
   });
+});
+
+test("template prompts offer precisely the unbound methods the field reader can load", async () => {
+  const identity = { organizationId: ids.orgA, userId: ids.userA1 };
+  const sharedSlug = `shared-${RUN}`;
+  const team = await insertTestSkill(testDb, {
+    ...identity,
+    scope: "team",
+    slug: sharedSlug,
+    body: "Shared method",
+  });
+  const shadowed = await insertTestSkill(testDb, {
+    ...identity,
+    scope: "team",
+    slug: SKILL.plain.slug,
+    body: "Shadowed method",
+  });
+  const matterBound = await insertTestSkill(testDb, {
+    ...identity,
+    slug: sharedSlug,
+    binding: { boundWorkspaceId: ids.wsA1, boundClientId: null },
+  });
+  const clientBound = await insertTestSkill(testDb, {
+    ...identity,
+    scope: "team",
+    binding: { boundClientId: ids.contactA, boundWorkspaceId: null },
+  });
+  const elsewhere = await insertTestSkill(testDb, {
+    ...identity,
+    scope: "team",
+    binding: { boundWorkspaceId: ids.wsA2, boundClientId: null },
+  });
+  try {
+    const result = await call({ query: { promptCatalog: "caller" } });
+    if ("code" in result) {
+      throw new TypeError(`expected prompt catalog, got ${result.code}`);
+    }
+    const property = await call({
+      query: { promptCatalog: "team", workspaceId: ids.wsA1 },
+    });
+    if ("code" in property) {
+      throw new TypeError(`expected team catalog, got ${property.code}`);
+    }
+    expect(new Set(property.catalogIds)).toEqual(
+      new Set([team, shadowed, clientBound]),
+    );
+    expect(
+      await call({ query: { promptCatalog: "team", workspaceId: ids.wsA2 } }),
+    ).toMatchObject({ code: 404 });
+    const expected = new Map([
+      [team, { slug: sharedSlug, body: "Shared method" }],
+      [
+        skillIds.get("plain"),
+        { slug: SKILL.plain.slug, body: `Follow ${SKILL.plain.slug}.` },
+      ],
+    ]);
+    const offered = new Set(result.catalogIds);
+    expect(offered).toEqual(new Set(expected.keys()));
+    for (const [id, { slug, body }] of expected) {
+      expect(id).toBeDefined();
+      const instruction = `[Apply](#stella-skill-ref=${slug})`;
+      const skillContext = { ...identity, safeDb };
+      const read = await promptWithLinkedSkills({
+        instruction,
+        prompt: "Draft",
+        system: undefined,
+        skillContext,
+      });
+      expect(read.unwrap().prompt).toContain(body);
+      expect(
+        (await maybeSkillTools(instruction, skillContext)).unwrap(),
+      ).toBeDefined();
+    }
+  } finally {
+    await testDb
+      .delete(agentSkills)
+      .where(
+        inArray(agentSkills.id, [
+          team,
+          shadowed,
+          matterBound,
+          clientBound,
+          elsewhere,
+        ]),
+      );
+  }
 });
