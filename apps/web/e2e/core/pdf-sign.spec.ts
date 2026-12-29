@@ -136,6 +136,7 @@ test(
       .locator("..")
       .getByRole("button", { name: "Sign with stella desktop" })
       .click(ready);
+    await page.getByRole("button", { name: "Zoom in" }).click(ready);
     const placement = page.getByRole("group", { name: "Sign PDF" });
     await placement
       .getByRole("button", { name: "Place on last page" })

@@ -117,24 +117,50 @@ test.describe("selected words of a PDF", () => {
       rotation: 90,
     });
   });
+
+  test("are marked in their place after a zoom", async ({ page, request }) => {
+    const { mark, selectLine } = await openLease({
+      matter: created(workspace),
+      page,
+      request,
+    });
+    await selectLine();
+    const { selected, words } = await zoomIn(page);
+    expect(words).toBe(TERM);
+    await mark();
+    expectSamePlace((await settledPlaces(page)).mark, selected);
+
+    const reset = await afterRedraw(page, async () => {
+      await page.getByRole("button", { name: "Reset zoom" }).click();
+    });
+    expectSamePlace(reset.mark, selected);
+  });
 });
 
 const created = (workspace: TestWorkspace | null) =>
   workspace ?? panic("Test workspace was not created");
 
-type ExpectWordsKeptOptions = {
+const zoomIn = async (page: Page) =>
+  await afterRedraw(page, async () => {
+    await page.locator("[data-page-id]").first().hover();
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -300);
+    await page.keyboard.up("Control");
+  });
+
+type OpenLeaseOptions = {
   matter: TestWorkspace;
   page: Page;
   request: APIRequestContext;
   rotation?: 0 | 90;
 };
 
-const expectWordsKept = async ({
+const openLease = async ({
   matter,
   page,
   request,
   rotation = 0,
-}: ExpectWordsKeptOptions) => {
+}: OpenLeaseOptions) => {
   const { entityId, fieldId } = await apiUploadDocx(
     request,
     matter.id,
@@ -161,11 +187,22 @@ const expectWordsKept = async ({
       document.getSelection()?.selectAllChildren(element);
     });
   };
+  const mark = async () => {
+    // A strong zoom may move the words out of view, which hides their bar.
+    await line.scrollIntoViewIfNeeded();
+    await page
+      .getByRole("button", { exact: true, name: "Yellow" })
+      .click({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+    await expect(page.locator("[data-document-mark-id]")).toHaveCount(1);
+  };
+  return { mark, selectLine };
+};
+
+const expectWordsKept = async (options: OpenLeaseOptions) => {
+  const { page } = options;
+  const { mark, selectLine } = await openLease(options);
   await selectLine();
-  await page
-    .getByRole("button", { exact: true, name: "Yellow" })
-    .click({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
-  await expect(page.locator("[data-document-mark-id]")).toHaveCount(1);
+  await mark();
   await selectLine();
 
   const before = await settledPlaces(page);
@@ -173,12 +210,7 @@ const expectWordsKept = async ({
   const narrower = await afterRedraw(page, async () => {
     await page.setViewportSize({ width: 1000, height: 900 });
   });
-  const zoomed = await afterRedraw(page, async () => {
-    await page.locator("[data-page-id]").first().hover();
-    await page.keyboard.down("Control");
-    await page.mouse.wheel(0, -300);
-    await page.keyboard.up("Control");
-  });
+  const zoomed = await zoomIn(page);
   expect(zoomed.drawnWidth).toBeGreaterThan(narrower.drawnWidth * 2);
 
   for (const places of [narrower, zoomed]) {
