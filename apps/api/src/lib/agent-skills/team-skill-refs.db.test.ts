@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import {
@@ -26,7 +33,8 @@ import { resolveTeamSkillRefs, teamSkillRefsMessage } from "./team-skill-refs";
 
 let testDb: TestDatabase;
 let ids: TestIds;
-const skillIds: SafeId<"agentSkill">[] = [];
+const sharedSkillIds: SafeId<"agentSkill">[] = [];
+const caseSkillIds: SafeId<"agentSkill">[] = [];
 const suffix = Bun.randomUUIDv7().slice(-8);
 const TEAM = `team-review-${suffix}`;
 const DISABLED = `disabled-review-${suffix}`;
@@ -50,7 +58,7 @@ beforeAll(async () => {
       slug,
       userId: organizationId === ids.orgA ? ids.userAdmin : ids.userB1,
     });
-    skillIds.push(id);
+    sharedSkillIds.push(id);
     return id;
   };
   await seed(TEAM, "team");
@@ -63,8 +71,19 @@ beforeAll(async () => {
   await seed(OTHER_ORG, "team", ids.orgB);
 });
 
+afterEach(async () => {
+  if (caseSkillIds.length > 0) {
+    await testDb
+      .delete(agentSkills)
+      .where(inArray(agentSkills.id, caseSkillIds));
+    caseSkillIds.length = 0;
+  }
+});
+
 afterAll(async () => {
-  await testDb.delete(agentSkills).where(inArray(agentSkills.id, skillIds));
+  await testDb
+    .delete(agentSkills)
+    .where(inArray(agentSkills.id, sharedSkillIds));
   await releaseRlsFixture();
 });
 
@@ -80,7 +99,7 @@ describe("skill refs in property prompts", () => {
     const tools = `tools-${suffix}`;
     const shadowed = "playbook-builder";
     const shipped = "skill-builder";
-    skillIds.push(
+    caseSkillIds.push(
       await insertTestSkill(testDb, {
         organizationId: ids.orgA,
         userId: ids.userAdmin,
@@ -103,7 +122,7 @@ describe("skill refs in property prompts", () => {
         binding,
         body: `Instructions of ${slug}.`,
       });
-      skillIds.push(id);
+      caseSkillIds.push(id);
       if (slug === tools) {
         await testDb
           .update(agentSkills)
@@ -124,7 +143,7 @@ describe("skill refs in property prompts", () => {
           .where(
             and(
               eq(agentSkills.organizationId, ids.orgA),
-              inArray(agentSkills.id, skillIds),
+              inArray(agentSkills.id, [...sharedSkillIds, ...caseSkillIds]),
             ),
           ),
         // Both shipped skills currently require tools. Exercise a tool-free
@@ -158,7 +177,7 @@ describe("skill refs in property prompts", () => {
       [matter, { boundWorkspaceId: ids.wsA1, boundClientId: null }],
       [client, { boundWorkspaceId: null, boundClientId: ids.contactA }],
     ] as const) {
-      skillIds.push(
+      caseSkillIds.push(
         await insertTestSkill(testDb, {
           organizationId: ids.orgA,
           userId: ids.userAdmin,
