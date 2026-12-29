@@ -51,13 +51,19 @@ export const renderOgCard = async (options: OgCardOptions): Promise<Buffer> => {
   return await new Bun.Image(png).png({ compressionLevel: 9 }).buffer();
 };
 
-let initialized: Promise<void> | null = null;
+declare global {
+  var stllOgCardRenderer: Promise<void> | undefined;
+}
 
-/** The module may be initialised once per process, so every caller shares it. */
+/**
+ * The renderer may be initialised once per process. A site build holds two
+ * copies of this module, the bundled one behind the changelog endpoint and the
+ * one the og-cards integration imports, so the shared promise is global.
+ */
 const initialize = async (): Promise<void> => {
   // Resolved from a directory only the landing app has: the working directory
   // may be the repository root, which does not depend on the renderer.
-  initialized ??= Bun.file(
+  globalThis.stllOgCardRenderer ??= Bun.file(
     Bun.resolveSync(
       "@resvg/resvg-wasm/index_bg.wasm",
       resolveLandingPath("public"),
@@ -65,7 +71,7 @@ const initialize = async (): Promise<void> => {
   )
     .arrayBuffer()
     .then(initWasm);
-  await initialized;
+  await globalThis.stllOgCardRenderer;
 };
 
 /** Frees the renderer's memory by hand: the garbage collector does not see it. */

@@ -25,6 +25,16 @@ describe("Open Graph card rendering", () => {
     OG_CARD_RENDER_TIMEOUT_MS,
   );
 
+  test("two copies of the module share one renderer", async () => {
+    await cardBackground("ltr");
+    const specifier = "./og-card.ts?second-copy";
+    const copy: { cardBackground: typeof cardBackground } = await import(
+      specifier
+    );
+    expect(copy.cardBackground).not.toBe(cardBackground);
+    expect(await copy.cardBackground("ltr")).toBe(await cardBackground("ltr"));
+  });
+
   for (const direction of ["ltr", "rtl"] as const) {
     test(`the wordmark and the start of the words stand on clear ground (${direction})`, async () => {
       // Drawing the background also loads the renderer used below.
