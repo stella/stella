@@ -49,7 +49,10 @@ import {
   useChatEditorExtensionVersion,
   useChatEditorManager,
 } from "@/components/chat-editor-provider";
-import { buildChatSlashItems } from "@/components/chat-editor-slash-items";
+import {
+  buildChatSlashItems,
+  skillPagesInCatalog,
+} from "@/components/chat-editor-slash-items";
 import {
   MENTION_CATEGORY_ORDER,
   MentionIcon,
@@ -739,11 +742,16 @@ export const ComposerSkillsMenu = ({
   const items = useMemo(
     () =>
       buildChatSlashItems({
-        skillPages: data?.pages,
+        skillPages: skillPagesInCatalog(data?.pages, availability?.catalogIds),
         unavailableSkillIds,
         reservedCommands: reservedCommands ?? null,
       }),
-    [reservedCommands, data?.pages, unavailableSkillIds],
+    [
+      reservedCommands,
+      data?.pages,
+      unavailableSkillIds,
+      availability?.catalogIds,
+    ],
   );
 
   const pins = useMatterSkillPins({

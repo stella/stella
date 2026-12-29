@@ -132,6 +132,23 @@ type BuildChatSlashItemsInput = {
   reservedCommands?: ReservedChatCommandContext | null;
 };
 
+/** Never let a partial page claim a slug owned by a later page. */
+export const skillPagesInCatalog = <Row extends SlashSkillRow>(
+  pages:
+    | readonly {
+        builtIn: readonly SlashSkillRow[];
+        installed: readonly Row[];
+      }[]
+    | undefined,
+  catalogIds: ReadonlySet<string> | undefined,
+) =>
+  catalogIds === undefined
+    ? undefined
+    : pages?.map((page) => ({
+        builtIn: page.builtIn.filter((row) => catalogIds.has(row.id)),
+        installed: page.installed.filter((row) => catalogIds.has(row.id)),
+      }));
+
 export const buildChatSlashItems = ({
   skillPages,
   unavailableSkillIds,

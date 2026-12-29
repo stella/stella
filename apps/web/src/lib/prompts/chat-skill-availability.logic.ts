@@ -97,6 +97,7 @@ export type ChatSkillAvailabilityQuery = {
   fileFieldId?: SafeId<"field">;
   webSearch: boolean;
   workspaceId?: SafeId<"workspace">;
+  threadId?: SafeId<"chatThread">;
 };
 
 /**
@@ -141,12 +142,17 @@ export const chatSkillAvailabilityQuery = ({
         }
       : {}),
     ...(threadRef.scope === "workspace"
-      ? { workspaceId: toSafeId<"workspace">(threadRef.workspaceId) }
+      ? {
+          workspaceId: toSafeId<"workspace">(threadRef.workspaceId),
+          threadId: threadRef.threadId,
+        }
       : {}),
   };
 };
 
 type AvailabilityResponse = {
+  outsideBinding: readonly string[];
+  catalogIds: readonly string[];
   unavailable: readonly { skillId: string }[];
   unavailableHere: readonly {
     needs: readonly ChatSkillContextNeed[];
@@ -163,20 +169,27 @@ export type ChatSkillMenuAvailability =
   | {
       blockedHere: ReadonlyMap<string, readonly ChatSkillContextNeed[]>;
       hidden: ReadonlySet<string>;
+      catalogIds: ReadonlySet<string>;
     }
   | undefined;
 
 export const chatSkillMenuAvailability = (
   data: AvailabilityResponse | undefined,
-): ChatSkillMenuAvailability =>
-  data === undefined
-    ? undefined
-    : {
-        blockedHere: new Map(
-          data.unavailableHere.map(({ needs, skillId }) => [skillId, needs]),
-        ),
-        hidden: new Set(data.unavailable.map(({ skillId }) => skillId)),
-      };
+): ChatSkillMenuAvailability => {
+  if (data === undefined) {
+    return undefined;
+  }
+  const outsideBinding = new Set(data.outsideBinding);
+  return {
+    blockedHere: new Map(
+      data.unavailableHere.map(({ needs, skillId }) => [skillId, needs]),
+    ),
+    catalogIds: new Set(
+      data.catalogIds.filter((id) => !outsideBinding.has(id)),
+    ),
+    hidden: new Set(data.unavailable.map(({ skillId }) => skillId)),
+  };
+};
 
 /** The line a disabled skill row shows for the first thing it needs. */
 export const CHAT_SKILL_NEED_MESSAGE_KEY = {
@@ -285,6 +298,7 @@ export const chatSkillAvailabilityKey = (
         query.editApplyMode ?? null,
         query.fileFieldId ?? null,
         query.workspaceId ?? null,
+        query.threadId ?? null,
       ];
 
 /**

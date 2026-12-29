@@ -458,7 +458,12 @@ const serveSavedBuilder = ({
         } satisfies WebApiRoutes["mcp"]["connectors"]["get"]["response"][200]);
       }
       if (pathname.endsWith("/chat/skill-availability")) {
-        return Response.json({ unavailable: [] });
+        return Response.json({
+          unavailable: [],
+          unavailableHere: [],
+          outsideBinding: [],
+          catalogIds: [],
+        });
       }
       // The composer's where chip: this member runs no turns on a computer.
       if (pathname.endsWith("/chat/local-runners")) {

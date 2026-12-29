@@ -68,6 +68,8 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 const RUN = Bun.randomUUIDv7().slice(-12);
 
 const SKILLS = {
+  home: null,
+  client: null,
   browser: "use-browser",
   counterparty: COUNTERPARTY_CHECK_TOOL_NAME,
   matter: "create_matter_document",
@@ -155,12 +157,17 @@ beforeAll(async () => {
       id,
       organizationId: ids.orgA,
       userId: ids.userA1,
-      scope: "private",
+      scope: key === "client" ? "team" : "private",
+      boundWorkspaceId: key === "home" ? ids.wsA1 : null,
+      boundClientId: key === "client" ? ids.contactA : null,
       origin: "authored",
       slug: slugOf(key),
       name: `Parity ${key}`,
       description: `Parity skill ${key}.`,
-      metadata: { [SKILL_REQUIRED_TOOLS_METADATA_KEY]: SKILLS[key] },
+      metadata:
+        SKILLS[key] === null
+          ? {}
+          : { [SKILL_REQUIRED_TOOLS_METADATA_KEY]: SKILLS[key] },
       contentHash: "0".repeat(64),
       body: `Run the ${key} parity step ${RUN}.`,
       enabled: true,
@@ -271,12 +278,27 @@ const menuOffers = async (chat: Chat): Promise<ReadonlySet<string>> => {
       ({ skillId }) => skillId,
     ),
   );
+  for (const id of result.outsideBinding) {
+    withheld.add(id);
+  }
+  const catalog = new Set(result.catalogIds);
+  for (const key of ["home", "client"] as const) {
+    const id = seededSkillIds.at(SKILL_KEYS.indexOf(key));
+    expect(result.outsideBinding.some((excluded) => excluded === id)).toBe(
+      !chat.matter || chat.pinned === true,
+    );
+    expect(result.unavailable.some((row) => row.skillId === id)).toBe(false);
+  }
   return new Set([
     ...SKILL_KEYS.filter((_, index) => {
       const skillId = seededSkillIds.at(index);
-      return skillId !== undefined && !withheld.has(skillId);
+      return (
+        skillId !== undefined && catalog.has(skillId) && !withheld.has(skillId)
+      );
     }),
-    ...BUILT_IN_SLUGS.filter((slug) => !withheld.has(slug)),
+    ...BUILT_IN_SLUGS.filter(
+      (slug) => catalog.has(slug) && !withheld.has(slug),
+    ),
   ]);
 };
 
@@ -420,6 +442,15 @@ const CHATS: readonly (Chat & { name: string })[] = [
     browserExtension: false,
     file: false,
     matter: false,
+    pinned: true,
+    webSearch: false,
+  },
+  {
+    name: "a matter chat drawing on another client's matter",
+    anonymized: false,
+    browserExtension: false,
+    file: false,
+    matter: true,
     pinned: true,
     webSearch: false,
   },

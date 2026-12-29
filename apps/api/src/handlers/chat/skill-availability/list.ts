@@ -13,6 +13,7 @@ import { listSkillMetadata } from "@stll/skills";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { AGENT_SKILL_SCOPES, agentSkills } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import {
   AUTOMATIC_EDIT_BINDING,
   bindAutomaticEdit,
@@ -27,8 +28,12 @@ import {
   resolveCallerChatSkillAvailability,
   skillAvailabilityLoadError,
 } from "@/api/handlers/chat/skill-availability/offered-tools";
+import {
+  NO_SKILL_BINDING_SCOPE,
+  readSkillBindingScope,
+} from "@/api/lib/agent-skills/binding";
+import { boundSkillCatalog } from "@/api/lib/agent-skills/prompt-skill-catalog";
 import { anySkillRequiresTools } from "@/api/lib/agent-skills/required-tools";
-import { resolvesToBuiltInSkill } from "@/api/lib/agent-skills/skills";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
@@ -88,6 +93,7 @@ const config = {
     fileFieldId: v.optional(resourceIdSchema("field")),
     webSearch: v.optional(v.boolean()),
     workspaceId: v.optional(resourceIdSchema("workspace")),
+    threadId: v.optional(resourceIdSchema("chatThread")),
   }),
 } satisfies HandlerConfig;
 
@@ -96,30 +102,6 @@ const VISIBLE_SKILLS_MAX =
 
 const badRequest = (message: string) =>
   Result.err(new HandlerError({ status: 400, message }));
-
-const combineVisibleSkills = (
-  installedSkills: readonly {
-    enabled: boolean;
-    id: string;
-    metadata: Readonly<Record<string, string>> | null;
-    slug: string;
-  }[],
-  builtInSkills: ReturnType<typeof listSkillMetadata>,
-) => {
-  // A built-in is decided under its slug, the id the skill list gives
-  // it, unless an enabled row with that slug shadows it.
-  const enabledInstalledSlugs = new Set(
-    installedSkills.flatMap(({ enabled, slug }) => (enabled ? [slug] : [])),
-  );
-  return [
-    ...installedSkills,
-    ...builtInSkills.flatMap(({ metadata, name }) =>
-      resolvesToBuiltInSkill(name, enabledInstalledSlugs)
-        ? [{ id: name, metadata: metadata ?? null }]
-        : [],
-    ),
-  ];
-};
 
 const formatAvailabilityResponse = (
   availability: ReadonlyMap<string, ChatSkillAvailability>,
@@ -207,6 +189,70 @@ const bindOpenedFile = async ({
       }
     }
   });
+};
+
+type ReadCatalogOptions = {
+  home: SafeId<"workspace"> | null;
+  threadId: SafeId<"chatThread"> | undefined;
+  contextMatterIds: readonly SafeId<"workspace">[];
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+
+const readCatalog = async (
+  tx: Transaction,
+  {
+    home,
+    threadId,
+    contextMatterIds,
+    organizationId,
+    userId,
+  }: ReadCatalogOptions,
+) => {
+  const thread =
+    home !== null && threadId !== undefined
+      ? await tx.query.chatThreads.findFirst({
+          where: {
+            id: { eq: threadId },
+            workspaceId: { eq: home },
+            organizationId: { eq: organizationId },
+            userId: { eq: userId },
+          },
+          columns: { dataWorkspaceIds: true },
+        })
+      : undefined;
+  // As on send, an open file is not a second pinned matter. The
+  // file check above already requires it to belong to the home.
+  const binding =
+    home === null
+      ? NO_SKILL_BINDING_SCOPE
+      : await readSkillBindingScope(tx, home, [
+          ...contextMatterIds,
+          ...(thread?.dataWorkspaceIds ?? []),
+        ]);
+  const installedSkills = await tx
+    .select({
+      boundClientId: agentSkills.boundClientId,
+      boundWorkspaceId: agentSkills.boundWorkspaceId,
+      scope: agentSkills.scope,
+      enabled: agentSkills.enabled,
+      id: agentSkills.id,
+      metadata: agentSkills.metadata,
+      slug: agentSkills.slug,
+    })
+    .from(agentSkills)
+    .where(
+      and(
+        eq(agentSkills.organizationId, organizationId),
+        or(
+          eq(agentSkills.scope, AGENT_SKILL_SCOPES[0]), // "team"
+          eq(agentSkills.userId, userId),
+        ),
+      ),
+    )
+    .limit(VISIBLE_SKILLS_MAX);
+
+  return { binding, installedSkills };
 };
 
 export const createListUnavailableChatSkills = ({
@@ -323,6 +369,7 @@ export const createListUnavailableChatSkills = ({
         };
       }
 
+      const home = chatContext?.workspaceId ?? null;
       const builtInSkills = listBuiltInSkills();
       const workspacesPromise =
         prefetchedWorkspaces === undefined &&
@@ -336,25 +383,29 @@ export const createListUnavailableChatSkills = ({
           : undefined;
       const orgLoad = yield* Result.await(
         safeDb(async (tx) => {
-          const installedSkills = await tx
-            .select({
-              enabled: agentSkills.enabled,
-              id: agentSkills.id,
-              metadata: agentSkills.metadata,
-              slug: agentSkills.slug,
-            })
-            .from(agentSkills)
-            .where(
-              and(
-                eq(agentSkills.organizationId, session.activeOrganizationId),
-                or(
-                  eq(agentSkills.scope, AGENT_SKILL_SCOPES[0]), // "team"
-                  eq(agentSkills.userId, user.id),
-                ),
-              ),
-            )
-            .limit(VISIBLE_SKILLS_MAX);
-          const skills = combineVisibleSkills(installedSkills, builtInSkills);
+          const { binding, installedSkills } = await readCatalog(tx, {
+            home,
+            threadId: body.threadId,
+            contextMatterIds: chatContext?.contextMatterIds ?? [],
+            organizationId: session.activeOrganizationId,
+            userId: user.id,
+          });
+          const catalog = boundSkillCatalog({
+            binding,
+            builtIn: builtInSkills,
+            installed: installedSkills,
+            catalog: "caller",
+          });
+          // Decide every installed row for the tools page, even those outside this chat.
+          const builtIn = catalog.builtIn.map(({ name, metadata }) => ({
+            id: name,
+            metadata: metadata ?? null,
+          }));
+          const skills = [...installedSkills, ...builtIn];
+          // A page sorted by display name may be missing the winner for a slug.
+          const catalogIds = [...catalog.installed, ...builtIn].map(
+            (row) => row.id,
+          );
           const prefetchedOrgData: OrgSkillAvailabilityData | undefined =
             anySkillRequiresTools(skills)
               ? await loadOrgSkillAvailabilityData(tx, {
@@ -362,7 +413,12 @@ export const createListUnavailableChatSkills = ({
                   organizationId: session.activeOrganizationId,
                 })
               : undefined;
-          return { skills, prefetchedOrgData };
+          return {
+            skills,
+            prefetchedOrgData,
+            outsideBinding: catalog.outsideBinding,
+            catalogIds,
+          };
         }),
       );
       if (workspacesPromise !== undefined) {
@@ -387,7 +443,11 @@ export const createListUnavailableChatSkills = ({
         }),
       );
 
-      return Result.ok(formatAvailabilityResponse(availability));
+      return Result.ok({
+        ...formatAvailabilityResponse(availability),
+        outsideBinding: orgLoad.outsideBinding,
+        catalogIds: orgLoad.catalogIds,
+      });
     },
   );
 
