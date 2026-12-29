@@ -150,6 +150,7 @@ import type { RecordingTranscriptionRunErrorCode } from "./recording-transcripti
 import type {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   ChatLocalRunRefusal,
+  CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
   MEMBER_ACCESS_LOST_CODE,
   MEMBER_AI_REFUSAL_CODE,
   REQUEST_OUT_OF_TIME_CODE,
@@ -411,6 +412,7 @@ export type StructuralApiRefusalCode =
   | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "correction_credit_note_first"
+  | typeof CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE
   | "credit_note_lines_mixed"
   | "credit_note_released_work"
   | "credit_note_replacement_issued"
@@ -529,6 +531,9 @@ export type StructuralApiRefusalCode =
   | "invoice_link_withdrawn"
   | "invoice_not_renderable"
   | "invoice_not_sendable"
+  | "invoice_number_in_other_series"
+  | "invoice_number_taken"
+  | "invoice_number_taken_in_matter"
   | "invoice_original_unavailable"
   | "invoice_participation_changed"
   | "invoice_receipt_refunded"
@@ -543,6 +548,7 @@ export type StructuralApiRefusalCode =
   | "invoice_send_limit"
   | "invoice_send_outcome_unknown"
   | "invoice_send_state_changed"
+  | "invoice_series_numbers_taken"
   | "invoice_total_changed"
   | "invoice_transition_unavailable"
   | "last_provider_while_required"

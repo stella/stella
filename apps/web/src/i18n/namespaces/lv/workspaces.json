@@ -1264,7 +1264,6 @@
         },
         "runCount": "{count, plural, zero {# darbību} one {# darbība} other {# darbības}}",
         "sources": {
-          "chat": "Tērzēšana",
           "mcp": "Pievienots rīks"
         },
         "targetDeleted": "dzēsts",

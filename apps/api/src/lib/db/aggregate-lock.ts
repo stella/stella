@@ -111,6 +111,7 @@ import {
   libraryEditions,
   libraryRevisions,
   libraryWorks,
+  numberSeriesCounters,
   organizationDataExports,
   organizationFileUsage,
   organizationSettings,
@@ -4337,6 +4338,16 @@ export const holdsDecisionNeighbourRows = (
   decisionId: SafeId<"caseLawDecision">,
 ): boolean => decisionsHeldWithNeighbours.get(tx)?.has(decisionId) === true;
 
+/** Hold both row types stable from the catalog check through restore. */
+export const lockCaseLawOutgoingFormat = async (tx: ExecuteTransaction) => {
+  await tx.execute(
+    sql`LOCK TABLE case_law_citations, case_law_decision_reviews IN ACCESS SHARE MODE`,
+  );
+};
+
+export const caseLawPolarityRuleLock = () =>
+  sql`ORDER BY r.id FOR NO KEY UPDATE`;
+
 /**
  * Lock the citation a pass is about to label, then the polarity rule its label
  * names.
@@ -6055,7 +6066,9 @@ export const lockOrganizationSettingsWrites = async ({
 /**
  * Holds the seller profile an invoice is issued under until the issuing
  * transaction ends, so what the issue reads of it (its VAT-payer status among
- * it) cannot change before the issue commits.
+ * it) cannot change before the issue commits. Issues under one seller wait for
+ * each other: a number read as free after this lock stays free until then.
+ * Drafts that only refer to the seller do not wait.
  */
 export const lockSellerProfileForIssue = async ({
   tx,
@@ -6075,8 +6088,34 @@ export const lockSellerProfileForIssue = async ({
         eq(sellerProfiles.organizationId, organizationId),
       ),
     )
-    .for("share");
+    .for("no key update");
 };
+
+/**
+ * A series' counter for one period, held until the transaction ends. The lock
+ * on the series orders its issues; a deletion steps the counter back without
+ * that lock, so the counter's own row is held too. Undefined before the
+ * period's first number.
+ */
+export const lockNumberSeriesCounter = async (
+  tx: Transaction,
+  {
+    seriesId,
+    periodKey,
+  }: { seriesId: SafeId<"numberSeries">; periodKey: string },
+) =>
+  (
+    await tx
+      .select({ lastValue: numberSeriesCounters.lastValue })
+      .from(numberSeriesCounters)
+      .where(
+        and(
+          eq(numberSeriesCounters.seriesId, seriesId),
+          eq(numberSeriesCounters.periodKey, periodKey),
+        ),
+      )
+      .for("update")
+  ).at(0);
 
 /** Capture the audit preimage under the same lock as the variant edit. */
 export const lockClauseVariantForEdit = async ({
@@ -8983,14 +9022,27 @@ export const lockDocxSuggestions = async (
 export const lockRereadRunTx = async (
   tx: Pick<Transaction, "select">,
   runId: SafeId<"caseLawRereadRun">,
-) =>
-  (
+) => {
+  const [owner] = await tx
+    .select({ sourceId: caseLawRereadRuns.sourceId })
+    .from(caseLawRereadRuns)
+    .where(eq(caseLawRereadRuns.id, runId));
+  if (!owner) {
+    return undefined;
+  }
+  await lockCaseLawSourceRows({
+    tx,
+    sourceIds: [owner.sourceId],
+    strength: "update",
+  });
+  return (
     await tx
       .select()
       .from(caseLawRereadRuns)
       .where(eq(caseLawRereadRuns.id, runId))
       .for("update")
   ).at(0);
+};
 
 /** Lock after the decision, in the same order as removal and withdrawal. */
 export const lockPendingReplacementTx = async (

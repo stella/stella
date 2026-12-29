@@ -41,7 +41,8 @@
     "accountFailure": {
       "billing": "{provider} praneša apie atsiskaitymo problemą. Patikrinkite kreditų likutį ir mokėjimo duomenis teikėjo paskyroje ir bandykite dar kartą.",
       "key": "{provider} nepriima API rakto. Pakeiskite jį DI nustatymuose.",
-      "openAICompatible": "Su OpenAI suderinamas serveris"
+      "openAICompatible": "Su OpenAI suderinamas serveris",
+      "whereToChange": "DI nustatymus galite pakeisti naršyklėje atvertoje stella."
     },
     "alreadyAnswered": "Į tai jau atsakyta.",
     "answerAwaitingInput": "Šiam atsakymui reikia jūsų įvesties.",
@@ -305,7 +306,7 @@
     "noMatchesDescription": "Nė vieno pokalbio pavadinime ar byloje nėra „{search}“.",
     "noMatchesTitle": "Atitinkančių pokalbių nėra",
     "openChatWeb": "Atverti pokalbį naršyklėje",
-    "pickDescription": "Pasirinkite giją iš sąrašo arba pradėkite naują mygtuku +.",
+    "pickDescription": "Pasirinkite pokalbį iš sąrašo arba pradėkite naują mygtuku +.",
     "pickFailed": "Nepavyko atidaryti failų parinkiklio. Bandykite dar kartą.",
     "pickTitle": "Pasirinkite pokalbį",
     "pin": "Prisegti",
@@ -487,7 +488,6 @@
     "submitAnswers": "Pateikti atsakymus",
     "takePhoto": "Nufotografuoti",
     "threadLoadFailed": "Nepavyko įkelti šio pokalbio.",
-    "threadTitle": "Pokalbis",
     "tool": {
       "add_comment": "Pridedamas komentaras",
       "add_matter_member": "Pridėti bylos narį",

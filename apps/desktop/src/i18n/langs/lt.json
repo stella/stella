@@ -443,6 +443,7 @@
     "writeDescription": "Įveskite šio įrašo aprašymą."
   },
   "agentSubscriptions": {
+    "actions": "Veiksmai: {name}",
     "antigravity": {
       "checkAgain": "Patikrinti dar kartą",
       "checkFailed": "Nepavyko patikrinti prisijungimo. Po akimirkos patikrinkite dar kartą.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Baigiama prisijungti…",
     "install": {
       "activeStays": "Toliau naudojama versija {version}.",
+      "cancel": "Atšaukti diegimą",
       "downloading": "Atsisiunčiama {name} {version}: {percent} %",
       "failure": {
         "download": "Nepavyko atsisiųsti {name}. Patikrinkite interneto ryšį ir bandykite dar kartą.",
@@ -509,8 +511,7 @@
       "verifying": "Tikrinama {name} {version}"
     },
     "manageUsage": "Tvarkyti naudojimą",
-    "needsReconnect": "Jūsų ChatGPT ryšys nebegalioja. Prisijunkite iš naujo, kad galėtumėte toliau naudoti planą.",
-    "notSignedIn": "Neprisijungta",
+    "needsReconnect": "Sesija baigėsi. Prisijunkite iš naujo.",
     "notice": {
       "actionFailed": "Nepavyko. Bandykite dar kartą.",
       "pasteRejected": "Šis adresas nepriklauso dabartiniam prisijungimui. Nukopijuokite visą adresą iš atsidariusio naršyklės skirtuko.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Jei prisijungus naršyklė parodo klaidos puslapį, nukopijuokite jo adresą ir įklijuokite čia.",
     "pasteSubmit": "Baigti prisijungimą",
-    "sectionDescription": "Naudokite savo DI prenumeratas vietiniams „stella“ agentams. Naudojimas įskaičiuojamas į atitinkamą prenumeratą, atskirai nuo „stella“ prenumeratos.",
+    "sectionDescription": "Vietiniai agentai naudoja jūsų DI planus. Naudojimas įskaičiuojamas į atitinkamą planą, o ne į „stella“ prenumeratą.",
     "signIn": "Prisijungti",
     "signOut": "Atsijungti",
     "signedIn": "Prisijungta",
-    "signedInAs": "Prisijungta kaip {email}",
     "signingIn": "Baikite prisijungti naršyklėje.",
     "title": "DI prenumeratos",
     "useDifferentAccount": "Naudoti kitą paskyrą"
@@ -555,6 +555,7 @@
     "copySelection": "Kopijuoti",
     "create": "Kurti",
     "createGroup": "Nauja grupė",
+    "createGroupAction": "Sukurti grupę",
     "creatingGroup": "Kuriama grupė…",
     "deleteGroup": "Ištrinti grupę",
     "deleteGroupConfirmation": "Kas turi nutikti grupės „{groupName}“ iškarpoms?",
@@ -587,6 +588,8 @@
     "groupEmpty": "Ši grupė tuščia",
     "groupLimitReached": "Galite sukurti ne daugiau kaip {max} grupių.",
     "groupName": "Grupės pavadinimas",
+    "groupNameTaken": "Grupė tokiu pavadinimu jau yra.",
+    "groupNameTooLong": "Naudokite ne daugiau kaip {limit, number} simbolius.",
     "groups": "Grupės",
     "image": "Paveikslėlis",
     "imageCleanupPending": "Kai kurių ištrintų vaizdo duomenų pašalinti nepavyko. Valymas bus automatiškai pakartotas.",
@@ -625,6 +628,7 @@
     "moveGroupEarlier": "Perkelti į kairę",
     "moveGroupLater": "Perkelti į dešinę",
     "moveToGroup": "Perkelti į grupę",
+    "newGroupName": "Naujos grupės pavadinimas",
     "newGroupOption": "Nauja grupė…",
     "noGroup": "Be grupės",
     "noGroupMatches": "Šioje grupėje atitikmenų nėra",
@@ -719,7 +723,7 @@
     "searchOptionsReset": "Atkurti paieškos parinktis",
     "searchPlaceholder": "Ieškoti iškarpinės istorijoje",
     "selectionCount": "{count, plural, one {# pažymėta iškarpa} few {# pažymėtos iškarpos} other {# pažymėtų iškarpų}}",
-    "shorterRetentionConfirmation": "Už naują laikotarpį senesni elementai ištrinami dabar. Pavadinti, grupėje esantys ir iš ištrintos grupės palikti elementai lieka. Šio veiksmo atšaukti negalima.",
+    "shorterRetentionConfirmation": "Už naują laikotarpį senesni elementai ištrinami dabar. Išlieka iškarpos, kurias pavadinate, įtraukiate į grupę ar pasiliekate ištrindami grupę. Šio veiksmo atšaukti negalima.",
     "showInRecordings": "Rodyti įrašuose",
     "strikethrough": "Perbrauktas",
     "timeline": "Iškarpinės laiko juosta",
@@ -753,7 +757,7 @@
     "moveGroupUp": "Perkelti aukštyn",
     "recordingsDescription": "Leisti iškarpinę rodyti ekrano kopijose, įrašuose ir bendrinant ekraną.",
     "reorderGroup": "Perkelti grupę „{name}“",
-    "retentionDescription": "Senesnės iškarpos ištrinamos. Grupėse esančios iškarpos išlieka."
+    "retentionDescription": "Senesnės iškarpos ištrinamos. Išlieka iškarpos, kurias pavadinate, įtraukiate į grupę ar pasiliekate ištrindami grupę."
   },
   "dialog": {
     "accountEmail": "Paskyra",
@@ -1010,6 +1014,7 @@
       "retainsData": "Saugo jūsų garsą",
       "retainsDataTitle": "{provider} saugo tai, ką diktuojate",
       "retainsDataWarning": "Šis modelis veikia paskyroje be nulinio duomenų saugojimo. {provider} pagal savo sąlygas, už stella kontrolės ribų, saugo visko, ką padiktuojate, garsą ir nuorašą. Nediktuokite juo konfidencialios informacijos ar klientų duomenų.",
+      "retentionSummary": "{provider} saugo garsą. Nesiųskite klientų duomenų.",
       "title": "Paversti naudojant",
       "unavailable": "Pavertimas naudojant stella DI šiuo metu nepasiekiamas. Bandykite vėliau.",
       "unavailableProvider": "Jūsų organizacijos DI paslaugų teikėjas nesiūlo kalbos pavertimo tekstu.",
@@ -1067,6 +1072,7 @@
     },
     "holdKey": {
       "description": "Kiti šį klavišą naudojantys spartieji klavišai veikia kaip anksčiau.",
+      "keyboardAction": "Klaviatūros nustatymuose klavišui {shortcut} pasirinkite „Do Nothing“.",
       "openKeyboardSettings": "Atidaryti klaviatūros nustatymus",
       "right": "Dešinysis {key}",
       "systemRespondsMac": "{shortcut} naudoja ir macOS, pavyzdžiui, jaustukams. Klaviatūros nustatymuose pasirinkite „Do Nothing“.",
@@ -1074,6 +1080,7 @@
       "unavailable": "stella šiame kompiuteryje negali stebėti {shortcut}. Pasirinkite kitą klavišą.",
       "waiting": "stella aptiks {shortcut}, kai gaus pritaikymo neįgaliesiems prieigą."
     },
+    "holdToSpeak": "Laikykite <key>{shortcut}</key> ir kalbėkite.",
     "instructionPhrases": {
       "description": "Diktavimo pabaigoje pasakykite vieną iš šių frazių, o tada – kaip parašyti tekstą, pavyzdžiui, „oficialiau“. Taisymas jo laikosi tik tame diktavime. Nurodymas niekada neįrašomas, o išjungus taisymą jis praleidžiamas.",
       "phrases": "Frazės, kuriomis prasideda nurodymas",
@@ -1225,6 +1232,7 @@
     "transcribeRecording": {
       "description": "Balso pastabą ar iki 4 valandų trukmės susitikimą paverčia tekstu.",
       "failed": "Nepavyko atidaryti lango. Bandykite dar kartą.",
+      "limit": "Iki keturių valandų.",
       "open": "Atidaryti",
       "title": "Įrašo transkribavimas"
     },
@@ -1741,7 +1749,7 @@
       "localMissing": "Norėdami transkribuoti šiame kompiuteryje, atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas.",
       "localMissingCloud": "Atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas, arba transkribuokite naudodami stella DI.",
       "modelFailed": "Nepavyko nuskaityti stella DI modelio, todėl stella DI dabar negali transkribuoti. Bandykite dar kartą arba transkribuokite šiame kompiuteryje.",
-      "retainsData": "Atkreipkite dėmesį į {provider} duomenų tvarkymo sąlygas.",
+      "retainsData": "{provider} saugo įrašą ir transkripciją savo sąlygomis. stella to nekontroliuoja. Nesiųskite konfidencialios informacijos ar klientų duomenų.",
       "thisComputer": "Šį kompiuterį",
       "title": "Transkribuoti naudojant",
       "useLocal": "Pasirinkite šį kompiuterį įrašui transkribuoti."

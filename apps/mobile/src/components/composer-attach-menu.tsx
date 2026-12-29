@@ -37,6 +37,7 @@ export const ComposerAttachMenu = ({
   const ui = useUiColors();
   const t = useTranslations("chat");
   const tabs = useTranslations("tabs");
+  const parts = useTranslations("fileParts");
   const [open, setOpen] = useState(false);
 
   if (onTakePhoto === undefined) {
@@ -69,7 +70,7 @@ export const ComposerAttachMenu = ({
       <Sheet onOpenChange={setOpen} open={open}>
         <SheetPopup>
           <SheetHeader>
-            <SheetTitle>{t("composerMenu")}</SheetTitle>
+            <SheetTitle>{parts("attachments")}</SheetTitle>
             <SheetClose>{tabs("close")}</SheetClose>
           </SheetHeader>
           <View className="gap-2">

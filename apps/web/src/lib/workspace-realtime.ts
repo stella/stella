@@ -116,6 +116,8 @@ type SaveMeta = {
   failureReport?: string;
   /** Set by `INLINE_FIELD_SAVE`. */
   draft?: string;
+  /** Revision a restored field can retry without another choice. */
+  draftRevision?: string | undefined;
 };
 
 declare module "@tanstack/react-query" {

@@ -15,7 +15,6 @@ import {
 
 import type { Transaction } from "@/api/db/root";
 import { resultTx } from "@/api/db/safe-db";
-import type { SafeDbError } from "@/api/db/safe-db";
 import {
   INVOICE_STATUS,
   invoiceLines,
@@ -58,6 +57,11 @@ import {
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
 import {
+  invoiceNumberConflict,
+  invoiceNumberTaken,
+  readTakenInvoiceNumbers,
+} from "@/api/lib/billing/invoice-number";
+import {
   hasActiveInvoicePayments,
   settleCreditedInvoice,
   settleSentInvoice,
@@ -92,13 +96,12 @@ import {
   releaseInvoiceTimeEntries,
   transition as transitionStatus,
 } from "@/api/lib/db/transitions";
-import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
 import {
   assertUnchangedSince,
   optionalExpectedUpdatedAtSchema,
 } from "@/api/lib/optimistic-concurrency";
-import { PG_ERROR } from "@/api/lib/pg-error";
 import type { AssertNoExtraFields } from "@/api/lib/projection-totality";
 
 // Settlement belongs to `lib/billing/invoice-payments`, including zero totals on send.
@@ -185,16 +188,29 @@ const releaseInvoiceEntries = async (
   });
 };
 
-/** A finalize that reuses an issued number surfaces as a conflict. */
-const duplicateInvoiceNumberError = (
-  error: HandlerError | SafeDbError,
-): HandlerError | null =>
-  DatabaseError.is(error) && error.code === PG_ERROR.UNIQUE_VIOLATION
-    ? new HandlerError({
-        status: 409,
-        message: "An invoice with this number already exists",
-      })
-    : null;
+type TypedNumberCandidate = Pick<
+  typeof invoices.$inferSelect,
+  "documentType" | "invoiceNumber" | "sellerProfileId"
+>;
+
+/**
+ * A number typed on a draft that the seller already used. Runs after the issue
+ * check locked the seller, so no other issue takes the number meanwhile.
+ */
+const typedNumberRefusal = async (
+  tx: Transaction,
+  { documentType, invoiceNumber, sellerProfileId }: TypedNumberCandidate,
+): Promise<HandlerError | null> => {
+  if (invoiceNumber === null || sellerProfileId === null) {
+    return null;
+  }
+  const taken = await readTakenInvoiceNumbers(tx, {
+    sellerProfileId,
+    documentType,
+    numbers: [invoiceNumber],
+  });
+  return taken.has(invoiceNumber) ? invoiceNumberTaken(invoiceNumber) : null;
+};
 
 type RefreshDraftInvoiceAmountsOptions = {
   scope: Parameters<typeof lockDraftInvoiceForLines>[1];
@@ -246,7 +262,10 @@ const allocateDefaultInvoiceNumber = async (
     tx,
     series.id,
     new Date(`${invoiceDate}T00:00:00Z`),
-    id,
+    {
+      id,
+      sellerProfileId,
+    },
   );
 };
 
@@ -606,7 +625,7 @@ const settleOriginalOfCredit = async (
 type PrepareFirstIssueOptions = {
   existing: Pick<
     NonNullable<Awaited<ReturnType<typeof lockInvoiceInStatus>>>,
-    "id" | "sellerProfileId"
+    "documentType" | "id" | "invoiceNumber" | "sellerProfileId"
   >;
   matterLocks: InvoiceMatterLocks;
   options: ApplyTransitionOptions;
@@ -614,13 +633,18 @@ type PrepareFirstIssueOptions = {
 };
 
 /**
- * The content an invoice is first issued with: the official VAT rate resolved
- * before the write, and totals recomputed from its lines.
+ * What an invoice is first issued with: a typed number its seller did not use
+ * yet, the official VAT rate resolved before the write, and totals recomputed
+ * from its lines.
  */
 const prepareFirstIssue = async (
   tx: Transaction,
   { existing, matterLocks, options, set }: PrepareFirstIssueOptions,
 ) => {
+  const taken = await typedNumberRefusal(tx, existing);
+  if (taken !== null) {
+    return Result.err(taken);
+  }
   if (options.resolvedVatRate !== null) {
     const changedError = await storeResolvedVatRate(
       tx,
@@ -1093,7 +1117,7 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
           }),
       );
       const conflict = result.isErr()
-        ? duplicateInvoiceNumberError(result.error)
+        ? invoiceNumberConflict(result.error)
         : null;
       if (conflict !== null) {
         return Result.err(conflict);

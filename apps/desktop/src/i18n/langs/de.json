@@ -443,6 +443,7 @@
     "writeDescription": "Geben Sie eine Beschreibung für diesen Eintrag ein."
   },
   "agentSubscriptions": {
+    "actions": "Aktionen für {name}",
     "antigravity": {
       "checkAgain": "Erneut prüfen",
       "checkFailed": "Die Anmeldung konnte nicht geprüft werden. Prüfen Sie es gleich noch einmal.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Anmeldung wird abgeschlossen…",
     "install": {
       "activeStays": "Version {version} bleibt in Verwendung.",
+      "cancel": "Installation abbrechen",
       "downloading": "{name} {version} wird heruntergeladen: {percent} %",
       "failure": {
         "download": "{name} konnte nicht heruntergeladen werden. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
@@ -509,8 +511,7 @@
       "verifying": "{name} {version} wird geprüft"
     },
     "manageUsage": "Nutzung verwalten",
-    "needsReconnect": "Ihre ChatGPT-Verbindung ist abgelaufen. Melden Sie sich erneut an, um Ihren Tarif weiter zu nutzen.",
-    "notSignedIn": "Nicht angemeldet",
+    "needsReconnect": "Abgelaufen. Melden Sie sich erneut an.",
     "notice": {
       "actionFailed": "Das hat nicht geklappt. Versuchen Sie es erneut.",
       "pasteRejected": "Diese Adresse gehört nicht zur aktuellen Anmeldung. Kopieren Sie die vollständige Adresse aus dem Browser-Tab, der sich geöffnet hat.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Wenn der Browser nach der Anmeldung eine Fehlerseite anzeigt, kopieren Sie deren Adresse und fügen Sie sie hier ein.",
     "pasteSubmit": "Anmeldung abschließen",
-    "sectionDescription": "Nutzen Sie Ihre eigenen KI-Tarife für lokale Agenten in stella. Die Nutzung wird auf den jeweiligen Tarif angerechnet, getrennt von Ihrem stella-Abonnement.",
+    "sectionDescription": "Lokale Agenten nutzen Ihre KI-Tarife. Die Nutzung zählt zum jeweiligen Tarif, nicht zu Ihrem stella-Abo.",
     "signIn": "Anmelden",
     "signOut": "Abmelden",
     "signedIn": "Angemeldet",
-    "signedInAs": "Angemeldet als {email}",
     "signingIn": "Schließen Sie die Anmeldung in Ihrem Browser ab.",
     "title": "KI-Abonnements",
     "useDifferentAccount": "Anderes Konto verwenden"
@@ -555,6 +555,7 @@
     "copySelection": "Kopieren",
     "create": "Erstellen",
     "createGroup": "Neue Gruppe",
+    "createGroupAction": "Gruppe erstellen",
     "creatingGroup": "Gruppe wird erstellt…",
     "deleteGroup": "Gruppe löschen",
     "deleteGroupConfirmation": "Was soll mit den Clips in der Gruppe „{groupName}“ geschehen?",
@@ -587,6 +588,8 @@
     "groupEmpty": "Diese Gruppe ist leer",
     "groupLimitReached": "Sie können bis zu {max} Gruppen erstellen.",
     "groupName": "Gruppenname",
+    "groupNameTaken": "Es gibt schon eine Gruppe mit diesem Namen.",
+    "groupNameTooLong": "Höchstens {limit, number} Zeichen verwenden.",
     "groups": "Gruppen",
     "image": "Bild",
     "imageCleanupPending": "Einige gelöschte Bilddaten konnten nicht entfernt werden. Die Bereinigung wird automatisch wiederholt.",
@@ -625,6 +628,7 @@
     "moveGroupEarlier": "Nach links verschieben",
     "moveGroupLater": "Nach rechts verschieben",
     "moveToGroup": "In Gruppe verschieben",
+    "newGroupName": "Gruppenname",
     "newGroupOption": "Neue Gruppe…",
     "noGroup": "Keine Gruppe",
     "noGroupMatches": "Keine Treffer in dieser Gruppe",
@@ -719,7 +723,7 @@
     "searchOptionsReset": "Suchoptionen zurücksetzen",
     "searchPlaceholder": "Zwischenablageverlauf durchsuchen",
     "selectionCount": "{count, plural, one {# Clip ausgewählt} other {# Clips ausgewählt}}",
-    "shorterRetentionConfirmation": "Einträge, die älter als der neue Zeitraum sind, werden sofort gelöscht. Einträge mit Namen, in einer Gruppe oder aus einer gelöschten Gruppe behaltene Einträge bleiben erhalten. Dies kann nicht rückgängig gemacht werden.",
+    "shorterRetentionConfirmation": "Einträge, die älter als der neue Zeitraum sind, werden sofort gelöscht. Ausschnitte, die Sie benennen, einer Gruppe zuordnen oder beim Löschen einer Gruppe behalten, bleiben erhalten. Dies kann nicht rückgängig gemacht werden.",
     "showInRecordings": "In Aufnahmen anzeigen",
     "strikethrough": "Durchgestrichen",
     "timeline": "Zwischenablage-Zeitleiste",
@@ -753,7 +757,7 @@
     "moveGroupUp": "Nach oben verschieben",
     "recordingsDescription": "Screenshots, Aufnahmen und Bildschirmfreigaben dürfen die Zwischenablage zeigen.",
     "reorderGroup": "{name} verschieben",
-    "retentionDescription": "Ältere Ausschnitte werden gelöscht. Ausschnitte in einer Gruppe bleiben erhalten."
+    "retentionDescription": "Ältere Ausschnitte werden gelöscht. Ausschnitte, die Sie benennen, einer Gruppe zuordnen oder beim Löschen einer Gruppe behalten, bleiben erhalten."
   },
   "dialog": {
     "accountEmail": "Konto",
@@ -1010,6 +1014,7 @@
       "retainsData": "Speichert Ihre Aufnahmen",
       "retainsDataTitle": "{provider} speichert, was Sie diktieren",
       "retainsDataWarning": "Dieses Modell läuft über ein Konto ohne Zero Data Retention. {provider} speichert Audio und Transkript von allem, was Sie diktieren, nach eigenen Bedingungen und außerhalb der Kontrolle von stella. Diktieren Sie damit keine vertraulichen Informationen oder Mandantendaten.",
+      "retentionSummary": "{provider} speichert Ton. Keine Mandantendaten senden.",
       "title": "Umwandeln mit",
       "unavailable": "Die Umwandlung mit stella KI ist gerade nicht verfügbar. Versuchen Sie es später erneut.",
       "unavailableProvider": "Der KI-Anbieter Ihrer Organisation bietet keine Umwandlung an.",
@@ -1067,6 +1072,7 @@
     },
     "holdKey": {
       "description": "Andere Kurzbefehle mit dieser Taste funktionieren weiterhin.",
+      "keyboardAction": "Wählen Sie für {shortcut} in den Tastatureinstellungen „Keine Aktion“.",
       "openKeyboardSettings": "Tastatur-Einstellungen öffnen",
       "right": "{key} rechts",
       "systemRespondsMac": "macOS nutzt {shortcut} ebenfalls, etwa für Emojis. Stellen Sie die Taste in den Tastatur-Einstellungen auf „Keine Aktion“.",
@@ -1074,6 +1080,7 @@
       "unavailable": "stella kann {shortcut} auf diesem Computer nicht erkennen. Wählen Sie eine andere Taste.",
       "waiting": "stella erkennt {shortcut}, sobald es Zugriff auf die Bedienungshilfen hat."
     },
+    "holdToSpeak": "Halten Sie <key>{shortcut}</key> gedrückt und sprechen Sie.",
     "instructionPhrases": {
       "description": "Sagen Sie gegen Ende eines Diktats einen dieser Sprachbefehle und dann, wie der Text geschrieben werden soll, etwa „förmlicher“. Die Überarbeitung folgt dem nur bei diesem Diktat. Die Anweisung wird nie eingegeben und bei ausgeschalteter Überarbeitung weggelassen.",
       "phrases": "Sprachbefehle, mit denen eine Anweisung beginnt",
@@ -1225,6 +1232,7 @@
     "transcribeRecording": {
       "description": "Wandelt ein Sprachmemo oder eine Besprechung von bis zu 4 Stunden in Text um.",
       "failed": "Das Fenster konnte nicht geöffnet werden. Versuchen Sie es erneut.",
+      "limit": "Bis zu vier Stunden.",
       "open": "Öffnen",
       "title": "Aufnahme transkribieren"
     },
@@ -1741,7 +1749,7 @@
       "localMissing": "Laden Sie das Sprachmodell in den Einstellungen unter Diktieren herunter, um auf diesem Computer zu transkribieren.",
       "localMissingCloud": "Laden Sie das Sprachmodell in den Einstellungen unter Diktieren herunter, oder transkribieren Sie mit stella KI.",
       "modelFailed": "Das Modell von stella KI konnte nicht gelesen werden, daher kann stella KI gerade nicht transkribieren. Versuchen Sie es erneut oder transkribieren Sie auf diesem Computer.",
-      "retainsData": "Bitte beachten Sie die Verarbeitungsbedingungen von {provider}.",
+      "retainsData": "{provider} speichert Aufnahme und Transkript zu eigenen Bedingungen außerhalb der Kontrolle von stella. Senden Sie keine vertraulichen Informationen oder Mandantendaten.",
       "thisComputer": "Dieser Computer",
       "title": "Transkribieren mit",
       "useLocal": "Wählen Sie diesen Computer aus, um die Aufnahme zu transkribieren."

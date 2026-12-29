@@ -11,13 +11,14 @@ import {
   openCorrectionJourneys,
   openInvoiceJourneys,
 } from "@/api/tests/helpers/invoice-journeys";
+import { ISSUABLE_BUYER_PARTICULARS } from "@/api/tests/helpers/issuing-seller";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // timeout: each journey runs about a dozen handler transactions
 setDefaultTimeout(120_000);
 let testDb: TestDatabase;
 const journeys = openInvoiceJourneys();
-const { invoice, issue, placeOf } = journeys;
+const { invoice, issue, placeOf, tryInvoice } = journeys;
 
 beforeAll(() => {
   ({ testDb } = journeys.fixture());
@@ -33,7 +34,10 @@ describe("a corrected invoice is credited before its replacement is issued", () 
     issuedEarlier,
     sentInvoice,
     sentLines,
+    writeLines,
+    vatSeller,
     creditByHand,
+    tryChangeLine,
     changeLine,
     owed,
   } = openCorrectionJourneys(journeys);
@@ -70,22 +74,38 @@ describe("a corrected invoice is credited before its replacement is issued", () 
       orderBy: { position: "asc", id: "asc" },
     });
 
+  const lineAt = (lines: Awaited<ReturnType<typeof linesOf>>, index: number) =>
+    lines.at(index)?.id ?? panic("The document has fewer lines");
+
+  type CreditAmount = {
+    lineId: SafeId<"invoiceLine">;
+    netAmountMinor: number;
+  };
+  const creditBody = (
+    original: SafeId<"invoice">,
+    creditLines: readonly CreditAmount[],
+  ) => ({
+    documentType: "credit_note",
+    originalInvoiceId: original,
+    currency: "EUR",
+    invoiceNumber: undefined,
+    invoiceDate: "2026-10-05",
+    taxableSupplyDate: "2026-10-05",
+    creditLines: creditLines.map((line) => ({ type: "amount", ...line })),
+  });
   const creditNote = async (
     original: SafeId<"invoice">,
-    creditLines: readonly {
-      lineId: SafeId<"invoiceLine">;
-      netAmountMinor: number;
-    }[],
-  ) =>
-    await invoice({
-      documentType: "credit_note",
-      originalInvoiceId: original,
-      currency: "EUR",
-      invoiceNumber: undefined,
-      invoiceDate: "2026-10-05",
-      taxableSupplyDate: "2026-10-05",
-      creditLines: creditLines.map((line) => ({ type: "amount", ...line })),
-    });
+    creditLines: readonly CreditAmount[],
+  ) => await invoice(creditBody(original, creditLines));
+
+  /** Refused over the original's total, naming the net amount that fits. */
+  const overTotal = (line: "changed" | "last", netAmountMinor: number) => ({
+    code: 422,
+    response: {
+      code: "credit_note_exceeds_original",
+      creditLimit: { line, netAmountMinor, currency: "EUR" },
+    },
+  });
 
   test("the replacement waits for the correction's credit note", async () => {
     const { original } = await sentInvoice();
@@ -142,6 +162,91 @@ describe("a corrected invoice is credited before its replacement is issued", () 
     await issue(replacementInvoiceId);
     expect((await read(part)).creditNoteReplacement).toMatchObject({
       type: "issued",
+    });
+  });
+
+  test("an amount over the original's total names the one that fits, and with it the replacement is issued", async () => {
+    // 500.00 with 19 % VAT; 300.00 and 50.50 credited leave 177.90.
+    const original = await sentLines([
+      { net: 30_000, vat: "standard" },
+      { net: 20_000, vat: "standard" },
+    ]);
+    const { creditNoteId, replacementInvoiceId } = await correct(original);
+    expect(await remove(creditNoteId)).not.toHaveProperty("code");
+    const lines = await linesOf(original);
+    const [first, second] = [lineAt(lines, 0), lineAt(lines, 1)];
+    await issue(
+      await creditNote(original, [{ lineId: first, netAmountMinor: 30_000 }]),
+    );
+    await issue(
+      await creditNote(original, [{ lineId: second, netAmountMinor: 5050 }]),
+    );
+
+    expect(
+      await tryInvoice(
+        creditBody(original, [{ lineId: second, netAmountMinor: 14_950 }]),
+      ),
+    ).toMatchObject(overTotal("last", 14_949));
+    const rest = await creditNote(original, [
+      { lineId: second, netAmountMinor: 14_949 },
+    ]);
+    expect(
+      await tryChangeLine(rest, lineAt(await linesOf(rest), 0), {
+        unitPriceMinor: 14_950,
+      }),
+    ).toMatchObject(overTotal("changed", 14_949));
+
+    await issue(rest);
+    await issue(replacementInvoiceId);
+  });
+
+  test("an amount is refused without another one once the original's total is used up", async () => {
+    const original = await sentLines([{ net: 50_000, vat: "standard" }]);
+    await issue(
+      await creditByHand(original, [{ net: 50_000, vat: "standard" }]),
+    );
+    expect(
+      await tryInvoice(
+        creditBody(original, [
+          { lineId: lineAt(await linesOf(original), 0), netAmountMinor: 1000 },
+        ]),
+      ),
+    ).toMatchObject(overTotal("last", 0));
+  });
+
+  test("no amount is named when the other lines alone are too much", async () => {
+    const original = await sentLines([
+      { net: 5000, vat: "exempt" },
+      { net: 5000, vat: "exempt" },
+    ]);
+    await issue(await creditByHand(original, [{ net: 6000, vat: "exempt" }]));
+    const lines = await linesOf(original);
+    const refused = await tryInvoice(
+      creditBody(
+        original,
+        [0, 1].map((index) => ({
+          lineId: lineAt(lines, index),
+          netAmountMinor: 5000,
+        })),
+      ),
+    );
+    expect(refused).toMatchObject({
+      code: 422,
+      response: { code: "credit_note_exceeds_original" },
+    });
+    expect(refused).not.toHaveProperty("response.creditLimit");
+  });
+
+  test("a cent left on a line that charges no VAT is not rounding", async () => {
+    const original = await sentLines([{ net: 10_000, vat: "outside_scope" }]);
+    const { creditNoteId, replacementInvoiceId } = await correct(original);
+    expect(await remove(creditNoteId)).not.toHaveProperty("code");
+    await issue(
+      await creditByHand(original, [{ net: 9999, vat: "outside_scope" }]),
+    );
+    expect(await act(replacementInvoiceId, "finalize")).toMatchObject({
+      code: 409,
+      response: { code: "correction_credit_note_first" },
     });
   });
 
@@ -205,6 +310,32 @@ describe("a corrected invoice is credited before its replacement is issued", () 
     await issue(replacementInvoiceId);
     expect(await owed([original, exempt, right, replacementInvoiceId])).toBe(
       INVOICE_GROSS,
+    );
+  });
+
+  test("a credit note over the whole total without VAT is voided and issued again with it", async () => {
+    // 100.00 and 19.00 VAT, credited as 119.00 without VAT.
+    const original = await sentLines([{ net: 10_000, vat: "standard" }]);
+    const { creditNoteId, replacementInvoiceId } = await correct(original);
+    expect(await remove(creditNoteId)).not.toHaveProperty("code");
+    const exempt = await creditByHand(original, [
+      { net: 11_900, vat: "exempt" },
+    ]);
+    await issue(exempt);
+    await expectCreditFirst(replacementInvoiceId, "do not state its VAT");
+    expect((await read(replacementInvoiceId)).replacementIssue).toEqual({
+      type: "correct_the_vat",
+      invoiceId: original,
+    });
+
+    expect(await act(exempt, "void")).toEqual({ id: exempt });
+    const right = await creditByHand(original, [
+      { net: 10_000, vat: "standard" },
+    ]);
+    await issue(right);
+    await issue(replacementInvoiceId);
+    expect(await owed([original, exempt, right, replacementInvoiceId])).toBe(
+      11_900,
     );
   });
 
@@ -457,6 +588,61 @@ describe("a corrected invoice is credited before its replacement is issued", () 
       nextStep: expect.stringContaining("write it by hand"),
     });
     expect(await owed([original, note, replacementInvoiceId])).toBe(0);
+  });
+
+  test("work of a stored credit note with a whole line and an amount without VAT is billed on a new invoice", async () => {
+    const { hour, other, original, replacementInvoiceId, hourLine, otherLine } =
+      await waitingReplacement();
+    // Such lines no longer stand together while a replacement waits, so the
+    // note is issued without one, as an earlier version stored it.
+    const replaces = async (correctsInvoiceId: SafeId<"invoice"> | null) =>
+      await testDb
+        .update(invoices)
+        .set({ correctsInvoiceId })
+        .where(eq(invoices.id, replacementInvoiceId));
+    await replaces(null);
+    const note = await creditByHand(
+      original,
+      [{ net: hourLine.netAmount * 1.19, vat: "exempt" }],
+      [{ type: "full", lineId: otherLine.id }],
+    );
+    await issue(note);
+    await replaces(original);
+    expect(await owed([original, note])).toBe(0);
+
+    await expectCreditFirst(replacementInvoiceId, "do not state its VAT");
+    expect(await act(note, "void")).toMatchObject({
+      code: 409,
+      response: {
+        code: "credit_note_released_work",
+        hint: expect.stringContaining("on a new invoice"),
+      },
+    });
+
+    expect(await remove(replacementInvoiceId)).not.toHaveProperty("code");
+    // The whole line's work is billable again; the hour is written by hand.
+    expect([await placeOf(hour), await placeOf(other)]).toEqual([
+      on(original),
+      FREE,
+    ]);
+    const next = await writeLines(
+      await invoice({
+        timeEntryIds: [other],
+        currency: "EUR",
+        invoiceNumber: undefined,
+        sellerProfileId: vatSeller(),
+        taxableSupplyDate: "2026-09-30",
+      }),
+      [{ net: hourLine.netAmount, vat: "standard" }],
+    );
+    await testDb
+      .update(invoices)
+      .set(ISSUABLE_BUYER_PARTICULARS)
+      .where(eq(invoices.id, next));
+    await issue(next);
+    expect(await placeOf(other)).toEqual(on(next));
+    expect(await owed([next])).toBe(INVOICE_GROSS);
+    expect(await owed([original, note, next])).toBe(INVOICE_GROSS);
   });
 
   // 19 % of 200.00 is exact. Rounded on each part it comes to a cent less for

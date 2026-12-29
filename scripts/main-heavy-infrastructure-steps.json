@@ -6,6 +6,8 @@
       "Check changed file scope",
       "Check completed suite depth",
       "Check if PR is trusted",
+      "Check queue bridge version and select added migrations",
+      "Check queue migration order",
       "Check tracked repository hygiene",
       "Checkout",
       "Checkout GHCR login tooling",

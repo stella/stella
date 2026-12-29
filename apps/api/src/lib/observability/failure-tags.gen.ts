@@ -566,6 +566,7 @@ export const FAILURE_TAGS = [
   "ReportExportInspectionError",
   "ReportExportRequeueError",
   "RequestBodyTooLargeError",
+  "RequiredRepairBlockedError",
   "ResearchPassageRetrievalError",
   "ResponsePolicyError",
   "RestorationPlanError",

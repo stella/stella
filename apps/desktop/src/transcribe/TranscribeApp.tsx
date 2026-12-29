@@ -51,6 +51,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "../dictation/dot-scope.logic";
 import { DotScope } from "../dictation/DotScope";
+import { AudioRetentionWarning } from "../shared/AudioRetentionWarning";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DictationAccess } from "../shared/dictation-access";
 import { detectDesktopPlatform } from "../shared/shortcut-keys";
@@ -1276,23 +1277,7 @@ const DestinationNote = ({
   return (
     <>
       {retainsData ? (
-        <p
-          className="text-destructive-foreground flex gap-1.5 text-xs text-pretty"
-          role="alert"
-        >
-          <TriangleAlertIcon
-            aria-hidden="true"
-            className="mt-px size-3.5 shrink-0"
-          />
-          <span>
-            <span className="block">
-              {displayName} · {dictationT("retainsData")}
-            </span>
-            {t("destination.retainsData", {
-              provider: provider?.trim() || displayName,
-            })}
-          </span>
-        </p>
+        <AudioRetentionWarning model={model.model} recording />
       ) : (
         <p className="text-muted-foreground text-xs text-pretty">
           {provider?.trim()

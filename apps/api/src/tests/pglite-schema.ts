@@ -442,6 +442,14 @@ export const installPgliteSchemaPrerequisites = async (
       ),
     ),
   );
+  // The index that answers whether a seller used a number compares through it.
+  await db.execute(
+    sql.raw(
+      latestMigrationStatementContaining(
+        "CREATE FUNCTION public.stella_invoice_number_key(",
+      ),
+    ),
+  );
   const invoiceAccessDefinition =
     readMigrationStatements(CLIENT_INVOICES_MIGRATION_PATH)
       .map(executableSql)
@@ -490,6 +498,15 @@ export const installPgliteSchemaPrerequisites = async (
     sql.raw(
       latestMigrationStatementContaining(
         "CREATE FUNCTION public.case_law_citation_host_queued(",
+      ),
+    ),
+  );
+  // An issue asks this definer which numbers its seller used; its body reads
+  // the invoices the push creates afterwards.
+  await db.execute(
+    sql.raw(
+      latestMigrationStatementContaining(
+        "CREATE FUNCTION public.stella_taken_invoice_numbers(",
       ),
     ),
   );

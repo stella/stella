@@ -2,7 +2,10 @@ import { Result } from "better-result";
 import { and, asc, eq, exists, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
-import { invoiceCreditPreview } from "@stll/invoicing/payment-amounts";
+import {
+  invoiceCreditPreview,
+  invoicePaymentEvidence,
+} from "@stll/invoicing/payment-amounts";
 import { withBillingRead } from "@stll/permissions";
 
 import { invoiceLines, invoices } from "@/api/db/schema";
@@ -22,7 +25,10 @@ import {
   readFinalCreditNotes,
   readInvoiceWorkOnRemoval,
 } from "@/api/lib/billing/invoice-credit-release";
-import { INVOICE_DETAIL_RELATIONS } from "@/api/lib/billing/invoice-detail";
+import {
+  INVOICE_DETAIL_RELATIONS,
+  PAYMENT_EVIDENCE_RELATION,
+} from "@/api/lib/billing/invoice-detail";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
 import {
   INVOICE_CREDITED_AMOUNT_EXTRA,
@@ -246,6 +252,7 @@ const readInvoiceById = createSafeHandler(
           },
           with: {
             ...INVOICE_DETAIL_RELATIONS,
+            payments: PAYMENT_EVIDENCE_RELATION,
             lines: {
               ...INVOICE_DETAIL_RELATIONS.lines,
               columns: {
@@ -339,6 +346,7 @@ const readInvoiceById = createSafeHandler(
     const {
       creditedAmount,
       issuedSellerVatPayer: _issuedSellerVatPayer,
+      numberDuplicate: _numberDuplicate,
       ...detail
     } = invoice;
     const creditedBy = new Map(
@@ -410,7 +418,10 @@ const readInvoiceById = createSafeHandler(
       replacementIssue: links.replacementIssue,
       creditNoteReplacement: links.creditNoteReplacement,
       totals,
-      payments: invoice.payments.map(invoicePaymentView),
+      payments: invoice.payments.map((payment) => ({
+        ...invoicePaymentView(payment),
+        evidence: invoicePaymentEvidence(payment).kind,
+      })),
       ...amounts,
       sentAt: invoice.sentAt?.toISOString() ?? null,
       paidAt: invoice.paidAt?.toISOString() ?? null,

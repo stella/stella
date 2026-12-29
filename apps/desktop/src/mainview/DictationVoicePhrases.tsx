@@ -11,6 +11,7 @@ import type {
   VoicePhrases,
   VoicePhrasesChoice,
 } from "../shared/voice-phrases";
+import { DictationDetail } from "./DictationDetail";
 
 const ROW_IDS = {
   instruction: "dictation-instruction-phrases",
@@ -85,7 +86,6 @@ export const DictationVoicePhrasesRow = ({
   return (
     <SettingsRow
       depth="nested"
-      description={copy.description}
       footer={
         <>
           {on && (
@@ -107,9 +107,6 @@ export const DictationVoicePhrasesRow = ({
               value={draft ?? stored}
             />
           )}
-          {on && (
-            <p className="text-muted-foreground mt-1 text-xs">{t("hint")}</p>
-          )}
           {/* Also when turning the phrases on failed. */}
           {failed && (
             <p
@@ -122,7 +119,13 @@ export const DictationVoicePhrasesRow = ({
         </>
       }
       id={id}
-      title={copy.title}
+      title={
+        <DictationDetail
+          descriptionId={ids.description}
+          detail={on ? `${copy.description} ${t("hint")}` : copy.description}
+          title={copy.title}
+        />
+      }
     >
       <Switch
         aria-describedby={ids.description}

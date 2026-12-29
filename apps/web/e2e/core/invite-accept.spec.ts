@@ -35,7 +35,7 @@ test(
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const email = `ludmila.horska-${randomUUID().slice(0, 8)}@stella.dev`;
     const membersPage = "/settings/organization/members";
-    const invitedRow = page.getByRole("row").filter({ hasText: email });
+    const invitedRow = page.getByRole("listitem").filter({ hasText: email });
 
     await page.goto(membersPage, { waitUntil: "commit" });
     await page

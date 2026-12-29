@@ -721,13 +721,22 @@ test("turning the retype shortcut off asks the native side and shows its answer"
   expect(calls).toEqual([{ enabled: false }]);
 });
 
-test("a retype shortcut another app holds says so", async () => {
-  const { findByText } = await renderSetting({
-    ...ENABLED_SNAPSHOT,
-    retypeShortcutTaken: true,
-  });
-  expect(await findByText(/^Another app is using /u)).toBeTruthy();
-});
+test.each(["retype", "fix"] as const)(
+  "a taken %s shortcut offers the menu instead of shortcut instructions",
+  async (kind) => {
+    const view = await renderSetting({
+      ...ENABLED_SNAPSHOT,
+      [`${kind}ShortcutTaken`]: true,
+    });
+    const name = defaultMessages.dictation[kind].title;
+    const warning = await view.findByText(/^Another app is using /u);
+    expect(warning.textContent).toContain("Dictate menu");
+    expect(
+      view.getByRole("switch", { name }).getAttribute("aria-describedby"),
+    ).toBe(warning.id);
+    expect(view.queryByRole("button", { name })).toBeNull();
+  },
+);
 
 test("turning the fix shortcut off asks the native side and shows its answer", async () => {
   const calls: unknown[] = [];
@@ -1164,6 +1173,13 @@ test("a region without a transcription model says so", async () => {
       defaultMessages.dictation.destination.unavailableRegion,
     );
   });
+  const region = getByRole("region", { name: tabNames.transcription });
+  const group = within(region).getByRole("group", {
+    name: defaultMessages.dictation.destination.title,
+  });
+  const note = within(region).getByRole("note");
+  expect(note.id).toBeTruthy();
+  expect(group.getAttribute("aria-describedby")?.split(" ")).toContain(note.id);
 });
 
 test("this computer keeps the local description and the model download", async () => {
@@ -1199,6 +1215,9 @@ test("this computer keeps the local description and the model download", async (
   });
 
   expect(queryByRole("note")).toBeNull();
+  expect(destinations.getAttribute("aria-describedby")).toBe(
+    "dictation-destination-detail",
+  );
   expect(getByRole("button", { name: /Download/u })).toBeTruthy();
   expect(getByText(cleanupInCloudDescription)).toBeTruthy();
 });
@@ -1479,17 +1498,23 @@ test("a model whose provider keeps the audio is labeled and warned about when ch
       view.getByRole("combobox", { name: destination.model }).textContent,
     ).toBe("Scribe v3");
   });
-  expect(
-    view.container.querySelector("#dictation-cloud-model-description")
-      ?.textContent,
-  ).toContain(destination.retainsData);
   const warning = view.getByRole("alert");
-  expect(warning.textContent).toContain(
-    destination.retainsDataTitle.replace("{provider}", "ElevenLabs"),
+  const summary = destination.retentionSummary.replace(
+    "{provider}",
+    "ElevenLabs",
   );
-  expect(warning.textContent).toContain(
-    destination.retainsDataWarning.replace("{provider}", "ElevenLabs"),
-  );
+  expect(warning.textContent).toContain(summary);
+  expect(
+    view
+      .getByRole("combobox", { name: destination.model })
+      .getAttribute("aria-describedby"),
+  ).toBe(warning.id);
+  fireEvent.click(within(warning).getByRole("button", { name: summary }));
+  expect(
+    await view.findByText(
+      destination.retainsDataWarning.replace("{provider}", "ElevenLabs"),
+    ),
+  ).toBeTruthy();
 });
 
 test("a model whose provider keeps the audio is never shown as the fallback", async () => {
@@ -1624,7 +1649,7 @@ test("the retention warning shows only while the chosen model keeps the audio", 
   const { destination } = defaultMessages.dictation;
   await waitFor(() => {
     expect(view.getByRole("alert").textContent).toContain(
-      destination.retainsDataTitle.replace("{provider}", "ElevenLabs"),
+      destination.retentionSummary.replace("{provider}", "ElevenLabs"),
     );
   });
 
@@ -1735,7 +1760,7 @@ test("a key the system also acts on offers its Keyboard settings until that is c
       return undefined;
     },
   );
-  const note = defaultMessages.dictation.holdKey.systemRespondsMac.replace(
+  const note = defaultMessages.dictation.holdKey.keyboardAction.replace(
     "{shortcut}",
     "fn",
   );
@@ -1793,14 +1818,19 @@ test("hands-free is explained for the chosen key and can be turned off", async (
     return undefined;
   });
 
+  const detail = view.getByRole("button", {
+    name: defaultMessages.dictation.keyMode.title,
+  });
+  fireEvent.click(detail);
   expect(
-    view.getByText(
+    await view.findByText(
       defaultMessages.dictation.keyMode.descriptionSpace.replaceAll(
         "{shortcut}",
         "fn",
       ),
     ),
   ).toBeTruthy();
+  fireEvent.click(detail);
   const listbox = await openSelect(
     view,
     defaultMessages.dictation.keyMode.title,

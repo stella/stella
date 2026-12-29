@@ -52,10 +52,14 @@ import type {
   MemberApplyOutcomes,
 } from "@/components/ai-suggestions/review-change-apply.logic";
 import {
+  draftNoticeOf,
+  findShownDraft,
+  isLanded,
   reportSettled,
   reportTakenBack,
   settleChangeResolutions,
   settleRefusedSuggestions,
+  settleRejection,
   settleSkippedApplies,
   takeBackAccepted,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
@@ -253,11 +257,13 @@ export const useReviewActions = ({
   };
 
   /** Says so when a clause no longer accepted stands in the document. It stays:
-   *  it can be the person's own. */
-  const reportStanding = (members: ReviewChangeMembers) => {
-    if (readStandingNow([members]).size > 0) {
-      notifyReviewFeedback(["still-there"], t);
+   *  it can be the person's own. Returns whether it said so. */
+  const reportStanding = (members: ReviewChangeMembers): boolean => {
+    const isStanding = readStandingNow([members]).size > 0;
+    if (isStanding) {
+      notifyReviewFeedback(["still-there"], { entityId, t });
     }
+    return isStanding;
   };
 
   // Read the CURRENT store row for an id captured before an await. Follows a
@@ -514,7 +520,8 @@ export const useReviewActions = ({
   };
 
   const surfaceBatchResolveToast = useLatestCallback(
-    (results: readonly ReviewFeedback[]) => notifyReviewFeedback(results, t),
+    (results: readonly ReviewFeedback[]) =>
+      notifyReviewFeedback(results, { entityId, t }),
   );
 
   /**
@@ -532,7 +539,7 @@ export const useReviewActions = ({
   }: PersistChangeOptions): Promise<readonly DocxWriteResult[]> => {
     const { results, undone } = await settleChangeResolutions({
       resolutions,
-      stands: (result) => result === "synced",
+      stands: isLanded,
       rollback,
       settleRefused: (refused) =>
         settleRefusedSuggestions(entityId, refused, draftApply),
@@ -823,7 +830,14 @@ export const useReviewActions = ({
         });
       }
     }
-    reportStanding(claimed);
+    const draftNotice = draftNoticeOf({
+      isStanding: reportStanding(claimed),
+      shownDraft: findShownDraft(entityId, editor),
+    });
+    // One without a row yet is sent once it has it, and is asked then.
+    for (const { id } of claimed) {
+      updateSuggestion(entityId, id, { draftNotice });
+    }
     // Same reason as accept: don't drop pendingOperation, so the user can
     // revert the rejection and the change goes back to actionable.
     const resolutions = claimed
@@ -831,15 +845,23 @@ export const useReviewActions = ({
       .map((member): MemberResolution => ({
         member,
         resolve: async () =>
-          await resolveDocxSuggestionRequest({
-            queryClient,
-            workspaceId: persistedWorkspaceId(),
-            entityId,
-            suggestionId: member.id,
-            status: "rejected",
-            appliedMode: null,
-            draftApply: undefined,
-          }),
+          settleRejection(
+            await resolveDocxSuggestionRequest({
+              queryClient,
+              workspaceId: persistedWorkspaceId(),
+              entityId,
+              suggestionId: member.id,
+              status: "rejected",
+              appliedMode: null,
+              draftApply: undefined,
+            }),
+            {
+              rejected: { ...member, draftNotice },
+              readLive,
+              updateSuggestion: (id, patch) =>
+                updateSuggestion(entityId, id, patch),
+            },
+          ),
         undo: revertRequest(member),
       }));
     if (resolutions.length === 0) {
@@ -915,6 +937,7 @@ export const useReviewActions = ({
         readAppliedEditor: undefined,
         applyMode: null,
         draftApply: undefined,
+        draftNotice: { type: "withdrawn" },
         skipReason: undefined,
       });
     }
@@ -1027,6 +1050,14 @@ export const useReviewActions = ({
             captureResolveFailure("revert");
           }
           surfaceBatchResolveToast(reportSettled({ results, undone }));
+          // The rejection stays, and what its own answer said was not shown.
+          if (
+            readLiveMembers(change, "rejected")?.some(
+              ({ draftNotice }) => draftNotice?.type === "withheld",
+            )
+          ) {
+            surfaceBatchResolveToast(["maybe-in-draft"]);
+          }
         })(),
       ),
       "use-review-actions.persist-revert",

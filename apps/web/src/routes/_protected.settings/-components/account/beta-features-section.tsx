@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
-import { ItemRow, ToggleRow } from "@stll/ui/rows";
+import { ItemRow } from "@stll/ui/rows";
 import type { RowState } from "@stll/ui/rows";
 
 import { useFormatter } from "@/i18n/formatting-context";
@@ -16,6 +16,8 @@ import {
   SelfServeFeaturePanelsPending,
 } from "@/routes/_protected.settings/-components/account/beta-features-section.pending";
 import type { BetaFeature } from "@/routes/_protected.settings/-components/account/beta-features-section.pending";
+
+import { ProfileToggle } from "./profile-controls";
 
 type BetaFeatureToggleProps = {
   feature: BetaFeature;
@@ -37,11 +39,10 @@ const BetaFeatureToggle = ({
   const t = useTranslations();
   const { description, title } = BETA_FEATURES[feature];
   return (
-    <ToggleRow
+    <ProfileToggle
       checked={checked}
-      description={
-        note === undefined ? t(description) : `${t(description)}\n${note}`
-      }
+      description={t(description)}
+      note={note}
       title={t(title)}
       state={state}
       onChange={(next) => {

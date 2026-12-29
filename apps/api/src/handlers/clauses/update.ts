@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { deepEquals } from "bun";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -24,7 +24,7 @@ import {
   clauseExpectedBodySchema,
 } from "@/api/lib/clauses/body-schema";
 import { validateClauseBodyDirectives } from "@/api/lib/clauses/clause-directives";
-import { normalizeClauseBody } from "@/api/lib/clauses/types";
+import { isClauseBody, normalizeClauseBody } from "@/api/lib/clauses/types";
 import type { ClauseBody } from "@/api/lib/clauses/types";
 import {
   defaultVarcharSchema,
@@ -69,6 +69,13 @@ const updateClauseParamsSchema = v.object({
 });
 
 type UpdateClauseBody = v.InferOutput<typeof updateClauseBodySchema>;
+
+const matchesStoredBody = (
+  stored: unknown,
+  candidate: Parameters<typeof normalizeClauseBody>[0],
+): boolean =>
+  isClauseBody(stored) &&
+  deepEquals(normalizeClauseBody(stored), normalizeClauseBody(candidate));
 
 /**
  * Pure decision for whether an update should append a `clause_versions`
@@ -172,47 +179,50 @@ export const updateClauseHandler = async function* ({
           return { ok: false as const, reason: "category_missing" as const };
         }
       }
+      const replaysBody =
+        body.body !== undefined && matchesStoredBody(locked.body, body.body);
       if (
         body.expectedBody !== undefined &&
-        !deepEquals(
-          normalizeClauseBody(locked.body),
-          normalizeClauseBody(body.expectedBody),
-        ) &&
-        (body.body === undefined ||
-          !deepEquals(
-            normalizeClauseBody(locked.body),
-            normalizeClauseBody(body.body),
-          ))
+        !replaysBody &&
+        !matchesStoredBody(locked.body, body.expectedBody)
       ) {
         return { ok: false as const, reason: "conflict" as const };
+      }
+      if (body.body !== undefined && !replaysBody) {
+        updates.body = body.body;
       }
       // Read history under the head lock so concurrent publications never
       // compute the same next version.
       let newVersion: number | null = null;
-      if (body.body !== undefined) {
-        updates.body = body.body;
-      }
       if (body.snapshotVersion === true && body.body !== undefined) {
-        const [latest] = await tx
+        const [published] = await tx
           .select({ body: clauseVersions.body })
           .from(clauseVersions)
-          .where(eq(clauseVersions.clauseId, clauseId))
-          .orderBy(desc(clauseVersions.version))
+          .where(
+            and(
+              eq(clauseVersions.clauseId, clauseId),
+              eq(clauseVersions.version, locked.currentVersion),
+              isNull(clauseVersions.kind),
+              eq(clauseVersions.organizationId, organizationId),
+            ),
+          )
           .limit(1);
         const shouldSnapshot = planClauseVersionSnapshot({
           snapshotVersion: body.snapshotVersion,
           hasBody: true,
-          bodyEqualsLatestSnapshot:
-            latest !== undefined &&
-            deepEquals(
-              normalizeClauseBody(latest.body),
-              normalizeClauseBody(body.body),
-            ),
+          bodyEqualsLatestSnapshot: matchesStoredBody(
+            published?.body,
+            body.body,
+          ),
         });
         if (shouldSnapshot) {
           const versionCount = await tx.$count(
             clauseVersions,
-            eq(clauseVersions.clauseId, clauseId),
+            and(
+              eq(clauseVersions.clauseId, clauseId),
+              eq(clauseVersions.organizationId, organizationId),
+              isNull(clauseVersions.kind),
+            ),
           );
           if (versionCount >= LIMITS.clauseVersionsPerClause) {
             return { ok: false as const, reason: "limit" as const };
@@ -252,7 +262,18 @@ export const updateClauseHandler = async function* ({
 
       const [row] = await tx
         .update(clauses)
-        .set({ ...updates, ...libraryEdit(editorId) })
+        .set({
+          ...updates,
+          // Clear the previous attribution even on rollback. Start assigning
+          // authors only once every supported writer clears it on a body edit.
+          ...(changes.has("body")
+            ? {
+                bodyUpdatedBy: null,
+                bodyUpdatedAt: null,
+              }
+            : {}),
+          ...libraryEdit(editorId),
+        })
         .where(
           and(
             eq(clauses.id, clauseId),
@@ -399,7 +420,7 @@ const config = {
     "new body is saved as the working copy without touching history. Pass " +
     "snapshotVersion true to also append a version snapshot and move the " +
     "current version forward: that is skipped when the body is identical to " +
-    "the latest snapshot, and refused when the clause is at its version " +
+    "the published snapshot, and refused when the clause is at its version " +
     "limit. Pass expectedBody from your last read to require the working " +
     "copy still matches; a changed body returns a conflict without writing.",
   permissions: { clause: ["update"] },

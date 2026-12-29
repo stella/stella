@@ -20,6 +20,7 @@ import { writeCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import { configureS3ForTesting } from "@/api/lib/s3";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import { createIngestionRoleScopedDb } from "@/api/tests/pglite-test-db";
 
 // Runs in its own process: the parent ends it at one named step and then
 // reopens the same committed rows.
@@ -67,8 +68,7 @@ test("interrupt a committed reread", async () => {
   if (!initial) {
     panic("Missing source");
   }
-  const worker: ScopedDb = async (work) => {
-    const value = await scopedDb(work);
+  const checkBoundary = async () => {
     const [current] = await db
       .select({
         state: caseLawRereadItems.state,
@@ -93,7 +93,7 @@ test("interrupt a committed reread", async () => {
       )
       .where(eq(caseLawRereadItems.runId, runId));
     if (!current) {
-      return panic("Missing item");
+      panic("Missing item");
     }
     if (current.state === "done") {
       if (current.status === "completed") {
@@ -110,11 +110,15 @@ test("interrupt a committed reread", async () => {
     } else if (current.attempts) {
       stop("claim");
     }
+  };
+  const worker = (handle: ScopedDb): ScopedDb => async (work) => {
+    const value = await handle(work);
+    await checkBoundary();
     return value;
   };
   const ctx = {
     sourceId,
-    scopedDb: worker,
+    scopedDb: worker(createIngestionRoleScopedDb(db)),
     raw: async () =>
       await Promise.resolve(
         Result.ok(
@@ -136,7 +140,7 @@ test("interrupt a committed reread", async () => {
       },
     } satisfies CaseLawCorpusDependencies,
   };
-  await runList(ctx, runId, { ...controls, maintenance: worker });
+  await runList(ctx, runId, { ...controls, maintenance: worker(scopedDb) });
   if (cut === "restore") {
     await restoreList(ctx, runId, {
       ...controls,

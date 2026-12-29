@@ -1,10 +1,26 @@
 Response terminal events retain provider stop evidence, and incomplete
 responses retain reported usage. Missing-terminal handling is upstream.
 Regression: apps/api/src/lib/tanstack-ai-provider-wire.test.ts.
+A Chat Completions finish carries the server's finish_reason (null when a
+usage-only chunk ended the stream without one) as metadata.providerStopReason.
+Remove when upstream exposes it.
+Regression: apps/api/src/lib/chat/missing-finish-reason.test.ts.
 Tool schemas with a record or a discriminated union keep strict: false, so the
 cached tool prefix keeps its size. Remove to send them strict.
 Regression: apps/api/src/handlers/chat/provider-request-cache.integration.test.ts.
 
+diff --git a/dist/esm/adapters/chat-completions-text.js b/dist/esm/adapters/chat-completions-text.js
+index 8f261983197f4fe7ed1182f8284d6945d4db9bcb..8d3078338025f5eb2b3710811bae55b17c407f8b 100644
+--- a/dist/esm/adapters/chat-completions-text.js
++++ b/dist/esm/adapters/chat-completions-text.js
+@@ -943,6 +943,7 @@ var OpenAIBaseChatCompletionsTextAdapter = class extends BaseTextAdapter {
+ 					model: lastModel || options.model,
+ 					timestamp: Date.now(),
+ 					...lastUsage && { usage: lastUsage },
++					metadata: { providerStopReason: pendingFinishReason ?? null },
+ 					finishReason
+ 				};
+ 			}
 diff --git a/dist/esm/adapters/responses-text.js b/dist/esm/adapters/responses-text.js
 index 37592f755aea098f99dfbe3f7f4bc33cc9271b58..44ac10b228f3fb2c76985cc8f4ff4d222e063361 100644
 --- a/dist/esm/adapters/responses-text.js

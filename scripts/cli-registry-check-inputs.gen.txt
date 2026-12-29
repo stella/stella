@@ -234,6 +234,7 @@ packages/mojibake/src/dos-code-pages.ts
 packages/mojibake/src/exemplars.generated.ts
 packages/mojibake/src/undeclared-charset.ts
 packages/money/src/cents.ts
+packages/money/src/display.ts
 packages/money/src/format.ts
 packages/money/src/index.ts
 packages/money/src/minor-unit-amount.ts
@@ -261,6 +262,7 @@ packages/skills/skills/skill-builder/references/skill-structure.md
 packages/skills/skills/skill-builder/references/skill-verification.md
 packages/spreadsheet/src/csv.ts
 packages/spreadsheet/src/limits.ts
+packages/spreadsheet/src/ordered-columns.ts
 packages/spreadsheet/src/styles.ts
 packages/spreadsheet/src/table.ts
 packages/spreadsheet/src/xlsx.ts

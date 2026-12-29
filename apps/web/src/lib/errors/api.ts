@@ -59,6 +59,7 @@ import {
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
 } from "@stll/api-contract/error";
+import { creditLimitSchema } from "@stll/api-contract/handler-refusal";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import {
@@ -88,6 +89,7 @@ import {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunRefusal,
+  CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
   MEMBER_ACCESS_LOST_CODE,
   MEMBER_AI_REFUSAL_CODE,
   REQUEST_OUT_OF_TIME_CODE,
@@ -114,8 +116,13 @@ import {
   type SsoSettingsRefusalCode,
 } from "@stll/api-contract/sso-entry";
 import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-contacts";
+import { formatMoneyCents } from "@stll/money/display";
 
-import { getCoreTranslator, getTranslator } from "@/i18n/translator";
+import {
+  getCoreTranslator,
+  getTranslator,
+  getTranslatorLocale,
+} from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/ai-execution/chat-permission-levels";
 import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
@@ -791,9 +798,15 @@ const CODE_ERROR_KEYS = {
   advance_deduction_refused: "billing.invoices.deduction.refused",
   invoice_transition_unavailable:
     "errors.apiCodes.invoiceTransitionUnavailable",
+  invoice_number_in_other_series: "errors.apiCodes.invoiceNumberInOtherSeries",
+  invoice_number_taken: "errors.apiCodes.invoiceNumberTaken",
+  invoice_number_taken_in_matter: "errors.apiCodes.invoiceNumberTakenInMatter",
+  invoice_series_numbers_taken: "errors.apiCodes.invoiceSeriesNumbersTaken",
   invoice_replacement_live: "billing.invoices.removal.replacementLive",
   correction_credit_note_first:
     "billing.invoices.removal.replacementAfterCreditNote",
+  [CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE]:
+    "billing.invoices.credit.exceedsOriginal",
   credit_note_lines_mixed: "billing.invoices.removal.creditNoteLinesMixed",
   credit_note_replacement_issued: "billing.invoices.removal.replacementIssued",
   credit_note_replacement_reopened:
@@ -1102,6 +1115,34 @@ export const namedMatters = (
   );
 };
 
+const CREDIT_LIMIT_KEYS = {
+  changed: "billing.invoices.credit.exceedsOriginalChangedLine",
+  last: "billing.invoices.credit.exceedsOriginalLastLine",
+} as const satisfies Record<
+  v.InferOutput<typeof creditLimitSchema>["line"],
+  TranslationKey
+>;
+
+/** The net amount a refused credit note could still have, when it names one. */
+const creditLimitMessage = (
+  details: Record<string, unknown> | undefined,
+): string | undefined => {
+  const limit = v.safeParse(creditLimitSchema, details?.["creditLimit"]);
+  if (!limit.success) {
+    return undefined;
+  }
+  const { line, netAmountMinor, currency } = limit.output;
+  return netAmountMinor === 0
+    ? translateError("billing.invoices.credit.exceedsOriginalNothingLeft")
+    : getTranslator()(CREDIT_LIMIT_KEYS[line], {
+        amount: formatMoneyCents({
+          amountCents: netAmountMinor,
+          currency,
+          locale: getTranslatorLocale(),
+        }),
+      });
+};
+
 type LocalizeAPIErrorInput = {
   code?: string | undefined;
   details?: Record<string, unknown> | undefined;
@@ -1141,6 +1182,13 @@ const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
   }
   if (isActionAdmissionCode(code)) {
     return translateError(ACTION_ADMISSION_ERROR_KEYS[code]);
+  }
+  const creditLimit =
+    code === CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE
+      ? creditLimitMessage(details)
+      : undefined;
+  if (creditLimit !== undefined) {
+    return creditLimit;
   }
   // Only a rejected request (4xx) is a validation answer. An outage that
   // carries the code must keep the unavailable/retry message.

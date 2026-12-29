@@ -1,8 +1,8 @@
-import type { InvoicePaymentMethod } from "@stll/api-contract/billing";
-
 import { advanceDeductionTotals } from "../advance-deduction";
 import {
   invoicePaymentAmounts,
+  invoicePaymentEvidence,
+  type InvoicePaymentSource,
   paidAmountOf,
   signedInvoicePayment,
 } from "../invoice-payment-amounts";
@@ -284,11 +284,8 @@ const PAYMENT_LABELS = {
   },
 } as const;
 
-type ExportPayment = {
+type ExportPayment = InvoicePaymentSource & {
   amount: number;
-  paidOn: string;
-  method: InvoicePaymentMethod;
-  origin: "recorded" | "legacy";
   voidedAt: Date | null;
 };
 
@@ -338,12 +335,16 @@ export const buildInvoicePaymentsTable = (
       if (payment.voidedAt !== null) {
         continue;
       }
-      const recorded = payment.origin === "recorded";
+      const evidence = invoicePaymentEvidence(payment);
       rows.push([
         ...prefix,
-        textCell(recorded ? labels.recorded : labels.legacy),
-        textCell(recorded ? payment.paidOn : ""),
-        textCell(recorded ? labels.methods[payment.method] : ""),
+        textCell(
+          evidence.kind === "recorded" ? labels.recorded : labels.legacy,
+        ),
+        textCell(evidence.kind === "recorded" ? evidence.paidOn : ""),
+        textCell(
+          evidence.kind === "recorded" ? labels.methods[evidence.method] : "",
+        ),
         amountCell(
           signedInvoicePayment(record.documentType, payment.amount),
           record.currency,

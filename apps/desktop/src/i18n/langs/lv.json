@@ -443,6 +443,7 @@
     "writeDescription": "Ievadiet šī ieraksta aprakstu."
   },
   "agentSubscriptions": {
+    "actions": "Darbības: {name}",
     "antigravity": {
       "checkAgain": "Pārbaudīt vēlreiz",
       "checkFailed": "Neizdevās pārbaudīt pierakstīšanos. Pēc brīža pārbaudiet vēlreiz.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Notiek pierakstīšanās pabeigšana…",
     "install": {
       "activeStays": "Joprojām tiek izmantota versija {version}.",
+      "cancel": "Atcelt instalēšanu",
       "downloading": "Lejupielādē {name} {version}: {percent}%",
       "failure": {
         "download": "Neizdevās lejupielādēt {name}. Pārbaudiet interneta savienojumu un mēģiniet vēlreiz.",
@@ -509,8 +511,7 @@
       "verifying": "Pārbauda {name} {version}"
     },
     "manageUsage": "Pārvaldīt lietojumu",
-    "needsReconnect": "Jūsu ChatGPT savienojums ir beidzies. Pierakstieties vēlreiz, lai turpinātu izmantot savu plānu.",
-    "notSignedIn": "Nav pierakstījies",
+    "needsReconnect": "Sesija beigusies. Pierakstieties vēlreiz.",
     "notice": {
       "actionFailed": "Neizdevās. Mēģiniet vēlreiz.",
       "pasteRejected": "Šī adrese nav no pašreizējās pierakstīšanās. Nokopējiet pilnu adresi no atvērtās pārlūkprogrammas cilnes.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Ja pēc pierakstīšanās pārlūkprogramma parāda kļūdas lapu, nokopējiet tās adresi un ielīmējiet to šeit.",
     "pasteSubmit": "Pabeigt pierakstīšanos",
-    "sectionDescription": "Izmantojiet savus AI plānus stella lokālajiem aģentiem. Lietojums tiek ieskaitīts attiecīgajā plānā, atsevišķi no stella abonementa.",
+    "sectionDescription": "Lokālie aģenti izmanto jūsu AI plānus. Lietojums tiek ieskaitīts attiecīgajā plānā, nevis stella abonementā.",
     "signIn": "Pierakstīties",
     "signOut": "Izrakstīties",
     "signedIn": "Pierakstījies",
-    "signedInAs": "Pierakstījies kā {email}",
     "signingIn": "Pabeidziet pierakstīšanos pārlūkprogrammā.",
     "title": "AI abonementi",
     "useDifferentAccount": "Izmantot citu kontu"
@@ -555,6 +555,7 @@
     "copySelection": "Kopēt",
     "create": "Izveidot",
     "createGroup": "Jauna grupa",
+    "createGroupAction": "Izveidot grupu",
     "creatingGroup": "Notiek grupas izveide…",
     "deleteGroup": "Dzēst grupu",
     "deleteGroupConfirmation": "Kas jādara ar grupas “{groupName}” izgriezumiem?",
@@ -587,6 +588,8 @@
     "groupEmpty": "Šī grupa ir tukša",
     "groupLimitReached": "Varat izveidot līdz {max} grupām.",
     "groupName": "Grupas nosaukums",
+    "groupNameTaken": "Grupa ar šādu nosaukumu jau pastāv.",
+    "groupNameTooLong": "Izmantojiet ne vairāk kā {limit, number} rakstzīmes.",
     "groups": "Grupas",
     "image": "Attēls",
     "imageCleanupPending": "Dažus dzēstos attēlu datus neizdevās noņemt. Tīrīšana tiks automātiski atkārtota.",
@@ -625,6 +628,7 @@
     "moveGroupEarlier": "Pārvietot pa kreisi",
     "moveGroupLater": "Pārvietot pa labi",
     "moveToGroup": "Pārvietot uz grupu",
+    "newGroupName": "Jaunās grupas nosaukums",
     "newGroupOption": "Jauna grupa…",
     "noGroup": "Bez grupas",
     "noGroupMatches": "Šajā grupā nav atbilstību",
@@ -719,7 +723,7 @@
     "searchOptionsReset": "Atiestatīt meklēšanas opcijas",
     "searchPlaceholder": "Meklēt starpliktuves vēsturē",
     "selectionCount": "{count, plural, zero {# atlasītu izgriezumu} one {# atlasīts izgriezums} other {# atlasīti izgriezumi}}",
-    "shorterRetentionConfirmation": "Vienumi, kas vecāki par jauno periodu, tiek dzēsti tūlīt. Nosauktie, grupā esošie un no dzēstas grupas paturētie vienumi paliek. Šo darbību nevar atsaukt.",
+    "shorterRetentionConfirmation": "Vienumi, kas vecāki par jauno periodu, tiek dzēsti tūlīt. Paliek izgriezumi, kuriem piešķirat nosaukumu, kurus pievienojat grupai vai paturat, dzēšot grupu. Šo darbību nevar atsaukt.",
     "showInRecordings": "Rādīt ierakstos",
     "strikethrough": "Pārsvītrots",
     "timeline": "Starpliktuves laika skala",
@@ -753,7 +757,7 @@
     "moveGroupUp": "Pārvietot uz augšu",
     "recordingsDescription": "Ļaut ekrānuzņēmumos, ierakstos un ekrāna kopīgošanā rādīt starpliktuvi.",
     "reorderGroup": "Pārvietot grupu {name}",
-    "retentionDescription": "Vecāki izgriezumi tiek dzēsti. Grupās esošie izgriezumi tiek paturēti."
+    "retentionDescription": "Vecāki izgriezumi tiek dzēsti. Paliek izgriezumi, kuriem piešķirat nosaukumu, kurus pievienojat grupai vai paturat, dzēšot grupu."
   },
   "dialog": {
     "accountEmail": "Konts",
@@ -1010,6 +1014,7 @@
       "retainsData": "Saglabā jūsu audio",
       "retainsDataTitle": "{provider} saglabā to, ko diktējat",
       "retainsDataWarning": "Šis modelis darbojas kontā bez nulles datu glabāšanas. {provider} saskaņā ar saviem noteikumiem, ārpus stella kontroles, glabā visa diktētā audio un transkripciju. Nediktējiet ar to konfidenciālu informāciju vai klientu datus.",
+      "retentionSummary": "{provider} glabā audio. Nesūtiet klientu datus.",
       "title": "Pārvērst ar",
       "unavailable": "Pārvēršana ar stella AI pašlaik nav pieejama. Mēģiniet vēlāk.",
       "unavailableProvider": "Jūsu organizācijas AI pakalpojumu sniedzējs nepiedāvā runas pārvēršanu tekstā.",
@@ -1067,6 +1072,7 @@
     },
     "holdKey": {
       "description": "Citi īsinājumtaustiņi ar šo taustiņu joprojām darbojas.",
+      "keyboardAction": "Tastatūras iestatījumos taustiņam {shortcut} izvēlieties „Do Nothing”.",
       "openKeyboardSettings": "Atvērt tastatūras iestatījumus",
       "right": "Labais {key}",
       "systemRespondsMac": "Arī macOS izmanto {shortcut}, piemēram, emocijzīmēm. Tastatūras iestatījumos izvēlieties „Do Nothing”.",
@@ -1074,6 +1080,7 @@
       "unavailable": "stella šajā datorā nevar sekot {shortcut}. Izvēlieties citu taustiņu.",
       "waiting": "stella pamanīs {shortcut}, kad tai būs piekļuve pieejamībai."
     },
+    "holdToSpeak": "Turiet <key>{shortcut}</key> un runājiet.",
     "instructionPhrases": {
       "description": "Diktēšanas beigās sakiet vienu no šīm frāzēm un pēc tam, kā rakstīt tekstu, piemēram, “formālāk”. Labošana to ievēro tikai šajā diktēšanā. Norādījums nekad netiek ierakstīts, un, ja labošana ir izslēgta, tas tiek izlaists.",
       "phrases": "Frāzes, ar kurām sākas norādījums",
@@ -1225,6 +1232,7 @@
     "transcribeRecording": {
       "description": "Pārvērš tekstā balss piezīmi vai līdz 4 stundām garu sanāksmi.",
       "failed": "Neizdevās atvērt logu. Mēģiniet vēlreiz.",
+      "limit": "Līdz četrām stundām.",
       "open": "Atvērt",
       "title": "Ieraksta transkribēšana"
     },
@@ -1741,7 +1749,7 @@
       "localMissing": "Lai transkribētu šajā datorā, lejupielādējiet runas modeli sadaļā Iestatījumi, Diktēšana.",
       "localMissingCloud": "Lejupielādējiet runas modeli sadaļā Iestatījumi, Diktēšana, vai transkribējiet ar stella AI.",
       "modelFailed": "stella AI modeli neizdevās nolasīt, tāpēc stella AI pašlaik nevar transkribēt. Mēģiniet vēlreiz vai transkribējiet šajā datorā.",
-      "retainsData": "Lūdzu, ņemiet vērā {provider} apstrādes noteikumus.",
+      "retainsData": "{provider} glabā ierakstu un atšifrējumu saskaņā ar saviem noteikumiem ārpus stella kontroles. Nesūtiet konfidenciālu informāciju vai klientu datus.",
       "thisComputer": "Šo datoru",
       "title": "Transkribēt ar",
       "useLocal": "Izvēlieties šo datoru, lai transkribētu ierakstu."
