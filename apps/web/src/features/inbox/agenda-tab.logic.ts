@@ -48,6 +48,42 @@ export const reusedAgendaTabIds = ({
     )
     .map((tab) => tab.id);
 
+const typedOrigin = ({ list }: AgendaOrigin): AgendaOrigin => ({
+  list,
+  tab: AGENDA_TAB.TYPED,
+});
+
+/** The tabs with those the Agenda opened and the reader typed into kept from
+ *  reuse; the same array when none changes. */
+export const keepTypedAgendaTabs = (
+  tabs: InspectorTab[],
+  typedInto: ReadonlySet<string>,
+): InspectorTab[] => {
+  const isKept = (tab: InspectorTab) =>
+    typedInto.has(tab.id) && agendaOriginOf(tab)?.tab === AGENDA_TAB.REUSED;
+  if (!tabs.some(isKept)) {
+    return tabs;
+  }
+  return tabs.map((tab) => {
+    const origin = isKept(tab) ? agendaOriginOf(tab) : undefined;
+    if (origin === undefined) {
+      return tab;
+    }
+    if (tab.type === "task") {
+      return { ...tab, agenda: typedOrigin(origin) };
+    }
+    return tab.type === "view" && isInboxSignalViewPayload(tab.payload)
+      ? {
+          ...tab,
+          payload: {
+            signalId: tab.payload.signalId,
+            agenda: typedOrigin(origin),
+          },
+        }
+      : tab;
+  });
+};
+
 type InspectorFrontState = {
   tabs: readonly InspectorTab[];
   activeId: string | null;

@@ -4615,6 +4615,7 @@
   "inbox.origin.manual": "Colleague",
   "inbox.origin.model": "AI",
   "inbox.origin.source": "External source",
+  "inbox.personal.answeredElsewhere": "This item no longer waits for you. Someone else may have dealt with it.",
   "inbox.personal.asks": "{name} asks you",
   "inbox.personal.bringBack": "Bring back",
   "inbox.personal.empty": "Nothing needs you right now.",

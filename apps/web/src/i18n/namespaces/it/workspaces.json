@@ -298,6 +298,7 @@
       "source": "Fonte esterna"
     },
     "personal": {
+      "answeredElsewhere": "Questo elemento non è più in attesa di te. Forse se n’è già occupato qualcun altro.",
       "asks": "Richiesta di {name}",
       "bringBack": "Ripristina",
       "empty": "Al momento non hai nulla in sospeso.",

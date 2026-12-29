@@ -1,6 +1,10 @@
 import { useRef, useState } from "react";
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
@@ -20,7 +24,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { isPageEscape } from "@/components/page-escape";
+import { isPageEscape, isPopupOpen } from "@/components/page-escape";
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { dismissAgendaItem, openAgendaItem } from "@/features/inbox/agenda-tab";
 import {
@@ -30,7 +34,11 @@ import {
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { inboxCountOptions, inboxPageOptions } from "@/lib/inbox/queries";
+import {
+  inboxCountOptions,
+  inboxItemOptions,
+  inboxPageOptions,
+} from "@/lib/inbox/queries";
 import type { InboxItem } from "@/lib/inbox/queries";
 import { useOrganizationToday } from "@/lib/organization/organization-today";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
@@ -68,6 +76,7 @@ function PersonalInbox({
 }) {
   const t = useTranslations();
   const format = useFormatter();
+  const queryClient = useQueryClient();
   const [view, setView] = useState<InboxList>(INBOX_LIST.NEEDS_YOU);
   const counts = queryView(useQuery(inboxCountOptions(organizationId, userId)));
   useQueryViewError(counts, "InboxPage:counts");
@@ -88,30 +97,52 @@ function PersonalInbox({
   // On a phone the inspector is a sheet, which moves the focus itself.
   const isPhone = useIsMobile();
   const open = (row: InboxItem, button: HTMLButtonElement | null) => {
-    openAgendaItem(row, view);
+    openAgendaItem({
+      row,
+      list: view,
+      focus: isPhone ? "stays" : "inspector",
+    });
     trigger.current = button;
-    if (!isPhone) {
-      inspectorPane()?.focus({ preventScroll: true });
-    }
+    // The list has just read what the open item asks for by itself.
+    queryClient.setQueryData(
+      inboxItemOptions({ organizationId, userId, list: view, item: row })
+        .queryKey,
+      { item: row },
+      { updatedAt: list.dataUpdatedAt },
+    );
   };
+  // Read before the popup hears the key: by the time the key reaches this
+  // page's own listener, the popup may be closed already.
+  const popupTakesEscape = useRef(false);
+  const notePopup = useLatestCallback((event: KeyboardEvent) => {
+    popupTakesEscape.current = event.key === "Escape" && isPopupOpen();
+  });
   const closeOnEscape = useLatestCallback((event: KeyboardEvent) => {
     if (
       current &&
       !event.defaultPrevented &&
+      !popupTakesEscape.current &&
       isPageEscape(event) &&
       event.target instanceof HTMLElement &&
       !isEditing(event.target) &&
       [inspectorPane(), listPane.current].some((pane) =>
         pane?.contains(event.target instanceof Node ? event.target : null),
-      )
+      ) &&
+      dismissAgendaItem(current) === "stays"
     ) {
-      dismissAgendaItem(current);
+      listPane.current
+        ?.querySelector<HTMLElement>('[aria-expanded="true"]')
+        ?.focus();
     }
   });
   useExternalSyncEffect(() => {
+    document.addEventListener("keydown", notePopup, { capture: true });
     document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [closeOnEscape]);
+    return () => {
+      document.removeEventListener("keydown", notePopup, { capture: true });
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [closeOnEscape, notePopup]);
   // An answered item can leave the list while its row or its tab has focus.
   useLayoutSyncEffect(() => {
     const closed = current ? null : trigger.current;

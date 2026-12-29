@@ -298,6 +298,7 @@
       "source": "External source"
     },
     "personal": {
+      "answeredElsewhere": "This item no longer waits for you. Someone else may have dealt with it.",
       "asks": "{name} asks you",
       "bringBack": "Bring back",
       "empty": "Nothing needs you right now.",

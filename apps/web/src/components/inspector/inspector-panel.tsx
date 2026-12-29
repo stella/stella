@@ -44,6 +44,7 @@ import { useTabContextMenu } from "@/components/inspector/use-tab-context-menu";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { MatterMetadataPanel } from "@/components/workspaces/matter-metadata-sheet";
 import { TaskDetailPanel } from "@/components/workspaces/tasks/task-detail-panel";
+import { useAgendaPaneFocus } from "@/features/inbox/use-agenda-pane-focus";
 import { usePermissions } from "@/hooks/use-permissions";
 import { documentOpenTiming } from "@/lib/analytics/document-open-timing";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -236,6 +237,7 @@ export const InspectorPanel = ({
   }, [suggestionOwnerRouteActive, clearReviveSuggestion]);
 
   const activeTab = tabs.find((tab) => tab.id === activeId);
+  const paneRef = useAgendaPaneFocus(activeTab);
   const workspaceMatterColor =
     workspaceId === undefined
       ? null
@@ -391,6 +393,7 @@ export const InspectorPanel = ({
         // content's to demand.
         className="flex h-full bg-(--matter-background-tint) shadow-lg outline-none [--background:var(--matter-background-tint)] *:min-w-0"
         data-slot="inspector"
+        ref={paneRef}
         // A list that opens its items here can hand the pane the focus.
         tabIndex={-1}
         style={matterChromeStyle(inspectorMatterColor)}

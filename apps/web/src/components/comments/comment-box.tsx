@@ -70,6 +70,12 @@ export type CommentConsequence = {
   submitLabel: string;
 };
 
+export type CommentDraft = {
+  content: CommentContent | undefined;
+  /** Without content once nothing differs from what is stored. */
+  keep: (content: CommentContent | undefined) => void;
+};
+
 type CommentBoxProps = {
   people: CommentPeople;
   /** Names the box, and stands in it while it is empty. */
@@ -80,6 +86,8 @@ type CommentBoxProps = {
   /** Someone pressed a button to write here, so the box takes the focus. */
   asked?: boolean | undefined;
   onCancel?: (() => void) | undefined;
+  /** Where the unsent words live while the box is not on the page. */
+  draft?: CommentDraft | undefined;
   /** A quiet line in the box: who sees what is written. */
   footnote?: string | undefined;
   /**
@@ -103,6 +111,7 @@ export const CommentBox = ({
   initial,
   asked = false,
   onCancel,
+  draft,
   footnote,
   consequence: consequenceOf,
   onSubmit,
@@ -112,8 +121,9 @@ export const CommentBox = ({
   const isMobile = useIsMobile();
   const [picker, setPicker] = useState<PickerState | null>(null);
   const [active, setActive] = useState(0);
+  const [opensWith] = useState(draft?.content ?? initial);
   const [content, setContent] = useState<CommentContent>(
-    initial ?? { body: "", mentions: [] },
+    opensWith ?? { body: "", mentions: [] },
   );
 
   const people = view.type === "items" ? view.items.people : [];
@@ -151,12 +161,14 @@ export const CommentBox = ({
     }
     return false;
   });
-  const takesFocus = initial !== undefined || asked;
+  // Words brought back with their tab are not a press to write.
+  const [isBroughtBack] = useState(draft?.content !== undefined);
+  const takesFocus = (initial !== undefined && !isBroughtBack) || asked;
   const [openedByPress] = useState(takesFocus);
   // Built once per box: options that change every render re-apply to the view.
   const [options] = useState(() => ({
     content:
-      initial === undefined ? "" : documentOfParts(commentParts(initial)),
+      opensWith === undefined ? "" : documentOfParts(commentParts(opensWith)),
     extensions: [
       Document,
       Paragraph,
@@ -201,8 +213,11 @@ export const CommentBox = ({
     content: options.content,
     extensions: options.extensions,
     editorProps: options.editorProps,
-    onUpdate: ({ editor: current }) =>
-      setContent(commentContent(partsOfDocument(current.getJSON()))),
+    onUpdate: ({ editor: current }) => {
+      const next = commentContent(partsOfDocument(current.getJSON()));
+      setContent(next);
+      draft?.keep(next.body === (initial?.body ?? "") ? undefined : next);
+    },
   });
 
   useLayoutSyncEffect(() => {

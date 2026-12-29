@@ -18,6 +18,11 @@ import { CommentRow } from "@/components/comments/comment-row";
 import type { CommentPeople } from "@/components/comments/people-list";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import {
+  tabDraft,
+  updateTabDraft,
+  useTabDrafts,
+} from "@/components/inspector/tab-drafts";
+import {
   QueryViewFeedback,
   SettledQueryViewFeedback,
 } from "@/components/query-view-feedback";
@@ -63,10 +68,17 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
   );
   useQueryViewError(peopleView, "TaskComments:people-query");
   const create = useCreateTaskComment({ workspaceId, taskId });
-  const send = async (content: CommentContent) =>
-    (
-      await Result.tryPromise(async () => await create.mutateAsync(content))
-    ).map(() => undefined);
+  const draft = useTabDrafts((drafts) => drafts[taskId]?.comment);
+  const send = async (content: CommentContent) => {
+    const sent = await Result.tryPromise(
+      async () => await create.mutateAsync(content),
+    );
+    // The box may have left the page meanwhile; words typed since are new.
+    if (Result.isOk(sent) && tabDraft(taskId)?.comment === content) {
+      updateTabDraft(taskId, { comment: undefined });
+    }
+    return sent.map(() => undefined);
+  };
   const shown =
     view.type === "items" ? view.items.pages.flatMap(({ items }) => items) : [];
 
@@ -130,6 +142,10 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
       )}
       {canComment && (
         <CommentBox
+          draft={{
+            content: draft,
+            keep: (comment) => updateTabDraft(taskId, { comment }),
+          }}
           label={t("folio.comments.addPlaceholder")}
           onSubmit={send}
           people={peopleView}
@@ -274,9 +290,22 @@ const TaskCommentRow = ({
 }) => {
   const update = useUpdateTaskComment({ workspaceId, taskId });
   const remove = useDeleteTaskComment({ workspaceId, taskId });
+  const edit = useTabDrafts(
+    (drafts) => drafts[taskId]?.commentEdits?.[comment.id],
+  );
+  const keepEdit = (content: CommentContent | undefined) => {
+    const { [comment.id]: _, ...others } = tabDraft(taskId)?.commentEdits ?? {};
+    const commentEdits =
+      content === undefined ? others : { ...others, [comment.id]: content };
+    updateTabDraft(taskId, {
+      commentEdits:
+        Object.keys(commentEdits).length === 0 ? undefined : commentEdits,
+    });
+  };
   return (
     <CommentRow
       comment={comment}
+      draft={{ content: edit, keep: keepEdit }}
       onDelete={remove}
       onSave={update}
       people={people}

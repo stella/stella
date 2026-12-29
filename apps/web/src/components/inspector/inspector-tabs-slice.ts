@@ -34,10 +34,11 @@ import type {
   TaskTab,
 } from "@/components/inspector/inspector-store-types";
 import { mainDecisionReaderStore } from "@/components/inspector/main-decision-reader";
+import { hasMarkdownDraft } from "@/components/inspector/markdown-drafts";
 import {
-  hasMarkdownDraft,
-  requestMarkdownDraftLeave,
-} from "@/components/inspector/markdown-drafts";
+  hasTabDraft,
+  requestTabDraftLeave,
+} from "@/components/inspector/tab-drafts";
 import { getInspectorView } from "@/components/inspector/view-registry";
 import { startChatThread } from "@/features/chat/chat-started-here";
 import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-key";
@@ -436,7 +437,7 @@ type RequestInspectorLeavesOptions = {
 
 /** Goes on once nothing the tab shows would be lost with it. */
 const requestTabLeave = (tab: InspectorTab, proceed: () => void) => {
-  requestMarkdownDraftLeave({
+  requestTabDraftLeave({
     tabId: tab.id,
     proceed:
       tab.type === "pdf"
@@ -1761,14 +1762,14 @@ type SharedInspectorTabsState = Pick<
   | "tabs"
 >;
 
-/** The tabs with unsaved text that another tab list would leave out. */
+/** The tabs with unsaved input that another tab list would leave out. */
 export const unsavedTabsMissingFrom = (
   tabs: readonly InspectorTab[],
   nextTabs: readonly InspectorTab[],
 ): InspectorTab[] =>
   tabs.filter(
     (tab) =>
-      hasMarkdownDraft(tab.id) && !nextTabs.some((next) => next.id === tab.id),
+      hasTabDraft(tab.id) && !nextTabs.some((next) => next.id === tab.id),
   );
 
 /** Merge cross-window tabs without overwriting state owned by this window. */

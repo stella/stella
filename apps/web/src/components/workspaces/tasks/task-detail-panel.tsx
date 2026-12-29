@@ -32,6 +32,11 @@ import {
   closeInspectorTabsForEntities,
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
+import {
+  tabDraft,
+  updateTabDraft,
+  useTabDrafts,
+} from "@/components/inspector/tab-drafts";
 import { taskTabDetailOptions } from "@/components/inspector/task-tab-query";
 import { MatterRef } from "@/components/matter-ref";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -184,8 +189,32 @@ const isHardDeadlineOverdue = (
   today.type === "items" &&
   date < today.items;
 
+/** One value, so that an unchanged reason stays the submitted one. */
+const NO_REASON = { text: "" };
+
 const taskMissing = (error: unknown) =>
   APIError.is(error) && error.status === 404;
+
+/** What the Agenda offers on a task opened from it. It reads the item itself:
+ *  a task that fails to load can still be answered. */
+const TaskAgendaFooter = ({
+  isMissing,
+  taskId,
+}: {
+  isMissing: boolean;
+  taskId: string;
+}) => {
+  const list = useInspectorTabsStore((s) => {
+    const tab = s.tabs.find((item) => item.id === taskId);
+    return tab?.type === "task" ? tab.agenda?.list : undefined;
+  });
+  return list === undefined || isMissing ? null : (
+    <AgendaItemFooter
+      item={{ type: INBOX_ITEM_TYPE.TASK, id: taskId }}
+      list={list}
+    />
+  );
+};
 
 const TaskDetailPanelContent = ({
   workspaceId,
@@ -207,10 +236,6 @@ const TaskDetailPanelContent = ({
   const creationStatus = useInspectorTabsStore((s) => {
     const found = s.tabs.find((tab) => tab.id === taskId);
     return found?.type === "task" ? found.creationStatus : "ready";
-  });
-  const agendaList = useInspectorTabsStore((s) => {
-    const found = s.tabs.find((tab) => tab.id === taskId);
-    return found?.type === "task" ? found.agenda?.list : undefined;
   });
   const clearNewFlag = useInspectorTabsStore((s) => s.clearTaskNewFlag);
   const handleClose = () => closeTab(taskId);
@@ -242,7 +267,18 @@ const TaskDetailPanelContent = ({
     }
   }, [taskError, taskId]);
 
-  const [reasonDraft, setReasonDraft] = useState({ text: "" });
+  const reasonDraft =
+    useTabDrafts((drafts) => drafts[taskId]?.workflowReason) ?? NO_REASON;
+  const setReasonDraft = (draft: { text: string }) =>
+    updateTabDraft(taskId, {
+      workflowReason: draft.text === "" ? undefined : draft,
+    });
+  const endReasonDraft = (submitted: { text: string } | undefined) =>
+    setReasonDraft(
+      acknowledgeReasonDraft(submitted)(
+        tabDraft(taskId)?.workflowReason ?? NO_REASON,
+      ),
+    );
   const workflowReason = reasonDraft.text;
   const captureReason = (update: TaskUpdate | WorkflowUpdate) =>
     captureReasonDraft(update, reasonDraft);
@@ -319,7 +355,7 @@ const TaskDetailPanelContent = ({
     meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: async (_data, _variables, submitted) => {
-      setReasonDraft(acknowledgeReasonDraft(submitted));
+      endReasonDraft(submitted);
       await Promise.all([
         invalidateChangedEntities({
           queryClient,
@@ -400,7 +436,7 @@ const TaskDetailPanelContent = ({
     meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: (_data, _variables, submitted) => {
-      setReasonDraft(acknowledgeReasonDraft(submitted));
+      endReasonDraft(submitted);
     },
     // The controls show what was chosen until the task is read back.
     onSettled: async (_data, error) => {
@@ -552,30 +588,21 @@ const TaskDetailPanelContent = ({
     analytics,
   ]);
 
-  const handleRename = (
-    value: string,
-    showError: (message: string) => boolean,
-    expectedUpdatedAt: string,
-  ) => {
+  const handleRename = async (value: string, expectedUpdatedAt: string) => {
     // `mutateAsync`, not a per-call `onError`: that one is dropped when another
     // edit starts first, and the refused name would lose its reason.
-    const saveName = async () => {
-      const saved = await Result.tryPromise(
-        async () =>
-          await updateMutation.mutateAsync({
-            taskId,
-            type: "name",
-            value,
-            expectedUpdatedAt,
-          }),
-      );
-      if (Result.isError(saved)) {
-        showError(
-          userErrorFromThrown(saved.error.cause, tCommon("unexpectedError")),
-        );
-      }
-    };
-    detached(saveName(), "task-detail-panel.rename");
+    const saved = await Result.tryPromise(
+      async () =>
+        await updateMutation.mutateAsync({
+          taskId,
+          type: "name",
+          value,
+          expectedUpdatedAt,
+        }),
+    );
+    return Result.isError(saved)
+      ? userErrorFromThrown(saved.error.cause, tCommon("unexpectedError"))
+      : null;
   };
 
   const handleStatusChange = (value: TaskStatus | null) => {
@@ -658,6 +685,16 @@ const TaskDetailPanelContent = ({
     }
   }, [taskId, resolvedStatus]);
 
+  // One footer through loading and reading, by its key: a menu opened in it
+  // stays open when the task arrives.
+  const agendaFooter = (
+    <TaskAgendaFooter
+      isMissing={taskMissing(taskError)}
+      key="agenda-footer"
+      taskId={taskId}
+    />
+  );
+
   if (creationStatus === "pending" || isLoading) {
     return (
       <div className="bg-background flex h-full min-w-0 flex-1 flex-col">
@@ -687,6 +724,8 @@ const TaskDetailPanelContent = ({
           <Skeleton className="h-7 w-full" />
           <Skeleton className="h-7 w-3/4" />
         </div>
+        <div className="flex-1" />
+        {agendaFooter}
       </div>
     );
   }
@@ -721,6 +760,8 @@ const TaskDetailPanelContent = ({
             <XIcon className="size-3.5" />
           </Button>
         </div>
+        <div className="flex-1" />
+        {agendaFooter}
       </div>
     );
   }
@@ -838,6 +879,7 @@ const TaskDetailPanelContent = ({
           {editable ? (
             <TaskNameField
               autoEdit={isNewTask || (!!task.parentId && !task.name.trim())}
+              tabId={taskId}
               name={task.name}
               updatedAt={task.updatedAt ?? task.createdAt}
               onRename={handleRename}
@@ -1159,12 +1201,7 @@ const TaskDetailPanelContent = ({
         )}
         <TaskComments taskId={taskId} workspaceId={workspaceId} />
       </ScrollArea>
-      {agendaList && (
-        <AgendaItemFooter
-          item={{ type: INBOX_ITEM_TYPE.TASK, id: taskId }}
-          list={agendaList}
-        />
-      )}
+      {agendaFooter}
     </div>
   );
 };

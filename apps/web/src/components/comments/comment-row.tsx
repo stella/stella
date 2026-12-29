@@ -8,6 +8,7 @@ import type { CommentContent } from "@stll/api-contract/comments";
 import { ReviewCommentCard } from "@stll/ui/review-comment-card";
 
 import { CommentBox } from "@/components/comments/comment-box";
+import type { CommentDraft } from "@/components/comments/comment-box";
 import type { CommentPeople } from "@/components/comments/people-list";
 import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { ReferenceChip } from "@/components/references/reference-chip";
@@ -30,6 +31,8 @@ type CommentRowProps = {
   comment: WrittenComment;
   /** Whom an edit of it can name. */
   people: CommentPeople;
+  /** Where an unsaved edit lives while the comment is not on the page. */
+  draft?: CommentDraft | undefined;
   onSave: (edit: {
     commentId: SafeId<"comment">;
     content: CommentContent;
@@ -42,17 +45,24 @@ type CommentRowProps = {
 export const CommentRow = ({
   comment,
   people,
+  draft,
   onSave,
   onDelete,
 }: CommentRowProps) => {
   const t = useTranslations();
   const relativeTime = useRelativeTime();
-  const [state, setState] = useState<"shown" | "editing" | "deleting">("shown");
+  const [state, setState] = useState<"shown" | "editing" | "deleting">(
+    draft?.content !== undefined ? "editing" : "shown",
+  );
+  const endEdit = () => {
+    draft?.keep(undefined);
+    setState("shown");
+  };
   const time = relativeTime(comment.createdAt);
   const save = async (content: CommentContent) => {
     const saved = await onSave({ commentId: comment.id, content });
     if (Result.isOk(saved)) {
-      setState("shown");
+      endEdit();
     }
     return saved;
   };
@@ -67,7 +77,8 @@ export const CommentRow = ({
         <CommentBox
           initial={{ body: comment.body, mentions: comment.mentions }}
           label={t("legalReader.annotations.editComment")}
-          onCancel={() => setState("shown")}
+          draft={draft}
+          onCancel={endEdit}
           onSubmit={save}
           people={people}
           submitLabel={t("common.save")}

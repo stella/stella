@@ -856,3 +856,83 @@ test("cancelling a task sends the reason even after Details closes", async () =>
     workflowReason: "Superseded",
   });
 });
+
+test.each([
+  { outcome: "read", showsRetry: false },
+  { outcome: "failed", showsRetry: true },
+])(
+  "an Agenda task keeps one action bar while it loads and once it is $outcome",
+  async ({ outcome, showsRetry }) => {
+    const answer = Promise.withResolvers<Response>();
+    const { useInspectorTabsStore } =
+      await import("@/components/inspector/inspector-tabs-store");
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { pathname } = new URL(new Request(input, init).url);
+        if (pathname === "/v1/inbox/item") {
+          return Response.json({
+            item: {
+              type: "task",
+              id: TASK,
+              workspaceId: WORKSPACE,
+              matterName: "Lease",
+              matterColor: null,
+              title: "File the reply",
+              updatedAt: "2026-01-03T09:00:00.000Z",
+              isDeadline: false,
+              signalKind: null,
+              day: null,
+              group: "no-date",
+              reason: "yours",
+              passedOnBy: null,
+              finishable: true,
+              outcome: null,
+              snoozedUntil: null,
+              cancelled: false,
+              restoreStatus: null,
+              taskAction: "done",
+              askedBy: null,
+              with: null,
+            },
+          });
+        }
+        return pathname === `/v1/tasks/${WORKSPACE}/${TASK}`
+          ? await answer.promise
+          : await new Promise<Response>(() => {});
+      },
+      { preconnect: () => undefined },
+    );
+    useInspectorTabsStore.getState().openTask({
+      taskId: TASK,
+      workspaceId: WORKSPACE,
+      agenda: { list: "needs-you", tab: "reused" },
+    });
+    try {
+      renderPanel(signedInClient());
+      const done = await screen.findByRole("button", {
+        name: messages.common.done,
+      });
+      await act(async () => {
+        answer.resolve(
+          outcome === "read"
+            ? Response.json(taskIn(TASK, "open"))
+            : Response.json({ message: "Unavailable" }, { status: 400 }),
+        );
+        await answer.promise;
+      });
+      await waitFor(() =>
+        expect(
+          (screen.queryByRole("button", { name: messages.common.retry }) ??
+            screen.queryByRole("heading", { name: "File the reply" })) !== null,
+        ).toBe(true),
+      );
+      expect(
+        screen.queryByRole("button", { name: messages.common.retry }) !== null,
+      ).toBe(showsRetry);
+      expect(done.isConnected).toBe(true);
+    } finally {
+      cleanup();
+      useInspectorTabsStore.getState().closeTab(TASK);
+    }
+  },
+);

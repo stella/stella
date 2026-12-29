@@ -6,6 +6,7 @@ import {
   INBOX_LIST,
   INBOX_REASON,
 } from "@stll/api-contract/inbox";
+import type { InboxList } from "@stll/api-contract/inbox";
 
 import "@/components/inspector/inspector-persistence-references";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -53,6 +54,8 @@ const second = item(INBOX_ITEM_TYPE.TASK, "task-2");
 const request = item(INBOX_ITEM_TYPE.SIGNAL, "signal-1");
 
 const store = () => useInspectorTabsStore.getState();
+const open = (row: InboxItem, list: InboxList) =>
+  openAgendaItem({ row, list, focus: "stays" });
 const tabIds = () => store().tabs.map((tab) => tab.id);
 
 afterEach(() => {
@@ -62,7 +65,7 @@ afterEach(() => {
 test("going down the list keeps one tab, whatever the kind of item", () => {
   store().openMatter({ workspaceId: MATTER, label: "Lease" });
   for (const row of [first, second, request, first]) {
-    openAgendaItem(row, INBOX_LIST.NEEDS_YOU);
+    open(row, INBOX_LIST.NEEDS_YOU);
     expect(tabIds()).toHaveLength(2);
     expect(openAgendaItemKey(store())).toBe([row.type, row.id].join(":"));
   }
@@ -75,16 +78,16 @@ test("a tab opened elsewhere is neither replaced nor closed with its item", () =
     workspaceId: MATTER,
     openedFrom: "list",
   });
-  openAgendaItem(first, INBOX_LIST.NEEDS_YOU);
+  open(first, INBOX_LIST.NEEDS_YOU);
   const tab = store().tabs.at(0);
   expect(tab?.type === "task" && tab.openedFrom).toBe("list");
   closeAnsweredAgendaItem({ item: first, returnToList: true });
   expect(tabIds()).toEqual([first.id]);
   expect(store().minimized).toBe(false);
 
-  openAgendaItem(second, INBOX_LIST.NEEDS_YOU);
+  open(second, INBOX_LIST.NEEDS_YOU);
   expect(tabIds()).toEqual([first.id, second.id]);
-  openAgendaItem(first, INBOX_LIST.NEEDS_YOU);
+  open(first, INBOX_LIST.NEEDS_YOU);
   expect(tabIds()).toEqual([first.id]);
 
   dismissAgendaItem(first);
@@ -93,23 +96,23 @@ test("a tab opened elsewhere is neither replaced nor closed with its item", () =
 });
 
 test("opening the Agenda's task again elsewhere keeps its tab", () => {
-  openAgendaItem(first, INBOX_LIST.DONE);
+  open(first, INBOX_LIST.DONE);
   store().openTask({ taskId: first.id, workspaceId: MATTER });
-  openAgendaItem(second, INBOX_LIST.NEEDS_YOU);
+  open(second, INBOX_LIST.NEEDS_YOU);
   expect(tabIds()).toEqual([first.id, second.id]);
 });
 
 test("a tab put in a group by hand is kept", () => {
-  openAgendaItem(first, INBOX_LIST.NEEDS_YOU);
+  open(first, INBOX_LIST.NEEDS_YOU);
   const group = store().createGroup({ name: "Hearing", color: "blue" });
   store().setTabGroup(first.id, group);
-  openAgendaItem(second, INBOX_LIST.NEEDS_YOU);
+  open(second, INBOX_LIST.NEEDS_YOU);
   expect(tabIds()).toEqual([first.id, second.id]);
 });
 
 test("an answered item closes its own tab only", () => {
   store().openMatter({ workspaceId: MATTER, label: "Lease" });
-  openAgendaItem(request, INBOX_LIST.NEEDS_YOU);
+  open(request, INBOX_LIST.NEEDS_YOU);
   closeAnsweredAgendaItem({ item: first, returnToList: true });
   expect(store().activeId).toBe(inboxSignalTabId(request.id));
 
@@ -120,13 +123,13 @@ test("an answered item closes its own tab only", () => {
 
 test("on a phone an answered item uncovers the list, not another tab", () => {
   store().openMatter({ workspaceId: MATTER, label: "Lease" });
-  openAgendaItem(first, INBOX_LIST.NEEDS_YOU);
+  open(first, INBOX_LIST.NEEDS_YOU);
   closeAnsweredAgendaItem({ item: first, returnToList: true });
   expect(store().minimized).toBe(true);
 });
 
 test("a reloaded request still knows the list it was opened from", () => {
-  openAgendaItem(request, INBOX_LIST.LATER);
+  open(request, INBOX_LIST.LATER);
   const tab = store().tabs.at(0);
   const payload = tab?.type === "view" ? tab.payload : undefined;
   const persistence = getInspectorPersistenceReference(INBOX_SIGNAL_VIEW);

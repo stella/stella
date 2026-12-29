@@ -101,12 +101,12 @@ export const SignalInspectorView = ({
           )}
         </div>
       </ScrollArea>
-      {signal && tab.payload.agenda && (
+      {!isPending && tab.payload.agenda && (
         <AgendaItemFooter
-          item={{ type: INBOX_ITEM_TYPE.SIGNAL, id: signal.id }}
-          key={signal.id}
+          item={{ type: INBOX_ITEM_TYPE.SIGNAL, id: tab.payload.signalId }}
+          key={tab.payload.signalId}
           list={tab.payload.agenda.list}
-          signal={signal}
+          {...(signal ? { signal } : {})}
         />
       )}
     </div>

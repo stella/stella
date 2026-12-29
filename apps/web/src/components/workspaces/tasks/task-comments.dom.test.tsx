@@ -39,10 +39,14 @@ const { AuthenticatedUserProvider } =
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { sessionOptions } = await import("@/lib/auth-query-options");
+const { roleOptions } = await import("@/lib/auth-queries");
 const { stellaToast } = await import("@stll/ui/toast");
 const { useInspectorCommandStore } =
   await import("@/components/inspector/inspector-command-store");
 const { useUserEventRefreshes } = await import("@/lib/user-events-sse");
+const { Editor } = await import("@tiptap/core");
+const { dropDraftsOfMissingTabs, tabDraft } =
+  await import("@/components/inspector/tab-drafts");
 const { TaskComments } = await import("./task-comments");
 
 const ORGANIZATION = "00000000-0000-7000-8000-00000000f001";
@@ -56,6 +60,7 @@ const MUTE_STATE = `/v1/tasks/${WORKSPACE}/${TASK}/mute-state`;
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(() => {
   cleanup();
+  dropDraftsOfMissingTabs(new Set());
   mock.restore();
   for (const client of clients) {
     client.clear();
@@ -93,6 +98,7 @@ const show = (answer: Answer) => {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   clients.push(client);
+  client.setQueryData(roleOptions.queryKey, "owner");
   client.setQueryData(sessionOptions.queryKey, {
     ...MEMBER_SESSION,
     user: { ...MEMBER_SESSION.user, id: USER },
@@ -388,4 +394,65 @@ test("a mute changed on another device shows on the open task, without reading i
   });
   await screen.findByRole("button", { name: unmute });
   expect(reads).toEqual({ comments: 1, muteState: 2 });
+});
+
+const write = (box: HTMLElement, text: string) => {
+  const editor = "editor" in box ? box.editor : undefined;
+  if (!(editor instanceof Editor)) {
+    throw new TypeError("The comment box has no editor");
+  }
+  act(() => {
+    editor.commands.insertContent(text);
+  });
+};
+
+test("an unsent comment outlives the panel, and a sent one leaves nothing", async () => {
+  const sent: unknown[] = [];
+  const answer: Answer = async (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname !== COMMENTS) {
+      return undefined;
+    }
+    if (request.method === "GET") {
+      return Response.json({ items: [stored], nextCursor: null });
+    }
+    sent.push(await request.json());
+    return Response.json({ id: stored.id });
+  };
+  const box = async () =>
+    await screen.findByRole("textbox", {
+      name: messages.folio.comments.addPlaceholder,
+    });
+  show(answer);
+  write(await box(), "Ask the client first");
+  cleanup();
+
+  show(answer);
+  expect((await box()).textContent).toContain("Ask the client first");
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.folio.comment }),
+    );
+  });
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await waitFor(() => expect(tabDraft(TASK) === undefined).toBe(true));
+  expect((await box()).textContent).not.toContain("Ask the client first");
+});
+
+test("an unsaved change to a comment comes back open, and Cancel drops it", async () => {
+  const answer: Answer = ({ method, url }) =>
+    method === "GET" && new URL(url).pathname === COMMENTS
+      ? Response.json({ items: [stored], nextCursor: null })
+      : undefined;
+  const editLabel = messages.legalReader.annotations.editComment;
+  show(answer);
+  fireEvent.click(await screen.findByRole("button", { name: editLabel }));
+  write(await screen.findByRole("textbox", { name: editLabel }), " and Petr");
+  cleanup();
+
+  show(answer);
+  const edited = await screen.findByRole("textbox", { name: editLabel });
+  expect(edited.textContent).toContain("and Petr");
+  fireEvent.click(screen.getByRole("button", { name: messages.common.cancel }));
+  expect(tabDraft(TASK)).toBeUndefined();
 });

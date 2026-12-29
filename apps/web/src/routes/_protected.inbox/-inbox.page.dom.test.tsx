@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import * as fc from "fast-check";
 
 import {
   INBOX_GROUP,
@@ -15,6 +16,7 @@ import {
   SIGNAL_STATUS,
   SUGGESTION_KIND,
 } from "@stll/api-contract/signals";
+import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
@@ -24,7 +26,7 @@ import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/inbox", width: 1280 });
 const originalFetch = globalThis.fetch;
-const { cleanup, fireEvent, render, screen, waitFor, within } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -33,6 +35,7 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { stellaToast } = await import("@stll/ui/toast");
 const { inboxCountOptions, inboxPageOptions, inboxSignalOptions } =
   await import("@/lib/inbox/queries");
 const { organizationSettingsKeys } =
@@ -45,6 +48,12 @@ const { SignalInspectorView } =
   await import("@/features/inbox/components/signal-inspector-view");
 const { AgendaItemFooter } =
   await import("@/features/inbox/components/agenda-item-footer");
+const { useAgendaPaneFocus } =
+  await import("@/features/inbox/use-agenda-pane-focus");
+const { TaskNameField } =
+  await import("@/components/workspaces/tasks/task-name-field");
+const { dropDraftsOfMissingTabs, useTabDraftLeave } =
+  await import("@/components/inspector/tab-drafts");
 const { InboxPage } = await import("./-inbox.page");
 
 const ORGANIZATION = "00000000-0000-7000-8000-00000000a001";
@@ -136,12 +145,14 @@ const signal = (id: string, title: string): InboxSignalDetail => ({
   waitsForComputerUntil: null,
 });
 
-/** The pane as the shell mounts it, over the signal view and task footer. */
+/** The pane as the shell mounts it, over the signal view, task name and
+ *  footer. */
 const Inspector = () => {
   const { activeId, closeTab, tabs } = useInspectorTabsStore();
   const tab = tabs.find(({ id }) => id === activeId);
+  const paneRef = useAgendaPaneFocus(tab);
   return (
-    <div data-slot="inspector" tabIndex={-1}>
+    <div data-slot="inspector" ref={paneRef} tabIndex={-1}>
       {tab?.type === "view" && isInboxSignalViewPayload(tab.payload) && (
         <SignalInspectorView
           onClose={() => closeTab(tab.id)}
@@ -150,10 +161,20 @@ const Inspector = () => {
         />
       )}
       {tab?.type === "task" && tab.agenda && (
-        <AgendaItemFooter
-          item={{ type: INBOX_ITEM_TYPE.TASK, id: tab.id }}
-          list={tab.agenda.list}
-        />
+        <>
+          <TaskNameField
+            autoEdit={false}
+            key={tab.id}
+            name={task.title}
+            onRename={async () => await Promise.resolve(null)}
+            tabId={tab.id}
+            updatedAt={task.updatedAt}
+          />
+          <AgendaItemFooter
+            item={{ type: INBOX_ITEM_TYPE.TASK, id: tab.id }}
+            list={tab.agenda.list}
+          />
+        </>
       )}
     </div>
   );
@@ -165,10 +186,22 @@ type Write = { method: string; path: string; body: unknown };
 const showAgenda = ({
   role = "owner",
   answer = 200,
-}: { role?: "owner" | "external"; answer?: number } = {}) => {
+  refusal = "refused",
+  listed = waiting.length,
+}: {
+  role?: "owner" | "external";
+  answer?: number;
+  refusal?: string;
+  /** How many of the waiting items the first page holds. */
+  listed?: number;
+} = {}) => {
   const writes: Write[] = [];
   let left = waiting;
-  const page = () => ({ items: left, limit: 50, nextCursor: null });
+  const page = () => ({
+    items: left.slice(0, listed),
+    limit: listed,
+    nextCursor: null,
+  });
   const counts = () => ({ needsYou: left.length, withOthers: 0, later: 0 });
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -181,7 +214,10 @@ const showAgenda = ({
           body: await request.json(),
         });
         if (answer !== 200) {
-          return Response.json({ message: "Refused" }, { status: answer });
+          return Response.json(
+            { code: refusal, message: "Refused" },
+            { status: answer },
+          );
         }
         const answered = pathname.startsWith("/v1/tasks")
           ? TASK
@@ -194,6 +230,14 @@ const showAgenda = ({
       }
       if (pathname === "/v1/inbox/count") {
         return Response.json(counts());
+      }
+      if (pathname === "/v1/inbox/item") {
+        const { searchParams } = new URL(request.url);
+        const asked =
+          searchParams.get("taskId") ?? searchParams.get("signalId");
+        return Response.json({
+          item: left.find(({ id }) => id === asked) ?? null,
+        });
       }
       const read = waiting.find(({ id }) => pathname.endsWith(id));
       return Response.json(read ? signal(read.id, read.title) : null);
@@ -227,7 +271,7 @@ const showAgenda = ({
       signal(id, title),
     );
   }
-  render(
+  const shell = (pane: "loaded" | "loading" | "phone") => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en-GB" timeZone="UTC">
@@ -244,16 +288,29 @@ const showAgenda = ({
             }}
           >
             <InboxPage />
-            <Inspector />
+            {pane !== "loading" && <Inspector key={pane} />}
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return writes;
+  const { rerender } = render(shell("loaded"));
+  return {
+    writes,
+    client,
+    /** The pane while its code loads, or in the other of its two shells. */
+    showPane: (pane: Parameters<typeof shell>[0]) => rerender(shell(pane)),
+    answerElsewhere: (answered: string) => {
+      left = left.filter(({ id }) => id !== answered);
+    },
+  };
 };
 
-const row = (name: string) => screen.getByRole("button", { name });
+const list = () => {
+  const rows = document.querySelector<HTMLElement>('[data-slot="inbox-rows"]');
+  return within(rows ?? document.body);
+};
+const row = (name: string) => list().getByRole("button", { name });
 const inspector = () => {
   const pane = document.querySelector<HTMLElement>('[data-slot="inspector"]');
   expect(pane).not.toBeNull();
@@ -261,11 +318,13 @@ const inspector = () => {
 };
 const openTabs = () => useInspectorTabsStore.getState().tabs.length;
 
-afterEach(() => {
+const reset = () => {
   cleanup();
+  dropDraftsOfMissingTabs(new Set());
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
   globalThis.fetch = originalFetch;
-});
+};
+afterEach(reset);
 afterAll(async () => await unregisterDomEnvironment());
 
 test("a row opens in the inspector, stays marked and keeps its quick action", () => {
@@ -310,7 +369,7 @@ test("Escape in a field leaves the item open", () => {
 });
 
 test("accepting a request sends its own date, closes it and opens no other", async () => {
-  const writes = showAgenda();
+  const { writes } = showAgenda();
   fireEvent.click(row("Answer the client"));
   fireEvent.click(inspector().getByRole("button", { name: "Accept" }));
   await waitFor(() =>
@@ -334,7 +393,7 @@ test("accepting a request sends its own date, closes it and opens no other", asy
 });
 
 test("a refused answer keeps the item open", async () => {
-  const writes = showAgenda({ answer: 409 });
+  const { writes } = showAgenda({ answer: 409 });
   fireEvent.click(row("File the reply"));
   fireEvent.click(inspector().getByRole("button", { name: "Done" }));
   await waitFor(() => expect(writes).toHaveLength(1));
@@ -371,3 +430,239 @@ test("a member who may not decide sees the request without its actions", () => {
     expect(inspector().queryByRole("button", { name })).toBeNull();
   }
 });
+
+test("an item with nothing to say or do leaves no strip", () => {
+  showAgenda();
+  act(() =>
+    useInspectorTabsStore.getState().openTask({
+      taskId: TASK,
+      workspaceId: MATTER,
+      agenda: { list: INBOX_LIST.WITH_OTHERS, tab: "reused" },
+    }),
+  );
+  const footer = document.querySelector<HTMLElement>(
+    '[data-slot="agenda-item-footer"]',
+  );
+  // An empty bar is not drawn (`empty:hidden`).
+  expect(footer?.childNodes.length ?? 0).toBe(0);
+});
+
+test("the pane takes the focus once its code has loaded", () => {
+  const { showPane } = showAgenda();
+  showPane("loading");
+  fireEvent.click(row("Answer the client"));
+  expect(document.activeElement?.matches('[data-slot="inspector"]')).toBe(
+    false,
+  );
+  showPane("loaded");
+  expect(document.activeElement?.matches('[data-slot="inspector"]')).toBe(true);
+});
+
+test("an item beyond the first page keeps its actions after a reload", async () => {
+  useInspectorTabsStore.getState().openTask({
+    taskId: TASK,
+    workspaceId: MATTER,
+    agenda: { list: INBOX_LIST.NEEDS_YOU, tab: "reused" },
+  });
+  showAgenda({ listed: 0 });
+  expect(screen.queryByRole("button", { name: "Check the annex" })).toBeNull();
+  expect(await inspector().findByRole("button", { name: "Done" })).toBeTruthy();
+});
+
+test("the actions of an item answered elsewhere go once that is known", async () => {
+  const { answerElsewhere, client } = showAgenda();
+  fireEvent.click(row("File the reply"));
+  expect(inspector().getByRole("button", { name: "Done" })).toBeTruthy();
+  answerElsewhere(TASK);
+  await client.invalidateQueries({ queryKey: ["my-work"] });
+  await client.invalidateQueries();
+  await waitFor(() =>
+    expect(inspector().queryByRole("button", { name: "Done" }) === null).toBe(
+      true,
+    ),
+  );
+  expect(openTabs()).toBe(1);
+});
+
+test("an answer refused because someone else gave one says so", async () => {
+  showAgenda({ answer: 409, refusal: "signal_already_decided" });
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    fireEvent.click(row("Answer the client"));
+    fireEvent.click(inspector().getByRole("button", { name: "Accept" }));
+    await waitFor(() =>
+      expect(
+        toasts.mock.calls.some(
+          ([toast]) =>
+            toast.title === messages.inbox.personal.answeredElsewhere,
+        ),
+      ).toBe(true),
+    );
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+const reasonField = () =>
+  screen.queryByRole("textbox", { name: messages.inbox.dismissReason });
+
+/** Shows the reason field of the request in the inspector. */
+const openReason = () => {
+  if (reasonField() === null) {
+    fireEvent.click(inspector().getByRole("button", { name: "Dismiss" }));
+  }
+  return screen.getByRole("textbox", { name: messages.inbox.dismissReason });
+};
+
+test("Escape closes an open popover before the item", async () => {
+  showAgenda();
+  fireEvent.click(row("Answer the client"));
+  const trigger = inspector().getByRole("button", { name: "Dismiss" });
+  fireEvent.click(trigger);
+  expect(reasonField()).not.toBeNull();
+  fireEvent.keyDown(trigger, { key: "Escape" });
+  expect(openTabs()).toBe(1);
+  await waitFor(() => expect(reasonField() === null).toBe(true));
+  fireEvent.keyDown(trigger, { key: "Escape" });
+  expect(openTabs()).toBe(0);
+});
+
+test("Escape leaves an item that holds unsaved text open and returns to its row", () => {
+  showAgenda();
+  fireEvent.click(row("Answer the client"));
+  fireEvent.change(openReason(), { target: { value: "Handled by post" } });
+  const trigger = inspector().getByRole("button", { name: "Dismiss" });
+  fireEvent.keyDown(trigger, { key: "Escape" });
+  fireEvent.keyDown(trigger, { key: "Escape" });
+  expect(openTabs()).toBe(1);
+  expect(document.activeElement).toBe(row("Answer the client"));
+});
+
+const ROWS = [
+  { id: TASK, title: "File the reply" },
+  { id: REQUEST, title: "Answer the client" },
+  { id: NEXT_REQUEST, title: "Check the annex" },
+] as const;
+
+/** What is typed into the item in front, read back from the page. */
+const typedInFront = () => {
+  const name = inspector().queryByRole<HTMLInputElement>("textbox", {
+    name: messages.common.name,
+  });
+  return name ? name.value : openReason().textContent;
+};
+
+const step = fc.oneof(
+  fc.record({ type: fc.constant("open"), row: fc.nat(2) }),
+  fc.record({
+    type: fc.constant("type"),
+    text: fc.stringMatching(/^[a-z]{3,8}$/u),
+  }),
+  fc.constant({ type: "escape" as const }),
+  fc.constant({ type: "answer" as const }),
+  fc.constant({ type: "resize" as const }),
+);
+
+test("text typed into an Agenda item stays reachable until it is sent", async () => {
+  await assertProperty(
+    "text typed into an Agenda item stays reachable until it is sent",
+    fc.property(
+      fc.array(step, { minLength: 1, maxLength: 12 }),
+      async (steps) => {
+        // Also after a failed run, for the smaller one tried next.
+        reset();
+        const { showPane } = showAgenda();
+        const typed = new Map<string, string>();
+        const store = useInspectorTabsStore;
+        const front = () => {
+          const { activeId, minimized } = store.getState();
+          return minimized
+            ? undefined
+            : ROWS.find(({ id }) => activeId?.endsWith(id));
+        };
+        let pane: "loaded" | "phone" = "loaded";
+        for (const next of steps) {
+          const item = front();
+          switch (next.type) {
+            case "open": {
+              const title = ROWS[next.row]?.title ?? "";
+              const button = list().queryByRole("button", { name: title });
+              if (button) {
+                fireEvent.click(button);
+              }
+              break;
+            }
+            case "type": {
+              if (item === undefined) {
+                break;
+              }
+              if (item.id === TASK) {
+                const edit = inspector().queryByRole("button", {
+                  name: "File the reply",
+                });
+                if (edit) {
+                  fireEvent.click(edit);
+                }
+              }
+              const field =
+                item.id === TASK
+                  ? inspector().getByRole("textbox", {
+                      name: messages.common.name,
+                    })
+                  : inspector().queryByRole("button", { name: "Dismiss" }) &&
+                    openReason();
+              if (field) {
+                fireEvent.change(field, { target: { value: next.text } });
+                typed.set(item.id, next.text);
+              }
+              break;
+            }
+            case "escape":
+              fireEvent.keyDown(document.activeElement ?? document.body, {
+                key: "Escape",
+              });
+              break;
+            case "answer": {
+              const name = item?.id === TASK ? "Done" : "Accept";
+              const button =
+                item && inspector().queryByRole("button", { name });
+              if (item && button) {
+                fireEvent.click(button);
+                await waitFor(() =>
+                  expect(
+                    inspector().queryByRole("button", { name }) === null ||
+                      front() !== item,
+                  ).toBe(true),
+                );
+                // The answer to a request makes a reason against it moot.
+                if (item.id !== TASK) {
+                  typed.delete(item.id);
+                }
+              }
+              break;
+            }
+            case "resize":
+              pane = pane === "loaded" ? "phone" : "loaded";
+              showPane(pane);
+              break;
+            default:
+              next satisfies never;
+          }
+        }
+        // Nothing the reader did asked to close a tab, so nothing asks back.
+        expect(useTabDraftLeave.getState().type).toBe("idle");
+        for (const [id, text] of typed) {
+          const tab = store
+            .getState()
+            .tabs.find((open) => open.id.endsWith(id));
+          expect(tab).toBeDefined();
+          act(() =>
+            store.setState({ activeId: tab?.id ?? null, minimized: false }),
+          );
+          expect(typedInFront()).toBe(text);
+        }
+      },
+    ),
+    { numRuns: 30 },
+  );
+}, 60_000); // timeout: each run mounts the page and answers over a fake server

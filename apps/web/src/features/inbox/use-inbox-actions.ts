@@ -1,17 +1,24 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { Result, UnhandledException } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
+import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
 import { useIdempotentSignalActions } from "@/components/inbox/signal-actions";
+import { updateTabDraft } from "@/components/inspector/tab-drafts";
 import { closeAnsweredAgendaItem } from "@/features/inbox/agenda-tab";
+import { agendaItemTabId } from "@/features/inbox/agenda-tab.logic";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { isVersionConflict, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  APIError,
+  isVersionConflict,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
@@ -25,6 +32,20 @@ import { taskKeys } from "@/lib/workspaces/queries/tasks";
 
 type InboxTaskStatus =
   "done" | "open" | NonNullable<InboxItem["restoreStatus"]>;
+
+/** The refusals of an item that no longer waits for the reader. */
+const ANSWERED_ELSEWHERE_CODES = [
+  "signal_already_decided",
+  "inbox_item_not_found",
+] as const satisfies readonly ApiRefusalCode[];
+
+const isAnsweredElsewhere = (error: unknown) => {
+  const thrown = UnhandledException.is(error) ? error.cause : error;
+  return (
+    APIError.is(thrown) &&
+    ANSWERED_ELSEWHERE_CODES.some((code) => code === thrown.code)
+  );
+};
 
 export const useInboxActions = (row: InboxItem) => {
   const { activeOrganizationId: organizationId, id: userId } =
@@ -103,6 +124,8 @@ export const useInboxActions = (row: InboxItem) => {
           isVersionConflict(answer.error)
         ) {
           notifyUserProblem("expected", t("inbox.personal.taskChanged"));
+        } else if (isAnsweredElsewhere(answer.error)) {
+          notifyUserProblem("expected", t("inbox.personal.answeredElsewhere"));
         } else {
           notifyUserError(answer.error, t("inbox.personal.updateFailed"));
         }
@@ -129,6 +152,20 @@ export const useInboxActions = (row: InboxItem) => {
       const answer = await operation();
       if (Result.isOk(answer)) {
         closeAnsweredAgendaItem({ item: row, returnToList });
+      }
+      return answer;
+    });
+  /** Accepting or dismissing uses up the day and the reason chosen for it. */
+  const decideSignal = async (
+    operation: () => Promise<Result<unknown, unknown>>,
+  ) =>
+    await decide(async () => {
+      const answer = await operation();
+      if (Result.isOk(answer)) {
+        updateTabDraft(agendaItemTabId(row), {
+          dueDate: undefined,
+          dismissReason: undefined,
+        });
       }
       return answer;
     });
@@ -197,13 +234,13 @@ export const useInboxActions = (row: InboxItem) => {
         async () => await signals.reopenSignal({ signalId: row.id }),
       ),
     dismiss: async (reason: string | null) =>
-      await decide(
+      await decideSignal(
         async () => await signals.dismissSignal({ signalId: row.id, reason }),
       ),
     accept: async (
       input: Omit<Parameters<typeof signals.acceptSignal>[0], "signalId">,
     ) =>
-      await decide(
+      await decideSignal(
         async () => await signals.acceptSignal({ ...input, signalId: row.id }),
       ),
   };

@@ -298,6 +298,7 @@
       "source": "Ārējs avots"
     },
     "personal": {
+      "answeredElsewhere": "Šis vienums jūs vairs negaida. Iespējams, ar to jau ir ticis galā kāds cits.",
       "asks": "Lūdz {name}",
       "bringBack": "Atgriezt",
       "empty": "Pašlaik nekas nav jādara.",

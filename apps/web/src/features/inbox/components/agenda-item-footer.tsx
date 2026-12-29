@@ -1,6 +1,6 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
@@ -12,17 +12,22 @@ import type { InboxList } from "@stll/api-contract/inbox";
 import { SUGGESTION_KIND } from "@stll/api-contract/signals";
 import { Skeleton } from "@stll/ui/skeleton";
 
+import {
+  updateTabDraft,
+  useTabDrafts,
+} from "@/components/inspector/tab-drafts";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { DatePickerPopover } from "@/components/workspaces/tasks/task-metadata";
-import { agendaItemKey } from "@/features/inbox/agenda-tab.logic";
+import { agendaItemTabId } from "@/features/inbox/agenda-tab.logic";
 import type { AgendaItemRef } from "@/features/inbox/agenda-tab.logic";
 import { ItemActions } from "@/features/inbox/components/item-actions";
 import type { ItemProps } from "@/features/inbox/components/item-actions";
 import { ItemDay, ItemReason } from "@/features/inbox/components/item-summary";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { APIError } from "@/lib/errors/api";
 import type { InboxItem, InboxSignalDetail } from "@/lib/inbox/queries";
-import { inboxPageOptions } from "@/lib/inbox/queries";
+import { inboxItemOptions } from "@/lib/inbox/queries";
 import { useOrganizationToday } from "@/lib/organization/organization-today";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -31,14 +36,13 @@ const FOOTER_CLASS_NAME =
   "flex shrink-0 flex-col gap-3 border-t p-3 empty:hidden";
 
 /** Whether the row says who asked, passed it on or has it now, or when it
- *  returns: the open view itself shows none of these. */
+ *  returns, and the open view does not. A task names its people itself. */
 const saysMoreThanView = (row: InboxItem, list: InboxList) =>
   row.passedOnBy !== null ||
   row.snoozedUntil !== null ||
-  (list === INBOX_LIST.WITH_OTHERS && row.with !== null) ||
   (row.type === INBOX_ITEM_TYPE.SIGNAL &&
-    row.askedBy !== null &&
-    row.reason !== INBOX_REASON.NOBODYS);
+    ((list === INBOX_LIST.WITH_OTHERS && row.with !== null) ||
+      (row.askedBy !== null && row.reason !== INBOX_REASON.NOBODYS)));
 
 type AgendaItemFooterProps = {
   item: AgendaItemRef;
@@ -58,10 +62,20 @@ export const AgendaItemFooter = ({
 }: AgendaItemFooterProps) => {
   const { activeOrganizationId, id } = useAuthenticatedUser();
   const calendar = useOrganizationToday();
-  const result = queryView(
-    useInfiniteQuery(inboxPageOptions(activeOrganizationId, id, list)),
+  const query = useQuery(
+    inboxItemOptions({
+      organizationId: activeOrganizationId,
+      userId: id,
+      list,
+      item,
+    }),
   );
-  useQueryViewError(result, "AgendaItemFooter:list");
+  const result = queryView(query);
+  useQueryViewError(result, "AgendaItemFooter:item");
+  // Deleted, or no longer the reader's to open: the view itself says so.
+  if (APIError.is(query.error) && query.error.status === 404) {
+    return null;
+  }
   if (result.type === "pending") {
     return (
       <div aria-busy="true" className={FOOTER_CLASS_NAME}>
@@ -76,11 +90,8 @@ export const AgendaItemFooter = ({
       </div>
     );
   }
-  const key = agendaItemKey(item);
-  const row = result.items.pages
-    .flatMap((page) => page.items)
-    .find((candidate) => agendaItemKey(candidate) === key);
-  if (row === undefined) {
+  const row = result.items.item;
+  if (row === null) {
     return null;
   }
   const props = {
@@ -112,15 +123,17 @@ const SignalDecision = ({
   const t = useTranslations();
   const dateId = useId();
   const canResolve = usePermissions({ signal: ["resolve"] });
-  const [chosen, setChosen] = useState<string | null>(null);
+  const tabId = agendaItemTabId(props.row);
+  const chosen = useTabDrafts((drafts) => drafts[tabId]?.dueDate);
   const work = signal.suggestions.find(
     (suggestion) => suggestion.kind === SUGGESTION_KIND.CREATE_TASK,
   );
-  const date = chosen ?? work?.dueAt?.slice(0, 10) ?? null;
+  const date =
+    chosen === undefined ? (work?.dueAt?.slice(0, 10) ?? null) : chosen;
   return (
     <>
       {work && canResolve && props.view === INBOX_LIST.NEEDS_YOU && (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-baseline gap-2 text-sm">
           <span id={dateId} className="text-muted-foreground shrink-0">
             {work.dueAt ? t("tasks.dueDate") : t("inbox.personal.optionalDate")}
           </span>
@@ -132,7 +145,7 @@ const SignalDecision = ({
             labelledBy={dateId}
             value={date}
             hideClear={Boolean(work.dueAt)}
-            onChange={setChosen}
+            onChange={(dueDate) => updateTabDraft(tabId, { dueDate })}
           />
         </div>
       )}

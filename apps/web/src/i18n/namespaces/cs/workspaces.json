@@ -298,6 +298,7 @@
       "source": "Externí zdroj"
     },
     "personal": {
+      "answeredElsewhere": "Tato položka už na vás nečeká. Možná ji mezitím vyřídil někdo jiný.",
       "asks": "Žádost od {name}",
       "bringBack": "Vrátit",
       "empty": "Teď od vás nic není potřeba.",

@@ -298,6 +298,7 @@
       "source": "Externe Quelle"
     },
     "personal": {
+      "answeredElsewhere": "Dieser Eintrag wartet nicht mehr auf Sie. Möglicherweise hat ihn inzwischen jemand anderes erledigt.",
       "asks": "{name} bittet Sie darum",
       "bringBack": "Zurückholen",
       "empty": "Im Moment steht für Sie nichts an.",

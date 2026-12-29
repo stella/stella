@@ -298,6 +298,7 @@
       "source": "Fuente externa"
     },
     "personal": {
+      "answeredElsewhere": "Este elemento ya no te está esperando. Es posible que otra persona se haya ocupado de él.",
       "asks": "Solicitud de {name}",
       "bringBack": "Recuperar",
       "empty": "No tienes nada pendiente ahora.",

@@ -298,6 +298,7 @@
       "source": "Väline allikas"
     },
     "personal": {
+      "answeredElsewhere": "See kirje ei oota enam teid. Võimalik, et keegi teine on sellega juba tegelenud.",
       "asks": "{name} palub Teil seda teha",
       "bringBack": "Tooge tagasi",
       "empty": "Praegu pole Teil midagi teha.",

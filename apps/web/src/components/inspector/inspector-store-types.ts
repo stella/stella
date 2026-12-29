@@ -266,8 +266,9 @@ type InspectorCommandState = {
     sequence: number;
   } | null;
   pendingRenameTabId: string | null;
-  /** The chat tab whose composer takes the caret once it can: the person just
-   *  opened or selected that tab, and has not moved on since. */
+  /** The tab that takes the focus once it can, a chat in its composer and an
+   *  Agenda item in its pane: the person just opened or selected that tab, and
+   *  has not moved on since. */
   pendingComposerFocus: { tabId: string; sequence: number } | null;
   /** The comment an item opens at: its conversation scrolls to it, marks it
    *  and retires the request. */

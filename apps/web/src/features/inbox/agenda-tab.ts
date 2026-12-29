@@ -1,7 +1,9 @@
 import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 import type { InboxList } from "@stll/api-contract/inbox";
 
+import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { hasTabDraft } from "@/components/inspector/tab-drafts";
 import { AGENDA_TAB } from "@/features/inbox/agenda-origin";
 import {
   agendaItemTabId,
@@ -12,18 +14,28 @@ import type { AgendaItemRef } from "@/features/inbox/agenda-tab.logic";
 import { INBOX_SIGNAL_VIEW } from "@/features/inbox/signal-inspector.logic";
 import type { InboxItem } from "@/lib/inbox/queries";
 
+type OpenAgendaItemOptions = {
+  row: InboxItem;
+  list: InboxList;
+  /** `inspector`: the pane takes the focus, once its code has loaded. */
+  focus: "inspector" | "stays";
+};
+
 /** Opens an Agenda item in the inspector, in place of the one before it. */
-export const openAgendaItem = (row: InboxItem, list: InboxList): void => {
+export const openAgendaItem = ({
+  row,
+  list,
+  focus,
+}: OpenAgendaItemOptions): void => {
   const store = useInspectorTabsStore.getState();
   const id = agendaItemTabId(row);
   const existing = store.tabs.find((tab) => tab.id === id);
   const agenda = {
     list,
     tab:
-      existing === undefined ||
-      agendaOriginOf(existing)?.tab === AGENDA_TAB.REUSED
+      existing === undefined
         ? AGENDA_TAB.REUSED
-        : AGENDA_TAB.KEPT,
+        : (agendaOriginOf(existing)?.tab ?? AGENDA_TAB.KEPT),
   };
   const replaced = reusedAgendaTabIds(store).filter((tabId) => tabId !== id);
   if (row.type === INBOX_ITEM_TYPE.SIGNAL) {
@@ -49,17 +61,27 @@ export const openAgendaItem = (row: InboxItem, list: InboxList): void => {
   for (const tabId of replaced) {
     store.closeTab(tabId);
   }
+  if (focus === "inspector") {
+    useInspectorCommandStore.getState().requestComposerFocus(id);
+  }
 };
 
-/** Puts an item away: the Agenda's own tab closes, any other only folds. */
-export const dismissAgendaItem = (item: AgendaItemRef): void => {
+/**
+ * Puts an item away: the Agenda's own tab closes and any other only folds.
+ * One that holds unsaved input stays where it is.
+ */
+export const dismissAgendaItem = (item: AgendaItemRef): "away" | "stays" => {
   const store = useInspectorTabsStore.getState();
   const id = agendaItemTabId(item);
+  if (hasTabDraft(id)) {
+    return "stays";
+  }
   if (reusedAgendaTabIds(store).includes(id)) {
     store.closeTab(id);
-    return;
+  } else {
+    store.setMinimized(true);
   }
-  store.setMinimized(true);
+  return "away";
 };
 
 type CloseAnsweredAgendaItemArgs = {
@@ -68,14 +90,23 @@ type CloseAnsweredAgendaItemArgs = {
   returnToList: boolean;
 };
 
-/** Closes the Agenda's own tab of an item the reader has just answered. */
+/**
+ * Closes the Agenda's own tab of an item the reader has just answered, unless
+ * it still holds something unsaved.
+ */
 export const closeAnsweredAgendaItem = ({
   item,
   returnToList,
 }: CloseAnsweredAgendaItemArgs): void => {
   const store = useInspectorTabsStore.getState();
   const id = agendaItemTabId(item);
-  if (!reusedAgendaTabIds(store).includes(id)) {
+  const tab = store.tabs.find((candidate) => candidate.id === id);
+  const origin = tab && agendaOriginOf(tab)?.tab;
+  if (
+    hasTabDraft(id) ||
+    Object.hasOwn(store.groupAssignments, id) ||
+    (origin !== AGENDA_TAB.REUSED && origin !== AGENDA_TAB.TYPED)
+  ) {
     return;
   }
   const wasInFront = store.activeId === id;
