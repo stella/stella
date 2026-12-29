@@ -1206,7 +1206,8 @@
       "label": "Seni dikteeritud tekst",
       "listening": "Kuulan…",
       "locked": "Kuulan, käed vabad…",
-      "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc."
+      "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc.",
+      "tapHint": "Käed vabad dikteerimiseks vajutage kaks korda {key}"
     },
     "removeFailed": "Kõnemudelit ei õnnestunud eemaldada. Proovige uuesti.",
     "removeModel": "Eemalda",

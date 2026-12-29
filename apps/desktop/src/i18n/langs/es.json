@@ -1206,7 +1206,8 @@
       "label": "Lo que ha dictado hasta ahora",
       "listening": "Escuchando…",
       "locked": "Escuchando con manos libres…",
-      "lockedHint": "Pulse {key} para terminar o Esc para cancelar."
+      "lockedHint": "Pulse {key} para terminar o Esc para cancelar.",
+      "tapHint": "Pulse {key} dos veces para dictar con manos libres"
     },
     "removeFailed": "No se pudo eliminar el modelo de voz. Inténtalo de nuevo.",
     "removeModel": "Eliminar",

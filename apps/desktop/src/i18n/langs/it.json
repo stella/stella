@@ -1206,7 +1206,8 @@
       "label": "Ciò che hai detto finora",
       "listening": "In ascolto…",
       "locked": "In ascolto a mani libere…",
-      "lockedHint": "Premi {key} per terminare, Esc per annullare."
+      "lockedHint": "Premi {key} per terminare, Esc per annullare.",
+      "tapHint": "Premi due volte {key} per dettare a mani libere"
     },
     "removeFailed": "Non è stato possibile rimuovere il modello vocale. Riprova.",
     "removeModel": "Rimuovi",

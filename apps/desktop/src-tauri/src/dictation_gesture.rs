@@ -35,6 +35,7 @@ use crate::{
   dictation_ai::Binding,
   dictation_cleanup_skip::{CleanupEscape, Skip, SkipKey, SkipKeyReport, Skipped},
   dictation_hold_key::{Action, Claim, Gesture, HoldChoice, Input, MenuCommand},
+  dictation_preview,
 };
 
 /// Tells one dictation from the next, across listeners too, so the end of
@@ -390,7 +391,7 @@ fn handle_key(
   now: Duration,
 ) -> Vec<Action> {
   cleanup.elapse(now);
-  let mut actions = std::iter::from_fn(|| gesture.elapse(now)).collect::<Vec<_>>();
+  let mut actions = gesture.elapse_all(now);
   if input != Input::Escape || !cleanup.press(claims_escape(gesture)) {
     actions.extend(gesture.handle(input, now));
   }
@@ -443,6 +444,7 @@ impl PendingGesture {
   /// with its dictation; `claimer` takes the keys the gesture claims.
   pub fn start(
     self,
+    app: AppHandle,
     gesture: Gesture,
     send: impl Fn(DictationId, Action, Option<Binding>) + Send + 'static,
     claimer: Claimer,
@@ -451,7 +453,7 @@ impl PendingGesture {
     let thread_inputs = inputs.clone();
     match thread::Builder::new()
       .name("dictation-gesture".to_string())
-      .spawn(move || run(gesture, &events, &send, claimer, &thread_inputs))
+      .spawn(move || run(&app, gesture, &events, &send, claimer, &thread_inputs))
     {
       Ok(_) => Some(GestureDriver { inputs }),
       Err(error) => {
@@ -463,6 +465,7 @@ impl PendingGesture {
 }
 
 fn run(
+  app: &AppHandle,
   mut gesture: Gesture,
   events: &Receiver<Event>,
   send: &dyn Fn(DictationId, Action, Option<Binding>),
@@ -483,6 +486,13 @@ fn run(
       Some(deadline) => events.recv_timeout(deadline.saturating_sub(started.elapsed())),
       None => events.recv().map_err(RecvTimeoutError::from),
     };
+    // Even Option's typing delay must not leave the previous hint up.
+    if matches!(
+      &event,
+      Ok(Event::Key(Input::Down { .. }, ..) | Event::Menu(..))
+    ) {
+      dictation_preview::dismiss_hint(app);
+    }
     let actions = match event {
       Ok(Event::Key(input, at, account)) => {
         // A repeated down must not replace the first press while the
@@ -530,10 +540,13 @@ fn run(
       Ok(Event::Stop) | Err(RecvTimeoutError::Disconnected) => break,
     };
     for action in actions {
-      if action == Action::Start {
+      if matches!(action, Action::Start | Action::UnrecordedTap) {
         current = Some(DictationId::next());
       }
       if let Some(id) = current {
+        if matches!(action, Action::SingleTap | Action::UnrecordedTap) {
+          dictation_preview::prepare_hint(app, id);
+        }
         send(
           id,
           action,
