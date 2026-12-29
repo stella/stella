@@ -1825,13 +1825,14 @@ impl LinkIntent {
 enum ChallengeKey {
   Stored(crate::device_proof::DeviceKey),
   Switch(crate::device_proof::FreshDeviceKey),
+  Reconnect(crate::device_proof::FreshDeviceKey, Box<ReconnectTarget>),
 }
 
 impl ChallengeKey {
   fn device_key(&self) -> &crate::device_proof::DeviceKey {
     match self {
       Self::Stored(key) => key,
-      Self::Switch(fresh) => fresh.key(),
+      Self::Switch(fresh) | Self::Reconnect(fresh, _) => fresh.key(),
     }
   }
 }
@@ -1941,6 +1942,69 @@ pub(crate) enum ConnectionStart {
   DifferentOriginPending,
 }
 
+/// Read just the owner of the saved link. Its device proof may be missing;
+/// never use the old credential to start or redeem this challenge.
+#[derive(Clone, PartialEq, Eq)]
+struct ReconnectTarget {
+  current: crate::account_switch::CurrentAccount,
+  current_email: String,
+  web_origin: String,
+  revision: u64,
+}
+
+impl ReconnectTarget {
+  fn read(value: &str, revision: u64) -> Result<Self, String> {
+    let saved: LinkedAccount = serde_json::from_str(value).map_err(
+      crate::logging::json_cause_logged("Desktop account connection is unreadable"),
+    )?;
+    Ok(Self {
+      current: saved.current_account(),
+      current_email: saved.account.email,
+      web_origin: saved.web_origin,
+      revision,
+    })
+  }
+
+  async fn stored() -> Result<Option<Self>, String> {
+    crate::keychain::get_account_connection()
+      .await?
+      .map(|value| Self::read(&value, link_revision()))
+      .transpose()
+  }
+
+  fn same_owner(&self, server: &str, identity: &DesktopAccountIdentity) -> bool {
+    self.current.api_base_url == server
+      && self.current.user_id == identity.user_id
+      && self.current.organization_id == identity.organization_id
+  }
+
+  fn prepare(self) -> Result<PreparedBrowserConnection, String> {
+    let api = self.current.api_base_url.clone();
+    let web = self.web_origin.clone();
+    let key = ChallengeKey::Reconnect(
+      crate::device_proof::FreshDeviceKey::generate()?,
+      Box::new(self),
+    );
+    let (connection, url) =
+      new_browser_connection_with_key(&api, &web, key, monotonic_now())?;
+    Ok(PreparedBrowserConnection { connection, url })
+  }
+}
+
+pub(crate) async fn open_reconnect(app: &tauri::AppHandle) -> Result<(), String> {
+  let prepared = {
+    let _lease = lock_requests().await;
+    let target = ReconnectTarget::stored()
+      .await?
+      .ok_or("Desktop connection is unavailable")?;
+    if !reconnect_needed() {
+      return Err("Desktop connection changed".into());
+    }
+    target.prepare()?
+  };
+  open_prepared(app, prepared)
+}
+
 pub(crate) async fn prepare_browser_connection(
   api_base_url: &str,
   web_origin: &str,
@@ -2038,10 +2102,15 @@ pub async fn open_browser_connection(
   web_origin: &str,
   intent: LinkIntent,
 ) -> Result<(), String> {
-  match prepare_browser_connection(api_base_url, web_origin, intent)
-    .await?
-    .open(app)?
-  {
+  let prepared = prepare_browser_connection(api_base_url, web_origin, intent).await?;
+  open_prepared(app, prepared)
+}
+
+fn open_prepared(
+  app: &tauri::AppHandle,
+  prepared: PreparedBrowserConnection,
+) -> Result<(), String> {
+  match prepared.open(app)? {
     ConnectionStart::Started | ConnectionStart::Resumed => Ok(()),
     ConnectionStart::SameOriginPending => Err(LINK_ALREADY_PENDING.into()),
     ConnectionStart::DifferentOriginPending => {
@@ -2429,6 +2498,11 @@ fn plan_redemption<'a>(
   match key {
     ChallengeKey::Stored(_) if linked_elsewhere => Err(LinkError::account_conflict()),
     ChallengeKey::Stored(_) => Ok(Redemption::Connect),
+    ChallengeKey::Reconnect(fresh, target) => Ok(Redemption::Replace {
+      fresh,
+      current: target.current.clone(),
+      current_email: target.current_email.clone(),
+    }),
     ChallengeKey::Switch(fresh) => Ok(match saved {
       None => Redemption::Fresh(fresh),
       Some(_) if !linked_elsewhere => Redemption::AlreadyLinked,
@@ -2455,7 +2529,10 @@ async fn redeem_browser_connection(
     correlation_id,
   } = pending;
   let state = app.state::<AccountState>();
-  let saved = foreground_account(&state).await?;
+  let (saved, reconnect) = match &key {
+    ChallengeKey::Reconnect(_, target) => (None, Some(target.as_ref())),
+    _ => (foreground_account(&state).await?, None),
+  };
   let plan =
     plan_redemption(&key, saved.as_deref(), &api_base_url, &expected_identity)?;
   if matches!(plan, Redemption::AlreadyLinked) {
@@ -2565,6 +2642,7 @@ async fn redeem_browser_connection(
         &AccountSwitch {
           issued: &issued,
           fresh,
+          reconnect,
         },
         &crate::account_switch::SWITCH_GATE,
         &crate::account_switch::SwitchOffer {
@@ -2667,6 +2745,7 @@ impl IssuedCredential<'_> {
 
 struct AccountSwitch<'a> {
   issued: &'a IssuedCredential<'a>,
+  reconnect: Option<&'a ReconnectTarget>,
   fresh: &'a crate::device_proof::FreshDeviceKey,
 }
 
@@ -2675,15 +2754,25 @@ impl crate::account_switch::SwitchHost for AccountSwitch<'_> {
     &self,
     offer: &crate::account_switch::SwitchOffer<'_>,
   ) -> Result<bool, String> {
-    crate::deep_link::show_connection_confirmation(
-      self.issued.app,
-      crate::deep_link::ConnectionConfirmation::Switch {
+    use crate::deep_link::ConnectionConfirmation;
+    let confirmation = if self.reconnect.is_some_and(|target| {
+      target.same_owner(
+        &self.issued.request.api_base_url,
+        self.issued.expected_identity,
+      )
+    }) {
+      ConnectionConfirmation::Account {
+        email: offer.email,
+        organization_name: offer.organization_name,
+      }
+    } else {
+      ConnectionConfirmation::Switch {
         current_email: offer.current_email,
         email: offer.email,
         organization_name: offer.organization_name,
-      },
-    )
-    .await
+      }
+    };
+    crate::deep_link::show_connection_confirmation(self.issued.app, confirmation).await
   }
 
   async fn end_current_link(
@@ -2698,10 +2787,27 @@ impl crate::account_switch::SwitchHost for AccountSwitch<'_> {
     // The check and the revocation share one lease, so no other link can land
     // between them.
     let _lease = lock_requests().await;
+    if let Some(target) = self.reconnect
+      && (!reconnect_needed()
+        || ReconnectTarget::stored()
+          .await
+          .map_err(EndCurrentLink::Failed)?
+          .as_ref()
+          != Some(target))
+    {
+      return Err(EndCurrentLink::Changed);
+    }
+    // A previous failed Disconnect may have staged a marker while this
+    // account remained linked. Resolve it before the saved owner changes.
+    crate::transcribe_history::resume_disconnect().map_err(EndCurrentLink::Failed)?;
     let account = load_account_to_disconnect(&state)
       .await
       .map_err(EndCurrentLink::Failed)?;
-    if !is_current_account(account.as_ref(), expected) {
+    // A reconnect has already checked the stored owner under this lease.
+    // Missing device proof leaves no usable credential to revoke.
+    if (self.reconnect.is_none() || account.is_some())
+      && !is_current_account(account.as_ref(), expected)
+    {
       return Err(EndCurrentLink::Changed);
     }
     end_link(&state, &sessions, account.as_ref())
@@ -3221,6 +3327,46 @@ mod tests {
       assert!(!is_current_account(Some(&replaced), &expected));
     }
     assert!(!is_current_account(None, &expected));
+  }
+
+  #[test]
+  fn reconnect_without_device_proof_needs_approval_even_for_the_same_owner() {
+    let linked = fixture("stella_dr_existing", 60);
+    // The Keychain account record does not contain the device proof.
+    let record = serde_json::to_string(&linked).unwrap();
+    let target = ReconnectTarget::read(&record, 7).unwrap();
+    assert!(target.same_owner(&linked.api_base_url, &linked.identity));
+    let prepared = target.clone().prepare().unwrap();
+    let key = &prepared.connection.key;
+    // A reconnect cannot take the ordinary switch's AlreadyLinked shortcut.
+    assert!(matches!(
+      plan_redemption(key, None, &linked.api_base_url, &linked.identity),
+      Ok(Redemption::Replace { .. })
+    ));
+    assert!(target != ReconnectTarget::read(&record, 8).unwrap());
+    assert!(!target.same_owner("https://other.example.test", &linked.identity));
+    for other in [
+      DesktopAccountIdentity {
+        user_id: "other".into(),
+        ..linked.identity.clone()
+      },
+      DesktopAccountIdentity {
+        organization_id: "other".into(),
+        ..linked.identity.clone()
+      },
+    ] {
+      assert!(!target.same_owner(&linked.api_base_url, &other));
+      let Ok(Redemption::Replace {
+        current,
+        current_email,
+        ..
+      }) = plan_redemption(key, None, &linked.api_base_url, &other)
+      else {
+        panic!("a different account requires switch confirmation");
+      };
+      assert_eq!(current, linked.current_account());
+      assert_eq!(current_email, linked.account.email);
+    }
   }
 
   #[test]

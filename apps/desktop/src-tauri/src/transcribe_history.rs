@@ -2492,6 +2492,53 @@ mod tests {
   }
 
   #[test]
+  fn switching_accounts_preserves_history_only_for_its_returning_owner() {
+    let directory = temp_directory();
+    let a = "a".repeat(64);
+    let b = "b".repeat(64);
+    let mut first = disk(&directory.join(&a), &a);
+    let kept = put(
+      &mut first,
+      transcript("meeting.wav", "original wording"),
+      NOW,
+    );
+    drop(first);
+    settle_pending(&directory, || Ok(Some(b.clone()))).unwrap();
+    let other = disk(&directory.join(&b), &b);
+    assert!(read_only_list_from_vault(&other, NOW).unwrap().is_empty());
+    assert!(
+      read_only_search_from_vault(&other, "original", 10, NOW)
+        .unwrap()
+        .is_empty()
+    );
+    assert!(
+      read_only_get_from_vault(&other, &kept.id, NOW)
+        .unwrap()
+        .is_none()
+    );
+    // The filing gate also refuses the original window after the switch.
+    assert!(same_account(Some(&(1, a.clone())), &(2, b)).is_err());
+
+    let returned = disk(&directory.join(&a), &a);
+    assert_eq!(
+      read_only_list_from_vault(&returned, NOW).unwrap()[0].id,
+      kept.id
+    );
+    assert_eq!(
+      read_only_search_from_vault(&returned, "original", 10, NOW)
+        .unwrap()
+        .len(),
+      1
+    );
+    assert!(
+      read_only_get_from_vault(&returned, &kept.id, NOW)
+        .unwrap()
+        .is_some()
+    );
+    fs::remove_dir_all(directory).unwrap();
+  }
+
+  #[test]
   fn accounts_never_see_each_others_history() {
     let directory = temp_directory();
     let mut a = disk(&directory.join("a"), "a");
