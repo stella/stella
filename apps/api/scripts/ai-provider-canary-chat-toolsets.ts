@@ -223,7 +223,8 @@ const buildChatToolsForScenario = ({
     downloadSource: NEVER_EXECUTED_DOWNLOAD_SOURCE,
     visualTools: {
       origin: createVisualResourceOrigin(),
-      store: () => panic("The provider canary must not publish views."),
+      createStore: () => () =>
+        panic("The provider canary must not publish views."),
       preview: () => panic("The provider canary must not render previews."),
     },
     appTools: { origin: createVisualResourceOrigin() },

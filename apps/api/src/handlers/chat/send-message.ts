@@ -3888,14 +3888,15 @@ export const createSendMessage = (
               document,
               functionArn: env.VISUAL_PREVIEW_FUNCTION_NAME,
             }),
-          store: createVisualStore({
-            organizationId: session.activeOrganizationId,
-            recordAuditEvent,
-            safeDb,
-            threadId: body.threadId,
-            userId: user.id,
-            workspaceId,
-          }),
+          createStore: (toolSafeDb: SafeDb) =>
+            createVisualStore({
+              organizationId: session.activeOrganizationId,
+              recordAuditEvent,
+              safeDb: toolSafeDb,
+              threadId: body.threadId,
+              userId: user.id,
+              workspaceId,
+            }),
         };
         const calendarTools = yield* Result.await(
           loadCalendarTools({

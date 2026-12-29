@@ -7,6 +7,7 @@ import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   attenuateSafeDb,
   composeSafeDb,
+  onLiveMembership,
   readInSnapshot,
 } from "@/api/db/scoped";
 import type { SnapshotSafeDb } from "@/api/db/scoped";
@@ -100,7 +101,7 @@ describe("handler contexts require explicit collaborators", () => {
     ).toMatchObject({ message: expect.stringContaining("toSafeDbMock") });
   });
 
-  test("an interceptor sees plain, snapshot and narrowed calls", async () => {
+  test("an interceptor sees plain, snapshot, narrowed and live calls", async () => {
     const opened: string[] = [];
     const handle = (scope: string): SnapshotSafeDb =>
       composeSafeDb({
@@ -113,6 +114,7 @@ describe("handler contexts require explicit collaborators", () => {
           return Result.ok(await fn(transactionDouble({})));
         },
         narrow: () => handle("narrowed"),
+        live: () => handle("live"),
       });
     let seen = 0;
     const safeDb = interceptSafeDb(
@@ -123,7 +125,7 @@ describe("handler contexts require explicit collaborators", () => {
       },
     );
     const narrowed = attenuateSafeDb(safeDb, []);
-    for (const opener of [safeDb, narrowed]) {
+    for (const opener of [safeDb, narrowed, onLiveMembership(safeDb)]) {
       await opener(async () => 1);
       await readInSnapshot(opener, async () => 1);
     }
@@ -132,8 +134,10 @@ describe("handler contexts require explicit collaborators", () => {
       "full snapshot",
       "narrowed plain",
       "narrowed snapshot",
+      "live plain",
+      "live snapshot",
     ]);
-    expect(seen).toBe(4);
+    expect(seen).toBe(6);
   });
 
   test("each request has its own response status and headers", () => {

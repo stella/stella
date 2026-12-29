@@ -17,10 +17,6 @@ import { withTimeout } from "@stll/concurrency/with-timeout";
 import { lifecycleIn, lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatMessages, chatTurns } from "@/api/db/schema";
-import {
-  createMembershipSafeDb,
-  createMembershipScopedDb,
-} from "@/api/db/scoped";
 import { chatMessageFromPersisted } from "@/api/handlers/chat/chat-message-parts";
 import { agUiSendMessageBodySchema } from "@/api/handlers/chat/chat-schema";
 import type {
@@ -52,6 +48,7 @@ import type { StreamChatFinishEvent } from "@/api/handlers/chat/stream-chat";
 import updateThread from "@/api/handlers/chat/threads/update";
 import readToolGrantCoverage from "@/api/handlers/chat/tool-grants/coverage";
 import { createStellaMcpToolSource } from "@/api/handlers/chat/tools/external-mcp-tools";
+import type { ResolveCurrentChatExecutionContext } from "@/api/handlers/chat/tools/registry-adapter/current-execution-context";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import cancelTurn from "@/api/handlers/chat/turns/cancel";
 import { joinChatTurn, probeChatTurn } from "@/api/handlers/chat/turns/resume";
@@ -62,10 +59,6 @@ import type { ResponseSet } from "@/api/http/context";
 import { toResponse } from "@/api/http/respond";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { AuditRecorder } from "@/api/lib/audit-log";
-import {
-  featureAccessSnapshotFromAuthorization,
-  resolveMemberAuthorization,
-} from "@/api/lib/auth";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -79,7 +72,6 @@ import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admissio
 import { createReapOwnerlessChatTurnsTask } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { CORS_EXPOSED_HEADERS } from "@/api/lib/security-headers";
-import { readAuthorizedWorkspaces } from "@/api/lib/workspaces/authorized-workspace-ids";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import type {
   ChatHarnessPhase,
@@ -133,6 +125,7 @@ import type {
   WebChatContext,
 } from "@/api/tests/helpers/chat-web-client";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { currentExecutionContextFrom } from "@/api/tests/helpers/current-execution-context";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { findTranscriptViolations } from "@/api/tests/helpers/provider-request-transcript";
 import { installTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -140,7 +133,6 @@ import {
   asTestConnectorTools,
   asTestRaw,
 } from "@/api/tests/helpers/test-tool-set";
-import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { rootPoolConnectionCount } from "@/api/tests/test-database-environment";
@@ -365,11 +357,13 @@ export const createApprovalHarness = ({
   organizationAIConfig = orgAIConfig,
   promptCachingEnabled = false,
   profile,
+  testDb,
   recordAuditEvent = async () => await Promise.resolve(),
+  resolveCurrentExecutionContext = currentExecutionContextFrom(testDb),
   safeDb,
   scopedDb,
   sources = {},
-  testDb,
+  usableMatterIds = [ids.wsA1, ids.wsA2],
   user,
   withDirectRefTool = false,
   workspaceId: homeWorkspaceId,
@@ -443,6 +437,8 @@ export const createApprovalHarness = ({
       ReturnType<SendMessageDependencies["loadWebSearchProviders"]>
     >;
   };
+  /** Every matter the route finds the sender can use as a send arrives. */
+  usableMatterIds?: SafeId<"workspace">[] | undefined;
   /** The organization's prompt caching setting; off by default. */
   promptCachingEnabled?: boolean | undefined;
   /** Registers `DIRECT_REF_TOOL_NAME` too. */
@@ -456,6 +452,12 @@ export const createApprovalHarness = ({
   profile?: ChatHarnessProfile | undefined;
   /** Receives what each send audits; dropped by default. */
   recordAuditEvent?: AuditRecorder | undefined;
+  /**
+   * How a delayed tool reads the member's access at its call; from `testDb`,
+   * not the shared pools, by default.
+   */
+  resolveCurrentExecutionContext?:
+    ResolveCurrentChatExecutionContext | undefined;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   testDb: TestDatabase;
@@ -573,57 +575,7 @@ export const createApprovalHarness = ({
     flushSearchRepairs: async () => await Promise.resolve(undefined),
     // A new thread's title is generated in the cloud, not on a computer.
     titleCompletionDeps: cloudOnlyCompletionDeps,
-    // Delayed tools rebuild live authority from this test's database, not the
-    // shared pools.
-    resolveCurrentExecutionContext: async ({
-      organizationId,
-      userId: executionUserId,
-    }) => {
-      const authorization = await resolveMemberAuthorization(
-        {
-          organizationId,
-          userId: executionUserId,
-          authentication: { kind: "credential" },
-        },
-        testDb,
-      );
-      if (authorization === null) {
-        return Result.ok(null);
-      }
-      const databaseIdentity = {
-        organizationId,
-        serverValidatedWorkspaceIds: [],
-        userId: executionUserId,
-      };
-      const executionScopedDb = driverScopedDb(
-        createMembershipScopedDb(testDb, databaseIdentity),
-      );
-      const workspaces = await executionScopedDb(
-        async (tx) => await readAuthorizedWorkspaces(tx, { organizationId }),
-      );
-      if (workspaces.isErr()) {
-        return workspaces;
-      }
-      const accessibleWorkspaces = workspaces.value.workspaces;
-      const accessibleIds = new Set(accessibleWorkspaces.map(({ id }) => id));
-      return Result.ok({
-        accessibleWorkspaces,
-        featureAccessSnapshot: featureAccessSnapshotFromAuthorization({
-          organizationId,
-          userId: executionUserId,
-          authorization,
-        }),
-        pinServerValidatedWorkspaceId: (workspaceId) =>
-          accessibleIds.has(workspaceId),
-        role: authorization.role,
-        billingAccess: authorization.billingAccess,
-        safeDb: asTestRaw<SafeDb>(
-          createMembershipSafeDb(testDb, databaseIdentity),
-        ),
-        scopedDb: executionScopedDb,
-        userEmail: authorization.email,
-      });
-    },
+    resolveCurrentExecutionContext,
     loadExternalMcpTools: async () => {
       const close = async () => await Promise.resolve(undefined);
       return await Promise.resolve({
@@ -802,12 +754,10 @@ export const createApprovalHarness = ({
         return recordAuditEvent;
       },
       getAccessibleWorkspaces: async () =>
-        await Promise.resolve([
-          { id: ids.wsA1, status: "active" },
-          { id: ids.wsA2, status: "active" },
-        ]),
-      getActiveWorkspaceIds: async () =>
-        await Promise.resolve([ids.wsA1, ids.wsA2]),
+        await Promise.resolve(
+          usableMatterIds.map((id) => ({ id, status: "active" })),
+        ),
+      getActiveWorkspaceIds: async () => await Promise.resolve(usableMatterIds),
       getWorkspaceAccess: async (workspaceId: SafeId<"workspace">) =>
         workspaceId === homeWorkspaceId
           ? { id: workspaceId, status: "active" }
@@ -2432,11 +2382,12 @@ export const createApprovalHarness = ({
 /** The approval-gated call among `parts` still waiting for its answer. */
 export const pendingApprovalCallOf = (
   parts: readonly ChatPart[],
+  toolName: string = APPROVAL_TOOL_NAME,
 ): ApprovalCall => {
   const call = parts.find(
     (part): part is ApprovalCall =>
       part.type === "tool-call" &&
-      part.name === APPROVAL_TOOL_NAME &&
+      part.name === toolName &&
       "approval" in part &&
       part.state === "approval-requested",
   );

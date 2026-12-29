@@ -17,6 +17,7 @@ import type { SkillMetadata } from "@stll/skills/frontmatter";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import type { UsageEventLane } from "@/api/db/schema";
+import { onLiveMembership } from "@/api/db/scoped";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
 import {
   browserExtensionPolicy,
@@ -551,10 +552,19 @@ const turnAppTools = (
   };
 };
 
+type ShowVisualToolsOptions = Parameters<typeof createShowVisualTools>[0];
+
 export type GetChatToolsProps = {
   organizationAIInstructions?: string | undefined;
-  /** Only the owning chat turn can issue and store displayed visual resources. */
-  visualTools?: Parameters<typeof createShowVisualTools>[0] | undefined;
+  /**
+   * Only the owning chat turn can issue and store displayed visual resources.
+   * The tool set names the handle their store writes through.
+   */
+  visualTools?:
+    | (Omit<ShowVisualToolsOptions, "store"> & {
+        createStore: (safeDb: SafeDb) => ShowVisualToolsOptions["store"];
+      })
+    | undefined;
   /**
    * The owning turn's origin, which mints the parts `show_app` shows. Only a
    * turn that stores its own answer offers the tool.
@@ -1444,7 +1454,16 @@ const skillBuildForTurn = (
   };
 };
 
-const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
+type BuildChatToolsProps = GetChatToolsProps & {
+  /**
+   * The turn's own handle, as its caller passed it. `safeDb` and `scopedDb`
+   * here read the member's matters live; this one only records what the turn
+   * already did.
+   */
+  turnSafeDb: SafeDb;
+};
+
+const buildChatTools = (props: BuildChatToolsProps): ChatToolMap => {
   const {
     featureAccessSnapshot,
     testDependencies,
@@ -1993,6 +2012,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
         orgAIConfig,
         managedAIResidency,
         safeDb,
+        turnSafeDb: props.turnSafeDb,
         thirdPartyBoundary,
         userId,
         workspaceId: requestWorkspaceId,
@@ -2007,7 +2027,11 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const visualTools =
     props.visualTools === undefined
       ? {}
-      : createShowVisualTools(props.visualTools);
+      : createShowVisualTools({
+          origin: props.visualTools.origin,
+          preview: props.visualTools.preview,
+          store: props.visualTools.createStore(safeDb),
+        });
   const registered = joinChatTools({
     policyKinds,
     builtIn: mergeChatTools(
@@ -2119,8 +2143,18 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   return tools;
 };
 
+/**
+ * A turn outlasts the request that opened its handles, so its tools read the
+ * member's matters live on every call. The record of an execution stays on the
+ * handle the caller passed.
+ */
 export const getChatTools = (props: GetChatToolsProps): ChatToolMap => {
-  const tools = buildChatTools(props);
+  const tools = buildChatTools({
+    ...props,
+    safeDb: onLiveMembership(props.safeDb),
+    scopedDb: onLiveMembership(props.scopedDb),
+    turnSafeDb: props.safeDb,
+  });
   // A run's approval-gated tools record each execution; validation sets never
   // execute.
   if (
