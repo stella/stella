@@ -587,6 +587,8 @@ pub fn start(
   }
   // Creating a webview and decoding an icon must never delay audio capture.
   let pid = focus.map(dictation_focus::FocusTarget::process_id);
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  let source = focus.and_then(dictation_focus::FocusTarget::source_app);
   let app = app.clone();
   tauri::async_runtime::spawn_blocking(move || {
     let position = FloatingPosition::load(&app, pid);
@@ -598,11 +600,9 @@ pub fn start(
       true
     });
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    if let Some(icon) = crate::foreground_app::current(&app)
-      .filter(|foreground| Some(i64::from(foreground.process_id)) == pid)
-      .and_then(|foreground| {
-        crate::foreground_app_visual::foreground_app_visual(&foreground)
-      })
+    if let Some(icon) = source
+      .as_ref()
+      .and_then(crate::foreground_app_visual::foreground_app_visual)
       .and_then(|visual| visual.icon_data_url)
     {
       apply(&app, |preview| {
