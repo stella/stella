@@ -23,9 +23,8 @@ func scan(
   if depth > 40 { return }
   let names = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
   text.append(contentsOf: names)
-  if attribute(node, "AXRole") as? String == "AXButton",
-     attribute(node, "AXEnabled") as? Bool == true
-  {
+  let role = attribute(node, "AXRole") as? String
+  if role == "AXButton", attribute(node, "AXEnabled") as? Bool == true {
     for name in names { buttons[name] = node }
   }
   for child in attribute(node, "AXChildren") as? [AXUIElement] ?? [] {
