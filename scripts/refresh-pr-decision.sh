@@ -8,7 +8,7 @@ set -euo pipefail
 # otherwise rewrite the proposal each time, and every push disarms its
 # auto-merge, so a proposal on a busy main never merges. Outputs:
 #   outcome=write   no proposal, or its files differ from the working tree
-#   outcome=queued  the proposal is armed: its head is left alone
+#   outcome=queued  the proposal is armed or in the merge queue: its head is left alone
 #   outcome=current the proposal already carries exactly these files
 # plus pull-request-number and head for an existing proposal.
 
@@ -21,10 +21,18 @@ shift
 
 gh_retry_script="${GH_RETRY_SCRIPT:-$(dirname "${BASH_SOURCE[0]}")/gh-retry.sh}"
 
-proposal="$(bash "$gh_retry_script" pr list --repo "$GITHUB_REPOSITORY" \
-  --state open --base main --head "$branch" \
-  --json number,headRefOid,isCrossRepository,autoMergeRequest \
-  --jq 'map(select(.isCrossRepository == false))[0] | if . == null then empty else [.number, .headRefOid, (.autoMergeRequest != null)] | @tsv end')"
+# A pull request added to the merge queue directly has no auto-merge request, so
+# both states are read. `gh pr list` does not expose merge queue membership.
+proposal="$(bash "$gh_retry_script" api graphql \
+  -f owner="${GITHUB_REPOSITORY%/*}" -f name="${GITHUB_REPOSITORY#*/}" -f head="$branch" \
+  -f query='query($owner: String!, $name: String!, $head: String!) {
+    repository(owner: $owner, name: $name) {
+      pullRequests(first: 100, headRefName: $head, baseRefName: "main", states: [OPEN]) {
+        nodes { number headRefOid isCrossRepository isInMergeQueue autoMergeRequest { enabledAt } }
+      }
+    }
+  }' \
+  --jq '.data.repository.pullRequests.nodes | map(select(.isCrossRepository == false))[0] | if . == null then empty else [.number, .headRefOid, (.isInMergeQueue or .autoMergeRequest != null)] | @tsv end')"
 
 if [[ -z "$proposal" ]]; then
   echo "outcome=write" >> "$GITHUB_OUTPUT"

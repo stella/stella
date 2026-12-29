@@ -21,7 +21,15 @@ bun "$fixture_root/workflow-check.ts"
 cat > "$fixture_root/gh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "$1 $2" == "pr list" ]]; then echo list >> "$CALLS"; printf '%s\n' "$PROPOSAL"; exit 0; fi
+if [[ "$1 $2" == "api graphql" ]]; then
+  echo list >> "$CALLS"
+  while (($# > 0)); do
+    if [[ "$1" == --jq ]]; then filter="$2"; fi
+    shift
+  done
+  printf '{"data":{"repository":{"pullRequests":{"nodes":[%s]}}}}' "$PROPOSAL" | jq -r "$filter"
+  exit 0
+fi
 if [[ "$1 $2" == "pr diff" ]]; then echo diff >> "$CALLS"; cat "$PATCH_RESPONSE"; exit 0; fi
 if [[ "$1" == "api" && "$*" == *"/pulls/42/files"* ]]; then echo files >> "$CALLS"; cat "$PR_FILES"; exit 0; fi
 if [[ "$1" == "api" && "$*" == *"/contents/"* ]]; then
@@ -59,15 +67,24 @@ cp "$fixture_root/repo/apps/web/bunfig.toml" "$PROPOSAL_ROOT/apps/web/bunfig.tom
 printf '[[{"filename":"bunfig.toml"},{"filename":"apps/web/bunfig.toml"}]]\n' > "$PR_FILES"
 run_decision() { : > "$GITHUB_OUTPUT"; : > "$CALLS"; (cd "$fixture_root/repo" && bash decision.sh "$PRUNE_BRANCH" bunfig.toml ':(glob)**/bunfig.toml'); }
 assert_output() { grep -Fxq "$1" "$GITHUB_OUTPUT" || { echo "Missing output '$1':" >&2; cat "$GITHUB_OUTPUT" >&2; exit 1; }; }
+# proposal <isCrossRepository> <isInMergeQueue> <autoMergeRequest>
+proposal() {
+  printf '{"number":42,"headRefOid":"0123456789abcdef0123456789abcdef01234567","isCrossRepository":%s,"isInMergeQueue":%s,"autoMergeRequest":%s}' "$@"
+}
 # First run: no proposal exists, so the action must write one.
 PROPOSAL=''; run_decision; assert_output 'outcome=write'; [[ "$(cat "$CALLS")" == list ]]
-# Second run: the existing proposal is queued and must not be inspected or written.
-PROPOSAL=$'42\t0123456789abcdef0123456789abcdef01234567\ttrue'; run_decision
-assert_output 'outcome=queued'; assert_output 'pull-request-number=42'; [[ "$(cat "$CALLS")" == list ]]
+# A proposal from another repository is not this job's proposal.
+PROPOSAL="$(proposal true false null)"; run_decision; assert_output 'outcome=write'; [[ "$(cat "$CALLS")" == list ]]
+# An armed proposal, or one added to the merge queue directly, must not be
+# inspected or written.
+for queued in "$(proposal false false '{"enabledAt":"2026-01-01T00:00:00Z"}')" "$(proposal false true null)"; do
+  PROPOSAL="$queued"; run_decision
+  assert_output 'outcome=queued'; assert_output 'pull-request-number=42'; [[ "$(cat "$CALLS")" == list ]]
+done
 # An unqueued proposal with identical file contents is an idempotent no-op. The
 # equivalent `gh pr diff --patch` includes commit metadata, so patch comparison
 # would incorrectly classify this proposal as stale.
-PROPOSAL=$'42\t0123456789abcdef0123456789abcdef01234567\tfalse'
+PROPOSAL="$(proposal false false null)"
 run_decision; assert_output 'outcome=current'; assert_output 'head=0123456789abcdef0123456789abcdef01234567'
 [[ "$(cat "$CALLS")" == $'list\nfiles\ncontent:apps/web/bunfig.toml\ncontent:bunfig.toml' ]]
 # A stale proposal is refreshed.
