@@ -53,6 +53,7 @@ export type DictationSnapshot = DictationCleanupRoute & {
   destinationChosen: boolean;
   enabled: boolean;
   failure: string | null;
+  failureInputDevice: string | null;
   /** The key dictation listens for. */
   holdKey: HoldKey;
   /** The phrases after which the rest of a dictation is an instruction
@@ -106,18 +107,22 @@ const isModel = (value: unknown): value is DictationModel => {
   }
 };
 
+const isNullableString = (value: unknown): value is string | null =>
+  value === null || typeof value === "string";
+
 const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   isRecord(value) &&
   isDictationAccess(value["access"]) &&
   typeof value["cleanup"] === "boolean" &&
   hasCleanupRoute(value) &&
   isDictationAccess(value["cloudAccess"]) &&
-  (value["cloudModel"] === null || typeof value["cloudModel"] === "string") &&
+  isNullableString(value["cloudModel"]) &&
   isCustomWords(value["customWords"]) &&
   typeof value["destinationChosen"] === "boolean" &&
   (value["destination"] === "local" || value["destination"] === "cloud") &&
   typeof value["enabled"] === "boolean" &&
-  (value["failure"] === null || typeof value["failure"] === "string") &&
+  isNullableString(value["failure"]) &&
+  isNullableString(value["failureInputDevice"]) &&
   isHoldKey(value["holdKey"]) &&
   isVoicePhrases(value["instructionPhrases"]) &&
   isKeyMode(value["keyMode"]) &&

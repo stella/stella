@@ -1168,6 +1168,7 @@
       "openSettingsPc": "Abrir Configurações",
       "openSoundMac": "Abrir ajustes de Som",
       "openSoundPc": "Abrir configurações de som",
+      "silentBody": "Escolha outro microfone e tente novamente.",
       "title": "A stella não consegue ouvir seu microfone"
     },
     "perApp": {

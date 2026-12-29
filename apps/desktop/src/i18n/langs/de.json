@@ -1168,6 +1168,7 @@
       "openSettingsPc": "Einstellungen öffnen",
       "openSoundMac": "Ton-Einstellungen öffnen",
       "openSoundPc": "Soundeinstellungen öffnen",
+      "silentBody": "Wählen Sie ein anderes Mikrofon und versuchen Sie es erneut.",
       "title": "stella kann Ihr Mikrofon nicht hören"
     },
     "perApp": {

@@ -33,7 +33,12 @@ const SKIP_HINT = defaultMessages.dictation.preview.cleaningUpHint;
 
 const CHANGED_EVENT = "dictation-preview-changed";
 
-type Snapshot = { stage: string; text: string; skipKey?: string };
+type Snapshot = {
+  stage: string;
+  text: string;
+  skipKey?: string;
+  noSoundDevice?: string;
+};
 
 /** The panel with the snapshot the native side answers, and a way to change
  *  what it answers. */
@@ -46,6 +51,7 @@ const openPanel = (first: Snapshot) => {
             anchor: "top",
             cancel: "hidden",
             finishKey: null,
+            noSoundDevice: null,
             skipKey: "notTaken",
             ...snapshot,
           }
@@ -119,3 +125,29 @@ test("the first stage shown changes a live region that was there before", async 
   });
   expect(container.querySelector("[aria-live=polite]")).toBe(region);
 });
+
+test.each(["listening", "hidden"])(
+  "the microphone warning appears and clears without a transcript in the %s stage",
+  async (stage) => {
+    const { container, change } = openPanel({ stage, text: "" });
+    await act(nextMacrotask);
+    const region = container.querySelector("[aria-live=polite]");
+    expect(region?.textContent).toBe("");
+
+    await change({
+      stage,
+      text: "",
+      noSoundDevice: "Built-in Microphone",
+    });
+    await waitFor(() => {
+      expect(region?.textContent?.replaceAll(/[\u2068\u2069]/gu, "")).toContain(
+        "No sound from Built-in Microphone.",
+      );
+    });
+
+    await change({ stage, text: "" });
+    await waitFor(() => {
+      expect(region?.textContent).toBe("");
+    });
+  },
+);

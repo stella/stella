@@ -430,12 +430,12 @@ const ActiveMicrophoneChoice = ({
               }
             >
               {message === "hearing" ? t("hearing") : t("noSound", { device })}
-              {level?.status === "zeros" ? (
+              {level?.status === "accessNeeded" ? (
                 <>
                   {" "}
                   <Button
                     onClick={() => {
-                      void command("permissions_open_settings", {
+                      void command("permissions_request", {
                         permission: "microphone",
                       });
                     }}

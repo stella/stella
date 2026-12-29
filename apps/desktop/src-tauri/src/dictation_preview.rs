@@ -6,10 +6,9 @@
 //! The panel only shows. It never takes focus or clicks, so the app the
 //! speaker dictates into keeps its caret and stays the one text is typed
 //! into, and nothing in it is ever typed: on release the final text, after
-//! cleanup, is typed as before. Nothing is shown while the app the speaker
-//! pressed in has a password field focused, and the text is gone once the
-//! dictation ends, however it ends. Neither the text nor the panel is logged
-//! or stored.
+//! cleanup, is typed as before. Transcript text is suppressed when a
+//! password field has focus and cleared when dictation ends. Neither the
+//! text nor the panel is logged or stored.
 
 #![cfg_attr(
   not(dictation),
@@ -113,6 +112,8 @@ pub struct PreviewSnapshot {
   /// The key whose next press finishes a locked dictation, as the windows
   /// name it.
   pub finish_key: Option<String>,
+  /// The input device that is currently producing no sound.
+  pub no_sound_device: Option<String>,
   pub cancel: CancelPrompt,
   /// Whether Escape skips the cleanup that runs.
   pub skip_key: SkipKey,
@@ -123,20 +124,54 @@ pub struct PreviewSnapshot {
 #[derive(Debug, Default)]
 pub struct Preview {
   snapshot: PreviewSnapshot,
-  /// A password field was focused during this dictation: nothing more is
-  /// shown until the next one.
-  blocked: bool,
+  password: PasswordBlock,
   /// The cleanup the panel shows, and whose Escape it may offer.
   cleanup: Option<CleanupId>,
+}
+
+/// A password field was focused during this dictation: transcript text
+/// stays hidden until the next one.
+#[derive(Debug, Default, PartialEq, Eq)]
+enum PasswordBlock {
+  #[default]
+  Clear,
+  Listening,
+  Finishing,
 }
 
 impl Preview {
   /// A dictation started: nothing to show until its first text.
   pub fn start(&mut self) -> bool {
-    self.blocked = false;
+    self.password = PasswordBlock::Clear;
     self.snapshot.finish_key = None;
     self.snapshot.cancel = CancelPrompt::Hidden;
-    self.set(Stage::Listening, String::new())
+    let warning = self.no_sound(None);
+    self.set(Stage::Listening, String::new()) || warning
+  }
+
+  fn no_sound(&mut self, device: Option<String>) -> bool {
+    if device.is_some() && !self.can_warn_about_sound() {
+      return false;
+    }
+    let changed = self.snapshot.no_sound_device != device;
+    self.snapshot.no_sound_device = device;
+    changed
+  }
+
+  fn no_sound_unless(
+    &mut self,
+    device: Option<String>,
+    cancelled: &AtomicBool,
+  ) -> bool {
+    !cancelled.load(Ordering::SeqCst) && self.no_sound(device)
+  }
+
+  fn can_warn_about_sound(&self) -> bool {
+    match self.snapshot.stage {
+      Stage::Listening | Stage::Locked => true,
+      Stage::Hidden => self.password == PasswordBlock::Listening,
+      Stage::Finishing | Stage::CleaningUp => false,
+    }
   }
 
   /// A long dictation's first cancel: the panel asks for a second. Shown
@@ -152,7 +187,8 @@ impl Preview {
 
   /// The dictation goes on hands-free until `key` is pressed again.
   pub fn lock(&mut self, key: String) -> bool {
-    if self.blocked || self.snapshot.stage != Stage::Listening {
+    if self.password != PasswordBlock::Clear || self.snapshot.stage != Stage::Listening
+    {
       return false;
     }
     self.snapshot.finish_key = Some(key);
@@ -163,7 +199,7 @@ impl Preview {
   /// The text so far, in recording order. Empty when a fallback or a
   /// failure discarded what was shown.
   pub fn text(&mut self, text: &str) -> bool {
-    if self.blocked || self.snapshot.stage == Stage::Hidden {
+    if self.password != PasswordBlock::Clear || self.snapshot.stage == Stage::Hidden {
       return false;
     }
     self.set(self.snapshot.stage, text.trim().to_string())
@@ -172,7 +208,11 @@ impl Preview {
   /// The key is up.
   pub fn release(&mut self) -> bool {
     let prompt = self.set_cancel(CancelPrompt::Hidden);
-    if self.blocked || self.snapshot.stage == Stage::Hidden {
+    if self.password != PasswordBlock::Clear {
+      self.password = PasswordBlock::Finishing;
+      return self.no_sound(None) || prompt;
+    }
+    if self.snapshot.stage == Stage::Hidden {
       return prompt;
     }
     let text = self.snapshot.text.clone();
@@ -204,7 +244,7 @@ impl Preview {
     if self.snapshot.stage != Stage::CleaningUp {
       return false;
     }
-    let stage = if self.blocked {
+    let stage = if self.password != PasswordBlock::Clear {
       Stage::Hidden
     } else {
       Stage::Finishing
@@ -213,25 +253,30 @@ impl Preview {
     self.set(stage, text)
   }
 
-  /// A password field has focus: the text goes, and nothing more is shown
-  /// for this dictation.
+  /// A password field has focus: no transcript is shown for this dictation.
   pub fn block(&mut self) -> bool {
-    self.blocked = true;
+    self.password = if self.can_warn_about_sound() {
+      PasswordBlock::Listening
+    } else {
+      PasswordBlock::Finishing
+    };
     self.set(Stage::Hidden, String::new())
   }
 
   /// The dictation ended: typed, failed or cancelled.
   pub fn end(&mut self) -> bool {
-    self.blocked = false;
+    self.password = PasswordBlock::Clear;
     self.snapshot.finish_key = None;
     let prompt = self.set_cancel(CancelPrompt::Hidden);
     self.set(Stage::Hidden, String::new()) || prompt
   }
 
   /// Whether the panel is on screen: during a dictation, once it has text,
-  /// is locked, is cleaned up or asks to cancel again.
+  /// is locked, is cleaned up, has no sound or asks to cancel again.
   pub fn visible(&self) -> bool {
-    if self.snapshot.cancel == CancelPrompt::PressAgain {
+    if self.snapshot.cancel == CancelPrompt::PressAgain
+      || self.snapshot.no_sound_device.is_some()
+    {
       return true;
     }
     match self.snapshot.stage {
@@ -270,7 +315,8 @@ impl Preview {
       self.cleanup = None;
       self.snapshot.skip_key = SkipKey::NotTaken;
     }
-    changed
+    let cleared_warning = !self.can_warn_about_sound() && self.no_sound(None);
+    changed || cleared_warning
   }
 }
 
@@ -311,6 +357,14 @@ fn apply(app: &AppHandle, change: impl FnOnce(&mut Preview) -> bool) {
 
 pub fn start(app: &AppHandle) {
   apply(app, Preview::start);
+}
+
+pub(crate) fn no_sound(
+  app: &AppHandle,
+  device: Option<String>,
+  cancelled: &AtomicBool,
+) {
+  apply(app, |preview| preview.no_sound_unless(device, cancelled));
 }
 
 /// Shows `text` unless its dictation was cancelled. Checked under the lock
@@ -612,10 +666,77 @@ mod tests {
         text: "Dear colleagues, thank you".to_string(),
         anchor: Anchor::Top,
         finish_key: None,
+        no_sound_device: None,
         cancel: CancelPrompt::Hidden,
         skip_key: SkipKey::NotTaken,
       }
     );
+  }
+
+  #[test]
+  fn a_cancelled_capture_cannot_set_or_clear_the_next_warning() {
+    let mut preview = Preview::default();
+    let old = AtomicBool::new(false);
+    preview.start();
+    old.store(true, Ordering::SeqCst);
+    preview.end();
+    preview.start();
+    assert!(!preview.no_sound_unless(Some("Old".to_owned()), &old));
+    assert!(
+      preview.no_sound_unless(Some("Current".to_owned()), &AtomicBool::new(false))
+    );
+    assert!(!preview.no_sound_unless(None, &old));
+    assert_eq!(
+      preview.snapshot().no_sound_device.as_deref(),
+      Some("Current")
+    );
+  }
+
+  #[test]
+  fn no_sound_shows_the_device_before_the_first_text_and_clears_on_recovery() {
+    let mut preview = Preview::default();
+    preview.start();
+    assert!(!preview.visible());
+    assert!(preview.no_sound(Some("Built-in Microphone".to_string())));
+    assert!(preview.visible());
+    assert_eq!(
+      preview.snapshot().no_sound_device.as_deref(),
+      Some("Built-in Microphone")
+    );
+    assert_eq!(preview.snapshot().text, "");
+    assert!(!preview.no_sound(Some("Built-in Microphone".to_string())));
+    assert!(preview.no_sound(None));
+    assert!(!preview.visible());
+    assert_eq!(preview.snapshot().no_sound_device, None);
+  }
+
+  #[test]
+  fn no_sound_is_cleared_on_exit_and_cannot_reopen_the_preview() {
+    for stop in [Preview::release, Preview::end] {
+      let mut preview = Preview::default();
+      preview.start();
+      preview.no_sound(Some("Built-in Microphone".to_string()));
+      assert!(stop(&mut preview));
+      assert_eq!(preview.snapshot().no_sound_device, None);
+      assert!(!preview.no_sound(Some("Built-in Microphone".to_string())));
+      assert!(!preview.visible());
+    }
+  }
+
+  #[test]
+  fn beside_a_password_field_the_warning_shows_without_transcript_text() {
+    let mut preview = Preview::default();
+    preview.start();
+    preview.text("my account");
+    preview.block();
+    assert!(preview.no_sound(Some("Built-in Microphone".to_string())));
+    assert!(preview.visible());
+    assert!(!preview.text("my password"));
+    assert_eq!(preview.snapshot().text, "");
+    assert!(preview.release());
+    assert_eq!(preview.snapshot().no_sound_device, None);
+    assert!(!preview.no_sound(Some("Built-in Microphone".to_string())));
+    assert!(!preview.visible());
   }
 
   #[test]

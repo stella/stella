@@ -25,13 +25,20 @@ import type { DictationNoticeSnapshot } from "./dictation-notice";
  * heard nothing, the same one its notification and panel offer: where a
  * click on the notification lands.
  */
-export const DictationInputFix = () => {
+export const DictationInputFix = ({
+  failure,
+}: {
+  failure: "microphone" | "microphoneSilent" | "nothingHeard";
+}) => {
   const t = useTranslations("dictation.notice");
   const [snapshot, setSnapshot] = useState<DictationNoticeSnapshot | null>(
     null,
   );
 
   useMountEffect(() => {
+    if (failure === "microphoneSilent") {
+      return;
+    }
     let disposed = false;
     const read = async () => {
       const result = await Result.tryPromise(async () =>
@@ -52,7 +59,19 @@ export const DictationInputFix = () => {
     };
   });
 
-  if (snapshot === null) {
+  if (failure === "microphoneSilent") {
+    return (
+      <Button
+        onClick={() => {
+          respond("chooseMicrophone");
+        }}
+        variant="outline"
+      >
+        {t("chooseMicrophone")}
+      </Button>
+    );
+  }
+  if (snapshot === null || snapshot.kind !== failure) {
     return null;
   }
   const { action } = dictationNoticeCopy(snapshot, DESKTOP_PLATFORM);
@@ -68,14 +87,7 @@ export const DictationInputFix = () => {
       )}
       <Button
         onClick={() => {
-          void Result.tryPromise(async () =>
-            invoke("dictation_notice_respond", { action: "fix" }),
-          ).then((result) => {
-            if (Result.isError(result)) {
-              reportFailure();
-            }
-            return;
-          });
+          respond("fix");
         }}
         variant="outline"
       >
@@ -83,6 +95,17 @@ export const DictationInputFix = () => {
       </Button>
     </div>
   );
+};
+
+const respond = (action: "chooseMicrophone" | "fix") => {
+  void Result.tryPromise(async () =>
+    invoke("dictation_notice_respond", { action }),
+  ).then((result) => {
+    if (Result.isError(result)) {
+      reportFailure();
+    }
+    return;
+  });
 };
 
 const reportFailure = () => {

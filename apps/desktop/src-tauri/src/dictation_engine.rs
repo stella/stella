@@ -767,9 +767,12 @@ fn begin(
       dictation_cloud::before_capture(&gates, account.as_ref(), model.is_some()),
     )?,
   };
-  let recorder =
-    Recorder::start_with_meter(dictation::microphone_choice(), app.clone())
-      .ok_or(Failure::Microphone)?;
+  let cancelled = Arc::<AtomicBool>::default();
+  let recorder = Recorder::start_inner(
+    dictation::microphone_choice(),
+    Some((app.clone(), Arc::clone(&cancelled))),
+  )
+  .ok_or(Failure::Microphone)?;
   if let Some(chosen) = &recorder.missing {
     dictation::report_missing_microphone(app, chosen, recorder.device.clone());
   }
@@ -798,7 +801,6 @@ fn begin(
     // Beside recording, so no request waits for the list after the release.
     cloud.look_up_models();
   }
-  let cancelled = Arc::<AtomicBool>::default();
   let engines = Engines {
     cloud,
     worker: worker.slot.take(),
@@ -818,10 +820,12 @@ fn begin(
   if initial != destination {
     transcription.use_local_fallback();
   }
-  let live = Live::start(transcription, recorder.rate, cancelled).map_err(|error| {
-    tracing::warn!(%error, "dictation transcription failed to start");
-    dictation_cloud::failure(destination, local_installed)
-  })?;
+  let live = Live::start(transcription, recorder.rate, Arc::clone(&cancelled))
+    .map_err(|error| {
+      cancelled.store(true, Ordering::SeqCst);
+      tracing::warn!(%error, "dictation transcription failed to start");
+      dictation_cloud::failure(destination, local_installed)
+    })?;
   Ok(Capture {
     segmenter: Segmenter::new(recorder.rate),
     mixer: ChannelMixer::new(recorder.channels, recorder.rate),
@@ -887,7 +891,7 @@ fn finish(
   let held = trace.held();
   // A microphone that stopped midway leaves what it already delivered: the
   // stretches sent while the key was down still count.
-  let Finished { last, lost } = recorder.finish();
+  let Finished { last, lost, signal } = recorder.finish();
   // Recording stopped: other sound comes back, before the stop sound.
   drop(media);
   // Counted once the stream stopped, so the last frames it delivered count.
@@ -906,10 +910,14 @@ fn finish(
     live.send(stretch);
   }
   let rest = segmenter.finish();
-  // A denied microphone delivers exact zeros rather than an error.
+  // A denied input and a silent driver can deliver identical samples.
   if !rest.signal {
     discard(live, worker);
-    return Err(Failure::Microphone.into());
+    // A mix can cancel opposite channels. Only raw zeros mean no input.
+    if signal {
+      return Err(Failure::NothingHeard.into());
+    }
+    return Err(silent_failure(crate::permissions::microphone_status()).into());
   }
   // A soft last word the pause gate heard is transcribed, not judged again.
   live.send_rest(rest);
@@ -1552,12 +1560,25 @@ impl Worker {
   }
 }
 
+const fn silent_failure(permission: PermissionStatus) -> Failure {
+  match permission {
+    PermissionStatus::Granted => Failure::MicrophoneSilent,
+    _ => Failure::Microphone,
+  }
+}
+
 /// Audio the stream delivered and not yet taken, and how much was taken
 /// before it.
 #[derive(Default)]
 struct Tape {
   samples: Vec<f32>,
   taken: usize,
+  /// Sticky across drains and reopens. A pause after sound, however long,
+  /// can be a noise gate and must never interrupt the recording.
+  signal: bool,
+  /// Tape position and source format at the last stream change.
+  source: Option<(usize, Format)>,
+  stream_signal: bool,
   /// Peak dBFS across audio callbacks since the last preview meter read.
   latest_dbfs: Option<f32>,
   /// The device went away or the stream stopped for good: nothing more
@@ -1569,8 +1590,8 @@ struct Tape {
   /// The system default took over from a chosen microphone midway, and the
   /// speaker was not told yet.
   fallback: Option<Fallback>,
-  /// The name of the microphone a stalled recording went on with.
-  device: Option<String>,
+  /// The current endpoint, including after a stall.
+  input: Option<Arc<InputDevice>>,
 }
 
 /// A chosen microphone that stopped delivering, and the one recorded since.
@@ -1580,6 +1601,28 @@ pub(crate) struct Fallback {
 }
 
 impl Tape {
+  fn begin_format(&mut self, format: Format) {
+    self.source = Some((self.taken + self.samples.len(), format));
+    self.stream_signal = false;
+  }
+
+  fn observe<T: SizedSample>(&mut self, data: &[T], heard: &AtomicBool)
+  where
+    f32: FromSample<T>,
+  {
+    if data.is_empty() {
+      return;
+    }
+    self.buffers += 1;
+    if !heard.load(Ordering::Relaxed)
+      && data.iter().any(|sample| sample.to_sample::<f32>() != 0.0)
+    {
+      self.signal = true;
+      self.stream_signal = true;
+      heard.store(true, Ordering::Relaxed);
+    }
+  }
+
   fn push_level(&mut self, dbfs: f32) {
     if !dbfs.is_finite() {
       return;
@@ -1754,13 +1797,10 @@ impl Recorder {
     Self::start_inner(choice, None)
   }
 
-  /// Opens `choice` and forwards throttled loudness readings to the dictation
-  /// preview while it is visible and listening.
-  fn start_with_meter(choice: Option<Choice>, app: AppHandle) -> Option<Self> {
-    Self::start_inner(choice, Some(app))
-  }
-
-  fn start_inner(choice: Option<Choice>, meter: Option<AppHandle>) -> Option<Self> {
+  fn start_inner(
+    choice: Option<Choice>,
+    meter: Option<(AppHandle, Arc<AtomicBool>)>,
+  ) -> Option<Self> {
     let (signals_tx, signals_rx) = mpsc::channel();
     let capture_signals = signals_tx.clone();
     let (ready, started) = mpsc::channel();
@@ -1804,8 +1844,10 @@ impl Recorder {
 
   /// The name of the input device recorded now, as the OS shows it.
   pub(crate) fn device_now(&self) -> Option<String> {
-    let switched = lock(&self.tape).device.clone();
-    switched.or_else(|| self.device.clone())
+    lock(&self.tape)
+      .input
+      .as_ref()
+      .map(|input| input.name.clone())
   }
 
   /// The switch to the system default the speaker was not told yet.
@@ -1862,19 +1904,21 @@ impl Recorder {
     } = self;
     drop(stop);
     let survived = thread.join().is_ok();
-    let (last, lost) = {
+    let (last, lost, signal) = {
       let mut tape = lock(&tape);
-      (take_frames(&mut tape, channels), tape.lost)
+      (take_frames(&mut tape, channels), tape.lost, tape.signal)
     };
     Finished {
       last,
       lost: lost || !survived,
+      signal,
     }
   }
 }
 
 /// The end of a recording.
 struct Finished {
+  signal: bool,
   /// The audio captured since the last take.
   last: Vec<f32>,
   /// The device went away or capture failed before the key came up.
@@ -1882,14 +1926,12 @@ struct Finished {
 }
 
 /// What the capture thread hands over once its stream plays.
+#[derive(Clone)]
 struct Opened {
   tape: Shared,
   channels: usize,
   rate: u32,
   limit: usize,
-  /// Stable OS device id of the opened microphone, so transient reopens stay
-  /// on the same device instead of silently switching to another microphone.
-  device_id: Option<String>,
   device: Option<String>,
   missing: Option<String>,
 }
@@ -2002,23 +2044,190 @@ fn bridge_stream<S>(
   }
 }
 
+/// A headset switching profile can send zeros for a second or so *after*
+/// its first buffer. Count delivered audio, never time spent waiting for it.
+const HEADSET_WAKE: Duration = Duration::from_secs(2);
+
+#[derive(Default)]
+struct Startup {
+  endpoint: Option<Arc<InputDevice>>,
+  phase: StartPhase,
+}
+
+#[derive(Default)]
+enum StartPhase {
+  #[default]
+  Listening,
+  Waking,
+  Recovering {
+    started: Duration,
+    original: Format,
+    tried: Vec<Format>,
+  },
+  Warned {
+    started: Duration,
+  },
+  Done,
+}
+
+impl Startup {
+  /// Only the capture thread replaces streams. The callback keeps writing
+  /// to one tape, including while the device's formats are being listed.
+  #[allow(clippy::too_many_arguments)]
+  fn look<S, D>(
+    &mut self,
+    opened: &Opened,
+    now: Duration,
+    stream: &mut Option<S>,
+    generation: &mut u64,
+    signals: &Signals,
+    permission: impl FnOnce() -> PermissionStatus,
+    candidates: impl FnOnce(&str, Format) -> Option<(D, Vec<Format>)>,
+    mut open: impl FnMut(&D, Format, u64) -> Option<S>,
+    warning: Option<impl FnMut(bool)>,
+  ) {
+    let dictating = warning.is_some();
+    let mut warning = warning;
+    let mut warn = |show| {
+      if let Some(update) = warning.as_mut() {
+        update(show);
+      }
+    };
+    let (signal, samples, format, input) = {
+      let tape = lock(&opened.tape);
+      let Some((start, format)) = tape.source else {
+        return;
+      };
+      (
+        tape.stream_signal,
+        tape.taken + tape.samples.len() - start,
+        format,
+        tape.input.clone(),
+      )
+    };
+    let id = input.as_ref().map(|input| input.id.as_str());
+    if self.endpoint.as_ref().map(|device| device.id.as_str()) != id {
+      if self.endpoint.is_some() {
+        warn(false);
+      }
+      self.endpoint.clone_from(&input);
+      self.phase = StartPhase::Listening;
+    }
+    let phase = &mut self.phase;
+    if matches!(phase, StartPhase::Done) {
+      return;
+    }
+    if signal {
+      if let Some(id) = id {
+        dictation_stream_format::remember(id.to_owned(), format);
+      }
+      if let StartPhase::Recovering { started, .. } | StartPhase::Warned { started } =
+        phase
+      {
+        tracing::info!(
+          elapsed_ms = now.saturating_sub(*started).as_millis(),
+          "dictation microphone sound returned after recovery"
+        );
+        warn(false);
+      }
+      *phase = StartPhase::Done;
+      return;
+    }
+    if matches!(phase, StartPhase::Warned { .. }) {
+      return;
+    }
+    let audio =
+      Duration::from_secs((samples / opened.channels / opened.rate as usize) as u64);
+    if audio < REOPENED_SILENCE {
+      return;
+    }
+    if matches!(phase, StartPhase::Listening) {
+      let transport = input.as_deref().and_then(Connection::of);
+      tracing::info!(?transport, "dictation microphone delivered only zeros");
+      *phase = StartPhase::Waking;
+    }
+    if matches!(phase, StartPhase::Waking) {
+      if input.as_ref().is_some_and(|input| input.bluetooth) && audio < HEADSET_WAKE {
+        return;
+      }
+      *phase = StartPhase::Recovering {
+        started: now,
+        original: format,
+        tried: Vec::new(),
+      };
+    }
+    let StartPhase::Recovering {
+      started,
+      original,
+      tried,
+    } = phase
+    else {
+      return;
+    };
+    if !tried.is_empty() {
+      tracing::info!(
+        elapsed_ms = now.saturating_sub(*started).as_millis(),
+        "dictation microphone still silent after reopen"
+      );
+      warn(true);
+    }
+    if let Some(id) = id
+      && permission() == PermissionStatus::Granted
+      && tried.len() < dictation_stream_format::MOST_TRIED
+    {
+      dictation_stream_format::forget(id);
+      if let Some((device, formats)) = candidates(id, *original) {
+        // Reserve one attempt to restore the original stream if all
+        // alternatives fail to open. Never drop a playing last candidate.
+        let restore = formats.contains(original);
+        let limit = dictation_stream_format::MOST_TRIED - usize::from(restore);
+        let mut pending = formats;
+        pending.retain(|candidate| !tried.contains(candidate));
+        pending.truncate(limit.saturating_sub(tried.len()));
+        if restore && !pending.is_empty() {
+          pending.push(*original);
+        }
+        for next in pending {
+          // The headset may have woken while the OS listed formats.
+          if signals.stopped_within(Duration::ZERO) || lock(&opened.tape).stream_signal
+          {
+            return;
+          }
+          tried.push(next);
+          drop(stream.take());
+          *generation += 1;
+          if signals.stopped_within(Duration::ZERO) {
+            return;
+          }
+          if let Some(reopened) = open(&device, next, *generation) {
+            *stream = Some(reopened);
+            return;
+          }
+        }
+      }
+    }
+    if signals.stopped_within(Duration::ZERO) {
+      return;
+    }
+    if stream.is_none() && !dictating {
+      lock(&opened.tape).lost = true;
+    }
+    if stream.is_none() || tried.is_empty() {
+      warn(true);
+    }
+    *phase = StartPhase::Warned { started: *started };
+  }
+}
+
 fn capture(
   choice: Option<&Choice>,
-  meter: Option<&AppHandle>,
+  meter: Option<&(AppHandle, Arc<AtomicBool>)>,
   ready: &Sender<Option<Opened>>,
   signals: &Signals,
 ) {
   let metered = meter.is_some();
   let opened = open_stream(choice, metered, &signals.sender, 0);
-  let handed = opened.as_ref().map(|(_, opened)| Opened {
-    tape: Arc::clone(&opened.tape),
-    channels: opened.channels,
-    rate: opened.rate,
-    limit: opened.limit,
-    device_id: opened.device_id.clone(),
-    device: opened.device.clone(),
-    missing: opened.missing.clone(),
-  });
+  let handed = opened.as_ref().map(|(_, opened)| opened.clone());
   if ready.send(handed).is_err() {
     return;
   }
@@ -2026,8 +2235,7 @@ fn capture(
     return;
   };
   let started = Instant::now();
-  // The microphone recorded now, which a stall may have changed.
-  let mut device_id = opened.device_id.clone();
+  let mut startup = Startup::default();
   keep_capturing(
     stream,
     &opened.tape,
@@ -2043,10 +2251,54 @@ fn capture(
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default(),
     },
-    || {
-      let Some(app) = meter else {
-        return;
-      };
+    |stream, generation| {
+      startup.look(
+        &opened,
+        started.elapsed(),
+        stream,
+        generation,
+        signals,
+        crate::permissions::microphone_status,
+        |id, format| {
+          let device = pick_same_device(Some(id))?;
+          let system = device.default_input_config().ok();
+          let candidates = formats(&device, Some(format), system.as_ref())
+            .map(|candidate| candidate.format)
+            .collect::<Vec<_>>();
+          Some((device, candidates))
+        },
+        |device, format, generation| {
+          open_into_tape(
+            device,
+            format,
+            &opened.tape,
+            opened.channels,
+            opened.rate,
+            opened.limit,
+            metered,
+            &signals.sender,
+            generation,
+          )
+          .map(|(stream, _)| stream)
+        },
+        meter.map(|(app, cancelled)| {
+          let tape = &opened.tape;
+          move |warning: bool| {
+            dictation_preview::no_sound(
+              app,
+              warning.then(|| {
+                let input = lock(tape).input.clone();
+                input.map_or_else(
+                  || crate::i18n::t("dictation.microphone.systemDefault").to_owned(),
+                  |input| input.name.clone(),
+                )
+              }),
+              cancelled,
+            )
+          }
+        }),
+      );
+      let Some((app, _)) = meter else { return };
       // Always drain the peak so hidden intervals do not leave stale
       // readings, and drop the audio lock before emitting over IPC.
       let dbfs = lock(&opened.tape).take_level();
@@ -2057,31 +2309,54 @@ fn capture(
       }
     },
     |attempt| match attempt.trouble {
-      Trouble::Failed(_) => reopen_stream_into_tape(
-        device_id.as_deref(),
-        &opened.tape,
-        opened.channels,
-        opened.rate,
-        opened.limit,
-        metered,
-        signals,
-        attempt.generation,
-        Instant::now() + attempt.remaining,
-      ),
-      Trouble::Stalled => {
-        let (stream, id) = reopen_after_stall(
-          StallTarget::of(choice, attempt.number),
-          &opened,
+      Trouble::Failed(_) => {
+        let input = lock(&opened.tape).input.clone();
+        reopen_stream_into_tape(
+          input.as_ref().map(|device| device.id.as_str()),
+          &opened.tape,
+          opened.channels,
+          opened.rate,
+          opened.limit,
           metered,
           signals,
           attempt.generation,
-          attempt.remaining,
-        )?;
-        device_id = id;
-        Some(stream)
+          Instant::now() + attempt.remaining,
+        )
       }
+      Trouble::Stalled => reopen_after_stall(
+        StallTarget::of(choice, attempt.number),
+        &opened,
+        metered,
+        signals,
+        attempt.generation,
+        attempt.remaining,
+      ),
     },
   );
+  if metered && !matches!(startup.phase, StartPhase::Done) {
+    let tape = lock(&opened.tape);
+    let transport = tape.input.as_deref().and_then(Connection::of);
+    let signal = tape.stream_signal;
+    let delivered = tape.buffers > 0;
+    drop(tape);
+    match startup.phase {
+      StartPhase::Recovering {
+        started: at, tried, ..
+      } if !tried.is_empty() => {
+        tracing::info!(
+          ?transport,
+          attempts = tried.len(),
+          recovered = signal,
+          elapsed_ms = started.elapsed().saturating_sub(at).as_millis(),
+          "dictation microphone recovery ended"
+        );
+      }
+      StartPhase::Listening if delivered && !signal => {
+        tracing::info!(?transport, "dictation microphone ended with only zeros");
+      }
+      _ => {}
+    }
+  }
 }
 
 /// Holds `stream` until recording stops, looking at it every `look_every`:
@@ -2094,7 +2369,7 @@ fn keep_capturing<S>(
   signals: &Signals,
   look_every: Duration,
   now: impl Fn() -> Moment,
-  mut on_look: impl FnMut(),
+  mut on_look: impl FnMut(&mut Option<S>, &mut u64),
   mut reopen: impl FnMut(Attempt) -> Option<S>,
 ) {
   let mut active_stream = Some(stream);
@@ -2114,8 +2389,18 @@ fn keep_capturing<S>(
         Trouble::Failed(kind)
       }
       None => {
-        on_look();
+        let before = generation;
+        on_look(&mut active_stream, &mut generation);
+        // A release can arrive while dropping the old stream. If no
+        // replacement opened, leave the warning up until the user finishes.
+        if active_stream.is_none() {
+          break;
+        }
         let buffers = lock(tape).buffers;
+        if generation != before {
+          watch = StallWatch::new(now(), buffers);
+          continue;
+        }
         match watch.look(now(), buffers) {
           Flow::Alive => continue,
           Flow::Stalled => Trouble::Stalled,
@@ -2185,10 +2470,20 @@ fn listed(device: &cpal::Device) -> Option<InputDevice> {
   })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Connection {
   BuiltIn,
   Bluetooth,
+}
+
+impl Connection {
+  fn of(input: &InputDevice) -> Option<Self> {
+    if input.bluetooth {
+      Some(Self::Bluetooth)
+    } else {
+      input.built_in.then_some(Self::BuiltIn)
+    }
+  }
 }
 
 /// How a device is connected, when that matters to dictation. CoreAudio
@@ -2345,17 +2640,20 @@ fn open_stream(
     })
     .ok();
   let candidates = formats(&device, remembered, system.as_ref());
-  let probe = remembered.is_none()
+  // Dictation starts immediately. Its capture loop listens even to proven
+  // formats and can be stopped while a headset is waking up.
+  let probe = !metered
+    && remembered.is_none()
     && crate::permissions::microphone_status() == PermissionStatus::Granted;
-  let name = listed(&device).map(|device| device.name);
+  let input = listed(&device).map(Arc::new);
   let settled = dictation_stream_format::settle(
     candidates,
     probe,
     |format| {
       let (stream, mut opened) =
         open_in(&device, format, metered, signals, generation)?;
-      opened.device_id.clone_from(&key);
-      opened.device.clone_from(&name);
+      lock(&opened.tape).input.clone_from(&input);
+      opened.device = input.as_ref().map(|device| device.name.clone());
       opened.missing.clone_from(&missing);
       Some((stream, opened))
     },
@@ -2530,8 +2828,7 @@ impl<'a> StallTarget<'a> {
 
 /// Opens `target` onto the tape of a stalled recording. Only a stream that
 /// delivers counts: a stalled device often opens and starts all the same.
-/// Silence is no failure, as a muted microphone delivers it too. Returned with
-/// the stable OS id of its device.
+/// Silence is no failure, as a muted microphone delivers it too.
 fn reopen_after_stall(
   target: StallTarget<'_>,
   opened: &Opened,
@@ -2539,7 +2836,7 @@ fn reopen_after_stall(
   signals: &Signals,
   generation: u64,
   remaining: Duration,
-) -> Option<(cpal::Stream, Option<String>)> {
+) -> Option<cpal::Stream> {
   let deadline = Instant::now() + target.wait(remaining);
   let device = match target {
     StallTarget::Picked(choice) => pick_device(choice)?.0,
@@ -2548,7 +2845,8 @@ fn reopen_after_stall(
   let key = device.id().ok().map(|id| id.to_string());
   let remembered = key.as_deref().and_then(dictation_stream_format::remembered);
   let system = device.default_input_config().ok();
-  let probe = remembered.is_none()
+  let probe = !metered
+    && remembered.is_none()
     && crate::permissions::microphone_status() == PermissionStatus::Granted;
   // Counted for each format: what one delivered says nothing about the next.
   let before = Cell::new(lock(&opened.tape).buffers);
@@ -2588,7 +2886,8 @@ fn reopen_after_stall(
   {
     dictation_stream_format::remember(key.clone(), settled.format);
   }
-  let using = listed(&device).map(|device| device.name);
+  let input = listed(&device).map(Arc::new);
+  let using = input.as_ref().map(|device| device.name.clone());
   // Told once: a recording that began on the system default said so then.
   let missing = target
     .choice()
@@ -2597,12 +2896,12 @@ fn reopen_after_stall(
     })
     .map(|choice| choice.name.clone());
   let mut tape = lock(&opened.tape);
-  tape.device.clone_from(&using);
+  tape.input = input;
   if let Some(missing) = missing {
     tape.fallback = Some(Fallback { missing, using });
   }
   drop(tape);
-  Some((settled.stream.0, key))
+  Some(settled.stream.0)
 }
 
 /// What a stream reopened onto a tape in use delivers: sound, a second of
@@ -2651,7 +2950,6 @@ fn open_in(
       channels,
       rate,
       limit,
-      device_id: None,
       device: None,
       missing: None,
     },
@@ -2670,6 +2968,7 @@ fn open_into_tape(
   signals: &Sender<CaptureSignal>,
   generation: u64,
 ) -> Option<(cpal::Stream, Arc<std::sync::atomic::AtomicBool>)> {
+  lock(tape).begin_format(format);
   let stream_config = cpal::StreamConfig {
     channels: format.channels,
     sample_rate: format.rate,
@@ -2788,6 +3087,49 @@ struct TapeTarget {
   heard_sound: Arc<std::sync::atomic::AtomicBool>,
 }
 
+impl TapeTarget {
+  fn write<T: SizedSample>(&self, data: &[T], mixer: &mut ChannelMixer)
+  where
+    f32: FromSample<T>,
+  {
+    let mut tape = lock(&self.tape);
+    tape.observe(data, &self.heard_sound);
+    // The limit counts everything recorded, taken or not.
+    let room = self.limit.saturating_sub(tape.taken + tape.samples.len());
+    if room == 0 {
+      return;
+    }
+    let start = tape.samples.len();
+    if self.source_channels != self.target_channels
+      || self.source_rate != self.target_rate
+    {
+      let raw = data
+        .iter()
+        .map(|sample| sample.to_sample::<f32>())
+        .collect::<Vec<_>>();
+      let adapted = adapt_reopened_samples(
+        &raw,
+        mixer,
+        self.source_rate,
+        self.target_channels,
+        self.target_rate,
+      );
+      tape.samples.extend(adapted.into_iter().take(room));
+    } else {
+      tape.samples.extend(
+        data
+          .iter()
+          .take(room)
+          .map(|sample| sample.to_sample::<f32>()),
+      );
+    }
+    if self.metered && tape.samples.len() > start {
+      let dbfs = level_dbfs(&tape.samples[start..]);
+      tape.push_level(dbfs);
+    }
+  }
+}
+
 fn build<T>(
   device: &cpal::Device,
   config: &cpal::StreamConfig,
@@ -2797,67 +3139,14 @@ where
   T: SizedSample,
   f32: FromSample<T>,
 {
-  let TapeTarget {
-    tape,
-    source_channels,
-    source_rate,
-    target_channels,
-    target_rate,
-    limit,
-    metered,
-    signals,
-    generation,
-    heard_sound,
-  } = target;
-  let sink = Arc::clone(&tape);
-  let failed = tape;
-  let needs_adapt = source_channels != target_channels || source_rate != target_rate;
-  let mut mixer = ChannelMixer::new(source_channels, source_rate);
+  let failed = Arc::clone(&target.tape);
+  let generation = target.generation;
+  let signals = target.signals.clone();
+  let mut mixer = ChannelMixer::new(target.source_channels, target.source_rate);
   device
     .build_input_stream(
       *config,
-      move |data: &[T], _info: &cpal::InputCallbackInfo| {
-        if !heard_sound.load(std::sync::atomic::Ordering::Relaxed)
-          && data.iter().any(|sample| sample.to_sample::<f32>() != 0.0)
-        {
-          heard_sound.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-        let mut tape = lock(&sink);
-        if !data.is_empty() {
-          tape.buffers += 1;
-        }
-        // The limit counts everything recorded, taken or not.
-        let room = limit.saturating_sub(tape.taken + tape.samples.len());
-        if room == 0 {
-          return;
-        }
-        let start = tape.samples.len();
-        if needs_adapt {
-          let raw = data
-            .iter()
-            .map(|sample| sample.to_sample::<f32>())
-            .collect::<Vec<_>>();
-          let adapted = adapt_reopened_samples(
-            &raw,
-            &mut mixer,
-            source_rate,
-            target_channels,
-            target_rate,
-          );
-          tape.samples.extend(adapted.into_iter().take(room));
-        } else {
-          tape.samples.extend(
-            data
-              .iter()
-              .take(room)
-              .map(|sample| sample.to_sample::<f32>()),
-          );
-        }
-        if metered && tape.samples.len() > start {
-          let dbfs = level_dbfs(&tape.samples[start..]);
-          tape.push_level(dbfs);
-        }
-      },
+      move |data: &[T], _info: &cpal::InputCallbackInfo| target.write(data, &mut mixer),
       move |error: cpal::Error| {
         let kind = error.kind();
         tracing::warn!(%error, "dictation audio stream failed");
@@ -3429,7 +3718,7 @@ mod tests {
             wall: self.clock.get(),
           }
         },
-        || {
+        |_, _| {
           self.looks.set(self.looks.get() + 1);
           if self.looks.get() == 600 {
             self.stop();
@@ -3520,8 +3809,467 @@ mod tests {
     assert_eq!(recorded.samples.len(), 1 + MAX_STREAM_REOPENS);
   }
 
+  const SYSTEM: Format = Format {
+    channels: 1,
+    rate: 10,
+    sample: Sample::F32,
+  };
+  const OTHER: Format = Format {
+    sample: Sample::I16,
+    ..SYSTEM
+  };
+
+  /// Ten samples per second. Drain on every tick, as live transcription
+  /// does, so a probe that looked only at the current buffer would fail.
+  struct FakeInput {
+    opened: Opened,
+    microphone: FakeMicrophone,
+    startup: Startup,
+    stream: Option<Format>,
+    generation: u64,
+    attempts: Vec<Format>,
+    warning: bool,
+    recorded: Vec<f32>,
+  }
+
+  impl FakeInput {
+    fn new(id: &str, bluetooth: bool) -> Self {
+      let microphone = FakeMicrophone::new();
+      let opened = Opened {
+        tape: microphone.tape.clone(),
+        rate: SYSTEM.rate,
+        channels: 1,
+        limit: 6000,
+        device: None,
+        missing: None,
+      };
+      lock(&opened.tape).source = Some((0, SYSTEM));
+      lock(&opened.tape).input = Some(Arc::new(InputDevice {
+        name: "Headset".to_owned(),
+        id: id.to_owned(),
+        bluetooth,
+        built_in: !bluetooth,
+      }));
+      Self {
+        opened,
+        microphone,
+        startup: Startup::default(),
+        stream: Some(SYSTEM),
+        generation: 0,
+        attempts: Vec::new(),
+        warning: false,
+        recorded: Vec::new(),
+      }
+    }
+
+    fn send(&mut self, samples: &[f32]) {
+      self.send_with(samples, |_, _| true);
+    }
+
+    fn send_with(
+      &mut self,
+      samples: &[f32],
+      mut opens: impl FnMut(&FakeMicrophone, Format) -> bool,
+    ) {
+      let mic = &self.microphone;
+      mic
+        .clock
+        .set(mic.clock.get() + millis(samples.len() as u64 * 100));
+      {
+        let mut tape = lock(&mic.tape);
+        tape.observe(samples, &AtomicBool::new(false));
+        tape.samples.extend_from_slice(samples);
+        self.recorded.extend(take_frames(&mut tape, 1));
+        drop(tape);
+      }
+      self.startup.look(
+        &self.opened,
+        mic.clock.get(),
+        &mut self.stream,
+        &mut self.generation,
+        &mic.signals,
+        || PermissionStatus::Granted,
+        |id, _| {
+          assert_eq!(dictation_stream_format::remembered(id), None);
+          Some(((), vec![SYSTEM, OTHER]))
+        },
+        |(), format, _| {
+          self.attempts.push(format);
+          if !opens(mic, format) {
+            return None;
+          }
+          lock(&mic.tape).begin_format(format);
+          Some(format)
+        },
+        Some(|shown| self.warning = shown),
+      );
+    }
+  }
+
+  struct FakeStream {
+    target: TapeTarget,
+    mixer: ChannelMixer,
+    release_on_drop: bool,
+  }
+
+  impl Drop for FakeStream {
+    fn drop(&mut self) {
+      if self.release_on_drop {
+        self.target.write(&[0.75_f32], &mut self.mixer);
+        self.target.signals.send(CaptureSignal::Stop).unwrap();
+      }
+    }
+  }
+
+  const STEREO: Format = Format {
+    channels: 2,
+    rate: 20,
+    sample: Sample::I16,
+  };
+
+  impl FakeInput {
+    /// The driver and clock are fake. The capture loop owns drops, stall
+    /// detection, format changes and delivery to the tape.
+    fn run(
+      &mut self,
+      dictating: bool,
+      release_on_drop: bool,
+      mut deliver: impl FnMut(&mut FakeStream, usize),
+      mut opens: impl FnMut(Format) -> bool,
+    ) {
+      let mic = &self.microphone;
+      let opened = &self.opened;
+      let stream = |format: Format, generation, release_on_drop| {
+        lock(&mic.tape).begin_format(format);
+        FakeStream {
+          target: TapeTarget {
+            tape: mic.tape.clone(),
+            source_channels: usize::from(format.channels),
+            source_rate: format.rate,
+            target_channels: opened.channels,
+            target_rate: opened.rate,
+            limit: opened.limit,
+            metered: dictating,
+            signals: mic.sender.clone(),
+            generation,
+            heard_sound: Arc::default(),
+          },
+          mixer: ChannelMixer::new(usize::from(format.channels), format.rate),
+          release_on_drop,
+        }
+      };
+      keep_capturing(
+        stream(SYSTEM, 0, release_on_drop),
+        &mic.tape,
+        &mic.signals,
+        Duration::ZERO,
+        || Moment {
+          monotonic: mic.clock.get(),
+          wall: mic.clock.get(),
+        },
+        |active, generation| {
+          mic.looks.set(mic.looks.get() + 1);
+          assert!(mic.looks.get() < 100);
+          mic.clock.set(mic.clock.get() + millis(500));
+          deliver(active.as_mut().unwrap(), mic.looks.get());
+          self.startup.look(
+            opened,
+            mic.clock.get(),
+            active,
+            generation,
+            &mic.signals,
+            || PermissionStatus::Granted,
+            |id, original| {
+              assert_eq!(dictation_stream_format::remembered(id), None);
+              let system = cpal::SupportedStreamConfig::new(
+                STEREO.channels,
+                STEREO.rate,
+                cpal::SupportedBufferSize::Unknown,
+                cpal::SampleFormat::I16,
+              );
+              let formats = Candidates::new(
+                Platform::Windows,
+                Some(original),
+                Some(&system),
+                Vec::new,
+              )
+              .map(|candidate| candidate.format)
+              .collect();
+              Some(((), formats))
+            },
+            |(), format, generation| {
+              self.attempts.push(format);
+              opens(format).then(|| stream(format, generation, false))
+            },
+            dictating.then_some(|shown| self.warning = shown),
+          );
+          self.recorded.extend(take_frames(&mut lock(&mic.tape), 1));
+        },
+        |attempt| {
+          assert_eq!(attempt.trouble, Trouble::Stalled);
+          let replacement = stream(SYSTEM, attempt.generation, false);
+          lock(&mic.tape).input = Some(Arc::new(InputDevice {
+            name: "Second".to_owned(),
+            id: format!("second-{}", mic.looks.get()),
+            bluetooth: true,
+            built_in: false,
+          }));
+          Some(replacement)
+        },
+      );
+      self.recorded.extend(take_frames(&mut lock(&mic.tape), 1));
+    }
+  }
+
   #[test]
-  fn a_silent_microphone_is_never_reopened() {
+  fn releasing_during_stream_drop_preserves_the_last_sample_and_ends_normally() {
+    let mut input = FakeInput::new("release-in-drop", false);
+    input.run(
+      true,
+      true,
+      |stream, _| stream.target.write(&[0.0_f32; 10], &mut stream.mixer),
+      |_| panic!("released"),
+    );
+    assert!(!lock(&input.opened.tape).lost);
+    assert!(!input.warning);
+    assert_eq!(input.recorded.last(), Some(&0.75));
+  }
+
+  #[test]
+  fn all_opens_failing_retries_the_original_then_warns_until_release() {
+    let mut input = FakeInput::new("all-opens-fail", false);
+    input.run(
+      true,
+      false,
+      |stream, _| stream.target.write(&[0.0_f32; 10], &mut stream.mixer),
+      |_| false,
+    );
+    assert_eq!(input.attempts, [SYSTEM, STEREO, SYSTEM]);
+    assert!(input.warning);
+    assert!(!lock(&input.opened.tape).lost);
+    assert_eq!(input.recorded, [0.0; 10]);
+  }
+
+  #[test]
+  fn unmetered_recorders_reprobe_a_silent_remembered_format() {
+    let id = "settings-or-transcribe";
+    dictation_stream_format::remember(id.to_owned(), SYSTEM);
+    let mut input = FakeInput::new(id, false);
+    input.run(
+      false,
+      false,
+      |stream, tick| match tick {
+        1 | 2 => stream.target.write(&[0.0_f32; 10], &mut stream.mixer),
+        3 => stream.target.write(&[0.5_f32; 20], &mut stream.mixer),
+        _ => stream.target.signals.send(CaptureSignal::Stop).unwrap(),
+      },
+      |_| true,
+    );
+    assert_eq!(input.attempts, [SYSTEM, STEREO]);
+    assert_eq!(dictation_stream_format::remembered(id), Some(STEREO));
+    assert_eq!(input.recorded, [[0.0; 20].as_slice(), &[0.5; 5]].concat());
+  }
+
+  #[test]
+  fn a_rate_and_channel_change_keeps_each_block_in_order_and_at_tape_rate() {
+    let mut input = FakeInput::new("rate-change", false);
+    input.run(
+      true,
+      false,
+      |stream, tick| match tick {
+        1 => stream.target.write(&[0.0_f32; 10], &mut stream.mixer),
+        2 => stream.target.write(&[0.25_f32; 20], &mut stream.mixer),
+        3 => stream.target.write(&[-0.5_f32; 40], &mut stream.mixer),
+        _ => stream.target.signals.send(CaptureSignal::Stop).unwrap(),
+      },
+      |format| format == STEREO,
+    );
+    assert_eq!(
+      input.recorded,
+      [[0.0; 10].as_slice(), &[0.25; 5], &[-0.5; 10]].concat()
+    );
+  }
+
+  #[test]
+  fn a_stall_after_sound_starts_a_fresh_probe_and_keeps_audio_in_order() {
+    let mut input = FakeInput::new("heard-before-stall", false);
+    let mut second = 0;
+    input.run(
+      true,
+      false,
+      |stream, tick| {
+        if tick == 1 {
+          stream.target.write(&[0.25_f32; 5], &mut stream.mixer);
+        } else if stream.target.generation > 0 {
+          second += 1;
+          match second {
+            1..=3 => stream.target.write(&[0.0_f32; 10], &mut stream.mixer),
+            4 => stream.target.write(&[-0.5_f32; 20], &mut stream.mixer),
+            _ => stream.target.signals.send(CaptureSignal::Stop).unwrap(),
+          }
+        }
+      },
+      |_| true,
+    );
+    assert_eq!(input.attempts, [SYSTEM, STEREO]);
+    assert_eq!(
+      input.recorded,
+      [[0.25; 5].as_slice(), &[0.0; 30], &[-0.5; 5]].concat()
+    );
+    assert!(lock(&input.opened.tape).signal);
+    assert!(!input.warning);
+  }
+
+  #[test]
+  fn a_stall_before_sound_clears_the_warning_and_resets_the_headset_wake_time() {
+    let mut input = FakeInput::new("silent-before-stall", false);
+    let mut second = 0;
+    input.run(
+      true,
+      false,
+      |stream, tick| {
+        if tick < 3 {
+          stream.target.write(&[0.0_f32; 10], &mut stream.mixer);
+        } else if stream.target.generation >= 3 {
+          second += 1;
+          match second {
+            1 => stream.target.write(&[0.0_f32; 10], &mut stream.mixer),
+            2 => {
+              assert_eq!(stream.target.generation, 3);
+              stream.target.write(&[0.0_f32; 10], &mut stream.mixer);
+            }
+            _ => stream.target.signals.send(CaptureSignal::Stop).unwrap(),
+          }
+        }
+      },
+      |_| true,
+    );
+    assert_eq!(input.attempts, [SYSTEM, STEREO, SYSTEM]);
+    assert!(!input.warning);
+    assert!(!lock(&input.opened.tape).signal);
+  }
+
+  #[test]
+  fn a_proven_format_can_go_silent_and_recover_on_the_same_microphone() {
+    let id = "proven-reopen";
+    dictation_stream_format::remember(id.to_owned(), SYSTEM);
+    let mut input = FakeInput::new(id, false);
+    input.send(&[0.0; 9]);
+    assert!(input.attempts.is_empty());
+    input.send(&[0.0]);
+    assert_eq!(input.attempts, [SYSTEM]);
+    input.send(&[0.25, 0.5]);
+    assert!(!input.warning);
+    assert_eq!(dictation_stream_format::remembered(id), Some(SYSTEM));
+    assert_eq!(
+      input.recorded,
+      [[0.0; 10].as_slice(), &[0.25, 0.5]].concat()
+    );
+  }
+
+  #[test]
+  fn silence_exhausts_formats_once_and_late_sound_clears_the_panel() {
+    let mut input = FakeInput::new("other-format", false);
+    input.send(&[0.0; 10]);
+    assert!(!input.warning);
+    input.send(&[0.0; 10]);
+    assert!(input.warning);
+    for _ in 0..30 {
+      input.send(&[0.0; 10]);
+    }
+    assert!(input.warning);
+    assert_eq!(input.attempts, [SYSTEM, OTHER]);
+    assert_eq!(input.stream, Some(OTHER));
+    input.send(&[f32::MIN_POSITIVE]);
+    assert!(!input.warning);
+    assert_eq!(
+      dictation_stream_format::remembered("other-format"),
+      Some(OTHER)
+    );
+  }
+
+  #[test]
+  fn cold_bluetooth_and_gated_pauses_never_interrupt_speech() {
+    let mut input = FakeInput::new("waking", true);
+    input.microphone.clock.set(Duration::from_secs(5));
+    input.send(&[0.0; 10]);
+    input.send(&[0.0; 9]);
+    input.send(&[1e-10]);
+    input.send(&[0.0; 600]);
+    input.send(&[0.5]);
+    assert!(!input.warning);
+    assert!(input.attempts.is_empty());
+    assert_eq!(input.recorded[19], 1e-10);
+    assert_eq!(input.recorded.last(), Some(&0.5));
+  }
+
+  #[test]
+  fn a_tap_and_a_release_during_reopen_start_no_more_streams() {
+    let mut input = FakeInput::new("tap", false);
+    input.send(&[0.0; 2]);
+    assert!(!input.warning);
+    assert!(input.attempts.is_empty());
+    input.send_with(&[0.0; 8], |mic, _| {
+      mic.stop();
+      false
+    });
+    assert_eq!(input.attempts, [SYSTEM]);
+    assert!(input.microphone.signals.stopped_within(Duration::ZERO));
+    assert!(!input.warning);
+  }
+
+  #[test]
+  fn a_failed_open_preserves_audio_and_tries_the_next_format() {
+    let mut input = FakeInput::new("rejected-format", false);
+    input.send_with(&[0.0; 10], |_, format| format == OTHER);
+    assert_eq!(input.attempts, [SYSTEM, OTHER]);
+    input.send(&[0.125]);
+    assert_eq!(input.recorded, [[0.0; 10].as_slice(), &[0.125]].concat());
+    assert_eq!(input.stream, Some(OTHER));
+    assert!(!input.warning);
+  }
+
+  #[test]
+  fn sound_during_format_discovery_keeps_the_original_stream_and_samples() {
+    let mut input = FakeInput::new("late-wake", true);
+    let mic = &input.microphone;
+    lock(&mic.tape).samples.resize(20, 0.0);
+    input.startup.look(
+      &input.opened,
+      HEADSET_WAKE,
+      &mut input.stream,
+      &mut input.generation,
+      &mic.signals,
+      || PermissionStatus::Granted,
+      |_, _| {
+        let mut tape = lock(&mic.tape);
+        tape.observe(&[0.125_f32], &AtomicBool::new(false));
+        tape.samples.push(0.125);
+        drop(tape);
+        Some(((), vec![SYSTEM]))
+      },
+      |_, _, _| panic!("the headset is already delivering"),
+      Some(|shown: bool| assert!(!shown)),
+    );
+    input.send(&[0.25]);
+    assert_eq!(&input.recorded[20..], &[0.125, 0.25]);
+    assert_eq!(input.generation, 0);
+    assert!(!input.warning);
+  }
+
+  #[test]
+  fn zero_samples_do_not_determine_permission() {
+    assert_eq!(
+      silent_failure(PermissionStatus::Granted),
+      Failure::MicrophoneSilent
+    );
+    for status in [PermissionStatus::Denied, PermissionStatus::NotDetermined] {
+      assert_eq!(silent_failure(status), Failure::Microphone);
+    }
+  }
+
+  #[test]
+  fn zero_buffers_are_not_a_stall() {
     let recorded = FakeMicrophone::new().record(
       |microphone, _look| microphone.deliver(0.0),
       |_microphone| panic!("a microphone that delivers silence is not reopened"),

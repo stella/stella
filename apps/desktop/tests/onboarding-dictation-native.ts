@@ -24,6 +24,7 @@ export const DICTATION_OFF = {
   destinationChosen: false,
   enabled: false,
   failure: null,
+  failureInputDevice: null,
   holdKey: "combination",
   instructionPhrases: {
     builtIn: ["pokyn k úpravě", "cleanup instruction"],

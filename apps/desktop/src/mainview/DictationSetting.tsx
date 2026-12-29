@@ -190,6 +190,7 @@ export type DictationSnapshot = DictationCleanupPlaceState & {
   learnFromEdits: LearnFromEditsState;
   learnFromEditsSeconds: number;
   failure: DictationFailure | null;
+  failureInputDevice: string | null;
   /** Whether the failed dictation's text is in clipboard history. */
   failureKeptInHistory: boolean;
   /** Whether a shortcut opens the panel that fixes a dictation's words,
@@ -525,15 +526,19 @@ const DictationPage = ({
       )}
       {snapshot.failure !== null && (
         <p className="text-destructive-foreground text-sm" role="status">
-          {t(dictationFailureText(snapshot.failure))}
+          {t(dictationFailureText(snapshot.failure), {
+            device:
+              snapshot.failureInputDevice ?? t("microphone.systemDefault"),
+          })}
           {/* Two sentences, each translated whole. */}
           {snapshot.failureKeptInHistory && ` ${t("failureKeptInHistory")}`}
         </p>
       )}
       {(snapshot.failure === "microphone" ||
+        snapshot.failure === "microphoneSilent" ||
         snapshot.failure === "nothingHeard") && (
         // Keyed by the failure, so a new one reads its action afresh.
-        <DictationInputFix key={snapshot.failure} />
+        <DictationInputFix failure={snapshot.failure} key={snapshot.failure} />
       )}
       {failures.some(
         (command) => !snapshot.enabled || inlineFailureTab.get(command) !== tab,

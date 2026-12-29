@@ -1168,6 +1168,7 @@
       "openSettingsPc": "Open Settings",
       "openSoundMac": "Open Sound settings",
       "openSoundPc": "Open sound settings",
+      "silentBody": "Choose another microphone, then try again.",
       "title": "stella could not hear your microphone"
     },
     "perApp": {

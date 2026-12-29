@@ -37,6 +37,7 @@ const HIDDEN: Snapshot = { stage: "hidden", text: "", anchor: "top" };
 /** The snapshot as the native side answers it: every field set. */
 const answered = (snapshot: Snapshot) => ({
   finishKey: null,
+  noSoundDevice: null,
   cancel: "hidden",
   skipKey: "notTaken",
   ...snapshot,

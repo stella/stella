@@ -1,11 +1,9 @@
-//! Says at once, where the speaker is working, that a dictation heard
-//! nothing: the microphone could not be heard at all, or it delivered sound
-//! that held no speech. A system notification names the input device;
-//! clicking it opens Settings → Dictation, whose failure line carries the one
-//! action that helps: asking for the microphone while the OS has not asked
-//! yet, otherwise its privacy page, or the sound input settings when sound
-//! arrived but no words. Where notifications are off, a small panel near the
-//! bottom of the screen says the same and offers that action itself.
+//! Says at once, where the speaker is working, why a dictation heard
+//! nothing. A system notification names the input device, and clicking it
+//! opens Settings → Dictation. Its failure line offers the next step:
+//! request or check microphone access, choose another microphone after
+//! silent input, or open Sound settings when sound arrived without speech.
+//! Where notifications are off, a panel offers the same action.
 //!
 //! One notice is not a failure: a dictation that reached its length limit
 //! was transcribed up to there, and the speaker is told it stopped.
@@ -68,8 +66,10 @@ const SOUND_INPUT_URLS: [&str; 1] = ["ms-settings:sound"];
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NoticeKind {
-  /// The microphone could not be opened, or delivered nothing at all.
+  /// The microphone could not be opened, or access has not been granted.
   Microphone,
+  /// The microphone delivered only zeros with access granted.
+  MicrophoneSilent,
   /// Sound arrived, but no words came of it.
   NothingHeard,
   /// The chosen microphone was not connected; the system default records.
@@ -90,6 +90,7 @@ impl NoticeKind {
   pub const fn of(failure: Failure) -> Option<Self> {
     match failure {
       Failure::Microphone => Some(Self::Microphone),
+      Failure::MicrophoneSilent => Some(Self::MicrophoneSilent),
       Failure::NothingHeard => Some(Self::NothingHeard),
       Failure::Accessibility
       | Failure::ModelMissing
@@ -112,6 +113,7 @@ impl NoticeKind {
       Self::ModelWithdrawn => 3,
       Self::LengthLimit => 4,
       Self::InstructionNotApplied => 5,
+      Self::MicrophoneSilent => 6,
     }
   }
 }
@@ -120,7 +122,7 @@ impl NoticeKind {
 /// handed in by the caller, so the rule is tested without a clock.
 #[derive(Debug, Default)]
 pub struct NoticeGate {
-  last_shown: [Option<Duration>; 6],
+  last_shown: [Option<Duration>; 7],
 }
 
 impl NoticeGate {
@@ -220,7 +222,9 @@ pub const fn fix_for(
     }
     (NoticeKind::Microphone, _) if has_settings_page => Some(NoticeFix::OpenSettings),
     (NoticeKind::NothingHeard, _) if has_settings_page => Some(NoticeFix::OpenSound),
-    (NoticeKind::MicrophoneMissing, _) => Some(NoticeFix::ChooseMicrophone),
+    (NoticeKind::MicrophoneMissing | NoticeKind::MicrophoneSilent, _) => {
+      Some(NoticeFix::ChooseMicrophone)
+    }
     (NoticeKind::ModelWithdrawn, _) => Some(NoticeFix::ChooseModel),
     _ => None,
   }
@@ -253,6 +257,10 @@ pub const fn notice_text(
   mac: bool,
 ) -> (&'static str, &'static str) {
   match (kind, microphone) {
+    (NoticeKind::MicrophoneSilent, _) => (
+      "dictation.microphone.noSound",
+      "dictation.notice.silentBody",
+    ),
     (NoticeKind::NothingHeard, _) => (
       "dictation.notice.nothingTitle",
       "dictation.notice.nothingBody",
@@ -321,6 +329,7 @@ pub fn listen_for_clicks(app: &AppHandle) {
         }
         Some(
           NoticeKind::Microphone
+          | NoticeKind::MicrophoneSilent
           | NoticeKind::NothingHeard
           | NoticeKind::MicrophoneMissing,
         )
@@ -355,7 +364,12 @@ fn notify(app: &AppHandle, shown: &Shown) -> bool {
   let vars = [("device", using), ("missing", missing)];
   let title = crate::i18n::t_fmt(title, &vars);
   let mut text = crate::i18n::t_fmt(body, &vars);
-  if shown.kind != NoticeKind::MicrophoneMissing && !device.is_empty() {
+  if !device.is_empty()
+    && !matches!(
+      shown.kind,
+      NoticeKind::MicrophoneMissing | NoticeKind::MicrophoneSilent
+    )
+  {
     text.push('\n');
     text.push_str(&crate::i18n::t_fmt("dictation.notice.inputDevice", &vars));
   }
@@ -546,7 +560,7 @@ pub async fn dictation_notice_respond(
   tauri::async_runtime::spawn_blocking(move || match kind {
     NoticeKind::Microphone => permissions::request(&fix_app, Permission::Microphone),
     NoticeKind::NothingHeard => open_sound_input_settings(),
-    NoticeKind::MicrophoneMissing => {
+    NoticeKind::MicrophoneMissing | NoticeKind::MicrophoneSilent => {
       choose_microphone(&fix_app);
       Ok(())
     }
@@ -728,6 +742,31 @@ mod tests {
   }
 
   #[test]
+  fn a_silent_microphone_names_the_input_and_offers_another_microphone() {
+    let kind = NoticeKind::of(Failure::MicrophoneSilent).unwrap();
+    // The classified failure remains the same if permissions change later.
+    for status in [
+      PermissionStatus::Granted,
+      PermissionStatus::Denied,
+      PermissionStatus::NotDetermined,
+    ] {
+      for has_settings_page in [false, true] {
+        assert_eq!(
+          fix_for(kind, status, has_settings_page),
+          Some(NoticeFix::ChooseMicrophone)
+        );
+        assert_eq!(
+          notice_text(kind, status, has_settings_page),
+          (
+            "dictation.microphone.noSound",
+            "dictation.notice.silentBody"
+          )
+        );
+      }
+    }
+  }
+
+  #[test]
   fn a_dictation_cut_at_its_length_limit_is_told_once_and_offers_no_fix() {
     let mut gate = NoticeGate::default();
     assert_eq!(
@@ -753,6 +792,8 @@ mod tests {
       "dictation.notice.checkBodyPc",
       "dictation.notice.nothingTitle",
       "dictation.notice.nothingBody",
+      "dictation.microphone.noSound",
+      "dictation.notice.silentBody",
       "dictation.notice.inputDevice",
       "dictation.notice.missingTitle",
       "dictation.notice.missingBody",

@@ -1168,6 +1168,7 @@
       "openSettingsPc": "Ouvrir les Paramètres",
       "openSoundMac": "Ouvrir les réglages Son",
       "openSoundPc": "Ouvrir les paramètres de son",
+      "silentBody": "Choisissez un autre micro, puis réessayez.",
       "title": "stella n'entend pas votre micro"
     },
     "perApp": {

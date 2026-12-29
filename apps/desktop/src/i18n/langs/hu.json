@@ -1168,6 +1168,7 @@
       "openSettingsPc": "Beállítások megnyitása",
       "openSoundMac": "Hangbeállítások megnyitása",
       "openSoundPc": "Hangbeállítások megnyitása",
+      "silentBody": "Válasszon másik mikrofont, majd próbálja újra.",
       "title": "A stella nem hallja a mikrofont"
     },
     "perApp": {

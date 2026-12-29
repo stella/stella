@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import {
@@ -51,6 +52,7 @@ type PreviewSnapshot = {
   anchor: PreviewAnchor;
   /** The key whose next press finishes a locked dictation. */
   finishKey: string | null;
+  noSoundDevice: string | null;
   /** A long dictation's first cancel asks for a second. */
   cancel: CancelPrompt;
   /** Whether Escape skips the cleanup that runs. */
@@ -62,6 +64,7 @@ const HIDDEN: PreviewSnapshot = {
   text: "",
   anchor: "top",
   finishKey: null,
+  noSoundDevice: null,
   cancel: CANCEL_PROMPTS.hidden,
   skipKey: SKIP_KEYS.notTaken,
 };
@@ -86,6 +89,8 @@ const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   (value.anchor === "top" || value.anchor === "bottom") &&
   "finishKey" in value &&
   (value.finishKey === null || typeof value.finishKey === "string") &&
+  "noSoundDevice" in value &&
+  (value.noSoundDevice === null || typeof value.noSoundDevice === "string") &&
   "cancel" in value &&
   isCancelPrompt(value.cancel) &&
   "skipKey" in value &&
@@ -125,8 +130,14 @@ const STAGE_SHOWS_WITHOUT_TEXT = {
   locked: true,
 } as const satisfies Record<PreviewStage, boolean>;
 
-const isPreviewVisible = ({ cancel, stage, text }: PreviewSnapshot): boolean =>
+const isPreviewVisible = ({
+  cancel,
+  noSoundDevice,
+  stage,
+  text,
+}: PreviewSnapshot): boolean =>
   cancel === CANCEL_PROMPTS.pressAgain ||
+  noSoundDevice !== null ||
   STAGE_SHOWS_WITHOUT_TEXT[stage] ||
   (stage !== "hidden" && text !== "");
 
@@ -225,7 +236,7 @@ const DictationPreviewApp = () => {
     false,
   );
 
-  const { cancel, finishKey, skipKey, stage } = snapshot;
+  const { cancel, finishKey, noSoundDevice, skipKey, stage } = snapshot;
   const asksToCancel = cancel === CANCEL_PROMPTS.pressAgain;
   // A cancel to confirm shows even beside a password field.
   const visible = isPreviewVisible(snapshot);
@@ -236,10 +247,10 @@ const DictationPreviewApp = () => {
     >
       {/* Mounted before there is anything to say, so the first stage shown is
           announced too. */}
-      <div aria-live="polite" className="w-full">
+      <div aria-live="polite" className="max-h-full w-full">
         {visible ? (
           <DictationBubble
-            className="w-full"
+            className="flex max-h-full w-full flex-col"
             label={t("label")}
             loudnessRef={loudnessRef}
             stage={
@@ -251,6 +262,17 @@ const DictationPreviewApp = () => {
                   }
             }
           >
+            {noSoundDevice !== null ? (
+              <TruncatedText
+                className="text-destructive mt-0.5 shrink-0 text-xs font-medium wrap-anywhere"
+                lines={2}
+                render={<p />}
+              >
+                {tStage("dictation.microphone.noSound", {
+                  device: `\u2068${noSoundDevice}\u2069`,
+                })}
+              </TruncatedText>
+            ) : null}
             {asksToCancel ? (
               <p className="text-destructive mt-0.5 text-xs font-medium">
                 {t("cancelAgain")}
@@ -267,7 +289,7 @@ const DictationPreviewApp = () => {
               </p>
             ) : null}
             <div
-              className="dictation-preview-text mt-1 text-sm leading-snug"
+              className="dictation-preview-text mt-1 min-h-0 text-sm leading-snug"
               data-overflowing={overflowing}
               ref={setTextBox}
             >

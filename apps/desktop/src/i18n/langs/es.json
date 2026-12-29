@@ -1168,6 +1168,7 @@
       "openSettingsPc": "Abrir Configuración",
       "openSoundMac": "Abrir ajustes de Sonido",
       "openSoundPc": "Abrir configuración de sonido",
+      "silentBody": "Elige otro micrófono y vuelve a intentarlo.",
       "title": "stella no oye tu micrófono"
     },
     "perApp": {

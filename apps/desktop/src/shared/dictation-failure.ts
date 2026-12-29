@@ -8,6 +8,7 @@ const DICTATION_FAILURES = [
   "focusChanged",
   "focusUnconfirmed",
   "microphone",
+  "microphoneSilent",
   "modelMissing",
   "nothingHeard",
   "passwordField",
@@ -32,7 +33,13 @@ const MICROPHONE_FAILURE =
   DESKTOP_PLATFORM === "mac" ? "failure.microphoneMac" : "failure.microphonePc";
 
 /** The text (`dictation.*`) that names a failure on this system. */
-export const dictationFailureText = (failure: DictationFailure) =>
-  failure === "microphone"
-    ? MICROPHONE_FAILURE
-    : (`failure.${failure}` as const);
+export const dictationFailureText = (failure: DictationFailure) => {
+  switch (failure) {
+    case "microphone":
+      return MICROPHONE_FAILURE;
+    case "microphoneSilent":
+      return "microphone.noSound";
+    default:
+      return `failure.${failure}` as const;
+  }
+};

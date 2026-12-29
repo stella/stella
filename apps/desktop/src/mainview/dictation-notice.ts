@@ -6,7 +6,9 @@
 import type { DesktopPlatform } from "../shared/shortcut-keys";
 
 /**
- * `microphone`: nothing could be heard; `nothingHeard`: sound, no words;
+ * `microphone`: the microphone could not be opened or access is missing;
+ * `microphoneSilent`: the microphone delivered only zeros with access granted;
+ * `nothingHeard`: sound, no words;
  * `modelWithdrawn`: the chosen stella AI model is no longer offered, so this
  * computer transcribed; `lengthLimit`: the dictation reached its length
  * limit and was transcribed up to there; `instructionNotApplied`: a spoken
@@ -17,6 +19,7 @@ type DictationNoticeKind =
   | "lengthLimit"
   | "microphone"
   | "microphoneMissing"
+  | "microphoneSilent"
   | "modelWithdrawn"
   | "nothingHeard";
 
@@ -43,6 +46,7 @@ const KINDS: readonly unknown[] = [
   "lengthLimit",
   "microphone",
   "microphoneMissing",
+  "microphoneSilent",
   "modelWithdrawn",
   "nothingHeard",
 ];
@@ -83,6 +87,7 @@ type DictationNoticeCopy = {
     | "limitTitle"
     | "missingTitle"
     | "modelTitle"
+    | "noSound"
     | "nothingTitle"
     | "title";
   body:
@@ -93,7 +98,8 @@ type DictationNoticeCopy = {
     | "limitBody"
     | "missingBody"
     | "modelBody"
-    | "nothingBody";
+    | "nothingBody"
+    | "silentBody";
   /** The action button's key, or null where there is nothing to open. */
   action:
     | "allow"
@@ -119,6 +125,13 @@ export const dictationNoticeCopy = (
       action: null,
       body: "instructionBody",
       title: "instructionTitle",
+    };
+  }
+  if (kind === "microphoneSilent") {
+    return {
+      action: "chooseMicrophone",
+      body: "silentBody",
+      title: "noSound",
     };
   }
   if (kind === "microphoneMissing") {

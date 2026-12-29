@@ -189,6 +189,8 @@ pub enum Phase {
 pub enum Failure {
   Accessibility,
   Microphone,
+  /// An open microphone with access delivered only zeros.
+  MicrophoneSilent,
   ModelMissing,
   Transcription,
   /// Another app had focus by the time the text was ready; nothing was typed.
@@ -226,6 +228,11 @@ impl From<Failure> for Failed {
       kept_in_history: false,
     }
   }
+}
+
+struct ReportedFailure {
+  failed: Failed,
+  input_device: Option<String>,
 }
 
 /// Whether dictation, or stella AI transcription within it, can be used
@@ -342,6 +349,7 @@ pub struct DictationSnapshot {
   speech_backend: Option<crate::dictation_gpu::Backend>,
   phase: Phase,
   failure: Option<Failure>,
+  failure_input_device: Option<String>,
   /// Whether the failed dictation's text is in clipboard history.
   failure_kept_in_history: bool,
   /// The combination of Control, Option (Alt) and Space, one of the choices.
@@ -425,7 +433,7 @@ struct Inner {
   cloud_model_class: Option<StoredClass>,
   model: ModelState,
   phase: Phase,
-  failure: Option<Failed>,
+  failure: Option<ReportedFailure>,
   shortcut_taken: bool,
   hold_key: HoldChoice,
   hold_key_waiting: bool,
@@ -682,10 +690,15 @@ impl DictationState {
       model_bytes: MODEL_BYTES,
       speech_backend: crate::dictation_gpu::shown_backend(),
       phase: inner.phase,
-      failure: inner.failure.map(|failed| failed.failure),
+      failure: inner.failure.as_ref().map(|report| report.failed.failure),
+      failure_input_device: inner
+        .failure
+        .as_ref()
+        .and_then(|report| report.input_device.clone()),
       failure_kept_in_history: inner
         .failure
-        .is_some_and(|failed| failed.kept_in_history),
+        .as_ref()
+        .is_some_and(|report| report.failed.kept_in_history),
       keys: ShortcutKeys::of(&shortcut()),
       shortcut_taken: inner.shortcut_taken,
       hold_key: inner.hold_key,
@@ -1382,7 +1395,12 @@ pub fn report_input_failure(
   input_device: Option<String>,
 ) {
   let failed = failed.into();
-  change(app, |inner| inner.failure = Some(failed));
+  change(app, |inner| {
+    inner.failure = Some(ReportedFailure {
+      failed,
+      input_device: input_device.clone(),
+    });
+  });
   crate::dictation_notice::on_failure(app, failed.failure, input_device);
 }
 
@@ -2781,6 +2799,7 @@ mod tests {
       (Failure::AiNotPermitted, "aiNotPermitted"),
       (Failure::CloudTranscription, "cloudTranscription"),
       (Failure::NothingHeard, "nothingHeard"),
+      (Failure::MicrophoneSilent, "microphoneSilent"),
     ] {
       assert_eq!(
         serde_json::to_value(failure).unwrap(),
@@ -3285,19 +3304,32 @@ mod tests {
     };
     assert_eq!(snapshot(&state)["failureKeptInHistory"], false);
     state.update(|inner| {
-      inner.failure = Some(Failed {
-        failure: Failure::FocusChanged,
-        kept_in_history: true,
+      inner.failure = Some(ReportedFailure {
+        failed: Failed {
+          failure: Failure::FocusChanged,
+          kept_in_history: true,
+        },
+        input_device: None,
       });
     });
     let kept = snapshot(&state);
     assert_eq!(kept["failure"], "focusChanged");
     assert_eq!(kept["failureKeptInHistory"], true);
-    // A failure before any text, such as a missing microphone, keeps nothing.
-    state.update(|inner| inner.failure = Some(Failure::Microphone.into()));
+    state.update(|inner| {
+      inner.failure = Some(ReportedFailure {
+        failed: Failure::MicrophoneSilent.into(),
+        input_device: Some("AirPods Pro 3".to_string()),
+      });
+    });
     let lost = snapshot(&state);
-    assert_eq!(lost["failure"], "microphone");
+    assert_eq!(lost["failure"], "microphoneSilent");
+    assert_eq!(lost["failureInputDevice"], "AirPods Pro 3");
     assert_eq!(lost["failureKeptInHistory"], false);
+    state.update(|inner| inner.failure = None);
+    assert_eq!(
+      snapshot(&state)["failureInputDevice"],
+      serde_json::Value::Null
+    );
   }
 
   #[test]

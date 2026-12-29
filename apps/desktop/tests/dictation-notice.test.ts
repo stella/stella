@@ -51,6 +51,23 @@ describe("dictation notice", () => {
     ).toEqual({ action: null, body: "nothingBody", title: "nothingTitle" });
   });
 
+  test("a silent input offers another microphone on every platform", () => {
+    const snapshot = {
+      fix: "chooseMicrophone",
+      inputDevice: "AirPods Pro 3",
+      kind: "microphoneSilent",
+      missing: null,
+    } as const;
+    expect(isDictationNoticeSnapshot(snapshot)).toBe(true);
+    for (const platform of ["mac", "windows", "other"] as const) {
+      expect(dictationNoticeCopy(snapshot, platform)).toEqual({
+        action: "chooseMicrophone",
+        body: "silentBody",
+        title: "noSound",
+      });
+    }
+  });
+
   test("a missing microphone leads to the microphone choice", () => {
     expect(
       dictationNoticeCopy(

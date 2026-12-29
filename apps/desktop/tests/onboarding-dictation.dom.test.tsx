@@ -126,6 +126,32 @@ test("the first screen names the macOS shortcut and asks for the microphone, the
   expect(steps[0]?.getAttribute("aria-current")).toBe("step");
 });
 
+test("setup names the silent input and opens the microphone choice", async () => {
+  const native = nativeSide({
+    dictation: {
+      ...DICTATION_ON,
+      failure: "microphoneSilent",
+      failureInputDevice: "AirPods Pro 3",
+    },
+    permissions: MICROPHONE_ALLOWED,
+  });
+  const view = await renderSetup(native);
+  await view.findByText("No sound from AirPods Pro 3.");
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: dictation.notice.chooseMicrophone,
+    }),
+  );
+  await waitFor(() => {
+    expect(native.calls).toContainEqual({
+      args: { action: "chooseMicrophone" },
+      command: "dictation_notice_respond",
+    });
+  });
+  expect(sentCommands(native)).not.toContain("dictation_notice_get_state");
+  expect(sentCommands(native)).not.toContain("permissions_open_settings");
+});
+
 test("the first screen picks the microphone and tests it with its level", async () => {
   const native = nativeSide({
     dictation: DICTATION_ON,

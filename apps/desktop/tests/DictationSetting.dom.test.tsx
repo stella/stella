@@ -65,6 +65,7 @@ const ENABLED_SNAPSHOT = {
   cleanupInstructions: null,
   cleanupModel: null,
   failure: null,
+  failureInputDevice: null,
   failureKeptInHistory: false,
   fixKeys: { code: "KeyT", modifiers: ["control", "alt", "shift"] },
   fixShortcut: true,
@@ -249,6 +250,37 @@ test("reports a failed dictation", async () => {
 
   expect(getByRole("status").textContent).toBe(
     defaultMessages.dictation.failure.microphonePc,
+  );
+});
+
+test("Settings names the silent input and opens the microphone choice", async () => {
+  const commands: { command: string; payload: unknown }[] = [];
+  const view = await renderSetting(
+    {
+      ...ENABLED_SNAPSHOT,
+      failure: "microphoneSilent",
+      failureInputDevice: "Silent USB microphone",
+    },
+    (command, payload) => {
+      commands.push({ command, payload });
+    },
+  );
+  expect(view.getByRole("status").textContent).toBe(
+    "No sound from Silent USB microphone.",
+  );
+  fireEvent.click(view.getByRole("button", { name: "Choose microphone…" }));
+  await waitFor(() => {
+    expect(
+      commands.filter(({ command }) => command.startsWith("dictation_notice")),
+    ).toEqual([
+      {
+        command: "dictation_notice_respond",
+        payload: { action: "chooseMicrophone" },
+      },
+    ]);
+  });
+  expect(commands.map(({ command }) => command)).not.toContain(
+    "permissions_open_settings",
   );
 });
 
@@ -3109,6 +3141,59 @@ test("a microphone link still lets the speaker leave Basics if device discovery 
   fireEvent.click(tab);
   view.rerender(content());
   expect(tab.getAttribute("aria-selected")).toBe("true");
+});
+
+test("the microphone test asks the OS for missing access", async () => {
+  const started = Promise.withResolvers<string>();
+  const requests: unknown[] = [];
+  mockIPC(
+    (command, payload) => {
+      if (command === "dictation_get_snapshot") {
+        return ENABLED_SNAPSHOT;
+      }
+      if (command === "dictation_get_microphones") {
+        return {
+          chosen: null,
+          chosenMissing: null,
+          defaultName: "USB",
+          devices: [],
+        };
+      }
+      if (
+        command === "dictation_test_microphone_start" &&
+        payload &&
+        "testId" in payload &&
+        typeof payload["testId"] === "string"
+      ) {
+        started.resolve(payload["testId"]);
+      }
+      if (command === "permissions_request") {
+        requests.push(payload);
+      }
+      return null;
+    },
+    { shouldMockEvents: true },
+  );
+  const view = render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationSetting />
+    </DesktopIntlProvider>,
+  );
+  const mic = defaultMessages.dictation.microphone;
+  fireEvent.click(await view.findByRole("button", { name: mic.test }));
+  const testId = await started.promise;
+  await act(async () => {
+    await emit("dictation-microphone-level", {
+      testId,
+      device: "USB",
+      finished: false,
+      levelDb: -90,
+      peakDb: -90,
+      status: "accessNeeded",
+    });
+  });
+  fireEvent.click(await view.findByRole("button", { name: mic.checkAccess }));
+  await waitFor(() => expect(requests).toEqual([{ permission: "microphone" }]));
 });
 
 test("a microphone test waits for the selected device across tabs", async () => {
