@@ -883,6 +883,7 @@
       "title": "Õigusviidete vormindamine"
     },
     "cleanup": {
+      "appType": "Jagatakse rakenduse tüüpi, mitte nime.",
       "description": "Parandab tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
       "descriptionCloud": "stella AI parandab ka tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
       "title": "Paranda tehisintellektiga",
@@ -903,12 +904,13 @@
       "withdrawn": "Valitud mudel pole enam saadaval, seega kasutab parandamine automaatset valikut."
     },
     "cleanupPlace": {
+      "claudeAndCloud": "Tekst läheb Claude Code’i ja vahel ka pilve.",
       "cloud": "Pilv",
       "cloudDescription": "Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",
-      "computer": "Teie arvuti",
-      "computerDescription": "Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, selles arvutis oleva Claude Code’i kaudu teie enda Claude’i kontole. Kui Claude Code’i ei saa kasutada või see võtab liiga kaua aega, saadetakse sama stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",
+      "computerDescription": "Claude Code kasutab teie Claude’i kontot. Kui vastust ei tule 1,5 sekundi jooksul või tekib tõrge, saadab stella teksti ka teie organisatsiooni tehisintellekti teenusepakkujale. Nii võivad teksti saada mõlemad teenused. Saadetakse tekst ilma helita koos teie sõnade, juhiste ja allpool jagatud kontekstiga. stella ei salvesta teksti.",
       "lastInCloud": "Viimane parandamine toimus pilves.",
-      "nowInCloud": "Praegu toimub parandamine pilves.",
+      "modelCloud": "Selle mudeliga saadetakse tekst pilve.",
+      "nowInCloud": "Tekst saadetakse pilve.",
       "reason": {
         "answerRefused": "Claude Code’i vastust ei saanud kasutada.",
         "failed": "Claude Code ei vastanud.",
@@ -944,10 +946,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Kuni {limit, number} märki dokumendist, milles olete, et dikteeritu sobiks kirjutatavaga.",
+        "summary": "Kuni {limit, number} märki.",
         "title": "Jaga kursorieelset teksti"
       },
       "windowTitle": {
         "description": "Aitab eristada lepingut memost. Akna pealkirjad võivad sisaldada klientide või toimikute nimesid.",
+        "summary": "Akna pealkirjad võivad sisaldada klientide või toimikute nimesid.",
         "title": "Jaga akna pealkirja"
       }
     },

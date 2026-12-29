@@ -883,6 +883,7 @@
       "title": "Rechtszitate formatieren"
     },
     "cleanup": {
+      "appType": "Nur die Art der App wird geteilt, nie ihr Name.",
       "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "descriptionCloud": "stella KI korrigiert außerdem Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "title": "Mit KI überarbeiten",
@@ -903,12 +904,13 @@
       "withdrawn": "Das gewählte Modell ist nicht mehr verfügbar. Die Überarbeitung verwendet daher „Automatisch“."
     },
     "cleanupPlace": {
+      "claudeAndCloud": "Der Text geht an Claude Code und teils in die Cloud.",
       "cloud": "Cloud",
       "cloudDescription": "Der Text, nicht der Ton, wird zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
-      "computer": "Ihr Computer",
-      "computerDescription": "Der Text, nicht der Ton, geht zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über Claude Code auf diesem Computer an Ihr eigenes Claude-Konto. Kann Claude Code nicht verwendet werden oder dauert es zu lange, wird alles über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
+      "computerDescription": "Claude Code nutzt Ihr eigenes Claude-Konto. Bleibt die Antwort 1,5 Sekunden lang aus oder tritt ein Fehler auf, sendet stella den Text auch an den KI-Anbieter Ihrer Organisation. Dann können beide Dienste den Text erhalten. Übermittelt wird der Text ohne Ton, mit Ihren eigenen Wörtern, Anweisungen und dem unten freigegebenen Kontext. stella speichert ihn nicht.",
       "lastInCloud": "Die letzte Überarbeitung lief in der Cloud.",
-      "nowInCloud": "Die Überarbeitung läuft vorerst in der Cloud.",
+      "modelCloud": "Mit diesem Modell geht Ihr Text in die Cloud.",
+      "nowInCloud": "Ihr Text geht in die Cloud.",
       "reason": {
         "answerRefused": "Die Antwort von Claude Code war nicht verwendbar.",
         "failed": "Claude Code hat nicht geantwortet.",
@@ -944,10 +946,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Bis zu {limit, number} Zeichen des Dokuments, in dem Sie arbeiten, damit das Diktat an Ihren Text anschließt.",
+        "summary": "Bis zu {limit, number} Zeichen.",
         "title": "Text vor dem Cursor teilen"
       },
       "windowTitle": {
         "description": "Hilft, einen Vertrag von einem Memo zu unterscheiden. Fenstertitel können Mandanten- oder Aktennamen enthalten.",
+        "summary": "Titel können Mandanten oder Akten nennen.",
         "title": "Fenstertitel teilen"
       }
     },

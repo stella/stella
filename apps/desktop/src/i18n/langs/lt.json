@@ -883,6 +883,7 @@
       "title": "Formatuoti teisės aktų nuorodas"
     },
     "cleanup": {
+      "appType": "Bendrinamas programos tipas, o ne pavadinimas.",
       "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "descriptionCloud": "stella DI taip pat ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "title": "Taisyti su DI",
@@ -903,12 +904,13 @@
       "withdrawn": "Pasirinktas modelis nebepasiekiamas, todėl taisymas vyksta automatiškai."
     },
     "cleanupPlace": {
+      "claudeAndCloud": "Tekstas siunčiamas „Claude Code“, kartais ir į debesiją.",
       "cloud": "Debesis",
       "cloudDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per stella siunčiamas jūsų organizacijos DI teikėjui; stella to nesaugo.",
-      "computer": "Jūsų kompiuteris",
-      "computerDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per „Claude Code“ šiame kompiuteryje siunčiamas į jūsų paties „Claude“ paskyrą. Jei „Claude Code“ negalima naudoti arba tai trunka per ilgai, visa tai per stella siunčiama jūsų organizacijos DI teikėjui; stella to nesaugo.",
+      "computerDescription": "„Claude Code“ naudoja jūsų „Claude“ paskyrą. Jei per 1,5 sekundės neatsako arba praneša apie klaidą, „stella“ tekstą taip pat siunčia jūsų organizacijos DI paslaugų teikėjui. Tuomet tekstą gali gauti abi paslaugos. Siunčiamas tekstas be garso, kartu su jūsų žodžiais, nurodymais ir toliau bendrinamu kontekstu. „stella“ jo nesaugo.",
       "lastInCloud": "Paskutinis taisymas atliktas debesyje.",
-      "nowInCloud": "Kol kas taisoma debesyje.",
+      "modelCloud": "Su šiuo modeliu tekstas siunčiamas į debesiją.",
+      "nowInCloud": "Tekstas siunčiamas į debesiją.",
       "reason": {
         "answerRefused": "„Claude Code“ atsakymo nepavyko panaudoti.",
         "failed": "„Claude Code“ neatsakė.",
@@ -944,10 +946,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Iki {limit, number} simbolių iš dokumento, kuriame esate, kad diktuojamas tekstas derėtų prie to, ką rašote.",
+        "summary": "Iki {limit, number} simbolių.",
         "title": "Bendrinti tekstą prieš žymeklį"
       },
       "windowTitle": {
         "description": "Padeda atskirti sutartį nuo pastabos. Langų pavadinimuose gali būti klientų ar bylų pavadinimų.",
+        "summary": "Pavadinime gali būti kliento vardas ar bylos pavadinimas.",
         "title": "Bendrinti lango pavadinimą"
       }
     },

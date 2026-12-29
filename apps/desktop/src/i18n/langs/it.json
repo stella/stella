@@ -883,6 +883,7 @@
       "title": "Formatta le citazioni normative"
     },
     "cleanup": {
+      "appType": "Condivide il tipo di app, mai il nome.",
       "description": "Corregge gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica.",
       "descriptionCloud": "stella AI corregge anche gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica.",
       "title": "Pulisci con l’AI",
@@ -903,12 +904,13 @@
       "withdrawn": "Il modello che hai scelto non è più disponibile, quindi la pulizia usa Automatico."
     },
     "cleanupPlace": {
+      "claudeAndCloud": "Il testo va a Claude Code e a volte nel cloud.",
       "cloud": "Cloud",
       "cloudDescription": "Il testo, non l’audio, viene inviato attraverso stella al provider AI della tua organizzazione, insieme alle tue parole personalizzate, alle tue istruzioni e a ciò che condividi qui sotto; stella non lo conserva.",
-      "computer": "Il tuo computer",
-      "computerDescription": "Il testo, non l’audio, viene inviato al tuo account Claude tramite Claude Code su questo computer, insieme alle tue parole personalizzate, alle tue istruzioni e a ciò che condividi qui sotto. Se Claude Code non è utilizzabile o impiega troppo tempo, il tutto viene inviato attraverso stella al provider AI della tua organizzazione; stella non lo conserva.",
+      "computerDescription": "Claude Code usa il tuo account Claude. Se non risponde entro 1,5 secondi o segnala un errore, stella invia il testo anche al fornitore di AI della tua organizzazione. Entrambi i servizi potrebbero riceverlo. Viene inviato il testo senza audio, con le tue parole personalizzate, le istruzioni e il contesto che condividi qui sotto. stella non lo conserva.",
       "lastInCloud": "L’ultima pulizia è stata eseguita nel cloud.",
-      "nowInCloud": "Per ora la pulizia viene eseguita nel cloud.",
+      "modelCloud": "Con questo modello, il testo va nel cloud.",
+      "nowInCloud": "Il testo viene inviato al cloud.",
       "reason": {
         "answerRefused": "La risposta di Claude Code non era utilizzabile.",
         "failed": "Claude Code non ha risposto.",
@@ -944,10 +946,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Fino a {limit, number} caratteri del documento in cui ti trovi, così la dettatura si adatta a ciò che stai scrivendo.",
+        "summary": "Fino a {limit, number} caratteri.",
         "title": "Condividi il testo prima del cursore"
       },
       "windowTitle": {
         "description": "Aiuta a distinguere un contratto da un promemoria. I titoli delle finestre possono contenere nomi di clienti o di pratiche.",
+        "summary": "Il titolo può contenere nomi di clienti o pratiche.",
         "title": "Condividi il titolo della finestra"
       }
     },
