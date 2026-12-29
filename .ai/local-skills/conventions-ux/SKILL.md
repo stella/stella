@@ -491,7 +491,8 @@ geometrically.
   breadcrumbs is styled as current and carries `aria-current`. A tab
   shows its selected state through `aria-selected`, which
   `@stll/ui/tabs` supplies. Keep `aria-current` off tabs.
-  [test: apps/web/src/components/breadcrumbs/chat-breadcrumb.dom.test.tsx,
+  [test: packages/ui/src/components/tabs.test.tsx,
+  apps/web/src/components/breadcrumbs/chat-breadcrumb.dom.test.tsx,
   apps/web/src/routes/_protected.settings/-components/settings-shell/settings-shell.dom.test.tsx]
 - **Protect the submitted revision.** In web forms that pause editing during
   a save, use `BlockingForm` or `useBlockingSubmission` with `BlockingFields`.
@@ -558,7 +559,8 @@ error next to the field.
   and consequence once, without a box or tag. Open the full text from that
   line. Show a lockout warning in full before the choice so nobody has to
   discover the risk by clicking.
-  [test: apps/web/src/routes/_protected.settings/organization/-components/sso/sso-active.dom.test.tsx]
+  [test: apps/desktop/tests/browser/onboarding-dictation-setup.playwright.spec.ts,
+  apps/web/src/routes/_protected.settings/organization/-components/sso/sso-active.dom.test.tsx]
 - **Expand only what the person opened.** Give the edit room,
   with one quiet line of facts below. Put rare actions in “…” and reveal
   repeated actions on hover or focus to keep the list readable. Keep them
