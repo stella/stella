@@ -1418,13 +1418,12 @@ describe("chat thread messages", () => {
 
     // The whole run sits behind one summary of the work that landed,
     // collapsed by default: the failed call is left out of it. The turn went
-    // on to answer, so the failed step reads as retried, with no failure line
-    // in the summary; its raw output stays behind the step's own disclosure.
+    // on to answer. Only the step shows its failure and its details explain the retry.
     expect(html).toContain(">1 source checked<");
     expect(html).not.toContain("2 sources checked");
     expect(html).not.toContain("3 steps");
     expect(disclosureExpanded(html, "1 source checked")).toBe("false");
-    expect(html).toContain(">Retried<");
+    expect(html).toContain(">Failed<");
     expect(html).not.toContain("This step failed");
     expect(html).not.toContain("work around it");
     expect(html).toContain("Here is the answer.");

@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import type { LocalRunStepOutputView } from "@stll/api-contract/chat-local-run-step-content-view";
 import fixtures from "@stll/api-contract/chat-local-run-steps.fixtures";
 import { CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY } from "@stll/api-contract/chat-local-run-tool";
@@ -162,6 +163,7 @@ const turnTree = (
   queryClient: InstanceType<typeof QueryClient>,
   parts: readonly object[],
   isGenerating: boolean,
+  showToolCalls = true,
 ) => (
   <ChatThreadTestRouter>
     <QueryClientProvider client={queryClient}>
@@ -183,7 +185,7 @@ const turnTree = (
                     onAskUserSubmit={() => {}}
                     onCreateDocumentResolve={() => {}}
                     onOpenCreatedDocument={() => {}}
-                    showToolCalls
+                    showToolCalls={showToolCalls}
                     streamdownComponents={{
                       a: ({ children, ...props }) => (
                         <a {...props}>{children}</a>
@@ -229,6 +231,7 @@ const NOT_STORED: LocalRunStepOutputView = {
 };
 
 type RenderOptions = {
+  showToolCalls?: boolean;
   /**
    * What stella answers for the subagent's conversation, as a read of it
    * left the cache; nothing stored unless a test says otherwise. A settled
@@ -244,6 +247,7 @@ type RenderOptions = {
 const renderTurn = (
   parts: readonly object[],
   {
+    showToolCalls = true,
     conversation = NOT_STORED,
     image: viewed = NOT_STORED,
     isGenerating = false,
@@ -264,13 +268,15 @@ const renderTurn = (
       .queryKey,
     { canManageCustomConnectors: false, connectors: [], nativeTools: [] },
   );
-  const view = render(turnTree(queryClient, parts, isGenerating));
+  const view = render(
+    turnTree(queryClient, parts, isGenerating, showToolCalls),
+  );
   return {
     view,
     queryClient,
     /** The same turn, as it stands after more of it arrived. */
     show: (next: readonly object[]) => {
-      view.rerender(turnTree(queryClient, next, isGenerating));
+      view.rerender(turnTree(queryClient, next, isGenerating, showToolCalls));
     },
   };
 };
@@ -311,9 +317,8 @@ test("a subagent's steps show inside its group, and one waiting on the member sh
   const inGroup = within(groupOf(view.container));
   expect(inGroup.getByText(messages.chat.toolCall.subagent)).toBeDefined();
   expect(inGroup.getByText("Explore")).toBeDefined();
-  // Every step it took is counted: the one waiting on the member, and the
-  // connected server's tool it called.
-  expect(inGroup.getByText("4 steps")).toBeDefined();
+  // The pending question is a separate card outside these three rows.
+  expect(inGroup.getByText("3 steps")).toBeDefined();
   // The connected server's tool is a row inside, never loose on the turn.
   expect(inGroup.getByText("arrears cap")).toBeDefined();
   expect(view.getAllByText("arrears cap")).toHaveLength(1);
@@ -351,6 +356,311 @@ test("a finished subagent folds its steps behind its row, and opens on a click",
   });
   expect(inGroup.getByRole("button", { expanded: true })).toBe(toggle);
   expect(inGroup.getByText("drafts/lease.md")).toBeDefined();
+  queryClient.clear();
+});
+
+const agentSearch = (id: string, outcome: "allowed" | "denied" | "failed") => {
+  const input = { query: id };
+  return {
+    type: "tool-call",
+    name: "harness_web_search",
+    id,
+    input,
+    arguments: JSON.stringify(input),
+    approval: {
+      id: `request-${id}`,
+      needsApproval: true,
+      approved: outcome !== "denied",
+    },
+    ...(outcome === "allowed"
+      ? ({ state: "complete", output: { status: "completed" } } as const)
+      : ({
+          state: "error",
+          output:
+            outcome === "denied"
+              ? "User declined tool execution"
+              : "unavailable",
+        } as const)),
+  };
+};
+
+test("answered agent permissions share one count with the steps around them", async () => {
+  const { view, queryClient } = renderTurn(
+    [
+      { ...read, metadata: undefined },
+      agentSearch("housing", "allowed"),
+      agentSearch("leases", "denied"),
+      agentSearch("rent", "failed"),
+      { ...image, metadata: undefined },
+      { type: "text", content: "Done." },
+    ],
+    { showToolCalls: false },
+  );
+  expect(
+    view.container.querySelectorAll('[data-slot="chat-step-list"]'),
+  ).toHaveLength(1);
+  const trigger =
+    view.container.querySelector<HTMLButtonElement>(
+      '[data-slot="chat-step-list"] button',
+    ) ?? panic("missing steps");
+  expect(trigger.textContent).toBe("5 steps");
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(trigger);
+  expect(await view.findByText("housing")).toBeDefined();
+  expect(view.getByText("leases")).toBeDefined();
+  expect(view.getByText("rent")).toBeDefined();
+  expect(view.getByText(messages.chat.approval.denied)).toBeDefined();
+  expect(view.getByText(messages.common.failed)).toBeDefined();
+  queryClient.clear();
+});
+
+test("stored decisions without a reason keep the decision on the step", async () => {
+  const denied = agentSearch("leases", "denied");
+  const failed = agentSearch("rent", "failed");
+  const { view, queryClient } = renderTurn(
+    [
+      { ...denied, state: "approval-responded", output: undefined },
+      { ...failed, state: "error", output: { status: "failed" } },
+      { type: "text", content: "Done." },
+    ],
+    { showToolCalls: false },
+  );
+  fireEvent.click(
+    view.container.querySelector<HTMLButtonElement>(
+      '[data-slot="chat-step-list"] button',
+    ) ?? panic("missing steps"),
+  );
+  expect(
+    await view.findByRole("button", { name: /leases Denied$/u }),
+  ).toBeDefined();
+  expect(view.getByRole("button", { name: /rent Failed$/u })).toBeDefined();
+  queryClient.clear();
+});
+
+const uncertainWrite = (parentCallId: string | null, running = false) => ({
+  ...step({
+    id: parentCallId ? "run_call-child-write" : "run_call-write",
+    name: "command_execution",
+    parentCallId,
+    input: { command: parentCallId ? "cp a b" : "cp c d" },
+    rest: running
+      ? { state: "input-complete" }
+      : { state: "error", output: endedApprovedCallOutput("may-have-started") },
+  }),
+  approval: { id: "approved", approved: true, needsApproval: true },
+});
+
+test("stored uncertain writes open both levels and count only direct steps", async () => {
+  const { view, queryClient } = renderTurn(
+    [uncertainWrite(null), subagent(done), uncertainWrite(SUBAGENT)],
+    { showToolCalls: false },
+  );
+  await view.findByText("Check the lease");
+  expect(
+    view.getByRole("button", { name: "2 steps", expanded: true }),
+  ).toBeDefined();
+  const group = within(groupOf(view.container));
+  expect(group.getByText("1 step")).toBeDefined();
+  expect(
+    group.getByRole("button", { name: /Check the lease/u, expanded: true }),
+  ).toBeDefined();
+  expect(view.getAllByText(messages.chat.toolCall.mayHaveStarted)).toHaveLength(
+    2,
+  );
+  queryClient.clear();
+});
+
+test("a subagent that may have started shows its own warning above its rows", async () => {
+  const { view, queryClient } = renderTurn(
+    [
+      subagent({
+        state: "error",
+        output: endedApprovedCallOutput("may-have-started"),
+      }),
+      read,
+    ],
+    { showToolCalls: false },
+  );
+  await view.findByText("Check the lease");
+  const group = within(groupOf(view.container));
+  expect(group.getByText(messages.chat.toolCall.mayHaveStarted)).toBeDefined();
+  expect(group.getByText("1 step")).toBeDefined();
+  queryClient.clear();
+});
+
+const splitRun = () => {
+  const earlier = step({
+    id: "run_call-check",
+    name: "command_execution",
+    input: { command: "ls" },
+    parentCallId: null,
+    rest: done,
+  });
+  const pending = {
+    ...earlier,
+    id: "run_call-rm",
+    state: "approval-requested",
+    arguments: JSON.stringify(removal),
+    input: removal,
+    approval: { id: "approval_run_call-rm", needsApproval: true },
+  };
+  const failed = uncertainWrite(null);
+  const answered = {
+    ...pending,
+    ...done,
+    approval: { ...pending.approval, approved: true },
+  };
+  return { earlier, pending, failed, answered };
+};
+
+for (const dismiss of [true, false]) {
+  test(`joining two groups keeps the warning group ${dismiss ? "closed" : "open"}`, async () => {
+    const { earlier, pending, failed, answered } = splitRun();
+    const { view, show, queryClient } = renderTurn([earlier, pending, failed], {
+      showToolCalls: !dismiss,
+    });
+    await view.findByText(messages.chat.toolCall.mayHaveStarted);
+    const triggers = () =>
+      [
+        ...view.container.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="chat-step-list"] button',
+        ),
+      ].filter(
+        (el) =>
+          el
+            .closest('[data-slot="chat-step-list"]')
+            ?.querySelector("button") === el,
+      );
+    const [first, second] = triggers();
+    if (!first || !second) {
+      throw new Error("expected two runs");
+    }
+    await act(async () => {
+      fireEvent.click(first);
+    });
+    if (dismiss) {
+      await act(async () => {
+        fireEvent.click(second);
+      });
+    }
+    await act(async () => show([earlier, answered, failed]));
+    expect(triggers()).toHaveLength(1);
+    expect(triggers()[0]?.getAttribute("aria-expanded")).toBe(String(!dismiss));
+    queryClient.clear();
+  });
+}
+
+test("resolving an earlier question keeps a dismissed warning closed", async () => {
+  const { earlier, pending, failed, answered } = splitRun();
+  const { view, show, queryClient } = renderTurn([earlier, pending, failed], {
+    isGenerating: true,
+  });
+  await view.findByText(messages.chat.toolCall.mayHaveStarted);
+  const buttons = view.getAllByRole("button", {
+    name: messages.chat.toolCall.toggleDetails,
+  });
+  await act(async () => {
+    fireEvent.click(buttons.at(-1) ?? panic("missing toggle"));
+  });
+  expect(view.queryByText(messages.chat.toolCall.mayHaveStarted)).toBeNull();
+  await act(async () => show([earlier, answered, failed]));
+  expect(view.queryByText(messages.chat.toolCall.mayHaveStarted)).toBeNull();
+  expect(
+    view.container.querySelectorAll('[data-slot="chat-step-list"]'),
+  ).toHaveLength(1);
+  expect(
+    view.getAllByRole("button", {
+      name: messages.chat.toolCall.toggleDetails,
+      expanded: false,
+    }),
+  ).toHaveLength(3);
+  queryClient.clear();
+});
+
+test("joining warning groups keeps only the dismissed warning folded", async () => {
+  const { pending, answered, failed } = splitRun();
+  const first = {
+    ...failed,
+    id: "run_call-first",
+    approval: { ...failed.approval, id: "approval-first" },
+  };
+  const { view, show, queryClient } = renderTurn([first, pending, failed], {
+    showToolCalls: false,
+  });
+  const warning = messages.chat.toolCall.mayHaveStarted;
+  expect(await view.findAllByText(warning)).toHaveLength(2);
+  const trigger =
+    view.container.querySelector<HTMLButtonElement>(
+      '[data-slot="chat-step-list"] button',
+    ) ?? panic("missing steps");
+  await act(async () => {
+    fireEvent.click(trigger);
+  });
+  await act(async () => show([first, answered, failed]));
+  expect(
+    view.container.querySelectorAll('[data-slot="chat-step-list"]'),
+  ).toHaveLength(1);
+  expect(view.getAllByText(warning)).toHaveLength(1);
+  queryClient.clear();
+});
+
+test("a live write opens its warning once and respects each disclosure choice", async () => {
+  const { view, queryClient, show } = renderTurn(
+    [subagent(done), uncertainWrite(SUBAGENT, true)],
+    { showToolCalls: false, isGenerating: true },
+  );
+  await view.findByText("Check the lease");
+  const outer = () =>
+    view.container.querySelector<HTMLButtonElement>(
+      '[data-slot="chat-step-list"] button',
+    ) ?? panic("missing steps");
+  expect(outer().getAttribute("aria-expanded")).toBe("false");
+  const failed = [subagent(done), uncertainWrite(SUBAGENT)];
+  await act(async () => show(failed));
+  expect(outer().getAttribute("aria-expanded")).toBe("true");
+  const group = within(groupOf(view.container));
+  const child = () => group.getByRole("button", { name: /Check the lease/u });
+  expect(child().getAttribute("aria-expanded")).toBe("true");
+  expect(group.getByText(messages.chat.toolCall.mayHaveStarted)).toBeDefined();
+  await act(async () => {
+    fireEvent.click(
+      group.getByRole("button", { name: messages.chat.toolCall.toggleDetails }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(child());
+  });
+  await act(async () => {
+    fireEvent.click(outer());
+  });
+  await act(async () => show([...failed, read]));
+  expect(outer().getAttribute("aria-expanded")).toBe("false");
+  await act(async () => {
+    fireEvent.click(outer());
+  });
+  expect(child().getAttribute("aria-expanded")).toBe("false");
+  await act(async () => {
+    fireEvent.click(child());
+  });
+  expect(group.queryByText(messages.chat.toolCall.mayHaveStarted)).toBeNull();
+  queryClient.clear();
+});
+
+test("a failed child names its outcome inside the subagent", async () => {
+  const { view, queryClient } = renderTurn([
+    subagent(done),
+    { ...read, state: "error", output: { status: "failed" } },
+  ]);
+  await view.findByText("Check the lease");
+  const inGroup = within(groupOf(view.container));
+  const toggle = inGroup.getByRole("button", { expanded: false });
+  await act(async () => {
+    fireEvent.click(toggle);
+  });
+  const row = inGroup.getByRole("button", {
+    name: /drafts\/lease\.md Failed$/u,
+  });
+  expect(row.querySelector('[data-slot="status-mark"]')).toBeNull();
   queryClient.clear();
 });
 
