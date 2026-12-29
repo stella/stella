@@ -3,10 +3,9 @@ import { mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
-import { childExitStatus } from "@stll/scripts/src/child-exit-status";
-
 import { readNativeClientRecord } from "../native-client";
 import { journeyClientUrl } from "../sim";
+import { runCommand, runFlow } from "./command";
 import { startFixture } from "./fixture";
 
 const app = path.resolve(import.meta.dir, "../..");
@@ -19,18 +18,13 @@ const port = v.pipe(
 );
 const args = v.strictTuple([v.pipe(v.string(), v.uuid()), port, port]);
 
-const run = async (cmd: string[]) => {
-  const child = Bun.spawn(cmd, {
-    cwd: app,
-    stdout: "inherit",
-    stderr: "inherit",
-    timeout: 120_000,
-  });
-  await child.exited;
-  if (childExitStatus(child) !== 0) {
-    panic(`Failed: ${cmd.join(" ")}`);
+const required = async (running: ReturnType<typeof runCommand>) => {
+  const ran = await running;
+  if (ran.isErr()) {
+    panic(ran.error.message);
   }
 };
+const run = async (cmd: string[]) => await required(runCommand({ cmd }));
 
 const waitFor = async (signal: Promise<boolean>, step: string) => {
   const timeout = AbortSignal.timeout(10_000);
@@ -121,21 +115,18 @@ const main = async () => {
     await drive(fixture, {
       flow: async (name, thread) => {
         step = name;
-        await run([
-          "maestro",
-          "--device",
-          udid,
-          "test",
-          "-e",
-          `MAESTRO_DRAFT_CLIENT=${journeyClientUrl(metro)}`,
-          "-e",
-          `MAESTRO_DRAFT_THREAD=${thread}`,
-          "-e",
-          `MAESTRO_DRAFT_QUESTION=${fixture.question}`,
-          "-e",
-          `MAESTRO_DRAFT_SHARE=${fixture.share}`,
-          path.join(import.meta.dir, "ios", `${name}.yaml`),
-        ]);
+        await required(
+          runFlow({
+            udid,
+            name,
+            values: {
+              MAESTRO_DRAFT_CLIENT: journeyClientUrl(metro),
+              MAESTRO_DRAFT_THREAD: thread,
+              MAESTRO_DRAFT_QUESTION: fixture.question,
+              MAESTRO_DRAFT_SHARE: fixture.share,
+            },
+          }),
+        );
       },
       safari: async () => {
         step = "safari";

@@ -12,6 +12,7 @@ import {
 import { signIn } from "@/connection/sign-in";
 import { webCrypto } from "@/connection/test-support/web-crypto";
 import { readChatThread } from "@/state/chat-messages";
+import { listActiveChatRuns } from "@/state/chat-runs";
 import { listChats } from "@/state/chat-threads";
 import { readMyRole } from "@/state/role";
 
@@ -66,6 +67,7 @@ test("the simulator signs in through discovery, then reopens a fresh chat after 
       now: () => 1000,
     });
     expect((await readMyRole({ source, fetch })).unwrap().role).toBe("owner");
+    expect((await listActiveChatRuns({ source, fetch })).unwrap()).toEqual([]);
     expect((await listChats({ source, fetch })).unwrap()).toEqual({
       cursors: { pinned: null, unpinned: null },
       threads: [],

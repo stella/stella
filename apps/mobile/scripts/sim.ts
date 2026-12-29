@@ -36,6 +36,8 @@ import * as v from "valibot";
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 import { readDevRuntime } from "@stll/scripts/src/dev-runtime";
 
+import { runFlow } from "./share-journey/command";
+
 const APP_ROOT = path.resolve(import.meta.dir, "..");
 const REPO_ROOT = path.resolve(APP_ROOT, "../..");
 const DEVELOPMENT_IDENTIFIER = "app.stll.mobile.dev";
@@ -261,16 +263,12 @@ const runShareJourney = async (
     launcher = prepared.value;
     const launchPort = prepared.value.port;
     process.stdout.write("Metro served the iOS launch bundle.\n");
-    const signedIn = await runVisibly([
-      "maestro",
-      "--device",
+    const signedIn = await runFlow({
       udid,
-      "test",
-      "-e",
-      `MAESTRO_DRAFT_CLIENT=${journeyClientUrl(launchPort)}`,
-      "scripts/share-journey/ios/sign-in.yaml",
-    ]);
-    if (signedIn !== 0) {
+      name: "sign-in",
+      values: { MAESTRO_DRAFT_CLIENT: journeyClientUrl(launchPort) },
+    });
+    if (signedIn.isErr()) {
       const output = path.join(REPO_ROOT, ".stella-dev/evidence/share/startup");
       mkdirSync(output, { recursive: true });
       await runVisibly([
@@ -281,7 +279,7 @@ const runShareJourney = async (
         "screenshot",
         path.join(output, "sign-in.png"),
       ]);
-      return signedIn;
+      return fail(signedIn.error.message);
     }
     return await runVisibly([
       "bun",
