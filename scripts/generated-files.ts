@@ -3329,7 +3329,10 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "nearby-countries",
     outputKind: "committed",
-    outputs: ["apps/web/src/i18n/generated/nearby-countries.ts"],
+    outputs: [
+      "apps/web/src/i18n/generated/nearby-countries.ts",
+      "apps/api/src/lib/primary-zones.gen.json",
+    ],
     // The map and the CLDR tables come from the packages the lockfile pins.
     inputs: ["package.json", "scripts/generate-nearby-countries.ts"],
     checkInputs: [

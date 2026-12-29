@@ -107,7 +107,7 @@ describe("reading an organization's time zone", () => {
     }).toEqual({
       chosen: zone("America/New_York"),
       czechDefault: zone("Europe/Prague"),
-      germanDefault: zone("UTC"),
+      germanDefault: zone("Europe/Berlin"),
       neverSaved: zone("UTC"),
     });
   });

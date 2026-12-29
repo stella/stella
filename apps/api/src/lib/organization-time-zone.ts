@@ -10,17 +10,24 @@ import type { Transaction } from "@/api/db/types";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 
+import zones from "./primary-zones.gen.json" with { type: "json" };
+
 export const UTC_ZONE =
   parseTimeZoneId("UTC") ?? panic("Runtime does not know UTC");
-const PRAGUE_ZONE =
-  parseTimeZoneId("Europe/Prague") ??
-  panic("Runtime does not know Europe/Prague");
 
-/**
- * Practice countries whose organizations default to the Prague day. Slovakia
- * shares the zone's rules (`Europe/Bratislava` is its alias).
- */
-const PRAGUE_DAY_COUNTRIES: ReadonlySet<string> = new Set(["CZ", "SK"]);
+const primaryZones = new Map<string, string>(Object.entries(zones));
+
+/** The runtime lists zones alphabetically. Only CLDR can distinguish a primary one. */
+const practiceZone = (
+  country: PracticeJurisdiction["countryCode"],
+): TimeZoneId => {
+  const available = new Intl.Locale(`und-${country}`).getTimeZones();
+  const name =
+    available?.length === 1 ? available.at(0) : primaryZones.get(country);
+  return name === undefined
+    ? UTC_ZONE
+    : (parseTimeZoneId(name) ?? panic(`Unknown practice time zone ${name}`));
+};
 
 /** Longer than any IANA id; bounds the request before the tz lookup. */
 export const TIME_ZONE_ID_MAX_LENGTH = 64;
@@ -39,8 +46,8 @@ export type OrganizationTimeZoneSource = {
 
 /**
  * The organization's zone: the stored one, else the default derived at read
- * time from the primary practice jurisdiction (Europe/Prague for CZ and SK,
- * UTC otherwise). Deriving instead of backfilling keeps the default following
+ * time from the primary country’s sole or primary zone, otherwise UTC.
+ * Deriving instead of backfilling keeps the default following
  * the jurisdiction until an admin picks a zone.
  *
  * A stored id the runtime no longer knows is an invariant break (writes go
@@ -57,9 +64,7 @@ export const effectiveOrganizationTimeZone = ({
     );
   }
   const primary = practiceJurisdictions.find(({ isPrimary }) => isPrimary);
-  return primary !== undefined && PRAGUE_DAY_COUNTRIES.has(primary.countryCode)
-    ? PRAGUE_ZONE
-    : UTC_ZONE;
+  return primary === undefined ? UTC_ZONE : practiceZone(primary.countryCode);
 };
 
 /** The columns to select for `effectiveOrganizationTimeZone`. */

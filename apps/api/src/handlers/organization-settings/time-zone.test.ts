@@ -2,7 +2,9 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { parseTimeZoneId, Temporal } from "@stll/time";
+import { timePeriodRefusal } from "@stll/api-contract/time-entry-date";
+import { COUNTRY_CODES } from "@stll/country-codes";
+import { parseTimeZoneId, Temporal, todayFor } from "@stll/time";
 import type { TimeZoneId } from "@stll/time";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -16,6 +18,7 @@ import {
   hasMemberPermission,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
+import zones from "@/api/lib/primary-zones.gen.json" with { type: "json" };
 import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 import type { McpToolResponse } from "@/api/mcp/tool-types";
@@ -40,6 +43,7 @@ import updateOrganizationSettings, {
 const organizationId = toSafeId<"organization">("org_test");
 
 type StoredSettings = {
+  timeLockedThroughMonth?: string;
   timeZone: string | null;
   practiceJurisdictions: PracticeJurisdiction[];
 };
@@ -343,6 +347,7 @@ describe("reading the organization time zone", () => {
   const row = (
     timeZone: TimeZoneId | null,
     practiceJurisdictions: PracticeJurisdiction[],
+    timeLockedThroughMonth: string | null = null,
   ) =>
     projectOrganizationSettingsRow(
       {
@@ -365,12 +370,91 @@ describe("reading the organization time zone", () => {
         desktopAIActions: "preferred",
         timeMinimumUnitMinutes: 6,
         timeEditWindowDays: 90,
-        timeLockedThroughMonth: null,
+        timeLockedThroughMonth,
         timeNarrativeRequired: true,
         timeZone,
       },
       emptySnapshot,
     );
+
+  test("each offered country uses its sole zone or CLDR primary, otherwise UTC", () => {
+    const primary = new Map<string, string>(Object.entries(zones));
+    for (const countryCode of COUNTRY_CODES) {
+      const available = new Intl.Locale(`und-${countryCode}`).getTimeZones();
+      const expected =
+        available?.length === 1
+          ? available.at(0)
+          : (primary.get(countryCode) ?? "UTC");
+      const practice = [{ countryCode, isPrimary: true }];
+      expect(row(null, practice)).toMatchObject({ timeZone: expected });
+      expect(row(parseTimeZoneId("Asia/Tokyo"), practice)).toMatchObject({
+        timeZone: "Asia/Tokyo",
+        primaryJurisdictionTimeZone: expected,
+      });
+    }
+  });
+
+  test("the local invoice day crosses midnight once through both clock changes", () => {
+    for (const [instant, utc, berlin, london] of [
+      ["2026-03-28T22:59Z", "03-28", "03-28", "03-28"],
+      ["2026-03-28T23:00Z", "03-28", "03-29", "03-28"],
+      ["2026-03-29T00:59Z", "03-29", "03-29", "03-29"],
+      ["2026-03-29T01:00Z", "03-29", "03-29", "03-29"],
+      ["2026-03-29T22:00Z", "03-29", "03-30", "03-29"],
+      ["2026-03-29T23:00Z", "03-29", "03-30", "03-30"],
+      ["2026-10-24T22:00Z", "10-24", "10-25", "10-24"],
+      ["2026-10-24T23:00Z", "10-24", "10-25", "10-25"],
+      ["2026-10-25T00:59Z", "10-25", "10-25", "10-25"],
+      ["2026-10-25T01:00Z", "10-25", "10-25", "10-25"],
+      ["2026-10-25T22:59Z", "10-25", "10-25", "10-25"],
+      ["2026-10-25T23:00Z", "10-25", "10-26", "10-25"],
+    ] as const) {
+      const now = Temporal.Instant.from(instant);
+      for (const [countryCode, expected] of [
+        ["DE", berlin],
+        ["GB", london],
+      ] as const) {
+        const practice = [{ countryCode, isPrimary: true }];
+        const old = row(parseTimeZoneId("UTC"), practice);
+        const current = row(null, practice);
+        expect(todayFor(old.timeZone, now).toString()).toBe(`2026-${utc}`);
+        expect(todayFor(current.timeZone, now).toString()).toBe(
+          `2026-${expected}`,
+        );
+      }
+    }
+  });
+
+  test("a month closed in Berlin stays closed when the clock moves back to UTC", async () => {
+    const now = Temporal.Instant.from("2026-09-30T22:30Z");
+    const practice = [{ countryCode: "DE", isPrimary: true }] as const;
+    const through = "2026-09-30";
+    const closed = await updateOverRest({
+      body: { timeLockedThroughMonth: through },
+      stored: { timeZone: null, practiceJurisdictions: [...practice] },
+      now,
+    });
+    expect(Result.isOk(closed.result)).toBe(true);
+    expect(closed.writes).toEqual([{ timeLockedThroughMonth: through }]);
+    const changed = await updateOverRest({
+      body: { timeZone: "UTC" },
+      stored: {
+        timeZone: null,
+        practiceJurisdictions: [...practice],
+        timeLockedThroughMonth: through,
+      },
+      now,
+    });
+    expect(changed.writes).toEqual([{ timeZone: "UTC" }]);
+    const saved = row(parseTimeZoneId("UTC"), [...practice], through);
+    expect(saved.timeLockedThroughMonth).toBe(through);
+    expect(
+      timePeriodRefusal(through, saved.timeLockedThroughMonth),
+    ).not.toBeNull();
+    expect(
+      timePeriodRefusal("2026-10-01", saved.timeLockedThroughMonth),
+    ).toBeNull();
+  });
 
   test("a chosen zone wins over the jurisdiction", () => {
     expect(
@@ -383,8 +467,13 @@ describe("reading the organization time zone", () => {
   test("an unset zone follows the primary practice jurisdiction", () => {
     for (const [countryCode, timeZone] of [
       ["CZ", "Europe/Prague"],
-      ["SK", "Europe/Prague"],
-      ["DE", "UTC"],
+      ["SK", "Europe/Bratislava"],
+      ["DE", "Europe/Berlin"],
+      ["GB", "Europe/London"],
+      ["PT", "Europe/Lisbon"],
+      ["ES", "Europe/Madrid"],
+      ["BR", "UTC"],
+      ["RU", "UTC"],
     ] as const) {
       expect(
         row(null, [

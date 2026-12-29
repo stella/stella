@@ -74,8 +74,8 @@ const config = {
     "declaredFeatureIds identifies policies in force; " +
     "capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. " +
     "timeZoneSource says whether the zone was " +
-    "chosen or derived from the primary practice jurisdiction (Europe/Prague " +
-    "for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the " +
+    "chosen or derived from the primary practice jurisdiction (its sole zone " +
+    "or CLDR primary zone, otherwise UTC). primaryJurisdictionTimeZone is the " +
     "zone the primary jurisdiction implies, regardless of an organization " +
     "override. An organization that has never saved " +
     "settings gets the defaults rather than an error.",
