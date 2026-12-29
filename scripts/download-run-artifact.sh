@@ -14,8 +14,10 @@ set -euo pipefail
 # Each attempt runs under `timeout` into a fresh directory; DIR changes only
 # after an attempt completes. ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS (default
 # "60 120 180") lists the bound of each attempt, the last one also for any
-# further attempt: every attempt starts from zero, so a transfer that is slow
-# rather than hung needs a longer bound, not the same one again. A timed-out
+# further attempt. After a slow --name attempt the next one asks only for the
+# rest of the archive, and unpacks it once its size and SHA-256 digest match
+# what GitHub lists; any other attempt starts from zero, so a transfer that is
+# slow rather than hung needs a longer bound, not the same one again. A timed-out
 # attempt is retried after each pause of
 # ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS (default "5 15": three attempts), so a
 # hung transfer or a short outage of the artifact service does not fail the
@@ -23,7 +25,8 @@ set -euo pipefail
 # script declare a timeout of at least the worst case, which
 # scripts/check-ci-network-steps.ts reads from these defaults.
 #
-# Needs GH_TOKEN, GITHUB_RUN_ID and GITHUB_REPOSITORY. bash 3.2 compatible.
+# Needs GH_TOKEN, GITHUB_RUN_ID and GITHUB_REPOSITORY, and curl, shasum and
+# unzip to continue an archive. bash 3.2 compatible.
 
 usage() {
   echo 'usage: download-run-artifact.sh (--name NAME | --pattern GLOB [--merge]) --path DIR' >&2
@@ -106,6 +109,40 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# What earlier attempts received of the --name archive, if anything.
+partial="$staging/partial.zip"
+
+# Completes $1, the first part of the archive of artifact $2, and unpacks it
+# into $3. Runs in a shell of its own, so that `timeout` can stop it.
+continue_download() {
+  set -euo pipefail
+  local archive=$1 artifact=$2 directory=$3
+  local listed id size digest actual
+  # The first match, which is the one `gh run download` takes.
+  listed=$(bash "$gh_retry_script" api --method GET \
+    "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+    -f "name=$artifact" \
+    --jq '[.artifacts[] | select(.expired | not)][0] | "\(.id) \(.size_in_bytes) \(.digest)"')
+  read -r id size digest <<<"$listed"
+  if [[ ! "$id" =~ ^[0-9]+$ || ! "$size" =~ ^[0-9]+$ || ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    echo 'GitHub lists no size and SHA-256 digest for the artifact' >&2
+    return 1
+  fi
+  if (($(wc -c <"$archive") < size)); then
+    bash "$gh_retry_script" resume-artifact \
+      "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" "$archive"
+  fi
+  actual=$(shasum -a 256 "$archive")
+  if (($(wc -c <"$archive") != size)) || [[ "sha256:${actual%% *}" != "$digest" ]]; then
+    echo 'the archive does not match its size and SHA-256 digest' >&2
+    return 1
+  fi
+  # A UTF-8 locale keeps non-ASCII file names.
+  LC_ALL=C.UTF-8 unzip -q "$archive" -d "$directory"
+}
+export -f continue_download
+export gh_retry_script
+
 # Sets attempt_outcome; succeeds only when the attempt directory is complete.
 run_attempt() {
   local attempt=$1
@@ -116,14 +153,19 @@ run_attempt() {
   local errors="$staging/stderr-$attempt"
   local started=$SECONDS
   local status=0
-  local last_line received
+  local last_line received archive
+  local command=(bash "$gh_retry_script" run download "$GITHUB_RUN_ID"
+    --repo "$GITHUB_REPOSITORY" "${selector[@]}" --dir "$directory")
+  if [[ -s "$partial" ]]; then
+    # shellcheck disable=SC2016 # expanded by the shell that runs it
+    command=(bash -c 'continue_download "$@"' continue_download "$partial" "$name" "$directory")
+  fi
   mkdir "$directory" "$transfer"
   # gh keeps the archive it is receiving in TMPDIR, so what a stopped attempt
-  # leaves there tells a slow transfer from one that never moved.
+  # leaves there tells a slow transfer from one that never moved, and is where
+  # the next attempt continues.
   TMPDIR="$transfer" timeout --kill-after=10 "$attempt_seconds" \
-    bash "$gh_retry_script" run download "$GITHUB_RUN_ID" \
-    --repo "$GITHUB_REPOSITORY" "${selector[@]}" --dir "$directory" \
-    </dev/null 2>"$errors" || status=$?
+    "${command[@]}" </dev/null 2>"$errors" || status=$?
   cat "$errors" >&2
   attempt_timed_out=false
   if ((status == 0)); then
@@ -136,6 +178,10 @@ run_attempt() {
   # it; a command that itself exits 124 before the bound is reported as such.
   if ((status == 124 || status == 137)) && ((SECONDS - started >= attempt_seconds)); then
     attempt_timed_out=true
+    for archive in "$transfer"/gh-artifact*; do
+      [[ -z "$name" || ! -s "$archive" ]] || mv "$archive" "$partial"
+    done
+    [[ ! -s "$partial" ]] || transfer=$partial
     received=$(find "$transfer" -type f -exec wc -c {} + |
       awk '$2 != "total" { bytes += $1 } END { print int(bytes / 1024) }')
     attempt_outcome="timed out after $attempt_seconds s with $received KiB received ($last_line)"
