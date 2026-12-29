@@ -10,8 +10,6 @@ import {
   OpenAILogoIcon,
 } from "@stll/ui/brand-icons";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
-import { ListItemMedia } from "@stll/ui/list";
-import { SettingsRow } from "@stll/ui/settings";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { isAntigravityStatus } from "./antigravity-status";
@@ -40,9 +38,11 @@ import {
   isHarnessStatusList,
 } from "./harness-install-status";
 import type { HarnessStatus, ManagedHarness } from "./harness-install-status";
-import { HarnessInstallLine } from "./HarnessInstallLine";
+import type { InstallLine } from "./HarnessInstallLine";
+import { harnessInstallLine } from "./HarnessInstallLine";
 import { reportMainSubscriptionFailure } from "./main-telemetry";
 import { useNativeStatusMemory } from "./native-status-memory";
+import { SubscriptionRow } from "./SubscriptionRow";
 
 /** The coding agents' group, or one agent's card. */
 export type AgentSettingsFocus = "agents" | ManagedHarness;
@@ -151,7 +151,7 @@ export const AgentSubscriptionsSection = ({
       event: CLAUDE_CODE_AUTH_CHANGED_EVENT,
       isStatus: isClaudeCodeStatus,
     });
-  const [harnesses, refreshHarnesses, , harnessesUnread] = useNativeStatus<
+  const [harnesses, refreshHarnesses] = useNativeStatus<
     readonly HarnessStatus[]
   >({
     read: readHarnessStatus,
@@ -283,12 +283,7 @@ export const AgentSubscriptionsSection = ({
   const installLine = ({ harness, name, onFailed, unread }: InstallLineOf) => {
     const state = harnessInstallState(harnesses, harness);
     if (state === null) {
-      // Holds the line's place, so its answer moves no row.
-      return harnessesUnread ? (
-        <p aria-hidden="true" className="text-xs">
-          &nbsp;
-        </p>
-      ) : null;
+      return null;
     }
     const send = (command: () => Promise<unknown>) => {
       void Result.tryPromise(command).then((result) => {
@@ -300,21 +295,27 @@ export const AgentSubscriptionsSection = ({
         return undefined;
       });
     };
-    return (
-      <HarnessInstallLine
-        disabledReason={unread ? t("antigravity.checking") : undefined}
-        name={name}
-        onCancel={(operationId) => {
-          send(async () =>
-            invoke("harness_cancel_install", { harness, operationId }),
-          );
-        }}
-        onInstall={() => {
-          send(async () => invoke("harness_install", { harness }));
-        }}
-        state={state}
-      />
-    );
+    return harnessInstallLine({
+      t,
+      name,
+      state,
+      signingIn:
+        (harness === "codex" ? chatGpt : claudeCode)?.state === "signing_in",
+      secondary:
+        harness === "codex" &&
+        chatGpt !== null &&
+        chatGpt.state !== "connected" &&
+        chatGpt.state !== "signing_in",
+      disabledReason: unread ? t("antigravity.checking") : undefined,
+      onCancel: (operationId) => {
+        send(async () =>
+          invoke("harness_cancel_install", { harness, operationId }),
+        );
+      },
+      onInstall: () => {
+        send(async () => invoke("harness_install", { harness }));
+      },
+    });
   };
 
   const chatGptInstall = installLine({
@@ -442,7 +443,9 @@ export const AgentSubscriptionsSection = ({
       data-settings-target={settingsTarget("agents")}
       tabIndex={-1}
     >
-      <ul className="divide-border flex flex-col divide-y">
+      {/* Reserve the same two lines for each provider. A short name and a
+          clipped address need less room than a general settings field. */}
+      <ul className="divide-border flex flex-col divide-y [&_span:has(>[data-slot=settings-row-title])]:min-w-24 [&_span:has(>[data-slot=settings-row-title])]:basis-24 [&>li>div:first-child]:min-h-17 [&>li>div:first-child]:py-1.5">
         {chatGptCard}
         {claudeCodeCard}
         {antigravityCard}
@@ -470,7 +473,7 @@ const UnreadSubscription = ({
   title,
   unread,
 }: {
-  install: React.JSX.Element | null;
+  install: InstallLine;
   logo: React.JSX.Element;
   title: string;
   unread: boolean;
@@ -480,11 +483,11 @@ const UnreadSubscription = ({
     return null;
   }
   return (
-    <SettingsRow
-      description={t("antigravity.checking")}
+    <SubscriptionRow
+      description={<span role="status">{t("antigravity.checking")}</span>}
       disabled
-      footer={install}
-      media={<ListItemMedia>{logo}</ListItemMedia>}
+      install={install}
+      icon={logo}
       title={title}
     />
   );

@@ -306,9 +306,17 @@ const attemptChunk = async (
     // The lane's deadline after a commit cannot undo it.
     return settled.committed ?? failedAttempt(context, shardId, ran.error);
   }
-  return ran.value.type === "busy"
-    ? { type: "retry", reason: "lane-busy" }
-    : ran.value.value;
+  switch (ran.value.type) {
+    case "busy":
+      return { type: "retry", reason: "lane-busy" };
+    case "overran":
+      return settled.committed ?? ran.value;
+    case "ran":
+      return ran.value.value;
+    default:
+      ran.value satisfies never;
+      return panic("Unhandled restore write outcome");
+  }
 };
 
 /**

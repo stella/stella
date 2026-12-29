@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -41,8 +41,8 @@ const join = (parts: readonly string[], separators: readonly string[]) =>
 const hasEvidence = (quote: string) => documentPassageNeedle(quote) !== null;
 
 describe("locateDocumentPassage", () => {
-  test("document passage: extraction whitespace is ignored", () => {
-    assertProperty(
+  test("document passage: extraction whitespace is ignored", async () => {
+    await assertProperty(
       "document passage: extraction whitespace is ignored",
       fc.property(
         words,
@@ -63,8 +63,8 @@ describe("locateDocumentPassage", () => {
     );
   });
 
-  test("document passage: typographic variants are one spelling", () => {
-    assertProperty(
+  test("document passage: typographic variants are one spelling", async () => {
+    await assertProperty(
       "document passage: typographic variants are one spelling",
       fc.property(
         words,
@@ -83,8 +83,8 @@ describe("locateDocumentPassage", () => {
     );
   });
 
-  test("document passage: canonical equivalents are one spelling", () => {
-    assertProperty(
+  test("document passage: canonical equivalents are one spelling", async () => {
+    await assertProperty(
       "document passage: canonical equivalents are one spelling",
       fc.property(words, fc.constantFrom("NFC", "NFD"), (parts, textForm) => {
         const quoteForm = textForm === "NFC" ? "NFD" : "NFC";
@@ -104,8 +104,8 @@ describe("locateDocumentPassage", () => {
     );
   });
 
-  test("document passage: line-end hyphenation is joined", () => {
-    assertProperty(
+  test("document passage: line-end hyphenation is joined", async () => {
+    await assertProperty(
       "document passage: line-end hyphenation is joined",
       fc.property(
         fc.constantFrom(
@@ -133,8 +133,8 @@ describe("locateDocumentPassage", () => {
     );
   });
 
-  test("document passage: misquotes are rejected", () => {
-    assertProperty(
+  test("document passage: misquotes are rejected", async () => {
+    await assertProperty(
       "document passage: misquotes are rejected",
       fc.property(words, fc.nat(), (parts, pick) => {
         const quote = parts.join(" ");

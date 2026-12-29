@@ -35,6 +35,7 @@ import {
 } from "@/api/lib/chat/provider-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
+import { logger } from "@/api/lib/observability/logger";
 import { admittedDispatchSignal } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { ModelDispatchScope } from "@/api/lib/rate-limit/model-dispatch-admission";
 
@@ -342,7 +343,72 @@ export const loadTranscriptionAudio = async (audio: File) => {
   });
 };
 
+// Keep upstream fields separate from the HTTP response and the error cause.
+// Only catalog identifiers, a fixed origin and closed codes may reach diagnostics.
+type ProviderRefusal = {
+  status: number;
+  code: string | null;
+  modelId: TranscriptionModelId;
+  endpoint: string;
+};
+
+const refusals = new WeakMap<object, ProviderRefusal>();
+export const transcriptionRefusal = (error: object) => refusals.get(error);
+
+const providerCode = v.union([
+  v.pipe(v.number(), v.integer(), v.minValue(400), v.maxValue(599)),
+  v.pipe(v.string(), v.regex(/^[45][0-9]{2}$/u)),
+  v.picklist([
+    "model_not_found",
+    "no_available_provider",
+    "provider_overloaded",
+    "rate_limit_exceeded",
+    "invalid_request_error",
+    "insufficient_quota",
+    "invalid_api_key",
+    "quota_exceeded",
+    "model_not_available",
+    "invalid_model_id",
+  ]),
+]);
+const refusalSchema = v.union([
+  v.object({ error: v.object({ code: providerCode }) }),
+  v.object({ detail: v.object({ status: providerCode }) }),
+]);
+const readRefusalCode = async (response: Response) => {
+  const stream = response.body;
+  if (stream === null) {
+    return null;
+  }
+  const read = await Result.tryPromise(async () => {
+    if (!response.headers.get("content-type")?.toLowerCase().includes("json")) {
+      await stream.cancel();
+      return null;
+    }
+    const bytes = await readCappedBytes(stream, 8192);
+    if (bytes === null) {
+      return null;
+    }
+    const parsed = v.safeParse(
+      refusalSchema,
+      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
+    );
+    if (!parsed.success) {
+      return null;
+    }
+    return String(
+      "error" in parsed.output
+        ? parsed.output.error.code
+        : parsed.output.detail.status,
+    );
+  });
+  return read.isOk() ? read.value : null;
+};
+
 type RequestTranscriptionOptions = {
+  fallback: boolean;
+  modelId: TranscriptionModelId;
+  endpoint: string;
   /** Sends the audio; the signal ends the request on timeout or abort. */
   send: (signal: AbortSignal) => Promise<Response>;
   normalize: (answer: unknown) => Result<TranscriptionResult, HandlerError>;
@@ -356,6 +422,9 @@ type RequestTranscriptionOptions = {
  * the provider may recover, and the answer is read capped and normalized.
  */
 export const requestTranscription = async ({
+  modelId,
+  endpoint,
+  fallback,
   send,
   normalize,
   signal,
@@ -372,11 +441,13 @@ export const requestTranscription = async ({
             const failure = providerFailure(
               response.status === 429 || response.status >= 500,
             );
-            const cancelled = await Result.tryPromise({
-              try: async () => await response.body?.cancel(),
-              catch: () => failure,
+            refusals.set(failure, {
+              status: response.status,
+              code: await readRefusalCode(response),
+              modelId,
+              endpoint,
             });
-            return Result.err(cancelled.isErr() ? cancelled.error : failure);
+            return Result.err(failure);
           }
           if (response.body === null) {
             return Result.err(invalidResponse());
@@ -398,7 +469,15 @@ export const requestTranscription = async ({
           if (decoded.isErr()) {
             return Result.err(decoded.error);
           }
-          return normalize(decoded.value);
+          const normalized = normalize(decoded.value);
+          if (fallback && normalized.isOk()) {
+            logger.info("dictation.transcription.fallback_succeeded", {
+              modelId,
+              route: endpoint,
+              outcome: `http_${response.status}_code_none`,
+            });
+          }
+          return normalized;
         },
         {
           label: "Audio transcription",
@@ -420,6 +499,7 @@ export const requestTranscription = async ({
 };
 
 type TranscribeAudioOptions = {
+  fallback?: boolean;
   audio: File;
   modelId: string;
   language?: string | undefined;
@@ -450,6 +530,7 @@ export const transcribeAudio = async ({
   residency,
   scope,
   signal,
+  fallback = false,
   fetch: fetchProvider = fetchManagedOpenRouterTranscription,
   scheduleTimeout,
 }: TranscribeAudioOptions): Promise<TranscribeAudioResult> => {
@@ -484,6 +565,9 @@ export const transcribeAudio = async ({
     return Result.err(oversize());
   }
   const fetched = await requestTranscription({
+    modelId,
+    fallback,
+    endpoint: new URL(MANAGED_TRANSCRIPTION_URLS[residency]).hostname,
     send: async (requestSignal) =>
       await fetchProvider(MANAGED_TRANSCRIPTION_URLS[residency], {
         method: "POST",

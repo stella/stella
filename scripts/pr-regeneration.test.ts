@@ -866,10 +866,7 @@ test("manual regeneration uses the existing App only after target and output che
   );
   expect(checkout).toHaveProperty("with.persist-credentials", false);
   const tooling = workflowStepByName(steps, "Setup regeneration tooling");
-  expect(tooling).toHaveProperty(
-    "with.save",
-    `\${{ github.ref == 'refs/heads/main' }}`,
-  );
+  expect(tooling).toHaveProperty("with.install-cache", "none");
   const run = workflowStepByName(steps, "Run owning generator");
   expect(run).toHaveProperty(
     "env.JOB_SERVICES",

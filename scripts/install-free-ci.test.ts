@@ -24,6 +24,7 @@ import {
   installFreeInvocations,
   lexShell,
 } from "./install-free-ci";
+import { CI_INSTALL_ACTION } from "./workflow-actions";
 import { flattenWorkflowSteps, workflowJobSteps } from "./workflow-steps";
 
 // CI runs this file in "Test install-free CI commands" without the dependency
@@ -74,7 +75,7 @@ test("every composite caller uses its job as the only outer deadline", () => {
 test("the caller policy rejects install deadlines and requires finite job bounds across platforms", () => {
   for (const run of [
     {
-      uses: "./.github/actions/ci-install",
+      uses: CI_INSTALL_ACTION,
       with: { flags: '["--frozen-lockfile","--ignore-scripts"]' },
     },
     {
@@ -110,9 +111,7 @@ test("the real Windows dry-run install has no deadline before its job regardless
     readFileSync(path.join(REPO_ROOT, CI_WORKFLOW), "utf-8"),
   );
   const steps = workflowJobSteps(workflow, "desktop-windows-dry-run");
-  const install = steps.find(
-    (step) => step["uses"] === "$/.github/actions/ci-install",
-  );
+  const install = steps.find((step) => step["uses"] === CI_INSTALL_ACTION);
   if (install === undefined) {
     expect.unreachable("Missing fixed-owner Windows install action");
   }
@@ -213,7 +212,7 @@ test("the install guard rejects bypasses, install deadlines, unbounded jobs and 
 
 test("the fixed local composite validates warning budgets without an install deadline", () => {
   const action = {
-    uses: "$/.github/actions/ci-install",
+    uses: CI_INSTALL_ACTION,
     with: {
       flags:
         '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts"]',
@@ -229,9 +228,7 @@ test("the fixed local composite validates warning budgets without an install dea
       "all",
     );
   expect(check([action])).toEqual([]);
-  expect(check([{ ...action, uses: "./.github/actions/ci-install" }])).toEqual(
-    [],
-  );
+  expect(check([{ ...action, uses: CI_INSTALL_ACTION }])).toEqual([]);
   for (const runner of ["windows-latest", "ubuntu-latest"]) {
     expect(check([{ ...action, "timeout-minutes": 3 }], runner)).toContain(
       "smoke: install must use the job timeout as its only deadline",

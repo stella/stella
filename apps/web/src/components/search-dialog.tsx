@@ -153,6 +153,7 @@ import {
   useResolveRecentFileField,
 } from "@/components/use-open-search-hit";
 import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
 import { unsettledLastRunOn } from "@/features/chat/last-run-on";
 import { startNewThreadCommandHandoff } from "@/features/chat/lib/start-new-thread-command-handoff";
@@ -180,7 +181,6 @@ import {
   getDefaultChatSendMode,
 } from "@/lib/chat-anonymized-store";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
-import { createChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
@@ -1459,7 +1459,7 @@ export const SearchDialog = ({
     mutationFn: async (queryText: string) => {
       const threadRef: ChatThreadRef = {
         scope: "global",
-        threadId: createChatThreadId(),
+        threadId: startChatThread(),
       };
       readQueryResult(
         await startNewThreadCommandHandoff({

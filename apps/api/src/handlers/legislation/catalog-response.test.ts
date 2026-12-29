@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -73,8 +73,8 @@ const boundedResponseProperty = (
     expect(JSON.parse(serialized)).toEqual(response);
   });
 
-test("statute listing bounds serialized Unicode metadata", () => {
-  assertProperty(
+test("statute listing bounds serialized Unicode metadata", async () => {
+  await assertProperty(
     "statute listing bounds serialized Unicode metadata",
     boundedResponseProperty(listStatutesSuccessResponseSchema, (text) => ({
       items: [
@@ -109,8 +109,8 @@ test("statute listing bounds serialized Unicode metadata", () => {
   );
 });
 
-test("statute shelf bounds serialized Unicode metadata", () => {
-  assertProperty(
+test("statute shelf bounds serialized Unicode metadata", async () => {
+  await assertProperty(
     "statute shelf bounds serialized Unicode metadata",
     boundedResponseProperty(legislationShelfSuccessResponseSchema, (text) =>
       projectLegislationShelf({
@@ -123,8 +123,8 @@ test("statute shelf bounds serialized Unicode metadata", () => {
   );
 });
 
-test("statute facets bound serialized Unicode bucket labels", () => {
-  assertProperty(
+test("statute facets bound serialized Unicode bucket labels", async () => {
+  await assertProperty(
     "statute facets bound serialized Unicode bucket labels",
     boundedResponseProperty(legislationFacetsSuccessResponseSchema, (text) =>
       projectLegislationFacets({
@@ -135,8 +135,8 @@ test("statute facets bound serialized Unicode bucket labels", () => {
   );
 });
 
-test("statute resolver bounds serialized Unicode matches and echoes", () => {
-  assertProperty(
+test("statute resolver bounds serialized Unicode matches and echoes", async () => {
+  await assertProperty(
     "statute resolver bounds serialized Unicode matches and echoes",
     boundedResponseProperty(resolveStatutesSuccessResponseSchema, (text) =>
       projectResolveStatutesResponse({
@@ -193,8 +193,8 @@ test("statute resolver bounds serialized Unicode matches and echoes", () => {
   );
 });
 
-test("statute ELI gap response bounds serialized Unicode version metadata", () => {
-  assertProperty(
+test("statute ELI gap response bounds serialized Unicode version metadata", async () => {
+  await assertProperty(
     "statute ELI gap response bounds serialized Unicode version metadata",
     boundedResponseProperty(
       publisherWindowInconsistentResponseSchema,
@@ -217,8 +217,8 @@ test("statute ELI gap response bounds serialized Unicode version metadata", () =
   );
 });
 
-test("statute sitemap index bounds serialized Unicode shard metadata", () => {
-  assertProperty(
+test("statute sitemap index bounds serialized Unicode shard metadata", async () => {
+  await assertProperty(
     "statute sitemap index bounds serialized Unicode shard metadata",
     boundedResponseProperty(
       statuteSitemapShardsSuccessResponseSchema,
@@ -238,8 +238,8 @@ test("statute sitemap index bounds serialized Unicode shard metadata", () => {
   );
 });
 
-test("statute sitemap shard bounds serialized Unicode URL segments", () => {
-  assertProperty(
+test("statute sitemap shard bounds serialized Unicode URL segments", async () => {
+  await assertProperty(
     "statute sitemap shard bounds serialized Unicode URL segments",
     boundedResponseProperty(
       statuteSitemapStatutesSuccessResponseSchema,

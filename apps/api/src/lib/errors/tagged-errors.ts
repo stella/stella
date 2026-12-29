@@ -130,6 +130,8 @@ type HandlerErrorBaseProps<
   taskLinks?: SafeErrorBody["taskLinks"] | undefined;
   /** Why AI providers turned down a save (`SafeErrorBody`). */
   providerRefusals?: SafeErrorBody["providerRefusals"] | undefined;
+  /** What a credit note could still credit (`HandlerErrorCreditLimit`). */
+  creditLimit?: SafeErrorBody["creditLimit"] | undefined;
   retryable?: boolean | undefined;
   retryAfterMs?: number | undefined;
 };
@@ -171,6 +173,7 @@ export class HandlerError<
   declare unsavedText?: SafeErrorBody["unsavedText"] | undefined;
   declare taskLinks?: SafeErrorBody["taskLinks"] | undefined;
   declare providerRefusals?: SafeErrorBody["providerRefusals"] | undefined;
+  declare creditLimit?: SafeErrorBody["creditLimit"] | undefined;
 
   constructor(props: HandlerErrorProps<TStatus>) {
     super(props);
@@ -194,6 +197,7 @@ export class HandlerError<
     this.unsavedText = props.unsavedText;
     this.taskLinks = props.taskLinks;
     this.providerRefusals = props.providerRefusals;
+    this.creditLimit = props.creditLimit;
   }
 }
 

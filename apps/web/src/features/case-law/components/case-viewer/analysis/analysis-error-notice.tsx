@@ -150,27 +150,28 @@ export const AnalysisErrorNotice = ({
           })}
         </p>
       )}
-      {error.kind === "unavailable" && sourceHref !== undefined && (
-        <Button
-          render={
-            <a
-              href={sanitizeHref(sourceHref)}
-              target="_blank"
-              rel="noopener noreferrer"
-            />
-          }
-          size="sm"
-          variant="muted"
-        >
-          {t("common.viewSource")}
-        </Button>
-      )}
-      {analysisRetryOf(error, retryTimePassed) !== "none" && (
-        <Button onClick={onRetry} size="sm" variant="muted">
-          <SparklesIcon className="size-3" />
-          {t("common.retry")}
-        </Button>
-      )}
+      {error.kind === "unavailable"
+        ? sourceHref !== undefined && (
+            <Button
+              render={
+                <a
+                  href={sanitizeHref(sourceHref)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              }
+              size="sm"
+              variant="muted"
+            >
+              {t("common.viewSource")}
+            </Button>
+          )
+        : analysisRetryOf(error, retryTimePassed) !== "none" && (
+            <Button onClick={onRetry} size="sm" variant="muted">
+              <SparklesIcon className="size-3" />
+              {t("common.retry")}
+            </Button>
+          )}
     </div>
   );
 };

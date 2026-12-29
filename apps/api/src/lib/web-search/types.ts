@@ -2,6 +2,10 @@ import { TaggedError } from "better-result";
 import * as v from "valibot";
 
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import {
+  READING_SERVICES,
+  SEARCH_SERVICES,
+} from "@/api/lib/web-search/tool-services/ids";
 
 export const WEB_SEARCH_JURISDICTIONS = [
   "cz",
@@ -24,11 +28,8 @@ export const WEB_SEARCH_FRESHNESS = [
 
 type WebSearchFreshness = (typeof WEB_SEARCH_FRESHNESS)[number];
 
-const WEB_SEARCH_PROVIDER_NAMES = ["tavily"] as const;
-const URL_FETCHER_NAMES = ["native", "jina"] as const;
-
-export type WebSearchProviderName = (typeof WEB_SEARCH_PROVIDER_NAMES)[number];
-export type UrlFetcherName = (typeof URL_FETCHER_NAMES)[number];
+export type WebSearchProviderName = (typeof SEARCH_SERVICES)[number];
+export type UrlFetcherName = (typeof READING_SERVICES)[number];
 
 const webSearchResultSchema = v.strictObject({
   id: v.string(),
@@ -46,7 +47,7 @@ export const webSearchOutputSchema = v.strictObject({
   query: v.string(),
   jurisdiction: v.picklist(WEB_SEARCH_JURISDICTIONS),
   results: v.array(webSearchResultSchema),
-  provider: v.picklist(WEB_SEARCH_PROVIDER_NAMES),
+  provider: v.picklist(SEARCH_SERVICES),
   answer: v.optional(v.string()),
 });
 
@@ -79,7 +80,7 @@ export const FETCH_URL_BLOCKED_REASON = {
 
 const fetchUrlFailureFields = {
   url: v.string(),
-  provider: v.picklist(URL_FETCHER_NAMES),
+  provider: v.picklist(READING_SERVICES),
   hint: v.string(),
 };
 
@@ -93,7 +94,7 @@ export const fetchUrlOutputSchema = v.variant("status", [
     language: v.optional(v.string()),
     content: v.string(),
     truncated: v.boolean(),
-    provider: v.picklist(URL_FETCHER_NAMES),
+    provider: v.picklist(READING_SERVICES),
   }),
   v.strictObject({
     status: v.literal(FETCH_URL_STATUS.requiresBrowser),
@@ -141,6 +142,7 @@ export const fetchUrlOutputSchema = v.variant("status", [
 export type FetchUrlOutput = v.InferOutput<typeof fetchUrlOutputSchema>;
 
 export type WebSearchProviderArgs = {
+  permit: ThirdPartyOutboundPermit;
   query: string;
   jurisdiction: WebSearchJurisdiction;
   freshness: WebSearchFreshness;

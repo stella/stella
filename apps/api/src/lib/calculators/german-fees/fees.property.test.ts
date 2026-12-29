@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -20,8 +20,8 @@ const valueArbitrary = fc.bigInt({ min: 1n, max: 3_000_000_000n });
 const minor = (text: string): bigint =>
   parseMinorUnits(text) ?? panic(`Not an amount: ${text}`);
 
-test("a higher value never has a lower fee", () => {
-  assertProperty(
+test("a higher value never has a lower fee", async () => {
+  await assertProperty(
     "a higher value never has a lower fee",
     fc.property(
       fc.constantFrom(...LAWYER_FEE_SCHEDULES, ...COURT_FEE_SCHEDULES),
@@ -36,11 +36,11 @@ test("a higher value never has a lower fee", () => {
   );
 });
 
-test("a payment order before the lawsuit adds only its own expenses", () => {
+test("a payment order before the lawsuit adds only its own expenses", async () => {
   // Credited whole, the payment-order fee is earned once; so with the letter's
   // half credited either way, the chain exceeds the direct lawsuit by the
   // payment order's flat expenses alone.
-  assertProperty(
+  await assertProperty(
     "a payment order before the lawsuit adds only its own expenses",
     fc.property(
       valueArbitrary,

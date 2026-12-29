@@ -95,6 +95,7 @@ export const PlaybookEditorPlayground = () => {
         updatedAt: UPDATED_AT,
         status,
         approvedAt: detail.approvedAt,
+        detailsOpen: false,
         openIds: new Set<string>(),
         revealedIds: new Set<string>(),
         scrollTop: 0,

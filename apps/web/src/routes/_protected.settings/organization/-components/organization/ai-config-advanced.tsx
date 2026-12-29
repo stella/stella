@@ -40,7 +40,7 @@ type AIConfigAdvancedProps = {
   storedDecision: StoredDecisionModel | null;
   onDecisionChange: (state: DecisionModelState) => void;
   decisionInstanceProvisioned: boolean;
-  custom: boolean;
+  changed: number;
 };
 
 export const AIConfigAdvanced = ({
@@ -58,10 +58,10 @@ export const AIConfigAdvanced = ({
   storedDecision,
   onDecisionChange,
   decisionInstanceProvisioned,
-  custom,
+  changed,
 }: AIConfigAdvancedProps) => {
   const t = useTranslations("organization");
-  const common = useTranslations("common");
+  const appearance = useTranslations("appearance");
   const missingPicks = missingRequiredRolePicks({
     providers,
     overrides: roleModels,
@@ -72,8 +72,14 @@ export const AIConfigAdvanced = ({
         opened, not while it rests closed. */}
       <SettingsFold
         defaultOpen={defaultOpen}
-        label={common("advanced")}
-        status={custom ? <span>{common("custom")}</span> : undefined}
+        label={t("aiConfig.modelsByTask")}
+        status={
+          <span>
+            {changed
+              ? t("aiConfig.changedModels", { count: changed })
+              : appearance("regionalFormatAuto")}
+          </span>
+        }
         whenClosed="unmount"
       >
         <div className="flex flex-col gap-4">

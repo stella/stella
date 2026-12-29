@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { isFileProperty } from "@stll/api-contract/property-policy";
 import { assertProperty } from "@stll/property-testing";
@@ -92,8 +92,8 @@ test("selected columns flag replacements and omit locked, read-only and in-fligh
   expect(pending.answers).toBe(0);
 });
 
-test("property composer classification follows the shared file policy", () => {
-  assertProperty(
+test("property composer classification follows the shared file policy", async () => {
+  await assertProperty(
     "property composer classification follows the shared file policy",
     fc.property(fc.oneof(fc.constant("file"), fc.string()), (type) => {
       const content = { type };

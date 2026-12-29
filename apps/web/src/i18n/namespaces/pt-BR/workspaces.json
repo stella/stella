@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Anexo rejeitado",
         "authenticationFailed": "Falha na autenticação da entrega",
+        "checkUnavailable": "Ainda não foi possível verificar",
         "malformedMessage": "Não foi possível ler a mensagem",
         "messageTooLarge": "Mensagem muito grande",
         "revokedAddress": "Endereço de e-mail revogado",
         "unauthorizedSender": "Remetente não autorizado",
         "unknownRecipient": "Destinatário desconhecido"
-      },
-      "title": "Entregas rejeitadas"
+      }
     },
     "emptyDescription": "Os e-mails enviados a este caso ficam aqui com os anexos, para que ninguém precise procurar em uma caixa de entrada.",
     "filers": "Remetentes",
@@ -245,7 +245,11 @@
     "noLabel": "Sem rótulo",
     "peopleInDocument": "{count, plural, one {# pessoa no documento} many {# de pessoas no documento} other {# pessoas no documento}}",
     "recoveryDraftExpiry": "Baixe uma cópia até {expiresAt}.",
+    "recoveryDraftKeptUntil": "Mantido até {keptUntil}",
+    "recoveryDraftSavedAt": "Salvo em {savedAt}",
+    "recoveryDraftStartedFrom": "Criado a partir da versão {version, number}",
     "recoveryDrafts": "Rascunhos salvos",
+    "recoveryDraftsEmpty": "Não há rascunhos salvos para você neste caso.",
     "recoveryDraftsFailed": "Não foi possível carregar os rascunhos salvos.",
     "redlinePreview": "Controle de alterações",
     "removeLabel": "Remover rótulo",
@@ -268,9 +272,6 @@
     "wordsRemoved": "palavras removidas"
   },
   "inbox": {
-    "ask": "Perguntar sobre isto",
-    "askPrompt": "Conte-me mais sobre este item da caixa de entrada e o que devo fazer a seguir.\n\n{title}\n{summary}",
-    "assignTo": "Atribuir a",
     "confidence": "{percent} de confiança",
     "dismissReason": "Motivo (opcional)",
     "evidence": {
@@ -281,7 +282,6 @@
       "dueAt": "Prazo",
       "findings": "Constatações",
       "hearingType": "Tipo de audiência",
-      "noAttachments": "Sem anexos",
       "previous": "Anteriormente",
       "quote": "Trecho citado",
       "title": "Evidências",
@@ -302,6 +302,7 @@
       "source": "Fonte externa"
     },
     "personal": {
+      "answeredElsewhere": "Este item não está mais esperando por você. Talvez outra pessoa já tenha cuidado dele.",
       "asks": "Pedido de {name}",
       "bringBack": "Trazer de volta",
       "empty": "Nada precisa da sua atenção agora.",
@@ -312,7 +313,6 @@
       "newHearing": "Novo aviso de audiência",
       "nextDays": "Próximos 7 dias",
       "noDate": "Sem data",
-      "openTask": "Abrir tarefa",
       "optionalDate": "Prazo (opcional)",
       "passOn": "Repassar",
       "passedBy": "Repassado por {name}",
@@ -337,9 +337,6 @@
       "notice": "Aviso",
       "warning": "Alerta"
     },
-    "snooze": "Adiar",
-    "snoozeNextWeek": "Até a próxima semana",
-    "snoozeTomorrow": "Até amanhã",
     "snoozedUntil": "Adiado até {date}",
     "suggestion": {
       "assign": "Atribuir"
@@ -591,7 +588,9 @@
     "hardDeadline": "Prazo final",
     "hardDeadlineOverdue": "Prazo final vencido",
     "linkEntity": "Vincular item",
+    "linkFailed": "Não foi possível vincular o item",
     "linkedEntities": "Itens vinculados",
+    "links": "Vínculos",
     "markDone": "Marcar como concluída",
     "myTasksTitle": "Minhas tarefas",
     "myWorkTitle": "Meu trabalho",
@@ -992,7 +991,9 @@
       "fileCount": "{count, plural, one {# arquivo} other {# arquivos} many {# arquivos}}",
       "matchingFileCount": "{count, plural, one {# arquivo correspondente} other {# arquivos correspondentes} many {# arquivos correspondentes}}",
       "moveToRoot": "Solte aqui para passar para o nível raiz",
-      "newSubfolder": "Nova subpasta"
+      "newSubfolder": "Nova subpasta",
+      "sharedColumns": "Todos que usam esta visualização veem as alterações.",
+      "standardColumns": "Usar colunas padrão"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1263,6 @@
         },
         "runCount": "{count, plural, one {# atividade} other {# atividades} many {# atividades}}",
         "sources": {
-          "chat": "Conversa no chat",
           "mcp": "Ferramenta conectada"
         },
         "targetDeleted": "excluído",
@@ -1742,6 +1742,10 @@
         "startDate": "Data de início",
         "week": "Semana"
       },
+      "unknownFilter": "Filtro ou grupo desconhecido",
+      "unknownFilterDetail": "Os filtros desconhecidos e seus grupos inteiros são ignorados. A remoção exclui todos eles.",
+      "unknownFilterNotApplied": "Um filtro ou um grupo inteiro não foi aplicado.",
+      "unknownFiltersNotApplied": "Alguns filtros ou grupos inteiros não foram aplicados.",
       "useTemplate": "Usar predefinição…",
       "view": "Exibição",
       "viewSettings": "Configurações da visualização",

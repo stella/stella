@@ -1,11 +1,16 @@
 import { useId, useRef } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { useIsMounted, useMountEffect } from "@stll/ui/effects";
 import { formatFileSize } from "@stll/ui/file-size";
 import { DownloadIcon } from "@stll/ui/icons";
@@ -22,8 +27,12 @@ import {
   ListItemDescription,
   ListItemTitle,
 } from "@stll/ui/list";
+import { ListItemMedia } from "@stll/ui/list-shell";
 import { stellaToast } from "@stll/ui/toast";
+import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
+import { DocumentIcon } from "@/components/document-icon";
 import { offerDownload } from "@/components/inspector/file-download-service";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
@@ -36,30 +45,41 @@ import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { getExportFileName } from "@/lib/export-download";
 import { fetchAuthenticatedDownload } from "@/lib/files/storage-fetch";
-import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 import {
   FULL_DATE_MEDIUM_TIME_FORMAT,
+  MEDIUM_DATE_FORMAT,
   MEDIUM_DATE_SHORT_TIME_FORMAT,
 } from "@/lib/relative-time";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { recoveryDraftsOptions } from "@/lib/workspaces/queries/entity-versions";
 import type { RecoveryDraft } from "@/lib/workspaces/queries/entity-versions";
 
-type DocumentTarget = { workspaceId: string; entityId: string };
+type DraftsTarget = {
+  workspaceId: string;
+  /** Null for the matter's drafts, those of deleted documents too. */
+  entityId: string | null;
+};
 
-export const RecoveryDrafts = (target: DocumentTarget) => {
+/**
+ * The drafts this person may recover: their own, and as an administrator
+ * everybody's, as the server decides. Over a document's versions they appear
+ * only when there are some.
+ */
+export const RecoveryDrafts = (target: DraftsTarget) => {
   const role = queryView(useQuery(roleOptions));
   useQueryViewError(role, "RecoveryDrafts:role");
   if (role.type !== "items" || queryViewError(role) !== undefined) {
     return <QueryViewFeedback view={role} />;
   }
-  return hasOrganizationManagementAccess(role.items) ? (
-    <DraftList {...target} />
-  ) : null;
+  return <DraftList {...target} role={role.items} />;
 };
 
-const DraftList = ({ workspaceId, entityId }: DocumentTarget) => {
+const DraftList = ({
+  workspaceId,
+  entityId,
+  role,
+}: DraftsTarget & { role: string }) => {
   const t = useTranslations();
   const format = useFormatter();
   const { activeOrganizationId, id } = useAuthenticatedUser();
@@ -69,9 +89,20 @@ const DraftList = ({ workspaceId, entityId }: DocumentTarget) => {
     entityId,
     organizationId: activeOrganizationId,
     userId: id,
+    role,
   });
-  const view = queryView(useQuery(options));
+  const list = useInfiniteQuery(options);
+  const view = queryView(list, {
+    isEmpty: ({ pages }) => pages.every(({ drafts }) => drafts.length === 0),
+  });
   useQueryViewError(view, "RecoveryDrafts:list");
+  if (entityId === null && view.type === "empty") {
+    return (
+      <p className="text-muted-foreground text-sm">
+        {t("fileDetail.recoveryDraftsEmpty")}
+      </p>
+    );
+  }
   // A refusal after a permission change also hides previously loaded rows.
   if (view.type !== "items" || queryViewError(view) !== undefined) {
     return (
@@ -83,28 +114,35 @@ const DraftList = ({ workspaceId, entityId }: DocumentTarget) => {
   }
   // React can still be displaying a row when the cache records a refusal.
   const canDownload = (draft: RecoveryDraft) => {
-    const role = client.getQueryState(roleOptions.queryKey);
-    const list = client.getQueryState(options.queryKey);
+    const current = client.getQueryState(roleOptions.queryKey);
+    const listed = client.getQueryState(options.queryKey);
     return (
-      role?.status === "success" &&
-      hasOrganizationManagementAccess(role.data) &&
-      list?.status === "success" &&
-      list.data?.includes(draft) === true
+      current?.status === "success" &&
+      current.data === role &&
+      listed?.status === "success" &&
+      listed.data?.pages.some(({ drafts }) => drafts.includes(draft)) === true
     );
   };
+  const shown = view.items.pages.flatMap(({ drafts }) => drafts);
+  const Row = entityId === null ? MatterDraftRow : DocumentDraftRow;
   return (
-    <ListGroup className="m-2">
-      <ListGroupHeader>
-        <ListGroupHeading>
-          <ListGroupTitle>
-            {t("fileDetail.recoveryDrafts")}
-            <ListGroupCount count={format.number(view.items.length)} />
-          </ListGroupTitle>
-        </ListGroupHeading>
-      </ListGroupHeader>
+    <ListGroup className={cn(entityId !== null && "m-2")}>
+      {/* The matter's page is named in the top bar. */}
+      {entityId !== null && (
+        <ListGroupHeader>
+          <ListGroupHeading>
+            <ListGroupTitle>
+              {t("fileDetail.recoveryDrafts")}
+              {!list.hasNextPage && (
+                <ListGroupCount count={format.number(shown.length)} />
+              )}
+            </ListGroupTitle>
+          </ListGroupHeading>
+        </ListGroupHeader>
+      )}
       <List>
-        {view.items.map((draft) => (
-          <DraftRow
+        {shown.map((draft) => (
+          <Row
             key={JSON.stringify([
               activeOrganizationId,
               id,
@@ -119,27 +157,38 @@ const DraftList = ({ workspaceId, entityId }: DocumentTarget) => {
           />
         ))}
       </List>
+      {list.hasNextPage && (
+        <Button
+          className="w-fit"
+          disabled={list.isFetching}
+          disabledReason={t("common.loading")}
+          loading={list.isFetchingNextPage}
+          onClick={() =>
+            detached(list.fetchNextPage(), "recovery-drafts.next-page")
+          }
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          {t("common.loadMore")}
+        </Button>
+      )}
     </ListGroup>
   );
 };
 
-type DraftRowProps = DocumentTarget & {
+type DraftRowProps = DraftsTarget & {
   draft: RecoveryDraft;
   canDownload: (draft: RecoveryDraft) => boolean;
 };
 
-const DraftRow = ({
+const useDraftDownload = ({
   canDownload,
   draft,
   entityId,
   workspaceId,
 }: DraftRowProps) => {
   const t = useTranslations();
-  const format = useFormatter();
-  const nameId = useId();
-  const detailsId = useId();
-  const saved = new Date(draft.checkpointedAt);
-  const expires = new Date(draft.expiresAt);
   const failure = t("workspaces.files.downloadFailed");
   const flight = useSingleFlight();
   const isMounted = useIsMounted();
@@ -162,7 +211,7 @@ const DraftRow = ({
       closeWarning();
       const result = await fetchAuthenticatedDownload({
         url: apiUrl(
-          `/entities/${encodeURIComponent(workspaceId)}/entity/${encodeURIComponent(entityId)}/recovery-drafts/${encodeURIComponent(draft.id)}`,
+          `/entities/${encodeURIComponent(workspaceId)}${entityId === null ? "" : `/entity/${encodeURIComponent(entityId)}`}/recovery-drafts/${encodeURIComponent(draft.id)}`,
         ),
       });
       if (!isCurrent()) {
@@ -190,6 +239,98 @@ const DraftRow = ({
         closeWarning();
       }
     });
+  return { download, pending: flight.pending };
+};
+
+/** On the matter's page: the name, and until when it can be had. */
+const MatterDraftRow = (props: DraftRowProps) => {
+  const { draft } = props;
+  const t = useTranslations();
+  const format = useFormatter();
+  const nameId = useId();
+  const keptId = useId();
+  const { download, pending } = useDraftDownload(props);
+  return (
+    <ListItem>
+      <ListItemMedia>
+        <DocumentIcon className="size-4" fileName={draft.fileName} />
+      </ListItemMedia>
+      <ListItemContent>
+        <ListItemTitle id={nameId} variant="control">
+          <DottedDetail
+            detail={
+              <>
+                <p>
+                  {t("fileDetail.recoveryDraftSavedAt", {
+                    savedAt: format.dateTime(
+                      new Date(draft.checkpointedAt),
+                      MEDIUM_DATE_SHORT_TIME_FORMAT,
+                    ),
+                  })}
+                  {" · "}
+                  {formatFileSize(draft.sizeBytes, format)}
+                </p>
+                {draft.startedFromVersion !== null && (
+                  <p>
+                    {t("fileDetail.recoveryDraftStartedFrom", {
+                      version: draft.startedFromVersion,
+                    })}
+                  </p>
+                )}
+              </>
+            }
+            title={<BidiText>{draft.fileName}</BidiText>}
+          >
+            <TruncatedText className="block" hint={false} render={<BidiText />}>
+              {draft.fileName}
+            </TruncatedText>
+          </DottedDetail>
+        </ListItemTitle>
+        <ListItemDescription id={keptId}>
+          <Tooltip
+            content={format.dateTime(
+              new Date(draft.expiresAt),
+              FULL_DATE_MEDIUM_TIME_FORMAT,
+            )}
+            render={<span />}
+          >
+            {t("fileDetail.recoveryDraftKeptUntil", {
+              keptUntil: format.dateTime(
+                new Date(draft.expiresAt),
+                MEDIUM_DATE_FORMAT,
+              ),
+            })}
+          </Tooltip>
+        </ListItemDescription>
+      </ListItemContent>
+      <ListItemActions>
+        <Button
+          aria-describedby={`${nameId} ${keptId}`}
+          disabled={pending}
+          disabledReason={t("common.downloading")}
+          loading={pending}
+          onClick={() => detached(download(), "recovery-drafts.download")}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {t("common.download")}
+        </Button>
+      </ListItemActions>
+    </ListItem>
+  );
+};
+
+/** Over a document's versions. */
+const DocumentDraftRow = (props: DraftRowProps) => {
+  const { draft } = props;
+  const t = useTranslations();
+  const format = useFormatter();
+  const nameId = useId();
+  const detailsId = useId();
+  const saved = new Date(draft.checkpointedAt);
+  const expires = new Date(draft.expiresAt);
+  const { download, pending } = useDraftDownload(props);
   return (
     <ListItem>
       <ListItemContent>
@@ -206,6 +347,13 @@ const DraftRow = ({
           {" · "}
           {formatFileSize(draft.sizeBytes, format)}
         </ListItemDescription>
+        {draft.startedFromVersion !== null && (
+          <ListItemDescription>
+            {t("fileDetail.recoveryDraftStartedFrom", {
+              version: draft.startedFromVersion,
+            })}
+          </ListItemDescription>
+        )}
         <ListItemDescription variant="paragraph">
           <Tooltip
             content={format.dateTime(expires, FULL_DATE_MEDIUM_TIME_FORMAT)}
@@ -224,9 +372,9 @@ const DraftRow = ({
         <Button
           aria-describedby={`${nameId} ${detailsId}`}
           aria-label={t("common.download")}
-          disabled={flight.pending}
+          disabled={pending}
           disabledReason={t("common.downloading")}
-          loading={flight.pending}
+          loading={pending}
           onClick={() => detached(download(), "recovery-drafts.download")}
           size="icon-sm"
           tooltip={t("common.download")}

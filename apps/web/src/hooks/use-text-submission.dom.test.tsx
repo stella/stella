@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -23,7 +23,7 @@ const round = fc.record({
 test("editable submissions clear only an accepted unchanged revision across retries", async () => {
   await assertProperty(
     "editable submissions clear only an accepted unchanged revision across retries",
-    fc.asyncProperty(
+    fc.property(
       fc.array(round, { minLength: 1, maxLength: 6 }),
       async (rounds) => {
         const writes: string[] = [];

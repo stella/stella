@@ -4,19 +4,25 @@ import type {
   OrganizationAIProvider,
   TanStackAIProvider,
 } from "@stll/ai-catalog";
+import { ORGANIZATION_AI_PROVIDER_BRANDS } from "@stll/api-contract/organization-ai-provider-brands";
 
 import { keysOf } from "@/lib/arrays";
 
 // The first load names providers in its notices, so this module takes only
 // types from the model catalog.
 
+const PROVIDER_BRANDS = ORGANIZATION_AI_PROVIDER_BRANDS satisfies Record<
+  Exclude<OrganizationAIProvider, "openai_compatible">,
+  string
+>;
+
 const CATALOG_PROVIDER_LABELS = {
-  google: "Google",
-  anthropic: "Anthropic",
-  openai: "OpenAI",
-  openrouter: "OpenRouter",
-  mistral: "Mistral",
-  bedrock: "Bedrock",
+  google: PROVIDER_BRANDS.google,
+  anthropic: PROVIDER_BRANDS.anthropic,
+  openai: PROVIDER_BRANDS.openai,
+  openrouter: PROVIDER_BRANDS.openrouter,
+  mistral: PROVIDER_BRANDS.mistral,
+  bedrock: PROVIDER_BRANDS.bedrock,
 } as const satisfies Record<TanStackAIProvider, string>;
 
 export const PROVIDER_KEYS = keysOf(CATALOG_PROVIDER_LABELS);
@@ -41,7 +47,7 @@ const PROVIDER_LABELS = {
   openrouter: { kind: "brand", name: CATALOG_PROVIDER_LABELS.openrouter },
   mistral: { kind: "brand", name: CATALOG_PROVIDER_LABELS.mistral },
   bedrock: { kind: "brand", name: CATALOG_PROVIDER_LABELS.bedrock },
-  azure_foundry: { kind: "brand", name: "Azure AI Foundry" },
+  azure_foundry: { kind: "brand", name: PROVIDER_BRANDS.azure_foundry },
   openai_compatible: { kind: "message", key: "openAICompatible.provider" },
 } as const satisfies Record<OrganizationAIProvider, ProviderLabel>;
 

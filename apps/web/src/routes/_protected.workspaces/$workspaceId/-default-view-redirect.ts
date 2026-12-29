@@ -5,6 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { useMountEffect } from "@stll/ui/effects";
 
+import { openTaskTarget } from "@/components/inspector/task-link";
 import { detached } from "@/lib/detached";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
@@ -51,7 +52,10 @@ export const resolveDefaultWorkspaceViewTarget = async ({
 export const useDefaultWorkspaceViewRedirect = ({
   queryClient,
   workspaceId,
-}: DefaultWorkspaceViewInput) => {
+  task,
+}: DefaultWorkspaceViewInput & {
+  task?: { taskId: string; commentId: string | null } | null;
+}) => {
   const navigate = useNavigate();
   const [viewError, setViewError] = useState<Error | null>(null);
 
@@ -69,6 +73,9 @@ export const useDefaultWorkspaceViewRedirect = ({
             return;
           }
 
+          if (task) {
+            openTaskTarget({ workspaceId, ...task });
+          }
           if (target.to === "/workspaces") {
             detached(
               navigate({ to: "/workspaces", replace: true }),

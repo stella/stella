@@ -83,11 +83,16 @@ const readInvoices = createSafeHandler(
     access: "read",
     query: readInvoicesQuerySchema,
   },
-  async function* ({ safeDb, workspaceId, query }) {
+  async function* ({ safeDb, session, workspaceId, query }) {
     const limit = normalizeTenantPageLimit(
       query.limit ?? LIMITS.invoicesPageSizeDefault,
     );
-    const conditions = [invoiceTouchesMatter(invoices, workspaceId)];
+    const conditions = [
+      invoiceTouchesMatter(invoices, {
+        organizationId: session.activeOrganizationId,
+        workspaceId,
+      }),
+    ];
     if (query.documentType !== undefined) {
       conditions.push(eq(invoices.documentType, query.documentType));
     }

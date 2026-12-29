@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, it, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { parseXmlDocument } from "slimdom";
 
 import {
@@ -432,7 +432,7 @@ it("keeps a line break between the sentences it separates", async () => {
 
 test(
   "Findok comments and processing instructions leave publisher fields and text intact",
-  () => {
+  async () => {
     const read = (xml: string) => ({
       inventory: listFindokDocumentFields(xml),
       decision: parseFindokDecisionXml({
@@ -469,7 +469,7 @@ test(
         },
       });
     }
-    assertProperty(
+    await assertProperty(
       "Findok comments and processing instructions leave publisher fields and text intact",
       fc.property(
         fc.array(
@@ -607,8 +607,8 @@ it("stores the fiscal inventory in linear space at depth 50", () => {
 
 test(
   "Findok namespace storage grows with declarations and nodes independently",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "Findok namespace storage grows with declarations and nodes independently",
       fc.property(
         fc.integer({ min: 64, max: 4096 }),
@@ -659,8 +659,8 @@ it("reads deeply nested fiscal XML and embedded XHTML inside Result", () => {
 
 test(
   "Findok bounds work and inventory bytes for wide deep and attribute-rich members",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "Findok bounds work and inventory bytes for wide deep and attribute-rich members",
       fc.property(
         fc.record({

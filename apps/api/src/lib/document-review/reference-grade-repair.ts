@@ -30,6 +30,7 @@ type RepairableValue = { text: string; blockId: string } | null;
 type RepairableFinding = {
   positionId: string;
   proposedText: string | null;
+  replacedBlockId: string | null;
   targetCitations: readonly { blockId: string }[];
   delta: {
     targetValue: RepairableValue;
@@ -52,6 +53,9 @@ const citedTargetBlockIds = (finding: RepairableFinding): string[] => {
   const ids = finding.targetCitations.map(({ blockId }) => blockId);
   if (finding.delta.targetValue !== null) {
     ids.push(finding.delta.targetValue.blockId);
+  }
+  if (finding.replacedBlockId !== null) {
+    ids.push(finding.replacedBlockId);
   }
   for (const { blockId } of finding.delta.items) {
     if (blockId !== null) {
@@ -93,6 +97,17 @@ const findingViolations = (
   if (unknownTargetIds.length > 0) {
     reasons.push(
       `cites ${unknownTargetIds.join(", ")}, which the target document has no block for; cite only block ids of the target.`,
+    );
+  }
+
+  const { replacedBlockId } = finding;
+  if (
+    replacedBlockId !== null &&
+    targetBlocks.has(replacedBlockId) &&
+    !finding.targetCitations.some(({ blockId }) => blockId === replacedBlockId)
+  ) {
+    reasons.push(
+      `replacedBlockId is ${replacedBlockId}, which targetCitations does not list; name a cited block, or null.`,
     );
   }
 

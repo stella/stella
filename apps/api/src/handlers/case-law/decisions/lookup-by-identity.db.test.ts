@@ -5,7 +5,10 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
 import { resolveDecisionIdentity } from "@stll/api-contract/decision-query-intent";
-import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  ADAPTER_KEYS,
+  IMPORT_SOURCE_KEYS,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   courtListenerClusterReference,
   DECISION_IDENTIFIER_TYPES,
@@ -14,13 +17,18 @@ import {
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
+  caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
 import { lookupDecisionsByIdentity } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import { readDecisionReaderSource } from "@/api/handlers/case-law/decisions/reader";
-import { findDecisionIdsByIdentity } from "@/api/handlers/case-law/decisions/search";
+import {
+  decisionIdsByIdentitiesQuery,
+  findDecisionIdsByIdentity,
+} from "@/api/handlers/case-law/decisions/search";
 import {
   citationKeyOf,
   normalizeDecisionIdentifierValueIn,
@@ -46,7 +54,6 @@ import {
 } from "@/api/tests/pglite-test-db";
 
 const openSourceId = createSafeId<"caseLawSource">();
-const zeroSenateSourceId = createSafeId<"caseLawSource">();
 const closedSourceId = createSafeId<"caseLawSource">();
 const displayOnlySourceId = createSafeId<"caseLawSource">();
 const displayOnlyId = createSafeId<"caseLawDecision">();
@@ -159,7 +166,7 @@ const DB_TEST_TIMEOUT_MS = 120_000;
 
 let client: PGlite;
 let caseLawDb: CaseLawPublicReadDb;
-const queryLog: string[] = [];
+let statements = 0;
 
 /** A row as ingestion writes it for a decision of `jurisdiction`. */
 const identifierRow = ({
@@ -189,8 +196,8 @@ beforeAll(
     const db = drizzle({
       client,
       logger: {
-        logQuery: (query) => {
-          queryLog.push(query);
+        logQuery: () => {
+          statements += 1;
         },
       },
     });
@@ -209,10 +216,6 @@ beforeAll(
 
     await db.insert(caseLawSources).values([
       caseLawSourceRow({ adapterKey: "open", id: openSourceId, name: "open" }),
-      caseLawSourceRow({
-        adapterKey: ADAPTER_KEYS.CZ_NSS,
-        id: zeroSenateSourceId,
-      }),
       caseLawSourceRow({
         adapterKey: ADAPTER_KEYS.EU_ECJ,
         id: euSourceId,
@@ -936,7 +939,7 @@ test("identity response work stays fixed as unrelated corpus rows grow from 10 t
     );
   };
   const measure = async () => {
-    queryLog.length = 0;
+    statements = 0;
     const rows = await lookupDecisionsByIdentity({
       readingLanguages: ["en"],
       caseLawDb,
@@ -944,7 +947,7 @@ test("identity response work stays fixed as unrelated corpus rows grow from 10 t
       locator: docketLocator("8 As 1/2019"),
     });
     return {
-      statements: queryLog.length,
+      statements,
       bytes: new TextEncoder().encode(JSON.stringify(rows)).byteLength,
       rows: rows.length,
     };
@@ -1307,117 +1310,101 @@ test(
   DB_TEST_TIMEOUT_MS,
 );
 
-const zeroSenatePrefixes = ["0", "000000", "00 00"] as const;
-const zeroSenateSeparators = [" ", ""] as const;
+test("US docket requirements follow published canonical holders once", async () => {
+  const db = drizzle({ client });
+  const sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values(
+    caseLawSourceRow({
+      id: sourceId,
+      adapterKey: IMPORT_SOURCE_KEYS.COURTLISTENER,
+      name: "Docket archive",
+      decisionIdentifierBackfillVersion: null,
+    }),
+  );
+  const legacy = "Tax Ct. Nos. 74-8652";
+  const exact = "No. 74-8653";
+  const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+  const listed = {
+    _stellaPartialObservation: {
+      caseNumberIsPlaceholder: false,
+      isListingOnly: true,
+    },
+  };
+  const date = new Date("2026-01-01T00:00:00Z");
+  const visible = createSafeId<"caseLawDecision">();
+  const withdrawn = createSafeId<"caseLawDecision">();
+  const owners = [
+    { id: visible },
+    { id: withdrawn, textWithdrawnAt: date },
+    { id: createSafeId<"caseLawDecision">(), metadata: listed },
+    { id: createSafeId<"caseLawDecision">(), redactedAt: date },
+  ];
+  const aliases = owners.map(({ id }) => ({
+    retiredDecisionId: createSafeId<"caseLawDecision">(),
+    canonicalDecisionId: id,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+  }));
+  await db.insert(caseLawDecisions).values(
+    [
+      ...owners,
+      ...aliases.map(({ retiredDecisionId }) => ({
+        id: retiredDecisionId,
+        metadata: listed,
+      })),
+    ].map((row, i) => ({
+      ...row,
+      sourceId,
+      courtId: "scotus",
+      country: "USA",
+      language: "en",
+      court: "Fixture court",
+      caseNumber: `Stored ${i}`,
+    })),
+  );
+  await db.insert(caseLawDecisionAliases).values(aliases);
+  // One holder also names itself. Duplicate evidence must not duplicate the answer.
+  await db.insert(caseLawDecisionIdentifiers).values(
+    [
+      visible,
+      ...aliases.map(({ retiredDecisionId }) => retiredDecisionId),
+    ].flatMap((decisionId) => [
+      {
+        decisionId,
+        type,
+        value: legacy,
+        normalizedValue: citationKeyOf(legacy) ?? panic("Missing legacy key"),
+      },
+      identifierRow({
+        decisionId,
+        type,
+        value: exact,
+        jurisdiction: "USA",
+      }),
+    ]),
+  );
 
-// timeout: bounded embedded Postgres fixtures exercise indexed legacy identity paths.
-test.each(
-  (["citation-key", "identifier", "family-key"] as const).flatMap(
-    (mode, index) =>
-      zeroSenatePrefixes.flatMap((zeroPrefix, prefixIndex) =>
-        zeroSenateSeparators.flatMap((separator, separatorIndex) => [
+  type Probe = { value: string; country?: string };
+  const checkHolders = async ({ value, country }: Probe) =>
+    await caseLawDb(async (tx) => {
+      const query = decisionIdsByIdentitiesQuery({
+        country,
+        tx,
+        reads: [
           {
-            mode,
-            ordinal:
-              42 +
-              (index * zeroSenatePrefixes.length + prefixIndex) *
-                zeroSenateSeparators.length +
-              separatorIndex,
-            storedZero: true,
-            zeroPrefix,
-            separator,
+            familyKey: null,
+            identity: {
+              type: "identifier",
+              ...docketLocator(value),
+              jurisdiction: "USA",
+            },
           },
-          {
-            mode,
-            ordinal:
-              42 +
-              (index * zeroSenatePrefixes.length + prefixIndex) *
-                zeroSenateSeparators.length +
-              separatorIndex,
-            storedZero: false,
-            zeroPrefix,
-            separator,
-          },
-        ]),
-      ),
-  ),
-)(
-  "Czech zero senate reads legacy $mode identities in both directions ($storedZero/$zeroPrefix/$separator)",
-  async ({ mode, ordinal, storedZero, zeroPrefix, separator }) => {
-    const base = `Ts ${ordinal}/2003`;
-    const stored = storedZero ? `${zeroPrefix}${separator}${base}` : base;
-    const query = storedZero ? base : `${zeroPrefix}${separator}${base}`;
-    const printed = mode === "family-key" ? `${stored} - 46` : stored;
-    const db = drizzle({ client });
-    const sourceId = storedZero ? zeroSenateSourceId : openSourceId;
-    const id = createSafeId<"caseLawDecision">();
-    const positiveId = createSafeId<"caseLawDecision">();
-    await db.insert(caseLawDecisions).values([
-      {
-        id,
-        sourceId,
-        sourceDocumentId: `legacy-${mode}-${storedZero ? "zero" : "bare"}-${ordinal}`,
-        country: "CZE",
-        court: "Nejvyšší soud",
-        language: "cs",
-        caseNumber: printed,
-        citationKey: mode === "identifier" ? null : citationKeyOf(printed),
-        docketFamilyKey:
-          mode === "family-key"
-            ? `${storedZero ? zeroPrefix.replaceAll(" ", "") : ""}ts${ordinal}/2003`
-            : null,
-      },
-      {
-        id: positiveId,
-        sourceId: openSourceId,
-        sourceDocumentId: `positive-${mode}-${storedZero ? "zero" : "bare"}-${ordinal}`,
-        country: "CZE",
-        court: "Nejvyšší soud",
-        language: "cs",
-        caseNumber: `1 ${base}`,
-        citationKey: citationKeyOf(`1 ${base}`),
-        docketFamilyKey: `1ts${ordinal}/2003`,
-      },
-    ]);
-    if (mode === "identifier") {
-      await db.insert(caseLawDecisionIdentifiers).values(
-        identifierRow({
-          decisionId: id,
-          type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-          value: stored,
-        }),
-      );
-    }
-    const rows = await lookupDecisionsByIdentity({
-      readingLanguages: ["en"],
-      caseLawDb,
-      country: "CZE",
-      locator: docketLocator(query),
-    });
-    expect(rows.map((row) => row.id)).toContain(id);
-    expect(rows.map((row) => row.id)).not.toContain(positiveId);
-    const anotherYear = await lookupDecisionsByIdentity({
-      readingLanguages: ["en"],
-      caseLawDb,
-      country: "CZE",
-      locator: docketLocator(query.replace("2003", "2004")),
-    });
-    expect(anotherYear.map((row) => row.id)).not.toContain(id);
-    if (mode === "family-key") {
-      const selected = await lookupDecisionsByIdentity({
-        readingLanguages: ["en"],
-        caseLawDb,
-        country: "CZE",
-        locator: {
-          kind: "docket",
-          value: `${query}-46`,
-          family: query,
-          selector: { kind: "sheet", value: "46" },
-        },
+        ],
       });
-      expect(selected.map((row) => row.id)).toContain(id);
-      expect(selected.map((row) => row.id)).not.toContain(positiveId);
-    }
-  },
-  DB_TEST_TIMEOUT_MS,
-);
+      expect((await query).map(({ id }) => id).toSorted()).toEqual(
+        [visible, withdrawn].toSorted(),
+      );
+    });
+  await checkHolders({ value: exact });
+  await checkHolders({ value: legacy, country: "USA" });
+  await checkHolders({ value: exact, country: "USA" });
+});

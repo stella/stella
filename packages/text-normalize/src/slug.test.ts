@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -123,8 +123,8 @@ const slugText = fc
 const ASCII_ALPHANUMERICS = /^[a-z0-9]+$/u;
 const LETTER = /^\p{L}$/u;
 
-test("ascii slugs keep every Latin letter's transliteration", () => {
-  assertProperty(
+test("ascii slugs keep every Latin letter's transliteration", async () => {
+  await assertProperty(
     "ascii slugs keep every Latin letter's transliteration",
     fc.property(slugText, (value) => {
       const slug = slugify(value, {

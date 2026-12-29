@@ -188,6 +188,45 @@ true satisfies Exclude<
 const hasFiltersField = (value: unknown): value is { filters: unknown } =>
   typeof value === "object" && value !== null && "filters" in value;
 
+// The database can contain tagged nodes written by a later version. Keep
+// each unrecognised root opaque, including the whole group if a child is
+// unfamiliar. Untagged legacy rows still follow the pre-AST recovery below.
+const unknownFilter = (node: unknown) =>
+  typeof node === "object" &&
+  node !== null &&
+  "type" in node &&
+  typeof node.type === "string" &&
+  !v.is(conditionNodeSchema, node);
+
+export const unknownFilterCount = (layout: unknown) =>
+  hasFiltersField(layout) && Array.isArray(layout.filters)
+    ? layout.filters.filter(unknownFilter).length
+    : 0;
+
+/** An explicit removal edits the raw list only. Everything else, even a
+ * layout field this version cannot read, stays exactly as stored. */
+export const withoutUnknownFilters = (locked: ViewLayout): ViewLayout => ({
+  ...locked,
+  filters: locked.filters.filter((node) => !unknownFilter(node)),
+});
+
+/** Only at the database write boundary, after validation and cleanup.
+ * Read the originals from the locked row, never from a client or cache. */
+export const preserveUnknownFilters = (
+  locked: ViewLayout,
+  next: ViewLayout,
+): ViewLayout => {
+  const filters = [...next.filters];
+  if (Array.isArray(locked.filters)) {
+    for (const [index, node] of locked.filters.entries()) {
+      if (unknownFilter(node)) {
+        filters.splice(index, 0, node);
+      }
+    }
+  }
+  return { ...next, filters };
+};
+
 /**
  * Stored filters are validated leniently: any node that does not parse as the
  * canonical condition AST is dropped, so a stray pre-AST row resets to an empty
@@ -599,10 +638,20 @@ export const tCreateViewInputSchema = v.strictObject({
   ),
 });
 
-export const tUpdateViewBodySchema = v.strictObject({
-  name: v.optional(workspaceViewNameSchema),
-  layout: v.optional(tViewLayoutPatchSchema),
-  templateProperties: v.optional(
-    v.pipe(v.array(tViewTemplatePropertySchema), v.maxLength(500)),
+export const tUpdateViewBodySchema = v.pipe(
+  v.strictObject({
+    removeUnknownFilters: v.exactOptional(v.literal(true)),
+    name: v.optional(workspaceViewNameSchema),
+    layout: v.optional(tViewLayoutPatchSchema),
+    templateProperties: v.optional(
+      v.pipe(v.array(tViewTemplatePropertySchema), v.maxLength(500)),
+    ),
+  }),
+  v.check(
+    (body) =>
+      body.removeUnknownFilters !== true ||
+      (body.layout === undefined &&
+        body.name === undefined &&
+        body.templateProperties === undefined),
   ),
-});
+);

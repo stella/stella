@@ -1,10 +1,12 @@
 import { createContext, use, useState } from "react";
 
 import { panic, Result } from "better-result";
+import { AppState } from "react-native";
 
 import { apiOAuthResourceUrl } from "@stll/api-contract/api-oauth-resource";
 import { mobileRedirectUri } from "@stll/api-contract/mobile-client";
 import type { SignInOption } from "@stll/api-contract/sign-in-options";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { epochMilliseconds } from "@/connection/clock";
 import type { TokenError } from "@/connection/errors";
@@ -70,6 +72,24 @@ export const SessionProvider = ({ children }: React.PropsWithChildren) => {
       : { status: "signed-out", ended: false },
   );
   const [boundary] = useState(createDeviceSessionEnd);
+  const signedInSource =
+    state.status === "signed-in" ? state.source : undefined;
+  // The server may be another version each time the app comes back to it.
+  useExternalSyncEffect(() => {
+    if (signedInSource === undefined) {
+      return undefined;
+    }
+    const { requestFields } = signedInSource;
+    void requestFields.read();
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") {
+        void requestFields.read();
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [signedInSource]);
   // Several requests can find the same session refused at once, and the
   // person can sign out meanwhile; the session ends once for all of them.
   const [endings] = useState(createSessionEndings);

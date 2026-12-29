@@ -10,7 +10,7 @@ import type { FixedSkillIconName, SkillIconName } from "@stll/ui/skill-icon";
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { skillsOptions } from "@/lib/knowledge/queries";
+import { installedSkillMetadata, skillsOptions } from "@/lib/knowledge/queries";
 import type { PromptSuggestion } from "@/lib/prompts/types";
 import { queryView } from "@/lib/query-view.logic";
 
@@ -177,9 +177,10 @@ export const useSkillsPages = ({
                 description: t(copy.description),
               };
         }),
-        installed: page.installed.map((row) =>
-          row.origin === "default" ? localizeStarterSkill(row, t) : row,
-        ),
+        installed: page.installed.map((skill) => {
+          const row = installedSkillMetadata(skill);
+          return row.origin === "default" ? localizeStarterSkill(row, t) : row;
+        }),
       })),
     }),
   });
@@ -278,6 +279,7 @@ export const useActiveSkillIntro = (skill: SkillNames): ActiveSkillIntro => {
       title: "openingTitle" in copy ? t(copy.openingTitle) : title,
       description: t(copy.description),
       prompts: copy.openingPrompts.map(({ name, body }) => ({
+        type: "question",
         id: body,
         name: t(name),
         body: t(body),

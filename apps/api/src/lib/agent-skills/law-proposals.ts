@@ -16,6 +16,7 @@ import { SIGNAL_KIND } from "@stll/api-contract/signals";
 import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
 
 import { member } from "@/api/db/auth-schema";
+import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import {
   agentSkillCitations as citations,
   agentSkillLawJobs as jobs,
@@ -25,6 +26,7 @@ import {
   organizationSettings,
   signals,
 } from "@/api/db/schema";
+import { runScopedWorkInTransaction } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
 import { announceLawComputerChanged } from "@/api/lib/agent-skills/law-member-computer-event";
@@ -372,6 +374,25 @@ const mayEdit = async (
   return access === "content";
 };
 
+// A background transaction has no caller. While holding the skill lock,
+// check the writer's current grants and matter access under their own role.
+const mayStillEdit = async (
+  tx: Transaction,
+  { organizationId, skillId }: Pick<Job, "organizationId" | "skillId">,
+  userId: SafeId<"user">,
+) =>
+  (await runScopedWorkInTransaction({
+    tx,
+    organizationId,
+    userId,
+    workspaceScope: {
+      type: WORKSPACE_ACCESS_MODE.membership,
+      serverValidatedWorkspaceIds: [],
+    },
+    fn: async (scoped) =>
+      await memberSkillEditAccess(scoped, { organizationId, skillId, userId }),
+  })) === "content";
+
 const activate = async (
   job: Job,
   { db, now, legislationDb = legislationPublicReadDb }: PublicationOptions,
@@ -394,7 +415,6 @@ const activate = async (
   const reviewer = preview?.reviewerId
     ? brandPersistedUserId(preview.reviewerId)
     : null;
-  const authorized = reviewer !== null && (await mayEdit(job, reviewer));
   const recordAuditEvent = createBackgroundAuditRecorder(
     lawWatchAuditBindings(job.organizationId),
   );
@@ -418,8 +438,9 @@ const activate = async (
     const current = await loadLatestSkillRevision(tx, job);
     if (
       current?.id !== proposal.baseRevisionId ||
-      !authorized ||
-      reviewer !== proposal.reviewerId
+      reviewer === null ||
+      reviewer !== proposal.reviewerId ||
+      !(await mayStillEdit(tx, job, reviewer))
     ) {
       const move = await transition({
         tx,
@@ -776,7 +797,11 @@ const answerStands = async (
 ) =>
   execution.target === "desktop" &&
   (await endLawRun(tx, { member: writer, runId: execution.runId })) &&
-  (await memberSkillEditAccess(tx, { ...writer, skillId })) === "content" &&
+  (await mayStillEdit(
+    tx,
+    { organizationId: writer.organizationId, skillId },
+    writer.userId,
+  )) &&
   (await memberMayUseAI(tx, writer.organizationId, writer.userId)) &&
   (await readComputerAccessIn(tx, writer)) === "allowed";
 
@@ -788,8 +813,6 @@ const saveDraft = async (
   const { organizationId, skillId, signalId } = job;
   const { body, citation, evidence } = source;
   const { execution } = revision;
-  // A skill can be bound to a matter only the member's own reach tells.
-  const reaches = writer === null || (await mayEdit(job, writer.userId));
   return await withAggregateTransaction(db, async (tx) => {
     const recordAuditEvent = createBackgroundAuditRecorder(
       lawWatchAuditBindings(organizationId),
@@ -825,7 +848,7 @@ const saveDraft = async (
     }
     if (
       writer !== null &&
-      !(reaches && (await answerStands(tx, { writer, skillId, execution })))
+      !(await answerStands(tx, { writer, skillId, execution }))
     ) {
       await returnTry(tx, job, now());
       return "member_ended";

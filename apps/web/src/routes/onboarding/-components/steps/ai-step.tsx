@@ -8,6 +8,7 @@ import { Form } from "@stll/ui/form";
 import { ChoiceCard, ChoiceGroup } from "@stll/ui/setup-choice";
 import { SetupHeading } from "@stll/ui/setup-frame";
 import { SetupFooter } from "@stll/ui/setup-screen";
+import { Text } from "@stll/ui/text";
 import { cn } from "@stll/ui/utils";
 
 import { isProviderRoleSupported } from "@/components/ai-config-role-models.logic";
@@ -16,11 +17,17 @@ import { AIProviderIcon } from "@/components/ai-provider-icons";
 import { AIProviderKeyFields } from "@/components/ai-provider-key-fields";
 import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
 import { AIProviderRefusal } from "@/components/ai-provider-refusal";
+import {
+  keyRefusalId,
+  providerRefusalId,
+} from "@/components/ai-provider-refusal.logic";
 import { KEY_ROW_PROVIDER_KEYS } from "@/components/ai-providers.logic";
 import type { ProviderValue } from "@/components/ai-providers.logic";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
+import { toAPIError } from "@/lib/errors/api";
 import { providerSetupErrorCode } from "@/lib/errors/provider-setup-guidance";
+import { describeUserError } from "@/lib/errors/user-toast";
 import {
   fingerprintProviderDraft,
   isProviderDraftStarted,
@@ -71,7 +78,7 @@ export const AIStep = ({
   const latest = useLatest({ choice, draft });
   // Back leaves a check behind, which must not then move the wizard.
   const isMounted = useIsMounted();
-  const refusalId = useId();
+  const formId = useId();
   const fieldsRef = useRef<HTMLDivElement>(null);
 
   /** What the provider says about `checked`. */
@@ -91,9 +98,12 @@ export const AIStep = ({
       return error.status === PROVIDER_UNREACHABLE_STATUS
         ? { status: "valid", savedKey }
         : {
-            status: "invalid",
+            status: "unchecked",
             savedKey,
-            refusal: { provider: checked.provider, code: null, message: null },
+            message: describeUserError(
+              toAPIError(error),
+              t("organization.aiConfig.keyNotChecked"),
+            ),
           };
     }
     return data.valid
@@ -138,7 +148,9 @@ export const AIStep = ({
       }
       setCheck(answer);
       if (answer.status !== "valid") {
-        onRefused(draft);
+        if (answer.status === "invalid") {
+          onRefused(draft);
+        }
         return;
       }
       if (now.choice !== "key") {
@@ -218,9 +230,12 @@ export const AIStep = ({
                   >
                     <AIProviderKeyFields
                       draft={draft}
-                      refusalId={
-                        check.status === "invalid" ? refusalId : undefined
-                      }
+                      refusalId={keyRefusalId({
+                        formId,
+                        provider: draft.provider,
+                        refusals:
+                          check.status === "invalid" ? [check.refusal] : [],
+                      })}
                       onChange={changeDraft}
                       options={KEY_ROW_PROVIDER_KEYS}
                     />
@@ -233,7 +248,18 @@ export const AIStep = ({
                     />
                   ) : null}
                   {check.status === "invalid" ? (
-                    <AIProviderRefusal id={refusalId} {...check.refusal} />
+                    <AIProviderRefusal
+                      id={providerRefusalId({
+                        formId,
+                        provider: check.refusal.provider,
+                      })}
+                      {...check.refusal}
+                    />
+                  ) : null}
+                  {check.status === "unchecked" && check.message !== null ? (
+                    <Text role="alert" variant="error">
+                      {check.message}
+                    </Text>
                   ) : null}
                 </div>
               }

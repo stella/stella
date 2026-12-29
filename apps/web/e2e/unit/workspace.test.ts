@@ -19,21 +19,26 @@ describe("test workspace setup", () => {
         name: "property request",
         properties: async () => await Promise.reject(new Error("properties")),
         views: async () => firstView,
+        reason: "properties",
       },
       {
         name: "missing file property",
         properties: async () => [],
         views: async () => firstView,
+        reason:
+          "workspace created-missing file property has no file property: []",
       },
       {
         name: "view request",
         properties: async () => fileProperty,
         views: async () => await Promise.reject(new Error("views")),
+        reason: "views",
       },
       {
         name: "missing view",
         properties: async () => fileProperty,
         views: async () => [],
+        reason: "workspace created-missing view has no views",
       },
     ];
 
@@ -57,7 +62,7 @@ describe("test workspace setup", () => {
         );
 
         const rejection = await rejectionOf(result);
-        expect(rejection).toBeInstanceOf(Error);
+        expect(rejection).toMatchObject({ message: failure.reason });
         expect(deletedId).toBe(createdId);
       }),
     );

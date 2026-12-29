@@ -91,24 +91,39 @@ export const prioritizePinnedSkills = (
 };
 
 type ShouldDrainSkillPagesOptions = {
-  missingPin: boolean;
+  catalogIds: ReadonlySet<string> | undefined;
+  pages: readonly {
+    builtIn: readonly { id: string }[];
+    installed: readonly { id: string }[];
+  }[];
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   open: boolean;
-  query: string;
 };
 
 export const shouldDrainSkillPages = ({
-  missingPin,
+  catalogIds,
+  pages,
   hasNextPage,
   isFetchingNextPage,
   open,
-  query,
-}: ShouldDrainSkillPagesOptions): boolean =>
-  open &&
-  (missingPin || query.trim() !== "") &&
-  hasNextPage &&
-  !isFetchingNextPage;
+}: ShouldDrainSkillPagesOptions): boolean => {
+  if (!open || !hasNextPage || isFetchingNextPage || catalogIds === undefined) {
+    return false;
+  }
+  // Pages arrive in display order. Count raw IDs before search and tool
+  // filtering so a hidden skill already on hand never causes another read.
+  const missing = new Set(catalogIds);
+  for (const { builtIn, installed } of pages) {
+    for (const { id } of builtIn) {
+      missing.delete(id);
+    }
+    for (const { id } of installed) {
+      missing.delete(id);
+    }
+  }
+  return missing.size > 0;
+};
 
 type ResolveComposerMenuShortcutOptions = {
   /** From {@link charBeforeCaret}. */

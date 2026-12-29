@@ -22,6 +22,7 @@ import { USER_FILE_URL_PREFIX } from "./user-file-url";
 export {
   CHAT_LOCAL_RUN_STEER_REFUSALS,
   type ChatLocalRunSteerRefusal,
+  CHAT_FILE_ANONYMIZATION_REFUSAL_CODE,
   CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE,
 } from "./chat-run-target-codes";
 

@@ -7,6 +7,7 @@ import {
 } from "@stll/api-contract";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { FILE_PROPERTY_TYPE_IMMUTABLE_CODE } from "@stll/api-contract/property-policy";
+import { CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE } from "@stll/api-contract/refusal-constants";
 
 import messages from "@/i18n/langs/en.json";
 
@@ -747,6 +748,38 @@ describe("error predicates", () => {
     expect(isUnauthorizedError(forbidden)).toBe(false);
   });
 });
+
+test.each([
+  [
+    { line: "changed", netAmountMinor: 14_949, currency: "EUR" },
+    "This line can be at most €149.49 before tax. With more, the credit notes would exceed the original invoice.",
+  ],
+  [
+    { line: "last", netAmountMinor: 14_949, currency: "EUR" },
+    "The last credited line can be at most €149.49 before tax. With more, the credit notes would exceed the original invoice.",
+  ],
+  [
+    { line: "last", netAmountMinor: 0, currency: "EUR" },
+    "The credit notes already use up the total of the original invoice, so nothing more can be credited.",
+  ],
+  [
+    undefined,
+    "Together, the credit notes would come to more than the original invoice.",
+  ],
+])(
+  "a credit note over its original's total says what fits: %j",
+  (creditLimit, message) => {
+    const error = toAPIError({
+      status: 422,
+      value: {
+        code: CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
+        message: "Credit notes together cannot exceed their original invoice",
+        ...(creditLimit && { creditLimit }),
+      },
+    });
+    expect(error.message).toBe(message);
+  },
+);
 
 test("clause directive refusal is localized and never retried", () => {
   const error = toAPIError({

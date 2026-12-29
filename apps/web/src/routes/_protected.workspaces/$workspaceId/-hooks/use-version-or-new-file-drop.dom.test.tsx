@@ -722,3 +722,54 @@ describe("internal moves in the Files view", () => {
     },
   );
 });
+
+test("Cancel keeps focus when the dropped file's reference finishes loading", async () => {
+  const { VersionOrNewFileDialog } =
+    await import("@/routes/_protected.workspaces/$workspaceId/-components/version-or-new-file-dialog");
+  const { REFERENCE_UPLOAD_ACTION } =
+    await import("@/lib/files/document-reference");
+  const dialog = (ready: boolean) => (
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+      <VersionOrNewFileDialog
+        open
+        droppedFileName="Letter.docx"
+        isUploadPending={false}
+        onChoose={() => undefined}
+        onOpenChange={() => undefined}
+        onOpenChangeComplete={() => undefined}
+        decision={
+          ready
+            ? {
+                type: "reference-here",
+                defaultAction: REFERENCE_UPLOAD_ACTION.version,
+                supersededBase: null,
+                document: {
+                  entityId: fileEntityId,
+                  workspaceId,
+                  documentName: "Letter.docx",
+                  matterName: "Sample matter",
+                  documentReference: "2026/001/015",
+                  refiledReference: null,
+                  versionNumber: 3,
+                  nextVersionNumber: 4,
+                },
+              }
+            : null
+        }
+      />
+    </IntlProvider>
+  );
+  const mounted = render(dialog(false));
+  const cancel = await mounted.findByRole("button", {
+    name: englishMessages.common.cancel,
+  });
+  cancel.focus();
+  expect(document.activeElement).toBe(cancel);
+  mounted.rerender(dialog(true));
+  expect(
+    mounted.getByRole("button", {
+      name: englishMessages.workspaces.files.versionOrNewFile.createNewOption,
+    }),
+  ).toBeDefined();
+  expect(document.activeElement).toBe(cancel);
+});

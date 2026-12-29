@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { useQuery } from "@tanstack/react-query";
+import { type QueryObserverResult, useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -23,8 +23,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { Heading } from "@stll/ui/heading";
-import { TrashIcon, UsersIcon } from "@stll/ui/icons";
+import { MatterIcon } from "@stll/ui/matter-icon";
 import {
   Select,
   SelectItem,
@@ -56,6 +55,7 @@ import {
   type ChatThreadShareChange,
   useChangeChatThreadShares,
 } from "@/features/chat/thread-shares/thread-shares-queries";
+import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -90,7 +90,11 @@ export const ChatThreadShareDialog = ({
   <Dialog onOpenChange={onOpenChange} open={open}>
     {children}
     <DialogPopup>
-      <ChatThreadShareDialogBody threadRef={threadRef} />
+      <ChatThreadShareDialogBody
+        key={threadRef.threadId}
+        threadRef={threadRef}
+        open={open}
+      />
     </DialogPopup>
   </Dialog>
 );
@@ -105,9 +109,53 @@ type PendingFirstShare =
     }
   | { type: "matter"; role: ChatThreadParticipantRole };
 
+const MemberConfirmation = ({
+  busy,
+  pendingFirstShare,
+  onBack,
+  onConfirm,
+}: {
+  busy: boolean;
+  pendingFirstShare: Extract<PendingFirstShare, { type: "member" }>;
+  onBack: () => void;
+  onConfirm: () => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t("chat.share.confirmTitle")}</DialogTitle>
+        <DialogDescription>
+          {t(
+            pendingFirstShare.role === "cowork"
+              ? "chat.share.confirmMemberCowork"
+              : "chat.share.confirmMember",
+            { name: pendingFirstShare.name },
+          )}
+        </DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <Button
+          disabled={busy}
+          disabledReason={t("chat.share.sharing")}
+          onClick={onBack}
+          variant="outline"
+        >
+          {t("common.back")}
+        </Button>
+        <Button loading={busy} onClick={onConfirm}>
+          {t("chat.share.action")}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+};
+
 const ChatThreadShareDialogBody = ({
   threadRef,
+  open,
 }: {
+  open: boolean;
   threadRef: ChatThreadRef;
 }) => {
   const t = useTranslations();
@@ -116,14 +164,14 @@ const ChatThreadShareDialogBody = ({
   const organizationView = queryView(
     useQuery(organizationOptions(user.activeOrganizationId)),
   );
-  const sharesView = queryView(
-    useQuery(
-      chatThreadSharesOptions({
-        activeOrganizationId: user.activeOrganizationId,
-        threadRef,
-      }),
-    ),
-  );
+  const sharesQuery = useQuery({
+    ...chatThreadSharesOptions({
+      activeOrganizationId: user.activeOrganizationId,
+      threadRef,
+    }),
+    retry: false,
+  });
+  const sharesView = queryView(sharesQuery);
   const candidates = shareCandidates({
     organization: organizationView,
     shares: sharesView,
@@ -190,9 +238,21 @@ const ChatThreadShareDialogBody = ({
     );
   };
 
+  const { checkMatter, confirmation, checking } = useMatterConfirmation({
+    open,
+    threadRef,
+    busy,
+    refetch: sharesQuery.refetch,
+    share,
+    setPendingFirstShare,
+    setRefusal,
+  });
+
   // The first share of a thread only its owner has seen asks once; so does a
   // share made before the list has said whether it is the first.
-  const requestShare = (change: PendingFirstShare) => {
+  const requestShare = (
+    change: Extract<PendingFirstShare, { type: "member" }>,
+  ) => {
     setRefusal(null);
     if (shares === null || isPrivateThread(shares)) {
       setPendingFirstShare(change);
@@ -214,7 +274,12 @@ const ChatThreadShareDialogBody = ({
     requestShare({
       type: "member",
       userId: member.userId,
-      name: member.name,
+      name:
+        member.email !== null &&
+        organizationMembers.filter((person) => person.user.name === member.name)
+          .length > 1
+          ? `${member.name} (${member.email})`
+          : member.name,
       role: newShareRole,
     });
   };
@@ -223,10 +288,11 @@ const ChatThreadShareDialogBody = ({
   // computer is shared to view only.
   const changeRole = (row: ShareAccessRow, role: ChatThreadParticipantRole) => {
     setRefusal(null);
+    if (row.type !== "member") {
+      return;
+    }
     changeShares.mutate(
-      row.type === "member"
-        ? { type: "changeMemberRole", userId: row.userId, role }
-        : { type: "shareWithMatter", role },
+      { type: "changeMemberRole", userId: row.userId, role },
       {
         onError: (error) => {
           setRefusal(userErrorFromThrown(error, t("errors.actionFailed")));
@@ -255,37 +321,29 @@ const ChatThreadShareDialogBody = ({
     );
   };
 
+  if (pendingFirstShare?.type === "matter") {
+    return (
+      <MatterConfirmation
+        state={confirmation}
+        busy={busy || checking}
+        role={pendingFirstShare.role}
+        onBack={() => setPendingFirstShare(null)}
+        onConfirm={() => checkMatter(pendingFirstShare.role, confirmation)}
+      />
+    );
+  }
   if (pendingFirstShare !== null) {
     return (
-      <>
-        <DialogHeader>
-          <DialogTitle>{t("chat.share.confirmTitle")}</DialogTitle>
-          <DialogDescription>
-            {pendingFirstShare.type === "member"
-              ? t("chat.share.confirmMember", { name: pendingFirstShare.name })
-              : t("chat.share.confirmMatter")}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button
-            disabled={busy}
-            disabledReason={t("chat.share.sharing")}
-            onClick={() => setPendingFirstShare(null)}
-            variant="outline"
-          >
-            {t("common.back")}
-          </Button>
-          <Button loading={busy} onClick={() => share(pendingFirstShare)}>
-            {t("chat.share.action")}
-          </Button>
-        </DialogFooter>
-      </>
+      <MemberConfirmation
+        busy={busy}
+        pendingFirstShare={pendingFirstShare}
+        onBack={() => setPendingFirstShare(null)}
+        onConfirm={() => share(pendingFirstShare)}
+      />
     );
   }
 
   const inviteControlSize = CONTROL_SIZE.default;
-  const canShareWithMatter =
-    isMatterChat && shares !== null && shares.matterShare === null;
   const picker = (() => {
     switch (candidates.type) {
       case "pending":
@@ -304,14 +362,14 @@ const ChatThreadShareDialogBody = ({
             size={inviteControlSize}
             autoFocus
             choice={{ type: MEMBER_CHOICE.member }}
-            label={t("chat.share.addPerson")}
+            label={t("chat.share.addPeople")}
             members={candidates.members}
             onSubmit={addSelectedMember}
             onValueChange={(userId) => {
               setRefusal(null);
               setSelectedUserId(userId);
             }}
-            placeholder={t("common.searchMembers")}
+            placeholder={t("chat.share.addPeople")}
             unavailable={{
               userIds: candidates.sharedUserIds,
               reason: t("chat.share.alreadyHasAccess"),
@@ -335,14 +393,13 @@ const ChatThreadShareDialogBody = ({
       />
       <DialogHeader>
         <DialogTitle>{t("chat.share.title")}</DialogTitle>
-        <DialogDescription>{t("chat.share.description")}</DialogDescription>
       </DialogHeader>
       <DialogPanel className="flex flex-col gap-4">
         <QueryViewFeedback view={organizationView} />
         <div className="flex flex-col gap-2">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">{picker}</div>
-            {candidates.type === "items" || canShareWithMatter ? (
+            {candidates.type === "items" && selectedUserId !== null ? (
               <ShareRoleSelect
                 disabled={busy}
                 label={t("chat.share.newShareRole")}
@@ -351,12 +408,10 @@ const ChatThreadShareDialogBody = ({
                 role={newShareRole}
               />
             ) : null}
-            {candidates.type === "items" ? (
+            {candidates.type === "items" && selectedUserId !== null ? (
               <Button
-                disabled={selectedUserId === null || busy}
-                disabledReason={
-                  busy ? t("chat.share.sharing") : t("chat.share.selectPerson")
-                }
+                disabled={busy}
+                disabledReason={t("chat.share.sharing")}
                 size={inviteControlSize}
                 onClick={addSelectedMember}
               >
@@ -370,31 +425,29 @@ const ChatThreadShareDialogBody = ({
             </p>
           )}
         </div>
-        {canShareWithMatter ? (
+        {sharesQuery.isError && (
           <Button
-            className="self-start"
-            disabled={busy}
-            disabledReason={t("chat.share.sharing")}
-            onClick={() => requestShare({ type: "matter", role: newShareRole })}
             variant="outline"
+            onClick={() =>
+              detached(sharesQuery.refetch(), "chat-thread-share-dialog.retry")
+            }
           >
-            <UsersIcon />
-            {t("chat.share.shareWithMatter")}
+            {t("common.tryAgain")}
           </Button>
-        ) : null}
-        <section className="flex flex-col">
-          <Heading level={3} tone="muted" variant="label">
-            {t("chat.share.whoHasAccess")}
-          </Heading>
-          <ShareAccessList
-            organizationMembers={organizationMembers}
-            onRemove={removeAccess}
-            onRoleChange={changeRole}
-            owner={{ image: user.image ?? null, name: user.name ?? user.email }}
-            removing={busy}
-            sharesView={sharesView}
-          />
-        </section>
+        )}
+        <ShareAccessList
+          onMatter={isMatterChat ? (role) => checkMatter(role) : undefined}
+          directoryReady={
+            organizationView.type === "items" &&
+            organizationView.refetchError === undefined
+          }
+          organizationMembers={organizationMembers}
+          onRemove={removeAccess}
+          onRoleChange={changeRole}
+          owner={{ image: user.image ?? null, name: user.name ?? user.email }}
+          removing={busy}
+          sharesView={sharesView}
+        />
       </DialogPanel>
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>
@@ -406,7 +459,9 @@ const ChatThreadShareDialogBody = ({
 };
 
 type ShareAccessListProps = {
+  onMatter: ((role: ChatThreadParticipantRole) => void) | undefined;
   sharesView: QueryView<ChatThreadShares, Error>;
+  directoryReady: boolean;
   organizationMembers: Parameters<typeof shareAccessRows>[1];
   owner: { name: string; image: string | null };
   removing: boolean;
@@ -420,126 +475,313 @@ const AVATAR_CLASS = MATTER_INFO_ICON_SLOT_CLASS;
 const ShareAccessList = ({
   sharesView,
   organizationMembers,
+  directoryReady,
   owner,
   removing,
   onRemove,
   onRoleChange,
+  onMatter,
 }: ShareAccessListProps) => {
   const t = useTranslations();
-  const ownerRow = (
-    <li className={ROW_CLASS}>
-      <UserIdentity
-        avatarClassName={AVATAR_CLASS}
-        className="min-w-0 flex-1"
-        image={owner.image}
-        name={owner.name}
-        nameClassName="text-sm"
-      />
-      <span className="text-muted-foreground ms-auto text-xs">
-        {t("organization.roles.owner")}
-      </span>
-    </li>
-  );
-  switch (sharesView.type) {
-    case "pending":
-      return (
-        <ul aria-busy="true">
-          {ownerRow}
+  if (sharesView.type === "pending") {
+    return <Skeleton className="h-8 w-full" />;
+  }
+  if (sharesView.type !== "items") {
+    return <QueryViewFeedback view={sharesView} />;
+  }
+  const shares = sharesView.items;
+  const rows = shareAccessRows(shares, organizationMembers);
+  const matters = shares.requiredMatters;
+  const single =
+    totalMatters(matters) === 1 ? matters.visible.at(0) : undefined;
+  const everyone =
+    totalMatters(matters) > 1
+      ? t("chat.share.everyoneInMatters")
+      : t("chat.share.everyoneInMatter");
+  const matterRow = rows.find((row) => row.type === "matter");
+  const needsEmail = (row: Extract<ShareAccessRow, { type: "member" }>) =>
+    !directoryReady ||
+    !organizationMembers.some(
+      (person) => person.userId === row.userId && person.user.name === row.name,
+    ) ||
+    organizationMembers.some(
+      (person) => person.userId !== row.userId && person.user.name === row.name,
+    ) ||
+    rows.some(
+      (other) =>
+        other.type === "member" &&
+        other.userId !== row.userId &&
+        other.name === row.name,
+    );
+  return (
+    <>
+      <QueryViewFeedback view={sharesView} />
+      <ul className="divide-y">
+        {onMatter && (
           <li className={ROW_CLASS}>
-            <span className="sr-only" role="status">
-              {t("common.loading")}
-            </span>
-            <Skeleton className="size-7 shrink-0 rounded-full" />
-            <Skeleton className="h-3.5 w-40" />
+            {single ? (
+              <MatterIcon className={AVATAR_CLASS} matter={single} />
+            ) : (
+              <MatterIcon variant="none" className={AVATAR_CLASS} />
+            )}
+            <span className="min-w-0 flex-1 text-sm">{everyone}</span>
+            <ShareRoleSelect
+              disabled={removing}
+              size={CONTROL_SIZE.sm}
+              label={
+                totalMatters(matters) > 1
+                  ? t("chat.share.roleFor", { name: everyone })
+                  : t("chat.share.roleForMatter")
+              }
+              role={matterRow?.role ?? null}
+              onChange={onMatter}
+              onRemove={matterRow ? () => onRemove(matterRow) : undefined}
+            />
           </li>
-        </ul>
-      );
-    case "error":
-      return <QueryViewFeedback view={sharesView} />;
-    case "empty":
-    case "items": {
-      const rows =
-        sharesView.type === "items"
-          ? shareAccessRows(sharesView.items, organizationMembers)
-          : [];
-      return (
-        <>
-          <QueryViewFeedback view={sharesView} />
-          <ul>
-            {ownerRow}
-            {rows.map((row) => (
-              <li
-                className={ROW_CLASS}
-                key={row.type === "member" ? row.userId : "matter"}
-              >
-                {row.type === "member" ? (
-                  <UserIdentity
-                    avatarClassName={AVATAR_CLASS}
-                    className="min-w-0 flex-1"
-                    image={row.image}
-                    name={row.name}
-                    nameClassName="text-sm"
-                    secondaryClassName="text-xs"
-                    secondaryText={row.email}
-                  />
-                ) : (
-                  <span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        MATTER_INFO_ICON_SLOT_CLASS,
-                        "bg-muted text-muted-foreground rounded-full",
-                      )}
-                    >
-                      <UsersIcon className="size-3.5" />
-                    </span>
-                    {t("chat.share.everyoneInMatter")}
-                  </span>
-                )}
+        )}
+        <li className={ROW_CLASS}>
+          <UserIdentity
+            avatarClassName={AVATAR_CLASS}
+            className="min-w-0 flex-1"
+            image={owner.image}
+            name={owner.name}
+            nameClassName="text-sm"
+          />
+          <span className="text-muted-foreground ms-auto text-xs">
+            {t("organization.roles.owner")}
+          </span>
+        </li>
+        {rows.map(
+          (row) =>
+            row.type === "member" && (
+              <li className={ROW_CLASS} key={row.userId}>
+                <UserIdentity
+                  avatarClassName={AVATAR_CLASS}
+                  className="min-w-0 flex-1"
+                  image={row.image}
+                  name={row.name}
+                  nameClassName="text-sm"
+                  secondaryClassName="text-xs"
+                  secondaryText={needsEmail(row) ? row.email : null}
+                />
                 <ShareRoleSelect
                   disabled={removing}
                   size={CONTROL_SIZE.sm}
-                  label={
-                    row.type === "member"
-                      ? t("chat.share.roleFor", { name: row.name })
-                      : t("chat.share.roleForMatter")
-                  }
-                  onChange={(role) => {
-                    if (role !== row.role) {
-                      onRoleChange(row, role);
-                    }
-                  }}
+                  label={t("chat.share.roleFor", {
+                    name: needsEmail(row) ? row.email : row.name,
+                  })}
+                  onChange={(role) => onRoleChange(row, role)}
                   role={row.role}
+                  onRemove={() => onRemove(row)}
                 />
-                <Button
-                  aria-label={
-                    row.type === "member"
-                      ? t("chat.share.removeAccessFor", { name: row.name })
-                      : t("chat.share.stopSharingWithMatter")
-                  }
-                  disabled={removing}
-                  disabledReason={t("common.removing")}
-                  onClick={() => onRemove(row)}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <TrashIcon className="size-3.5" />
-                </Button>
               </li>
-            ))}
-          </ul>
-          {rows.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              {t("chat.share.onlyYou")}
-            </p>
-          ) : null}
-        </>
-      );
+            ),
+        )}
+      </ul>
+      {rows.length === 0 && (
+        <p className="text-muted-foreground text-sm">
+          {t("chat.share.onlyYou")}
+        </p>
+      )}
+    </>
+  );
+};
+
+type RequiredMatters = ChatThreadShares["requiredMatters"];
+
+const totalMatters = (matters: RequiredMatters | undefined) =>
+  matters === undefined ? 0 : matters.visible.length + matters.unavailableCount;
+
+const sameAudience = (
+  left: RequiredMatters | undefined,
+  right: RequiredMatters | undefined,
+) =>
+  left === right ||
+  (left !== undefined &&
+    right !== undefined &&
+    left.unavailableCount === right.unavailableCount &&
+    left.visible.length === right.visible.length &&
+    left.visible.every(
+      ({ id, name }, index) =>
+        id === right.visible.at(index)?.id &&
+        name === right.visible.at(index)?.name,
+    ));
+
+type ConfirmationState =
+  | { type: "loading" }
+  | {
+      type: "error";
+      message: string;
+      last: { matters: RequiredMatters | undefined } | undefined;
     }
-    default:
-      sharesView satisfies never;
-      return panic("Unhandled thread shares state");
+  | { type: "ready"; matters: RequiredMatters | undefined; changed: boolean };
+
+const useMatterConfirmation = ({
+  open,
+  threadRef,
+  busy,
+  refetch,
+  share,
+  setPendingFirstShare,
+  setRefusal,
+}: {
+  open: boolean;
+  threadRef: ChatThreadRef;
+  busy: boolean;
+  refetch: () => Promise<QueryObserverResult<ChatThreadShares>>;
+  share: (change: PendingFirstShare) => void;
+  setPendingFirstShare: (change: PendingFirstShare) => void;
+  setRefusal: (value: null) => void;
+}) => {
+  const t = useTranslations();
+  const [confirmation, setConfirmation] = useState<ConfirmationState>({
+    type: "loading",
+  });
+  const visit = useAsyncOwner(open ? threadRef.threadId : null);
+  const check = useSingleFlight(visit);
+  const checkMatter = (
+    role: ChatThreadParticipantRole,
+    previous?: ConfirmationState,
+  ) => {
+    if (threadRef.scope !== "workspace" || busy || check.isPending()) {
+      return;
+    }
+    setRefusal(null);
+    setPendingFirstShare({ type: "matter", role });
+    if (previous?.type !== "ready") {
+      setConfirmation({ type: "loading" });
+    }
+    detached(
+      check.run(async () => {
+        const result = await refetch();
+        if (!visit.isCurrent()) {
+          return;
+        }
+        if (!result.isSuccess) {
+          let last;
+          if (previous?.type === "ready") {
+            last = previous;
+          }
+          if (previous?.type === "error") {
+            last = previous.last;
+          }
+          setConfirmation({
+            type: "error",
+            last,
+            message: userErrorFromThrown(
+              result.error,
+              t("chat.share.mattersFailed"),
+            ),
+          });
+          return;
+        }
+        // A server from before the required-matters rollout omits the field.
+        const matters = result.data.requiredMatters;
+        if (
+          previous?.type === "ready" &&
+          sameAudience(previous.matters, matters)
+        ) {
+          share({ type: "matter", role });
+          return;
+        }
+        setConfirmation({
+          type: "ready",
+          matters,
+          changed:
+            previous?.type === "ready" ||
+            (previous?.type === "error" &&
+              previous.last !== undefined &&
+              !sameAudience(previous.last.matters, matters)),
+        });
+      }),
+      "chat-thread-share-dialog.check-matters",
+    );
+  };
+
+  return { checkMatter, confirmation, checking: check.pending };
+};
+
+const MatterConfirmation = ({
+  state,
+  busy,
+  role,
+  onConfirm,
+  onBack,
+}: {
+  state: ConfirmationState;
+  busy: boolean;
+  role: ChatThreadParticipantRole;
+  onConfirm: () => void;
+  onBack: () => void;
+}) => {
+  const t = useTranslations();
+  const matters = state.type === "ready" ? state.matters : undefined;
+  const total = totalMatters(matters);
+  const cowork = role === CHAT_THREAD_PARTICIPANT_ROLE.cowork;
+  let description = cowork
+    ? t("chat.share.confirmMattersCowork")
+    : t("chat.share.confirmMatters");
+  if (total === 0) {
+    description = cowork
+      ? t("chat.share.confirmAllMattersCowork")
+      : t("chat.share.confirmAllMatters");
+  } else if (total === 1 && matters?.unavailableCount === 0) {
+    description = cowork
+      ? t("chat.share.confirmMatterCowork")
+      : t("chat.share.confirmMatter");
   }
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t("chat.share.confirmTitle")}</DialogTitle>
+        {state.type === "ready" && (
+          <DialogDescription>{description}</DialogDescription>
+        )}
+      </DialogHeader>
+      <DialogPanel className="flex flex-col gap-2">
+        {state.type === "loading" && <Skeleton className="h-8 w-full" />}
+        {state.type === "error" && <p role="alert">{state.message}</p>}
+        {state.type === "ready" && (
+          <>
+            {state.changed && (
+              <p role="alert">{t("chat.share.mattersChanged")}</p>
+            )}
+            {matters?.visible.map((matter) => (
+              <div
+                key={matter.id}
+                className="flex items-center gap-2 text-start text-sm"
+              >
+                <MatterIcon className={AVATAR_CLASS} matter={matter} />
+                <bdi>{matter.name}</bdi>
+              </div>
+            ))}
+            {matters !== undefined && matters.unavailableCount > 0 && (
+              <p className="text-muted-foreground text-sm">
+                {t("chat.share.unavailableMatters", {
+                  count: matters.unavailableCount,
+                })}
+              </p>
+            )}
+          </>
+        )}
+      </DialogPanel>
+      <DialogFooter>
+        <Button
+          disabled={busy}
+          disabledReason={t("chat.share.sharing")}
+          onClick={onBack}
+          variant="outline"
+        >
+          {t("common.back")}
+        </Button>
+        <Button loading={busy || state.type === "loading"} onClick={onConfirm}>
+          {state.type === "error"
+            ? t("common.tryAgain")
+            : t("chat.share.action")}
+        </Button>
+      </DialogFooter>
+    </>
+  );
 };
 
 const ROLE_LABEL_KEYS = {
@@ -569,9 +811,11 @@ const ShareRoleSelect = ({
   label,
   disabled,
   onChange,
+  onRemove,
 }: {
+  onRemove?: (() => void) | undefined;
   size: ControlSize;
-  role: ChatThreadParticipantRole;
+  role: ChatThreadParticipantRole | null;
   label: string;
   disabled: boolean;
   onChange: (role: ChatThreadParticipantRole) => void;
@@ -581,14 +825,20 @@ const ShareRoleSelect = ({
     <Select
       disabled={disabled}
       onValueChange={(value) => {
-        if (isShareRole(value)) {
+        if (value === "remove") {
+          onRemove?.();
+          return;
+        }
+        if (isShareRole(value) && value !== role) {
           onChange(value);
         }
       }}
-      value={role}
+      value={role ?? "none"}
     >
       <SelectTrigger aria-label={label} className="w-28 shrink-0" size={size}>
-        <SelectValue>{t(ROLE_LABEL_KEYS[role].label)}</SelectValue>
+        <SelectValue>
+          {role === null ? t("tasks.noAccess") : t(ROLE_LABEL_KEYS[role].label)}
+        </SelectValue>
       </SelectTrigger>
       <SelectPopup alignItemWithTrigger={false} className="min-w-64">
         {CHAT_THREAD_PARTICIPANT_ROLES.map((value) => (
@@ -605,6 +855,11 @@ const ShareRoleSelect = ({
             </div>
           </SelectItem>
         ))}
+        {onRemove && (
+          <SelectItem value="remove" label={t("common.removeAccess")}>
+            <span className="text-destructive">{t("common.removeAccess")}</span>
+          </SelectItem>
+        )}
       </SelectPopup>
     </Select>
   );

@@ -209,7 +209,7 @@ test("remediation commits use the shared signed action and app identity", () => 
     "Hold quarantined remediation for publisher review",
   );
   expect(hold.if).toBe(
-    "steps.remediation.outputs.changed == 'true' && steps.remediation.outputs.quarantined == 'true'",
+    "steps.remediation.outputs.changed == 'true' && steps.remediation.outputs.quarantined == 'true' && steps.decision.outputs.outcome != 'queued'",
   );
   expect(hold.env?.["GH_TOKEN"]).toBe(
     githubExpression("steps.app-token.outputs.token"),

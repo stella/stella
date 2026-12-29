@@ -86,7 +86,7 @@ const READS = [
   ],
   [
     "the connected apps",
-    connectedAppsOptions(userId),
+    connectedAppsOptions(organizationId, userId),
     [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
   ],
   [

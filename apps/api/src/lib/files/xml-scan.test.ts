@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { SaxesParser } from "saxes";
 
 import { assertProperty } from "@stll/property-testing";
@@ -127,12 +127,12 @@ test("reports incomplete non-element markup", () => {
   }
 });
 
-test("matches a reference parser with generated non-element markup", () => {
+test("matches a reference parser with generated non-element markup", async () => {
   const markup = fc.constantFrom(
     "<!-- <p>open</p> </p> -->",
     "<![CDATA[ <p>open</p> </p> ]]>",
   );
-  assertProperty(
+  await assertProperty(
     "matches a reference parser with generated non-element markup",
     fc.property(
       fc.array(markup, { maxLength: 8 }),
@@ -154,8 +154,8 @@ test("matches a reference parser with generated non-element markup", () => {
   );
 });
 
-test("matches a reference parser for generated nested documents", () => {
-  assertProperty(
+test("matches a reference parser for generated nested documents", async () => {
+  await assertProperty(
     "matches a reference parser for generated nested documents",
     fc.property(
       fc.array(fc.integer({ min: 1, max: 8 }), {
@@ -186,8 +186,8 @@ test("matches a reference parser for generated nested documents", () => {
   );
 });
 
-test("matches a regular-expression reference for well-formed flat elements", () => {
-  assertProperty(
+test("matches a regular-expression reference for well-formed flat elements", async () => {
+  await assertProperty(
     "matches a regular-expression reference for well-formed flat elements",
     fc.property(
       fc.array(
@@ -285,7 +285,7 @@ test("keeps the attributes of a self-closing element when filling it", () => {
   );
 });
 
-test("matches the XML oracle across generated qualified names and name-prefix siblings", () => {
+test("matches the XML oracle across generated qualified names and name-prefix siblings", async () => {
   const start = fc.constantFrom("a", "Z", "_", "é", "Δ", "項");
   const rest = fc.array(
     fc.constantFrom("a", "Z", "0", "_", "-", ".", "é", "Δ", "項"),
@@ -298,7 +298,7 @@ test("matches the XML oracle across generated qualified names and name-prefix si
     name,
     fc.tuple(name, name).map(([prefix, local]) => `${prefix}:${local}`),
   );
-  assertProperty(
+  await assertProperty(
     "matches the XML oracle across generated qualified names and name-prefix siblings",
     fc.property(
       qualifiedName,

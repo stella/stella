@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { PluggableList } from "unified";
 
 import { assertProperty } from "@stll/property-testing";
@@ -494,46 +494,43 @@ const mountStream = async (
 };
 
 const settlesToWholeAnswer = (options: RenderOptions) =>
-  fc.asyncProperty(
-    streamedChatAnswerArbitrary,
-    async ({ answer, prefixes }) => {
-      // While the turn runs the chat marks the answer as animating.
-      const streaming = { ...options, isAnimating: true };
-      const view = await mountStream(prefixes, streaming, (root, prefix) => {
-        expect({ prefix, active: activeContent(root) }).toEqual({
-          prefix,
-          active: [],
-        });
-        expect(duplicateIds(root, prefix)).toEqual([]);
-        expect({ prefix, names: unscopedNames(root) }).toEqual({
-          prefix,
-          names: [],
-        });
+  fc.property(streamedChatAnswerArbitrary, async ({ answer, prefixes }) => {
+    // While the turn runs the chat marks the answer as animating.
+    const streaming = { ...options, isAnimating: true };
+    const view = await mountStream(prefixes, streaming, (root, prefix) => {
+      expect({ prefix, active: activeContent(root) }).toEqual({
+        prefix,
+        active: [],
       });
-      // DOM equality ignores the order React added attributes in earlier frames.
-      expect(view.root.isEqualNode(await renderedTree(answer, streaming))).toBe(
-        true,
-      );
-      // The chat settles a finished turn by switching to source offsets;
-      // the settled frame is the one a reload of the thread shows.
-      const settled = { ...options, sourceOffsets: true };
-      await view.update(answer, settled);
-      expect(view.root.isEqualNode(await renderedTree(answer, settled))).toBe(
-        true,
-      );
-      expect(activeContent(view.root)).toEqual([]);
-      expect(unscopedNames(view.root)).toEqual([]);
-      expect(brokenFragments(view.root)).toEqual([]);
-      await view.unmount();
-    },
-  );
+      expect(duplicateIds(root, prefix)).toEqual([]);
+      expect({ prefix, names: unscopedNames(root) }).toEqual({
+        prefix,
+        names: [],
+      });
+    });
+    // DOM equality ignores the order React added attributes in earlier frames.
+    expect(view.root.isEqualNode(await renderedTree(answer, streaming))).toBe(
+      true,
+    );
+    // The chat settles a finished turn by switching to source offsets;
+    // the settled frame is the one a reload of the thread shows.
+    const settled = { ...options, sourceOffsets: true };
+    await view.update(answer, settled);
+    expect(view.root.isEqualNode(await renderedTree(answer, settled))).toBe(
+      true,
+    );
+    expect(activeContent(view.root)).toEqual([]);
+    expect(unscopedNames(view.root)).toEqual([]);
+    expect(brokenFragments(view.root)).toEqual([]);
+    await view.unmount();
+  });
 
 /**
  * Restorations can arrive after the text (server metadata): the mounted answer
  * must pick up the new plugin set, not keep the old.
  */
 const picksUpLateRestoration = (options: RenderOptions) =>
-  fc.asyncProperty(chatAnswerArbitrary, async (answer) => {
+  fc.property(chatAnswerArbitrary, async (answer) => {
     const view = await mountAnswer(answer, { ...options, isAnimating: true });
     const settled = { ...options, sourceOffsets: true };
     await view.update(answer, settled);
@@ -581,7 +578,7 @@ describe("streamed chat answers", () => {
   test("an unmatched restoration leaves the whole answer unchanged", async () => {
     await assertProperty(
       "an unmatched restoration leaves the whole answer unchanged",
-      fc.asyncProperty(chatAnswerArbitrary, async (answer) => {
+      fc.property(chatAnswerArbitrary, async (answer) => {
         const anonymized = await renderedTree(answer, {
           rehypePlugins: ANON_PLUGINS,
         });
@@ -626,7 +623,7 @@ describe("streamed chat answers", () => {
   test("a code block keeps every line it was written with", async () => {
     await assertProperty(
       "a code block keeps every line it was written with",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("```", "````", "~~~"),
         fc.constantFrom("", "js", "py"),
         // The last line has text: how a block ends is not the subject here.
@@ -762,7 +759,7 @@ describe("streamed chat answers", () => {
   test("text after raw HTML stays in the answer", async () => {
     await assertProperty(
       "text after raw HTML stays in the answer",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("<script>alert(1)</script>", "<div>first</div>"),
         fc.constantFrom(" ", "\n"),
         // Read the same as HTML text and as Markdown.
@@ -937,7 +934,7 @@ describe("answer link ids", () => {
   test("a streamed answer and its reload give every link the same ids", async () => {
     await assertProperty(
       "a streamed answer and its reload give every link the same ids",
-      fc.asyncProperty(
+      fc.property(
         withStreamCuts(linkedAnswerArbitrary),
         async ({ answer, prefixes }) => {
           const streaming = { isAnimating: true };
@@ -971,7 +968,7 @@ describe("answer link ids", () => {
   test("two settled answers on one page keep their own link ids", async () => {
     await assertProperty(
       "two settled answers on one page keep their own link ids",
-      fc.asyncProperty(
+      fc.property(
         fc
           .tuple(linkedAnswerArbitrary, linkedAnswerArbitrary)
           .filter(([answer, other]) => answer !== other),
@@ -1015,7 +1012,7 @@ describe("block spacing while an answer streams", () => {
   test("every streamed block takes the gap a settled block takes", async () => {
     await assertProperty(
       "every streamed block takes the gap a settled block takes",
-      fc.asyncProperty(streamedChatAnswerArbitrary, async ({ prefixes }) => {
+      fc.property(streamedChatAnswerArbitrary, async ({ prefixes }) => {
         const view = await mountStream(
           prefixes,
           { isAnimating: true },

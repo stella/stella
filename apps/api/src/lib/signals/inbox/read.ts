@@ -34,6 +34,8 @@ import {
   inboxItems,
 } from "@/api/lib/signals/inbox/items";
 import type { InboxReader } from "@/api/lib/signals/inbox/items";
+import { isInboxItem } from "@/api/lib/signals/inbox/marks";
+import type { InboxItemRef } from "@/api/lib/signals/inbox/marks";
 import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 
@@ -50,9 +52,82 @@ const NEWEST_FIRST = {
   [INBOX_LIST.DONE]: true,
 } as const satisfies Record<InboxList, boolean>;
 
-type ReadInboxPageOptions = {
-  view: InboxList;
-  reader: InboxReader;
+type InboxViewOptions = { view: InboxList; reader: InboxReader };
+
+/** The rows of a view, each with its matter, to narrow and order. */
+const selectRows = (
+  tx: Pick<Transaction, "select">,
+  { view, reader }: InboxViewOptions,
+) =>
+  tx
+    .select({
+      ...INBOX_ITEM_COLUMNS,
+      snoozedUntil:
+        view === INBOX_LIST.LATER
+          ? sql<
+              string | null
+            >`to_char(item.snoozed_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
+          : sql<null>`NULL`,
+      cancelled:
+        view === INBOX_LIST.DONE
+          ? sql<boolean>`item.cancelled`
+          : sql<boolean>`false`,
+      restoreStatus:
+        view === INBOX_LIST.DONE
+          ? sql<
+              "open" | "in_progress" | "in_review" | null
+            >`item.restore_status`
+          : sql<null>`NULL`,
+      matterName: workspaces.name,
+      matterColor: workspaces.color,
+    })
+    .from(inboxItems(view, reader))
+    .leftJoin(workspaces, eq(workspaces.id, INBOX_ITEM_COLUMNS.workspaceId));
+
+type InboxRow = Awaited<ReturnType<typeof selectRows>>[number];
+
+/** Adds the people each row names and what its reader can do about it. */
+const describeRows = async (
+  tx: Pick<Transaction, "select" | "selectDistinctOn">,
+  { view, reader }: InboxViewOptions,
+  rows: readonly InboxRow[],
+) => {
+  const { governedWorkflow } = deployedTaskFeatures();
+  const people = await readHolders(tx, reader.organizationId, rows);
+  return rows.map(({ sortKey: _, passedOnBy, ...item }) => ({
+    ...item,
+    taskAction:
+      item.type === INBOX_ITEM_TYPE.TASK &&
+      item.finishable &&
+      view === INBOX_LIST.NEEDS_YOU
+        ? taskAction(
+            governedWorkflow,
+            people.owners.get(item.id),
+            reader.userId,
+          )
+        : null,
+    passedOnBy:
+      passedOnBy === null ? null : (people.names.get(passedOnBy) ?? null),
+    askedBy: nameOf(people, people.askers.get(item.id)),
+    with: nameOf(people, people.holders.get(item.id)),
+  }));
+};
+
+type ReadInboxItemOptions = InboxViewOptions & { item: InboxItemRef };
+
+/** One item as its view lists it; null when the view does not hold it. */
+export const readInboxItem = async (
+  tx: Pick<Transaction, "select" | "selectDistinctOn">,
+  { view, reader, item }: ReadInboxItemOptions,
+) => {
+  const rows = await selectRows(tx, { view, reader })
+    .where(isInboxItem(item))
+    .limit(1);
+  const [found] = await describeRows(tx, { view, reader }, rows);
+  return found ?? null;
+};
+
+type ReadInboxPageOptions = InboxViewOptions & {
   limit: number;
   cursor: string | undefined;
 };
@@ -77,30 +152,7 @@ export const readInboxPage = async (
   }
   const { sortKey, id } = INBOX_ITEM_COLUMNS;
   const direction = NEWEST_FIRST[view] ? desc : asc;
-  const rows = await tx
-    .select({
-      ...INBOX_ITEM_COLUMNS,
-      snoozedUntil:
-        view === INBOX_LIST.LATER
-          ? sql<
-              string | null
-            >`to_char(item.snoozed_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
-          : sql<null>`NULL`,
-      cancelled:
-        view === INBOX_LIST.DONE
-          ? sql<boolean>`item.cancelled`
-          : sql<boolean>`false`,
-      restoreStatus:
-        view === INBOX_LIST.DONE
-          ? sql<
-              "open" | "in_progress" | "in_review" | null
-            >`item.restore_status`
-          : sql<null>`NULL`,
-      matterName: workspaces.name,
-      matterColor: workspaces.color,
-    })
-    .from(inboxItems(view, reader))
-    .leftJoin(workspaces, eq(workspaces.id, INBOX_ITEM_COLUMNS.workspaceId))
+  const rows = await selectRows(tx, { view, reader })
     .where(
       after === null
         ? undefined
@@ -113,27 +165,9 @@ export const readInboxPage = async (
     limit,
     cursorForItem: (item) => encodePaginationCursor([item.sortKey, item.id]),
   });
-  const { governedWorkflow } = deployedTaskFeatures();
-  const people = await readHolders(tx, reader.organizationId, page.items);
   return Result.ok({
     ...page,
-    items: page.items.map(({ sortKey: _, passedOnBy, ...item }) => ({
-      ...item,
-      taskAction:
-        item.type === INBOX_ITEM_TYPE.TASK &&
-        item.finishable &&
-        view === INBOX_LIST.NEEDS_YOU
-          ? taskAction(
-              governedWorkflow,
-              people.owners.get(item.id),
-              reader.userId,
-            )
-          : null,
-      passedOnBy:
-        passedOnBy === null ? null : (people.names.get(passedOnBy) ?? null),
-      askedBy: nameOf(people, people.askers.get(item.id)),
-      with: nameOf(people, people.holders.get(item.id)),
-    })),
+    items: await describeRows(tx, { view, reader }, page.items),
   });
 };
 

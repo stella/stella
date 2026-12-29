@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import { RESOURCE_TYPE, resourceRef, toResourceName } from "@stll/api-contract";
@@ -26,7 +27,18 @@ import {
 } from "@/api/tests/helpers/mock-root-db";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
-const { scopedDb } = createScopedDbMock(rootDbTestDouble);
+/** Each parse of the typed text, answered here and kept out of the reads. */
+let typedTextParses = 0;
+const { scopedDb } = createScopedDbMock({
+  ...rootDbTestDouble,
+  execute: async (statement: SQL) => {
+    if (new PgDialect().sqlToQuery(statement).sql.includes(" AS candidate")) {
+      typedTextParses += 1;
+      return [{ match: "'typed':*", candidate: "'typed':*" }];
+    }
+    return await rootDbExecuteMock(statement);
+  },
+});
 type SearchQuery = Parameters<typeof searchGlobalWithDatabase>[0];
 // A browser session's search unless a test passes an access token's scopes.
 const searchGlobal = async (
@@ -60,6 +72,7 @@ const entityResourceName = (entityId: string) =>
 describe("global search SQL scope", () => {
   beforeEach(() => {
     clearRootDbMocks();
+    typedTextParses = 0;
   });
 
   test.each([undefined, {}, { version: 2, slots: {} }])(
@@ -347,16 +360,15 @@ describe("global search SQL scope", () => {
 
     for (const { source, compiled } of sourceQueries) {
       expect(compiled.sql).toContain(source.idSql);
-      expect(compiled.sql).toContain('COLLATE "C" <');
+      expect(compiled.sql).toMatch(/COLLATE "C"\)\s+< \(/u);
       expect(compiled.params).toContain(0.75);
       expect(sourcePageLimit(compiled)).toBe(4);
     }
 
     const matterQuery = sourceQueries.at(1)?.compiled;
-    // One boost parameter is in the selected score; each cursor OR branch
-    // repeats that same score expression for the keyset boundary.
+    // One boost parameter is in the selected score, one in the page's boundary.
     expect(matterQuery?.params.filter((param) => param === 0.15)).toHaveLength(
-      3,
+      2,
     );
     const chatQuery = compiledQueries.find(({ sql }) =>
       sql.includes("FROM chat_thread_search_documents cst"),
@@ -671,5 +683,7 @@ describe("global search SQL scope", () => {
       ...hitsOnly,
       ...aggregationsOnly,
     });
+    // The page, its counts and its facets share one parse.
+    expect(typedTextParses).toBe(3);
   });
 });

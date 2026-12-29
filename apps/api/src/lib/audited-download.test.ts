@@ -191,7 +191,7 @@ describe("signed content delivery", () => {
       signDownload: async () => await Promise.reject(failure),
     });
 
-    expect(outcome).toMatchObject({ error: failure });
+    expect(outcome).toEqual(expect.objectContaining({ error: failure }));
     expect(history).toEqual([]);
   });
 });

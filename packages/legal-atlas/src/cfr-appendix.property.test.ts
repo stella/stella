@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -86,8 +86,8 @@ const target: fc.Arbitrary<CfrAppendixTarget> = fc.oneof(
 describe("CFR appendix identifier properties", () => {
   test(
     "a target composes an identifier that reads back to it",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a target composes an identifier that reads back to it",
         fc.property(target, (cited) => {
           expect(isCfrAppendixTarget(cited)).toBe(true);
@@ -111,8 +111,8 @@ describe("CFR appendix identifier properties", () => {
 
   test(
     "any identifier reads to nothing or to a target that composes it",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "any identifier reads to nothing or to a target that composes it",
         fc.property(
           title,

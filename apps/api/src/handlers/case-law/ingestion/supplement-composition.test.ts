@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_DOCUMENT_ROLE } from "@stll/api-contract/decision-document-role";
 import { PL_COURTS_RULING_DECISION_TYPES } from "@stll/case-law-adapters/pl-courts";
@@ -69,8 +69,8 @@ const selectedId = (
   selection.type === "judgment" ? selection.judgment.id : selection.type;
 
 describe("the ruling written reasons belong to", () => {
-  test("is always a ruling of a target type dated no later than the reasons", () => {
-    assertProperty(
+  test("is always a ruling of a target type dated no later than the reasons", async () => {
+    await assertProperty(
       "is always a ruling of a target type dated no later than the reasons",
       fc.property(targetArbitrary, rulingsArbitrary, (target, candidates) => {
         const selection = selectSupplementJudgment({ target, candidates });
@@ -85,8 +85,8 @@ describe("the ruling written reasons belong to", () => {
     );
   });
 
-  test("is the latest eligible ruling, and a tie or an undated rival is never guessed", () => {
-    assertProperty(
+  test("is the latest eligible ruling, and a tie or an undated rival is never guessed", async () => {
+    await assertProperty(
       "is the latest eligible ruling, and a tie or an undated rival is never guessed",
       fc.property(targetArbitrary, rulingsArbitrary, (target, candidates) => {
         const selection = selectSupplementJudgment({ target, candidates });
@@ -116,8 +116,8 @@ describe("the ruling written reasons belong to", () => {
     );
   });
 
-  test("does not depend on the order the docket's rulings are read in", () => {
-    assertProperty(
+  test("does not depend on the order the docket's rulings are read in", async () => {
+    await assertProperty(
       "does not depend on the order the docket's rulings are read in",
       fc.property(
         targetArbitrary,

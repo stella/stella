@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -38,8 +38,8 @@ describe("stripTrailingSubtitleCredits", () => {
     expect(stripTrailingSubtitleCredits(czech)).toBe(czech);
   });
 
-  test("is idempotent and never lengthens input", () => {
-    assertProperty(
+  test("is idempotent and never lengthens input", async () => {
+    await assertProperty(
       "is idempotent and never lengthens input",
       fc.property(fc.string({ maxLength: 200 }), (input) => {
         const once = stripTrailingSubtitleCredits(input);

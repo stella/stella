@@ -1490,6 +1490,8 @@ const TemplateGuidanceFacet = ({ templateId }: { templateId: string }) => {
     <>
       <QueryViewFeedback view={detailDataView} />
       <GuidanceFields
+        updatedAt={detail.updatedAt}
+        refresh={detailDataQuery.refetch}
         version={version}
         key={templateId}
         templateId={templateId}

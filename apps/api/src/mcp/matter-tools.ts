@@ -171,6 +171,7 @@ import {
   countryNormalization,
   cursorInput,
   nullAsAbsent,
+  plainObjectInput,
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
@@ -1208,7 +1209,7 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
     ),
     facility: v.optional(
       v.pipe(
-        registryFacilityFilterSchema,
+        plainObjectInput(registryFacilityFilterSchema),
         v.description(FACILITY_FILTER_DESCRIPTION),
       ),
     ),
@@ -1811,7 +1812,10 @@ const handleListTasksTool: TypedMcpToolHandler<
     );
   }
 
-  let tasks: ListedTask[] = listed.value.items.map((task) => ({ ...task }));
+  let tasks: ListedTask[] = listed.value.items.map(
+    // The version an update needs is in `detail.updatedAt`.
+    ({ updatedAt: _version, ...task }) => task,
+  );
   if (selection.full !== undefined) {
     // A full read answers the one task it names, or says it is not there.
     const found = fullReadPage(tasks, selection.full);
@@ -2637,6 +2641,7 @@ const handleDeleteTaskTool: TypedMcpToolHandler<
       safeDb: context.safeDb,
       organizationId: context.organizationId,
       workspaceId,
+      deletedByUserId: context.userId,
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
       body: { entityIds: [taskId] },
     }),

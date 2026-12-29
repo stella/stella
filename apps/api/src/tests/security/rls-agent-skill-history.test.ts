@@ -3,6 +3,7 @@ import { desc, eq, sql } from "drizzle-orm";
 
 import {
   agentSkillComments,
+  agentSkillGrants,
   agentSkillProposals,
   agentSkillRevisions,
   agentSkills,
@@ -202,7 +203,7 @@ describe("agent skill revision trigger", () => {
 });
 
 describe("agent skill history RLS", () => {
-  test("team skill history is visible to any org member and hidden from another org", async () => {
+  test("readers see the current revision, editors see discussion and other organizations see neither", async () => {
     const skillId = await insertSkill({
       organizationId: ids.orgA,
       scope: "team",
@@ -215,6 +216,15 @@ describe("agent skill history RLS", () => {
     }
     await insertProposal({ skillId, baseRevisionId: revision.id });
     await insertComment({ skillId, revisionId: revision.id });
+
+    await testDb.insert(agentSkillGrants).values({
+      organizationId: ids.orgA,
+      skillId,
+      granteeType: "user",
+      granteeUserId: ids.userA1,
+      tier: "edit",
+      createdBy: ids.userAdmin,
+    });
 
     for (const table of [
       agentSkillRevisions,
@@ -241,7 +251,7 @@ describe("agent skill history RLS", () => {
       );
 
       expect(countA1).toBe(1);
-      expect(countA2).toBe(1);
+      expect(countA2).toBe(table === agentSkillRevisions ? 1 : 0);
       expect(countB1).toBe(0);
     }
   });

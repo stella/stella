@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { hasReadableTranslationKey } from "@/api/lib/document-translation/deepl-credential";
 
 const config = {
   effect: "unverified",
@@ -48,7 +49,10 @@ const readDeepLAvailability = createSafeRootHandler(
     );
 
     return Result.ok({
-      configured: Boolean(row?.deeplApiKeyEncrypted && row.deeplApiKeyIv),
+      configured: await hasReadableTranslationKey(
+        session.activeOrganizationId,
+        row,
+      ),
     });
   },
 );

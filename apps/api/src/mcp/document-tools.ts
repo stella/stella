@@ -2551,6 +2551,7 @@ const handleDeleteDocumentTool: TypedMcpToolHandler<
       safeDb: context.safeDb,
       organizationId: context.organizationId,
       workspaceId,
+      deletedByUserId: context.userId,
       recordAuditEvent,
       body: { entityIds: [entityId] },
     }),

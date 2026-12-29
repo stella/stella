@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -87,8 +87,8 @@ describe("fold family (properties)", () => {
    */
   for (const [name, fold] of Object.entries(FOLDS)) {
     describe(name, () => {
-      test("is idempotent", () => {
-        assertProperty(
+      test("is idempotent", async () => {
+        await assertProperty(
           "is idempotent",
           fc.property(
             fold === arabicNormalize ? sqlMirrorText : text,
@@ -125,8 +125,8 @@ describe("offset-carrying folds (properties)", () => {
    * `arabicNormalize`. A disagreement in that state would paint a
    * highlight over the wrong word.
    */
-  test("the variants agree on NFKC-normalized input", () => {
-    assertProperty(
+  test("the variants agree on NFKC-normalized input", async () => {
+    await assertProperty(
       "the variants agree on NFKC-normalized input",
       fc.property(text, (value) => {
         const normalized = value.normalize("NFKC");
@@ -160,8 +160,8 @@ describe("offset-carrying folds (properties)", () => {
     expect(arabicNormalize("ﬁ")).toBe("fi");
   });
 
-  test("foldSearchMatchTextWithOffsets agrees with foldSearchMatchText", () => {
-    assertProperty(
+  test("foldSearchMatchTextWithOffsets agrees with foldSearchMatchText", async () => {
+    await assertProperty(
       "foldSearchMatchTextWithOffsets agrees with foldSearchMatchText",
       fc.property(text, (value) => {
         expect(foldSearchMatchTextWithOffsets(value).text).toBe(
@@ -177,8 +177,8 @@ describe("offset-carrying folds (properties)", () => {
    * the original. A range running backwards or past the end of the input
    * is an anchor that cannot be rendered.
    */
-  test("folded offsets stay inside the original and never run backwards", () => {
-    assertProperty(
+  test("folded offsets stay inside the original and never run backwards", async () => {
+    await assertProperty(
       "folded offsets stay inside the original and never run backwards",
       fc.property(text, (value) => {
         const { text: folded, originalRanges } =
@@ -208,8 +208,8 @@ describe("findSearchMatchRanges (properties)", () => {
    * highlight on the text that actually matched, across a fold that
    * changes string length (`ß` to `ss`, `ﬁ` to `fi`).
    */
-  test("every reported range folds to the query", () => {
-    assertProperty(
+  test("every reported range folds to the query", async () => {
+    await assertProperty(
       "every reported range folds to the query",
       fc.property(text, text, (content, query) => {
         // Mirror the trim the function applies to its own query, or the
@@ -228,8 +228,8 @@ describe("findSearchMatchRanges (properties)", () => {
   });
 
   /** Ranges are ordered and never overlap, so highlights cannot nest. */
-  test("reported ranges are ordered and disjoint", () => {
-    assertProperty(
+  test("reported ranges are ordered and disjoint", async () => {
+    await assertProperty(
       "reported ranges are ordered and disjoint",
       fc.property(text, text, (content, query) => {
         const ranges = findSearchMatchRanges(content, query);
@@ -246,8 +246,8 @@ describe("findSearchMatchRanges (properties)", () => {
   });
 
   /** A blank query matches nothing rather than everything. */
-  test("a whitespace-only query reports no ranges", () => {
-    assertProperty(
+  test("a whitespace-only query reports no ranges", async () => {
+    await assertProperty(
       "a whitespace-only query reports no ranges",
       fc.property(
         text,
@@ -262,8 +262,8 @@ describe("findSearchMatchRanges (properties)", () => {
 });
 
 describe("slug keys (properties)", () => {
-  test("are stable under repeated normalization within the budget", () => {
-    assertProperty(
+  test("are stable under repeated normalization within the budget", async () => {
+    await assertProperty(
       "are stable under repeated normalization within the budget",
       fc.property(
         text,
@@ -289,8 +289,8 @@ describe("slug keys (properties)", () => {
 });
 
 describe("search projection (properties)", () => {
-  test("finds generated needles and maps every occurrence to source content", () => {
-    assertProperty(
+  test("finds generated needles and maps every occurrence to source content", async () => {
+    await assertProperty(
       "finds generated needles and maps every occurrence to source content",
       fc.property(
         text,
@@ -330,8 +330,8 @@ describe("search projection (properties)", () => {
     );
   });
 
-  test("keeps ranges bounded for incomplete UTF-16 needles", () => {
-    assertProperty(
+  test("keeps ranges bounded for incomplete UTF-16 needles", async () => {
+    await assertProperty(
       "keeps ranges bounded for incomplete UTF-16 needles",
       fc.property(
         text,

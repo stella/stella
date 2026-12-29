@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import { assertProperty } from "@stll/property-testing";
@@ -138,10 +138,10 @@ describe("CMS signature files", () => {
     expect(parsed.isErr() && parsed.error.reason).toBe("not_signature");
   });
 
-  test("never claims bytes that are not SignedData", () => {
+  test("never claims bytes that are not SignedData", async () => {
     // A leading SEQUENCE tag sends the bytes down the DER path; the rest go
     // through the PEM and base64 path.
-    assertProperty(
+    await assertProperty(
       "never claims bytes that are not SignedData",
       fc.property(
         fc.boolean(),

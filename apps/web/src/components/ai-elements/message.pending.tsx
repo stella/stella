@@ -47,7 +47,7 @@ export const MESSAGE_CONTENT_CLASS = cn(
 
 /** The standalone chat places the question above the answer at its full width. */
 export const THREAD_QUESTION_CLASS =
-  "group-[.is-user]:bg-background group-[.is-user]:ms-0 group-[.is-user]:w-full group-[.is-user]:max-w-full group-[.is-user]:rounded-none group-[.is-user]:px-0 group-[.is-user]:pt-4 group-[.is-user]:pb-2 group-[.is-user]:text-xl/7 group-[.is-user]:font-medium md:group-[.is-user]:pb-2.5";
+  "group-[.is-user]:bg-background group-[.is-user]:ms-0 group-[.is-user]:w-full group-[.is-user]:max-w-full group-[.is-user]:rounded-none group-[.is-user]:px-0 group-[.is-user]:pt-3 group-[.is-user]:pb-0 group-[.is-user]:text-xl/8 group-[.is-user]:font-medium";
 
 // Line widths of the placeholder text, so the turns do not read as a grid.
 // Fixed lengths, capped at the column: a bar sits in a box as wide as its

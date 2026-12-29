@@ -115,6 +115,9 @@ pub async fn open_stella_account(
   state: State<'_, AppState>,
   account: State<'_, crate::account::AccountState>,
 ) -> Result<(), String> {
+  if crate::account::reconnect_needed() {
+    return crate::account::open_reconnect(&app).await;
+  }
   let linked = crate::account::current(&account).await?;
   if linked.is_none() {
     let (api_base_url, origin) = browser_connect_target(&*state.lock().await)?;
@@ -422,15 +425,6 @@ pub async fn reveal_support_root(state: State<'_, AppState>) -> Result<bool, Str
 pub async fn open_edit_root(state: State<'_, AppState>) -> Result<bool, String> {
   let mgr = state.lock().await;
   Ok(mgr.open_edit_root().await)
-}
-
-#[tauri::command]
-pub async fn is_autostart_enabled(app: tauri::AppHandle) -> Result<bool, String> {
-  use tauri_plugin_autostart::ManagerExt;
-  app
-    .autolaunch()
-    .is_enabled()
-    .map_err(|e| format!("autostart check failed: {e}"))
 }
 
 /// Whether the Settings window shows its Activity tab: the feature decision

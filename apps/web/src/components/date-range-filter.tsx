@@ -5,7 +5,10 @@ import {
   type DateRangeFilterProps as UIDateRangeFilterProps,
 } from "@stll/ui/date-range-filter";
 
-import { getPickerToday } from "@/components/date-picker-popover";
+import {
+  getPickerToday,
+  useDateFieldLabels,
+} from "@/components/date-picker-popover";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 
 type DateRangeFilterProps = Omit<
@@ -24,9 +27,12 @@ export const DateRangeFilter = ({
 }: DateRangeFilterProps) => {
   const t = useTranslations();
   const appLocale = useFormattingLocale();
+  const fieldLabels = useDateFieldLabels();
   return (
     <UIDateRangeFilter
       {...props}
+      fieldLabels={props.fieldLabels ?? fieldLabels}
+      yearlessDate={props.yearlessDate ?? "nearest"}
       getToday={getPickerToday}
       fromLabel={fromLabel ?? t("search.dateFrom")}
       toLabel={toLabel ?? t("search.dateTo")}

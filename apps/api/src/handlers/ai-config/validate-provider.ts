@@ -6,7 +6,6 @@ import {
   ORGANIZATION_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 
-import { consumeValidateProviderRateLimit } from "@/api/handlers/ai-config/validate-provider-rate-limit";
 import { supportsRegion } from "@/api/lib/ai-config";
 import {
   probeProvider,
@@ -27,6 +26,10 @@ import { ANTHROPIC_WORKSPACE_ID_PATTERN } from "@/api/lib/chat/anthropic-config"
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
 import { openAICompatibleModelsSchema } from "@/api/lib/openai-compatible/config";
+import {
+  consumeValidateProviderRateLimit,
+  tooManyProviderChecks,
+} from "@/api/lib/rate-limit/validate-provider-rate-limit";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 export const validateProviderBody = v.object({
@@ -156,12 +159,7 @@ const validateProvider = createSafeSessionHandler(
       }),
     );
     if (!withinBudget) {
-      return Result.err(
-        new HandlerError({
-          status: 429,
-          message: "Too many provider checks. Try again in a minute.",
-        }),
-      );
+      return Result.err(tooManyProviderChecks());
     }
 
     const isMember = yield* Result.await(

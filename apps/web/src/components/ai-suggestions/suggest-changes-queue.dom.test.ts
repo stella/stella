@@ -339,7 +339,7 @@ test("a cloud chat's change that was not saved stays in the page's review list",
     respond: refuses("internal", 400),
   });
   expect(atOnce).toBe(1);
-  expect(notices).toEqual([]);
+  expect(notices).toEqual([englishMessages.docxReview.persistFailed]);
   expect(stored).toEqual([]);
   expect(listed()).toMatchObject([{ status: "pending" }]);
 });

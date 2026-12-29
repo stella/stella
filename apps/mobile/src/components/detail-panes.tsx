@@ -20,11 +20,11 @@ import { useSession } from "@/connection/session-provider";
  * message box, which rides above the keyboard as on the thread's own screen.
  */
 export const ThreadPane = ({ thread }: { thread: ThreadSelection }) => {
-  const t = useTranslations("chat");
+  const t = useTranslations("tabs");
   const { state } = useSession();
 
   return (
-    <Pane title={thread.title ?? t("threadTitle")}>
+    <Pane title={thread.title ?? t("chat")}>
       <KeyboardAvoidingPane>
         {state.status === "signed-in" ? (
           <ChatThreadView

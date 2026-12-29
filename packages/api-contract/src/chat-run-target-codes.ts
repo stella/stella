@@ -40,3 +40,16 @@ export type ChatLocalRunSteerRefusal =
  */
 export const CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE =
   "local_run_anonymized_refusal" satisfies (typeof CHAT_TRANSPORT_ERROR_CODE)["localRunAnonymizedRefusal"];
+
+/**
+ * The codes a send carries when stella cannot anonymize a file: one of the
+ * message `sent`, which the member can remove, or one an `earlier` message of
+ * the chat holds, which they cannot. Bound to their owner as the code above.
+ */
+export const CHAT_FILE_ANONYMIZATION_REFUSAL_CODE = {
+  sent: "third_party_boundary_refusal",
+  earlier: "earlier_attachment_refusal",
+} as const satisfies {
+  sent: (typeof CHAT_TRANSPORT_ERROR_CODE)["thirdPartyBoundaryRefusal"];
+  earlier: (typeof CHAT_TRANSPORT_ERROR_CODE)["earlierAttachmentRefusal"];
+};

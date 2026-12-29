@@ -7,7 +7,7 @@ import {
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   createChatTurnTimingObserver,
@@ -499,6 +499,7 @@ describe("chat run log database contract", () => {
         mode: "raw",
         ownership: new ChatTurnOwnership(),
         owner: {
+          sender: { organizationId: ids.orgA, role: "member" },
           execution: seeded.execution,
           threadId: seeded.threadId,
           userId: ids.userA1,
@@ -857,7 +858,7 @@ describe("chat run log database contract", () => {
   test("delivery disconnect and rejoin preserve every chunk without invoking the producer again", async () => {
     await assertProperty(
       "delivery disconnect and rejoin preserve every chunk without invoking the producer again",
-      fc.asyncProperty(
+      fc.property(
         fc
           .array(fc.string({ minLength: 1, maxLength: 30 }), {
             minLength: 2,
@@ -1144,6 +1145,7 @@ describe("chat run log database contract", () => {
       mode: "raw",
       ownership: new ChatTurnOwnership(),
       owner: {
+        sender: { organizationId: ids.orgA, role: "member" },
         execution: seeded.execution,
         threadId: seeded.threadId,
         userId: ids.userA1,

@@ -278,7 +278,10 @@ const visualLoaders = {
         ]);
       return {
         default: () => (
-          <ChatCitationsPlayground cassette={CHAT_ANSWER_FOOTER_CASSETTE} />
+          <ChatCitationsPlayground
+            cassette={CHAT_ANSWER_FOOTER_CASSETTE}
+            stickyUserMessages
+          />
         ),
       };
     },
@@ -385,6 +388,13 @@ const visualLoaders = {
       const { InspectorPhoneHeaderPlayground } =
         await import("./-components/inspector-phone-header-playground");
       return { default: InspectorPhoneHeaderPlayground };
+    },
+  },
+  "task-add-menu": {
+    load: async () => {
+      const { TaskAddMenuPlayground } =
+        await import("./-components/task-add-menu-playground");
+      return { default: TaskAddMenuPlayground };
     },
   },
   "playbook-editor": {

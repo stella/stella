@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -181,7 +181,7 @@ describe("stored text passages", () => {
 
   test(
     "a preview excerpt never changes the passages searched after its own",
-    () => {
+    async () => {
       const text = `${texts.sentences}[a-z]+ (x|y) $1 \\d${texts.paragraphs}`;
       const plain = cutStoredTextPassages({ title: "Title", text });
       const excerpts = fc.oneof(
@@ -191,7 +191,7 @@ describe("stored text passages", () => {
           .map(([start, length]) => text.slice(start, start + length)),
         fc.constantFrom("", " ", "…", ".*", "(", "[a-z]+ (x|y) $1 \\d"),
       );
-      assertProperty(
+      await assertProperty(
         "a preview excerpt never changes the passages searched after its own",
         fc.property(excerpts, (excerpt) => {
           const { coverage, passages } = cutStoredTextPassages({

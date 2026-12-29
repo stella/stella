@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 import { eq } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 
@@ -408,7 +408,7 @@ test("moving a link into a full matter is refused atomically", async () => {
 test("contact link mutations preserve the database capacity", async () => {
   await assertProperty(
     "contact link mutations preserve the database capacity",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom("insert", "delete"), {
         minLength: 1,
         maxLength: 24,

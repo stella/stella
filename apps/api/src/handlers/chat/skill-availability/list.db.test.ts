@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import {
   CHAT_EDIT_APPLY_MODE,
@@ -7,28 +7,51 @@ import {
   CHAT_SKILL_DOCUMENT,
   type ChatSkillContextNeed,
 } from "@stll/api-contract";
+import { compareSkillMenuPosition } from "@stll/api-contract/skill-menu";
+import { chunk } from "@stll/concurrency/chunk";
 import {
   listSkillMetadata,
   SKILL_REQUIRED_TOOLS_METADATA_KEY,
 } from "@stll/skills";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import { type SafeDb, safeDbFromScoped, type ScopedDb } from "@/api/db/safe-db";
 import { agentSkills } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/counterparty-check-tools";
 import { GET_DOCUMENT_OUTLINE_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { SEARCH_ALL_PAST_CHATS_TOOL_NAME } from "@/api/handlers/chat/tools/past-chat-tools";
 import { WEB_SEARCH_TOOL_NAME } from "@/api/handlers/chat/tools/web-search-tools";
+import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
+import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
+import { offerSkillsToModel } from "@/api/lib/agent-skills/invocation";
+import {
+  REQUESTED_SKILLS_PRELOAD_MAX,
+  resolveRequestedSkills,
+} from "@/api/lib/agent-skills/requested-skills";
+import {
+  CHAT_SKILL_SOURCE,
+  chatSkillId,
+  listAvailableChatSkillMetadata,
+} from "@/api/lib/agent-skills/skills";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
+import {
+  maybeSkillTools,
+  promptWithLinkedSkills,
+} from "@/api/lib/docx/ai-skill-tools";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { insertTestSkill } from "@/api/tests/helpers/agent-skill-db";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   createTestHandlerContext,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -461,3 +484,221 @@ describe("built-in skills are decided beside installed ones", () => {
     });
   });
 });
+
+test("template prompts offer precisely the unbound methods the field reader can load", async () => {
+  const identity = { organizationId: ids.orgA, userId: ids.userA1 };
+  const sharedSlug = `shared-${RUN}`;
+  const team = await insertTestSkill(testDb, {
+    ...identity,
+    scope: "team",
+    slug: sharedSlug,
+    body: "Shared method",
+  });
+  const shadowed = await insertTestSkill(testDb, {
+    ...identity,
+    scope: "team",
+    slug: SKILL.plain.slug,
+    body: "Shadowed method",
+  });
+  const matterBound = await insertTestSkill(testDb, {
+    ...identity,
+    slug: sharedSlug,
+    binding: { boundWorkspaceId: ids.wsA1, boundClientId: null },
+  });
+  const clientBound = await insertTestSkill(testDb, {
+    ...identity,
+    scope: "team",
+    binding: { boundClientId: ids.contactA, boundWorkspaceId: null },
+  });
+  const elsewhere = await insertTestSkill(testDb, {
+    ...identity,
+    scope: "team",
+    binding: { boundWorkspaceId: ids.wsA2, boundClientId: null },
+  });
+  try {
+    const result = await call({ query: { promptCatalog: "caller" } });
+    if ("code" in result) {
+      throw new TypeError(`expected prompt catalog, got ${result.code}`);
+    }
+    const property = await call({
+      query: { promptCatalog: "team", workspaceId: ids.wsA1 },
+    });
+    if ("code" in property) {
+      throw new TypeError(`expected team catalog, got ${property.code}`);
+    }
+    expect(new Set(property.catalogIds)).toEqual(
+      new Set([team, shadowed, clientBound]),
+    );
+    expect(
+      await call({ query: { promptCatalog: "team", workspaceId: ids.wsA2 } }),
+    ).toMatchObject({ code: 404 });
+    const plain = skillIds.get("plain");
+    if (plain === undefined) {
+      throw new TypeError("Expected the seeded plain skill");
+    }
+    const expected = new Map([
+      [team, { slug: sharedSlug, body: "Shared method" }],
+      [plain, { slug: SKILL.plain.slug, body: `Follow ${SKILL.plain.slug}.` }],
+    ]);
+    const offered = new Set(result.catalogIds);
+    expect(offered).toEqual(new Set(expected.keys()));
+    for (const [id, { slug, body }] of expected) {
+      expect(id).toBeDefined();
+      const instruction = `[Apply](#stella-skill-ref=${slug})`;
+      const skillContext = { ...identity, safeDb };
+      const read = await promptWithLinkedSkills({
+        instruction,
+        prompt: "Draft",
+        system: undefined,
+        skillContext,
+      });
+      expect(read.unwrap().prompt).toContain(body);
+      expect(
+        (await maybeSkillTools(instruction, skillContext)).unwrap(),
+      ).toBeDefined();
+    }
+  } finally {
+    await testDb
+      .delete(agentSkills)
+      .where(
+        inArray(agentSkills.id, [
+          team,
+          shadowed,
+          matterBound,
+          clientBound,
+          elsewhere,
+        ]),
+      );
+  }
+});
+
+// Exercise every send-side body read in bounded groups, keeping the full
+// catalog and the same cutoff in every case.
+const WINDOW_SIZE = 200;
+const READ_GROUP = 50;
+test.each(
+  Array.from(
+    { length: WINDOW_SIZE / READ_GROUP },
+    (_, index) => index * READ_GROUP,
+  ),
+)(
+  "a returning member's menu matches the reader and send loads the group at %i",
+  async (offset) => {
+    const identity = { organizationId: ids.orgA, userId: ids.userAdmin };
+    const scoped = driverScopedDb(
+      createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userAdmin),
+    );
+    const db = safeDbFromScoped(scoped);
+    const rows = (["private", "team"] as const).flatMap((scope) =>
+      Array.from({ length: 100 }, (_, index) => {
+        const slug = `${scope}-${index % 2 === 0 ? "a-" : "a0"}${index}`;
+        return {
+          ...identity,
+          id: toSafeId<"agentSkill">(Bun.randomUUIDv7()),
+          scope,
+          slug,
+          name: index === 99 ? "A first-page skill" : slug,
+          metadata:
+            index === 99 && scope === "team"
+              ? { [SKILL_REQUIRED_TOOLS_METADATA_KEY]: SKILL.nowhere.tools }
+              : {},
+          description: slug,
+          origin: "authored" as const,
+          contentHash: "0".repeat(64),
+          body: `Instructions of ${slug}.`,
+        };
+      }),
+    );
+    await testDb.insert(agentSkills).values(rows);
+    try {
+      await testDb.transaction(async (tx) => {
+        await seedDefaultSkills({ ...identity, tx: testTransaction(tx) });
+      });
+      const installed = await testDb
+        .select({
+          id: agentSkills.id,
+          scope: agentSkills.scope,
+          slug: agentSkills.slug,
+        })
+        .from(agentSkills)
+        .where(
+          and(
+            eq(agentSkills.organizationId, ids.orgA),
+            eq(agentSkills.userId, ids.userAdmin),
+          ),
+        );
+      expect(installed).toHaveLength(204);
+      const context = {
+        ...identity,
+        safeDb: db,
+        bindingScope: NO_SKILL_BINDING_SCOPE,
+      };
+      const reader = (await listAvailableChatSkillMetadata(context)).unwrap();
+      const expected = installed
+        .toSorted(compareSkillMenuPosition)
+        .slice(0, WINDOW_SIZE);
+      expect(
+        new Set(
+          reader.flatMap((skill) =>
+            skill.source === CHAT_SKILL_SOURCE.installed ? [skill.id] : [],
+          ),
+        ),
+      ).toEqual(new Set(expected.map((row) => row.id)));
+      const menu = await listUnavailableChatSkills.handler(
+        createTestHandlerContext<
+          Parameters<typeof listUnavailableChatSkills.handler>[0]
+        >({
+          audit: NO_AUDIT,
+          getAccessibleWorkspaces: async () => WITH_MATTER(),
+          getWorkspaceAccess: async () => null,
+          memberRole: sessionMemberRole("owner"),
+          body: WIDEST,
+          safeDb: db,
+          scopedDb: scoped,
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userAdmin },
+        }),
+      );
+      if ("code" in menu) {
+        throw new TypeError(`expected skill window, got ${menu.code}`);
+      }
+      expect(new Set(menu.catalogIds)).toEqual(
+        new Set(reader.map((skill) => chatSkillId(skill) ?? skill.name)),
+      );
+      const beyond = rows.find((row) => row.slug === "team-a099");
+      if (beyond === undefined) {
+        throw new TypeError("Expected a team skill outside the chat window");
+      }
+      expect(menu.catalogIds).not.toContain(beyond.id);
+      expect(menu.unavailable.map((row) => row.skillId)).toContain(beyond.id);
+      const group = expected.slice(offset, offset + READ_GROUP);
+      expect(group).toHaveLength(READ_GROUP);
+      for (const batch of chunk(group, REQUESTED_SKILLS_PRELOAD_MAX)) {
+        const requested = await resolveRequestedSkills({
+          ...context,
+          catalog: offerSkillsToModel({
+            skills: reader,
+            invokedSkillNames: new Set(batch.map((row) => row.slug)),
+          }),
+          messageText: batch
+            .map(({ slug }) => `[Apply](#stella-skill-ref=${slug})`)
+            .join(" "),
+          recordAuditEvent: auditRecorderDouble(),
+        });
+        const { loaded, unavailable, notPreloaded } = requested.unwrap();
+        expect(unavailable).toEqual([]);
+        expect(notPreloaded).toEqual([]);
+        expect(loaded.map(chatSkillId)).toEqual(batch.map((row) => row.id));
+      }
+    } finally {
+      await testDb
+        .delete(agentSkills)
+        .where(
+          and(
+            eq(agentSkills.organizationId, ids.orgA),
+            eq(agentSkills.userId, ids.userAdmin),
+          ),
+        );
+    }
+  },
+);

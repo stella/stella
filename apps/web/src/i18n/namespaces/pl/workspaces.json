@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Załącznik został odrzucony",
         "authenticationFailed": "Uwierzytelnienie dostarczenia nie powiodło się",
+        "checkUnavailable": "Nie udało się jeszcze sprawdzić",
         "malformedMessage": "Nie udało się odczytać wiadomości",
         "messageTooLarge": "Wiadomość jest zbyt duża",
         "revokedAddress": "Adres e-mail został unieważniony",
         "unauthorizedSender": "Nadawca nie ma uprawnień",
         "unknownRecipient": "Nieznany odbiorca"
-      },
-      "title": "Odrzucone wiadomości"
+      }
     },
     "emptyDescription": "E-maile wysłane do tej sprawy są przechowywane tutaj wraz z załącznikami, więc nikt nie musi szukać w skrzynce.",
     "filers": "Nadawcy",
@@ -245,7 +245,11 @@
     "noLabel": "Brak oznaczenia",
     "peopleInDocument": "{count, plural, one {# osoba w dokumencie} few {# osoby w dokumencie} many {# osób w dokumencie} other {# osoby w dokumencie}}",
     "recoveryDraftExpiry": "Kopię można pobrać do {expiresAt}.",
+    "recoveryDraftKeptUntil": "Dostępna do {keptUntil}",
+    "recoveryDraftSavedAt": "Zapisano {savedAt}",
+    "recoveryDraftStartedFrom": "Na podstawie wersji {version, number}",
     "recoveryDrafts": "Zapisane wersje robocze",
+    "recoveryDraftsEmpty": "W tej sprawie nie ma zapisanych wersji roboczych dla Ciebie.",
     "recoveryDraftsFailed": "Nie udało się wczytać zapisanych wersji roboczych.",
     "redlinePreview": "Śledzone zmiany",
     "removeLabel": "Usuń oznaczenie",
@@ -268,9 +272,6 @@
     "wordsRemoved": "słów usuniętych"
   },
   "inbox": {
-    "ask": "Zapytaj o to",
-    "askPrompt": "Opowiedz mi więcej o tym elemencie skrzynki i co powinienem zrobić dalej.\n\n{title}\n{summary}",
-    "assignTo": "Przypisz do",
     "confidence": "Pewność: {percent}",
     "dismissReason": "Powód (opcjonalnie)",
     "evidence": {
@@ -281,7 +282,6 @@
       "dueAt": "Termin",
       "findings": "Ustalenia",
       "hearingType": "Rodzaj rozprawy",
-      "noAttachments": "Brak załączników",
       "previous": "Poprzednio",
       "quote": "Cytowany fragment",
       "title": "Podstawa",
@@ -302,6 +302,7 @@
       "source": "Źródło zewnętrzne"
     },
     "personal": {
+      "answeredElsewhere": "Ten element już na Ciebie nie czeka. Możliwe, że zajął się nim ktoś inny.",
       "asks": "Prośba od {name}",
       "bringBack": "Przywróć",
       "empty": "Teraz nic nie wymaga Twojej uwagi.",
@@ -312,7 +313,6 @@
       "newHearing": "Nowe zawiadomienie o rozprawie",
       "nextDays": "Najbliższe 7 dni",
       "noDate": "Bez daty",
-      "openTask": "Otwórz zadanie",
       "optionalDate": "Termin (opcjonalnie)",
       "passOn": "Przekaż",
       "passedBy": "Przekazane przez {name}",
@@ -337,9 +337,6 @@
       "notice": "Uwaga",
       "warning": "Ostrzeżenie"
     },
-    "snooze": "Odłóż",
-    "snoozeNextWeek": "Do przyszłego tygodnia",
-    "snoozeTomorrow": "Do jutra",
     "snoozedUntil": "Odłożono do {date}",
     "suggestion": {
       "assign": "Przypisz"
@@ -591,7 +588,9 @@
     "hardDeadline": "Nieprzekraczalny termin",
     "hardDeadlineOverdue": "Nieprzekraczalny termin minął",
     "linkEntity": "Powiąż element",
+    "linkFailed": "Nie udało się powiązać elementu",
     "linkedEntities": "Powiązane elementy",
+    "links": "Linki",
     "markDone": "Oznacz jako ukończone",
     "myTasksTitle": "Moje zadania",
     "myWorkTitle": "Moja praca",
@@ -992,7 +991,9 @@
       "fileCount": "{count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",
       "matchingFileCount": "{count, plural, one {# pasujący plik} few {# pasujące pliki} many {# pasujących plików} other {# pasującego pliku}}",
       "moveToRoot": "Upuść tutaj, aby przenieść na poziom główny",
-      "newSubfolder": "Nowy podfolder"
+      "newSubfolder": "Nowy podfolder",
+      "sharedColumns": "Zmiany zobaczą wszyscy korzystający z tego widoku.",
+      "standardColumns": "Użyj standardowych kolumn"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1263,6 @@
         },
         "runCount": "{count, plural, one {# aktywność} few {# aktywności} many {# aktywności} other {# aktywności}}",
         "sources": {
-          "chat": "Rozmowa na czacie",
           "mcp": "Połączone narzędzie"
         },
         "targetDeleted": "usunięto",
@@ -1742,6 +1742,10 @@
         "startDate": "Data rozpoczęcia",
         "week": "Tydzień"
       },
+      "unknownFilter": "Nieznany filtr lub grupa",
+      "unknownFilterDetail": "Nieznane filtry i całe ich grupy są pomijane. Usunięcie obejmie je wszystkie.",
+      "unknownFilterNotApplied": "Pominięto jeden filtr lub całą grupę.",
+      "unknownFiltersNotApplied": "Pominięto niektóre filtry lub całe grupy.",
       "useTemplate": "Użyj ustawienia wstępnego…",
       "view": "Widok",
       "viewSettings": "Ustawienia widoku",

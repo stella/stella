@@ -1,5 +1,33 @@
 # @stll/cli
 
+## 11.1.0
+
+### Minor Changes
+
+- [#13337](https://github.com/stella/stella/pull/13337) [`85f8a5c`](https://github.com/stella/stella/commit/85f8a5c17f484af12f92946e8dfad29e598a300c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `xlsx_payments` to the invoice export formats for reviewing payments, refunds and legacy settlements in a workbook.
+
+- [#13171](https://github.com/stella/stella/pull/13171) [`191a4a2`](https://github.com/stella/stella/commit/191a4a2d046fded05ac07f14e8667efeada49761) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A seller uses an invoice number once for each document type, in all matters: `stella capability invoices transition` refuses to issue an invoice whose typed number the seller already used, and a number series steps over used numbers. Upper and lower case A to Z and white space do not make two numbers different.
+
+- [#13352](https://github.com/stella/stella/pull/13352) [`3427d98`](https://github.com/stella/stella/commit/3427d9856178f4a0764d5151f8d9b0172beec2f6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show legacy settlements separately by record date in monthly invoice reports and archives. Payment and refund totals include only recorded movements.
+
+- [#13144](https://github.com/stella/stella/pull/13144) [`1ddaff4`](https://github.com/stella/stella/commit/1ddaff4d54afebe845152dc936e30545491dd8f5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A corrected invoice is credited in full, its VAT included, before its replacement is issued: finalize the credit note first, then the replacement, each with `stella capability invoices transition`, which refuses the replacement until then. `stella capability invoices get` names what a replacement waits for (`replacementIssue`), the invoice that replaces a credited one (`creditNoteReplacement`) and the way on after a voided replacement.
+
+- [#13144](https://github.com/stella/stella/pull/13144) [`1ddaff4`](https://github.com/stella/stella/commit/1ddaff4d54afebe845152dc936e30545491dd8f5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability invoices get` says whether a credit note can no longer be voided or reverted to draft: `creditNoteFinal` on the credit note, `final` on each credit note of an original.
+
+- [#11490](https://github.com/stella/stella/pull/11490) [`2939f79`](https://github.com/stella/stella/commit/2939f79cf71f42dcdd24913a384960f0f86207f4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - List access with `skills.access.list`. A skill admin can lower a level with `skills.access.update` or remove a grant with `skills.access.remove`. To add or raise access to one skill, open its Share window and review the files. Organization owners and admins can also manage grants for all team skills and add group members without reviewing individual files.
+
+### Patch Changes
+
+- [#13215](https://github.com/stella/stella/pull/13215) [`5006ea4`](https://github.com/stella/stella/commit/5006ea4b7adeb45711b2d733d6a98a2e6790f5d9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Clarify in the help for `clauses.update` that saving a version compares the working text with the published snapshot.
+
+- [#13199](https://github.com/stella/stella/pull/13199) [`a275f59`](https://github.com/stella/stella/commit/a275f593fd1ec42e5dd5bad8581cb4cc6d1a4c38) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A credit note over its original's total is refused with `credit_note_exceeds_original`; the hint and `creditLimit` name the largest net amount that still fits, or say that nothing does. Credit notes that miss the original's net and total by no more than VAT rounding credit it in full.
+
+- [#13136](https://github.com/stella/stella/pull/13136) [`2323dfe`](https://github.com/stella/stella/commit/2323dfe1169ddf28f182f997bfc83377e6f4ecec) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The capability catalog now includes the optional `protectAiActivity` setting for organization updates.
+
+- [#13355](https://github.com/stella/stella/pull/13355) [`125fa3f`](https://github.com/stella/stella/commit/125fa3f5633d27eeb8c0f57443dff00aa7f0af68) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe what rejecting a redline suggestion answers about the caller's own unfinished edit of the document.
+
+- [#13184](https://github.com/stella/stella/pull/13184) [`9640111`](https://github.com/stella/stella/commit/9640111fd421bd4bde79683702fa4afca3f576a9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A credit note keeps the seller of its original invoice: `stella capability invoices create` and `update` refuse another one with `credit_note_seller_differs`, and so does issuing such a draft. The original's seller is accepted even when its profile was archived.
+
 ## 11.0.0
 
 ### Major Changes

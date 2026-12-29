@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { READER_ANSWER_DEADLINE_MS } from "@stll/api-contract/reader-answers";
 import type { ReaderAnswer } from "@stll/api-contract/reader-answers";
@@ -54,8 +54,8 @@ const fixture = (remaining: number, id = "assistant"): ReaderAnswer => ({
   ],
 });
 
-test("reader answer polling respects every remaining claim deadline and projection is a fixed point", () => {
-  assertProperty(
+test("reader answer polling respects every remaining claim deadline and projection is a fixed point", async () => {
+  await assertProperty(
     "reader answer polling respects every remaining claim deadline and projection is a fixed point",
     fc.property(
       fc.array(fc.integer({ min: 1, max: READER_ANSWER_DEADLINE_MS }), {

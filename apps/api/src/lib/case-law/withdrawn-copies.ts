@@ -1,5 +1,5 @@
 import { Result, TaggedError } from "better-result";
-import { type Column, exists, type SQL, sql } from "drizzle-orm";
+import { type Column, isNotNull, type SQL, sql } from "drizzle-orm";
 
 import type { UiLocale } from "@stll/locales";
 
@@ -37,18 +37,22 @@ type ReadWithdrawnCopiesOptions = {
   caseLawDb?: CaseLawPublicReadDb | undefined;
 };
 
-/** Keep the saved id as the lookup key, including for a removed copy. */
+/**
+ * Keep the saved id as the lookup key, including for a removed copy. A scalar
+ * subquery rather than `EXISTS`, so each id stays a lookup by key.
+ */
 export const withdrawnReferenceSql = (
   tx: CaseLawPublicReadTransaction,
   id: Column | SQL,
 ) =>
-  exists(
+  isNotNull(
     tx
       .select({ id: caseLawWithdrawalStatus.decisionId })
       .from(caseLawWithdrawalStatus)
       .where(
         sql`${caseLawWithdrawalStatus.decisionId} IN (${id}, ${canonicalDecisionIdSql(id)})`,
-      ),
+      )
+      .limit(1),
   );
 
 /** One bounded lookup, independent of tenant storage and publication filters. */

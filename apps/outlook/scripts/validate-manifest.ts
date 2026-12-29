@@ -1,13 +1,11 @@
 import { panic } from "better-result";
-import { XmlDocument, XmlValidateError, XsdValidator } from "libxml2-wasm";
-import { xmlRegisterFsInputProviders } from "libxml2-wasm/lib/nodejs.mjs";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { validateXML } from "xmllint-wasm";
 
 const APP_ROOT = path.resolve(import.meta.dirname, "..");
 const SCHEMA_DIR = path.resolve(APP_ROOT, "schemas");
-const ROOT_SCHEMA = path.resolve(SCHEMA_DIR, "OfficeAppManifestV1_1.xsd");
+const ROOT_SCHEMA = "OfficeAppManifestV1_1.xsd";
 
 export class ManifestValidationError extends Error {
   override readonly name = "ManifestValidationError";
@@ -21,52 +19,41 @@ export class ManifestValidationError extends Error {
   }
 }
 
-let registeredFsProviders = false;
-
-const buildValidator = (): XsdValidator => {
-  if (!existsSync(ROOT_SCHEMA)) {
+const readSchemas = async () => {
+  if (!existsSync(path.resolve(SCHEMA_DIR, ROOT_SCHEMA))) {
     panic(
-      `Missing vendored manifest schema at ${ROOT_SCHEMA}. ` +
+      `Missing vendored manifest schema ${ROOT_SCHEMA} in ${SCHEMA_DIR}. ` +
         `The XSD set in apps/outlook/schemas/ is required for offline validation.`,
     );
   }
-  if (!registeredFsProviders) {
-    // Lets libxml2 resolve the sibling xs:import schemaLocation references
-    // (OfficeAppBasicTypesV1_0.xsd, MailAppVersionOverridesV1_0/1_1.xsd, ...)
-    // against the real filesystem instead of the network.
-    xmlRegisterFsInputProviders();
-    registeredFsProviders = true;
-  }
-  const schemaDoc = XmlDocument.fromString(readFileSync(ROOT_SCHEMA, "utf-8"), {
-    url: pathToFileURL(ROOT_SCHEMA).href,
-  });
-  try {
-    return XsdValidator.fromDoc(schemaDoc);
-  } finally {
-    schemaDoc.dispose();
-  }
+  const names = readdirSync(SCHEMA_DIR).filter((name) => name.endsWith(".xsd"));
+  return await Promise.all(
+    names.map(async (fileName) => ({
+      fileName,
+      contents: await Bun.file(path.resolve(SCHEMA_DIR, fileName)).text(),
+    })),
+  );
 };
 
-export const validateManifestFile = (manifest: string): void => {
+export const validateManifestFile = async (manifest: string): Promise<void> => {
   const manifestPath = path.resolve(manifest);
   if (!existsSync(manifestPath)) {
     panic(`Manifest not found: ${manifestPath}`);
   }
 
-  const validator = buildValidator();
-  const manifestDoc = XmlDocument.fromString(
-    readFileSync(manifestPath, "utf-8"),
-  );
-  try {
-    validator.validate(manifestDoc);
-  } catch (error) {
-    if (error instanceof XmlValidateError) {
-      throw new ManifestValidationError(manifestPath, error.message);
-    }
-    throw error;
-  } finally {
-    manifestDoc.dispose();
-    validator.dispose();
+  const schemas = await readSchemas();
+  const result = await validateXML({
+    xml: {
+      fileName: "manifest.xml",
+      contents: await Bun.file(manifestPath).text(),
+    },
+    schema: schemas.filter(({ fileName }) => fileName === ROOT_SCHEMA),
+    // The root schema imports its siblings by file name; the validator has no
+    // filesystem or network, so every sibling is handed to it.
+    preload: schemas.filter(({ fileName }) => fileName !== ROOT_SCHEMA),
+  });
+  if (!result.valid) {
+    throw new ManifestValidationError(manifestPath, result.rawOutput);
   }
 };
 
@@ -76,7 +63,7 @@ if (import.meta.main) {
     panic("Usage: bun scripts/validate-manifest.ts <manifest.xml>");
   }
   try {
-    validateManifestFile(target);
+    await validateManifestFile(target);
   } catch (error) {
     if (error instanceof ManifestValidationError) {
       process.stderr.write(`${error.message}\n`);
