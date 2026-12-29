@@ -5,8 +5,6 @@ import * as React from "react";
 import { Toast } from "@base-ui/react/toast";
 import type { ToastManagerAddOptions, ToastObject } from "@base-ui/react/toast";
 
-import { useLayoutSyncEffect } from "../effects/effects";
-import { useScreenHeight } from "../hooks/use-screen-height";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -15,14 +13,10 @@ import {
   XIcon,
 } from "../icons";
 import {
-  NOTICE_ROOM_VAR,
-  NOTICE_STACK_CLASS_NAME,
-  noticeRoom,
-  noticeStackRef,
   readDialogOpen,
   readServerDialogOpen,
   subscribeDialogOpen,
-} from "../lib/notice-room";
+} from "../lib/dialog-stack";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { TOAST_MOTION } from "../lib/overlay-motion-toast";
 import { SAFE_AREA_TOAST_GEOMETRY_CLASS_NAME } from "../lib/safe-area";
@@ -306,26 +300,7 @@ const Toasts = ({
   const position = besideDialog
     ? TOP_POSITION[restingPosition]
     : restingPosition;
-  const screen = useScreenHeight();
-  const shown = shownToasts(toasts);
-  const room =
-    besideDialog && shown.length > 0
-      ? noticeRoom({
-          count: shown.length,
-          height: shown.reduce((sum, { height }) => sum + (height ?? 0), 0),
-          screen,
-        })
-      : undefined;
-  useLayoutSyncEffect(() => {
-    if (room === undefined) {
-      return undefined;
-    }
-    const { style } = document.documentElement;
-    style.setProperty(NOTICE_ROOM_VAR, room);
-    return () => {
-      style.removeProperty(NOTICE_ROOM_VAR);
-    };
-  }, [room]);
+  const shown = besideDialog ? shownToasts(toasts) : [];
   const isTop = position.startsWith("top");
   const windowFocused = React.useSyncExternalStore(
     subscribeWindowFocus,
@@ -335,6 +310,7 @@ const Toasts = ({
 
   return (
     <Toast.Portal data-slot="toast-portal">
+      {besideDialog && shown.length > 0 && <besideDialog.Room shown={shown} />}
       <Toast.Viewport
         className={cn(
           // z-[90]: above the floating document composer and its blur veil
@@ -344,10 +320,10 @@ const Toasts = ({
           // menus (z-[100]). See @stll/ui/overlay-layer for the ladder.
           "fixed z-[90] mx-auto flex max-w-90 [--toast-inset:--spacing(4)]",
           besideDialog
-            ? NOTICE_STACK_CLASS_NAME
+            ? besideDialog.className
             : "sm:[--toast-inset:--spacing(8)]",
           // Empty, or with its last notice leaving, the stack holds no room.
-          besideDialog && room === undefined && "pointer-events-none",
+          besideDialog && shown.length === 0 && "pointer-events-none",
           SAFE_AREA_TOAST_GEOMETRY_CLASS_NAME,
           // Vertical positioning, clear of the status bar and home indicator
           "data-[position*=top]:top-[calc(var(--toast-inset)+var(--safe-area-top))]",
@@ -356,7 +332,7 @@ const Toasts = ({
         data-position={position}
         data-slot="toast-viewport"
         data-window-blurred={windowFocused ? undefined : ""}
-        ref={noticeStackRef}
+        ref={besideDialog?.ref}
       >
         {toasts.map((toastItem) => (
           <Toast.Root
