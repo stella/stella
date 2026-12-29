@@ -174,6 +174,83 @@ test("the skills menu reports its catalog read failure instead of no skills", as
   client.clear();
 });
 
+for (const eligiblePage of [1, 2]) {
+  test(`an empty skill search loads only through eligible page ${eligiblePage}`, async () => {
+    const client = createClient();
+    const cursors: (string | null)[] = [];
+    const second = Promise.withResolvers<null>();
+    const eligible = {
+      id: "lease",
+      slug: "lease",
+      name: "Review lease",
+      description: "Review the lease terms.",
+      scope: "team",
+      enabled: true,
+      origin: "authored",
+      command: null,
+    };
+    const elsewhere = {
+      ...eligible,
+      id: "elsewhere",
+      slug: "elsewhere",
+      name: "Another matter",
+      boundWorkspaceId: "other",
+    };
+    const transport = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(new Request(input, init).url);
+          if (url.pathname.endsWith("/chat/skill-availability")) {
+            return Response.json({
+              catalogIds: [eligible.id],
+              unavailable: [],
+              unavailableHere: [],
+            });
+          }
+          const cursor = url.searchParams.get("cursor");
+          cursors.push(cursor);
+          if (cursor !== null) {
+            await second.promise;
+          }
+          return Response.json({
+            builtIn: [],
+            installed: [
+              cursor === null && eligiblePage === 2 ? elsewhere : eligible,
+            ],
+            canManageTeam: false,
+            limit: 100,
+            nextCursor: cursor === null ? "next" : null,
+          });
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    try {
+      const ui = mount(
+        client,
+        <ComposerSkillsMenu
+          enabled
+          host={host}
+          skills={{ activeOrganizationId: organizationId, editor: null }}
+        />,
+      );
+      if (eligiblePage === 2) {
+        await waitFor(() => expect(cursors).toEqual([null, "next"]));
+        expect(ui.getByText(messages.common.loading)).toBeDefined();
+        expect(ui.queryByText(messages.chat.composerMenu.noSkills)).toBeNull();
+        second.resolve(null);
+      }
+      expect(await ui.findByText(eligible.name)).toBeDefined();
+      expect(ui.queryByText(elsewhere.name)).toBeNull();
+      expect(cursors).toEqual(eligiblePage === 1 ? [null] : [null, "next"]);
+    } finally {
+      second.resolve(null);
+      transport.mockRestore();
+      client.clear();
+    }
+  });
+}
+
 for (const { failedSource, failedQueryKey } of [
   {
     failedSource: "connectors",
