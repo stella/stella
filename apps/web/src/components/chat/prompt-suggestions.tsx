@@ -32,28 +32,33 @@ export const PromptSuggestions = ({
         {t("chat.prompts.tryOne")}
       </p>
       <div className="divide-border flex w-full flex-col items-stretch divide-y">
-        {prompts.map((prompt) => (
-          <Button
-            className="group"
-            key={prompt.id}
-            onClick={() => onSelect(prompt)}
-            variant="plain"
-          >
-            <span className="group-hover:bg-muted/50 flex w-full gap-3 py-3 text-start">
-              <span className="min-w-0 flex-1">
-                <span className="text-foreground block text-sm leading-5 font-medium">
-                  {prompt.name}
+        {prompts.map((prompt) => {
+          const { id, name } = prompt.type === "skill" ? prompt.skill : prompt;
+          return (
+            <Button
+              className="group"
+              key={id}
+              onClick={() => onSelect(prompt)}
+              variant="plain"
+            >
+              <span className="group-hover:bg-muted/50 flex w-full gap-3 py-3 text-start">
+                <span className="min-w-0 flex-1">
+                  <span className="text-foreground block text-sm leading-5 font-medium">
+                    {name}
+                  </span>
+                  <TruncatedText
+                    className="text-muted-foreground text-sm leading-5"
+                    lines={2}
+                  >
+                    {prompt.type === "skill"
+                      ? prompt.skill.description
+                      : prompt.body}
+                  </TruncatedText>
                 </span>
-                <TruncatedText
-                  className="text-muted-foreground text-sm leading-5"
-                  lines={2}
-                >
-                  {prompt.body}
-                </TruncatedText>
               </span>
-            </span>
-          </Button>
-        ))}
+            </Button>
+          );
+        })}
       </div>
     </div>
   );

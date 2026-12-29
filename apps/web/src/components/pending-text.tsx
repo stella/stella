@@ -156,6 +156,7 @@ type PendingTextMessageKey =
   | "billing.sellerProfiles.description"
   | "billing.sellerProfiles.legalName"
   | "billing.sellerProfiles.title"
+  | "billing.startTimer"
   | "billing.timeAndExpenses"
   | "billing.timeReport.privacy"
   | "billing.timeReport.title"

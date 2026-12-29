@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "When someone deletes the document or version you were editing and your saved draft is kept.",
-          "title": "Kept drafts"
+          "title": "Saved drafts"
         },
         "inboundEmailRefused": {
           "description": "When an email sent to a matter was not filed.",
@@ -280,6 +280,7 @@
         "keyRequired": "AI needs a provider key to work.",
         "ownKeys": "AI in this organization runs on the keys below."
       },
+      "keyNotChecked": "We couldn’t check the key. Please try again.",
       "modelForRole": "{role} model",
       "modelIdPlaceholder": "Search models",
       "modelsByTask": "Models by task",

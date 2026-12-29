@@ -41,6 +41,7 @@ import {
   BATCH_MEMORY,
   batchMemoryVerdict,
   maxRssBytesToMb,
+  soloPeakAnnotation,
 } from "./resource-usage";
 import {
   measuredTestRssTable,
@@ -124,10 +125,11 @@ if (shard !== null) {
     `API test shard ${shard.index}/${shard.count}: ${testPaths.length}/${allTestPaths.length} files`,
   );
 }
+const rssTable = measuredTestRssTable();
 // One annotation per run: the first shard speaks for all of them.
 if (rssMode.mode === "batched" && (shard === null || shard.index === 1)) {
   const staleTable = staleTestRssTableAnnotation(
-    testRssTableMeasuredAt(measuredTestRssTable()),
+    testRssTableMeasuredAt(rssTable),
     new Date(),
   );
   if (staleTable !== undefined) {
@@ -370,6 +372,7 @@ const planBatches = ({
     .filter(({ testFiles }) => testFiles.length > 0);
 
 const composedBatches = await planApiTestBatches({
+  rssTable,
   executionMode: rssMode.mode,
   apiRoot,
   propertyOnly,
@@ -513,6 +516,7 @@ const memoryExitCode = ({ verdict, log }: MemoryExitCodeOptions): number => {
   }
 };
 
+const stoppedBatches = new Map<PlannedTestBatch, string>();
 /** What `incompleteBatch` says of each batch whose process ended. */
 const batchEnds = new Map<PlannedTestBatch, string | null>();
 
@@ -541,20 +545,26 @@ const runTests = async ({
   }
   pushEach(testArguments, bunArguments);
   const startedAt = performance.now();
-  const { exitCode, junitPath, usage, output } = await processSupervisor.run({
-    command: (reportPath) =>
-      buildApiTestCommand({
-        bunExecutable: process.execPath,
-        bunRuntimeArguments: ["--smol"],
-        junitPath: reportPath,
-        testArguments,
-        testFiles,
-      }),
-    cwd: apiRoot,
-    env: testProcessEnv,
-    identity: { kind: "batch", label, files: testFiles, lane },
-    mode: bufferBatchOutput ? "buffered" : "stream",
-  });
+  const { exitCode, junitPath, usage, output, timedOutBatch } =
+    await processSupervisor.run({
+      command: (reportPath) =>
+        buildApiTestCommand({
+          bunExecutable: process.execPath,
+          bunRuntimeArguments: ["--smol"],
+          junitPath: reportPath,
+          testArguments,
+          testFiles,
+        }),
+      cwd: apiRoot,
+      env: testProcessEnv,
+      identity: { kind: "batch", label, files: testFiles, lane },
+      mode: bufferBatchOutput ? "buffered" : "stream",
+    });
+  if (timedOutBatch === label) {
+    log.out(`API batch timeout: ${label}; files: ${testFiles.join(", ")}`);
+  } else if (timedOutBatch !== undefined) {
+    stoppedBatches.set(batch, timedOutBatch);
+  }
   if (bufferBatchOutput) {
     log.out(output);
   }
@@ -578,6 +588,11 @@ const runTests = async ({
         return 1;
       }
       measurements.push({ file, peakMb, exitCode });
+    } else {
+      const warning = soloPeakAnnotation(testFiles, peakMb, rssTable.files);
+      if (warning !== undefined) {
+        log.out(warning);
+      }
     }
     log.out(
       apiBatchPeakLine({
@@ -691,14 +706,15 @@ const outcomes = await runInLanes({
 });
 const runSeconds = ((performance.now() - runStartedAt) / 1000).toFixed(1);
 const failedOutcomes = outcomes.filter(
-  ({ exitCode }) => exitCode !== null && exitCode !== 0,
+  ({ batch, exitCode }) =>
+    exitCode !== null && exitCode !== 0 && !stoppedBatches.has(batch),
 );
 const unstartedCount = outcomes.filter(
   ({ exitCode }) => exitCode === null,
 ).length;
 print(
   `Ran ${outcomes.length - unstartedCount} of ${outcomes.length} API test ` +
-    `batches in ${runSeconds}s (${testLanes} lane${testLanes === 1 ? "" : "s"}); ${failedOutcomes.length} failed${unstartedCount > 0 ? `, ${unstartedCount} not started` : ""}`,
+    `batches in ${runSeconds}s (${testLanes} lane${testLanes === 1 ? "" : "s"}); ${failedOutcomes.length} failed${stoppedBatches.size > 0 ? `, ${stoppedBatches.size} stopped` : ""}${unstartedCount > 0 ? `, ${unstartedCount} not started` : ""}`,
 );
 // On stdout with the batch blocks, so it cannot overtake one that is still
 // queued for a slow reader.
@@ -712,6 +728,9 @@ if (failedOutcomes.length > 0) {
       ),
     ].join("\n"),
   );
+}
+for (const [batch, cause] of stoppedBatches) {
+  print(`${batch.label} stopped because ${cause} hit its limit`);
 }
 if (rssMode.mode === "measure-rss") {
   writeFileSync(

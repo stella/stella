@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "Quando alguém exclui o documento ou a versão que você estava editando e seu rascunho salvo é mantido.",
-          "title": "Rascunhos mantidos"
+          "title": "Rascunhos salvos"
         },
         "inboundEmailRefused": {
           "description": "Quando um e-mail enviado a um caso não é arquivado.",
@@ -280,6 +280,7 @@
         "keyRequired": "A IA precisa de uma chave de provedor para funcionar.",
         "ownKeys": "A IA desta organização usa as chaves abaixo."
       },
+      "keyNotChecked": "Não foi possível verificar a chave. Tente novamente.",
       "modelForRole": "Modelo {role}",
       "modelIdPlaceholder": "Pesquisar modelos",
       "modelsByTask": "Modelos por tarefa",

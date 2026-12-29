@@ -1065,6 +1065,38 @@ pub fn apply_cloud_gate(app: &AppHandle) {
   change(app, |_inner| ());
 }
 
+/// A short Option tap never opens the microphone, so it cannot rely on
+/// the recording's startup checks to rule out unavailable dictation.
+pub(crate) fn tap_hint_key(app: &AppHandle) -> Option<HoldChoice> {
+  use crate::permissions::{self, DesktopSurface, PermissionStatus};
+
+  if !available(app)
+    || !permissions::required_permissions(DesktopSurface::Dictation)
+      .iter()
+      .all(|&permission| {
+        matches!(
+          permissions::status(app, permission),
+          PermissionStatus::Granted | PermissionStatus::NotApplicable
+        )
+      })
+  {
+    return None;
+  }
+  let cloud = cloud_available(app);
+  app.state::<DictationState>().update(|inner| {
+    (inner.enabled
+      && inner.gesture.is_some()
+      && inner.commands.is_some()
+      && !inner.hold_key_waiting
+      && !inner.shortcut_taken
+      && inner.key_mode == KeyMode::HoldOrLock
+      && inner.phase == Phase::Idle
+      && (inner.model == ModelState::Ready
+        || inner.destination.effective(cloud) == Destination::Cloud))
+      .then_some(inner.hold_key)
+  })
+}
+
 /// The key dictation listens for.
 pub fn hold_key(app: &AppHandle) -> HoldChoice {
   app.state::<DictationState>().update(|inner| inner.hold_key)
@@ -1491,15 +1523,24 @@ fn start_gesture(
       .state::<DictationState>()
       .send_from_listener(generation, Command::Key(id, action, account));
   };
-  let driver = pending.start(Gesture::new(mode, choice), send, claimer);
+  let driver = pending.start(app.clone(), Gesture::new(mode, choice), send, claimer);
   app
     .state::<DictationState>()
     .update(|inner| inner.gesture = driver);
 }
 
 fn prepare_gesture(app: &AppHandle) -> dictation_gesture::PendingGesture {
+  let listener = app.clone();
+  // A busy settings lock must never stall the keyboard hook for a hint.
+  let idle = move || {
+    let state = listener.state::<DictationState>();
+    state
+      .0
+      .try_lock()
+      .is_ok_and(|inner| inner.phase == Phase::Idle)
+  };
   let app = app.clone();
-  dictation_gesture::prepare(move || {
+  dictation_gesture::prepare(idle, move || {
     app
       .state::<FeatureGates>()
       .account_binding(DesktopFeature::Dictation)
@@ -1761,6 +1802,7 @@ fn unlisten(app: &AppHandle) {
   // up the keys it claimed.
   drop(listening);
   drop(gesture);
+  crate::dictation_preview::dismiss_hint(app);
 }
 
 fn start(app: &AppHandle) {
@@ -2759,7 +2801,7 @@ mod tests {
       ]
     );
 
-    let tap = [Action::Start, Action::Discard, Action::Start];
+    let tap = [Action::Start, Action::SingleTap, Action::Start];
     assert_eq!(alone(200), tap);
     assert_eq!(with(CAPS_LOCK, 200), tap);
   }

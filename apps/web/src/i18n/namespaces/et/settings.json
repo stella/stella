@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "Kui keegi kustutab dokumendi või versiooni, mida te muutsite, ja teie salvestatud mustand säilib.",
-          "title": "Säilitatud mustandid"
+          "title": "Salvestatud mustandid"
         },
         "inboundEmailRefused": {
           "description": "Kui toimikusse saadetud e-kirja ei salvestatud.",
@@ -280,6 +280,7 @@
         "keyRequired": "Tehisintellekti tööks on vaja teenusepakkuja võtit.",
         "ownKeys": "Selle organisatsiooni tehisintellekt kasutab allolevaid võtmeid."
       },
+      "keyNotChecked": "Võtit ei õnnestunud kontrollida. Palun proovige uuesti.",
       "modelForRole": "Rolli {role} mudel",
       "modelIdPlaceholder": "Otsi mudeleid",
       "modelsByTask": "Mudelid ülesande järgi",

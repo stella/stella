@@ -1184,7 +1184,7 @@
         },
         "draftKept": {
           "description": "Kad kāds izdzēš dokumentu vai versiju, ko rediģējāt, un jūsu saglabātais melnraksts paliek pieejams.",
-          "title": "Paturētie melnraksti"
+          "title": "Saglabātie melnraksti"
         },
         "inboundEmailRefused": {
           "description": "Kad uz lietu nosūtīts e-pasts netiek saglabāts.",

@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "Quando qualcuno elimina il documento o la versione che stavi modificando e la tua bozza salvata viene conservata.",
-          "title": "Bozze conservate"
+          "title": "Bozze salvate"
         },
         "inboundEmailRefused": {
           "description": "Quando un’email inviata a una pratica non viene archiviata.",
@@ -280,6 +280,7 @@
         "keyRequired": "Per funzionare, l’AI richiede una chiave del fornitore.",
         "ownKeys": "L’AI in questa organizzazione usa le chiavi qui sotto."
       },
+      "keyNotChecked": "Non è stato possibile verificare la chiave. Riprova.",
       "modelForRole": "Modello {role}",
       "modelIdPlaceholder": "Cerca modelli",
       "modelsByTask": "Modelli per attività",

@@ -392,6 +392,133 @@ describe("document review grading", () => {
     }
   });
 
+  describe("a clause cited across several paragraphs", () => {
+    const EXCLUSION = "Neither party may waive the notice.";
+    const PERIOD = "Ten days' written notice.";
+    const gradeCiting = async (
+      cited: readonly string[],
+      deviatingPassage: string | undefined,
+    ) => {
+      const graded = position(1);
+      const args = buildArgs([graded], new AbortController().signal);
+      args.askOutcomes.set(graded.sourceId, {
+        type: "answered",
+        content: { version: 1, type: "text", value: "Ten days" },
+        citations: cited.map((text, index) => ({
+          kind: "docx-folio",
+          fileFieldId: FILE_FIELD_ID,
+          blockId: `paragraph-${index + 1}`,
+          text,
+          blockContentHash: String(index + 1).repeat(32),
+          statement: text,
+        })),
+      });
+      const model = spyOn(modelTransport, "generateTanStackObjectForTask");
+      try {
+        model.mockResolvedValue(
+          v.parse(tierMatchBatchSchema, {
+            verdicts: [
+              {
+                item: 1,
+                tier: "deviation",
+                rationale: "Too short.",
+                ...(deviatingPassage === undefined ? {} : { deviatingPassage }),
+              },
+            ],
+          }),
+        );
+        const [finding] = await buildFindings({ ...args, gradeTierMatches });
+        return finding ?? panic("Expected a finding");
+      } finally {
+        model.mockRestore();
+      }
+    };
+
+    test("proposes the ideal wording for the paragraph the grader names", async () => {
+      expect(await gradeCiting([EXCLUSION, PERIOD], "P2")).toMatchObject({
+        verdict: "deviation",
+        fix: {
+          kind: "replaceBlock",
+          blockId: "paragraph-2",
+          text: "Thirty days' written notice.",
+          blockContentHash: "2".repeat(32),
+        },
+      });
+    });
+
+    test("an empty label names nothing, so one cited paragraph keeps its fix", async () => {
+      expect(await gradeCiting([PERIOD], " ")).toMatchObject({
+        fix: { kind: "replaceBlock", blockId: "paragraph-1" },
+      });
+    });
+
+    test.each([
+      ["none is named", [EXCLUSION, PERIOD], undefined],
+      ["the label is not listed", [EXCLUSION, PERIOD], "P3"],
+      ["the only cited paragraph is not the named one", [PERIOD], "P2"],
+      ["two paragraphs share the named wording", [PERIOD, PERIOD], "P1"],
+    ] as const)(
+      "keeps the finding without a fix when %s",
+      async (_, cited, named) => {
+        expect(await gradeCiting(cited, named)).toMatchObject({
+          verdict: "deviation",
+          fix: null,
+        });
+      },
+    );
+  });
+
+  test("a batch resolves each passage label within its own item", async () => {
+    const positions = [position(1), position(2), position(3)];
+    const args = buildArgs(positions, new AbortController().signal);
+    const cited = [
+      ["First lead-in.", "First period."],
+      ["Second lead-in.", "Second period."],
+      ["Third lead-in.", "Third period."],
+    ];
+    for (const [item, { sourceId: id }] of positions.entries()) {
+      args.askOutcomes.set(id, {
+        type: "answered",
+        content: { version: 1, type: "text", value: "Ten days" },
+        citations: (cited.at(item) ?? []).map((text, index) => ({
+          kind: "docx-folio",
+          fileFieldId: FILE_FIELD_ID,
+          blockId: `item-${item + 1}-${index + 1}`,
+          text,
+          blockContentHash: "a".repeat(32),
+          statement: text,
+        })),
+      });
+    }
+    // The first position has nothing to compare against, so the model's
+    // numbering starts at the second.
+    args.tiersBySourceId.delete(sourceId(1));
+    const model = spyOn(modelTransport, "generateTanStackObjectForTask");
+    try {
+      model.mockResolvedValue(
+        v.parse(tierMatchBatchSchema, {
+          verdicts: [
+            { item: 1, label: "P2" },
+            { item: 2, label: "P1" },
+          ].map(({ item, label }) => ({
+            item,
+            tier: "deviation",
+            rationale: "Too short.",
+            deviatingPassage: label,
+          })),
+        }),
+      );
+      const findings = await buildFindings({ ...args, gradeTierMatches });
+      expect(findings.map(({ fix }) => fix)).toMatchObject([
+        null,
+        { kind: "replaceBlock", blockId: "item-2-2" },
+        null,
+      ]);
+    } finally {
+      model.mockRestore();
+    }
+  });
+
   test("hands the grader the exact wording of the citations the answer verified", async () => {
     await buildFindings(buildArgs([position(1)], new AbortController().signal));
 

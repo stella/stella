@@ -93,6 +93,7 @@
     "uploadedFile": "Üles laaditud e-kirja fail"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Varem maha arvatud koos käibemaksuga",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Lisatud failid",
     "bankCode": "Panga kood",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Maksuvabastuse põhjus",
     "formatVersion": "{format}, versioon {version}",
+    "grossDifference": "Vahe koos käibemaksuga",
     "grossTotal": "Kokku koos käibemaksuga",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Väljastamise kuupäev",
@@ -204,6 +206,8 @@
     "compareRedlineUnavailable": "Võrdlus salvestati, kuid selle faili ei saanud avada. Uuesti proovimiseks värskendage versiooniajalugu.",
     "compareRequestFailed": "Versioone ei saanud võrrelda.",
     "compareTo": "Võrdle versiooniga",
+    "compareUnresolvedBase": "{count, plural, one {# jälgitud muudatust baasversioonis ei saanud vastu võtta ega tagasi lükata ja see on seal alles.} other {# jälgitud muudatust baasversioonis ei saanud vastu võtta ega tagasi lükata ja need on seal alles.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# jälgitud muudatust sihtversioonis ei saanud vastu võtta ega tagasi lükata ja see on seal alles.} other {# jälgitud muudatust sihtversioonis ei saanud vastu võtta ega tagasi lükata ja need on seal alles.}}",
     "compareUnsupported": "{count, plural, one {# osa pole võrreldud} other {# osi ei võrrelda}}",
     "compareUnsupportedDescription": "Neid dokumendiosi ei võrreldud:",
     "compareUnsupportedReasons": {
@@ -245,6 +249,8 @@
     "noLabel": "Silt puudub",
     "peopleInDocument": "{count, plural, one {Dokumendis on # inimene} other {Dokumendis on # inimest}}",
     "recoveryDraftExpiry": "Koopia saab alla laadida kuni {expiresAt}.",
+    "recoveryDraftKeptUntil": "Säilib kuni {keptUntil}",
+    "recoveryDraftSavedAt": "Salvestatud {savedAt}",
     "recoveryDraftStartedFrom": "Aluseks versioon {version, number}",
     "recoveryDrafts": "Salvestatud mustandid",
     "recoveryDraftsEmpty": "Selles toimikus pole teie jaoks salvestatud mustandeid.",
@@ -270,9 +276,6 @@
     "wordsRemoved": "sõna eemaldatud"
   },
   "inbox": {
-    "ask": "Küsi selle kohta",
-    "askPrompt": "Räägi mulle sellest postkasti kirjest lähemalt ja mida peaksin järgmisena tegema.\n\n{title}\n{summary}",
-    "assignTo": "Määra",
     "confidence": "Kindlus {percent}",
     "dismissReason": "Põhjus (valikuline)",
     "evidence": {
@@ -283,7 +286,6 @@
       "dueAt": "Tähtaeg",
       "findings": "Leiud",
       "hearingType": "Istungi liik",
-      "noAttachments": "Manuseid pole",
       "previous": "Varem",
       "quote": "Tsiteeritud lõik",
       "title": "Tõendid",
@@ -304,6 +306,7 @@
       "source": "Väline allikas"
     },
     "personal": {
+      "answeredElsewhere": "See kirje ei oota enam teid. Võimalik, et keegi teine on sellega juba tegelenud.",
       "asks": "{name} palub Teil seda teha",
       "bringBack": "Tooge tagasi",
       "empty": "Praegu pole Teil midagi teha.",
@@ -314,7 +317,6 @@
       "newHearing": "Uus istungiteade",
       "nextDays": "Järgmised 7 päeva",
       "noDate": "Kuupäevata",
-      "openTask": "Ava ülesanne",
       "optionalDate": "Tähtaeg (valikuline)",
       "passOn": "Andke edasi",
       "passedBy": "Edastas {name}",
@@ -339,9 +341,6 @@
       "notice": "Teade",
       "warning": "Hoiatus"
     },
-    "snooze": "Lükka edasi",
-    "snoozeNextWeek": "Järgmise nädalani",
-    "snoozeTomorrow": "Homseni",
     "snoozedUntil": "Edasi lükatud kuni {date}",
     "suggestion": {
       "assign": "Määra"
@@ -404,6 +403,7 @@
       "choose": "Vali",
       "compareDescription": "Salvestage SharePointi versiooni ja siin salvestatud versiooni võrdlus ülevaatamiseks versioonina. Kehtiv versioon ei muutu.",
       "compared": "Võrdlus salvestati versioonina {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# jälgitud muudatust ei saanud vastu võtta ega tagasi lükata ja see on võrreldud versioonides alles.} other {# jälgitud muudatust ei saanud vastu võtta ega tagasi lükata ja need on võrreldud versioonides alles.}}",
       "copyNotSaved": "Koopiat ei salvestatud SharePointi",
       "dismiss": "Säilita praegune versioon",
       "dismissDescription": "Dokument jääb praegusele kujule. Teie versioon jääb versiooniajalukku.",

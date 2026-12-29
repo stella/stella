@@ -3,9 +3,9 @@ import { describe, expect, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
-import type { CompareResult } from "@stll/folio-core";
 import { createSha256 } from "@stll/sha256/node";
 
+import type { DocumentComparison } from "@/api/handlers/documents/compare";
 import { toSafeId } from "@/api/lib/branded-types";
 import { fileSecurityRejection } from "@/api/lib/file-scan/rejection";
 import {
@@ -55,11 +55,12 @@ const inputRow = (id: string, bytes: Uint8Array, name: string): Row => ({
   id,
 });
 
-const comparedResult = (changeKinds: string[]): CompareResult =>
-  asTestRaw<CompareResult>({
+const comparedResult = (changeKinds: string[]): DocumentComparison =>
+  asTestRaw<DocumentComparison>({
     buffer: new Uint8Array([42, 42]).buffer,
     changes: changeKinds.map((kind) => ({ kind })),
     compatibility: { status: "standard-ooxml" },
+    unresolvedTrackedChanges: { base: 0, target: 0 },
     unsupported: [],
     verification: { status: "verified" },
   });

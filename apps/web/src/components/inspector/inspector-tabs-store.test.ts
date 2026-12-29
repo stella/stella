@@ -36,11 +36,11 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import {
-  dropMarkdownDraftsOfMissingTabs,
   hasMarkdownDraft,
   keepMarkdownDraft,
 } from "@/components/inspector/markdown-drafts";
 import { resolvedRouteIdsStore } from "@/components/inspector/resolved-route-ids";
+import { dropDraftsOfMissingTabs } from "@/components/inspector/tab-drafts";
 import { registerInspectorView } from "@/components/inspector/view-registry";
 import {
   decisionChatKey,
@@ -144,7 +144,7 @@ afterEach(() => {
   // Spies created in a test stay attached if it fails before restoring them.
   mock.restore();
   // Drafts outlive their tabs, and hold the page as unsaved work until dropped.
-  dropMarkdownDraftsOfMissingTabs(new Set());
+  dropDraftsOfMissingTabs(new Set());
   cleanupInspectorBroadcast?.();
   cleanupInspectorBroadcast = null;
   // The next test is a fresh page: this one's pending restore settle ends.

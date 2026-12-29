@@ -900,6 +900,7 @@
       "withdrawn": "Valitud mudel pole enam saadaval, seega kasutab parandamine automaatset valikut."
     },
     "cleanupPlace": {
+      "appCloud": "Parandamine saadab teksti pilve.",
       "claudeAndCloud": "Tekst läheb Claude Code’i ja vahel ka pilve.",
       "cloud": "Pilv",
       "cloudDescription": "Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",
@@ -1206,7 +1207,8 @@
       "label": "Seni dikteeritud tekst",
       "listening": "Kuulan…",
       "locked": "Kuulan, käed vabad…",
-      "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc."
+      "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc.",
+      "tapHint": "Käed vabad dikteerimiseks vajutage kaks korda {key}"
     },
     "removeFailed": "Kõnemudelit ei õnnestunud eemaldada. Proovige uuesti.",
     "removeModel": "Eemalda",
@@ -1556,6 +1558,7 @@
     "email": "E-post",
     "errorCopyDiagnostics": "Diagnostikat ei saanud kopeerida. Proovige uuesti.",
     "errorDisconnectAccount": "Teie konto ühendust ei saanud katkestada. Kontrollige internetiühendust ja proovige uuesti.",
+    "errorDisconnectSpace": "Selles arvutis pole toimingu lõpetamiseks piisavalt ruumi. Vabastage ruumi ja proovige uuesti.",
     "errorEmailSupport": "Teie meilirakendust ei saanud avada. Kontrollige, et selles arvutis oleks vaikimisi meilirakendus, ja proovige uuesti.",
     "errorOpenStellaWeb": "stella web ei avanenud. Kontrollige, et selles arvutis oleks vaikebrauser, ja proovige uuesti.",
     "errorPermissions": "Seda õigust ei saanud lugeda ega muuta. Muutke seda süsteemiseadetes.",

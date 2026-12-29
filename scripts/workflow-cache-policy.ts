@@ -4,7 +4,12 @@
 // the job is listed below with the reason.
 import { definitelyFalse } from "./github-expression";
 import { stellaSharedBumpSteps, stellaSharedShift } from "./stella-shared-ref";
-import { CI_INSTALL_ACTION, CI_STORE_SAVE_ACTION } from "./workflow-actions";
+import {
+  CI_INSTALL_ACTION,
+  CI_STORE_SAVE_ACTION,
+  isBunSetup,
+  SETUP_BUN_CACHED,
+} from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -219,14 +224,15 @@ const hasGhaBuildkitCacheExport = (step: Record<string, unknown>): boolean => {
 };
 
 /** Why a step of an ordinary job can write the Actions cache on any ref. */
-const ordinaryCacheSave = (step: Record<string, unknown>): string | null => {
+export const cacheSaveReason = (
+  step: Record<string, unknown>,
+): string | null => {
   const uses = typeof step["uses"] === "string" ? step["uses"] : "";
   if (uses === CI_STORE_SAVE_ACTION) {
     return `${uses} saves a cache`;
   }
   // Other local actions are reviewed as composite actions of their own.
-  // setup-bun-cached has its own check, and setup-bun cannot restore
-  // the Bun executable without also saving it.
+  // Both Bun setups have their own checks.
   if (
     /^[$.]\/|^oven-sh\/setup-bun@|^stella\/\.github\/actions\/setup-bun-cached@/u.test(
       uses,
@@ -255,7 +261,7 @@ const reviewCacheSave = ({
   step,
   file,
 }: ReviewCacheSaveOptions): CacheSaveReview => {
-  const reason = ordinaryCacheSave(step);
+  const reason = cacheSaveReason(step);
   if (reason === null) {
     return { problems: [], exemptions: [] };
   }
@@ -287,6 +293,37 @@ const reviewCacheSave = ({
     exemptions: [],
   };
 };
+
+/** Whether a job has a runner that is not Linux. */
+const runsOffLinux = (job: Record<string, unknown>) => {
+  const runner = job["runs-on"];
+  const strategy = isRecord(job["strategy"]) ? job["strategy"] : {};
+  return /\b(?:windows|macos|xcode)-/u.test(
+    JSON.stringify([
+      runner,
+      typeof runner === "string" && runner.includes("matrix.")
+        ? strategy["matrix"]
+        : null,
+    ]),
+  );
+};
+
+/**
+ * On Linux some main run always reads the shared Bun executable. The few
+ * Windows and macOS jobs let main's copy expire, and setup-bun then saves one
+ * copy per ref; `warm` saves on main alone.
+ */
+const savesBunPerRef = (
+  job: Record<string, unknown>,
+  step: Record<string, unknown>,
+) =>
+  isBunSetup(step["uses"]) &&
+  runsOffLinux(job) &&
+  !(
+    step["uses"].startsWith(SETUP_BUN_CACHED) &&
+    isRecord(step["with"]) &&
+    step["with"]["executable-cache"] === "warm"
+  );
 
 type JobCachePolicyOptions = {
   workflow: unknown;
@@ -428,7 +465,7 @@ const inPublishChain = (workflow: unknown, job: Record<string, unknown>) =>
         candidate === job && publishingJobNames(workflow).has(name),
     ));
 
-// These PR jobs have no main-branch writer for a mobile-only store.
+// These mobile jobs have no main-branch writer for a mobile-only store.
 // Fingerprinting installs both revisions on Linux and just the head on macOS.
 const MOBILE_INSTALL_COUNTS = new Map([
   [".github/workflows/mobile-fingerprint-check.yml#fingerprint", 2],
@@ -467,11 +504,7 @@ const reviewBunSetup = (
   }
   if (
     jobCachePolicy({ workflow, job }) === "install-cache" &&
-    steps.some(
-      (step) =>
-        typeof step["uses"] === "string" &&
-        step["uses"].startsWith("oven-sh/setup-bun@"),
-    ) &&
+    steps.some((step) => isBunSetup(step["uses"])) &&
     !steps.some((step) => step["uses"] === CI_INSTALL_ACTION)
   ) {
     const expected =
@@ -491,6 +524,10 @@ const reviewBunSetup = (
           `job '${name}': expected ${expected} mobile installs using ${MOBILE_INSTALL}`,
         );
       }
+    } else if (
+      steps.some((step) => String(step["uses"]).startsWith(SETUP_BUN_CACHED))
+    ) {
+      return review;
     } else if (key !== undefined && key in UNSTORED_BUN_JOBS) {
       review.exemptions.push(key);
     } else {
@@ -640,6 +677,11 @@ export const workflowCacheProblems = (
         step["if"] !== MAIN_ONLY_BUN_CACHE_SAVE
       ) {
         return [`job '${name}': Bun install cache saves must be main-only`];
+      }
+      if (policy === "install-cache" && savesBunPerRef(job, step)) {
+        return [
+          `job '${name}': Windows and macOS jobs set Bun up with setup-bun-cached and executable-cache: warm, so main alone saves the executable`,
+        ];
       }
       if (policy === "install-cache") {
         // reviewBunSetup owns raw Bun setup in ordinary jobs.

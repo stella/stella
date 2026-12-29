@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "Wenn jemand das Dokument oder die Version löscht, die Sie bearbeitet haben, und Ihr gespeicherter Entwurf erhalten bleibt.",
-          "title": "Aufbewahrte Entwürfe"
+          "title": "Gespeicherte Entwürfe"
         },
         "inboundEmailRefused": {
           "description": "Wenn eine an eine Akte gesendete E-Mail nicht abgelegt wurde.",
@@ -280,6 +280,7 @@
         "keyRequired": "Für die KI ist ein Anbieterschlüssel erforderlich.",
         "ownKeys": "Die KI in dieser Organisation nutzt die Schlüssel unten."
       },
+      "keyNotChecked": "Der Schlüssel konnte nicht geprüft werden. Bitte versuchen Sie es erneut.",
       "modelForRole": "Modell für {role}",
       "modelIdPlaceholder": "Modelle suchen",
       "modelsByTask": "Modelle nach Aufgabe",

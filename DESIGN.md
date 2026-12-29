@@ -354,6 +354,7 @@ When a screen needs a look the components lack, add it once here and in
 | Fact with no value                                                 | `DetailsItem` with empty children (draws a dash)                                                                                                                                                                                   |
 | Task name in a card, table, inspector or mobile list               | `@stll/ui/task-name` renders the task name or a muted label in the viewer’s language. `useTaskDisplayName` supplies the label for titles and accessibility text.                                                                   |
 | Quiet disclosure line                                              | `AccordionTrigger variant="muted"`                                                                                                                                                                                                 |
+| Choose how a step ends                                             | `DecisionBar` puts `main` last in a row and first in a stack. Use `others` for nearby actions and either `start` for a separate action or `destructive` for Delete. Set `footer` to stack on phones.                               |
 | Row of small actions and status text (answer footer)               | `ActionRow density` with `ActionRowButton`, `ActionRowMeta`                                                                                                                                                                        |
 | Disclosure inside a dialog or card                                 | `AccordionTrigger`/`AccordionPanel` `size="sm"`                                                                                                                                                                                    |
 | Choice row or card around a radio                                  | `Label variant="choice"` / `"choice-card"`                                                                                                                                                                                         |
@@ -486,7 +487,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ListItemMedia` `variant`: `icon`, `initial`
 - `ListItemSkeleton` `trailing`: `text`
 - `ListItemStatus` `tone`: `destructive`, `neutral`, `success`, `warning`
-- `ListItemTitle` `variant`: `name`, `statement`
+- `ListItemTitle` `variant`: `control`, `name`, `statement`
 - `Loader` `animation`: `none`, `spin`
 - `Loader` `size`: `lg`, `md`, `sm`
 - `Loader` `variant`: `decorative`, `status`

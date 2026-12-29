@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "Keď niekto vymaže dokument alebo verziu, ktorú ste upravovali, a váš uložený koncept zostane zachovaný.",
-          "title": "Zachované koncepty"
+          "title": "Uložené koncepty"
         },
         "inboundEmailRefused": {
           "description": "Keď sa e-mail zaslaný do spisu neuloží.",
@@ -280,6 +280,7 @@
         "keyRequired": "Aby AI fungovala, potrebuje kľúč poskytovateľa.",
         "ownKeys": "AI v tejto organizácii beží na kľúčoch nižšie."
       },
+      "keyNotChecked": "Kľúč sa nepodarilo overiť. Skúste to prosím znova.",
       "modelForRole": "Model pre rolu {role}",
       "modelIdPlaceholder": "Hľadať modely",
       "modelsByTask": "Modely podľa úloh",

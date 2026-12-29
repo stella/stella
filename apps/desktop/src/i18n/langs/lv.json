@@ -900,6 +900,7 @@
       "withdrawn": "Izvēlētais modelis vairs nav pieejams, tāpēc labošana notiek automātiski."
     },
     "cleanupPlace": {
+      "appCloud": "Labojot tekstu, tas tiek sūtīts uz mākoni.",
       "claudeAndCloud": "Tekstu sūta uz Claude Code un reizēm uz mākoni.",
       "cloud": "Mākonis",
       "cloudDescription": "Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
@@ -1206,7 +1207,8 @@
       "label": "Līdz šim diktētais teksts",
       "listening": "Klausās…",
       "locked": "Klausās bez turēšanas…",
-      "lockedHint": "Nospiediet {key}, lai pabeigtu, vai Esc, lai atceltu."
+      "lockedHint": "Nospiediet {key}, lai pabeigtu, vai Esc, lai atceltu.",
+      "tapHint": "Lai diktētu bez taustiņa turēšanas, divreiz nospiediet {key}"
     },
     "removeFailed": "Runas modeli neizdevās noņemt. Mēģiniet vēlreiz.",
     "removeModel": "Noņemt",
@@ -1556,6 +1558,7 @@
     "email": "E-pasts",
     "errorCopyDiagnostics": "Diagnostiku neizdevās nokopēt. Mēģiniet vēlreiz.",
     "errorDisconnectAccount": "Jūsu kontu neizdevās atvienot. Pārbaudiet interneta savienojumu un mēģiniet vēlreiz.",
+    "errorDisconnectSpace": "Šajā datorā nepietiek vietas, lai pabeigtu darbību. Atbrīvojiet vietu un mēģiniet vēlreiz.",
     "errorEmailSupport": "Jūsu e-pasta lietotni neizdevās atvērt. Pārbaudiet, vai šajā datorā ir noklusējuma e-pasta lietotne, un pēc tam mēģiniet vēlreiz.",
     "errorOpenStellaWeb": "stella web neizdevās atvērt. Pārbaudiet, vai šajā datorā ir noklusējuma pārlūkprogramma, un pēc tam mēģiniet vēlreiz.",
     "errorPermissions": "Šo atļauju neizdevās nolasīt vai mainīt. Mainiet to sistēmas iestatījumos.",

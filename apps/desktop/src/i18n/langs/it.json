@@ -900,6 +900,7 @@
       "withdrawn": "Il modello che hai scelto non è più disponibile, quindi la pulizia usa Automatico."
     },
     "cleanupPlace": {
+      "appCloud": "La correzione invia il testo al cloud.",
       "claudeAndCloud": "Il testo va a Claude Code e a volte nel cloud.",
       "cloud": "Cloud",
       "cloudDescription": "Il testo, non l’audio, viene inviato attraverso stella al provider AI della tua organizzazione, insieme alle tue parole personalizzate, alle tue istruzioni e a ciò che condividi qui sotto; stella non lo conserva.",
@@ -1206,7 +1207,8 @@
       "label": "Ciò che hai detto finora",
       "listening": "In ascolto…",
       "locked": "In ascolto a mani libere…",
-      "lockedHint": "Premi {key} per terminare, Esc per annullare."
+      "lockedHint": "Premi {key} per terminare, Esc per annullare.",
+      "tapHint": "Premi due volte {key} per dettare a mani libere"
     },
     "removeFailed": "Non è stato possibile rimuovere il modello vocale. Riprova.",
     "removeModel": "Rimuovi",
@@ -1556,6 +1558,7 @@
     "email": "Email",
     "errorCopyDiagnostics": "Non è stato possibile copiare la diagnostica. Riprova.",
     "errorDisconnectAccount": "Non è stato possibile disconnettere il tuo account. Controlla la connessione a internet e riprova.",
+    "errorDisconnectSpace": "Non c’è spazio sufficiente su questo computer per completare l’operazione. Libera spazio e riprova.",
     "errorEmailSupport": "Non è stato possibile aprire la tua app di posta. Controlla che su questo computer ci sia un’app di posta predefinita, poi riprova.",
     "errorOpenStellaWeb": "Non è stato possibile aprire stella web. Controlla che su questo computer ci sia un browser predefinito, poi riprova.",
     "errorPermissions": "Non è stato possibile leggere o modificare questo permesso. Modificalo nelle impostazioni di sistema.",

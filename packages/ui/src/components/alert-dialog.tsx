@@ -19,6 +19,7 @@ import {
 } from "../lib/overlay-motion-dialog";
 import { SAFE_AREA_OVERLAY_GUTTER_CLASS_NAME } from "../lib/safe-area";
 import { cn } from "../lib/utils";
+import { FooterDecisions } from "./footer-decisions";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
 
 const AlertDialogCreateHandle = AlertDialogPrimitive.createHandle;
@@ -126,6 +127,7 @@ const AlertDialogHeader = ({
 );
 
 const AlertDialogFooter = ({
+  children,
   className,
   variant = "default",
   ...props
@@ -141,7 +143,9 @@ const AlertDialogFooter = ({
     )}
     data-slot="alert-dialog-footer"
     {...props}
-  />
+  >
+    <FooterDecisions close={AlertDialogClose}>{children}</FooterDecisions>
+  </div>
 );
 
 const AlertDialogPanel = ({

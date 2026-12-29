@@ -900,6 +900,7 @@
       "withdrawn": "Das gewählte Modell ist nicht mehr verfügbar. Die Überarbeitung verwendet daher „Automatisch“."
     },
     "cleanupPlace": {
+      "appCloud": "Die Korrektur sendet Ihren Text in die Cloud.",
       "claudeAndCloud": "Der Text geht an Claude Code und teils in die Cloud.",
       "cloud": "Cloud",
       "cloudDescription": "Der Text, nicht der Ton, wird zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
@@ -1206,7 +1207,8 @@
       "label": "Bisher Diktiertes",
       "listening": "Hört zu…",
       "locked": "Hört freihändig zu…",
-      "lockedHint": "Drücken Sie {key} zum Abschließen oder Esc zum Abbrechen."
+      "lockedHint": "Drücken Sie {key} zum Abschließen oder Esc zum Abbrechen.",
+      "tapHint": "Zum freihändigen Diktieren zweimal {key} drücken"
     },
     "removeFailed": "Das Sprachmodell konnte nicht entfernt werden. Versuchen Sie es erneut.",
     "removeModel": "Entfernen",
@@ -1556,6 +1558,7 @@
     "email": "E-Mail",
     "errorCopyDiagnostics": "Die Diagnose konnte nicht kopiert werden. Versuchen Sie es erneut.",
     "errorDisconnectAccount": "Ihr Konto konnte nicht getrennt werden. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
+    "errorDisconnectSpace": "Auf diesem Computer ist nicht genug Speicherplatz, um den Vorgang abzuschließen. Geben Sie Speicherplatz frei und versuchen Sie es erneut.",
     "errorEmailSupport": "Ihre E-Mail-App konnte nicht geöffnet werden. Prüfen Sie, ob auf diesem Computer eine Standard-E-Mail-App eingerichtet ist, und versuchen Sie es erneut.",
     "errorOpenStellaWeb": "stella web konnte nicht geöffnet werden. Prüfen Sie, ob auf diesem Computer ein Standardbrowser eingerichtet ist, und versuchen Sie es erneut.",
     "errorPermissions": "Diese Berechtigung konnte nicht gelesen oder geändert werden. Ändern Sie sie in Ihren Systemeinstellungen.",

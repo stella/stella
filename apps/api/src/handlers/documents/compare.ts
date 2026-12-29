@@ -168,6 +168,21 @@ export type CompareFailure = {
   hint: string;
 };
 
+/**
+ * How many tracked changes of each version could be neither accepted nor
+ * rejected, so the comparison read them as they stand in the file.
+ */
+export type UnresolvedTrackedChanges = { base: number; target: number };
+
+export const hasUnresolvedTrackedChanges = ({
+  base,
+  target,
+}: UnresolvedTrackedChanges): boolean => base > 0 || target > 0;
+
+export type DocumentComparison = CompareResult & {
+  unresolvedTrackedChanges: UnresolvedTrackedChanges;
+};
+
 type CreatedComparison = {
   status: "created";
   baseVersionId: SafeId<"entityVersion">;
@@ -188,6 +203,7 @@ type CreatedComparison = {
   verification: CompareResult["verification"];
   unsupported: CompareResult["unsupported"];
   compatibility: CompareResult["compatibility"];
+  unresolvedTrackedChanges: UnresolvedTrackedChanges;
 };
 
 type PreviewedComparison = {
@@ -198,6 +214,7 @@ type PreviewedComparison = {
   verification: CompareResult["verification"];
   unsupported: CompareResult["unsupported"];
   compatibility: CompareResult["compatibility"];
+  unresolvedTrackedChanges: UnresolvedTrackedChanges;
 };
 
 /** The redline exists only as an expiring object; the document is untouched. */
@@ -211,6 +228,7 @@ type DownloadableComparison = {
   verification: CompareResult["verification"];
   unsupported: CompareResult["unsupported"];
   compatibility: CompareResult["compatibility"];
+  unresolvedTrackedChanges: UnresolvedTrackedChanges;
 };
 
 type FailedComparison = {
@@ -329,16 +347,23 @@ export const mapCompareDocxError = (
   }
 };
 
+type PreparedSide = { file: ScannedFile; unresolvedCount: number };
+
 const applyDisposition = async (
   file: ScannedFile,
   disposition: TrackedChangeDisposition,
-): Promise<ScannedFile> => {
+): Promise<PreparedSide> => {
   switch (disposition) {
     case "keep":
-      return file;
+      return { file, unresolvedCount: 0 };
     case "accept":
-    case "reject":
-      return await resolveScannedTrackedChanges(file, disposition);
+    case "reject": {
+      const resolved = await resolveScannedTrackedChanges(file, disposition);
+      return {
+        file: resolved.file,
+        unresolvedCount: resolved.unresolved.length,
+      };
+    }
     default:
       disposition satisfies never;
       return panic("Unhandled tracked-change disposition");
@@ -400,7 +425,7 @@ export const compareDocxBuffers = async (
     timestamp,
   }: CompareDocxBuffersOptions,
   dependencies: CompareDocxBuffersDependencies = DEFAULT_DOCUMENT_COMPARE_DEPENDENCIES,
-): Promise<Result<CompareResult, CompareFailure>> => {
+): Promise<Result<DocumentComparison, CompareFailure>> => {
   const comparedAttempt = await Result.tryPromise({
     try: async () =>
       await dependencies.withTimeout(
@@ -409,13 +434,24 @@ export const compareDocxBuffers = async (
             dependencies.applyDisposition(base.file, base.trackedChanges),
             dependencies.applyDisposition(target.file, target.trackedChanges),
           ]);
-          return await dependencies.compareDocx(preparedBase, preparedTarget, {
-            author,
-            revisionFormat: "folio-exact",
-            timestamp,
-            granularity,
-            onUnverified: mode === "best-effort" ? "emit" : "refuse",
-          });
+          const redline = await dependencies.compareDocx(
+            preparedBase.file,
+            preparedTarget.file,
+            {
+              author,
+              revisionFormat: "folio-exact",
+              timestamp,
+              granularity,
+              onUnverified: mode === "best-effort" ? "emit" : "refuse",
+            },
+          );
+          return redline.map((value) => ({
+            ...value,
+            unresolvedTrackedChanges: {
+              base: preparedBase.unresolvedCount,
+              target: preparedTarget.unresolvedCount,
+            },
+          }));
         },
         {
           label: "documents.compare.folio",
@@ -895,7 +931,7 @@ export const createDocumentCompareGenerator = (
     };
 
     type PersistComparisonArgs = {
-      compared: CompareResult;
+      compared: DocumentComparison;
       expectedCurrentVersionId: SafeId<"entityVersion">;
       pair: ResolvedPair;
     };
@@ -927,7 +963,17 @@ export const createDocumentCompareGenerator = (
                 fileName: redlineFileName(pair.target.file.fileName),
                 mimeType: DOCX_MIME_TYPE,
                 encryption: serverBuiltFileEncryption(),
-                source,
+                // An outcome, not an input: it is stored beside the inputs but
+                // stays out of the id below, which names the same comparison.
+                source: hasUnresolvedTrackedChanges(
+                  compared.unresolvedTrackedChanges,
+                )
+                  ? {
+                      ...source,
+                      unresolvedTrackedChanges:
+                        compared.unresolvedTrackedChanges,
+                    }
+                  : source,
                 writePolicy: {
                   type: "append-derived-file-from-version",
                   comparisonVersionId: comparisonVersionId({
@@ -1033,6 +1079,7 @@ export const createDocumentCompareGenerator = (
           verification: compared.value.verification,
           unsupported: compared.value.unsupported,
           compatibility: compared.value.compatibility,
+          unresolvedTrackedChanges: compared.value.unresolvedTrackedChanges,
         });
         continue;
       }
@@ -1074,6 +1121,7 @@ export const createDocumentCompareGenerator = (
           verification: compared.value.verification,
           unsupported: compared.value.unsupported,
           compatibility: compared.value.compatibility,
+          unresolvedTrackedChanges: compared.value.unresolvedTrackedChanges,
         });
         continue;
       }
@@ -1182,6 +1230,7 @@ export const createDocumentCompareGenerator = (
         verification: compared.value.verification,
         unsupported: compared.value.unsupported,
         compatibility: compared.value.compatibility,
+        unresolvedTrackedChanges: compared.value.unresolvedTrackedChanges,
       });
     }
 

@@ -29,8 +29,11 @@ import {
   canOpenPublishedSkillChat,
   canReadActiveSkillBody,
 } from "@/api/lib/agent-skills/access";
+import {
+  CUSTOM_SKILL_LIST_LIMIT,
+  customSkillWindow,
+} from "@/api/lib/agent-skills/catalogue-window";
 import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
-import { EDITABLE_AGENT_SKILL_ORIGINS } from "@/api/lib/agent-skills/origin";
 import {
   type CallerSkillTier,
   callerSkillTier,
@@ -52,9 +55,6 @@ import {
 } from "@/api/lib/web-search/load-org-keys";
 
 import { ownSkillOf, resolveCatalogueSkillHandleMaps } from "./skill-handles";
-
-const CUSTOM_SKILL_LIST_LIMIT =
-  LIMITS.agentSkillsPerUser + LIMITS.agentSkillsTeamPerOrganization;
 
 const MCP_CONNECTOR_SETUP = {
   bearer: "api-key",
@@ -229,6 +229,10 @@ const listCatalogue = createSafeRootHandler(
         // User-created, uploaded, and URL-imported skills have no curated
         // catalogue entry. Append synthetic entries so the unified Tools
         // page can manage them after creation.
+        const custom = customSkillWindow({
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+        });
         const customSkillRows = await tx
           .select({
             id: agentSkills.id,
@@ -248,17 +252,8 @@ const listCatalogue = createSafeRootHandler(
             tier: callerSkillTier,
           })
           .from(agentSkills)
-          .where(
-            and(
-              eq(agentSkills.organizationId, session.activeOrganizationId),
-              inArray(agentSkills.origin, EDITABLE_AGENT_SKILL_ORIGINS),
-              or(
-                eq(agentSkills.scope, "team"),
-                eq(agentSkills.userId, user.id),
-              ),
-            ),
-          )
-          .orderBy(agentSkills.name, agentSkills.id)
+          .where(custom.where)
+          .orderBy(custom.orderBy)
           .limit(CUSTOM_SKILL_LIST_LIMIT);
 
         const installedMcps =

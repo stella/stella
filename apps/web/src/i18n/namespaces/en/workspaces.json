@@ -93,6 +93,7 @@
     "uploadedFile": "Uploaded email file"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Already claimed with VAT",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Attached files",
     "bankCode": "Bank code",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Exemption reason",
     "formatVersion": "{format}, version {version}",
+    "grossDifference": "Difference with VAT",
     "grossTotal": "Total with VAT",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Date of issue",
@@ -204,6 +206,8 @@
     "compareRedlineUnavailable": "The comparison was saved, but its file could not be opened. Refresh the version history to try again.",
     "compareRequestFailed": "The versions could not be compared.",
     "compareTo": "Compare to",
+    "compareUnresolvedBase": "{count, plural, one {# tracked change in the base version could not be accepted or rejected and is still in it.} other {# tracked changes in the base version could not be accepted or rejected and are still in it.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# tracked change in the target version could not be accepted or rejected and is still in it.} other {# tracked changes in the target version could not be accepted or rejected and are still in it.}}",
     "compareUnsupported": "{count, plural, one {# part not compared} other {# parts not compared}}",
     "compareUnsupportedDescription": "These document parts were not compared:",
     "compareUnsupportedReasons": {
@@ -245,6 +249,8 @@
     "noLabel": "No label",
     "peopleInDocument": "{count, plural, one {# person in the document} other {# people in the document}}",
     "recoveryDraftExpiry": "Download a copy by {expiresAt}.",
+    "recoveryDraftKeptUntil": "Kept until {keptUntil}",
+    "recoveryDraftSavedAt": "Saved {savedAt}",
     "recoveryDraftStartedFrom": "Started from version {version, number}",
     "recoveryDrafts": "Saved drafts",
     "recoveryDraftsEmpty": "There are no saved drafts for you in this matter.",
@@ -270,9 +276,6 @@
     "wordsRemoved": "words removed"
   },
   "inbox": {
-    "ask": "Ask about this",
-    "askPrompt": "Tell me more about this inbox item and what I should do next.\n\n{title}\n{summary}",
-    "assignTo": "Assign to",
     "confidence": "{percent} confidence",
     "dismissReason": "Reason (optional)",
     "evidence": {
@@ -283,7 +286,6 @@
       "dueAt": "Due",
       "findings": "Findings",
       "hearingType": "Hearing type",
-      "noAttachments": "No attachments",
       "previous": "Previously",
       "quote": "Quoted passage",
       "title": "Evidence",
@@ -304,6 +306,7 @@
       "source": "External source"
     },
     "personal": {
+      "answeredElsewhere": "This item no longer waits for you. Someone else may have dealt with it.",
       "asks": "{name} asks you",
       "bringBack": "Bring back",
       "empty": "Nothing needs you right now.",
@@ -314,7 +317,6 @@
       "newHearing": "New hearing notice",
       "nextDays": "Next 7 days",
       "noDate": "No date",
-      "openTask": "Open task",
       "optionalDate": "Due date (optional)",
       "passOn": "Pass on",
       "passedBy": "Passed on by {name}",
@@ -339,9 +341,6 @@
       "notice": "Notice",
       "warning": "Warning"
     },
-    "snooze": "Snooze",
-    "snoozeNextWeek": "Until next week",
-    "snoozeTomorrow": "Until tomorrow",
     "snoozedUntil": "Snoozed until {date}",
     "suggestion": {
       "assign": "Assign"
@@ -404,6 +403,7 @@
       "choose": "Choose",
       "compareDescription": "Save a comparison of SharePoint's version with the version saved here as a version to review. The current version does not change.",
       "compared": "Comparison saved as version {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# tracked change could not be accepted or rejected and is still in the compared versions.} other {# tracked changes could not be accepted or rejected and are still in the compared versions.}}",
       "copyNotSaved": "The copy was not saved to SharePoint",
       "dismiss": "Keep the current version",
       "dismissDescription": "The document stays as it is now. Your version stays in the version history.",

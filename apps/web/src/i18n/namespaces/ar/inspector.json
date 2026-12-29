@@ -737,8 +737,7 @@
       "decision": "القرار",
       "decisionFailed": "تعذر تسجيل قرارك",
       "decisions": {
-        "accepted": "مقبول",
-        "dismissed": "مستبعد"
+        "accepted": "مقبول"
       },
       "dismissFinding": "مقبولة كما هي",
       "documentChanged": "تغيّر هذا المستند بعد هذه المراجعة.",

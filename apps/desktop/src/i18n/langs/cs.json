@@ -900,6 +900,7 @@
       "withdrawn": "Zvolený model už není k dispozici, úprava proto běží automaticky."
     },
     "cleanupPlace": {
+      "appCloud": "Při úpravě se váš text odesílá do cloudu.",
       "claudeAndCloud": "Text se odesílá do Claude Code a někdy i do cloudu.",
       "cloud": "Cloud",
       "cloudDescription": "Text, ne zvuk, se spolu s vlastními slovy, pokyny a tím, co níže sdílíte, odešle přes aplikaci stella poskytovateli AI vaší organizace; stella to neukládá.",
@@ -1206,7 +1207,8 @@
       "label": "Co jste zatím nadiktovali",
       "listening": "Poslouchám…",
       "locked": "Poslouchám bez držení…",
-      "lockedHint": "Stisknutím {key} dokončíte, klávesou Esc zrušíte."
+      "lockedHint": "Stisknutím {key} dokončíte, klávesou Esc zrušíte.",
+      "tapHint": "Pro diktování bez držení stiskněte dvakrát {key}"
     },
     "removeFailed": "Model řeči se nepodařilo odstranit. Zkuste to znovu.",
     "removeModel": "Odebrat",
@@ -1556,6 +1558,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "Diagnostiku se nepodařilo zkopírovat. Zkuste to znovu.",
     "errorDisconnectAccount": "Váš účet se nepodařilo odpojit. Zkontrolujte připojení k internetu a zkuste to znovu.",
+    "errorDisconnectSpace": "Na tomto počítači není dost místa k dokončení. Uvolněte místo a zkuste to znovu.",
     "errorEmailSupport": "Vaši poštovní aplikaci se nepodařilo otevřít. Zkontrolujte, zda je v tomto počítači nastavená výchozí poštovní aplikace, a zkuste to znovu.",
     "errorOpenStellaWeb": "Aplikaci stella web se nepodařilo otevřít. Zkontrolujte, zda je v tomto počítači nastavený výchozí prohlížeč, a zkuste to znovu.",
     "errorPermissions": "Toto oprávnění se nepodařilo načíst nebo změnit. Změňte ho v nastavení systému.",

@@ -900,6 +900,7 @@
       "withdrawn": "A választott modell már nem érhető el, ezért a javítás az automatikus beállítást használja."
     },
     "cleanupPlace": {
+      "appCloud": "A javítás a felhőbe küldi a szöveget.",
       "claudeAndCloud": "A szöveg a Claude Code-hoz és néha a felhőbe kerül.",
       "cloud": "Felhő",
       "cloudDescription": "A szöveg – nem a hang – a saját szavakkal, az utasításaival és az alább megosztottakkal együtt a stella alkalmazáson keresztül a szervezete AI-szolgáltatójához kerül; a stella nem tárolja.",
@@ -1206,7 +1207,8 @@
       "label": "Az eddig diktált szöveg",
       "listening": "Figyelés…",
       "locked": "Figyelés nyomva tartás nélkül…",
-      "lockedHint": "A befejezéshez nyomja meg a(z) {key} billentyűt, a megszakításhoz az Esc billentyűt."
+      "lockedHint": "A befejezéshez nyomja meg a(z) {key} billentyűt, a megszakításhoz az Esc billentyűt.",
+      "tapHint": "Nyomja meg kétszer a(z) {key} billentyűt a nyomva tartás nélküli diktáláshoz"
     },
     "removeFailed": "A beszédmodellt nem sikerült eltávolítani. Próbálja újra.",
     "removeModel": "Eltávolítás",
@@ -1556,6 +1558,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "A diagnosztikát nem sikerült másolni. Próbálja újra.",
     "errorDisconnectAccount": "A fiókját nem sikerült leválasztani. Ellenőrizze az internetkapcsolatot, majd próbálja újra.",
+    "errorDisconnectSpace": "Nincs elég hely ezen a számítógépen a művelet befejezéséhez. Szabadítson fel helyet, majd próbálja újra.",
     "errorEmailSupport": "A levelezőalkalmazást nem sikerült megnyitni. Ellenőrizze, hogy van-e alapértelmezett levelezőalkalmazás ezen a számítógépen, majd próbálja újra.",
     "errorOpenStellaWeb": "A stella web nem nyitható meg. Ellenőrizze, hogy van-e alapértelmezett böngésző ezen a számítógépen, majd próbálja újra.",
     "errorPermissions": "Ezt az engedélyt nem sikerült beolvasni vagy módosítani. Módosítsa a rendszerbeállításokban.",

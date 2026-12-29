@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "Gdy ktoś usunie edytowany przez Ciebie dokument lub wersję, a Twoja zapisana wersja robocza zostanie zachowana.",
-          "title": "Zachowane wersje robocze"
+          "title": "Zapisane wersje robocze"
         },
         "inboundEmailRefused": {
           "description": "Gdy e-mail wysłany do sprawy nie zostanie zapisany.",
@@ -280,6 +280,7 @@
         "keyRequired": "Do działania AI potrzebny jest klucz dostawcy.",
         "ownKeys": "AI w tej organizacji działa na kluczach poniżej."
       },
+      "keyNotChecked": "Nie udało się sprawdzić klucza. Spróbuj ponownie.",
       "modelForRole": "Model dla roli {role}",
       "modelIdPlaceholder": "Szukaj modeli",
       "modelsByTask": "Modele według zadania",

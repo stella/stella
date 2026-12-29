@@ -93,6 +93,7 @@
     "uploadedFile": "Przesłany plik wiadomości e-mail"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Już rozliczono z VAT",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Załączone pliki",
     "bankCode": "Kod banku",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Podstawa zwolnienia",
     "formatVersion": "{format}, wersja {version}",
+    "grossDifference": "Różnica z VAT",
     "grossTotal": "Razem brutto",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Data wystawienia",
@@ -204,6 +206,8 @@
     "compareRedlineUnavailable": "Porównanie zostało zapisane, ale nie można było otworzyć jego pliku. Odśwież historię wersji, aby spróbować ponownie.",
     "compareRequestFailed": "Nie można było porównywać wersji.",
     "compareTo": "Porównaj z",
+    "compareUnresolvedBase": "{count, plural, one {# śledzonej zmiany w wersji podstawowej nie udało się zaakceptować ani odrzucić i nadal w niej jest.} few {# śledzonych zmian w wersji podstawowej nie udało się zaakceptować ani odrzucić i nadal w niej są.} many {# śledzonych zmian w wersji podstawowej nie udało się zaakceptować ani odrzucić i nadal w niej jest.} other {# śledzonej zmiany w wersji podstawowej nie udało się zaakceptować ani odrzucić i nadal w niej jest.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# śledzonej zmiany w wersji docelowej nie udało się zaakceptować ani odrzucić i nadal w niej jest.} few {# śledzonych zmian w wersji docelowej nie udało się zaakceptować ani odrzucić i nadal w niej są.} many {# śledzonych zmian w wersji docelowej nie udało się zaakceptować ani odrzucić i nadal w niej jest.} other {# śledzonej zmiany w wersji docelowej nie udało się zaakceptować ani odrzucić i nadal w niej jest.}}",
     "compareUnsupported": "{count, plural, one {# część nie została porównana} few {# części nie zostały porównane} many {# części nie zostało porównanych} other {# części nie zostało porównanych}}",
     "compareUnsupportedDescription": "Nie porównywano tych części dokumentu:",
     "compareUnsupportedReasons": {
@@ -245,6 +249,8 @@
     "noLabel": "Brak oznaczenia",
     "peopleInDocument": "{count, plural, one {# osoba w dokumencie} few {# osoby w dokumencie} many {# osób w dokumencie} other {# osoby w dokumencie}}",
     "recoveryDraftExpiry": "Kopię można pobrać do {expiresAt}.",
+    "recoveryDraftKeptUntil": "Dostępna do {keptUntil}",
+    "recoveryDraftSavedAt": "Zapisano {savedAt}",
     "recoveryDraftStartedFrom": "Na podstawie wersji {version, number}",
     "recoveryDrafts": "Zapisane wersje robocze",
     "recoveryDraftsEmpty": "W tej sprawie nie ma zapisanych wersji roboczych dla Ciebie.",
@@ -270,9 +276,6 @@
     "wordsRemoved": "słów usuniętych"
   },
   "inbox": {
-    "ask": "Zapytaj o to",
-    "askPrompt": "Opowiedz mi więcej o tym elemencie skrzynki i co powinienem zrobić dalej.\n\n{title}\n{summary}",
-    "assignTo": "Przypisz do",
     "confidence": "Pewność: {percent}",
     "dismissReason": "Powód (opcjonalnie)",
     "evidence": {
@@ -283,7 +286,6 @@
       "dueAt": "Termin",
       "findings": "Ustalenia",
       "hearingType": "Rodzaj rozprawy",
-      "noAttachments": "Brak załączników",
       "previous": "Poprzednio",
       "quote": "Cytowany fragment",
       "title": "Podstawa",
@@ -304,6 +306,7 @@
       "source": "Źródło zewnętrzne"
     },
     "personal": {
+      "answeredElsewhere": "Ten element już na Ciebie nie czeka. Możliwe, że zajął się nim ktoś inny.",
       "asks": "Prośba od {name}",
       "bringBack": "Przywróć",
       "empty": "Teraz nic nie wymaga Twojej uwagi.",
@@ -314,7 +317,6 @@
       "newHearing": "Nowe zawiadomienie o rozprawie",
       "nextDays": "Najbliższe 7 dni",
       "noDate": "Bez daty",
-      "openTask": "Otwórz zadanie",
       "optionalDate": "Termin (opcjonalnie)",
       "passOn": "Przekaż",
       "passedBy": "Przekazane przez {name}",
@@ -339,9 +341,6 @@
       "notice": "Uwaga",
       "warning": "Ostrzeżenie"
     },
-    "snooze": "Odłóż",
-    "snoozeNextWeek": "Do przyszłego tygodnia",
-    "snoozeTomorrow": "Do jutra",
     "snoozedUntil": "Odłożono do {date}",
     "suggestion": {
       "assign": "Przypisz"
@@ -404,6 +403,7 @@
       "choose": "Wybierz",
       "compareDescription": "Zapisz porównanie wersji z SharePoint z wersją zapisaną tutaj jako wersję do przejrzenia. Bieżąca wersja się nie zmienia.",
       "compared": "Porównanie zapisano jako wersję {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# śledzonej zmiany nie udało się zaakceptować ani odrzucić i nadal jest w porównywanych wersjach.} few {# śledzonych zmian nie udało się zaakceptować ani odrzucić i nadal są w porównywanych wersjach.} many {# śledzonych zmian nie udało się zaakceptować ani odrzucić i nadal jest w porównywanych wersjach.} other {# śledzonej zmiany nie udało się zaakceptować ani odrzucić i nadal jest w porównywanych wersjach.}}",
       "copyNotSaved": "Kopia nie została zapisana w SharePoint",
       "dismiss": "Zachowaj bieżącą wersję",
       "dismissDescription": "Dokument pozostaje w obecnej postaci. Twoja wersja pozostaje w historii wersji.",

@@ -838,6 +838,7 @@
   "dictation.cleanupModel.chosenDescription": "If this model takes too long, the text is typed without cleanup.",
   "dictation.cleanupModel.title": "AI model",
   "dictation.cleanupModel.withdrawn": "The model you chose is no longer available, so cleanup uses Automatic.",
+  "dictation.cleanupPlace.appCloud": "Clean up sends your text to the cloud.",
   "dictation.cleanupPlace.claudeAndCloud": "Your text goes to Claude Code and sometimes the cloud.",
   "dictation.cleanupPlace.cloud": "Cloud",
   "dictation.cleanupPlace.cloudDescription": "The text, not the audio, is sent through stella to your organization’s AI provider, with your custom words, your instructions and what you share below; stella does not store it.",
@@ -1081,6 +1082,7 @@
   "dictation.preview.listening": "Listening…",
   "dictation.preview.locked": "Listening hands-free…",
   "dictation.preview.lockedHint": "Press {key} to finish, Esc to cancel.",
+  "dictation.preview.tapHint": "Press {key} twice to dictate hands-free",
   "dictation.removeFailed": "The speech model could not be removed. Try again.",
   "dictation.removeModel": "Remove",
   "dictation.retype.description": "{shortcut} types it again where your cursor is.",
@@ -1698,5 +1700,6 @@
   "tray.transcriptionProgress": "Transcription in progress: {done} of {total} min",
   "tray.transcriptionProgressSoFar": "Transcription in progress: {done} min so far",
   "tray.transcriptionReady": "Transcription ready",
-  "tray.updatesManaged": "Updates managed by your organization"
+  "tray.updatesManaged": "Updates managed by your organization",
+  "settings.errorDisconnectSpace": "There isn't enough space on this computer to finish. Free some space, then try again."
 }

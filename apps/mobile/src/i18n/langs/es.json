@@ -1184,7 +1184,7 @@
         },
         "draftKept": {
           "description": "Cuando alguien elimina el documento o la versión que estabas editando y se conserva tu borrador guardado.",
-          "title": "Borradores conservados"
+          "title": "Borradores guardados"
         },
         "inboundEmailRefused": {
           "description": "Cuando no se archiva un correo enviado a un asunto.",

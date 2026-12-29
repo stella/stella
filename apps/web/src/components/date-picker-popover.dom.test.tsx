@@ -30,6 +30,13 @@ const { AuthenticatedUserProvider } =
 const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
 const { useDayReading } = await import("@/lib/organization/day-reading");
+const {
+  discardTabDraft,
+  dropDraftsOfMissingTabs,
+  tabDraft,
+  updateTabDraft,
+  useTabDrafts,
+} = await import("@/components/inspector/tab-drafts");
 const { DatePickerPopover, getPickerToday } =
   await import("./date-picker-popover");
 
@@ -297,5 +304,57 @@ test.each([
     } else {
       expect(picked).toEqual([expected]);
     }
+  },
+);
+
+const PROPOSED = "2026-01-07";
+const TAB = "request-tab";
+/** A host that keeps the day and the unaccepted text in its tab's draft. */
+const DraftHost = () => {
+  const draft = useTabDrafts((drafts) => drafts[TAB]);
+  return (
+    <DatePickerPopover
+      day="personal"
+      yearlessDate="nearest"
+      variant="field"
+      value={draft?.dueDate ?? PROPOSED}
+      draftText={draft?.typedDate}
+      onDraftTextChange={(text) =>
+        text === null
+          ? discardTabDraft(TAB, "typedDate")
+          : updateTabDraft(TAB, { typedDate: text })
+      }
+      onChange={(day) => updateTabDraft(TAB, { dueDate: day ?? PROPOSED })}
+    />
+  );
+};
+
+test.each([
+  { picked: "another day", date: "2026-01-08", shown: "January 8, 2026" },
+  { picked: "the day it had", date: "2026-01-07", shown: "January 7, 2026" },
+])(
+  "picking $picked replaces the text the host kept",
+  async ({ date, shown }) => {
+    updateTabDraft(TAB, { typedDate: "the week after" });
+    render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en-US" timeZone="UTC">
+          <DraftHost />
+        </FormattingProvider>
+      </IntlProvider>,
+    );
+    const field = () => screen.getByRole("textbox");
+    expect(field()).toHaveProperty("value", "the week after");
+    expect(field().getAttribute("aria-invalid")).toBe("true");
+    fireEvent.click(screen.getByRole("button"));
+    await screen.findByRole("grid");
+    fireEvent.click(
+      document.querySelector(`button[data-date="${date}"]`) ??
+        panic("The calendar does not show the day"),
+    );
+    expect(field()).toHaveProperty("value", shown);
+    expect(field().getAttribute("aria-invalid")).toBeNull();
+    expect(tabDraft(TAB)).toEqual({ dueDate: date });
+    dropDraftsOfMissingTabs(new Set());
   },
 );

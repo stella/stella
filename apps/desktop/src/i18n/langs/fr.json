@@ -900,6 +900,7 @@
       "withdrawn": "Le modèle choisi n’est plus disponible ; la correction utilise donc le mode automatique."
     },
     "cleanupPlace": {
+      "appCloud": "La correction envoie votre texte dans le cloud.",
       "claudeAndCloud": "Le texte va à Claude Code et parfois au cloud.",
       "cloud": "Cloud",
       "cloudDescription": "Le texte, et non l’audio, est envoyé via stella au fournisseur d’IA de votre organisation, avec vos mots personnalisés, vos instructions et ce que vous partagez ci-dessous ; stella ne le conserve pas.",
@@ -1206,7 +1207,8 @@
       "label": "Ce que vous avez dicté jusqu’ici",
       "listening": "Écoute…",
       "locked": "Écoute mains libres…",
-      "lockedHint": "Appuyez sur {key} pour terminer, sur Échap pour annuler."
+      "lockedHint": "Appuyez sur {key} pour terminer, sur Échap pour annuler.",
+      "tapHint": "Appuyez deux fois sur {key} pour dicter en mode mains libres"
     },
     "removeFailed": "Le modèle vocal n’a pas pu être supprimé. Réessayez.",
     "removeModel": "Supprimer",
@@ -1556,6 +1558,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "Impossible de copier les diagnostics. Réessayez.",
     "errorDisconnectAccount": "Impossible de déconnecter votre compte. Vérifiez votre connexion Internet et réessayez.",
+    "errorDisconnectSpace": "Il n’y a pas assez d’espace sur cet ordinateur pour terminer. Libérez de l’espace, puis réessayez.",
     "errorEmailSupport": "Impossible d'ouvrir votre application de messagerie. Vérifiez qu'une application de messagerie par défaut est définie sur cet ordinateur, puis réessayez.",
     "errorOpenStellaWeb": "Impossible d'ouvrir stella web. Vérifiez qu'un navigateur par défaut est défini sur cet ordinateur, puis réessayez.",
     "errorPermissions": "Impossible de lire ou de modifier cette autorisation. Modifiez-la dans les réglages de votre système.",

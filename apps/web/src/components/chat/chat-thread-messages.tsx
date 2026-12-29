@@ -65,6 +65,7 @@ import { chatElapsedReading } from "@stll/api-contract/chat-turn-duration";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { desktopAgentSettingsUrl } from "@stll/api-contract/desktop-account-link";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { thumbnailPlaceholderOf } from "@stll/api-contract/user-file-url";
 import { Temporal } from "@stll/time";
 import {
@@ -299,6 +300,7 @@ import {
 } from "@/features/chat/chat-queue.logic";
 import {
   chatErrorTranslationKey,
+  findDraftSendFailure,
   offersSendWithoutAnonymization,
 } from "@/features/chat/chat-request-error";
 import {
@@ -316,6 +318,7 @@ import {
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
 import type { ChatComputerWait } from "@/features/chat/desktop-launch.logic";
+import { draftNoticeKey } from "@/features/chat/draft-notice";
 import {
   ChatAnswerAttribution,
   ChatMessageSender,
@@ -905,6 +908,16 @@ const areChatMessageNodePropsEqual = (
  */
 const ChatMessageNode = memo(ChatMessageNodeImpl, areChatMessageNodePropsEqual);
 
+// The page-wide Switch back notice owns this refusal. Keep the runtime
+// error so the thread can rejoin a live turn after the switch.
+const showThreadError = (error: Error | undefined): error is Error => {
+  if (!error || hasChatErrorCode(error, PAGE_MEMBER_CHANGED_CODE)) {
+    return false;
+  }
+  const draft = findDraftSendFailure(error);
+  return !draft || draftNoticeKey(draft.cause, draft.delivery) === undefined;
+};
+
 export const ChatThreadMessages = ({
   activeSkill,
   activitySession,
@@ -1202,7 +1215,7 @@ export const ChatThreadMessages = ({
             </ConsultDisclosureScope>
           );
         })}
-        {error && (
+        {showThreadError(error) && (
           <ChatErrorMessage
             error={error}
             isGenerating={generationActive}
@@ -1337,6 +1350,12 @@ const StickyUserTurn = ({
       part.content.trim().length > 0,
   );
 
+  // A clamped paragraph would hide a focusable pencil. Put it beside
+  // Show more until the last word is actually visible.
+  const pencil = messageEdit.editing ? null : messageEdit.editor;
+  const inlinePencil =
+    textDensity === "default" && hasVisibleText && (!longQuestion || expanded);
+
   // The compact pinned header must be a visual change only. If collapsing
   // its text also changes this turn's in-flow height, Chrome's scroll
   // anchoring moves the sentinel back below the sticky boundary; that
@@ -1425,7 +1444,7 @@ const StickyUserTurn = ({
 
   return (
     <section
-      className="group/question relative flex flex-col gap-3"
+      className="group/question relative flex flex-col gap-4"
       data-chat-turn-id={headerMessage.id}
       ref={turnRef}
     >
@@ -1509,9 +1528,6 @@ const StickyUserTurn = ({
                 textDensity === "compact" && COMPACT_QUESTION_CLASS,
                 messageEdit.editing && "hidden",
                 textDensity === "default" && THREAD_QUESTION_CLASS,
-                textDensity === "default" &&
-                  messageEdit.editor &&
-                  "group-[.is-user]:pe-9",
               )}
             >
               {/* Only a turn with files draws the row: an empty one would
@@ -1529,9 +1545,6 @@ const StickyUserTurn = ({
               )}
               <div
                 className={cn(
-                  // The idle edit action is anchored to the bubble itself
-                  // (`MessageContent`), as in the flat layout's
-                  // `EditableUserMessage`, so it sits outside the text.
                   // Two of the bubble's 24px lines.
                   "group-data-[stuck=true]/sticky:max-h-12 group-data-[stuck=true]/sticky:overflow-hidden",
                   // Fade the clipped overflow so a long pinned message dissolves
@@ -1546,7 +1559,19 @@ const StickyUserTurn = ({
                   hint={false}
                   render={<div ref={questionRef} />}
                   lines={textDensity === "default" && !expanded ? 3 : "none"}
-                  className={cn(expanded && "text-base/6 font-normal")}
+                  className={cn(
+                    expanded && "text-base/6 font-normal",
+                    // Reserve the pencil even when clamped, so measuring the
+                    // overflow never changes the line breaks. Follow the last
+                    // Streamdown block's direction even in a different UI language.
+                    pencil !== null &&
+                      textDensity === "default" && [
+                        "pe-8 [&>span]:-me-7",
+                        "[&>[data-chat-prose]:last-of-type>div]:inline [&>[data-chat-prose]:last-of-type>div>div[dir]:last-child]:inline",
+                        "[&>[data-chat-prose]:last-of-type>div>div[dir]:last-child>p:last-child]:inline [&>[data-chat-prose]:last-of-type>div>p:last-child]:inline",
+                        "has-[>[data-chat-prose]:last-of-type>div>div[dir=ltr]:last-child]:[direction:ltr] has-[>[data-chat-prose]:last-of-type>div>div[dir=rtl]:last-child]:[direction:rtl]",
+                      ],
+                  )}
                 >
                   {headerMessage.parts.map((part, partIndex) =>
                     part.type === "text" && !isChatPastedTextPart(part) ? (
@@ -1558,6 +1583,7 @@ const StickyUserTurn = ({
                       />
                     ) : null,
                   )}
+                  {inlinePencil && pencil}
                 </TruncatedText>
                 {longQuestion && (
                   <Button
@@ -1570,7 +1596,7 @@ const StickyUserTurn = ({
                     {expanded ? t("common.showLess") : t("common.showMore")}
                   </Button>
                 )}
-                {!messageEdit.editing && messageEdit.editor}
+                {!inlinePencil && pencil}
               </div>
             </MessageContent>
             {messageEdit.editing && messageEdit.editor}
@@ -2064,13 +2090,7 @@ const ScopeLockedWayOut = ({
     />
   ) : null;
 
-export const ChatErrorMessage = ({
-  error,
-  isGenerating,
-  onResend,
-  onSendWithoutAnonymization,
-  threadRef,
-}: {
+type ChatErrorMessageProps = {
   error: Error;
   isGenerating: boolean;
   /** The chat the error belongs to; offers the limit reminder when set. */
@@ -2078,11 +2098,27 @@ export const ChatErrorMessage = ({
   onResend?:
     ((options?: ChatResendOptions) => void | PromiseLike<void>) | undefined;
   onSendWithoutAnonymization?: (() => void | PromiseLike<void>) | undefined;
-}) => {
+};
+
+const errorActions = (props: ChatErrorMessageProps) => {
+  // These actions regenerate the last stored answer, which belongs to a
+  // different question when the new message is back in the composer.
+  const draft = findDraftSendFailure(props.error);
+  return {
+    onResend: draft ? undefined : props.onResend,
+    onSendWithoutAnonymization:
+      !draft && offersSendWithoutAnonymization(props.error)
+        ? props.onSendWithoutAnonymization
+        : undefined,
+    unconfirmed: draft?.delivery === "unknown",
+  };
+};
+
+export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
+  const { error, isGenerating, threadRef } = props;
   const t = useTranslations();
-  const canSendWithoutAnonymization =
-    onSendWithoutAnonymization !== undefined &&
-    offersSendWithoutAnonymization(error);
+  const { onResend, onSendWithoutAnonymization, unconfirmed } =
+    errorActions(props);
   const providerDiagnostic = providerDiagnosticFromThrown(error);
   const settingsFailure = aiSettingsFailureKind(error);
   const settingsStep = useAISettingsStep({
@@ -2170,12 +2206,15 @@ export const ChatErrorMessage = ({
             <LocalRunLimitResetMessage resetsAt={limitResetsAt} />
           )}
         </p>
+        {unconfirmed && (
+          <p className="text-sm">{t("chat.replyKept.messageUnconfirmed")}</p>
+        )}
         {desktopSettingsFix && (
           <p className="text-sm">{t("chat.localRun.desktopSettingsSteps")}</p>
         )}
         <ProviderSetupGuidanceNotice code={setupCode} />
         <div className="flex flex-wrap gap-2">
-          {canSendWithoutAnonymization && (
+          {onSendWithoutAnonymization && (
             <Button
               disabled={isGenerating}
               disabledReason={t("chat.answerEdit.waitForAnswer")}
@@ -4385,7 +4424,10 @@ const AssistantProcessGroup = ({
   return (
     <div
       data-slot="chat-step-list"
-      className={cn(appearedLive && "motion-safe:animate-text-fade")}
+      className={cn(
+        "mb-2 last:mb-0",
+        appearedLive && "motion-safe:animate-text-fade",
+      )}
     >
       {intent}
       <Collapsible onOpenChange={onOpenChange} open={isOpen}>
@@ -4394,7 +4436,7 @@ const AssistantProcessGroup = ({
         >
           <span
             className={cn(
-              "inline-flex min-h-8 max-w-full min-w-0 items-center gap-1 text-xs pointer-coarse:min-h-11",
+              "inline-flex min-h-6 max-w-full min-w-0 items-center gap-1 text-sm",
               "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -4469,7 +4511,7 @@ const NarratedIntent = ({
   text: string;
 }) => (
   <TruncatedText
-    className="text-muted-foreground mb-0.5 text-sm text-pretty"
+    className="text-muted-foreground mb-2 text-sm/6 text-pretty"
     data-chat-narrated-intent
     lines={3}
     render={<div />}

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { PendingText } from "@/components/pending-text";
@@ -8,10 +7,10 @@ import { framePendingView } from "@/routes/-pending-view.logic";
 
 export const SavedDraftsShell = ({ children }: { children?: ReactNode }) => (
   <ScrollArea axis="vertical" className="h-full">
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8">
-      <Heading level={1} variant="title">
+    <section className="mx-auto w-full max-w-5xl px-4 pt-4 pb-8">
+      <h1 className="sr-only">
         <PendingText id="fileDetail.recoveryDrafts" />
-      </Heading>
+      </h1>
       {children}
     </section>
   </ScrollArea>

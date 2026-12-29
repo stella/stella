@@ -44,7 +44,10 @@ import type { SupportedLanguage } from "../i18n";
 import { NEVER_REQUESTED } from "../onboarding/onboarding-types";
 import { accountExpiryDelay } from "../shared/account-expiry";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
-import { disconnectStepAfter } from "../shared/disconnect-step";
+import {
+  disconnectNeedsSpace,
+  disconnectStepAfter,
+} from "../shared/disconnect-step";
 import type { DisconnectStep } from "../shared/disconnect-step";
 import { DisconnectDialog } from "../shared/DisconnectDialog";
 import { PERMISSIONS } from "../shared/permissions";
@@ -1139,20 +1142,6 @@ const App = () => {
 
   const [disconnecting, setDisconnecting] = useState<DisconnectStep>("idle");
   const handleOpenStellaWeb = async () => {
-    if (accountState.status === "reconnectRequired") {
-      const files = await Result.tryPromise(async () =>
-        invoke<unknown>("account_disconnect"),
-      );
-      if (Result.isError(files)) {
-        setError(t("errorDisconnectAccount"));
-        return;
-      }
-      setAccountState({
-        status: "disconnected",
-        server: accountState.server,
-      });
-      setDisconnecting(disconnectStepAfter(files.value));
-    }
     try {
       await invoke("open_stella_account");
       setError(null);
@@ -1173,7 +1162,12 @@ const App = () => {
       invoke<unknown>("account_disconnect"),
     );
     if (files.isErr()) {
-      return { type: "failed", message: t("errorDisconnectAccount") };
+      return {
+        type: "failed",
+        message: disconnectNeedsSpace(files.error.cause)
+          ? t("errorDisconnectSpace")
+          : t("errorDisconnectAccount"),
+      };
     }
     setAccountState({ status: "disconnected", server });
     setDisconnecting(disconnectStepAfter(files.value));

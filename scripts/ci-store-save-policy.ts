@@ -8,7 +8,11 @@ import {
   parseGlobalStoreMode,
 } from "./ci-install-store";
 import { evaluate } from "./github-expression";
-import { CI_INSTALL_ACTION, CI_STORE_SAVE_ACTION } from "./workflow-actions";
+import {
+  CI_INSTALL_ACTION,
+  CI_STORE_SAVE_ACTION,
+  isBunSetup,
+} from "./workflow-actions";
 import { flattenWorkflowSteps, workflowCiInstallFlags } from "./workflow-steps";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -137,7 +141,7 @@ const assertPinnedStoreRuntime = ({
 }: PinnedStoreRuntimeOptions) => {
   const setups = steps
     .slice(0, steps.indexOf(step))
-    .filter((entry) => String(entry["uses"]).startsWith("oven-sh/setup-bun@"));
+    .filter((entry) => isBunSetup(entry["uses"]));
   // Every setup pins a package.json runtime: the checkout's, or the copy the
   // trusted tooling fetch holds at workflow_sha for steps that run before the
   // checkout. The setup the store caller actually runs under is the

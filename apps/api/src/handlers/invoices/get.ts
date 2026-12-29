@@ -9,6 +9,7 @@ import {
 import { withBillingRead } from "@stll/permissions";
 
 import { invoiceLines, invoices } from "@/api/db/schema";
+import { readInSnapshot } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import {
@@ -30,6 +31,7 @@ import {
   PAYMENT_EVIDENCE_RELATION,
 } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
+import { isNumberOnOtherInvoice } from "@/api/lib/billing/invoice-number";
 import {
   INVOICE_CREDITED_AMOUNT_EXTRA,
   invoiceCreditedAmountSql,
@@ -56,6 +58,28 @@ const invoiceParamsSchema = workspaceParams({
 
 /** Credit notes a detail read lists for its original; past this it reports `overflow`. */
 const CREDIT_NOTES_LISTED = 50;
+
+/**
+ * Whether a draft that was never issued can be issued under the number it has;
+ * null when there is nothing to ask. Issuing decides it again.
+ */
+const readDraftNumber = async (
+  tx: Transaction,
+  invoice: Pick<
+    typeof invoices.$inferSelect,
+    "finalizedAt" | "id" | "invoiceNumber" | "sellerProfileId" | "status"
+  >,
+): Promise<"available" | "taken" | null> => {
+  if (
+    invoice.status !== "draft" ||
+    invoice.finalizedAt !== null ||
+    invoice.invoiceNumber === null ||
+    invoice.sellerProfileId === null
+  ) {
+    return null;
+  }
+  return (await isNumberOnOtherInvoice(tx, invoice.id)) ? "taken" : "available";
+};
 
 /** An invoice's credit notes, and which of them, or itself, can no longer be taken back. */
 const readCreditNotes = async (
@@ -223,7 +247,10 @@ const readInvoiceById = createSafeHandler(
       "whether that draft can be finalized yet: ready, issue_credit_note " +
       "(finalize creditNoteId first), credit_the_rest (invoiceId is not " +
       "credited in full) or correct_the_vat (its credit notes state other " +
-      "VAT: void one, issue it right); null for any other invoice. On a " +
+      "VAT: void one, issue it right); null for any other invoice. draftNumber " +
+      "says whether a draft that was never finalized can take its " +
+      "invoiceNumber: available, or taken (its seller already used it: set " +
+      "another with invoices.update). On a " +
       "credit note creditNoteReplacement names the invoice that replaces " +
       "the credited one: waiting (that one is not credited in full yet), " +
       "waiting_for_vat (as correct_the_vat), ready (issue " +
@@ -240,7 +267,8 @@ const readInvoiceById = createSafeHandler(
   },
   async function* ({ safeDb, workspaceId, params }) {
     const loaded = yield* Result.await(
-      safeDb(async (tx) => {
+      // The answers about the invoice are of the invoice as it is returned.
+      readInSnapshot(safeDb, async (tx) => {
         const invoice = await tx.query.invoices.findFirst({
           where: {
             id: { eq: params.invoiceId },
@@ -306,6 +334,7 @@ const readInvoiceById = createSafeHandler(
         const removal = await readInvoiceRemoval(tx, invoice);
         const workOnRemoval = await readInvoiceWorkOnRemoval(tx, invoice);
         const replacementIssue = await readReplacementIssue(tx, invoice);
+        const draftNumber = await readDraftNumber(tx, invoice);
         const creditNoteReplacement = await readCreditNoteReplacement(
           tx,
           invoice.originalInvoiceId,
@@ -324,6 +353,7 @@ const readInvoiceById = createSafeHandler(
             removal,
             workOnRemoval,
             replacementIssue,
+            draftNumber,
             creditNoteReplacement,
           },
         };
@@ -416,6 +446,7 @@ const readInvoiceById = createSafeHandler(
       removal: links.removal,
       workOnRemoval: links.workOnRemoval,
       replacementIssue: links.replacementIssue,
+      draftNumber: links.draftNumber,
       creditNoteReplacement: links.creditNoteReplacement,
       totals,
       payments: invoice.payments.map((payment) => ({

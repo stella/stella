@@ -59,7 +59,8 @@ export const dateInputProblem = (
 };
 
 /** The owning form only receives a calendar day. A partial or refused edit
- * lives here until corrected, cancelled or replaced from the calendar. */
+ * lives here until corrected, cancelled or replaced from the calendar. A host
+ * whose field can leave the page keeps it through `onDraftTextChange`. */
 export const DateField = (props: DateFieldProps) => {
   const {
     date,
@@ -73,6 +74,8 @@ export const DateField = (props: DateFieldProps) => {
     labelledBy,
     dateInputLabel,
     placeholderLabel,
+    draftText,
+    onDraftTextChange,
     onChange,
     onOpenChange,
     open,
@@ -87,7 +90,10 @@ export const DateField = (props: DateFieldProps) => {
     Boolean(disabled),
     defaultOpen ?? false,
   );
-  const [active, setDraft] = useKeyedState<Draft | null>(date, null);
+  const [active, setActive] = useKeyedState<Draft | null>(
+    date,
+    draftText === undefined ? null : { text: draftText, editing: false },
+  );
   const language = fieldLabels?.language ?? locale;
   const reader = useMemo(
     () => dateReader(locale, language),
@@ -102,14 +108,15 @@ export const DateField = (props: DateFieldProps) => {
     onOpenChange?.(next);
   };
   const discard = () => {
-    setDraft(null);
+    setActive(null);
+    onDraftTextChange?.(null);
   };
   const commit = () => {
     if (!active || !reading || disabled) {
       return;
     }
     if (error !== null) {
-      setDraft({ ...active, editing: false });
+      setActive({ ...active, editing: false });
       return;
     }
     const next = reading.type === "date" ? reading.value : null;
@@ -155,12 +162,11 @@ export const DateField = (props: DateFieldProps) => {
           className={cn("tabular-nums", isOverdue && "text-destructive")}
           disabled={disabled}
           value={text}
-          onChange={(event) =>
-            setDraft({
-              text: event.currentTarget.value,
-              editing: true,
-            })
-          }
+          onChange={(event) => {
+            const typed = event.currentTarget.value;
+            setActive({ text: typed, editing: true });
+            onDraftTextChange?.(typed);
+          }}
           onBlur={commit}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) {

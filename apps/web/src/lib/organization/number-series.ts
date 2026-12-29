@@ -21,7 +21,7 @@ const numberSeriesKeys = {
     id: string;
     date: string;
   }) => [...numberSeriesKeys.all(organizationId), "preview", id, date] as const,
-  draft: (organizationId: string, draft: NumberSeriesDraft) =>
+  draft: ({ organizationId, draft, today }: NumberSeriesDraftPreviewOptions) =>
     [
       ...numberSeriesKeys.all(organizationId),
       "draft",
@@ -31,6 +31,7 @@ const numberSeriesKeys = {
       draft.padding,
       draft.sellerProfileId,
       draft.nextSequence,
+      today,
     ] as const,
 };
 
@@ -107,21 +108,28 @@ const getNumberSeriesDraftPreview = async (
     await api["number-series"].preview.get({ query: draft, fetch: { signal } }),
   );
 
+type NumberSeriesDraftPreviewOptions = {
+  organizationId: string;
+  draft: NumberSeriesDraft;
+  /** The day the number is for; the API reads it itself. Null until known. */
+  today: string | null;
+};
+
 export const numberSeriesDraftPreviewOptions = (
-  organizationId: string,
-  draft: NumberSeriesDraft,
+  options: NumberSeriesDraftPreviewOptions,
 ) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: numberSeriesKeys.draft(organizationId, draft),
-      queryFn: async ({ signal }) => getNumberSeriesDraftPreview(draft, signal),
+      queryKey: numberSeriesKeys.draft(options),
+      queryFn: async ({ signal }) =>
+        getNumberSeriesDraftPreview(options.draft, signal),
       // Every issue moves the count, so each look asks again.
       staleTime: 0,
     }),
     {
       // An issued or deleted invoice changes the next number.
       resources: [RESOURCE_TYPE.NUMBER_SERIES, RESOURCE_TYPE.INVOICE],
-      scope: { type: "organization", organizationId },
+      scope: { type: "organization", organizationId: options.organizationId },
     },
   );
 export type NumberSeriesDraftPreviewData = Awaited<

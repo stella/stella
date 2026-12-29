@@ -45,7 +45,6 @@ import { toggleInspectorPane } from "@/components/inspector/inspector-tab-select
 import { getInspectorTabWorkspaceId } from "@/components/inspector/inspector-tab-workspace";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
-import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-draft-leave-confirmation";
 import { newChatMatterScope } from "@/components/inspector/new-chat-scope";
 import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-storage";
 import { InspectorPanelPending } from "@/components/inspector/registered-inspector-view";
@@ -53,6 +52,7 @@ import {
   DeclineInspectorPaneContext,
   useRouteInspectorReservation,
 } from "@/components/inspector/route-inspector-entry";
+import { TabDraftLeaveConfirmation } from "@/components/inspector/tab-draft-leave-confirmation";
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
 import { useInspectorScopeAttached } from "@/components/inspector/use-inspector-scope-attached";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
@@ -308,7 +308,7 @@ const ProtectedAppFrameInner = ({
                 <GlobalChatMentionRegistration />
                 <AISettingsWay />
                 <PlaybookPaneLeaveConfirmation />
-                <MarkdownDraftLeaveConfirmation />
+                <TabDraftLeaveConfirmation />
                 <DragAndDropLiveRegion />
                 <WorkspaceFrame
                   composition="host-responsive"
@@ -467,7 +467,7 @@ function ProtectedContent() {
   const chromeActions = (
     <ContextMenuSurface onOpenContextMenu={handleIconRowContextMenu}>
       <div className="ms-auto flex shrink-0 items-center gap-0.5">
-        <GlobalTimer />
+        <GlobalTimer mode={isMobile ? "chip" : "reporting"} />
         {/* Routes publish their actions (a matter's upload and menu, a chat's
             threads and + New chat) here via a portal, so they close the row
             without this shell importing any of their slices. */}

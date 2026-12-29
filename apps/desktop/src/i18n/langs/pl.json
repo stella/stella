@@ -900,6 +900,7 @@
       "withdrawn": "Wybrany model nie jest już dostępny, więc poprawianie działa automatycznie."
     },
     "cleanupPlace": {
+      "appCloud": "Korekta wysyła tekst do chmury.",
       "claudeAndCloud": "Tekst trafia do Claude Code, czasem też do chmury.",
       "cloud": "Chmura",
       "cloudDescription": "Tekst, nie dźwięk, trafia za pośrednictwem aplikacji stella do dostawcy AI Twojej organizacji, razem z własnymi słowami, instrukcjami i tym, co udostępniasz poniżej; stella tego nie zapisuje.",
@@ -1206,7 +1207,8 @@
       "label": "Dotychczas podyktowany tekst",
       "listening": "Słucham…",
       "locked": "Słucham bez trzymania…",
-      "lockedHint": "Naciśnij {key}, aby zakończyć, lub Esc, aby anulować."
+      "lockedHint": "Naciśnij {key}, aby zakończyć, lub Esc, aby anulować.",
+      "tapHint": "Naciśnij dwa razy {key}, aby dyktować bez trzymania klawisza"
     },
     "removeFailed": "Nie udało się usunąć modelu mowy. Spróbuj ponownie.",
     "removeModel": "Usuń",
@@ -1556,6 +1558,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "Nie udało się skopiować diagnostyki. Spróbuj ponownie.",
     "errorDisconnectAccount": "Nie udało się odłączyć Twojego konta. Sprawdź połączenie z internetem i spróbuj ponownie.",
+    "errorDisconnectSpace": "Na tym komputerze brakuje miejsca, aby dokończyć operację. Zwolnij miejsce i spróbuj ponownie.",
     "errorEmailSupport": "Nie udało się otworzyć aplikacji pocztowej. Sprawdź, czy na tym komputerze ustawiono domyślną aplikację pocztową, i spróbuj ponownie.",
     "errorOpenStellaWeb": "Nie udało się otworzyć stella web. Sprawdź, czy na tym komputerze ustawiono domyślną przeglądarkę, i spróbuj ponownie.",
     "errorPermissions": "Nie udało się odczytać lub zmienić tego uprawnienia. Zmień je w ustawieniach systemu.",

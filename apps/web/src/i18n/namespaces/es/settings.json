@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "Cuando alguien elimina el documento o la versión que estabas editando y se conserva tu borrador guardado.",
-          "title": "Borradores conservados"
+          "title": "Borradores guardados"
         },
         "inboundEmailRefused": {
           "description": "Cuando no se archiva un correo enviado a un asunto.",
@@ -280,6 +280,7 @@
         "keyRequired": "La IA necesita una clave de proveedor para funcionar.",
         "ownKeys": "La IA de esta organización usa las claves de abajo."
       },
+      "keyNotChecked": "No se ha podido comprobar la clave. Vuelve a intentarlo.",
       "modelForRole": "Modelo para {role}",
       "modelIdPlaceholder": "Buscar modelos",
       "modelsByTask": "Modelos por tarea",

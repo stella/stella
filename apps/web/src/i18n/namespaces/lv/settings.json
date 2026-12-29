@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "Kad kāds izdzēš dokumentu vai versiju, ko rediģējāt, un jūsu saglabātais melnraksts paliek pieejams.",
-          "title": "Paturētie melnraksti"
+          "title": "Saglabātie melnraksti"
         },
         "inboundEmailRefused": {
           "description": "Kad uz lietu nosūtīts e-pasts netiek saglabāts.",
@@ -280,6 +280,7 @@
         "keyRequired": "Lai AI darbotos, ir vajadzīga pakalpojumu sniedzēja atslēga.",
         "ownKeys": "Šīs organizācijas AI izmanto tālāk norādītās atslēgas."
       },
+      "keyNotChecked": "Atslēgu neizdevās pārbaudīt. Lūdzu, mēģiniet vēlreiz.",
       "modelForRole": "{role} modelis",
       "modelIdPlaceholder": "Meklēt modeļus",
       "modelsByTask": "Modeļi pēc uzdevuma",

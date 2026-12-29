@@ -900,6 +900,7 @@
       "withdrawn": "Pasirinktas modelis nebepasiekiamas, todėl taisymas vyksta automatiškai."
     },
     "cleanupPlace": {
+      "appCloud": "Taisant tekstas siunčiamas į debesiją.",
       "claudeAndCloud": "Tekstas siunčiamas „Claude Code“, kartais ir į debesiją.",
       "cloud": "Debesis",
       "cloudDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per stella siunčiamas jūsų organizacijos DI teikėjui; stella to nesaugo.",
@@ -1206,7 +1207,8 @@
       "label": "Iki šiol padiktuotas tekstas",
       "listening": "Klausomasi…",
       "locked": "Klausomasi nelaikant klavišo…",
-      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte."
+      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte.",
+      "tapHint": "Jei norite diktuoti nelaikydami klavišo, dukart paspauskite {key}"
     },
     "removeFailed": "Kalbos modelio pašalinti nepavyko. Bandykite dar kartą.",
     "removeModel": "Pašalinti",
@@ -1556,6 +1558,7 @@
     "email": "El. paštas",
     "errorCopyDiagnostics": "Nepavyko nukopijuoti diagnostikos. Bandykite dar kartą.",
     "errorDisconnectAccount": "Nepavyko atsieti jūsų paskyros. Patikrinkite interneto ryšį ir bandykite dar kartą.",
+    "errorDisconnectSpace": "Šiame kompiuteryje nepakanka vietos veiksmui užbaigti. Atlaisvinkite vietos ir bandykite dar kartą.",
     "errorEmailSupport": "Nepavyko atidaryti jūsų el. pašto programos. Patikrinkite, ar šiame kompiuteryje nustatyta numatytoji el. pašto programa, tada bandykite dar kartą.",
     "errorOpenStellaWeb": "Nepavyko atidaryti stella web. Patikrinkite, ar šiame kompiuteryje nustatyta numatytoji naršyklė, tada bandykite dar kartą.",
     "errorPermissions": "Šio leidimo nepavyko perskaityti arba pakeisti. Pakeiskite jį sistemos nustatymuose.",

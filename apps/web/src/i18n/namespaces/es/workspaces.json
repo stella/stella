@@ -93,6 +93,7 @@
     "uploadedFile": "Archivo de correo subido"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Importe ya deducido con IVA",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Archivos adjuntos",
     "bankCode": "Código bancario",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Motivo de exención",
     "formatVersion": "{format}, versión {version}",
+    "grossDifference": "Diferencia con IVA",
     "grossTotal": "Total con IVA",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Fecha de emisión",
@@ -204,6 +206,8 @@
     "compareRedlineUnavailable": "La comparación se guardó, pero no se pudo abrir su archivo. Actualiza el historial de versiones para volver a intentarlo.",
     "compareRequestFailed": "Las versiones no se pudieron comparar.",
     "compareTo": "Comparar con",
+    "compareUnresolvedBase": "{count, plural, one {# cambio controlado de la versión base no se pudo aceptar ni rechazar y sigue en ella.} many {# cambios controlados de la versión base no se pudieron aceptar ni rechazar y siguen en ella.} other {# cambios controlados de la versión base no se pudieron aceptar ni rechazar y siguen en ella.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# cambio controlado de la versión de destino no se pudo aceptar ni rechazar y sigue en ella.} many {# cambios controlados de la versión de destino no se pudieron aceptar ni rechazar y siguen en ella.} other {# cambios controlados de la versión de destino no se pudieron aceptar ni rechazar y siguen en ella.}}",
     "compareUnsupported": "{count, plural, one {# parte no comparada} other {# partes no comparadas} many {# partes no comparadas}}",
     "compareUnsupportedDescription": "Estas partes del documento no se compararon:",
     "compareUnsupportedReasons": {
@@ -245,6 +249,8 @@
     "noLabel": "Sin etiqueta",
     "peopleInDocument": "{count, plural, one {# persona en el documento} many {# de personas en el documento} other {# personas en el documento}}",
     "recoveryDraftExpiry": "Descarga una copia antes del {expiresAt}.",
+    "recoveryDraftKeptUntil": "Disponible hasta el {keptUntil}",
+    "recoveryDraftSavedAt": "Guardado el {savedAt}",
     "recoveryDraftStartedFrom": "Creado a partir de la versión {version, number}",
     "recoveryDrafts": "Borradores guardados",
     "recoveryDraftsEmpty": "No hay borradores guardados para ti en este asunto.",
@@ -270,9 +276,6 @@
     "wordsRemoved": "palabras eliminadas"
   },
   "inbox": {
-    "ask": "Preguntar sobre esto",
-    "askPrompt": "Explícame este elemento de la bandeja de entrada y qué debería hacer a continuación.\n\n{title}\n{summary}",
-    "assignTo": "Asignar a",
     "confidence": "Confianza: {percent}",
     "dismissReason": "Motivo (opcional)",
     "evidence": {
@@ -283,7 +286,6 @@
       "dueAt": "Vence",
       "findings": "Hallazgos",
       "hearingType": "Tipo de audiencia",
-      "noAttachments": "Sin adjuntos",
       "previous": "Anteriormente",
       "quote": "Pasaje citado",
       "title": "Evidencia",
@@ -304,6 +306,7 @@
       "source": "Fuente externa"
     },
     "personal": {
+      "answeredElsewhere": "Este elemento ya no te está esperando. Es posible que otra persona se haya ocupado de él.",
       "asks": "Solicitud de {name}",
       "bringBack": "Recuperar",
       "empty": "No tienes nada pendiente ahora.",
@@ -314,7 +317,6 @@
       "newHearing": "Nuevo aviso de vista",
       "nextDays": "Próximos 7 días",
       "noDate": "Sin fecha",
-      "openTask": "Abrir tarea",
       "optionalDate": "Fecha límite (opcional)",
       "passOn": "Delegar",
       "passedBy": "Te lo pasó {name}",
@@ -339,9 +341,6 @@
       "notice": "Aviso",
       "warning": "Advertencia"
     },
-    "snooze": "Posponer",
-    "snoozeNextWeek": "Hasta la próxima semana",
-    "snoozeTomorrow": "Hasta mañana",
     "snoozedUntil": "Pospuesto hasta el {date}",
     "suggestion": {
       "assign": "Asignar"
@@ -404,6 +403,7 @@
       "choose": "Elegir",
       "compareDescription": "Guarda una comparación de la versión de SharePoint con la versión guardada aquí como una versión para revisar. La versión actual no cambia.",
       "compared": "Comparación guardada como versión {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# cambio controlado no se pudo aceptar ni rechazar y sigue en las versiones comparadas.} many {# cambios controlados no se pudieron aceptar ni rechazar y siguen en las versiones comparadas.} other {# cambios controlados no se pudieron aceptar ni rechazar y siguen en las versiones comparadas.}}",
       "copyNotSaved": "La copia no se guardó en SharePoint",
       "dismiss": "Mantener la versión actual",
       "dismissDescription": "El documento queda como está ahora. Tu versión permanece en el historial de versiones.",
