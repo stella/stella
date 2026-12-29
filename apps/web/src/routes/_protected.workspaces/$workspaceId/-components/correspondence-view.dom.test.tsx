@@ -49,6 +49,7 @@ const message = (
   sentAt: null,
   handlingState,
   assigneeId: null,
+  coverings: { total: 0, items: [] },
   channel: "email",
   dataBox: null,
   certifiedEmail: null,
