@@ -178,6 +178,55 @@ export const watchPageRefusals = (
   };
 };
 
+/** The reads of a matter's page that the API takes as POST: stored
+ * justifications by row, and a page of the matter's files. */
+export const matterReadsSentAsPost = (workspaceId: string) =>
+  new Set([
+    `POST ${E2E_API_ORIGIN}/v1/workspaces/${workspaceId}/justifications/query`,
+    `POST ${E2E_API_ORIGIN}/v1/entities/${workspaceId}/query-window`,
+  ]);
+
+/**
+ * Watches a page that switches its organization itself, through
+ * `organizations` in order. A read it sent for the organization before may
+ * still be on its way when the server opens the next one, which refuses it.
+ */
+export const watchOwnSwitches = (
+  page: Page,
+  organizations: readonly string[],
+) => {
+  const activate = `${E2E_API_ORIGIN}/api/auth/organization/set-active`;
+  let started = 0;
+  let switched = 0;
+  let navigated = 0;
+  const refusals = watchPageRefusals(
+    page,
+    organizations,
+    () => started,
+    () => navigated,
+  );
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url() === activate) {
+      started += 1;
+    }
+  });
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) {
+      navigated = started;
+    }
+  });
+  page.on("response", (response) => {
+    if (
+      response.request().method() === "POST" &&
+      response.url() === activate &&
+      response.ok()
+    ) {
+      switched += 1;
+    }
+  });
+  return { ...refusals, started: () => started, switched: () => switched };
+};
+
 // The browser reports the response and its console line separately.
 export const markPageRefusal = async (
   consoleErrors: readonly ConsoleMessage[],
