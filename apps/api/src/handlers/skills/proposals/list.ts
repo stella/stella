@@ -3,10 +3,16 @@ import { and, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { resultTx } from "@/api/db/safe-db";
-import { agentSkillProposals } from "@/api/db/schema";
-import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
-import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
-import { mayWriteSkill } from "@/api/lib/agent-skills/skill-tier";
+import {
+  agentSkillProposals,
+  agentSkillRevisions,
+  agentSkills,
+} from "@/api/db/schema";
+import { skillNotFound } from "@/api/lib/agent-skills/skill-folder";
+import {
+  callerSkillTier,
+  mayWriteSkill,
+} from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -41,25 +47,51 @@ const listSkillProposals = createSafeRootHandler(
   async function* ({ params, safeDb, session, user, memberRole }) {
     const items = yield* Result.await(
       resultTx(safeDb, async (tx) => {
-        const skill = await loadVisibleSkill(tx, {
-          skillId: params.skillId,
-          organizationId: session.activeOrganizationId,
-        });
-        if (skill.isErr()) {
-          return Result.err(skill.error);
+        // A delete cascades to revisions. Read both in one snapshot, keeping
+        // a visible skill with a missing revision distinct from a missing skill.
+        const latest = tx
+          .select({
+            id: agentSkillRevisions.id,
+            skillId: agentSkillRevisions.skillId,
+          })
+          .from(agentSkillRevisions)
+          .where(
+            and(
+              eq(agentSkillRevisions.skillId, params.skillId),
+              eq(
+                agentSkillRevisions.organizationId,
+                session.activeOrganizationId,
+              ),
+            ),
+          )
+          .orderBy(desc(agentSkillRevisions.revisionNumber))
+          .limit(1)
+          .as("latest");
+        const [skill] = await tx
+          .select({
+            tier: callerSkillTier,
+            latestRevision: { skillId: latest.skillId, id: latest.id },
+          })
+          .from(agentSkills)
+          .leftJoin(latest, eq(latest.skillId, agentSkills.id))
+          .where(
+            and(
+              eq(agentSkills.id, params.skillId),
+              eq(agentSkills.organizationId, session.activeOrganizationId),
+            ),
+          );
+        if (!skill) {
+          return Result.err(skillNotFound());
         }
 
-        const latestRevision = await loadLatestSkillRevision(tx, {
-          skillId: params.skillId,
-          organizationId: session.activeOrganizationId,
-        });
+        const { latestRevision } = skill;
         if (!latestRevision) {
           panic("agent skill has no revision");
         }
 
         const canReview = mayWriteSkill({
           memberRole,
-          skill: skill.value,
+          skill,
           write: "edit",
         });
         const rows = await tx
