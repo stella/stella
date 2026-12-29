@@ -24,6 +24,7 @@ import {
 } from "./dot-scope.logic";
 import type { DotScopePhase } from "./dot-scope.logic";
 import { FloatingDictationBar } from "./FloatingDictationBar";
+import type { PreviewRegions } from "./FloatingDictationBar";
 import { isShownStage, STAGE_LABELS } from "./preview-stages";
 import type { PreviewStage } from "./preview-stages";
 
@@ -217,6 +218,21 @@ const drag = (movement: Drag) => {
   });
 };
 
+const listenForPointerExit = (handler: () => void) =>
+  subscribeDesktopEvent({
+    event: "dictation-preview-pointer-left",
+    handler,
+    onError: (rejection) => {
+      reportPreviewFailure("invokeFailed", rejection);
+    },
+  });
+
+const reportRegions = (measurement: PreviewRegions) => {
+  invoke("dictation_preview_regions", measurement).catch((error: unknown) => {
+    reportPreviewFailure("invokeFailed", error);
+  });
+};
+
 const microphones = {
   read: async () => invoke<unknown>("dictation_get_microphones"),
   menu: (id: number, open: boolean) => {
@@ -343,6 +359,8 @@ const DictationPreviewApp = () => {
             wave={wave}
             control={control}
             drag={drag}
+            onRegions={reportRegions}
+            listenForPointerExit={listenForPointerExit}
             microphones={microphones}
           />
         ) : null}

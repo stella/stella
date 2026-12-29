@@ -189,7 +189,7 @@
   margin-inline: -4px -7px;
 }
 
-[data-slot="dictation-capsule"]:is(:hover, :focus-within)
+[data-slot="dictation-capsule"]:is(:hover[data-outside="false"], :focus-within)
   [data-slot="dictation-buttons"] {
   display: flex;
 }
