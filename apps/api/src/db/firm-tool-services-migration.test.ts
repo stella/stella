@@ -16,7 +16,7 @@ test("firm tool choices expand in place and the application can only read its fi
   `);
   const sql = await Bun.file(
     new URL(
-      "../../drizzle/20261228125837_firm_tool_services/migration.sql",
+      "../../drizzle/20261229023303_firm_tool_services/migration.sql",
       import.meta.url,
     ),
   ).text();

@@ -1433,7 +1433,7 @@ if (!runPostgresTests || databaseUrl === undefined) {
 
     test("a settings lock rolls back the complete firm tool migration before a clean retry", async () => {
       const clock = createTestClock();
-      const name = "20261228125837_firm_tool_services";
+      const name = "20261229023303_firm_tool_services";
       const sql = readFileSync(
         nodePath.join(CORPUS_DIR, name, "migration.sql"),
         "utf-8",
